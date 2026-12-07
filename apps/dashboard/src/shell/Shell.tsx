@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, Image, Modal, Platform, Pressable, Text, useColorScheme, View } from 'react-native'
 import { dashboardPresentation } from '../../../../shared/dashboard-presentation'
-import { resolveDashboardLevels } from '../../../../shared/dashboard-route'
+import { resolveDashboardLevels, type DashboardLevel } from '../../../../shared/dashboard-route'
 import { Dashboard } from '../Dashboard'
 import { FailureCard } from '../FailureCard'
 import type { DashboardHost, ShellProps } from '../host'
@@ -61,19 +61,39 @@ export function DashboardShell({ host, url, levels, workspace, personal, scopeKn
   const menu = tabs.find(section => section.id === 'menu')
   // Each tab's document, read ahead after the first paint and again when the reader points at the tab, so opening it draws its content at once.
   const tabDocuments = useMemo(() => new Map(tabs.filter(section => section.id !== 'menu')
-    .map(section => [section.to, resolveDashboardLevels(section.to).at(-1)?.documentPath] as const)
-    .filter((entry): entry is readonly [string, string] => Boolean(entry[1]))), [tabs])
+    .map(section => [section.to, resolveDashboardLevels(section.to).at(-1)] as const)
+    .filter((entry): entry is readonly [string, DashboardLevel] => Boolean(entry[1]))), [tabs])
+  // A tab's screen draws once, hidden, after its document is read ahead, so the first click on it pays no first-use cost: the browser's style rules,
+  // the document's schema and the screen's code are ready.
+  const drawnAhead = useRef(new Set<string>())
+  const shownPaths = useRef(new Set<string>())
+  for (const level of levels) shownPaths.current.add(level.documentPath)
+  const [drawingAhead, setDrawingAhead] = useState<readonly { level: DashboardLevel; document: unknown }[]>([])
+  const aheadHost = useMemo<DashboardHost>(() => ({
+    ...host, titled: undefined, loaded: undefined, closed: undefined, changed: undefined,
+    openRoute: () => Promise.reject(new Error('A screen drawn ahead of its tab does not navigate')),
+    dismiss: () => Promise.reject(new Error('A screen drawn ahead of its tab does not navigate')),
+  }), [host])
+  useEffect(() => {
+    if (!drawingAhead.length) return
+    const timer = setTimeout(() => setDrawingAhead([]), 0)
+    return () => clearTimeout(timer)
+  }, [drawingAhead])
   // Beside an empty pane a wide screen opens the row a document names (Panes), so that row's document is read ahead with it.
   const opensBeside = bp.known && bp.lg
-  const readAhead = (document: string) => store.prefetch(document, FRESH_MS).then(value => {
+  const readAhead = (level: DashboardLevel) => store.prefetch(level.documentPath, FRESH_MS).then(value => {
+    if (web && value !== undefined && !drawnAhead.current.has(level.documentPath) && !shownPaths.current.has(level.documentPath)) {
+      drawnAhead.current.add(level.documentPath)
+      setDrawingAhead(drawing => [...drawing, { level, document: value }])
+    }
     const opens = opensBeside ? autoOpen(value) : undefined
     const beside = opens && resolveDashboardLevels(opens).at(-1)?.documentPath
     if (beside) void store.prefetch(beside, FRESH_MS)
   })
-  const intent = (to: string) => { const document = tabDocuments.get(to); if (document) void readAhead(document) }
+  const intent = (to: string) => { const level = tabDocuments.get(to); if (level) void readAhead(level) }
   useEffect(() => {
     if (!tabDocuments.size) return
-    const ahead = () => tabDocuments.forEach(document => void readAhead(document))
+    const ahead = () => tabDocuments.forEach(level => void readAhead(level))
     if (typeof requestIdleCallback === 'function') {
       const idle = requestIdleCallback(ahead, { timeout: 1000 })
       return () => cancelIdleCallback(idle)
@@ -207,5 +227,10 @@ export function DashboardShell({ host, url, levels, workspace, personal, scopeKn
     </Modal> : null}
 
     {searchOpen && searchDocument ? <Dashboard screen="search" documentPath={searchDocument} host={searchHost} route={url} colorScheme={scheme} /> : null}
+    {/* Laid out at the page's size but invisible and out of reach, so a screen that sizes itself to its frame draws all of itself. */}
+    {drawingAhead.length ? <View aria-hidden pointerEvents="none" style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, opacity: 0, zIndex: -1 }}>
+      {drawingAhead.map(({ level, document }) => <Dashboard key={level.documentPath} screen={level.screen} documentPath={level.documentPath} host={aheadHost}
+        initialDocument={document} colorScheme={scheme} />)}
+    </View> : null}
   </View></LinkOrigin.Provider>
 }

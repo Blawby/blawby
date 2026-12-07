@@ -37,11 +37,17 @@ export function createDocuments(request: () => DashboardHost['request']) {
     /** What is held for `path`, if anything: a document to draw while it is read again. */
     held: (path: string) => held.get(path)?.value,
     hold(path: string, value: unknown) { if (!held.has(path)) held.set(path, { value, at: Date.now() }) },
-    /** Reads `path` ahead unless it is being read or was read within `fresh` ms; a failure is the opening screen's to report, so it is read again then. */
-    prefetch(path: string, fresh: number) {
+    /**
+     * Reads `path` ahead unless it is being read or was read within `fresh` ms, and gives the document. A failure is the opening screen's to report, so
+     * it is read again then; the read ahead gives nothing.
+     */
+    prefetch(path: string, fresh: number): Promise<unknown> {
       const entry = held.get(path)
-      if (entry?.reading || (entry?.value !== undefined && Date.now() - entry.at < fresh)) return
-      read(path).then(undefined, (failure: unknown) => { held.set(path, { ...held.get(path), at: held.get(path)?.at ?? 0, failure }) })
+      if (entry?.value !== undefined && !entry.reading && Date.now() - entry.at < fresh) return Promise.resolve(entry.value)
+      return read(path).then(undefined, (failure: unknown) => {
+        held.set(path, { ...held.get(path), at: held.get(path)?.at ?? 0, failure })
+        return undefined
+      })
     },
   }
 }

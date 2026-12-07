@@ -16,6 +16,13 @@ import { createDocuments } from './documents'
 
 /** How long a tab's document read ahead stays current enough not to read again on the next hover or press. */
 const FRESH_MS = 10_000
+/** The row a layout or catalog document opens beside it on a wide screen. */
+const autoOpen = (value: unknown) => {
+  if (typeof value !== 'object' || value === null) return undefined
+  const { screen, auto_open } = value as { screen?: { auto_open?: unknown }; auto_open?: unknown }
+  const opens = screen?.auto_open ?? auto_open
+  return typeof opens === 'string' ? opens : undefined
+}
 
 function Avatar({ name, image, size, ink }: { name: string; image: string | null; size: number; ink: Ink }) {
   return image ? <Image accessibilityIgnoresInvertColors source={{ uri: image }} style={{ width: size, height: size, borderRadius: size / 2 }} />
@@ -60,17 +67,24 @@ export function DashboardShell({ host, url, levels, workspace, personal, scopeKn
   const tabDocuments = useMemo(() => new Map(tabs.filter(section => section.id !== 'menu')
     .map(section => [section.to, resolveDashboardLevels(section.to).at(-1)?.documentPath] as const)
     .filter((entry): entry is readonly [string, string] => Boolean(entry[1]))), [tabs])
-  const intent = (to: string) => { const document = tabDocuments.get(to); if (document) store.prefetch(document, FRESH_MS) }
+  // Beside an empty pane a wide screen opens the row a document names (Panes), so that row's document is read ahead with it.
+  const opensBeside = bp.known && bp.lg
+  const readAhead = (document: string) => store.prefetch(document, FRESH_MS).then(value => {
+    const opens = opensBeside ? autoOpen(value) : undefined
+    const beside = opens && resolveDashboardLevels(opens).at(-1)?.documentPath
+    if (beside) void store.prefetch(beside, FRESH_MS)
+  })
+  const intent = (to: string) => { const document = tabDocuments.get(to); if (document) void readAhead(document) }
   useEffect(() => {
     if (!tabDocuments.size) return
-    const ahead = () => tabDocuments.forEach(document => store.prefetch(document, FRESH_MS))
+    const ahead = () => tabDocuments.forEach(document => void readAhead(document))
     if (typeof requestIdleCallback === 'function') {
       const idle = requestIdleCallback(ahead, { timeout: 1000 })
       return () => cancelIdleCallback(idle)
     }
     const timer = setTimeout(ahead, 0)
     return () => clearTimeout(timer)
-  }, [tabDocuments, store])
+  }, [tabDocuments, store, opensBeside])
   const go = (to: string) => { host.openRoute({ to, presentation: 'page' }).then(() => setNavigationError(''), (cause: unknown) => setNavigationError(cause instanceof Error ? cause.message : String(cause))) }
   // Search reads the Menu of the workspace the reader is in; account screens are the personal one, even inside a business's shell.
   const searchDocument = chrome && (personal || path.startsWith('/dashboard/account') || !menu) ? chrome.account_menu : menu?.document.endpoint

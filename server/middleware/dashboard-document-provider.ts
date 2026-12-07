@@ -1,6 +1,8 @@
 import { accountScreenView } from '~/shared/account-screen'
 import { readAccountScreen, readAccountScreens } from '~/server/utils/account-screen'
-import { readDashboardAccount } from '~/server/utils/dashboard-context'
+import { readDashboardAccount, readDashboardSession } from '~/server/utils/dashboard-context'
+import { readInboxScreen } from '~/server/utils/inbox-screen'
+import { readThreadScreen } from '~/server/utils/thread-screen'
 import { defineHandler } from 'nitro'
 import { setHeader } from 'nitro/h3'
 import { readDashboardCatalogDocument } from '~/server/utils/dashboard-catalog'
@@ -33,6 +35,7 @@ export default defineHandler(event => {
       })
     },
     account: () => oncePerRequest(event, 'dashboard-account', () => readDashboardAccount(event)),
+    session: () => readDashboardSession(event),
     personalWorkspace: () => personalWorkspace(applicationLocale(event)),
     context: (orgSlug: string) => oncePerRequest(event, `dashboard-context:${orgSlug}`, async () => {
       setHeader(event, 'cache-control', 'private, no-store')
@@ -43,6 +46,14 @@ export default defineHandler(event => {
       return finalizeRequestMetrics(event, 'dashboard-catalog-ssr', await readDashboardCatalogDocument(event, orgSlug, query))
     }),
     today: (orgSlug: string) => readDashboardTodayDocument(event, orgSlug),
+    inbox: (query: Record<string, string>) => oncePerRequest(event, `dashboard-inbox:${JSON.stringify(query)}`, async () => {
+      setHeader(event, 'cache-control', 'private, no-store')
+      return finalizeRequestMetrics(event, 'messages-screen-ssr', await readInboxScreen(event, query))
+    }),
+    thread: (conversationId: string, query: Record<string, string>) => oncePerRequest(event, `dashboard-thread:${conversationId}:${JSON.stringify(query)}`, async () => {
+      setHeader(event, 'cache-control', 'private, no-store')
+      return finalizeRequestMetrics(event, 'thread-screen-ssr', await readThreadScreen(event, conversationId, new URLSearchParams(query)))
+    }),
     calendar: (path: string) => oncePerRequest(event, `dashboard-calendar:${path}`, async () => {
       setHeader(event, 'cache-control', 'private, no-store')
       return finalizeRequestMetrics(event, 'dashboard-calendar-ssr', await readBusinessCalendar(event, path))

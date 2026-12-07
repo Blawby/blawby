@@ -13,7 +13,8 @@ import type { Directive } from 'vue'
 import { z } from 'zod'
 import type { ShellProps } from '@blawby/dashboard/web'
 import ExpoDashboardHost from '~/components/dashboard/ExpoDashboardHost.client.vue'
-import { paneModes, resolveDashboardLevels, type DashboardLevel } from '~/shared/dashboard-route'
+import { resolveDashboardLevels, type DashboardLevel } from '~/shared/dashboard-route'
+import { authClient } from '~/lib/auth-client'
 import { catalogScreenDocumentSchema } from '~/shared/catalog-screen'
 import { layoutDocumentSchema } from '~/shared/dashboard-layout'
 import { todayScreenResponseSchema } from '~/shared/today-screen'
@@ -63,17 +64,26 @@ definePageMeta({
   }],
 })
 
-/** What the server read for the first paint, as the browser receives it. */
-interface FirstPaint { url: string; account: { name: string; image: string | null }; personal_workspace: WorkspaceDescription; documents: Record<string, unknown> }
-type FirstShell = Pick<ShellProps, 'url' | 'levels' | 'workspace' | 'personal' | 'scopeKnown' | 'account' | 'unread' | 'initialDocuments'>
+/**
+ * What the server read for the first paint, as the browser receives it: the reader's Better Auth session, which the browser takes instead of asking
+ * for it, and the document of every pane of the URL and of the URLs its screens open on arrival.
+ */
+interface FirstPaint {
+  url: string; opened: string[]; session: unknown; account: { name: string; image: string | null }; personal_workspace: WorkspaceDescription
+  documents: Record<string, unknown>
+}
+type FirstShell = { opened: string[] } & Pick<ShellProps, 'url' | 'levels' | 'workspace' | 'personal' | 'scopeKnown' | 'account' | 'unread' | 'initialDocuments'>
   & { failure?: Omit<NonNullable<ShellProps['failure']>, 'retry'> }
 interface DocumentProvider {
+  session(): Promise<unknown>
   account(): Promise<{ name: string; email: string; image: string | null }>
   personalWorkspace(): WorkspaceDescription
   accountScreen(path: string): Promise<unknown> | undefined
   today(slug: string): Promise<unknown>
   catalog(slug: string, query: Record<string, string>): Promise<{ document: unknown }>
   calendar(path: string): Promise<unknown>
+  inbox(query: Record<string, string>): Promise<unknown>
+  thread(conversationId: string, query: Record<string, string>): Promise<unknown>
 }
 
 const route = useRoute()
@@ -111,15 +121,18 @@ useSeoMeta({
 })
 
 /**
- * One level's document, where this request reads it (server/middleware/dashboard-document-provider.ts): the account screens, Today and the catalog
- * documents and the calendar's month and day. Every other document is read by the browser.
+ * One level's document, where this request reads it (server/middleware/dashboard-document-provider.ts): the account screens, Today, the inbox and its
+ * conversations, the catalog documents and the calendar with its homes grid. Every other document is read by the browser.
  */
 async function readLevel(provider: DocumentProvider, level: DashboardLevel): Promise<unknown> {
   if (level.screen !== 'today' && level.screen !== 'layout' && level.screen !== 'catalog' && level.screen !== 'business_calendar') return undefined
   const target = new URL(level.documentPath, origin)
   const query = Object.fromEntries(target.searchParams)
+  const conversation = /^\/api\/messages\/([^/]+)\/screen$/.exec(target.pathname)
   let value: unknown
   if (target.pathname === '/api/account/screen') value = Object.keys(query).every(key => key === 'path') ? await provider.accountScreen(query.path!) : undefined
+  else if (target.pathname === '/api/messages' && query.view === 'screen') value = await provider.inbox(query)
+  else if (conversation) value = await provider.thread(decodeURIComponent(conversation[1]!), query)
   else if (level.org === null) return undefined
   else if (target.pathname === '/api/dashboard/today') value = await provider.today(level.org)
   else if (target.pathname === '/api/dashboard/catalog') value = (await provider.catalog(level.org, query)).document
@@ -129,30 +142,59 @@ async function readLevel(provider: DocumentProvider, level: DashboardLevel): Pro
   return (level.screen === 'today' ? todayScreenResponseSchema : layoutDocumentSchema).extend({ session_id: z.string().min(1) }).parse(value)
 }
 
-// The first paint is this request's: the reader, their workspace and the document of each pane on screen, read beside the context in the request that
-// renders them. A later navigation reads through the browser host and its current session.
+/** The row a screen opens on arrival, as the shell's panes open it: a record being made at every width, an index's first row beside it on a desktop. */
+function openedFrom(level: DashboardLevel, document: unknown, at: string, desktop: boolean): string | undefined {
+  if (!isRecord(document)) return undefined
+  const head = level.screen === 'layout' && isRecord(document.screen) ? document.screen : document
+  const query = new URL(at, origin).searchParams
+  const chosen = query.has('editMode') || level.screen === 'layout' && (query.has('settings') || query.has('search'))
+  const target = typeof head.create_open === 'string' ? head.create_open : desktop && !chosen && typeof head.auto_open === 'string' ? head.auto_open : undefined
+  return target && target.split('?')[0] !== level.path ? target : undefined
+}
+
+// The first paint is this request's: the reader's session, their workspace and the document of every pane, read beside the context in the request
+// that renders them, and of the panes the screen then opens. A later navigation reads through the browser host and its current session.
+const mobile = useRequestHeaders(['sec-ch-ua-mobile'])['sec-ch-ua-mobile'] === '?1'
 const { data: paint, error } = await useAsyncData('dashboard:first-paint', async (): Promise<FirstPaint | null> => {
   if (!import.meta.server) return null
   const provider = event?.context.dashboardDocumentProvider as DocumentProvider | undefined
   if (!provider) throw createError({ statusCode: 500, statusMessage: 'The dashboard was requested outside its documents' })
-  const panes = levels.value.filter(level => level.screen !== 'form')
-  const modes = paneModes(panes, false)
-  const shown = panes.filter((_, at) => modes[at] !== 'yield')
-  const [account, ...documents] = await Promise.all([provider.account(), ...shown.map(level => readLevel(provider, level))])
+  const documents: Record<string, unknown> = {}
+  const read = async (panes: DashboardLevel[]) => {
+    const fresh = panes.filter(level => level.screen !== 'form' && !(level.documentPath in documents))
+    const values = await Promise.all(fresh.map(level => readLevel(provider, level)))
+    fresh.forEach((level, at) => { if (values[at] !== undefined) documents[level.documentPath] = values[at] })
+  }
+  const [session, account] = await Promise.all([provider.session(), provider.account(), read(levels.value)])
+  // Each screen that opens a row on arrival is followed, so the panes it opens are drawn from this read too.
+  const opened: string[] = []
+  let at = url.value
+  let panes = levels.value.filter(level => level.screen !== 'form')
+  for (let hop = 0; hop < 3 && panes.length; hop++) {
+    const deepest = panes.at(-1)!
+    const next = openedFrom(deepest, documents[deepest.documentPath], at, !mobile)
+    if (!next) break
+    panes = resolve(next).filter(level => level.screen !== 'form')
+    await read(panes)
+    opened.push(next)
+    at = next
+  }
   return {
-    url: url.value, account: { name: account.name || account.email, image: account.image }, personal_workspace: provider.personalWorkspace(),
-    documents: Object.fromEntries(shown.flatMap((level, at) => documents[at] === undefined ? [] : [[level.documentPath, documents[at]]])),
+    url: url.value, opened, session, account: { name: account.name || account.email, image: account.image }, personal_workspace: provider.personalWorkspace(),
+    documents,
   }
 }, { getCachedData: (key, app) => app.isHydrating ? app.payload.data[key] : undefined })
 // A document the server refuses fails the page with that status.
 if (error.value) throw error.value
+// The browser starts from the session this request read, so the shell draws without asking Better Auth for it again.
+if (import.meta.client && paint.value?.session) authClient.hydrateSession(paint.value.session as Parameters<typeof authClient.hydrateSession>[0])
 
 function firstShell(first: FirstPaint): FirstShell {
   const context = dashboard.state.value
   const slug = dashboardOrganizationSlug(first.url.split('?')[0]!)
   const failed = slug && !context ? dashboard.error.value : null
   return {
-    url: first.url, levels: levels.value, workspace: context?.organization.workspace ?? first.personal_workspace, personal: !slug,
+    url: first.url, opened: first.opened, levels: levels.value, workspace: context?.organization.workspace ?? first.personal_workspace, personal: !slug,
     // Which workspace an account screen is opened from is the session's to say, and the browser holds the session.
     scopeKnown: Boolean(context), account: first.account, unread: context?.has_unread ?? false, initialDocuments: first.documents,
     ...failed && { failure: {

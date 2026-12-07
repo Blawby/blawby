@@ -32,7 +32,9 @@ const props = defineProps<{
   url: string
   levels: readonly DashboardLevel[]
   /** The shell the server rendered into the target, for the browser to take over. */
-  first?: Omit<ShellProps, 'host' | 'failure'> & { failure?: Omit<NonNullable<ShellProps['failure']>, 'retry'> }
+  first?: Omit<ShellProps, 'host' | 'failure'> & { failure?: Omit<NonNullable<ShellProps['failure']>, 'retry'>
+    /** The URLs the server read on for the screens that open a row on arrival: their documents are in the first paint too. */
+    opened: string[] }
 }>()
 const app = useNuxtApp()
 const route = useRoute()
@@ -398,10 +400,11 @@ const host: DashboardHost = {
 }
 
 const impersonating = computed(() => (session.value.data?.session as { impersonatedBy?: string } | undefined)?.impersonatedBy ? user.value?.email : undefined)
-// The documents the server read belong to the URL and the session it read them for.
+// The documents the server read belong to the URL, the rows its screens open on arrival, and the session it read them for.
 let firstDocuments = props.first?.initialDocuments
 const firstUrl = props.first?.url
-watch(() => props.url, () => { firstDocuments = undefined })
+const arrival = new Set([firstUrl, ...props.first?.opened ?? []])
+watch(() => props.url, url => { if (!arrival.has(url)) firstDocuments = undefined })
 function shell(): ShellProps {
   const failure = shellError.value
   const notice = refetchError.value
@@ -410,7 +413,7 @@ function shell(): ShellProps {
     host, url: props.url, levels: props.levels, workspace: workspace.value, personal: personal.value, scopeKnown: scopeKnown.value,
     account: user.value ? { name: user.value.name || user.value.email, image: user.value.image ?? null } : props.first?.account,
     unread: unavailable.value ? 'unavailable' : unread.value, impersonating: impersonating.value,
-    colorScheme: appearance.value.value === 'dark' ? 'dark' : 'light', initialDocuments: props.url === firstUrl ? firstDocuments : undefined,
+    colorScheme: appearance.value.value === 'dark' ? 'dark' : 'light', initialDocuments: arrival.has(props.url) ? firstDocuments : undefined,
     ...notice && { notice: { title: getErrorMessage(notice, t('cms.your_account_could_not_be_refreshed')), retry } },
     ...failure && { failure: {
       title: t('cms.dashboard_context_could_not_be_loaded'), message: getErrorMessage(failure, t('cms.dashboard_context_request_failed')),

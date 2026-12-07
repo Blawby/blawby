@@ -1,7 +1,7 @@
 import { definePlugin } from 'nitro'
 import { useRuntimeConfig } from 'nitro/runtime-config'
 import { applicationLocale } from '~/server/utils/localization'
-import { DASHBOARD_PAYLOAD_ELEMENT, FIRST_PAINT_KEY, dashboardContextKey, type DashboardPayload } from '~/shared/dashboard-first-paint'
+import { DASHBOARD_PAYLOAD_ELEMENT, DASHBOARD_STYLESHEET, FIRST_PAINT_KEY, dashboardContextKey, type DashboardPayload } from '~/shared/dashboard-first-paint'
 import { readDashboardAnswer } from '~/server/utils/dashboard-first-paint'
 import { dashboardOrganizationSlug } from '~/utils/dashboard-path'
 import { buildPostLoginUrl, isDashboardAppPath } from '~/shared/auth/return-target'
@@ -59,7 +59,8 @@ export default definePlugin((nitroApp) => {
       return
     }
     if ('notFound' in answer) event.res.status = 404
-    if (!import.meta.dev) html.head.push(await preloads(['pages/dashboard/[...path].vue', ...catalogChunk(applicationLocale(event))]))
+    // The layout's stylesheet is declared by its setup, which runs only once the entry has; the HTML links it so it downloads beside the entry.
+    if (!import.meta.dev) html.head.push(`<link rel="stylesheet" href="${DASHBOARD_STYLESHEET}">`, await preloads(['pages/dashboard/[...path].vue', ...catalogChunk(applicationLocale(event))]))
     const slug = dashboardOrganizationSlug(event.url.pathname)
     const payload: DashboardPayload = {
       // The site the dashboard is served by, which the app reads as its tenant (useTenantOrganization).

@@ -25,5 +25,7 @@ export interface DashboardPayload {
 /** The element of a dashboard page's HTML that carries its `DashboardPayload`. */
 export const DASHBOARD_PAYLOAD_ELEMENT = 'dashboard-payload'
 export const FIRST_PAINT_KEY = 'dashboard:first-paint'
+/** The dashboard surface's stylesheet (build/public-surface-css.json): the layout declares it and the page's HTML links it, one cached file. */
+export const DASHBOARD_STYLESHEET = '/_nuxt/surfaces/dashboard.css'
 /** The key a business's context is stored under in the payload. */
 export const dashboardContextKey = (orgSlug: string | null) => orgSlug ? `dashboard:context:${orgSlug}` : 'dashboard:context:unscoped'

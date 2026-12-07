@@ -65,10 +65,10 @@ export default withNuxt(
     }
   },
   {
-    files: ['apps/blawby/src/fonts.web.ts'],
+    files: ['apps/blawby/src/fonts.web.ts', 'apps/dashboard/src/catalog/Pin.web.tsx'],
     rules: {
-      // The browser's fonts are Metro assets, registered by requiring them.
-      '@typescript-eslint/no-require-imports': ['error', { allow: [String.raw`\.woff2$`] }]
+      // The browser's fonts and the map's stylesheet are Metro assets, registered by requiring them.
+      '@typescript-eslint/no-require-imports': ['error', { allow: [String.raw`\.woff2$`, String.raw`\.css$`] }]
     }
   },
   {

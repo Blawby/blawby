@@ -5,7 +5,7 @@ import { mcpData, mcpRequest } from './helpers/mcp'
 import { acquireTenantMutationLock } from './helpers/tenant-mutation-lock'
 import type { Product, CatalogProduct } from '../../server/types/products'
 import type { DashboardLocation } from '../../composables/useDashboardOrganization'
-import type { CatalogScreenDocument } from '../../shared/catalog-screen'
+import { catalogScreenDocumentSchema, type CatalogScreenDocument } from '../../shared/catalog-screen'
 import { ACCOUNT_SETTINGS_DESTINATION } from '../../shared/account-screen'
 import { countCatalog, type CatalogCounts } from '../../utils/product-presentation'
 import { seed, seededTenant } from './seed/manifest'
@@ -118,7 +118,7 @@ test('leaving a saved task during readback keeps the new destination', async ({ 
   }
 })
 
-test('All Homes reads visible dates and returns to Cabin 64 after opening its stay', async ({ page, baseURL }, testInfo) => {
+test('All Homes draws its first dates from the calendar document and returns to Cabin 64 after opening its stay', async ({ page, baseURL }, testInfo) => {
   const tenant = seededTenant('lodging')
   await dismissPreviewToolbar(page)
   await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
@@ -159,22 +159,15 @@ test('All Homes reads visible dates and returns to Cabin 64 after opening its st
         max_ms: ordered.at(-1) ?? null, intervals_ms: intervals })
     }
   }
-  const isInventory = (response: import('@playwright/test').Response) => {
-    const url = new URL(response.url())
-    return url.pathname === '/api/dashboard/bookings/calendar' && url.searchParams.get('unit') === 'nights'
-  }
-  async function read(response: import('@playwright/test').Response) {
-    const url = new URL(response.url())
-    const from = url.searchParams.get('from')
-    const to = url.searchParams.get('to')
+  // The grid's first dates are the calendar document's: read back through the document endpoint, not the page that drew them.
+  async function readOpening() {
+    const response = await page.request.get('/api/dashboard/bookings/calendar', { params: { view: 'screen', path } })
     expect(response.status(), await response.text()).toBe(200)
-    expect(url.searchParams.get('org')).toBe(tenant.slug)
-    expect(url.searchParams.has('include_homes')).toBe(false)
-    expect(url.searchParams.has('product_id')).toBe(false)
-    if (!from || !to) throw new Error('The viewport request did not specify both dates')
     const body = await response.body()
-    const payload = homeCalendarWindowSchema.parse(JSON.parse(body.toString()))
-    expect([payload.from, payload.to]).toEqual([from, to])
+    const operation = catalogScreenDocumentSchema.parse(JSON.parse(body.toString())).operation
+    if (operation?.kind !== 'inventory' || !operation.scope) throw new Error('The calendar document did not carry the homes grid')
+    const payload = operation.scope.all_homes_window
+    const { from, to } = payload
     const days = calendarDayOffset(from, to)
     expect(days).toBeGreaterThan(0)
     expect(payload.homes).toHaveLength(64)
@@ -196,9 +189,11 @@ test('All Homes reads visible dates and returns to Cabin 64 after opening its st
   const horizontal = page.getByTestId('all-homes-date-scroll')
   const vertical = page.getByTestId('all-homes-grid')
   try {
-    const [openingResponse] = await Promise.all([page.waitForResponse(isInventory), open(page, path)])
-    const opening = await read(openingResponse)
+    await open(page, path)
     await expect(page.getByRole('button', { name: 'Cabin 01', exact: true })).toBeInViewport()
+    // The page request read the grid's first dates, so the browser reads none on arrival.
+    expect(requested).toEqual([])
+    const opening = await readOpening()
     const firstHome = opening.payload.homes.find(row => row.home.product_id === tenant.products['cabin-01']?.id)
     const pricedNight = firstHome?.nights.find(night => night.available && !night.booking_id && night.price_minor !== null)
     if (!firstHome || pricedNight?.price_minor == null) throw new Error('Cabin 01 has no priced available night in the opening window')
@@ -212,8 +207,7 @@ test('All Homes reads visible dates and returns to Cabin 64 after opening its st
     const visibleDays = Math.ceil((width - Math.min(homeWidth, Math.floor(width * 0.44))) / dayWidth)
     viewport.width = width
     viewport.visibleDays = visibleDays
-    expect(opening.days).toBe(visibleDays)
-    expect(opening.days).toBeLessThan(31)
+    expect(opening.days).toBeGreaterThanOrEqual(visibleDays)
 
     const gridBox = await horizontal.boundingBox()
     if (!gridBox) throw new Error('The calendar scroller did not have a visible viewport')
@@ -225,18 +219,28 @@ test('All Homes reads visible dates and returns to Cabin 64 after opening its st
     const original = await vertical.evaluate(element => element.scrollTop)
     viewport.top = original
     expect(original).toBeGreaterThan(0)
-    // After the visible dates, one page beyond each side is read before it scrolls into view.
-    await expect.poll(() => requested.some(entry => entry.from === opening.to)).toBe(true)
+    // Scrolling down reads no dates.
+    expect(requested).toEqual([])
     const startX = await horizontal.evaluate(element => element.scrollLeft)
     const requestsBeforeScroll = requested.length
+    // The first night past the right edge, which the scroll brings in from the first dates.
+    const lastShown = await horizontal.evaluate((element, prefix) => {
+      const edge = element.getBoundingClientRect().right
+      return [...element.querySelectorAll(`[data-testid^="${prefix}"]`)].filter(cell => cell.getBoundingClientRect().left < edge)
+        .map(cell => cell.getAttribute('data-testid')!.slice(prefix.length)).sort().at(-1)
+    }, `night-${firstHome.home.product_id}-`)
+    if (!lastShown) throw new Error('The grid showed no nights for Cabin 01')
+    const entered = addLocalDays(lastShown, 1)
+    expect(entered < opening.to).toBe(true)
     await measureFrames('horizontal', async () => {
       await page.mouse.wheel(dayWidth * 2 + 1, 0)
       await expect.poll(() => horizontal.evaluate(element => element.scrollLeft)).toBeGreaterThan(startX)
-      const entering = vertical.getByTestId(`night-${firstHome.home.product_id}-${addLocalDays(opening.to, 1)}`)
-      await expect(entering).not.toHaveText('…')
+      await expect(vertical.getByTestId(`night-${firstHome.home.product_id}-${entered}`)).toBeInViewport()
+      await expect(vertical.getByTestId(`night-${firstHome.home.product_id}-${entered}`)).not.toHaveText('…')
     })
-    const entered = addLocalDays(opening.to, 1)
     expect(requested.slice(requestsBeforeScroll).filter(entry => entry.from <= entered && entered < entry.to)).toEqual([])
+    // Once the reader moves across the dates, the page after the first dates is read before it scrolls into view.
+    await expect.poll(() => requested.some(entry => entry.from === opening.to)).toBe(true)
 
     const june = opening.payload.bookings.find(stay => stay.product_id === cabin.id && stay.guest_name === 'June Park')
     if (!june?.to) throw new Error('The signed Calendar data did not authorize the Cabin 64 reservation')

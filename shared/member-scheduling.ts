@@ -11,7 +11,7 @@ export const memberSchedulingSettingsSchema = z.object({
   public_approved: z.union([z.literal(0), z.literal(1)]),
   calendar_account_id: z.string().nullable(), calendar_ids: z.array(z.string()),
   updated_at: z.string(), updated_by: z.string(),
-  calendar_status: z.enum(['internal', 'disconnected', 'ready']),
+  calendar_status: z.enum(['internal', 'ready']),
 }).refine(value => value.timezone === null ? value.weekly === null && value.time_off === null : value.weekly !== null && value.time_off !== null)
 export type MemberSchedulingSettings = z.infer<typeof memberSchedulingSettingsSchema>
 export const memberSchedulingResponseSchema = z.object({

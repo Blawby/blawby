@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:b40ff59f9c1511ee8f80f123c97662f8f64b6e2139a2f815c18c7e2445d1cfa6",
-  "documentationFingerprint": "sha256:0a4385966b67b482723266218980e2edacca57591d38fdfe099bcd9b87488bee",
+  "fingerprint": "sha256:8434800d214bec77cf9fb41cb2928094c8fa5742f65892ba2a2a121b1bf34339",
+  "documentationFingerprint": "sha256:167ee0bf197be1327f8a972d1e71d2031ed6deeb0b7ad539c7f454b9251851da",
   "tools": [
     {
       "name": "add_google_ads_keywords",
@@ -56341,7 +56341,6 @@
                     "calendar_status": {
                       "enum": [
                         "internal",
-                        "disconnected",
                         "ready"
                       ],
                       "type": "string"
@@ -56490,7 +56489,6 @@
               "calendar_status": {
                 "enum": [
                   "internal",
-                  "disconnected",
                   "ready"
                 ],
                 "type": "string"
@@ -116538,7 +116536,7 @@
     {
       "name": "set_member_busy_calendars",
       "title": "Set member busy calendars",
-      "description": "Google Calendar sync. Selecting calendars needs the Business plan; disconnecting never does. After working hours are authored, select busy-input calendars using the member’s already-linked Google account and known calendar IDs. Only that member may select their linked account; an administrator can disconnect it. This tool does not connect Google or discover calendars. Returns the saved selection and check status. Stale or disconnected selected calendars block availability; no selected calendars uses internal scheduling.",
+      "description": "Google Calendar sync. Selecting calendars needs the Business plan; disconnecting never does. After working hours are authored, select busy-input calendars using the member’s already-linked Google account and known calendar IDs. Only that member may select their linked account; an administrator can disconnect it. This tool does not connect Google or discover calendars. Returns the saved selection and check status. Busy events on the selected calendars block availability once Google reports them; disconnecting the Google account removes the selection. No selected calendars uses internal scheduling.",
       "inputSchema": {
         "additionalProperties": false,
         "anyOf": [
@@ -116625,7 +116623,6 @@
               "calendar_status": {
                 "enum": [
                   "internal",
-                  "disconnected",
                   "ready"
                 ],
                 "type": "string"

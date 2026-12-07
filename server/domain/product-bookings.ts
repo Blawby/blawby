@@ -140,7 +140,7 @@ function timedBookingFrom([opening, variants, prices]: Awaited<ReturnType<typeof
 function timedCalendarFrom(env: CloudflareEnv, productId: string, sessionId: string, opening: SavedBookingOpening | undefined, now: string, rows: D1Result[]) {
   const starts = bookingOpeningInstant(sessionId, opening)
   if (!starts) throw new HTTPError({ statusCode: 404, message: 'That session is not open for booking' })
-  const calendar = slotCalendars(env, { fromInstant: starts, toInstant: new Date(Date.parse(starts) + 1).toISOString(),
+  const calendar = slotCalendars({ fromInstant: starts, toInstant: new Date(Date.parse(starts) + 1).toISOString(),
     locationId: opening?.location_id, scope: 'bookable', now }, rows).get(productId)
   if (!calendar) throw new HTTPError({ statusCode: 404, message: 'This product does not take bookings' })
   return calendar

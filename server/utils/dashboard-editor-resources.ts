@@ -308,7 +308,7 @@ export function prepareDashboardProductRead(productId: string, editor = true, sa
     for (const place of locations) if (!place.timezone || !isValidTimezone(place.timezone)) {
       throw new HTTPError({ statusCode: 409, message: `Set an IANA timezone for ${place.title} before opening its calendar`, data: { code: 'LOCATION_TIMEZONE_REQUIRED', field: 'locations.timezone', location_id: place.id } })
     }
-    const calendar = slotCalendars(context.env, slots, rows.slice(recordQueries.length + metadata.queries.length)).get(productId)
+    const calendar = slotCalendars(slots, rows.slice(recordQueries.length + metadata.queries.length)).get(productId)
     if (!calendar) throw new HTTPError({ statusCode: 409, message: 'This offering has no session calendar', data: { code: 'NO_SESSION_CALENDAR', field: 'product.booking' } })
     return { ...document, locations, calendar: { from: slots.fromInstant, to: slots.toInstant,
       sessions: scheduleSessions(calendar, await calendar.places(), slots) } }

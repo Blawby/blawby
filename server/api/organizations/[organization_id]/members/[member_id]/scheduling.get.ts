@@ -18,5 +18,5 @@ export default defineHandler(async event=>{
   const [schedule,subscription]=await executeBatch(actor.env.DB,[settings.query,plan.query])
   return jsonResponse({scheduling:settings.read(schedule!),calendar_sync:getPlanEntitlements(plan.read(subscription!)).calendar_sync===true})
  }
- return jsonResponse({scheduling:await readMemberScheduling(actor.env.DB,actor.env,actor.organizationId,memberId),calendar_sync:await hasOrganizationEntitlement(actor.env,actor.organizationId,'calendar_sync')})
+ return jsonResponse({scheduling:await readMemberScheduling(actor.env.DB,actor.organizationId,memberId),calendar_sync:await hasOrganizationEntitlement(actor.env,actor.organizationId,'calendar_sync')})
 })

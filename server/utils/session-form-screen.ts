@@ -1,7 +1,7 @@
 import { HTTPError, type H3Event } from 'nitro'
 import { getQuery } from 'nitro/h3'
 import { jsonResponse, readRequiredBody } from '~/server/utils/api-response'
-import { createSession, prepareScheduleSession, updateSession } from '~/server/utils/availability'
+import { createSession, prepareScheduleSession, sessionBlocked, updateSession } from '~/server/utils/availability'
 import { readEditorProduct } from '~/server/utils/dashboard-editor-resources'
 import { applicationLocale } from '~/server/utils/localization'
 import { businessCalendarLink } from '~/shared/business-calendar'
@@ -23,7 +23,7 @@ async function readSessionScope(event: H3Event, query: Record<string, unknown>, 
   const session = sessionId ? prepareScheduleSession({ query: '(SELECT organization_id FROM editor_product)', params: [] }, { productId, sessionId }) : null
   const { product, places, rows, ...context } = await readEditorProduct(event, slug, productId, session?.queries ?? [])
   if ((product.kind !== 'experience' && product.kind !== 'service') || !product.booking) throw new HTTPError({ statusCode: 404, message: 'This offering has no scheduled times' })
-  return { ...context, slug, product, locations: places as SessionLocation[], saved: session ? await session.read(context.env, rows) : undefined }
+  return { ...context, slug, product, locations: places as SessionLocation[], saved: session ? await session.read(context.env, rows, { operator: true }) : undefined }
 }
 
 /** The local date and time an instant reads as at a zone, the form's two fields for it. */
@@ -75,7 +75,8 @@ export async function readSessionScreen(event: H3Event): Promise<CatalogScreenDo
   const savedPlace = saved?.location_id ? locations.find(entry => entry.id === saved.location_id) : undefined
   return {
     title: t(saved ? 'edit_availability' : 'add_availability'), presentation: dashboardPresentation, rows: [], fields,
-    lead: [timezone ? t('times_are_in_value_1', { value_1: timezone }) : undefined, saved ? savedPlace?.title ?? t('online') : undefined].filter(Boolean).join(' · '),
+    lead: [timezone ? t('times_are_in_value_1', { value_1: timezone }) : undefined, saved ? savedPlace?.title ?? t('online') : undefined,
+      saved && sessionBlocked(saved) ? t('blocked') : undefined].filter(Boolean).join(' · '),
     save_label: t('save'), cancel_label: t('cancel'), desktop_cancel: true, back_to: back,
     commit: { kind: 'submit_request', path: `${SESSION_PATH}?${new URLSearchParams({ org: slug })}`, method: 'POST', return_key: 'to', idempotency_key: 'idempotency_key',
       base: { product_id: product.id, ...(saved ? { session_id: saved.id, updated_at: saved.updated_at } : {}),

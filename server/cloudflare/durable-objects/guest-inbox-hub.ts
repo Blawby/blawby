@@ -5,7 +5,7 @@ import { queryAll, queryFirst } from '~/server/db'
 import type { ResolvedMembership } from '~/server/utils/member-access'
 import type { ConversationEntriesPage } from '~/shared/messages-contract'
 import type { CloudflareEnv } from '~/server/utils/auth'
-import { BUSINESS_WAKE_KINDS, guestInboxTarget, SCHEDULED_AUTHOR_HEADER, type BusinessWakeKind } from '~/server/cloudflare/guest-inbox-events'
+import { BUSINESS_WAKE_KINDS, BusinessWakeFailure, guestInboxTarget, SCHEDULED_AUTHOR_HEADER, type BusinessWakeKind } from '~/server/cloudflare/guest-inbox-events'
 import { isRecord } from '~/server/utils/type-guards'
 
 // Every isolate evaluates this module at startup because the Worker exports its class (exports.cloudflare.ts). The hub's domain modules load when it
@@ -218,6 +218,10 @@ export class GuestInboxHubObject extends DurableObject<GuestInboxHubEnv> {
       await publishEvent(this.env, { type: 'calendar.changed', organization_id: organizationId, booking_id: null })
       return null
     }
+    if (kind === 'busy_calendars') {
+      const { syncBusyCalendars } = await import('~/server/domain/member-scheduling')
+      return syncBusyCalendars(this.env, organizationId, now)
+    }
     if (kind === 'channex_ari') {
       const { deliverPendingChannelNights } = await import('~/server/domain/stays')
       return deliverPendingChannelNights(this.env, organizationId, now)
@@ -247,16 +251,20 @@ export class GuestInboxHubObject extends DurableObject<GuestInboxHubEnv> {
           next = await this.runWake(organizationId, wake.kind, now)
         } catch (cause) {
           failures.push(new Error(`Business wake ${wake.kind} failed for ${organizationId}`, { cause }))
-          failedRevisions.set(wake.kind, wake.revision)
-          await this.ctx.storage.transaction(async (storage) => {
-            const pending = await storage.get<BusinessWakes>(BUSINESS_WAKES) ?? wakes
-            const current = pending[wake.kind]
-            if (!current || wake.at < current.at) {
-              pending[wake.kind] = { at: wake.at, revision: wake.revision }
-              await storage.put(BUSINESS_WAKES, pending)
-            }
-          })
-          continue
+          // The rest of a partly failed wake keeps its own deadline, so a part that keeps failing does not unschedule the others.
+          if (cause instanceof BusinessWakeFailure) next = cause.next
+          else {
+            failedRevisions.set(wake.kind, wake.revision)
+            await this.ctx.storage.transaction(async (storage) => {
+              const pending = await storage.get<BusinessWakes>(BUSINESS_WAKES) ?? wakes
+              const current = pending[wake.kind]
+              if (!current || wake.at < current.at) {
+                pending[wake.kind] = { at: wake.at, revision: wake.revision }
+                await storage.put(BUSINESS_WAKES, pending)
+              }
+            })
+            continue
+          }
         }
         await this.ctx.storage.transaction(async (storage) => {
           const pending = await storage.get<BusinessWakes>(BUSINESS_WAKES) ?? wakes

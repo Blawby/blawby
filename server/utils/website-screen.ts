@@ -1,6 +1,6 @@
 import { HTTPError, type H3Event } from 'nitro'
 import { cloudflareEnv } from '~/server/utils/api-response'
-import { readDashboardMemberResources } from '~/server/utils/dashboard-context'
+import { readMemberPane, type MemberPane } from '~/server/utils/dashboard-context'
 import { prepareOrganizationLanguageSettings } from '~/server/utils/organization-languages'
 import { prepareOrganizationPlan } from '~/server/utils/billing-access'
 import { organizationDomainsDashboardPayload, prepareOrganizationDomains } from '~/server/utils/domain-read-model'
@@ -23,277 +23,282 @@ import { websiteScreenEndpoint, type CatalogField, type CatalogRow, type Catalog
 
 
 /** The website settings screens: lists of leaves and each leaf's form, composed from the one settings resource and saved through the one settings operation. */
-export async function readWebsiteScreen(event: H3Event, slug: string, screen: string): Promise<CatalogScreenDocument> {
+export function readWebsiteScreen(event: H3Event, slug: string, screen: string): Promise<CatalogScreenDocument> {
+  return readMemberPane(event, websiteScreenPane(event, slug, screen))
+}
+
+/** A website settings screen as a pane: the dashboard page's batch carries its statements. */
+export function websiteScreenPane(event: H3Event, slug: string, screen: string): MemberPane<CatalogScreenDocument> {
   const env = cloudflareEnv(event)
   const plan = screen === 'index' ? prepareWebsiteSettings({ sql: BATCH_VIEWER.organization }, env) : prepareSettingsPayload({ sql: BATCH_VIEWER.organization }, env)
   const pagePlan = screen === 'brand/navigation' ? prepareTenantPages({ sql: BATCH_VIEWER.organization }) : undefined
   const languagePlan = screen === 'preferences/localization' ? prepareOrganizationLanguageSettings({ sql: BATCH_VIEWER.organization }, true) : undefined
   const domainsPlan = screen === 'preferences/domains' ? { domains: prepareOrganizationDomains({ sql: BATCH_VIEWER.organization }), plan: prepareOrganizationPlan({ sql: BATCH_VIEWER.organization }) } : undefined
   const extra = [...pagePlan?.queries ?? [], ...languagePlan?.queries ?? [], ...domainsPlan ? [...domainsPlan.domains.queries, domainsPlan.plan.query] : []]
-  const { db, organization, rows } = await readDashboardMemberResources(event, { slug }, [...plan.queries, ...extra])
-  await assertOrganizationWideAccess(db, memberAccessPrincipal(organization, { env, event }))
-  const resource = await plan.read(rows.slice(0, plan.queries.length), slug)
-  const settings = 'settings' in resource ? resource.settings : resource
-  const sitePages = pagePlan?.read(rows.slice(plan.queries.length), settings.id).pages ?? []
-  const languages = languagePlan?.read(rows.slice(plan.queries.length), settings.id, slug)
-  const extraRows = rows.slice(plan.queries.length)
-  const locale = applicationLocale(event)
-  const t = (key: string) => platformText(locale, `cms.${key}`)
-  const website = `/dashboard/${encodeURIComponent(slug)}/website`
-  const settingsPath = `/api/dashboard/settings?org=${encodeURIComponent(slug)}`
-  const settingsCommit = { kind: 'save_organization_settings', path: settingsPath, method: 'PATCH' } as const
-    const form = (title: string, to: string, fields: CatalogField[], extra: Partial<CatalogScreenDocument> = {}): CatalogScreenDocument => ({
-    title, presentation: dashboardPresentation, rows: [], fields, save_label: t('save'), cancel_label: t('cancel'), desktop_cancel: true,
-    commit: { ...settingsCommit, return_to: to }, ...extra,
-  })
-  const field = (key: string, label: string, value: string | null | undefined, kind: CatalogField['kind'], extra: Partial<CatalogField> = {}): CatalogField =>
-    ({ key, label, value: value ?? '', kind, ...extra })
-  const text = (key: string, label: string, value: string | null | undefined, extra: Partial<CatalogField> = {}) => field(key, label, value, 'text', { trim: true, ...extra })
-  const announcement = settings.announcement ?? { headline: '', description: null, cta_label: null, cta_url: null, dismissible: true, enabled: false, format: 'modal' as const }
-  const announcementBase = { announcement: { headline: announcement.headline, description: announcement.description, cta_label: announcement.cta_label, cta_url: announcement.cta_url,
-    dismissible: announcement.dismissible, enabled: announcement.enabled, format: announcement.format === 'banner' ? 'banner' : 'modal' } }
-  const brand = `${website}/brand`
-  const image = (title: string, back: string, slot: 'favicon' | 'social_share' | 'announcement', upload: string): CatalogScreenDocument => {
-    const item = settings.media.find(entry => entry.slot === slot)
-    const photo = { path: `/api/editor/organizations/${encodeURIComponent(settings.id)}/media/upload`, field: 'image' as const, accept: 'image' as const, max_bytes: 20 * 1024 * 1024,
-      choose_label: upload, replace_label: upload, remove_label: t('remove_photo') }
-    return { title, presentation: dashboardPresentation, rows: [], back_to: back, save_label: t('save'),
-      fields: [{ key: 'media.0.asset_id', label: title, kind: 'upload', value: item?.asset_id ?? '', display_url: item?.kind === 'image' ? item.public_url : null, optional: true, empty_as_null: true, upload: photo }],
-      commit: { kind: 'submit_request', path: settingsPath, method: 'PATCH', base: { media: [{ slot }] }, return_to: back } }
-  }
-  const preferences = `${website}/preferences`
-  const announcementPath = `${brand}/announcement`
+  return { slug, statements: [...plan.queries, ...extra], read: async ({ db, organization, rows }) => {
+    await assertOrganizationWideAccess(db, memberAccessPrincipal(organization, { env, event }))
+    const resource = await plan.read(rows.slice(0, plan.queries.length), slug)
+    const settings = 'settings' in resource ? resource.settings : resource
+    const sitePages = pagePlan?.read(rows.slice(plan.queries.length), settings.id).pages ?? []
+    const languages = languagePlan?.read(rows.slice(plan.queries.length), settings.id, slug)
+    const extraRows = rows.slice(plan.queries.length)
+    const locale = applicationLocale(event)
+    const t = (key: string) => platformText(locale, `cms.${key}`)
+    const website = `/dashboard/${encodeURIComponent(slug)}/website`
+    const settingsPath = `/api/dashboard/settings?org=${encodeURIComponent(slug)}`
+    const settingsCommit = { kind: 'save_organization_settings', path: settingsPath, method: 'PATCH' } as const
+      const form = (title: string, to: string, fields: CatalogField[], extra: Partial<CatalogScreenDocument> = {}): CatalogScreenDocument => ({
+      title, presentation: dashboardPresentation, rows: [], fields, save_label: t('save'), cancel_label: t('cancel'), desktop_cancel: true,
+      commit: { ...settingsCommit, return_to: to }, ...extra,
+    })
+    const field = (key: string, label: string, value: string | null | undefined, kind: CatalogField['kind'], extra: Partial<CatalogField> = {}): CatalogField =>
+      ({ key, label, value: value ?? '', kind, ...extra })
+    const text = (key: string, label: string, value: string | null | undefined, extra: Partial<CatalogField> = {}) => field(key, label, value, 'text', { trim: true, ...extra })
+    const announcement = settings.announcement ?? { headline: '', description: null, cta_label: null, cta_url: null, dismissible: true, enabled: false, format: 'modal' as const }
+    const announcementBase = { announcement: { headline: announcement.headline, description: announcement.description, cta_label: announcement.cta_label, cta_url: announcement.cta_url,
+      dismissible: announcement.dismissible, enabled: announcement.enabled, format: announcement.format === 'banner' ? 'banner' : 'modal' } }
+    const brand = `${website}/brand`
+    const image = (title: string, back: string, slot: 'favicon' | 'social_share' | 'announcement', upload: string): CatalogScreenDocument => {
+      const item = settings.media.find(entry => entry.slot === slot)
+      const photo = { path: `/api/editor/organizations/${encodeURIComponent(settings.id)}/media/upload`, field: 'image' as const, accept: 'image' as const, max_bytes: 20 * 1024 * 1024,
+        choose_label: upload, replace_label: upload, remove_label: t('remove_photo') }
+      return { title, presentation: dashboardPresentation, rows: [], back_to: back, save_label: t('save'),
+        fields: [{ key: 'media.0.asset_id', label: title, kind: 'upload', value: item?.asset_id ?? '', display_url: item?.kind === 'image' ? item.public_url : null, optional: true, empty_as_null: true, upload: photo }],
+        commit: { kind: 'submit_request', path: settingsPath, method: 'PATCH', base: { media: [{ slot }] }, return_to: back } }
+    }
+    const preferences = `${website}/preferences`
+    const announcementPath = `${brand}/announcement`
 
-  const link = (id: string, label: string, to: string, summary?: string | null, icon?: string, group?: string): CatalogRow =>
-    ({ id, label, summary: summary || undefined, icon, group, to, document: { kind: 'catalog_screen', endpoint: websiteScreenEndpoint(slug, to.slice(website.length + 1).split('?')[0]!) } })
-  const brandHeader = (to: string): CatalogRow => {
-    const logo = settings.media.find(item => item.slot === 'logo')
-    const rating = settings.average_rating && settings.average_rating > 0 ? Number(settings.average_rating).toFixed(2).replace(/\.?0+$/, '') : '—'
-    const years = Math.max(1, new Date().getFullYear() - new Date(settings.created_at ?? Date.now()).getFullYear())
-    return { id: 'logo', label: settings.name ?? '', summary: websiteSettingsDisplay(settings, locale).vertical_label, image: logo?.public_url ?? undefined, avatar: true, to,
-      lines: [`${settings.reviews_count ?? 0} ${t('reviews')}`, `${rating} ${t('rating')}`, `${years} ${t('years_active')}`] }
-  }
-  if (screen === 'index') {
-    const display = websiteSettingsDisplay(settings, locale)
-    const published = settings.status === 'active'
-    const site = resource as unknown as { pages: Array<{ image_url?: string | null }>; articles: Array<{ cover?: { thumbnail_url: string | null; public_url: string | null } | null }>
-      content_editors: Array<{ id: string; label: string; summary: string; to: string }> }
-    const content = (id: string) => site.content_editors.find(editor => editor.id === id)
-    const photos = [...new Set(site.pages.map(page => page.image_url).filter((url): url is string => Boolean(url)))].slice(0, 3)
-    const card = (id: string, editor: { label: string; summary: string; to: string } | undefined, extra: Partial<NonNullable<CatalogScreenDocument['cards']>[number]> = {}) => editor ? [{ id, label: editor.label, summary: editor.summary, to: editor.to, ...extra }] : []
-    const toggleTo = published ? 'inactive' : 'active'
-    return { title: t('website'), presentation: dashboardPresentation, fields: [], card_image_size: 72, auto_open: content('pages')?.to,
-      header_action: { id: 'preferences', label: t('website_preferences'), icon: 'i-lucide-settings', to: preferences },
-      groups: [{ id: 'status', label: '' }, { id: 'content', label: '' }, { id: 'brand', label: t('about_the_business') }],
-      cards: [
-        ...card('website-pages-featured-card', content('pages'), { photos }),
-        ...card('website-blog-featured-card', content('blog'), { photos: site.articles.map(article => article.cover?.thumbnail_url || article.cover?.public_url).filter((url): url is string => Boolean(url)).slice(0, 3) }),
-        ...card('website-posts-featured-card', content('posts')),
-        { id: 'website-booking-card', label: display.booking_title, summary: display.booking_summary, to: `${website}/booking` },
-      ],
-      rows: [
-        { id: 'website-status-banner', label: display.status_label, group: 'status',
-          summary: t(published ? 'anyone_can_visit_the_website_and_search_engines_can_list_it' : settings.status === 'suspended' ? 'blawby_has_suspended_this_website_contact_support_to_restore_it' : 'your_website_is_in_draft_mode_and_not_visible_to_the_public'),
-          ...settings.status === 'suspended' ? {} : { action: { kind: 'request' as const, label: t(published ? 'switch_to_draft' : 'make_public'), requests: [{ path: settingsPath, method: 'PATCH' as const, body: { status: toggleTo } }],
-            confirm: { title: t(published ? 'take_your_website_offline' : 'ready_to_publish_your_website'), detail: t(published ? 'only_members_with_dashboard_access_or_a_preview_link_will_be_able' : 'anyone_can_visit_your_website_once_it_s_public'), confirm_label: t(published ? 'switch_to_draft' : 'make_public'), cancel_label: t('cancel') } } } },
-        ...site.content_editors.filter(editor => !['pages', 'blog', 'posts'].includes(editor.id)).map(editor => ({ id: editor.id, label: editor.label, summary: editor.summary, to: editor.to, group: 'content',
-          ...editor.id === 'newsletter' ? { icon: 'i-lucide-mail-plus' } : {} })),
-        { ...brandHeader(brand), id: 'website-brand-featured-card', group: 'brand' },
-      ] }
-  }
-  if (screen === 'booking') {
-    const display = websiteSettingsDisplay(settings, locale)
-    const questions = settings.inquiry_questions
-    const stay = settings.vertical === 'lodging' && settings.lodging_booking_choices?.length
-    const consultation = settings.consultation_mode && settings.consultation_choices?.length
-    const rows: CatalogRow[] = [
-      ...settings.vertical === 'lodging' ? [{ id: 'payout', label: t('how_you_get_paid'), summary: t('manage_your_stripe_account_and_payouts'), to: `/dashboard/${encodeURIComponent(slug)}/payments/payout-method` }] : [],
-      { id: 'booking-intake-questions-link', label: t('intake_questions'), summary: questions.length ? formQuestionsSummary(questions, locale) : t('no_custom_questions_contact_fields_only'), to: `${website}/inquiry-form` },
-    ]
-    const choices = stay ? settings.lodging_booking_choices!.map(choice => lodgingBookingChoices(locale).find(option => option.value === choice.value)!)
-      : consultation ? settings.consultation_choices!.map(choice => consultationChoiceDefinitions(locale)[choice.value]) : []
-    const base = { title: display.booking_title, presentation: dashboardPresentation, rows, back_to: website }
-    if (!choices.length) return { ...base, fields: [] }
-    const options = choices.map(choice => ({ value: choice.value, label: choice.label, description: choice.description }))
-    return stay
-      ? form(display.booking_title, website, [field('lodging_booking.confirmation_mode', display.booking_title, settings.lodging_booking?.confirmation_mode, 'radio', { choices: options })], { ...base, rows, commit: { ...settingsCommit, return_to: website } })
-      : form(display.booking_title, website, [field('mode', display.booking_title, settings.consultation_mode, 'radio', { choices: options })],
-        { ...base, rows, commit: { kind: 'submit_request', path: `/api/editor/organizations/${encodeURIComponent(settings.id)}/consultation`, method: 'PUT' } })
-  }
-  if (screen === 'brand') {
-    const display = websiteSettingsDisplay(settings, locale)
-    const navigation = settings.navigation
-    const navigationSummary = navigation ? [navigation.header ? `${navigation.header.length} ${t('header_links').toLowerCase()}` : null,
-      navigation.footer_columns ? `${navigation.footer_columns.length} ${t('footer_columns').toLowerCase()}` : null, navigation.header_action ? t('header_button').toLowerCase() : null].filter(Boolean).join(' · ') || t('automatic') : t('automatic')
-    return { title: t('brand'), presentation: dashboardPresentation, fields: [], back_to: website,
-      // Translating the brand is a row of this list; the sheet it opens names the words that can be translated.
-      localization: { organization_id: settings.id, resource_type: 'organization', resource_id: settings.id, resource_label: settings.name ?? t('brand'), settings_path: `${preferences}/localization`, row_trigger: true,
-        fields: [{ key: 'name', label: t('brand_name'), source: settings.name }, { key: 'brand_description', label: t('description'), source: settings.brand_description, multiline: true, rows: 6 },
-          ...siteNavigationLabels(settings.navigation ?? null).map(label => ({ key: `navigation.${siteNavigationLabelKey(label)}`, label: platformText(locale, 'cms.navigation_value_1', { value_1: label }), source: label }))] },
-      rows: [brandHeader(`${brand}/logo`),
-      link('name', t('brand_name'), `${brand}/name`, settings.name, 'i-lucide-building-2'),
-      link('description', t('description'), `${brand}/description`, settings.brand_description || t('not_set'), 'i-lucide-file-text'),
-      link('contact', t('contact_details'), `${brand}/contact`, settings.contact_email || t('not_set'), 'i-lucide-mail'),
-      link('announcement', t('announcement'), announcementPath, announcement.enabled ? announcement.headline || t('not_set') : t('off_ca7981'), 'i-lucide-megaphone'),
-      ...(settings.palette ? [link('color', t('colors'), `${brand}/color`, settings.palette_source === 'custom' ? t('your_colors') : t('default_colors'), 'i-lucide-palette')] : []),
-      link('font', t('website_font'), `${brand}/font`, display.font_label, 'i-lucide-type'),
-      link('navigation', t('navigation'), `${brand}/navigation`, navigationSummary, 'i-lucide-menu'),
-      link('favicon', t('favicon'), `${brand}/favicon`, settings.media.some(item => item.slot === 'favicon') ? t('icon_selected') : t('not_set'), 'i-lucide-globe'),
-      link('sharing-image', t('social_sharing_image'), `${brand}/sharing-image`, settings.media.some(item => item.slot === 'social_share') ? t('image_selected') : t('not_set'), 'i-lucide-share-2'),
-      { id: 'translations', label: t('translations'), summary: t('translate_the_brand_name_description_and_navigation'), icon: 'i-lucide-languages', to: `${brand}?editMode=translations` }] }
-  }
-  if (screen === 'preferences') {
-    const display = websiteSettingsDisplay(settings, locale)
-    return { title: t('preferences'), presentation: dashboardPresentation, fields: [], back_to: website,
-      rows: websitePreferencesRows(slug, { ...settings, display }, locale).filter(row => row.to).map(({ native: _native, ...row }) => row) }
-  }
-  if (screen === 'brand/announcement') {
-    const button = [announcement.cta_label, announcement.cta_url].filter(Boolean).join(' · ')
-    const visibility = announcement.enabled ? t(announcement.format === 'banner' ? 'top_banner' : 'popup_modal') : t('off_ca7981')
-    const row = (id: string, label: string, summary: string | undefined): CatalogRow => ({ id, label, summary: summary || undefined, to: `${announcementPath}/${id}`, document: { kind: 'catalog_screen', endpoint: websiteScreenEndpoint(slug, `brand/announcement/${id}`) } })
-    return { title: t('announcement'), presentation: dashboardPresentation, fields: [], groups: [{ id: 'visibility', label: '' }, { id: 'content', label: '' }],
-      rows: [{ ...row('visibility', t('show_announcement'), visibility), group: 'visibility' },
-        { ...row('headline', t('headline'), announcement.headline), group: 'content' }, { ...row('description', t('description_optional'), announcement.description ?? undefined), group: 'content' },
-        { ...row('button', t('button_optional'), button), group: 'content' }, { id: 'image', label: t('image_optional'), to: `${announcementPath}/image`, group: 'content' }],
-      back_to: brand }
-  }
-  switch (screen) {
-    case 'brand/name': return form(t('brand_name'), brand, [text('name', t('brand_name'), settings.name, { max_length: 50 })], { commit: { ...settingsCommit, return_to: brand, social_cards: { path: `/api/editor/organizations/${encodeURIComponent(settings.id)}/social-cards/regenerate`, label_failed: t('the_name_was_saved_social_cards_still_need_updating'), retry_label: t('retry_social_cards'), updating_label: t('social_cards_are_updating'), done_label: t('social_cards_are_up_to_date') } } })
-    case 'brand/description': return form(t('description'), brand, [field('brand_description', t('description'), settings.brand_description, 'textarea', { max_length: 500, optional: true })])
-    case 'brand/contact': return form(t('contact_details'), brand, [text('contact_email', t('contact_email'), settings.contact_email, { optional: true })])
-    case 'brand/color': {
-      if (!settings.palette) return form(t('colors'), brand, [], { lead: t('blawby_s_own_site_keeps_its_colors'), save_label: undefined, cancel_label: undefined })
-      return form(t('colors'), brand, [field('palette', t('colors'), JSON.stringify(settings.palette), 'palette', { palette: {
-        roles: SITE_PALETTE_ROLES.map(entry => ({ ...entry })), modes: [...SITE_PALETTE_MODES],
-        starters: STARTER_PALETTES.map(starter => ({ id: starter.id, label: starter.label, palette: { light: { ...starter.palette.light }, dark: { ...starter.palette.dark } } })),
-        labels: { starters: t('start_from_a_palette'), starters_hint: t('each_sets_light_and_dark_colors_together_you_can_adjust_any_of'), colors: t('your_colors'), role: t('role'),
-          use_starter: platformText(locale, 'cms.use_the_value_1_palette', { value_1: '{role}' }), color: platformText(locale, 'cms.value_1_value_2_hex_color', { value_1: '{role}', value_2: '{mode}' }),
-          below: platformText(locale, 'cms.below_value_1_1', { value_1: '{minimum}' }), note: t('borders_tints_and_hover_states_are_made_from_these_ratios_are_wcag') },
-        ...(settings.palette_source === 'custom' ? { reset: { label: t('use_the_default_colors'), path: settingsPath } } : {}),
-      } })])
+    const link = (id: string, label: string, to: string, summary?: string | null, icon?: string, group?: string): CatalogRow =>
+      ({ id, label, summary: summary || undefined, icon, group, to, document: { kind: 'catalog_screen', endpoint: websiteScreenEndpoint(slug, to.slice(website.length + 1).split('?')[0]!) } })
+    const brandHeader = (to: string): CatalogRow => {
+      const logo = settings.media.find(item => item.slot === 'logo')
+      const rating = settings.average_rating && settings.average_rating > 0 ? Number(settings.average_rating).toFixed(2).replace(/\.?0+$/, '') : '—'
+      const years = Math.max(1, new Date().getFullYear() - new Date(settings.created_at ?? Date.now()).getFullYear())
+      return { id: 'logo', label: settings.name ?? '', summary: websiteSettingsDisplay(settings, locale).vertical_label, image: logo?.public_url ?? undefined, avatar: true, to,
+        lines: [`${settings.reviews_count ?? 0} ${t('reviews')}`, `${rating} ${t('rating')}`, `${years} ${t('years_active')}`] }
     }
-    case 'brand/navigation': {
-      const labels = Object.fromEntries(['header_links', 'add_link', 'add_dropdown', 'use_automatic_links', 'dropdown_name', 'link_text', 'add_a_link_to_this_dropdown', 'header_button', 'button_text', 'contact_us', 'use_automatic_button',
-        'footer_columns', 'column_title', 'add_a_link_to_this_column', 'add_column', 'use_automatic_columns', 'a_page', 'a_path_on_this_site', 'another_website', 'link_to', 'choose_a_page', 'page', 'path', 'move_up', 'move_down', 'remove', 'automatic', 'edit']
-        .map(key => [key, t(key)]).concat([['path_placeholder', t('blog_8caafe')], ['url_placeholder', t('https_66dfee')], ['url', t('another_website')]]))
-      return form(t('navigation'), brand, [field('navigation', t('navigation'), settings.navigation ? JSON.stringify(settings.navigation) : '', 'navigation', { optional: true, empty_as_null: true,
-        navigation: { pages: sitePages.map(page => ({ id: page.page_id, title: page.title, path: page.path })), limits: { header: 8, children: 12, columns: 4, links: 12 }, labels } })],
-      { lead: t('the_links_in_your_website_s_header_and_footer_anything_left_automatic'), commit: { ...settingsCommit, base: { expected_navigation_revision: settings.navigation_revision }, return_to: brand } })
-    }
-    case 'brand/favicon': return image(t('favicon'), brand, 'favicon', t('select_favicon'))
-    case 'brand/sharing-image': return image(t('social_sharing_image'), brand, 'social_share', t('select_social_sharing_image'))
-    case 'brand/announcement/image': return image(t('image_optional'), announcementPath, 'announcement', t('select_announcement_image'))
-    case 'brand/logo': {
-      const labels = Object.fromEntries(['shape', 'focus', 'preview', 'whole_logo', 'square', 'circle', 'phone', 'desktop', 'save', 'cancel', 'remove_photo'].map(key => [key, t(key)])
-        .concat([['shape_of', platformText(locale, 'cms.value_1_shape', { value_1: '{title}' })], ['set_focus', platformText(locale, 'cms.set_the_value_1_focus', { value_1: '{title}' })]]))
-      const logo = (slot: 'logo' | 'logo_dark', title: string, hint: string, picker: string) => {
-        const item = settings.media.find(entry => entry.slot === slot)
-        return { slot, title, hint, picker_title: picker, asset_id: item?.asset_id ?? null, preview_url: item?.kind === 'image' ? item.public_url : null, presentation: item?.presentation ?? ORIGINAL_LOGO_PRESENTATION }
-      }
-      return { title: t('logo'), presentation: dashboardPresentation, rows: [], fields: [], back_to: brand, logo_edit: { organization_id: settings.id, path: settingsPath, labels, upload: { path: `/api/editor/organizations/${settings.id}/media/upload`, field: 'image', max_bytes: 20 * 1024 * 1024 },
-        logos: [logo('logo', t('logo'), t('shown_in_the_header_and_footer'), t('logo')), logo('logo_dark', t('logo_for_dark_backgrounds'), t('optional_shown_instead_in_dark_mode_for_a_logo_that_is_dark'), t('logo_for_dark_backgrounds'))] } }
-    }
-    case 'preferences/reviews': return { title: t('review_settings'), presentation: dashboardPresentation, fields: [], back_to: preferences, rows: [
-      { id: 'mode', label: t('guest_reviews'), summary: t('guest_reviews_submitted_for_publication_require_approval_reviews_imported_from_google_maps') },
-      { id: 'reviews', label: t('manage_reviews'), to: `${website}/reviews` }] }
-    case 'preferences/redirects': {
-      const redirects = await listRedirects(db, settings.id)
-      const type = (behavior: string, status: number) => t(behavior === 'gone' ? '410_gone' : `${status}_${status === 301 || status === 308 ? 'permanent' : 'temporary'}`)
-      const base = `/api/editor/organizations/${encodeURIComponent(settings.id)}/redirects`
-      const redirecting = ['301', '302', '307', '308']
-      return { ...form(t('redirects'), preferences, [
-        text('redirects.0.from_path', t('from'), '', { placeholder: t('old_page') }),
-        field('redirects.0.type', t('type'), '301', 'select', { choices: [...redirecting.map(code => ({ value: code, label: type('redirect', Number(code)), body: { status_code: Number(code) } })), { value: 'gone', label: t('410_gone'), body: { behavior: 'gone' } }] }),
-        text('redirects.0.to_path', t('to'), '', { placeholder: t('new_page'), visible_when: [{ field: 'redirects.0.type', values: redirecting }] }),
-      ], { save_label: t('add_redirect'), cancel_label: undefined, desktop_cancel: undefined, commit: { kind: 'submit_request', path: base, method: 'POST' }, empty_title: t('no_redirects'), empty_illustration: '/images/empty-states/domains.webp' }),
-      rows: redirects.map(row => ({ id: row.id, label: row.from_path, summary: row.to_path ?? undefined, badge: { label: type(row.behavior, row.status_code), tone: 'neutral' as const },
-        value_detail: new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(row.created_at)),
-        action: { kind: 'request' as const, label: t('delete_redirect'), requests: [{ path: `${base}/${encodeURIComponent(row.id)}`, method: 'DELETE' as const }],
-          confirm: { title: platformText(locale, 'cms.delete_the_redirect_from_value_1', { value_1: row.from_path }), detail: t('visitors_to_the_old_path_will_no_longer_be_sent_on'), confirm_label: t('delete_redirect'), cancel_label: t('keep_redirect') } } })) }
-    }
-    case 'preferences/domains': {
-      const payload = await organizationDomainsDashboardPayload(domainsPlan!.domains.read(extraRows), organization, env, domainsPlan!.plan.read(extraRows.at(-1)!, organization.id))
-      const base = `/api/organizations/${encodeURIComponent(settings.id)}/domains`
-      const tone = (status: string) => status === 'active' ? 'success' as const : status === 'failed' ? 'error' as const : 'warning' as const
-      const groups = [{ id: 'address', label: '' }, { id: 'custom', label: t('custom_domain') }, ...payload.domain_groups.map(group => ({ id: `domain-${group.id}`, label: group.domain }))]
-      const rows = [
-        ...payload.included_address ? [{ id: 'included-address', label: payload.included_address.host, badge: { label: payload.included_address.status, tone: payload.included_address.url ? 'success' as const : 'neutral' as const },
-          external_url: payload.included_address.url, group: 'address' }] : [],
-        ...payload.action?.to ? [{ id: 'domain-plans', label: payload.action.label, to: payload.action.to, group: 'custom' }] : [],
-        ...payload.domain_groups.flatMap(group => {
-          const id = `domain-${group.id}`
-          const customs = group.domains.filter(domain => domain.type === 'custom')
-          return [
-            { id: `${id}-site`, label: group.domain, summary: group.www_domain_id ? platformText(locale, 'cms.www_value_1_redirects_to_value_2', { value_1: group.root_domain, value_2: group.domain }) : undefined,
-              badge: { label: group.status_label, tone: tone(group.status) }, external_url: `https://${group.domain}`, group: id },
-            ...group.warning || group.error ? [{ id: `${id}-issue`, label: t(group.error ? 'action_required' : 'needs_attention'), summary: group.error ?? group.warning ?? undefined, status: group.error ? 'error' as const : 'neutral' as const, group: id }] : [],
-            ...group.status === 'active' ? [] : group.records.map((record, index) => ({ id: `${id}-record-${index}`, label: `${record.type} ${record.name}`, summary: record.value, copy_value: record.value, group: id })),
-            { id: `${id}-checked`, label: group.last_synced_at ? platformText(locale, 'cms.last_checked_value_1', { value_1: new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' }).format(new Date(group.last_synced_at)) + ' UTC' }) : t('not_checked_yet'), group: id },
-            ...group.primary_domain_id && group.status !== 'active' ? [{ id: `${id}-check`, label: t('check_dns'), icon: 'i-lucide-refresh-cw', group: id,
-              action: { kind: 'request' as const, label: t('check_dns'), requests: [{ path: `${base}/${encodeURIComponent(group.primary_domain_id)}/sync`, method: 'POST' as const }] } }] : [],
-            ...group.primary_domain_id && group.status === 'active' && group.role !== 'canonical' ? [{ id: `${id}-primary`, label: t('make_primary'), icon: 'i-lucide-star', group: id,
-              action: { kind: 'request' as const, label: t('make_primary'), requests: [{ path: `${base}/${encodeURIComponent(group.primary_domain_id)}`, method: 'PATCH' as const, body: { role: 'canonical' } }] } }] : [],
-            ...customs.length ? [{ id: `${id}-remove`, label: platformText(locale, 'cms.remove_value_1', { value_1: group.domain }), icon: 'i-lucide-trash-2', group: id,
-              action: { kind: 'request' as const, label: t('remove_domain'), requests: customs.map(domain => ({ path: `${base}/${encodeURIComponent(domain.id)}`, method: 'DELETE' as const })),
-                confirm: { title: platformText(locale, 'cms.remove_value_1', { value_1: group.domain }), detail: t('the_domain_stops_serving_this_site'), confirm_label: t('remove_domain'), cancel_label: t('keep_domain') } } }] : [],
-          ]
-        }),
-      ]
-      const connect = payload.action && !payload.action.to
-      return { ...form(t('domains'), preferences, connect ? [
-        field('domain', t('domain_name'), '', 'text', { trim: true, placeholder: t('example_com'), hint: t('enter_the_domain_you_purchased_from_your_registrar_e_g_godaddy_namecheap') }),
-        field('acknowledge_live_cutover', t('i_understand_changing_dns_can_interrupt_the_current_site_until_validation_finishes'), 'false', 'toggle'),
-      ] : [], { save_label: connect ? t('connect_domain') : undefined, cancel_label: undefined, desktop_cancel: undefined,
-        commit: { kind: 'submit_request', path: base, method: 'POST', base: { include_www: true } }, groups, rows, ...payload.domain_groups.length ? {} : { empty_title: payload.empty_title, empty_illustration: '/images/empty-states/domains.webp' } }) }
-    }
-    case 'preferences/localization': {
-      const state = languages!
-      const base = `/api/editor/organizations/${encodeURIComponent(settings.id)}/locales`
-      const source = state.languages.find(language => language.is_source)
-      const labelOf = new Map(state.languages.map(language => [language.locale, language.label]))
-      const tasks = (state.progress ?? []).flatMap(progress => progress.opportunities.filter(item => item.total - item.completed > 0).map(item => ({ id: `${progress.locale}-${item.id}`, label: item.label, language: labelOf.get(progress.locale) ?? progress.locale, left: item.total - item.completed, to: item.path })))
-      const groups = [...tasks.length ? [{ id: 'tasks', label: platformText(locale, 'cms.you_have_value_1_translation_value_2', { value_1: tasks.length, value_2: t(tasks.length === 1 ? 'task' : 'tasks') }) }] : [], { id: 'languages', label: t('languages') }, { id: 'add', label: t('add_a_language') }]
-      const available = state.available_catalogs.filter(catalog => !labelOf.has(catalog.locale))
-      return { title: t('languages'), presentation: dashboardPresentation, fields: [], back_to: preferences, groups,
+    if (screen === 'index') {
+      const display = websiteSettingsDisplay(settings, locale)
+      const published = settings.status === 'active'
+      const site = resource as unknown as { pages: Array<{ image_url?: string | null }>; articles: Array<{ cover?: { thumbnail_url: string | null; public_url: string | null } | null }>
+        content_editors: Array<{ id: string; label: string; summary: string; to: string }> }
+      const content = (id: string) => site.content_editors.find(editor => editor.id === id)
+      const photos = [...new Set(site.pages.map(page => page.image_url).filter((url): url is string => Boolean(url)))].slice(0, 3)
+      const card = (id: string, editor: { label: string; summary: string; to: string } | undefined, extra: Partial<NonNullable<CatalogScreenDocument['cards']>[number]> = {}) => editor ? [{ id, label: editor.label, summary: editor.summary, to: editor.to, ...extra }] : []
+      const toggleTo = published ? 'inactive' : 'active'
+      return { title: t('website'), presentation: dashboardPresentation, fields: [], card_image_size: 72, auto_open: content('pages')?.to,
+        header_action: { id: 'preferences', label: t('website_preferences'), icon: 'i-lucide-settings', to: preferences },
+        groups: [{ id: 'status', label: '' }, { id: 'content', label: '' }, { id: 'brand', label: t('about_the_business') }],
+        cards: [
+          ...card('website-pages-featured-card', content('pages'), { photos }),
+          ...card('website-blog-featured-card', content('blog'), { photos: site.articles.map(article => article.cover?.thumbnail_url || article.cover?.public_url).filter((url): url is string => Boolean(url)).slice(0, 3) }),
+          ...card('website-posts-featured-card', content('posts')),
+          { id: 'website-booking-card', label: display.booking_title, summary: display.booking_summary, to: `${website}/booking` },
+        ],
         rows: [
-          ...tasks.map(task => ({ id: `task-${task.id}`, label: task.label, summary: task.language, value_detail: String(task.left), to: task.to, group: 'tasks' })),
-          ...source ? [{ id: `language-${source.locale}`, label: platformText(locale, 'cms.value_1_default', { value_1: source.label }), group: 'languages' }] : [],
-          ...state.languages.filter(language => !language.is_source).map(language => language.status === 'disabled'
-            ? { id: `language-${language.locale}`, label: language.label, badge: { label: t('draft'), tone: 'neutral' as const }, value_detail: t('publish'), group: 'languages',
-              action: { kind: 'request' as const, label: t('publish'), requests: [{ path: `${base}/${encodeURIComponent(language.locale)}/publish`, method: 'POST' as const }] } }
-            : { id: `language-${language.locale}`, label: language.label, badge: { label: t('published'), tone: 'success' as const }, value_detail: t('hide'), group: 'languages',
-              action: { kind: 'request' as const, label: t('hide_language'), requests: [{ path: `${base}/${encodeURIComponent(language.locale)}/disable`, method: 'POST' as const }],
-                confirm: { title: platformText(locale, 'cms.hide_value_1', { value_1: language.label }), detail: t('its_translations_will_remain_saved_and_visitors_will_no_longer_see_them'), confirm_label: t('hide_language'), cancel_label: t('cancel') } } }),
-          ...available.map(catalog => ({ id: `add-${catalog.locale}`, label: catalog.label, value_detail: t('add_a_language'), group: 'add',
-            action: { kind: 'request' as const, label: t('add_a_language'), requests: [{ path: `${base}/${encodeURIComponent(catalog.locale)}/add`, method: 'POST' as const }] } })),
+          { id: 'website-status-banner', label: display.status_label, group: 'status',
+            summary: t(published ? 'anyone_can_visit_the_website_and_search_engines_can_list_it' : settings.status === 'suspended' ? 'blawby_has_suspended_this_website_contact_support_to_restore_it' : 'your_website_is_in_draft_mode_and_not_visible_to_the_public'),
+            ...settings.status === 'suspended' ? {} : { action: { kind: 'request' as const, label: t(published ? 'switch_to_draft' : 'make_public'), requests: [{ path: settingsPath, method: 'PATCH' as const, body: { status: toggleTo } }],
+              confirm: { title: t(published ? 'take_your_website_offline' : 'ready_to_publish_your_website'), detail: t(published ? 'only_members_with_dashboard_access_or_a_preview_link_will_be_able' : 'anyone_can_visit_your_website_once_it_s_public'), confirm_label: t(published ? 'switch_to_draft' : 'make_public'), cancel_label: t('cancel') } } } },
+          ...site.content_editors.filter(editor => !['pages', 'blog', 'posts'].includes(editor.id)).map(editor => ({ id: editor.id, label: editor.label, summary: editor.summary, to: editor.to, group: 'content',
+            ...editor.id === 'newsletter' ? { icon: 'i-lucide-mail-plus' } : {} })),
+          { ...brandHeader(brand), id: 'website-brand-featured-card', group: 'brand' },
         ] }
     }
-    case 'brand/font': return form(t('website_font'), brand, [field('font_preset', t('website_font'), settings.font_preset, 'radio',
-      { choices: organizationFontOptions(locale).filter(option => settings.font_choices.some(choice => choice.value === option.value)).map(option => ({ value: option.value, label: option.label })) })])
-    case 'brand/announcement/visibility': return form(t('show_announcement'), announcementPath, [
-      field('announcement.enabled', t('show_announcement'), String(announcement.enabled), 'toggle', { hint: t('an_alert_shown_to_visitors_on_your_website') }),
-      field('announcement.format', t('display_format'), announcementBase.announcement.format, 'radio', { visible_when: [{ field: 'announcement.enabled', values: ['true'] }],
-        choices: [{ value: 'banner', label: t('top_banner') }, { value: 'modal', label: t('popup_modal') }] }),
-      field('announcement.dismissible', t('stay_closed_once_a_visitor_closes_it'), String(announcement.dismissible), 'toggle', { visible_when: [{ field: 'announcement.enabled', values: ['true'] }] }),
-    ], { commit: { ...settingsCommit, base: announcementBase, return_to: announcementPath } })
-    case 'brand/announcement/headline': return form(t('headline'), announcementPath, [text('announcement.headline', t('headline'), announcement.headline, { max_length: 120 })], { commit: { ...settingsCommit, base: announcementBase, return_to: announcementPath } })
-    case 'brand/announcement/description': return form(t('description_optional'), announcementPath, [field('announcement.description', t('description_optional'), announcement.description, 'textarea', { max_length: 500, optional: true, trim: true, empty_as_null: true })], { commit: { ...settingsCommit, base: announcementBase, return_to: announcementPath } })
-    case 'brand/announcement/button': return form(t('button'), announcementPath, [
-      text('announcement.cta_label', t('button_label'), announcement.cta_label, { optional: true, empty_as_null: true, placeholder: t('learn_more'), hint: t('optional') }),
-      field('announcement.cta_url', t('button_url'), announcement.cta_url, 'url', { optional: true, trim: true, empty_as_null: true, placeholder: t('https_e98a62'), hint: t('optional') }),
-    ], { commit: { ...settingsCommit, base: announcementBase, return_to: announcementPath } })
-    case 'preferences/status': {
-      const suspended = settings.status === 'suspended'
-      return form(t('status'), `${website}/preferences`, [field('status', t('website_status'), settings.status, 'radio', { disabled: suspended,
-        choices: [{ value: 'active', label: t('published') }, { value: 'inactive', label: t('draft') }] })],
-      suspended ? { lead: t('blawby_has_suspended_this_website_contact_support_to_restore_it') } : {})
+    if (screen === 'booking') {
+      const display = websiteSettingsDisplay(settings, locale)
+      const questions = settings.inquiry_questions
+      const stay = settings.vertical === 'lodging' && settings.lodging_booking_choices?.length
+      const consultation = settings.consultation_mode && settings.consultation_choices?.length
+      const rows: CatalogRow[] = [
+        ...settings.vertical === 'lodging' ? [{ id: 'payout', label: t('how_you_get_paid'), summary: t('manage_your_stripe_account_and_payouts'), to: `/dashboard/${encodeURIComponent(slug)}/payments/payout-method` }] : [],
+        { id: 'booking-intake-questions-link', label: t('intake_questions'), summary: questions.length ? formQuestionsSummary(questions, locale) : t('no_custom_questions_contact_fields_only'), to: `${website}/inquiry-form` },
+      ]
+      const choices = stay ? settings.lodging_booking_choices!.map(choice => lodgingBookingChoices(locale).find(option => option.value === choice.value)!)
+        : consultation ? settings.consultation_choices!.map(choice => consultationChoiceDefinitions(locale)[choice.value]) : []
+      const base = { title: display.booking_title, presentation: dashboardPresentation, rows, back_to: website }
+      if (!choices.length) return { ...base, fields: [] }
+      const options = choices.map(choice => ({ value: choice.value, label: choice.label, description: choice.description }))
+      return stay
+        ? form(display.booking_title, website, [field('lodging_booking.confirmation_mode', display.booking_title, settings.lodging_booking?.confirmation_mode, 'radio', { choices: options })], { ...base, rows, commit: { ...settingsCommit, return_to: website } })
+        : form(display.booking_title, website, [field('mode', display.booking_title, settings.consultation_mode, 'radio', { choices: options })],
+          { ...base, rows, commit: { kind: 'submit_request', path: `/api/editor/organizations/${encodeURIComponent(settings.id)}/consultation`, method: 'PUT' } })
     }
-    case 'preferences/currency': {
-      const names = new Intl.DisplayNames([locale], { type: 'currency' })
-      return form(t('choose_a_currency'), `${website}/preferences`, [field('default_currency', t('choose_a_currency'), settings.default_currency, 'radio',
-        { choices: SETTINGS_CURRENCIES.map(code => ({ value: code, label: `${names.of(code)} (${code})` })) })])
+    if (screen === 'brand') {
+      const display = websiteSettingsDisplay(settings, locale)
+      const navigation = settings.navigation
+      const navigationSummary = navigation ? [navigation.header ? `${navigation.header.length} ${t('header_links').toLowerCase()}` : null,
+        navigation.footer_columns ? `${navigation.footer_columns.length} ${t('footer_columns').toLowerCase()}` : null, navigation.header_action ? t('header_button').toLowerCase() : null].filter(Boolean).join(' · ') || t('automatic') : t('automatic')
+      return { title: t('brand'), presentation: dashboardPresentation, fields: [], back_to: website,
+        // Translating the brand is a row of this list; the sheet it opens names the words that can be translated.
+        localization: { organization_id: settings.id, resource_type: 'organization', resource_id: settings.id, resource_label: settings.name ?? t('brand'), settings_path: `${preferences}/localization`, row_trigger: true,
+          fields: [{ key: 'name', label: t('brand_name'), source: settings.name }, { key: 'brand_description', label: t('description'), source: settings.brand_description, multiline: true, rows: 6 },
+            ...siteNavigationLabels(settings.navigation ?? null).map(label => ({ key: `navigation.${siteNavigationLabelKey(label)}`, label: platformText(locale, 'cms.navigation_value_1', { value_1: label }), source: label }))] },
+        rows: [brandHeader(`${brand}/logo`),
+        link('name', t('brand_name'), `${brand}/name`, settings.name, 'i-lucide-building-2'),
+        link('description', t('description'), `${brand}/description`, settings.brand_description || t('not_set'), 'i-lucide-file-text'),
+        link('contact', t('contact_details'), `${brand}/contact`, settings.contact_email || t('not_set'), 'i-lucide-mail'),
+        link('announcement', t('announcement'), announcementPath, announcement.enabled ? announcement.headline || t('not_set') : t('off_ca7981'), 'i-lucide-megaphone'),
+        ...(settings.palette ? [link('color', t('colors'), `${brand}/color`, settings.palette_source === 'custom' ? t('your_colors') : t('default_colors'), 'i-lucide-palette')] : []),
+        link('font', t('website_font'), `${brand}/font`, display.font_label, 'i-lucide-type'),
+        link('navigation', t('navigation'), `${brand}/navigation`, navigationSummary, 'i-lucide-menu'),
+        link('favicon', t('favicon'), `${brand}/favicon`, settings.media.some(item => item.slot === 'favicon') ? t('icon_selected') : t('not_set'), 'i-lucide-globe'),
+        link('sharing-image', t('social_sharing_image'), `${brand}/sharing-image`, settings.media.some(item => item.slot === 'social_share') ? t('image_selected') : t('not_set'), 'i-lucide-share-2'),
+        { id: 'translations', label: t('translations'), summary: t('translate_the_brand_name_description_and_navigation'), icon: 'i-lucide-languages', to: `${brand}?editMode=translations` }] }
     }
-  }
-  throw new HTTPError({ statusCode: 404, message: 'Website settings screen not found' })
+    if (screen === 'preferences') {
+      const display = websiteSettingsDisplay(settings, locale)
+      return { title: t('preferences'), presentation: dashboardPresentation, fields: [], back_to: website,
+        rows: websitePreferencesRows(slug, { ...settings, display }, locale).filter(row => row.to).map(({ native: _native, ...row }) => row) }
+    }
+    if (screen === 'brand/announcement') {
+      const button = [announcement.cta_label, announcement.cta_url].filter(Boolean).join(' · ')
+      const visibility = announcement.enabled ? t(announcement.format === 'banner' ? 'top_banner' : 'popup_modal') : t('off_ca7981')
+      const row = (id: string, label: string, summary: string | undefined): CatalogRow => ({ id, label, summary: summary || undefined, to: `${announcementPath}/${id}`, document: { kind: 'catalog_screen', endpoint: websiteScreenEndpoint(slug, `brand/announcement/${id}`) } })
+      return { title: t('announcement'), presentation: dashboardPresentation, fields: [], groups: [{ id: 'visibility', label: '' }, { id: 'content', label: '' }],
+        rows: [{ ...row('visibility', t('show_announcement'), visibility), group: 'visibility' },
+          { ...row('headline', t('headline'), announcement.headline), group: 'content' }, { ...row('description', t('description_optional'), announcement.description ?? undefined), group: 'content' },
+          { ...row('button', t('button_optional'), button), group: 'content' }, { id: 'image', label: t('image_optional'), to: `${announcementPath}/image`, group: 'content' }],
+        back_to: brand }
+    }
+    switch (screen) {
+      case 'brand/name': return form(t('brand_name'), brand, [text('name', t('brand_name'), settings.name, { max_length: 50 })], { commit: { ...settingsCommit, return_to: brand, social_cards: { path: `/api/editor/organizations/${encodeURIComponent(settings.id)}/social-cards/regenerate`, label_failed: t('the_name_was_saved_social_cards_still_need_updating'), retry_label: t('retry_social_cards'), updating_label: t('social_cards_are_updating'), done_label: t('social_cards_are_up_to_date') } } })
+      case 'brand/description': return form(t('description'), brand, [field('brand_description', t('description'), settings.brand_description, 'textarea', { max_length: 500, optional: true })])
+      case 'brand/contact': return form(t('contact_details'), brand, [text('contact_email', t('contact_email'), settings.contact_email, { optional: true })])
+      case 'brand/color': {
+        if (!settings.palette) return form(t('colors'), brand, [], { lead: t('blawby_s_own_site_keeps_its_colors'), save_label: undefined, cancel_label: undefined })
+        return form(t('colors'), brand, [field('palette', t('colors'), JSON.stringify(settings.palette), 'palette', { palette: {
+          roles: SITE_PALETTE_ROLES.map(entry => ({ ...entry })), modes: [...SITE_PALETTE_MODES],
+          starters: STARTER_PALETTES.map(starter => ({ id: starter.id, label: starter.label, palette: { light: { ...starter.palette.light }, dark: { ...starter.palette.dark } } })),
+          labels: { starters: t('start_from_a_palette'), starters_hint: t('each_sets_light_and_dark_colors_together_you_can_adjust_any_of'), colors: t('your_colors'), role: t('role'),
+            use_starter: platformText(locale, 'cms.use_the_value_1_palette', { value_1: '{role}' }), color: platformText(locale, 'cms.value_1_value_2_hex_color', { value_1: '{role}', value_2: '{mode}' }),
+            below: platformText(locale, 'cms.below_value_1_1', { value_1: '{minimum}' }), note: t('borders_tints_and_hover_states_are_made_from_these_ratios_are_wcag') },
+          ...(settings.palette_source === 'custom' ? { reset: { label: t('use_the_default_colors'), path: settingsPath } } : {}),
+        } })])
+      }
+      case 'brand/navigation': {
+        const labels = Object.fromEntries(['header_links', 'add_link', 'add_dropdown', 'use_automatic_links', 'dropdown_name', 'link_text', 'add_a_link_to_this_dropdown', 'header_button', 'button_text', 'contact_us', 'use_automatic_button',
+          'footer_columns', 'column_title', 'add_a_link_to_this_column', 'add_column', 'use_automatic_columns', 'a_page', 'a_path_on_this_site', 'another_website', 'link_to', 'choose_a_page', 'page', 'path', 'move_up', 'move_down', 'remove', 'automatic', 'edit']
+          .map(key => [key, t(key)]).concat([['path_placeholder', t('blog_8caafe')], ['url_placeholder', t('https_66dfee')], ['url', t('another_website')]]))
+        return form(t('navigation'), brand, [field('navigation', t('navigation'), settings.navigation ? JSON.stringify(settings.navigation) : '', 'navigation', { optional: true, empty_as_null: true,
+          navigation: { pages: sitePages.map(page => ({ id: page.page_id, title: page.title, path: page.path })), limits: { header: 8, children: 12, columns: 4, links: 12 }, labels } })],
+        { lead: t('the_links_in_your_website_s_header_and_footer_anything_left_automatic'), commit: { ...settingsCommit, base: { expected_navigation_revision: settings.navigation_revision }, return_to: brand } })
+      }
+      case 'brand/favicon': return image(t('favicon'), brand, 'favicon', t('select_favicon'))
+      case 'brand/sharing-image': return image(t('social_sharing_image'), brand, 'social_share', t('select_social_sharing_image'))
+      case 'brand/announcement/image': return image(t('image_optional'), announcementPath, 'announcement', t('select_announcement_image'))
+      case 'brand/logo': {
+        const labels = Object.fromEntries(['shape', 'focus', 'preview', 'whole_logo', 'square', 'circle', 'phone', 'desktop', 'save', 'cancel', 'remove_photo'].map(key => [key, t(key)])
+          .concat([['shape_of', platformText(locale, 'cms.value_1_shape', { value_1: '{title}' })], ['set_focus', platformText(locale, 'cms.set_the_value_1_focus', { value_1: '{title}' })]]))
+        const logo = (slot: 'logo' | 'logo_dark', title: string, hint: string, picker: string) => {
+          const item = settings.media.find(entry => entry.slot === slot)
+          return { slot, title, hint, picker_title: picker, asset_id: item?.asset_id ?? null, preview_url: item?.kind === 'image' ? item.public_url : null, presentation: item?.presentation ?? ORIGINAL_LOGO_PRESENTATION }
+        }
+        return { title: t('logo'), presentation: dashboardPresentation, rows: [], fields: [], back_to: brand, logo_edit: { organization_id: settings.id, path: settingsPath, labels, upload: { path: `/api/editor/organizations/${settings.id}/media/upload`, field: 'image', max_bytes: 20 * 1024 * 1024 },
+          logos: [logo('logo', t('logo'), t('shown_in_the_header_and_footer'), t('logo')), logo('logo_dark', t('logo_for_dark_backgrounds'), t('optional_shown_instead_in_dark_mode_for_a_logo_that_is_dark'), t('logo_for_dark_backgrounds'))] } }
+      }
+      case 'preferences/reviews': return { title: t('review_settings'), presentation: dashboardPresentation, fields: [], back_to: preferences, rows: [
+        { id: 'mode', label: t('guest_reviews'), summary: t('guest_reviews_submitted_for_publication_require_approval_reviews_imported_from_google_maps') },
+        { id: 'reviews', label: t('manage_reviews'), to: `${website}/reviews` }] }
+      case 'preferences/redirects': {
+        const redirects = await listRedirects(db, settings.id)
+        const type = (behavior: string, status: number) => t(behavior === 'gone' ? '410_gone' : `${status}_${status === 301 || status === 308 ? 'permanent' : 'temporary'}`)
+        const base = `/api/editor/organizations/${encodeURIComponent(settings.id)}/redirects`
+        const redirecting = ['301', '302', '307', '308']
+        return { ...form(t('redirects'), preferences, [
+          text('redirects.0.from_path', t('from'), '', { placeholder: t('old_page') }),
+          field('redirects.0.type', t('type'), '301', 'select', { choices: [...redirecting.map(code => ({ value: code, label: type('redirect', Number(code)), body: { status_code: Number(code) } })), { value: 'gone', label: t('410_gone'), body: { behavior: 'gone' } }] }),
+          text('redirects.0.to_path', t('to'), '', { placeholder: t('new_page'), visible_when: [{ field: 'redirects.0.type', values: redirecting }] }),
+        ], { save_label: t('add_redirect'), cancel_label: undefined, desktop_cancel: undefined, commit: { kind: 'submit_request', path: base, method: 'POST' }, empty_title: t('no_redirects'), empty_illustration: '/images/empty-states/domains.webp' }),
+        rows: redirects.map(row => ({ id: row.id, label: row.from_path, summary: row.to_path ?? undefined, badge: { label: type(row.behavior, row.status_code), tone: 'neutral' as const },
+          value_detail: new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(row.created_at)),
+          action: { kind: 'request' as const, label: t('delete_redirect'), requests: [{ path: `${base}/${encodeURIComponent(row.id)}`, method: 'DELETE' as const }],
+            confirm: { title: platformText(locale, 'cms.delete_the_redirect_from_value_1', { value_1: row.from_path }), detail: t('visitors_to_the_old_path_will_no_longer_be_sent_on'), confirm_label: t('delete_redirect'), cancel_label: t('keep_redirect') } } })) }
+      }
+      case 'preferences/domains': {
+        const payload = await organizationDomainsDashboardPayload(domainsPlan!.domains.read(extraRows), organization, env, domainsPlan!.plan.read(extraRows.at(-1)!, organization.id))
+        const base = `/api/organizations/${encodeURIComponent(settings.id)}/domains`
+        const tone = (status: string) => status === 'active' ? 'success' as const : status === 'failed' ? 'error' as const : 'warning' as const
+        const groups = [{ id: 'address', label: '' }, { id: 'custom', label: t('custom_domain') }, ...payload.domain_groups.map(group => ({ id: `domain-${group.id}`, label: group.domain }))]
+        const rows = [
+          ...payload.included_address ? [{ id: 'included-address', label: payload.included_address.host, badge: { label: payload.included_address.status, tone: payload.included_address.url ? 'success' as const : 'neutral' as const },
+            external_url: payload.included_address.url, group: 'address' }] : [],
+          ...payload.action?.to ? [{ id: 'domain-plans', label: payload.action.label, to: payload.action.to, group: 'custom' }] : [],
+          ...payload.domain_groups.flatMap(group => {
+            const id = `domain-${group.id}`
+            const customs = group.domains.filter(domain => domain.type === 'custom')
+            return [
+              { id: `${id}-site`, label: group.domain, summary: group.www_domain_id ? platformText(locale, 'cms.www_value_1_redirects_to_value_2', { value_1: group.root_domain, value_2: group.domain }) : undefined,
+                badge: { label: group.status_label, tone: tone(group.status) }, external_url: `https://${group.domain}`, group: id },
+              ...group.warning || group.error ? [{ id: `${id}-issue`, label: t(group.error ? 'action_required' : 'needs_attention'), summary: group.error ?? group.warning ?? undefined, status: group.error ? 'error' as const : 'neutral' as const, group: id }] : [],
+              ...group.status === 'active' ? [] : group.records.map((record, index) => ({ id: `${id}-record-${index}`, label: `${record.type} ${record.name}`, summary: record.value, copy_value: record.value, group: id })),
+              { id: `${id}-checked`, label: group.last_synced_at ? platformText(locale, 'cms.last_checked_value_1', { value_1: new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' }).format(new Date(group.last_synced_at)) + ' UTC' }) : t('not_checked_yet'), group: id },
+              ...group.primary_domain_id && group.status !== 'active' ? [{ id: `${id}-check`, label: t('check_dns'), icon: 'i-lucide-refresh-cw', group: id,
+                action: { kind: 'request' as const, label: t('check_dns'), requests: [{ path: `${base}/${encodeURIComponent(group.primary_domain_id)}/sync`, method: 'POST' as const }] } }] : [],
+              ...group.primary_domain_id && group.status === 'active' && group.role !== 'canonical' ? [{ id: `${id}-primary`, label: t('make_primary'), icon: 'i-lucide-star', group: id,
+                action: { kind: 'request' as const, label: t('make_primary'), requests: [{ path: `${base}/${encodeURIComponent(group.primary_domain_id)}`, method: 'PATCH' as const, body: { role: 'canonical' } }] } }] : [],
+              ...customs.length ? [{ id: `${id}-remove`, label: platformText(locale, 'cms.remove_value_1', { value_1: group.domain }), icon: 'i-lucide-trash-2', group: id,
+                action: { kind: 'request' as const, label: t('remove_domain'), requests: customs.map(domain => ({ path: `${base}/${encodeURIComponent(domain.id)}`, method: 'DELETE' as const })),
+                  confirm: { title: platformText(locale, 'cms.remove_value_1', { value_1: group.domain }), detail: t('the_domain_stops_serving_this_site'), confirm_label: t('remove_domain'), cancel_label: t('keep_domain') } } }] : [],
+            ]
+          }),
+        ]
+        const connect = payload.action && !payload.action.to
+        return { ...form(t('domains'), preferences, connect ? [
+          field('domain', t('domain_name'), '', 'text', { trim: true, placeholder: t('example_com'), hint: t('enter_the_domain_you_purchased_from_your_registrar_e_g_godaddy_namecheap') }),
+          field('acknowledge_live_cutover', t('i_understand_changing_dns_can_interrupt_the_current_site_until_validation_finishes'), 'false', 'toggle'),
+        ] : [], { save_label: connect ? t('connect_domain') : undefined, cancel_label: undefined, desktop_cancel: undefined,
+          commit: { kind: 'submit_request', path: base, method: 'POST', base: { include_www: true } }, groups, rows, ...payload.domain_groups.length ? {} : { empty_title: payload.empty_title, empty_illustration: '/images/empty-states/domains.webp' } }) }
+      }
+      case 'preferences/localization': {
+        const state = languages!
+        const base = `/api/editor/organizations/${encodeURIComponent(settings.id)}/locales`
+        const source = state.languages.find(language => language.is_source)
+        const labelOf = new Map(state.languages.map(language => [language.locale, language.label]))
+        const tasks = (state.progress ?? []).flatMap(progress => progress.opportunities.filter(item => item.total - item.completed > 0).map(item => ({ id: `${progress.locale}-${item.id}`, label: item.label, language: labelOf.get(progress.locale) ?? progress.locale, left: item.total - item.completed, to: item.path })))
+        const groups = [...tasks.length ? [{ id: 'tasks', label: platformText(locale, 'cms.you_have_value_1_translation_value_2', { value_1: tasks.length, value_2: t(tasks.length === 1 ? 'task' : 'tasks') }) }] : [], { id: 'languages', label: t('languages') }, { id: 'add', label: t('add_a_language') }]
+        const available = state.available_catalogs.filter(catalog => !labelOf.has(catalog.locale))
+        return { title: t('languages'), presentation: dashboardPresentation, fields: [], back_to: preferences, groups,
+          rows: [
+            ...tasks.map(task => ({ id: `task-${task.id}`, label: task.label, summary: task.language, value_detail: String(task.left), to: task.to, group: 'tasks' })),
+            ...source ? [{ id: `language-${source.locale}`, label: platformText(locale, 'cms.value_1_default', { value_1: source.label }), group: 'languages' }] : [],
+            ...state.languages.filter(language => !language.is_source).map(language => language.status === 'disabled'
+              ? { id: `language-${language.locale}`, label: language.label, badge: { label: t('draft'), tone: 'neutral' as const }, value_detail: t('publish'), group: 'languages',
+                action: { kind: 'request' as const, label: t('publish'), requests: [{ path: `${base}/${encodeURIComponent(language.locale)}/publish`, method: 'POST' as const }] } }
+              : { id: `language-${language.locale}`, label: language.label, badge: { label: t('published'), tone: 'success' as const }, value_detail: t('hide'), group: 'languages',
+                action: { kind: 'request' as const, label: t('hide_language'), requests: [{ path: `${base}/${encodeURIComponent(language.locale)}/disable`, method: 'POST' as const }],
+                  confirm: { title: platformText(locale, 'cms.hide_value_1', { value_1: language.label }), detail: t('its_translations_will_remain_saved_and_visitors_will_no_longer_see_them'), confirm_label: t('hide_language'), cancel_label: t('cancel') } } }),
+            ...available.map(catalog => ({ id: `add-${catalog.locale}`, label: catalog.label, value_detail: t('add_a_language'), group: 'add',
+              action: { kind: 'request' as const, label: t('add_a_language'), requests: [{ path: `${base}/${encodeURIComponent(catalog.locale)}/add`, method: 'POST' as const }] } })),
+          ] }
+      }
+      case 'brand/font': return form(t('website_font'), brand, [field('font_preset', t('website_font'), settings.font_preset, 'radio',
+        { choices: organizationFontOptions(locale).filter(option => settings.font_choices.some(choice => choice.value === option.value)).map(option => ({ value: option.value, label: option.label })) })])
+      case 'brand/announcement/visibility': return form(t('show_announcement'), announcementPath, [
+        field('announcement.enabled', t('show_announcement'), String(announcement.enabled), 'toggle', { hint: t('an_alert_shown_to_visitors_on_your_website') }),
+        field('announcement.format', t('display_format'), announcementBase.announcement.format, 'radio', { visible_when: [{ field: 'announcement.enabled', values: ['true'] }],
+          choices: [{ value: 'banner', label: t('top_banner') }, { value: 'modal', label: t('popup_modal') }] }),
+        field('announcement.dismissible', t('stay_closed_once_a_visitor_closes_it'), String(announcement.dismissible), 'toggle', { visible_when: [{ field: 'announcement.enabled', values: ['true'] }] }),
+      ], { commit: { ...settingsCommit, base: announcementBase, return_to: announcementPath } })
+      case 'brand/announcement/headline': return form(t('headline'), announcementPath, [text('announcement.headline', t('headline'), announcement.headline, { max_length: 120 })], { commit: { ...settingsCommit, base: announcementBase, return_to: announcementPath } })
+      case 'brand/announcement/description': return form(t('description_optional'), announcementPath, [field('announcement.description', t('description_optional'), announcement.description, 'textarea', { max_length: 500, optional: true, trim: true, empty_as_null: true })], { commit: { ...settingsCommit, base: announcementBase, return_to: announcementPath } })
+      case 'brand/announcement/button': return form(t('button'), announcementPath, [
+        text('announcement.cta_label', t('button_label'), announcement.cta_label, { optional: true, empty_as_null: true, placeholder: t('learn_more'), hint: t('optional') }),
+        field('announcement.cta_url', t('button_url'), announcement.cta_url, 'url', { optional: true, trim: true, empty_as_null: true, placeholder: t('https_e98a62'), hint: t('optional') }),
+      ], { commit: { ...settingsCommit, base: announcementBase, return_to: announcementPath } })
+      case 'preferences/status': {
+        const suspended = settings.status === 'suspended'
+        return form(t('status'), `${website}/preferences`, [field('status', t('website_status'), settings.status, 'radio', { disabled: suspended,
+          choices: [{ value: 'active', label: t('published') }, { value: 'inactive', label: t('draft') }] })],
+        suspended ? { lead: t('blawby_has_suspended_this_website_contact_support_to_restore_it') } : {})
+      }
+      case 'preferences/currency': {
+        const names = new Intl.DisplayNames([locale], { type: 'currency' })
+        return form(t('choose_a_currency'), `${website}/preferences`, [field('default_currency', t('choose_a_currency'), settings.default_currency, 'radio',
+          { choices: SETTINGS_CURRENCIES.map(code => ({ value: code, label: `${names.of(code)} (${code})` })) })])
+      }
+    }
+    throw new HTTPError({ statusCode: 404, message: 'Website settings screen not found' })
+  } }
 }
-

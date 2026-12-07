@@ -6,16 +6,17 @@ import type { DashboardFirstPaint } from '~/shared/dashboard-first-paint'
 import { authorizePayments } from '~/server/domain/payments'
 import { paymentTransactionDestination } from '~/server/domain/payments/earnings'
 import { readAccountScreen, readAccountScreens } from '~/server/utils/account-screen'
-import { readCalendarDocument } from '~/server/utils/business-calendar'
+import { businessCalendarPane, readCalendarDocument } from '~/server/utils/business-calendar'
 import { readAccountCalendar } from '~/server/utils/account-calendar'
 import { readOrganizationListScreen } from '~/server/utils/organization-list-screen'
 import { readInvitationScreen } from '~/server/utils/invitation-screen'
 import { readDashboardMenu } from '~/server/utils/dashboard-menu'
-import { readDashboardCatalogDocument } from '~/server/utils/dashboard-catalog'
-import { getDashboardContext, readDashboardAccount, readDashboardSession } from '~/server/utils/dashboard-context'
+import { catalogDocumentPane, readDashboardCatalogDocument } from '~/server/utils/dashboard-catalog'
+import { getDashboardContext, readDashboardAccount, readDashboardSession, readMemberPane, type MemberPane, type MemberResources } from '~/server/utils/dashboard-context'
 import { loadDashboardContext } from '~/server/utils/dashboard-context-service'
 import { readDashboardTodayDocument } from '~/server/utils/dashboard-today'
-import { readInboxScreen } from '~/server/utils/inbox-screen'
+import { inboxScreenPane, readInboxScreen } from '~/server/utils/inbox-screen'
+import { sessionScreenPane } from '~/server/utils/session-form-screen'
 import { applicationLocale } from '~/server/utils/localization'
 import { finalizeRequestMetrics, timeRequestPhase } from '~/server/utils/request-metrics'
 import { readThreadScreen } from '~/server/utils/thread-screen'
@@ -69,6 +70,14 @@ export async function readDashboardAnswer(event: H3Event): Promise<DashboardAnsw
   let accountScreens: ReturnType<typeof readAccountScreens> | undefined
   async function readLevel(level: DashboardLevel): Promise<unknown> {
     if (level.screen !== 'today' && level.screen !== 'layout' && level.screen !== 'catalog' && level.screen !== 'business_calendar') return undefined
+    const painted = paintedPanes(event)
+    const kept = painted.get(level.documentPath)
+    if (kept) {
+      painted.delete(level.documentPath)
+      return kept()
+    }
+    const pane = memberPaneOf(event, level)
+    if (pane) return readMemberPane(event, pane)
     const target = new URL(level.documentPath, event.url.origin)
     const query = Object.fromEntries(target.searchParams)
     const conversation = /^\/api\/messages\/([^/]+)\/screen$/.exec(target.pathname)
@@ -123,6 +132,42 @@ export async function readDashboardAnswer(event: H3Event): Promise<DashboardAnsw
     documents, ...accountShell && { account_shell: accountShell },
   }
   return { paint: finalizeRequestMetrics(event, 'dashboard-first-paint', paint), context }
+}
+
+/** A workspace pane whose statements the dashboard page's batch can carry: the inbox, the calendar, website settings and a scheduled time's form. */
+function memberPaneOf(event: H3Event, level: DashboardLevel): MemberPane | undefined {
+  if (level.org === null) return undefined
+  const target = new URL(level.documentPath, event.url.origin)
+  const query = Object.fromEntries(target.searchParams)
+  if (target.pathname === '/api/messages' && query.view === 'screen') return inboxScreenPane(query)
+  if (target.pathname === '/api/dashboard/bookings/calendar' && query.view === 'screen') return businessCalendarPane(event, query.path, query.org)
+  if (target.pathname === '/api/dashboard/catalog') return catalogDocumentPane(event, level.org, query)
+  if (target.pathname === '/api/dashboard/sessions/form') return sessionScreenPane(event, query)
+  return undefined
+}
+
+const PAINTED_PANES = '__dashboardPaintedPanes'
+const paintedPanes = (event: H3Event) => (event.context[PAINTED_PANES] ??= new Map<string, () => Promise<unknown>>()) as Map<string, () => Promise<unknown>>
+
+/**
+ * The panes of a dashboard URL whose statements the page's batch carries, and how each keeps its rows: first paint draws the pane from them
+ * instead of reading it again.
+ */
+export function prepareDashboardPanes(event: H3Event, slug: string, url: string) {
+  const panes = resolveDashboardLevels(url).flatMap(level => {
+    const pane = level.screen === 'form' ? undefined : memberPaneOf(event, level)
+    return pane && pane.slug === slug ? [{ path: level.documentPath, pane }] : []
+  })
+  return {
+    statements: panes.flatMap(({ pane }) => pane.statements),
+    keep(resources: Omit<MemberResources, 'rows'>, rows: D1Result[]) {
+      let at = 0
+      for (const { path, pane } of panes) {
+        const own = rows.slice(at, at += pane.statements.length)
+        paintedPanes(event).set(path, () => pane.read({ ...resources, rows: own }))
+      }
+    },
+  }
 }
 
 /**

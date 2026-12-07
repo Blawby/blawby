@@ -20,7 +20,7 @@ import { resolveBookingPresentation } from '~/utils/booking-presentation'
 import { AGENDA_KINDS, agendaStaff, prepareAgenda, type AgendaItem } from './dashboard-agenda'
 import { prepareCalendarPlacePresence, prepareDashboardBookingSearch } from './dashboard-bookings'
 import { readDashboardCalendarSettings } from './dashboard-calendar-settings'
-import { readDashboardMemberResources } from './dashboard-context'
+import { readMemberPane, type MemberPane, type MemberResources } from './dashboard-context'
 import { localizedCalendarPresentation, prepareCalendarCapabilities } from './dashboard-context-service'
 import { applicationLocale } from './localization'
 import { assignedOfferingCondition, BATCH_VIEWER, locationAccessSql, memberAccessPrincipal, roleAllows } from './member-access'
@@ -111,11 +111,11 @@ export async function readCalendarDocument(event: H3Event, query: Record<string,
     if (typeof query.path !== 'string') throw new HTTPError({ statusCode: 400, message: 'A calendar settings path is required' })
     return (await readDashboardCalendarSettings(event, query.path, query.org)).document
   }
-  return query.view === 'screen' ? readBusinessCalendar(event, query.path, query.org) : undefined
+  return query.view === 'screen' ? readMemberPane(event, businessCalendarPane(event, query.path, query.org)) : undefined
 }
 
-/** The calendar screen's statements, read under the viewer's membership, and what reading them needs: the page's batch carries them too. */
-export function prepareBusinessCalendar(event: H3Event, path: unknown, requestedOrg?: unknown) {
+/** The calendar screen's statements, read under the viewer's membership, and what reading them needs. */
+function prepareBusinessCalendar(event: H3Event, path: unknown, requestedOrg?: unknown) {
   const { slug, day, params, view: requestedView, kinds } = readRoute(path, requestedOrg)
   const locale = applicationLocale(event)
   const text = (key: string, values: Record<string, string | number> = {}) => platformText(locale, `cms.${key}`, values)
@@ -159,9 +159,14 @@ export function prepareBusinessCalendar(event: H3Event, path: unknown, requested
     statements: [...page, ...(homes?.statements.slice(0, -1) ?? [])] }
 }
 
-export async function readBusinessCalendar(event: H3Event, path: unknown, requestedOrg?: unknown): Promise<CatalogScreenDocument> {
-  const { slug, day, params, requestedView, kinds, locale, text, now, agenda, calendar, operations, search, people, homes, pages, statements } = prepareBusinessCalendar(event, path, requestedOrg)
-  const source = await readDashboardMemberResources(event, { slug }, statements)
+/** The calendar screen as a pane: the dashboard page's batch carries its statements. */
+export function businessCalendarPane(event: H3Event, path: unknown, requestedOrg?: unknown): MemberPane<CatalogScreenDocument> {
+  const prepared = prepareBusinessCalendar(event, path, requestedOrg)
+  return { slug: prepared.slug, statements: prepared.statements, read: source => presentBusinessCalendar(event, prepared, source) }
+}
+
+async function presentBusinessCalendar(event: H3Event, { slug, day, params, requestedView, kinds, locale, text, now, agenda, calendar, operations, search, people, homes, pages }: ReturnType<typeof prepareBusinessCalendar>,
+  source: MemberResources): Promise<CatalogScreenDocument> {
   const { env, organization } = source
   const rows = source.rows.slice(0, pages)
   if (!isValidTimezone(organization.timezone)) throw new HTTPError({ statusCode: 409, message: 'The workspace calendar requires a valid timezone' })

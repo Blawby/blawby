@@ -3,7 +3,7 @@ import { platformText } from '~/shared/platform-locales'
 import { agreementTemplatePresentation } from '~/shared/agreement-templates'
 import { prepareAgreementTemplate } from '~/server/domain/agreement-templates'
 import { listMediaAssetsQuery, groupMediaPlacements, mediaPlacementsQuery, type MediaAsset } from '~/server/utils/media-asset-manager'
-import { dashboardLocationQuery, readDashboardMemberResources, type DashboardLocationContextRow, type DashboardOrganizationRow } from '~/server/utils/dashboard-context'
+import { dashboardLocationQuery, readDashboardMemberResources, readMemberPane, type DashboardLocationContextRow, type DashboardOrganizationRow, type MemberPane, type MemberResources } from '~/server/utils/dashboard-context'
 import { listingAccessGrantsQuery, listingAccessGrantsFromRows, staffAccessWritesEnabled } from '~/server/domain/listing-access'
 import { prepareMemberSchedulingList } from '~/server/domain/member-scheduling'
 import { availabilityRulesQuery, slotReadQueries, slotCalendars, scheduleSessions, type SlotWindow, type ProductAvailabilityRule } from '~/server/utils/availability'
@@ -266,21 +266,27 @@ export function authorizedProductQueries(productId: string, statements: BatchQue
 export interface ProductPlace { id: string; slug: string; title: string; status: string; timezone: string | null; address: PostalAddress | null; stay_map_sharing: string; latitude: number | null; longitude: number | null }
 
 /** The offering an editor screen shows, the places it is bound to and the screen's own statements, in the request's one batch. */
-export async function readEditorProduct(event: H3Event, slug: string, productId: string, statements: BatchQuery[] = [], { media = false } = {}) {
+export function readEditorProduct(event: H3Event, slug: string, productId: string, statements: BatchQuery[] = [], options: { media?: boolean } = {}) {
+  return readMemberPane(event, editorProductPane(slug, productId, statements, options))
+}
+
+/** An offering the member may edit, its places and `statements` read beside it, as a pane: the dashboard page's batch carries its statements. */
+export function editorProductPane(slug: string, productId: string, statements: BatchQuery[] = [], { media = false } = {}) {
   const record = prepareOrganizationProduct({ sql: '(SELECT organization_id FROM editor_product)' }, productId)
   const photos = media ? preparePublicSocialMedia({ sql: '(SELECT organization_id FROM editor_product)' }, 'product', [productId]) : null
   const places: BatchQuery = { query: `SELECT l.id, l.slug, l.title, l.status, l.timezone, l.address, l.stay_map_sharing, l.latitude, l.longitude FROM product_locations pl
     JOIN business_locations l ON l.organization_id = pl.organization_id AND l.id = pl.location_id
     WHERE pl.organization_id = (SELECT organization_id FROM editor_product) AND pl.product_id = ? ORDER BY l.title, l.id`, params: [productId] }
   const authorized = authorizedProductQueries(productId, [...record.queries, places, ...photos?.queries ?? [], ...statements])
-  const read = await readDashboardMemberResources(event, { slug }, authorized.queries)
-  const context = { ...read, rows: authorized.read(read.rows) }
-  await assertProductEditorRole(context.organization)
-  const stored = record.read(context.rows.slice(0, record.queries.length))[0]
-  if (!stored) throw new HTTPError({ statusCode: 404, message: 'Offering not found or access denied', data: { code: 'PRODUCT_NOT_FOUND', field: 'product_id' } })
-  const mediaEnd = record.queries.length + 1 + (photos?.queries.length ?? 0)
-  const [product] = photos ? await hydrateProductMedia(context.db, context.organization.id, [stored], photos.read(context.rows.slice(record.queries.length + 1, mediaEnd), context.organization.id)) : [stored]
-  return { ...context, product: product!, places: (context.rows[record.queries.length]!.results as unknown as (Omit<ProductPlace, 'address'> & { address: string | null })[]).map(place => ({ ...place, address: parsePostalAddress(place.address) })), rows: context.rows.slice(mediaEnd) }
+  return { slug, statements: authorized.queries, read: async (read: MemberResources) => {
+    const context = { ...read, rows: authorized.read(read.rows) }
+    await assertProductEditorRole(context.organization)
+    const stored = record.read(context.rows.slice(0, record.queries.length))[0]
+    if (!stored) throw new HTTPError({ statusCode: 404, message: 'Offering not found or access denied', data: { code: 'PRODUCT_NOT_FOUND', field: 'product_id' } })
+    const mediaEnd = record.queries.length + 1 + (photos?.queries.length ?? 0)
+    const [product] = photos ? await hydrateProductMedia(context.db, context.organization.id, [stored], photos.read(context.rows.slice(record.queries.length + 1, mediaEnd), context.organization.id)) : [stored]
+    return { ...context, product: product!, places: (context.rows[record.queries.length]!.results as unknown as (Omit<ProductPlace, 'address'> & { address: string | null })[]).map(place => ({ ...place, address: parsePostalAddress(place.address) })), rows: context.rows.slice(mediaEnd) }
+  } } satisfies MemberPane
 }
 
 export async function assertProductEditorRole(organization: { organizationId: string; role: string }) {

@@ -34,7 +34,8 @@ import { Thread } from './Thread'
 /** One server catalog document, the contract installed iOS decodes, rendered once for every family that uses it. */
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 
-export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocument, unreadable, read, failed }: { host: DashboardHost; endpoint: string; route?: string; colorScheme?: 'light' | 'dark'; initialDocument?: unknown
+export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocument, revalidate, unreadable, read, failed }: { host: DashboardHost; endpoint: string; route?: string; colorScheme?: 'light' | 'dark'; initialDocument?: unknown
+  revalidate?: boolean
   unreadable?: DashboardProps['unreadable']
   /** Each document the screen shows, for a screen composed around it. */
   read?(document: CatalogScreenDocument): void
@@ -74,8 +75,8 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
   useEffect(() => { if (raw) read?.(raw) }, [raw, read])
   useEffect(() => { failed?.(failure ? { message: failure, retry: () => void reload() } : undefined) }, [failure, failed, reload])
   const saved = useCallback(async () => { await reload(); host.changed?.() }, [reload, host])
-  // The document the server rendered is the first read: only a screen opened without one reads on mount.
-  const rendered = useRef(initialDocument !== undefined)
+  // The document the server rendered is the first read: a screen opened without one, or with one read earlier, reads on mount.
+  const rendered = useRef(initialDocument !== undefined && !revalidate)
   useEffect(() => {
     if (!rendered.current) void reload()
     rendered.current = false

@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, Image, Modal, Platform, Pressable, Text, useColorScheme, View } from 'react-native'
 import { dashboardPresentation } from '../../../../shared/dashboard-presentation'
+import { resolveDashboardLevels } from '../../../../shared/dashboard-route'
 import { Dashboard } from '../Dashboard'
 import { FailureCard } from '../FailureCard'
 import type { DashboardHost, ShellProps } from '../host'
@@ -11,6 +12,10 @@ import { WorkspaceTabs } from '../WorkspaceTabs'
 import { data, useBreakpoints } from './breakpoints'
 import { Panes, type Ink } from './Panes'
 import { Backdrop } from '../Backdrop'
+import { createDocuments } from './documents'
+
+/** How long a tab's document read ahead stays current enough not to read again on the next hover or press. */
+const FRESH_MS = 10_000
 
 function Avatar({ name, image, size, ink }: { name: string; image: string | null; size: number; ink: Ink }) {
   return image ? <Image accessibilityIgnoresInvertColors source={{ uri: image }} style={{ width: size, height: size, borderRadius: size / 2 }} />
@@ -37,10 +42,35 @@ export function DashboardShell({ host, url, levels, workspace, personal, scopeKn
   const [navigationError, setNavigationError] = useState('')
   const path = url.split('?')[0]!
   const chrome = workspace?.chrome
+  // Every read a screen of this shell makes goes through one store, so a tab opened again, or read ahead, draws at once.
+  const latestHost = useRef(host)
+  latestHost.current = host
+  const documents = useRef<ReturnType<typeof createDocuments>>(undefined)
+  if (!documents.current) {
+    documents.current = createDocuments(() => latestHost.current.request)
+    for (const [served, value] of Object.entries(initialDocuments ?? {})) documents.current.hold(served, value)
+  }
+  const store = documents.current
+  const shellHost = useMemo<DashboardHost>(() => ({ ...host, request: store.request }), [host, store])
   // A flow that creates an organization has no tabs.
   const tabs = !workspace || scopeKnown === false || levels.some(level => level.tabs === false) ? [] : workspace.sections
   const active = levels.at(-1)?.tab
   const menu = tabs.find(section => section.id === 'menu')
+  // Each tab's document, read ahead after the first paint and again when the reader points at the tab, so opening it draws its content at once.
+  const tabDocuments = useMemo(() => new Map(tabs.filter(section => section.id !== 'menu')
+    .map(section => [section.to, resolveDashboardLevels(section.to).at(-1)?.documentPath] as const)
+    .filter((entry): entry is readonly [string, string] => Boolean(entry[1]))), [tabs])
+  const intent = (to: string) => { const document = tabDocuments.get(to); if (document) store.prefetch(document, FRESH_MS) }
+  useEffect(() => {
+    if (!tabDocuments.size) return
+    const ahead = () => tabDocuments.forEach(document => store.prefetch(document, FRESH_MS))
+    if (typeof requestIdleCallback === 'function') {
+      const idle = requestIdleCallback(ahead, { timeout: 1000 })
+      return () => cancelIdleCallback(idle)
+    }
+    const timer = setTimeout(ahead, 0)
+    return () => clearTimeout(timer)
+  }, [tabDocuments, store])
   const go = (to: string) => { host.openRoute({ to, presentation: 'page' }).then(() => setNavigationError(''), (cause: unknown) => setNavigationError(cause instanceof Error ? cause.message : String(cause))) }
   // Search reads the Menu of the workspace the reader is in; account screens are the personal one, even inside a business's shell.
   const searchDocument = chrome && (personal || path.startsWith('/dashboard/account') || !menu) ? chrome.account_menu : menu?.document.endpoint
@@ -90,7 +120,7 @@ export function DashboardShell({ host, url, levels, workspace, personal, scopeKn
         const selected = section.id === active
         const badge = marked(section.indicator)
         // The label is the link's name; the badge describes it, so Messages stays "Messages".
-        return <Pressable key={section.id} {...link(section.to, () => go(section.to))} accessibilityLabel={section.label} aria-current={selected ? 'page' : undefined}
+        return <Pressable key={section.id} {...link(section.to, () => go(section.to))} onHoverIn={() => intent(section.to)} onPressIn={() => intent(section.to)} accessibilityLabel={section.label} aria-current={selected ? 'page' : undefined}
           aria-describedby={badge ? `top-nav-unread-${section.id}` : undefined} style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 8 }}>
           <Text testID="dashboard-nav-label" style={{ color: selected ? ink.text : ink.secondary, fontSize: 14, ...fontStyle('Poppins', web ? 500 : 600) }}>{section.label}</Text>
           {badge === 'unavailable' ? <View testID="dashboard-nav-unread-unavailable" nativeID={`top-nav-unread-${section.id}`} role="img" accessibilityLabel={workspace.navigation.unread_unavailable_label} style={{ marginLeft: 6 }}><CircleAlert size={workspace.navigation.badge_error_size} color={ink.accent} /></View>
@@ -118,9 +148,9 @@ export function DashboardShell({ host, url, levels, workspace, personal, scopeKn
     </View> : null}
     {topNav}
     {navigationError ? <Text accessibilityRole="alert" style={{ color: ink.accent, padding: 12 }}>{navigationError}</Text> : null}
-    {levels.length ? <Panes host={host} url={url} levels={levels} bp={bp} ink={ink} labels={chrome} colorScheme={scheme} initialDocuments={initialDocuments}
+    {levels.length ? <Panes host={shellHost} url={url} levels={levels} bp={bp} ink={ink} labels={chrome} colorScheme={scheme} initialDocuments={initialDocuments} held={store.held}
       menuTo={menu?.to} openSearch={() => setSearchOpen(true)} /> : <View style={{ flex: 1 }} />}
-    {tabs.length && workspace && (web || !bp.md) ? <WorkspaceTabs workspace={workspace} active={active} unread={unread} colorScheme={scheme} select={go} /> : null}
+    {tabs.length && workspace && (web || !bp.md) ? <WorkspaceTabs workspace={workspace} active={active} unread={unread} colorScheme={scheme} select={go} intent={intent} /> : null}
 
     {impersonating && chrome ? <View pointerEvents="box-none" style={{ position: 'absolute', left: 0, right: 0, bottom: 0, alignItems: 'center', paddingHorizontal: bp.sm ? 0 : 16 }}>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', gap: 12, maxWidth: '100%', paddingHorizontal: 24, paddingVertical: 16,

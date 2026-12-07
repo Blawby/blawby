@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, Image, Modal, Platform, Pressable, StyleSheet, Text, useColorScheme, View } from 'react-native'
 import { dashboardPresentation } from '../../../../shared/dashboard-presentation'
 import { Dashboard } from '../Dashboard'
+import { FailureCard } from '../FailureCard'
 import type { DashboardHost, ShellProps } from '../host'
 import { CircleAlert, Menu, Search, X } from '../Glyphs'
 import { fontStyle } from '../fonts'
@@ -67,15 +68,8 @@ export function DashboardShell({ host, url, levels, workspace, personal, scopeKn
     setMenuOpen(false)
   }, [path])
 
-  if (failure) return <View testID="dashboard-context-error" style={{ flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 24, backgroundColor: ink.background }}>
-    <View style={{ width: '100%', maxWidth: 576, padding: dashboardPresentation.card_padding, borderRadius: dashboardPresentation.corner_radius, backgroundColor: ink.card, borderWidth: 1, borderColor: ink.border }}>
-      <Image accessibilityIgnoresInvertColors source={{ uri: new URL(failure.image, host.apiBaseUrl).href }} resizeMode="contain" style={{ width: 112, height: 112, marginBottom: 16 }} />
-      <Text accessibilityRole="header" style={{ color: ink.text, fontSize: 20, ...fontStyle('Jost', 600) }}>{failure.title}</Text>
-      <Text style={{ color: ink.secondary, fontSize: 14, marginTop: 12 }}>{failure.message}</Text>
-      {failure.detail ? <Text style={{ color: ink.secondary, fontSize: 12, marginTop: 8 }}>{failure.detail}</Text> : null}
-      <Pressable accessibilityRole="button" onPress={failure.retry} style={{ alignSelf: 'flex-start', marginTop: 24, paddingHorizontal: 16, paddingVertical: 10, borderRadius: 8, backgroundColor: ink.accent }}>
-        <Text style={{ color: ink.background, fontWeight: '600' }}>{failure.retry_label}</Text></Pressable>
-    </View>
+  if (failure) return <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 24, backgroundColor: ink.background }}>
+    <FailureCard failure={failure} ink={ink} origin={host.apiBaseUrl} testID="dashboard-context-error" />
   </View>
 
   const gutter = bp.sm ? 24 : 16
@@ -94,10 +88,12 @@ export function DashboardShell({ host, url, levels, workspace, personal, scopeKn
       {tabs.filter(section => section.id !== 'menu').map(section => {
         const selected = section.id === active
         const badge = marked(section.indicator)
-        return <Pressable key={section.id} {...link(section.to, () => go(section.to))} aria-current={selected ? 'page' : undefined} style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 8 }}>
+        // The label is the link's name; the badge describes it, so Messages stays "Messages".
+        return <Pressable key={section.id} {...link(section.to, () => go(section.to))} accessibilityLabel={section.label} aria-current={selected ? 'page' : undefined}
+          aria-describedby={badge ? `top-nav-unread-${section.id}` : undefined} style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 8 }}>
           <Text testID="dashboard-nav-label" style={{ color: selected ? ink.text : ink.secondary, fontSize: 14, ...fontStyle('Poppins', web ? 500 : 600) }}>{section.label}</Text>
-          {badge === 'unavailable' ? <View testID="dashboard-nav-unread-unavailable" accessibilityLabel={workspace.navigation.unread_unavailable_label} style={{ marginLeft: 6 }}><CircleAlert size={workspace.navigation.badge_error_size} color={ink.accent} /></View>
-            : badge ? <View testID="dashboard-nav-unread" accessibilityLabel={workspace.navigation.unread_label}
+          {badge === 'unavailable' ? <View testID="dashboard-nav-unread-unavailable" nativeID={`top-nav-unread-${section.id}`} role="img" accessibilityLabel={workspace.navigation.unread_unavailable_label} style={{ marginLeft: 6 }}><CircleAlert size={workspace.navigation.badge_error_size} color={ink.accent} /></View>
+            : badge ? <View testID="dashboard-nav-unread" nativeID={`top-nav-unread-${section.id}`} role="img" accessibilityLabel={workspace.navigation.unread_label}
               style={{ marginLeft: 6, width: workspace.navigation.badge_size, height: workspace.navigation.badge_size, borderRadius: workspace.navigation.badge_size, backgroundColor: ink.accent }} /> : null}
           {selected ? <View style={{ position: 'absolute', left: 16, right: 16, bottom: 0, height: 2, backgroundColor: ink.text }} /> : null}
         </Pressable>
@@ -162,7 +158,8 @@ export function DashboardShell({ host, url, levels, workspace, personal, scopeKn
             <Pressable accessibilityRole="button" accessibilityLabel={chrome.close_label} onPress={() => setMenuOpen(false)} style={{ width: 32, height: 32, alignItems: 'center', justifyContent: 'center' }}><X size={20} color={ink.text} /></Pressable>
           </View>
           <View style={{ flex: 1, minHeight: 0, padding: gutter }}>
-            <Dashboard key={menu.document.endpoint} screen="catalog" documentPath={menu.document.endpoint} host={menuHost} route={url} colorScheme={scheme} />
+            <Dashboard key={menu.document.endpoint} screen="catalog" documentPath={menu.document.endpoint} host={menuHost} route={url} colorScheme={scheme}
+              unreadable={{ title: chrome.load_failure_label.replace('{name}', menu.label), image: chrome.load_failure_image, retry_label: chrome.retry_label }} />
           </View>
         </View>
       </LinkOrigin.Provider>

@@ -11,7 +11,7 @@ import { PlacesScreen } from './PlacesScreen'
  * The document decides, so the controls and the grid are the ones the server composed. Its filters, search and month jumps change the document
  * while the reader works, so the one catalog screen stays mounted and reads each of them.
  */
-export function BusinessCalendarScreen({ host, documentPath, route, colorScheme, initialDocument }: DashboardProps) {
+export function BusinessCalendarScreen({ host, documentPath, route, colorScheme, initialDocument, unreadable }: DashboardProps) {
   const [document, setDocument] = useState<CatalogScreenDocument | undefined>(() => initialDocument === undefined ? undefined : catalogScreenDocumentSchema.parse(initialDocument))
   // The grids read the device and their own windows: they are drawn once the screen is on a device.
   const [mounted, setMounted] = useState(false)
@@ -25,7 +25,7 @@ export function BusinessCalendarScreen({ host, documentPath, route, colorScheme,
   }, [host, document?.title, document?.lead, document?.back_to, document?.header_action, document?.palette, homes])
   return <View style={{ flex: 1, minHeight: 0 }}>
     <View style={homes ? { display: 'none' } : operation ? undefined : { flex: 1, minHeight: 0 }}>
-      <CatalogScreen host={controls} endpoint={documentPath} route={route} colorScheme={colorScheme} initialDocument={initialDocument} read={setDocument} />
+      <CatalogScreen host={controls} endpoint={documentPath} route={route} colorScheme={colorScheme} initialDocument={initialDocument} unreadable={unreadable} read={setDocument} />
     </View>
     {mounted && homes ? <AllHomesScreen host={host} documentPath={operation.endpoint} route={route} colorScheme={colorScheme} />
       : mounted && operation?.kind === 'inventory' ? <View style={{ flex: 1, minHeight: 0 }}><PlacesScreen host={host} documentPath={documentPath} colorScheme={colorScheme} /></View> : null}

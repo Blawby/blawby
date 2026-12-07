@@ -48,7 +48,7 @@ definePageMeta({
       else await context
       organizationId = context.data.value?.organization.id
       // A transaction is a record the business already has a screen for: the visit it paid for, or the purchase itself.
-      const payment = import.meta.client && /^earnings\/transactions\/([^/]+)$/.exec(panel)
+      const payment = /^earnings\/transactions\/([^/]+)$/.exec(panel)
       if (payment) {
         const destination = await dashboardFetch('/api/dashboard/payments', { orgSlug: slug }, {
           query: { view: 'destination', payment_id: decodeURIComponent(payment[1]!) },
@@ -73,7 +73,6 @@ interface DocumentProvider {
   accountScreen(path: string): Promise<unknown> | undefined
   today(slug: string): Promise<unknown>
   catalog(slug: string, query: Record<string, string>): Promise<{ document: unknown }>
-  read(slug: string, resource: string, query: Record<string, unknown>): Promise<unknown> | undefined
 }
 
 const route = useRoute()
@@ -110,7 +109,10 @@ useSeoMeta({
   robots: 'noindex, nofollow',
 })
 
-/** One level's document, where this request's own reads answer it (server/middleware/dashboard-document-provider.ts). Every other is read by the browser. */
+/**
+ * One level's document, where this request reads it (server/middleware/dashboard-document-provider.ts): the account screens, Today and the catalog
+ * documents. Every other document is read by the browser.
+ */
 async function readLevel(provider: DocumentProvider, level: DashboardLevel): Promise<unknown> {
   if (level.screen !== 'today' && level.screen !== 'layout' && level.screen !== 'catalog' && level.screen !== 'business_calendar') return undefined
   const target = new URL(level.documentPath, origin)
@@ -120,10 +122,6 @@ async function readLevel(provider: DocumentProvider, level: DashboardLevel): Pro
   else if (level.org === null) return undefined
   else if (target.pathname === '/api/dashboard/today') value = await provider.today(level.org)
   else if (target.pathname === '/api/dashboard/catalog') value = (await provider.catalog(level.org, query)).document
-  else {
-    const { org: _org, ...rest } = query
-    value = await provider.read(level.org, target.pathname, rest)
-  }
   if (value === undefined) return undefined
   if (level.screen === 'catalog' || level.screen === 'business_calendar') return catalogScreenDocumentSchema.parse(value)
   return (level.screen === 'today' ? todayScreenResponseSchema : layoutDocumentSchema).extend({ session_id: z.string().min(1) }).parse(value)

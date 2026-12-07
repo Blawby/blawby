@@ -8,6 +8,7 @@ import { workspaceMenuLink } from '~/shared/dashboard-menu'
 import { catalogFilterLink } from '~/shared/catalog-screen'
 import { ACCOUNT_MENU_PATH, ACCOUNT_SETTINGS_DESTINATION, accountScreenReference } from '~/shared/account-screen'
 import { rolesAllowing } from '~/utils/organization-access'
+import { DASHBOARD_SCREENS } from '~/shared/dashboard-screens'
 import { platformText } from '~/shared/platform-locales'
 import { getVerticalLabel } from '~/utils/vertical-copy'
 
@@ -54,6 +55,9 @@ function chrome(locale: string): WorkspaceDescription['chrome'] {
     close_label: platformText(locale, 'cms.close'), search_label: platformText(locale, 'cms.search'), retry_label: platformText(locale, 'cms.try_again'),
     account_label: platformText(locale, 'cms.account_value_1', { value_1: '{name}' }), account_to: ACCOUNT_SETTINGS_DESTINATION.to, account_menu: accountMenu!.endpoint, mark: '/platform/blawby.svg',
     impersonating_label: platformText(locale, 'cms.impersonating_content_1', { content_1: '{name}' }), stop_impersonating_label: platformText(locale, 'cms.stop_impersonating'),
+    load_failure_label: platformText(locale, 'cms.value_1_could_not_be_loaded', { value_1: '{name}' }), page_failure_label: platformText(locale, 'cms.page_could_not_be_loaded'),
+    load_failure_image: '/images/empty-states/error.webp',
+    screen_names: Object.fromEntries(DASHBOARD_SCREENS.flatMap(screen => screen.name ? [[screen.name, screen.name.startsWith('cms.') ? platformText(locale, screen.name) : screen.name]] : [])),
   }
 }
 

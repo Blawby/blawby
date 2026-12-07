@@ -83,6 +83,9 @@ export interface DashboardHost {
 export interface PickedPdf { name: string; bytes: Uint8Array }
 /** `preview` is a URL the device can draw; `file` is the device's own handle, handed back to `post`. */
 export interface PickedPhoto { name: string; preview: string; file: unknown }
+/** A document that could not be read: what failed, why, and Try again. */
+export interface Failure { title: string; message: string; detail?: string; image: string; retry_label: string; retry(): void }
+
 export interface DashboardProps {
   screen: 'today' | 'layout' | 'all_homes' | 'places' | 'insights' | 'form' | 'catalog' | 'business_calendar' | 'agreement_prepare' | 'agreement_sign' | 'search' | 'preview'
   documentPath: string
@@ -90,6 +93,8 @@ export interface DashboardProps {
   colorScheme?: 'light' | 'dark'
   initialDocument?: unknown
   route?: string
+  /** How the screen says its document could not be read: its title, illustration and Try again. */
+  unreadable?: Pick<Failure, 'title' | 'image' | 'retry_label'>
 }
 export function apiPath(path: string, origin: string) {
   const url = new URL(path, origin)
@@ -110,7 +115,7 @@ export interface WorkspaceTabsDescription {
 /** The part of the server's workspace description the shell draws (`utils/workspace-description.ts`). */
 export interface ShellWorkspace extends WorkspaceTabsDescription {
   chrome: { wordmark: string; home_label: string; back_label: string; close_label: string; search_label: string; account_label: string; account_to: string; account_menu: string; mark: string
-    retry_label: string; impersonating_label: string; stop_impersonating_label: string }
+    retry_label: string; impersonating_label: string; stop_impersonating_label: string; load_failure_label: string; page_failure_label: string; load_failure_image: string; screen_names: Record<string, string> }
   sections: Array<WorkspaceTabsDescription['sections'][number] & { document: { endpoint: string } }>
 }
 export interface ShellProps {
@@ -134,7 +139,7 @@ export interface ShellProps {
   /** A background read of the shell failed while what it had is still on screen. */
   notice?: { title: string; retry(): void }
   /** The shell could not be read at all. */
-  failure?: { title: string; message: string; detail?: string; image: string; retry_label: string; retry(): void }
+  failure?: Failure
   /** A refused change of workspace stays on screen: the session did not move. */
   alert?: { message: string; dismiss(): void }
   colorScheme?: 'light' | 'dark'

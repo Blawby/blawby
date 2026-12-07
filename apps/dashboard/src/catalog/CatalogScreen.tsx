@@ -1,7 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, Pressable, ScrollView, Text, useColorScheme, View } from 'react-native'
 import { catalogScreenDocumentSchema, type ActivationReview, type CatalogListEdit, type CatalogRow, type CatalogScreenAction, type CatalogScreenDocument, type DeleteCatalogSection } from '../../../../shared/catalog-screen'
-import type { DashboardHost } from '../host'
+import type { DashboardHost, DashboardProps } from '../host'
+import { FailureCard } from '../FailureCard'
+import { dashboardPresentation } from '../../../../shared/dashboard-presentation'
 import { BusinessCalendarControls, calendarMain, useDateSelection } from './BusinessCalendar'
 import { ActivationPanel, InvitationPanel, parseActivationReview, useConfirm } from './Actions'
 import { AirbnbNotice, unsyncedOf, type Unsynced } from './Airbnb'
@@ -32,10 +34,13 @@ import { Thread } from './Thread'
 /** One server catalog document, the contract installed iOS decodes, rendered once for every family that uses it. */
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 
-export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocument, read }: { host: DashboardHost; endpoint: string; route?: string; colorScheme?: 'light' | 'dark'; initialDocument?: unknown
+export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocument, unreadable, read }: { host: DashboardHost; endpoint: string; route?: string; colorScheme?: 'light' | 'dark'; initialDocument?: unknown
+  unreadable?: DashboardProps['unreadable']
   /** Each document the screen shows, for a screen composed around it. */
   read?(document: CatalogScreenDocument): void }) {
-  const [raw, setDoc] = useState<CatalogScreenDocument | undefined>(() => initialDocument === undefined ? undefined : catalogScreenDocumentSchema.parse(initialDocument))
+  // A document is shown only for the endpoint it was read from: while another loads, nothing of the last one can act on it.
+  const [current, setCurrent] = useState<{ endpoint: string; document: CatalogScreenDocument } | undefined>(() => initialDocument === undefined ? undefined : { endpoint, document: catalogScreenDocumentSchema.parse(initialDocument) })
+  const raw = current?.endpoint === endpoint ? current.document : undefined
   const [failure, setFailure] = useState('')
   const [retitled, setRetitled] = useState<string | undefined>()
   const [unsaved, setUnsaved] = useState(false)
@@ -49,6 +54,9 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
   const [setup, setSetup] = useState<Extract<CatalogScreenAction, { kind: 'channex_setup' }>>()
   const [invitation, setInvitation] = useState<Extract<CatalogScreenAction, { kind: 'join_invitation' }>>()
   const latest = useRef(0)
+  // What only this device knows (its appearance) is read once the screen is on the device, so the server's markup and the first client render agree.
+  const [onDevice, setOnDevice] = useState(false)
+  useEffect(() => { setOnDevice(true) }, [])
   const threaded = useRef(false)
   const doc = useMemo(() => raw && calendarMain(raw), [raw])
   const selection = useDateSelection(route)
@@ -61,7 +69,7 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
     const read = ++latest.current
     try {
       const parsed = catalogScreenDocumentSchema.parse(await host.request(endpoint))
-      if (latest.current === read) { setDoc(parsed); setFailure(''); setActivation(undefined) }
+      if (latest.current === read) { setCurrent({ endpoint, document: parsed }); setFailure(''); setActivation(undefined) }
     } catch (cause) { if (latest.current === read) setFailure(message(cause)) }
   }, [host, endpoint])
   useEffect(() => { if (raw) read?.(raw) }, [raw, read])
@@ -76,7 +84,7 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
     return () => { latest.current++; stop() }
   }, [host, reload])
   // Another document starts clean: nothing open on the last one can act on this one.
-  useEffect(() => { setRetitled(undefined) }, [endpoint])
+  useEffect(() => { setRetitled(undefined); setFailure('') }, [endpoint])
   useEffect(() => { setConfirmation(undefined); setTargets(undefined); setActivation(undefined); setInvitation(undefined); setEditing(false) }, [endpoint])
   useEffect(() => { setQuery(''); setShown(doc?.page_size ?? Number.POSITIVE_INFINITY) }, [doc?.page_size, endpoint])
   useEffect(() => { if (doc) host.titled?.({ title: retitled ?? doc.title, lead: doc.lead, auto_open: doc.auto_open, back_to: doc.back_to, create_open: doc.create_open, header_action: doc.header_action, palette: doc.palette }) }, [host, retitled, doc])
@@ -212,7 +220,7 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
       {notice && doc.airbnb_notice ? <AirbnbNotice notice={doc.airbnb_notice} entries={notice.entries} host={host} ink={ink} done={() => { const next = notice.next; setNotice(undefined); next() }} /> : null}
       {doc.edit_label && doc.done_label ? <Pressable accessibilityRole="button" onPress={() => setEditing(!editing)} style={{ alignSelf: 'flex-start', padding: 12, borderRadius: 8, backgroundColor: ink.card }}>
         <Text style={{ color: ink.text }}>{editing ? doc.done_label : doc.edit_label}</Text></Pressable> : null}
-      {!doc.selection && <RowGroups doc={doc} ink={ink} route={route} busy={busy} unsaved={unsaved} editing={editing} visible={visible} valueFor={row => row.device_value === 'appearance' ? row.device_value_labels?.[host.appearance?.read() ?? 'system'] : undefined} press={press} />}
+      {!doc.selection && <RowGroups doc={doc} ink={ink} route={route} busy={busy} unsaved={unsaved} editing={editing} visible={visible} valueFor={row => row.device_value === 'appearance' ? (onDevice && host.appearance ? row.device_value_labels?.[host.appearance.read()] : undefined) : undefined} press={press} />}
       {doc.groups?.filter(group => group.list).map(group => <EditableList key={group.id} doc={doc} group={group} host={host} ink={ink} go={to => go(to)} saved={saved}
         confirm={action => asking.confirm({ title: action.title, description: action.detail, confirmLabel: action.label, cancelLabel: action.cancel_label })} />)}
       {doc.primary_action && !editing ? <PrimaryAction doc={doc} ink={ink} go={go} /> : null}
@@ -249,6 +257,7 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
   if (raw?.thread && ink) return <LinkOrigin.Provider value={host.apiBaseUrl}><View style={{ flex: 1, minHeight: 0, backgroundColor: ink.background }}><Thread doc={raw} host={host} ink={ink} route={route} /></View></LinkOrigin.Provider>
   return <LinkOrigin.Provider value={host.apiBaseUrl}><MediaLibraryLabels.Provider value={doc?.media_library}><View style={{ flex: fit ? undefined : 1, minHeight: 0, backgroundColor: ink?.background }}>
     {doc && ink ? fit ? <View style={{ gap: doc.presentation.gap, paddingVertical: 8 }}>{content(doc, ink)}</View>
-      : <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: doc.presentation.gap, paddingVertical: 8 }}>{content(doc, ink)}</ScrollView> : failure ? <Text accessibilityRole="alert" style={{ padding: 16 }}>{failure}</Text> : <ActivityIndicator />}
+      : <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: doc.presentation.gap, paddingVertical: 8 }}>{content(doc, ink)}</ScrollView> : failure && unreadable ? <View style={{ padding: 16 }}><FailureCard failure={{ ...unreadable, message: failure, retry: () => void reload() }} ink={dashboardPresentation[scheme === 'dark' ? 'dark' : 'light']} origin={host.apiBaseUrl} /></View>
+        : failure ? <Text accessibilityRole="alert" style={{ padding: 16 }}>{failure}</Text> : <ActivityIndicator />}
   </View></MediaLibraryLabels.Provider></LinkOrigin.Provider>
 }

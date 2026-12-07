@@ -1,3 +1,4 @@
+import { accountActivityPath } from './account-activity'
 import { DASHBOARD_SCREENS, PRODUCT_SCREENS, type DashboardScreen } from './dashboard-screens'
 import { agreementScreenEndpoint } from './booking-agreement-screen'
 import { businessCalendarLink } from './business-calendar'
@@ -99,6 +100,8 @@ export interface LevelFlags {
   preview?: true
   /** The page's title: a `cms.` message key, or the text itself. */
   title?: string
+  /** The screen's name, as the workspace description's `screen_names` key it: what its pane says could not be loaded. */
+  name?: string
   /** A provider's checkout returns here with its outcome in the query. */
   checkoutReturn?: true
   /** The destination root's exit: `menu`, or a path under the scope. */
@@ -144,7 +147,6 @@ const SPECIAL_FLAGS: Readonly<Record<string, LevelFlags | Omit<LevelFlags, 'id'>
   'website/inquiry-form/new': { id: 'form-question-new', index: false },
   'website/inquiry-form/copy': { id: 'form-questions-copy', index: false },
   'website/inquiry-form/:question_id': { id: 'form-question', index: false },
-  'earnings/transactions/:payment_id': { id: 'payment-transaction', index: true, column: 'record' },
 }
 
 /** The business routes whose documents come from a shared link builder rather than the screen table. */
@@ -164,7 +166,7 @@ const SPECIAL = ([
   }],
   ['calendar/:day', (context, slug) => catalog(businessCalendarLink(slug, context.query, context.params.day).document.endpoint, slug)],
   ['calendar/nights', (context, slug) => catalog('/api/dashboard/stay-homes/nights?' + new URLSearchParams({ org: slug, ...Object.fromEntries(['product_ids', 'from', 'to', 'weekdays'].flatMap(key => context.query[key] ? [[key, context.query[key]!]] : [])) }), slug)],
-  ['calendar/dates', (context, slug) => catalog('/api/dashboard/stay-homes/dates?' + new URLSearchParams({ org: slug, ...Object.fromEntries(['product_ids', 'from', 'to'].flatMap(key => context.query[key] ? [[key, context.query[key]!]] : [])) }), slug)],
+  ['calendar/dates', (context, slug) => catalog('/api/dashboard/places/dates?' + new URLSearchParams({ org: slug, ...Object.fromEntries(['places', 'from', 'to', 'weekdays'].flatMap(key => context.query[key] ? [[key, context.query[key]!]] : [])) }), slug)],
   ['calendar/sessions/:product_session_id', (context, slug) => catalog('/api/dashboard/sessions/form?' + new URLSearchParams({
     org: slug, ...context.params.product_session_id === 'new' ? {} : { session_id: context.params.product_session_id! },
     ...Object.fromEntries(['product_id', 'location_id', 'date', 'month', 'view'].flatMap(key => context.query[key] ? [[key, context.query[key]!]] : [])),
@@ -183,7 +185,6 @@ const SPECIAL = ([
   ['website/inquiry-form/new', (_, slug) => catalog(contentScreenEndpoint(slug, 'question', { owner: 'inquiry', question_id: 'new' }), slug)],
   ['website/inquiry-form/copy', (_, slug) => catalog(contentScreenEndpoint(slug, 'questions-copy', { owner: 'inquiry' }), slug)],
   ['website/inquiry-form/:question_id', (context, slug) => catalog(contentScreenEndpoint(slug, 'question', { owner: 'inquiry', question_id: context.params.question_id }), slug), ],
-  ['earnings/transactions/:payment_id', (context, slug) => catalog(purchaseScreenEndpoint(slug, context.params.payment_id!, 'detail', { back: context.path }), slug)],
 ] satisfies Array<[string, Special]>).map(([path, special]) => matcher<Entry>(path, { special, flags: SPECIAL_FLAGS[path]! }))
 
 
@@ -198,6 +199,9 @@ const editorOrganization = (id: string | undefined) => {
 interface Resolved { route: DashboardRoute; flags: LevelFlags; under?: string }
 
 /** A product's own screens: a new product's forms, the product's index document, and the editor screens under it. */
+// No location is the whole organization; online is a booking scope, never a location id.
+const locationScope = (context: RouteContext) => !context.query.location_id || context.query.location_id === 'online' ? null : context.query.location_id
+
 function product(context: RouteContext, slug: string, productId: string, rest: string): Resolved | undefined {
   const organizationId = context.organizationId
   const id = 'product'
@@ -206,7 +210,7 @@ function product(context: RouteContext, slug: string, productId: string, rest: s
     const documentPath = kind === 'stay' && context.query.setup === 'guided' ? stayHomeSetupEndpoint(slug) : productCreateEndpoint(slug, { kind, location_id: context.query.location_id, collection_id: context.query.collection_id })
     return { route: catalog(documentPath, slug), flags: { id, index: true, frame: true } }
   }
-  if (!rest) return { route: catalog(catalogProductDocument(editorOrganization(organizationId), productId, context.query.location_id ?? null).endpoint + (context.query.guide === 'arrival' ? '&guide=arrival' : ''), slug), flags: { id, index: true, frame: true, preview: true } }
+  if (!rest) return { route: catalog(catalogProductDocument(editorOrganization(organizationId), productId, locationScope(context)).endpoint + (context.query.guide === 'arrival' ? '&guide=arrival' : ''), slug), flags: { id, index: true, frame: true, preview: true } }
   // A home holds questions of the same shape as the website's inquiry form, edited by the same screens.
   const questions = /^\/questions(?:\/([^/]+))?$/.exec(rest)
   if (questions) {
@@ -222,16 +226,19 @@ function product(context: RouteContext, slug: string, productId: string, rest: s
   const params = { ...context.params, ...found.params }
   const document = named(screen.screen ?? screen.path, params).replace(/\/\?(\w+)/g, (_, name: string) => context.query[name] ? `/${context.query[name]}` : '')
   const flags = { id: named(screen.id, params), index: screen.index ?? false, ...screen.column && { column: screen.column } }
-  if (screen.field) return { route: catalog(catalogProductDocument(editorOrganization(organizationId), productId, context.query.location_id ?? null, document).endpoint, slug), flags }
+  if (screen.field) return { route: catalog(catalogProductDocument(editorOrganization(organizationId), productId, locationScope(context), document).endpoint, slug), flags }
   return { route: catalog(listingScreenEndpoint(slug, productId, document), slug), flags }
 }
+
+// A small form returns to the page that opened it: the booking's own page, or the conversation's reservation pane. The rest return to the booking's page.
+const RETURNING_LEAVES = new Set(['dates', 'guest', 'private-note', 'payment', 'refund', 'change', 'cancel'])
 
 /** One routed table screen of the business or the account: the document its entry names, or a component the renderer draws. */
 function table(entry: DashboardScreen, context: RouteContext, slug: string | null, params: Record<string, string | undefined>): Resolved | undefined {
   const route = tableRoute(entry, context, slug, params)
   if (!route) return undefined
   const { tab, back, dashboardFrame, thirdPane, tabs } = entry.meta ?? {}
-  return { route: tab ? { ...route, tab } : route, flags: { id: named(entry.id, params), index: entry.index ?? false, ...entry.preview && { preview: true as const }, ...entry.column && { column: entry.column }, ...dashboardFrame && { frame: true as const }, ...tabs === false && { tabs: false as const }, ...thirdPane && { thirdPane: true as const }, ...entry.title && { title: entry.title }, ...entry.checkoutReturn && { checkoutReturn: true as const }, ...back !== undefined && { back } }, ...entry.under !== undefined && { under: entry.under } }
+  return { route: tab ? { ...route, tab } : route, flags: { id: named(entry.id, params), index: entry.index ?? false, ...entry.preview && { preview: true as const }, ...entry.column && { column: entry.column }, ...dashboardFrame && { frame: true as const }, ...tabs === false && { tabs: false as const }, ...thirdPane && { thirdPane: true as const }, ...entry.title && { title: entry.title }, ...entry.name && { name: entry.name }, ...entry.checkoutReturn && { checkoutReturn: true as const }, ...back !== undefined && { back } }, ...entry.under !== undefined && { under: entry.under } }
 }
 
 function tableRoute(entry: DashboardScreen, context: RouteContext, slug: string | null, params: Record<string, string | undefined>): DashboardRoute | undefined {
@@ -249,7 +256,7 @@ function tableRoute(entry: DashboardScreen, context: RouteContext, slug: string 
     const bookingId = params.record_id!
     const documentPath = params.booking_type === 'payment'
       ? purchaseScreenEndpoint(slug!, bookingId, leaf, context.query.payment ? { payment: context.query.payment } : {})
-      : bookingScreenEndpoint(slug!, bookingId, leaf, leaf === 'detail' ? { ...context.query, back: context.path } : { ...context.query, back: context.path.replace(/\/[^/]+$/, '') })
+      : bookingScreenEndpoint(slug!, bookingId, leaf, leaf === 'detail' ? { ...context.query, back: context.path } : !RETURNING_LEAVES.has(leaf) ? context.query : { ...context.query, back: context.path.replace(/\/[^/]+$/, '') })
     return catalog(documentPath, slug!)
   }
   const documentPath = screenEndpoint(entry, slug, here)
@@ -273,7 +280,14 @@ function resolveScreen(url: string, organizationId?: string, open?: string): Res
     if (rest === '/') return { route: { screen: 'today', org: null, tab: 'today', documentPath: '/api/account/today?' + new URLSearchParams({ document: 'true', range: context.query.range === 'upcoming' ? 'upcoming' : 'today' }) }, flags: { id: 'account-today', index: false, tab: 'today', title: 'cms.today_blawby' } }
     if (rest === '/messages') return { route: { screen: 'layout', org: null, tab: 'messages', documentPath: inboxScreenLink(null, inboxScreenFilters(new URLSearchParams(context.query as Record<string, string>))).document.endpoint }, flags: { id: 'account-messages', index: true, tab: 'messages', title: 'Messages | Blawby' } }
     const thread = /^\/messages\/([^/]+)$/.exec(rest)
-    if (thread) return { route: { screen: 'catalog', org: null, tab: 'messages', documentPath: `/api/messages/${encodeURIComponent(decodeURIComponent(thread[1]!))}/screen?` + new URLSearchParams({ scope: 'account', ...context.query.intent ? { intent: context.query.intent } : {} }) }, flags: { id: 'account-message', index: true, tab: 'messages' } }
+    if (thread) return { route: { screen: 'catalog', org: null, tab: 'messages', documentPath: `/api/messages/${encodeURIComponent(decodeURIComponent(thread[1]!))}/screen?` + new URLSearchParams({ scope: 'account', ...context.query.intent ? { intent: context.query.intent } : {} }) }, flags: { id: 'account-message', index: true, tab: 'messages', autoOpenOnce: true } }
+    // A booked conversation's reservation is the account's own record of it, beside the conversation; its activity id is the conversation's.
+    const reservation = /^\/messages\/([^/]+)\/reservation(\/agreement\/sign)?$/.exec(rest)
+    if (reservation) {
+      const record = accountActivityPath('booking', decodeURIComponent(reservation[1]!)) + (reservation[2] ?? '')
+      return { route: { screen: reservation[2] ? 'agreement_sign' : 'catalog', org: null, tab: 'messages', documentPath: '/api/account/screen?' + new URLSearchParams({ path: record }) },
+        flags: reservation[2] ? { id: 'account-agreement-sign-panel', index: false } : { id: 'account-booking-details', index: true, column: 'record', thirdPane: true } }
+    }
     const found = match(tables.account, rest)
     return found?.entry.screen && table(found.entry.screen, context, null, found.params)
   }

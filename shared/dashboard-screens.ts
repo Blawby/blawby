@@ -58,14 +58,15 @@ const BOOKING_LEAVES: ReadonlyArray<[path: string, leaf: string, extra?: Partial
   ['deposit/:kind', 'deposit-entry-:kind', { validate: { param: 'kind', values: ['received', 'returned', 'withheld'] } }], ['deposit/required', 'deposit-required'],
   ['fulfil', 'fulfil'], ['guest', 'guest'], ['payment', 'payment'], ['private-note', 'private-note'], ['refund', 'refund'],
 ]
-const bookingScreens = (root: string, name: string, detail: Partial<DashboardScreen>): DashboardScreen[] => [
-  { path: root, id: `${name}-details`, component: 'booking', leaf: 'detail', index: true, column: 'record', ...detail },
-  ...BOOKING_LEAVES.map(([path, leaf, extra]): DashboardScreen => ({ path: `${root}/${path}`, id: `${name}-${path.replace(/\W+/g, '-')}`, component: 'booking', leaf, ...extra })),
+/** A reservation is the same screen under every root it opens at, so its panes carry the same ids. */
+const bookingScreens = (root: string, detail: Partial<DashboardScreen>): DashboardScreen[] => [
+  { path: root, id: 'booking-details', component: 'booking', leaf: 'detail', index: true, column: 'record', ...detail },
+  ...BOOKING_LEAVES.map(([path, leaf, extra]): DashboardScreen => ({ path: `${root}/${path}`, id: `booking-${path.replace(/\W+/g, '-')}`, component: 'booking', leaf, ...extra })),
 ]
 const BOOKING_SCREENS: readonly DashboardScreen[] = [
-  ...bookingScreens('bookings/:booking_type/:record_id', 'booking', { validate: { param: 'booking_type', values: ['order', 'payment'] }, meta: { tab: 'today', back: '' } }),
-  ...bookingScreens('bookings/:record_id', 'reservation', { validate: { param: 'record_id', values: ['order', 'payment', 'stay'], not: true }, meta: { tab: 'today', back: '' } }),
-  ...bookingScreens('messages/:conversation_id/reservation/:record_id', 'conversation-reservation', { meta: { thirdPane: true } }),
+  ...bookingScreens('bookings/:booking_type/:record_id', { validate: { param: 'booking_type', values: ['order', 'payment'] }, meta: { tab: 'today', back: '' } }),
+  ...bookingScreens('bookings/:record_id', { validate: { param: 'record_id', values: ['order', 'payment', 'stay'], not: true }, meta: { tab: 'today', back: '' } }),
+  ...bookingScreens('messages/:conversation_id/reservation/:record_id', { meta: { thirdPane: true } }),
 ]
 
 export const DASHBOARD_SCREENS: readonly DashboardScreen[] = [

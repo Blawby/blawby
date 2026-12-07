@@ -3,7 +3,7 @@ import { ActivityIndicator, Image, Modal, Platform, Pressable, StyleSheet, Text,
 import { paneModes, type DashboardLevel } from '../../../../shared/dashboard-route'
 import type { DashboardPresentation } from '../../../../shared/dashboard-presentation'
 import { Dashboard } from '../Dashboard'
-import type { CatalogHead, DashboardHost } from '../host'
+import type { CatalogHead, DashboardHost, ShellWorkspace } from '../host'
 import { ArrowLeft, Search, X } from '../Glyphs'
 import { icons } from '../icons'
 import { fontStyle } from '../fonts'
@@ -11,7 +11,7 @@ import { LinkOrigin, useLink } from '../catalog/link'
 import { data, type Breakpoints } from './breakpoints'
 
 export type Ink = DashboardPresentation['light']
-export interface PaneLabels { back_label: string; close_label: string; search_label: string }
+export type PaneLabels = Pick<ShellWorkspace['chrome'], 'back_label' | 'close_label' | 'search_label' | 'retry_label' | 'load_failure_label' | 'page_failure_label' | 'load_failure_image' | 'screen_names'>
 type Head = CatalogHead & { /** Read before a change made elsewhere: not a head to open a row from. */ stale?: boolean }
 type Mode = 'index' | 'pair' | 'yield'
 
@@ -149,6 +149,8 @@ function Pane({ level, mode, leaf, sheet, first, last, basis, up, exit, held, he
           {actions}
         </View>
   const padding = fill ? 0 : record ? 24 : gutter
+  const name = level.name === undefined ? undefined : labels?.screen_names[level.name]
+  const unreadable = labels && { title: name ? labels.load_failure_label.replace('{name}', name) : labels.page_failure_label, image: labels.load_failure_image, retry_label: labels.retry_label }
   return <View nativeID={`dashboard-panel-${level.id}`} {...data({ shellPane: mode })} style={[{ minWidth: 0, minHeight: 0, backgroundColor: ink.background },
     sheet ? { flex: 1 } : basis ? { flexBasis: basis, flexGrow: 0, flexShrink: 0 } : { flex: 1 }, !sheet && !last && { borderRightWidth: 1, borderRightColor: ink.border }]}>
     {header}
@@ -157,7 +159,7 @@ function Pane({ level, mode, leaf, sheet, first, last, basis, up, exit, held, he
         {leaf && head?.lead ? <Text style={{ color: ink.secondary, fontSize: 16, marginBottom: 32 }}>{head.lead}</Text> : null}
         {failure ? <Text accessibilityRole="alert" style={{ color: ink.accent, paddingBottom: 12 }}>{failure}</Text> : null}
         {DOCUMENT_SCREENS.has(level.screen) || mounted
-          ? <Dashboard screen={level.screen} documentPath={level.documentPath} host={paneHost} route={url} colorScheme={colorScheme} initialDocument={initialDocument} />
+          ? <Dashboard screen={level.screen} documentPath={level.documentPath} host={paneHost} route={url} colorScheme={colorScheme} initialDocument={initialDocument} unreadable={unreadable} />
           : <ActivityIndicator />}
         {/* The guest page of what this level edits, over the whole screen while the URL names it. */}
         {level.preview && mode === 'index' && mounted && query.get('editMode') === 'preview' ? <View style={{ position: 'absolute', width: 0, height: 0, overflow: 'hidden' }}>
@@ -229,18 +231,13 @@ export function Panes({ host, url, levels: every, bp, ink, labels, colorScheme, 
     {failure ? <Text accessibilityRole="alert" style={{ position: 'absolute', top: 0, left: 0, right: 0, padding: 12, color: ink.accent, backgroundColor: ink.background }}>{failure}</Text> : null}
     {forms.map(level => <FormOverlay key={keyOf(level)} level={level} host={host} url={url} colorScheme={colorScheme} changed={changed} />)}
   </>
-  if (bp.lg) {
-    const shown = levels.map((_, at) => at).filter(at => modes[at] !== 'yield')
-    return <LinkOrigin.Provider value={host.apiBaseUrl}><View style={{ flex: 1, flexDirection: 'row', minHeight: 0 }}>
-      {shown.map((at, order) => pane(at, false, order === 0, order === shown.length - 1))}
-      {overlays}
-    </View></LinkOrigin.Provider>
-  }
+  // The panes drawn in place are one keyed list at every width, so a change of width keeps each screen and what it holds.
   const base = lastLeaf ? (modes[end - 1] === 'yield' ? -1 : end - 1) : end
+  const inline = bp.lg ? levels.map((_, at) => at).filter(at => modes[at] !== 'yield') : base >= 0 ? [base] : []
   const exit = lastLeaf ? exitOf(end) : null
-  return <LinkOrigin.Provider value={host.apiBaseUrl}><View style={{ flex: 1, minHeight: 0 }}>
-    {base >= 0 ? pane(base, false, true, true) : null}
-    {lastLeaf ? <Modal visible transparent animationType="slide" presentationStyle="overFullScreen" onRequestClose={() => leave(exit)}>
+  return <LinkOrigin.Provider value={host.apiBaseUrl}><View style={{ flex: 1, minHeight: 0, flexDirection: bp.lg ? 'row' : 'column' }}>
+    {inline.map((at, order) => pane(at, false, order === 0, order === inline.length - 1))}
+    {!bp.lg && lastLeaf ? <Modal visible transparent animationType="slide" presentationStyle="overFullScreen" onRequestClose={() => leave(exit)}>
       <LinkOrigin.Provider value={host.apiBaseUrl}>
         <Pressable accessible={false} focusable={false} tabIndex={-1} onPress={() => leave(exit)} style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(0,0,0,0.4)' }]} />
         <View accessibilityViewIsModal style={{ position: 'absolute', left: 0, right: 0, bottom: 0, top: 96, borderTopLeftRadius: 16, borderTopRightRadius: 16, overflow: 'hidden', backgroundColor: ink.background }}>

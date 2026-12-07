@@ -6126,5 +6126,7 @@
   "cms.no_tasks_here": "タスクはありません。",
   "cms.assigned_to_value_1": "担当: {value_1}",
   "cms.closed_by_value_1": "{value_1}が完了",
-  "cms.value_1_declined": "{value_1}が辞退しました"
+  "cms.value_1_declined": "{value_1}が辞退しました",
+  "cms.nothing_changes_until_they_accept": "相手が承諾するまで変更されません。",
+  "cms.they_will_see_this": "相手に表示されます"
 }

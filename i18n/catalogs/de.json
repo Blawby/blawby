@@ -6104,5 +6104,7 @@
   "cms.no_tasks_here": "Hier gibt es keine Aufgaben.",
   "cms.assigned_to_value_1": "Zugewiesen an {value_1}",
   "cms.closed_by_value_1": "Abgeschlossen von {value_1}",
-  "cms.value_1_declined": "{value_1} hat abgelehnt"
+  "cms.value_1_declined": "{value_1} hat abgelehnt",
+  "cms.nothing_changes_until_they_accept": "Nichts ändert sich, bis sie zustimmen.",
+  "cms.they_will_see_this": "Sie werden dies sehen"
 }

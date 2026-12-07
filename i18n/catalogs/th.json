@@ -6126,5 +6126,7 @@
   "cms.no_tasks_here": "ไม่มีงานที่นี่",
   "cms.assigned_to_value_1": "มอบหมายให้ {value_1}",
   "cms.closed_by_value_1": "ปิดโดย {value_1}",
-  "cms.value_1_declined": "{value_1} ปฏิเสธ"
+  "cms.value_1_declined": "{value_1} ปฏิเสธ",
+  "cms.nothing_changes_until_they_accept": "จะไม่มีการเปลี่ยนแปลงจนกว่าอีกฝ่ายจะยอมรับ",
+  "cms.they_will_see_this": "อีกฝ่ายจะเห็นข้อมูลนี้"
 }

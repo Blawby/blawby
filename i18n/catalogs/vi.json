@@ -6126,5 +6126,7 @@
   "cms.no_tasks_here": "Không có công việc nào.",
   "cms.assigned_to_value_1": "Giao cho {value_1}",
   "cms.closed_by_value_1": "Đóng bởi {value_1}",
-  "cms.value_1_declined": "{value_1} đã từ chối"
+  "cms.value_1_declined": "{value_1} đã từ chối",
+  "cms.nothing_changes_until_they_accept": "Không có thay đổi cho đến khi họ chấp nhận.",
+  "cms.they_will_see_this": "Họ sẽ thấy nội dung này"
 }

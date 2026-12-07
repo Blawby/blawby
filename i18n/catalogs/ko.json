@@ -6104,5 +6104,7 @@
   "cms.no_tasks_here": "작업이 없습니다.",
   "cms.assigned_to_value_1": "담당: {value_1}",
   "cms.closed_by_value_1": "{value_1}님이 완료",
-  "cms.value_1_declined": "{value_1}님이 거절했습니다"
+  "cms.value_1_declined": "{value_1}님이 거절했습니다",
+  "cms.nothing_changes_until_they_accept": "상대방이 수락할 때까지 변경되지 않습니다.",
+  "cms.they_will_see_this": "상대방에게 표시됩니다"
 }

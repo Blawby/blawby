@@ -6104,5 +6104,7 @@
   "cms.no_tasks_here": "Nessuna attività qui.",
   "cms.assigned_to_value_1": "Assegnata a {value_1}",
   "cms.closed_by_value_1": "Chiusa da {value_1}",
-  "cms.value_1_declined": "{value_1} ha rifiutato"
+  "cms.value_1_declined": "{value_1} ha rifiutato",
+  "cms.nothing_changes_until_they_accept": "Nulla cambia finché non accettano.",
+  "cms.they_will_see_this": "Vedranno questo"
 }

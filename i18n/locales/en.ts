@@ -6250,7 +6250,9 @@ export default {
     "no_tasks_here": "No tasks here.",
     "assigned_to_value_1": "Assigned to {value_1}",
     "closed_by_value_1": "Closed by {value_1}",
-    "value_1_declined": "{value_1} declined"
+    "value_1_declined": "{value_1} declined",
+    "nothing_changes_until_they_accept": "Nothing changes until they accept.",
+    "they_will_see_this": "They will see this"
   },
   "cms_semantics": {
     "open_page": "Open",

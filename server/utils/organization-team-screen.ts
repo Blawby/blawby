@@ -1,11 +1,11 @@
 import { HTTPError, type H3Event } from 'nitro'
 import { getQuery } from 'nitro/h3'
-import { requireSchedulingAccess, readMemberSchedulingSettings } from '~/server/domain/member-scheduling'
-import { getDashboardMemberContext } from '~/server/utils/dashboard-context'
+import { prepareMemberSchedulingSettings, readMemberSchedulingSettings } from '~/server/domain/member-scheduling'
+import { getDashboardMemberContext, readDashboardMemberResources } from '~/server/utils/dashboard-context'
 import { getOrganizationMembersData } from '~/server/utils/dashboard-members'
 import { accountAvailabilityScreen } from '~/server/utils/account-screen'
 import { applicationLocale } from '~/server/utils/localization'
-import { roleAllows } from '~/server/utils/member-access'
+import { assertRoleAllows, BATCH_VIEWER, roleAllows } from '~/server/utils/member-access'
 import { accountAvailabilityPath } from '~/shared/account-screen'
 import { teamScreenEndpoint, type CatalogRow, type CatalogScreenDocument, type TeamLeaf } from '~/shared/catalog-screen'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
@@ -23,30 +23,33 @@ export async function readOrganizationTeamScreen(event: H3Event, slug: string, l
   const locale = applicationLocale(event)
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
   const query = getQuery(event)
-  const { env, db, organization, userId } = await getDashboardMemberContext(event, { organizationSlug: slug })
   const base = `/dashboard/${encodeURIComponent(slug)}/team`
   const link = (to: string, endpoint: string) => ({ to, document: { kind: 'catalog_screen' as const, endpoint } })
 
   if (leaf === 'member' && typeof query.section === 'string') {
     const memberId = String(query.member_id ?? '')
-    await requireSchedulingAccess({ env, organizationId: organization.id, userId }, memberId)
+    const settings = prepareMemberSchedulingSettings({ sql: BATCH_VIEWER.organization }, memberId)
+    const { organization, userId, rows: [target, saved] } = await readDashboardMemberResources(event, { slug }, [
+      { query: `SELECT id, userId FROM member WHERE id = ? AND organizationId = ${BATCH_VIEWER.organization}`, params: [memberId] }, settings.query])
+    const member = target!.results[0] as { id: string; userId: string } | undefined
+    if (!member) throw new HTTPError({ statusCode: 404, message: 'Member not found' })
+    const canManage = await roleAllows({ organizationId: organization.id, role: organization.role, permissions: { members: ['update'] } })
+    await assertRoleAllows({ organizationId: organization.id, role: organization.role, permissions: member.userId === userId ? { scheduling: ['own'] } : { members: ['update'] } })
     const path = `${base}/${encodeURIComponent(memberId)}`
-    const [schedule, canManage] = await Promise.all([
-      readMemberSchedulingSettings(db, organization.id, memberId),
-      roleAllows({ organizationId: organization.id, role: organization.role, permissions: { members: ['update'] } }),
-    ])
+    const schedule = settings.read(saved!)
     return accountAvailabilityScreen(path, { organization_id: organization.id, member_id: memberId, can_manage: canManage, calendar_sync: false, scheduling: schedule },
       { slug, name: organization.name, canManageBilling: false, own: memberId === organization.memberId }, locale, query.section, typeof query.concern === 'string' ? query.concern : undefined, undefined,
       full => { const [section, concern] = full.slice(path.length + 1).split('/'); return { kind: 'catalog_screen', endpoint: teamScreenEndpoint(slug, 'member', { member_id: memberId, section, concern }) } })
   }
 
+  const { env, db, organization, userId } = await getDashboardMemberContext(event, { organizationSlug: slug })
   const data = await getOrganizationMembersData(env, organization, userId)
 
   if (leaf === 'member') {
     const memberId = String(query.member_id ?? '')
     const member = data.members.find(row => row.id === memberId)
     if (!member) throw new HTTPError({ statusCode: 404, message: 'Member not found' })
-    await requireSchedulingAccess({ env, organizationId: organization.id, userId }, memberId)
+    await assertRoleAllows({ organizationId: organization.id, role: organization.role, permissions: member.userId === userId ? { scheduling: ['own'] } : { members: ['update'] } })
     const path = `${base}/${encodeURIComponent(memberId)}`
     const schedule = await readMemberSchedulingSettings(db, organization.id, memberId)
     const name = member.user.name || member.user.email

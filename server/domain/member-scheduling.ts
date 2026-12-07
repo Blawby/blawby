@@ -80,11 +80,12 @@ function memberSchedulingSummary(row: MemberScheduling, linked: boolean): Member
 }
 
 /** Saved settings remain editable when the selected Google account needs reconnecting. */
-export function prepareMemberSchedulingSettings(organizationId: string, memberId: string | BatchQuery) {
+export function prepareMemberSchedulingSettings(organizationId: string | { sql: string }, memberId: string | BatchQuery) {
  const member = typeof memberId === 'string' ? { query: '?', params: [memberId] } : memberId
+ const organization = typeof organizationId === 'string' ? { sql: '?', params: [organizationId] } : { sql: organizationId.sql, params: [] }
  const query={query:`SELECT s.*,
   EXISTS(SELECT 1 FROM account a JOIN member m ON m.userId=a.userId WHERE a.id=s.calendar_account_id AND a.providerId='google' AND m.id=s.member_id AND m.organizationId=s.organization_id) linked
-  FROM member_scheduling s WHERE s.organization_id=? AND s.member_id=${member.query}`,params:[organizationId,...member.params ?? []]}
+  FROM member_scheduling s WHERE s.organization_id=${organization.sql} AND s.member_id=${member.query}`,params:[...organization.params,...member.params ?? []]}
  return {query,read(result:D1Result){
   const row=result.results[0] as (MemberScheduling & {linked:number})|undefined
   return row?memberSchedulingSummary(row,Boolean(row.linked)):null

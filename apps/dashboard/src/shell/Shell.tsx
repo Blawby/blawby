@@ -139,8 +139,8 @@ export function DashboardShell({ host, url, levels, workspace, personal, covered
   const gutter = bp.sm ? 24 : 16
   const home = workspace?.sections[0]?.to ?? '/dashboard'
   const marked = (indicator?: string) => indicator === 'unread_conversations' ? unread : false
-  // With no tabs there is no bottom bar either, so the bar shows at every width as identity only: the wordmark and the account. On the web both bars are drawn and the page's CSS shows the one its width takes.
-  const topNav = web || bp.md || !tabs.length ? <View testID="dashboard-top-nav" role="banner" {...data({ shell: 'top-nav', ...(tabs.length ? { tabs: '' } : {}) })}
+  // The top bar from md, the bottom bar below it. With no tabs there is no bottom bar either, so the bar shows at every width as identity only: the wordmark and the account.
+  const topNav = bp.md || !tabs.length ? <View testID="dashboard-top-nav" role="banner" {...data({ shell: 'top-nav', ...(tabs.length ? { tabs: '' } : {}) })}
     style={{ height: 72, flexDirection: 'row', alignItems: 'center', gap: 16, paddingHorizontal: gutter, borderBottomWidth: 1, borderBottomColor: ink.border, backgroundColor: ink.background }}>
     <View style={{ flex: 1, flexDirection: 'row' }}>
       {chrome ? <Pressable accessibilityLabel={chrome.home_label} {...link(home, () => go(home))} style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
@@ -185,7 +185,7 @@ export function DashboardShell({ host, url, levels, workspace, personal, covered
       covered={covered} menuTo={menu?.to} openSearch={() => setSearchOpen(true)} /> : <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 }}>
       {missing ? <Text accessibilityRole="alert" style={{ color: ink.text, fontSize: 16, textAlign: 'center' }}>{missing}</Text> : null}
     </View>}
-    {tabs.length && workspace && (web || !bp.md) ? <WorkspaceTabs workspace={workspace} active={active} unread={unread} colorScheme={scheme} select={go} intent={intent} /> : null}
+    {tabs.length && workspace && !bp.md ? <WorkspaceTabs workspace={workspace} active={active} unread={unread} colorScheme={scheme} select={go} intent={intent} /> : null}
 
     {impersonating && chrome ? <View pointerEvents="box-none" style={{ position: 'absolute', left: 0, right: 0, bottom: 0, alignItems: 'center', paddingHorizontal: bp.sm ? 0 : 16 }}>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', gap: 12, maxWidth: '100%', paddingHorizontal: 24, paddingVertical: 16,

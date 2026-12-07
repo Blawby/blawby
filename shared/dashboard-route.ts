@@ -26,8 +26,9 @@ export interface RouteContext {
   query: Readonly<Record<string, string | undefined>>
   path: string
   fullPath: string
-  /** The business's id, which the product editor's endpoints are addressed by; the slug names the business everywhere else. */
-  organizationId?: string
+  /** The business's id, which the product editor's endpoints are addressed by; the slug names the business everywhere else. Null while the page's
+   * batch is planned from the URL alone, before the business is read. */
+  organizationId?: string | null
   /** The path of the whole URL this screen is a level of. */
   open?: string
 }
@@ -193,7 +194,7 @@ const SPECIAL = ([
 
 const organization = [...DASHBOARD_SCREENS.filter(screen => screen.scope !== 'account').map(screen => matcher<Entry>(screen.path, { screen })), ...SPECIAL]
 
-const editorOrganization = (id: string | undefined) => {
+const editorOrganization = (id: string | null | undefined) => {
   if (!id) throw new Error('The product editor is addressed by the business id, which this route was resolved without')
   return id
 }
@@ -213,6 +214,8 @@ function product(context: RouteContext, slug: string, productId: string, rest: s
     const documentPath = kind === 'stay' && context.query.setup === 'guided' ? stayHomeSetupEndpoint(slug) : productCreateEndpoint(slug, { kind, location_id: context.query.location_id, collection_id: context.query.collection_id })
     return { route: catalog(documentPath, slug), flags: { id, index: true, frame: true } }
   }
+  // Before the business is read, the editor's documents, addressed by its id, are not known: the page's batch carries no pane for them.
+  if (organizationId === null && (!rest || match(tables.products, rest)?.entry.field)) return undefined
   if (!rest) return { route: catalog(catalogProductDocument(editorOrganization(organizationId), productId, locationScope(context)).endpoint + (context.query.guide === 'arrival' ? '&guide=arrival' : ''), slug), flags: { id, index: true, frame: true, preview: true } }
   // An offering's booking holds questions of the same shape as the website's inquiry form, edited by the same screens.
   const questions = /^\/questions(?:\/([^/]+))?$/.exec(rest)
@@ -268,7 +271,7 @@ function tableRoute(entry: DashboardScreen, context: RouteContext, slug: string 
 }
 
 /** One URL's own screen, with how it is a pane. */
-function resolveScreen(url: string, organizationId?: string, open?: string): Resolved | undefined {
+function resolveScreen(url: string, organizationId?: string | null, open?: string): Resolved | undefined {
   const target = new URL(url, 'https://dashboard.local')
   const [, scope, ...segments] = target.pathname.replace(/\/+$/, '').split('/').slice(1)
   if (!scope || target.pathname.split('/')[1] !== 'dashboard') return undefined
@@ -321,7 +324,7 @@ export interface DashboardLevel extends DashboardRoute, LevelFlags {
  * nested route records were, and the URL itself is the last. The Expo renderer draws the levels on web and in the native apps, so a route the dashboard
  * reaches is a route the app reaches. Empty for a URL that is no dashboard screen.
  */
-export function resolveDashboardLevels(url: string, organizationId?: string): DashboardLevel[] {
+export function resolveDashboardLevels(url: string, organizationId?: string | null): DashboardLevel[] {
   const target = new URL(url, 'https://dashboard.local')
   const segments = target.pathname.replace(/\/+$/, '').split('/').slice(1)
   const levels: DashboardLevel[] = []

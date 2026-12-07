@@ -4,7 +4,7 @@ import { readMemberPane, type MemberPane } from '~/server/utils/dashboard-contex
 import { prepareOrganizationLanguageSettings } from '~/server/utils/organization-languages'
 import { prepareOrganizationPlan } from '~/server/utils/billing-access'
 import { organizationDomainsDashboardPayload, prepareOrganizationDomains } from '~/server/utils/domain-read-model'
-import { listRedirects } from '~/server/utils/content/redirects'
+import { redirectsQuery, type SiteRedirect } from '~/server/utils/content/redirects'
 import { prepareTenantPages } from '~/server/utils/content/pages'
 import { prepareSettingsPayload, prepareWebsiteSettings } from '~/server/utils/organization-settings'
 import { BATCH_VIEWER, assertOrganizationWideAccess, memberAccessPrincipal } from '~/server/utils/member-access'
@@ -34,7 +34,8 @@ export function websiteScreenPane(event: H3Event, slug: string, screen: string):
   const pagePlan = screen === 'brand/navigation' ? prepareTenantPages({ sql: BATCH_VIEWER.organization }) : undefined
   const languagePlan = screen === 'preferences/localization' ? prepareOrganizationLanguageSettings({ sql: BATCH_VIEWER.organization }, true) : undefined
   const domainsPlan = screen === 'preferences/domains' ? { domains: prepareOrganizationDomains({ sql: BATCH_VIEWER.organization }), plan: prepareOrganizationPlan({ sql: BATCH_VIEWER.organization }) } : undefined
-  const extra = [...pagePlan?.queries ?? [], ...languagePlan?.queries ?? [], ...domainsPlan ? [...domainsPlan.domains.queries, domainsPlan.plan.query] : []]
+  const redirectsPlan = screen === 'preferences/redirects' ? redirectsQuery({ sql: BATCH_VIEWER.organization }) : undefined
+  const extra = [...pagePlan?.queries ?? [], ...languagePlan?.queries ?? [], ...domainsPlan ? [...domainsPlan.domains.queries, domainsPlan.plan.query] : [], ...redirectsPlan ? [redirectsPlan] : []]
   const website = `/dashboard/${encodeURIComponent(slug)}/website`
   // The index opens the site's pages beside it.
   const opens = screen === 'index' ? `${website}/pages` : undefined
@@ -204,7 +205,7 @@ export function websiteScreenPane(event: H3Event, slug: string, screen: string):
         { id: 'mode', label: t('guest_reviews'), summary: t('guest_reviews_submitted_for_publication_require_approval_reviews_imported_from_google_maps') },
         { id: 'reviews', label: t('manage_reviews'), to: `${website}/reviews` }] }
       case 'preferences/redirects': {
-        const redirects = await listRedirects(db, settings.id)
+        const redirects = extraRows[0]!.results as SiteRedirect[]
         const type = (behavior: string, status: number) => t(behavior === 'gone' ? '410_gone' : `${status}_${status === 301 || status === 308 ? 'permanent' : 'temporary'}`)
         const base = `/api/editor/organizations/${encodeURIComponent(settings.id)}/redirects`
         const redirecting = ['301', '302', '307', '308']

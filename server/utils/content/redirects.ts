@@ -34,9 +34,16 @@ interface PlannedRedirect { from_path: string; to_path: string | null; status_co
 
 const conflict = (message: string): never => { throw new HTTPError({ statusCode: 409, statusMessage: message }) }
 
+/** A business's redirects and gone paths, in path order. */
+export function redirectsQuery(organizationId: string | { sql: string }): BatchQuery {
+  return { query: `SELECT id, from_path, to_path, status_code, behavior, locale, created_at
+    FROM organization_redirects WHERE organization_id = ${typeof organizationId === 'string' ? '?' : organizationId.sql} AND behavior IN ('redirect', 'gone') ORDER BY from_path, locale`,
+    params: typeof organizationId === 'string' ? [organizationId] : [] }
+}
+
 export async function listRedirects(db: DbClient, organizationId: string): Promise<SiteRedirect[]> {
-  return queryAll<SiteRedirect>(db, `SELECT id, from_path, to_path, status_code, behavior, locale, created_at
-    FROM organization_redirects WHERE organization_id = ? AND behavior IN ('redirect', 'gone') ORDER BY from_path, locale`, [organizationId])
+  const { query, params } = redirectsQuery(organizationId)
+  return queryAll<SiteRedirect>(db, query, params)
 }
 
 function sitePath(value: unknown, label: string): string {

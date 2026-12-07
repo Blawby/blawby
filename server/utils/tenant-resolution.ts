@@ -350,9 +350,9 @@ async function resolveDashboardTenant(event: H3Event, slug: string, panel: strin
   // The panes are planned with the rest of the page's batch, once there is a session to read it for.
   const panes = () => prepareDashboardPanes(event, slug, `/dashboard/${slug}${panel}${event.url.search}`)
   // Better Auth plans the batch inside its own session read once its cookie cache has lapsed, and answers an error thrown there with its own
-  // 500. A request the batch cannot be planned for (an unsupported language, an invalid filter) is that reader's error once they are signed
-  // in; signed out, they are sent to sign in first.
-  let refused: HTTPError | undefined
+  // 500. A request the batch cannot be planned for (an unsupported language, an invalid filter, a malformed path) is that reader's error once
+  // they are signed in; signed out, they are sent to sign in first.
+  let refused: { error: unknown } | undefined
   let plan: ReturnType<typeof prepareDashboardTenant> | undefined
   const read: DashboardAuthRead = {
     queries(token) {
@@ -360,15 +360,14 @@ async function resolveDashboardTenant(event: H3Event, slug: string, panel: strin
         plan = prepareDashboardTenant(event, db, env, membershipBySlugQuery(slug, dashboardSessionUserQuery(token)), slug, panel, panes())
         return plan.queries
       } catch (error) {
-        if (!(error instanceof HTTPError)) throw error
-        refused = error
+        refused = { error }
         return []
       }
     },
   }
   const session = await getDashboardSession(event, env, read)
   if (!session?.user.id) return null
-  if (refused) throw refused
+  if (refused) throw refused.error
   plan ??= prepareDashboardTenant(event, db, env, membershipBySlugQuery(slug, session.user.id), slug, panel, panes())
   const results = read.results ?? await executeBatch(db, plan.queries, { operation: 'Read the dashboard document' })
   return plan.present(results, session)

@@ -18,6 +18,15 @@ export function guestInboxTarget(organizationId: string | null, userId: string) 
 export const BUSINESS_WAKE_KINDS = ['outbox', 'checkout', 'reviews', 'retention', 'ad_spend', 'channex_ari', 'calendar', 'busy_calendars'] as const
 export type BusinessWakeKind = (typeof BUSINESS_WAKE_KINDS)[number]
 
+/** A wake that failed part of its work but finished the rest: the hub reports the failures and still runs it again at `next`. */
+export class BusinessWakeFailure extends AggregateError {
+  readonly next: number | null
+  constructor(errors: unknown[], message: string, next: number | null) {
+    super(errors, message)
+    this.next = next
+  }
+}
+
 export async function scheduleBusinessWake(env: GuestInboxPublicationEnv, organizationId: string, kind: BusinessWakeKind, dueAt: number): Promise<void> {
   const namespace = env.GUEST_INBOX_HUBS
   if (!namespace) throw new Error('GUEST_INBOX_HUBS is not bound for the business deadline')

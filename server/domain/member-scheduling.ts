@@ -9,7 +9,7 @@ import { hasOrganizationEntitlement } from '~/server/utils/billing'
 import { publicResourceCacheInvalidationQuery } from '~/server/utils/public-resource-cache'
 import { getR2KeyFromPublicUrl } from '~/server/utils/cloudflare-r2'
 import { CalendarError, google } from '~/server/utils/google-calendar'
-import { scheduleBusinessWake } from '~/server/cloudflare/guest-inbox-events'
+import { BusinessWakeFailure, scheduleBusinessWake } from '~/server/cloudflare/guest-inbox-events'
 import { timingSafeEqual } from 'node:crypto'
 
 export interface SchedulingActor { env: CloudflareEnv; userId: string; organizationId: string }
@@ -403,8 +403,10 @@ export async function syncBusyCalendars(env: CloudflareEnv, organizationId: stri
    failures.push(error)
   }
  }
- if (failures.length) throw new AggregateError(failures, `${failures.length} of ${selected.length} busy calendars failed for organization ${organizationId}`)
- return nextBusyWake(expiries, now)
+ const next = nextBusyWake(expiries, now)
+ // A calendar that failed is read again at the next wake, at least daily; the others keep their renewal deadline.
+ if (failures.length) throw new BusinessWakeFailure(failures, `${failures.length} of ${selected.length} busy calendars failed for organization ${organizationId}`, next ?? now + DAY_MS)
+ return next
 }
 
 /**

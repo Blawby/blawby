@@ -16,7 +16,8 @@ import { formatTenantLocalePath } from '~/utils/tenant-locale-path'
 import { createTenantPageBlock, isTenantPageBlockAllowed, tenantPageBlockRegistry, tenantPageLocalizedTextFields, type TenantPageBlockType } from '~/utils/tenant-page-blocks'
 import { reorderTenantPageRecords, tenantPageBlockLabel, tenantPageRecordNouns, tenantPageRecordTitle, type TenantPageBlockCollection } from '~/utils/tenant-page-block-sections'
 import { createTenantPageEditorData, tenantPageBlockSummary } from '~/utils/tenant-page-editor'
-import { catalogPreview, type CatalogField, type CatalogRow, type CatalogScreenDocument } from '~/shared/catalog-screen'
+import type { CatalogField, CatalogRow, CatalogScreenDocument } from '~/shared/catalog-screen'
+import { catalogPreview } from '~/server/utils/dashboard-editor-resources'
 
 type Reader = (event: H3Event, slug: string) => Promise<CatalogScreenDocument>
 

@@ -1,7 +1,7 @@
 import { findE2eAuthFixture } from '../../config/development-auth-fixtures'
 import { expect, test, type APIResponse } from '@playwright/test'
 import { acceptOrganizationInvitation, authRequestHeaders, loginAs, sendOrganizationInvitation } from './helpers/auth'
-import { dismissPreviewToolbar, openTenantPage, waitForNuxtHydration, embeddedDashboardDocument } from './helpers'
+import { dismissPreviewToolbar, openTenantPage, embeddedDashboardDocument } from './helpers'
 import { acquireTenantMutationLock } from './helpers/tenant-mutation-lock'
 import { seededSiteHeaders } from './test-env'
 import { seededTenant } from './seed/manifest'
@@ -143,7 +143,6 @@ test('an assigned staff member reviews a consultation from Calendar while Today 
     await expect(offices.getByRole('link', { name: /^Add (office|your first office)$/ })).toHaveCount(0)
     const productPath = `${DASHBOARD}/products/${product.id}`
     expect((await memberPage.goto(new URL(`${productPath}/description`, baseURL!).toString()))?.status()).toBe(200)
-    await waitForNuxtHydration(memberPage)
     const legalCards = memberPage.locator('#dashboard-panel-product')
     await expect(legalCards).toBeVisible()
     await expect(legalCards.getByTestId('catalog-name')).toContainText(product.name)
@@ -185,7 +184,6 @@ test('an assigned staff member reviews a consultation from Calendar while Today 
     expect(calendarDocument?.headers()['cache-control']).toContain('no-store')
     const calendarDay = await embeddedDashboardDocument(memberPage, await calendarDocument?.text(), `${DASHBOARD}/calendar/${day}`, 'calendar-day', ORGANIZATION)
     expect(calendarDay.rows.filter(row => row.to === conversationPath)).toHaveLength(1)
-    await waitForNuxtHydration(memberPage)
     expect(dayReads).toEqual([])
     memberPage.off('request', watchDayRead)
     await memberPage.locator(`#dashboard-panel-calendar-day a[href="${conversationPath}"]`).click()
@@ -245,7 +243,6 @@ test('an assigned staff member reviews a consultation from Calendar while Today 
     expect(persisted.booking).toMatchObject({ status: 'confirmed', assigned_member_id: actor.id })
 
     await page.reload()
-    await waitForNuxtHydration(page)
     const privateNote = 'Share the consultation checklist with the attorney'
     const privateNoteLink = ownerDetail.getByRole('link', { name: /Private note/ })
     await privateNoteLink.click()
@@ -277,12 +274,10 @@ test('an assigned staff member reviews a consultation from Calendar while Today 
     expect(todayDocument?.status()).toBe(200)
     expect(todayDocument?.headers()['cache-control']).toContain('no-store')
     expect(await todayDocument?.text()).toContain('Nothing needs you today')
-    await waitForNuxtHydration(memberPage)
     await expect(memberPage.getByTestId('today-title')).toHaveText('Nothing needs you today')
     expect(todayReads).toEqual([])
     memberPage.off('request', watchTodayRead)
     await memberPage.goto(bookingPath)
-    await waitForNuxtHydration(memberPage)
     await memberPage.clock.setFixedTime(new Date(`${day}T13:00:00.000Z`))
     await memberPage.reload()
     await expect(detail.getByText(when({ weekday: 'short', month: 'short', day: 'numeric' }), { exact: true })).toBeVisible()
@@ -321,7 +316,6 @@ test('an assigned staff member reviews a consultation from Calendar while Today 
     const repairTitle = `Lobby door sticks ${Date.now()}`
     await page.setViewportSize({ width: 1280, height: 900 })
     await page.goto(new URL(conversationPath, baseURL!).toString())
-    await waitForNuxtHydration(page)
     await expect(page.getByTestId('conversation-header')).toBeVisible()
     // Before the guest writes, no message exists to act on.
     await expect(page.getByRole('button', { name: /^Actions for .* message$/ })).toHaveCount(0)
@@ -330,7 +324,6 @@ test('an assigned staff member reviews a consultation from Calendar while Today 
       data: { name: guestName, email: `today-repair-${Date.now()}@playwright.example`, subject: 'general', message: 'The lobby door at your office sticks and is hard to open.', location_id: office.id, consent: true },
     }), 201)
     await page.goto(new URL(`${DASHBOARD}/messages/${report.conversation_id}`, baseURL!).toString())
-    await waitForNuxtHydration(page)
     // The job is made from the message's ⋯ menu, as Airbnb keeps per-message actions.
     await page.getByRole('button', { name: /^Actions for .* message$/ }).first().click()
     await page.getByRole('menuitem', { name: 'Create maintenance job', exact: true }).click()
@@ -353,7 +346,6 @@ test('an assigned staff member reviews a consultation from Calendar while Today 
     expect(card).toMatchObject({ when: 'Maintenance', headline: repairTitle, line: office.title, done: { path: `/api/organizations/${ORGANIZATION}/tasks/${repair.id}/complete` } })
     await memberPage.setViewportSize({ width: 1280, height: 900 })
     await memberPage.goto(new URL(card.to!, baseURL!).toString())
-    await waitForNuxtHydration(memberPage)
     const jobCard = memberPage.getByTestId('conversation-job-card').filter({ hasText: repairTitle })
     await expect(jobCard).toBeVisible()
     await expect(jobCard.getByTestId('conversation-job-done')).toBeVisible()

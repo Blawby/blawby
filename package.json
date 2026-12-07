@@ -17,7 +17,7 @@
     "node": "24.18.1"
   },
   "scripts": {
-    "build": "cross-env NODE_OPTIONS=--max-old-space-size=6144 nuxi build --preset=cloudflare-module && node patch.cjs && node scripts/check-generated-worker.mjs",
+    "build": "node scripts/build-expo-web.mjs && cross-env NODE_OPTIONS=--max-old-space-size=6144 nuxi build --preset=cloudflare-module && node patch.cjs && node scripts/check-generated-worker.mjs",
     "channex:webhook": "node --experimental-strip-types --import ./tests/unit/support/register-aliases.mjs scripts/channex-webhook.ts",
     "db:payment-tasks": "node --experimental-strip-types --import ./tests/unit/support/register-aliases.mjs scripts/backfill-payment-tasks.ts",
     "db:recipe-pages": "node --experimental-strip-types --import ./tests/unit/support/register-aliases.mjs scripts/backfill-recipe-pages.ts",

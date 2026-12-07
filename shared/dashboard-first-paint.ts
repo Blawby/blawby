@@ -1,4 +1,4 @@
-import type { WorkspaceDescription } from '../utils/workspace-description'
+import type { ShellWorkspace } from '../apps/dashboard/src/host'
 import type { UnreadMailboxes } from './inbox-screen'
 
 /**
@@ -10,22 +10,19 @@ export interface DashboardFirstPaint {
   opened: string[]
   session: unknown
   account: { name: string; image: string | null }
-  personal_workspace: WorkspaceDescription
+  personal_workspace: ShellWorkspace
   documents: Record<string, unknown>
   /** An account page's workspaces and unread mailboxes, read for `user_id`; a business's page has them in its context. */
-  account_shell?: { user_id: string; workspaces: Array<{ id: string; name: string; slug: string; image_url: string | null; workspace: WorkspaceDescription }>; unread: UnreadMailboxes }
+  account_shell?: { user_id: string; workspaces: Array<{ id: string; name: string; slug: string; image_url: string | null; workspace: ShellWorkspace }>; unread: UnreadMailboxes }
 }
 
-/** What a dashboard page's HTML carries for the app: Nuxt state by its `useState` key, and payload data (the first paint, the business's context) by key. */
-export interface DashboardPayload {
-  state: Record<string, unknown>
-  data: Record<string, unknown>
+/** What a dashboard page's HTML carries for the app: the business's context (`loadDashboardContext`) when the URL is a business's, and the first paint. */
+export interface DashboardPage {
+  context: unknown
+  paint?: DashboardFirstPaint
+  /** The public half of the Worker's web push key; null where web push is not configured. */
+  vapid_public_key: string | null
 }
 
-/** The element of a dashboard page's HTML that carries its `DashboardPayload`. */
+/** The element of a dashboard page's HTML that carries its `DashboardPage`. */
 export const DASHBOARD_PAYLOAD_ELEMENT = 'dashboard-payload'
-export const FIRST_PAINT_KEY = 'dashboard:first-paint'
-/** The dashboard surface's stylesheet (build/public-surface-css.json): the layout declares it and the page's HTML links it, one cached file. */
-export const DASHBOARD_STYLESHEET = '/_nuxt/surfaces/dashboard.css'
-/** The key a business's context is stored under in the payload. */
-export const dashboardContextKey = (orgSlug: string | null) => orgSlug ? `dashboard:context:${orgSlug}` : 'dashboard:context:unscoped'

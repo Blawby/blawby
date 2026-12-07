@@ -4,10 +4,6 @@
   "private": true,
   "main": "index.js",
   "exports": {
-    "./web": {
-      "types": "./src/mount.web.d.ts",
-      "default": "./src/mount.web.tsx"
-    },
     "./host": "./src/host.ts",
     "./native": "./src/native.ts"
   },

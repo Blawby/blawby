@@ -1,0 +1,34 @@
+// The dashboard on the web is the Expo app (apps/blawby) built for the browser. Its scripts and images are served as static files; its page, with the
+// chunks the dashboard route needs, is read by the Worker's dashboard route (server/routes/dashboard), which adds what it read for the URL.
+import { execFileSync } from 'node:child_process'
+import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+
+const root = resolve(import.meta.dirname, '..')
+const out = resolve(root, '.expo-web')
+const publicDir = resolve(out, 'public')
+rmSync(out, { recursive: true, force: true })
+execFileSync('npx', ['expo', 'export', '--platform', 'web', '--output-dir', publicDir], {
+  cwd: resolve(root, 'apps/blawby'),
+  stdio: 'inherit',
+  // Expo's tree shaking: without it every icon of lucide-react and every export of a barrel is in the bundle.
+  env: { ...process.env, EXPO_UNSTABLE_TREE_SHAKING: '1', EXPO_UNSTABLE_METRO_OPTIMIZE_GRAPH: '1' },
+})
+
+const html = readFileSync(resolve(publicDir, 'index.html'), 'utf8')
+rmSync(resolve(publicDir, 'index.html'))
+rmSync(resolve(publicDir, 'metadata.json'))
+const scripts = readdirSync(resolve(publicDir, '_expo/static/js/web'))
+/** The one script Expo split out for a route or a module, by the name it gives it. */
+function chunk(name) {
+  const matches = scripts.filter(file => file.startsWith(`${name}-`) && /^-[0-9a-f]{32}\.js$/.test(file.slice(name.length)))
+  if (matches.length !== 1) throw new Error(`Expected one ${name} chunk in the Expo web build, found ${matches.length}`)
+  return `/_expo/static/js/web/${matches[0]}`
+}
+const page = {
+  html,
+  // Expo Router loads a route's screen after its entry has run; the page names them so they download beside it.
+  route: [chunk('_layout'), chunk('[...path]')],
+}
+mkdirSync(resolve(out, 'server'), { recursive: true })
+writeFileSync(resolve(out, 'server/page.json'), JSON.stringify(page))

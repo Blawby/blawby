@@ -160,5 +160,4 @@ export function publicApiMutation<T>(
   return request(url, options)
 }
 
-export const isRecord = (value: unknown): value is Record<string, unknown> =>
-  Boolean(value) && typeof value === 'object' && !Array.isArray(value)
+export { isRecord } from '../server/utils/type-guards'

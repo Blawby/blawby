@@ -1,0 +1,210 @@
+import { useEffect, useSyncExternalStore } from 'react'
+import { router, type Href } from 'expo-router'
+import { buildPostLoginUrl } from '../../../shared/auth/return-target'
+import { inboxScreenLink } from '../../../shared/inbox-screen'
+import { flattenLocaleManifest } from '../../../shared/platform-locale-catalog'
+import { reconcileAnalyticsConsent } from '../../../shared/zaraz-consent-mode'
+import { loadPlatformCatalog, readPlatformCatalog } from '../../../shared/platform-catalogs.browser'
+import { dashboardOrganizationSlug } from '../../../utils/dashboard-path'
+import { api, send } from './api'
+import { authClient } from './auth.web'
+import type { PickedFile, Platform } from './host'
+import { readDashboardPage } from './page.web'
+import * as device from './web/device'
+import { businessChanged, createRealtime, createUnread, socketPath } from './web/realtime'
+import * as services from './web/services'
+
+const page = readDashboardPage()
+let organizationId: string | null = null
+const realtime = createRealtime(() => organizationId)
+const unread = createUnread(realtime, path => api(path), page)
+const refreshers = new Set<() => void>()
+const refresh = () => refreshers.forEach(fn => fn())
+
+// The documents the server read belong to the URL the page arrived at, the rows its screens open on arrival in that order, and the session it read
+// them for. Any other navigation, a saved change or a change of access drops them, and panes read their current document.
+const paint = page?.paint
+let documents = paint?.documents
+const arrival = paint ? [paint.url, ...paint.opened] : []
+const paintSession = (paint?.session as { session?: { id?: string } } | null | undefined)?.session?.id
+let arrived = -1
+function arrive(url: string, sessionId: string | undefined) {
+  if (!documents) return undefined
+  if (url !== arrival[arrived]) {
+    if (url === arrival[arrived + 1]) arrived++
+    else documents = undefined
+  }
+  if (sessionId !== paintSession) documents = undefined
+  return documents
+}
+realtime.subscribe((signal) => {
+  if (signal.kind === 'access_ended' || (signal.kind === 'event' && signal.event.type === 'access.changed')) documents = undefined
+})
+
+/** The browser's chooser: a photo made at most 1600px on its long side, as JPEG, with a data URL that lives and dies with the draft. */
+function choose(kind: 'image' | 'pdf', maxBytes: number, photo = false) {
+  return new Promise<PickedFile | undefined>((resolve, reject) => {
+    const input = document.createElement('input')
+    input.type = 'file'
+    input.accept = kind === 'pdf' ? 'application/pdf' : 'image/*'
+    if (photo) input.setAttribute('capture', 'environment')
+    input.addEventListener('cancel', () => resolve(undefined))
+    input.addEventListener('change', () => {
+      const chosen = input.files?.[0]
+      if (!chosen) { resolve(undefined); return }
+      const limit = `${kind === 'pdf' ? 'PDFs' : photo ? 'Photos' : 'Images'} must be ${maxBytes / 1024 / 1024}MB or smaller.`
+      const picked = (file: File, preview: string): PickedFile => ({ name: file.name, part: file, preview, bytes: async () => new Uint8Array(await file.arrayBuffer()) })
+      if (!photo) {
+        if (chosen.size > maxBytes) reject(new Error(limit))
+        else resolve(picked(chosen, ''))
+        return
+      }
+      createImageBitmap(chosen).then(async (bitmap) => {
+        const scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height))
+        const canvas = document.createElement('canvas')
+        canvas.width = Math.round(bitmap.width * scale)
+        canvas.height = Math.round(bitmap.height * scale)
+        canvas.getContext('2d')!.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
+        const blob = await new Promise<Blob | null>(done => canvas.toBlob(done, 'image/jpeg', 0.85))
+        if (!blob) throw new Error(`${chosen.name} could not be read as a photo.`)
+        if (blob.size > maxBytes) throw new Error(limit)
+        const file = new File([blob], chosen.name.replace(/\.[^.]+$/, '') + '.jpg', { type: 'image/jpeg' })
+        const preview = await new Promise<string>((done, fail) => {
+          const reader = new FileReader()
+          reader.onload = () => done(String(reader.result))
+          reader.onerror = () => fail(reader.error)
+          reader.readAsDataURL(file)
+        })
+        resolve(picked(file, preview))
+      }).catch(reject)
+    })
+    input.click()
+  })
+}
+
+/** The page's language's platform messages: English from its manifest, another language from its catalog chunk. */
+async function messages(locale: string): Promise<Readonly<Record<string, string>>> {
+  if (locale === 'en') return flattenLocaleManifest((await import('../../../i18n/locales/en')).default)
+  await loadPlatformCatalog(locale)
+  return readPlatformCatalog(locale) as Record<string, string>
+}
+
+const sessionUser = () => (authClient.$store.atoms.session?.get() as { data?: { user?: { id?: string } } } | undefined)?.data?.user?.id
+
+/** The browser: file inputs, web push and installing the app, Stripe's pages in this tab, the live connection and the page's first paint. */
+export const platform: Platform = {
+  embeddingOrigin: window.location.origin,
+  pick: choose,
+  device: device.device,
+  subscribeDevice: device.subscribe,
+  subscribeRefresh(fn) {
+    refreshers.add(fn)
+    const stop = realtime.subscribe((signal) => {
+      if ((signal.kind === 'event' && signal.event.type !== 'access.changed' && businessChanged(signal.event)) || (signal.kind === 'reconnect' && signal.epoch > 0)) fn()
+    })
+    // Coming back re-reads what the screen showed before it left; the focus a page gets as it loads is not a return.
+    let away = document.visibilityState === 'hidden'
+    const leave = () => { away = true }
+    const resume = () => { if (away && document.visibilityState === 'visible') { away = false; fn() } }
+    const visibility = () => { if (document.visibilityState === 'hidden') leave(); else resume() }
+    window.addEventListener('blur', leave)
+    window.addEventListener('focus', resume)
+    // Back online, the screen reads again rather than keeping the failure it met offline.
+    window.addEventListener('online', fn)
+    document.addEventListener('visibilitychange', visibility)
+    return () => {
+      refreshers.delete(fn)
+      stop()
+      window.removeEventListener('blur', leave)
+      window.removeEventListener('focus', resume)
+      window.removeEventListener('online', fn)
+      document.removeEventListener('visibilitychange', visibility)
+    }
+  },
+  // Messages of any conversation reach the socket; this one's, a change of access and a reconnect read the thread again.
+  subscribeConversation(conversationId, fn) {
+    return realtime.subscribe((signal) => {
+      if (signal.kind === 'reconnect' && signal.epoch > 0) fn()
+      if (signal.kind !== 'event') return
+      const event = signal.event
+      if (event.type === 'access.changed' || ((event.type === 'MESSAGE_CREATE' || event.type === 'MESSAGE_UPDATE') && !event.scheduled && event.conversation_id === conversationId)) fn()
+    })
+  },
+  changed() {
+    documents = undefined
+    refresh()
+  },
+  async printItinerary(itinerary) {
+    const locale = document.documentElement.lang || 'en'
+    await services.printItinerary(itinerary, await messages(locale), locale)
+  },
+  billing: organization => ({
+    startCheckout: (plan, service) => services.startOrganizationCheckout(api, organization(), plan, service),
+    restoreSubscription: async () => { await authClient.subscription.restore({ referenceId: organization().id, customerType: 'organization' }, { throw: true }) },
+    openBillingPortal: () => services.openBillingPortal(organization().id),
+  }),
+  // A full load: nothing of the signed-out account's screens, sockets or push subscription stays in the page.
+  async ended(destination) {
+    await device.forget()
+    window.location.assign(destination)
+  },
+  // The server reads the page again for the session that now holds it.
+  async land(to) { window.location.assign(to) },
+  async entered(_slug, target) { window.location.assign(buildPostLoginUrl(target)) },
+  async openExternal(url) { window.open(url, '_blank', 'noopener,noreferrer') },
+  extras: {
+    clipboard: { write: text => navigator.clipboard.writeText(text) },
+    install: device.install,
+    async download(filename, source) {
+      const text = 'text' in source ? source.text : await send(source.path, 'GET', undefined, false)
+      if (typeof text !== 'string') throw new Error(`${filename} could not be downloaded.`)
+      const url = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' }))
+      const link = document.createElement('a')
+      link.href = url
+      link.download = filename
+      link.click()
+      URL.revokeObjectURL(url)
+    },
+    appearance: services.appearance,
+    suggestedReplies: {
+      read: () => services.suggestedReplies(sessionUser(), organizationId).read(),
+      write: value => services.suggestedReplies(sessionUser(), organizationId).write(value),
+    },
+    organizationCreated: (id) => { void services.trackOrganizationCreated(id) },
+  },
+  useShell({ pathname, url, levels, organizationId: business, userId, sessionId }) {
+    organizationId = business
+    useEffect(() => { realtime.scope(socketPath(pathname, userId, sessionId === undefined), userId) }, [pathname, userId, sessionId])
+    useEffect(() => { unread.scope(userId, business, pathname) }, [userId, business, pathname])
+    // Like the app on launch: a browser already receiving push registers with this session.
+    useEffect(() => { void device.resume() }, [sessionId])
+    useEffect(() => { services.setUserId(userId ?? null) }, [userId])
+    // Billing resumes signed in: honor the analytics choice made while signed out.
+    useEffect(() => { void reconcileAnalyticsConsent() }, [])
+    // Which screen of a business was opened, and at which of its tabs.
+    const level = levels.at(-1)
+    const tab = new URLSearchParams(url.split('?')[1]).get('tab')
+    const section = level && level.org !== null && business ? `${level.id}${tab ? `:${tab}` : ''}` : null
+    useEffect(() => {
+      if (section && business) void services.trackDashboardVisited(section, business)
+    }, [section, business])
+    // An inbox reads again when a conversation of its mailbox changes; the conversation the reader has just left closes for its list.
+    useEffect(() => realtime.subscribe((signal) => {
+      const inbox = /^\/dashboard\/[^/]+\/messages(?:\/([^/]+))?/.exec(pathname)
+      if (signal.kind !== 'event' || !inbox) return
+      const event = signal.event
+      const slug = dashboardOrganizationSlug(pathname)
+      if (slug && event.organization_id !== business) return
+      if ('scheduled' in event && event.scheduled) return
+      if ((event.type === 'CONVERSATION_LEAVE' || event.type === 'MESSAGE_ACK') && event.user_id !== userId) return
+      if (event.type !== 'access.changed' && event.type !== 'CONVERSATION_LEAVE' && !('conversation_id' in event)) return
+      if (event.type === 'CONVERSATION_LEAVE' && inbox[1] !== undefined && decodeURIComponent(inbox[1]) === event.conversation_id) {
+        router.replace((inboxScreenLink(slug).to + (url.includes('?') ? url.slice(url.indexOf('?')) : '')) as Href)
+      }
+      refresh()
+    }), [pathname, url, business, userId])
+    const shownUnread = useSyncExternalStore(unread.subscribe, unread.value)
+    const colorScheme = useSyncExternalStore(services.followAppearance, services.colorScheme)
+    return { unread: shownUnread, colorScheme, initialDocuments: arrive(url, sessionId), loaded: document => unread.loaded(document.has_unread) }
+  },
+}

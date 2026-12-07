@@ -4,7 +4,6 @@ import { loginAs } from './helpers/auth'
 import { mcpData, mcpRequest } from './helpers/mcp'
 import { acquireTenantMutationLock } from './helpers/tenant-mutation-lock'
 import type { Product, CatalogProduct } from '../../server/types/products'
-import type { DashboardLocation } from '../../composables/useDashboardOrganization'
 import { catalogScreenDocumentSchema, type CatalogScreenDocument } from '../../shared/catalog-screen'
 import { ACCOUNT_SETTINGS_DESTINATION } from '../../shared/account-screen'
 import { countCatalog, type CatalogCounts } from '../../utils/product-presentation'
@@ -756,7 +755,7 @@ test.describe('dashboard pane hierarchy', () => {
     const tenant = seededTenant('restaurant')
     const response = await page.request.get(`/api/dashboard/locations?org=${tenant.slug}&organization=true`)
     expect(response.status(), await response.text()).toBe(200)
-    const { locations } = await response.json() as { locations: DashboardLocation[] }
+    const { locations } = await response.json() as { locations: Array<{ id: string }> }
     const first = locations.find(location => location.id === tenant.locations.brooklyn!.id)
     const second = locations.find(location => location.id === tenant.locations['west-village']!.id)
     expect(first).toBeDefined()
@@ -1008,7 +1007,7 @@ test.describe('dashboard pane hierarchy', () => {
       expect(officesRead.status(), await officesRead.text()).toBe(200)
       const officeIndexRead = await officesRead.json()
       expect(officeIndexRead).toMatchObject({ title: 'Offices', can_create: true })
-      const office = (officeIndexRead.locations as DashboardLocation[]).find(location => location.status === 'active')
+      const office = (officeIndexRead.locations as Array<{ status: string; title: string }>).find(location => location.status === 'active')
       expect(office, 'the firm has an authored active office').toBeDefined()
       await open(page, `${services}/products/${productId}/name`)
       await page.locator('#dashboard-panel-product').getByRole('button', { name: 'Add detail', exact: true }).click()

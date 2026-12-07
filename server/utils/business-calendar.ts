@@ -126,7 +126,8 @@ export async function readBusinessCalendar(event: H3Event, path: unknown, reques
     organizationId: organizationScope, assignedUserId: { user: member.user, unrestricted: roleMatchesSql(member.role!, rolesAllowing({ products: ['read'] })) },
     locationId: params.location_id,
   }) : null
-  const search = !params.product_id && requestedView !== 'availability' && params.q ? prepareDashboardBookingSearch({ q: params.q, offset: params.offset }) : null
+  // The homes grid searches bookings from its own document; the calendar's copy would draw a second, hidden set of results.
+  const search = !params.product_id && requestedView !== 'availability' && requestedView !== 'homes' && params.q ? prepareDashboardBookingSearch({ q: params.q, offset: params.offset }) : null
   const people = !params.product_id && !day && requestedView === 'list' ? prepareMemberSchedulingList(organizationScope, member) : null
   const source = await readDashboardMemberResources(event, { slug }, [
     calendar.query,
@@ -165,7 +166,8 @@ export async function readBusinessCalendar(event: H3Event, path: unknown, reques
     ? await listScheduleSessions(source.db, { env, organizationId: organization.id, productId: product.id,
       fromInstant: addLocalDays(window.from, -1) + 'T00:00:00.000Z', toInstant: addLocalDays(window.to, 2) + 'T00:00:00.000Z' }) : null
   const team = people ? people.read(take(people.queries.length)).members : []
-  const results = search ? search.read(rows[cursor++]!, { manage: (await stayAccessFor(principal)).manage, slug, locale }) : null
+  const found = search ? search.read(rows[cursor++]!, { manage: (await stayAccessFor(principal)).manage, slug, locale }) : null
+  const results = view === 'homes' ? null : found
   const offeringChoices = operations?.read(rows.slice(cursor)).products ?? []
   const calendarLocations = (rows[1]!.results as CalendarLocation[]).filter(row => !placement || placement.locations.has(row.id))
   const availableLocations = [...new Map<string, { id: string; title: string; image_url: string | null }>([
@@ -259,7 +261,7 @@ export async function readBusinessCalendar(event: H3Event, path: unknown, reques
     ...(view === 'list' && (params.kinds || params.assigned_member_id || params.location_id) ? {
       clear_filters: { label: text('clear'), ...to({ kinds: undefined, assigned_member_id: undefined, location_id: undefined }) },
     } : {}),
-    ...(!day && view !== 'availability' ? { search: { label: text('search_bookings'), empty_label: text('no_results_for_value_1', { value_1: params.q ?? '' }),
+    ...(!day && view !== 'availability' && view !== 'homes' ? { search: { label: text('search_bookings'), empty_label: text('no_results_for_value_1', { value_1: params.q ?? '' }),
       value: params.q ?? '', input_key: 'q', path_parameter: 'path', ...root({ q: undefined, offset: undefined }) } } : {}),
   }
 

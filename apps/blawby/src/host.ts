@@ -186,7 +186,7 @@ export function createHost(context: { org: string | null; organizationId: string
       image: () => authClient.$store.atoms.session?.get().data?.user?.image ?? null,
       switchWorkspace: async (organizationId, to) => {
         await authClient.organization.setActive({ organizationId }, { throw: true })
-        open(to)
+        await platform.land(to)
       },
       enterOrganization: async (organizationId, target) => {
         const active = await authClient.organization.setActive({ organizationId }, { throw: true })

@@ -16,8 +16,10 @@ const web = Platform.OS === 'web'
  * stack one per screen they push; the browser draws one, from the root layout, that follows its address (app/_layout.tsx).
  */
 export function DashboardScreen() {
-  const pathname = usePathname()
-  const { path: _path, ...params } = (web ? useGlobalSearchParams : useLocalSearchParams)<{ path: string[] } & Record<string, string>>()
+  const { path, ...params } = (web ? useGlobalSearchParams : useLocalSearchParams)<{ path: string[] } & Record<string, string>>()
+  // The router's pathname is the top screen's; a screen the apps stack under another keeps drawing its own address.
+  const top = usePathname()
+  const pathname = web ? top : '/dashboard/' + [path].flat().map(encodeURIComponent).join('/')
   const session = authClient.useSession()
   // A screen the app has pushed another over keeps its sheet closed; the browser has one screen.
   const covered = !(web || useIsFocused())

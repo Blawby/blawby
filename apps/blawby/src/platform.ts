@@ -157,9 +157,13 @@ export const platform: Platform = {
   },
   // The signed-out app shows its sign-in screen (app/_layout.tsx).
   async ended() {},
-  async land(to) { router.replace(to as Href) },
+  // Another session or business starts its own stack: nothing the previous one had open, a sheet included, stays under it.
+  async land(to) {
+    if (router.canDismiss()) router.dismissAll()
+    router.replace(to as Href)
+  },
   // The apps sell no plan: a business opens at its start.
-  async entered(slug, target) { router.push((target.redirect ?? `/dashboard/${encodeURIComponent(slug)}`) as Href) },
+  async entered(slug, target) { await platform.land(target.redirect ?? `/dashboard/${encodeURIComponent(slug)}`) },
   async openExternal(url) { await WebBrowser.openBrowserAsync(url) },
   extras: {},
   // A screen reads again when the app returns to the foreground.

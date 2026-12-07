@@ -128,9 +128,9 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
   function perform(action: DashboardLayoutAction) {
     return act(async () => {
       if (action.kind === 'route') {
-        if (action.document?.kind === 'agenda') {
-          if (Platform.OS === 'web') await host.openRoute(action)
-          else setPath(action.document.endpoint)
+        // The apps draw another view of this agenda (Today, Upcoming) in its own pane; an agenda at another address is another screen.
+        if (action.document?.kind === 'agenda' && Platform.OS !== 'web' && route && new URL(action.to, host.apiBaseUrl).pathname === new URL(route, host.apiBaseUrl).pathname) {
+          setPath(action.document.endpoint)
         } else if (action.document && action.presentation === 'dialog') {
           if (Platform.OS === 'web') await host.openRoute(action)
           else setNativeDialogRoute(action.to)

@@ -7,6 +7,10 @@ import type { NotificationSheet } from '../../../shared/today-screen'
 import type { DashboardHost, DeviceSnapshot, DeviceCommand } from './host'
 import { fontStyle } from './fonts'
 import { WebsitePreview } from './WebsitePreview'
+import { useMounted } from './mounted'
+
+/** The rows of a list the server draws: more than the tallest screen shows. The rest are drawn from the same document once the browser draws. */
+const FIRST_ROWS = 24
 
 type Ink = DashboardPresentation['light'] & { error: string }
 interface Props {
@@ -48,6 +52,7 @@ function textStyle(s: DashboardLayoutStyle, ink: Ink): TextStyle {
 export function Layout(props: Props) {
   const { node, styles, ink, device, deviceStates, busy } = props
   const [width, setWidth] = useState(0)
+  const mounted = useMounted()
   const s = node.style ? styles[node.style] : {}
   if (!s) throw new Error('Missing dashboard style ' + node.style)
   const frame = nativeStyle(s, ink)
@@ -108,7 +113,7 @@ export function Layout(props: Props) {
   }
   const children = node.kind === 'text'
     ? <Text style={label}>{node.binding === 'device_detail' ? detail : node.binding === 'device_error' ? device?.error : node.text}</Text>
-    : node.children?.map(renderChild)
+    : (node.role === 'list' && !mounted ? node.children?.slice(0, FIRST_ROWS) : node.children)?.map(renderChild)
   const layout = [frame, { flexDirection: node.kind === 'row' ? 'row' : 'column' } as const]
   if (node.kind === 'menu') return <ActionDisclosure node={node} frame={frame} ink={ink} action={props.action}>{node.icon && !node.children?.length ? glyph() : children}</ActionDisclosure>
   if (node.action) {

@@ -40,6 +40,8 @@ interface PaneProps {
   leaf: boolean
   /** Drawn as a sheet over its index. */
   sheet: boolean
+  /** Stepped aside for the levels beside it: still mounted, so it reads again as the business changes and is current when the reader comes back. */
+  away: boolean
   /** The first pane on screen carries Back; a pane beside it is reached from that one. */
   first: boolean
   last: boolean
@@ -63,7 +65,7 @@ interface PaneProps {
 }
 
 /** One level of the chain: its header from the document it reads, and the screen itself. */
-function Pane({ level, mode, leaf, sheet, first, last, basis, up, exit, held, head, bp, host, url, ink, labels, colorScheme, initialDocument, titled, changed, openSearch }: PaneProps) {
+function Pane({ level, mode, leaf, sheet, away, first, last, basis, up, exit, held, head, bp, host, url, ink, labels, colorScheme, initialDocument, titled, changed, openSearch }: PaneProps) {
   const [failure, setFailure] = useState('')
   const mounted = useMounted()
   const title = useRef<React.ComponentRef<typeof Text>>(null)
@@ -151,8 +153,8 @@ function Pane({ level, mode, leaf, sheet, first, last, basis, up, exit, held, he
   const name = level.name === undefined ? undefined : labels?.screen_names[level.name]
   const unreadable = labels && { title: name ? labels.load_failure_label.replace('{name}', name) : labels.page_failure_label, image: labels.load_failure_image, retry_label: labels.retry_label }
   return <View nativeID={`dashboard-panel-${level.id}`} {...data({ shellPane: mode })} style={[{ minWidth: 0, minHeight: 0, backgroundColor: ink.background },
-    sheet ? { flex: 1 } : basis ? { flexBasis: basis, flexGrow: 0, flexShrink: 0 } : { flex: 1 }, !sheet && !last && { borderRightWidth: 1, borderRightColor: ink.border }]}>
-    {header}
+    sheet ? { flex: 1 } : basis ? { flexBasis: basis, flexGrow: 0, flexShrink: 0 } : { flex: 1 }, !sheet && !last && { borderRightWidth: 1, borderRightColor: ink.border }, away && { display: 'none' }]}>
+    {away ? null : header}
     <View style={{ flex: 1, minHeight: 0, padding }}>
       <View style={[{ flex: 1, minHeight: 0, width: '100%' }, maxWidth ? { maxWidth, ...record && { alignSelf: 'center' as const } } : null]}>
         {leaf && head?.lead ? <Text style={{ color: ink.secondary, fontSize: 16, marginBottom: 32 }}>{head.lead}</Text> : null}
@@ -217,10 +219,10 @@ export function Panes({ host, url, levels: every, bp, ink, labels, colorScheme, 
   const lastLeaf = end >= 0 && isLeaf(levels, end)
   // Three panes share the width; a pair halves it.
   const third = bp.wide && levels[end]?.thirdPane === true
-  function pane(at: number, sheet: boolean, first: boolean, last: boolean) {
+  function pane(at: number, sheet: boolean, first: boolean, last: boolean, away = false) {
     const level = levels[at]!
     const below = end - at
-    return <Pane key={keyOf(level)} level={level} mode={modes[at]!} leaf={isLeaf(levels, at)} sheet={sheet} first={first} last={last}
+    return <Pane key={keyOf(level)} level={level} mode={modes[at]!} leaf={isLeaf(levels, at)} sheet={sheet} away={away} first={first} last={last}
       basis={sheet || last ? undefined : third && below === 2 ? '24.3%' : third && below === 1 ? '51.4%' : '50%'} up={upOf(at)} exit={exitOf(at)}
       held={at < end && isLeaf(levels, at + 1)} head={heads[keyOf(level)]} bp={bp} host={host} url={url} ink={ink} labels={labels} colorScheme={colorScheme}
       initialDocument={initialDocuments?.[level.documentPath]} titled={titled} changed={changed} openSearch={openSearch} />
@@ -231,12 +233,13 @@ export function Panes({ host, url, levels: every, bp, ink, labels, colorScheme, 
     {failure ? <Text accessibilityRole="alert" style={{ position: 'absolute', top: 0, left: 0, right: 0, padding: 12, color: ink.accent, backgroundColor: ink.background }}>{failure}</Text> : null}
     {mounted && forms.map(level => <FormOverlay key={keyOf(level)} level={level} host={host} url={url} colorScheme={colorScheme} changed={changed} />)}
   </>
-  // The panes drawn in place are one keyed list at every width, so a change of width keeps each screen and what it holds.
+  // The panes are one keyed list at every width, so a change of width keeps each screen and what it holds; a level not drawn in place stays in it, hidden.
   const base = lastLeaf ? (modes[end - 1] === 'yield' ? -1 : end - 1) : end
   const inline = bp.lg ? levels.map((_, at) => at).filter(at => modes[at] !== 'yield') : base >= 0 ? [base] : []
+  const sheetLevel = !bp.lg && lastLeaf ? end : -1
   const exit = lastLeaf ? exitOf(end) : null
   return <LinkOrigin.Provider value={host.apiBaseUrl}><View style={{ flex: 1, minHeight: 0, flexDirection: bp.lg ? 'row' : 'column' }}>
-    {inline.map((at, order) => pane(at, false, order === 0, order === inline.length - 1))}
+    {levels.map((_, at) => at === sheetLevel ? null : pane(at, false, at === inline[0], at === inline[inline.length - 1], !inline.includes(at)))}
     {!bp.lg && lastLeaf ? <Modal visible transparent animationType="slide" presentationStyle="overFullScreen" onRequestClose={() => leave(exit)}>
       <LinkOrigin.Provider value={host.apiBaseUrl}>
         <Backdrop onPress={() => leave(exit)} color="rgba(0,0,0,0.4)" />

@@ -13,12 +13,12 @@ minify = true
 # failed. Minification keeps function names, which is what stack traces read.
 upload_source_maps = false
 
-# D1 lives in WNAM and every statement is a round trip to it. Smart placement
-# never moved execution (every request reported cf-placement local-*), so a
-# visitor paid 8-27 trans-continental hops per page. Run next to the database.
+# Every D1 batch is a round trip to the database's primary, so the Worker runs beside it.
+# Production's primary is in DFW; gcp:us-south1 is Dallas. From aws:us-west-2 (served
+# from SEA) a production round trip cost about 100 ms beyond its SQL.
 [placement]
 mode = "targeted"
-region = "aws:us-west-2"
+region = "gcp:us-south1"
 
 [assets]
 directory = ".output/public"
@@ -288,10 +288,11 @@ routes = [
   { pattern = "*-staging.blawby.com/*", zone_name = "blawby.com" }
 ]
 
-# Staging runs where production runs, beside the database, so its timings predict production's.
+# Staging's D1 primary is in LAX; gcp:us-west2 is Los Angeles. From aws:us-west-2 (served
+# from SEA) a D1 round trip cost 53 ms beyond its SQL; from here it costs 16 ms.
 [env.staging.placement]
 mode = "targeted"
-region = "aws:us-west-2"
+region = "gcp:us-west2"
 
 # Top-level [triggers] crons are inherited by named environments unless
 # overridden. Scheduled tasks never run against staging's copy of production

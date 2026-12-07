@@ -4,3 +4,7 @@ export const TENANT_TYPES = {
 } as const
 
 export type TenantType = (typeof TENANT_TYPES)[keyof typeof TENANT_TYPES]
+
+export function normalizedPath(pathname: string) {
+  return pathname === '/' ? '/' : pathname.replace(/\/$/, '')
+}

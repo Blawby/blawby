@@ -9,11 +9,7 @@
       "default": "./src/mount.web.tsx"
     },
     "./host": "./src/host.ts",
-    "./native": "./src/native.ts",
-    "./ssr": {
-      "types": "./src/mount.server.d.ts",
-      "default": "./src/mount.server.tsx"
-    }
+    "./native": "./src/native.ts"
   },
   "dependencies": {
     "@expo-google-fonts/jost": "^0.4.0",

@@ -1,17 +1,17 @@
 import { expect, test, type Page } from '@playwright/test'
-import { dismissPreviewToolbar, waitForNuxtHydration } from './helpers'
+import { dismissPreviewToolbar, embeddedDashboardDocument, waitForNuxtHydration } from './helpers'
 import { loginAs } from './helpers/auth'
 import { mcpData, mcpRequest } from './helpers/mcp'
 import { acquireTenantMutationLock } from './helpers/tenant-mutation-lock'
 import type { Product, CatalogProduct } from '../../server/types/products'
 import type { DashboardLocation } from '../../composables/useDashboardOrganization'
-import type { CatalogScreenDocument } from '../../shared/catalog-screen'
+import { catalogScreenDocumentSchema, type CatalogScreenDocument } from '../../shared/catalog-screen'
 import { ACCOUNT_SETTINGS_DESTINATION } from '../../shared/account-screen'
 import { countCatalog, type CatalogCounts } from '../../utils/product-presentation'
 import { seed, seededTenant } from './seed/manifest'
 import { readLocalTenant } from './test-env'
 import { addLocalDays, calendarDayOffset } from '../../shared/calendar-date'
-import { homeCalendarWindowSchema, placesCalendarWindowSchema } from '../../shared/home-calendar-viewport'
+import { ALL_HOMES_FIRST_WINDOW_DAYS, homeCalendarWindowSchema, placesCalendarWindowSchema } from '../../shared/home-calendar-viewport'
 import { localDateAt, localDateTimeToInstant } from '../../utils/timezone'
 const WIDE = { width: 1440, height: 900 }
 const PHONE = { width: 390, height: 844 }
@@ -39,13 +39,20 @@ test('Today hydrates its agenda and retains the task draft when a background rea
   await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
   const sheet = page.getByTestId('notification-offer')
   await page.addLocatorHandler(sheet, () => sheet.getByTestId('notification-dismiss').click())
-  let startClient!: () => void
-  const scripts = new Promise<void>(resolve => { startClient = resolve })
-  await page.route('**/_nuxt/*.js*', async route => { await scripts; await route.continue() })
-  await page.goto(`/dashboard/${tenant.slug}`, { waitUntil: 'commit' })
-  const title = page.getByTestId('today-title')
-  const serverTitle = await title.elementHandle({ timeout: 10000 }).finally(startClient)
+  const initialReads: string[] = []
+  const watchInitialRead = (request: import('@playwright/test').Request) => {
+    const path = new URL(request.url()).pathname
+    if (path === '/api/dashboard/context' || path === '/api/dashboard/today') initialReads.push(path)
+  }
+  page.on('request', watchInitialRead)
+  const document = await page.goto(`/dashboard/${tenant.slug}`)
+  expect(document?.status()).toBe(200)
+  expect(await document?.text()).toContain('id="dashboard-payload"')
   await waitForNuxtHydration(page)
+  const title = page.getByTestId('today-title')
+  const drawnTitle = await title.elementHandle()
+  expect(initialReads).toEqual([])
+  page.off('request', watchInitialRead)
   const add = page.getByTestId('today-add')
   await add.click()
   const option = page.getByRole('button', { name: 'Add task', exact: true })
@@ -53,7 +60,7 @@ test('Today hydrates its agenda and retains the task draft when a background rea
   await option.press('Escape')
   await expect(option).toHaveCount(0)
   await expect(add).toBeFocused()
-  expect(await title.evaluate((current, original) => current === original, serverTitle)).toBe(true)
+  expect(await title.evaluate((current, original) => current === original, drawnTitle)).toBe(true)
   await add.press('Enter')
   await option.click()
   const description = page.getByLabel(/^What needs doing/)
@@ -118,7 +125,7 @@ test('leaving a saved task during readback keeps the new destination', async ({ 
   }
 })
 
-test('All Homes reads visible dates and returns to Cabin 64 after opening its stay', async ({ page, baseURL }, testInfo) => {
+test('All Homes draws its first dates from the calendar document and returns to Cabin 64 after opening its stay', async ({ page, baseURL }, testInfo) => {
   const tenant = seededTenant('lodging')
   await dismissPreviewToolbar(page)
   await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
@@ -159,28 +166,21 @@ test('All Homes reads visible dates and returns to Cabin 64 after opening its st
         max_ms: ordered.at(-1) ?? null, intervals_ms: intervals })
     }
   }
-  const isInventory = (response: import('@playwright/test').Response) => {
-    const url = new URL(response.url())
-    return url.pathname === '/api/dashboard/bookings/calendar' && url.searchParams.get('unit') === 'nights'
-  }
-  async function read(response: import('@playwright/test').Response) {
-    const url = new URL(response.url())
-    const from = url.searchParams.get('from')
-    const to = url.searchParams.get('to')
+  // The grid's first dates are the calendar document's: read back through the document endpoint, not the page that drew them.
+  async function readOpening() {
+    const response = await page.request.get('/api/dashboard/bookings/calendar', { params: { view: 'screen', path } })
     expect(response.status(), await response.text()).toBe(200)
-    expect(url.searchParams.get('org')).toBe(tenant.slug)
-    expect(url.searchParams.has('include_homes')).toBe(false)
-    expect(url.searchParams.has('product_id')).toBe(false)
-    if (!from || !to) throw new Error('The viewport request did not specify both dates')
     const body = await response.body()
-    const payload = homeCalendarWindowSchema.parse(JSON.parse(body.toString()))
-    expect([payload.from, payload.to]).toEqual([from, to])
+    const operation = catalogScreenDocumentSchema.parse(JSON.parse(body.toString())).business_calendar?.operation
+    if (operation?.kind !== 'inventory' || !operation.scope) throw new Error('The calendar document did not carry the homes grid')
+    const payload = operation.scope.all_homes_window
+    const { from, to } = payload
     const days = calendarDayOffset(from, to)
     expect(days).toBeGreaterThan(0)
     expect(payload.homes).toHaveLength(64)
     const exactDates = Array.from({ length: days }, (_, index) => addLocalDays(from, index))
     for (const { nights } of payload.homes) expect(nights.map(night => night.date)).toEqual(exactDates)
-    reads.push({ from, to, days, bytes: body.length, timing: await response.headerValue('server-timing') })
+    reads.push({ from, to, days, bytes: body.length, timing: response.headers()['server-timing'] ?? null })
     return { from, to, days, payload }
   }
 
@@ -196,12 +196,23 @@ test('All Homes reads visible dates and returns to Cabin 64 after opening its st
   const horizontal = page.getByTestId('all-homes-date-scroll')
   const vertical = page.getByTestId('all-homes-grid')
   try {
-    const [openingResponse] = await Promise.all([page.waitForResponse(isInventory), open(page, path)])
-    const opening = await read(openingResponse)
+    await open(page, path)
     await expect(page.getByRole('button', { name: 'Cabin 01', exact: true })).toBeInViewport()
+    // The page request read the grid's first dates, so the browser reads none on arrival.
+    expect(requested).toEqual([])
+    const opening = await readOpening()
     const firstHome = opening.payload.homes.find(row => row.home.product_id === tenant.products['cabin-01']?.id)
-    const pricedNight = firstHome?.nights.find(night => night.available && !night.booking_id && night.price_minor !== null)
-    if (!firstHome || pricedNight?.price_minor == null) throw new Error('Cabin 01 has no priced available night in the opening window')
+    if (!firstHome) throw new Error('The opening window is missing Cabin 01')
+    // The nights of Cabin 01 between the grid's left and right edges.
+    const shownDates = () => page.evaluate(prefix => {
+      const { left, right } = document.querySelector('[data-testid="all-homes-date-scroll"]')!.getBoundingClientRect()
+      return [...document.querySelectorAll(`[data-testid="all-homes-grid"] [data-testid^="${prefix}"]`)]
+        .filter(cell => { const box = cell.getBoundingClientRect(); return box.right > left && box.left < right })
+        .map(cell => cell.getAttribute('data-testid')!.slice(prefix.length)).sort()
+    }, `night-${firstHome.home.product_id}-`)
+    const shown = await shownDates()
+    const pricedNight = firstHome.nights.find(night => shown.includes(night.date) && night.available && !night.booking_id && night.price_minor !== null)
+    if (pricedNight?.price_minor == null) throw new Error('Cabin 01 has no priced available night on screen')
     const price = opening.payload.price_labels[firstHome.home.currency]?.[pricedNight.price_minor]
     if (!price) throw new Error('The inventory is missing the displayed nightly price')
     const cell = vertical.getByTestId(`night-${firstHome.home.product_id}-${pricedNight.date}`)
@@ -212,8 +223,8 @@ test('All Homes reads visible dates and returns to Cabin 64 after opening its st
     const visibleDays = Math.ceil((width - Math.min(homeWidth, Math.floor(width * 0.44))) / dayWidth)
     viewport.width = width
     viewport.visibleDays = visibleDays
-    expect(opening.days).toBe(visibleDays)
-    expect(opening.days).toBeLessThan(31)
+    expect(opening.days).toBe(ALL_HOMES_FIRST_WINDOW_DAYS)
+    expect(opening.days).toBeGreaterThanOrEqual(visibleDays)
 
     const gridBox = await horizontal.boundingBox()
     if (!gridBox) throw new Error('The calendar scroller did not have a visible viewport')
@@ -225,18 +236,25 @@ test('All Homes reads visible dates and returns to Cabin 64 after opening its st
     const original = await vertical.evaluate(element => element.scrollTop)
     viewport.top = original
     expect(original).toBeGreaterThan(0)
-    // After the visible dates, one page beyond each side is read before it scrolls into view.
-    await expect.poll(() => requested.some(entry => entry.from === opening.to)).toBe(true)
+    // Scrolling down reads no dates.
+    expect(requested).toEqual([])
     const startX = await horizontal.evaluate(element => element.scrollLeft)
     const requestsBeforeScroll = requested.length
+    // The first night past the right edge (scrolling down left the dates where they were), which the scroll brings in from the first dates.
+    const lastShown = shown.at(-1)
+    if (!lastShown) throw new Error('The grid showed no nights for Cabin 01')
+    const entered = addLocalDays(lastShown, 1)
+    expect(entered < opening.to).toBe(true)
     await measureFrames('horizontal', async () => {
       await page.mouse.wheel(dayWidth * 2 + 1, 0)
       await expect.poll(() => horizontal.evaluate(element => element.scrollLeft)).toBeGreaterThan(startX)
-      const entering = vertical.getByTestId(`night-${firstHome.home.product_id}-${addLocalDays(opening.to, 1)}`)
+      const entering = vertical.getByTestId(`night-${cabin.id}-${entered}`)
+      await expect(entering).toBeInViewport()
       await expect(entering).not.toHaveText('…')
     })
-    const entered = addLocalDays(opening.to, 1)
     expect(requested.slice(requestsBeforeScroll).filter(entry => entry.from <= entered && entered < entry.to)).toEqual([])
+    // Once the reader moves across the dates, the page after the first dates is read before it scrolls into view.
+    await expect.poll(() => requested.some(entry => entry.from === opening.to)).toBe(true)
 
     const june = opening.payload.bookings.find(stay => stay.product_id === cabin.id && stay.guest_name === 'June Park')
     if (!june?.to) throw new Error('The signed Calendar data did not authorize the Cabin 64 reservation')
@@ -904,7 +922,8 @@ test.describe('dashboard pane hierarchy', () => {
       const document = await page.goto(`${services}/products`)
       expect(document?.status()).toBe(200)
       expect(document?.headers()['cache-control']).toContain('no-store')
-      expect(await document?.text()).toContain('id="dashboard-panel-catalog"')
+      const catalog = await embeddedDashboardDocument(page, await document?.text(), `${services}/products`, 'catalog', legal.organizationId)
+      expect(catalog.title).toBe('Catalog')
       await waitForNuxtHydration(page)
       await expectPanes(page, ['catalog'])
       expect(initialReads).toEqual([])

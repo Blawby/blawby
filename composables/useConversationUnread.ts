@@ -5,7 +5,8 @@ import { authClient } from '~/lib/auth-client'
 import { dashboardOrganizationSlug } from '~/utils/dashboard-path'
 
 /** The Messages dot: whether the reader's Current mailbox holds an unread conversation, read with the inbox's own list. */
-export function useConversationUnread(realtime: DashboardInvalidationConnection, organization: Readonly<Ref<{ id: string } | null>>) {
+export function useConversationUnread(realtime: DashboardInvalidationConnection, organization: Readonly<Ref<{ id: string } | null>>,
+  first?: { user_id: string; unread: UnreadMailboxes }) {
   const { state: context } = useDashboardOrganization()
   let initialContext = useNuxtApp().isHydrating ? context.value : null
   const session = authClient.useSession()
@@ -70,6 +71,16 @@ export function useConversationUnread(realtime: DashboardInvalidationConnection,
         initialContext = null
         return
       }
+      // An account page's HTML carries the mailboxes it was read for.
+      const mailbox = orgId.value ? first?.unread.organizations.find(row => row.organization_id === orgId.value) : undefined
+      if (first && reader.value === first.user_id && !inboxRoute.value && (!orgId.value || mailbox)) {
+        personal.value = first.unread.account_has_unread
+        if (mailbox) inbox.value = mailbox.has_unread
+        readConnectionEpoch = realtime.reconnectEpoch.value
+        first = undefined
+        return
+      }
+      first = undefined
       void refresh()
     })
   }, { immediate: true, flush: 'sync' })

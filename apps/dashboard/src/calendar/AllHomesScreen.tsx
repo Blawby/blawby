@@ -6,8 +6,8 @@ import {
 import type { ListRenderItem, NativeScrollEvent, NativeSyntheticEvent } from 'react-native'
 import type { DashboardHost } from '../host'
 import { ChevronDown, ChevronLeft, ChevronRight, List, Plus, Search, Settings, X } from '../Glyphs'
-import { homeCalendarViewportSchema } from '../../../../shared/home-calendar-viewport'
-import { calendarCapabilitiesSchema, type CalendarCapabilities } from '../../../../shared/calendar-capabilities'
+import { homeCalendarScopeSchema, type homeCalendarViewportSchema, type HomeCalendarWindow } from '../../../../shared/home-calendar-viewport'
+import type { CalendarCapabilities } from '../../../../shared/calendar-capabilities'
 import { addLocalDays } from '../../../../shared/calendar-date'
 import { BookingSearch } from './BookingSearch'
 import { stayCoversNight, useHomeCalendar } from './data'
@@ -18,7 +18,11 @@ import { Backdrop } from '../Backdrop'
 type Document = ReturnType<typeof homeCalendarViewportSchema.parse>
 type ModeID = CalendarCapabilities['modes'][number]['id'] | 'places'
 type Colors = Document['presentation']['theme']['light']
-type Props = { host: DashboardHost; documentPath: string; initialDocument?: unknown; colorScheme?: 'light' | 'dark'; route?: string }
+type Props = { host: DashboardHost; documentPath: string; initialDocument?: unknown; colorScheme?: 'light' | 'dark'; route?: string
+  /** The scope as the calendar's own document carries it: that document reads it again, so this screen does not. */
+  scope?: unknown
+  /** The calendar document's failed read, shown on the grid that hides it. */
+  failure?: { message: string; retry: () => void } }
 type RowPosition = { home: string; fraction: number; atEnd: boolean }
 type Position = { firstDay: string; dayFraction: number; row?: RowPosition }
 type GridPosition = { home: string; date: string }
@@ -29,16 +33,25 @@ const todayTintColor = '#38BDF8'
 let returnTo: { scope: string; documentPath: string; position: Position; selected: Selected | null; search: string; routeSearch?: string; reveal?: string } | undefined
 
 function descriptor(value: unknown) {
-  const response = value as { all_homes?: unknown; calendar?: unknown; session_id?: unknown } | null | undefined
-  if (typeof response?.session_id !== 'string' || !response.session_id) throw new Error('Calendar scope is missing its session.')
-  return {
-    value: homeCalendarViewportSchema.parse(response.all_homes),
-    capabilities: calendarCapabilitiesSchema.parse(response.calendar),
-    session_id: response.session_id,
-  }
+  const scope = homeCalendarScopeSchema.parse(value)
+  return { value: scope.all_homes, capabilities: scope.calendar, session_id: scope.session_id, first: scope.all_homes_window }
 }
 
-export function AllHomesScreen({ host, documentPath, initialDocument, colorScheme, route }: Props) {
+export function AllHomesScreen(props: Props) {
+  return props.scope === undefined ? <ReadAllHomes {...props} /> : <CarriedAllHomes {...props} scope={props.scope} />
+}
+
+/** The grid inside the calendar's document: each read of that document is a new scope and its first dates. */
+function CarriedAllHomes({ host, documentPath, colorScheme, route, scope, failure }: Props & { scope: unknown }) {
+  const calendar = useMemo(() => descriptor(scope), [scope])
+  const [reads, setReads] = useState({ scope, revision: 0 })
+  if (reads.scope !== scope) setReads({ scope, revision: reads.revision + 1 })
+  const key = JSON.stringify([host.apiBaseUrl, calendar.session_id, calendar.value.organization_id, calendar.value.viewport.endpoint])
+  return <Calendar key={JSON.stringify([key, documentPath])} scope={key} documentPath={documentPath} host={host} document={calendar.value} capabilities={calendar.capabilities}
+    first={calendar.first} revision={reads.revision} refreshing={false} scopeError={failure?.message} retryScope={failure?.retry} colorScheme={colorScheme} webRoute={Platform.OS === 'web' ? route : undefined} />
+}
+
+function ReadAllHomes({ host, documentPath, initialDocument, colorScheme, route }: Props) {
   const [document, setDocument] = useState<ReturnType<typeof descriptor> & {
     host: DashboardHost; path: string; revision: number
   }>()
@@ -69,7 +82,8 @@ export function AllHomesScreen({ host, documentPath, initialDocument, colorSchem
   }
   const scope = JSON.stringify([host.apiBaseUrl, document.session_id, document.value.organization_id, document.value.viewport.endpoint])
   const webRoute = Platform.OS === 'web' ? route : undefined
-  return <Calendar key={JSON.stringify([scope, documentPath])} scope={scope} documentPath={documentPath} host={host} document={document.value} capabilities={document.capabilities} revision={attempt}
+  return <Calendar key={JSON.stringify([scope, documentPath])} scope={scope} documentPath={documentPath} host={host} document={document.value} capabilities={document.capabilities}
+    first={document.revision === attempt ? document.first : undefined} revision={attempt}
     refreshing={document.revision !== attempt} scopeError={error} retryScope={retry} colorScheme={colorScheme} webRoute={webRoute} />
 }
 
@@ -185,9 +199,9 @@ const HomeRow = memo(function HomeRow({ row, columns, bookings, bars, left, home
   </View>
 })
 
-function Calendar({ host, document, capabilities, scope, documentPath, revision, refreshing, scopeError, retryScope, colorScheme, webRoute }: {
-  host: DashboardHost; document: Document; capabilities: CalendarCapabilities; scope: string; revision: number; refreshing: boolean;
-  scopeError?: string; retryScope: () => void; colorScheme?: Props['colorScheme']; webRoute?: string; documentPath: string
+function Calendar({ host, document, capabilities, scope, documentPath, first: firstDates, revision, refreshing, scopeError, retryScope, colorScheme, webRoute }: {
+  host: DashboardHost; document: Document; capabilities: CalendarCapabilities; scope: string; first?: HomeCalendarWindow; revision: number; refreshing: boolean;
+  scopeError?: string; retryScope?: () => void; colorScheme?: Props['colorScheme']; webRoute?: string; documentPath: string
 }) {
   const { viewport, presentation: p, labels, booking_search: bookingSearch } = document
   const systemScheme = useColorScheme()
@@ -304,12 +318,13 @@ function Calendar({ host, document, capabilities, scope, documentPath, revision,
   const count = Math.max(1, Math.ceil(column + viewportColumns) - first)
   const firstDay = useMemo(() => addLocalDays(origin, first), [origin, first])
   const window = useMemo(() => bodyWidth > 0 ? { from: firstDay, to: addLocalDays(firstDay, count) } : null, [bodyWidth, firstDay, count])
-  // After the visible dates, read a page beyond each side so nights are loaded before they scroll into view.
+  // Once the reader scrolls, a page beyond each side of the visible dates is read so nights are loaded before they scroll into view.
+  const [moved, setMoved] = useState(false)
   const page = Math.floor(first / dayCount) * dayCount
   const readWindow = useMemo(() => ({ from: addLocalDays(origin, page - dayCount), to: addLocalDays(origin, page + 3 * dayCount) }),
     [origin, page, dayCount])
   const read = useCallback((path: string, signal: AbortSignal) => host.request(path, 'GET', undefined, signal), [host])
-  const data = useHomeCalendar({ scope, operation: viewport, viewport: refreshing ? null : window, prefetch: readWindow, read, revision })
+  const data = useHomeCalendar({ scope, operation: viewport, viewport: refreshing ? null : window, prefetch: moved ? readWindow : null, read, revision, first: firstDates })
   const rows = useMemo(() => {
     const term = search.trim().toLocaleLowerCase(document.locale)
     return term ? data.rows.filter(({ home }) => [home.internal_name, home.name, home.address?.address, home.address?.city].join(' ').toLocaleLowerCase(document.locale).includes(term)) : data.rows
@@ -366,6 +381,7 @@ function Calendar({ host, document, capabilities, scope, documentPath, revision,
         return
       }
       const previous = liveColumn.current
+      if (next !== previous) setMoved(true)
       liveColumn.current = next
       if (Math.floor(previous) !== index || Math.ceil(previous + viewportColumns) !== Math.ceil(next + viewportColumns)) setColumn(next)
     },
@@ -664,7 +680,7 @@ function Calendar({ host, document, capabilities, scope, documentPath, revision,
     </Modal>}
     {(scopeError || data.error || actionError || searchWriteError) && <View style={styles.notice}>
       <Text accessibilityRole="alert" style={{ color: colors.text }}>{scopeError || data.error?.message || actionError || searchWriteError?.message}</Text>
-      {(scopeError || data.error) && <Control label={labels.retry} colors={colors} action={scopeError ? retryScope : data.reload} />}
+      {(scopeError || data.error) && <Control label={labels.retry} colors={colors} action={scopeError && retryScope ? retryScope : data.reload} />}
     </View>}
     {searchingBookings && <BookingSearch key={JSON.stringify([bookingSearch.endpoint, document.locale, revision, searchQuery])}
       query={searchQuery} operation={bookingSearch} colors={colors} read={read} retry={labels.retry}

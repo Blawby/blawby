@@ -1,6 +1,6 @@
 import type { ShellProps } from './host'
 export type { ShellProps, ShellWorkspace } from './host'
-export declare function createDashboardRoot(element: HTMLElement, initial?: ShellProps, hydrated?: () => void): {
+export declare function createDashboardRoot(element: HTMLElement): {
   render(props: ShellProps): void
   unmount(): void
 }

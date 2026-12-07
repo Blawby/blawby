@@ -165,7 +165,8 @@ const SPECIAL = ([
     const day = /\/calendar\/(\d{4}-\d{2})-\d{2}$/.exec(context.open ?? '')
     return { ...catalog(businessCalendarLink(slug, { ...context.query, ...day && { month: day[1] } }).document.endpoint, slug), screen: 'business_calendar' }
   }],
-  ['calendar/:day', (context, slug) => catalog(businessCalendarLink(slug, context.query, context.params.day).document.endpoint, slug)],
+  // A day is a date; `calendar/sessions` is the prefix of a session's form, not a day.
+  ['calendar/:day', (context, slug) => /^\d{4}-\d{2}-\d{2}$/.test(context.params.day!) ? catalog(businessCalendarLink(slug, context.query, context.params.day).document.endpoint, slug) : undefined],
   ['calendar/nights', (context, slug) => catalog('/api/dashboard/stay-homes/nights?' + new URLSearchParams({ org: slug, ...Object.fromEntries(['product_ids', 'from', 'to', 'weekdays'].flatMap(key => context.query[key] ? [[key, context.query[key]!]] : [])) }), slug)],
   ['calendar/dates', (context, slug) => catalog('/api/dashboard/places/dates?' + new URLSearchParams({ org: slug, ...Object.fromEntries(['places', 'from', 'to', 'weekdays'].flatMap(key => context.query[key] ? [[key, context.query[key]!]] : [])) }), slug)],
   ['calendar/sessions/:product_session_id', (context, slug) => catalog('/api/dashboard/sessions/form?' + new URLSearchParams({
@@ -177,7 +178,8 @@ const SPECIAL = ([
   ['calendar/settings/availability/google-calendar', (context, slug) => catalog(calendarSettingsLink(slug, context.query, '/availability/google-calendar').document.endpoint, slug)],
   ['calendar/settings/availability/hours', (context, slug) => catalog(calendarSettingsLink(slug, context.query, '/availability/hours').document.endpoint, slug)],
   ['calendar/settings/availability/hours/:concern', (context, slug) => catalog(calendarSettingsLink(slug, context.query, `/availability/hours/${context.params.concern}`).document.endpoint, slug)],
-  ['products', (context, slug) => catalog(catalogFilterLink(slug, context.query.kind).document.endpoint, slug)],
+  // Below the menu, `kind` marks a dish section (catalogMenuLink), not the catalog's filter.
+  ['products', (context, slug) => catalog(catalogFilterLink(slug, context.open?.startsWith(context.path + '/menu/') ? undefined : context.query.kind).document.endpoint, slug)],
   ['products/menu', (context, slug) => catalog(catalogMenuLink(slug, context.query.location_id).document.endpoint, slug)],
   ['products/menu/:collection_id', (context, slug) => catalog(catalogMenuLink(slug, context.query.location_id, context.params.collection_id, undefined, context.query.kind === 'dish' ? 'section' : 'collection').document.endpoint, slug)],
   ['products/menu/:collection_id/:field', (context, slug) => catalog(catalogMenuLink(slug, context.query.location_id, context.params.collection_id, context.params.field, context.query.kind === 'dish' ? 'section' : 'collection').document.endpoint, slug)],
@@ -360,4 +362,17 @@ export function paneModes(levels: readonly DashboardLevel[], wide: boolean): Arr
 /** The leaf of a dashboard URL's levels: the screen and document it draws. */
 export function resolveDashboardRoute(url: string, organizationId?: string): DashboardLevel | undefined {
   return resolveDashboardLevels(url, organizationId).at(-1)
+}
+
+/**
+ * The screen a business's dashboard address is answered by when the address names another's: Stripe's return at the payout method, a site
+ * preference under Preferences. `url` is a business's dashboard path with its query; the answer keeps the query.
+ */
+export function dashboardRedirect(url: string): string | undefined {
+  const target = new URL(url, 'https://dashboard.local')
+  const [, , scope, ...rest] = target.pathname.replace(/\/+$/, '').split('/')
+  const panel = rest.join('/')
+  if (panel === 'payments' && target.searchParams.get('stripe_connect') === 'returned') return `/dashboard/${scope}/payments/payout-method${target.search}`
+  const preference = /^website\/(status|domains|localization|currency)(\/.*)?$/.exec(panel)
+  return preference ? `/dashboard/${scope}/website/preferences/${preference[1]}${preference[2] ?? ''}${target.search}` : undefined
 }

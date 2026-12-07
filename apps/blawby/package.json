@@ -4,8 +4,8 @@
   "private": true,
   "main": "expo-router/entry",
   "dependencies": {
-    "@better-auth/expo": "1.7.15",
-    "@better-auth/stripe": "1.7.15",
+    "@better-auth/expo": "1.7.18",
+    "@better-auth/stripe": "1.7.18",
     "@blawby/dashboard": "workspace:*",
     "@expo-google-fonts/jost": "^0.4.0",
     "@expo-google-fonts/poppins": "^0.4.0",

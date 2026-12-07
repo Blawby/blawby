@@ -18,6 +18,7 @@ import { getVerticalCopy } from '~/utils/vertical-copy'
 import { resolveBookingPresentation } from '~/utils/booking-presentation'
 import { AGENDA_KINDS, agendaStaff, prepareAgenda, type AgendaItem } from './dashboard-agenda'
 import { prepareDashboardBookingSearch, readCalendarPlacePresence } from './dashboard-bookings'
+import { readDashboardCalendarSettings } from './dashboard-calendar-settings'
 import { readDashboardMemberResources } from './dashboard-context'
 import { localizedCalendarPresentation, prepareCalendarCapabilities } from './dashboard-context-service'
 import { applicationLocale } from './localization'
@@ -102,6 +103,15 @@ function productPlacement(productId: string) {
 }
 
 type CalendarItem = Pick<AgendaItem, 'id' | 'day_key' | 'title' | 'subtitle' | 'location_title' | 'starts_at' | 'timezone' | 'to' | 'guest_image_url' | 'resource_image_url' | 'kind' | 'status' | 'name'>
+
+/** The calendar endpoint's documents by its query: a settings screen, or the calendar screen. Undefined for a query that reads dates, not a document. */
+export async function readCalendarDocument(event: H3Event, query: Record<string, unknown>): Promise<CatalogScreenDocument | undefined> {
+  if (query.view === 'settings' || typeof query.path === 'string' && query.path.includes('/calendar/settings')) {
+    if (typeof query.path !== 'string') throw new HTTPError({ statusCode: 400, message: 'A calendar settings path is required' })
+    return (await readDashboardCalendarSettings(event, query.path, query.org)).document
+  }
+  return query.view === 'screen' ? readBusinessCalendar(event, query.path, query.org) : undefined
+}
 
 export async function readBusinessCalendar(event: H3Event, path: unknown, requestedOrg?: unknown): Promise<CatalogScreenDocument> {
   const { slug, day, params, view: requestedView, kinds } = readRoute(path, requestedOrg)

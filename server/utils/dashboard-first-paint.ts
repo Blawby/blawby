@@ -6,7 +6,11 @@ import type { DashboardFirstPaint } from '~/shared/dashboard-first-paint'
 import { authorizePayments } from '~/server/domain/payments'
 import { paymentTransactionDestination } from '~/server/domain/payments/earnings'
 import { readAccountScreen, readAccountScreens } from '~/server/utils/account-screen'
-import { readBusinessCalendar } from '~/server/utils/business-calendar'
+import { readCalendarDocument } from '~/server/utils/business-calendar'
+import { readAccountCalendar } from '~/server/utils/account-calendar'
+import { readOrganizationListScreen } from '~/server/utils/organization-list-screen'
+import { readInvitationScreen } from '~/server/utils/invitation-screen'
+import { readDashboardMenu } from '~/server/utils/dashboard-menu'
 import { readDashboardCatalogDocument } from '~/server/utils/dashboard-catalog'
 import { getDashboardContext, readDashboardAccount, readDashboardSession } from '~/server/utils/dashboard-context'
 import { loadDashboardContext } from '~/server/utils/dashboard-context-service'
@@ -73,11 +77,15 @@ export async function readDashboardAnswer(event: H3Event): Promise<DashboardAnsw
       return document.value
     }
     if (target.pathname === '/api/messages' && query.view === 'screen') return readInboxScreen(event, query)
+    if (target.pathname === '/api/account/agenda' && query.path !== undefined) return readAccountCalendar(event, query.path)
+    if (target.pathname === '/api/account/organization-list') return readOrganizationListScreen(event)
+    if (target.pathname === '/api/account/invitation' && query.id) return readInvitationScreen(event, query.id)
     if (conversation) return readThreadScreen(event, decodeURIComponent(conversation[1]!), new URLSearchParams(query))
     if (level.org === null) return undefined
+    if (target.pathname === '/api/dashboard/menu' && query.view === 'screen') return (await readDashboardMenu(event, level.org, query.native === '1')).screen
     if (target.pathname === '/api/dashboard/today') return readDashboardTodayDocument(event, level.org)
     if (target.pathname === '/api/dashboard/catalog') return (await readDashboardCatalogDocument(event, level.org, query)).document
-    if (target.pathname === '/api/dashboard/bookings/calendar' && query.view === 'screen' && Object.keys(query).every(key => key === 'view' || key === 'path')) return readBusinessCalendar(event, query.path!)
+    if (target.pathname === '/api/dashboard/bookings/calendar') return readCalendarDocument(event, query)
     return undefined
   }
 

@@ -184,9 +184,9 @@ test('an assigned staff member reviews a consultation from Calendar while Today 
     expect(calendarDocument?.status()).toBe(200)
     expect(calendarDocument?.headers()['cache-control']).toContain('no-store')
     const calendarHtml = await calendarDocument?.text()
-    const dayPanel = 'id="dashboard-panel-calendar-day"'
-    expect(calendarHtml).toContain(dayPanel)
-    expect(calendarHtml?.slice(calendarHtml.indexOf(dayPanel))).toContain(`href="${conversationPath}"`)
+    const payload = 'id="dashboard-payload"'
+    expect(calendarHtml).toContain(payload)
+    expect(calendarHtml?.slice(calendarHtml.indexOf(payload))).toContain(`"${conversationPath}"`)
     await waitForNuxtHydration(memberPage)
     expect(dayReads).toEqual([])
     memberPage.off('request', watchDayRead)

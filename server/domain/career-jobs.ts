@@ -46,7 +46,7 @@ function parseJobInput(input: unknown): CareerJobInput {
 async function assertCareerPathAvailable(db: DbClient, organizationId: string, slug: string, excludeJobId?: string) {
   const path = careerJobPath(slug)
   const page = await queryFirst<{ id: string }>(db, `SELECT id FROM content_documents
-    WHERE organization_id = ? AND kind = 'page' AND row_role IN ('root', 'representation') AND path IN ('/careers', ?)
+    WHERE organization_id = ? AND kind = 'page' AND row_role = 'root' AND path IN ('/careers', ?)
     LIMIT 1`, [organizationId, path])
   if (page) conflict('A website page already uses the Careers path; remove or rename it before using Careers')
   const redirect = await queryFirst<{ id: string }>(db, `SELECT id FROM organization_redirects

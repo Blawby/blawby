@@ -1,3 +1,4 @@
+import { localePath } from '~/utils/tenant-locale-path'
 import { getSourceLocale } from '~/server/utils/organization-locales'
 import { integrationsFromRows, integrationsQuery } from '~/server/utils/organization-integrations'
 import { HTTPError } from 'nitro'
@@ -537,21 +538,16 @@ export async function updatePost(
   const slugRenameQueries: BatchQuery[] = []
   if (data.slug !== undefined && data.slug !== existing.slug) {
     const now = new Date().toISOString()
-    const oldPostPath = `/posts/${existing.slug}`
-    const newPostPath = `/posts/${data.slug}`
-    const representations = await queryAll<{ id: string; locale: string }>(db,
-      "SELECT id, locale FROM content_documents WHERE organization_id = ? AND root_id = ? AND row_role = 'representation'",
-      [organizationId, postId])
-    for (const rep of representations) {
-      slugRenameQueries.push({
-        query: 'UPDATE content_documents SET slug = ?, path = ?, updated_at = ?, updated_by = ? WHERE id = ? AND organization_id = ?',
-        params: [data.slug, newPostPath, now, updatedBy, rep.id, organizationId],
-      })
-    }
+    const oldPostPath = postPublicPath(existing.slug ?? postId)
+    const newPostPath = postPublicPath(data.slug ?? postId)
     if (existing.status === 'published') {
+      // Translations are addressed by this post's slug, so their old addresses redirect too.
+      const representations = await queryAll<{ locale: string }>(db,
+        "SELECT locale FROM content_documents WHERE organization_id = ? AND root_id = ? AND row_role = 'representation'",
+        [organizationId, postId])
       const pairs: SlugRenamePair[] = [
         { locale: existing.locale, oldPath: oldPostPath, newPath: newPostPath },
-        ...representations.map(rep => ({ locale: rep.locale, oldPath: `/${rep.locale}${oldPostPath}`, newPath: `/${rep.locale}${newPostPath}` })),
+        ...representations.map(rep => ({ locale: rep.locale, oldPath: localePath(oldPostPath, rep.locale), newPath: localePath(newPostPath, rep.locale) })),
       ]
       slugRenameQueries.push(...prepareSlugRenameRedirects({ organizationId, pairs, now }))
     }
@@ -769,9 +765,9 @@ export async function getPublicSocialPost(
   const sourceLocale = await getSourceLocale(db, organizationId)
   const plan = preparePublicPostProjection({
     query: `${publicPostSelect('?')} WHERE root.kind = 'social_post' AND root.row_role = 'root' AND root.organization_id = ?
-      AND ${locale === sourceLocale ? 'root.slug = ?' : "p.row_role = 'representation' AND p.path = ?"}
+      AND root.slug = ? ${locale === sourceLocale ? '' : "AND p.row_role = 'representation'"}
       ${previewAuthorized ? '' : "AND root.status = 'published'"} LIMIT 1`,
-    params: [locale, organizationId, locale === sourceLocale ? slug : postPublicPath(slug)],
+    params: [locale, organizationId, slug],
   })
   const rows = await executeBatch(db, plan.queries, { operation: 'Read published post' })
   if (!rows[0]!.results.length) return null

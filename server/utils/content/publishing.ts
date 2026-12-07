@@ -1,3 +1,4 @@
+import { localePath } from '~/utils/tenant-locale-path'
 import { getSourceLocale } from '~/server/utils/organization-locales'
 import { blogEditorPath } from '~/server/utils/dashboard-links'
 import { HTTPError } from 'nitro';
@@ -158,7 +159,7 @@ function normalizeSlugFromTitle(title: string, fallbackPrefix: 'post') {
 function isUniqueConstraintError(err: unknown) {
   const message = String((err as ApiValue)?.message || err || '')
   const normalized = message.replace(/["'`]/g, '')
-  return normalized.includes('content_documents.slug') && normalized.includes('content_documents.locale')
+  return normalized.includes('content_documents.slug')
 }
 
 function assertStringLength(value: string | null | undefined, max: number, field: string) {
@@ -685,10 +686,10 @@ export async function getPublishedBlogPost(
     SELECT d.id, d.root_id, d.title, d.summary, d.seo_keywords,
            d.updated_at, root.slug AS source_slug
       FROM content_documents d JOIN content_documents root ON root.id = d.root_id
-     WHERE d.organization_id = ? AND d.locale = ? AND d.path = ? AND d.row_role = 'representation'
-       AND root.kind = 'article' AND root.row_role = 'root' AND (root.metadata_json ->> '$.collection') = ?
+     WHERE d.organization_id = ? AND d.locale = ? AND d.row_role = 'representation'
+       AND root.kind = 'article' AND root.row_role = 'root' AND root.slug = ? AND (root.metadata_json ->> '$.collection') = ?
        ${previewAuthorized ? '' : "AND root.status = 'published'"} LIMIT 1
-  `, [organizationId, locale, pathOf(slug), collection])
+  `, [organizationId, locale, slug, collection])
   if (!row) return null
   const canonical = await getPublicOrganizationBlogPost(db, organizationId, collection, row.source_slug, env, previewAuthorized)
   if (!canonical) return null
@@ -922,17 +923,12 @@ export async function updateBlogPost(
     const representations = await queryAll<{ id: string; locale: string }>(db,
       "SELECT id, locale FROM content_documents WHERE organization_id = ? AND root_id = ? AND row_role = 'representation'",
       [organizationId, postId])
+    // Translations are addressed by this article's slug, so they move with it.
     routeQueries.push(assertRepresentationCountQuery(postId, now, representations.length))
-    for (const rep of representations) {
-      routeQueries.push({
-        query: 'UPDATE content_documents SET slug = ?, path = ?, updated_at = ?, updated_by = ? WHERE id = ? AND organization_id = ?',
-        params: [nextSlug, newArticlePath, now, actorId, rep.id, organizationId],
-      })
-    }
     if (current.status === 'published') {
       const pairs: SlugRenamePair[] = [
         { locale: document.locale, oldPath: oldArticlePath, newPath: newArticlePath },
-        ...representations.map(rep => ({ locale: rep.locale, oldPath: `/${rep.locale}${oldArticlePath}`, newPath: `/${rep.locale}${newArticlePath}` })),
+        ...representations.map(rep => ({ locale: rep.locale, oldPath: localePath(oldArticlePath, rep.locale), newPath: localePath(newArticlePath, rep.locale) })),
       ]
       routeQueries.push(...prepareSlugRenameRedirects({ organizationId, pairs, now }))
     }

@@ -17,7 +17,6 @@ import {
   projectExactLocalizedCollection,
   projectExactLocalizedResource,
   projectLocalizedMediaAlt,
-  resolveLocalizedRouteResourceId,
   type ExactPublicLocalization,
 } from '~/server/utils/public-localization'
 import { listPublicLocaleRepresentations } from '~/server/utils/public-locale-representations'
@@ -253,12 +252,12 @@ export async function loadPublicProductDetail(
   const source = await getSourceLocale(db, organizationId)
   const language = locale ?? source
   const localizations = language === source ? undefined : await loadExactPublicLocalizations(env, db, organizationId, language)
-  const localizedLocationId = localizations && resolveLocalizedRouteResourceId(localizations, 'business_location', `/${language}/locations/${locationSlug}`)
-  if (localizations && !localizedLocationId) return null
-  const sourceLocation = localizedLocationId
-    ? await queryFirst<{ slug: string }>(db, "SELECT slug FROM business_locations WHERE organization_id = ? AND id = ? AND status = 'active'", [organizationId, localizedLocationId])
-    : { slug: locationSlug }
-  if (!sourceLocation) return null
+  // A location's page in another language is its translation, at the same slug.
+  if (localizations) {
+    const location = await queryFirst<{ id: string }>(db, "SELECT id FROM business_locations WHERE organization_id = ? AND slug = ? AND status = 'active'", [organizationId, locationSlug])
+    if (!location || !localizations.some(item => item.resourceType === 'business_location' && item.resourceId === location.id)) return null
+  }
+  const sourceLocation = { slug: locationSlug }
   const collection = await loadPublicProductCollection(db, organizationId, routeKind, previewAuthorized, sourceLocation.slug, env, localizations, { slug: productSlug })
   const location = collection?.locations[0]
   const found = collection?.products.find(product => product.slug === productSlug)

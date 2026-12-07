@@ -22,7 +22,6 @@ import { localizationError } from '~/server/utils/localization-errors'
 import {
   RESOURCE_LOCALIZATION_REGISTRY,
   parseLocalizedResourceType,
-  validateLocalizedRoutePath,
   validateLocalizedValues,
   type LocalizedResourceType,
   type LocalizedValues,
@@ -33,6 +32,7 @@ import { isRecord } from '~/server/utils/type-guards'
 import { PUBLIC_LOCATION_SECTIONS, type PublicLocaleRepresentation } from '~/utils/public-resource-contracts'
 import { publicResourceCacheInvalidationQuery } from '~/server/utils/public-resource-cache'
 import { hasPublicLocationPages, isLegalPracticeSite, isPublicLocationPath } from '~/utils/site-routing'
+import { ARTICLE_COLLECTION_SLUGS, ARTICLE_COLLECTIONS } from '~/utils/article-collections'
 
 
 export interface OrganizationLocaleRecord {
@@ -53,7 +53,6 @@ export interface ResourceLocalizationRecord {
   resource_id: string
   locale: string
   values: LocalizedValues
-  route_path: string | null
   created_at: string
   created_by_user_id: string
   updated_at: string
@@ -321,18 +320,6 @@ function canonicalResourceQuery(resourceType: LocalizedResourceType, scope: 'one
   return `SELECT id${resourceType === 'product' ? ', kind' : ''} FROM ${table} WHERE organization_id = ?${one ? ' AND id = ?' : ''}`
 }
 
-async function assertCanonicalResourceExists(
-  db: DbClient,
-  organizationId: string,
-  resourceType: LocalizedResourceType,
-  resourceId: string,
-): Promise<void> {
-  const row = await queryFirst<{ id: string }>(db, canonicalResourceQuery(resourceType, 'one'), [organizationId, resourceId])
-  if (!row) {
-    localizationError(404, 'LOCALIZATION_NOT_FOUND', 'Canonical resource was not found', { resource_type: resourceType, resource_id: resourceId })
-  }
-}
-
 // The existence read above happens before the write, so the resource can still
 // be deleted in between. This runs inside the same batch and orphans the row
 // rather than leaving it pointing at something that is gone.
@@ -369,7 +356,7 @@ export async function findResourceLocalization(
   db: DbClient, organizationId: string, resourceType: LocalizedResourceType, resourceId: string, locale: string,
 ): Promise<ResourceLocalizationRecord | null> {
   const row = await queryFirst<ResourceLocalizationRow>(db, `
-    SELECT id, organization_id, resource_type, resource_id, locale, values_json, route_path,
+    SELECT id, organization_id, resource_type, resource_id, locale, values_json,
            created_at, created_by_user_id, updated_at, updated_by_user_id
       FROM ${RESOURCE_LOCALIZATIONS_SQL}
      WHERE organization_id = ? AND resource_type = ? AND resource_id = ? AND locale = ?
@@ -386,9 +373,9 @@ export async function getLocalizationForAuthoring(
   if (source) localizationError(422, 'LOCALIZATION_VALIDATION_FAILED', 'Source content is edited through its document')
   const document = await getContentRepresentation(db, { rootId: resourceId, locale })
   if (!document || document.organization_id !== organizationId || document.organization_id !== organizationId) localizationError(404, 'LOCALIZATION_NOT_FOUND', 'Document representation was not found')
-  const copy = await queryFirst<{ title: string | null; summary: string | null; slug: string | null; path: string | null;
+  const copy = await queryFirst<{ title: string | null; summary: string | null;
     seo_keywords: string | null; metadata_json: string }>(db,
-    'SELECT title, summary, slug, path, seo_keywords, metadata_json FROM content_documents WHERE id = ?', [document.id])
+    'SELECT title, summary, seo_keywords, metadata_json FROM content_documents WHERE id = ?', [document.id])
   if (!copy) throw new HTTPError({ statusCode: 500, statusMessage: 'Document representation disappeared during reading' })
   const { metadata_json, ...fields } = copy
   return { ...document, ...fields, metadata: JSON.parse(metadata_json) as Record<string, unknown>,
@@ -446,7 +433,7 @@ export async function resolveLocalizedPublicRoute(
     const product = await findPublishedProductAtRoute(db, organizationId, productRoute)
     if (!product) localizationError(404, 'LOCALIZATION_NOT_FOUND', 'Localized route was not found', { locale, route_path: routePath })
     const localized = await queryFirst<ResourceLocalizationRow>(db, `
-      SELECT id, organization_id, resource_type, resource_id, locale, values_json, route_path,
+      SELECT id, organization_id, resource_type, resource_id, locale, values_json,
              created_at, created_by_user_id, updated_at, updated_by_user_id
         FROM ${RESOURCE_LOCALIZATIONS_SQL}
        WHERE organization_id = ?  AND locale = ? AND resource_type = 'product' AND resource_id = ?
@@ -475,13 +462,13 @@ export async function resolveLocalizedPublicRoute(
     if (!section && locationChild[2] !== 'contact') localizationError(404, 'LOCALIZATION_NOT_FOUND', 'Localized route was not found', { locale, route_path: routePath })
     const { publicLocationSql } = await import('~/server/utils/public-locations')
     const resource = await queryFirst<ResourceLocalizationRow>(db, `
-      SELECT rl.id, rl.organization_id, rl.resource_type, rl.resource_id, rl.locale, rl.values_json, rl.route_path,
+      SELECT rl.id, rl.organization_id, rl.resource_type, rl.resource_id, rl.locale, rl.values_json,
              rl.created_at, rl.created_by_user_id, rl.updated_at, rl.updated_by_user_id
         FROM ${RESOURCE_LOCALIZATIONS_SQL} rl
         JOIN business_locations l ON l.organization_id = rl.organization_id AND l.id = rl.resource_id
        WHERE rl.organization_id = ? AND rl.locale = ? AND rl.resource_type = 'business_location'
-         AND rl.route_path = ? AND ${publicLocationSql('l')} LIMIT 1
-    `, [organizationId, locale, `/${locale}/locations/${locationChild[1]}`])
+         AND l.slug = ? AND ${publicLocationSql('l')} LIMIT 1
+    `, [organizationId, locale, locationChild[1]])
     if (!resource) localizationError(404, 'LOCALIZATION_NOT_FOUND', 'Localized route was not found', { locale, route_path: routePath })
     if (section) {
       const { PUBLIC_CATALOG_SECTIONS_SQL, PUBLIC_CONTENT_SECTION_QUERIES, productCatalogRows, publicContentSectionRows, publicSections } = await import('~/server/utils/public-shell-query')
@@ -509,39 +496,21 @@ export async function resolveLocalizedPublicRoute(
     }
   }
 
-  const resource = await queryFirst<ResourceLocalizationRow>(db, `
-    SELECT id, organization_id, resource_type, resource_id, locale, values_json, route_path,
-           created_at, created_by_user_id, updated_at, updated_by_user_id
-      FROM ${RESOURCE_LOCALIZATIONS_SQL}
-     WHERE organization_id = ?  AND locale = ? AND route_path = ?
-     LIMIT 1
-  `, [organizationId, locale, routePath])
-  if (resource) {
-    const localization = mapLocalization(resource)
-    await assertCanonicalResourceExists(db, organizationId, localization.resource_type, localization.resource_id)
-    return {
-      locale,
-      route_path: routePath,
-      platform_messages: language.platform_messages,
-      locale_representations: await listPublicResourceLocaleRepresentations(env, db, {
-        organizationId,
-        resource: { type: localization.resource_type, id: localization.resource_id },
-      }),
-      representation: {
-        kind: 'resource',
-        resource_type: localization.resource_type,
-        resource_id: localization.resource_id,
-        localization,
-      },
-    }
-  }
   const documentPath = sourcePath || '/'
+  // A translation is addressed by its source document's route: a page by its
+  // path, an article by its collection and slug, a post by its slug.
+  const [, first, segment, extra] = documentPath.split('/')
+  const single = segment && extra === undefined ? decodeURIComponent(segment) : null
+  const collection = ARTICLE_COLLECTION_SLUGS.find(value => ARTICLE_COLLECTIONS[value].pathPrefix === `/${first}`) ?? null
   const document = await queryFirst<{ id: string; root_id: string; kind: ContentDocumentKind }>(db, `
-    SELECT d.id, d.root_id, d.kind FROM content_documents d JOIN content_documents root ON root.id = d.root_id
-     WHERE d.organization_id = ?  AND d.locale = ? AND d.path = ?
-       AND d.row_role = 'representation' AND root.row_role = 'root'
-       AND (root.kind NOT IN ('article','social_post') OR root.status = 'published') LIMIT 1
-  `, [organizationId, locale, documentPath])
+    SELECT d.id, d.root_id, d.kind FROM content_documents root
+      JOIN content_documents d ON d.root_id = root.id AND d.row_role = 'representation' AND d.locale = ?
+     WHERE root.organization_id = ? AND root.row_role = 'root'
+       AND (root.kind NOT IN ('article','social_post') OR root.status = 'published')
+       AND ((root.kind = 'page' AND root.path = ?)
+         OR (root.kind = 'article' AND root.slug = ? AND (root.metadata_json ->> '$.collection') = ?)
+         OR (root.kind = 'social_post' AND root.slug = ?)) LIMIT 1
+  `, [locale, organizationId, documentPath, collection && single, collection, first === 'posts' ? single : null])
   if (!document) localizationError(404, 'LOCALIZATION_NOT_FOUND', 'Localized route was not found', { locale, route_path: routePath })
   const { resolvePublicDocumentSourcePath } = await import('~/server/utils/public-locale-representations')
   return { locale, route_path: routePath, platform_messages: language.platform_messages,
@@ -554,13 +523,12 @@ export async function resolveLocalizedPublicRoute(
 
 interface PriorLocalization {
   id: string
-  route_path?: string | null
   created_at: string
   created_by_user_id: string
 }
 
 /**
- * The statements that write one localized representation at its saved route.
+ * The statements that write one localized representation.
  *
  * One resource and a batch of them differ only in how many of these they
  * accumulate, so they share this rather than each holding a copy of the SQL.
@@ -571,7 +539,6 @@ function resourceLocalizationWriteQueries(input: {
   resourceId: string
   locale: string
   values: LocalizedValues
-  routePath: string | null
   userId: string
   id: string
   prior?: PriorLocalization | null
@@ -601,14 +568,14 @@ function resourceLocalizationWriteQueries(input: {
     // A failed revision uses the required timestamp constraint to roll back the
     // entire batch, including dependent validation and invalidation statements.
     query: `INSERT INTO content_documents
-      (id, organization_id, kind, row_role, resource_type, resource_id, locale, metadata_json, path,
+      (id, organization_id, kind, row_role, resource_type, resource_id, locale, metadata_json,
        created_at, created_by, updated_at, updated_by)
-      VALUES (?, ?, 'resource', 'representation', ?, ?, ?, ?, ?, ?, ?, ${updatedAt}, ?)
+      VALUES (?, ?, 'resource', 'representation', ?, ?, ?, ?, ?, ?, ${updatedAt}, ?)
       ON CONFLICT(organization_id, resource_type, resource_id, locale) DO UPDATE SET
-        metadata_json = excluded.metadata_json, path = excluded.path,
+        metadata_json = excluded.metadata_json,
         updated_at = excluded.updated_at, updated_by = excluded.updated_by`,
     params: [input.id, input.organizationId, input.resourceType, input.resourceId, input.locale,
-      JSON.stringify(input.values), input.routePath,
+      JSON.stringify(input.values),
       input.prior?.created_at ?? input.now, input.prior?.created_by_user_id ?? input.userId,
       ...revisionParams,
       input.now, input.userId],
@@ -639,7 +606,6 @@ export async function putResourceLocalization(
     resourceId: string
     locale: unknown
     values: unknown
-    routePath?: unknown
     expectedResourceUpdatedAt?: string | null
     userId: string
   },
@@ -659,18 +625,17 @@ export async function putResourceLocalization(
     const sourceDetails = validateProductDetails('stay', JSON.parse(source.details_json))
     for (const code of STAY_ALARM_AMENITIES) if (Object.hasOwn(values.details, STAY_ALARM_DETAIL_KEYS[code]) && typeof sourceDetails[STAY_ALARM_DETAIL_KEYS[code]] !== 'string') localizationError(422, 'LOCALIZATION_VALIDATION_FAILED', `Write source details.${STAY_ALARM_DETAIL_KEYS[code]} before translating it`, { field: `details.${STAY_ALARM_DETAIL_KEYS[code]}` })
   }
-  const existing = await queryFirst<{ id: string; route_path: string | null; created_at: string; created_by_user_id: string; updated_at: string }>(db, `
-    SELECT id, route_path, created_at, created_by_user_id, updated_at
+  const existing = await queryFirst<{ id: string; created_at: string; created_by_user_id: string; updated_at: string }>(db, `
+    SELECT id, created_at, created_by_user_id, updated_at
       FROM ${RESOURCE_LOCALIZATIONS_SQL}
      WHERE organization_id = ?  AND resource_type = ? AND resource_id = ? AND locale = ?
      LIMIT 1
   `, [input.organizationId, resourceType, input.resourceId, locale])
-  const routePath = validateLocalizedRoutePath(resourceType, locale, input.routePath, canonical.slug, existing?.route_path, canonical.vertical)
   const id = existing?.id ?? crypto.randomUUID()
   const now = new Date(Math.max(Date.now(), existing ? Date.parse(existing.updated_at) + 1 : 0)).toISOString()
   const statements: BatchQuery[] = resourceLocalizationWriteQueries({
     organizationId: input.organizationId, resourceType, resourceId: input.resourceId,
-    locale, values, routePath, userId: input.userId, id, prior: existing, now, expectedResourceUpdatedAt: input.expectedResourceUpdatedAt,
+    locale, values, userId: input.userId, id, prior: existing, now, expectedResourceUpdatedAt: input.expectedResourceUpdatedAt,
     expectedNavigation: resourceType === 'organization' && status === 'published' ? canonical.navigation_json : undefined,
     expectedLocaleStatus: resourceType === 'organization' ? status : undefined,
   })
@@ -682,9 +647,6 @@ export async function putResourceLocalization(
       localizationError(409, 'LOCALIZATION_VALIDATION_FAILED', 'This translation, its source navigation, or the language publication changed. Reopen it before saving.')
     }
     if (error instanceof Error && /NOT NULL constraint failed: content_documents\.metadata_json/.test(error.message)) localizationError(409, 'LOCALIZATION_VALIDATION_FAILED', 'The source alarm details changed while translating; read the home again before saving', { field: 'details' })
-    if (error instanceof Error && /content_documents_route_unique|UNIQUE constraint failed: content_documents\.organization_id, content_documents\.locale, content_documents\.path/.test(error.message)) {
-      localizationError(409, 'LOCALIZED_ROUTE_CONFLICT', 'Localized route path is already owned by another resource', { route_path: routePath })
-    }
     throw error
   }
   return await getResourceLocalization(env, db, input.organizationId, resourceType, input.resourceId, locale)
@@ -718,12 +680,12 @@ export async function putLocalizationForAuthoring(env: CloudflareEnv, db: D1Data
   if (root.kind === 'qa') {
     const authored = await queryFirst(db, "SELECT id FROM content_documents WHERE id = ? AND organization_id = ? AND row_role = 'root' AND source = 'manual'", [root.id, input.organizationId])
     if (!authored) localizationError(403, 'LOCALIZATION_READ_ONLY', 'Only authored Q&A can be translated')
-    if (input.routePath != null || (Array.isArray(input.contentBlocks) && input.contentBlocks.length)) localizationError(422, 'LOCALIZATION_VALIDATION_FAILED', 'Q&A translations contain a question and answer, without a route or content blocks')
+    if (Array.isArray(input.contentBlocks) && input.contentBlocks.length) localizationError(422, 'LOCALIZATION_VALIDATION_FAILED', 'Q&A translations contain a question and answer, without content blocks')
   }
   if (!input.values || typeof input.values !== 'object' || Array.isArray(input.values)) localizationError(422, 'LOCALIZATION_VALIDATION_FAILED', 'values must be an object')
   const copy = input.values as Record<string, unknown>
   const textFields = root.kind === 'qa' ? ['title', 'summary'] as const : ['title', 'summary', 'seo_keywords'] as const
-  if (Object.keys(copy).some(key => key !== 'metadata' && !(root.kind !== 'qa' && key === 'slug') && !textFields.some(field => field === key))) localizationError(422, 'LOCALIZATION_VALIDATION_FAILED', 'Unknown translated document field')
+  if (Object.keys(copy).some(key => key !== 'metadata' && !textFields.some(field => field === key))) localizationError(422, 'LOCALIZATION_VALIDATION_FAILED', 'Unknown translated document field')
   // A key a translation leaves out is removed, not stored as JSON null: a
   // social post's translation carries a call to action label or none.
   const clearedMetadata = DOCUMENT_LOCALIZED_METADATA[root.kind]
@@ -748,29 +710,10 @@ export async function putLocalizationForAuthoring(env: CloudflareEnv, db: D1Data
   }
   const provided = new Set(Object.keys(changes.metadata ?? {}))
   const removeMetadata = clearedMetadata.filter(key => !provided.has(key))
-  const existing = await queryFirst<{ id: string; path: string | null; slug: string | null }>(db,
-    "SELECT id, path, slug FROM content_documents WHERE organization_id = ? AND root_id = ? AND row_role = 'representation' AND locale = ?",
+  // A translation is addressed by its source document's slug and path in its locale.
+  const existing = await queryFirst<{ id: string }>(db,
+    "SELECT id FROM content_documents WHERE organization_id = ? AND root_id = ? AND row_role = 'representation' AND locale = ?",
     [input.organizationId, root.id, locale])
-  if (root.kind !== 'qa') {
-    const { resolvePublicDocumentSourcePath } = await import('~/server/utils/public-locale-representations')
-    const path = existing ? existing.path : await resolvePublicDocumentSourcePath(db, input.organizationId, root.id)
-    if (!path) throw new HTTPError({ statusCode: 500, statusMessage: 'Document representation route is missing' })
-    const routePath = path === '/' ? `/${locale}` : `/${locale}${path}`
-    const slug = existing ? existing.slug : root.kind === 'page' ? null : path.split('/').at(-1)!
-    if (input.routePath !== undefined && input.routePath !== routePath) localizationError(422, 'LOCALIZATION_VALIDATION_FAILED', 'A translation keeps its canonical path')
-    if (copy.slug !== undefined && copy.slug !== slug) localizationError(422, 'LOCALIZATION_VALIDATION_FAILED', 'A translation keeps its canonical slug')
-    if (!existing) {
-      changes.path = path
-      changes.slug = slug
-      if (root.kind === 'page') {
-        const [{ assertTenantPagePathAvailable }, { loadOrganizationSite }] = await Promise.all([
-          import('~/server/utils/content/pages'), import('~/server/utils/content/publishing'),
-        ])
-        const { site } = await loadOrganizationSite(db, input.organizationId)
-        await assertTenantPagePathAvailable(db, { organizationId: input.organizationId, locale, path, site })
-      }
-    }
-  }
   const blocks = input.contentBlocks
   if (blocks !== undefined && !Array.isArray(blocks)) localizationError(422, 'LOCALIZATION_VALIDATION_FAILED', 'content_blocks must be an array')
   if ((root.kind === 'article' || root.kind === 'page') && !existing && (!Array.isArray(blocks) || !blocks.length)) localizationError(422, 'LOCALIZATION_VALIDATION_FAILED', 'Translated content blocks are required')
@@ -789,7 +732,7 @@ export async function putLocalizationForAuthoring(env: CloudflareEnv, db: D1Data
   } else {
     await createContentDocumentWithBlocks(db, { organizationId: input.organizationId,
       kind: root.kind, rowRole: 'representation', rootId: root.id, locale,
-      title: changes.title, summary: changes.summary, slug: changes.slug, path: changes.path,
+      title: changes.title, summary: changes.summary,
       seoKeywords: changes.seo_keywords,
       metadata: changes.metadata, createdBy: input.userId, updatedBy: input.userId,
     }, prepared?.blocks ?? [], { additionalQueriesAfter: after })
@@ -872,10 +815,9 @@ export async function getProductCatalogLocalization(
     details_json: string
     localization_id: string | null
     values_json: string | null
-    route_path: string | null
   }>(db, `
     SELECT p.id, p.kind, p.name, p.description, p.marketing_features, p.unit_label, p.details_json,
-           rl.id AS localization_id, rl.values_json, rl.route_path
+           rl.id AS localization_id, rl.values_json
       FROM products p
       LEFT JOIN ${RESOURCE_LOCALIZATIONS_SQL} rl
         ON rl.organization_id = p.organization_id
@@ -912,7 +854,7 @@ export async function getProductCatalogLocalization(
       source: { name: row.name, description: row.description, marketing_features: JSON.parse(row.marketing_features) as string[], unit_label: row.unit_label,
         details: validateProductDetails(assertProductKind(row.kind), JSON.parse(row.details_json)) },
       localization: row.localization_id
-        ? { values: JSON.parse(row.values_json!), route_path: row.route_path }
+        ? { values: JSON.parse(row.values_json!) }
         : null,
     })),
   }
@@ -942,14 +884,13 @@ export async function replaceResourceLocalizations(
       localizationError(422, 'LOCALIZATION_VALIDATION_FAILED', `items[${index}] must be an object`, { index })
     }
     const item = value as Record<string, unknown>
-    const unknown = Object.keys(item).filter(key => !['resource_id', 'values', 'route_path'].includes(key))
+    const unknown = Object.keys(item).filter(key => !['resource_id', 'values'].includes(key))
     if (unknown.length || typeof item.resource_id !== 'string' || !item.resource_id.trim()) {
       localizationError(422, 'LOCALIZATION_VALIDATION_FAILED', `items[${index}] is invalid`, { index, fields: unknown })
     }
     return {
       resourceId: item.resource_id.trim(),
       values: item.values,
-      routePath: item.route_path,
     }
   })
   const ids = parsed.map(item => item.resourceId)
@@ -957,7 +898,7 @@ export async function replaceResourceLocalizations(
   const missing = ids.filter(id => !canonicalById.has(id))
   if (missing.length) localizationError(404, 'LOCALIZATION_NOT_FOUND', 'One or more canonical resources were not found', { resource_type: resourceType, resource_ids: missing })
   const existing = await queryAll<PriorLocalization & { resource_id: string }>(db, `
-    SELECT id, resource_id, route_path, created_at, created_by_user_id
+    SELECT id, resource_id, created_at, created_by_user_id
       FROM ${RESOURCE_LOCALIZATIONS_SQL}
      WHERE organization_id = ?  AND resource_type = ? AND locale = ?
   `, [input.organizationId, resourceType, locale])
@@ -970,7 +911,6 @@ export async function replaceResourceLocalizations(
       expectedLocaleStatus: resourceType === 'organization' ? status : undefined,
       values: validateLocalizedValues(resourceType, item.values, resource.kind,
         status === 'published' && resourceType === 'organization' ? { publishedLegalPractice: isLegalPracticeSite({ themeId: resource.theme_id, vertical: resource.vertical }), navigation: resource.navigation_json == null ? null : parseSiteNavigation(JSON.parse(resource.navigation_json)) } : undefined),
-      routePath: validateLocalizedRoutePath(resourceType, locale, item.routePath, resource.slug, byResource.get(item.resourceId)?.route_path, resource.vertical),
     }
   })
   const now = new Date().toISOString()
@@ -979,7 +919,7 @@ export async function replaceResourceLocalizations(
     const prior = byResource.get(item.resourceId)
     statements.push(...resourceLocalizationWriteQueries({
       organizationId: input.organizationId, resourceType, resourceId: item.resourceId,
-      locale, values: item.values, routePath: item.routePath, userId: input.userId,
+      locale, values: item.values, userId: input.userId,
       id: prior?.id ?? crypto.randomUUID(), prior, now, expectedNavigation: item.expectedNavigation, expectedLocaleStatus: item.expectedLocaleStatus,
     }))
   }
@@ -989,9 +929,6 @@ export async function replaceResourceLocalizations(
   } catch (error) {
     if (error instanceof Error && /NOT NULL constraint failed: content_documents\.updated_at/.test(error.message)) localizationError(409, 'LOCALIZATION_VALIDATION_FAILED', 'The source navigation or language publication changed. Read it again before saving its translations.', { field: 'navigation' })
     if (error instanceof Error && /NOT NULL constraint failed: content_documents\.metadata_json/.test(error.message)) localizationError(409, 'LOCALIZATION_VALIDATION_FAILED', 'The source alarm details changed while translating; read the home again before saving', { field: 'details' })
-    if (error instanceof Error && /content_documents_route_unique|UNIQUE constraint failed: content_documents\.organization_id, content_documents\.locale, content_documents\.path/.test(error.message)) {
-      localizationError(409, 'LOCALIZED_ROUTE_CONFLICT', 'A localized route path is already owned by another resource')
-    }
     throw error
   }
   return { locale, resource_type: resourceType, updated_resource_ids: ids }

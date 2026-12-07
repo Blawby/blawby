@@ -42,8 +42,6 @@ interface ContentDocumentInputFields {
   organizationId: string
   kind: ContentDocumentKind
   title?: string | null
-  slug?: string | null
-  path?: string | null
   summary?: string | null
   seoKeywords?: string | null
   robots?: string | null
@@ -53,8 +51,9 @@ interface ContentDocumentInputFields {
 }
 
 export type ContentDocumentInput = ContentDocumentInputFields & (
+  // A translation is addressed by its root's slug and path in its locale; it stores neither.
   | { rowRole: 'representation'; rootId: string; locale: string }
-  | { rowRole: 'root'; locale: string; locationId?: string | null; productId?: string | null; scopePath?: string | null;
+  | { rowRole: 'root'; locale: string; slug?: string | null; path?: string | null; locationId?: string | null; productId?: string | null; scopePath?: string | null;
       status?: string | null; visibility?: string | null; sortOrder?: number; source?: string | null;
       authorId?: string | null; publishedAt?: string | null; firstPublishedAt?: string | null }
 )
@@ -397,6 +396,9 @@ function buildDocumentWriteBatch(
       params: [document.id, block.data.location_id as string, document.organization_id],
     }))
 
+  if (document.row_role === 'representation' && (opts.changes?.slug !== undefined || opts.changes?.path !== undefined)) {
+    throw new HTTPError({ statusCode: 400, statusMessage: 'A translation uses its source document\'s slug and path; change them on the source document' })
+  }
   const assignments = ['updated_at = ?']
   const values: unknown[] = [now]
   const changedColumns = ['title', 'slug', 'path', 'summary', 'seo_keywords', 'status', 'visibility', 'sort_order', 'location_id', 'source', 'scope_path',
@@ -488,7 +490,7 @@ export function prepareContentDocumentWithBlocks(
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     params: [document.id, input.organizationId, input.kind, input.rowRole, document.root_id,
       input.rowRole === 'representation' ? 'root' : null, input.locale,
-      input.title ?? null, input.slug ?? null, input.path ?? null, input.summary ?? null,
+      input.title ?? null, root?.slug ?? null, root?.path ?? null, input.summary ?? null,
       input.seoKeywords ?? null, JSON.stringify(input.metadata ?? {}),
       input.createdBy ?? null, input.updatedBy ?? null,
       root?.locationId ?? null, root?.productId ?? null, root?.scopePath ?? null, root?.status ?? null, root?.visibility ?? null,

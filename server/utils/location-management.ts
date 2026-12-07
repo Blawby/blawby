@@ -631,10 +631,10 @@ export async function prepareLocationUpdate(db: D1Database, organizationId: stri
     if (!locales.some(row => row.is_source === 1)) await getSourceLocale(db, organizationId);
     const oldOverviewPath = `/locations/${existing.slug}`;
     const newOverviewPath = `/locations/${nextSlug}`;
-    // Move any authored location overview page (and its translations) so /locations/<new> keeps its content.
+    // Move any authored location overview page so /locations/<new> keeps its content; its translations follow it.
     statements.push({
       query: `UPDATE content_documents SET path = ?, updated_at = ?, updated_by = ?
-        WHERE organization_id = ? AND kind = 'page' AND row_role IN ('root', 'representation') AND path = ?`,
+        WHERE organization_id = ? AND kind = 'page' AND row_role = 'root' AND path = ?`,
       params: [newOverviewPath, now, userId, organizationId, oldOverviewPath],
     });
     const suffixes = ['', '/contact', '/reviews', '/photos', '/qa', '/menu', '/products', '/experiences'];

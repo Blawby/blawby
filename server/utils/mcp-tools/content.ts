@@ -1,7 +1,7 @@
 import { CONTENT_BLOCK_TYPES, PAGE_CONTENT_BLOCK_TYPES, contentBlockDataSchema } from '~/shared/content-registries'
 import { platformOrigin } from '~/server/utils/dashboard-notification-links'
 import { listPublicLocaleRepresentations, resolvePublicDocumentSourcePath } from '~/server/utils/public-locale-representations'
-import { loadExactPublicLocalizations, resolveLocalizedRouteResourceId } from '~/server/utils/public-localization'
+import { loadExactPublicLocalizations } from '~/server/utils/public-localization'
 import { publicLocationSql } from '~/server/utils/public-locations'
 import { pageEditorPath } from '~/server/utils/dashboard-links'
 import type { McpToolDefinition } from './shared'
@@ -393,14 +393,12 @@ async function tenantPageLifecycleResponse(action: 'Read' | 'Created' | 'Updated
   const locationSlug = /^\/locations\/([^/]+)$/u.exec(page.path)?.[1]
   if (routePath && locationSlug) {
     const isSource = page.id === page.page_id
-    const locationId = isSource ? null : resolveLocalizedRouteResourceId(
-      await loadExactPublicLocalizations(env, db, organizationId, page.locale), 'business_location', routePath,
-    )
-    const location = isSource || locationId ? await queryFirst(db, `
-      SELECT bl.id FROM business_locations bl WHERE bl.organization_id = ?
-        AND bl.${isSource ? 'slug' : 'id'} = ? AND ${publicLocationSql('bl')} LIMIT 1
-    `, [organizationId, locationId ?? locationSlug]) : null
-    if (!location) routePath = null
+    const location = await queryFirst<{ id: string }>(db, `
+      SELECT bl.id FROM business_locations bl WHERE bl.organization_id = ? AND bl.slug = ? AND ${publicLocationSql('bl')} LIMIT 1
+    `, [organizationId, locationSlug])
+    const translated = isSource || (location && (await loadExactPublicLocalizations(env, db, organizationId, page.locale))
+      .some(item => item.resourceType === 'business_location' && item.resourceId === location.id))
+    if (!location || !translated) routePath = null
   }
   const public_url = publicUrl && routePath ? new URL(routePath, publicUrl).href : null
   const admin_edit_url = pageEditUrl(organizationSlug, page)

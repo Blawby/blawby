@@ -183,9 +183,9 @@ function prepareTenantPageCatalog(organization: { sql: string }, document: { sql
   const media = mediaPlacementsQuery({ organizationId: organization, ownerType: 'product',
     owners: { placementIds: covers }, slot: ['image', 'gallery'] })
   // From the page's own product pages to their translation: joined the other way production's planner walks every translation on the platform.
-  const paths = { query: `SELECT root.product_id, rep.path
+  const paths = { query: `SELECT root.product_id, root.path
     FROM content_documents root CROSS JOIN content_documents rep ON rep.root_id=root.id AND rep.row_role='representation' AND rep.locale=${locale.sql}
-    WHERE root.organization_id=${org} AND root.kind='page' AND root.row_role='root' AND rep.path IS NOT NULL
+    WHERE root.organization_id=${org} AND root.kind='page' AND root.row_role='root'
       AND root.product_id IN (SELECT id FROM ${MERGED_SET}) AND ${publicTenantPageSql('root')}`, params: locale.params }
   // One statement selects the page's offerings once; every part reads that set.
   const catalog = mergeStatements(offerings.ids, [...offerings.queries, collections, media, paths])
@@ -381,14 +381,7 @@ function projectBlocks(
   // text, the overlay replaced the whole value with a partial address.
   const parsedLocations = sourceLocations.filter(location => location.published_location === 1).map(location => ({ ...location, address: parsePostalAddress(location.address) }))
   const localizedLocations = localizations
-    ? projectExactLocalizedCollection('business_location', parsedLocations, localizations).map((location) => {
-        const representation = localizations.find(item => item.resourceType === 'business_location' && item.resourceId === location.id)
-        const slug = representation?.routePath?.split('/').filter(Boolean).at(-1)
-        if (!representation?.routePath?.startsWith('/') || !slug) {
-          throw new HTTPError({ statusCode: 500, statusMessage: 'Stored localized location route is invalid', data: { code: 'INVALID_STORED_CONTENT' } })
-        }
-        return { ...location, slug, public_path: representation.routePath }
-      })
+    ? projectExactLocalizedCollection('business_location', parsedLocations, localizations)
     : parsedLocations
   const locations = localizedLocations.map(({ stay_map_sharing, is_stay_location, ...location }) =>
     projectPublicLocation(location, { stay_map_sharing, is_stay_location }))

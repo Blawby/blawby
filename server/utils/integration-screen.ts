@@ -1,7 +1,17 @@
 import { HTTPError, type H3Event } from 'nitro'
-import { useNitroApp } from 'nitro/app'
-import { cloudflareEnv } from '~/server/utils/api-response'
-import { createAuth } from '~/server/utils/auth'
+import { createAuth, linkedAccountAccessToken, requireIntegrationAccount, type CloudflareEnv } from '~/server/utils/auth'
+import { DISCORD_GRANTED_SCOPES, listConnectableGuilds, listMessageChannels } from '~/server/utils/discord-bot'
+import { listLinkedFacebookPages } from '~/server/utils/facebook-pages'
+import { listGa4Properties } from '~/server/utils/google-analytics'
+import { listSearchConsoleSites } from '~/server/utils/google-search-console'
+import { listGoogleAdsAccounts } from '~/server/utils/google-ads'
+import { listMetaAdAccounts } from '~/server/utils/meta-ads'
+import { listChannels } from '~/server/utils/youtube'
+import { organizationPublicUrl } from '~/server/utils/domains'
+import { getSocialConnections } from '~/server/utils/social-publication'
+import { dashboardOrigin } from '~/server/utils/dashboard-notification-links'
+import { hasOrganizationEntitlement } from '~/server/utils/billing'
+import { vrboEnabled, vrboHomes } from '~/server/integrations/channex/hosted-channel'
 import { applicationLocale } from '~/server/utils/localization'
 import { getPlanEntitlements } from '~/server/utils/billing-entitlements'
 import { getDashboardContext } from '~/server/utils/dashboard-context'
@@ -20,68 +30,81 @@ import { catalogFilterLink, googleMapsScreenEndpoint, type CatalogRow, type Cata
 const GOOGLE = { access_type: 'offline', prompt: 'consent select_account' }
 interface Choice { id: string; title: string; subtitle?: string | null; image?: string | null; unavailable?: string | null; name?: string }
 
+interface Reader { env: CloudflareEnv; db: D1Database; userId: string; organizationId: string; currentAccountId: string | null; event: H3Event }
+
+/** The linked account, checked as the caller's own and holding the provider's scopes, and its access token. */
+async function linkedToken(reader: Reader, accountId: string, providerId: string, scopes: readonly string[]): Promise<string> {
+  await requireIntegrationAccount(reader.env, accountId, { userId: reader.userId, currentAccountId: reader.currentAccountId, providerId, scopes })
+  return (await linkedAccountAccessToken(reader.env, accountId)).accessToken
+}
+
 /**
- * What differs per provider on the one connection leaf: which Better Auth provider signs in, which existing
- * endpoint lists the choices and takes the selection, and whether a connected choice can change.
+ * What differs per provider on the one connection leaf: which Better Auth provider signs in, how the
+ * linked account's choices are read from the provider, what an empty list means, and whether a
+ * connected choice can change.
  */
 const PROVIDERS: Partial<Record<IntegrationKey, {
-  provider: 'google' | 'facebook' | 'discord' | 'instagram'; params?: Record<string, string>; list: string; key: string; revisioned?: true; target?: (name: string) => string
-  /** Where the provider's list is not an endpoint of ours: the linked account itself is the one choice. */
-  read?: (event: H3Event, accountId: string) => Promise<Choice[]>
-  choices(items: unknown[], managed: boolean, body: Record<string, unknown>, locale: string): Choice[]
+  provider: 'google' | 'facebook' | 'discord' | 'instagram'; params?: Record<string, string>; revisioned?: true; target?: (name: string) => string
+  read(reader: Reader, accountId: string, managed: boolean, locale: string): Promise<Choice[]>
+  /** Said in place of the list when the account has nothing to choose. */
+  empty?: string
   select(choice: Choice, managed: boolean): Record<string, string>
   selectPath?: string; changeable(managed: boolean): boolean
 }>> = {
-  'facebook': { provider: 'facebook', list: 'pages', key: 'choices', revisioned: true, changeable: () => true,
-    choices: items => (items as Array<{ id: string; name: string; image: string | null }>).map(page => ({ id: page.id, title: page.name, image: page.image })),
+  'facebook': { provider: 'facebook', revisioned: true, changeable: () => true,
+    read: async (reader, accountId) => {
+      await requireIntegrationAccount(reader.env, accountId, { userId: reader.userId, currentAccountId: reader.currentAccountId, providerId: 'facebook', scopes: INTEGRATION_SCOPES.facebook })
+      return (await listLinkedFacebookPages(reader.env, accountId)).map(page => ({ id: page.id, title: page.name, image: page.picture?.data.url ?? null }))
+    },
+    empty: 'That Facebook account manages no Pages. Connect the account that manages the business Page.',
     select: choice => ({ page_id: choice.id }) },
-  'discord': { provider: 'discord', list: 'channels', key: 'choices', revisioned: true, changeable: () => true, selectPath: 'channels', target: name => `#${name}`,
-    choices: items => (items as Array<{ id: string; name: string; server: string; image: string | null }>).map(channel => ({ id: channel.id, title: `#${channel.name}`, subtitle: channel.server, image: channel.image })),
+  'discord': { provider: 'discord', revisioned: true, changeable: () => true, selectPath: 'channels', target: name => `#${name}`,
+    read: async (reader, accountId) => {
+      const guilds = await listConnectableGuilds(reader.env, await linkedToken(reader, accountId, 'discord', DISCORD_GRANTED_SCOPES))
+      return (await Promise.all(guilds.map(async guild => (await listMessageChannels(reader.env, guild.id))
+        .map(channel => ({ id: channel.id, title: `#${channel.name}`, subtitle: guild.name, image: guild.icon }))))).flat()
+    },
+    empty: 'The Blawby bot is in no server you manage, or sees no text channel there. Connect Discord again and choose the server.',
     select: choice => ({ channel_id: choice.id }) },
-  'google-analytics': { provider: 'google', params: GOOGLE, list: 'properties', key: 'properties', changeable: () => false,
-    choices: items => (items as Array<{ account_name: string; property_id: string; property_name: string }>).map(property => ({ id: property.property_id, title: property.property_name, subtitle: property.account_name })),
+  'google-analytics': { provider: 'google', params: GOOGLE, changeable: () => false,
+    read: async (reader, accountId) => (await listGa4Properties(await linkedToken(reader, accountId, 'google', INTEGRATION_SCOPES['google-analytics'])))
+      .map(property => ({ id: property.property_id, title: property.property_name, subtitle: property.account_name })),
     select: choice => ({ property_id: choice.id, property_name: choice.title }) },
-  'google-search-console': { provider: 'google', params: GOOGLE, list: 'sites', key: 'properties', changeable: () => false,
+  'google-search-console': { provider: 'google', params: GOOGLE, changeable: () => false,
     // The business's own site is offered even when the account does not own it yet: Blawby verifies it with Google.
-    choices: (items, _managed, body, locale) => {
-      const owned = (items as Array<{ site_url: string }>).map(property => ({ id: property.site_url, title: property.site_url }))
-      const own = typeof body.site_url === 'string' && !owned.some(property => property.id === body.site_url) ? [{ id: body.site_url, title: body.site_url, subtitle: platformText(locale, 'cms_metadata.integrations.verified_for_you') }] : []
-      return [...own, ...owned]
+    read: async (reader, accountId, _managed, locale) => {
+      const [sites, own] = await Promise.all([
+        listSearchConsoleSites(await linkedToken(reader, accountId, 'google', INTEGRATION_SCOPES['google-search-console'])),
+        organizationPublicUrl(reader.env, reader.db, reader.organizationId),
+      ])
+      const owned = sites.map(site => ({ id: site.siteUrl, title: site.siteUrl }))
+      return [...own && !owned.some(site => site.id === own) ? [{ id: own, title: own, subtitle: platformText(locale, 'cms_metadata.integrations.verified_for_you') }] : [], ...owned]
     },
     select: choice => ({ site_url: choice.id }) },
-  'google-ads': { provider: 'google', params: GOOGLE, list: 'accounts', key: 'accounts', changeable: managed => managed,
-    choices: (items, managed) => (items as Array<{ customerId: string; formatted_customer_id: string; descriptiveName: string | null; currencyCode?: string; is_manager?: boolean; not_enabled?: true; error?: string }>).map(account => ({
+  'google-ads': { provider: 'google', params: GOOGLE, changeable: managed => managed,
+    read: async (reader, accountId, managed) => (await listGoogleAdsAccounts(await linkedToken(reader, accountId, 'google', INTEGRATION_SCOPES['google-ads']), reader.env.GOOGLE_ADS_DEVELOPER_TOKEN)).map(account => ({
       id: account.customerId, title: account.descriptiveName || account.formatted_customer_id, subtitle: account.descriptiveName ? account.formatted_customer_id : null,
       unavailable: account.error ? account.error : account.not_enabled ? 'Cancelled or not set up in Google Ads.'
         : account.is_manager ? 'A manager account has no campaigns of its own. Choose one of the accounts it manages.'
           : managed && account.currencyCode !== 'USD' ? `Billed in ${account.currencyCode ?? 'another currency'}. Managed ads needs an account billed in USD.` : null,
     })),
     select: (choice, managed) => ({ customer_id: choice.id, customer_name: choice.title, ...managed ? { service: 'managed-ads' } : {} }) },
-  'meta-ads': { provider: 'facebook', list: 'accounts', key: 'accounts', changeable: () => false,
-    choices: items => (items as Array<{ id: string; account_id: string; name: string; currency: string; not_enabled?: boolean; error?: string }>).map(account => ({
+  'meta-ads': { provider: 'facebook', changeable: () => false,
+    read: async (reader, accountId) => (await listMetaAdAccounts(await linkedToken(reader, accountId, 'facebook', INTEGRATION_SCOPES['meta-ads']))).map(account => ({
       id: account.id, title: account.name, subtitle: `${account.account_id} · ${account.currency}`, unavailable: account.error ?? (account.not_enabled ? 'Disabled or not active in Meta Ads.' : null) })),
     select: choice => ({ ad_account_id: choice.id, ad_account_name: choice.title }) },
-  'instagram': { provider: 'instagram', list: '', key: '', revisioned: true, changeable: () => false, target: name => `@${name}`,
+  'instagram': { provider: 'instagram', revisioned: true, changeable: () => false, target: name => `@${name}`,
     // The one account Instagram authorised is the one row, read from the account this sign-in linked.
-    read: async (event, accountId) => {
-      const info = await createAuth(cloudflareEnv(event)).api.accountInfo({ headers: event.req.headers, query: { accountId } })
-      if (!info?.user.name) throw new Error(platformText(applicationLocale(event), 'cms.instagram_did_not_return_the_account_name'))
+    read: async (reader, accountId) => {
+      const info = await createAuth(reader.env).api.accountInfo({ headers: reader.event.req.headers, query: { accountId } })
+      if (!info?.user.name) throw new Error(platformText(applicationLocale(reader.event), 'cms.instagram_did_not_return_the_account_name'))
       return [{ id: accountId, title: `@${info.user.name}`, image: info.user.image ?? null }]
     },
-    choices: () => [], select: () => ({}) },
-  'youtube': { provider: 'google', params: GOOGLE, list: 'channels', key: 'choices', revisioned: true, changeable: () => true,
-    choices: items => (items as Array<{ id: string; name: string; handle: string | null; image: string | null }>).map(channel => ({ id: channel.id, title: channel.name, subtitle: channel.handle, image: channel.image })),
+    select: () => ({}) },
+  'youtube': { provider: 'google', params: GOOGLE, revisioned: true, changeable: () => true,
+    read: async (reader, accountId) => (await listChannels(await linkedToken(reader, accountId, 'google', INTEGRATION_SCOPES.youtube)))
+      .map(channel => ({ id: channel.channel_id, title: channel.title, subtitle: channel.handle, image: channel.thumbnail_url })),
     select: choice => ({ channel_id: choice.id }) },
-}
-
-/**
- * An API route answered inside this Worker with the caller's headers.
- * Nitro's serverFetch builds a Request without `runtime`, where cloudflareEnv
- * reads the Worker's bindings, so the route found no database.
- */
-function routeFetch(event: H3Event, path: string): Promise<Response> {
-  const request = Object.assign(new Request(new URL(path, event.req.url), { headers: event.req.headers }), { runtime: event.req.runtime })
-  return Promise.resolve(useNitroApp().fetch(request))
 }
 
 /** What a plan-locked connection says: which plan includes it and, for someone who may change the plan, the way there. */
@@ -105,7 +128,7 @@ export async function readIntegrationScreen(event: H3Event, slug: string, key: I
   const locale = applicationLocale(event)
   const t = (name: string, values: Record<string, string | number> = {}) => platformText(locale, `cms.${name}`, values)
   const context = await getDashboardContext(event, { organizationSlug: slug })
-  const { db, organization } = context
+  const { env, db, organization, userId } = context
   const definition = integrationDefinition(key, locale)
   const { effective_plan } = await readDashboardWorkspaceAccess(event, context)
   const locked = Boolean(definition.entitlement && getPlanEntitlements(effective_plan)[definition.entitlement] !== true)
@@ -124,14 +147,14 @@ export async function readIntegrationScreen(event: H3Event, slug: string, key: I
   const reading = signedIn ?? (changeable ? connection?.account_id ?? null : null)
   let choices: Choice[] = []
   let failure: string | null = null
-  if (reading && spec.read) choices = await spec.read(event, reading)
-  else if (reading) {
-    const response = await routeFetch(event, `${api}/${spec.list}?${new URLSearchParams({ account_id: reading })}`)
-    const body = await response.json() as Record<string, unknown>
-    if (!response.ok) failure = typeof body.error === 'string' ? body.error : t('could_not_load_value_1', { value_1: definition.name })
-    else {
-      failure = typeof body.error === 'string' ? body.error : null
-      choices = spec.choices(Array.isArray(body[spec.key]) ? body[spec.key] as unknown[] : [], managed, body, locale)
+  if (reading) {
+    // The provider's answer is the row: what the account can choose, or why the provider refused.
+    try {
+      choices = await spec.read({ env, db, userId, organizationId: organization.id, currentAccountId: connection?.account_id ?? null, event }, reading, managed, locale)
+      if (!choices.length && spec.empty) failure = spec.empty
+    } catch (error) {
+      if (error instanceof HTTPError || !(error instanceof Error)) throw error
+      failure = error.message
     }
   }
   const revision = connection && 'revision' in connection ? connection.revision : null
@@ -150,9 +173,7 @@ export async function readIntegrationScreen(event: H3Event, slug: string, key: I
       action: { kind: 'connect_integration', label: t('connect_value_1', { value_1: definition.provider_name }), provider: spec.provider, scopes: [...INTEGRATION_SCOPES[key as keyof typeof INTEGRATION_SCOPES] ?? []], params: spec.params ?? {}, return_path: here } }))
   }
   if (connection && key === 'instagram') {
-    const response = await routeFetch(event, `/api/integrations/social-connections?${new URLSearchParams({ organizationId: organization.id })}`)
-    const health = await response.json() as { channels?: Array<{ channel: string; problems: Array<{ message: string }> }> }
-    if (!response.ok || !Array.isArray(health.channels)) throw new HTTPError({ statusCode: 502, message: t('could_not_check_the_value_1_connection', { value_1: definition.name }) })
+    const health = await getSocialConnections(env, organization.id, { dashboardBase: dashboardOrigin(env, { orgSlug: organization.slug, locationSlug: null }) })
     const problems = health.channels.find(channel => channel.channel === 'instagram')?.problems ?? []
     if (problems.length) rows.push(row('problems', problems.map(problem => problem.message).join(' '), { icon: 'i-lucide-circle-alert', status: 'error', group: 'choices' }))
   }
@@ -223,12 +244,12 @@ export async function readGoogleMapsScreen(event: H3Event, slug: string, locatio
 export async function readVrboScreen(event: H3Event, slug: string): Promise<CatalogScreenDocument> {
   const locale = applicationLocale(event)
   const t = (name: string, values: Record<string, string | number> = {}) => platformText(locale, `cms.${name}`, values)
-  const { organization } = await getDashboardContext(event, { organizationSlug: slug })
+  const { env, db, organization } = await getDashboardContext(event, { organizationSlug: slug })
   const definition = integrationDefinition('vrbo', locale)
   const api = `/api/organizations/${encodeURIComponent(organization.id)}/integrations/vrbo`
-  const response = await routeFetch(event, api)
-  const data = await response.json() as { entitled?: boolean; homes?: Array<{ product_id: string; name: string; image: string | null; status: 'not_connected' | 'connected' | 'needs_review' }> }
-  if (!response.ok || typeof data.entitled !== 'boolean' || !Array.isArray(data.homes)) throw new HTTPError({ statusCode: 502, message: t('could_not_load_value_1', { value_1: definition.name }) })
+  if (!vrboEnabled(env)) throw new HTTPError({ statusCode: 404, message: 'Vrbo setup is unavailable', data: { code: 'VRBO_UNAVAILABLE' } })
+  const entitled = await hasOrganizationEntitlement(env, organization.id, 'channel_sync')
+  const data = { entitled, homes: entitled ? await vrboHomes(db, env, organization.id) : [] }
   const base = { title: definition.name, presentation: dashboardPresentation, fields: [] as CatalogScreenDocument['fields'], intro: { title: definition.purpose, rows: [] as CatalogRow[] } }
   if (!data.entitled) { const lock = await planLock(locale, slug, organization, definition.name, definition.entitlement!); return { ...base, intro: lock.intro, rows: lock.upgrade } }
   const done = t('done_with_channex')

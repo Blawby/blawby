@@ -1,3 +1,4 @@
+import { localePath } from '~/utils/tenant-locale-path'
 import type { H3Event } from 'nitro'
 import { cloudflareEnv } from '~/server/utils/api-response'
 import { queryAll, type DbClient } from '~/server/db'
@@ -25,15 +26,18 @@ function pathFromLoc(input: unknown) {
 async function publishedTenantSitemapScope(db: DbClient | undefined, organizationId: string | undefined) {
   const paths = new Set<string>(), locales = new Set<string>()
   if (!db || !organizationId) return { paths, locales }
+  // A page in each published language, at its source page's path in that language.
   const rows = await queryAll<{ path: string | null; locale: string; is_source: number }>(db, `
-    SELECT l.locale, l.is_source, CASE WHEN l.is_source = 1 THEN d.path WHEN d.path = '/' THEN '/' || l.locale ELSE '/' || l.locale || d.path END AS path
+    SELECT l.locale, l.is_source, root.path
       FROM organization_locales l LEFT JOIN content_documents d ON d.organization_id = l.organization_id AND d.locale = l.locale
         AND d.kind = 'page' AND d.row_role IN ('root','representation')
+      LEFT JOIN content_documents root ON root.id = COALESCE(d.root_id, d.id) AND root.row_role = 'root'
      WHERE l.organization_id = ? AND l.status = 'published'
   `, [organizationId])
   for (const row of rows) {
     if (!row.is_source) locales.add(row.locale)
-    if (row.path) paths.add(row.path === '/' ? '/' : row.path.replace(/\/$/, ''))
+    const path = row.path && (row.is_source ? row.path : localePath(row.path, row.locale))
+    if (path) paths.add(path === '/' ? '/' : path.replace(/\/$/, ''))
   }
   return { paths, locales }
 }

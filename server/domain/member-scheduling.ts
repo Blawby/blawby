@@ -266,11 +266,12 @@ async function readBusyChanges(token: string, calendarId: string, syncToken: str
  for (;;) {
   const events: BusyEvent[] = []
   let timeZone: string | undefined, pageToken: string | undefined, next: string | undefined
+  const since = new Date(Date.now() - DAY_MS).toISOString()
   try {
    do {
     const params = new URLSearchParams({ maxResults: '2500', singleEvents: 'true' })
     if (position) params.set('syncToken', position)
-    else params.set('timeMin', new Date(Date.now() - DAY_MS).toISOString())
+    else params.set('timeMin', since)
     if (pageToken) params.set('pageToken', pageToken)
     const page = await google<{ items?: BusyEvent[]; nextPageToken?: string; nextSyncToken?: string; timeZone?: string }>(token, `/calendars/${encodeURIComponent(calendarId)}/events?${params}`)
     events.push(...page.items ?? [])
@@ -371,25 +372,38 @@ export async function syncBusyCalendars(env: CloudflareEnv, organizationId: stri
  }
  const stamp = new Date(now).toISOString()
  const expiries: string[] = []
+ const failures: unknown[] = []
+ // Calendars are independent: one whose grant was revoked does not keep the others from renewing, and the wake still fails with its reason.
  for (const row of selected) {
-  const token = await tokenFor(row.account_id)
-  if (row.channel_id === null) {
-   const opened = await openBusyCalendar(env, token, row.account_id, row.calendar_id)
-   await executeBatch(db, storeBusyCalendarQueries(organizationId, row.member_id, opened, stamp), { operation: 'Watch busy calendar' })
-   expiries.push(opened.channel_expires_at)
-   continue
+  try {
+   const token = await tokenFor(row.account_id)
+   if (row.channel_id === null) {
+    // Only the same unwatched selection takes the channel: a calendar deselected meanwhile is not recreated.
+    const opened = await openBusyCalendar(env, token, row.account_id, row.calendar_id)
+    const [taken] = await executeBatch(db, [{
+     query: 'UPDATE member_busy_calendars SET channel_id=?, channel_token=?, resource_id=?, channel_expires_at=?, sync_token=?, pulled_at=? WHERE member_id=? AND calendar_id=? AND account_id=? AND channel_id IS NULL',
+     params: [opened.channel_id, opened.channel_token, opened.resource_id, opened.channel_expires_at, opened.change.sync_token, stamp, row.member_id, row.calendar_id, row.account_id],
+    }, ...busyTimesQueries(row.member_id, row.calendar_id, opened.change)], { operation: 'Watch busy calendar' })
+    if (taken!.meta.changes === 1) expiries.push(opened.channel_expires_at)
+    else await stopBusyWatch(token, opened)
+    continue
+   }
+   if (Date.parse(row.channel_expires_at!) - now < DAY_MS) {
+    const channel = await openBusyWatch(env, token, row.calendar_id)
+    const [renewed] = await executeBatch(db, [{
+     query: 'UPDATE member_busy_calendars SET channel_id=?, channel_token=?, resource_id=?, channel_expires_at=? WHERE member_id=? AND calendar_id=? AND channel_id=?',
+     params: [channel.channel_id, channel.channel_token, channel.resource_id, channel.channel_expires_at, row.member_id, row.calendar_id, row.channel_id],
+    }], { operation: 'Renew busy calendar' })
+    await stopBusyWatch(token, row)
+    if (renewed!.meta.changes !== 1) { await stopBusyWatch(token, channel); continue }
+    expiries.push(channel.channel_expires_at)
+   } else expiries.push(row.channel_expires_at!)
+   await pullBusyCalendar(env, row)
+  } catch (error) {
+   failures.push(error)
   }
-  if (Date.parse(row.channel_expires_at!) - now < DAY_MS) {
-   const channel = await openBusyWatch(env, token, row.calendar_id)
-   await executeBatch(db, [{
-    query: 'UPDATE member_busy_calendars SET channel_id=?, channel_token=?, resource_id=?, channel_expires_at=? WHERE member_id=? AND calendar_id=? AND channel_id=?',
-    params: [channel.channel_id, channel.channel_token, channel.resource_id, channel.channel_expires_at, row.member_id, row.calendar_id, row.channel_id],
-   }], { operation: 'Renew busy calendar' })
-   await stopBusyWatch(token, row)
-   expiries.push(channel.channel_expires_at)
-  } else expiries.push(row.channel_expires_at!)
-  await pullBusyCalendar(env, row)
  }
+ if (failures.length) throw new AggregateError(failures, `${failures.length} of ${selected.length} busy calendars failed for organization ${organizationId}`)
  return nextBusyWake(expiries, now)
 }
 

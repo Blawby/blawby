@@ -1220,7 +1220,7 @@ export async function listBookableSessions(db: DbClient, input: SlotRange & { en
   return bookableSessions(calendar.schedule, (await calendar.places()).sessions, now)
 }
 
-/** A scheduled time the reader closed for a reason other than its own bookings: the provider is busy or away, or the place is shut. */
+/** A scheduled time guests cannot book for a reason other than its own bookings: the provider is busy or away, the place is shut, or it is past notice or beyond the horizon. */
 export function sessionBlocked(session: Pick<BookableSession, 'status' | 'remaining' | 'claimed' | 'capacity'>): boolean {
   return session.status === 'scheduled' && session.remaining === 0 && (session.capacity === null || session.claimed < session.capacity)
 }
@@ -1264,7 +1264,8 @@ export function prepareScheduleSession(organization: BatchQuery, input: Omit<Ses
     organization, products: { query: 'SELECT ?', params: [input.productId] }, locationId: input.locationId ?? null, scope: 'editor', now,
     fromInstant: starts, toInstant: { query: `strftime('%Y-%m-%dT%H:%M:%fZ', ${starts.query}, '+0.001 seconds')`, params: starts.params },
   })]
-  return { queries, async read(env: CloudflareEnv, [savedRows, ...slots]: D1Result[]): Promise<SessionAvailability> {
+  // `operator` reads the session as the operator's schedule shows it: a saved future time guests can no longer book reads full there.
+  return { queries, async read(env: CloudflareEnv, [savedRows, ...slots]: D1Result[], { operator = false } = {}): Promise<SessionAvailability> {
     const stored = savedRows!.results[0] as SavedBookingOpening | undefined
     const from = bookingOpeningInstant(input.sessionId, stored)
     if (!from) throw new HTTPError({ statusCode: 404, statusMessage: 'Session not found for this offering' })
@@ -1280,6 +1281,7 @@ export function prepareScheduleSession(organization: BatchQuery, input: Omit<Ses
     const places = await calendar.places()
     const session = places.recorded.find(row => row.id === input.sessionId) ?? (opening && places.place(opening.session))
     if (!session) throw new HTTPError({ statusCode: 404, statusMessage: 'Session not found for this offering' })
+    if (operator) return (scheduleSessions(calendar, places, { now }).find(row => row.id === session.id) ?? session) as SessionAvailability
     return session as SessionAvailability
   } }
 }

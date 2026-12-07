@@ -23,7 +23,7 @@ async function readSessionScope(event: H3Event, query: Record<string, unknown>, 
   const session = sessionId ? prepareScheduleSession({ query: '(SELECT organization_id FROM editor_product)', params: [] }, { productId, sessionId }) : null
   const { product, places, rows, ...context } = await readEditorProduct(event, slug, productId, session?.queries ?? [])
   if ((product.kind !== 'experience' && product.kind !== 'service') || !product.booking) throw new HTTPError({ statusCode: 404, message: 'This offering has no scheduled times' })
-  return { ...context, slug, product, locations: places as SessionLocation[], saved: session ? await session.read(context.env, rows) : undefined }
+  return { ...context, slug, product, locations: places as SessionLocation[], saved: session ? await session.read(context.env, rows, { operator: true }) : undefined }
 }
 
 /** The local date and time an instant reads as at a zone, the form's two fields for it. */

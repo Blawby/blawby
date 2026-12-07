@@ -24,7 +24,7 @@ export interface ChannelPost {
   published_at: string
   /** Who wrote a Discord message; null for a Facebook Page's or Instagram account's own post. */
   author: { id: string; name: string } | null
-  media: Array<{ provider_media_id: string | null; kind: 'image' | 'video'; public_url: string | null; thumbnail_url: string | null }>
+  media: Array<{ provider_media_id: string | null; kind: 'image' | 'video' | 'file'; public_url: string | null; thumbnail_url: string | null }>
 }
 
 function timestamp(value: string): string {
@@ -50,7 +50,7 @@ function discordPost(message: DiscordMessage, target: DiscordConnection): Channe
     // The message's place in Discord, which only people who can open that channel can follow.
     public_url: discordMessageLink(target.guildId, message.channel_id, message.id), published_at: timestamp(message.timestamp),
     author: { id: message.author.id, name: message.author.global_name || message.author.username },
-    media: message.attachments.map(attachment => ({ provider_media_id: attachment.id, kind: attachment.content_type?.startsWith('video/') ? 'video' : 'image', public_url: attachment.url, thumbnail_url: null })) }
+    media: message.attachments.map(attachment => ({ provider_media_id: attachment.id, kind: attachment.content_type?.startsWith('video/') ? 'video' : attachment.content_type?.startsWith('image/') ? 'image' : 'file', public_url: attachment.url, thumbnail_url: null })) }
 }
 function instagramPost(record: InstagramMediaRecord, targetId: string, username: string): ChannelPost {
   if (record.username !== username) throw new HTTPError({ statusCode: 409, statusMessage: 'The media does not belong to the selected Instagram account.' })
@@ -105,8 +105,8 @@ export async function listDiscordChannels(env: CloudflareEnv, organizationId: st
 
 /**
  * Sends a message as the Blawby bot to the connected server, optionally as a
- * reply. One idempotency key is one message: Discord returns the message it
- * already created for the same nonce.
+ * reply. The idempotency key is Discord's enforced nonce: a retry within
+ * Discord's few-minute window returns the message already created.
  */
 export async function sendDiscordMessage(env: CloudflareEnv, organizationId: string, input: ChannelTarget, message: { discordChannelId: string | null; content: string; replyTo: string | null; idempotencyKey: string }): Promise<ChannelPost> {
   if (!message.content.trim() || message.content.length > 2000) throw new HTTPError({ statusCode: 400, statusMessage: 'content must be 1 to 2000 characters.' })

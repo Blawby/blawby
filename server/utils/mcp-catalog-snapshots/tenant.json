@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:27efaf6caa0bb0c6b89e7e7ade05990010aaa6441217546360b65f745e5540b3",
-  "documentationFingerprint": "sha256:e7117955cce8a7b8d4538458be2e1731f54d09c00057371ea4d022de39b47485",
+  "fingerprint": "sha256:70963bfce9abc5a8c79662813bbd6a8e0c32f7a0b503cf872ee622fbf9b2d4c9",
+  "documentationFingerprint": "sha256:0cffba5d5f81bc3f3319e1d7fddf912a0f4768a19707d4a0049ea661bc68583f",
   "tools": [
     {
       "name": "add_google_ads_keywords",
@@ -54001,9 +54001,11 @@
                   "additionalProperties": false,
                   "properties": {
                     "kind": {
+                      "description": "file: a Discord attachment that is neither an image nor a video, such as a PDF.",
                       "enum": [
                         "image",
-                        "video"
+                        "video",
+                        "file"
                       ],
                       "type": "string"
                     },
@@ -76600,9 +76602,11 @@
                     "additionalProperties": false,
                     "properties": {
                       "kind": {
+                        "description": "file: a Discord attachment that is neither an image nor a video, such as a PDF.",
                         "enum": [
                           "image",
-                          "video"
+                          "video",
+                          "file"
                         ],
                         "type": "string"
                       },
@@ -114387,7 +114391,7 @@
     {
       "name": "send_discord_message",
       "title": "Send discord message",
-      "description": "Send a message as the Blawby bot to a channel in the connected Discord server, optionally replying to one message there. Only when the user asked to send it. Read get_social_connections first; discord_channel_id comes from list_discord_channels. Reuse idempotency_key only to retry the same message.",
+      "description": "Send a message as the Blawby bot to a channel in the connected Discord server, optionally replying to one message there. Only when the user asked to send it. Read get_social_connections first; discord_channel_id comes from list_discord_channels. Reuse idempotency_key only to retry the same message: Discord returns the message already sent for a retry within a few minutes; after that, read list_channel_posts before sending again.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -114486,9 +114490,11 @@
                   "additionalProperties": false,
                   "properties": {
                     "kind": {
+                      "description": "file: a Discord attachment that is neither an image nor a video, such as a PDF.",
                       "enum": [
                         "image",
-                        "video"
+                        "video",
+                        "file"
                       ],
                       "type": "string"
                     },
@@ -114559,7 +114565,6 @@
       },
       "annotations": {
         "destructiveHint": true,
-        "idempotentHint": true,
         "openWorldHint": true,
         "readOnlyHint": false,
         "title": "Send discord message"

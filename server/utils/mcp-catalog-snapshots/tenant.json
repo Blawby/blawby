@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:4329e70630bbfa021c89bbb570e979f6e99df35ea6912934a505e6a690208479",
-  "documentationFingerprint": "sha256:a0af5afc5aefe460a78ccd10be27e4736a9a4770827c9a15fa1530645b333d05",
+  "fingerprint": "sha256:6c2ee01feaa9425dd94b95dc3809007f3efde8da6185685fd8b54f185bb41361",
+  "documentationFingerprint": "sha256:5b5a3c7fbc2a3e322b3c4442bb60a3d699138e390b0a42ce7b18614c4887c953",
   "tools": [
     {
       "name": "add_google_ads_keywords",
@@ -53894,7 +53894,7 @@
     {
       "name": "get_channel_post",
       "title": "Get channel post",
-      "description": "Read one post from the selected connected Facebook Page, Instagram professional account or Discord channel when the user wants its current caption, media or link. Use provider_post_id from list_channel_posts with the exact target from get_social_connections. Website content is unchanged.",
+      "description": "Read one post from the selected connected Facebook Page, Instagram professional account or Discord channel when the user wants its current caption, media, link or, for Discord, its author. Use provider_post_id from list_channel_posts with the exact target from get_social_connections. Website content is unchanged.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -53908,6 +53908,10 @@
           },
           "connection_revision": {
             "description": "The connection_revision returned with that target.",
+            "type": "string"
+          },
+          "discord_channel_id": {
+            "description": "Discord only, optional: a channel in the connected server from list_discord_channels. Without it, the connected channel.",
             "type": "string"
           },
           "organization_id": {
@@ -53939,6 +53943,26 @@
           "post": {
             "additionalProperties": false,
             "properties": {
+              "author": {
+                "additionalProperties": false,
+                "description": "Who wrote a Discord message, by Discord user id and display name; null for a Facebook Page's or Instagram account's own post.",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "name"
+                ],
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
               "body": {
                 "type": [
                   "string",
@@ -53958,9 +53982,11 @@
                   "additionalProperties": false,
                   "properties": {
                     "kind": {
+                      "description": "file: a Discord attachment that is neither an image nor a video, such as a PDF.",
                       "enum": [
                         "image",
-                        "video"
+                        "video",
+                        "file"
                       ],
                       "type": "string"
                     },
@@ -54018,6 +54044,7 @@
               "body",
               "public_url",
               "published_at",
+              "author",
               "media"
             ],
             "type": "object"
@@ -76449,7 +76476,7 @@
     {
       "name": "list_channel_posts",
       "title": "List channel posts",
-      "description": "Read live posts directly from the explicitly selected connected Facebook Page, Instagram professional account or Discord channel; for Discord, the Blawby bot's messages there. Does not import website posts or media. Read get_social_connections first and supply the exact channel, target_id and connection_revision. next_after is the provider's cursor; pass it as after for the next page.",
+      "description": "Read live posts directly from the explicitly selected connected Facebook Page, Instagram professional account or Discord channel. For Discord this is every message in the channel, or in another channel of the connected server named by discord_channel_id, with its author, so requests posted there can become tasks with create_task. Does not import website posts or media. Read get_social_connections first and supply the exact channel, target_id and connection_revision. next_after is the provider's cursor; pass it as after for the next page.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -76466,6 +76493,10 @@
           },
           "connection_revision": {
             "description": "The connection_revision returned with that target.",
+            "type": "string"
+          },
+          "discord_channel_id": {
+            "description": "Discord only, optional: a channel in the connected server from list_discord_channels. Without it, the connected channel.",
             "type": "string"
           },
           "limit": {
@@ -76506,6 +76537,26 @@
             "items": {
               "additionalProperties": false,
               "properties": {
+                "author": {
+                  "additionalProperties": false,
+                  "description": "Who wrote a Discord message, by Discord user id and display name; null for a Facebook Page's or Instagram account's own post.",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name"
+                  ],
+                  "type": [
+                    "object",
+                    "null"
+                  ]
+                },
                 "body": {
                   "type": [
                     "string",
@@ -76525,9 +76576,11 @@
                     "additionalProperties": false,
                     "properties": {
                       "kind": {
+                        "description": "file: a Discord attachment that is neither an image nor a video, such as a PDF.",
                         "enum": [
                           "image",
-                          "video"
+                          "video",
+                          "file"
                         ],
                         "type": "string"
                       },
@@ -76585,6 +76638,7 @@
                 "body",
                 "public_url",
                 "published_at",
+                "author",
                 "media"
               ],
               "type": "object"
@@ -77210,6 +77264,96 @@
         }
       ],
       "domain": "google_ads",
+      "minimumRole": "admin",
+      "requiredEntitlement": null,
+      "fileParams": [],
+      "uiResourceUri": null
+    },
+    {
+      "name": "list_discord_channels",
+      "title": "List discord channels",
+      "description": "List the text and announcement channels the Blawby bot can see in the connected Discord server, to read with list_channel_posts or write to with send_discord_message. Read get_social_connections first and supply its Discord target_id and connection_revision.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "channel": {
+            "enum": [
+              "discord"
+            ],
+            "type": "string"
+          },
+          "connection_revision": {
+            "description": "The connection_revision returned with that target.",
+            "type": "string"
+          },
+          "organization_id": {
+            "description": "Internal organization ID from get_workspace_context or list_organizations. If omitted, uses the accessible organization saved by set_workspace_context, or the only accessible organization when no saved selection applies. Otherwise the call fails and requires a selection. Read get_workspace_context before relying on the default. A URL, domain, slug or business name is not an ID.",
+            "minLength": 1,
+            "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+            "type": "string"
+          },
+          "target_id": {
+            "description": "The exact target_id returned by get_social_connections.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "channel",
+          "target_id",
+          "connection_revision"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "$defs": {},
+        "description": "Success fields for this operation. A failure returns MCP isError: true with text content explaining the reason; execution errors may include status, code and recovery fields. Failed results do not use this success schema.",
+        "properties": {
+          "channels": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "connected": {
+                  "description": "The channel Blawby publishes posts to.",
+                  "type": "boolean"
+                },
+                "discord_channel_id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "discord_channel_id",
+                "name",
+                "connected"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "channels"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true,
+        "title": "List discord channels"
+      },
+      "securitySchemes": [
+        {
+          "scopes": [
+            "tenant"
+          ],
+          "type": "oauth2"
+        }
+      ],
+      "domain": "posts",
       "minimumRole": "admin",
       "requiredEntitlement": null,
       "fileParams": [],
@@ -114216,6 +114360,201 @@
       "fileParams": [
         "file"
       ],
+      "uiResourceUri": null
+    },
+    {
+      "name": "send_discord_message",
+      "title": "Send discord message",
+      "description": "Send a message as the Blawby bot to a channel in the connected Discord server, optionally replying to one message there. Only when the user asked to send it. Read get_social_connections first; discord_channel_id comes from list_discord_channels. Reuse idempotency_key only to retry the same message: Discord returns the message already sent for a retry within a few minutes; after that, read list_channel_posts before sending again.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "channel": {
+            "enum": [
+              "discord"
+            ],
+            "type": "string"
+          },
+          "connection_revision": {
+            "description": "The connection_revision returned with that target.",
+            "type": "string"
+          },
+          "content": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "type": "string"
+          },
+          "discord_channel_id": {
+            "description": "Discord only, optional: a channel in the connected server from list_discord_channels. Without it, the connected channel.",
+            "type": "string"
+          },
+          "idempotency_key": {
+            "maxLength": 128,
+            "minLength": 8,
+            "pattern": "^[a-zA-Z0-9_-]{8,128}$",
+            "type": "string"
+          },
+          "organization_id": {
+            "description": "Internal organization ID from get_workspace_context or list_organizations. If omitted, uses the accessible organization saved by set_workspace_context, or the only accessible organization when no saved selection applies. Otherwise the call fails and requires a selection. Read get_workspace_context before relying on the default. A URL, domain, slug or business name is not an ID.",
+            "minLength": 1,
+            "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+            "type": "string"
+          },
+          "reply_to_message_id": {
+            "description": "Optional: the provider_post_id of a message in that channel to reply to.",
+            "type": "string"
+          },
+          "target_id": {
+            "description": "The exact target_id returned by get_social_connections.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "channel",
+          "target_id",
+          "connection_revision",
+          "content",
+          "idempotency_key"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "$defs": {},
+        "description": "Success fields for this operation. A failure returns MCP isError: true with text content explaining the reason; execution errors may include status, code and recovery fields. Failed results do not use this success schema.",
+        "properties": {
+          "post": {
+            "additionalProperties": false,
+            "properties": {
+              "author": {
+                "additionalProperties": false,
+                "description": "Who wrote a Discord message, by Discord user id and display name; null for a Facebook Page's or Instagram account's own post.",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "name"
+                ],
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "body": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "channel": {
+                "enum": [
+                  "facebook",
+                  "instagram",
+                  "discord"
+                ],
+                "type": "string"
+              },
+              "media": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "kind": {
+                      "description": "file: a Discord attachment that is neither an image nor a video, such as a PDF.",
+                      "enum": [
+                        "image",
+                        "video",
+                        "file"
+                      ],
+                      "type": "string"
+                    },
+                    "provider_media_id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "public_url": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "thumbnail_url": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "provider_media_id",
+                    "kind",
+                    "public_url",
+                    "thumbnail_url"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "provider_post_id": {
+                "description": "Native provider identity, not a website post_id.",
+                "type": "string"
+              },
+              "public_url": {
+                "description": "The provider link. A Discord message link opens only for members of that channel.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "published_at": {
+                "type": "string"
+              },
+              "target_id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "channel",
+              "target_id",
+              "provider_post_id",
+              "body",
+              "public_url",
+              "published_at",
+              "author",
+              "media"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "post"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": true,
+        "openWorldHint": true,
+        "readOnlyHint": false,
+        "title": "Send discord message"
+      },
+      "securitySchemes": [
+        {
+          "scopes": [
+            "tenant"
+          ],
+          "type": "oauth2"
+        }
+      ],
+      "domain": "posts",
+      "minimumRole": "admin",
+      "requiredEntitlement": null,
+      "fileParams": [],
       "uiResourceUri": null
     },
     {

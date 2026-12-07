@@ -10,6 +10,7 @@ import { fontStyle } from '../fonts'
 import { LinkOrigin, useLink } from '../catalog/link'
 import { data, type Breakpoints } from './breakpoints'
 import { Backdrop } from '../Backdrop'
+import { useMounted } from '../mounted'
 
 export type Ink = DashboardPresentation['light']
 export type PaneLabels = Pick<ShellWorkspace['chrome'], 'back_label' | 'close_label' | 'search_label' | 'retry_label' | 'load_failure_label' | 'page_failure_label' | 'load_failure_image' | 'screen_names'>
@@ -64,8 +65,7 @@ interface PaneProps {
 /** One level of the chain: its header from the document it reads, and the screen itself. */
 function Pane({ level, mode, leaf, sheet, first, last, basis, up, exit, held, head, bp, host, url, ink, labels, colorScheme, initialDocument, titled, changed, openSearch }: PaneProps) {
   const [failure, setFailure] = useState('')
-  const [mounted, setMounted] = useState(false)
-  useEffect(() => { setMounted(true) }, [])
+  const mounted = useMounted()
   const title = useRef<React.ComponentRef<typeof Text>>(null)
   const report = (cause: unknown) => setFailure(cause instanceof Error ? cause.message : String(cause))
   const current = useRef({ leaf, exit })
@@ -195,6 +195,7 @@ export function Panes({ host, url, levels: every, bp, ink, labels, colorScheme, 
   openSearch(): void
 }) {
   const [heads, setHeads] = useState<Record<string, Head>>({})
+  const mounted = useMounted()
   const titled = useCallback((id: string, head: Head) => setHeads(all => ({ ...all, [id]: head })), [])
   // Every other pane's head was read before this change; it is not one to open a row from until it has read again.
   const changed = useCallback((id: string) => setHeads(all => Object.fromEntries(Object.entries(all).map(([key, head]) => [key, key === id ? head : { ...head, stale: true }]))), [])
@@ -228,7 +229,7 @@ export function Panes({ host, url, levels: every, bp, ink, labels, colorScheme, 
   const leave = (to: string | null) => { if (to) host.dismiss(to).catch((cause: unknown) => setFailure(cause instanceof Error ? cause.message : String(cause))) }
   const overlays = <>
     {failure ? <Text accessibilityRole="alert" style={{ position: 'absolute', top: 0, left: 0, right: 0, padding: 12, color: ink.accent, backgroundColor: ink.background }}>{failure}</Text> : null}
-    {forms.map(level => <FormOverlay key={keyOf(level)} level={level} host={host} url={url} colorScheme={colorScheme} changed={changed} />)}
+    {mounted && forms.map(level => <FormOverlay key={keyOf(level)} level={level} host={host} url={url} colorScheme={colorScheme} changed={changed} />)}
   </>
   // The panes drawn in place are one keyed list at every width, so a change of width keeps each screen and what it holds.
   const base = lastLeaf ? (modes[end - 1] === 'yield' ? -1 : end - 1) : end

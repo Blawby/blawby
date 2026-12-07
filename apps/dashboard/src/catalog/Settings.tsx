@@ -3,6 +3,7 @@ import { ActivityIndicator, Pressable, Switch, Text, View } from 'react-native'
 import type { CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import type { DashboardHost } from '../host'
 import { message, type CatalogInk } from './ink'
+import { useMounted } from '../mounted'
 
 type Appearance = 'system' | 'light' | 'dark'
 
@@ -11,8 +12,7 @@ export function Settings({ doc, host, ink, saved, closed }: { doc: CatalogScreen
   const appearance = doc.selection === 'single' ? doc.rows.flatMap(row => row.action?.kind === 'set_device_appearance' ? [{ ...row, value: row.action.value }] : []) : []
   const toggles = doc.commit?.kind === 'save_notification_preferences' ? doc.fields.filter(field => field.kind === 'toggle') : []
   // The device's own preference is read once the screen is on the device, so the server's markup and the first client render agree.
-  const [onDevice, setOnDevice] = useState(false)
-  useEffect(() => { setOnDevice(true) }, [])
+  const onDevice = useMounted()
   const stored = onDevice && appearance.length ? host.appearance?.read() : undefined
   const [choice, setChoice] = useState<Appearance | undefined>()
   useEffect(() => { setChoice(stored) }, [stored])

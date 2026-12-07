@@ -30,6 +30,7 @@ import { Schedule } from './Schedule'
 import { Hours } from './Hours'
 import { Settings } from './Settings'
 import { Thread } from './Thread'
+import { useMounted } from '../mounted'
 
 /** One server catalog document, the contract installed iOS decodes, rendered once for every family that uses it. */
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -55,8 +56,7 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
   const [invitation, setInvitation] = useState<Extract<CatalogScreenAction, { kind: 'join_invitation' }>>()
   const latest = useRef(0)
   // What only this device knows (its appearance) is read once the screen is on the device, so the server's markup and the first client render agree.
-  const [onDevice, setOnDevice] = useState(false)
-  useEffect(() => { setOnDevice(true) }, [])
+  const onDevice = useMounted()
   const threaded = useRef(false)
   const doc = useMemo(() => raw && calendarMain(raw), [raw])
   const selection = useDateSelection(route)

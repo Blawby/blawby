@@ -144,14 +144,15 @@ useSocialMetadata(() => ({
 
 useSchemaOrg([
   computed(() => {
-    if (!review.value) return {}
+    const vertical = (organization as ApiValue)?.vertical
+    if (!review.value || !supportsReviewSnippetParent(vertical)) return {}
     return {
       '@type': 'Review',
       author: { '@type': 'Person', name: review.value.author_name },
       reviewRating: { '@type': 'Rating', ratingValue: review.value.rating, bestRating: 5 },
       reviewBody: review.value.content,
       itemReviewed: {
-        '@type': getBusinessSchemaTypes((organization as ApiValue)?.vertical),
+        '@type': getBusinessSchemaTypes(vertical),
         name: review.value.organization_name,
       },
     }

@@ -122,12 +122,14 @@ export function formatTimestamp(value: string | Date, locale: string, timeZone: 
   if (!isValidTimezone(timeZone)) throw new Error('A valid explicit timezone is required')
   return dateTimeFormat(locale, { ...options, calendar: 'gregory', timeZone }).format(instantDate(value))
 }
-// A calendar draws the local parts of every opening, so each zone's formatter is found by the zone alone.
+// A calendar draws the local parts of every opening, so each zone's formatter is found by the zone alone. Keys are the stored spellings, so
+// the isolate keeps at most 500 and starts over past that.
 const partsFormats = new Map<string, Intl.DateTimeFormat>()
 export function localPartsAt(instant: Date, timeZone: string) {
   let format = partsFormats.get(timeZone)
   if (!format) {
     if (!isValidTimezone(timeZone)) throw new Error('A valid explicit timezone is required')
+    if (partsFormats.size >= 500) partsFormats.clear()
     partsFormats.set(timeZone, format = new Intl.DateTimeFormat('en-US', { calendar: 'gregory', numberingSystem: 'latn', timeZone,
       year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }))
   }

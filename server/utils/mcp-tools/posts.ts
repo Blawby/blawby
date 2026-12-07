@@ -9,7 +9,7 @@ import { createPost, deletePost, getPost, listPosts, updatePost, type Post } fro
 import { failureOf, getSocialConnections, parsePublishTargets, publishPost, reconcilePostPublication, SOCIAL_CHANNELS } from '~/server/utils/social-publication'
 import { MetaGraphError } from '~/server/utils/meta-graph'
 import { DiscordError } from '~/server/utils/discord-bot'
-import { listChannelPosts, getChannelPost, deleteChannelPost, parseChannelTarget } from '~/server/utils/social-channel-posts'
+import { listChannelPosts, getChannelPost, deleteChannelPost, listDiscordChannels, parseChannelTarget, sendDiscordMessage } from '~/server/utils/social-channel-posts'
 import { dashboardOrigin } from '~/server/utils/dashboard-notification-links'
 import { findOrganizationById } from '~/server/utils/member-access'
 import { renderStructuredResponse, withMcpLink } from '~/server/utils/mcp-render'
@@ -57,6 +57,8 @@ const channelTargetProperties = {
   connection_revision: { type: 'string', description: 'The connection_revision returned with that target.' },
 } as const
 const channelTargetRequired = ['channel', 'target_id', 'connection_revision']
+const discordChannelInput = { type: 'string', description: 'Discord only, optional: a channel in the connected server from list_discord_channels. Without it, the connected channel.' }
+const discordTargetProperties = { ...channelTargetProperties, channel: { type: 'string', enum: ['discord'] } } as const
 const channelPostObject = {
   type: 'object', additionalProperties: false,
   properties: {
@@ -66,12 +68,14 @@ const channelPostObject = {
     body: { type: ['string', 'null'] },
     public_url: { type: ['string', 'null'], description: 'The provider link. A Discord message link opens only for members of that channel.' },
     published_at: { type: 'string' },
+    author: { type: ['object', 'null'], description: 'Who wrote a Discord message, by Discord user id and display name; null for a Facebook Page\'s or Instagram account\'s own post.', additionalProperties: false,
+      properties: { id: { type: 'string' }, name: { type: 'string' } }, required: ['id', 'name'] },
     media: { type: 'array', items: { type: 'object', additionalProperties: false, properties: {
       provider_media_id: { type: ['string', 'null'] }, kind: { type: 'string', enum: ['image', 'video'] },
       public_url: { type: ['string', 'null'] }, thumbnail_url: { type: ['string', 'null'] },
     }, required: ['provider_media_id', 'kind', 'public_url', 'thumbnail_url'] } },
   },
-  required: ['channel', 'target_id', 'provider_post_id', 'body', 'public_url', 'published_at', 'media'],
+  required: ['channel', 'target_id', 'provider_post_id', 'body', 'public_url', 'published_at', 'author', 'media'],
 }
 
 export const POSTS_TOOLS: McpToolDefinition[] = [
@@ -92,16 +96,35 @@ export const POSTS_TOOLS: McpToolDefinition[] = [
   }),
   organizationTool({
     name: 'list_channel_posts',
-    description: 'Read live posts directly from the explicitly selected connected Facebook Page, Instagram professional account or Discord channel; for Discord, the Blawby bot\'s messages there. Does not import website posts or media. Read get_social_connections first and supply the exact channel, target_id and connection_revision. next_after is the provider\'s cursor; pass it as after for the next page.',
-    domain: 'posts', minimumRole: 'admin', inputSchema: { ...channelTargetProperties, after: { type: 'string' }, limit: { type: 'integer', minimum: 1, maximum: 100, default: 25 } },
+    description: 'Read live posts directly from the explicitly selected connected Facebook Page, Instagram professional account or Discord channel. For Discord this is every message in the channel, or in another channel of the connected server named by discord_channel_id, with its author, so requests posted there can become tasks with create_task. Does not import website posts or media. Read get_social_connections first and supply the exact channel, target_id and connection_revision. next_after is the provider\'s cursor; pass it as after for the next page.',
+    domain: 'posts', minimumRole: 'admin', inputSchema: { ...channelTargetProperties, discord_channel_id: discordChannelInput, after: { type: 'string' }, limit: { type: 'integer', minimum: 1, maximum: 100, default: 25 } },
     required: channelTargetRequired,
     outputSchema: { type: 'object', properties: { posts: { type: 'array', items: channelPostObject }, next_after: { type: ['string', 'null'] } }, required: ['posts', 'next_after'] },
   }),
   organizationTool({
     name: 'get_channel_post',
-    description: "Read one post from the selected connected Facebook Page, Instagram professional account or Discord channel when the user wants its current caption, media or link. Use provider_post_id from list_channel_posts with the exact target from get_social_connections. Website content is unchanged.",
-    domain: 'posts', minimumRole: 'admin', inputSchema: { ...channelTargetProperties, provider_post_id: { type: 'string' } },
+    description: "Read one post from the selected connected Facebook Page, Instagram professional account or Discord channel when the user wants its current caption, media, link or, for Discord, its author. Use provider_post_id from list_channel_posts with the exact target from get_social_connections. Website content is unchanged.",
+    domain: 'posts', minimumRole: 'admin', inputSchema: { ...channelTargetProperties, discord_channel_id: discordChannelInput, provider_post_id: { type: 'string' } },
     required: [...channelTargetRequired, 'provider_post_id'],
+    outputSchema: { type: 'object', properties: { post: channelPostObject }, required: ['post'] },
+  }),
+  organizationTool({
+    name: 'list_discord_channels',
+    description: 'List the text and announcement channels the Blawby bot can see in the connected Discord server, to read with list_channel_posts or write to with send_discord_message. Read get_social_connections first and supply its Discord target_id and connection_revision.',
+    domain: 'posts', minimumRole: 'admin', inputSchema: discordTargetProperties,
+    required: channelTargetRequired,
+    outputSchema: { type: 'object', properties: { channels: { type: 'array', items: { type: 'object', additionalProperties: false,
+      properties: { discord_channel_id: { type: 'string' }, name: { type: 'string' }, connected: { type: 'boolean', description: 'The channel Blawby publishes posts to.' } },
+      required: ['discord_channel_id', 'name', 'connected'] } } }, required: ['channels'] },
+  }),
+  organizationTool({
+    name: 'send_discord_message',
+    description: 'Send a message as the Blawby bot to a channel in the connected Discord server, optionally replying to one message there. Only when the user asked to send it. Read get_social_connections first; discord_channel_id comes from list_discord_channels. Reuse idempotency_key only to retry the same message.',
+    domain: 'posts', minimumRole: 'admin',
+    inputSchema: { ...discordTargetProperties, discord_channel_id: discordChannelInput, content: { type: 'string', minLength: 1, maxLength: 2000 },
+      reply_to_message_id: { type: 'string', description: 'Optional: the provider_post_id of a message in that channel to reply to.' },
+      idempotency_key: { type: 'string', minLength: 8, maxLength: 128, pattern: '^[a-zA-Z0-9_-]{8,128}$' } },
+    required: [...channelTargetRequired, 'content', 'idempotency_key'],
     outputSchema: { type: 'object', properties: { post: channelPostObject }, required: ['post'] },
   }),
   organizationTool({
@@ -324,16 +347,25 @@ export async function handlePostsTools(ctx: McpExecutorContext): Promise<unknown
     }
     case 'list_channel_posts':
     case 'get_channel_post':
-    case 'delete_channel_post': {
+    case 'delete_channel_post':
+    case 'list_discord_channels':
+    case 'send_discord_message': {
       try {
         const target = parseChannelTarget(args)
+        const discordChannelId = optionalString(args, 'discord_channel_id') ?? null
         if (toolName === 'list_channel_posts') {
           return await listChannelPosts(env, organization.organizationId, target, {
             after: optionalString(args, 'after') ?? null, limit: args.limit === undefined ? 25 : args.limit as number,
-          })
+          }, discordChannelId)
         }
         if (toolName === 'get_channel_post') {
-          return { post: await getChannelPost(env, organization.organizationId, target, requiredString(args, 'provider_post_id')) }
+          return { post: await getChannelPost(env, organization.organizationId, target, requiredString(args, 'provider_post_id'), discordChannelId) }
+        }
+        if (toolName === 'list_discord_channels') return await listDiscordChannels(env, organization.organizationId, target)
+        if (toolName === 'send_discord_message') {
+          return { post: await sendDiscordMessage(env, organization.organizationId, target, {
+            discordChannelId, content: requiredString(args, 'content'), replyTo: optionalString(args, 'reply_to_message_id') ?? null, idempotencyKey: requiredString(args, 'idempotency_key'),
+          }) }
         }
         return await deleteChannelPost(env, organization.organizationId, target, requiredString(args, 'provider_post_id'), organization.userId)
       } catch (error) {

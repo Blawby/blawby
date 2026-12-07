@@ -137,7 +137,29 @@ export async function resolveRequestedOrganization(
   return await resolveUserOrganization(env, { userId, organizationId: activeOrganizationId }, event)
 }
 
-export async function readDashboardMemberResources(event: H3Event, organization: string | { slug: string } | BatchQuery, statements: BatchQuery[] = []) {
+type MemberResourcesScope = string | { slug: string } | BatchQuery
+const memberResourcesKey = (organization: MemberResourcesScope, statements: BatchQuery[]) => `member-resources:${JSON.stringify([organization, statements])}`
+
+type MemberResources = Awaited<ReturnType<typeof readMemberResources>>
+const PRELOADED_MEMBER_RESOURCES = '__preloadedMemberResources'
+const preloadedMemberResources = (event: H3Event) =>
+  (event.context[PRELOADED_MEMBER_RESOURCES] ??= new Map<string, MemberResources>()) as Map<string, MemberResources>
+
+/** The viewer's membership and `statements` read under it, in one batch: the page's own batch when it already read them (preloadDashboardMemberResources). */
+export async function readDashboardMemberResources(event: H3Event, organization: MemberResourcesScope, statements: BatchQuery[] = []) {
+  const key = memberResourcesKey(organization, statements)
+  const preloaded = preloadedMemberResources(event).get(key)
+  if (!preloaded) return readMemberResources(event, organization, statements)
+  preloadedMemberResources(event).delete(key)
+  return preloaded
+}
+
+/** `statements` the page's batch already read under the membership, served once to the reader that asks for exactly those. */
+export function preloadDashboardMemberResources(event: H3Event, organization: MemberResourcesScope, statements: BatchQuery[], resources: MemberResources) {
+  preloadedMemberResources(event).set(memberResourcesKey(organization, statements), resources)
+}
+
+async function readMemberResources(event: H3Event, organization: MemberResourcesScope, statements: BatchQuery[]) {
   const env = cloudflareEnv(event)
   const db = env.DB
   if (!db) throw new HTTPError({ statusCode: 503, message: 'Database unavailable' })

@@ -1,8 +1,8 @@
 import { HTTPError, type H3Event } from 'nitro'
-import { readDashboardMemberResources } from '~/server/utils/dashboard-context'
-import { memberAccessPrincipal } from '~/server/utils/member-access'
+import { isOrganizationWideRole, memberAccessPrincipal } from '~/server/utils/member-access'
 import { applicationLocale } from '~/server/utils/localization'
-import { loadDashboardMedia, loadDashboardProduct } from '~/server/utils/dashboard-editor-resources'
+import { readEditorProduct } from '~/server/utils/dashboard-editor-resources'
+import { listMediaAssetsQuery, type MediaAsset } from '~/server/utils/media-asset-manager'
 import { stayAccessFor } from '~/server/domain/stays'
 import { stayAmenities } from '~/shared/stay-listing'
 import { stayRoomAccessibilityDefinitions } from '~/shared/stay-accessibility'
@@ -24,8 +24,9 @@ export async function readPhotoScreen(event: H3Event, slug: string, productId: s
   if (area === 'rooms' && parts[3] && !['add', 'delete'].includes(parts[3])) return null
   const locale = applicationLocale(event)
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
-  const { env, organization } = await readDashboardMemberResources(event, { slug })
-  const { product } = await loadDashboardProduct(event, { slug }, null, productId, { editor: true })
+  const adding = parts.at(-1) === 'add'
+  const { env, organization, product, rows } = await readEditorProduct(event, slug, productId,
+    adding ? [listMediaAssetsQuery({ sql: '(SELECT organization_id FROM editor_product)' }, { kind: 'image', limit: 100 })] : [], { media: true })
   const manage = product.kind === 'stay' ? (await stayAccessFor(memberAccessPrincipal(organization, { env, event }))).manage : true
   const org = encodeURIComponent(organization.id)
   const base = `/dashboard/${encodeURIComponent(slug)}/products/${encodeURIComponent(productId)}`
@@ -40,7 +41,8 @@ export async function readPhotoScreen(event: H3Event, slug: string, productId: s
   const photoLabel = (id: string) => t('photo_value_1', { value_1: photos.findIndex(photo => photo.asset_id === id) + 1 })
   /** Choose a photo already in the organization's library, or upload one. */
   const addFields = async (path: string, extraBody: Record<string, unknown>): Promise<{ fields: CatalogField[]; base: Record<string, unknown>; path: string }> => {
-    const library = (await loadDashboardMedia(event, organization.id, { kind: 'image', limit: 100 })).media.filter(asset => !photos.some(photo => photo.asset_id === asset.id))
+    if (!isOrganizationWideRole(organization.role)) throw new HTTPError({ statusCode: 404, message: 'Not found or access denied' })
+    const library = (rows[0]!.results as unknown as MediaAsset[]).filter(asset => !photos.some(photo => photo.asset_id === asset.id))
     return { path, base: extraBody, fields: [
       { key: 'asset_id', label: t('add_photos'), kind: 'upload', value: '', optional: true, empty_as_null: true, upload },
       ...(library.length ? [{ key: 'library', label: t('content_1_add_from_media_library', { content_1: '' }).trim(), kind: 'radio' as const, value: '', optional: true,

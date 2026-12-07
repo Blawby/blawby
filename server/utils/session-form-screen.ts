@@ -1,12 +1,9 @@
 import { HTTPError, type H3Event } from 'nitro'
 import { getQuery } from 'nitro/h3'
-import { queryAll } from '~/server/db'
 import { jsonResponse, readRequiredBody } from '~/server/utils/api-response'
 import { createSession, getScheduleSession, updateSession } from '~/server/utils/availability'
-import { getDashboardMemberContext } from '~/server/utils/dashboard-context'
-import { requireProductAccess } from '~/server/utils/location-access'
+import { readEditorProduct } from '~/server/utils/dashboard-editor-resources'
 import { applicationLocale } from '~/server/utils/localization'
-import { requireOrganizationProduct } from '~/server/utils/product-management'
 import { businessCalendarLink } from '~/shared/business-calendar'
 import { PRODUCT_SESSION_STATUSES, type ProductSessionStatus } from '~/shared/bookings'
 import type { CatalogField, CatalogScreenDocument } from '~/shared/catalog-screen'
@@ -19,17 +16,13 @@ const TIME = /^([01]\d|2[0-3]):[0-5]\d$/
 
 interface SessionLocation { id: string; title: string; status: string; timezone: string }
 
+/** The member, the offering they may edit and its places, in the one batch that reads the session. */
 async function readSessionScope(event: H3Event, query: Record<string, unknown>) {
   const { org: slug, product_id: productId } = query
   if (typeof slug !== 'string' || !slug || typeof productId !== 'string' || !productId) throw new HTTPError({ statusCode: 400, message: 'Choose the offering whose availability you want to edit' })
-  const context = await getDashboardMemberContext(event, {})
-  await requireProductAccess(event, context.organization.id, productId)
-  const product = await requireOrganizationProduct(context.db, { organizationId: context.organization.id, productId })
+  const { product, places, ...context } = await readEditorProduct(event, slug, productId)
   if ((product.kind !== 'experience' && product.kind !== 'service') || !product.booking) throw new HTTPError({ statusCode: 404, message: 'This offering has no scheduled times' })
-  const locations = await queryAll<SessionLocation>(context.db, `SELECT l.id, l.title, l.status, l.timezone FROM product_locations pl
-    JOIN business_locations l ON l.organization_id = pl.organization_id AND l.id = pl.location_id
-    WHERE pl.organization_id = ? AND pl.product_id = ? ORDER BY l.title, l.id`, [context.organization.id, productId])
-  return { ...context, slug, product, locations }
+  return { ...context, slug, product, locations: places as SessionLocation[] }
 }
 
 /** The local date and time an instant reads as at a zone, the form's two fields for it. */

@@ -405,7 +405,7 @@ async function composeBookingDetails(
   const now = new Date().toISOString()
   const complete = isBookingComplete({ status: row.status as BookingStatus, ends_at: row.ends_at }, now)
   const [payments, pendingChange] = await Promise.all([
-    receipt ? paymentReceiptsFromRows(reader.env, receipt.results) : null,
+    receipt ? paymentReceiptsFromRows(receipt.results) : null,
     pendingBookingChange(db, row.conversation_id, proposal!.results[0] as MessageRow | undefined, policyLocale),
   ])
   const guestCanRetryCancellation = Boolean(reader.buyerUserId && row.status === 'cancelled' && row.cancellation_used_at
@@ -576,7 +576,7 @@ export function preparePurchaseDetails(env: CloudflareEnv, scope: PurchaseScope,
     async read([record, receipts, media]: D1Result[]): Promise<DashboardBookingDetails> {
       const payment = record!.results[0] as PurchaseRow | undefined
       if (!payment) throw new HTTPError({ statusCode: 404, message: 'Purchase not found' })
-      const [receipt] = await paymentReceiptsFromRows(env, receipts!.results)
+      const [receipt] = paymentReceiptsFromRows(receipts!.results)
       if (!receipt) throw new HTTPError({ statusCode: 404, message: 'Purchase not found' })
       const snapshot: unknown = JSON.parse(payment.price_snapshot_json)
       const resourceImageUrl = payment.location_id

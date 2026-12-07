@@ -15,6 +15,7 @@ export const TIMEZONE_OPTIONS = (() => {
   return options.filter(zone => !UTC_ALIASES.has(zone) && !zone.startsWith('Etc/'))
 })()
 
+let labels = { hour: -1, byZone: new Map<string, string>() }
 /**
  * A zone named the way an owner thinks of it — "Bangkok · GMT+7" rather than
  * "Asia/Bangkok". The offset comes from the current date so it follows DST,
@@ -22,15 +23,18 @@ export const TIMEZONE_OPTIONS = (() => {
  * render and hydration.
  */
 export function timezoneLabel(zone: string): string {
+  // Offsets change on the hour, so an hour's labels are formatted once: the zone picker labels every zone.
+  const hour = Math.floor(Date.now() / 3_600_000)
+  if (labels.hour !== hour) labels = { hour, byZone: new Map() }
+  const known = labels.byZone.get(zone)
+  if (known) return known
   const city = zone.split('/').pop()?.replace(/_/g, ' ') ?? zone
-  try {
-    const offset = new Intl.DateTimeFormat('en-US', { timeZone: zone, timeZoneName: 'shortOffset' })
-      .formatToParts(new Date())
-      .find(part => part.type === 'timeZoneName')?.value
-    return offset ? `${city} · ${offset}` : city
-  } catch {
-    return city
-  }
+  const offset = new Intl.DateTimeFormat('en-US', { timeZone: zone, timeZoneName: 'shortOffset' })
+    .formatToParts(new Date())
+    .find(part => part.type === 'timeZoneName')?.value
+  const label = offset ? `${city} · ${offset}` : city
+  labels.byZone.set(zone, label)
+  return label
 }
 
 export function normalizeTimezone(value: string | null | undefined): string | null {

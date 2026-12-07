@@ -107,7 +107,7 @@ export async function readPaymentsView(event: H3Event, query: Record<string, unk
   }
   return (await paymentPayouts(env,principal,account,typeof query.after==='string'?query.after:undefined,filters))
  }
- const {db,env,organization,userId}=await getDashboardContext(event,{})
+ const {db,organization,userId}=await getDashboardContext(event,{})
  const principal={organizationId:organization.id,userId,role:organization.role}
  const now=new Date(),from=typeof query.from==='string'?query.from:new Date(Date.UTC(now.getUTCFullYear(),now.getUTCMonth(),1)).toISOString(),to=typeof query.to==='string'?query.to:now.toISOString()
  await authorizePayments(principal,'read')
@@ -115,7 +115,7 @@ export async function readPaymentsView(event: H3Event, query: Record<string, unk
  const after=typeof query.after==='string'?query.after:undefined
  if(typeof query.payment_id==='string'){
   if(query.view==='destination')return (await paymentTransactionDestination(db,organization.id,organization.slug,query.payment_id))
-  return (await readPaymentDetails(db,env,organization.id,query.payment_id))
+  return (await readPaymentDetails(db,organization.id,query.payment_id))
  }
 
  if(query.view==='refunds' || query.view==='disputes'){

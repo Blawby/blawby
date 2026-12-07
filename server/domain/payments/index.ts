@@ -5,7 +5,6 @@ import { cancelRefundedOrderQueries } from '~/server/domain/goods'
 import { HTTPError } from 'nitro'
 import { execute, executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import { assertRoleAllows } from '~/server/utils/member-access'
-import { paymentsStripe } from '~/server/utils/stripe-connect'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import { publishPaymentNotification } from './notifications'
 import { recordPaymentRefunded } from '~/server/domain/booking-analytics'
@@ -109,33 +108,7 @@ export async function requirePayment(db: DbClient, organizationId: string, payme
   if (!payment) throw new HTTPError({ statusCode: 404, statusMessage: 'Payment not found' })
   return payment
 }
-type StripeReceiptScope = Pick<Payment, 'stripe_payment_intent_id' | 'stripe_charge_id' | 'livemode' | 'stripe_account_id'>
-type RecordedRefund = { id: string; amount: number | null; status: string; stripe_refund_id: string | null; note: string | null }
-
-/** A succeeded PaymentIntent stays succeeded after a refund. Use its charge and refunds. */
-async function stripePaymentFacts(env: CloudflareEnv, payment: StripeReceiptScope, includeDisputes: boolean) {
-  if (!payment.stripe_payment_intent_id || !payment.stripe_charge_id) return null
-  const stripe = paymentsStripe(env, Boolean(payment.livemode))
-  const account = { stripeAccount: payment.stripe_account_id }
-  const [charge, refunds, disputes] = await Promise.all([
-    stripe.charges.retrieve(payment.stripe_charge_id, {}, account),
-    stripe.refunds.list({ payment_intent: payment.stripe_payment_intent_id, limit: 100 }, account).autoPagingToArray({ limit: 10_000 }),
-    includeDisputes
-      ? stripe.disputes.list({ payment_intent: payment.stripe_payment_intent_id, limit: 100 }, account).autoPagingToArray({ limit: 10_000 })
-      : [],
-  ])
-  return { amounts: { captured_amount: charge.amount_captured, refunded_amount: charge.amount_refunded }, refunds, disputes }
-}
-
-/** Stripe owns sent refunds. The recorded row supplies the note and refunds still awaiting submission. */
-function mergeRefunds(rows: RecordedRefund[], provider: Stripe.Refund[] | undefined) {
-  if (!provider) return rows
-  const byProviderId = new Map(rows.map(row => [row.stripe_refund_id, row]))
-  return [...provider.map(refund => {
-    const local = byProviderId.get(refund.id)
-    return { ...local, id: local?.id ?? refund.id, stripe_refund_id: refund.id, amount: refund.amount, status: refund.status ?? 'pending' }
-  }), ...rows.filter(row => !row.stripe_refund_id)]
-}
+type RecordedRefund = { id: string; amount: number | null; status: string; note: string | null }
 
 /** The receipt fields shown for an authorized booking or standalone purchase. */
 export function paymentReceiptsQuery(organizationId: string | { sql: string }, scope: { bookingId: string | { sql: string } } | { paymentId: string | { sql: string } }, buyerUserId?: string) {
@@ -143,7 +116,6 @@ export function paymentReceiptsQuery(organizationId: string | { sql: string }, s
   const id = booking ? scope.bookingId : scope.paymentId
   return { query: `
     SELECT p.id, p.currency, p.captured_amount, p.refunded_amount, p.surcharge_amount, p.receipt_url,
-           p.stripe_account_id, p.livemode, p.stripe_payment_intent_id, p.stripe_charge_id,
            (SELECT json_group_array(json_object('id', f.id, 'amount', f.amount, 'status', f.status,
                'stripe_refund_id', f.stripe_refund_id, 'note', f.note))
             FROM payment_refunds f WHERE f.payment_id = p.id) AS refunds_json
@@ -157,19 +129,16 @@ export function paymentReceiptsQuery(organizationId: string | { sql: string }, s
     ] }
 }
 
-export function paymentReceiptsFromRows(env: CloudflareEnv, results: unknown[]) {
-  const rows = results as (StripeReceiptScope & { refunds_json: string })[]
-  return Promise.all(rows.map(async row => {
-    const facts = await stripePaymentFacts(env, row, false)
-    return {
-      payment: paymentDisplay({ ...row, ...facts?.amounts }),
-      refunds: paymentRefundsDisplay(mergeRefunds(JSON.parse(row.refunds_json) as RecordedRefund[], facts?.refunds)),
-    }
+/** Stripe's refund and capture events keep these rows current (events.ts), so a receipt reads them as stored. */
+export function paymentReceiptsFromRows(results: unknown[]) {
+  return (results as { refunds_json: string }[]).map(row => ({
+    payment: paymentDisplay(row),
+    refunds: paymentRefundsDisplay(JSON.parse(row.refunds_json) as RecordedRefund[]),
   }))
 }
 
 /** Full merchant detail; callers must authorize before reading or projecting it. */
-export async function readPaymentDetails(db:DbClient,env:CloudflareEnv,organizationId:string,paymentId:string){
+export async function readPaymentDetails(db:DbClient,organizationId:string,paymentId:string){
  const scope=[organizationId,paymentId]
  const [recordedResult,refundResult,disputeResult,bookingResult]=await executeBatch(db,[
   {query:'SELECT * FROM payments WHERE organization_id=? AND id=?',params:scope},
@@ -184,10 +153,7 @@ export async function readPaymentDetails(db:DbClient,env:CloudflareEnv,organizat
  const refundRows=refundResult!.results as RecordedRefund[]
  const disputeRows=disputeResult!.results as Array<{id:string;stripe_dispute_id:string;amount:number;currency:string;reason:string;status:string;evidence_due_at:string|null;updated_at:string}>
  const booking=bookingResult!.results[0] as {conversation_id:string|null}|undefined
- const stripeFacts=await stripePaymentFacts(env,recorded,true)
- const payment=visiblePayment({...recorded,...stripeFacts?.amounts})
- const refunds=mergeRefunds(refundRows,stripeFacts?.refunds)
- return {payment,refunds,disputes:stripeFacts?stripeFacts.disputes.map(dispute=>{const row=disputeRows.find(item=>item.stripe_dispute_id===dispute.id);return {id:row?.id??dispute.id,stripe_dispute_id:dispute.id,amount:dispute.amount,currency:dispute.currency.toUpperCase(),reason:dispute.reason,status:dispute.status,evidence_due_at:dispute.evidence_details?.due_by?new Date(dispute.evidence_details.due_by*1000).toISOString():null,updated_at:row?.updated_at??new Date(dispute.created*1000).toISOString()}}):disputeRows,visit:booking?.conversation_id?{kind:payment.subject_type,conversation_id:booking.conversation_id}:null}
+ return {payment:visiblePayment(recorded),refunds:refundRows,disputes:disputeRows,visit:booking?.conversation_id?{kind:recorded.subject_type,conversation_id:booking.conversation_id}:null}
 }
 export type PaymentsEarningsType = 'paid' | 'refunded'
 export interface PaymentListInput { from: string; to: string; after?: string; limit?: number; location_id?: string; earnings_type?: PaymentsEarningsType; newestFirst?: boolean }

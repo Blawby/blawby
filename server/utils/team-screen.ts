@@ -1,8 +1,7 @@
 import { HTTPError, type H3Event } from 'nitro'
-import { readDashboardMemberResources } from '~/server/utils/dashboard-context'
 import { BATCH_VIEWER, memberAccessPrincipal } from '~/server/utils/member-access'
 import { applicationLocale } from '~/server/utils/localization'
-import { loadDashboardProduct } from '~/server/utils/dashboard-editor-resources'
+import { readEditorProduct } from '~/server/utils/dashboard-editor-resources'
 import { prepareMemberSchedulingList } from '~/server/domain/member-scheduling'
 import { listingAccessGrantsFromRows, listingAccessGrantsQuery, staffAccessWritesEnabled } from '~/server/domain/listing-access'
 import { readHomeTeam } from '~/server/domain/home-cleaning'
@@ -20,8 +19,7 @@ export async function readTeamScreen(event: H3Event, slug: string, productId: st
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
   const members = prepareMemberSchedulingList({ sql: BATCH_VIEWER.organization }, BATCH_VIEWER)
   const grants = listingAccessGrantsQuery({ sql: BATCH_VIEWER.organization }, productId)
-  const { env, db, organization, rows } = await readDashboardMemberResources(event, { slug }, [...members.queries, grants])
-  const { product } = await loadDashboardProduct(event, { slug }, null, productId, { editor: true })
+  const { env, db, organization, rows, product } = await readEditorProduct(event, slug, productId, [...members.queries, grants])
   const people = members.read(rows.slice(0, 1)).members
   const granted = listingAccessGrantsFromRows(rows[1]!.results)
   const stay = product.kind === 'stay'

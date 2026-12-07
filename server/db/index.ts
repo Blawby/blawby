@@ -16,7 +16,7 @@ const databaseEvents = new WeakMap<D1Database, EventsEnv>()
 
 /** A request or Worker event owns this database binding's post-commit publications. */
 export function bindDatabaseEvents(db: D1Database | undefined, env: EventsEnv): void {
-  if (db) databaseEvents.set(db, { DB: db, EVENTS: env.EVENTS })
+  if (db) databaseEvents.set(db, { DB: db, EVENTS: env.EVENTS, waitUntil: env.waitUntil })
 }
 
 export function createDb(client: D1Database): AppDb {
@@ -167,6 +167,15 @@ function selectedColumnNames(query: string): string[] {
     if (!name) throw new Error(`Merged statement column needs a name: ${expression}`)
     return name
   })
+}
+
+/** A statement that reads `source` as the CTE `name`, merged into the statement's own leading WITH. */
+export function withCte(name: string, source: BatchQuery, statement: BatchQuery): BatchQuery {
+  const query = statement.query.trimStart()
+  return {
+    query: /^WITH\s/i.test(query) ? `WITH ${name} AS (${source.query}), ${query.slice(5)}` : `WITH ${name} AS (${source.query}) ${query}`,
+    params: [...source.params ?? [], ...statement.params ?? []],
+  }
 }
 
 /** The set a merged statement selected once, as a table of `id`s its parts read. */

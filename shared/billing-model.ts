@@ -30,9 +30,9 @@ export type BillingPlanId = StarterPlanId | KnownRecurringPlanId
 
 /** The choices both account clients show; Better Auth still owns and authorizes each change. */
 export function billingPlanActions(status: {
-  plan: string; stripeSubscriptionId?: string; status?: string; cancelAtPeriodEnd?: boolean
-}, scheduledPlan: { plan: string; at: string } | null) {
-  if (status.cancelAtPeriodEnd || scheduledPlan) return { label: null, changes: [], restore: true } as const
+  plan: string; stripeSubscriptionId?: string; status?: string; cancelAtPeriodEnd?: boolean; stripeScheduleId?: string
+}) {
+  if (status.cancelAtPeriodEnd || status.stripeScheduleId) return { label: null, changes: [], restore: true } as const
   if (status.status === 'past_due') return { label: null, changes: [], restore: false } as const
   if (status.plan === STARTER_PLAN_ID && !status.stripeSubscriptionId) return {
     label: 'Choose a plan', changes: NEW_SALE_PAID_PLAN_IDS.map(plan => ({ plan, timing: 'immediate' as const })), restore: false,
@@ -248,9 +248,8 @@ export const SURCHARGE_POLICY = Object.freeze({
 /** Ordered service requirements and the permitted next step, shared by web and native. */
 export function billingServiceScreen(service: 'managed_ads' | 'strategy', requirements: Record<string, boolean>, input: { on: boolean; can_update: boolean; org_slug: string; subscription_status?: string }) {
   const definitions = service === 'managed_ads' ? [
-    { id: 'google_ads_usd', label: 'Google Ads connected and billed in USD' },
-    { id: 'business_plan', label: 'Business subscription with managed-ads billing' },
-    { id: 'default_payment_method', label: 'Default billing payment method' },
+    { id: 'google_ads', label: 'Google Ads connected' },
+    { id: 'business_plan', label: 'Business subscription' },
   ] : [{ id: 'paid_plan', label: 'Active paid subscription' }]
   const rows = definitions.map(row => {
     const met = requirements[row.id]
@@ -260,7 +259,7 @@ export function billingServiceScreen(service: 'managed_ads' | 'strategy', requir
   const base = `/dashboard/${encodeURIComponent(input.org_slug)}`
   let next_action: { id: 'connect_google_ads' | 'review_plan' | 'payment_method'; label: string; detail: string; to: string | null } | null = null
   if (input.can_update && !input.on) {
-    if (service === 'managed_ads' && !requirements.google_ads_usd) next_action = {
+    if (service === 'managed_ads' && !requirements.google_ads) next_action = {
       id: 'connect_google_ads', label: 'Connect Google Ads', detail: 'Choose the Google Ads account you want Chris to manage. Managed ads uses accounts billed in USD.', to: `${base}/integrations/google-ads?service=managed-ads`,
     }
     else if (input.subscription_status === 'past_due') next_action = {
@@ -270,9 +269,6 @@ export function billingServiceScreen(service: 'managed_ads' | 'strategy', requir
       id: 'review_plan', label: service === 'managed_ads' ? 'Review Business plan' : 'Choose a plan',
       detail: service === 'managed_ads' ? 'Business includes the billing support for managed ads.' : 'Choose a paid plan to add this service to your subscription.',
       to: `${base}/billing/upgrade?service=${service === 'managed_ads' ? 'managed-ads' : 'strategy'}`,
-    }
-    else if (service === 'managed_ads' && !requirements.default_payment_method) next_action = {
-      id: 'payment_method', label: 'Add payment method', detail: 'Save a default payment method for your plan in Stripe.', to: null,
     }
   }
   return { requirements: rows, next_action, can_agree: input.can_update && !input.on && rows.every(row => row.met), can_end: input.can_update && input.on }

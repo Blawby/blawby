@@ -20,7 +20,7 @@ import { readStayIndexScreen } from '~/server/utils/stay-index-screen'
 import { readStayPublicationScreen } from '~/server/utils/stay-publication-screen'
 import { formatMinorAmount, type PriceBilling } from '~/shared/prices'
 import { PRICING_NOTE_HANDLE, productDetailFields, STAY_DESCRIPTION_DETAIL_KEYS, STAY_LOCATION_DETAIL_KEYS, STAY_QUIET_HOUR_TIMES, stayHouseRuleToggles  } from '~/shared/product-details'
-import { loadDashboardProduct } from '~/server/utils/dashboard-editor-resources'
+import { loadDashboardProduct, readEditorProduct } from '~/server/utils/dashboard-editor-resources'
 import { STAY_CHECKOUT_DETAILS_LIMIT, isStayCheckoutTask, STAY_ARRIVAL_TEXT_LIMITS, stayArrivalSummary } from '~/shared/stay-arrival'
 import { MAX_STAY_NIGHTS, STAY_GAP_NIGHTS, STAY_LAST_MINUTE, STAY_LISTING_SETTING_LABELS, STAY_PRICING_RULE_LABELS, STAY_PRICING_RULE_TYPES, STAY_TURNOVER_DAYS } from '~/shared/bookings'
 import { STAY_SAFETY_DETAILS_LIMIT, stayAlarmLines, staySafetyDetailFields, staySafetyFields, staySafetyLines, staySafetySections, type StaySafetySection } from '~/shared/stay-safety'
@@ -173,7 +173,7 @@ async function readProductScreen(event: H3Event, slug: string, productId: string
   if (!PRODUCT_SCREENS.has(screen) && !section && !safety && !accessibility && !screen.startsWith('amenities/')) return null
   const locale = applicationLocale(event)
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
-  const { product, locations } = await loadDashboardProduct(event, { slug }, null, productId, { editor: true })
+  const { product, places: locations } = await readEditorProduct(event, slug, productId, [], { media: true })
   const stay = product.stay
   if (product.kind !== 'stay' || !stay) throw new HTTPError({ statusCode: 404, message: 'Listing screen not found' })
   const base = `/dashboard/${encodeURIComponent(slug)}/products/${encodeURIComponent(productId)}`
@@ -444,16 +444,16 @@ async function readPriceScreen(event: H3Event, slug: string, productId: string, 
   if (screen !== 'price' && !screen.startsWith('price/amounts/')) return null
   const locale = applicationLocale(event)
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
-  const { product, locations } = await loadDashboardProduct(event, { slug }, null, productId, { editor: true })
+  const { product, places, organization } = await readEditorProduct(event, slug, productId)
   // A home's price is its nightly price, read with the home.
   if (product.kind === 'stay') return null
-  const currency = (await getDashboardMemberContext(event, { organizationSlug: slug })).organization.default_currency
+  const currency = organization.default_currency
   if (!isCurrencyCode(currency)) throw new Error('Unsupported organization currency')
   const digits = currencyFractionDigits(currency)
   const base = `/dashboard/${encodeURIComponent(slug)}/products/${encodeURIComponent(productId)}`
   const recurring = !product.booking && !product.order_url && (MEMBERSHIP_KINDS as readonly string[]).includes(product.kind)
   const offer = (variant: (typeof product.variants)[number], locationId: string | null) => offeredPrice(variant.prices, { currency, location_id: locationId, at: new Date().toISOString() }, !product.booking && (MEMBERSHIP_KINDS as readonly string[]).includes(product.kind))
-  const placed = product.locations.length ? (locations ?? []).filter(place => product.locations.some(binding => binding.location_id === place.id)) : []
+  const placed = places
   if (screen === 'price') {
     const row = (id: string, label: string, summary: string, to: string, leaf: string): CatalogRow =>
       ({ id, label, summary, to, document: { kind: 'catalog_screen', endpoint: listingScreenEndpoint(slug, productId, leaf) } })
@@ -518,7 +518,7 @@ async function readOfferingScreen(event: H3Event, slug: string, productId: strin
   const t = (key: string) => platformText(locale, `cms.${key}`)
   if (screen === 'shipping') {
     // How a physical item ships: the times to send it, and the packed parcel each variant ships in, which weight-based rates and customs read.
-    const { product } = await loadDashboardProduct(event, { slug }, null, productId, { editor: true })
+    const { product } = await readEditorProduct(event, slug, productId)
     const unit = (label: string, suffix: string) => `${label} (${suffix})`
     const parcel = product.variants.flatMap((variant, index): CatalogField[] => {
       const named = (label: string) => product.variants.length > 1 ? `${variant.name} · ${label}` : label

@@ -504,7 +504,7 @@ test('MCP financial reads return bounded reports and authenticated detail links 
    payouts = await call('get_payment_payouts')
    assert.deepEqual(payouts.balance,{available:[{currency:'USD',amount:9000}],pending:[]})
    assert.equal(payouts.next_cursor,'po_report')
-   assert.deepEqual((payouts.payouts as Array<Record<string,unknown>>).map(payout=>({id:payout.id,amount:payout.amount,currency:payout.currency,dashboard_url:payout.dashboard_url})),[{id:'po_report',amount:9000,currency:'USD',dashboard_url:'https://proof.example/dashboard/payments/earnings/payouts/po_report'}])
+   assert.deepEqual((payouts.payouts as Array<Record<string,unknown>>).map(payout=>({id:payout.id,amount:payout.amount,currency:payout.currency,dashboard_url:payout.dashboard_url})),[{id:'po_report',amount:9000,currency:'USD',dashboard_url:'https://proof.example/dashboard/payments/payments/payout-method'}])
    assert.deepEqual((await call('get_payment_payouts',{after:'po_report'})).payouts,[])
    assert.deepEqual(payoutReads,['first','po_report'])
    const principal={organizationId:ORG,userId:'verified',role:'owner'}
@@ -595,8 +595,8 @@ test('Checkout proof attaches ownership without exposing merchant financial data
   assert.equal(owned.type,'payment')
   assert.equal(owned.name,'Consultation')
   assert.equal(owned.conversation_id,null)
-  // refunded_amount is 0 in our row; the 1000 can only have come from Stripe's Charge.
-  assert.deepEqual(owned.payments,[{payment:{id:'claim',currency:'USD',captured_amount:10000,refunded_amount:1000,surcharge_amount:0,receipt_url:'https://example.com/receipt'},refunds:[{id:'refund:claim',amount:1000,status:'pending',note:null}]}])
+  // The receipt is the stored row: Stripe's refund events move refunded_amount, not this read.
+  assert.deepEqual(owned.payments,[{payment:{id:'claim',currency:'USD',captured_amount:10000,refunded_amount:0,surcharge_amount:0,receipt_url:'https://example.com/receipt'},refunds:[{id:'refund:claim',amount:1000,status:'pending',note:null}]}])
   for(const field of ['stripe_account_id','stripe_payment_intent_id','stripe_charge_id','livemode','buyer_user_id','price_snapshot_json'])assert.equal(Object.hasOwn(owned.payments![0]!.payment,field),false)
   for(const field of ['idempotency_key','stripe_refund_id','reason','error','attempted_at','created_by'])assert.equal(Object.hasOwn(owned.payments![0]!.refunds[0]!,field),false)
   assert.deepEqual(await db.prepare("SELECT stripe_account_id,stripe_payment_intent_id,stripe_charge_id,buyer_user_id FROM payments WHERE id='claim'").first(),{stripe_account_id:'acct_seller',stripe_payment_intent_id:'pi:claim',stripe_charge_id:'ch:claim',buyer_user_id:'verified'})
@@ -1767,7 +1767,7 @@ test('a payout sent and a payout failed are emailed to the business owner and ad
   ], 'owners and admins hear; the business\'s member does not')
   for (const sent of mail) {
    assert.match(sent.html, /\$250\.00 USD/u)
-   assert.match(sent.html, /href="https:\/\/proof\.example\/dashboard\/payments\/earnings\/payouts"/u)
+   assert.match(sent.html, /href="https:\/\/proof\.example\/dashboard\/payments\/payments\/payout-method"/u)
   }
   assert.match(mail.find(sent => sent.subject === 'Your $250.00 USD payout for Payments is on the way')!.html, /Oct 5, 2026/u)
   assert.match(mail.find(sent => sent.subject === 'Your $250.00 USD payout for Payments failed')!.html, /Review your payout details in Stripe\./u)

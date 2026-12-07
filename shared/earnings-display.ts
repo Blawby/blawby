@@ -29,14 +29,12 @@ export interface EarningsPerformance {
  months:EarningsMonth[]
  items:Array<{title:string;image_url:string|null;paid:number;count:number}>
 }
-export interface EarningsOverview { presentation:DashboardPresentation; month:string; performance:EarningsPerformance; payouts:Omit<PayoutsView,'balance'>|null }
+/** `payouts` is always null: released iPhone builds (through 1.9.4) decode the key; payouts are shown in Stripe's Express Dashboard. */
+export interface EarningsOverview { presentation:DashboardPresentation; month:string; performance:EarningsPerformance; payouts:null }
 
 /** One payment a payout carried, or one line of the transactions list. */
 export interface PayoutItem { gross_amount:number; fee_amount:number; buyer_name:string|null; payment_id:string; title:string; image_url:string|null; amount:number; currency:string; starts_at:string|null; ends_at:string|null; timezone:string|null; name:string|null }
 export interface PayoutDetail { created:number; id:string; amount:number; currency:string; status:string; arrival_date:number; bank:{bank_name:string|null;last4:string}|null; items:PayoutItem[]; failure_code:string|null; failure_message:string|null }
-/** Stripe's payout list rows, as the Earnings and Paid screens read them. */
-export interface PayoutRow { created:number; id:string; amount:number; currency:string; status:string; arrival_date:number }
-export interface PayoutsView { configured:boolean; balance?:{available:Array<{amount:number;currency:string}>;pending:Array<{amount:number;currency:string}>}|null; payouts:PayoutRow[]; next_cursor:string|null }
 
 /** One line of the business's transactions list. */
 export interface TransactionRow { id:string; created_at:string; currency:string; amount:number; captured_amount:number; refunded_amount:number; title:string; image_url:string|null; buyer_name:string|null; starts_at:string|null; ends_at:string|null; timezone:string|null; to:string }

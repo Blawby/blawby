@@ -1,12 +1,9 @@
 import { HTTPError, type H3Event } from 'nitro'
 import { getQuery } from 'nitro/h3'
-import { queryAll } from '~/server/db'
 import { jsonResponse, readRequiredBody } from '~/server/utils/api-response'
-import { createSession, getScheduleSession, updateSession } from '~/server/utils/availability'
-import { getDashboardMemberContext } from '~/server/utils/dashboard-context'
-import { requireProductAccess } from '~/server/utils/location-access'
+import { createSession, prepareScheduleSession, updateSession } from '~/server/utils/availability'
+import { readEditorProduct } from '~/server/utils/dashboard-editor-resources'
 import { applicationLocale } from '~/server/utils/localization'
-import { requireOrganizationProduct } from '~/server/utils/product-management'
 import { businessCalendarLink } from '~/shared/business-calendar'
 import { PRODUCT_SESSION_STATUSES, type ProductSessionStatus } from '~/shared/bookings'
 import type { CatalogField, CatalogScreenDocument } from '~/shared/catalog-screen'
@@ -19,17 +16,14 @@ const TIME = /^([01]\d|2[0-3]):[0-5]\d$/
 
 interface SessionLocation { id: string; title: string; status: string; timezone: string }
 
-async function readSessionScope(event: H3Event, query: Record<string, unknown>) {
+/** The member, the offering they may edit, its places and the saved session, in the request's one batch. */
+async function readSessionScope(event: H3Event, query: Record<string, unknown>, sessionId: string | undefined) {
   const { org: slug, product_id: productId } = query
   if (typeof slug !== 'string' || !slug || typeof productId !== 'string' || !productId) throw new HTTPError({ statusCode: 400, message: 'Choose the offering whose availability you want to edit' })
-  const context = await getDashboardMemberContext(event, {})
-  await requireProductAccess(event, context.organization.id, productId)
-  const product = await requireOrganizationProduct(context.db, { organizationId: context.organization.id, productId })
+  const session = sessionId ? prepareScheduleSession({ query: '(SELECT organization_id FROM editor_product)', params: [] }, { productId, sessionId }) : null
+  const { product, places, rows, ...context } = await readEditorProduct(event, slug, productId, session?.queries ?? [])
   if ((product.kind !== 'experience' && product.kind !== 'service') || !product.booking) throw new HTTPError({ statusCode: 404, message: 'This offering has no scheduled times' })
-  const locations = await queryAll<SessionLocation>(context.db, `SELECT l.id, l.title, l.status, l.timezone FROM product_locations pl
-    JOIN business_locations l ON l.organization_id = pl.organization_id AND l.id = pl.location_id
-    WHERE pl.organization_id = ? AND pl.product_id = ? ORDER BY l.title, l.id`, [context.organization.id, productId])
-  return { ...context, slug, product, locations }
+  return { ...context, slug, product, locations: places as SessionLocation[], saved: session ? await session.read(context.env, rows) : undefined }
 }
 
 /** The local date and time an instant reads as at a zone, the form's two fields for it. */
@@ -43,9 +37,8 @@ export async function readSessionScreen(event: H3Event): Promise<CatalogScreenDo
   const query = getQuery(event)
   const locale = applicationLocale(event)
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
-  const { env, db, organization, slug, product, locations } = await readSessionScope(event, query)
   const sessionId = typeof query.session_id === 'string' && query.session_id !== 'new' ? query.session_id : undefined
-  const saved = sessionId ? await getScheduleSession(db, env, { organizationId: organization.id, productId: product.id, sessionId }) : undefined
+  const { slug, product, locations, saved } = await readSessionScope(event, query, sessionId)
   const service = product.kind === 'service'
   const hasGuests = (saved?.claimed ?? 0) > 0
   const back = businessCalendarLink(slug, { product_id: product.id, month: query.month, view: query.view, location_id: query.location_id }).to
@@ -95,10 +88,9 @@ export async function readSessionScreen(event: H3Event): Promise<CatalogScreenDo
 /** Creates or updates one scheduled time and answers the calendar the owner returns to. */
 export async function writeSession(event: H3Event) {
   const body = await readRequiredBody<Record<string, unknown>>(event)
-  const { env, db, session: auth, organization, slug, product, locations } = await readSessionScope(event, { ...getQuery(event), product_id: body.product_id })
   const text = (key: string) => typeof body[key] === 'string' ? (body[key] as string) : ''
   const sessionId = text('session_id') || undefined
-  const saved = sessionId ? await getScheduleSession(db, env, { organizationId: organization.id, productId: product.id, sessionId }) : undefined
+  const { env, db, session: auth, organization, slug, product, locations, saved } = await readSessionScope(event, { ...getQuery(event), product_id: body.product_id }, sessionId)
   const place = saved ? undefined : locations.find(entry => entry.id === text('location_id'))
   if (!saved && !place) throw new HTTPError({ statusCode: 422, message: 'Choose a location' })
   if (place && place.status !== 'active') throw new HTTPError({ statusCode: 422, message: `${place.title} is inactive` })

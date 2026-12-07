@@ -4,6 +4,8 @@ import { HTTPError } from 'nitro'
 
 export interface GuestInboxPublicationEnv {
   GUEST_INBOX_HUBS?: DurableObjectNamespace
+  /** A request's waitUntil: the broadcast is sent after the response, and a failed one is recorded by the runtime. */
+  waitUntil?: (_promise: Promise<unknown>) => void
 }
 
 export const SCHEDULED_AUTHOR_HEADER = 'x-blawby-scheduled-author'
@@ -80,11 +82,16 @@ export async function publishDashboardInvalidation(
   // transport error or a 5xx used to return quietly while a 4xx threw, so the
   // failures that meant the hub was actually broken were the ones that stayed
   // invisible and the tenant's inbox simply never updated.
-  const response = await hub.fetch('https://guest-inbox.internal/broadcast', request)
-  if (!response.ok) {
-    console.error('dashboard_invalidation_transport_failed', { ...publication, status: response.status })
-    throw new HTTPError({ statusCode: 503, message: `Dashboard invalidation publication failed with HTTP ${response.status}`, data: { code: 'DASHBOARD_PUBLICATION_FAILED', field: 'realtime', publicationStatus: response.status } })
-  }
+  // A save answers once D1 commits; open dashboards hear about it after the response (owner decision, #2296).
+  const sent = (async () => {
+    const response = await hub.fetch('https://guest-inbox.internal/broadcast', request)
+    if (!response.ok) {
+      console.error('dashboard_invalidation_transport_failed', { ...publication, status: response.status })
+      throw new HTTPError({ statusCode: 503, message: `Dashboard invalidation publication failed with HTTP ${response.status}`, data: { code: 'DASHBOARD_PUBLICATION_FAILED', field: 'realtime', publicationStatus: response.status } })
+    }
+  })()
+  if (env.waitUntil) env.waitUntil(sent)
+  else await sent
 }
 
 /** Every still-authorized member reconciles its own resource access. */

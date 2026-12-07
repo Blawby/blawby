@@ -4,9 +4,6 @@ import { execute, queryAll, queryFirst, type DbClient } from '~/server/db'
 import { linkedAccountAccessToken, type CloudflareEnv } from '~/server/utils/auth'
 import { getOrganizationBillingStatus, getStripe } from '~/server/utils/billing'
 import { publishManagedAdSpendWake } from '~/server/domain/payments/ad-spend'
-import type Stripe from 'stripe'
-import type { OrganizationIntegration } from '~/shared/organization-settings'
-import type { OrganizationBillingStatus } from '~/server/utils/billing'
 import { paymentUsagePricing } from '~/server/domain/payments/usage'
 import { readIntegration } from '~/server/utils/organization-integrations'
 import { getGoogleAdsCustomer } from '~/server/utils/google-ads'
@@ -35,26 +32,25 @@ export async function listServices(db: DbClient, organizationId: string): Promis
 
 export function prepareServices(organizationId: string | { sql: string }) {
   return { query: { query: `SELECT id,service,terms_version,agreed_by_user_id,agreed_at,ended_at FROM organization_services WHERE organization_id=${typeof organizationId === 'string' ? '?' : organizationId.sql} AND ended_at IS NULL`, params: typeof organizationId === 'string' ? [organizationId] : [] },
-    read(rows: ServiceAgreement[]): Record<Service, ServiceAgreement | null> {
-      return Object.fromEntries(SERVICES.map(service => [service, rows.find(row => row.service === service) ?? null])) as Record<Service, ServiceAgreement | null>
-    },
+    read: servicesFromRows,
   }
 }
 
-/**
- * What managed ads needs before it can be agreed to, each read from its owner:
- * the Business subscription carrying the ad-spend price the fee is billed on, a
- * default payment method on that subscription or its customer, and a connected
- * Google Ads account billed in USD. The leaf shows these as its requirement rows
- * and agreeing refuses unless every one holds.
- */
-export async function managedAdsRequirements(db: DbClient, env: CloudflareEnv, organizationId: string): Promise<{ business_plan: boolean; default_payment_method: boolean; google_ads_usd: boolean }> {
-  const [billing, ads] = await Promise.all([getOrganizationBillingStatus(env, db, organizationId), readIntegration(db, organizationId, 'google_ads')])
-  const subscription = billing.stripeSubscriptionId ? await getStripe(env).subscriptions.retrieve(billing.stripeSubscriptionId, { expand: ['items.data.price.product'] }) : null
-  return managedAdsRequirementsFrom(env, billing, subscription, ads)
+/** The current agreement per service, from its rows. */
+export function servicesFromRows(rows: ServiceAgreement[]): Record<Service, ServiceAgreement | null> {
+  return Object.fromEntries(SERVICES.map(service => [service, rows.find(row => row.service === service) ?? null])) as Record<Service, ServiceAgreement | null>
 }
 
-export async function managedAdsRequirementsFrom(env: CloudflareEnv, billing: OrganizationBillingStatus, subscription: Stripe.Subscription | null, ads: OrganizationIntegration | null) {
+/**
+ * What agreeing to managed ads checks with each owner: the Business
+ * subscription carrying the ad-spend price the fee is billed on, a default
+ * payment method on that subscription or its customer, and a connected Google
+ * Ads account billed in USD. The leaf shows only the stored facts; these are
+ * read when the business agrees.
+ */
+async function managedAdsRequirements(db: DbClient, env: CloudflareEnv, organizationId: string): Promise<{ business_plan: boolean; default_payment_method: boolean; google_ads_usd: boolean }> {
+  const [billing, ads] = await Promise.all([getOrganizationBillingStatus(env, db, organizationId), readIntegration(db, organizationId, 'google_ads')])
+  const subscription = billing.stripeSubscriptionId ? await getStripe(env).subscriptions.retrieve(billing.stripeSubscriptionId, { expand: ['items.data.price.product'] }) : null
   if (billing.plan === BUSINESS_PLAN_ID && !subscription) throw new HTTPError({ statusCode: 409, message: 'Business subscription is missing', data: { code: 'PAYMENT_PRICING_UNAVAILABLE', field: 'stripeSubscriptionId' } })
   const pricing = billing.plan === BUSINESS_PLAN_ID && subscription ? paymentUsagePricing(subscription) : null
   const business_plan = pricing?.ad_spend_rate === AD_SPEND_RATE

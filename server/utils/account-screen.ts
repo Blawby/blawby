@@ -9,7 +9,6 @@ import { WEEKDAYS } from '~/shared/reservation-hours'
 import type { CatalogRow, CatalogScreen, CatalogScreenDocument } from '~/shared/catalog-screen'
 import { ACCOUNT_ACTIVITY_FILTERS, ACCOUNT_ACTIVITY_PATH, accountActivityPath, type AccountActivityFilter, type AccountActivityItem } from '~/shared/account-activity'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
-import { membershipStateLabels, type Membership } from '~/shared/memberships'
 import { paymentReceiptLabel, paymentDisplayLines, paymentMoney, paymentStateLabel } from '~/shared/payment-display'
 import { pickupOrderStatus } from '~/shared/goods'
 import { platformText } from '~/shared/platform-locales'
@@ -139,14 +138,6 @@ export function accountAvailabilityScreen(
     ...(organization.canManageBilling ? { billing_to: offerDestination(offer('calendar_sync'), `/dashboard/${encodeURIComponent(organization.slug)}`) } : {}),
   })
   throw new HTTPError({ statusCode: 404, message: 'This profile or availability field is unavailable.' })
-}
-
-function membershipState(membership: Membership, locale = 'en'): string {
-  const day = (value: string) => formatCalendarDate(value.slice(0, 10), 'en', { month: 'short', day: 'numeric', year: 'numeric' })
-  const state = membershipStateLabels(locale)[membership.state]
-  if (membership.state === 'ended') return membership.ended_at ? `${state} ${day(membership.ended_at)}` : state
-  if (!membership.current_period_end) return state
-  return `${state} · ${membership.state === 'cancelling' ? 'Access until' : membership.state === 'payment_failed' ? 'Update your card; payment was due' : 'Next payment'} ${day(membership.current_period_end)}`
 }
 
 const NOTIFICATION_SYMBOLS = {
@@ -604,24 +595,17 @@ function prepareAccountScreen(event: H3Event, env: ReturnType<typeof cloudflareE
     queries: [...payments.queries, ...memberships ? [memberships.query] : []],
     async read(_session: AccountSession, results: D1Result[]): Promise<CatalogScreenDocument> {
       const { entries } = payments.read(results)
-      const membershipResult = memberships ? await memberships.read(env, results.at(-1)!).then(
-        value => ({ value, issue: null }),
-        (error: unknown) => ({ value: [], issue: {
-          group: 'memberships', title: 'Memberships could not be loaded',
-          detail: error instanceof Error ? error.message : 'Memberships request failed.',
-        } }),
-      ) : { value: [], issue: null }
-      const membershipsRows: CatalogRow[] = membershipResult.value.map(membership => ({
+      const membershipsRows: CatalogRow[] = (memberships?.read(results.at(-1)!) ?? []).map(membership => ({
         id: membership.id,
         label: membership.title,
         group: 'memberships',
         icon: 'i-lucide-repeat', symbol: 'repeat', image: '/images/empty-states/memberships.webp', image_fit: 'contain',
-        lines: [`${membership.organization_name} · ${membership.terms}`, membershipState(membership, locale)],
-        ...(membership.state !== 'ended' ? { action: {
+        lines: [membership.organization_name],
+        action: {
           kind: 'open_billing_portal', label: text('manage'),
           path: `/api/account/memberships/${encodeURIComponent(membership.id)}/portal`,
           return_path: `${ACCOUNT_SETTINGS_DESTINATION.to}/payments`,
-        } } : {}),
+        },
       }))
       const now = new Date()
       const groups = [...new Set(entries.map(entry => paymentYearLabel(entry, now, locale)))].map(label => ({ id: label, label }))
@@ -629,7 +613,6 @@ function prepareAccountScreen(event: H3Event, env: ReturnType<typeof cloudflareE
         title: platformText(locale, 'cms_metadata.account.payments'), presentation: dashboardPresentation, fields: [],
         empty_title: text('no_payments_yet'), empty_illustration: PAYMENT_ART,
         image_size: 64, empty_image_size: 112, page_size: 10, more_label: text('show_more'),
-        ...(membershipResult.issue ? { issues: [membershipResult.issue] } : {}),
         groups: [...membershipsRows.length ? [{ id: 'memberships', label: text('memberships'), pinned: true }] : [], ...groups],
         rows: [...membershipsRows, ...entries.map((entry): CatalogRow => ({
           id: entry.id, label: paymentHeadline(entry, locale),
@@ -665,7 +648,7 @@ export async function readAccountScreens(event: H3Event, views: readonly Account
   }
   let batch: ReturnType<typeof prepare> | undefined
   const document: DashboardAuthRead = { queries(token) { batch = prepare(dashboardSessionUserQuery(token)); return batch.queries } }
-  const session = await getAuthSession(event, env, { document, forwardCookies: true, authoritative: true })
+  const session = await getAuthSession(event, env, { document, authoritative: true })
   if (!session || session.user.isAnonymous) throw new HTTPError({ statusCode: 401, message: 'Sign in to view your account', data: { code: 'AUTHENTICATION_REQUIRED' } })
   batch ??= prepare(session.user.id)
   const results = document.results ?? (batch.queries.length ? await executeBatch(env.DB, batch.queries, { operation: 'Read account screens' }) : [])

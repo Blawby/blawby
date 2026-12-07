@@ -163,6 +163,8 @@ function organizationDeletionCleanupPlugin(env: CloudflareEnv): BetterAuthPlugin
 // derive the type actually produced by this file's own createAuth() instead.
 
 export interface CloudflareEnv {
+  /** The request's waitUntil: events a request publishes are sent after its response (server/events.ts). */
+  waitUntil?: (_promise: Promise<unknown>) => void
   IOS_MINIMUM_VERSION?: string
   ANDROID_APP_LINKS_CERT_SHA256?: string
   STAFF_ACCESS_WRITES?: string
@@ -1300,12 +1302,12 @@ export async function requireIntegrationAccount(
 export async function getAuthSession(
   event: H3Event,
   env: CloudflareEnv,
-  options: { forwardCookies?: boolean; document?: DashboardAuthRead; authoritative?: boolean } = {},
+  options: { document?: DashboardAuthRead; authoritative?: boolean } = {},
 ): Promise<Awaited<ReturnType<ReturnType<typeof createAuth>['api']['getSession']>>> {
   const headers = event.req.headers
   const query = options.authoritative ? { disableCookieCache: true } : undefined
   const read = async (auth: ReturnType<typeof createAuth>) => {
-    if (!options.forwardCookies) return auth.api.getSession({ headers, query })
+    // Better Auth refreshes the session cookie cache past its maxAge; its Set-Cookie rides on every response that read the session.
     const getSession = () => auth.api.getSession({ headers, query, returnHeaders: true })
     const document = options.document
     const result = document ? await dashboardAuthRead.run(document, async () => {

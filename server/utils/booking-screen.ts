@@ -1,11 +1,11 @@
 import { HTTPError, type H3Event } from 'nitro'
-import { readDashboardMemberResources } from '~/server/utils/dashboard-context'
 import { BATCH_VIEWER } from '~/server/utils/member-access'
 import { applicationLocale } from '~/server/utils/localization'
-import { loadDashboardProduct } from '~/server/utils/dashboard-editor-resources'
+import { readEditorProduct } from '~/server/utils/dashboard-editor-resources'
 import { prepareMemberSchedulingList } from '~/server/domain/member-scheduling'
-import { listAvailabilityRules } from '~/server/utils/availability'
-import { hasOrganizationEntitlement } from '~/server/utils/billing'
+import { availabilityRulesQuery, type ProductAvailabilityRule } from '~/server/utils/availability'
+import { prepareOrganizationPlan } from '~/server/utils/billing-access'
+import { getPlanEntitlements } from '~/server/utils/billing-entitlements'
 import { getVerticalCopy } from '~/utils/vertical-copy'
 import { NOTICE_OPTIONS, noticeSummary } from '~/shared/availability-settings'
 import { currencyFractionDigits, isCurrencyCode } from '~/shared/currencies'
@@ -25,8 +25,10 @@ export async function readBookingScreen(event: H3Event, slug: string, productId:
   const locale = applicationLocale(event)
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
   const members = prepareMemberSchedulingList({ sql: BATCH_VIEWER.organization }, BATCH_VIEWER)
-  const { env, organization, rows } = await readDashboardMemberResources(event, { slug }, members.queries)
-  const { product, locations } = await loadDashboardProduct(event, { slug }, null, productId, { editor: true })
+  const rules = schedule?.[0] ? availabilityRulesQuery({ sql: '(SELECT organization_id FROM editor_product)' }, productId, schedule[0]) : null
+  const plan = concern === 'payment' ? prepareOrganizationPlan({ sql: '(SELECT organization_id FROM editor_product)' }) : null
+  const { organization, product, places: locations, rows } = await readEditorProduct(event, slug, productId, [...members.queries, ...rules ? [rules] : [], ...plan ? [plan.query] : []])
+  const memberRows = rows.slice(0, members.queries.length)
   const config = product.booking
   const legal = product.kind === 'service'
   const table = product.kind === 'table'
@@ -50,20 +52,20 @@ export async function readBookingScreen(event: H3Event, slug: string, productId:
   const radio = (key: string, label: string, value: string, choices: NonNullable<CatalogField['choices']>, extra: Partial<CatalogField> = {}): CatalogField => ({ key, label, kind: 'radio', value, choices, ...extra })
   const guests = copy.guestsLabelPlural
   const people = legal ? t('clients') : t('guests')
-  const memberChoices = members.read(rows).members.map(member => ({ value: member.id, label: member.name }))
+  const memberChoices = members.read(memberRows).members.map(member => ({ value: member.id, label: member.name }))
 
   if (schedule) {
     // A table is seated by its location's hours; an online offering is booked in its provider's working hours.
     if (table) throw new HTTPError({ statusCode: 404, message: 'Booking settings not found' })
     const [locationId, dayName] = schedule
     const days = [['monday', 1], ['tuesday', 2], ['wednesday', 3], ['thursday', 4], ['friday', 5], ['saturday', 6], ['sunday', 0]] as const
-    const placed = (locations ?? []).filter(place => product.locations.some(binding => binding.location_id === place.id))
+    const placed = locations
     if (!locationId) return { title: legal ? t('weekly_schedule') : product.kind === 'experience' ? t('repeating_times') : t('weekly_schedule'), presentation: dashboardPresentation, fields: [], back_to: index,
       rows: placed.map(place => ({ id: place.id, label: place.title, summary: place.status === 'active' ? place.timezone ?? '' : t('location_inactive'), to: `${index}/schedule?location_id=${encodeURIComponent(place.id)}`,
         ...(place.status === 'active' ? { document: { kind: 'catalog_screen' as const, endpoint: listingScreenEndpoint(slug, productId, `booking/schedule/${place.id}`) } } : {}) })) }
     const place = placed.find(entry => entry.id === locationId)
     if (!place || place.status !== 'active') throw new HTTPError({ statusCode: 404, message: 'Schedule location not found' })
-    const rules = await listAvailabilityRules(env.DB, product.organization_id, productId, locationId)
+    const rules = rows.at(-1)!.results as unknown as ProductAvailabilityRule[]
     const times = (weekday: number) => rules.filter(rule => rule.weekday === weekday).map(rule => rule.start_time.slice(0, 5))
     if (!dayName) return { title: place.title, presentation: dashboardPresentation, fields: [], back_to: `${index}/schedule`, rows: days.map(([name, weekday]) => ({
       id: name, label: t(name), summary: times(weekday).join(', ') || t(legal ? 'no_consultations' : 'no_sessions'), to: `${index}/schedule/${name}?location_id=${encodeURIComponent(locationId)}`,
@@ -121,7 +123,7 @@ export async function readBookingScreen(event: H3Event, slug: string, productId:
   ], { lead: t('shown_to_value_1_before_they_book_and_kept_with_each_booking', { value_1: guests }) })
   if (concern === 'location') return form(t('meeting_format'), [toggle('held_online', t('held_online'), config!.held_online, { disabled: config!.scheduling_mode !== 'provider' && !config!.held_online })])
   if (concern === 'payment') {
-    const entitled = await hasOrganizationEntitlement(env, organization.id, 'payments')
+    const entitled = getPlanEntitlements(plan!.read(rows.at(-1)!, organization.id)).payments === true
     const shown = [{ field: 'online_payment_required', values: ['true'] }]
     const deposit = [{ field: 'upfront', values: ['deposit'] }]
     const basis = (key: string, label: string) => radio(key, label, '', [

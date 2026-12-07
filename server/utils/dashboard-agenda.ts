@@ -172,7 +172,7 @@ export async function readAccountAgenda(event: import('nitro').H3Event, query: A
   const prepare = (buyerUserId: string | BatchQuery) => prepareAgenda({ buyerUserId }, query, null)
   let plan: ReturnType<typeof prepare> | undefined
   const document: DashboardAuthRead = { queries(token) { plan = prepare(dashboardSessionUserQuery(token)); return plan.queries } }
-  const session = await getAuthSession(event, env, { document, forwardCookies: true, authoritative: true })
+  const session = await getAuthSession(event, env, { document, authoritative: true })
   if (!session || signedAccount && session.user.isAnonymous) throw new HTTPError({ statusCode: 401, statusMessage: 'Sign in to view your bookings' })
   plan ??= prepare(session.user.id)
   return plan.read(document.results ?? await executeBatch(env.DB, plan.queries, { operation: 'Read account visits' }), false)

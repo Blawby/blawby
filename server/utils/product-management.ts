@@ -2945,7 +2945,7 @@ export function prepareCollectionList(input: { organizationId: string | { sql: s
   const params = [...(typeof input.organizationId === 'string' ? [input.organizationId] : []), input.locationId === undefined ? 0 : 1, input.locationId ?? null, ...(input.collectionIds ? Array.isArray(input.collectionIds) ? [d1JsonArray(input.collectionIds)] : (input.collectionIds as BatchQuery).params ?? [] : []), ...assignment?.params ?? []]
   return {
     queries: [
-      { query: `SELECT * ${selection} ORDER BY sort_order, name, id`, params },
+      { query: `SELECT ${tableColumnsSql(schema.collections, 'collections')} ${selection} ORDER BY sort_order, name, id`, params },
       mediaPlacementsQuery({ organizationId: input.organizationId, ownerType: 'collection', slot: 'image',
         owners: { sql: `SELECT id ${selection}`, params } }),
     ],

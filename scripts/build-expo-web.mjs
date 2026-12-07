@@ -31,8 +31,9 @@ function chunk(name) {
 }
 const page = {
   html,
-  // Expo Router loads a route's screen after its entry has run; the page names them so they download beside it.
-  route: [chunk('_layout'), chunk('[...path]')],
+  // Expo Router loads the root layout after its entry has run; the page names it so it downloads beside it. The dashboard screen the layout draws
+  // on the web is in the common chunk the page loads.
+  route: [chunk('_layout')],
 }
 mkdirSync(resolve(out, 'server'), { recursive: true })
 writeFileSync(resolve(out, 'server/page.json'), JSON.stringify(page))

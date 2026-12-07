@@ -167,19 +167,30 @@ async function readMemberships(env: CloudflareEnv, rows: MembershipPaymentRow[])
 
 /** The signed-in member's memberships at every business, as Stripe has them now. */
 export async function buyerMemberships(db: DbClient, env: CloudflareEnv, userId: string): Promise<Array<Membership & { organization_name: string }>> {
-  const plan = prepareBuyerMemberships(userId)
-  return plan.read(env, (await executeBatch(db, [plan.query]))[0]!)
+  const rows = (await executeBatch(db, [buyerMembershipsQuery(userId)]))[0]!.results as Array<MembershipPaymentRow & { organization_name: string }>
+  const names = new Map(rows.map(row => [row.subject_id, row.organization_name]))
+  return (await readMemberships(env, rows)).map(membership => ({ ...membership, organization_name: names.get(membership.id)! }))
 }
 
-export function prepareBuyerMemberships(userId: string | BatchQuery) {
+function buyerMembershipsQuery(userId: string | BatchQuery): BatchQuery {
   const user = typeof userId === 'string' ? { query: '?', params: [userId] } : userId
-  const query = { query: `SELECT ${PAYMENT_COLUMNS.split(', ').map(column => `p.${column}`).join(', ')}, o.name AS organization_name
+  return { query: `SELECT ${PAYMENT_COLUMNS.split(', ').map(column => `p.${column}`).join(', ')}, o.name AS organization_name
     FROM payments p JOIN organization o ON o.id = p.organization_id WHERE p.buyer_user_id = ${user.query} AND p.subject_type = 'membership'
     ORDER BY p.created_at DESC, p.id DESC LIMIT 500`, params: user.params }
-  return { query, async read(env: CloudflareEnv, result: D1Result) {
+}
+
+/** The signed-in member's memberships as their recorded payments name them: Stripe's portal holds the state, cards and invoices. */
+export function prepareBuyerMemberships(userId: string | BatchQuery) {
+  return { query: buyerMembershipsQuery(userId), read(result: D1Result): Array<{ id: string; title: string; organization_name: string }> {
     const rows = result.results as Array<MembershipPaymentRow & { organization_name: string }>
-    const names = new Map(rows.map(row => [row.subject_id, row.organization_name]))
-    return (await readMemberships(env, rows)).map(membership => ({ ...membership, organization_name: names.get(membership.id)! }))
+    const memberships = new Map<string, { id: string; title: string; organization_name: string }>()
+    for (const row of rows.toReversed()) {
+      if (memberships.has(row.subject_id)) continue
+      const { title } = JSON.parse(row.price_snapshot_json) as { title?: unknown }
+      if (typeof title !== 'string' || !title) throw new Error(`Membership ${row.subject_id} has no recorded title`)
+      memberships.set(row.subject_id, { id: row.subject_id, title, organization_name: row.organization_name })
+    }
+    return [...memberships.values()].reverse()
   } }
 }
 

@@ -825,7 +825,7 @@ interface SlotRange extends InstantRange {
 type StoredOpening = ProductSession & SessionClaims
 type ScheduledOpening = { session: SessionFacts; rule?: ProductAvailabilityRule; refresh?: StoredOpening }
 /** The provider whose working hours an offering is booked in, with what the slot reader checks about them. */
-type SlotProvider = ProviderHours & { updated_at: string; calendar_account_id: string | null; calendar_ids_json: string; profile_published: number; calendar_linked: number; busy_json: string }
+type SlotProvider = ProviderHours & { updated_at: string; profile_published: number; busy_json: string }
 type SlotSchedule = {
   kind: string
   config: ProductBookingConfigRecord
@@ -1043,12 +1043,11 @@ export function slotReadQueries(read: Omit<SlotRead, 'fromInstant' | 'toInstant'
       WHERE organization_id=${org.query} AND product_id IN (${products.query}) ORDER BY weekday, start_time, id`,
     params: [...org.params!, ...products.params!],
   }, {
-    query: `SELECT ms.member_id, ms.timezone, ms.weekly_json, ms.time_off_json, ms.updated_at, ms.calendar_account_id, ms.calendar_ids_json,
+    query: `SELECT ms.member_id, ms.timezone, ms.weekly_json, ms.time_off_json, ms.updated_at,
         ${PUBLISHED_PROFILE_SQL} AS profile_published,
-        EXISTS (SELECT 1 FROM account a WHERE a.id=ms.calendar_account_id AND a.userId=m.userId AND a.providerId='google') AS calendar_linked,
         (SELECT json_group_array(json_object('start', t.starts_at, 'end', t.ends_at)) FROM member_busy_times t
           WHERE t.member_id=ms.member_id AND t.ends_at>${reachFrom} AND t.starts_at<${reachTo}) AS busy_json
-      FROM member_scheduling ms JOIN member m ON m.id=ms.member_id AND m.organizationId=ms.organization_id
+      FROM member_scheduling ms
       WHERE ms.organization_id=${org.query} AND ms.timezone IS NOT NULL AND ms.member_id IN (${members.query})`,
     params: [...from.params ?? [], ...to.params ?? [], ...org.params!, ...members.params!],
   }, {
@@ -1149,8 +1148,7 @@ function slotPlaces(schedule: SlotSchedule, openings: ScheduledOpening[], own: A
   locations: Map<string, SessionLocation>, commitments: ProviderCommitment[]): SlotPlaces {
   const { config, kind, provider } = schedule
   const member = config.scheduling_mode === 'provider' ? config.assigned_member_id : null
-  const calendarSelected = provider !== null && provider.calendar_account_id !== null && (JSON.parse(provider.calendar_ids_json) as string[]).length > 0
-  const busy = calendarSelected && provider.calendar_linked ? JSON.parse(provider.busy_json) as SchedulingInterval[] : []
+  const busy = provider ? JSON.parse(provider.busy_json) as SchedulingInterval[] : []
   const span = { from: new Date(Date.parse(read.fromInstant) - 86_400_000), until: new Date(Date.parse(read.toInstant) + 86_400_000) }
   const windows = provider ? workingWindows(provider.timezone, JSON.parse(provider.weekly_json) as WorkingHours[], span) : []
   const timeOff = provider ? JSON.parse(provider.time_off_json) as SchedulingInterval[] : []
@@ -1163,7 +1161,7 @@ function slotPlaces(schedule: SlotSchedule, openings: ScheduledOpening[], own: A
     if (!provider) return true
     if (!windows.some(window => window.start <= session.starts_at && window.end >= session.ends_at)) return true
     if (timeOff.some(away => overlaps(away, session))) return true
-    if (calendarSelected && (!provider.calendar_linked || busy.some(interval => overlaps(interval, session)))) return true
+    if (busy.some(interval => overlaps(interval, session))) return true
     return commitments.some(taken => taken.member_id === member && taken.session_id !== session.id && taken.starts_at < session.ends_at && taken.ends_at > session.starts_at)
   }
   const claims = new Map(own.map(row => [row.id, row]))

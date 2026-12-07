@@ -15,7 +15,7 @@ import type { CloudflareEnv } from '../../server/utils/auth.ts'
 import { localDateTimeToInstant } from '../../utils/timezone.ts'
 import { applySchema } from './support/schema.ts'
 
-test('member self-service uses Better Auth permissions, public approval is admin-only, and selected disconnected busy data fails closed for only that member', {timeout:120000},async(t)=>{
+test('member self-service uses Better Auth permissions, public approval is admin-only, and stored busy times block only their member', {timeout:120000},async(t)=>{
  const runtime=new Miniflare({workers:[{config:{name:'member-scheduling-proof',compatibilityDate:'2024-11-01',manifest:{mainModule:'index.mjs',modules:{'index.mjs':{type:'esm',contents:'export class Hub {fetch(){return new Response(null,{status:204})}} export default {fetch(){return new Response("ok")}}'}}},exports:{Hub:{type:'durable-object',storage:'sqlite'}},env:{DB:{type:'d1'},GUEST_INBOX_HUBS:{type:'durable-object',worker:'member-scheduling-proof',exportName:'Hub'}}}}]})
  const db=await runtime.getD1Database('DB')
  try {
@@ -155,7 +155,7 @@ test('member self-service uses Better Auth permissions, public approval is admin
    await db.prepare("INSERT INTO product_booking_configs(product_id,organization_id,unit,scheduling_mode,assigned_member_id,duration_minutes,default_capacity,held_online,created_by,updated_by)VALUES(?,'org','slot','provider',?,60,1,1,'owner','owner')").bind(id,member).run()
    await db.prepare("INSERT INTO product_sessions(id,organization_id,product_id,timezone,starts_at,ends_at,capacity,created_by,updated_by)VALUES(?,'org',?,'UTC',?,?,1,'owner','owner')").bind(`session-${id}`,id,start,end).run()
   }
-  const stable=()=>db.prepare("SELECT timezone,weekly_json,time_off_json,calendar_account_id,calendar_ids_json FROM member_scheduling WHERE member_id='member-one'").first()
+  const stable=()=>db.prepare("SELECT timezone,weekly_json,time_off_json,(SELECT json_group_array(calendar_id) FROM member_busy_calendars WHERE member_id='member-one') calendars FROM member_scheduling WHERE member_id='member-one'").first()
   const stableBefore=await stable()
   const sessionsBefore=(await db.prepare('SELECT * FROM product_sessions ORDER BY id').all()).results
   const current=await readMemberScheduling(db,'org','member-one')
@@ -186,13 +186,7 @@ test('member self-service uses Better Auth permissions, public approval is admin
   await writeMemberScheduling(own,'member-one',{updated_at:savedHours.updated_at,timezone:savedHours.timezone!,weekly:savedHours.weekly!,time_off:savedHours.time_off!})
   assert.deepEqual(await stable(),savedBytes,'unchanged Hours retain all window and calendar bytes')
   assert.deepEqual((await db.prepare('SELECT * FROM product_sessions ORDER BY id').all()).results,sessionsBefore,'Hours edits and availability reads preserve saved sessions')
-  await db.prepare("UPDATE member_scheduling SET calendar_account_id='missing-account',calendar_ids_json='[\"busy-calendar\"]' WHERE member_id='member-one'").run()
-  const unreadable=await readMemberScheduling(db,'org','member-one')
-  assert.equal(unreadable?.calendar_status,'disconnected')
-  // A selected calendar whose account is gone fails closed: the member is not taken to be free.
-  await assert.rejects(()=>claimSessionCapacity(db, { websiteSource: null, policyJson: OPEN_TERMS_JSON, env,organizationId:'org',productId:'one',sessionId:'session-one',productVariantId:'variant-one',partySize:1}))
-  assert.equal(await db.prepare("SELECT count(*) n FROM bookings WHERE product_session_id='session-one'").first('n'),0)
-  // Cancelling an unbooked session asks no calendar, so an unreadable one does not stand in the way, nor does another scheduled session of the same offering at the same time.
+  // Cancelling an unbooked session is not stopped by another scheduled session of the same offering at the same time.
   await db.prepare("INSERT INTO product_sessions(id,organization_id,product_id,timezone,starts_at,ends_at,capacity,created_by,updated_by)VALUES('session-one-b','org','one','UTC',?,?,1,'owner','owner')").bind(`${day}T14:30:00.000Z`,`${day}T15:30:00.000Z`).run()
   const sessionOne=await db.prepare("SELECT updated_at FROM product_sessions WHERE id='session-one'").first<string>('updated_at')
   const mcpOrganization={db,env,organizationId:'org',userId:'owner',role:'owner',isPlatformAdmin:false,scopes:['tenant'],membership:{id:'member-owner',organizationId:'org',userId:'owner',role:'owner'}} as McpExecutorContext['organization']
@@ -203,9 +197,7 @@ test('member self-service uses Better Auth permissions, public approval is admin
   await db.prepare("UPDATE product_sessions SET status='scheduled' WHERE id='session-one'").run()
   const healthy=await claimSessionCapacity(db, { websiteSource: null, policyJson: OPEN_TERMS_JSON, env,organizationId:'org',productId:'two',sessionId:'session-two',productVariantId:'variant-two',partySize:1})
   assert.equal(await db.prepare('SELECT c.assigned_member_id FROM bookings b JOIN product_booking_configs c ON c.product_id=b.product_id AND c.organization_id=b.organization_id WHERE b.id=?').bind(healthy.bookingId).first('assigned_member_id'),'member-two','a booking is its offering\'s member\'s')
-  await db.prepare("UPDATE member_scheduling SET calendar_account_id=NULL WHERE member_id='member-one'").run()
   assert((await claimSessionCapacity(db, { websiteSource: null, policyJson: OPEN_TERMS_JSON, env,organizationId:'org',productId:'one',sessionId:'session-one',productVariantId:'variant-one',partySize:1})).bookingId)
-  await db.prepare("UPDATE member_scheduling SET calendar_account_id='busy-linked' WHERE member_id='member-one'").run()
   const elevenFrom=localDateTimeToInstant(day,'11:00',profileOnly.timezone!).toISOString(),elevenTo=localDateTimeToInstant(day,'12:00',profileOnly.timezone!).toISOString()
   const readEleven=()=>listBookableSessions(db,{env,organizationId:'org',productId:'one',locationId:null,fromInstant:elevenFrom,toInstant:elevenTo})
   assert.deepEqual((await readEleven()).map(session=>session.remaining),[1])

@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:b40ff59f9c1511ee8f80f123c97662f8f64b6e2139a2f815c18c7e2445d1cfa6",
-  "documentationFingerprint": "sha256:0a4385966b67b482723266218980e2edacca57591d38fdfe099bcd9b87488bee",
+  "fingerprint": "sha256:8b3597b3871ba703533d3d36fd6cad055ac725b76c8cc5d532958a645b97daa5",
+  "documentationFingerprint": "sha256:1a51a4444f677bf96c76352561af51a27191ea338bc7cc437437f7a68a84a8ad",
   "tools": [
     {
       "name": "add_google_ads_keywords",
@@ -56341,7 +56341,6 @@
                     "calendar_status": {
                       "enum": [
                         "internal",
-                        "disconnected",
                         "ready"
                       ],
                       "type": "string"
@@ -56490,7 +56489,6 @@
               "calendar_status": {
                 "enum": [
                   "internal",
-                  "disconnected",
                   "ready"
                 ],
                 "type": "string"
@@ -116625,7 +116623,6 @@
               "calendar_status": {
                 "enum": [
                   "internal",
-                  "disconnected",
                   "ready"
                 ],
                 "type": "string"

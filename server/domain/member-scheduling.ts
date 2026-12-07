@@ -16,7 +16,14 @@ export interface SchedulingActor { env: CloudflareEnv; userId: string; organizat
 export interface MemberScheduling {
  member_id: string; organization_id: string; timezone: string | null; weekly_json: string | null; time_off_json: string | null
  public_name: string | null; public_photo_url: string | null; public_bio: string | null; public_approved: number
- calendar_account_id: string | null; calendar_ids_json: string; updated_at: string; updated_by: string
+ updated_at: string; updated_by: string
+}
+/** A member's busy-calendar selection, as member_busy_calendars holds it. */
+type BusySelection = { calendar_account_id: string | null; calendar_ids_json: string }
+/** The selection's columns for the member `member` names, in the order the calendars were selected. */
+function busySelectionSql(member: string) {
+ return `(SELECT account_id FROM member_busy_calendars WHERE member_id=${member} LIMIT 1) AS calendar_account_id,
+  (SELECT json_group_array(calendar_id) FROM (SELECT calendar_id FROM member_busy_calendars WHERE member_id=${member} ORDER BY rowid)) AS calendar_ids_json`
 }
 export async function requireSchedulingAccess(actor: SchedulingActor, memberId: string, admin = false) {
  const membership = await resolveOrganizationMembership(actor.env, { organizationId: actor.organizationId, userId: actor.userId })
@@ -69,28 +76,28 @@ function validIntervals(value: unknown): SchedulingInterval[] {
   return {start:new Date(v.start).toISOString(),end:new Date(v.end).toISOString()}
  })
 }
-function memberSchedulingSummary(row: MemberScheduling, linked: boolean): MemberSchedulingSettings {
+function memberSchedulingSummary(row: MemberScheduling & BusySelection): MemberSchedulingSettings {
  if (row.public_approved !== 0 && row.public_approved !== 1) throw new Error('Member profile has an invalid publishing state')
+ const calendarIds = JSON.parse(row.calendar_ids_json) as string[]
  return {
   member_id:row.member_id,organization_id:row.organization_id,timezone:row.timezone,
   weekly:row.weekly_json===null?null:JSON.parse(row.weekly_json) as WorkingHours[],time_off:row.time_off_json===null?null:JSON.parse(row.time_off_json) as SchedulingInterval[],
   public_name:row.public_name,public_photo_url:row.public_photo_url,public_bio:row.public_bio,public_approved:row.public_approved,
-  calendar_account_id:row.calendar_account_id,calendar_ids:JSON.parse(row.calendar_ids_json) as string[],
+  calendar_account_id:row.calendar_account_id,calendar_ids:calendarIds,
   updated_at:row.updated_at,updated_by:row.updated_by,
-  calendar_status:!row.calendar_account_id || !JSON.parse(row.calendar_ids_json).length?'internal':!linked?'disconnected':'ready',
+  calendar_status:calendarIds.length?'ready':'internal',
  }
 }
 
-/** Saved settings remain editable when the selected Google account needs reconnecting. */
+/** A member's saved settings and the calendars they selected for busy times. */
 export function prepareMemberSchedulingSettings(organizationId: string | { sql: string }, memberId: string | BatchQuery) {
  const member = typeof memberId === 'string' ? { query: '?', params: [memberId] } : memberId
  const organization = typeof organizationId === 'string' ? { sql: '?', params: [organizationId] } : { sql: organizationId.sql, params: [] }
- const query={query:`SELECT s.*,
-  EXISTS(SELECT 1 FROM account a JOIN member m ON m.userId=a.userId WHERE a.id=s.calendar_account_id AND a.providerId='google' AND m.id=s.member_id AND m.organizationId=s.organization_id) linked
+ const query={query:`SELECT s.*, ${busySelectionSql('s.member_id')}
   FROM member_scheduling s WHERE s.organization_id=${organization.sql} AND s.member_id=${member.query}`,params:[...organization.params,...member.params ?? []]}
  return {query,read(result:D1Result){
-  const row=result.results[0] as (MemberScheduling & {linked:number})|undefined
-  return row?memberSchedulingSummary(row,Boolean(row.linked)):null
+  const row=result.results[0] as (MemberScheduling & BusySelection)|undefined
+  return row?memberSchedulingSummary(row):null
  }}
 }
 export async function readMemberSchedulingSettings(db: DbClient, organizationId: string, memberId: string) {
@@ -185,13 +192,13 @@ export async function selectBusyCalendars(actor: SchedulingActor, memberId: stri
  const db=actor.env.DB
  const watched=await queryAll<BusyCalendar>(db,'SELECT * FROM member_busy_calendars WHERE member_id=? AND organization_id=?',[memberId,actor.organizationId])
  const kept=(row:BusyCalendar)=>row.account_id===input.account_id && input.calendar_ids.includes(row.calendar_id)
- // A newly selected calendar is watched and read before anything is saved, so the selection and its busy times land together.
+ // A newly selected calendar, or one not watched yet, is watched and read before anything is saved, so the selection and its busy times land together.
  const token=input.account_id && input.calendar_ids.length?(await linkedAccountAccessToken(actor.env,input.account_id)).accessToken:null
- const opened=token?await Promise.all(input.calendar_ids.filter(id=>!watched.some(row=>kept(row) && row.calendar_id===id)).map(id=>openBusyCalendar(actor.env,token,input.account_id!,id))):[]
+ const opened=token?await Promise.all(input.calendar_ids.filter(id=>!watched.some(row=>kept(row) && row.calendar_id===id && row.channel_id!==null)).map(id=>openBusyCalendar(actor.env,token,input.account_id!,id))):[]
  const now=new Date(Math.max(Date.now(),Date.parse(current.updated_at)+1)).toISOString()
  const conflict='Member settings changed or this calendar is used for booking output; reload before saving'
  try {
-  await executeBatch(db,[{query:`UPDATE member_scheduling SET calendar_account_id=?,calendar_ids_json=?,updated_at=?,updated_by=? WHERE member_id=? AND organization_id=? AND timezone IS NOT NULL AND updated_at=? AND NOT EXISTS(SELECT 1 FROM organization_integrations WHERE organization_id=? AND provider='google_calendar' AND status<>'disabled' AND target_id IN (SELECT value FROM json_each(?)))`,params:[input.account_id,JSON.stringify(input.calendar_ids),now,actor.userId,memberId,actor.organizationId,current.updated_at,actor.organizationId,JSON.stringify(input.calendar_ids)]},
+  await executeBatch(db,[{query:`UPDATE member_scheduling SET updated_at=?,updated_by=? WHERE member_id=? AND organization_id=? AND timezone IS NOT NULL AND updated_at=? AND NOT EXISTS(SELECT 1 FROM organization_integrations WHERE organization_id=? AND provider='google_calendar' AND status<>'disabled' AND target_id IN (SELECT value FROM json_each(?)))`,params:[now,actor.userId,memberId,actor.organizationId,current.updated_at,actor.organizationId,JSON.stringify(input.calendar_ids)]},
    {query:'SELECT CASE WHEN changes() = 1 THEN NULL ELSE json(?) END',params:[conflict]},
    {query:'DELETE FROM member_busy_calendars WHERE member_id=? AND organization_id=? AND (account_id IS NOT ? OR calendar_id NOT IN (SELECT value FROM json_each(?)))',params:[memberId,actor.organizationId,input.account_id,JSON.stringify(input.calendar_ids)]},
    ...opened.flatMap(calendar=>storeBusyCalendarQueries(actor.organizationId,memberId,calendar,now))],{operation:'Select busy calendars'})
@@ -201,7 +208,7 @@ export async function selectBusyCalendars(actor: SchedulingActor, memberId: stri
   throw error
  }
  for(const row of watched.filter(row=>!kept(row))) await stopBusyWatch((await linkedAccountAccessToken(actor.env,row.account_id)).accessToken,row)
- const expiries=[...watched.filter(kept),...opened].map(calendar=>calendar.channel_expires_at)
+ const expiries=[...watched.filter(row=>kept(row) && !opened.some(calendar=>calendar.calendar_id===row.calendar_id)).map(row=>row.channel_expires_at!),...opened.map(calendar=>calendar.channel_expires_at)]
  const wake=nextBusyWake(expiries,Date.now())
  if(wake!==null) await scheduleBusinessWake(actor.env,actor.organizationId,'busy_calendars',wake)
  return readMemberScheduling(db,actor.organizationId,memberId)
@@ -213,7 +220,8 @@ const DAY_MS = 86_400_000
 type BusyCalendar = typeof schema.member_busy_calendars.$inferSelect
 type BusyEvent = { id: string; status?: string; transparency?: string; start?: { dateTime?: string; date?: string }; end?: { dateTime?: string; date?: string } }
 type BusyChange = { full: boolean; changed: string[]; rows: Array<[event_id: string, starts_at: string, ends_at: string]>; sync_token: string }
-type OpenedBusyCalendar = Pick<BusyCalendar, 'calendar_id' | 'account_id' | 'channel_id' | 'channel_token' | 'resource_id' | 'channel_expires_at'> & { change: BusyChange }
+type BusyChannel = { channel_id: string; channel_token: string; resource_id: string; channel_expires_at: string }
+type OpenedBusyCalendar = Pick<BusyCalendar, 'calendar_id' | 'account_id'> & BusyChannel & { change: BusyChange }
 
 // Google pushes only to HTTPS with a certificate it trusts.
 function busyWatchAddress(env: CloudflareEnv): string {
@@ -223,15 +231,16 @@ function busyWatchAddress(env: CloudflareEnv): string {
 }
 
 /** Google's push channel on a calendar: it says "look now" whenever an event there changes, until it expires. */
-async function openBusyWatch(env: CloudflareEnv, token: string, calendarId: string) {
+async function openBusyWatch(env: CloudflareEnv, token: string, calendarId: string): Promise<BusyChannel> {
  const channel = { channel_id: crypto.randomUUID(), channel_token: crypto.randomUUID() }
  const watch = await google<{ resourceId: string; expiration: string }>(token, `/calendars/${encodeURIComponent(calendarId)}/events/watch`,
   { method: 'POST', body: JSON.stringify({ id: channel.channel_id, type: 'web_hook', address: busyWatchAddress(env), token: channel.channel_token }) })
  return { ...channel, resource_id: watch.resourceId, channel_expires_at: new Date(Number(watch.expiration)).toISOString() }
 }
 
-/** A channel Google has already dropped stays stopped. */
+/** A channel Google has already dropped stays stopped; a calendar not watched yet has none. */
 async function stopBusyWatch(token: string, channel: Pick<BusyCalendar, 'channel_id' | 'resource_id'>) {
+ if (channel.channel_id === null) return
  try { await google(token, '/channels/stop', { method: 'POST', body: JSON.stringify({ id: channel.channel_id, resourceId: channel.resource_id }) }) }
  catch (error) { if (!(error instanceof CalendarError) || ![404, 410].includes(error.status)) throw error }
 }
@@ -318,7 +327,7 @@ export async function pullBusyCalendar(env: CloudflareEnv, calendar: BusyCalenda
  const token = await linkedAccountAccessToken(env, calendar.account_id)
  const change = await readBusyChanges(token.accessToken, calendar.calendar_id, calendar.sync_token)
  const [moved] = await executeBatch(env.DB, [{
-  query: 'UPDATE member_busy_calendars SET sync_token=?, pulled_at=? WHERE member_id=? AND calendar_id=? AND sync_token=?',
+  query: 'UPDATE member_busy_calendars SET sync_token=?, pulled_at=? WHERE member_id=? AND calendar_id=? AND sync_token IS ?',
   params: [change.sync_token, new Date().toISOString(), calendar.member_id, calendar.calendar_id, calendar.sync_token],
  }, ...busyTimesQueries(calendar.member_id, calendar.calendar_id, change)], { operation: 'Store busy times' })
  if (moved!.meta.changes === 1) return
@@ -329,7 +338,7 @@ export async function pullBusyCalendar(env: CloudflareEnv, calendar: BusyCalenda
 /** The busy calendar a notification is for: the channel it names, proven by the token Google echoes back. */
 export async function busyCalendarForChannel(db: DbClient, channelId: string, token: string): Promise<BusyCalendar | null> {
  const calendar = await queryFirst<BusyCalendar>(db, 'SELECT * FROM member_busy_calendars WHERE channel_id=?', [channelId])
- if (!calendar) return null
+ if (!calendar?.channel_token) return null
  const expected = Buffer.from(calendar.channel_token), given = Buffer.from(token)
  return expected.length === given.length && timingSafeEqual(expected, given) ? calendar : null
 }
@@ -340,55 +349,48 @@ function nextBusyWake(expiries: string[], now: number): number | null {
 }
 
 /**
- * Keep a business's selected busy calendars pushing. A selection without a
- * channel gets one with its first read, a calendar selected before busy
- * times were stored included; a channel within a day of expiry is replaced,
- * as Google does not renew one; every calendar's changes are read once, for
- * whatever a notification missed; and a calendar no longer selected, or kept
- * past the Business plan, is stopped and its busy times deleted.
+ * Keep a business's selected busy calendars pushing. A calendar not watched
+ * yet gets its channel and first read; a channel within a day of expiry is
+ * replaced, as Google does not renew one; every calendar's changes are read
+ * once, for whatever a notification missed; and past the Business plan every
+ * selection is stopped and deleted with its busy times.
  */
 export async function syncBusyCalendars(env: CloudflareEnv, organizationId: string, now: number): Promise<number | null> {
  const db = env.DB
- const [selectedResult, watchedResult] = await executeBatch(db, [{
-  query: `SELECT s.member_id, s.calendar_account_id AS account_id, c.value AS calendar_id FROM member_scheduling s
-   JOIN member m ON m.id=s.member_id AND m.organizationId=s.organization_id
-   JOIN account a ON a.id=s.calendar_account_id AND a.userId=m.userId AND a.providerId='google'
-   JOIN json_each(s.calendar_ids_json) c WHERE s.organization_id=?`,
-  params: [organizationId],
- }, { query: 'SELECT * FROM member_busy_calendars WHERE organization_id=?', params: [organizationId] }])
- const selected = selectedResult!.results as Array<{ member_id: string; account_id: string; calendar_id: string }>
- const watched = watchedResult!.results as BusyCalendar[]
- const wanted = selected.length && await hasOrganizationEntitlement(env, organizationId, 'calendar_sync') ? selected : []
+ const selected = await queryAll<BusyCalendar>(db, 'SELECT * FROM member_busy_calendars WHERE organization_id=?', [organizationId])
+ if (!selected.length) return null
  const tokens = new Map<string, Promise<string>>()
  const tokenFor = (accountId: string) => {
   if (!tokens.has(accountId)) tokens.set(accountId, linkedAccountAccessToken(env, accountId).then(token => token.accessToken))
   return tokens.get(accountId)!
  }
- const stale = watched.filter(row => !wanted.some(want => want.member_id === row.member_id && want.calendar_id === row.calendar_id && want.account_id === row.account_id))
- if (stale.length) {
-  await executeBatch(db, stale.map(row => ({ query: 'DELETE FROM member_busy_calendars WHERE member_id=? AND calendar_id=? AND channel_id=?', params: [row.member_id, row.calendar_id, row.channel_id] })), { operation: 'Stop busy calendars' })
-  for (const row of stale) await stopBusyWatch(await tokenFor(row.account_id), row)
+ if (!await hasOrganizationEntitlement(env, organizationId, 'calendar_sync')) {
+  await executeBatch(db, [{ query: 'DELETE FROM member_busy_calendars WHERE organization_id=?', params: [organizationId] }], { operation: 'Stop busy calendars' })
+  for (const row of selected) await stopBusyWatch(await tokenFor(row.account_id), row)
+  return null
  }
  const stamp = new Date(now).toISOString()
- for (const want of wanted) {
-  const token = await tokenFor(want.account_id)
-  const row = watched.find(row => row.member_id === want.member_id && row.calendar_id === want.calendar_id && row.account_id === want.account_id)
-  if (!row) {
-   await executeBatch(db, storeBusyCalendarQueries(organizationId, want.member_id, await openBusyCalendar(env, token, want.account_id, want.calendar_id), stamp), { operation: 'Watch busy calendar' })
+ const expiries: string[] = []
+ for (const row of selected) {
+  const token = await tokenFor(row.account_id)
+  if (row.channel_id === null) {
+   const opened = await openBusyCalendar(env, token, row.account_id, row.calendar_id)
+   await executeBatch(db, storeBusyCalendarQueries(organizationId, row.member_id, opened, stamp), { operation: 'Watch busy calendar' })
+   expiries.push(opened.channel_expires_at)
    continue
   }
-  if (Date.parse(row.channel_expires_at) - now < DAY_MS) {
+  if (Date.parse(row.channel_expires_at!) - now < DAY_MS) {
    const channel = await openBusyWatch(env, token, row.calendar_id)
    await executeBatch(db, [{
     query: 'UPDATE member_busy_calendars SET channel_id=?, channel_token=?, resource_id=?, channel_expires_at=? WHERE member_id=? AND calendar_id=? AND channel_id=?',
     params: [channel.channel_id, channel.channel_token, channel.resource_id, channel.channel_expires_at, row.member_id, row.calendar_id, row.channel_id],
    }], { operation: 'Renew busy calendar' })
    await stopBusyWatch(token, row)
-  }
+   expiries.push(channel.channel_expires_at)
+  } else expiries.push(row.channel_expires_at!)
   await pullBusyCalendar(env, row)
  }
- const expiries = await queryAll<{ channel_expires_at: string }>(db, 'SELECT channel_expires_at FROM member_busy_calendars WHERE organization_id=?', [organizationId])
- return nextBusyWake(expiries.map(row => row.channel_expires_at), now)
+ return nextBusyWake(expiries, now)
 }
 
 /**
@@ -405,9 +407,8 @@ export async function memberAvailabilityJson(db: DbClient, organizationId: strin
 }
 export function calendarCoverageQuery(viewer: { organization: string; user: string; admin: string }, params: unknown[] = []) {
  return { query: `
-  SELECT count(*) AS members, count(*) FILTER (WHERE json_array_length(s.calendar_ids_json) > 0) AS checking
+  SELECT count(*) AS members, count(*) FILTER (WHERE EXISTS (SELECT 1 FROM member_busy_calendars busy WHERE busy.member_id = m.id)) AS checking
     FROM member m JOIN user u ON u.id = m.userId
-    LEFT JOIN member_scheduling s ON s.member_id = m.id AND s.organization_id = m.organizationId
    WHERE m.organizationId = ${viewer.organization} AND (${viewer.admin} = 1 OR m.userId = ${viewer.user})
     ORDER BY CASE m.role WHEN 'owner' THEN 0 WHEN 'admin' THEN 1 ELSE 99 END, u.name`, params }
 }
@@ -416,7 +417,7 @@ export function calendarCoverageQuery(viewer: { organization: string; user: stri
 export function prepareMemberSchedulingList(organization: string | { sql: string }, viewer: ViewerTerms) {
  const query: BatchQuery = {
   query: `SELECT m.id, ${MEMBER_NAME_SQL} AS name, u.name AS user_name, u.email, m.role, m.userId AS user_id, u.image, m.userId = ${viewer.user} AS is_self, ${tableColumnsSql(schema.member_scheduling, 'ms')},
-    EXISTS (SELECT 1 FROM account a WHERE a.id = ms.calendar_account_id AND a.userId = m.userId AND a.providerId = 'google') AS linked
+    ${busySelectionSql('m.id')}
     FROM member m JOIN user u ON u.id = m.userId
     LEFT JOIN member_scheduling ms ON ms.member_id = m.id AND ms.organization_id = m.organizationId
     WHERE m.organizationId = ${typeof organization === 'string' ? '?' : organization.sql}
@@ -425,9 +426,9 @@ export function prepareMemberSchedulingList(organization: string | { sql: string
   params: typeof organization === 'string' ? [organization] : [],
  }
  return { queries: [query], read([result]: D1Result[]) {
-  const rows = result!.results as Array<Omit<MemberScheduling, 'member_id'> & { member_id: string | null; id: string; name: string; user_name: string; user_id: string; email: string; role: string; image: string | null; is_self: number; linked: number }>
+  const rows = result!.results as Array<Omit<MemberScheduling, 'member_id'> & BusySelection & { member_id: string | null; id: string; name: string; user_name: string; user_id: string; email: string; role: string; image: string | null; is_self: number }>
   return { members: rows.map(row => ({ id: row.id, name: row.name, user_name: row.user_name, user_id: row.user_id, email: row.email, role: row.role, image: row.image, self: Boolean(row.is_self),
-   scheduling: row.member_id === null ? null : memberSchedulingSummary({ ...row, member_id: row.member_id }, Boolean(row.linked)) })) }
+   scheduling: row.member_id === null ? null : memberSchedulingSummary({ ...row, member_id: row.member_id }) })) }
  } }
 }
 

@@ -407,7 +407,7 @@ export async function storeCalendarSelection(db: DbClient, organizationId: strin
     AND ((? IS NULL AND NOT EXISTS(SELECT 1 FROM organization_integrations i WHERE i.organization_id=o.id AND i.provider='google_calendar'))
       OR EXISTS(SELECT 1 FROM organization_integrations i WHERE i.organization_id=o.id AND i.provider='google_calendar' AND i.revision=?))
     AND NOT EXISTS(SELECT 1 FROM google_calendar_event_links WHERE organization_id=o.id AND state<>'deleted')
-    AND NOT EXISTS(SELECT 1 FROM member_scheduling ms,json_each(ms.calendar_ids_json) calendar WHERE ms.organization_id=o.id AND ms.calendar_account_id IS NOT NULL AND calendar.value=?)
+    AND NOT EXISTS(SELECT 1 FROM member_busy_calendars busy WHERE busy.organization_id=o.id AND busy.calendar_id=?)
     ON CONFLICT(organization_id,provider) DO UPDATE SET account_id=excluded.account_id,target_id=excluded.target_id,target_name=excluded.target_name,
     status=excluded.status,last_error=NULL,
     revision=excluded.revision,created_at=excluded.created_at,updated_at=excluded.updated_at`,

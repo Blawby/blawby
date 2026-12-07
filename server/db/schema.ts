@@ -3336,8 +3336,6 @@ export const member_scheduling = sqliteTable("member_scheduling", {
  public_photo_url: text(),
  public_bio: text(),
  public_approved: integer({ mode: "boolean" }).default(false).notNull(),
- calendar_account_id: text(),
- calendar_ids_json: text().default("[]").notNull(),
  updated_at: text().notNull(),
  updated_by: text().notNull(),
 }, t => [index("member_scheduling_org_idx").on(t.organization_id),
@@ -3345,24 +3343,28 @@ export const member_scheduling = sqliteTable("member_scheduling", {
  check("member_scheduling_hours_check", sql`(${t.timezone} IS NULL AND ${t.weekly_json} IS NULL AND ${t.time_off_json} IS NULL) OR (${t.timezone} IS NOT NULL AND ${t.weekly_json} IS NOT NULL AND ${t.time_off_json} IS NOT NULL)`),
 ]);
 
-// A busy calendar a member selected, as Google pushes it: the watch channel on
-// it and the position in its change list. Its busy times are member_busy_times.
-// Unlinking the Google account or leaving the business deletes both.
+// The calendars a member selected for busy times, through one linked Google
+// account, and Google's push on each: the watch channel and the position in its
+// change list. Its busy times are member_busy_times. A calendar the business
+// wake has not watched yet has no channel. Deselecting, unlinking the Google
+// account or leaving the business deletes the row and its busy times.
 export const member_busy_calendars = sqliteTable("member_busy_calendars", {
  member_id: text().notNull(),
  organization_id: text().notNull(),
  calendar_id: text().notNull(),
  account_id: text().notNull().references(() => account.id, { onDelete: "cascade" }),
- channel_id: text().notNull().unique(),
+ channel_id: text().unique(),
  // Google echoes it on every notification; one without it is not Google's.
- channel_token: text().notNull(),
- resource_id: text().notNull(),
- channel_expires_at: text().notNull(),
- sync_token: text().notNull(),
- pulled_at: text().notNull(),
+ channel_token: text(),
+ resource_id: text(),
+ channel_expires_at: text(),
+ sync_token: text(),
+ pulled_at: text(),
 }, t => [primaryKey({ columns: [t.member_id, t.calendar_id] }),
  index("member_busy_calendars_org_idx").on(t.organization_id, t.channel_expires_at),
  foreignKey({ columns: [t.member_id, t.organization_id], foreignColumns: [member.id, member.organizationId] }).onDelete("cascade"),
+ check("member_busy_calendars_channel_check", sql`(${t.channel_id} IS NULL AND ${t.channel_token} IS NULL AND ${t.resource_id} IS NULL AND ${t.channel_expires_at} IS NULL AND ${t.sync_token} IS NULL AND ${t.pulled_at} IS NULL)
+  OR (${t.channel_id} IS NOT NULL AND ${t.channel_token} IS NOT NULL AND ${t.resource_id} IS NOT NULL AND ${t.channel_expires_at} IS NOT NULL AND ${t.sync_token} IS NOT NULL AND ${t.pulled_at} IS NOT NULL)`),
 ]);
 
 // The busy events on a member's selected calendars: what slot reads and the

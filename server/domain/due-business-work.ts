@@ -25,8 +25,7 @@ export async function enqueueOutstandingWork(env: CloudflareEnv): Promise<void> 
       UNION ALL SELECT DISTINCT organization_id, 'checkout'
       FROM bookings WHERE status = 'pending' AND product_session_id IS NULL
         AND owner = 'app' AND channel = 'direct' AND json_type(policy_json, '$.stay_request.respond_by') = 'text'
-      UNION ALL SELECT DISTINCT organization_id, 'busy_calendars'
-      FROM member_scheduling WHERE json_array_length(calendar_ids_json) > 0
+      UNION ALL SELECT DISTINCT organization_id, 'busy_calendars' FROM member_busy_calendars
       UNION ALL SELECT DISTINCT organization_id, 'channex_ari'
       FROM product_channel_mappings WHERE provider = 'channex' AND enabled = 1
       UNION ALL SELECT organization_id, 'ad_spend' FROM (

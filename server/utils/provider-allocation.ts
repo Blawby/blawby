@@ -34,13 +34,11 @@ export function providerUnavailableSql(s: string, replacingBooking = 'NULL', mem
 function providerConflictSql(s: string, replacingBooking: string, member: string): string {
   const entry = "'$.\"' || ms.member_id || '\"'"
   return `(${member} IS NOT NULL AND (
-    NOT EXISTS (SELECT 1 FROM member_scheduling ms JOIN member m ON m.id=ms.member_id AND m.organizationId=ms.organization_id
+    NOT EXISTS (SELECT 1 FROM member_scheduling ms
       WHERE ms.member_id=${member} AND ms.organization_id=${s}.organization_id AND ms.timezone IS NOT NULL
       AND EXISTS (SELECT 1 FROM json_each(?, ${entry} || '.windows') w WHERE json_extract(w.value,'$.start')<=${s}.starts_at AND json_extract(w.value,'$.end')>=${s}.ends_at)
       AND NOT EXISTS (SELECT 1 FROM json_each(ms.time_off_json) t WHERE json_extract(t.value,'$.start')<${s}.ends_at AND json_extract(t.value,'$.end')>${s}.starts_at)
-      AND (ms.calendar_account_id IS NULL OR json_array_length(ms.calendar_ids_json)=0 OR (
-        EXISTS (SELECT 1 FROM account a WHERE a.id=ms.calendar_account_id AND a.userId=m.userId AND a.providerId='google')
-        AND NOT EXISTS (SELECT 1 FROM member_busy_times busy WHERE busy.member_id=ms.member_id AND busy.starts_at<${s}.ends_at AND busy.ends_at>${s}.starts_at))))
+      AND NOT EXISTS (SELECT 1 FROM member_busy_times busy WHERE busy.member_id=ms.member_id AND busy.starts_at<${s}.ends_at AND busy.ends_at>${s}.starts_at))
     OR EXISTS (SELECT 1 FROM bookings b JOIN product_sessions occupied ON occupied.id=b.product_session_id AND occupied.organization_id=b.organization_id
       JOIN product_booking_configs busy_config ON busy_config.product_id=b.product_id AND busy_config.organization_id=b.organization_id AND busy_config.scheduling_mode='provider'
       WHERE b.organization_id=${s}.organization_id AND busy_config.assigned_member_id=${member} AND b.status IN ('pending','confirmed')

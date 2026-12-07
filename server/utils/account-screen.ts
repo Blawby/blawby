@@ -32,7 +32,6 @@ import { prepareActiveOnboardingDraft } from '~/server/utils/onboarding-drafts'
 import { onboardingReturnTarget, readOnboardingScreen } from '~/server/utils/onboarding-screen'
 import { WEBSITE_ONBOARDING_CREATE_ACTION, WEBSITE_ONBOARDING_RESUME_ACTION } from '~/shared/onboarding-flow'
 import { formatPhone } from '~/utils/phone'
-import { getErrorMessage } from '~/utils/errors'
 import { validatedInternalPath } from '~/shared/auth/return-target'
 import { isNewSalePlan } from '~/shared/billing-model'
 import { organizationRoleLabel } from '~/utils/organization-access'
@@ -427,20 +426,15 @@ function prepareAccountScreen(event: H3Event, env: ReturnType<typeof cloudflareE
         if (!conflicts || !calendarSync || !schedule || schedule.calendar_status !== 'ready') return document
         if (!schedule.timezone) throw new HTTPError({ statusCode: 409, message: 'The linked calendar has no saved timezone.' })
         const timezone = schedule.timezone
-        try {
-          const result = await conflicts.read(env, schedule, candidates!, calendarSync)
-          if (!result.calendar_conflict_count) return document
-          return { ...document, groups: [{ id: 'conflicts', label: `Calendar conflicts (${result.calendar_conflict_count})` }],
-            rows: result.calendar_conflicts.map(conflict => ({
-              id: conflict.session_id, group: 'conflicts',
-              label: `${conflict.booking_count} ${conflict.booking_count === 1 ? 'booking' : 'bookings'} overlap your busy time`,
-              summary: `${formatTimestamp(conflict.starts_at, 'en', timezone, { dateStyle: 'medium', timeStyle: 'short' })} – ${formatTimestamp(conflict.ends_at, 'en', timezone, { timeStyle: 'short' })}`,
-              icon: 'i-lucide-calendar-x', symbol: 'calendar.badge.exclamationmark',
-            })),
-          }
-        } catch (error) {
-          return { ...document, issues: [{ group: 'conflicts', title: 'Calendar conflicts could not be checked',
-            detail: getErrorMessage(error, 'Reconnect Google Calendar to check for conflicts.') }] }
+        const result = conflicts.read(schedule, candidates!)
+        if (!result.calendar_conflict_count) return document
+        return { ...document, groups: [{ id: 'conflicts', label: `Calendar conflicts (${result.calendar_conflict_count})` }],
+          rows: result.calendar_conflicts.map(conflict => ({
+            id: conflict.session_id, group: 'conflicts',
+            label: `${conflict.booking_count} ${conflict.booking_count === 1 ? 'booking' : 'bookings'} overlap your busy time`,
+            summary: `${formatTimestamp(conflict.starts_at, 'en', timezone, { dateStyle: 'medium', timeStyle: 'short' })} – ${formatTimestamp(conflict.ends_at, 'en', timezone, { timeStyle: 'short' })}`,
+            icon: 'i-lucide-calendar-x', symbol: 'calendar.badge.exclamationmark',
+          })),
         }
       },
     }

@@ -92,6 +92,13 @@
       "when": 1796529746290,
       "tag": "0012_premium_vampiro",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "6",
+      "when": 1796654073591,
+      "tag": "0013_living_power_man",
+      "breakpoints": true
     }
   ]
 }

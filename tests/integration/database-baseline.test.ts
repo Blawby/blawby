@@ -46,7 +46,7 @@ test('snapshot payload preserves destination auth for refreshes and carries sour
   const insertAccount = source.prepare(`INSERT INTO account (${accountColumns.join(', ')}) VALUES (${accountColumns.map(() => '?').join(', ')})`)
   for (const row of sourceAccounts) insertAccount.run(...accountColumns.map(name => row[name as keyof typeof row]))
   source.prepare("INSERT INTO member (id, organizationId, userId, role) VALUES ('member', 'org', 'source-user', 'owner')").run()
-  source.prepare("INSERT INTO member_scheduling (member_id, organization_id, calendar_account_id, calendar_ids_json, updated_at, updated_by) VALUES ('member', 'org', ?, '[\"selected-calendar\"]', '2026-12-01T00:00:00.000Z', 'source-user')").run(sourceAccounts[0]!.id)
+  source.prepare("INSERT INTO member_busy_calendars (member_id, organization_id, calendar_id, account_id) VALUES ('member', 'org', 'selected-calendar', ?)").run(sourceAccounts[0]!.id)
   try {
     for (const preserveDestinationAuth of [true, false]) {
       const destination = new Database(':memory:')
@@ -88,8 +88,8 @@ test('snapshot payload preserves destination auth for refreshes and carries sour
         })
         assert.deepEqual(destination.prepare('SELECT * FROM account ORDER BY id').all(), expectedAccounts,
           'the whole destination bundle, including NULLs, survives only the exact four-field identity; all other fields copy from source')
-        assert.deepEqual(destination.prepare('SELECT calendar_account_id, calendar_ids_json FROM member_scheduling').all(), [{
-          calendar_account_id: sourceAccounts[0]!.id, calendar_ids_json: '["selected-calendar"]',
+        assert.deepEqual(destination.prepare('SELECT account_id, calendar_id FROM member_busy_calendars').all(), [{
+          account_id: sourceAccounts[0]!.id, calendar_id: 'selected-calendar',
         }])
         assert.deepEqual(destination.prepare("SELECT name FROM sqlite_schema WHERE name = '__transfer_payload_text'").all(), [], 'the import removes its text helper')
         assert.equal(destination.prepare("SELECT name FROM organization WHERE id = 'org'").get().name, 'Refreshed content')

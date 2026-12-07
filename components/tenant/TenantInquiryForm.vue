@@ -50,6 +50,7 @@
     </label>
     <p v-if="fieldErrors.consent" class="-mt-3 text-xs text-red-500" role="alert">{{ fieldErrors.consent }}</p>
 
+    <TermsNotice />
     <TenantButton as="button" type="submit" :loading="submitting" :disabled="submitting || disabled" class="w-full">{{ submitting ? t('forms.sending') : submitLabel || t('forms.send') }}</TenantButton>
     <p v-if="booking" class="text-center text-sm text-muted">
       {{ t('forms.book_instead') }}

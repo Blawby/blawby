@@ -366,7 +366,15 @@ export default definePlugin((nitroApp) => {
       ...await socialPostEntries(db, organizationId),
     )
 
+    const localeSet = new Set(publishedLocales.map(candidate => candidate.locale))
+    const visibleEntries = entries.filter((entry) => {
+      const normalized = entry.loc === '/' ? '/' : entry.loc.replace(/\/$/, '')
+      const firstSegment = normalized.split('/')[1] ?? ''
+      const route = localeSet.has(firstSegment) ? normalized.slice(firstSegment.length + 1) || '/' : normalized
+      return !(route in SECTION_PATHS) || sections.site[SECTION_PATHS[route]!]
+    })
+
     ctx.urls.length = 0
-    addUniqueEntries(ctx.urls, entries)
+    addUniqueEntries(ctx.urls, visibleEntries)
   })
 })

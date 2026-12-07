@@ -111,8 +111,9 @@ useSocialMetadata(() => ({
   ],
 }))
 
-useSchemaOrg([
-  computed(() => ({
+useSchemaOrg(computed(() => {
+  if (!supportsReviewSnippetParent(organization.vertical)) return []
+  return [{
     '@type': getBusinessSchemaTypes(organization.vertical),
     name: organizationName,
     ...(googleReviewSummary.value ? {
@@ -129,6 +130,6 @@ useSchemaOrg([
       reviewBody: r.content ?? '',
       reviewRating: { '@type': 'Rating', ratingValue: r.rating, bestRating: 5 }
     }))
-  }))
-])
+  }]
+}))
 </script>

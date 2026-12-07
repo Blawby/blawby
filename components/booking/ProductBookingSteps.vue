@@ -59,6 +59,7 @@
             :default-country="defaultPhoneCountry"
             :phone-required="phoneRequired"
             :loading="submitting"
+            :show-terms="!timedQuote?.payment_required"
             :submit-text="timedQuote?.payment_required ? t('payment.continue_to_pay') : submitText"
             @submit="submitBooking"
           />

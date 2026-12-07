@@ -30,7 +30,7 @@
       <AuthAppleButton :label="$t('cms.sign_up_with_apple')" :loading="loading" @activate="signInWithApple(postLoginUrl)" />
       <USeparator :label="$t('cms.or_use_email')" />
       <AuthEmailSignUpForm :callback-url="verificationCallback" :initial-email="queryEmail" @success="emailSignupComplete" />
-      <AuthTermsNotice />
+      <TermsNotice scope="platform" />
     </div>
     <p class="mt-6 text-center text-sm text-muted"><i18n-t keypath="cms.already_have_an_account_content_1" scope="global"><template #content_1><NuxtLink :to="loginUrl" class="font-semibold text-primary">{{ $t('cms.sign_in') }}</NuxtLink></template></i18n-t></p>
     </div>

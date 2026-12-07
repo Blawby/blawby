@@ -15,7 +15,7 @@ import { PRODUCT_LIMITS } from '~/shared/product-limits'
 import { formAnswersFingerprint, formAnswerSnapshotsSchema, formQuestionsRevision, parseStoredFormQuestions, type FormAnswerSnapshot, type FormQuestion } from '~/shared/form-questions'
 import { validateFormAnswers } from '~/server/domain/form-questions'
 import { MAX_STAY_NIGHTS, NIGHT_PRICE_CHANGE_PERCENT, STAY_CALENDAR_DAYS, stayPricingDiscount, STAY_GAP_NIGHTS, stayPushedCalendarRules, stayListingRules, changeNightPrice, parseStayCalendarRules, resolveStayNightPolicy, type StayCalendarRules, STAY_CHANNELS, STAY_CHANNEL_LABELS, isChannelManagedStay, STAY_PAYMENT_METHODS, stayGuestFirstName, type StayChannel, type StayPaymentMethod } from '~/shared/bookings'
-import { d1JsonStringSet, execute, executeBatch, queryAll, queryFirst, withCte, type BatchQuery, type DbClient } from '~/server/db'
+import { d1JsonStringSet, execute, executeBatch, MERGED_SET, mergeStatements, queryAll, queryFirst, withCte, type BatchQuery, type DbClient } from '~/server/db'
 import { agreementQueries, bookingAgreementFromRows } from '~/server/domain/agreements'
 import { assignedOperationsRoles, roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
 import { assertResponsibleMember, assertRoleAllows, BATCH_VIEWER, bookingOperationsScope, membershipByIdQuery, roleAllows, withViewer, type MemberAccessPrincipal } from '~/server/utils/member-access'
@@ -1528,7 +1528,7 @@ export function stayCalendarHomeIds(input: { productId: string | null; productId
   const { productId, productIds, locationId } = input
   const products = productIds ? { sql: 'c.product_id IN (SELECT value FROM json_each(?))', params: [d1JsonStringSet(productIds)] }
     : productId ? { sql: 'c.product_id = ?', params: [productId] } : { sql: 'p.active = 1', params: [] }
-  return { query: `SELECT c.product_id FROM product_stay_configs c JOIN products p ON p.organization_id = c.organization_id AND p.id = c.product_id
+  return { query: `SELECT c.product_id AS id FROM product_stay_configs c JOIN products p ON p.organization_id = c.organization_id AND p.id = c.product_id
     WHERE c.organization_id = ${BATCH_VIEWER.organization} AND ${products.sql}
     AND (${BATCH_VIEWER.organizationWide} = 1 OR ${stayHomeMemberScope('c', BATCH_VIEWER.member, BATCH_VIEWER.role!)})
     ${locationId ? 'AND c.location_id = ?' : ''}`, params: [...products.params, ...(locationId ? [locationId] : [])] }
@@ -1540,8 +1540,10 @@ export function prepareStayCalendar(
 ) {
   const organization: BatchQuery = { query: BATCH_VIEWER.organization, params: [] }
   const homes = stayCalendarHomeIds(input)
-  const bookings = bookedRecordsInRange(BATCH_VIEWER, { ...input, includeAssignedStays: true, includeCalendarGrants: true, includePayments: true, calendarHomes: { ...homes, includeTimed: input.includeTimed } })
-  const nightQueries = homeNightsQueries(organization, homes, input.from, input.to, true)
+  // Every part reads the homes the viewer may see; that set is selected once (mergeStatements) rather than planned again in each part.
+  const shown: BatchQuery = { query: `SELECT id AS product_id FROM ${MERGED_SET}`, params: [] }
+  const bookings = bookedRecordsInRange(BATCH_VIEWER, { ...input, includeAssignedStays: true, includeCalendarGrants: true, includePayments: true, calendarHomes: { ...shown, includeTimed: input.includeTimed } })
+  const nightQueries = homeNightsQueries(organization, shown, input.from, input.to, true)
   // The grid needs one photo per home. Resolve the cover, or the first active
   // gallery photo, through the placement index before loading the media asset.
   const firstInSlot = (slot: 'image' | 'gallery') => `(SELECT p.id FROM media_placements p
@@ -1549,15 +1551,17 @@ export function prepareStayCalendar(
     WHERE p.owner_type = 'product' AND p.owner_id = home.product_id AND p.organization_id = ${organization.query}
       AND p.slot = '${slot}' AND p.status = 'active' ORDER BY p.sort_order LIMIT 1)`
   const photoOwners = input.coverPhotoOnly
-    ? { placementIds: `SELECT COALESCE(${firstInSlot('image')}, ${firstInSlot('gallery')}) FROM (${homes.query}) home`, params: homes.params }
-    : { sql: homes.query, params: homes.params }
+    ? { placementIds: `SELECT COALESCE(${firstInSlot('image')}, ${firstInSlot('gallery')}) FROM (${shown.query}) home`, params: [] }
+    : { sql: shown.query, params: [] }
   const homeQueries = [
-    ...stayHomeQueries(organization, homes, { sql: '1', params: [] }, 'calendar'),
+    ...stayHomeQueries(organization, shown, { sql: '1', params: [] }, 'calendar'),
     mediaPlacementsQuery({ organizationId: { sql: organization.query }, ownerType: 'product', owners: photoOwners }),
   ]
+  const merged = mergeStatements(homes, [bookings, ...nightQueries, ...homeQueries])
   return {
-    homes, queries: [bookings, ...nightQueries, ...homeQueries],
-    read([bookingRows, ...rows]: D1Result[], manage: boolean, window: { from: string; to: string } = input) {
+    homes, queries: [merged.query],
+    read([mergedRow]: D1Result[], manage: boolean, window: { from: string; to: string } = input) {
+      const [bookingRows, ...rows] = merged.read(mergedRow!)
       const records = bookingRows!.results as BookedRecordInRange[]
       const listed = homesWithPhotosFrom(rows.slice(nightQueries.length), (home, row) => ({ ...home, can_edit_nights: manage || Number(row.can_edit_nights) === 1 }))
       const nights = homeNightsFrom(listed, rows.slice(0, nightQueries.length), window.from, window.to) as StayNight[][]

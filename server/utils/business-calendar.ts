@@ -18,7 +18,7 @@ import { addLocalDays, formatCalendarDate, formatTimestamp, isValidCalendarDate,
 import { getVerticalCopy } from '~/utils/vertical-copy'
 import { resolveBookingPresentation } from '~/utils/booking-presentation'
 import { AGENDA_KINDS, agendaStaff, prepareAgenda, type AgendaItem } from './dashboard-agenda'
-import { prepareDashboardBookingSearch, readCalendarPlacePresence } from './dashboard-bookings'
+import { prepareCalendarPlacePresence, prepareDashboardBookingSearch } from './dashboard-bookings'
 import { readDashboardCalendarSettings } from './dashboard-calendar-settings'
 import { readDashboardMemberResources } from './dashboard-context'
 import { localizedCalendarPresentation, prepareCalendarCapabilities } from './dashboard-context-service'
@@ -141,7 +141,12 @@ export function prepareBusinessCalendar(event: H3Event, path: unknown, requested
   // The homes grid searches bookings from its own document; the calendar's copy would draw a second, hidden set of results.
   const search = !params.product_id && requestedView !== 'availability' && requestedView !== 'homes' && params.q ? prepareDashboardBookingSearch({ q: params.q, offset: params.offset }) : null
   const people = !params.product_id && !day && requestedView === 'list' ? prepareMemberSchedulingList(organizationScope, member) : null
-  const statements: BatchQuery[] = [
+  // Whether the page draws the homes grid is known once the batch has read the capabilities and the offering, so the grid's scope and
+  // first window ride in the same batch whenever the page may draw it.
+  const homes = params.product_id || !day && (requestedView === undefined || requestedView === 'homes') ? prepareCalendarPlacePresence(event, {
+    org: slug, product_id: params.product_id, from: params.from ?? params.date, location_id: params.location_id,
+  }, slug) : null
+  const page: BatchQuery[] = [
     calendar.query,
     { query: `SELECT l.id, l.title, l.status, l.updated_at, l.opening_hours, l.special_hours, ${locationAccessSql(member, 'l')} AS can_edit_hours
       FROM business_locations l WHERE l.organization_id = ${member.organization} AND ${calendarLocationAccessSql('l', member.user)}
@@ -149,13 +154,16 @@ export function prepareBusinessCalendar(event: H3Event, path: unknown, requested
     ...(params.product_id ? [productScope(params.product_id), ...productPlacement(params.product_id)] : []),
     ...(agenda?.queries ?? []), ...(people?.queries ?? []), ...(search ? [search.query] : []), ...(operations?.queries ?? []),
   ]
-  return { slug, day, params, requestedView, kinds, locale, text, now, agenda, calendar, operations, search, people, statements }
+  return { slug, day, params, requestedView, kinds, locale, text, now, agenda, calendar, operations, search, people, homes, pages: page.length,
+    // The grid's last statement is the calendar's capabilities, which the page reads first; the batch reads them once.
+    statements: [...page, ...(homes?.statements.slice(0, -1) ?? [])] }
 }
 
 export async function readBusinessCalendar(event: H3Event, path: unknown, requestedOrg?: unknown): Promise<CatalogScreenDocument> {
-  const { slug, day, params, requestedView, kinds, locale, text, now, agenda, calendar, operations, search, people, statements } = prepareBusinessCalendar(event, path, requestedOrg)
+  const { slug, day, params, requestedView, kinds, locale, text, now, agenda, calendar, operations, search, people, homes, pages, statements } = prepareBusinessCalendar(event, path, requestedOrg)
   const source = await readDashboardMemberResources(event, { slug }, statements)
-  const { rows, env, organization } = source
+  const { env, organization } = source
+  const rows = source.rows.slice(0, pages)
   if (!isValidTimezone(organization.timezone)) throw new HTTPError({ statusCode: 409, message: 'The workspace calendar requires a valid timezone' })
   const principal = memberAccessPrincipal(organization, { env, event })
   const capabilities = calendar.read(rows[0]!)
@@ -223,7 +231,8 @@ export async function readBusinessCalendar(event: H3Event, path: unknown, reques
   }
   const homesScope = product?.kind === 'stay' || !day && view === 'homes' ? bookingOperation('homes') : undefined
   // The grid's scope and first dates are part of this document, so the calendar is drawn from the one read.
-  const read = homesScope ? await readCalendarPlacePresence(event, Object.fromEntries(new URL(homesScope, 'https://blawby.invalid').searchParams), slug) : undefined
+  if (homesScope && !homes) throw new Error('The homes grid was drawn without its scope in the calendar batch')
+  const read = homesScope ? await homes!.read({ ...source, rows: [...source.rows.slice(pages), rows[0]!] }) : undefined
   const scope = read?.all_homes === undefined ? undefined : read
   const operation: BusinessCalendarScreen['operation'] = product?.kind === 'stay' || !day && (view === 'homes' || view === 'places')
     ? { kind: 'inventory', mode: view === 'places' ? 'places' : 'homes', endpoint: bookingOperation(view === 'places' ? 'places' : 'homes'),

@@ -1640,9 +1640,7 @@
   "cms.instagram": "Instagram",
   "cms.install": "インストール",
   "cms.install_blawby_app": "Blawbyアプリをインストール",
-  "cms.instruction": "案内",
   "cms.instructions": "手順",
-  "cms.instructions_238fa2": "案内",
   "cms.instructions_could_not_be_loaded": "案内を読み込めませんでした",
   "cms.intake_questions": "受付時の質問",
   "cms.internal_name": "内部用の名前",
@@ -6129,5 +6127,7 @@
   "cms.the_home_s_cleaners_and_who_gets_each_clean": "この物件の清掃担当者と、各清掃の担当",
   "cms.messages_every_guest_gets_on_their_own_such_as_check_in_details": "チェックイン情報など、すべてのゲストに自動で届くメッセージ",
   "cms.created": "作成日",
-  "cms.added": "追加日"
+  "cms.added": "追加日",
+  "cms.one_guest_maximum": "最大1名",
+  "cms.value_1_guests_maximum": "最大{value_1}名"
 }

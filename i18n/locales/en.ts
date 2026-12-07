@@ -5409,8 +5409,6 @@ export default {
     "none_set": "None set",
     "profile_not_published": " · Profile not published",
     "not_in_a_collection_9e240f": "Not in a collection",
-    "instruction": "instruction",
-    "instructions_238fa2": "instructions",
     "no_photos_yet": "No photos yet",
     "nothing_written_yet": "Nothing written yet",
     "choose_property_type": "Choose property type",
@@ -6253,7 +6251,9 @@ export default {
     "the_home_s_cleaners_and_who_gets_each_clean": "The home's cleaners, and who gets each clean",
     "messages_every_guest_gets_on_their_own_such_as_check_in_details": "Messages every guest gets on their own, such as check-in details",
     "created": "Created",
-    "added": "Added"
+    "added": "Added",
+    "one_guest_maximum": "1 guest maximum",
+    "value_1_guests_maximum": "{value_1} guests maximum"
   },
   "cms_semantics": {
     "open_page": "Open",

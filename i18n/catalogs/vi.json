@@ -1640,9 +1640,7 @@
   "cms.instagram": "Instagram",
   "cms.install": "Cài đặt",
   "cms.install_blawby_app": "Cài ứng dụng Blawby",
-  "cms.instruction": "hướng dẫn",
   "cms.instructions": "Hướng dẫn",
-  "cms.instructions_238fa2": "hướng dẫn",
   "cms.instructions_could_not_be_loaded": "Không thể tải hướng dẫn",
   "cms.intake_questions": "Câu hỏi tiếp nhận",
   "cms.internal_name": "Tên nội bộ",
@@ -6129,5 +6127,7 @@
   "cms.the_home_s_cleaners_and_who_gets_each_clean": "Người dọn dẹp của chỗ ở và ai nhận từng lần dọn",
   "cms.messages_every_guest_gets_on_their_own_such_as_check_in_details": "Tin nhắn mọi khách tự động nhận được, chẳng hạn thông tin nhận phòng",
   "cms.created": "Ngày tạo",
-  "cms.added": "Ngày thêm"
+  "cms.added": "Ngày thêm",
+  "cms.one_guest_maximum": "Tối đa 1 khách",
+  "cms.value_1_guests_maximum": "Tối đa {value_1} khách"
 }

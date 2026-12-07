@@ -1600,9 +1600,7 @@
   "cms.instagram": "Instagram",
   "cms.install": "설치",
   "cms.install_blawby_app": "Blawby 앱 설치",
-  "cms.instruction": "안내",
   "cms.instructions": "안내",
-  "cms.instructions_238fa2": "안내",
   "cms.instructions_could_not_be_loaded": "안내를 불러오지 못했습니다",
   "cms.intake_questions": "접수 질문",
   "cms.internal_name": "내부 이름",
@@ -6107,5 +6105,7 @@
   "cms.the_home_s_cleaners_and_who_gets_each_clean": "숙소의 청소 담당자와 각 청소를 맡을 사람",
   "cms.messages_every_guest_gets_on_their_own_such_as_check_in_details": "체크인 안내처럼 모든 게스트가 자동으로 받는 메시지",
   "cms.created": "생성일",
-  "cms.added": "추가일"
+  "cms.added": "추가일",
+  "cms.one_guest_maximum": "최대 게스트 1명",
+  "cms.value_1_guests_maximum": "최대 게스트 {value_1}명"
 }

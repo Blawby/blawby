@@ -1600,9 +1600,7 @@
   "cms.instagram": "Instagram",
   "cms.install": "安装",
   "cms.install_blawby_app": "安装 Blawby 应用",
-  "cms.instruction": "条说明",
   "cms.instructions": "说明",
-  "cms.instructions_238fa2": "条说明",
   "cms.instructions_could_not_be_loaded": "无法加载说明",
   "cms.intake_questions": "信息收集问题",
   "cms.internal_name": "内部名称",
@@ -6107,5 +6105,7 @@
   "cms.the_home_s_cleaners_and_who_gets_each_clean": "房源的清洁人员，以及每次清洁由谁负责",
   "cms.messages_every_guest_gets_on_their_own_such_as_check_in_details": "每位房客都会自动收到的消息，例如入住信息",
   "cms.created": "创建时间",
-  "cms.added": "添加时间"
+  "cms.added": "添加时间",
+  "cms.one_guest_maximum": "最多 1 位房客",
+  "cms.value_1_guests_maximum": "最多 {value_1} 位房客"
 }

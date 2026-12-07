@@ -1600,9 +1600,7 @@
   "cms.instagram": "Instagram",
   "cms.install": "Installieren",
   "cms.install_blawby_app": "Blawby-App installieren",
-  "cms.instruction": "Anweisung",
   "cms.instructions": "Anweisungen",
-  "cms.instructions_238fa2": "Anweisungen",
   "cms.instructions_could_not_be_loaded": "Anweisungen konnten nicht geladen werden",
   "cms.intake_questions": "Fragen zur Anfrage",
   "cms.internal_name": "Interner Name",
@@ -6107,5 +6105,7 @@
   "cms.the_home_s_cleaners_and_who_gets_each_clean": "Die Reinigungskräfte der Unterkunft und wer welche Reinigung übernimmt",
   "cms.messages_every_guest_gets_on_their_own_such_as_check_in_details": "Nachrichten, die jeder Gast automatisch erhält, z. B. Check-in-Details",
   "cms.created": "Erstellt",
-  "cms.added": "Hinzugefügt"
+  "cms.added": "Hinzugefügt",
+  "cms.one_guest_maximum": "Maximal 1 Gast",
+  "cms.value_1_guests_maximum": "Maximal {value_1} Gäste"
 }

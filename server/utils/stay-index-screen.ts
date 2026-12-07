@@ -6,7 +6,7 @@ import { applicationLocale } from '~/server/utils/localization'
 import { prepareStayHomeDocument, stayAccessFor } from '~/server/domain/stays'
 import { PRICING_NOTE_HANDLE, type ProductDetailKey, productDetailFields, isStayFocusedDetail, stayHouseRuleLines } from '~/shared/product-details'
 import { stayAlarmLines, staySafetyLines } from '~/shared/stay-safety'
-import { stayAmenities, stayCancellationPolicies, stayCheckInMethods, stayListingTypes, stayPropertyTypeGroups, stayPropertyTypes } from '~/shared/stay-listing'
+import { stayAmenities, stayCancellationPolicies, stayCheckInMethods, stayCheckoutTasks, stayListingTypes, stayPropertyTypeGroups, stayPropertyTypes } from '~/shared/stay-listing'
 import { stayHomeAccessibilityDefinitions } from '~/shared/stay-accessibility'
 import { stayArrivalSummary } from '~/shared/stay-arrival'
 import { automaticMessagesLink } from '~/shared/inbox-screen'
@@ -45,6 +45,9 @@ export async function readStayIndexScreen(event: H3Event, slug: string, productI
   const filters = [{ value: 'space', label: t('your_space'), to: base, document: { kind: 'catalog_screen' as const, endpoint: catalogProductDocument(organization.id, productId, null).endpoint } },
     { value: 'arrival', label: t('arrival_guide'), to: `${base}?guide=arrival`, document: { kind: 'catalog_screen' as const, endpoint: `${catalogProductDocument(organization.id, productId, null).endpoint}&guide=arrival` } }]
   const houseRules = stayHouseRuleLines(product.details, value => formatTime(value, locale), locale)
+  const arrivalSummary = stayArrivalSummary(stay, value => formatTime(value, locale), { check_in: t('check_in'), checkout: t('checkout'), not_set: t('not_set') })
+  // House rules lead with the times and the guest limit, as the guest reads them.
+  const houseRuleSummary = [arrivalSummary, stay.max_guests === 1 ? t('one_guest_maximum') : t('value_1_guests_maximum', { value_1: stay.max_guests }), ...houseRules].join('\n')
   const preview: CatalogRow | undefined = preview_url ? { id: 'view', label: t('view'), icon: 'i-lucide-eye', to: `${base}?editMode=preview&previewViewport=desktop` } : undefined
   const frame = { title: t('listing_editor'), presentation: dashboardPresentation, fields: [], row_style: 'cards' as const, image_size: 56, filters, active_filter: arrival ? 'arrival' : 'space', preview: catalogPreview(locale, t('listing_preview'), preview_url ?? null, canPreview), ...(preview && !arrival ? { primary_action: preview } : {}) }
 
@@ -58,16 +61,16 @@ export async function readStayIndexScreen(event: H3Event, slug: string, productI
     const home = plan.read(rows)
     const add = t('add_details')
     const items = [
-      row('arrival-time', t('check_in_checkout'), stayArrivalSummary(stay, value => formatTime(value, locale), { check_in: t('check_in'), checkout: t('checkout'), not_set: t('not_set') })),
+      row('arrival-time', t('check_in_checkout'), arrivalSummary),
       row('directions', t('directions'), home.directions || add, { placeholder: !home.directions }),
       row('check-in-method', t('check_in_method'), home.check_in_method ? stayCheckInMethods(locale)[home.check_in_method].label : add, { placeholder: !home.check_in_method }),
       row('wifi', t('wifi_details'), home.wifi_network || add, { placeholder: !home.wifi_network }),
       row('house-manual', t('house_manual'), home.house_manual || add, { placeholder: !home.house_manual }),
-      row('house-rules', t('house_rules'), houseRules.join('\n') || add, { placeholder: !houseRules.length }),
-      row('checkout-instructions', t('checkout_instructions'), home.checkout_instructions.length ? count(home.checkout_instructions.length, t('instruction'), t('instructions_238fa2')) : add, { placeholder: !home.checkout_instructions.length }),
-      row('turnover-checklist', t('turnover_checklist'), home.turnover_checklist_items ? count(home.turnover_checklist_items, t('item_4a33ea'), t('items_5f3c4f')) : add, { placeholder: !home.turnover_checklist_items }),
+      row('house-rules', t('house_rules'), houseRuleSummary),
+      row('checkout-instructions', t('checkout_instructions'), home.checkout_instructions.map(entry => stayCheckoutTasks(locale)[entry.task].label).join('\n') || add, { placeholder: !home.checkout_instructions.length }),
       // Who cleans the home is its team's cleaning order, kept by the people who manage it.
       ...manages ? [{ id: 'cleaning', label: t('who_cleans'), summary: t('the_home_s_cleaners_and_who_gets_each_clean'), to: `${base}/team/cleaning`, document: listing('team/cleaning') }] : [],
+      row('turnover-checklist', t('turnover_checklist'), home.turnover_checklist_items ? count(home.turnover_checklist_items, t('item_4a33ea'), t('items_5f3c4f')) : add, { placeholder: !home.turnover_checklist_items }),
       { id: 'automatic-messages', label: t('automatic_messages'), summary: t('messages_every_guest_gets_on_their_own_such_as_check_in_details'), icon: 'i-lucide-message-square-text', ...automaticMessagesLink(slug, productId) },
     ]
     return { ...frame, rows: items, auto_open: firstLeaf(items) }
@@ -114,7 +117,7 @@ export async function readStayIndexScreen(event: H3Event, slug: string, productI
     row('availability', t('availability'), t('value_1_value_2_minimum', { value_1: stay.min_nights, value_2: stay.min_nights === 1 ? t('night') : t('nights') })),
     row('guests', t('number_of_guests'), `${stay.max_guests} ${stay.max_guests === 1 ? t('guest_84983c') : t('guests_21d1f8')}`),
     row('security-deposit', t('security_deposit'), stay.deposit_minor === null ? platformText(locale, 'cms_semantics.no_deposit') : `${minorAmountToMajor(stay.deposit_minor, currency)} ${currency}`, { placeholder: stay.deposit_minor === null }),
-    row('house-rules', t('house_rules'), houseRules.join('\n') || t('add_details'), { placeholder: !houseRules.length }),
+    row('house-rules', t('house_rules'), houseRuleSummary),
     row('guest-safety', t('guest_safety'), safety.join('\n') || t('add_details'), { placeholder: !safety.length }),
     row('location', t('location'), place ? formatPostalAddress(place.address) || t('add_address') : t('the_listing_s_saved_location_could_not_be_found'), { placeholder: !place?.address }),
     { ...row('team', t('looked_after_by'), stay.assigned_member_id ? assigned_member_name ?? t('assigned_member_not_found_in_this_business') : t('unassigned')) },

@@ -1640,9 +1640,7 @@
   "cms.instagram": "Instagram",
   "cms.install": "ติดตั้ง",
   "cms.install_blawby_app": "ติดตั้งแอป Blawby",
-  "cms.instruction": "คำแนะนำ",
   "cms.instructions": "คำแนะนำ",
-  "cms.instructions_238fa2": "คำแนะนำ",
   "cms.instructions_could_not_be_loaded": "ไม่สามารถโหลดคำแนะนำได้",
   "cms.intake_questions": "คำถามรับข้อมูลเบื้องต้น",
   "cms.internal_name": "ชื่อที่ใช้ภายใน",
@@ -6129,5 +6127,7 @@
   "cms.the_home_s_cleaners_and_who_gets_each_clean": "ผู้ทำความสะอาดของที่พัก และผู้รับงานทำความสะอาดแต่ละครั้ง",
   "cms.messages_every_guest_gets_on_their_own_such_as_check_in_details": "ข้อความที่ผู้เข้าพักทุกคนได้รับโดยอัตโนมัติ เช่น รายละเอียดการเช็กอิน",
   "cms.created": "สร้างเมื่อ",
-  "cms.added": "เพิ่มเมื่อ"
+  "cms.added": "เพิ่มเมื่อ",
+  "cms.one_guest_maximum": "ผู้เข้าพักสูงสุด 1 คน",
+  "cms.value_1_guests_maximum": "ผู้เข้าพักสูงสุด {value_1} คน"
 }

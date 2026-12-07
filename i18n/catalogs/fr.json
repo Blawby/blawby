@@ -1600,9 +1600,7 @@
   "cms.instagram": "Instagram",
   "cms.install": "Installer",
   "cms.install_blawby_app": "Installer l’application Blawby",
-  "cms.instruction": "instruction",
   "cms.instructions": "Instructions",
-  "cms.instructions_238fa2": "instructions",
   "cms.instructions_could_not_be_loaded": "Impossible de charger les instructions",
   "cms.intake_questions": "Questions de prise en charge",
   "cms.internal_name": "Nom interne",
@@ -6107,5 +6105,7 @@
   "cms.the_home_s_cleaners_and_who_gets_each_clean": "Les agents de ménage du logement et qui se charge de chaque ménage",
   "cms.messages_every_guest_gets_on_their_own_such_as_check_in_details": "Messages que chaque voyageur reçoit automatiquement, comme les informations d'arrivée",
   "cms.created": "Créé",
-  "cms.added": "Ajoutée"
+  "cms.added": "Ajoutée",
+  "cms.one_guest_maximum": "1 voyageur maximum",
+  "cms.value_1_guests_maximum": "{value_1} voyageurs maximum"
 }

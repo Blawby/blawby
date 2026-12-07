@@ -1,6 +1,7 @@
 import type { FetchOptions } from 'ofetch'
 import type { MaybeRefOrGetter } from 'vue'
 import { $fetch } from 'ofetch'
+import { dashboardOrganizationSlug } from '~/utils/dashboard-path'
 
 type DashboardFetchOptions<T> = Omit<FetchOptions<'json'>, 'method'> & {
   method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
@@ -17,18 +18,6 @@ export interface DashboardRequestScope {
 }
 
 const dashboardInFlightReads = new Map<string, Promise<unknown>>()
-
-/** During SSR, the dashboard page's own document answers the reads it names (server/middleware/dashboard-document-provider.ts). */
-function readDashboardDocument<T>(orgSlug: string, request: string, options: DashboardFetchOptions<T>): Promise<T> | undefined {
-  const provider = useRequestEvent()?.context.dashboardDocumentProvider as {
-    read: (orgSlug: string, resource: string, query: Record<string, unknown>, request: { method?: string; body?: unknown }) => Promise<unknown> | undefined
-  } | undefined
-  const read = provider?.read(orgSlug, request, (options.query as Record<string, unknown> | undefined) ?? {}, { method: options.method, body: options.body })
-  return read?.then((value) => {
-    if (!options.validate(value)) throw createError({ statusCode: 502, statusMessage: 'Invalid dashboard document resource' })
-    return value
-  })
-}
 
 const stableValue = (value: unknown): string => {
   if (value === undefined) return ''
@@ -98,10 +87,6 @@ export async function dashboardFetch<T>(
   if (!scope.orgSlug) {
     throw createError({ statusCode: 400, statusMessage: 'Dashboard organization scope is required' })
   }
-  if (import.meta.server) {
-    const document = readDashboardDocument(scope.orgSlug, request, options)
-    if (document) return await document
-  }
   // `request` is always a relative path. `ofetch` is imported directly here
   // (not Nuxt's magic `$fetch`), so it has no implicit notion of the current
   // origin. That's harmless in a real browser (relative fetches resolve
@@ -127,10 +112,8 @@ export async function dashboardFetch<T>(
 
 export function useDashboardRouteScope(route: MaybeRefOrGetter<ReturnType<typeof useRoute>> = useRoute()) {
   return computed<DashboardRequestScope | null>(() => {
-    const params = toValue(route).params
-    const orgSlug = typeof params.org_slug === 'string' ? params.org_slug : null
-    if (!orgSlug) return null
-    return { orgSlug }
+    const orgSlug = dashboardOrganizationSlug(toValue(route).path)
+    return orgSlug ? { orgSlug } : null
   })
 }
 
@@ -156,11 +139,6 @@ export async function applicationFetch<T>(
       if (!options.validate(value)) throw createError({ statusCode: 502, statusMessage: 'Invalid account screen document' })
       return value
     }
-  }
-  const orgSlug = import.meta.server ? useRoute().params.org_slug : undefined
-  if (typeof orgSlug === 'string') {
-    const document = readDashboardDocument(orgSlug, request, options)
-    if (document) return await document
   }
   // See the comment in dashboardFetch above: a bare relative path is only
   // resolvable during SSR when we give ofetch an explicit baseURL.

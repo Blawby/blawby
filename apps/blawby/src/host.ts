@@ -140,6 +140,11 @@ export function createHost(context: { org: string | null; path: string; query: R
   return {
     apiBaseUrl,
     request: api,
+    // Expo Router pops to `to` when the reader came from it and puts it in this screen's place otherwise.
+    async dismiss(to) {
+      if (!to.startsWith('/dashboard/')) throw new Error('Invalid dashboard destination')
+      router.dismissTo(to as Href)
+    },
     async openRoute(action) {
       if (action.presentation === 'external') {
         const url = new URL(action.to, apiBaseUrl)
@@ -239,6 +244,10 @@ export function createHost(context: { org: string | null; path: string; query: R
           throw new Error(active.error?.message ?? 'This person cannot open that organization.')
         }
         router.replace(`/dashboard/${encodeURIComponent(active.data.slug)}` as Href)
+      },
+      stopImpersonating: async () => {
+        await authClient.admin.stopImpersonating({}, { throw: true })
+        router.replace('/')
       },
       reauthenticate: async () => { await authClient.signOut(undefined, { throw: true }) },
       authorize: async (url, redirect) => {

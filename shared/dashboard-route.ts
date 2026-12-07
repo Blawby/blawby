@@ -138,6 +138,15 @@ function product(context: RouteContext, slug: string, productId: string, rest: s
     return catalog(productCreateEndpoint(slug, { kind, location_id: context.query.location_id, collection_id: context.query.collection_id }), slug)
   }
   if (!rest) return catalog(catalogProductDocument(editorOrganization(organizationId), productId, context.query.location_id ?? null).endpoint + (context.query.guide === 'arrival' ? '&guide=arrival' : ''), slug)
+  // An offering's booking questions are read by the form-questions screens the website's inquiry form uses.
+  const questions = /^\/questions(?:\/([^/]+))?$/.exec(rest)
+  if (questions) {
+    const owner = { owner: 'booking', product_id: productId }
+    const leaf = questions[1] && decodeURIComponent(questions[1])
+    if (!leaf) return catalog(contentScreenEndpoint(slug, 'questions', owner), slug)
+    if (leaf === 'copy') return catalog(contentScreenEndpoint(slug, 'questions-copy', owner), slug)
+    return catalog(contentScreenEndpoint(slug, 'question', { ...owner, question_id: leaf }), slug)
+  }
   const found = match(tables.products, rest)
   if (!found) return undefined
   const screen = found.entry

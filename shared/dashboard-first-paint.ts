@@ -1,4 +1,5 @@
 import type { WorkspaceDescription } from '../utils/workspace-description'
+import type { UnreadMailboxes } from './inbox-screen'
 
 /**
  * What the server reads for a dashboard URL's first paint and sends in its HTML, so the browser draws without asking for any of it: the reader's
@@ -11,6 +12,8 @@ export interface DashboardFirstPaint {
   account: { name: string; image: string | null }
   personal_workspace: WorkspaceDescription
   documents: Record<string, unknown>
+  /** An account page's workspaces and unread mailboxes, read for `user_id`; a business's page has them in its context. */
+  account_shell?: { user_id: string; workspaces: Array<{ id: string; name: string; slug: string; image_url: string | null; workspace: WorkspaceDescription }>; unread: UnreadMailboxes }
 }
 
 /** What a dashboard page's HTML carries for the app: Nuxt state by its `useState` key, and payload data (the first paint, the business's context) by key. */

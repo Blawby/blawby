@@ -22,6 +22,11 @@ import { readThreadScreen } from '~/server/utils/thread-screen'
 import { isRecord } from '~/server/utils/type-guards'
 import { personalWorkspace } from '~/server/utils/workspace-description'
 import { dashboardOrganizationSlug } from '~/utils/dashboard-path'
+import { executeBatch } from '~/server/db'
+import { cloudflareEnv } from '~/server/utils/api-response'
+import { prepareAccountWorkspaces } from '~/server/utils/account-workspaces'
+import { withViewer } from '~/server/utils/member-access'
+import { prepareUnreadMailboxes } from '~/server/domain/guest-threads/repository'
 
 type DashboardContext = Awaited<ReturnType<typeof loadDashboardContext>>
 
@@ -96,7 +101,8 @@ export async function readDashboardAnswer(event: H3Event): Promise<DashboardAnsw
     const values = await Promise.all(fresh.map(level => timeRequestPhase(event, `paint${new URL(level.documentPath, event.url.origin).pathname.replace(/^\/api|\/(screen)$/g, '').replace(/\W+/g, '_')}`, () => readLevel(level))))
     fresh.forEach((level, at) => { if (values[at] !== undefined) documents[level.documentPath] = values[at] })
   }
-  const [session, account] = await Promise.all([readDashboardSession(event), readDashboardAccount(event), read(levels)])
+  const [session, account, , accountShell] = await Promise.all([readDashboardSession(event), readDashboardAccount(event), read(levels),
+    slug ? undefined : readDashboardSession(event).then(reader => readAccountShell(event, reader.user.id))])
   // Each screen that opens a row on arrival is followed, so the panes it opens are drawn from this read too: a record being made at every width,
   // an index's first row beside it on a desktop.
   const desktop = event.req.headers.get('sec-ch-ua-mobile') !== '?1'
@@ -114,9 +120,23 @@ export async function readDashboardAnswer(event: H3Event): Promise<DashboardAnsw
   }
   const paint: DashboardFirstPaint = {
     url, opened, session, account: { name: account.name || account.email, image: account.image }, personal_workspace: personalWorkspace(applicationLocale(event)),
-    documents,
+    documents, ...accountShell && { account_shell: accountShell },
   }
   return { paint: finalizeRequestMetrics(event, 'dashboard-first-paint', paint), context }
+}
+
+/**
+ * What an account page's shell reads beside its documents, which a business's context carries for its own pages: the reader's workspaces and
+ * which mailboxes have something unread. One batch, by the plans `/api/account/organizations` and `/api/messages?view=unread` read.
+ */
+async function readAccountShell(event: H3Event, userId: string): Promise<NonNullable<DashboardFirstPaint['account_shell']>> {
+  const workspaces = prepareAccountWorkspaces(event, userId, { activeOnly: false, actions: false })
+  const unread = prepareUnreadMailboxes()
+  const unreadQueries = unread.queries.map(query => withViewer({ query: 'SELECT (?) AS user_id', params: [userId] }, query))
+  const rows = await executeBatch(cloudflareEnv(event).DB, [...workspaces.queries, ...unreadQueries], { operation: 'Read the account shell' })
+  const { organizations } = await workspaces.read(rows.slice(0, workspaces.queries.length))
+  return { user_id: userId, workspaces: organizations.map(({ id, name, slug, image_url, workspace }) => ({ id, name, slug, image_url, workspace })),
+    unread: unread.read(rows.slice(workspaces.queries.length)) }
 }
 
 /** The row a screen opens on arrival, as the shell's panes open it. */

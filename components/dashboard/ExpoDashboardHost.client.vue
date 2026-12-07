@@ -63,9 +63,15 @@ const accountWorkspaces = useAsyncData('dashboard:account-workspaces', async (_a
   const result = await applicationFetch('/api/account/organizations', { signal, validate: isAccountWorkspaces })
   return { user_id: reader, personal_workspace: result.personal_workspace, workspaces: result.organizations.map(({ id, name, slug, image_url, workspace }) => ({ id, name, slug, image_url, workspace })) }
 }, { immediate: false, server: false })
+// An account page's HTML carries them for its first draw.
+let firstShell = props.first?.account_shell
 watch([accountScope, userId], ([account, reader]) => {
   accountWorkspaces.clear()
-  if (account && reader) void accountWorkspaces.execute()
+  if (!account || !reader) return
+  const shell = firstShell
+  firstShell = undefined
+  if (shell?.user_id === reader) accountWorkspaces.data.value = { user_id: reader, personal_workspace: props.first!.personal_workspace, workspaces: shell.workspaces }
+  else void accountWorkspaces.execute()
 }, { immediate: true })
 const accountLinks = computed(() => accountWorkspaces.data.value?.user_id === userId.value ? accountWorkspaces.data.value?.workspaces : undefined)
 const organizations = computed<readonly DashboardWorkspaceLink[]>(() => dashboard.state.value?.workspaces ?? accountLinks.value ?? [])
@@ -98,7 +104,7 @@ const realtimeSlug = computed(() => stoppingImpersonation.value ? null : dashboa
 const realtimePersonal = computed(() => !stoppingImpersonation.value && !realtimeSlug.value && /^\/dashboard\/account\/(messages|activity)(\/|$)/.test(route.path))
 const invalidations = useDashboardInvalidationConnection(realtimeSlug, realtimePersonal, userId, computed(() => session.value.isPending))
 // The conversations with something unread, on Messages. A count that could not be read is marked as such, never shown stale.
-const { unread, unavailable } = useConversationUnread(invalidations, scopeOrganization)
+const { unread, unavailable } = useConversationUnread(invalidations, scopeOrganization, props.first?.account_shell)
 const inboxBadge = useInboxUnread(dashboard.organizationId)
 const personalInboxBadge = usePersonalInboxUnread()
 // A change one screen saved is read again by every other on the page.

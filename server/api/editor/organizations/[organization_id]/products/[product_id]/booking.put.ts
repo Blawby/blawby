@@ -11,7 +11,5 @@ export default defineHandler(async (event) => {
   const body = await readStrictBody<Parameters<typeof setProductBookingConfig>[1]['patch']>(event, { duration_minutes: 'unknown', seating_interval_minutes: 'unknown', default_capacity: 'unknown', confirmation_mode: 'unknown', online_payment_required: 'unknown', held_online: 'unknown', scheduling_mode: 'unknown', assigned_member_id: 'unknown', advance_notice_minutes: 'unknown', party_size_min: 'unknown', party_size_max: 'unknown', minimum_guest_age: 'unknown', accessibility_contact_required: 'unknown', payment_basis: 'unknown', payment_min_party_size: 'unknown', deposit_minor: 'unknown', prepayment_minor: 'unknown', prepayment_basis: 'unknown', prepayment_refundable: 'unknown', questions: 'unknown', expected_questions_revision: 'unknown' })
   const { env, db, session, organization } = await requireProductAccess(event, organizationId, productId, body as Record<string, unknown>)
   await setProductBookingConfig(db, { organizationId: organization.id, productId, actorId: session.user.id, env, patch: body })
-  await purgePublicResourceCacheNow(env, organization.id)
   return jsonResponse({ success: true, product_id: productId })
 })
-import { purgePublicResourceCacheNow } from '~/server/utils/public-resource-cache'

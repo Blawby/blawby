@@ -24,7 +24,7 @@ import { readMemberPane, type MemberPane, type MemberResources } from './dashboa
 import { localizedCalendarPresentation, prepareCalendarCapabilities } from './dashboard-context-service'
 import { applicationLocale } from './localization'
 import { assignedOfferingCondition, BATCH_VIEWER, locationAccessSql, memberAccessPrincipal, roleAllows } from './member-access'
-import { listScheduleSessions, sessionBlocked } from './availability'
+import { scheduleSessions, sessionBlocked, slotCalendars, slotReadQueries } from './availability'
 import { prepareEditorCatalog } from './product-management'
 
 type View = BusinessCalendarScreen['view']
@@ -146,6 +146,13 @@ function prepareBusinessCalendar(event: H3Event, path: unknown, requestedOrg?: u
   const homes = params.product_id || !day && (requestedView === undefined || requestedView === 'homes') ? prepareCalendarPlacePresence(event, {
     org: slug, product_id: params.product_id, from: params.from ?? params.date, location_id: params.location_id,
   }, slug) : null
+  // An offering's scheduled times over every window the page may draw; a stay's calendar is its homes grid instead.
+  const slots = params.product_id ? {
+    organization: { query: member.organization, params: [] }, scope: 'editor' as const, now: now.toISOString(),
+    products: { query: `SELECT id FROM products WHERE organization_id = ${member.organization} AND id = ? AND kind <> 'stay'`, params: [params.product_id] },
+    fromInstant: addLocalDays(first, -1) + 'T00:00:00.000Z', toInstant: addLocalDays(last, 2) + 'T00:00:00.000Z',
+  } : null
+  const slotStatements = slots ? slotReadQueries(slots) : []
   const page: BatchQuery[] = [
     calendar.query,
     { query: `SELECT l.id, l.title, l.status, l.updated_at, l.opening_hours, l.special_hours, ${locationAccessSql(member, 'l')} AS can_edit_hours
@@ -154,9 +161,9 @@ function prepareBusinessCalendar(event: H3Event, path: unknown, requestedOrg?: u
     ...(params.product_id ? [productScope(params.product_id), ...productPlacement(params.product_id)] : []),
     ...(agenda?.queries ?? []), ...(people?.queries ?? []), ...(search ? [search.query] : []), ...(operations?.queries ?? []),
   ]
-  return { slug, day, params, requestedView, kinds, locale, text, now, agenda, calendar, operations, search, people, homes, pages: page.length,
+  return { slug, day, params, requestedView, kinds, locale, text, now, agenda, calendar, operations, search, people, homes, slots, pages: page.length, slotCount: slotStatements.length,
     // The grid's last statement is the calendar's capabilities, which the page reads first; the batch reads them once.
-    statements: [...page, ...(homes?.statements.slice(0, -1) ?? [])] }
+    statements: [...page, ...slotStatements, ...(homes?.statements.slice(0, -1) ?? [])] }
 }
 
 /** The calendar screen as a pane: the dashboard page's batch carries its statements. */
@@ -165,7 +172,7 @@ export function businessCalendarPane(event: H3Event, path: unknown, requestedOrg
   return { slug: prepared.slug, statements: prepared.statements, read: source => presentBusinessCalendar(event, prepared, source) }
 }
 
-async function presentBusinessCalendar(event: H3Event, { slug, day, params, requestedView, kinds, locale, text, now, agenda, calendar, operations, search, people, homes, pages }: ReturnType<typeof prepareBusinessCalendar>,
+async function presentBusinessCalendar(event: H3Event, { slug, day, params, requestedView, kinds, locale, text, now, agenda, calendar, operations, search, people, homes, slots, pages, slotCount }: ReturnType<typeof prepareBusinessCalendar>,
   source: MemberResources): Promise<CatalogScreenDocument> {
   const { env, organization } = source
   const rows = source.rows.slice(0, pages)
@@ -192,10 +199,15 @@ async function presentBusinessCalendar(event: H3Event, { slug, day, params, requ
     cursor += count
     return range
   }
+  // The times the window draws, from the slots the batch read over every window the page may draw.
+  const offeringSessions = (productId: string) => {
+    const offering = slotCalendars(slots!, source.rows.slice(pages, pages + slotCount)).get(productId)
+    if (!offering) throw new HTTPError({ statusCode: 404, statusMessage: 'This product does not take bookings' })
+    const from = addLocalDays(window.from, -1) + 'T00:00:00.000Z', to = addLocalDays(window.to, 2) + 'T00:00:00.000Z'
+    return scheduleSessions(offering, offering.places(), { now: slots!.now }).filter(session => session.starts_at >= from && session.starts_at < to)
+  }
   const payload = agenda ? await agenda.read(take(agenda.queries.length), Boolean(staff)) : null
-  const sessions = product && product.kind !== 'stay'
-    ? await listScheduleSessions(source.db, { env, organizationId: organization.id, productId: product.id,
-      fromInstant: addLocalDays(window.from, -1) + 'T00:00:00.000Z', toInstant: addLocalDays(window.to, 2) + 'T00:00:00.000Z' }) : null
+  const sessions = product && product.kind !== 'stay' ? offeringSessions(product.id) : null
   const team = people ? people.read(take(people.queries.length)).members : []
   const found = search ? search.read(rows[cursor++]!, { manage: (await stayAccessFor(principal)).manage, slug, locale }) : null
   const results = view === 'homes' ? null : found
@@ -237,7 +249,7 @@ async function presentBusinessCalendar(event: H3Event, { slug, day, params, requ
   const homesScope = product?.kind === 'stay' || !day && view === 'homes' ? bookingOperation('homes') : undefined
   // The grid's scope and first dates are part of this document, so the calendar is drawn from the one read.
   if (homesScope && !homes) throw new Error('The homes grid was drawn without its scope in the calendar batch')
-  const read = homesScope ? await homes!.read({ ...source, rows: [...source.rows.slice(pages), rows[0]!] }) : undefined
+  const read = homesScope ? await homes!.read({ ...source, rows: [...source.rows.slice(pages + slotCount), rows[0]!] }) : undefined
   const scope = read?.all_homes === undefined ? undefined : read
   const operation: BusinessCalendarScreen['operation'] = product?.kind === 'stay' || !day && (view === 'homes' || view === 'places')
     ? { kind: 'inventory', mode: view === 'places' ? 'places' : 'homes', endpoint: bookingOperation(view === 'places' ? 'places' : 'homes'),

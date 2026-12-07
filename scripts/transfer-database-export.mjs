@@ -28,7 +28,7 @@ register('../tests/unit/support/alias-hooks.mjs', import.meta.url)
 
 const [{ organizationRoles }, { PRODUCT_KINDS }] = await Promise.all([
   import('../utils/organization-access.ts'),
-  import('../shared/product-details.ts'),
+  import('../shared/product-kinds.ts'),
 ])
 
 /** The roles the access matrix declares. Anything else evaluates to no permissions. */

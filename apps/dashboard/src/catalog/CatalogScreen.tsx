@@ -34,6 +34,16 @@ import { Thread } from './Thread'
 /** One server catalog document, the contract installed iOS decodes, rendered once for every family that uses it. */
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 
+// A screen composed around a catalog document (calendar/BusinessCalendarScreen) draws from the same read as this one: the document is parsed once
+// per read, and the screen it is handed back to receives the object it already has.
+const parsedDocuments = new WeakMap<object, CatalogScreenDocument>()
+export function parseCatalogScreenDocument(value: unknown): CatalogScreenDocument {
+  if (typeof value !== 'object' || value === null) return catalogScreenDocumentSchema.parse(value)
+  let parsed = parsedDocuments.get(value)
+  if (!parsed) parsedDocuments.set(value, parsed = catalogScreenDocumentSchema.parse(value))
+  return parsed
+}
+
 export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocument, revalidate, unreadable, read, failed }: { host: DashboardHost; endpoint: string; route?: string; colorScheme?: 'light' | 'dark'; initialDocument?: unknown
   revalidate?: boolean
   unreadable?: DashboardProps['unreadable']
@@ -42,7 +52,7 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
   /** A screen that hides this one shows its failed read and retries it. */
   failed?(failure: { message: string; retry: () => void } | undefined): void }) {
   // A document is shown only for the endpoint it was read from: while another loads, nothing of the last one can act on it.
-  const [current, setCurrent] = useState<{ endpoint: string; document: CatalogScreenDocument } | undefined>(() => initialDocument === undefined ? undefined : { endpoint, document: catalogScreenDocumentSchema.parse(initialDocument) })
+  const [current, setCurrent] = useState<{ endpoint: string; document: CatalogScreenDocument } | undefined>(() => initialDocument === undefined ? undefined : { endpoint, document: parseCatalogScreenDocument(initialDocument) })
   const raw = current?.endpoint === endpoint ? current.document : undefined
   const [failure, setFailure] = useState('')
   const [retitled, setRetitled] = useState<string | undefined>()

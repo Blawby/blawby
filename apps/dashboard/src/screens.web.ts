@@ -15,7 +15,25 @@ const loaders = {
   preview: () => import('./PreviewScreen').then(module => module.PreviewScreen),
   agreement_sign: () => import('./agreement/SignScreen').then(module => module.AgreementSignScreen),
 }
-const screen = <P extends object>(loader: () => Promise<ComponentType<P>>) => lazy(() => loader().then(component => ({ default: component })))
+type Code = Promise<unknown> & { component?: unknown }
+const loaded = new Map<() => Promise<unknown>, Code>()
+const load = (loader: () => Promise<unknown>) => {
+  let code = loaded.get(loader)
+  if (!code) {
+    const loading: Code = loader().then(component => loading.component = component)
+    loaded.set(loader, code = loading)
+  }
+  return code
+}
+// React draws a lazy screen on the render that asks for it only when the thenable it gets has settled by then; a promise settles a turn later, so
+// a screen whose code is already here is handed over at once. A screen drawn ahead of its tab (shell/Shell.tsx) then really draws.
+const screen = <P extends object>(loader: () => Promise<ComponentType<P>>) => lazy(() => {
+  const code = load(loader) as Promise<ComponentType<P>> & { component?: ComponentType<P> }
+  const component = code.component
+  // React's lazy only calls `then` on what it is given (react/cjs lazyInitializer); its type asks for a whole Promise.
+  return component ? { then: (resolve: (module: { default: ComponentType<P> }) => void) => resolve({ default: component }) } as unknown as Promise<{ default: ComponentType<P> }>
+    : code.then(each => ({ default: each }))
+})
 
 export const Screen = screen(loaders.today)
 export const AllHomesScreen = screen(loaders.all_homes)
@@ -31,5 +49,5 @@ export const AgreementSignScreen = screen(loaders.agreement_sign)
 
 /** Starts downloading a screen's code, as its document is read ahead; a screen with no code of its own draws as Today does. */
 export function preloadScreen(kind: string) {
-  void (loaders[kind as keyof typeof loaders] ?? loaders.today)()
+  void load(loaders[kind as keyof typeof loaders] ?? loaders.today)
 }

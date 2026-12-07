@@ -195,8 +195,17 @@ test('All Homes draws its first dates from the calendar document and returns to 
     expect(requested).toEqual([])
     const opening = await readOpening()
     const firstHome = opening.payload.homes.find(row => row.home.product_id === tenant.products['cabin-01']?.id)
-    const pricedNight = firstHome?.nights.find(night => night.available && !night.booking_id && night.price_minor !== null)
-    if (!firstHome || pricedNight?.price_minor == null) throw new Error('Cabin 01 has no priced available night in the opening window')
+    if (!firstHome) throw new Error('The opening window is missing Cabin 01')
+    // The nights of Cabin 01 between the grid's left and right edges.
+    const shownDates = () => page.evaluate(prefix => {
+      const { left, right } = document.querySelector('[data-testid="all-homes-date-scroll"]')!.getBoundingClientRect()
+      return [...document.querySelectorAll(`[data-testid="all-homes-grid"] [data-testid^="${prefix}"]`)]
+        .filter(cell => { const box = cell.getBoundingClientRect(); return box.right > left && box.left < right })
+        .map(cell => cell.getAttribute('data-testid')!.slice(prefix.length)).sort()
+    }, `night-${firstHome.home.product_id}-`)
+    const shown = await shownDates()
+    const pricedNight = firstHome.nights.find(night => shown.includes(night.date) && night.available && !night.booking_id && night.price_minor !== null)
+    if (pricedNight?.price_minor == null) throw new Error('Cabin 01 has no priced available night on screen')
     const price = opening.payload.price_labels[firstHome.home.currency]?.[pricedNight.price_minor]
     if (!price) throw new Error('The inventory is missing the displayed nightly price')
     const cell = vertical.getByTestId(`night-${firstHome.home.product_id}-${pricedNight.date}`)
@@ -223,20 +232,17 @@ test('All Homes draws its first dates from the calendar document and returns to 
     expect(requested).toEqual([])
     const startX = await horizontal.evaluate(element => element.scrollLeft)
     const requestsBeforeScroll = requested.length
-    // The first night past the right edge, which the scroll brings in from the first dates.
-    const lastShown = await page.evaluate(prefix => {
-      const edge = document.querySelector('[data-testid="all-homes-date-scroll"]')!.getBoundingClientRect().right
-      return [...document.querySelectorAll(`[data-testid="all-homes-grid"] [data-testid^="${prefix}"]`)].filter(cell => cell.getBoundingClientRect().left < edge)
-        .map(cell => cell.getAttribute('data-testid')!.slice(prefix.length)).sort().at(-1)
-    }, `night-${firstHome.home.product_id}-`)
+    // The first night past the right edge (scrolling down left the dates where they were), which the scroll brings in from the first dates.
+    const lastShown = shown.at(-1)
     if (!lastShown) throw new Error('The grid showed no nights for Cabin 01')
     const entered = addLocalDays(lastShown, 1)
     expect(entered < opening.to).toBe(true)
     await measureFrames('horizontal', async () => {
       await page.mouse.wheel(dayWidth * 2 + 1, 0)
       await expect.poll(() => horizontal.evaluate(element => element.scrollLeft)).toBeGreaterThan(startX)
-      await expect(vertical.getByTestId(`night-${firstHome.home.product_id}-${entered}`)).toBeInViewport()
-      await expect(vertical.getByTestId(`night-${firstHome.home.product_id}-${entered}`)).not.toHaveText('…')
+      const entering = vertical.getByTestId(`night-${cabin.id}-${entered}`)
+      await expect(entering).toBeInViewport()
+      await expect(entering).not.toHaveText('…')
     })
     expect(requested.slice(requestsBeforeScroll).filter(entry => entry.from <= entered && entered < entry.to)).toEqual([])
     // Once the reader moves across the dates, the page after the first dates is read before it scrolls into view.

@@ -1,5 +1,6 @@
 import { linkedAccountAccessToken, type CloudflareEnv } from './auth'
 import { readIntegration, storeIntegration } from './organization-integrations'
+import { listServices } from './organization-services'
 import { publishManagedAdSpendWake, requireRecordedManagedSpend } from '~/server/domain/payments/ad-spend'
 import { HTTPError } from 'nitro'
 import { isValidTimezone } from '~/utils/timezone'
@@ -119,14 +120,16 @@ export async function selectGoogleAdsCustomer(
   if (expected && (current?.revision ?? null) !== expected.revision) {
     throw new HTTPError({ statusCode: 409, message: 'Google Ads changed. Reload the connection before saving.' })
   }
-  if (current && !managedAds) throw new HTTPError({ statusCode: 409, message: 'Disconnect Google Ads before connecting again.' })
+  // A connected account is replaced only by a save that read its revision.
+  if (current && !expected) throw new HTTPError({ statusCode: 409, message: 'Disconnect Google Ads before connecting again.' })
   // A manager account holds other accounts; it has no campaigns or results of its own.
   const { accessToken } = await linkedAccountAccessToken(env, accountId)
   const account = await getGoogleAdsCustomer(accessToken, env.GOOGLE_ADS_DEVELOPER_TOKEN, customerId)
   if (account.is_manager) {
     throw new HTTPError({ statusCode: 422, message: 'That is a Google Ads manager account. Choose one of the accounts it manages.' })
   }
-  if (managedAds && account.currencyCode !== 'USD') throw new HTTPError({ statusCode: 422, message: 'Managed ads requires a Google Ads account billed in USD.' })
+  // Managed ads bills in USD, whether this save turns it on or changes the account it runs on.
+  if ((managedAds || (current && (await listServices(env.DB, organizationId)).managed_ads)) && account.currencyCode !== 'USD') throw new HTTPError({ statusCode: 422, message: 'Managed ads requires a Google Ads account billed in USD.' })
   const revision = await storeIntegration(env.DB, organizationId, 'google_ads', {
     account_id: accountId,
     target_id: customerId,

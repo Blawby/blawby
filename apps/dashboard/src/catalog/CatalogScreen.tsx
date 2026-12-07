@@ -23,7 +23,7 @@ import { DateGrid } from './DateGrid'
 import { DeviceNotifications } from './DeviceNotifications'
 import { FieldEdits } from './Fields'
 import { oauthErrorMessage } from '../../../../shared/oauth-error'
-import { message, type CatalogInk } from './ink'
+import { message, showFailure, type CatalogInk } from './ink'
 import { LinkOrigin } from './link'
 import { RowGroups } from './Rows'
 import { Schedule } from './Schedule'
@@ -43,6 +43,8 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
   const [current, setCurrent] = useState<{ endpoint: string; document: CatalogScreenDocument } | undefined>(() => initialDocument === undefined ? undefined : { endpoint, document: catalogScreenDocumentSchema.parse(initialDocument) })
   const raw = current?.endpoint === endpoint ? current.document : undefined
   const [failure, setFailure] = useState('')
+  /** What an action did that the reader must hear about away from this screen (a reset link sent to their email). */
+  const [done, setDone] = useState('')
   const [retitled, setRetitled] = useState<string | undefined>()
   const [unsaved, setUnsaved] = useState(false)
   const [confirmation, setConfirmation] = useState<ConfirmationAction>()
@@ -92,7 +94,8 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
     if (busy) return
     setBusy(true)
     setFailure('')
-    try { await run() } catch (cause) { setFailure(message(cause)) } finally { setBusy(false) }
+    setDone('')
+    try { await run() } catch (cause) { showFailure(cause, host, setFailure) } finally { setBusy(false) }
   }
   // A save Airbnb does not receive keeps its screen until the owner has read where to make the same change.
   const [notice, setNotice] = useState<{ entries: Unsynced[]; next(): void }>()
@@ -190,7 +193,10 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
       } else if (action.kind === 'connect_integration') await account().connectIntegration(action.provider, action.scopes, action.params, action.return_path)
       else if (action.kind === 'impersonate_user') await account().impersonate(action.user_id, action.organization_id)
       else if (action.kind === 'revoke_login_session') { await account().revokeSession(action.token); await reload() }
-      else if (action.kind === 'request_password_reset') await account().navigate(action.to)
+      else if (action.kind === 'request_password_reset') {
+        await host.request(action.path, 'POST', { email: action.email, redirectTo: action.redirect_to })
+        setDone(action.notice)
+      }
       else if (action.kind === 'reauthenticate') await account().reauthenticate(action.return_path)
       else if (action.kind === 'open_billing_portal') {
         const { url } = await host.request(action.path, 'POST', { return_path: action.return_path }) as { url?: unknown }
@@ -204,6 +210,7 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
   }
   const content = (doc: CatalogScreenDocument, ink: CatalogInk) => <>
       {!!(failure || oauth) && <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure || oauth}</Text>}
+      {!!done && <Text accessibilityRole="alert" style={{ color: ink.secondary }}>{done}</Text>}
       <Issues doc={doc} ink={ink} />
       {raw && <BusinessCalendarControls doc={raw} host={host} ink={ink} go={go} saved={saved} selection={selection} route={route} />}
       <Toolbar doc={doc} ink={ink} go={go} />

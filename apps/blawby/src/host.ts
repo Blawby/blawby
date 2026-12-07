@@ -1,4 +1,4 @@
-import { AppState, Linking, Share } from 'react-native'
+import { AppState, Linking, Platform, Share } from 'react-native'
 import { getIosPushNotificationServiceEnvironmentAsync } from 'expo-application'
 import { getLocales } from 'expo-localization'
 import * as Notifications from 'expo-notifications'
@@ -6,11 +6,15 @@ import * as SecureStore from 'expo-secure-store'
 import * as DocumentPicker from 'expo-document-picker'
 import * as ImagePicker from 'expo-image-picker'
 import * as WebBrowser from 'expo-web-browser'
+import * as Clipboard from 'expo-clipboard'
+import * as Sharing from 'expo-sharing'
+import { File, Paths } from 'expo-file-system'
 import { router, type Href } from 'expo-router'
 import { apiPath, type DashboardHost, type DeviceSnapshot, type PickedPhoto } from '@blawby/dashboard/host'
 import { classifyStripePlanChange } from '../../../shared/stripe-ga4'
 import { MEMBER_BUSY_SCOPES } from '../../../shared/member-scheduling'
 import { apiBaseUrl, authClient } from './auth'
+import { storefrontCountry } from '../modules/storefront'
 
 const dismissedKey = 'blawby.notifications.dismissed'
 const registeredKey = 'blawby.notifications.registered'
@@ -20,11 +24,16 @@ export function acceptLanguage() {
   return getLocales().map(locale => locale.languageTag).join(', ')
 }
 
-async function send(path: string, method: string, body: BodyInit | undefined, json: boolean, signal?: AbortSignal): Promise<unknown> {
+/** The iPhone's App Store storefront, named on each request: billing offers a purchase outside the App Store only where Apple allows it. */
+const storefront = Platform.OS === 'ios' ? storefrontCountry() : undefined
+
+async function respond(path: string, method: string, body: BodyInit | undefined, json: boolean, accept: string, signal?: AbortSignal) {
   const response = await fetch(apiBaseUrl + apiPath(path, apiBaseUrl), {
     method, signal, credentials: 'omit', body,
+    // The app speaks for the platform it signs in to, as a page there does: requests that move money or speak for the business check that origin.
     headers: {
-      accept: 'application/json', 'accept-language': acceptLanguage(), cookie: await authClient.getCookie(),
+      accept, 'accept-language': acceptLanguage(), cookie: await authClient.getCookie(), origin: new URL(apiBaseUrl).origin,
+      ...(storefront && { 'x-blawby-storefront': await storefront ?? '' }),
       ...(json && { 'content-type': 'application/json' }),
     },
   })
@@ -33,9 +42,16 @@ async function send(path: string, method: string, body: BodyInit | undefined, js
     if (response.headers.get('content-type')?.includes('application/json')) {
       const value: unknown = await response.json()
       if (typeof value === 'object' && value && 'message' in value && typeof value.message === 'string') failure.message = value.message
+      // The body stays on the failure: a refusal can name where the reader goes next.
+      Object.assign(failure, { data: value })
     }
     throw failure
   }
+  return response
+}
+
+async function send(path: string, method: string, body: BodyInit | undefined, json: boolean, signal?: AbortSignal): Promise<unknown> {
+  const response = await respond(path, method, body, json, 'application/json', signal)
   return response.status === 204 ? null : await response.json() as unknown
 }
 
@@ -134,6 +150,10 @@ export function createHost(context: { org: string | null; path: string; query: R
     if (!url.startsWith('https://')) throw new Error('Blawby returned an invalid billing destination.')
     await WebBrowser.openAuthSessionAsync(url, 'blawby://billing/return')
   }
+  const suggestedRepliesKey = () => {
+    if (!context.org) throw new Error('Organization context is unavailable')
+    return `blawby.suggested_replies.${context.org}`
+  }
   const callback = context.path + (Object.keys(context.query).length ? '?' + new URLSearchParams(context.query) : '')
   const link = (provider: string, scopes: readonly string[], additionalParams: Record<string, string> | undefined, returnPath: string, loginHint?: string) =>
     authClient.linkSocial({ provider, scopes: [...scopes], callbackURL: returnPath, errorCallbackURL: returnPath, additionalParams, loginHint }, { throw: true })
@@ -205,6 +225,24 @@ export function createHost(context: { org: string | null; path: string; query: R
         for (const [key, value] of Object.entries(fields)) body.append(key, value)
         return send(path, 'POST', body, false)
       },
+    },
+    async openHostedPage(url, returnUrl) {
+      if (!url.startsWith('https://')) throw new Error('Invalid destination')
+      await WebBrowser.openAuthSessionAsync(url, returnUrl)
+    },
+    clipboard: { write: async text => { await Clipboard.setStringAsync(text) } },
+    // The file is written to the cache and handed to the share sheet, where the reader saves or sends it.
+    async download(filename, source) {
+      const text = 'text' in source ? source.text : await (await respond(source.path, 'GET', undefined, false, 'text/csv')).text()
+      const file = new File(Paths.cache, filename)
+      file.create({ overwrite: true })
+      await file.write(text)
+      await Sharing.shareAsync(file.uri, { mimeType: 'text/csv', UTI: 'public.comma-separated-values-text', dialogTitle: filename })
+    },
+    // Kept per workspace on this device, on until the reader turns it off.
+    suggestedReplies: {
+      read: () => SecureStore.getItem(suggestedRepliesKey()) !== 'false',
+      write: value => SecureStore.setItem(suggestedRepliesKey(), String(value)),
     },
     async printItinerary(itinerary) {
       const when = itinerary.schedule.unit === 'nights'

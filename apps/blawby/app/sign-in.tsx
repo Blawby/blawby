@@ -11,7 +11,8 @@ interface SignInScreen {
   title: string; name: string; email: string; email_placeholder: string; password: string
   sign_in_with_email: string; sign_in_with_google: string; sign_in_with_apple: string; or: string; failed: string
   create_account: string; sign_up: string; sign_up_failed: string; verify_email: string; no_account: string; have_account: string
-  forgot_password: Linked
+  forgot_password: string
+  reset: { title: string; lead: string; send: string; back: string; sent: string; failed: string; redirect_to: string }
   support: Linked
   terms: { notice: string; terms: Linked; privacy: Linked }
 }
@@ -25,12 +26,14 @@ function Slots({ template, slots, style }: { template: string; slots: Record<str
   })}</Text>
 }
 
-export default function SignIn() {
+/** `returnTo` is where a sign-in through Google comes back to: an invitation link signs in on its own screen. */
+export default function SignIn({ returnTo = '/' }: { returnTo?: string }) {
   const dark = useColorScheme() === 'dark'
   const [screen, setScreen] = useState<SignInScreen>()
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [signUp, setSignUp] = useState(false)
+  const [reset, setReset] = useState(false)
   const [notice, setNotice] = useState('')
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
@@ -47,9 +50,9 @@ export default function SignIn() {
     setNotice('')
     try {
       const result = await operation()
-      if (result?.error) setError(signUp ? screen!.sign_up_failed : screen!.failed)
+      if (result?.error) setError(reset ? screen!.reset.failed : signUp ? screen!.sign_up_failed : screen!.failed)
     } catch {
-      setError(signUp ? screen!.sign_up_failed : screen!.failed)
+      setError(reset ? screen!.reset.failed : signUp ? screen!.sign_up_failed : screen!.failed)
     } finally {
       setBusy(false)
     }
@@ -71,14 +74,38 @@ export default function SignIn() {
     return result
   }
 
+  /** Better Auth emails a reset link for the address, whether or not it has an account. */
+  async function sendReset() {
+    const result = await authClient.requestPasswordReset({ email: email.trim(), redirectTo: screen!.reset.redirect_to })
+    if (!result.error) setNotice(screen!.reset.sent)
+    return result
+  }
+
   if (!screen) return <SafeAreaView style={styles.page}>{error ? <Pressable accessibilityRole="button" onPress={load}><Text accessibilityRole="alert" style={styles.error}>{error}</Text></Pressable> : <ActivityIndicator />}</SafeAreaView>
   const theme = screen.presentation[dark ? 'dark' : 'light']
   const ink = { backgroundColor: theme.background, color: theme.text, borderColor: theme.border }
   const accent = { backgroundColor: theme.accent, borderRadius: screen.presentation.corner_radius }
+  if (reset) return <SafeAreaView style={[styles.page, ink]}>
+    <Text accessibilityRole="header" style={[styles.title, ink]}>{screen.reset.title}</Text>
+    <Text style={ink}>{screen.reset.lead}</Text>
+    <View style={styles.field}>
+      <Text style={ink}>{screen.email}</Text>
+      <TextInput style={[styles.input, ink]} value={email} onChangeText={setEmail} placeholder={screen.email_placeholder}
+        autoCapitalize="none" autoCorrect={false} spellCheck={false} autoComplete="email" keyboardType="email-address" editable={!busy} />
+    </View>
+    <Pressable accessibilityRole="button" disabled={busy || !email.trim()} style={[styles.button, accent]} onPress={() => void run(sendReset)}>
+      {busy ? <ActivityIndicator color="#fff" /> : <Text style={styles.buttonText}>{screen.reset.send}</Text>}
+    </Pressable>
+    <Pressable accessibilityRole="button" onPress={() => { setReset(false); setError(''); setNotice('') }}>
+      <Text style={[styles.link, { color: theme.accent }]}>{screen.reset.back}</Text>
+    </Pressable>
+    {!!notice && <Text accessibilityRole="alert" style={[styles.or, ink]}>{notice}</Text>}
+    {!!error && <Text accessibilityRole="alert" style={[styles.error, { color: theme.accent }]}>{error}</Text>}
+  </SafeAreaView>
   return <SafeAreaView style={[styles.page, ink]}>
     <Text accessibilityRole="header" style={[styles.title, ink]}>{signUp ? screen.create_account : screen.title}</Text>
     <Pressable accessibilityRole="button" disabled={busy} style={[styles.button, accent]}
-      onPress={() => void run(() => authClient.signIn.social({ provider: 'google', callbackURL: '/' }))}>
+      onPress={() => void run(() => authClient.signIn.social({ provider: 'google', callbackURL: returnTo }))}>
       <Text style={styles.buttonText}>{screen.sign_in_with_google}</Text>
     </Pressable>
     {Platform.OS === 'ios' && <Pressable accessibilityRole="button" disabled={busy} style={[styles.button, accent]} onPress={() => void run(apple)}>
@@ -103,8 +130,8 @@ export default function SignIn() {
       onPress={() => void run(signUp ? register : () => authClient.signIn.email({ email: email.trim(), password }))}>
       {busy ? <ActivityIndicator color="#fff" /> : <Text style={styles.buttonText}>{signUp ? screen.create_account : screen.sign_in_with_email}</Text>}
     </Pressable>
-    {!signUp && <Pressable accessibilityRole="link" onPress={() => void Linking.openURL(screen.forgot_password.url)}>
-      <Text style={[styles.link, { color: theme.accent }]}>{screen.forgot_password.label}</Text>
+    {!signUp && <Pressable accessibilityRole="button" onPress={() => { setReset(true); setError(''); setNotice('') }}>
+      <Text style={[styles.link, { color: theme.accent }]}>{screen.forgot_password}</Text>
     </Pressable>}
     <Slots template={signUp ? screen.have_account : screen.no_account} style={[styles.or, ink]}
       slots={{ content_1: <Text accessibilityRole="button" style={{ color: theme.accent, fontWeight: '600' }} onPress={() => { setSignUp(!signUp); setError(''); setNotice('') }}>{signUp ? screen.title : screen.sign_up}</Text> }} />

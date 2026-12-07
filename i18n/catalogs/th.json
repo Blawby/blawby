@@ -6129,5 +6129,12 @@
   "cms.created": "สร้างเมื่อ",
   "cms.added": "เพิ่มเมื่อ",
   "cms.one_guest_maximum": "ผู้เข้าพักสูงสุด 1 คน",
-  "cms.value_1_guests_maximum": "ผู้เข้าพักสูงสุด {value_1} คน"
+  "cms.value_1_guests_maximum": "ผู้เข้าพักสูงสุด {value_1} คน",
+  "cms.view_reservations": "ดูการจอง",
+  "cms.value_1_opening_hours": "เวลาทำการของ {value_1}",
+  "cms.attach_photos": "แนบรูปภาพ",
+  "cms.this_device_can_t_attach_photos": "อุปกรณ์นี้แนบรูปภาพไม่ได้",
+  "cms.view_home": "ดูที่พัก",
+  "cms.check_your_email_for_a_password_reset_link": "ตรวจสอบอีเมลของคุณเพื่อดูลิงก์รีเซ็ตรหัสผ่าน",
+  "cms.external_plan_purchases_aren_t_available_in_this_app_store_session": "การซื้อแพ็กเกจภายนอกไม่พร้อมใช้งานในเซสชัน App Store นี้ คุณจัดการแพ็กเกจได้บนเว็บไซต์ Blawby"
 }

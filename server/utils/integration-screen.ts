@@ -49,7 +49,7 @@ const PROVIDERS: Partial<Record<IntegrationKey, {
       return [...own, ...owned]
     },
     select: choice => ({ site_url: choice.id }) },
-  'google-ads': { provider: 'google', params: GOOGLE, list: 'accounts', key: 'accounts', changeable: managed => managed,
+  'google-ads': { provider: 'google', params: GOOGLE, list: 'accounts', key: 'accounts', revisioned: true, changeable: () => true,
     choices: (items, managed) => (items as Array<{ customerId: string; formatted_customer_id: string; descriptiveName: string | null; currencyCode?: string; is_manager?: boolean; not_enabled?: true; error?: string }>).map(account => ({
       id: account.customerId, title: account.descriptiveName || account.formatted_customer_id, subtitle: account.descriptiveName ? account.formatted_customer_id : null,
       unavailable: account.error ? account.error : account.not_enabled ? 'Cancelled or not set up in Google Ads.'
@@ -57,7 +57,7 @@ const PROVIDERS: Partial<Record<IntegrationKey, {
           : managed && account.currencyCode !== 'USD' ? `Billed in ${account.currencyCode ?? 'another currency'}. Managed ads needs an account billed in USD.` : null,
     })),
     select: (choice, managed) => ({ customer_id: choice.id, customer_name: choice.title, ...managed ? { service: 'managed-ads' } : {} }) },
-  'meta-ads': { provider: 'facebook', list: 'accounts', key: 'accounts', changeable: () => false,
+  'meta-ads': { provider: 'facebook', list: 'accounts', key: 'accounts', revisioned: true, changeable: () => true,
     choices: items => (items as Array<{ id: string; account_id: string; name: string; currency: string; not_enabled?: boolean; error?: string }>).map(account => ({
       id: account.id, title: account.name, subtitle: `${account.account_id} · ${account.currency}`, unavailable: account.error ?? (account.not_enabled ? 'Disabled or not active in Meta Ads.' : null) })),
     select: choice => ({ ad_account_id: choice.id, ad_account_name: choice.title }) },
@@ -244,7 +244,7 @@ const AIRBNB_LABELS = {
   syncing_count: 'cms.value_1_of_value_2_syncing', updating: 'cms.updating_value_1', needs_attention: 'cms.needs_attention_value_1', sync_items: 'cms_metadata.integrations.sync_items',
   read_connection: 'cms.the_airbnb_connection_could_not_be_read', read_progress: 'cms.the_sync_progress_could_not_be_read', read_details: 'cms.the_listing_details_could_not_be_read',
   start_change: 'cms.the_change_could_not_be_started', send_calendar: 'cms.the_calendar_could_not_be_sent', disconnect_failed: 'cms.airbnb_could_not_be_disconnected', save_price: 'cms.the_price_could_not_be_saved',
-  stop_items: 'cms_metadata.integrations.stop_syncing_items', update_items: 'cms_metadata.integrations.update_items',
+  stop_items: 'cms_metadata.integrations.stop_syncing_items', update_items: 'cms_metadata.integrations.update_items', view_home: 'cms.view_home',
 } as const
 
 /** Airbnb sync: the checklist reads and writes through the connection's own endpoints; the document names them and says every word. */

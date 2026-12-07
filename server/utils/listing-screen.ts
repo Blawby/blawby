@@ -478,10 +478,10 @@ async function readPriceScreen(event: H3Event, slug: string, productId: string, 
   const billingKey = (billing: PriceBilling) => billing.type === 'one_time' ? 'one_time' : `${billing.interval}:${billing.interval_count}`
   const billingOf = (price: NonNullable<typeof current>): PriceBilling => price.type === 'recurring'
     ? { type: 'recurring', interval: price.recurring_interval!, interval_count: price.recurring_interval_count! } : { type: 'one_time' }
-  const choices: Array<{ value: string; billing: PriceBilling; label: string }> = recurring && own ? [
+  const choices: Array<{ value: string; billing: PriceBilling; label: string }> = recurring ? [
     { value: 'one_time', billing: { type: 'one_time' }, label: t('once') },
     { value: 'month:1', billing: { type: 'recurring', interval: 'month', interval_count: 1 }, label: t('every_month') }] : []
-  if (own && current && current.type === 'recurring' && !choices.some(choice => choice.value === billingKey(billingOf(current)))) {
+  if (recurring && current && current.type === 'recurring' && !choices.some(choice => choice.value === billingKey(billingOf(current)))) {
     choices.push({ value: billingKey(billingOf(current)), billing: billingOf(current), label: t('every_value_1', { value_1: billingCadence(current) }) })
   }
   const amountKey = (index: number) => `variants.0.prices.${index}.unit_amount`
@@ -495,7 +495,13 @@ async function readPriceScreen(event: H3Event, slug: string, productId: string, 
     title: place ? t('price_at_value_1', { value_1: place.title }) : product.variants.length === 1 ? t('price') : variant.name, presentation: dashboardPresentation, rows: [],
     save_label: t('save'), cancel_label: t('cancel'), desktop_cancel: true, back_to: `${base}/price`,
     fields: [
-      ...(choices.length > 1 ? [
+      // Where no price is the scope's own yet, the price the save creates takes the chosen charge.
+      ...(choices.length > 1 && !own ? [
+        { key: 'billing', label: t('charged'), kind: 'radio', value: currentBilling,
+          choices: choices.map(choice => ({ value: choice.value, label: choice.label, body: choice.billing.type === 'recurring'
+            ? { 'variants.0.prices.0.type': 'recurring', 'variants.0.prices.0.recurring_interval': choice.billing.interval, 'variants.0.prices.0.recurring_interval_count': choice.billing.interval_count } : {} })) } satisfies CatalogField,
+        amount(0),
+      ] : choices.length > 1 ? [
         { key: 'billing', label: t('charged'), kind: 'radio', value: currentBilling, hint: current?.type === 'recurring' ? t('bought_as_a_membership_on_your_website_with_no_date_to_book') : undefined,
           choices: choices.map(choice => ({ value: choice.value, label: choice.label, body: choice.value === currentBilling ? {} : {
             'variants.0.prices.0.active': false, 'variants.0.prices.1.currency': currency, 'variants.0.prices.1.location_id': locationId, 'variants.0.prices.1.tax_behavior': current?.tax_behavior ?? 'unspecified',

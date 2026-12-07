@@ -13,7 +13,7 @@ export default defineHandler(async (event) => {
   const organizationId = getRouterParam(event, 'organization_id')
   if (!organizationId) return jsonResponse({ error: 'Organization ID is required' }, { status: 400 })
 
-  const body = await readBody<{ account_id?: string; ad_account_id?: string; ad_account_name?: string }>(event)
+  const body = await readBody<{ account_id?: string; ad_account_id?: string; ad_account_name?: string; revision?: string | null }>(event)
   const accountId = body?.account_id?.trim()
   const adAccountId = body?.ad_account_id?.trim()
   const adAccountName = body?.ad_account_name?.trim()
@@ -21,6 +21,9 @@ export default defineHandler(async (event) => {
     return jsonResponse({ error: 'Choose a Meta account and a Meta Ad Account.' }, { status: 400 })
   }
 
+  if (body?.revision !== undefined && body.revision !== null && typeof body.revision !== 'string') {
+    return jsonResponse({ error: 'Invalid account revision' }, { status: 400 })
+  }
   const { env, session, organization } = await requireOrganizationAccess(event, organizationId)
   await requireIntegrationAccount(env, accountId, {
     userId: session.user.id, currentAccountId: null,
@@ -29,7 +32,7 @@ export default defineHandler(async (event) => {
   })
 
   try {
-    await selectMetaAdAccount(env, organization.id, accountId, adAccountId, adAccountName)
+    await selectMetaAdAccount(env, organization.id, accountId, adAccountId, adAccountName, body?.revision === undefined ? undefined : { revision: body.revision })
     return jsonResponse({ success: true, ad_account_id: adAccountId, ad_account_name: adAccountName })
   } catch (error) {
     rethrowHttpError(error)

@@ -1248,8 +1248,10 @@ __metadata:
     expo: "npm:58.0.22"
     expo-apple-authentication: "npm:~58.0.2"
     expo-application: "npm:~58.1.2"
+    expo-clipboard: "npm:~58.0.4"
     expo-constants: "npm:~58.0.15"
     expo-document-picker: "npm:~58.0.4"
+    expo-file-system: "npm:~58.0.13"
     expo-font: "npm:~58.0.11"
     expo-image-picker: "npm:~58.0.10"
     expo-linking: "npm:~58.0.16"
@@ -1258,6 +1260,7 @@ __metadata:
     expo-notifications: "npm:~58.1.8"
     expo-router: "npm:~58.0.30"
     expo-secure-store: "npm:~58.0.2"
+    expo-sharing: "npm:~58.0.22"
     expo-status-bar: "npm:~58.0.4"
     expo-web-browser: "npm:~58.0.7"
     react: "npm:19.3.0"
@@ -2943,6 +2946,27 @@ __metadata:
   dependencies:
     node-forge: "npm:^1.4.0"
   checksum: 10c0/3165fe8647c0faad582102e66dfec145097b61e28f36514414ad7ec330fb1e7b07cca19b09b67c8c6efabb493523428dbd8072b64700c306fbd01a88570b7e47
+  languageName: node
+  linkType: hard
+
+"@expo/config-plugins@npm:^58.0.12":
+  version: 58.0.12
+  resolution: "@expo/config-plugins@npm:58.0.12"
+  dependencies:
+    "@expo/config-types": "npm:^58.0.3"
+    "@expo/json-file": "npm:~11.2.1"
+    "@expo/plist": "npm:^0.10.1"
+    "@expo/require-utils": "npm:^58.0.5"
+    "@expo/sdk-runtime-versions": "npm:^1.0.1"
+    chalk: "npm:^4.1.2"
+    debug: "npm:^4.3.5"
+    getenv: "npm:^2.0.0"
+    semver: "npm:^7.7.4"
+    slugify: "npm:^1.6.6"
+    tinyglobby: "npm:^0.2.15"
+    xcode: "npm:^4.0.0"
+    xml2js: "npm:0.6.0"
+  checksum: 10c0/2c22a189ba39e5cd0583faeb67ae92a8413bc8edd59c41758ffb00976bef483bff1a789befc8d85070ac10fe88db935c53f75869bea0d9d51651ab02919538c0
   languageName: node
   linkType: hard
 
@@ -12212,6 +12236,17 @@ __metadata:
   languageName: node
   linkType: hard
 
+"expo-clipboard@npm:~58.0.4":
+  version: 58.0.4
+  resolution: "expo-clipboard@npm:58.0.4"
+  peerDependencies:
+    expo: "*"
+    react: "*"
+    react-native: "*"
+  checksum: 10c0/471318371415ac8a5153e224603d3ec8506c07cf02e2afb4eb544aa172df4f43f47ff1a12bf449ea246ff283f59c0c8e008561b66c1138fa09aa432283c2d78b
+  languageName: node
+  linkType: hard
+
 "expo-constants@npm:~58.0.14":
   version: 58.0.14
   resolution: "expo-constants@npm:58.0.14"
@@ -12533,6 +12568,21 @@ __metadata:
   version: 58.0.6
   resolution: "expo-server@npm:58.0.6"
   checksum: 10c0/f604dc15ce82eab9af157f14d2154065071736df4402fbdc57ec47f3aca3cfb0fb292e90ab2215081051374dde9236e6021ddcedb1eaaf6dbabb16da7ff0a9a0
+  languageName: node
+  linkType: hard
+
+"expo-sharing@npm:~58.0.22":
+  version: 58.0.22
+  resolution: "expo-sharing@npm:58.0.22"
+  dependencies:
+    "@expo/config-plugins": "npm:^58.0.12"
+    "@expo/config-types": "npm:^58.0.3"
+    "@expo/plist": "npm:^0.10.1"
+  peerDependencies:
+    expo: "*"
+    react: "*"
+    react-native: "*"
+  checksum: 10c0/55f1b0880e83ff4695163fbc57fd71ded5eb0459eab4de723a0a057ca4883414b3360dc5acefd8436a845fc9b38c165c22ef18f4712af08dcf6fa059aa0fd82c
   languageName: node
   linkType: hard
 

@@ -129,11 +129,15 @@ export async function selectMetaAdAccount(
   account_id: string,
   adAccountId: string,
   adAccountName: string,
+  expected?: { revision: string | null },
 ): Promise<string> {
   await requireRecordedManagedSpend(env.DB, env, organizationId)
-  if (await readIntegration(env.DB, organizationId, 'meta_ads')) {
-    throw new HTTPError({ statusCode: 409, message: 'Disconnect Meta Ads before connecting again.' })
+  const current = await readIntegration(env.DB, organizationId, 'meta_ads')
+  if (expected && (current?.revision ?? null) !== expected.revision) {
+    throw new HTTPError({ statusCode: 409, message: 'Meta Ads changed. Reload the connection before saving.' })
   }
+  // A connected account is replaced only by a save that read its revision.
+  if (current && !expected) throw new HTTPError({ statusCode: 409, message: 'Disconnect Meta Ads before connecting again.' })
 
   const { accessToken } = await linkedAccountAccessToken(env, account_id)
   const targetId = formatMetaAdAccountId(adAccountId)
@@ -146,7 +150,7 @@ export async function selectMetaAdAccount(
     account_id: account_id,
     target_id: targetId,
     target_name: adAccountName || account.name,
-  }, { revision: null })
+  }, { revision: current?.revision ?? null })
   await publishManagedAdSpendWake(env, organizationId)
   return revision
 }

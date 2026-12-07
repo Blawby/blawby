@@ -1,5 +1,6 @@
 import { isAPIError } from 'better-auth/api'
 import { HTTPError, type H3Event } from 'nitro'
+import { getRequestURL } from 'nitro/h3'
 import { ACCOUNT_AVATAR_MAX_BYTES, ACCOUNT_PHONE_OTP_LENGTH, AVAILABILITY_PROFILE_CONCERNS, ACCOUNT_LOGIN_PATH, ACCOUNT_MENU_PATH, ACCOUNT_NOTIFICATIONS_PATH, ACCOUNT_SETTINGS_DESTINATION, ACCOUNT_WORKSPACE_PICKER, getThemeOptions, accountAvailabilityPath, accountRows, accountScreenReference, accountSignOutRow, accountWorkspaceDeletionPath, describeDevice, paymentAmountLabel, paymentHeadline, paymentWhenLabel, paymentYearLabel, type AccountScreenView } from '~/shared/account-screen'
 import { scopedAvailabilityReturn } from '~/shared/calendar-settings'
 import { deviceNotificationControl } from '~/server/utils/device-notifications'
@@ -200,7 +201,7 @@ async function readLoginScreen(event: H3Event, session: AccountSession): Promise
     { id: 'email', group: 'login', label: 'Email', summary: email,
       badge: { label: emailVerified ? 'Verified' : 'Not verified', tone: emailVerified ? 'success' : 'warning' } },
     { id: 'password', group: 'login', label: 'Password', summary: 'Sent to your email as a reset link.',
-      action: { kind: 'request_password_reset', label: 'Update', to: '/forgot-password', email, notice: 'Check your email for a password reset link.' } },
+      action: { kind: 'request_password_reset', label: 'Update', path: '/api/auth/request-password-reset', redirect_to: new URL('/reset-password', getRequestURL(event).origin).href, email, notice: 'Check your email for a password reset link.' } },
   ]
   const screen = { title: 'Login & security', presentation: dashboardPresentation, rows, fields: [], groups }
   let methods: Awaited<ReturnType<typeof readLoginMethods>>

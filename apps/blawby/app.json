@@ -31,8 +31,18 @@
             },
             {
               "scheme": "https",
+              "host": "blawby.com",
+              "pathPrefix": "/accept-invitation/"
+            },
+            {
+              "scheme": "https",
               "host": "staging.blawby.com",
               "pathPrefix": "/dashboard"
+            },
+            {
+              "scheme": "https",
+              "host": "staging.blawby.com",
+              "pathPrefix": "/accept-invitation/"
             }
           ],
           "category": [

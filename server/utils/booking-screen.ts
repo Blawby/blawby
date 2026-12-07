@@ -12,7 +12,7 @@ import { currencyFractionDigits, isCurrencyCode } from '~/shared/currencies'
 import { formatMinorAmount } from '~/shared/prices'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { platformText } from '~/shared/platform-locales'
-import { listingScreenEndpoint, type CatalogField, type CatalogRow, type CatalogScreenDocument } from '~/shared/catalog-screen'
+import { listingScreenEndpoint, locationsScreenEndpoint, type CatalogField, type CatalogRow, type CatalogScreenDocument } from '~/shared/catalog-screen'
 
 const BOOKING_CONCERNS = ['duration', 'seatings', 'capacity', 'notice', 'confirmation', 'assignment', 'payment', 'party', 'guest-terms', 'location'] as const
 
@@ -161,6 +161,16 @@ export async function readBookingScreen(event: H3Event, slug: string, productId:
     )
     const hostBooked = product.kind === 'experience' || legal ? config.scheduling_mode === 'provider' : config.held_online
     if (hostBooked) items.push({ id: 'hours', label: t('bookable_times'), summary: t('the_value_1_s_working_hours', { value_1: copy.assigneeNoun }), to: config.assigned_member_id ? `/dashboard/${encodeURIComponent(slug)}/team/${encodeURIComponent(config.assigned_member_id)}/hours` : `/dashboard/${encodeURIComponent(slug)}/team` })
+    // A table is seated by its locations' opening hours, and its reservations are the calendar's list there.
+    if (table) {
+      const org = encodeURIComponent(slug)
+      const placed = (locations ?? []).filter(place => product.locations.some(binding => binding.location_id === place.id))
+      items.push({ id: 'reservations', label: t('view_reservations'), summary: '',
+        to: `/dashboard/${org}/calendar?${new URLSearchParams({ view: 'list', ...(placed.length === 1 ? { location_id: placed[0]!.id } : {}) })}` },
+      ...placed.map(place => ({ id: `hours-${place.id}`, label: t('value_1_opening_hours', { value_1: place.title }), summary: '',
+        to: `/dashboard/${org}/locations/${encodeURIComponent(place.slug)}/hours`,
+        document: { kind: 'catalog_screen' as const, endpoint: locationsScreenEndpoint(slug, 'hours', { location_slug: place.slug }) } })))
+    }
     if (!table && (!config.held_online || product.kind === 'experience')) {
       if (product.kind !== 'experience') items.push({ ...row('schedule', t('weekly_schedule'), ''), to: `${index}/schedule`, document: { kind: 'catalog_screen', endpoint: listingScreenEndpoint(slug, productId, 'booking/schedule') } })
       items.push({ id: 'availability', label: t('availability'), summary: t('add_or_change_value_1_times_in_calendar', { value_1: legal ? t('consultation') : t('bookable') }), to: `/dashboard/${encodeURIComponent(slug)}/calendar?product_id=${encodeURIComponent(productId)}` })

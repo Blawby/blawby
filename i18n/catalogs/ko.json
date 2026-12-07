@@ -6107,5 +6107,12 @@
   "cms.created": "생성일",
   "cms.added": "추가일",
   "cms.one_guest_maximum": "최대 게스트 1명",
-  "cms.value_1_guests_maximum": "최대 게스트 {value_1}명"
+  "cms.value_1_guests_maximum": "최대 게스트 {value_1}명",
+  "cms.view_reservations": "예약 보기",
+  "cms.value_1_opening_hours": "{value_1} 영업시간",
+  "cms.attach_photos": "사진 첨부",
+  "cms.this_device_can_t_attach_photos": "이 기기에서는 사진을 첨부할 수 없습니다.",
+  "cms.view_home": "숙소 보기",
+  "cms.check_your_email_for_a_password_reset_link": "이메일에서 비밀번호 재설정 링크를 확인하세요.",
+  "cms.external_plan_purchases_aren_t_available_in_this_app_store_session": "이 App Store 세션에서는 외부 요금제 구매를 이용할 수 없습니다. 요금제는 Blawby 웹사이트에서 관리할 수 있습니다."
 }

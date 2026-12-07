@@ -6129,5 +6129,12 @@
   "cms.created": "Ngày tạo",
   "cms.added": "Ngày thêm",
   "cms.one_guest_maximum": "Tối đa 1 khách",
-  "cms.value_1_guests_maximum": "Tối đa {value_1} khách"
+  "cms.value_1_guests_maximum": "Tối đa {value_1} khách",
+  "cms.view_reservations": "Xem đặt chỗ",
+  "cms.value_1_opening_hours": "Giờ mở cửa của {value_1}",
+  "cms.attach_photos": "Đính kèm ảnh",
+  "cms.this_device_can_t_attach_photos": "Thiết bị này không thể đính kèm ảnh.",
+  "cms.view_home": "Xem chỗ ở",
+  "cms.check_your_email_for_a_password_reset_link": "Kiểm tra email để nhận liên kết đặt lại mật khẩu.",
+  "cms.external_plan_purchases_aren_t_available_in_this_app_store_session": "Không thể mua gói bên ngoài trong phiên App Store này. Bạn có thể quản lý gói trên trang web Blawby."
 }

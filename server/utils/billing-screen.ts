@@ -44,6 +44,10 @@ export async function readBillingScreen(event: H3Event, slug: string, leaf: Bill
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, key, values)
   const { screen: { billing, plans, homes, services, payment_methods: methods, owner_name: owner } } = await readOrganizationBillingScreen(event, { slug })
   const canUpdate = billing.can_update
+  // Apple lets the iPhone app link to a purchase outside the App Store only on the United States storefront (App Review Guidelines 3.1.1(a), 3.1.3); the app names its storefront on each request.
+  const storefront = event.req.headers.get('x-blawby-storefront')
+  const purchasable = canUpdate && (storefront === null || storefront === 'USA')
+  const storeNote = canUpdate && !purchasable ? [{ id: 'storefront', group: 'notice', label: t('cms.external_plan_purchases_aren_t_available_in_this_app_store_session') }] : []
   const base = `/dashboard/${encodeURIComponent(slug)}/billing`
   const link = (path: string, params: Record<string, string> = {}) => {
     const search = new URLSearchParams(params)
@@ -67,28 +71,28 @@ export async function readBillingScreen(event: H3Event, slug: string, leaf: Bill
       lead: billing.periodEnd ? t('cms.value_1_continues_until_value_2_then_value_3_at_value_4_without_what_is_listed_here', { value_1: nameOf(BUSINESS_PLAN_ID), value_2: date(billing.periodEnd), value_3: nameOf(GROWTH_PLAN_ID), value_4: monthly(PAID_PLAN_PRICES[GROWTH_PLAN_ID].monthly) }) : undefined,
       groups: [{ id: 'plan', label: nameOf(GROWTH_PLAN_ID) }, { id: 'additions', label: t('cms.business_plan_name') }],
       rows: [{ id: 'growth', group: 'plan', label: nameOf(GROWTH_PLAN_ID), value: monthly(PAID_PLAN_PRICES[GROWTH_PLAN_ID].monthly) }, ...additionRows('additions'),
-        ...(canUpdate ? [{ id: 'change', group: 'plan', label: t('cms.change_to_value_1', { value_1: nameOf(GROWTH_PLAN_ID) }), action: checkout(GROWTH_PLAN_ID, t('cms.change_to_value_1', { value_1: nameOf(GROWTH_PLAN_ID) })) }] : [{ id: 'owners', group: 'notice', label: t('cms.owners_change_the_plan') }])] }
+        ...storeNote, ...(purchasable ? [{ id: 'change', group: 'plan', label: t('cms.change_to_value_1', { value_1: nameOf(GROWTH_PLAN_ID) }), action: checkout(GROWTH_PLAN_ID, t('cms.change_to_value_1', { value_1: nameOf(GROWTH_PLAN_ID) })) }] : [{ id: 'owners', group: 'notice', label: t('cms.owners_change_the_plan') }])] }
   }
 
   if (leaf === 'upgrade') {
     const query = getQuery(event)
     const service = query.service === 'managed-ads' || query.service === 'strategy' ? query.service : undefined
     if (!billing.actions.changes.some(change => change.timing === 'immediate')) throw new HTTPError({ statusCode: 404, message: t('cms.there_is_no_upgrade_for_this_plan') })
-    const notice = canUpdate ? [] : [{ id: 'owners', group: 'notice', label: t('cms.owners_change_the_plan') }]
+    const notice = canUpdate ? storeNote : [{ id: 'owners', group: 'notice', label: t('cms.owners_change_the_plan') }]
     if (onStarter && service !== 'managed-ads') {
       const features = (id: string) => id === GROWTH_PLAN_ID ? [offer('custom_domain', locale).name, t('cms.social_publishing'), t('cms.whatsapp_booking_alerts')]
         : [t('cms.everything_in_value_1', { value_1: nameOf(GROWTH_PLAN_ID) }), ...BUSINESS_ADDITIONS.map(row => row.id === 'payments' ? t('cms.payments_and_direct_stays') : t(ADDITIONS[row.id]![0]))]
       const plans = [GROWTH_PLAN_ID, BUSINESS_PLAN_ID]
       return { title: t('cms.choose_a_plan'), lead: stripeNote, presentation: dashboardPresentation, ...(service ? { back_to: `${base}/${service}` } : {}),
-        fields: [{ key: 'plan', label: t('cms.plans'), kind: 'radio', value: query.plan === BUSINESS_PLAN_ID ? BUSINESS_PLAN_ID : GROWTH_PLAN_ID, disabled: !canUpdate,
+        fields: [{ key: 'plan', label: t('cms.plans'), kind: 'radio', value: query.plan === BUSINESS_PLAN_ID ? BUSINESS_PLAN_ID : GROWTH_PLAN_ID, disabled: !purchasable,
           choices: plans.map(id => ({ value: id, label: nameOf(id), description: [monthly(PAID_PLAN_PRICES[id].monthly), ...features(id)].join(' · ') })) }],
-        rows: notice, ...(canUpdate ? { save_label: t('cms.continue_to_stripe'), commit: { kind: 'start_checkout' as const, ...(service ? { service } : {}) } } : {}) }
+        rows: notice, ...(purchasable ? { save_label: t('cms.continue_to_stripe'), commit: { kind: 'start_checkout' as const, ...(service ? { service } : {}) } } : {}) }
     }
     return { title: t('cms.upgrade_to_business'), presentation: dashboardPresentation, fields: [], ...(service ? { back_to: `${base}/${service}` } : {}),
       groups: [{ id: 'plan', label: nameOf(BUSINESS_PLAN_ID) }, { id: 'additions', label: t('cms.business_plan_name') }],
       rows: [...notice, { id: 'business', group: 'plan', label: nameOf(BUSINESS_PLAN_ID), value: monthly(PAID_PLAN_PRICES[BUSINESS_PLAN_ID].monthly) }, ...additionRows('additions'),
         { id: 'note', group: 'additions', label: onStarter ? stripeNote : t('cms.this_upgrade_applies_immediately_stripe_calculates_any_prorated_charge_for_the_rest') },
-        ...(canUpdate ? [{ id: 'upgrade', group: 'plan', label: t('cms.agree_and_upgrade_to_business'), action: checkout(BUSINESS_PLAN_ID, t('cms.agree_and_upgrade_to_business'), service) }] : [])] }
+        ...(purchasable ? [{ id: 'upgrade', group: 'plan', label: t('cms.agree_and_upgrade_to_business'), action: checkout(BUSINESS_PLAN_ID, t('cms.agree_and_upgrade_to_business'), service) }] : [])] }
   }
 
   if (leaf === 'strategy' || leaf === 'managed-ads') {
@@ -164,7 +168,7 @@ export async function readBillingScreen(event: H3Event, slug: string, leaf: Bill
   // A plan chosen on the pricing page starts only a way up, and only for someone who changes billing.
   const chosen = params.checkout
   const step = chosen && !billing.cancelAtPeriodEnd && !billing.scheduled_plan ? classifyStripePlanChange(billing.plan, chosen, Boolean(billing.stripeSubscriptionId)) : null
-  const auto = chosen && isNewSalePlan(chosen) && (step === 'upgrade' || step === 'initial_subscription') && canUpdate ? checkout(chosen, t('cms.continue_to_stripe')) : undefined
+  const auto = chosen && isNewSalePlan(chosen) && (step === 'upgrade' || step === 'initial_subscription') && purchasable ? checkout(chosen, t('cms.continue_to_stripe')) : undefined
   return { title: t('cms.plan_and_billing'), presentation: dashboardPresentation, fields: [], ...(auto ? { auto_action: auto } : {}),
     auto_open: canUpdate && !params.checkout ? change && !change.outline ? change.to : `${base}/managed-ads` : undefined,
     groups: [{ id: 'notice', label: '' }, { id: 'plan', label: t('cms.current_plan') }, { id: 'services', label: '' }, { id: 'billing', label: '' }],

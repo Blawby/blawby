@@ -2,13 +2,13 @@ import React, { useEffect, useRef, useState } from 'react'
 import { newRequestId } from '../requestId'
 import { ActivityIndicator, Image, Pressable, Switch, Text, TextInput, View } from 'react-native'
 import type { CatalogField, CatalogScreenDocument } from '../../../../shared/catalog-screen'
-import type { DashboardHost } from '../host'
+import type { DashboardHost, PickedPhoto } from '../host'
 import { paletteContrast, type SitePalette } from '../../../../shared/site-palette'
-import { message, type CatalogInk } from './ink'
+import { message, showFailure, type CatalogInk } from './ink'
 import { WebsitePreview } from '../WebsitePreview'
 import { OptionsControl } from './Options'
 import { NavigationControl, navigationValid, navigationValue } from './Navigation'
-import { PhotosControl } from './Photos'
+import { AttachPhotosControl, PhotosControl } from './Photos'
 import { LibraryButton } from './MediaLibrary'
 import { PinControl } from './Pin'
 import { PlaceControl } from './Place'
@@ -93,7 +93,7 @@ function UploadControl({ field, value, setValue, host, disabled, ink }: { field:
       if (!isRecord(response) || typeof response.asset_id !== 'string') throw new Error('The upload could not be verified.')
       setValue(response.asset_id)
       setShown({ url: typeof response.thumbnail_url === 'string' ? response.thumbnail_url : typeof response.url === 'string' ? response.url : null, name: typeof response.file_name === 'string' ? response.file_name : null })
-    } catch (cause) { setFailure(message(cause)) } finally { setBusy(false) }
+    } catch (cause) { showFailure(cause, host, setFailure) } finally { setBusy(false) }
   }
   const button = (label: string, onPress: () => void) => <Pressable accessibilityRole="button" disabled={disabled || busy} onPress={onPress}
     style={{ padding: 12, borderRadius: 8, borderWidth: 1, borderColor: ink.border, alignSelf: 'flex-start', opacity: disabled || busy ? 0.4 : 1 }}>
@@ -185,6 +185,8 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
   // A radio choice may name the screen it opens: the title, the Save label and the labels of its fields follow it.
   const chosen = doc.fields.flatMap(field => field.kind === 'radio' ? field.choices?.filter(choice => choice.value === draft[field.key]) ?? [] : []).find(choice => choice.title || choice.save_label || choice.labels)
   const [lists, setLists] = useState<Record<string, string[]>>(() => initialLists(doc))
+  // Photos an attach field holds on this device until the save posts them.
+  const [attached, setAttached] = useState<Record<string, PickedPhoto[]>>({})
   const [stepId, setStepId] = useState(doc.active_step ?? doc.steps?.[0]?.id)
   // The steps the reader came through: Back returns to them, so a step the server skipped is skipped again.
   const [visited, setVisited] = useState<string[]>([])
@@ -228,6 +230,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
   const checkoutReady = commit?.kind !== 'start_checkout' || Boolean(draft.plan && host.billing)
   const valid = checkoutReady && doc.fields.filter(here).every(field => {
     const text = draft[field.key] ?? ''
+    if (field.kind === 'photos' && field.attach) return Boolean(field.optional) || (attached[field.key]?.length ?? 0) > 0
     if (field.kind === 'tags' || field.kind === 'photos') {
       const values = lists[field.key] ?? []
       return field.disabled || (field.optional || values.length > 0) && (!field.max_items || values.length <= field.max_items) && (!field.max_length || values.every(value => value.length <= field.max_length!))
@@ -259,7 +262,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
       const response = await host.request(control.path, 'PATCH', { palette: null })
       if (!isRecord(response) || response.success !== true || !isRecord(response.settings) || response.settings.palette_source !== 'default') throw new Error('The default colors could not be verified.')
       await saved()
-    } catch (cause) { setFailure(message(cause)) } finally { setBusy(false) }
+    } catch (cause) { showFailure(cause, host, setFailure) } finally { setBusy(false) }
   }
   // A request-sending form is a step the reader answers as shown, so it needs no edit unless the document says it sends changes; leaving a guide sends what is filled in.
   const sends = commit.kind === 'submit_request' && doc.allow_unchanged !== false || commit.kind === 'start_checkout'
@@ -273,7 +276,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
         await host.billing.startCheckout(draft.plan, commit.service)
         return
       }
-      const sent = baseline.fields.filter(field => !field.disabled && !field.display_only && shown(field)).map(field => {
+      const sent = baseline.fields.filter(field => !field.disabled && !field.display_only && !field.attach && shown(field)).map(field => {
         if (field.kind === 'tags' || field.kind === 'photos') {
           const entries = lists[field.key] ?? []
           const entry = field.entry
@@ -305,9 +308,16 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
           for (const [key, value] of Object.entries(field.choices?.find(choice => choice.value === draft[field.key])?.body ?? {})) setPath(body, parent ? `${parent}.${key}` : key, value)
         }
         if (commit.idempotency_key) body[commit.idempotency_key] = requestId
+        const hosted = commit.app_return && host.openHostedPage ? commit.app_return : undefined
+        if (hosted) body.return_to = 'app'
         if (commit.step_key && step) body[commit.step_key] = step.id
         if (leaving && commit.exit) Object.assign(body, commit.exit.base)
-        const response = await host.request(commit.path, commit.method, body)
+        // Attached photos go with the save as one multipart post, its other parts as text.
+        const files = baseline.fields.filter(field => field.attach && shown(field)).flatMap(field => (attached[field.key] ?? []).map((photo): [string, PickedPhoto] => [field.key, photo]))
+        if (files.length && !host.photos) throw new Error(baseline.fields.find(field => field.attach)!.attach!.unavailable_label)
+        const response = files.length
+          ? await host.photos!.post(commit.path, Object.fromEntries(Object.entries(body).filter(([, value]) => value !== null && value !== undefined).map(([key, value]) => [key, typeof value === 'string' ? value : JSON.stringify(value)])), files)
+          : await host.request(commit.path, commit.method, body)
         // A step that is not the last is sent to be checked; the response names the step that follows.
         if (commit.step_key && step && !lastStep && !leaving) {
           const following = isRecord(response) ? response[commit.next_key ?? 'next'] : undefined
@@ -326,6 +336,8 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
         const createdOrganization = commit.created_organization_key && isRecord(response) ? response[commit.created_organization_key] : undefined
         if (typeof createdOrganization === 'string') host.organizationCreated?.(createdOrganization)
         if (commit.return_key && typeof named !== 'string') throw new Error(commit.next_failed_label ?? commit.path)
+        // The hosted page returns to this screen, which reads what it changed.
+        if (hosted && typeof named === 'string') { await host.openHostedPage!(named, hosted); await saved(); return }
         const to = typeof named === 'string' ? named : commit.return_to?.replace('{id}', typeof created === 'string' ? encodeURIComponent(created) : '{id}')
         if (to?.includes('{id}')) throw new Error('The server did not return the created record.')
         if (!announce(response, () => { if (to) go(to, true) }) && to) go(to, true)
@@ -373,7 +385,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
       const to = commit.return_path_template?.replace('{record_id}', record.id)
       if (to) go(to, true)
       else if (doc.close_on_save) host.closed?.()
-    } catch (cause) { setFailure(message(cause)) } finally { setBusy(false) }
+    } catch (cause) { showFailure(cause, host, setFailure) } finally { setBusy(false) }
   }
   /** A reader's edit to a field, which may blank the fields it makes stale. */
   const change = (field: CatalogField, next: string) => setDraft(current => ({ ...current, [field.key]: next, ...field.choices?.find(choice => choice.value === next)?.sets,
@@ -399,6 +411,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
         : field.kind === 'upload' && field.upload ? <UploadControl field={field} value={draft[field.key] ?? field.value} setValue={next => setDraft(current => ({ ...current, [field.key]: next }))} host={host} disabled={busy || Boolean(field.disabled)} ink={ink} />
         : field.kind === 'pin' && field.pin ? <PinControl field={field} value={draft[field.pin.source ?? field.key] ?? ''} setValue={next => setDraft(current => ({ ...current, [field.key]: next }))} draft={draft} disabled={busy || Boolean(field.disabled)} ink={ink} />
         : field.kind === 'place' && field.place ? <PlaceControl field={field} value={draft[field.key] ?? ''} host={host} setValues={next => setDraft(current => ({ ...current, ...next }))} disabled={busy || Boolean(field.disabled)} ink={ink} />
+        : field.kind === 'photos' && field.attach ? <AttachPhotosControl field={field} photos={attached[field.key] ?? []} setPhotos={next => setAttached(current => ({ ...current, [field.key]: next }))} host={host} disabled={busy || Boolean(field.disabled)} ink={ink} />
         : field.kind === 'photos' && field.upload ? <PhotosControl field={field} values={lists[field.key] ?? []} setValues={next => setLists(current => ({ ...current, [field.key]: next }))} host={host} disabled={busy || Boolean(field.disabled)} ink={ink} />
         : field.kind === 'tags' && field.choices ? <ChoicePicker field={field} values={lists[field.key] ?? []} setValues={next => setLists(current => ({ ...current, [field.key]: next }))} disabled={busy || Boolean(field.disabled)} ink={ink} />
         : field.kind === 'tags' ? <Tags field={field} values={lists[field.key] ?? []} setValues={next => setLists(current => ({ ...current, [field.key]: next }))} disabled={busy || Boolean(field.disabled)} ink={ink} />

@@ -68,7 +68,8 @@ const catalogScreenActionSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('channex_setup'), label: z.string(), product_id: z.string(), start_path: z.string().startsWith('/api/'), complete_path: z.string().startsWith('/api/'), done_label: z.string(), preparing: z.string() }),
   /** Better Auth's admin impersonation: the host holding the session acts as this person, opening their business when one is named. */
   z.object({ kind: z.literal('impersonate_user'), label: z.string(), user_id: z.string(), organization_id: z.string().optional() }),
-  z.object({ kind: z.literal('request_password_reset'), label: z.string(), to: z.literal('/forgot-password'), email: z.string(), notice: z.string() }),
+  /** Better Auth emails `email` a link to the website's reset page at `redirect_to`. */
+  z.object({ kind: z.literal('request_password_reset'), label: z.string(), path: z.literal('/api/auth/request-password-reset'), redirect_to: z.string().url(), email: z.string(), notice: z.string() }),
   z.object({ kind: z.literal('reauthenticate'), label: z.string(), return_path: z.string() }),
   z.object({ kind: z.literal('delete_account'), label: z.string(), confirmation: z.string(), confirmation_label: z.string(),
     confirmation_value: z.literal('DELETE'), cancel_label: z.string(), requires_password: z.boolean(), password_label: z.string(),
@@ -187,6 +188,8 @@ const catalogFieldSchema = z.object({
     choose_label: z.string(), replace_label: z.string(), remove_label: z.string(), file_name: z.string().optional(),
     /** The words of a photos field: moving a photo earlier, and the two ways choosing a file fails. */
     move_earlier_label: z.string().optional(), unavailable_label: z.string().optional(), unverified_label: z.string().optional() }).optional(),
+  /** A photos field held on the device until the save, which posts the form as multipart with each photo a part named after the field (a task closed with photos). */
+  attach: z.object({ max_bytes: z.number().int().positive(), choose_label: z.string(), remove_label: z.string(), unavailable_label: z.string() }).optional(),
   /** A palette's value is its JSON: six roles in a light and a dark mode, each a #RRGGBB color. */
   palette: z.object({
     roles: z.array(z.object({ role: z.string(), label: z.string(), rule: z.string() })), modes: z.array(z.string()),
@@ -403,6 +406,8 @@ const catalogScreenSchema = z.object({
     z.object({ kind: z.literal('submit_request'), path: z.string().startsWith('/api/'), method: z.enum(['POST', 'PUT', 'PATCH']), base: z.record(z.string(), z.unknown()).optional(), return_to: z.string().startsWith('/dashboard/').optional(), idempotency_key: z.string().optional(),
       /** The response key naming the dashboard path to open next, for a guide whose server names its next step. */
       return_key: z.string().optional(),
+      /** The page `return_key` names is a provider's hosted page that hands back to the app at this URL; a host that can take it back asks for that with `return_to: 'app'` and waits on it there. */
+      app_return: z.string().optional(),
       /** The response key naming the organization this request created, which the host reports to its analytics. */
       created_organization_key: z.string().optional(),
       /** The response path (dotted) naming the record the request made, for `{id}` in `return_to` when the response is not shaped `{id}` or `{product: {id}}`. */

@@ -6129,5 +6129,12 @@
   "cms.created": "作成日",
   "cms.added": "追加日",
   "cms.one_guest_maximum": "最大1名",
-  "cms.value_1_guests_maximum": "最大{value_1}名"
+  "cms.value_1_guests_maximum": "最大{value_1}名",
+  "cms.view_reservations": "予約を見る",
+  "cms.value_1_opening_hours": "{value_1}の営業時間",
+  "cms.attach_photos": "写真を添付",
+  "cms.this_device_can_t_attach_photos": "このデバイスでは写真を添付できません。",
+  "cms.view_home": "物件を見る",
+  "cms.check_your_email_for_a_password_reset_link": "パスワード再設定用のリンクをメールでご確認ください。",
+  "cms.external_plan_purchases_aren_t_available_in_this_app_store_session": "このApp Storeセッションでは外部でのプラン購入はご利用いただけません。プランはBlawbyのウェブサイトで管理できます。"
 }

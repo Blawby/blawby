@@ -6107,5 +6107,12 @@
   "cms.created": "建立時間",
   "cms.added": "新增時間",
   "cms.one_guest_maximum": "最多 1 位房客",
-  "cms.value_1_guests_maximum": "最多 {value_1} 位房客"
+  "cms.value_1_guests_maximum": "最多 {value_1} 位房客",
+  "cms.view_reservations": "查看預訂",
+  "cms.value_1_opening_hours": "{value_1}營業時間",
+  "cms.attach_photos": "附加相片",
+  "cms.this_device_can_t_attach_photos": "此裝置無法附加相片。",
+  "cms.view_home": "查看房源",
+  "cms.check_your_email_for_a_password_reset_link": "請查看電子郵件中的密碼重設連結。",
+  "cms.external_plan_purchases_aren_t_available_in_this_app_store_session": "此 App Store 工作階段不支援在外部購買方案。你可以在 Blawby 網站上管理方案。"
 }

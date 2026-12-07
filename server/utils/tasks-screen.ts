@@ -10,6 +10,8 @@ import { taskCollectionPath } from '~/shared/task-form'
 import type { CatalogField, CatalogRow, CatalogScreenDocument } from '~/shared/catalog-screen'
 import { roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
 import { formatCalendarDate } from '~/utils/timezone'
+import { MAX_MESSAGE_PHOTOS } from '~/server/domain/guest-threads/attachments'
+import { MAX_IMAGE_BYTES } from '~/server/utils/media-mime'
 
 type Text = (key: string, values?: Record<string, string | number>) => string
 const LEAVES = ['task', 'complete', 'skip', 'decline', 'edit'] as const
@@ -47,7 +49,7 @@ async function readTaskList(event: H3Event, slug: string, query: Record<string, 
   })))
   return {
     title: platformText(locale, 'cms_metadata.notifications.tasks'), presentation: dashboardPresentation, fields: [], rows: items, groups, back_to: `/dashboard/${encodeURIComponent(slug)}`,
-    filters: [filter('today', t('today'), {}), filter('upcoming', t('upcoming'), { range: 'upcoming' }), filter('mine', t('assigned_to_me'), { assignee: 'me' })],
+    filters: [filter('today', t('today'), {}), filter('upcoming', t('upcoming'), { range: 'upcoming' }), filter('past', t('past'), { range: 'past' }), filter('mine', t('assigned_to_me'), { assignee: 'me' })],
     active_filter: list.assignee === 'me' ? 'mine' : list.range,
     ...(items.length ? {} : { empty_title: t('no_tasks_here'), empty_illustration: '/images/empty-states/tasks.webp' }),
   }
@@ -71,14 +73,17 @@ async function readTask(event: H3Event, slug: string, taskId: string, leaf: Task
   const note = (label: string): CatalogField => ({ key: 'note', label, kind: 'textarea', value: '', trim: true, optional: true, omit_empty: true, max_length: JOB_NOTES_MAX })
   const dismissLabel = task.dismiss?.label === 'Dismiss' ? t('dismiss') : t('skip')
   const conversation = task.conversation_id ? guestConversationPath(slug, task.conversation_id) : null
+  // A closed job's photos are posted to its team conversation, so only a task with one takes them.
+  const photos: CatalogField[] = task.conversation_id ? [{ key: 'photos', label: t('photos_5e3147'), kind: 'photos', value: '', optional: true, max_items: MAX_MESSAGE_PHOTOS,
+    attach: { max_bytes: MAX_IMAGE_BYTES, choose_label: t('attach_photos'), remove_label: t('remove_photo'), unavailable_label: t('this_device_can_t_attach_photos') } }] : []
 
   if (leaf === 'complete') {
     if (!task.can.complete) throw unavailable()
-    return form(task.title, platformText(locale, 'cms_metadata.today.mark_as_done'), [note(t('note'))], 'POST', `${api}/complete`)
+    return form(task.title, platformText(locale, 'cms_metadata.today.mark_as_done'), [note(t('note')), ...photos], 'POST', `${api}/complete`)
   }
   if (leaf === 'skip') {
     if (!task.can.skip) throw unavailable()
-    return form(dismissLabel, dismissLabel, [note(t('note'))], 'POST', `${api}/skip`)
+    return form(dismissLabel, dismissLabel, [note(t('note')), ...photos], 'POST', `${api}/skip`)
   }
   if (leaf === 'decline') {
     if (!task.can.decline) throw unavailable()

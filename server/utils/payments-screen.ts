@@ -86,7 +86,7 @@ export async function readPaymentsScreen(event: H3Event, slug: string, leaf: Pay
       : account?.status === 'ready' ? { save_label: payout ? t('cms.edit') : t('cms.add_payout_method'),
         commit: { kind: 'submit_request', path: `/api/dashboard/connect/dashboard${org}`, method: 'POST', return_key: 'url' } }
         : { save_label: account ? account.status === 'creation_failed' ? t('cms.retry_stripe_setup') : t('cms.continue_stripe_setup') : t('cms.add_payout_method'),
-          commit: { kind: 'submit_request', path: `/api/dashboard/connect${org}`, method: 'POST', return_key: 'onboarding_url' } }
+          commit: { kind: 'submit_request', path: `/api/dashboard/connect${org}`, method: 'POST', return_key: 'onboarding_url', app_return: 'krabiclaw://payouts' } }
     return { title: t('cms.how_you_get_paid'), presentation: dashboardPresentation,
       lead: payout ? t('cms.your_money_goes_to_the_bank_account_on_file_with_stripe') : t('cms.add_a_payout_method_with_stripe_to_receive_your_earnings'),
       fields: choices ? [{ key: 'country', label: t('cms.business_country'), hint: t('cms.where_your_business_is_legally_established_only_countries_supported_for_stripe_online'), kind: 'select', value: choices.suggested_country ?? '',

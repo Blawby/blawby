@@ -6107,5 +6107,12 @@
   "cms.created": "Créé",
   "cms.added": "Ajoutée",
   "cms.one_guest_maximum": "1 voyageur maximum",
-  "cms.value_1_guests_maximum": "{value_1} voyageurs maximum"
+  "cms.value_1_guests_maximum": "{value_1} voyageurs maximum",
+  "cms.view_reservations": "Voir les réservations",
+  "cms.value_1_opening_hours": "Horaires de {value_1}",
+  "cms.attach_photos": "Joindre des photos",
+  "cms.this_device_can_t_attach_photos": "Cet appareil ne peut pas joindre de photos.",
+  "cms.view_home": "Voir le logement",
+  "cms.check_your_email_for_a_password_reset_link": "Consultez vos e-mails pour trouver le lien de réinitialisation du mot de passe.",
+  "cms.external_plan_purchases_aren_t_available_in_this_app_store_session": "Les achats d’abonnement externes ne sont pas disponibles dans cette session App Store. Vous pouvez gérer votre abonnement sur le site web de Blawby."
 }

@@ -29,7 +29,10 @@ export default defineHandler(event => {
     verify_email: text('verify_your_email_before_signing_in'),
     no_account: text('don_t_have_an_account_content_1'),
     have_account: text('already_have_an_account_content_1'),
-    forgot_password: { label: text('forgot_password'), url: link('/forgot-password') },
+    forgot_password: text('forgot_password'),
+    // Better Auth emails the link; it opens the website's reset page.
+    reset: { title: text('reset_your_password'), lead: text('enter_the_email_you_use_for_blawby_and_we_ll_send_you'), send: text('send_reset_link'), back: text('back_to_sign_in'),
+      sent: text('check_your_email_for_a_password_reset_link'), failed: text('could_not_send_reset_email'), redirect_to: link('/reset-password') },
     support: { label: text('get_help'), url: link('/help') },
     terms: {
       notice: text('by_continuing_you_agree_to_our_content_1_and_content_2'),

@@ -1,3 +1,4 @@
+import type { TurnoverReadiness } from '~/shared/turnover-checklist'
 import { randomUUID } from 'node:crypto'
 import { getQuery } from 'nitro/h3'
 import type { H3Event } from 'nitro'
@@ -100,8 +101,9 @@ export async function readBookingDetailScreen(event: H3Event, slug: string, book
   const statusLabel = managed ? managed.request_status === 'awaiting_payment' ? tx('stay.awaiting_payment') : managed.request_status === 'awaiting_approval' ? tx('stay.awaiting_approval') : managed.status === 'cancelled' ? t('cancelled') : pending ? t('awaiting_review') : null
     : timed ? timed.status === 'cancelled' ? t('cancelled') : pending ? t('awaiting_review') : null : null
   add({ id: 'summary', group: 'summary', heading: true, label: title, ...(statusLabel ? { badge: { label: statusLabel, tone: pending ? 'warning' : 'neutral' } } : {}) })
-  const readiness = managed?.readiness ?? null
-  if (readiness) add({ id: 'readiness', group: 'summary', label: readiness.label, icon: readiness.state === 'ready' ? 'i-lucide-sparkles' : 'i-lucide-brush-cleaning',
+  // The home's readiness opens the turnover task it is read from.
+  const readiness = stay && 'readiness' in stay ? stay.readiness as TurnoverReadiness | null : null
+  if (readiness) add({ id: 'readiness', group: 'summary', label: readiness.label, to: `/dashboard/${org}/tasks/${encodeURIComponent(readiness.task_id)}`, icon: readiness.state === 'ready' ? 'i-lucide-sparkles' : 'i-lucide-brush-cleaning',
     status: readiness.state === 'ready' ? readiness.shortage ? 'neutral' : 'success' : readiness.urgent ? 'error' : 'neutral' })
   const partySize = managed?.party_size ?? timed?.party_size ?? stayParty
   const host = place?.host ?? timed?.host

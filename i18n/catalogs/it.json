@@ -6107,5 +6107,12 @@
   "cms.created": "Creato",
   "cms.added": "Aggiunta",
   "cms.one_guest_maximum": "1 ospite al massimo",
-  "cms.value_1_guests_maximum": "{value_1} ospiti al massimo"
+  "cms.value_1_guests_maximum": "{value_1} ospiti al massimo",
+  "cms.view_reservations": "Vedi prenotazioni",
+  "cms.value_1_opening_hours": "Orari di {value_1}",
+  "cms.attach_photos": "Allega foto",
+  "cms.this_device_can_t_attach_photos": "Questo dispositivo non può allegare foto.",
+  "cms.view_home": "Vedi alloggio",
+  "cms.check_your_email_for_a_password_reset_link": "Controlla la tua email per il link di reimpostazione della password.",
+  "cms.external_plan_purchases_aren_t_available_in_this_app_store_session": "Gli acquisti esterni del piano non sono disponibili in questa sessione dell’App Store. Puoi gestire il tuo piano sul sito web di Blawby."
 }

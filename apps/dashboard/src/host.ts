@@ -59,6 +59,8 @@ export interface DashboardHost {
   billing?: { startCheckout(plan: string, service?: 'managed-ads' | 'strategy'): Promise<void>; restoreSubscription(): Promise<void>; openBillingPortal(): Promise<void> }
   /** An organization a form created, reported to the host's analytics. */
   organizationCreated?(organizationId: string): void
+  /** A provider's hosted page (Stripe onboarding) in a session that ends when it hands back to the app at `returnUrl`. */
+  openHostedPage?(url: string, returnUrl: string): Promise<void>
   /** The device clipboard, for copying a link. */
   clipboard?: { write(text: string): Promise<void> }
   /** Installing the web app, offered only while the browser can. */

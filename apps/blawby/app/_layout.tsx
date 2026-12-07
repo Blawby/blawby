@@ -26,5 +26,6 @@ export default function Layout() {
     <Stack.Protected guard={!signedIn}>
       <Stack.Screen name="sign-in" />
     </Stack.Protected>
+    <Stack.Screen name="accept-invitation/[invitation_id]" />
   </Stack>
 }

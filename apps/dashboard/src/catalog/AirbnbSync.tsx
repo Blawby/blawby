@@ -240,6 +240,7 @@ export function AirbnbSync({ doc, host, ink, route, saved, confirm }: { doc: Cat
       ...needsDetails(listing) ? [[text('add_details'), () => setPanel({ kind: 'details', id: listing.id })] as [string, () => void]] : [],
       ...control.can_manage && control.entitled && priceNote(listing) && !home && !own ? [[text('price'), () => setPanel({ kind: 'price', id: listing.id })] as [string, () => void]] : [],
       ...control.can_manage && control.entitled && listing.import.status === 'imported' && listing.import.stage === 'complete' && listing.import.syncing && !home && !own ? [[text('sync_full_calendar'), () => void sendCalendar(listing)] as [string, () => void]] : [],
+      ...listing.import.status === 'imported' ? [[text('view_home'), () => void host.openRoute({ to: `${control.products_to}/${(listing.import as { product_id: string }).product_id}`, presentation: 'page' })] as [string, () => void]] : [],
     ] : []
     return <View key={listing.id} style={{ gap: 6, paddingVertical: 8 }}>
       <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: checked.includes(listing.id), disabled: busy || pending }} disabled={busy || pending} onPress={() => void toggle(listing)} style={{ flexDirection: 'row', gap: 12, alignItems: 'center' }}>

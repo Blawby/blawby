@@ -6253,7 +6253,14 @@ export default {
     "created": "Created",
     "added": "Added",
     "one_guest_maximum": "1 guest maximum",
-    "value_1_guests_maximum": "{value_1} guests maximum"
+    "value_1_guests_maximum": "{value_1} guests maximum",
+    "view_reservations": "View reservations",
+    "value_1_opening_hours": "{value_1} opening hours",
+    "attach_photos": "Attach photos",
+    "this_device_can_t_attach_photos": "This device can't attach photos.",
+    "view_home": "View home",
+    "check_your_email_for_a_password_reset_link": "Check your email for a password reset link.",
+    "external_plan_purchases_aren_t_available_in_this_app_store_session": "External plan purchases aren’t available in this App Store session. You can manage your plan on the Blawby website."
   },
   "cms_semantics": {
     "open_page": "Open",

@@ -13,6 +13,7 @@ import { BookingSearch } from './BookingSearch'
 import { stayCoversNight, useHomeCalendar } from './data'
 import { ReservationBar, staysInView, type VisibleStay } from './ReservationBar'
 import type { CalendarRow, CalendarStay } from './data'
+import { Backdrop } from '../Backdrop'
 
 type Document = ReturnType<typeof homeCalendarViewportSchema.parse>
 type ModeID = CalendarCapabilities['modes'][number]['id'] | 'places'
@@ -627,7 +628,7 @@ function Calendar({ host, document, capabilities, scope, documentPath, revision,
     {picker && <Modal visible transparent animationType="fade" presentationStyle="overFullScreen"
       accessibilityLabel={picker === 'month' ? labels.month : labels.view} onRequestClose={dismissPicker}>
       <View style={styles.pickerBackdrop}>
-        <Pressable accessible={false} focusable={false} tabIndex={-1} onPress={dismissPicker} style={StyleSheet.absoluteFill} />
+        <Backdrop onPress={dismissPicker} />
         <View accessibilityViewIsModal onAccessibilityEscape={dismissPicker} style={[styles.picker, { backgroundColor: colors.card }]}>
           <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.pickerContent}>
             <View style={styles.pickerHeading}>

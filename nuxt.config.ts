@@ -10,10 +10,6 @@ import { PLATFORM_THEME_STORAGE_KEY, readPlatformThemePreference } from './share
 import { ZARAZ_ANALYTICS_PURPOSE_ID, ZARAZ_CONSENT_COOKIE_NAME, initZarazGoogleConsentMode } from './shared/zaraz-consent-mode'
 import { ROBOTS_DISABLED_DIRECTIVE, ROBOTS_ENABLED_DIRECTIVE } from './shared/robots-directive'
 import { localizedPublicRouteAliases, publicDocumentRouteRules } from './build/localized-public-routes'
-import { mountBookingRoutes, nodeAt } from './build/booking-routes'
-import { mountProductScreens } from './build/product-routes'
-import { mountDashboardScreens } from './build/dashboard-routes'
-import { mountFormQuestionRoutes } from './build/form-question-routes'
 import { isDashboardPath } from './utils/dashboard-path'
 // One source for the entry -> public path map; patch.cjs rewrites the built
 // manifest from the same file, so a surface cannot be registered in one place
@@ -287,19 +283,6 @@ export default defineNuxtConfig({
     },
     'pages:extend'(pages) {
       pages.push(...localizedPublicRouteAliases(pages))
-      const workspaceMessages = nodeAt(pages, '/dashboard/:org_slug()/messages')
-      const conversation = workspaceMessages?.children?.find(page => page.path === ':conversation_id()')
-      if (!workspaceMessages || !conversation) throw new Error('The Messages pages could not be mounted')
-      pages.push({
-        name: 'dashboard-account-messages',
-        path: '/dashboard/account/messages',
-        file: workspaceMessages.file,
-        children: [{ name: 'dashboard-account-messages-conversation_id', path: conversation.path, file: conversation.file }],
-      })
-      mountDashboardScreens(pages, resolve(import.meta.dirname, 'pages/dashboard/-screen.vue'), resolve(import.meta.dirname, 'pages/dashboard/-blank.vue'))
-      mountBookingRoutes(pages)
-      mountProductScreens(pages, resolve(import.meta.dirname, 'pages/dashboard/[org_slug]/products/[product_id]/-screen.vue'))
-      mountFormQuestionRoutes(pages)
       // Captured here because this is where the resolved route tree exists. The
       // Worker needs it to answer "does anything already claim this path?" — see
       // build/claimed-public-routes.ts.
@@ -432,30 +415,6 @@ export default defineNuxtConfig({
       path: '~/components/blog',
       pathPrefix: false,
     },
-    {
-      path: '~/lib/components/workspace/dashboard',
-      pathPrefix: false,
-    },
-    {
-      path: '~/lib/components/workspace/blog',
-      pathPrefix: false,
-    },
-    {
-      path: '~/lib/components/workspace/messages',
-      pathPrefix: false,
-    },
-    {
-      path: '~/lib/components/workspace/media',
-      pathPrefix: false,
-    },
-    {
-      path: '~/lib/components/workspace/location',
-      pathPrefix: false,
-    },
-    {
-      path: '~/lib/components/workspace/settings',
-      pathPrefix: false,
-    },
   ],
 
   // Global watcher exclusions
@@ -501,9 +460,7 @@ export default defineNuxtConfig({
 
     // Auth/API/dashboard — never cache
     '/api/**':       { headers: { 'cache-control': 'no-store' } },
-    // Native client-only components own the CMS rendering boundary; Nuxt still
-    // renders the app shell and transports the host's public identity normally.
-    '/dashboard/**': { headers: { 'cache-control': 'no-store' }, appMiddleware: 'dashboard-context' },
+    '/dashboard/**': { headers: { 'cache-control': 'no-store' } },
     '/auth/**':      { headers: { 'cache-control': 'no-store' } },
     '/signup':       { headers: { 'cache-control': 'no-store', 'x-frame-options': 'DENY', 'content-security-policy': "frame-ancestors 'none'" } },
     '/login':        { headers: { 'cache-control': 'no-store', 'x-frame-options': 'DENY', 'content-security-policy': "frame-ancestors 'none'" } },

@@ -1,0 +1,12 @@
+import { useWindowDimensions } from 'react-native'
+
+/** The two widths that change the shell's structure, and the one that admits a third pane (`assets/css/dashboard.css`). */
+export interface Breakpoints { sm: boolean; md: boolean; lg: boolean; wide: boolean; /** False while the width is not known: the server's drawing, and the browser's first pass over it. */ known: boolean }
+
+/** The attributes the web page's CSS keys on; the apps have no page. */
+export const data = (_set: Record<string, string>): object => ({})
+
+export function useBreakpoints(): Breakpoints {
+  const { width } = useWindowDimensions()
+  return { sm: width >= 640, md: width >= 768, lg: width >= 1024, wide: width >= 1536, known: true }
+}

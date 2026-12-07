@@ -46,6 +46,8 @@ export function InsightsScreen({ host, documentPath, colorScheme, route }: Props
     rendered.current = true
     host.rendered?.().catch(cause => setFailure({ path, message: cause instanceof Error ? cause.message : String(cause) }))
   }, [host, path, shown, error])
+  const performance = shown && ('overview' in shown ? shown.overview : shown.page).labels.performance
+  useEffect(() => { if (performance) host.titled?.({ title: performance }) }, [host, performance])
   const base = `/dashboard/${encodeURIComponent(slug ?? '')}/insights`
   const open = (to: string) => host.openRoute({ to, presentation: 'page' })
   const pageLink = (id: string) => {

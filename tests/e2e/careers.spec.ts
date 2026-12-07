@@ -41,8 +41,8 @@ test('the Careers editor preserves draft edits and publishes the saved listing',
     try {
       await dashboard.getByRole('button', { name: 'Save draft', exact: true }).click()
       await createRequestStarted
-      await expect(dashboard.getByLabel('Job title')).toBeEditable({ editable: false })
-      await expect(dashboard.getByLabel('Job description')).toBeEditable({ editable: false })
+      await expect(dashboard.getByLabel('Job title')).toHaveAttribute('readonly', '')
+      await expect(dashboard.getByLabel('Job description')).toHaveAttribute('readonly', '')
     } finally {
       releaseCreateRequest()
     }

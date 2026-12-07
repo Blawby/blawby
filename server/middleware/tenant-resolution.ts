@@ -1,7 +1,3 @@
-import { prepareStayHomeSetup } from '~/server/utils/stay-home-setup-draft'
-import { prepareHomesQuote } from '~/server/utils/billing'
-import { prepareStayHomeDocument } from '~/server/domain/stays'
-import { prepareDashboardLocationOverview, prepareDashboardProductRead } from '~/server/utils/dashboard-editor-resources'
 import { PUBLIC_CACHE_REVISION_SQL, cachedHtml, publicCacheRevision } from '~/server/utils/edge-cache'
 // Tenant resolution middleware: every host, Blawby's own included, resolves
 // to an organization. The organization's site decides whether it renders as
@@ -32,36 +28,20 @@ import { normalizeTenantPagePath } from '~/utils/tenant-page-blocks'
 import { buildLoginUrl } from '~/shared/auth/return-target'
 import { BROWSER_ERROR_PATH } from '~/shared/error-telemetry'
 import { dashboardSessionUserQuery, getAuthSession, type DashboardAuthRead } from '~/server/utils/auth'
-import { dashboardOrganizationFrom, getDashboardSession, prepareOrganizationLocations, readDashboardMembership } from '~/server/utils/dashboard-context'
+import { dashboardOrganizationFrom, getDashboardSession, readDashboardMembership } from '~/server/utils/dashboard-context'
 import { prepareDashboardWorkspaceAccess, readDashboardWorkspaceAccess } from '~/server/utils/dashboard-context-service'
-import { membershipBySlugQuery, BATCH_VIEWER, withViewer, isOrganizationWideRole } from '~/server/utils/member-access'
+import { membershipBySlugQuery, BATCH_VIEWER, withViewer } from '~/server/utils/member-access'
 import { prepareToday } from '~/server/domain/today'
 import { staffAccessWritesEnabled } from '~/server/domain/listing-access'
 import { readDashboardTodayDocument } from '~/server/utils/dashboard-today'
 import { applicationLocale, readPublicSourceLocale, sourceLocaleQuery } from '~/server/utils/localization'
 import { roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
-import { prepareTenantPageEditor, websiteEditorOrganization } from '~/server/utils/tenant-pages-api'
-import { prepareNewsletterDashboard } from '~/server/domain/newsletter'
-import { prepareConnectionSummary, prepareWebsiteSettings } from '~/server/utils/organization-settings'
-import { prepareOrganizationReviews } from '~/server/utils/organization-reviews'
 import { preparePublicLocationDocument } from '~/server/utils/public-route'
 import { preparePublicAuthoredPage, prepareRecentlyViewedProducts } from '~/server/utils/public-tenant-pages'
 import { preparePublicInquiryForm } from '~/server/domain/form-questions'
-import { prepareBlogList } from '~/server/utils/content/publishing'
-import { preparePostList } from '~/server/utils/post-management'
-import { mcpPageWindow } from '~/server/utils/mcp-pagination'
-import { prepareDashboardQa } from '~/server/utils/location-qa'
-import { dashboardLocationSlug, dashboardProductId, rendersProductArrival, rendersProductCreation, rendersStayHomeSetup, rendersCatalogMenu, needsWebsiteSettings, rendersWebsiteDocument, websitePageVariant, websiteQuestion } from '~/utils/dashboard-document'
-import { readDashboardConnectionsDocument } from '~/server/utils/dashboard-connections'
 import { prepareDashboardCatalog, prepareCatalogDocumentContext } from '~/server/utils/dashboard-catalog'
 import { setDashboardSocketScope } from '~/server/utils/dashboard-socket-scope'
-import { calendarAirbnbSetupQuery, prepareDashboardBookingRead, readDashboardBookingDocument } from '~/server/utils/dashboard-bookings'
 import { publicBaseColumns, seedPublicBase, type PublicBase } from '~/server/utils/public-base'
-import { placesPresenceQuery } from '~/server/domain/places'
-import { prepareDashboardAgendaDocument } from '~/server/utils/dashboard-agenda-reader'
-import { isValidCalendarDate } from '~/utils/timezone'
-import { parseDate } from '@internationalized/date'
-import { prepareDashboardMenu } from '~/server/utils/dashboard-menu'
 import { PUBLIC_CONFIG_COLUMNS, type PublicConfigRow } from '~/server/utils/organization-config'
 import { prepareBookingCreation, preparePublicTimedQuote, timedBookingConversationId, type PublicTimedQuoteRead } from '~/server/domain/product-bookings'
 import { preparePublicProductAvailability, type PublicAvailabilityRead } from '~/server/utils/public-session-booking'
@@ -391,28 +371,8 @@ function prepareDashboardTenant(event: H3Event, db: D1Database, env: ReturnType<
     slug, membership, now: new Date(), locale: applicationLocale(event), range: event.url.searchParams.get('range') === 'upcoming' ? 'upcoming' : 'today',
     staffAccessWrites: staffAccessWritesEnabled(env), presentation: todayPresentation, document: true,
   }) : null
-  const managedOrg = { sql: `CASE WHEN ${BATCH_VIEWER.organizationWide} = 1 THEN ${BATCH_VIEWER.organization} END` }
-  const connections = /^\/integrations(?:\/|$)/.test(panel) ? prepareConnectionSummary(managedOrg) : null
+  const menuDocument = /^\/products\/menu(?:\/|$)/.test(panel)
   const query = getQuery(event)
-  const menuDocument = rendersCatalogMenu(panel)
-  const productId = dashboardProductId(panel)
-  const product = productId ? prepareDashboardProductRead(productId, true, undefined, {
-    template: /^\/products\/[^/]+\/agreement(?:\/|$)/.test(panel),
-    collectionMembership: /^\/products\/[^/]+\/collections(?:\/|$)/.test(panel),
-    access: /^\/products\/[^/]+\/team(?:\/|$)/.test(panel),
-    members: /^\/products\/[^/]+\/(?:booking|team)(?:\/|$)/.test(panel),
-    scheduleLocation: /^\/products\/[^/]+\/booking(?:\/|$)/.test(panel) && typeof query.location_id === 'string' && query.location_id !== 'online' ? query.location_id : undefined,
-  }) : null
-  const homeQuote = productId && !rendersProductArrival(panel, query) && /^\/products\/[^/]+\/publication(?:\/|$)/.test(panel) ? prepareHomesQuote(websiteEditorOrganization) : null
-  const arrival = productId && rendersProductArrival(panel, query) ? prepareStayHomeDocument(productId) : null
-  if (product && query.location_id !== undefined && typeof query.location_id !== 'string') throw new HTTPError({ statusCode: 400, message: 'Invalid location scope' })
-  const websiteDocument = rendersWebsiteDocument(panel, query)
-  const website = websiteDocument && needsWebsiteSettings(panel) ? prepareWebsiteSettings(managedOrg, env) : null
-  const newsletter = /^\/website\/newsletter\/?$/.test(panel) ? prepareNewsletterDashboard(managedOrg, env, event) : null
-  const websitePanel = websiteDocument ? panel.split('/')[2] : undefined
-  const websiteList = prepareWebsitePanel(websitePanel === 'posts' ? { sql: BATCH_VIEWER.organization } : managedOrg, websitePanel, query, websiteQuestion(panel))
-  const variantId = websitePageVariant(panel)
-  const websiteEditor = variantId && variantId !== 'new' ? prepareTenantPageEditor(variantId) : null
   const catalogRead = { products: ['read'] } as const
   const catalogRoles = [...rolesAllowing({ products: ['read'] }), ...rolesAllowing({ products: ['assigned'] })]
   const catalog = panel === '/products' || menuDocument
@@ -420,50 +380,11 @@ function prepareDashboardTenant(event: H3Event, db: D1Database, env: ReturnType<
       organizationId: { sql: `CASE WHEN ${roleMatchesSql(BATCH_VIEWER.role!, catalogRoles)} THEN ${BATCH_VIEWER.organization} END` },
       assignedUserId: { user: BATCH_VIEWER.user, unrestricted: roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ products: [...catalogRead.products] })) },
     }, menuDocument ? { ...query, kind: 'menu', view: 'menu' } : query) : null
-  const locationSlug = dashboardLocationSlug(panel)
-  const location = locationSlug ? prepareDashboardLocationOverview({ slug: locationSlug }, /^\/locations\/[^/]+\/photos\/?$/.test(panel)) : null
-  const productCreation = rendersProductCreation(panel, query)
-  const homeSetup = rendersStayHomeSetup(panel, query) ? prepareStayHomeSetup(BATCH_VIEWER) : null
-  const locationList = menuDocument || productCreation && !homeSetup || /^\/locations(?:\/[^/]+)?\/?$/.test(panel) ? prepareOrganizationLocations(BATCH_VIEWER, productCreation || menuDocument) : null
-  const bookingId = /^\/bookings\/([^/]+)$/.exec(panel)?.[1]
-  const booking = bookingId && bookingId !== 'new' ? prepareDashboardBookingRead(membership, bookingId) : null
-  const calendar = /^\/calendar(?:\/|$)/.test(panel)
-    ? withViewer(membership, placesPresenceQuery({ query: BATCH_VIEWER.organization, params: [] }, user)) : null
-  const day = /^\/calendar\/(\d{4}-\d{2}-\d{2})$/.exec(panel)?.[1]
-  // Calendar uses the workspace's local month. Before reading its zone the two
-  // UTC offsets bound the possible months, including across New Year's Day.
-  const now = Date.now()
-  const earlyMonth = new Date(now - 12 * 3_600_000).toISOString().slice(0, 7)
-  const lateMonth = new Date(now + 14 * 3_600_000).toISOString().slice(0, 7)
-  const chosenMonth = day?.slice(0, 7) ?? (typeof query.month === 'string' ? query.month : null)
-  const month = day || panel === '/calendar' ? `${chosenMonth ?? earlyMonth}-01` : null
-  const agenda = month && isValidCalendarDate(month) && (!day || isValidCalendarDate(day)) && !query.product_id && query.view !== 'year'
-    ? prepareDashboardAgendaDocument(membership, slug, {
-      from: month, to: parseDate(chosenMonth ? month : `${lateMonth}-01`).add({ months: 1 }).subtract({ days: 1 }).toString(),
-      location_id: query.location_id === '__all__' ? undefined : query.location_id,
-      assigned_member_id: query.assigned_member_id === '__all__' ? undefined : query.assigned_member_id,
-      kinds: query.kinds === '__all__' ? undefined : query.kinds,
-    })
-    : null
-  const menu = panel === '/menu' ? prepareDashboardMenu(false, applicationLocale(event)) : null
   const queries = [
     host, membership,
     ...workspace.queries.map(query => withViewer(membership, query)),
     ...(today?.queries.slice(1) ?? []),
-    ...(connections?.queries.map(query => withViewer(membership, query)) ?? []),
     ...(catalog?.queries.map(query => withViewer(membership, query)) ?? []),
-    ...[...(locationList?.queries ?? []), ...(location?.queries ?? [])].map(query => withViewer(membership, query)),
-    ...(product?.queries.map(query => withViewer(membership, query)) ?? []),
-    ...(arrival?.queries.map(query => withViewer(membership, query)) ?? []),
-    ...(homeQuote?.queries.map(query => withViewer(membership, query)) ?? []),
-    ...(homeSetup?.queries.map(query => withViewer(membership, query)) ?? []),
-    ...(booking?.queries ?? []),
-    ...(calendar ? [calendar, withViewer(membership, calendarAirbnbSetupQuery()), ...agenda?.queries ?? []] : []),
-    ...(menu?.queries.map(query => withViewer(membership, query)) ?? []),
-    ...(website?.queries.map(query => withViewer(membership, query)) ?? []),
-    ...(newsletter?.queries.map(query => withViewer(membership, query)) ?? []),
-    ...(websiteList?.queries.map(query => withViewer(membership, query)) ?? []),
-    ...(websiteEditor?.queries.map(query => withViewer(membership, query)) ?? []),
   ]
   return { queries, present }
 
@@ -476,7 +397,7 @@ function prepareDashboardTenant(event: H3Event, db: D1Database, env: ReturnType<
     const userId = session.user.id
     if (organization.userId !== userId) throw new Error('Dashboard membership does not match the Better Auth session')
     await readDashboardMembership(event, slug, async () => viewer)
-    const access = await readDashboardWorkspaceAccess(event, { db, env, organization }, true, workspace.read(rest.slice(0, workspace.queries.length), organization.id))
+    await readDashboardWorkspaceAccess(event, { db, env, organization }, true, workspace.read(rest.slice(0, workspace.queries.length), organization.id))
     const panelRows = rest.slice(workspace.queries.length)
     if (today) {
       todayPresentation.notificationOffers = !session.session.impersonatedBy
@@ -485,91 +406,11 @@ function prepareDashboardTenant(event: H3Event, db: D1Database, env: ReturnType<
         read: () => today.read([viewerResult!, ...panelRows]),
       })
     }
-    if (connections && (viewer as { organization_wide: number }).organization_wide === 1) {
-      await readDashboardConnectionsDocument(event, slug, connections.read(panelRows))
-    }
     if (catalog) prepareCatalogDocumentContext(event, slug, catalog.read(panelRows.slice(0, catalog.queries.length), organization.id))
-    if (locationList) event.context.dashboardLocations = { organization_id: organization.id, include_inactive: productCreation || menuDocument, locations: locationList.read(panelRows.slice(catalog?.queries.length ?? 0, (catalog?.queries.length ?? 0) + locationList.queries.length), organization.id).locations }
-    if (location) event.context.dashboardLocation = { organization_id: organization.id, resource: location.read(panelRows.slice(locationList?.queries.length ?? 0), organization) }
-    if (product && productId) {
-      const locationId = typeof query.location_id === 'string' && query.location_id !== 'online' ? query.location_id : null
-      const resource = await product.read(panelRows.slice(0, product.queries.length), { env, db, organization, locale: applicationLocale(event) }, locationId)
-      event.context.dashboardProduct = { organization_id: organization.id, product_id: productId,
-        path: `${locationId ? `locations/${encodeURIComponent(locationId)}/` : ''}products/${encodeURIComponent(productId)}`, resource }
-      if (homeQuote && resource.product.kind === 'stay' && isOrganizationWideRole(organization.role)) {
-        if (!resource.product.stay) throw new Error('Stay configuration was not read')
-        const adding = resource.product.stay.live ? 0 : 1
-        const offset = product.queries.length + (arrival?.queries.length ?? 0)
-        event.context.dashboardHomesQuote = { organization_id: organization.id, adding,
-          read: () => homeQuote.read(panelRows.slice(offset, offset + homeQuote.queries.length), env, organization.id, adding) }
-      }
-      if (arrival && resource.product.kind === 'stay') event.context.dashboardStayHome = {
-        organization_id: organization.id, product_id: productId, read: () => arrival.read(panelRows.slice(product.queries.length, product.queries.length + arrival.queries.length)),
-      }
-    }
-    if (homeSetup) event.context.dashboardHomeSetup = { organization_id: organization.id, read: () => homeSetup.read(panelRows.slice(0, homeSetup.queries.length)) }
-    if (booking && bookingId) await readDashboardBookingDocument(event, { orgSlug: slug, bookingId }, [viewerResult!, ...panelRows])
-    if (calendar) {
-      event.context.dashboardCalendarPresence = { slug, calendar: access.calendar, has_places: (panelRows[0]!.results[0] as { has_places: number }).has_places === 1,
-        airbnb_setup: panelRows[1]!.results[0] as { started: 0 | 1 } | undefined }
-      if (agenda) await agenda.apply(event, panelRows.slice(2), { env, organization })
-    }
-    if (menu) {
-      const helpUrl = env.NUXT_PUBLIC_HELP_URL
-      if (!helpUrl) throw new HTTPError({ statusCode: 500, message: 'The help link is not configured', data: { code: 'INVALID_MENU_CONTEXT', field: 'NUXT_PUBLIC_HELP_URL' } })
-      event.context.dashboardMenuDocument = { slug, value: await menu.read(organization, userId, panelRows, {
-        help_url: helpUrl, impersonated: Boolean((session.session as { impersonatedBy?: string }).impersonatedBy),
-      }) }
-    }
-    const wholeWorkspace = (viewer as { organization_wide: number }).organization_wide === 1
-    if (websiteDocument) {
-      const content = new Map<string, unknown>()
-      const newsletterValue = newsletter ? await newsletter.read(panelRows.slice(website?.queries.length ?? 0), organization) : null
-      let offset = (website?.queries.length ?? 0) + (newsletter?.queries.length ?? 0)
-      if (websiteList) {
-        const list = websiteList.read(panelRows.slice(offset, offset + websiteList.queries.length), organization.id)
-        content.set(list.endpoint, list.value)
-        offset += websiteList.queries.length
-      }
-      if (websiteEditor) {
-        content.set(`pages/${encodeURIComponent(variantId!)}`, await websiteEditor.read(panelRows.slice(offset), organization, env))
-      }
-      event.context.dashboardWebsite = { settings: wholeWorkspace && website ? await website.read(panelRows.slice(0, website.queries.length), organization.slug, newsletterValue ? { contacts: newsletterValue.contacts } : undefined) : null, content, newsletter: newsletterValue }
-    }
     setResponseHeader(event, 'cache-control', 'private, no-store')
     await setDashboardSocketScope(event, env, { slug, organizationId: organization.id, sessionId: session.session.id, userId })
     return tenant
   }
-}
-
-function prepareWebsitePanel(organization: { sql: string }, panel: string | undefined, query: Record<string, unknown>, qaId: string | null) {
-  if (panel === 'reviews') {
-    const reviews = prepareOrganizationReviews(organization, { locationId: typeof query.location_id === 'string' ? query.location_id.trim() : null })
-    return { queries: reviews.queries, read: (rows: D1Result[], id: string) => ({ endpoint: 'reviews', value: { reviews: reviews.read(rows, id) } }) }
-  }
-  if (panel === 'blog') {
-    const list = prepareBlogList(organization, null, mcpPageWindow({}, { resource: '' }), null)
-    return { queries: list.queries, read: (rows: D1Result[], id: string) => ({ endpoint: 'blog/posts', value: list.read(rows, { resource: `blog-posts:${id}::` }) }) }
-  }
-  if (panel === 'posts') {
-    const locationId = typeof query.location_id === 'string' && query.location_id.trim() ? query.location_id.trim() : null
-    const list = preparePostList(organization, { locationId }, mcpPageWindow({}, { resource: '' }), BATCH_VIEWER)
-    return { queries: list.queries, read: (rows: D1Result[], id: string) => ({
-      endpoint: 'posts', value: { success: true, ...list.read(rows, { resource: `posts:${id}::${locationId ?? ''}` }) },
-    }) }
-  }
-  if (panel === 'qa' && qaId !== 'new') {
-    const location = typeof query.location_id === 'string' ? query.location_id : null
-    const qa = prepareDashboardQa(location, qaId ? { id: qaId } : { ...query, scopes: '1' })
-    return {
-      queries: qa.queries,
-      read: (rows: D1Result[]) => ({
-        endpoint: location ? `locations/${location}/qa` : 'qa',
-        value: qa.read(rows),
-      }),
-    }
-  }
-  return null
 }
 
 function publicTenantMedia(tenant: Pick<TenantRow, 'media_json'>) {

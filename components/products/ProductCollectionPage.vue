@@ -504,8 +504,8 @@ function offerFor(product: CollectionProduct, collectionLocationId: string | nul
   const { lowest, highest, count } = pricesFor(product, collectionLocationId)
   if (!lowest || !highest) return undefined
   return lowest.unit_amount === highest.unit_amount
-    ? { '@type': 'Offer', price: minorAmountToMajor(lowest.unit_amount, lowest.currency), priceCurrency: lowest.currency }
-    : { '@type': 'AggregateOffer', lowPrice: minorAmountToMajor(lowest.unit_amount, lowest.currency), highPrice: minorAmountToMajor(highest.unit_amount, highest.currency), priceCurrency: lowest.currency, offerCount: count }
+    ? { '@type': 'Offer', price: minorAmountToMajor(lowest.unit_amount, lowest.currency), priceCurrency: lowest.currency, availability: 'https://schema.org/InStock' }
+    : { '@type': 'AggregateOffer', lowPrice: minorAmountToMajor(lowest.unit_amount, lowest.currency), highPrice: minorAmountToMajor(highest.unit_amount, highest.currency), priceCurrency: lowest.currency, offerCount: count, availability: 'https://schema.org/InStock' }
 }
 
 useSchemaOrg(computed(() => props.presentation.structuredDataType === 'MenuItem'

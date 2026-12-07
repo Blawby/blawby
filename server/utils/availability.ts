@@ -1,6 +1,6 @@
 import { changedTaskIds, publishChangedJobs } from '~/server/events'
 import { createHash } from 'node:crypto'
-import { assertResponsibleMember } from '~/server/utils/member-access'
+import { assertResponsibleMember, assertRoleAllows } from '~/server/utils/member-access'
 import { jobAssigneeSql, sessionPrepTaskQueries } from '~/server/domain/tasks'
 import { publishAccessInvalidation, publishBusinessInvalidation } from '~/server/cloudflare/guest-inbox-events'
 import { assertPublishedHost } from '~/server/utils/public-provider'
@@ -13,7 +13,7 @@ import type { CloudflareEnv } from '~/server/utils/auth'
 import { PUBLISHED_PROFILE_SQL, type SchedulingInterval, type WorkingHours } from '~/shared/member-scheduling'
 import { outsideNotice } from '~/shared/availability-settings'
 import { HTTPError } from 'nitro'
-import { readStayCalendarRules, requireOrganizationProduct } from '~/server/utils/product-management'
+import { prepareOrganizationProduct, readStayCalendarRules, requireOrganizationProduct } from '~/server/utils/product-management'
 import { publicResourceCacheInvalidationQuery } from '~/server/utils/public-resource-cache'
 import { executeBatch, queryAll, queryFirst, schema, tableColumnsSql, type BatchQuery, type DbClient } from '~/server/db'
 import {
@@ -31,7 +31,7 @@ import { prepareFormQuestionsWrite } from '~/server/domain/form-questions'
 import { depositTaskQuery } from '~/server/domain/unpaid'
 import { sessionConversationQueries } from '~/server/domain/conversation-participants'
 import { addLocalDays, isValidTimezone, localDateAt, localDateTimeToInstant, localNow, MINUTE_TIME_PATTERN } from '~/utils/timezone'
-import { badRequest } from '~/server/utils/api-response'
+import { badRequest, notFound } from '~/server/utils/api-response'
 import { PAYMENT_BASES, type PaymentBasis } from '~/shared/booking-payment'
 
 /**
@@ -215,6 +215,8 @@ export function bookingConfigRecord(row: StoredBookingConfig): ProductBookingCon
 export async function prepareProductBookingConfig(db: DbClient, input: {
   organizationId: string; productId: string; actorId: string; env?: import('~/server/utils/auth').CloudflareEnv
   productInSameBatch?: boolean
+  /** Questions belong to an existing booking setup; they never create one. */
+  requireExisting?: boolean
   productKind?: string
   /**
    * A home's night settings, already checked by the stay writer
@@ -223,7 +225,28 @@ export async function prepareProductBookingConfig(db: DbClient, input: {
   patch: { duration_minutes?: unknown; seating_interval_minutes?: unknown; default_capacity?: unknown; confirmation_mode?: unknown; online_payment_required?: unknown; held_online?: unknown; scheduling_mode?: unknown; assigned_member_id?: unknown; advance_notice_minutes?: unknown; questions?: unknown; expected_questions_revision?: unknown }
     & { [K in typeof GUEST_TERMS_FIELDS[number]]?: unknown } & Partial<NightsBookingSettings>
 }): Promise<{ queries: BatchQuery[]; config: ProductBookingConfigRecord }> {
-  const product = input.productInSameBatch ? null : await requireOrganizationProduct(db, input)
+  // The product, its saved setup, the member it names and the actor's role are one snapshot, read in one round trip.
+  const productPlan = input.productInSameBatch ? null : prepareOrganizationProduct(input.organizationId, input.productId)
+  const named = input.patch && typeof input.patch === 'object' ? input.patch.assigned_member_id : undefined
+  const assignee = named === undefined
+    ? { sql: '(SELECT assigned_member_id FROM product_booking_configs WHERE organization_id = ? AND product_id = ?)', params: [input.organizationId, input.productId] }
+    : { sql: '?', params: [typeof named === 'string' ? named : null] }
+  const reads = await executeBatch(db, [
+    ...productPlan?.queries ?? [],
+    { query: `SELECT ${BOOKING_CONFIG_COLUMNS.join(',')},updated_at FROM product_booking_configs WHERE organization_id = ? AND product_id = ?`, params: [input.organizationId, input.productId] },
+    { query: `SELECT m.id, EXISTS (SELECT 1 FROM member_scheduling ms WHERE ms.member_id = m.id AND ms.organization_id = m.organizationId AND ms.timezone IS NOT NULL) AS has_hours
+        FROM member m WHERE m.organizationId = ? AND m.id = ${assignee.sql}`, params: [input.organizationId, ...assignee.params] },
+    { query: 'SELECT role FROM member WHERE organizationId = ? AND userId = ?', params: [input.organizationId, input.actorId] },
+  ], { operation: 'Read the booking setup' })
+  const productCount = productPlan?.queries.length ?? 0
+  const product = productPlan ? productPlan.read(reads.slice(0, productCount))[0] ?? notFound('Product not found') : null
+  const [currentRows, assigneeRows, actorRows] = reads.slice(productCount)
+  const current = currentRows!.results[0] as (StoredBookingConfig & { updated_at: string }) | undefined
+  const assigneeRow = assigneeRows!.results[0] as { id: string; has_hours: number } | undefined
+  const actor = actorRows!.results[0] as { role: string } | undefined
+  if (input.requireExisting && !current) {
+    throw new HTTPError({ statusCode: 404, statusMessage: 'This product does not take bookings. Set up its booking before adding questions.', data: { code: 'BOOKING_CONFIG_NOT_FOUND', field: 'product_id' } })
+  }
   const kind = product?.kind ?? input.productKind ?? ''
   // A physical item is bought and sent, never booked: no booking settings, so it never reaches the booking lists and Calendar.
   if (kind === 'item') throw new HTTPError({ statusCode: 409, statusMessage: 'A physical item is bought, not booked', data: { code: 'ITEM_NOT_BOOKABLE', field: 'booking' } })
@@ -271,13 +294,12 @@ export async function prepareProductBookingConfig(db: DbClient, input: {
     await requireStripeCheckoutAcceptance(db, input.env, input.organizationId)
   }
   if (patch.held_online !== undefined && typeof patch.held_online !== 'boolean') badRequest('held_online must be boolean')
-  const current = await queryFirst<StoredBookingConfig & { updated_at: string }>(db, `SELECT ${BOOKING_CONFIG_COLUMNS.join(',')},updated_at FROM product_booking_configs WHERE organization_id = ? AND product_id = ?`, [input.organizationId, input.productId])
   if (current && current.unit !== unit) throw new Error(`Product ${input.productId} is booked by the ${current.unit} but is a ${kind}`)
   const currentQuestions = current ? parseStoredFormQuestions(current.questions) : []
   const questions = patch.questions === undefined ? currentQuestions : prepareFormQuestionsWrite(currentQuestions, { questions: patch.questions, expectedRevision: patch.expected_questions_revision })
   const heldOnline = patch.held_online === undefined ? current?.held_online === 1 : patch.held_online === true
   if (patch.scheduling_mode !== undefined && !['business', 'provider'].includes(String(patch.scheduling_mode))) badRequest('Invalid scheduling mode')
-  const assignedMember = await assertResponsibleMember(db, input.organizationId, patch, current?.assigned_member_id)
+  const assignedMember = await assertResponsibleMember(db, input.organizationId, patch, current?.assigned_member_id ?? null, assigneeRow !== undefined)
   const mode = (patch.scheduling_mode ?? current?.scheduling_mode ?? 'business') as ProductBookingConfigRecord['scheduling_mode']
   requireConsultationAttorney(kind, { scheduling_mode: mode, assigned_member_id: assignedMember })
   // Every booking has a person: the member who handles this product's bookings.
@@ -287,16 +309,15 @@ export async function prepareProductBookingConfig(db: DbClient, input: {
   // Online, the provider's own hours are the schedule; there is no business clock to hold it in.
   if (heldOnline && mode !== 'provider') badRequest('An online offering is held by a member: assign who provides it')
   if (patch.scheduling_mode !== undefined || patch.assigned_member_id !== undefined) {
-    const { requireSchedulingAccess } = await import('~/server/domain/member-scheduling')
-    // All callers of this shared writer must authenticate provider changes.
-    const { resolveOrganizationMembership, assertRoleAllows }=await import('~/server/utils/member-access')
-    const env=input.env
-    if(!env)throw new HTTPError({statusCode:403,message:'Authenticated provider configuration required'})
-    const membership=await resolveOrganizationMembership(env,{organizationId:input.organizationId,userId:input.actorId})
-    if(!membership)throw new HTTPError({statusCode:403,message:'Organization membership required'})
-    await assertRoleAllows({...membership,permissions:{products:['update']}})
-    if (assignedMember) await requireSchedulingAccess({ env, userId: input.actorId, organizationId: input.organizationId }, assignedMember, true)
-    if (mode === 'provider' && assignedMember && !(await queryFirst(db, 'SELECT member_id FROM member_scheduling WHERE member_id=? AND organization_id=? AND timezone IS NOT NULL', [assignedMember, input.organizationId]))) badRequest('Set working hours for this member before using their hours for bookings')
+    // All callers of this shared writer must authenticate provider changes: who handles an offering is a member change.
+    if (!input.env) throw new HTTPError({ statusCode: 403, message: 'Authenticated provider configuration required' })
+    if (!actor) throw new HTTPError({ statusCode: 403, message: 'Organization membership required' })
+    await assertRoleAllows({ organizationId: input.organizationId, role: actor.role, permissions: { products: ['update'] } })
+    if (assignedMember) {
+      if (!assigneeRow) throw new HTTPError({ statusCode: 404, message: 'Member not found' })
+      await assertRoleAllows({ organizationId: input.organizationId, role: actor.role, permissions: { members: ['update'] } })
+    }
+    if (mode === 'provider' && assignedMember && assigneeRow?.has_hours !== 1) badRequest('Set working hours for this member before using their hours for bookings')
   }
   const now = new Date().toISOString()
   const saved = current ? bookingConfigRecord(current) : null
@@ -386,21 +407,17 @@ export function bookingConfigurationWriteError(error: unknown): unknown {
   return new HTTPError({ statusCode: 409, statusMessage: 'The booking settings conflict or none of the requested times can be booked with the current hours, providers and calendars. Nothing was changed; review availability before saving.', cause: error })
 }
 
-export async function setProductBookingConfig(db: DbClient, input: Omit<Parameters<typeof prepareProductBookingConfig>[1], 'productInSameBatch'>): Promise<ProductBookingConfigRecord> {
+export async function setProductBookingConfig(db: DbClient, input: Omit<Parameters<typeof prepareProductBookingConfig>[1], 'productInSameBatch' | 'requireExisting'>): Promise<ProductBookingConfigRecord> {
   const named = Object.entries(input.patch).filter(([, value]) => value !== undefined).map(([key]) => key)
   // A home's nights, times and cancellation are its stay settings: their writer also tells its channels.
   if (NIGHTS_BOOKING_FIELDS.some(field => input.patch[field] !== undefined)) badRequest('Change a home\'s check-in, checkout, minimum nights and cancellation in its stay settings')
   const questionsOnly = named.length > 0 && named.every(key => key === 'questions' || key === 'expected_questions_revision')
-  // Questions belong to an existing booking setup; they never create one.
-  if (questionsOnly && !await queryFirst(db, 'SELECT 1 FROM product_booking_configs WHERE organization_id = ? AND product_id = ?', [input.organizationId, input.productId])) {
-    throw new HTTPError({ statusCode: 404, statusMessage: 'This product does not take bookings. Set up its booking before adding questions.', data: { code: 'BOOKING_CONFIG_NOT_FOUND', field: 'product_id' } })
-  }
-  const { queries: configQueries } = await prepareProductBookingConfig(db, input)
+  const { queries: configQueries, config } = await prepareProductBookingConfig(db, { ...input, requireExisting: questionsOnly })
   // Questions are not scheduling: a question-only edit writes the questions and
   // leaves every session, rule and provider-hours occurrence where it was.
   if (questionsOnly) {
     await executeBatch(db, [...configQueries, publicResourceCacheInvalidationQuery(input.organizationId, 'product-booking-questions')], { operation: 'Set product booking questions' }).catch(error => { throw bookingConfigurationWriteError(error) })
-    return requireBookingConfig(db, input.organizationId, input.productId)
+    return config
   }
   const paymentEnabled = input.patch.online_payment_required === true
   const queries = [...configQueries, publicResourceCacheInvalidationQuery(input.organizationId, 'product-booking-config')]
@@ -412,7 +429,7 @@ export async function setProductBookingConfig(db: DbClient, input: Omit<Paramete
   }
   if (input.patch.assigned_member_id !== undefined) await publishChangedJobs(input.env!, input.organizationId, changedTaskIds(writes))
   if (paymentEnabled || input.patch.assigned_member_id !== undefined) await publishBusinessInvalidation(input.env!, input.organizationId)
-  return requireBookingConfig(db, input.organizationId, input.productId)
+  return config
 }
 
 export async function deleteProductBookingConfig(db: DbClient, input: { organizationId: string; productId: string }): Promise<void> {

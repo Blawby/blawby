@@ -393,10 +393,11 @@ export async function assertOrganizationWideAccess(_db: DbClient, input: MemberA
  * `current` is not re-checked, so an unrelated edit still saves after its
  * member has left, and reconcileResponsibilities releases that member.
  */
-export async function assertResponsibleMember(db: DbClient, organizationId: string, patch: { assigned_member_id?: unknown }, current: string | null = null): Promise<string | null> {
+export async function assertResponsibleMember(db: DbClient, organizationId: string, patch: { assigned_member_id?: unknown }, current: string | null = null, found?: boolean): Promise<string | null> {
   const memberId = patch.assigned_member_id === undefined ? current : patch.assigned_member_id
   if (memberId !== null && (typeof memberId !== 'string' || !memberId.trim())) throw new HTTPError({ statusCode: 422, message: 'Choose a current member of this workspace, or leave responsibility unassigned', data: { code: 'INVALID_RESPONSIBILITY', field: 'assigned_member_id' } })
-  if (patch.assigned_member_id !== undefined && memberId !== null && !await queryFirst(db, 'SELECT id FROM member WHERE organizationId = ? AND id = ?', [organizationId, memberId])) {
+  if (patch.assigned_member_id !== undefined && memberId !== null
+    && !(found ?? await queryFirst(db, 'SELECT id FROM member WHERE organizationId = ? AND id = ?', [organizationId, memberId]))) {
     throw new HTTPError({ statusCode: 422, message: 'The responsible member must belong to this organization', data: { code: 'INVALID_RESPONSIBILITY', field: 'assigned_member_id' } })
   }
   return memberId as string | null

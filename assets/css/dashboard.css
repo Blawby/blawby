@@ -38,6 +38,10 @@
     display: none;
   }
 }
+/* A sheet takes focus when it opens, as a dialog's content does; the focus is the sheet's, not a control's, so it draws no ring. Its Modal is outside the shell. */
+[data-shell="sheet"]:focus {
+  outline: none;
+}
 .dashboard-shell[inert] [data-shell-pane]:has(~ [data-shell-pane]) {
   @variant max-lg {
     display: none;

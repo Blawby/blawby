@@ -1,10 +1,8 @@
-// H3 middleware wraps dashboard editor handlers, so a cache purge failure changes
-// the write's HTTP result before it can report success. The search index follows
-// from the committed invalidation event.
+// A successful dashboard editor write records the site change before the write
+// reports success: the new revision is what the public caches key on.
 import { onResponse } from 'nitro/h3'
 import { cloudflareEnv } from '~/server/utils/api-response'
-import { purgeOrganizationCaches } from '~/server/utils/public-resource-cache'
-import { publishBusinessInvalidation } from '~/server/cloudflare/guest-inbox-events'
+import { purgePublicResourceCacheNow } from '~/server/utils/public-resource-cache'
 
 const EDITOR_ORGANIZATIONS_PREFIX = '/api/editor/organizations/'
 
@@ -19,10 +17,6 @@ export default onResponse(async (response, event) => {
   const organizationId = params && typeof params.organization_id === 'string' ? params.organization_id : undefined
   if (!organizationId) throw new Error('Organization ID is required to invalidate a successful dashboard write')
 
-  const env = cloudflareEnv(event)
-  if (!env.ORGANIZATION_CACHE || !env.DB) throw new Error('ORGANIZATION_CACHE and DB bindings are required to purge site caches after a dashboard write')
-
-  await purgeOrganizationCaches(env.DB, env.ORGANIZATION_CACHE, organizationId, env)
-  await publishBusinessInvalidation(env, organizationId)
+  await purgePublicResourceCacheNow(cloudflareEnv(event), organizationId)
   return response
 })

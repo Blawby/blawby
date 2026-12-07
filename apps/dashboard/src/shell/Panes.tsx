@@ -66,8 +66,11 @@ interface PaneProps {
 /** One level of the chain: its header from the document it reads, and the screen itself. */
 function Pane({ level, mode, leaf, sheet, away, first, last, basis, up, exit, held, head, bp, host, url, ink, labels, colorScheme, initialDocument, revalidate, titled, changed, openSearch }: PaneProps) {
   const [failure, setFailure] = useState('')
-  // A pane opens on the document it had when it opened; its screen reads from there.
-  const [seed] = useState(() => ({ document: initialDocument, revalidate }))
+  // A pane opens on the document it had when it opened, for the path it was read for; its screen reads from there.
+  const [seed] = useState(() => ({ path: level.documentPath, document: initialDocument, revalidate }))
+  const seeded = seed.path === level.documentPath
+  // A head drawn from a document read ahead may name a row that is no longer first: no row opens from it until the screen's own read answers.
+  const heldHead = useRef(seeded && seed.revalidate)
   const title = useRef<React.ComponentRef<typeof Text>>(null)
   const report = (cause: unknown) => setFailure(cause instanceof Error ? cause.message : String(cause))
   const current = useRef({ leaf, exit })
@@ -75,9 +78,15 @@ function Pane({ level, mode, leaf, sheet, away, first, last, basis, up, exit, he
   const key = keyOf(level)
   const paneHost = useMemo<DashboardHost>(() => ({
     ...host,
-    titled: screen => titled(key, screen),
+    titled: screen => {
+      const stale = heldHead.current
+      heldHead.current = false
+      titled(key, { ...screen, stale })
+    },
     loaded: document => {
-      titled(key, { title: document.screen.title, auto_open: document.screen.auto_open, owns_header: true })
+      const stale = heldHead.current
+      heldHead.current = false
+      titled(key, { title: document.screen.title, auto_open: document.screen.auto_open, owns_header: true, stale })
       host.loaded?.(document)
     },
     // A leaf that saved or was dismissed leaves for its index.
@@ -159,7 +168,7 @@ function Pane({ level, mode, leaf, sheet, away, first, last, basis, up, exit, he
       <View style={[{ flex: 1, minHeight: 0, width: '100%' }, maxWidth ? { maxWidth, ...record && { alignSelf: 'center' as const } } : null]}>
         {leaf && head?.lead ? <Text style={{ color: ink.secondary, fontSize: 16, marginBottom: 32 }}>{head.lead}</Text> : null}
         {failure ? <Text accessibilityRole="alert" style={{ color: ink.accent, paddingBottom: 12 }}>{failure}</Text> : null}
-        <Dashboard screen={level.screen} documentPath={level.documentPath} host={paneHost} route={url} colorScheme={colorScheme} initialDocument={seed.document} revalidate={seed.revalidate} unreadable={unreadable} />
+        <Dashboard screen={level.screen} documentPath={level.documentPath} host={paneHost} route={url} colorScheme={colorScheme} initialDocument={seeded ? seed.document : undefined} revalidate={seeded && seed.revalidate} unreadable={unreadable} />
         {/* The guest page of what this level edits, over the whole screen while the URL names it. */}
         {level.preview && query.get('editMode') === 'preview' ? <View style={{ position: 'absolute', width: 0, height: 0, overflow: 'hidden' }}>
           <Dashboard screen="preview" documentPath={level.documentPath} host={paneHost} route={url} colorScheme={colorScheme} />

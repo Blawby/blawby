@@ -1,7 +1,7 @@
 import React, { useState } from 'react'
 import { ActivityIndicator, Image, Pressable, Text, TextInput, View } from 'react-native'
 import type { CatalogField, CatalogScreenDocument } from '../../../../shared/catalog-screen'
-import { formatPhone, parsePhoneOrThrow, type CountryCode } from '../../../../utils/phone'
+import type { CountryCode } from '../../../../utils/phone'
 import type { DashboardHost } from '../host'
 import { message, type CatalogInk } from './ink'
 
@@ -14,7 +14,7 @@ function FieldEdit({ field, edit, host, ink, size, open, toggle, saved }: {
 }) {
   const [draft, setDraft] = useState(field.value)
   const [code, setCode] = useState('')
-  const [phone, setPhone] = useState('')
+  const [phone, setPhone] = useState({ number: '', display: '' })
   const [verifying, setVerifying] = useState(false)
   const [pending, setPending] = useState(false)
   const [failure, setFailure] = useState('')
@@ -67,9 +67,11 @@ function FieldEdit({ field, edit, host, ink, size, open, toggle, saved }: {
           await host.request(edit.path, 'POST', { name: draft.trim() })
           await done()
         } else if (edit.kind === 'verify_phone_number') {
+          // libphonenumber's metadata is read only by the reader who saves a phone number.
+          const { formatPhone, parsePhoneOrThrow } = await import('../../../../utils/phone')
           const number = parsePhoneOrThrow(draft, { defaultCountry: region() })
           await host.request(edit.path, 'POST', { phoneNumber: number })
-          setPhone(number)
+          setPhone({ number, display: formatPhone(number) })
           setCode('')
           setVerifying(true)
         }
@@ -77,11 +79,11 @@ function FieldEdit({ field, edit, host, ink, size, open, toggle, saved }: {
     </View>}
     {open && verify && verifying && <View accessibilityLabel={verify.title} role="group" style={{ gap: 12, padding: 16, borderWidth: 1, borderColor: ink.border, borderRadius: 12 }}>
       <Text accessibilityRole="header" style={{ color: ink.text, fontWeight: '600' }}>{verify.title}</Text>
-      <Text style={{ color: ink.secondary }}>{verify.detail.replace('{phone}', formatPhone(phone))}</Text>
+      <Text style={{ color: ink.secondary }}>{verify.detail.replace('{phone}', phone.display)}</Text>
       <TextInput accessibilityLabel={verify.code_label} keyboardType="number-pad" autoComplete="one-time-code" maxLength={verify.code_length}
         editable={!pending} value={code} onChangeText={setCode} style={input} />
       {button(verify.label, () => void run(async () => {
-        await host.request(verify.path, 'POST', { phoneNumber: phone, code, updatePhoneNumber: true })
+        await host.request(verify.path, 'POST', { phoneNumber: phone.number, code, updatePhoneNumber: true })
         await done()
         setVerifying(false)
       }), code.length === verify.code_length)}

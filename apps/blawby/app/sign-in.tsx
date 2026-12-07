@@ -4,7 +4,7 @@ import { SafeAreaView } from 'react-native-safe-area-context'
 import * as AppleAuthentication from 'expo-apple-authentication'
 import { authClient } from '../src/auth'
 import type { DashboardPresentation } from '../../../shared/dashboard-presentation'
-import { api } from '../src/host'
+import { api } from '../src/api'
 
 interface SignInScreen {
   presentation: DashboardPresentation

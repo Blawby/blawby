@@ -1,5 +1,5 @@
 import type { ConversationEntriesPage } from './messages-contract'
-import { isRecord } from '../utils/api-clients'
+import { isRecord } from '../server/utils/type-guards'
 
 interface DashboardInvalidationBase {
   event_id: string

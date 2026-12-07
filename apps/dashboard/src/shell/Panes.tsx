@@ -194,7 +194,7 @@ function FormOverlay({ level, host, url, colorScheme, changed }: { level: Dashbo
  * The levels of a dashboard URL as panes: an index is the whole screen with nothing open, the left column once a child is, and it steps aside when a
  * grandchild owns both columns. Below the pane width a pair is one screen at a time, and a leaf is a sheet over its index.
  */
-export function Panes({ host, url, levels: every, bp, ink, labels, colorScheme, initialDocuments, held, menuTo, openSearch }: {
+export function Panes({ host, url, levels: every, bp, ink, labels, colorScheme, initialDocuments, held, covered, menuTo, openSearch }: {
   host: DashboardHost
   url: string
   levels: readonly DashboardLevel[]
@@ -205,6 +205,7 @@ export function Panes({ host, url, levels: every, bp, ink, labels, colorScheme, 
   initialDocuments?: Readonly<Record<string, unknown>>
   /** A document the shell already read for a path, drawn while the pane reads it again. */
   held(path: string): unknown
+  covered?: boolean
   /** The Menu a destination root exits to. */
   menuTo?: string
   openSearch(): void
@@ -254,7 +255,7 @@ export function Panes({ host, url, levels: every, bp, ink, labels, colorScheme, 
   const exit = lastLeaf ? exitOf(end) : null
   return <LinkOrigin.Provider value={host.apiBaseUrl}><View style={{ flex: 1, minHeight: 0, flexDirection: bp.lg ? 'row' : 'column' }}>
     {levels.map((_, at) => at === sheetLevel ? null : pane(at, false, at === inline[0], at === inline[inline.length - 1], !inline.includes(at)))}
-    {!bp.lg && lastLeaf ? <Modal visible transparent animationType="slide" presentationStyle="overFullScreen" onRequestClose={() => leave(exit)}>
+    {!bp.lg && lastLeaf ? <Modal visible={!covered} transparent animationType="slide" presentationStyle="overFullScreen" onRequestClose={() => leave(exit)}>
       <LinkOrigin.Provider value={host.apiBaseUrl}>
         <Backdrop onPress={() => leave(exit)} color="rgba(0,0,0,0.4)" />
         {/* The sheet takes focus when it opens, as a dialog's content does, so no control inside it is drawn focused. */}

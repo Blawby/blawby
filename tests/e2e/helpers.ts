@@ -3,7 +3,7 @@ import { isNonProductionHost } from '../../server/utils/tenant-hosts'
 import { isDocumentOnlyPublicPath } from '../../shared/public-locale-routes'
 import { splitLocalePrefix } from '../../utils/tenant-locale-path'
 import { resolveDashboardLevels } from '../../shared/dashboard-route'
-import { FIRST_PAINT_KEY, type DashboardFirstPaint, type DashboardPayload } from '../../shared/dashboard-first-paint'
+import type { DashboardPage } from '../../shared/dashboard-first-paint'
 import { catalogScreenDocumentSchema, type CatalogScreenDocument } from '../../shared/catalog-screen'
 
 interface ZarazConsentApi {
@@ -99,13 +99,14 @@ export async function openTenantPage(page: Page, url: string, headers: Record<st
  * handler yet. Wait for the app to report hydration complete before interacting.
  */
 /**
- * The document a dashboard page's HTML carries for its pane `panel` (server/plugins/dashboard-first-paint.ts), found under the endpoint the shared
+ * The document a dashboard page's HTML carries for its pane `panel` (server/routes/dashboard/[...path].ts), found under the endpoint the shared
  * route table gives that pane. It must be the document its endpoint answers, read back through the endpoint.
  */
 export async function embeddedDashboardDocument(page: Page, html: string | undefined, url: string, panel: string, organizationId: string): Promise<CatalogScreenDocument> {
   const payload = html && /<script type="application\/json" id="dashboard-payload">([^<]*)<\/script>/.exec(html)?.[1]
   if (!payload) throw new Error(`${url} carries no dashboard payload`)
-  const paint = (JSON.parse(payload) as DashboardPayload).data[FIRST_PAINT_KEY] as DashboardFirstPaint
+  const paint = (JSON.parse(payload) as DashboardPage).paint
+  if (!paint) throw new Error(`${url} carries no first paint`)
   const level = resolveDashboardLevels(url, organizationId).find(level => level.id === panel)
   if (!level) throw new Error(`${url} has no ${panel} pane`)
   const embedded = catalogScreenDocumentSchema.parse(paint.documents[level.documentPath])

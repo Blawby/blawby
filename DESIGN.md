@@ -644,8 +644,8 @@ Never introduce sequential API waterfalls or per-field endpoints:
   batched loader.
 - Avoid speculative cold-load preloading loops; user interactions
   (`@pointerenter`, `@focus`) handle just-in-time prefetching.
-- Mutations commit in one batch write and broadcast changes via
-  `useDashboardInvalidations`.
+- Mutations commit in one batch write and broadcast changes over the
+  dashboard's realtime connection (`apps/blawby/src/web/realtime.ts`).
 
 ## Editing states
 

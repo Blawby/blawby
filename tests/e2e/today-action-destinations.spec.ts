@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { dismissPreviewToolbar, openTenantPage, waitForNuxtHydration } from './helpers'
+import { dismissPreviewToolbar, openTenantPage } from './helpers'
 import { seededSiteHeaders, seededSiteURL } from './test-env'
 import { seededTenant } from './seed/manifest'
 import { loginAs } from './helpers/auth'
@@ -34,7 +34,6 @@ test('a new article saves its composed body as a draft, then publishes and retri
     const kitchen = (await categoriesRead.json() as { categories: Array<{ id: string; name: string }> }).categories.filter(category => category.name === 'Kitchen')
     expect(kitchen, 'The demo has its existing Kitchen category').toHaveLength(1)
     expect((await page.goto(blogCreatePath(orgSlug)))?.status()).toBe(200)
-    await waitForNuxtHydration(page)
     const save = page.getByRole('button', { name: 'Save draft', exact: true })
     await expect(page.getByRole('button', { name: 'Publish', exact: true })).toHaveCount(0)
     await expect(save).toBeDisabled()
@@ -42,7 +41,6 @@ test('a new article saves its composed body as a draft, then publishes and retri
     await expect(page.getByRole('button', { name: 'Add photos', exact: true })).toBeVisible()
     await expect(save).toBeDisabled()
     expect((await page.goto(blogCreatePath(orgSlug)))?.status()).toBe(200)
-    await waitForNuxtHydration(page)
     const titleField = page.getByLabel('Title', { exact: true })
     const bodyField = page.getByLabel('Text 1', { exact: true })
     const kitchenChoice = page.getByRole('radiogroup', { name: 'Category', exact: true }).getByRole('radio', { name: 'Kitchen', exact: true })

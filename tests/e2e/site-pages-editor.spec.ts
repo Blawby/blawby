@@ -1,7 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { loginAs } from './helpers/auth'
 import { mcpData, mcpRequest } from './helpers/mcp'
-import { waitForNuxtHydration } from './helpers'
 import { seededTenant } from './seed/manifest'
 
 test('the Pages screens add a page, a section and a record, and each is read back through MCP', async ({ page, request, baseURL }) => {
@@ -18,7 +17,6 @@ test('the Pages screens add a page, a section and a record, and each is read bac
   let pageId = ''
   try {
     await page.goto(`/dashboard/${tenant.slug}/website/pages/new`)
-    await waitForNuxtHydration(page)
     await page.getByLabel('Title', { exact: true }).fill(title)
     await page.getByRole('button', { name: 'Create', exact: true }).click()
     await expect(page).toHaveURL(/\/website\/pages\/[0-9a-f-]{36}$/)

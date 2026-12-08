@@ -271,13 +271,18 @@ async function mirrorMessage(db: DbClient, env: ChannelEnv, mapping: ChannelThre
  * and its gallery reads them. A Channex attachment link answers with a redirect
  * to a signed download; Meta's is a CDN link that expires. The file is read
  * once, when the message lands, and a message mirrored again finds its photos
- * already placed. A file that is not a photo is not kept.
+ * already placed. A file that is not a photo, or whose link is gone, is not kept.
  */
 export async function mirrorMessagePhotos(db: DbClient, env: ChannelEnv, organizationId: string, entryId: string, links: string[]): Promise<void> {
   if (!links.length || await hasMessagePhotos(db, entryId)) return
   const files: MessagePhoto[] = []
   for (const link of links) {
     const response = await fetch(link)
+    // A link the channel answers 4xx for is gone (Meta's expire): the file is not kept, and the message says it has a file that can't be shown.
+    if (response.status >= 400 && response.status < 500) {
+      await response.body?.cancel()
+      continue
+    }
     if (!response.ok) fail(502, 'CHANNEL_ATTACHMENT_UNAVAILABLE', `The channel answered ${response.status} for a message attachment`, 'attachments')
     // A file larger than a message photo is not kept, so it is never read past that size.
     const bytes = await boundedBody(response, MAX_IMAGE_BYTES)

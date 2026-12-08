@@ -5,7 +5,7 @@ import { MIRRORED_EVENT, MessageDedupeConflictError, appendMessage, assertMessag
 import { initialConversationParticipants } from '~/server/domain/conversation-participants'
 import { getGuestRequest, requestSummary } from '~/server/domain/requests'
 import { notifyGuestThreadReply } from '~/server/utils/notifications'
-import { metaGraphRequest, formBody } from '~/server/utils/meta-graph'
+import { MetaGraphError, metaGraphRequest, formBody } from '~/server/utils/meta-graph'
 import { instagramAccessToken, INSTAGRAM_GRAPH_VERSION } from '~/server/utils/instagram'
 import { facebookPageToken, FACEBOOK_GRAPH_VERSION } from '~/server/utils/facebook-pages'
 import type { CloudflareEnv } from '~/server/utils/auth'
@@ -137,62 +137,93 @@ const instant = (value: unknown, unit: 'ms' | 's' | 'epoch', field: string): str
   throw new HTTPError({ statusCode: 400, message: `The webhook needs ${field} as a time`, data: { code: 'INVALID_WEBHOOK', field } })
 }
 
+/** An item Meta will send the same way every time, answered so it is not sent again and named in the answer. */
+export interface MetaRefusal { id: string | null; code: 'INVALID_WEBHOOK' | 'META_PERSON_UNAVAILABLE'; field: string; message: string }
+
+const invalid = (error: unknown): { field: string; message: string } | null => {
+  const data = HTTPError.isError(error) ? error.data as { code?: unknown; field?: unknown } | undefined : undefined
+  return data?.code === 'INVALID_WEBHOOK' && typeof data.field === 'string' ? { field: data.field, message: (error as HTTPError).message } : null
+}
+
 /**
  * The comments and messages in a webhook delivery. Instagram's `instagram`
  * object carries `messaging` and the `comments` field; a Page's `page` object
  * carries `messaging` and the `feed` field. Reads, reactions, edits and
- * removals carry no message and are not recorded.
+ * removals carry no message and are not recorded. An event missing a field
+ * this needs is refused on its own; the others are still read.
  */
-export function readMetaWebhook(body: unknown): MetaInboundItem[] {
+export function readMetaWebhook(body: unknown): { items: MetaInboundItem[]; refused: MetaRefusal[] } {
   const payload = record(body)
   if (!payload || (payload.object !== 'instagram' && payload.object !== 'page')) throw new HTTPError({ statusCode: 400, message: 'The webhook is not an Instagram or Page event', data: { code: 'INVALID_WEBHOOK', field: 'object' } })
   const provider: MetaProvider = payload.object === 'instagram' ? 'instagram' : 'facebook'
   const items: MetaInboundItem[] = []
+  const refused: MetaRefusal[] = []
+  const read = (id: unknown, parse: () => MetaInboundItem | null) => {
+    try {
+      const item = parse()
+      if (item) items.push(item)
+    } catch (error) {
+      const reason = invalid(error)
+      if (!reason) throw error
+      refused.push({ id: text(id) ?? (typeof id === 'number' ? String(id) : null), code: 'INVALID_WEBHOOK', ...reason })
+    }
+  }
   for (const entry of Array.isArray(payload.entry) ? payload.entry : []) {
-    const read = record(entry)
-    if (!read) continue
-    const accountId = required(read.id, 'entry.id')
-    for (const event of Array.isArray(read.messaging) ? read.messaging : []) {
+    const entryRead = record(entry)
+    if (!entryRead) continue
+    for (const event of Array.isArray(entryRead.messaging) ? entryRead.messaging : []) {
       const messaging = record(event)
       const message = record(messaging?.message)
       if (!messaging || !message || message.is_deleted === true) continue
-      const sender = required(record(messaging.sender)?.id, 'messaging.sender.id')
-      const recipient = required(record(messaging.recipient)?.id, 'messaging.recipient.id')
-      const fromBusiness = message.is_echo === true || sender === accountId
-      const attachments = (Array.isArray(message.attachments) ? message.attachments : [])
-        .map(attachment => text(record(record(attachment)?.payload)?.url)).filter((url): url is string => url !== null)
-      items.push({ provider, accountId, personId: fromBusiness ? recipient : sender, personName: null, kind: 'message',
-        id: required(message.mid, 'message.mid'), text: text(message.text), at: instant(messaging.timestamp, 'ms', 'messaging.timestamp'), fromBusiness, attachments })
+      read(message.mid, () => {
+        const accountId = required(entryRead.id, 'entry.id')
+        const sender = required(record(messaging.sender)?.id, 'messaging.sender.id')
+        const recipient = required(record(messaging.recipient)?.id, 'messaging.recipient.id')
+        const fromBusiness = message.is_echo === true || sender === accountId
+        const attachments = (Array.isArray(message.attachments) ? message.attachments : [])
+          .map(attachment => text(record(record(attachment)?.payload)?.url)).filter((url): url is string => url !== null)
+        return { provider, accountId, personId: fromBusiness ? recipient : sender, personName: null, kind: 'message',
+          id: required(message.mid, 'message.mid'), text: text(message.text), at: instant(messaging.timestamp, 'ms', 'messaging.timestamp'), fromBusiness, attachments }
+      })
     }
-    for (const change of Array.isArray(read.changes) ? read.changes : []) {
+    for (const change of Array.isArray(entryRead.changes) ? entryRead.changes : []) {
       const changed = record(change)
       const value = record(changed?.value)
       if (!changed || !value) continue
-      if (provider === 'instagram' && changed.field === 'comments') {
+      if (provider === 'instagram' && changed.field === 'comments') read(value.id, () => {
+        const accountId = required(entryRead.id, 'entry.id')
         const from = record(value.from)
         const personId = required(from?.id, 'value.from.id')
         // The business's own comments are its replies; it answers in Blawby.
-        if (personId === accountId) continue
-        items.push({ provider, accountId, personId, personName: text(from?.username) ? `@${from!.username}` : null, kind: 'comment',
-          id: required(value.id, 'value.id'), text: text(value.text), at: instant(read.time, 'epoch', 'entry.time'), fromBusiness: false, attachments: [],
-          comment: { post_id: required(record(value.media)?.id, 'value.media.id') } })
-      }
-      if (provider === 'facebook' && changed.field === 'feed' && value.item === 'comment' && value.verb === 'add') {
+        if (personId === accountId) return null
+        return { provider, accountId, personId, personName: text(from?.username) ? `@${from!.username}` : null, kind: 'comment',
+          id: required(value.id, 'value.id'), text: text(value.text), at: instant(entryRead.time, 'epoch', 'entry.time'), fromBusiness: false, attachments: [],
+          comment: { post_id: required(record(value.media)?.id, 'value.media.id') } }
+      })
+      if (provider === 'facebook' && changed.field === 'feed' && value.item === 'comment' && value.verb === 'add') read(value.comment_id, () => {
+        const accountId = required(entryRead.id, 'entry.id')
         const from = record(value.from)
         const personId = required(from?.id, 'value.from.id')
-        if (personId === accountId) continue
-        items.push({ provider, accountId, personId, personName: text(from?.name), kind: 'comment',
+        if (personId === accountId) return null
+        return { provider, accountId, personId, personName: text(from?.name), kind: 'comment',
           id: required(value.comment_id, 'value.comment_id'), text: text(value.message), at: instant(value.created_time, 's', 'value.created_time'), fromBusiness: false, attachments: [],
-          comment: { post_id: required(value.post_id, 'value.post_id') } })
-      }
+          comment: { post_id: required(value.post_id, 'value.post_id') } }
+      })
     }
   }
-  return items
+  return { items, refused }
 }
+
+/** A person Meta says does not exist for this account (deleted, or not visible to it): Meta sends their event the same way every time. */
+class PersonUnavailable extends Error {}
 
 async function personTitle(provider: MetaProvider, token: string, item: MetaInboundItem): Promise<string> {
   if (item.personName) return item.personName
   const person = await graph<{ username?: string; name?: string }>(provider, `${item.personId}?fields=${provider === 'instagram' ? 'username,name' : 'name'}`, token)
+    .catch((error: unknown) => {
+      if (error instanceof MetaGraphError && error.objectMissing) throw new PersonUnavailable(error.message)
+      throw error
+    })
   const title = provider === 'instagram' && person.username ? `@${person.username}` : person.name
   if (!title?.trim()) throw new Error(`${provider === 'instagram' ? 'Instagram' : 'Facebook'} did not return the name of ${item.personId}`)
   return title
@@ -229,18 +260,23 @@ async function adoptMetaThread(db: DbClient, connected: MetaConnection, provider
 /**
  * Record a webhook's comments and messages in Messages and tell the members.
  * Each item is recorded on its own, so one that fails leaves the others
- * recorded; the delivery then answers that failure and Meta delivers it again.
+ * recorded. An item Meta would send the same way every time (malformed, or
+ * from a person Meta says does not exist) is refused and named in the answer,
+ * so Meta stops sending it; any other failure answers 502 naming the items it
+ * left, so Meta delivers them again and the recorded ones complete.
  */
-export async function receiveMetaWebhook(env: MetaEnv, body: unknown): Promise<{ recorded: number }> {
+export async function receiveMetaWebhook(env: MetaEnv, body: unknown): Promise<{ recorded: number; refused: MetaRefusal[] }> {
+  const { items, refused } = readMetaWebhook(body)
   let recorded = 0
-  const failures: unknown[] = []
-  for (const item of readMetaWebhook(body)) {
-    const outcome = await receiveMetaItem(env, item).then(saved => saved, (error: unknown) => failures.push(error))
+  const failed: Array<{ id: string; message: string }> = []
+  for (const item of items) {
+    const outcome = await receiveMetaItem(env, item).then(saved => saved, (error: unknown) => error)
     if (outcome === true) recorded++
+    else if (outcome instanceof PersonUnavailable) refused.push({ id: item.id, code: 'META_PERSON_UNAVAILABLE', field: item.fromBusiness ? 'messaging.recipient.id' : item.kind === 'comment' ? 'value.from.id' : 'messaging.sender.id', message: outcome.message })
+    else if (outcome !== false) failed.push({ id: item.id, message: outcome instanceof Error ? outcome.message : String(outcome) })
   }
-  if (failures.length === 1) throw failures[0]
-  if (failures.length) throw new AggregateError(failures, `${failures.length} of the webhook's comments and messages were not recorded`)
-  return { recorded }
+  if (failed.length) throw new HTTPError({ statusCode: 502, message: `${failed.length} of the webhook's comments and messages were not recorded: ${failed.map(failure => failure.message).join('; ')}`, data: { code: 'META_WEBHOOK_INCOMPLETE', field: 'entry', failed, recorded, refused } })
+  return { recorded, refused }
 }
 
 /**

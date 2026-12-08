@@ -17,10 +17,16 @@ const TIME = /^([01]\d|2[0-3]):[0-5]\d$/
 
 interface SessionLocation { id: string; title: string; status: string; timezone: string }
 
-/** The member, the offering they may edit, its places and the saved session, in one batch. */
+/**
+ * The member, the offering they may edit, its places and the saved session, in one batch. A form with no offering named is this pane's failure: the
+ * page around it still draws.
+ */
 function sessionScopePane(query: Record<string, unknown>, sessionId: string | undefined) {
   const { org: slug, product_id: productId } = query
-  if (typeof slug !== 'string' || !slug || typeof productId !== 'string' || !productId) throw new HTTPError({ statusCode: 400, message: 'Choose the offering whose availability you want to edit' })
+  if (typeof slug !== 'string' || !slug) throw new HTTPError({ statusCode: 400, message: 'Organization context is required', data: { code: 'ORGANIZATION_REQUIRED', field: 'org' } })
+  if (typeof productId !== 'string' || !productId) return { slug, statements: [], read: async () => {
+    throw new HTTPError({ statusCode: 400, message: 'Choose the offering whose availability you want to edit' })
+  } } satisfies MemberPane<never>
   const session = sessionId ? prepareScheduleSession({ query: '(SELECT organization_id FROM editor_product)', params: [] }, { productId, sessionId }) : null
   const offering = editorProductPane(slug, productId, session?.queries ?? [])
   return { slug, statements: offering.statements, read: async (resources: MemberResources) => {

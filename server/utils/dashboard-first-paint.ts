@@ -185,7 +185,8 @@ export function prepareDashboardPanes(event: H3Event, slug: string, url: string)
       // A chosen pane is drawn at the level its screen's document opens, once that document is read.
       const draw = (level: DashboardLevel, document: (path: string) => Promise<unknown>, at: string, next: Array<(path: string) => Promise<unknown>>) => paintedPanes(event).set(level.documentPath, async () => {
         const value = await document(level.documentPath)
-        const target = next.length ? openedFrom(level, value, at, true) : undefined
+        // The rows a screen's rows choose are the ones its auto_open names: a create_open is the shell's own step, read by no chosen pane.
+        const target = next.length ? openedFrom(level, value, at, true, true) : undefined
         const opened = target ? resolveDashboardLevels(target, null).at(-1) : undefined
         // A row in another workspace is read by its own workspace's pane, not by rows this batch read under this one.
         if (target && opened && opened.org === slug && opened.documentPath !== level.documentPath && opened.screen !== 'form') draw(opened, next[0]!, target, next.slice(1))
@@ -210,11 +211,11 @@ async function readAccountShell(event: H3Event, userId: string): Promise<NonNull
     unread: unread.read(rows.slice(workspaces.queries.length)) }
 }
 
-/** The row a screen opens on arrival, as the shell's panes open it. */
-function openedFrom(level: DashboardLevel, document: unknown, at: string, desktop: boolean): string | undefined {
+/** The row a screen opens on arrival, as the shell's panes open it; `autoOnly`, only the row its auto_open names. */
+function openedFrom(level: DashboardLevel, document: unknown, at: string, desktop: boolean, autoOnly = false): string | undefined {
   if (!isRecord(document)) return undefined
   const head = level.screen === 'layout' && isRecord(document.screen) ? document.screen : document
-  const target = typeof head.create_open === 'string' ? head.create_open : desktop && autoOpens(level, at) && typeof head.auto_open === 'string' ? head.auto_open : undefined
+  const target = !autoOnly && typeof head.create_open === 'string' ? head.create_open : desktop && autoOpens(level, at) && typeof head.auto_open === 'string' ? head.auto_open : undefined
   return target && target.split('?')[0] !== level.path ? target : undefined
 }
 

@@ -39,7 +39,7 @@ async function referencePhoto(env: MediaLinkEnv, asset: ReferenceAsset, slot = `
 export function referenceAssetsSql(alias: string): string {
   return `CASE WHEN json_type(${alias}.payload_json, '$.checklist') = 'object' THEN (SELECT json_group_array(json_object(${referenceAssetColumns}))
     FROM media_assets ma WHERE ma.organization_id = ${alias}.organization_id AND ma.status = 'active'
-      AND ma.id IN (SELECT json_extract(item.value, '$.reference_photo.id') FROM json_each(${alias}.payload_json, '$.checklist.items') item)) END`
+      AND ma.id IN (SELECT CASE WHEN item.type = 'object' THEN json_extract(item.value, '$.reference_photo.id') END FROM json_each(${alias}.payload_json, '$.checklist.items') item)) END`
 }
 
 /** The reference photos submissions' rows carry (`referenceAssetsSql`), by asset id, linked for their reader. */
@@ -201,7 +201,7 @@ export function turnoverBeforeSql(booking: string): string {
       'confirmed', t.accepted_member_id IS NOT NULL AND t.accepted_member_id = t.assigned_member_id,
       'cleaner', (SELECT u.name FROM member m JOIN user u ON u.id = m.userId WHERE m.id = t.assigned_member_id),
       'short', EXISTS (SELECT 1 FROM messages m, json_each(m.payload_json, '$.checklist.items') item
-      WHERE m.organization_id = t.organization_id AND m.dedupe_key = 'task-closed:' || t.id || ':' || t.version AND json_extract(item.value, '$.flagged') = 1))
+      WHERE m.organization_id = t.organization_id AND m.dedupe_key = 'task-closed:' || t.id || ':' || t.version AND CASE WHEN item.type = 'object' THEN json_extract(item.value, '$.flagged') END = 1))
     FROM tasks t JOIN bookings left_stay ON left_stay.organization_id = t.organization_id AND left_stay.id = t.subject_id
     WHERE t.organization_id = ${booking}.organization_id AND t.kind = 'turnover' AND t.product_id = ${booking}.product_id
       AND left_stay.id <> ${booking}.id AND left_stay.status = 'confirmed' AND left_stay.product_session_id IS NULL

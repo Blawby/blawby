@@ -270,6 +270,9 @@ export function readEditorProduct(event: H3Event, slug: string, productId: strin
   return readMemberPane(event, editorProductPane(slug, productId, statements, options))
 }
 
+/** What `editorProductPane` reads: the member's resources, the offering, its places and the rows of the statements read beside it. */
+export type EditorProductRead = Awaited<ReturnType<ReturnType<typeof editorProductPane>['read']>>
+
 /** An offering the member may edit, its places and `statements` read beside it, as a pane: the dashboard page's batch carries its statements. */
 export function editorProductPane(slug: string, productId: string, statements: BatchQuery[] = [], { media = false } = {}) {
   const record = prepareOrganizationProduct({ sql: '(SELECT organization_id FROM editor_product)' }, productId)

@@ -9,6 +9,9 @@ import { stayHomeScreenPane } from '~/server/utils/stay-home-screen'
 import { stayPublicationPane } from '~/server/utils/stay-publication-screen'
 import { teamScreenPane } from '~/server/utils/team-screen'
 import { turnoverScreenPane } from '~/server/utils/turnover-screen'
+import { photoScreenPane } from '~/server/utils/photo-screen'
+import { stayIndexScreenPane } from '~/server/utils/stay-index-screen'
+import { productLeafPane } from '~/server/utils/listing-screen'
 import { platformText } from '~/shared/platform-locales'
 import type { CatalogScreenDocument } from '~/shared/catalog-screen'
 
@@ -19,7 +22,8 @@ import type { CatalogScreenDocument } from '~/shared/catalog-screen'
 export function productScreenPane(event: H3Event, slug: string, productId: string, screen: string): MemberPane<CatalogScreenDocument> | undefined {
   const pane = bookingScreenPane(event, slug, productId, screen) ?? teamScreenPane(event, slug, productId, screen) ?? agreementScreenPane(event, slug, productId, screen)
     ?? optionsScreenPane(event, slug, productId, screen) ?? turnoverScreenPane(event, slug, productId, screen) ?? stayPublicationPane(event, slug, productId, screen)
-    ?? stayHomeScreenPane(event, slug, productId, screen) ?? offeringScreenPane(event, slug, productId, screen)
+    ?? stayHomeScreenPane(event, slug, productId, screen) ?? offeringScreenPane(event, slug, productId, screen) ?? photoScreenPane(event, slug, productId, screen)
+    ?? stayIndexScreenPane(event, slug, productId, screen) ?? productLeafPane(event, slug, productId, screen)
   return pane ? { ...pane, read: async (resources, at) => ({ ...await pane.read(resources, at), airbnb_notice: airbnbNotice(applicationLocale(event)) }) } : undefined
 }
 

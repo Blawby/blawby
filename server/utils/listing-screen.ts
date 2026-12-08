@@ -1,14 +1,12 @@
 import { HTTPError, type H3Event } from 'nitro'
-import { getDashboardMemberContext, readMemberPane } from '~/server/utils/dashboard-context'
+import { readMemberPane, type MemberPane } from '~/server/utils/dashboard-context'
 import { applicationLocale } from '~/server/utils/localization'
 import { formatPostalAddress } from '~/utils/postal-address'
 import { isStayAmenity, type StayAmenity, parseStayMapSharing, stayCancellationPolicies, stayListingTypes, stayLongTermCancellationPolicies, stayPropertySizeUnits, stayPropertyTypeGroups, stayPropertyTypes, stayAmenities, stayAmenityGroups, STAY_ALARM_AMENITIES, STAY_ALARM_DETAIL_KEYS, stayAmenityAvailability } from '~/shared/stay-listing'
 import { formatTime, timezoneLabel } from '~/utils/timezone'
-import { readPhotoScreen } from '~/server/utils/photo-screen'
-import { readStayIndexScreen } from '~/server/utils/stay-index-screen'
-import { airbnbNotice, productScreenPane } from '~/server/utils/product-screen-pane'
+import { productScreenPane } from '~/server/utils/product-screen-pane'
 import { productDetailFields, STAY_DESCRIPTION_DETAIL_KEYS, STAY_LOCATION_DETAIL_KEYS, STAY_QUIET_HOUR_TIMES, stayHouseRuleToggles } from '~/shared/product-details'
-import { readEditorProduct } from '~/server/utils/dashboard-editor-resources'
+import { editorProductPane, type EditorProductRead } from '~/server/utils/dashboard-editor-resources'
 import { stayArrivalSummary } from '~/shared/stay-arrival'
 import { MAX_STAY_NIGHTS, STAY_GAP_NIGHTS, STAY_LAST_MINUTE, STAY_LISTING_SETTING_LABELS, STAY_TURNOVER_DAYS } from '~/shared/bookings'
 import { STAY_SAFETY_DETAILS_LIMIT, stayAlarmLines, staySafetyDetailFields, staySafetyFields, staySafetyLines, staySafetySections, type StaySafetySection } from '~/shared/stay-safety'
@@ -21,30 +19,29 @@ import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { platformText } from '~/shared/platform-locales'
 import { listingScreenEndpoint, locationsScreenEndpoint, type CatalogField, type CatalogRow, type CatalogScreenDocument } from '~/shared/catalog-screen'
 
-/** The screens under a stay listing's editor, composed from the one stay home read and saved through the stay home operation. */
-export async function readListingScreen(event: H3Event, slug: string, productId: string, screen: string): Promise<CatalogScreenDocument> {
+/** The screens under a stay listing's editor, each a pane read with the membership in one batch: the same pane the dashboard page's batch carries. */
+export function readListingScreen(event: H3Event, slug: string, productId: string, screen: string): Promise<CatalogScreenDocument> {
   const pane = productScreenPane(event, slug, productId, screen)
-  if (pane) return readMemberPane(event, pane)
-  return { ...await composeListingScreen(event, slug, productId, screen), airbnb_notice: airbnbNotice(applicationLocale(event)) }
+  if (!pane) throw new HTTPError({ statusCode: 404, message: 'Listing screen not found' })
+  return readMemberPane(event, pane)
 }
 
-async function composeListingScreen(event: H3Event, slug: string, productId: string, screen: string): Promise<CatalogScreenDocument> {
-  const document = await readPhotoScreen(event, slug, productId, screen) ?? await readStayIndexScreen(event, slug, productId, screen) ?? await readProductScreen(event, slug, productId, screen)
-  if (document) return document
-  throw new HTTPError({ statusCode: 404, message: 'Listing screen not found' })
-}
 const PRODUCT_SCREENS = new Set(['description', 'accessibility', 'location', 'internal-name', 'amenities', 'amenities/unavailable', 'property-type', 'security-deposit', 'arrival-time', 'house-rules', 'house-rules/arrival-time', 'guests', 'availability', 'rooms', 'additional-rules', 'cancellation', 'cancellation/standard', 'cancellation/long-term'])
 
-/** The leaves that save the stay's own fields or details through the one product operation. */
-async function readProductScreen(event: H3Event, slug: string, productId: string, screen: string): Promise<CatalogScreenDocument | null> {
+/** The leaves that save the stay's own fields or details through the one product operation, as a pane: the product, its places and its photos in one batch. */
+export function productLeafPane(event: H3Event, slug: string, productId: string, screen: string): MemberPane<CatalogScreenDocument> | null {
   const detail = screen.startsWith('location/') ? screen.slice('location/'.length) : null
   const accessibility = screen.startsWith('accessibility/') || screen.startsWith('photo/rooms/')
   const section = screen.startsWith('description/') ? screen.slice('description/'.length) : detail === 'address' || detail === 'sharing' || detail === 'pin' ? null : detail
   const safety = screen === 'guest-safety' || screen.startsWith('guest-safety/')
   if (!PRODUCT_SCREENS.has(screen) && !section && !safety && !accessibility && !screen.startsWith('amenities/')) return null
+  const pane = editorProductPane(slug, productId, [], { media: true })
+  return { ...pane, read: async resources => productLeaf(event, slug, productId, screen, section, safety, await pane.read(resources)) }
+}
+
+function productLeaf(event: H3Event, slug: string, productId: string, screen: string, section: string | null, safety: boolean, { product, places: locations, organization }: EditorProductRead): CatalogScreenDocument {
   const locale = applicationLocale(event)
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
-  const { product, places: locations } = await readEditorProduct(event, slug, productId, [], { media: true })
   const stay = product.stay
   if (product.kind !== 'stay' || !stay) throw new HTTPError({ statusCode: 404, message: 'Listing screen not found' })
   const base = `/dashboard/${encodeURIComponent(slug)}/products/${encodeURIComponent(productId)}`
@@ -137,7 +134,7 @@ async function readProductScreen(event: H3Event, slug: string, productId: string
   }
   switch (screen) {
     case 'security-deposit': {
-      const currency = (await getDashboardMemberContext(event, { organizationSlug: slug })).organization.default_currency
+      const currency = organization.default_currency
       if (!isCurrencyCode(currency)) throw new Error('Unsupported organization currency')
       const digits = currencyFractionDigits(currency)
       const major = stay.deposit_minor === null || stay.deposit_minor === undefined ? '' : (stay.deposit_minor / 10 ** digits).toFixed(digits)
@@ -310,5 +307,3 @@ async function readProductScreen(event: H3Event, slug: string, productId: string
   return form(field.name, base, [{ key: `details.${field.key}`, label: field.name, kind: 'textarea', value: typeof value === 'string' ? value : '', optional: true, empty_as_null: true, max_length: PRODUCT_LIMITS.description }], { details_mode: 'merge' })
 }
 
-/** What a product's variants sell for: an index of its prices and one leaf per price, saved through the one product operation.  */
-/** What belongs to an offering beyond its settings: the page it has and who has joined it. */

@@ -1,7 +1,7 @@
 import { HTTPError, type H3Event } from 'nitro'
-import { readDashboardMemberResources } from '~/server/utils/dashboard-context'
+import type { MemberPane, MemberResources } from '~/server/utils/dashboard-context'
 import { memberAccessPrincipal, roleAllows } from '~/server/utils/member-access'
-import { catalogPreview, loadDashboardProduct } from '~/server/utils/dashboard-editor-resources'
+import { catalogPreview, prepareDashboardProductRead } from '~/server/utils/dashboard-editor-resources'
 import { applicationLocale, translationControl } from '~/server/utils/localization'
 import { prepareStayHomeDocument, stayAccessFor } from '~/server/domain/stays'
 import { PRICING_NOTE_HANDLE, type ProductDetailKey, productDetailFields, isStayFocusedDetail, stayHouseRuleLines } from '~/shared/product-details'
@@ -22,20 +22,28 @@ import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { platformText } from '~/shared/platform-locales'
 import { catalogProductDocument, listingScreenEndpoint, type CatalogRow, type CatalogScreenDocument } from '~/shared/catalog-screen'
 
-/** A stay listing's editor: the cards of the listing, and the private arrival guide beside them. */
-export async function readStayIndexScreen(event: H3Event, slug: string, productId: string, screen: string): Promise<CatalogScreenDocument | null> {
+/** A stay listing's editor, the cards of the listing and the private arrival guide beside them, as a pane: the product, and for the guide its home, in one batch. */
+export function stayIndexScreenPane(event: H3Event, slug: string, productId: string, screen: string): MemberPane<CatalogScreenDocument> | null {
   if (screen !== 'index' && screen !== 'arrival') return null
+  const listing = prepareDashboardProductRead(productId, true, undefined, { collectionMembership: true })
+  const plan = screen === 'arrival' ? prepareStayHomeDocument(productId) : null
+  return { slug, statements: [...listing.queries, ...plan?.queries ?? []], read: async resources => {
+    const read = await listing.read(resources.rows.slice(0, listing.queries.length), { ...resources, locale: applicationLocale(event) }, null)
+    return stayIndexScreen(event, slug, productId, read, resources, plan ? plan.read(resources.rows.slice(listing.queries.length)) : null)
+  } }
+}
+
+async function stayIndexScreen(event: H3Event, slug: string, productId: string, { product, locations, collections, preview_url, host_profile_published, assigned_member_name }: Awaited<ReturnType<ReturnType<typeof prepareDashboardProductRead>['read']>>,
+  { env, organization }: MemberResources, home: ReturnType<ReturnType<typeof prepareStayHomeDocument>['read']> | null): Promise<CatalogScreenDocument> {
   const locale = applicationLocale(event)
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
-  const { product, locations, collections, preview_url, host_profile_published, assigned_member_name } = await loadDashboardProduct(event, { slug }, null, productId, { editor: true, collectionMembership: true })
   const stay = product.stay
   if (product.kind !== 'stay' || !stay) throw new HTTPError({ statusCode: 404, message: 'Listing not found' })
-  const { env, organization } = await readDashboardMemberResources(event, { slug }, [])
   const canPreview = await roleAllows({ ...memberAccessPrincipal(organization, { env, event }), permissions: { content: ['read'] } })
   const currency = organization.default_currency
   if (!isCurrencyCode(currency)) throw new Error('Unsupported organization currency')
   const base = `/dashboard/${encodeURIComponent(slug)}/products/${encodeURIComponent(productId)}`
-  const arrival = screen === 'arrival'
+  const arrival = home !== null
   const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
   const guide = arrival ? '?guide=arrival' : ''
   const listing = (leaf: string) => ({ kind: 'catalog_screen' as const, endpoint: listingScreenEndpoint(slug, productId, leaf) })
@@ -54,11 +62,8 @@ export async function readStayIndexScreen(event: H3Event, slug: string, productI
   // On a wide screen the editor opens its first leaf beside the cards; a draft listing opens none.
   const opens = ['photo', 'internal-name', 'name', 'price', 'property-type', 'rooms', 'guests', 'security-deposit', 'availability', 'arrival-time', 'directions', 'wifi', 'house-manual', 'house-rules', 'team']
   const firstLeaf = (list: CatalogRow[]) => list.find(item => opens.includes(item.id) && (item.to === `${base}/${item.id}${guide}` || item.id === 'price'))?.to
-  if (arrival) {
-    const plan = prepareStayHomeDocument(productId)
+  if (home) {
     const manages = (await stayAccessFor(memberAccessPrincipal(organization, { env, event }))).manage
-    const { rows } = await readDashboardMemberResources(event, { slug }, plan.queries)
-    const home = plan.read(rows)
     const add = t('add_details')
     const items = [
       row('arrival-time', t('check_in_checkout'), arrivalSummary, { columns: [

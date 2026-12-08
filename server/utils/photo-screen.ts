@@ -1,7 +1,8 @@
 import { HTTPError, type H3Event } from 'nitro'
 import { isOrganizationWideRole, memberAccessPrincipal } from '~/server/utils/member-access'
 import { applicationLocale } from '~/server/utils/localization'
-import { readEditorProduct } from '~/server/utils/dashboard-editor-resources'
+import { editorProductPane, type EditorProductRead } from '~/server/utils/dashboard-editor-resources'
+import type { MemberPane } from '~/server/utils/dashboard-context'
 import { listMediaAssetsQuery, type MediaAsset } from '~/server/utils/media-asset-manager'
 import { stayAccessFor } from '~/server/domain/stays'
 import { stayAmenities } from '~/shared/stay-listing'
@@ -17,16 +18,19 @@ import { listingScreenEndpoint, type CatalogField, type CatalogRow, type Catalog
  * (visual description, room, place in the order, remove). Any other listing has a cover and an ordered gallery. Each change is
  * one request to the operation that owns it: the stay home's photo routes, or the media placement routes.
  */
-export async function readPhotoScreen(event: H3Event, slug: string, productId: string, screen: string): Promise<CatalogScreenDocument | null> {
+export function photoScreenPane(event: H3Event, slug: string, productId: string, screen: string): MemberPane<CatalogScreenDocument> | null {
   if (screen !== 'photo' && !screen.startsWith('photo/')) return null
   const parts = screen.split('/')
+  if (parts[1] === 'rooms' && parts[3] && !['add', 'delete'].includes(parts[3])) return null
+  const adding = parts.at(-1) === 'add'
+  const pane = editorProductPane(slug, productId, adding ? [listMediaAssetsQuery({ sql: '(SELECT organization_id FROM editor_product)' }, { kind: 'image', limit: 100 })] : [], { media: true })
+  return { ...pane, read: async resources => photoScreen(event, slug, productId, parts, await pane.read(resources)) }
+}
+
+async function photoScreen(event: H3Event, slug: string, productId: string, parts: string[], { env, organization, product, rows }: EditorProductRead): Promise<CatalogScreenDocument> {
   const area = parts[1]
-  if (area === 'rooms' && parts[3] && !['add', 'delete'].includes(parts[3])) return null
   const locale = applicationLocale(event)
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
-  const adding = parts.at(-1) === 'add'
-  const { env, organization, product, rows } = await readEditorProduct(event, slug, productId,
-    adding ? [listMediaAssetsQuery({ sql: '(SELECT organization_id FROM editor_product)' }, { kind: 'image', limit: 100 })] : [], { media: true })
   const manage = product.kind === 'stay' ? (await stayAccessFor(memberAccessPrincipal(organization, { env, event }))).manage : true
   const org = encodeURIComponent(organization.id)
   const base = `/dashboard/${encodeURIComponent(slug)}/products/${encodeURIComponent(productId)}`

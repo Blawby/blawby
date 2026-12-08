@@ -204,7 +204,7 @@ function PaletteControl({ field, value, setValue, disabled, ink, reset }: { fiel
 export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsaved }: { doc: CatalogScreenDocument; host: DashboardHost; ink: CatalogInk; saved(): Promise<void>; go(to: string, replace?: boolean): void; announce(response: unknown, next: () => void): boolean; retitle?(title: string | undefined): void; unsaved?(unsaved: boolean): void }) {
   const commit = doc.commit?.kind === 'save_catalog_fields' || doc.commit?.kind === 'save_organization_settings' || doc.commit?.kind === 'submit_request' || doc.commit?.kind === 'start_checkout' ? doc.commit : undefined
   const initial = (source: CatalogScreenDocument) => Object.fromEntries(source.fields.map(field => [field.key, field.value]))
-  // An end set on another day than the form's date keeps that day: it is pinned until it is set on the form's date again.
+  // An end set on another day than the form's date keeps that day: it is pinned until its day is set to the form's date again.
   const pinned = useRef(new Set<string>())
   const pin = (source: CatalogScreenDocument) => {
     const value = (key: string) => source.fields.find(field => field.key === key)?.value ?? ''
@@ -413,7 +413,8 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
   const follow = (field: CatalogField, current: Record<string, string>, next: string) => Object.fromEntries(fields.filter(other => other.date_from === field.key && !pinned.current.has(other.key) && current[other.key])
     .map(other => [other.key, `${next}${current[other.key]!.slice(10)}`]))
   const change = (field: CatalogField, next: string) => setDraft(current => {
-    if (field.date_from) { if (next.startsWith(`${current[field.date_from]}T`)) pinned.current.delete(field.key); else if (next) pinned.current.add(field.key) }
+    // Only a change of the end's day decides whether it is pinned: a new time alone keeps it on whatever day it was set to.
+    if (field.date_from && next.slice(0, 10) !== (current[field.key] ?? '').slice(0, 10)) { if (next.startsWith(`${current[field.date_from]}T`)) pinned.current.delete(field.key); else if (next) pinned.current.add(field.key) }
     return { ...current, [field.key]: next, ...field.kind === 'date' && current[field.key] ? follow(field, current, next) : {}, ...field.choices?.find(choice => choice.value === next)?.sets,
     ...(field.clears && current[field.key] !== next ? Object.fromEntries(field.clears.map(key => [key, ''])) : {}) }
   })

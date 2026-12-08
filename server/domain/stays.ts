@@ -10,7 +10,7 @@ import { bookChannelConversationGuest, reconcileGuestListingParticipants } from 
 import { HTTPError } from 'nitro'
 import { bookingStatusQuery } from '~/server/domain/bookings'
 import { CURRENT_GUEST_SQL, messageQueries, readGuestConversation } from '~/server/domain/conversations'
-import { mergedHomeTurnovers, readTurnoverHomes, TURNOVER_HOME_FROM, turnoverHomeColumns, turnoverTaskQueries, type TurnoverHome } from '~/server/domain/tasks'
+import { airbnbUnlistedTaskQueries, readTurnoverHomes, TURNOVER_HOME_FROM, turnoverHomeColumns, turnoverTaskQueries, type TurnoverHome } from '~/server/domain/tasks'
 import { PRODUCT_LIMITS } from '~/shared/product-limits'
 import { formAnswersFingerprint, formAnswerSnapshotsSchema, formQuestionsRevision, parseStoredFormQuestions, type FormAnswerSnapshot, type FormQuestion } from '~/shared/form-questions'
 import { validateFormAnswers } from '~/server/domain/form-questions'
@@ -589,7 +589,7 @@ function stayHomeQueries(
            (SELECT json_group_array(json_object('listing_id', listing_id, 'channel_id', channel_id, 'enabled', enabled, 'import_stage', import_stage))
               FROM (SELECT l.listing_id, l.channel_id, l.enabled, l.import_stage FROM product_airbnb_listings l
                 WHERE l.organization_id = p.organization_id AND l.product_id = p.id
-                ORDER BY l.rate_plan_id IS NOT NULL, l.listing_id)) AS airbnb_listings` : `, ${listingGrantSql('c.organization_id', 'c.product_id', BATCH_VIEWER.member, 'update', BATCH_VIEWER.role)} AS can_edit_nights`}
+                ORDER BY l.listing_id)) AS airbnb_listings` : `, ${listingGrantSql('c.organization_id', 'c.product_id', BATCH_VIEWER.member, 'update', BATCH_VIEWER.role)} AS can_edit_nights`}
       FROM product_stay_configs c
       JOIN products p ON p.organization_id = c.organization_id AND p.id = c.product_id
       JOIN product_booking_configs b ON b.organization_id = c.organization_id AND b.product_id = c.product_id
@@ -1861,11 +1861,15 @@ export async function deliverPendingChannelNights(env: CloudflareEnv, organizati
     // Before the new nights are queued: a sync Channex did not take leaves them unsent, so the wake's retry asks again.
     if (added.length) {
       try {
-        await syncAirbnbListing(db, env, organizationId, home.product_id, async () => {
-          const settings = airbnbListingSettings(await readStayHome(db, { organizationId, actorId: 'system', manage: true }, home.product_id), (await getProduct(db, organizationId, home.product_id)).details, { booking: true, cancellation: false, availability: false, discounts: false, listing: false })
+        const listings = await syncAirbnbListing(db, env, organizationId, home.product_id, async () => {
+          const current = await readStayHome(db, { organizationId, actorId: 'system', manage: true }, home.product_id)
+          const settings = airbnbListingSettings(current, (await getProduct(db, organizationId, home.product_id)).details, { booking: true, cancellation: false, availability: false, discounts: false, listing: false })
           if ('refusal' in settings) throw new Error(settings.refusal)
-          return settings.booking
+          return { booking: settings.booking, price: current }
         })
+        // An unlisted listing takes no bookings however open its nights are: it is a task on Today until it is listed again.
+        const at = new Date().toISOString()
+        if (listings.length) await executeBatch(db, listings.flatMap(listing => airbnbUnlistedTaskQueries({ organizationId, productId: home.product_id, listingId: listing.listing_id, listed: listing.listed, now: at })), { operation: 'Record Airbnb listed state' })
       } catch (cause) {
         syncFailures.push(cause)
         continue
@@ -1991,15 +1995,16 @@ export async function pushStayHomeChannel(db: DbClient, env: ChannexEnv & GuestI
   try {
     const home = await readStayHome(db, access, product.id)
     if (home.channel?.status !== 'connected') return null
-    const airbnb = changes.settings?.booking || changes.settings?.cancellation || changes.settings?.discounts || changes.settings?.listing
+    const airbnb = changes.nights || changes.settings?.booking || changes.settings?.cancellation || changes.settings?.discounts || changes.settings?.listing
       ? await activeAirbnbMappings(db, access.organizationId, product.id) : []
     if (airbnb.length && changes.settings && (changes.settings.booking || changes.settings.cancellation)) {
       const settings = airbnbListingSettings(home, (await getProduct(db, access.organizationId, product.id)).details, changes.settings)
       const pushed: ChannelPush | null = 'refusal' in settings ? { state: 'needs_review', detail: settings.refusal } : (await Promise.all(airbnb.map(mapping => pushAirbnbBookingSettings(env, mapping, settings.booking)))).find(result => result?.state === 'needs_review') ?? null
       if (pushed) return pushed
     }
-    if (airbnb.length && changes.settings && (changes.settings.discounts || changes.settings.listing)) {
-      const pushed = (await Promise.all(airbnb.map(mapping => pushAirbnbListingRules(env, mapping, home.calendar_rules, { discountsRemoved: changes.settings!.discounts, resend: false })))).find(result => result?.state === 'needs_review') ?? null
+    // A changed price or minimum is the listing's price too: Airbnb sells a night the calendar holds no price for at it.
+    if (airbnb.length && (changes.nights || changes.settings?.discounts || changes.settings?.listing)) {
+      const pushed = (await Promise.all(airbnb.map(mapping => pushAirbnbListingRules(env, mapping, home.calendar_rules, home, { discountsRemoved: changes.settings?.discounts === true, resend: false })))).find(result => result?.state === 'needs_review') ?? null
       if (pushed) return pushed
     }
     if (!changes.nights) return null
@@ -2366,178 +2371,6 @@ export async function updateStay(db: DbClient, env: StayMutationEnv, inputAccess
     throw publicationError
   }
   return stay
-}
-
-/** Consolidate reservations and their existing occupancy onto the home a listing will share. */
-export async function mergeStayHomeQueries(db: DbClient, access: StayAccess, sourceId: string, target: StayHome, now: string): Promise<BatchQuery[]> {
-  requireManager(access)
-  const org = access.organizationId
-  const source = await readStayHome(db, access, sourceId)
-  if (source.timezone !== target.timezone) fail(409, 'HOME_TIMEZONE_MISMATCH', 'The homes must use the same time zone before merging.', 'product_id')
-  await refuseMergeConflict(db, org, sourceId, target.product_id)
-  const claims = await queryAll<{ booking_id: string; date: string }>(db, 'SELECT booking_id, date FROM stay_nights WHERE organization_id = ? AND product_id = ? ORDER BY booking_id, date', [org, sourceId])
-  const json = JSON.stringify(claims)
-  const turnover = await mergedHomeTurnovers(db, org, sourceId, target.product_id, homeToday(target.timezone, new Date(now)), now)
-  const selected = 'SELECT id FROM bookings WHERE organization_id = ? AND product_id = ?'
-  return [
-    assertBookingBatchWrite({
-      query: `(SELECT json_group_array(json_object('booking_id', booking_id, 'date', date)) FROM
-          (SELECT booking_id, date FROM stay_nights WHERE organization_id = ? AND product_id = ? ORDER BY booking_id, date)) = ?
-        AND NOT EXISTS (SELECT 1 FROM bookings WHERE organization_id = ? AND (product_id = ? OR booked_product_id = ?) AND status = 'pending')
-        AND NOT EXISTS (SELECT 1 FROM stay_nights src JOIN occupied_stay_nights dst
-          ON dst.organization_id = src.organization_id AND dst.product_id = ? AND dst.date = src.date
-          JOIN bookings a ON a.id = src.booking_id JOIN bookings b ON b.id = dst.booking_id
-          WHERE src.organization_id = ? AND src.product_id = ? AND (a.owner <> 'channel' OR b.owner <> 'channel'))`,
-      params: [org, sourceId, json, org, sourceId, sourceId, target.product_id, org, sourceId],
-    }),
-    {
-      query: `UPDATE bookings SET overbooked = 1 WHERE organization_id = ? AND product_id = ? AND owner = 'channel' AND status = 'confirmed'
-        AND EXISTS (SELECT 1 FROM stay_nights src JOIN occupied_stay_nights dst
-          ON dst.organization_id = src.organization_id AND dst.product_id = ? AND dst.date = src.date AND dst.booking_id <> src.booking_id
-          WHERE src.organization_id = bookings.organization_id AND src.booking_id = bookings.id)`,
-      params: [org, sourceId, target.product_id],
-    },
-    { query: 'DELETE FROM stay_nights WHERE organization_id = ? AND product_id = ?', params: [org, sourceId] },
-    {
-      query: `UPDATE conversations SET location_id = ? WHERE organization_id = ?
-        AND (booking_id IN (${selected}) OR id IN (SELECT conversation_id FROM channel_threads WHERE organization_id = ? AND product_id = ?))`,
-      params: [target.location_id, org, org, sourceId, org, sourceId],
-    },
-    { query: 'UPDATE channel_threads SET product_id = ?, updated_at = ? WHERE organization_id = ? AND product_id = ?',
-      params: [target.product_id, now, org, sourceId] },
-    {
-      query: `UPDATE tasks SET product_id = ?, location_id = ?, version = version + 1, updated_at = ?
-        WHERE organization_id = ? AND subject_type = 'booking' AND subject_id IN (${selected})`,
-      params: [target.product_id, target.location_id, now, org, org, sourceId],
-    },
-    {
-      query: `UPDATE scheduled_guest_messages SET product_id = ?, updated_at = ? WHERE organization_id = ?
-        AND booking_id IN (${selected}) AND product_id = ?`,
-      params: [target.product_id, now, org, org, sourceId, sourceId],
-    },
-    {
-      query: `UPDATE bookings SET product_id = ?, product_variant_id = ?, location_id = ?,
-        booked_product_id = NULLIF(booked_product_id, ?), version = version + 1, updated_at = ?
-        WHERE organization_id = ? AND product_id = ?`,
-      params: [target.product_id, target.variant_id, target.location_id, target.product_id, now, org, sourceId],
-    },
-    {
-      query: `UPDATE bookings SET booked_product_id = CASE WHEN product_id <> ? THEN ? END, version = version + 1, updated_at = ?
-        WHERE organization_id = ? AND booked_product_id = ?`,
-      params: [target.product_id, target.product_id, now, org, sourceId],
-    },
-    {
-      query: `INSERT INTO stay_nights (organization_id, product_id, date, booking_id)
-        SELECT ?, ?, json_extract(value, '$.date'), json_extract(value, '$.booking_id') FROM json_each(?)`,
-      params: [org, target.product_id, json],
-    },
-    turnover,
-    { query: 'UPDATE product_publications SET published = 0, updated_at = ? WHERE organization_id = ? AND product_id = ?', params: [now, org, sourceId] },
-    { query: 'UPDATE products SET active = 0, updated_at = ? WHERE organization_id = ? AND id = ?', params: [now, org, sourceId] },
-    ...reconcileGuestListingParticipants(org, { query: 'c.location_id = ?', params: [target.location_id] }),
-    publicResourceCacheInvalidationQuery(org, 'stay-home-merge'),
-  ]
-}
-
-type NamedStay = { id: string; guest_name: string | null; channel: string; starts_at: string; ends_at: string; timezone: string }
-const NAMED_STAY = `json_extract(r.payload_json, '$.guest.name') AS guest_name, s.id, s.channel, s.starts_at, s.ends_at, s.timezone FROM bookings s
-  LEFT JOIN conversations r ON r.organization_id = s.organization_id AND r.booking_id = s.id AND r.kind = 'booking'`
-const describeStay = (stay: NamedStay) => `${stay.guest_name?.trim() || 'A guest'}’s ${stay.channel === 'direct' ? 'direct' : stay.channel === 'airbnb' ? 'Airbnb' : stay.channel} stay, ${bookingDay(stay.starts_at, stay.timezone)} to ${bookingDay(stay.ends_at, stay.timezone)} (booking ${stay.id})`
-
-/** The moving nights (`src`, filtered by `moving`) that land on a direct stay at the target, or a direct stay that lands on one there. */
-const MOVE_OVERLAP = (moving: string) => `FROM stay_nights src
-  JOIN occupied_stay_nights dst ON dst.organization_id = src.organization_id AND dst.product_id = ? AND dst.date = src.date AND dst.booking_id <> src.booking_id
-  JOIN bookings a ON a.id = src.booking_id JOIN bookings b ON b.id = dst.booking_id
-  WHERE src.organization_id = ? AND ${moving} AND (a.owner <> 'channel' OR b.owner <> 'channel')`
-
-/**
- * The stay that stops a move of stays to another home, named so the host can
- * resolve it: one moving onto a direct stay there, or a direct stay moving onto
- * one. Two channel reservations on the same nights are kept and flagged
- * overbooked instead; the batch guard repeats this for a booking landing after
- * this read.
- */
-async function refuseMoveOverlap(db: DbClient, org: string, moving: { sql: string; params: unknown[] }, targetId: string, code: string, what: string): Promise<void> {
-  const overlap = await queryFirst<{ source_id: string; target_id: string }>(db, `SELECT a.id AS source_id, b.id AS target_id ${MOVE_OVERLAP(moving.sql)} ORDER BY src.date LIMIT 1`, [targetId, org, ...moving.params])
-  if (!overlap) return
-  const [from, onto] = await Promise.all([overlap.source_id, overlap.target_id].map(async id => {
-    const stay = await queryFirst<NamedStay>(db, `SELECT ${NAMED_STAY} WHERE s.organization_id = ? AND s.id = ?`, [org, id])
-    if (!stay) throw new Error(`Booking ${id} overlapping a move between homes has no row`)
-    return stay
-  }))
-  fail(409, code, `${describeStay(from!)} ${what} overlaps ${describeStay(onto!)}. Change or cancel one of them, then try again.`, 'product_id', { booking_id: from!.id, conflicting_booking_id: onto!.id })
-}
-
-/**
- * The booking that stops a merge, named so the host can resolve it: a request
- * still awaiting a decision on the source home, or a direct stay overlapping a
- * stay on the other home.
- */
-async function refuseMergeConflict(db: DbClient, org: string, sourceId: string, targetId: string): Promise<void> {
-  const pending = await queryFirst<NamedStay>(db, `SELECT ${NAMED_STAY}
-    WHERE s.organization_id = ? AND (s.product_id = ? OR s.booked_product_id = ?) AND s.status = 'pending' ORDER BY s.starts_at LIMIT 1`, [org, sourceId, sourceId])
-  if (pending) fail(409, 'HOME_MERGE_CONFLICT', `${describeStay(pending)} is a request awaiting your decision on the home being merged. Accept or decline it, then merge again.`, 'product_id', { booking_id: pending.id })
-  await refuseMoveOverlap(db, org, { sql: 'src.product_id = ?', params: [sourceId] }, targetId, 'HOME_MERGE_CONFLICT', 'on the home being merged')
-}
-
-/**
- * Move the reservations an Airbnb listing sold that have not ended yet from
- * the home it leaves to the home it now sells (the listing moved, or was given
- * its own home). They are the listing's guests, so they sleep where the listing
- * now is. Each keeps the home it left as its booked home: Channex took those
- * nights off that home's room when the guest booked and keeps sending the
- * reservation's changes there, so it stays unavailable on both until the stay
- * ends or is cancelled (the moved-reservation rule of occupied_stay_nights).
- * Its conversation follows it; the channel thread stays with the home Channex
- * sends it through. Reservations that already ended stay where they happened.
- */
-export async function moveListingStaysQueries(db: DbClient, access: StayAccess, listingId: string, sourceId: string, target: StayHome, now: string): Promise<BatchQuery[]> {
-  requireManager(access)
-  const org = access.organizationId
-  const moving = `SELECT id FROM bookings WHERE organization_id = ? AND product_id = ? AND channel_listing_id = ? AND owner = 'channel' AND status = 'confirmed' AND ends_at > ?`
-  const movingParams = [org, sourceId, listingId, now]
-  const ids = (await queryAll<{ id: string }>(db, `${moving} ORDER BY id`, movingParams)).map(row => row.id)
-  if (!ids.length) return []
-  const set = JSON.stringify(ids)
-  const inSet = 'src.booking_id IN (SELECT value FROM json_each(?))'
-  await refuseMoveOverlap(db, org, { sql: inSet, params: [set] }, target.product_id, 'LISTING_MOVE_CONFLICT', 'moving with the listing')
-  const claims = JSON.stringify(await queryAll<{ booking_id: string; date: string }>(db,
-    'SELECT booking_id, date FROM stay_nights WHERE organization_id = ? AND booking_id IN (SELECT value FROM json_each(?)) ORDER BY booking_id, date', [org, set]))
-  return [
-    assertBookingBatchWrite({
-      query: `(SELECT json_group_array(id) FROM (${moving} ORDER BY id)) = ?
-        AND (SELECT json_group_array(json_object('booking_id', booking_id, 'date', date)) FROM
-          (SELECT booking_id, date FROM stay_nights WHERE organization_id = ? AND booking_id IN (SELECT value FROM json_each(?)) ORDER BY booking_id, date)) = ?
-        AND NOT EXISTS (SELECT 1 ${MOVE_OVERLAP(inSet)})`,
-      params: [...movingParams, set, org, set, claims, target.product_id, org, set],
-    }),
-    {
-      query: `UPDATE bookings SET overbooked = 1 WHERE organization_id = ? AND id IN (SELECT value FROM json_each(?))
-        AND EXISTS (SELECT 1 FROM stay_nights src JOIN occupied_stay_nights dst
-          ON dst.organization_id = src.organization_id AND dst.product_id = ? AND dst.date = src.date AND dst.booking_id <> src.booking_id
-          WHERE src.organization_id = bookings.organization_id AND src.booking_id = bookings.id)`,
-      params: [org, set, target.product_id],
-    },
-    { query: 'DELETE FROM stay_nights WHERE organization_id = ? AND booking_id IN (SELECT value FROM json_each(?))', params: [org, set] },
-    { query: `UPDATE conversations SET location_id = ? WHERE organization_id = ? AND booking_id IN (SELECT value FROM json_each(?))`, params: [target.location_id, org, set] },
-    { query: `UPDATE tasks SET product_id = ?, location_id = ?, version = version + 1, updated_at = ?
-        WHERE organization_id = ? AND subject_type = 'booking' AND subject_id IN (SELECT value FROM json_each(?))`, params: [target.product_id, target.location_id, now, org, set] },
-    { query: `UPDATE scheduled_guest_messages SET product_id = ?, updated_at = ? WHERE organization_id = ? AND booking_id IN (SELECT value FROM json_each(?))`,
-      params: [target.product_id, now, org, set] },
-    {
-      query: `UPDATE bookings SET product_id = ?, product_variant_id = ?, location_id = ?,
-        booked_product_id = NULLIF(COALESCE(booked_product_id, ?), ?), version = version + 1, updated_at = ?
-        WHERE organization_id = ? AND id IN (SELECT value FROM json_each(?))`,
-      params: [target.product_id, target.variant_id, target.location_id, sourceId, target.product_id, now, org, set],
-    },
-    {
-      query: `INSERT INTO stay_nights (organization_id, product_id, date, booking_id)
-        SELECT ?, ?, json_extract(value, '$.date'), json_extract(value, '$.booking_id') FROM json_each(?)`,
-      params: [org, target.product_id, claims],
-    },
-    ...reconcileGuestListingParticipants(org, { query: 'c.location_id = ?', params: [target.location_id] }),
-    publicResourceCacheInvalidationQuery(org, 'stay-listing-move'),
-  ]
 }
 
 export function canReleaseStayNights(stay: Stay, now = new Date()): boolean {
@@ -3514,8 +3347,6 @@ export interface ChannelBooking {
   currency: string
   /** Channex loaded it from the channel's existing reservations (a home's import), rather than receiving it as it was booked. */
   imported: boolean
-  /** The Airbnb listing it was sold through, when its rate plan names one; a revision that names none keeps the one recorded. */
-  channel_listing_id?: string | null
 }
 
 /** What a channel revision changed on its stay, as its owners are told it. */
@@ -3679,8 +3510,8 @@ export async function applyChannelBooking(db: DbClient, env: GuestInboxPublicati
   }, {
     query: `INSERT INTO bookings (id, organization_id, user_id, product_id, product_variant_id, location_id, starts_at, ends_at, timezone, party_size, adults, children, infants,
               channel, owner, status, overbooked, policy_json, total_minor, currency, provider, external_booking_id, channel_booking_id, revision_id,
-              provider_updated_at, cancelled_at, received_at, version, created_at, updated_at, booked_product_id, channel_listing_id)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'channel', ?, CASE WHEN ? OR (${availability.query} AND ${bookedAvailability.query}) THEN 0 ELSE 1 END, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?)
+              provider_updated_at, cancelled_at, received_at, version, created_at, updated_at, booked_product_id)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'channel', ?, CASE WHEN ? OR (${availability.query} AND ${bookedAvailability.query}) THEN 0 ELSE 1 END, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)
             ON CONFLICT (provider, external_booking_id) WHERE external_booking_id IS NOT NULL DO UPDATE SET
               product_id = excluded.product_id, product_variant_id = excluded.product_variant_id, location_id = excluded.location_id, timezone = excluded.timezone,
               starts_at = excluded.starts_at, ends_at = excluded.ends_at, actual_check_out_date = ?, channel = excluded.channel, status = excluded.status, overbooked = excluded.overbooked,
@@ -3688,8 +3519,7 @@ export async function applyChannelBooking(db: DbClient, env: GuestInboxPublicati
               total_minor = excluded.total_minor, currency = excluded.currency, channel_booking_id = excluded.channel_booking_id,
               revision_id = excluded.revision_id, provider_updated_at = excluded.provider_updated_at,
               cancelled_at = CASE WHEN excluded.status = 'cancelled' THEN COALESCE(bookings.cancelled_at, excluded.cancelled_at) ELSE NULL END,
-              version = bookings.version + 1, updated_at = excluded.updated_at, booked_product_id = excluded.booked_product_id,
-              channel_listing_id = COALESCE(excluded.channel_listing_id, bookings.channel_listing_id)
+              version = bookings.version + 1, updated_at = excluded.updated_at, booked_product_id = excluded.booked_product_id
             WHERE bookings.organization_id = excluded.organization_id AND bookings.id = ? AND bookings.product_id = ? AND bookings.version IS ?
               AND (bookings.provider_updated_at IS NULL OR bookings.provider_updated_at < excluded.provider_updated_at)
             RETURNING id`,
@@ -3697,7 +3527,7 @@ export async function applyChannelBooking(db: DbClient, env: GuestInboxPublicati
       booking.adults + booking.children, booking.adults, booking.children, booking.infants, booking.channel, booking.cancelled ? 'cancelled' : 'confirmed', booking.cancelled ? 1 : 0, ...availability.params, ...bookedAvailability.params, policy,
       booking.total_minor, booking.currency, booking.provider, booking.external_booking_id, booking.channel_booking_id, booking.revision_id,
       // A booking received as it happened starts the new-reservation messages; the import's history never does. An update keeps the first answer.
-      booking.provider_updated_at, booking.cancelled ? now : null, booking.imported || booking.cancelled ? null : now, now, now, bookedProductId, booking.channel_listing_id ?? null, released, existing?.id ?? null, previous?.product_id ?? null, previous?.version ?? null],
+      booking.provider_updated_at, booking.cancelled ? now : null, booking.imported || booking.cancelled ? null : now, now, now, bookedProductId, released, existing?.id ?? null, previous?.product_id ?? null, previous?.version ?? null],
   },
   organizationEventQuery({ organizationId, locationId: home.location_id, actorId: null, eventType: existing ? 'stay.updated' : 'stay.created', entityType: 'stay', entityId: id,
     dedupeKey: revisionKey, onlyIfPreviousChangedOneRow: true, metadataQuery: {

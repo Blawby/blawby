@@ -639,72 +639,96 @@ export async function createGoogleAdsSearchCampaign(
   }
 }
 
-export interface UpdateGoogleAdsCampaignInput { campaignId: string; status?: 'ENABLED' | 'PAUSED'; budgetId?: string; dailyBudgetAmountMicros?: number }
+export interface UpdateGoogleAdsCampaignInput {
+  campaignId: string
+  status?: 'ENABLED' | 'PAUSED'
+  budgetId?: string
+  dailyBudgetAmountMicros?: number
+  bidding?: SearchCampaignBidding
+}
 
 export function validateGoogleAdsCampaignUpdate(input: UpdateGoogleAdsCampaignInput): void {
   if (!/^\d+$/u.test(input.campaignId)) throw new HTTPError({ statusCode: 400, message: 'campaignId must be a numeric Google Ads campaign ID' })
   if (input.status !== undefined && input.status !== 'ENABLED' && input.status !== 'PAUSED') throw new HTTPError({ statusCode: 400, message: 'Campaign status must be ENABLED or PAUSED' })
   if ((input.budgetId !== undefined) !== (input.dailyBudgetAmountMicros !== undefined)) throw new HTTPError({ statusCode: 400, message: 'budget_id and daily_budget_micros must be supplied together' })
-  if (input.status === undefined && input.dailyBudgetAmountMicros === undefined) throw new HTTPError({ statusCode: 400, message: 'Supply a status or daily budget to update' })
+  if (input.status === undefined && input.dailyBudgetAmountMicros === undefined && input.bidding === undefined) throw new HTTPError({ statusCode: 400, message: 'Supply a status, daily budget or bidding strategy to update' })
   if (input.dailyBudgetAmountMicros !== undefined && (!Number.isSafeInteger(input.dailyBudgetAmountMicros) || input.dailyBudgetAmountMicros < 1000000)) throw new HTTPError({ statusCode: 400, message: 'dailyBudgetAmountMicros must be an integer of at least 1000000' })
   if (input.budgetId !== undefined && !/^\d+$/u.test(input.budgetId)) throw new HTTPError({ statusCode: 400, message: 'budgetId must be a numeric Google Ads budget ID' })
+  if (input.bidding === null) throw new HTTPError({ statusCode: 400, message: 'bidding must be an object containing a supported strategy type' })
+  validateSearchCampaignBidding(input.bidding)
 }
 
-/** Updates a campaign's requested status and budget in one Google Ads transaction. */
+/**
+ * The standard strategy's field and its update mask. Setting one member of Google's
+ * campaign_bidding_strategy oneof replaces the previous member, including a portfolio strategy.
+ */
+function searchCampaignBiddingUpdate(bidding: SearchCampaignBidding): { fields: Record<string, unknown>; mask: string[] } {
+  // Google refuses a mask path to a message with subfields (FIELD_HAS_SUBFIELDS); the paths name its leaves, and an unset leaf clears.
+  const mask = bidding.type === 'TARGET_IMPRESSION_SHARE'
+    ? ['targetImpressionShare.location', 'targetImpressionShare.locationFractionMicros', 'targetImpressionShare.cpcBidCeilingMicros']
+    : bidding.type === 'MAXIMIZE_CONVERSIONS' ? ['maximizeConversions.targetCpaMicros'] : ['targetSpend.cpcBidCeilingMicros']
+  return { fields: searchCampaignBiddingFields(bidding), mask }
+}
+
+/** The budget a campaign uses and how many campaigns share it. */
+async function campaignBudgetUse(connection: GoogleAdsConnection, campaignId: string) {
+  const [row] = await searchGoogleAdsRows<{ campaignBudget?: { id?: string; explicitlyShared?: boolean; referenceCount?: string | number } }>(connection,
+    `SELECT campaign_budget.id, campaign_budget.explicitly_shared, campaign_budget.reference_count FROM campaign WHERE campaign.id = ${requireNumericId(campaignId, 'campaign_id')} LIMIT 1`,
+    'Google Ads campaign budget query failed')
+  if (!row?.campaignBudget?.id) throw new HTTPError({ statusCode: 404, message: `Google Ads campaign ${campaignId} was not found` })
+  return { budgetId: String(row.campaignBudget.id), shared: row.campaignBudget.explicitlyShared === true, campaigns: Number(row.campaignBudget.referenceCount ?? 0) }
+}
+
+/** Updates a campaign's requested status, budget amount and standard bidding strategy in one Google Ads transaction. */
 export async function updateGoogleAdsCampaign(
   accessToken: string,
   developerToken: string | undefined,
   customerId: string,
   input: UpdateGoogleAdsCampaignInput,
+  options: { validateOnly?: boolean } = {},
 ): Promise<{ resourceNames: string[]; requestId: string | null }> {
   validateGoogleAdsCampaignUpdate(input)
 
+  const connection = { accessToken, developerToken, customerId }
   const cid = cleanCustomerId(customerId)
-  const headers = googleAdsHeaders(accessToken, developerToken)
   const mutateOperations: Array<Record<string, unknown>> = []
 
   if (input.budgetId !== undefined) {
-    const response = await fetch(`https://googleads.googleapis.com/v25/customers/${cid}/googleAds:search`, {
-      method: 'POST', headers,
-      body: JSON.stringify({ query: `SELECT campaign_budget.id FROM campaign WHERE campaign.id = ${input.campaignId} LIMIT 1` }),
-    })
-    if (!response.ok) throw await googleAdsFailure('Google Ads campaign budget query failed', response)
-    const data = await response.json() as { results?: GoogleAdsSearchRow[] }
-    if (data.results?.[0]?.campaignBudget?.id !== input.budgetId) throw new Error(`Budget ${input.budgetId} does not belong to campaign ${input.campaignId}`)
+    if ((await campaignBudgetUse(connection, input.campaignId)).budgetId !== input.budgetId) throw new HTTPError({ statusCode: 400, message: `Budget ${input.budgetId} does not belong to campaign ${input.campaignId}` })
     mutateOperations.push({ campaignBudgetOperation: {
       update: { resourceName: `customers/${cid}/campaignBudgets/${input.budgetId}`, amountMicros: String(input.dailyBudgetAmountMicros) },
       updateMask: 'amountMicros',
     } })
   }
-  if (input.status !== undefined) {
+  if (input.status !== undefined || input.bidding !== undefined) {
+    const bidding = input.bidding ? searchCampaignBiddingUpdate(input.bidding) : { fields: {}, mask: [] }
     mutateOperations.push({ campaignOperation: {
-      update: { resourceName: `customers/${cid}/campaigns/${input.campaignId}`, status: input.status },
-      updateMask: 'status',
+      update: { resourceName: `customers/${cid}/campaigns/${input.campaignId}`, ...input.status ? { status: input.status } : {}, ...bidding.fields },
+      updateMask: [...input.status ? ['status'] : [], ...bidding.mask].join(','),
     } })
   }
 
-  const response = await fetch(`https://googleads.googleapis.com/v25/customers/${cid}/googleAds:mutate`, {
-    method: 'POST', headers, body: JSON.stringify({ mutateOperations }),
-  })
-  if (!response.ok) throw await googleAdsFailure('Google Ads campaign update failed', response)
-  const result = await response.json() as { mutateOperationResponses?: Array<{ campaignBudgetResult?: { resourceName: string }; campaignResult?: { resourceName: string } }> }
-  const receipts = result.mutateOperationResponses ?? []
-  if (receipts.length !== mutateOperations.length || (input.budgetId !== undefined && !receipts.some(receipt => receipt.campaignBudgetResult?.resourceName === `customers/${cid}/campaignBudgets/${input.budgetId}`)) || (input.status !== undefined && !receipts.some(receipt => receipt.campaignResult?.resourceName === `customers/${cid}/campaigns/${input.campaignId}`))) {
-    throw new Error('Google Ads did not return a complete campaign update receipt; inspect the account before retrying')
-  }
-  return {
-    resourceNames: receipts.map(receipt => (receipt.campaignBudgetResult ?? receipt.campaignResult)!.resourceName),
-    requestId: response.headers.get('request-id'),
+  try {
+    return await mutateGoogleAds(connection, mutateOperations, 'Google Ads campaign update failed', options)
+  } catch (error) {
+    if (!input.bidding) throw error
+    // Name the shared budget a refused strategy change depends on, so the campaign can be given its own.
+    const budget = await campaignBudgetUse(connection, input.campaignId)
+    if (!budget.shared || budget.campaigns < 2) throw error
+    throw new Error(`${(error as Error).message} Campaign ${input.campaignId} uses shared budget ${budget.budgetId} with ${budget.campaigns} campaigns; assign it another budget with assign_google_ads_campaign_budget before changing its bidding.`, { cause: error })
   }
 }
 
-/** The account's currency, reporting timezone and name, independent of any reporting range. */
 /**
  * Google's own reason for a refused request: each error's code and message from
- * the GoogleAdsFailure details, which a truncated body cuts off.
+ * the GoogleAdsFailure details, which a truncated body cuts off. `sources` names
+ * what each `mutate_operations[i]` was made from, so a refused operation is
+ * reported against its source resource.
  */
-async function googleAdsFailure(label: string, response: Response): Promise<Error> {
-  return new Error(`${label} (${response.status}): ${googleAdsError(response.status, await response.text()).reason}`)
+async function googleAdsFailure(label: string, response: Response, sources?: readonly string[]): Promise<Error> {
+  let reason = googleAdsError(response.status, await response.text()).reason
+  if (sources) reason = reason.replace(/mutate_operations\[(\d+)\]/gu, (path, index: string) => sources[Number(index)] ? `${path} from ${sources[Number(index)]}` : path)
+  return new Error(`${label} (${response.status}): ${reason}`)
 }
 
 export type GoogleAdsConnection = {
@@ -713,16 +737,25 @@ export type GoogleAdsConnection = {
   customerId: string
 }
 
+/** Every row the query selects, following Google's page tokens. */
 export async function searchGoogleAdsRows<T>(connection: GoogleAdsConnection, query: string, label: string): Promise<T[]> {
-  const response = await fetch(`https://googleads.googleapis.com/v25/customers/${cleanCustomerId(connection.customerId)}/googleAds:search`, {
-    method: 'POST',
-    headers: googleAdsHeaders(connection.accessToken, connection.developerToken),
-    body: JSON.stringify({ query }),
-  })
-  if (!response.ok) throw await googleAdsFailure(label, response)
-  const data = await response.json() as { results?: T[] }
-  return data.results ?? []
+  const rows: T[] = []
+  let pageToken: string | undefined
+  do {
+    const response = await fetch(`https://googleads.googleapis.com/v25/customers/${cleanCustomerId(connection.customerId)}/googleAds:search`, {
+      method: 'POST',
+      headers: googleAdsHeaders(connection.accessToken, connection.developerToken),
+      body: JSON.stringify(pageToken ? { query, pageToken } : { query }),
+    })
+    if (!response.ok) throw await googleAdsFailure(label, response)
+    const data = await response.json() as { results?: T[]; nextPageToken?: string }
+    rows.push(...data.results ?? [])
+    pageToken = data.nextPageToken || undefined
+  } while (pageToken)
+  return rows
 }
+
+/** The account's currency, reporting timezone and name, independent of any reporting range. */
 
 export async function getGoogleAdsCustomer(accessToken: string, developerToken: string | undefined, customerId: string): Promise<{ descriptiveName: string; currencyCode: string; timeZone: string; is_manager: boolean; containsEuPoliticalAdvertising?: string }> {
   const cid = cleanCustomerId(customerId)
@@ -922,6 +955,9 @@ type MutateOperationResponse = {
   assetResult?: { resourceName: string }
   campaignAssetResult?: { resourceName: string }
   conversionActionResult?: { resourceName: string }
+  campaignSharedSetResult?: { resourceName: string }
+  adGroupAssetResult?: { resourceName: string }
+  adGroupBidModifierResult?: { resourceName: string }
 }
 
 function receiptResourceName(response: MutateOperationResponse): string | undefined {
@@ -934,24 +970,33 @@ function receiptResourceName(response: MutateOperationResponse): string | undefi
     ?? response.assetResult?.resourceName
     ?? response.campaignAssetResult?.resourceName
     ?? response.conversionActionResult?.resourceName
+    ?? response.campaignSharedSetResult?.resourceName
+    ?? response.adGroupAssetResult?.resourceName
+    ?? response.adGroupBidModifierResult?.resourceName
     ?? response.campaignBudgetResult?.resourceName
     ?? response.campaignResult?.resourceName
   )
 }
 
-/** Sends an atomic `googleAds:mutate` batch and verifies every operation produced a receipt. */
+/**
+ * Sends an atomic `googleAds:mutate` batch and verifies every operation produced a receipt.
+ * Google applies all of the operations or none of them. With `validateOnly` Google checks
+ * the whole batch and changes nothing.
+ */
 async function mutateGoogleAds(
   connection: GoogleAdsConnection,
   mutateOperations: Array<Record<string, unknown>>,
   label: string,
+  options: { validateOnly?: boolean; sources?: readonly string[] } = {},
 ): Promise<{ resourceNames: string[]; responses: MutateOperationResponse[]; requestId: string | null }> {
   const cid = cleanCustomerId(connection.customerId)
   const response = await fetch(`https://googleads.googleapis.com/v25/customers/${cid}/googleAds:mutate`, {
     method: 'POST',
     headers: googleAdsHeaders(connection.accessToken, connection.developerToken),
-    body: JSON.stringify({ mutateOperations }),
+    body: JSON.stringify(options.validateOnly ? { mutateOperations, validateOnly: true } : { mutateOperations }),
   })
-  if (!response.ok) throw await googleAdsFailure(label, response)
+  if (!response.ok) throw await googleAdsFailure(label, response, options.sources)
+  if (options.validateOnly) return { resourceNames: [], responses: [], requestId: response.headers.get('request-id') }
   const result = await response.json() as { mutateOperationResponses?: MutateOperationResponse[] }
   const responses = result.mutateOperationResponses ?? []
   const resourceNames = responses.map(receiptResourceName).filter((name): name is string => Boolean(name))
@@ -1628,4 +1673,345 @@ export async function updateGoogleAdsConversionAction(
   if (!mask.length) throw new HTTPError({ statusCode: 400, message: 'Supply primary_for_goal or name to update' })
   const { resourceNames, requestId } = await mutateGoogleAds(connection, [{ conversionActionOperation: { update, updateMask: mask.join(',') } }], 'Google Ads update conversion action failed')
   return { conversionActionId: input.conversionActionId, resourceNames, requestId }
+}
+
+type AdsFields = Record<string, unknown>
+
+/** The named fields Google returned, leaving out any it did not and its UNSPECIFIED/UNKNOWN enum values, which it refuses on create. */
+function pick(source: AdsFields | undefined, keys: readonly string[]): AdsFields {
+  return Object.fromEntries(keys.flatMap(key => source?.[key] === undefined || source[key] === 'UNSPECIFIED' || source[key] === 'UNKNOWN' ? [] : [[key, source[key]]]))
+}
+
+const BIDDING_SCHEME_FIELDS: Record<string, string> = {
+  MANUAL_CPC: 'manualCpc', MAXIMIZE_CONVERSIONS: 'maximizeConversions', MAXIMIZE_CONVERSION_VALUE: 'maximizeConversionValue',
+  TARGET_SPEND: 'targetSpend', TARGET_IMPRESSION_SHARE: 'targetImpressionShare', TARGET_CPA: 'targetCpa', TARGET_ROAS: 'targetRoas',
+}
+const CAMPAIGN_COPY_FIELDS = ['networkSettings', 'geoTargetTypeSetting', 'targetingSetting', 'dynamicSearchAdsSetting', 'trackingUrlTemplate', 'finalUrlSuffix', 'urlCustomParameters', 'containsEuPoliticalAdvertising', 'aiMaxSetting', 'keywordMatchType', 'endDateTime'] as const
+const CAMPAIGN_CRITERION_FIELDS: Record<string, string> = {
+  LOCATION: 'location', PROXIMITY: 'proximity', LANGUAGE: 'language', AD_SCHEDULE: 'adSchedule', DEVICE: 'device', KEYWORD: 'keyword',
+  IP_BLOCK: 'ipBlock', WEBPAGE: 'webpage', USER_LIST: 'userList', USER_INTEREST: 'userInterest', CUSTOM_AUDIENCE: 'customAudience',
+  COMBINED_AUDIENCE: 'combinedAudience', PLACEMENT: 'placement', CONTENT_LABEL: 'contentLabel', BRAND_LIST: 'brandList',
+}
+const AD_GROUP_CRITERION_FIELDS: Record<string, string> = {
+  KEYWORD: 'keyword', WEBPAGE: 'webpage', USER_LIST: 'userList', USER_INTEREST: 'userInterest', CUSTOM_AUDIENCE: 'customAudience',
+  COMBINED_AUDIENCE: 'combinedAudience', AUDIENCE: 'audience', AGE_RANGE: 'ageRange', GENDER: 'gender', INCOME_RANGE: 'incomeRange',
+  PARENTAL_STATUS: 'parentalStatus', PLACEMENT: 'placement',
+}
+const AD_COPY_FIELDS = ['finalUrls', 'finalMobileUrls', 'trackingUrlTemplate', 'finalUrlSuffix', 'urlCustomParameters'] as const
+
+export interface DuplicateSearchCampaignInput {
+  sourceCampaignId: string
+  name: string
+  /** Overrides the source campaign's status; ad groups, ads and criteria keep theirs. */
+  status?: 'ENABLED' | 'PAUSED'
+  /** An existing shared budget for the copy instead of the source's budget. */
+  budgetId?: string
+  /** A standard strategy for the copy instead of the source's strategy. */
+  bidding?: SearchCampaignBidding
+  validateOnly?: boolean
+}
+
+export interface DuplicateSearchCampaignResult {
+  campaignId: string | null
+  validateOnly: boolean
+  copies: Array<{ resource_type: string; source: string; copy: string | null }>
+  skipped: Array<{ resource_type: string; source: string; reason: string }>
+  requestId: string | null
+}
+
+export function validateGoogleAdsCampaignDuplicate(input: DuplicateSearchCampaignInput): void {
+  requireNumericId(input.sourceCampaignId, 'source_campaign_id')
+  if (!input.name?.trim()) throw new HTTPError({ statusCode: 400, message: 'Campaign name is required' })
+  if (input.status !== undefined && input.status !== 'ENABLED' && input.status !== 'PAUSED') throw new HTTPError({ statusCode: 400, message: 'Campaign status must be ENABLED or PAUSED' })
+  if (input.budgetId !== undefined) requireNumericId(input.budgetId, 'budget_id')
+  validateSearchCampaignBidding(input.bidding)
+}
+
+/**
+ * Copies a Search campaign and its ad groups, ads, keywords, dynamic search targets,
+ * criteria, exclusions, shared lists and asset links into a new independent campaign in
+ * one atomic Google Ads mutate. Google's API has no campaign copy; an experiment trial
+ * cannot graduate without being scheduled and served. Google creates every resource or
+ * none, so a refused copy leaves nothing behind and a retry starts clean.
+ */
+export async function duplicateGoogleAdsSearchCampaign(connection: GoogleAdsConnection, input: DuplicateSearchCampaignInput): Promise<DuplicateSearchCampaignResult> {
+  validateGoogleAdsCampaignDuplicate(input)
+  const cid = cleanCustomerId(connection.customerId)
+  const where = `campaign.id = ${input.sourceCampaignId}`
+  type Row = Record<string, AdsFields | undefined>
+  const [campaigns, campaignCriteria, sharedSets, campaignAssets, adGroups, adGroupCriteria, bidModifiers, ads, adGroupAssets, goalConfigs] = await Promise.all([
+    searchGoogleAdsRows<Row>(connection, `
+      SELECT campaign.resource_name, campaign.name, campaign.status, campaign.advertising_channel_type, campaign.experiment_type,
+        campaign.bidding_strategy_type, campaign.bidding_strategy, campaign.manual_cpc.enhanced_cpc_enabled,
+        campaign.maximize_conversions.target_cpa_micros, campaign.maximize_conversion_value.target_roas,
+        campaign.target_cpa.target_cpa_micros, campaign.target_roas.target_roas, campaign.target_spend.cpc_bid_ceiling_micros,
+        campaign.target_impression_share.location, campaign.target_impression_share.location_fraction_micros, campaign.target_impression_share.cpc_bid_ceiling_micros,
+        campaign.network_settings.target_google_search, campaign.network_settings.target_search_network,
+        campaign.network_settings.target_content_network, campaign.network_settings.target_partner_search_network,
+        campaign.geo_target_type_setting.positive_geo_target_type, campaign.geo_target_type_setting.negative_geo_target_type,
+        campaign.targeting_setting.target_restrictions, campaign.dynamic_search_ads_setting.domain_name,
+        campaign.dynamic_search_ads_setting.language_code, campaign.dynamic_search_ads_setting.use_supplied_urls_only,
+        campaign.tracking_url_template, campaign.final_url_suffix, campaign.url_custom_parameters,
+        campaign.contains_eu_political_advertising, campaign.ai_max_setting.enable_ai_max, campaign.keyword_match_type, campaign.end_date_time,
+        campaign_budget.resource_name, campaign_budget.amount_micros, campaign_budget.delivery_method, campaign_budget.explicitly_shared
+      FROM campaign WHERE ${where} LIMIT 1`, 'Google Ads source campaign query failed'),
+    searchGoogleAdsRows<Row>(connection, `
+      SELECT campaign_criterion.resource_name, campaign_criterion.type, campaign_criterion.status, campaign_criterion.negative, campaign_criterion.bid_modifier,
+        campaign_criterion.location.geo_target_constant, campaign_criterion.proximity.geo_point.latitude_in_micro_degrees,
+        campaign_criterion.proximity.geo_point.longitude_in_micro_degrees, campaign_criterion.proximity.radius, campaign_criterion.proximity.radius_units,
+        campaign_criterion.proximity.address.street_address, campaign_criterion.proximity.address.city_name,
+        campaign_criterion.proximity.address.postal_code, campaign_criterion.proximity.address.country_code,
+        campaign_criterion.language.language_constant, campaign_criterion.ad_schedule.day_of_week, campaign_criterion.ad_schedule.start_hour,
+        campaign_criterion.ad_schedule.start_minute, campaign_criterion.ad_schedule.end_hour, campaign_criterion.ad_schedule.end_minute,
+        campaign_criterion.device.type, campaign_criterion.keyword.text, campaign_criterion.keyword.match_type, campaign_criterion.ip_block.ip_address,
+        campaign_criterion.webpage.criterion_name, campaign_criterion.webpage.conditions, campaign_criterion.user_list.user_list,
+        campaign_criterion.user_interest.user_interest_category, campaign_criterion.custom_audience.custom_audience,
+        campaign_criterion.combined_audience.combined_audience, campaign_criterion.placement.url, campaign_criterion.content_label.type,
+        campaign_criterion.brand_list.shared_set
+      FROM campaign_criterion WHERE ${where} AND campaign_criterion.status != 'REMOVED'`, 'Google Ads source campaign criteria query failed'),
+    searchGoogleAdsRows<Row>(connection, `
+      SELECT campaign_shared_set.resource_name, campaign_shared_set.shared_set
+      FROM campaign_shared_set WHERE ${where} AND campaign_shared_set.status = 'ENABLED'`, 'Google Ads source shared sets query failed'),
+    searchGoogleAdsRows<Row>(connection, `
+      SELECT campaign_asset.resource_name, campaign_asset.asset, campaign_asset.field_type, campaign_asset.status, campaign_asset.source
+      FROM campaign_asset WHERE ${where} AND campaign_asset.status != 'REMOVED'`, 'Google Ads source campaign assets query failed'),
+    searchGoogleAdsRows<Row>(connection, `
+      SELECT ad_group.resource_name, ad_group.name, ad_group.status, ad_group.type, ad_group.cpc_bid_micros, ad_group.target_cpa_micros,
+        ad_group.tracking_url_template, ad_group.final_url_suffix, ad_group.url_custom_parameters, ad_group.ad_rotation_mode,
+        ad_group.targeting_setting.target_restrictions
+      FROM ad_group WHERE ${where} AND ad_group.status != 'REMOVED'`, 'Google Ads source ad groups query failed'),
+    searchGoogleAdsRows<Row>(connection, `
+      SELECT ad_group.resource_name, ad_group_criterion.resource_name, ad_group_criterion.type, ad_group_criterion.status, ad_group_criterion.negative,
+        ad_group_criterion.bid_modifier, ad_group_criterion.cpc_bid_micros, ad_group_criterion.final_urls, ad_group_criterion.final_mobile_urls,
+        ad_group_criterion.tracking_url_template, ad_group_criterion.final_url_suffix, ad_group_criterion.url_custom_parameters,
+        ad_group_criterion.keyword.text, ad_group_criterion.keyword.match_type, ad_group_criterion.webpage.criterion_name,
+        ad_group_criterion.webpage.conditions, ad_group_criterion.user_list.user_list, ad_group_criterion.user_interest.user_interest_category,
+        ad_group_criterion.custom_audience.custom_audience, ad_group_criterion.combined_audience.combined_audience,
+        ad_group_criterion.audience.audience, ad_group_criterion.age_range.type, ad_group_criterion.gender.type,
+        ad_group_criterion.income_range.type, ad_group_criterion.parental_status.type, ad_group_criterion.placement.url
+      FROM ad_group_criterion WHERE ${where} AND ad_group.status != 'REMOVED' AND ad_group_criterion.status != 'REMOVED'`, 'Google Ads source ad group criteria query failed'),
+    searchGoogleAdsRows<Row>(connection, `
+      SELECT ad_group.resource_name, ad_group_bid_modifier.resource_name, ad_group_bid_modifier.bid_modifier, ad_group_bid_modifier.device.type
+      FROM ad_group_bid_modifier WHERE ${where} AND ad_group.status != 'REMOVED'`, 'Google Ads source ad group bid modifiers query failed'),
+    searchGoogleAdsRows<Row>(connection, `
+      SELECT ad_group.resource_name, ad_group_ad.resource_name, ad_group_ad.status, ad_group_ad.ad.type, ad_group_ad.ad.final_urls,
+        ad_group_ad.ad.final_mobile_urls, ad_group_ad.ad.tracking_url_template, ad_group_ad.ad.final_url_suffix, ad_group_ad.ad.url_custom_parameters,
+        ad_group_ad.ad.responsive_search_ad.headlines, ad_group_ad.ad.responsive_search_ad.descriptions,
+        ad_group_ad.ad.responsive_search_ad.path1, ad_group_ad.ad.responsive_search_ad.path2,
+        ad_group_ad.ad.expanded_dynamic_search_ad.description, ad_group_ad.ad.expanded_dynamic_search_ad.description2
+      FROM ad_group_ad WHERE ${where} AND ad_group.status != 'REMOVED' AND ad_group_ad.status != 'REMOVED'`, 'Google Ads source ads query failed'),
+    searchGoogleAdsRows<Row>(connection, `
+      SELECT ad_group.resource_name, ad_group_asset.resource_name, ad_group_asset.asset, ad_group_asset.field_type, ad_group_asset.status, ad_group_asset.source
+      FROM ad_group_asset WHERE ${where} AND ad_group.status != 'REMOVED' AND ad_group_asset.status != 'REMOVED'`, 'Google Ads source ad group assets query failed'),
+    searchGoogleAdsRows<Row>(connection, `
+      SELECT conversion_goal_campaign_config.resource_name, conversion_goal_campaign_config.goal_config_level
+      FROM conversion_goal_campaign_config WHERE ${where}`, 'Google Ads source conversion goals query failed'),
+  ])
+
+  const source = campaigns[0]?.campaign
+  const sourceBudget = campaigns[0]?.campaignBudget
+  if (!source?.resourceName) throw new HTTPError({ statusCode: 404, message: `Google Ads campaign ${input.sourceCampaignId} was not found` })
+  if (source.advertisingChannelType !== 'SEARCH') throw new HTTPError({ statusCode: 422, message: `Campaign ${input.sourceCampaignId} is a ${String(source.advertisingChannelType)} campaign; only Search campaigns are copied` })
+  if (source.experimentType && source.experimentType !== 'BASE') throw new HTTPError({ statusCode: 422, message: `Campaign ${input.sourceCampaignId} is an experiment ${String(source.experimentType)} campaign; copy its base campaign` })
+
+  const operations: Array<Record<string, unknown>> = []
+  const sources: string[] = []
+  const types: string[] = []
+  const skipped: DuplicateSearchCampaignResult['skipped'] = []
+  let nextTempId = -1
+  const tempName = (collection: string) => `customers/${cid}/${collection}/${nextTempId--}`
+  const add = (type: string, from: string, operation: Record<string, unknown>) => {
+    operations.push(operation)
+    sources.push(from)
+    types.push(type)
+  }
+
+  let budget: string
+  if (input.budgetId) budget = `customers/${cid}/campaignBudgets/${input.budgetId}`
+  else if (sourceBudget?.explicitlyShared === true) budget = String(sourceBudget.resourceName)
+  else {
+    if (!sourceBudget?.resourceName || sourceBudget.amountMicros === undefined) throw new Error(`Google Ads did not return campaign ${input.sourceCampaignId}'s budget`)
+    budget = tempName('campaignBudgets')
+    add('campaign_budget', String(sourceBudget.resourceName), { campaignBudgetOperation: { create: {
+      resourceName: budget, name: `Budget: ${input.name.trim()} (${Date.now()})`, amountMicros: String(sourceBudget.amountMicros),
+      deliveryMethod: sourceBudget.deliveryMethod ?? 'STANDARD', explicitlyShared: false,
+    } } })
+  }
+
+  let bidding: AdsFields
+  if (input.bidding) bidding = searchCampaignBiddingFields(input.bidding)
+  else if (source.biddingStrategy) bidding = { biddingStrategy: source.biddingStrategy }
+  else {
+    const scheme = BIDDING_SCHEME_FIELDS[String(source.biddingStrategyType)]
+    if (!scheme) throw new HTTPError({ statusCode: 422, message: `Campaign ${input.sourceCampaignId} uses ${String(source.biddingStrategyType)} bidding, which a new Search campaign cannot use; supply bidding for the copy` })
+    bidding = { [scheme]: source[scheme] ?? {} }
+  }
+
+  const campaign = tempName('campaigns')
+  add('campaign', String(source.resourceName), { campaignOperation: { create: {
+    ...pick(source, CAMPAIGN_COPY_FIELDS), ...bidding,
+    resourceName: campaign, name: input.name.trim(), status: input.status ?? source.status,
+    advertisingChannelType: 'SEARCH', campaignBudget: budget,
+  } } })
+
+  for (const { campaignCriterion: criterion } of campaignCriteria) {
+    const field = CAMPAIGN_CRITERION_FIELDS[String(criterion?.type)]
+    if (!field || criterion?.[field] === undefined) {
+      skipped.push({ resource_type: 'campaign_criterion', source: String(criterion?.resourceName), reason: `${String(criterion?.type)} criteria are not copied` })
+      continue
+    }
+    add('campaign_criterion', String(criterion.resourceName), { campaignCriterionOperation: { create: {
+      ...pick(criterion, ['status', 'negative', 'bidModifier', field]), campaign,
+    } } })
+  }
+  for (const { campaignSharedSet } of sharedSets) {
+    add('campaign_shared_set', String(campaignSharedSet?.resourceName), { campaignSharedSetOperation: { create: { campaign, sharedSet: campaignSharedSet?.sharedSet } } })
+  }
+  for (const { campaignAsset } of campaignAssets) {
+    if (campaignAsset?.source === 'AUTOMATICALLY_CREATED') {
+      skipped.push({ resource_type: 'campaign_asset', source: String(campaignAsset.resourceName), reason: 'Google created this asset link automatically' })
+      continue
+    }
+    add('campaign_asset', String(campaignAsset?.resourceName), { campaignAssetOperation: { create: { ...pick(campaignAsset, ['asset', 'fieldType', 'status']), campaign } } })
+  }
+
+  const adGroupCopies = new Map<string, string>()
+  for (const { adGroup } of adGroups) {
+    const copy = tempName('adGroups')
+    adGroupCopies.set(String(adGroup?.resourceName), copy)
+    add('ad_group', String(adGroup?.resourceName), { adGroupOperation: { create: {
+      ...pick(adGroup, ['name', 'status', 'type', 'cpcBidMicros', 'targetCpaMicros', 'trackingUrlTemplate', 'finalUrlSuffix', 'urlCustomParameters', 'adRotationMode', 'targetingSetting']),
+      resourceName: copy, campaign,
+    } } })
+  }
+  const childAdGroup = (row: Row) => {
+    const copy = adGroupCopies.get(String(row.adGroup?.resourceName))
+    if (!copy) throw new Error(`Google Ads returned a child of ad group ${String(row.adGroup?.resourceName)} that it did not list`)
+    return copy
+  }
+  for (const row of adGroupCriteria) {
+    const criterion = row.adGroupCriterion
+    const field = AD_GROUP_CRITERION_FIELDS[String(criterion?.type)]
+    if (!field || criterion?.[field] === undefined) {
+      skipped.push({ resource_type: 'ad_group_criterion', source: String(criterion?.resourceName), reason: `${String(criterion?.type)} criteria are not copied` })
+      continue
+    }
+    add('ad_group_criterion', String(criterion.resourceName), { adGroupCriterionOperation: { create: {
+      ...pick(criterion, ['status', 'negative', 'bidModifier', 'cpcBidMicros', 'finalUrls', 'finalMobileUrls', 'trackingUrlTemplate', 'finalUrlSuffix', 'urlCustomParameters', field]),
+      adGroup: childAdGroup(row),
+    } } })
+  }
+  for (const row of bidModifiers) {
+    const modifier = row.adGroupBidModifier
+    if (!modifier?.device) {
+      skipped.push({ resource_type: 'ad_group_bid_modifier', source: String(modifier?.resourceName), reason: 'Only device bid adjustments are copied' })
+      continue
+    }
+    add('ad_group_bid_modifier', String(modifier.resourceName), { adGroupBidModifierOperation: { create: { ...pick(modifier, ['bidModifier', 'device']), adGroup: childAdGroup(row) } } })
+  }
+  for (const row of ads) {
+    const ad = row.adGroupAd?.ad as AdsFields | undefined
+    const textAssets = (assets: unknown) => (Array.isArray(assets) ? assets as AdsFields[] : []).map(asset => pick(asset, ['text', 'pinnedField']))
+    const rsa = ad?.responsiveSearchAd as AdsFields | undefined
+    const content = ad?.type === 'RESPONSIVE_SEARCH_AD' && rsa
+      ? { responsiveSearchAd: { ...pick(rsa, ['path1', 'path2']), headlines: textAssets(rsa.headlines), descriptions: textAssets(rsa.descriptions) } }
+      : ad?.type === 'EXPANDED_DYNAMIC_SEARCH_AD' && ad.expandedDynamicSearchAd ? { expandedDynamicSearchAd: ad.expandedDynamicSearchAd } : null
+    if (!content) {
+      skipped.push({ resource_type: 'ad_group_ad', source: String(row.adGroupAd?.resourceName), reason: `${String(ad?.type)} ads cannot be created through the API` })
+      continue
+    }
+    add('ad_group_ad', String(row.adGroupAd?.resourceName), { adGroupAdOperation: { create: {
+      status: row.adGroupAd?.status, adGroup: childAdGroup(row), ad: { ...pick(ad, AD_COPY_FIELDS), ...content },
+    } } })
+  }
+  for (const row of adGroupAssets) {
+    const link = row.adGroupAsset
+    if (link?.source === 'AUTOMATICALLY_CREATED') {
+      skipped.push({ resource_type: 'ad_group_asset', source: String(link.resourceName), reason: 'Google created this asset link automatically' })
+      continue
+    }
+    add('ad_group_asset', String(link?.resourceName), { adGroupAssetOperation: { create: { ...pick(link, ['asset', 'fieldType', 'status']), adGroup: childAdGroup(row) } } })
+  }
+  for (const { conversionGoalCampaignConfig: config } of goalConfigs) {
+    if (config?.goalConfigLevel === 'CAMPAIGN') skipped.push({ resource_type: 'conversion_goal_campaign_config', source: String(config.resourceName), reason: 'Campaign-specific conversion goals are not copied; the copy uses the account goals' })
+  }
+
+  const described = sources.map((from, index) => `${types[index]} ${from}`)
+  const { resourceNames, requestId } = await mutateGoogleAds(connection, operations, 'Google Ads campaign copy failed', { validateOnly: input.validateOnly, sources: described })
+  const copiedCampaign = resourceNames[types.indexOf('campaign')]
+  return {
+    campaignId: copiedCampaign ? copiedCampaign.split('/').pop()! : null,
+    validateOnly: input.validateOnly === true,
+    copies: sources.map((from, index) => ({ resource_type: types[index]!, source: from, copy: resourceNames[index] ?? null })),
+    skipped,
+    requestId,
+  }
+}
+
+export interface AssignGoogleAdsBudgetInput {
+  campaignIds: string[]
+  /** An existing budget to move the campaigns to. */
+  budgetId?: string
+  /** A new explicitly shared budget's name; requires dailyBudgetAmountMicros. */
+  name?: string
+  /** The new budget's amount, or a new amount for budgetId. */
+  dailyBudgetAmountMicros?: number
+  validateOnly?: boolean
+}
+
+export function validateGoogleAdsBudgetAssignment(input: AssignGoogleAdsBudgetInput): void {
+  if (!Array.isArray(input.campaignIds) || !input.campaignIds.length || new Set(input.campaignIds).size !== input.campaignIds.length) throw new HTTPError({ statusCode: 400, message: 'campaign_ids must list one or more distinct campaigns' })
+  for (const id of input.campaignIds) requireNumericId(id, 'campaign_ids')
+  if ((input.budgetId === undefined) === (input.name === undefined)) throw new HTTPError({ statusCode: 400, message: 'Supply budget_id to assign an existing budget or name to create a shared budget' })
+  if (input.budgetId !== undefined) requireNumericId(input.budgetId, 'budget_id')
+  if (input.name !== undefined && (!input.name.trim() || input.dailyBudgetAmountMicros === undefined)) throw new HTTPError({ statusCode: 400, message: 'A new shared budget needs a name and daily_budget_micros' })
+  if (input.dailyBudgetAmountMicros !== undefined && (!Number.isSafeInteger(input.dailyBudgetAmountMicros) || input.dailyBudgetAmountMicros < 1000000)) throw new HTTPError({ statusCode: 400, message: 'daily_budget_micros must be an integer of at least 1000000' })
+}
+
+/**
+ * Moves the named campaigns to an existing budget or to a new explicitly shared one, in one
+ * atomic mutate. Only those campaigns' budget and the named budget's amount change; their
+ * former budgets keep their other campaigns and amounts, and bidding strategies are untouched.
+ */
+export async function assignGoogleAdsBudget(connection: GoogleAdsConnection, input: AssignGoogleAdsBudgetInput) {
+  validateGoogleAdsBudgetAssignment(input)
+  const cid = cleanCustomerId(connection.customerId)
+  const operations: Array<Record<string, unknown>> = []
+  const budget = input.budgetId ? `customers/${cid}/campaignBudgets/${input.budgetId}` : `customers/${cid}/campaignBudgets/-1`
+  if (input.name !== undefined) {
+    operations.push({ campaignBudgetOperation: { create: {
+      resourceName: budget, name: input.name.trim(), amountMicros: String(input.dailyBudgetAmountMicros), deliveryMethod: 'STANDARD', explicitlyShared: true,
+    } } })
+  } else if (input.dailyBudgetAmountMicros !== undefined) {
+    operations.push({ campaignBudgetOperation: { update: { resourceName: budget, amountMicros: String(input.dailyBudgetAmountMicros) }, updateMask: 'amountMicros' } })
+  }
+  for (const id of input.campaignIds) {
+    operations.push({ campaignOperation: { update: { resourceName: `customers/${cid}/campaigns/${id}`, campaignBudget: budget }, updateMask: 'campaignBudget' } })
+  }
+  const { resourceNames, requestId } = await mutateGoogleAds(connection, operations, 'Google Ads budget assignment failed', { validateOnly: input.validateOnly })
+  const budgetName = input.budgetId ? budget : resourceNames[0] ?? null
+  return { budgetResourceName: budgetName, budgetId: budgetName?.split('/').pop() ?? null, resourceNames, requestId, validateOnly: input.validateOnly === true }
+}
+
+/** What Google now reports for the campaigns' status, bidding and budget, and every campaign on those budgets. */
+export async function readGoogleAdsCampaignBudgets(connection: GoogleAdsConnection, campaignIds: readonly string[]) {
+  type Row = { campaign?: { id?: string; name?: string; status?: string; biddingStrategyType?: string; biddingStrategy?: string; campaignBudget?: string }; campaignBudget?: { id?: string; name?: string; amountMicros?: string; explicitlyShared?: boolean; referenceCount?: string } }
+  const rows = await searchGoogleAdsRows<Row>(connection, `
+    SELECT campaign.id, campaign.name, campaign.status, campaign.bidding_strategy_type, campaign.bidding_strategy, campaign.campaign_budget,
+      campaign_budget.id, campaign_budget.name, campaign_budget.amount_micros, campaign_budget.explicitly_shared, campaign_budget.reference_count
+    FROM campaign WHERE campaign.id IN (${campaignIds.map(id => requireNumericId(id, 'campaign_id')).join(', ')})`, 'Google Ads campaign budget read-back failed')
+  const missing = campaignIds.filter(id => !rows.some(row => String(row.campaign?.id) === id))
+  if (missing.length) throw new HTTPError({ statusCode: 404, message: `Google Ads campaigns ${missing.join(', ')} were not found` })
+  const budgetNames = [...new Set(rows.map(row => row.campaign?.campaignBudget).filter((name): name is string => Boolean(name)))]
+  const members = budgetNames.length ? await searchGoogleAdsRows<Row>(connection, `
+    SELECT campaign.id, campaign.campaign_budget FROM campaign
+    WHERE campaign.campaign_budget IN (${budgetNames.map(name => `'${name}'`).join(', ')}) AND campaign.status != 'REMOVED'`, 'Google Ads budget members read-back failed') : []
+  return rows.map(({ campaign, campaignBudget }) => ({
+    campaign_id: String(campaign?.id), name: campaign?.name ?? null, status: campaign?.status ?? null,
+    bidding_strategy_type: campaign?.biddingStrategyType ?? null, portfolio_strategy: campaign?.biddingStrategy ?? null,
+    budget_id: campaignBudget?.id ? String(campaignBudget.id) : null, budget_name: campaignBudget?.name ?? null,
+    daily_budget_micros: campaignBudget?.amountMicros === undefined ? null : Number(campaignBudget.amountMicros),
+    shared_budget: campaignBudget?.explicitlyShared === true,
+    budget_campaign_ids: members.filter(member => member.campaign?.campaignBudget === campaign?.campaignBudget).map(member => String(member.campaign?.id)),
+  }))
 }

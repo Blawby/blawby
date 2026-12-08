@@ -763,7 +763,8 @@ export const EXPECTED_TOOL_ANNOTATIONS = {
   list_airbnb_listings: R,
   get_airbnb_listing: R,
   // Changes what Airbnb charges for the listing through Channex.
-  set_airbnb_listing_price: { ...D, openWorldHint: true, idempotentHint: true },
+  // Makes the listing public on Airbnb through Channex; a listed one stays listed.
+  publish_airbnb_listing: { ...D, openWorldHint: true, idempotentHint: true },
   // Maps listings onto homes in Airbnb through Channex and can merge one home into another.
   sync_airbnb_listings: { ...D, openWorldHint: true, idempotentHint: false },
   set_stay_nights: { ...D, openWorldHint: true, idempotentHint: false },
@@ -913,6 +914,8 @@ export const EXPECTED_TOOL_ANNOTATIONS = {
   // Ad copy sent to the provider's ad review cannot be recalled.
   create_google_ads_search_campaign: { ...D, openWorldHint: true },
   update_google_ads_campaign: { ...D, openWorldHint: true },
+  duplicate_google_ads_search_campaign: { ...D, openWorldHint: true },
+  assign_google_ads_campaign_budget: { ...D, openWorldHint: true },
   create_google_ads_ad_group: { ...D, openWorldHint: true },
   update_google_ads_ad_group: { ...D, openWorldHint: true },
   add_google_ads_keywords: { ...D, openWorldHint: true },

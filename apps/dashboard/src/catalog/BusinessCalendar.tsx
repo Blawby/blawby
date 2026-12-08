@@ -9,6 +9,7 @@ import { inputStyle, SearchField, SelectField } from '../FormControls'
 import { ArrowLeft, MapPin } from '../Glyphs'
 import { fontStyle } from '../fonts'
 import { ActionButton, toolbarActions } from './Chrome'
+import { useBreakpoints } from '../shell/breakpoints'
 
 type Control = BusinessCalendarScreen
 type Filter = NonNullable<Control['location_filter']>
@@ -59,6 +60,8 @@ export function BusinessCalendarControls({ doc, host, ink, go, saved, selection,
 }) {
   const control = doc.business_calendar
   const link = useLink()
+  // Below md the actions are their pictures at the end of the search row, so the grid starts as high as Vue's.
+  const compact = !useBreakpoints().md
   const [text, setText] = useState(control?.search?.value ?? '')
   const [month, setMonth] = useState(control?.date_picker?.value.slice(0, 7) ?? '')
   useEffect(() => { setMonth(control?.date_picker?.value.slice(0, 7) ?? '') }, [control?.date_picker?.value])
@@ -145,8 +148,8 @@ export function BusinessCalendarControls({ doc, host, ink, go, saved, selection,
           setValue={value => { const choice = filter.choices.find(entry => entry.value === value); if (choice) go(choice.to, true) }} />
       </View>)}
       {control.clear_filters ? button(control.clear_filters.label, () => go(control.clear_filters!.to, true)) : null}
-      {control.search ? <View style={{ flexGrow: 0, flexBasis: 280, minWidth: 200 }}><SearchField label={control.search.label} value={text} setValue={type} ink={ink} /></View> : null}
-      {toolbarActions(doc, headless).map(item => <ActionButton key={item.id} item={item} ink={ink} go={go} />)}
+      {control.search ? <View style={{ flexGrow: compact ? 1 : 0, flexBasis: compact ? 200 : 280, minWidth: 200 }}><SearchField label={control.search.label} value={text} setValue={type} ink={ink} /></View> : null}
+      {toolbarActions(doc, headless).map(item => <ActionButton key={item.id} item={item} ink={ink} go={go} compact={compact} />)}
       {control.date_picker ? <TextInput accessibilityLabel={control.date_picker.label} placeholder="YYYY-MM" value={month} onChangeText={value => { setMonth(value); jump(value) }} style={{ ...input, minWidth: 120 }} /> : null}
       {picking && !selection.selecting ? button(picking.label, () => selection.start()) : null}
     </View>

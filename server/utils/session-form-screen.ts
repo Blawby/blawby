@@ -104,7 +104,8 @@ export async function writeSession(event: H3Event) {
   if (place && place.status !== 'active') throw new HTTPError({ statusCode: 422, message: `${place.title} is inactive` })
   const timezone = saved?.timezone ?? place!.timezone
   const [date, startTime] = [text('date'), text('start_time')]
-  const [endDate = '', endTime = ''] = text('ends').split('T')
+  // The end is one date and one time, nothing after it: a longer value is refused, never cut down to its first time.
+  const [, endDate = '', endTime = ''] = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})$/.exec(text('ends')) ?? []
   if (!isValidCalendarDate(date) || !isValidCalendarDate(endDate) || !TIME.test(startTime) || !TIME.test(endTime)) throw new HTTPError({ statusCode: 422, message: 'Choose a complete start and end date and time' })
   // A time the owner did not change keeps the instant it was saved with, so a repeated hour or a changed zone rule cannot move it.
   const instant = (day: string, time: string, original?: string) => {

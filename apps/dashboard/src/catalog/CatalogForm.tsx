@@ -13,7 +13,7 @@ import { LibraryButton } from './MediaLibrary'
 import { PinControl } from './Pin'
 import { PlaceControl } from './Place'
 import { RecordsControl, recordsValid, recordsValue } from './Records'
-import { DateTimeField } from '../DateTimeField'
+import { DateTimeField, dateTimeValid } from '../DateTimeField'
 import { Check, Plus, Search } from '../Glyphs'
 import { SaveBar, TextStep } from '../SaveBar'
 import { FieldLabel, NumberStepper, SelectField, inputStyle } from '../FormControls'
@@ -263,7 +263,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
     if (field.kind === 'records') return recordsValid(field, text)
     if (field.kind === 'navigation') return navigationValid(text)
     if (field.kind === 'number') return field.disabled || !text.trim() && Boolean(field.optional) || Number.isFinite(Number(text)) && Boolean(text.trim()) && (field.min === undefined || Number(text) >= field.min) && (field.max === undefined || Number(text) <= field.max)
-    if (field.kind === 'time') return Boolean(field.disabled) || !text.trim() && Boolean(field.optional) || /^([01]\d|2[0-3]):[0-5]\d$/.test(text.trim())
+    if (field.kind === 'date' || field.kind === 'time' || field.kind === 'datetime') return Boolean(field.disabled) || !text && Boolean(field.optional) || dateTimeValid(field.kind, text)
     if (field.kind === 'money') return Boolean(field.disabled) || !text.trim() && Boolean(field.optional) || minorAmount(text.trim(), field.minor_digits ?? 2, field.signed, field.min === 0) !== null
     return field.disabled || (field.optional || Boolean(text.trim())) && (!field.max_length || text.length <= field.max_length) && (field.kind !== 'url' || !text.trim() || httpsUrl(text.trim()))
   })

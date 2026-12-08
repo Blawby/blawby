@@ -16,6 +16,9 @@ const iso = (at: Date) => at.toISOString().slice(0, 10)
 const deviceToday = () => { const now = new Date(); return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}` }
 const isDate = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value)
 const isTime = (value: string) => /^([01]\d|2[0-3]):[0-5]\d$/.test(value)
+/** Whether a date, time or date-and-time value is complete and readable: the form saves only such values. */
+export const dateTimeValid = (kind: 'date' | 'time' | 'datetime', value: string) =>
+  kind === 'date' ? isDate(value) : kind === 'time' ? isTime(value) : value.length === 16 && value[10] === 'T' && isDate(value.slice(0, 10)) && isTime(value.slice(11))
 
 /** The device's words for dates and times, as the browser's own date and time inputs used them. */
 function formats() {
@@ -63,7 +66,7 @@ export function DateTimeField({ kind, label, value, setValue, placeholder, disab
   const screen = useWindowDimensions()
   const valueDay = kind === 'datetime' ? value.slice(0, 10) : kind === 'date' ? value : ''
   const valueTime = kind === 'datetime' ? value.slice(11, 16) : kind === 'time' ? value : ''
-  const valid = kind === 'date' ? isDate(value) : kind === 'time' ? isTime(value) : isDate(valueDay) && isTime(valueTime) && value.length === 16
+  const valid = dateTimeValid(kind, value)
   const shown = !valid ? '' : kind === 'date' ? format().date.format(utc(value)) : kind === 'time' ? clock(value) : `${format().date.format(utc(valueDay))}, ${clock(valueTime)}`
   const Icon = kind === 'time' ? Clock : CalendarDays
   const close = () => { setOpen(false); setDay('') }

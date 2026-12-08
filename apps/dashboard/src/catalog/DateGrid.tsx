@@ -19,7 +19,7 @@ export function DateGrid({ grid, ink, go, activeDay, selection }: {
   const compact = grid.months.length > 1
   const times = !compact && width / 7 >= TIMES_FROM
   return <View accessibilityLabel={grid.title} role="group" style={{ gap: 16 }} onLayout={event => setWidth(event.nativeEvent.layout.width)}>
-    <Text accessibilityRole="header" style={{ color: ink.text, fontSize: 20, lineHeight: 28, ...fontStyle('Poppins', 600) }}>{grid.title}</Text>
+    <Text accessibilityRole="header" style={{ color: ink.body, fontSize: 20, lineHeight: 28, ...fontStyle('Poppins', 600) }}>{grid.title}</Text>
     {grid.months.map(month => <View key={month.key} testID={`month-${month.key}`} style={{ gap: 4 }}>
       {compact ? <Pressable {...link(month.to, () => go(month.to))}><Text style={{ color: ink.text, textAlign: 'center', ...fontStyle('Poppins', 600) }}>{month.label}</Text></Pressable> : null}
       <View accessibilityLabel={month.label} style={{ flexDirection: 'row', flexWrap: 'wrap' }}>

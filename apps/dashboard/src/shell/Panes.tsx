@@ -30,7 +30,7 @@ const isLeaf = (levels: readonly DashboardLevel[], at: number) => at > 0 && (lev
 function Pill({ ink, label, testID, to, onPress, children }: { ink: Ink; label: string; testID?: string; to: string; onPress(): void; children: ReactNode }) {
   const link = useLink()
   return <Pressable accessibilityLabel={label} testID={testID} {...link(to, onPress)}
-    style={{ flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 40, paddingHorizontal: 18, borderRadius: 999, backgroundColor: ink.text }}>
+    style={{ flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 40, paddingHorizontal: 12, borderRadius: 999, backgroundColor: ink.text }}>
     {children}<Text numberOfLines={1} style={{ color: ink.background, fontSize: 16, lineHeight: 24, ...fontStyle('Poppins', 500) }}>{label}</Text></Pressable>
 }
 
@@ -170,7 +170,7 @@ function Pane({ level, mode, leaf, sheet, away, first, last, basis, up, exit, he
         // A tab root opens on its large title with its actions on the same row.
         : <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 12, rowGap: 16, paddingHorizontal: gutter, paddingTop: gutter, paddingBottom: 8 }}>
           <View style={{ flex: 1, minWidth: 0 }}>
-            <Text {...titleProps} style={[heading, { fontSize: large, lineHeight: large * 1.25 }]}>{head?.title ?? ''}</Text>
+            <Text {...titleProps} style={[heading, { fontSize: large, lineHeight: bp.lg ? 40 : 32 }]}>{head?.title ?? ''}</Text>
           </View>
           {actions(true)}
         </View>

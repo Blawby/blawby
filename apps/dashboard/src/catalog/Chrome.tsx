@@ -14,14 +14,16 @@ const isStep = (item: CatalogRow) => Boolean(item.replace)
 /** A document's toolbar actions; where the host draws no header, the header's action joins them so it stays reachable. */
 export const toolbarActions = (doc: CatalogScreenDocument, headless = false) => [...doc.toolbar?.filter(item => !isStep(item) && !item.append) ?? [], ...headless && doc.header_action ? [doc.header_action] : []]
 
-/** A secondary action: an outlined button with its picture and label. */
-export function ActionButton({ item, ink, go }: { item: CatalogRow; ink: CatalogInk; go: Go }) {
+/** A secondary action: an outlined button with its picture and label; compact, its picture alone, named for assistive technology. */
+export function ActionButton({ item, ink, go, compact = false }: { item: CatalogRow; ink: CatalogInk; go: Go; compact?: boolean }) {
   const link = useLink()
   const Icon = item.icon ? icons[item.icon as keyof typeof icons] : undefined
+  const bare = compact && Icon
   return <Pressable testID={`catalog-${item.id}`} accessibilityLabel={item.label} disabled={!item.to} {...(item.to ? link(item.to, () => go(item.to!, item.replace)) : { role: 'button' as const })}
-    style={({ hovered }: { hovered?: boolean }) => ({ flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 40, paddingHorizontal: 14, borderRadius: 8, borderWidth: 1, borderColor: ink.border, backgroundColor: hovered ? ink.muted : ink.background })}>
-    {Icon ? <Icon size={18} color={ink.text} /> : null}
-    <Text style={{ color: ink.text, fontSize: 16, lineHeight: 24, ...fontStyle('Poppins', 500) }}>{item.label}</Text></Pressable>
+    style={({ hovered }: { hovered?: boolean }) => ({ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, minHeight: 40, ...bare ? { width: 40 } : { paddingHorizontal: 14 },
+      borderRadius: 8, borderWidth: 1, borderColor: ink.border, backgroundColor: hovered ? ink.muted : ink.background })}>
+    {Icon ? <Icon size={bare ? 20 : 18} color={ink.text} /> : null}
+    {bare ? null : <Text style={{ color: ink.text, fontSize: 16, lineHeight: 24, ...fontStyle('Poppins', 500) }}>{item.label}</Text>}</Pressable>
 }
 
 /** The period steps: chevrons either side of Today, drawn plainly as Vue drew them. */

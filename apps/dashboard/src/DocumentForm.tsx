@@ -141,8 +141,7 @@ export function DocumentForm({ host, endpoint, close, colorScheme }: {
               })} />)}</View> : field.kind === 'toggle' ? <Toggle label={field.label} disabled={busy || Boolean(savedId.current)}
             value={values[field.key] === 'true'} setValue={on => setValues(v => ({ ...v, [field.key]: String(on) }))} ink={ink} />
             : field.choices ? <SelectField label={field.label} value={values[field.key] ?? ''} placeholder={field.placeholder}
-              // An optional choice can be cleared again, by the document's own words for no choice; a required one cannot.
-              choices={field.optional && field.placeholder && !field.choices.some(choice => choice.value === '') ? [{ value: '', label: field.placeholder }, ...field.choices] : field.choices}
+              choices={field.choices}
               disabled={busy || Boolean(savedId.current)} setValue={value => setValues(v => ({ ...v, [field.key]: value }))} ink={ink} /> : (field.kind === 'date' || field.kind === 'time') && ink ? <DateTimeField {...dateKind(field.kind, field.today)} label={field.label} value={values[field.key] ?? ''} placeholder={field.placeholder} optional={field.optional}
               disabled={busy || Boolean(savedId.current)} setValue={next => setValues(v => ({ ...v, [field.key]: next }))} ink={ink} />
             : <TextField accessibilityLabel={field.label} placeholder={field.placeholder}

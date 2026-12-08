@@ -40,15 +40,14 @@ const localizationIdentity = { id: { type: 'string' }, organization_id: { type: 
   locale: { type: 'string' }, created_at: { type: 'string' }, updated_at: { type: 'string' } } as const
 const localizationObject = { oneOf: [
   { type: 'object', properties: { ...localizationIdentity, resource_type: { type: 'string', enum: [...LOCALIZED_RESOURCE_TYPES] },
-      resource_id: { type: 'string' }, values: { type: 'object' }, route_path: { type: ['string','null'] },
+      resource_id: { type: 'string' }, values: { type: 'object' },
       created_by_user_id: { type: 'string' }, updated_by_user_id: { type: 'string' } },
-    required: [...Object.keys(localizationIdentity), 'resource_type','resource_id','values','route_path','created_by_user_id','updated_by_user_id'], additionalProperties: false, anyOf: resourceValueBranches },
+    required: [...Object.keys(localizationIdentity), 'resource_type','resource_id','values','created_by_user_id','updated_by_user_id'], additionalProperties: false, anyOf: resourceValueBranches },
   { type: 'object', properties: { ...localizationIdentity, kind: { type: 'string', enum: CONTENT_DOCUMENT_KINDS },
       row_role: { const: 'representation' }, root_id: { type: 'string' }, title: { type: ['string','null'] }, summary: { type: ['string','null'] },
-      slug: { type: ['string','null'] }, path: { type: ['string','null'] },
       seo_keywords: { type: ['string','null'] }, metadata: { type: 'object', additionalProperties: true },
       content_blocks: { type: 'array', items: contentBlockObject } },
-    required: [...Object.keys(localizationIdentity), 'kind','row_role','root_id','title','summary','slug','path','seo_keywords','metadata','content_blocks'], additionalProperties: false },
+    required: [...Object.keys(localizationIdentity), 'kind','row_role','root_id','title','summary','seo_keywords','metadata','content_blocks'], additionalProperties: false },
 ] } as const
 
 export const LOCALES_TOOLS: McpToolDefinition[] = [
@@ -152,7 +151,7 @@ export const LOCALES_TOOLS: McpToolDefinition[] = [
     required: ['locale'],
     outputSchema: { type: 'object', properties: { locale: { type: 'string' },
       products: { type: 'array', items: { type: 'object', properties: { id: { type: 'string' }, kind: { type: 'string', enum: PRODUCT_KINDS }, source: { type: 'object', properties: { name: { type: 'string' }, description: { type: 'string' }, marketing_features: { type: 'array', items: { type: 'string' } }, unit_label: { type: ['string', 'null'] }, details: productDetailsSchema() }, required: ['name', 'description', 'marketing_features', 'unit_label', 'details'], additionalProperties: false },
-        localization: { type: ['object', 'null'], properties: { values: localizedResourceValuesSchema('product'), route_path: { type: ['string', 'null'] } }, required: ['values', 'route_path'], additionalProperties: false } }, required: ['id', 'kind', 'source', 'localization'], additionalProperties: false } },
+        localization: { type: ['object', 'null'], properties: { values: localizedResourceValuesSchema('product') }, required: ['values'], additionalProperties: false } }, required: ['id', 'kind', 'source', 'localization'], additionalProperties: false } },
       collections: { type: 'array', items: { type: 'object', properties: { id: { type: 'string' }, location_id: { type: ['string', 'null'] }, source: { type: 'object', properties: { name: { type: 'string' }, description: { type: ['string', 'null'] } }, required: ['name', 'description'], additionalProperties: false },
         localization: { type: ['object', 'null'], properties: { values: localizedResourceValuesSchema('collection') }, required: ['values'], additionalProperties: false } }, required: ['id', 'location_id', 'source', 'localization'], additionalProperties: false } },
     }, required: ['locale', 'products', 'collections'], additionalProperties: false },
@@ -174,7 +173,6 @@ export const LOCALES_TOOLS: McpToolDefinition[] = [
           properties: {
             resource_id: { type: 'string' },
             values: resourceValuesInput,
-            route_path: { type: 'null' },
           },
           required: ['resource_id', 'values'],
           additionalProperties: false,

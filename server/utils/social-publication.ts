@@ -719,7 +719,7 @@ async function reconcileDiscordPublication(env: CloudflareEnv, organizationId: s
   if (publication.state === 'removed') throw new HTTPError({ statusCode: 409, statusMessage: 'This Discord publication was removed; create a new post to publish again' })
   const messageId = providerPostId ?? publication.provider_post_id
   if (!messageId) return { publication: receipt(publication), state: publication.state, message: 'Supply the Discord message id from list_channel_posts.' }
-  const message = await readDiscordMessage(env, target, messageId)
+  const message = await readOwnDiscordMessage(env, target, messageId)
   const result = await execute(db, `UPDATE post_publications SET state = 'published', provider_post_id = ?, provider_permalink = ?,
       published_at = COALESCE(published_at, ?), error_code = NULL, error_message = NULL, updated_at = ?
     WHERE id = ? AND updated_at = ? AND state IN ('published', 'failed')`,
@@ -730,16 +730,22 @@ async function reconcileDiscordPublication(env: CloudflareEnv, organizationId: s
   return { publication: receipt(updated), state: updated.state }
 }
 
-/** One message the Blawby bot sent to the connected channel; anything else is refused. */
+/** One message in the connected channel, by anyone. */
 export async function readDiscordMessage(env: CloudflareEnv, target: DiscordConnection, messageId: string): Promise<DiscordMessage> {
   if (!/^\d{15,25}$/.test(messageId)) throw new HTTPError({ statusCode: 400, statusMessage: 'A Discord message id is a numeric snowflake.' })
   let message: DiscordMessage
   try {
     message = await getMessage(env, target.channelId, messageId)
   } catch (error) {
-    if (error instanceof DiscordError && error.objectMissing) throw new HTTPError({ statusCode: 404, statusMessage: `The connected Discord channel has no message ${messageId}` })
+    if (error instanceof DiscordError && error.objectMissing) throw new HTTPError({ statusCode: 404, statusMessage: `That Discord channel has no message ${messageId}` })
     throw error
   }
+  return message
+}
+
+/** One message the Blawby bot sent to the connected channel: what a publication is, and all the bot may delete. */
+export async function readOwnDiscordMessage(env: CloudflareEnv, target: DiscordConnection, messageId: string): Promise<DiscordMessage> {
+  const message = await readDiscordMessage(env, target, messageId)
   if (message.author.id !== env.DISCORD_CLIENT_ID) throw new HTTPError({ statusCode: 409, statusMessage: `Discord message ${message.id} was not sent by the Blawby bot.` })
   return message
 }

@@ -162,11 +162,11 @@ export const INTEGRATIONS = memoize((locale: string = 'en'): readonly Integratio
   },
   {
     key: 'discord', name: 'Discord', provider_name: 'Discord', logo: 'i-logos-discord-icon', group: 'connection', entitlement: 'managed_service', items: { noun: platformText(locale, 'cms_metadata.integrations.channel'), plural: platformText(locale, 'cms_metadata.integrations.channels'), selection: 'one', count_key: 'cms_metadata.integrations.count_channel_count_channels' },
-    purpose: platformText(locale, 'cms_metadata.integrations.post_announcements_to_one_channel_in_your_server'),
+    purpose: platformText(locale, 'cms_metadata.integrations.post_announcements_and_work_with_your_servers_messages'),
     gains: [
       { icon: 'i-lucide-send', title: platformText(locale, 'cms_metadata.integrations.announcements_in_your_server'), text: platformText(locale, 'cms_metadata.integrations.send_a_post_you_publish_on_your_site_to_the_channel_you_choose') },
       { icon: 'i-lucide-sparkle', title: platformText(locale, 'cms_metadata.integrations.or_just_ask'), text: platformText(locale, 'cms_metadata.integrations.have_your_assistant_post_it_for_you') },
-      { icon: 'i-lucide-shield', title: platformText(locale, 'cms_metadata.integrations.one_channel'), text: platformText(locale, 'cms_metadata.integrations.blawby_posts_only_in_that_channel_and_looks_there_only_for_its_own_posts') },
+      { icon: 'i-lucide-shield', title: platformText(locale, 'cms_metadata.integrations.your_server_from_your_assistant'), text: platformText(locale, 'cms_metadata.integrations.ask_your_assistant_to_read_any_channel_turn_requests_into_tasks_or_reply') },
     ],
     asks: platformText(locale, 'cms_metadata.integrations.discord_will_ask_which_server_to_add_the_blawby_bot_to_and_to_see_which_servers_you_manage'),
   },

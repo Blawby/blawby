@@ -1,8 +1,8 @@
 import { HTTPError, type H3Event } from 'nitro'
 import { getQuery } from 'nitro/h3'
 import { jsonResponse, readRequiredBody } from '~/server/utils/api-response'
-import { createSession, prepareScheduleSession, sessionBlocked, updateSession } from '~/server/utils/availability'
-import { editorProductPane } from '~/server/utils/dashboard-editor-resources'
+import { createSession, prepareOfferingSchedule, prepareScheduleSession, sessionBlocked, updateSession } from '~/server/utils/availability'
+import { assertProductEditorRole, authorizedProductQueries } from '~/server/utils/dashboard-editor-resources'
 import { readMemberPane, type MemberPane, type MemberResources } from '~/server/utils/dashboard-context'
 import { applicationLocale } from '~/server/utils/localization'
 import { businessCalendarLink } from '~/shared/business-calendar'
@@ -17,16 +17,25 @@ const TIME = /^([01]\d|2[0-3]):[0-5]\d$/
 
 interface SessionLocation { id: string; title: string; status: string; timezone: string }
 
-/** The member, the offering they may edit, its places and the saved session, in one batch. */
+/** The offerings a scheduled time belongs to. */
+const scheduled = (_productId: string, kind: string) => kind === 'experience' || kind === 'service'
+
+/** The member, the offering they may edit, its schedule as every calendar reads it and the saved session, in one batch. */
 function sessionScopePane(query: Record<string, unknown>, sessionId: string | undefined) {
   const { org: slug, product_id: productId } = query
   if (typeof slug !== 'string' || !slug || typeof productId !== 'string' || !productId) throw new HTTPError({ statusCode: 400, message: 'Choose the offering whose availability you want to edit' })
-  const session = sessionId ? prepareScheduleSession({ query: '(SELECT organization_id FROM editor_product)', params: [] }, { productId, sessionId }) : null
-  const offering = editorProductPane(slug, productId, session?.queries ?? [])
-  return { slug, statements: offering.statements, read: async (resources: MemberResources) => {
-    const { product, places, rows, ...context } = await offering.read(resources)
-    if ((product.kind !== 'experience' && product.kind !== 'service') || !product.booking) throw new HTTPError({ statusCode: 404, message: 'This offering has no scheduled times' })
-    return { ...context, slug, product, locations: places as SessionLocation[], saved: session ? await session.read(context.env, rows, { operator: true }) : undefined }
+  const organization = { query: '(SELECT organization_id FROM editor_product)', params: [] }
+  const session = sessionId ? prepareScheduleSession(organization, { productId, sessionId }) : null
+  const offering = session ? null : prepareOfferingSchedule(organization, productId, scheduled)
+  const authorized = authorizedProductQueries(productId, [{ query: 'SELECT id FROM editor_product', params: [] }, ...session?.queries ?? offering!.queries])
+  return { slug, statements: authorized.queries, read: async (resources: MemberResources) => {
+    await assertProductEditorRole(resources.organization)
+    const [editable, ...rows] = authorized.read(resources.rows)
+    if (!editable!.results.length) throw new HTTPError({ statusCode: 404, message: 'Offering not found or access denied', data: { code: 'PRODUCT_NOT_FOUND', field: 'product_id' } })
+    const read = session ? await session.read(resources.env, rows, { operator: true, include: scheduled }) : { session: undefined, schedule: offering!.read(rows) }
+    const schedule = read.schedule
+    if (!schedule) throw new HTTPError({ statusCode: 404, message: 'This offering has no scheduled times' })
+    return { ...resources, slug, product: { id: productId, kind: schedule.kind, default_capacity: schedule.config.default_capacity }, locations: [...schedule.locations.values()] as SessionLocation[], saved: read.session }
   } } satisfies MemberPane
 }
 
@@ -79,7 +88,7 @@ export function sessionScreenPane(event: H3Event, query: Record<string, unknown>
         { key: 'end_time', label: t('ends'), kind: 'time', value: '' },
       )
     }
-    fields.push({ key: 'capacity', label: t(service ? 'client_limit' : 'guest_limit'), kind: 'number', value: String(saved ? saved.capacity ?? '' : product.booking!.default_capacity ?? ''),
+    fields.push({ key: 'capacity', label: t(service ? 'client_limit' : 'guest_limit'), kind: 'number', value: String(saved ? saved.capacity ?? '' : product.default_capacity ?? ''),
       optional: true, empty_as_null: true, min: saved?.claimed ?? 0, hint: t('blank_means_no_limit') })
     if (saved) fields.push({ key: 'status', label: t('status'), kind: 'radio', value: saved.status, disabled: hasGuests, choices: PRODUCT_SESSION_STATUSES.map(value => ({ value, label: t(value) })) })
     const savedPlace = saved?.location_id ? locations.find(entry => entry.id === saved.location_id) : undefined

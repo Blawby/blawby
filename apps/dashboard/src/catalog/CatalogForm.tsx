@@ -14,10 +14,11 @@ import { PinControl } from './Pin'
 import { PlaceControl } from './Place'
 import { RecordsControl, recordsValid, recordsValue } from './Records'
 import { DateTimeField, dateTimeValid } from '../DateTimeField'
-import { Check, Plus, Search } from '../Glyphs'
+import { Check, Plus, Search, X } from '../Glyphs'
 import { SaveBar, TextStep } from '../SaveBar'
-import { FieldLabel, NumberStepper, SelectField, TextField, ToggleRow } from '../FormControls'
+import { FieldLabel, NumberStepper, SelectField, TextField, ToggleRow, fieldFrame, focusRing } from '../FormControls'
 import { Button } from '../agreement/ui'
+import { fontStyle } from '../fonts'
 
 /** A dotted path into a request body: a numeric step is an array index. */
 function setPath(target: Record<string, unknown>, path: string, value: unknown) {
@@ -39,21 +40,31 @@ const sameJson = (a: unknown, b: unknown) => JSON.stringify(a, (_, v: unknown) =
   === JSON.stringify(b, (_, v: unknown) => isRecord(v) ? Object.fromEntries(Object.entries(v).sort(([x], [y]) => x.localeCompare(y))) : v).toLowerCase()
 const httpsUrl = (text: string) => { try { return new URL(text).protocol === 'https:' } catch { return false } }
 
+/**
+ * Free words, Vue's `UInputTags` at `lg`: the chosen words sit inside the field as small chips, each with its own remove mark, and the text box
+ * fills the rest of the line. A comma, Return or leaving the field adds what was typed; the field rings while it is being typed in.
+ */
 function Tags({ field, values, setValues, disabled, ink }: { field: CatalogField; values: string[]; setValues(next: string[]): void; disabled: boolean; ink: CatalogInk }) {
   const [text, setText] = useState('')
+  const [focused, setFocused] = useState(false)
   function commit(raw: string) {
     const added = [...new Set(raw.split(',').map(part => part.trim()).filter(part => part && !values.includes(part)))]
     if (added.length) setValues([...values, ...added].slice(0, field.max_items))
     setText('')
   }
-  return <View style={{ gap: 8 }}>
-    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-      {values.map(value => <Pressable key={value} accessibilityRole="button" accessibilityLabel={value} disabled={disabled} onPress={() => setValues(values.filter(entry => entry !== value))}
-        style={{ paddingVertical: 6, paddingHorizontal: 10, borderRadius: 16, backgroundColor: ink.card }}><Text style={{ color: ink.text }}>{value} ×</Text></Pressable>)}
-    </View>
-    <TextField accessibilityLabel={field.label} placeholder={field.placeholder} editable={!disabled && (!field.max_items || values.length < field.max_items)} value={text}
-      onChangeText={next => next.endsWith(',') ? commit(next) : setText(next)} onSubmitEditing={() => commit(text)} onBlur={() => commit(text)}
-      ink={ink} />
+  const full = Boolean(field.max_items && values.length >= field.max_items)
+  return <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6, minHeight: 44, paddingHorizontal: 12, paddingVertical: 8,
+    ...fieldFrame(ink), ...focused && focusRing(ink), opacity: disabled ? 0.75 : 1 }}>
+    {values.map(value => <View key={value} style={{ flexDirection: 'row', alignItems: 'center', gap: 2, paddingHorizontal: 6, paddingVertical: 2, borderRadius: 4,
+      borderWidth: 1, borderColor: ink.border, backgroundColor: ink.muted }}>
+      <Text style={{ color: ink.text, fontSize: 12, lineHeight: 16, ...fontStyle('Poppins', 500) }}>{value}</Text>
+      <Pressable accessibilityRole="button" accessibilityLabel={value} disabled={disabled} hitSlop={8}
+        onPress={() => setValues(values.filter(entry => entry !== value))} style={({ hovered }: { hovered?: boolean }) => ({ borderRadius: 2, backgroundColor: hovered ? ink.border : undefined })}>
+        <X size={14} color={ink.secondary} /></Pressable>
+    </View>)}
+    <TextInput accessibilityLabel={field.label} placeholder={values.length ? undefined : field.placeholder} placeholderTextColor={ink.secondary} editable={!disabled && !full} value={text}
+      onChangeText={next => next.endsWith(',') ? commit(next) : setText(next)} onSubmitEditing={() => commit(text)} onFocus={() => setFocused(true)} onBlur={() => { setFocused(false); commit(text) }}
+      style={{ flexGrow: 1, flexBasis: 80, minWidth: 80, color: ink.text, fontSize: 16, lineHeight: 20, paddingVertical: 3, outlineStyle: 'none' } as object} />
   </View>
 }
 

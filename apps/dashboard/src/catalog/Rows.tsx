@@ -22,7 +22,7 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
     <Text accessibilityRole="header" aria-level={2} style={{ flex: 1, color: ink.text, fontSize: doc.presentation.title_size + 4, fontWeight: '600' }}>{row.label}</Text>
     {row.badge ? <Text style={{ color: tones(ink)[row.badge.tone], fontSize: doc.presentation.body_size }}>{row.badge.label}</Text> : null}
   </View>
-  if (row.checked !== undefined) return <ToggleRow label={row.label} hint={row.summary} value={row.checked} setValue={() => press(row)} disabled={busy} ink={ink} />
+  if (row.checked !== undefined) return <ToggleRow label={row.label} value={row.checked} setValue={() => press(row)} disabled={busy} ink={ink} />
   const Icon = row.icon ? icons[row.icon as keyof typeof icons] : undefined
   const to = editing ? row.remove?.to : row.to
   const opens = Boolean(to && !row.action || !editing && row.external_url)

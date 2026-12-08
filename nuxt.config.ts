@@ -488,5 +488,8 @@ export default defineNuxtConfig({
     // The dashboard's web app (scripts/build-expo-web.mjs): its scripts and images are static files, and its page is the dashboard route's.
     publicAssets: [{ dir: resolve(import.meta.dirname, '.expo-web/public'), baseURL: '/', maxAge: 31536000 }],
     serverAssets: [{ baseName: 'expo-web', dir: resolve(import.meta.dirname, '.expo-web/server') }],
+    // Workers Assets answers a request for any file in the public directory before the Worker runs
+    // (wrangler.toml has no run_worker_first), so Nitro's list of those files could only ever answer "no".
+    virtual: { '#nitro/virtual/public-assets-data': 'export default {}' },
   }
 })

@@ -3,10 +3,8 @@ import type { DashboardLayout, DashboardLayoutNode as Node, DashboardLayoutActio
 import { dashboardPresentation as p } from '~/shared/dashboard-presentation'
 import { ACCOUNT_WORKSPACE_PICKER, accountScreenReference, accountWorkspaceDeletionPath } from '~/shared/account-screen'
 import { WEBSITE_ONBOARDING_RESUME_ACTION } from '~/shared/onboarding-flow'
-import { executeBatch } from '~/server/db'
 import { prepareAccountWorkspaces } from '~/server/utils/account-workspaces'
-import { cloudflareEnv } from '~/server/utils/api-response'
-import { dashboardSessionUserQuery, getAuthSession, type DashboardAuthRead } from '~/server/utils/auth'
+import type { AccountPane, AccountSession } from '~/server/utils/dashboard-context'
 import { applicationLocale } from '~/server/utils/localization'
 import { roleAllows } from '~/server/utils/member-access'
 import { personalWorkspace } from '~/server/utils/workspace-description'
@@ -40,12 +38,8 @@ interface SetupRow { id: string; onboarding_status: string; dishes: number; unpr
  * Every business the signed-in account belongs to, with what each still needs set up. Setup state is derived from
  * the records the editors already write, in the same batch as the list; completing the setup changes it on reload.
  */
-export async function readOrganizationListScreen(event: H3Event): Promise<LayoutDocument & { session_id: string }> {
-  const env = cloudflareEnv(event)
-  const locale = applicationLocale(event)
-  const text = (key: string, values: Record<string, string | number> = {}) => platformText(locale, `cms.${key}`, values)
-  let plan: { queries: Parameters<typeof executeBatch>[1]; read: ReturnType<typeof prepareAccountWorkspaces>['read'] } | undefined
-  const prepare = (user: Parameters<typeof prepareAccountWorkspaces>[1]) => {
+export function organizationListPane(event: H3Event): AccountPane<LayoutDocument & { session_id: string }> {
+  return { refuse: () => new HTTPError({ statusCode: 401, statusMessage: 'Sign in to view your organizations' }), prepare(user) {
     const workspaces = prepareAccountWorkspaces(event, user, { activeOnly: false, actions: true })
     const member = typeof user === 'string' ? { query: '?', params: [user] } : user
     const published = `FROM products p JOIN product_publications pp ON pp.product_id = p.id AND pp.organization_id = p.organization_id AND pp.published = 1
@@ -56,15 +50,15 @@ export async function readOrganizationListScreen(event: H3Event): Promise<Layout
         WHERE v.product_id = p.id AND v.organization_id = p.organization_id AND v.active = 1)) AS unpriced,
       EXISTS (SELECT 1 FROM stripe_connected_accounts s WHERE s.organization_id = o.id AND s.status = 'ready') AS payments_ready
       FROM member m JOIN organization o ON o.id = m.organizationId WHERE m.userId = ${member.query}`, params: [...member.params ?? []] }
-    return { queries: [...workspaces.queries, setup], read: workspaces.read }
-  }
-  const document: DashboardAuthRead = { queries(token) { plan = prepare(dashboardSessionUserQuery(token)); return plan.queries } }
-  const session = await getAuthSession(event, env, { document, authoritative: true })
-  if (!session || session.user.isAnonymous) throw new HTTPError({ statusCode: 401, statusMessage: 'Sign in to view your organizations' })
-  plan ??= prepare(session.user.id)
-  const results = document.results ?? await executeBatch(env.DB, plan.queries, { operation: 'Read organization list' })
-  const { organizations, website_setup_action } = await plan.read(results.slice(0, -1))
-  const states = new Map((results.at(-1)!.results as SetupRow[]).map(row => [row.id, row]))
+    return { queries: [...workspaces.queries, setup], read: async (session, results) => organizationListDocument(event, session, await workspaces.read(results.slice(0, -1)), results.at(-1)!.results as SetupRow[]) }
+  } }
+}
+
+async function organizationListDocument(event: H3Event, session: AccountSession, { organizations, website_setup_action }: Awaited<ReturnType<ReturnType<typeof prepareAccountWorkspaces>['read']>>,
+  setupRows: SetupRow[]): Promise<LayoutDocument & { session_id: string }> {
+  const locale = applicationLocale(event)
+  const text = (key: string, values: Record<string, string | number> = {}) => platformText(locale, `cms.${key}`, values)
+  const states = new Map(setupRows.map(row => [row.id, row]))
 
   const issues: Node[] = []
   const rows: Node[] = []

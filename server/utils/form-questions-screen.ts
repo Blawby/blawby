@@ -1,10 +1,8 @@
 import { HTTPError, type H3Event } from 'nitro'
-import { getQuery } from 'nitro/h3'
-import { queryAll } from '~/server/db'
-import { readFormQuestions, formQuestionLocalizationField, type FormQuestionOwner } from '~/server/domain/form-questions'
-import { getDashboardContext } from '~/server/utils/dashboard-context'
+import { formQuestionsFrom, formQuestionsQuery, formQuestionLocalizationField, type FormQuestionOwner } from '~/server/domain/form-questions'
+import type { DashboardOrganizationRow, MemberPane } from '~/server/utils/dashboard-context'
 import { applicationLocale, translationControl } from '~/server/utils/localization'
-import { assertRoleAllows } from '~/server/utils/member-access'
+import { assertRoleAllows, BATCH_VIEWER, isOrganizationWideRole } from '~/server/utils/member-access'
 import { contentScreenEndpoint, type CatalogField, type CatalogRow, type CatalogScreenDocument, type ContentLeaf } from '~/shared/catalog-screen'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { FORM_QUESTION_LIMITS, FORM_QUESTION_TYPES, formQuestionsRevision, isChoiceQuestionType, parseStoredFormQuestions, type FormQuestion } from '~/shared/form-questions'
@@ -13,18 +11,37 @@ import { FORM_QUESTION_TYPE_LABELS, formQuestionCopy, formQuestionRowSummary, fo
 
 type Leaf = Extract<ContentLeaf, 'questions' | 'question' | 'questions-copy'>
 
-/** A form's questions, written once for every record that holds one: the website's inquiry form and an offering's booking questions. */
-export async function readFormQuestionsScreen(event: H3Event, slug: string, leaf: Leaf): Promise<CatalogScreenDocument> {
-  const locale = applicationLocale(event)
-  const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
-  const query = getQuery(event)
+/**
+ * A form's questions, written once for every record that holds one: the website's inquiry form and an offering's booking questions. The copy screen
+ * also reads every other form's questions, all in the screen's one batch.
+ */
+export function formQuestionsScreenPane(event: H3Event, slug: string, leaf: Leaf, query: Record<string, unknown>): MemberPane<CatalogScreenDocument> {
   const booking = query.owner === 'booking'
   const productId = booking && typeof query.product_id === 'string' ? query.product_id : ''
   if (booking && !productId) throw new HTTPError({ statusCode: 400, message: 'Choose an offering' })
-  const { db, organization } = await getDashboardContext(event, { organizationSlug: slug })
-  await assertRoleAllows({ organizationId: organization.id, role: organization.role, permissions: booking ? { products: ['read'] } : { settings: ['read'] } })
+  const business = { sql: BATCH_VIEWER.organization }
+  const own = formQuestionsQuery(business, booking ? { kind: 'booking', productId } : { kind: 'inquiry' })
+  const copying = leaf === 'questions-copy'
+  const configs = { query: `SELECT c.product_id, p.name, c.unit, c.questions FROM product_booking_configs c JOIN products p ON p.id = c.product_id WHERE c.organization_id = ${BATCH_VIEWER.organization} ORDER BY p.name` }
+  const inquiry = booking ? formQuestionsQuery(business, { kind: 'inquiry' }) : null
+  return { slug, statements: [own, ...copying ? [configs, ...inquiry ? [inquiry] : []] : []], read: async ({ organization, rows }) => {
+    if (!isOrganizationWideRole(organization.role)) throw new HTTPError({ statusCode: 404, message: 'Not found or access denied' })
+    await assertRoleAllows({ organizationId: organization.id, role: organization.role, permissions: booking ? { products: ['read'] } : { settings: ['read'] } })
+    const questions = formQuestionsFrom({ kind: booking ? 'booking' : 'inquiry' }, rows[0]!.results[0] as { questions: string | null } | undefined)
+    const others = copying ? {
+      configs: (rows[1]!.results as Array<{ product_id: string; name: string; unit: string; questions: string }>).filter(row => row.product_id !== productId),
+      inquiry: booking ? formQuestionsFrom({ kind: 'inquiry' }, rows[2]!.results[0] as { questions: string | null } | undefined) : questions,
+    } : null
+    return formQuestionsDocument(event, slug, leaf, query, organization, productId, questions, others)
+  } }
+}
+
+function formQuestionsDocument(event: H3Event, slug: string, leaf: Leaf, query: Record<string, unknown>, organization: DashboardOrganizationRow, productId: string,
+  questions: FormQuestion[], others: { configs: Array<{ product_id: string; name: string; unit: string; questions: string }>; inquiry: FormQuestion[] } | null): CatalogScreenDocument {
+  const booking = Boolean(productId)
   const owner: FormQuestionOwner = booking ? { kind: 'booking', organizationId: organization.id, productId } : { kind: 'inquiry', organizationId: organization.id }
-  const questions = await readFormQuestions(db, owner)
+  const locale = applicationLocale(event)
+  const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
   const revision = formQuestionsRevision(questions)
   const base = booking ? `/dashboard/${encodeURIComponent(slug)}/products/${encodeURIComponent(productId)}/questions` : `/dashboard/${encodeURIComponent(slug)}/website/inquiry-form`
   const ownerParams: Record<string, string> = booking ? { owner: 'booking', product_id: productId } : { owner: 'inquiry' }
@@ -40,10 +57,7 @@ export async function readFormQuestionsScreen(event: H3Event, slug: string, leaf
   const request = (list: readonly unknown[]) => write(list)
 
   if (leaf === 'questions-copy') {
-    const configs = (await queryAll<{ product_id: string; name: string; unit: string; questions: string }>(db,
-      'SELECT c.product_id, p.name, c.unit, c.questions FROM product_booking_configs c JOIN products p ON p.id = c.product_id WHERE c.organization_id = ? ORDER BY p.name', [organization.id]))
-      .filter(row => row.product_id !== productId)
-    const inquiry = booking ? await readFormQuestions(db, { kind: 'inquiry', organizationId: organization.id }) : questions
+    const { configs, inquiry } = others!
     const sources = [
       ...(booking ? [{ key: 'inquiry', label: t('website_inquiry_form'), description: formQuestionsSummary(inquiry, locale), questions: inquiry }] : []),
       ...configs.map(row => { const list = parseStoredFormQuestions(row.questions); return { key: row.product_id, label: row.name, questions: list,

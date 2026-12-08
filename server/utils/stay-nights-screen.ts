@@ -1,6 +1,6 @@
 import { HTTPError, type H3Event } from 'nitro'
 import { getQuery } from 'nitro/h3'
-import { readDashboardMemberResources, getDashboardMemberContext } from '~/server/utils/dashboard-context'
+import { readDashboardMemberResources, type MemberPane, type MemberResources } from '~/server/utils/dashboard-context'
 import { memberAccessPrincipal } from '~/server/utils/member-access'
 import { applicationLocale } from '~/server/utils/localization'
 import { dashboardCalendarNight } from '~/server/utils/dashboard-bookings'
@@ -33,15 +33,24 @@ function selection(query: Record<string, unknown>) {
   return { slug, ids, from, to, weekdays }
 }
 
-/** The form for editing a selection of nights: what changes is chosen, and one request writes every home. */
-export async function readStayNightsScreen(event: H3Event): Promise<CatalogScreenDocument> {
-  const { slug, ids, from, to, weekdays } = selection(getQuery(event))
+/** The form for editing a selection of nights, as a pane: what changes is chosen, and one request writes every home. `query` is the document's own. */
+export function stayNightsPane(event: H3Event, slug: string, query: Record<string, unknown>): MemberPane<CatalogScreenDocument> {
+  let chosen: ReturnType<typeof selection>
+  try {
+    chosen = selection(query)
+  } catch (error) {
+    return { slug, statements: [], read: () => Promise.reject(error) }
+  }
+  const plan = prepareStayCalendar({ from: chosen.from, to: chosen.to, productId: null, productIds: chosen.ids })
+  return { slug, statements: plan.queries, read: ({ env, organization, rows }) => stayNightsDocument(event, chosen, plan.read, { env, organization, rows }) }
+}
+
+async function stayNightsDocument(event: H3Event, { slug, ids, from, to, weekdays }: ReturnType<typeof selection>, readCalendar: ReturnType<typeof prepareStayCalendar>['read'],
+  { env, organization, rows }: Pick<MemberResources, 'env' | 'organization' | 'rows'>): Promise<CatalogScreenDocument> {
   const locale = applicationLocale(event)
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
-  const plan = prepareStayCalendar({ from, to, productId: null, productIds: ids })
-  const { env, organization, rows } = await readDashboardMemberResources(event, { slug }, plan.queries)
   const access = await stayAccessFor(memberAccessPrincipal(organization, { env, event }))
-  const calendar = plan.read(rows, access.manage)
+  const calendar = readCalendar(rows, access.manage)
   if (calendar.homes.length !== ids.length || calendar.homes.some(row => !row.can_edit_nights)) {
     throw new HTTPError({ statusCode: 404, message: 'A selected home is not available in this workspace calendar', data: { code: 'PRODUCT_NOT_FOUND' } })
   }
@@ -96,7 +105,7 @@ export async function readStayNightsScreen(event: H3Event): Promise<CatalogScree
 export async function writeStayNights(event: H3Event) {
   const body = await readRequiredBody<Record<string, unknown>>(event)
   const { ids, from, to, weekdays } = selection({ ...getQuery(event), ...body, product_ids: JSON.stringify(body.product_ids), weekdays: Array.isArray(body.weekdays) && body.weekdays.length ? body.weekdays.join(',') : undefined })
-  const { env, db, organization, session } = await getDashboardMemberContext(event, {})
+  const { env, db, organization, session } = await readDashboardMemberResources(event)
   const access = await stayAccessFor(memberAccessPrincipal(organization, { env, event }))
   access.audit = organizationEventContext(event, 'dashboard', session.user.id, session.session)
   const { product_ids: _ids, from: _from, to: _to, weekdays: _weekdays, booked, ...patch } = body

@@ -14,9 +14,10 @@ import { pickupOrderStatus } from '~/shared/goods'
 import { platformText } from '~/shared/platform-locales'
 import { applicationLocale } from '~/server/utils/localization'
 import { cloudflareEnv } from '~/server/utils/api-response'
-import { createAuth, dashboardSessionUserQuery, getAuthSession, type DashboardAuthRead } from '~/server/utils/auth'
+import { createAuth } from '~/server/utils/auth'
+import type { AccountPane, AccountSession } from '~/server/utils/dashboard-context'
 import { addLocalDays, formatCalendarDate, formatTimestamp, isValidCalendarDate, isValidTimezone, localDateAt, localDateTimeToInstant, timezoneLabel, TIMEZONE_OPTIONS } from '~/utils/timezone'
-import { executeBatch, type BatchQuery } from '~/server/db'
+import type { BatchQuery } from '~/server/db'
 import { prepareNotificationBounce, prepareNotificationCategoryLabels, prepareNotificationPreferences } from '~/server/domain/notification-preferences'
 import { prepareBuyerActivities, prepareBuyerPayments } from '~/server/domain/payments/buyer'
 import { describeNotificationSetting, isMandatoryEmailCategory, isNotificationCategory, NOTIFICATION_CATEGORIES, NOTIFICATION_CATEGORY_ICONS } from '~/shared/notification-categories'
@@ -37,6 +38,14 @@ import { isNewSalePlan } from '~/shared/billing-model'
 import { organizationRoleLabel } from '~/utils/organization-access'
 import { describeWorkspace, personalWorkspace } from '~/server/utils/workspace-description'
 
+/** Where the account settings open their personal information, beside them on a wide screen. */
+const ACCOUNT_PERSONAL_PATH = `${ACCOUNT_SETTINGS_DESTINATION.to}/personal`
+
+/** The row an availability screen opens beside it on a wide screen, as a suffix of its path: hours, then their timezone; a profile, its name. */
+export function availabilityOpens(section?: string, concern?: string) {
+  return !section ? '/hours' : concern ? undefined : section === 'hours' ? '/hours/timezone' : section === 'profile' ? '/profile/name' : undefined
+}
+
 export function accountAvailabilityScreen(
   path: string, context: NonNullable<CatalogScreenDocument['availability_context']>,
   organization: { slug: string; name: string; canManageBilling: boolean; own: boolean }, locale: string, section?: string, concern?: string, calendarReturn?: string,
@@ -55,7 +64,7 @@ export function accountAvailabilityScreen(
     return { weekday, id, label: id[0]!.toUpperCase() + id.slice(1) }
   })
   if (!section) {
-    return { ...document, back_to: calendarReturn, auto_open: destination('/hours'),
+    return { ...document, back_to: calendarReturn, auto_open: destination(availabilityOpens()!),
       groups: [{ id: 'availability', label: 'Availability' }, { id: 'profile', label: 'Profile' }, { id: 'connect', label: 'Calendar' }],
       rows: [
         row('hours', 'Hours', '/hours', schedule?.timezone ? timezoneLabel(schedule.timezone) : 'Not set', 'i-lucide-clock', 'clock', 'availability'),
@@ -66,14 +75,14 @@ export function accountAvailabilityScreen(
     }
   }
   if (section === 'hours' && !concern) {
-    return { ...document, title: 'Hours', auto_open: destination('/hours/timezone'), rows: [
+    return { ...document, title: 'Hours', auto_open: destination(availabilityOpens(section)!), rows: [
       row('timezone', 'Timezone', '/hours/timezone', schedule?.timezone ? timezoneLabel(schedule.timezone) : 'Not set', 'i-lucide-globe-2', 'globe'),
       ...week.map(day => row(day.id, day.label, `/hours/${day.id}`, schedule?.weekly
         ? schedule.weekly.filter(slot => slot.weekday === day.weekday).map(slot => `${slot.start}–${slot.end}`).join(', ') || 'Unavailable' : 'Not set')),
     ] }
   }
   if (section === 'profile' && !concern) {
-    return { ...document, title: 'Public profile', auto_open: destination('/profile/name'),
+    return { ...document, title: 'Public profile', auto_open: destination(availabilityOpens(section)!),
       rows: AVAILABILITY_PROFILE_CONCERNS.filter(id => id !== 'published' || context.can_manage).map(id => row(id, profileLabels[id], `/profile/${id}`, {
         name: schedule?.public_name ?? undefined, photo: undefined, bio: schedule?.public_bio ?? undefined,
         published: schedule?.public_approved ? 'Published' : 'Not published',
@@ -148,7 +157,6 @@ const NOTIFICATION_SYMBOLS = {
 const PAYMENT_ART = '/images/empty-states/payments.webp'
 const CHANNEL_LABELS = { email: 'Email', whatsapp: 'WhatsApp', push: 'Push' } as const
 
-type AccountSession = NonNullable<Awaited<ReturnType<typeof getAuthSession>>>
 
 /** The installed Better Auth adapter owns the session and linked account reads. */
 export async function readLoginMethods(event: H3Event, current: string, timezone: string, includeProviders: boolean) {
@@ -300,13 +308,14 @@ function accountPurchaseScreen(record: DashboardBookingDetails, locale: string):
   }
 }
 
-function prepareAccountScreen(event: H3Event, env: ReturnType<typeof cloudflareEnv>, view: AccountScreenView, user: string | BatchQuery, includeMemberships: boolean) {
+function prepareAccountScreen(event: H3Event, env: ReturnType<typeof cloudflareEnv>, view: AccountScreenView, user: string | BatchQuery, includeMemberships: boolean, params: URLSearchParams) {
   const locale = applicationLocale(event)
   const text = (key: string, values: Record<string, string | number> = {}) => platformText(locale, `cms.${key}`, values)
   if (view === 'account') {
     const preferences = prepareNotificationPreferences(user)
     const member = typeof user === 'string' ? { query: '?', params: [user] } : user
     return {
+      opens: ACCOUNT_PERSONAL_PATH,
       queries: [preferences.query, { query: `SELECT organizationId AS id FROM member WHERE userId = ${member.query}`, params: member.params }],
       async read(session: AccountSession, [settings, memberships]: D1Result[]): Promise<CatalogScreenDocument> {
         const organizations = memberships!.results as { id: string }[]
@@ -316,7 +325,7 @@ function prepareAccountScreen(event: H3Event, env: ReturnType<typeof cloudflareE
           notifications: Object.values(preferences.read(settings!)), organizations: organizations.length,
           selectedOrganizationId: activeId && organizations.some(({ id }) => id === activeId) ? activeId : null }, locale)
         return { title: platformText(locale, 'cms_metadata.menu.account'), presentation: dashboardPresentation,
-          auto_open: rows.find(row => row.id === 'personal')?.to, fields: [], rows }
+          auto_open: ACCOUNT_PERSONAL_PATH, fields: [], rows }
       },
     }
   }
@@ -409,7 +418,10 @@ function prepareAccountScreen(event: H3Event, env: ReturnType<typeof cloudflareE
     const settings = prepareMemberSchedulingSettings(organizationId, target)
     const conflicts = section === 'google-calendar' ? prepareMemberCalendarConflicts(organizationId, target) : null
     const plan = prepareOrganizationPlan(organizationId)
+    const opened = availabilityOpens(section, concern)
     return {
+      // A screen opened from a calendar returns there, which its member's workspace decides once read; only one that doesn't is planned ahead.
+      ...opened && !params.get('calendar_return') ? { opens: accountAvailabilityPath(organizationId) + opened } : {},
       queries: [membership, settings.query,
         { query: `${plan.query.query} AND EXISTS (${membership.query})`, params: [...plan.query.params, ...membership.params] },
         ...(conflicts ? [conflicts.query] : [])],
@@ -423,7 +435,7 @@ function prepareAccountScreen(event: H3Event, env: ReturnType<typeof cloudflareE
         const path = accountAvailabilityPath(organizationId)
         const context = { organization_id: organizationId, member_id: member.id, can_manage: canManage, calendar_sync: calendarSync, scheduling: schedule }
         const canManageBilling = section === 'google-calendar' && await roleAllows({ organizationId, role: member.role, permissions: { billing: ['update'] } })
-        const document = accountAvailabilityScreen(path, context, { slug: member.slug, name: member.name, canManageBilling, own: true }, locale, section, concern, scopedAvailabilityReturn(event.url.searchParams.get('calendar_return'), member.slug))
+        const document = accountAvailabilityScreen(path, context, { slug: member.slug, name: member.name, canManageBilling, own: true }, locale, section, concern, scopedAvailabilityReturn(params.get('calendar_return'), member.slug))
         if (!conflicts || !calendarSync || !schedule || schedule.calendar_status !== 'ready') return document
         if (!schedule.timezone) throw new HTTPError({ statusCode: 409, message: 'The linked calendar has no saved timezone.' })
         const timezone = schedule.timezone
@@ -481,9 +493,9 @@ function prepareAccountScreen(event: H3Event, env: ReturnType<typeof cloudflareE
     } }
   }
   if (view === 'choose-organization') {
-    const plan = event.url.searchParams.get('plan')
+    const plan = params.get('plan')
     if (plan !== null && !isNewSalePlan(plan)) throw new HTTPError({ statusCode: 400, message: text('unknown_checkout_plan'), data: { code: 'INVALID_QUERY', field: 'plan' } })
-    const redirect = validatedInternalPath(event.url.searchParams.get('redirect'))
+    const redirect = validatedInternalPath(params.get('redirect'))
     const workspaces = prepareAccountWorkspaces(event, user, { activeOnly: false, actions: false })
     return { queries: workspaces.queries, async read(_session: AccountSession, results: D1Result[]): Promise<CatalogScreenDocument> {
       const { organizations } = await workspaces.read(results)
@@ -500,7 +512,7 @@ function prepareAccountScreen(event: H3Event, env: ReturnType<typeof cloudflareE
   }
   if (view === 'onboarding') {
     const draft = prepareActiveOnboardingDraft(user, true)
-    const returnTo = onboardingReturnTarget(event.url.searchParams.get('returnTo'))
+    const returnTo = onboardingReturnTarget(params.get('returnTo'))
     return { queries: [draft.query], read: (session: AccountSession, [result]: D1Result[]) => readOnboardingScreen(env, locale, session.user.id, draft.read(result!), returnTo) }
   }
   if (view.startsWith('workspace-delete:')) {
@@ -556,6 +568,7 @@ function prepareAccountScreen(event: H3Event, env: ReturnType<typeof cloudflareE
     const labels = prepareNotificationCategoryLabels(user, locale)
     const bounce = view === 'account-notifications' ? prepareNotificationBounce(user) : null
     return {
+      ...bounce ? { opens: `${ACCOUNT_NOTIFICATIONS_PATH}/${NOTIFICATION_CATEGORIES[0]}` } : {},
       queries: [preferences.query, labels.query, ...bounce ? [bounce.query] : []],
       async read(session: AccountSession, [settingsResult, labelsResult, bounceResult]: D1Result[]): Promise<CatalogScreenDocument> {
         const names = labels.read(labelsResult!)
@@ -567,7 +580,7 @@ function prepareAccountScreen(event: H3Event, env: ReturnType<typeof cloudflareE
             symbol: NOTIFICATION_SYMBOLS[category], summary: describeNotificationSetting(settings[category], locale),
             to: `${ACCOUNT_NOTIFICATIONS_PATH}/${category}`, screen: true as const,
           }))
-          return { title: platformText(locale, 'cms_metadata.account.notifications'), presentation: dashboardPresentation, fields: [], rows, auto_open: rows[0]!.to, device_control: 'notifications', notification_control: deviceNotificationControl(locale),
+          return { title: platformText(locale, 'cms_metadata.account.notifications'), presentation: dashboardPresentation, fields: [], rows, auto_open: `${ACCOUNT_NOTIFICATIONS_PATH}/${NOTIFICATION_CATEGORIES[0]}`, device_control: 'notifications', notification_control: deviceNotificationControl(locale),
             ...(bounced ? { issues: [{ group: 'email', title: `Alerts to ${bounced.address} are bouncing`,
               detail: `The last one bounced ${formatTimestamp(bounced.failed_at, locale, 'UTC', { dateStyle: 'medium', timeStyle: 'short' })}${bounced.error ? `: ${bounced.error}` : '.'}` }] } : {}) }
         }
@@ -621,47 +634,25 @@ function prepareAccountScreen(event: H3Event, env: ReturnType<typeof cloudflareE
   }
 }
 
-export async function readAccountScreens(event: H3Event, views: readonly AccountScreenView[], includeMemberships = true) {
+/**
+ * An account screen as a pane: what it reads for the signed-in reader, and its rows linked to the account screens they open. `params` are the
+ * screen's own query: where a calendar or onboarding returns to, and the plan a workspace is chosen for.
+ */
+export function accountScreenPane(event: H3Event, view: AccountScreenView, includeMemberships = true, params = event.url.searchParams): AccountPane<CatalogScreenDocument> {
   const env = cloudflareEnv(event)
-  const prepare = (user: string | BatchQuery) => {
-    const indices = new Map<string, number>()
-    const queries: BatchQuery[] = []
-    const plans = views.map(view => {
-      const plan = prepareAccountScreen(event, env, view, user, includeMemberships)
-      const resultIndices = plan.queries.map(query => {
-        const key = JSON.stringify([query.query, query.params ?? []])
-        const previous = indices.get(key)
-        if (previous !== undefined) return previous
-        const index = queries.length
-        queries.push(query)
-        indices.set(key, index)
-        return index
-      })
-      return { read: plan.read, resultIndices }
-    })
-    return { plans, queries }
+  return {
+    refuse: () => new HTTPError({ statusCode: 401, message: 'Sign in to view your account', data: { code: 'AUTHENTICATION_REQUIRED' } }),
+    prepare(user) {
+      const plan = prepareAccountScreen(event, env, view, user, includeMemberships, params)
+      return { queries: plan.queries, ...'opens' in plan && plan.opens ? { opens: plan.opens } : {}, async read(session, rows) {
+        const screen = await plan.read(session, rows)
+        const link = (row: CatalogRow) => {
+          const document = row.to ? accountScreenReference(row.to) : undefined
+          return document ? { ...row, document } : row
+        }
+        return { ...screen, rows: screen.rows.map(link), ...(screen.cards ? { cards: screen.cards.map(link) } : {}),
+          ...(screen.primary_action ? { primary_action: link(screen.primary_action) } : {}) }
+      } }
+    },
   }
-  let batch: ReturnType<typeof prepare> | undefined
-  const document: DashboardAuthRead = { queries(token) { batch = prepare(dashboardSessionUserQuery(token)); return batch.queries } }
-  const session = await getAuthSession(event, env, { document, authoritative: true })
-  if (!session || session.user.isAnonymous) throw new HTTPError({ statusCode: 401, message: 'Sign in to view your account', data: { code: 'AUTHENTICATION_REQUIRED' } })
-  batch ??= prepare(session.user.id)
-  const results = document.results ?? (batch.queries.length ? await executeBatch(env.DB, batch.queries, { operation: 'Read account screens' }) : [])
-  const screens = await Promise.allSettled(batch.plans.map(async plan => {
-    const screen = await plan.read(session, plan.resultIndices.map(index => results[index]!))
-    const link = (row: CatalogRow) => {
-      const document = row.to ? accountScreenReference(row.to) : undefined
-      return document ? { ...row, document } : row
-    }
-    return { ...screen, rows: screen.rows.map(link), ...(screen.cards ? { cards: screen.cards.map(link) } : {}),
-      ...(screen.primary_action ? { primary_action: link(screen.primary_action) } : {}) }
-  }))
-  return new Map(views.map((view, index) => [view, screens[index]!]))
-}
-
-export async function readAccountScreen(event: H3Event, view: AccountScreenView, includeMemberships = true): Promise<CatalogScreenDocument> {
-  const screens = await readAccountScreens(event, [view], includeMemberships)
-  const result = screens.get(view)!
-  if (result.status === 'rejected') throw result.reason
-  return result.value
 }

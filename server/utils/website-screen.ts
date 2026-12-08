@@ -1,6 +1,6 @@
 import { HTTPError, type H3Event } from 'nitro'
 import { cloudflareEnv } from '~/server/utils/api-response'
-import { readMemberPane, type MemberPane } from '~/server/utils/dashboard-context'
+import type { MemberPane } from '~/server/utils/dashboard-context'
 import { prepareOrganizationLanguageSettings } from '~/server/utils/organization-languages'
 import { prepareOrganizationPlan } from '~/server/utils/billing-access'
 import { organizationDomainsDashboardPayload, prepareOrganizationDomains } from '~/server/utils/domain-read-model'
@@ -23,12 +23,10 @@ import { websiteScreenEndpoint, type CatalogField, type CatalogRow, type Catalog
 import { dateTimeFormat } from '~/utils/timezone'
 
 
-/** The website settings screens: lists of leaves and each leaf's form, composed from the one settings resource and saved through the one settings operation. */
-export function readWebsiteScreen(event: H3Event, slug: string, screen: string): Promise<CatalogScreenDocument> {
-  return readMemberPane(event, websiteScreenPane(event, slug, screen))
-}
-
-/** A website settings screen as a pane: the dashboard page's batch carries its statements. */
+/**
+ * A website settings screen as a pane: lists of leaves and each leaf's form, composed from the one settings resource and saved through the one
+ * settings operation. The dashboard page's batch carries its statements.
+ */
 export function websiteScreenPane(event: H3Event, slug: string, screen: string): MemberPane<CatalogScreenDocument> {
   const env = cloudflareEnv(event)
   const plan = screen === 'index' ? prepareWebsiteSettings({ sql: BATCH_VIEWER.organization }, env) : prepareSettingsPayload({ sql: BATCH_VIEWER.organization }, env)

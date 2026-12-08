@@ -1,5 +1,4 @@
-import { cloudflareEnv } from '~/server/utils/api-response'
-import { dashboardSessionUserQuery, getAuthSession, type CloudflareEnv, type DashboardAuthRead } from '~/server/utils/auth'
+import type { CloudflareEnv } from '~/server/utils/auth'
 import { assertCalendarDate, isValidTimezone, instantDate, localDateAt, addLocalDays } from '~/utils/timezone'
 import { HTTPError } from 'nitro'
 import { executeBatch, type BatchQuery, type DbClient } from '~/server/db'
@@ -10,6 +9,8 @@ import { bookingDay } from '~/server/domain/requests'
 import { bookedRecordsInRange, type BookedRecordInRange } from '~/server/domain/product-bookings'
 import { CURRENT_GUEST_SQL } from '~/server/domain/conversations'
 import { postEditorPath } from '~/server/utils/dashboard-links'
+import type { AccountPane } from '~/server/utils/dashboard-context'
+import { agendaToTodayCard, todayFeedSchema, type TodayFeedPayload } from '~/shared/dashboard-today'
 import { bookingConversationOrRecordPath, guestConversationPath } from '~/shared/messages-contract'
 import type { Stay } from '~/server/domain/stays'
 import { STAY_CHANNEL_LABELS, stayGuestFirstName } from '~/shared/bookings'
@@ -166,16 +167,13 @@ export async function listAgenda(db: DbClient, scope: AgendaScope, query: Agenda
   return plan.read(await executeBatch(db, plan.queries, { operation: 'Read the agenda' }), Boolean(staff))
 }
 
-/** Read session ownership and all dated records and media in the same D1 batch. */
-export async function readAccountAgenda(event: import('nitro').H3Event, query: AgendaQuery, signedAccount: boolean) {
-  const env = cloudflareEnv(event)
-  const prepare = (buyerUserId: string | BatchQuery) => prepareAgenda({ buyerUserId }, query, null)
-  let plan: ReturnType<typeof prepare> | undefined
-  const document: DashboardAuthRead = { queries(token) { plan = prepare(dashboardSessionUserQuery(token)); return plan.queries } }
-  const session = await getAuthSession(event, env, { document, authoritative: true })
-  if (!session || signedAccount && session.user.isAnonymous) throw new HTTPError({ statusCode: 401, statusMessage: 'Sign in to view your bookings' })
-  plan ??= prepare(session.user.id)
-  return plan.read(document.results ?? await executeBatch(env.DB, plan.queries, { operation: 'Read account visits' }), false)
+/** The visits a reader (a guest included) booked, with their records and media, read with their session. */
+export function accountAgendaPane(query: AgendaQuery): AccountPane<AgendaPayload> {
+  return { anonymous: true, refuse: () => new HTTPError({ statusCode: 401, statusMessage: 'Sign in to view your bookings' }),
+    prepare(user) {
+      const plan = prepareAgenda({ buyerUserId: user }, query, null)
+      return { queries: plan.queries, read: (_session, rows) => plan.read(rows, false) }
+    } }
 }
 
 type AgendaPlanScope = AgendaScope | { organizationId: { sql: string }; buyerUserId?: undefined } | { buyerUserId: BatchQuery; organizationId?: undefined }
@@ -402,38 +400,35 @@ export function prepareAgenda(
   }
 }
 
-export async function listTodayAgenda(
-  db: DbClient,
-  scope: AgendaScope,
-  input: Pick<AgendaQuery, 'organizationSlug' | 'principal' | 'locationId'>,
-  now = new Date(),
-): Promise<TodayAgendaPayload> {
-  const utcKey = now.toISOString().slice(0, 10)
-  const nearby = await listAgenda(db, scope, {
-    from: addLocalDays(utcKey, -1),
-    to: addLocalDays(utcKey, 1),
-    kinds: ['booking', 'stay'],
-    organizationSlug: input.organizationSlug,
-    principal: input.principal,
-    locationId: input.locationId,
-    currentStaysAt: now,
-  })
-  return agendaForToday(nearby, Boolean(scope.buyerUserId), now)
+/** The reader's Today and Upcoming, scoped to the visits their account (a guest's included) owns; `document`, as the agenda screen. */
+export function accountTodayPane(locale: string, range: 'today' | 'upcoming', document: boolean, now = new Date()): AccountPane<TodayFeedPayload | { session_id: string; screen: unknown }> {
+  const resolved_at = now.toISOString()
+  const from = addLocalDays(resolved_at.slice(0, 10), -1)
+  const query: AgendaQuery = range === 'today'
+    ? { from, to: addLocalDays(resolved_at.slice(0, 10), 1), kinds: ['booking', 'stay'], currentStaysAt: now }
+    : { from, to: addLocalDays(from, 364), kinds: ['booking', 'stay'] }
+  return { anonymous: true, refuse: () => new HTTPError({ statusCode: 401, statusMessage: 'Sign in to view your bookings' }),
+    prepare(user) {
+      const plan = prepareAgenda({ buyerUserId: user }, query, null)
+      return { queries: plan.queries, async read(session, rows) {
+        const agenda = await plan.read(rows, false)
+        const items = range === 'today' ? agendaForToday(agenda, now).items : agenda.items.filter(item => item.day_key > localDateAt(now, item.timezone))
+        const feed = todayFeedSchema.parse({ cards: items.map(item => agendaToTodayCard(item, { resolved_at, locale })), resolved_at })
+        return document ? { session_id: session.session.id, screen: (await import('~/server/utils/agenda-layout')).personalTodayScreen(range, locale, feed.cards, items) } : feed
+      } }
+    } }
 }
 
-export function agendaForToday(nearby: AgendaPayload, buyer: boolean, now: Date): TodayAgendaPayload {
+export function agendaForToday(nearby: AgendaPayload, now: Date): TodayAgendaPayload {
   return {
     ...nearby,
     available_kinds: nearby.available_kinds.filter(kind => kind === 'booking' || kind === 'stay'),
     items: nearby.items.filter(item => {
-      const today = todayKeyForTimeZone(now, item.timezone)
-      return item.day_key === today || (buyer && item.kind === 'stay' && item.ends_at !== null
+      const today = localDateAt(now, item.timezone)
+      return item.day_key === today || (item.kind === 'stay' && item.ends_at !== null
         && item.day_key <= today && bookingDay(item.ends_at, item.timezone) >= today)
     }),
     resolved_at: now.toISOString(),
   }
 }
 
-export function todayKeyForTimeZone(now: Date, timeZone: string): string {
-  return localDateAt(now, timeZone)
-}

@@ -145,11 +145,14 @@ function presentMembership(subscription: Stripe.Subscription, rows: MembershipPa
     terms: formatBillingTerms(formatMinorAmount(price.unit_amount ?? 0, price.currency.toUpperCase() as CurrencyCode), { recurring_interval: price.recurring.interval as PriceRecurringInterval, recurring_interval_count: price.recurring.interval_count }),
     started_at: iso(subscription.start_date)!, current_period_end: subscription.status === 'canceled' ? null : iso(item.current_period_end),
     ended_at: iso(subscription.ended_at),
-    payments: rows.map(row => {
-      const paid = JSON.parse(row.price_snapshot_json) as { membership?: { period_start?: string | null; period_end?: string | null } }
-      return { id: row.id, amount: row.amount, created_at: row.created_at, period_start: paid.membership?.period_start ?? null, period_end: paid.membership?.period_end ?? null, receipt_url: row.receipt_url, refunded_amount: row.refunded_amount }
-    }),
+    payments: rows.map(recordedPayment),
   }
+}
+
+/** One recorded payment of a membership, with the period it paid for. */
+function recordedPayment(row: MembershipPaymentRow): Membership['payments'][number] {
+  const paid = JSON.parse(row.price_snapshot_json) as { membership?: { period_start?: string | null; period_end?: string | null } }
+  return { id: row.id, amount: row.amount, created_at: row.created_at, period_start: paid.membership?.period_start ?? null, period_end: paid.membership?.period_end ?? null, receipt_url: row.receipt_url, refunded_amount: row.refunded_amount }
 }
 
 const PAYMENT_COLUMNS = 'id, organization_id, subject_id, stripe_account_id, livemode, buyer_user_id, currency, amount, refunded_amount, receipt_url, created_at, price_snapshot_json'
@@ -272,22 +275,39 @@ export async function cancelMembership(db: DbClient, env: CloudflareEnv, organiz
   const row = await membershipRow(db, { organizationId }, subscriptionId)
   const stripe = paymentsStripe(env, Boolean(row.livemode))
   const account = { stripeAccount: row.stripe_account_id }
-  if (when === 'now') await stripe.subscriptions.cancel(subscriptionId, {}, { ...account, idempotencyKey: `membership-cancel:${subscriptionId}` })
-  else await stripe.subscriptions.update(subscriptionId, { cancel_at_period_end: true }, account)
+  // Stripe holds the subscription's state: one it has already ended refuses, and the business is told Stripe's reason.
+  const refused = (error: unknown): never => {
+    if (error instanceof stripe.errors.StripeInvalidRequestError) throw new HTTPError({ statusCode: error.statusCode ?? 400, message: error.message, data: { code: 'STRIPE_REQUEST_REFUSED' } })
+    throw error
+  }
+  if (when === 'now') await stripe.subscriptions.cancel(subscriptionId, {}, account).catch(refused)
+  else await stripe.subscriptions.update(subscriptionId, { cancel_at_period_end: true }, account).catch(refused)
   const [membership] = await organizationMembershipRead(db, env, organizationId, subscriptionId)
   return membership!
 }
 
 async function organizationMembershipRead(db: DbClient, env: CloudflareEnv, organizationId: string, subscriptionId: string) {
-  const rows = await queryAll<MembershipPaymentRow>(db, `SELECT ${PAYMENT_COLUMNS} FROM payments WHERE organization_id = ? AND subject_type = 'membership' AND subject_id = ? ORDER BY created_at DESC, id DESC`, [organizationId, subscriptionId])
-  return readMemberships(env, rows)
+  const plan = membershipPaymentsQuery({ query: '?', params: [organizationId] }, { query: '?', params: [subscriptionId] })
+  return readMemberships(env, await queryAll<MembershipPaymentRow>(db, plan.query, plan.params))
 }
 
-/** One membership of this business, as Stripe has it now. */
-export async function readOrganizationMembership(db: DbClient, env: CloudflareEnv, organizationId: string, subscriptionId: string): Promise<Membership> {
-  const [membership] = await organizationMembershipRead(db, env, organizationId, subscriptionId)
-  if (!membership) fail(404, 'MEMBERSHIP_NOT_FOUND', 'That membership was not found')
-  return membership
+/** One membership's recorded payments at a business, newest first; `organization` and `subscription` are SQL, for a caller's batch. */
+export function membershipPaymentsQuery(organization: BatchQuery, subscription: BatchQuery): BatchQuery {
+  return { query: `SELECT ${PAYMENT_COLUMNS} FROM payments WHERE organization_id = ${organization.query} AND subject_type = 'membership' AND subject_id = ${subscription.query} ORDER BY created_at DESC, id DESC`,
+    params: [...organization.params ?? [], ...subscription.params ?? []] }
+}
+
+/**
+ * One membership as its recorded payments name it: what it is, who holds it, each period paid and the end of the last one. Stripe holds the
+ * subscription's state, price and next payment, which its dashboard shows.
+ */
+export function recordedMembership(result: D1Result) {
+  const [member] = readPaidMembers(result)
+  if (!member) fail(404, 'MEMBERSHIP_NOT_FOUND', 'That membership was not found')
+  const rows = result.results as MembershipPaymentRow[]
+  const { title } = JSON.parse(rows.at(-1)!.price_snapshot_json) as { title?: unknown }
+  if (typeof title !== 'string' || !title) throw new Error(`Membership ${member.id} has no recorded title`)
+  return { ...member, title, payments: rows.map(recordedPayment) }
 }
 
 /** Where Stripe returns a member after Checkout: the membership it started, once Stripe has recorded its first payment. */

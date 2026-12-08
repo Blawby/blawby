@@ -3,7 +3,8 @@ import { getQuery } from 'nitro/h3'
 import { accountScreenView, type AccountScreenView } from '~/shared/account-screen'
 import { validatedInternalPath } from '~/shared/auth/return-target'
 import { cloudflareEnv, jsonResponse } from '~/server/utils/api-response'
-import { readAccountScreen, readLoginMethods } from '~/server/utils/account-screen'
+import { accountScreenPane, readLoginMethods } from '~/server/utils/account-screen'
+import { readAccountPane } from '~/server/utils/dashboard-context'
 import { readAccountAgreementSign } from '~/server/utils/account-booking-screen'
 import { getAuthSession } from '~/server/utils/auth'
 import { isValidTimezone } from '~/utils/timezone'
@@ -25,7 +26,7 @@ export default defineHandler(async event => {
   const query = getQuery(event)
   const view = screenView(query)
   if (query.path !== undefined && view !== undefined || view === 'account' || view === 'account-payments') {
-    return jsonResponse(await readAccountScreen(event, view as AccountScreenView, query.path !== undefined), { headers: privateHeaders })
+    return jsonResponse(await readAccountPane(event, accountScreenPane(event, view as AccountScreenView, query.path !== undefined)), { headers: privateHeaders })
   }
   const session = await getAuthSession(event, env, { authoritative: true })
   if (!session || session.user.isAnonymous) throw new HTTPError({ statusCode: 401, message: 'Sign in to view your account', data: { code: 'AUTHENTICATION_REQUIRED' } })

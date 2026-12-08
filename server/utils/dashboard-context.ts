@@ -10,7 +10,7 @@ import type { H3Event } from 'nitro'
 
 import { cloudflareEnv } from '~/server/utils/api-response'
 import { dashboardSessionUserQuery, getAuthSession, type DashboardAuthRead } from '~/server/utils/auth'
-import { executeBatch, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
+import { executeBatch, type BatchQuery, type DbClient } from '~/server/db'
 import { assertOrganizationWideAccess, assertRoleAllows, roleAllows, assignedOfferingCondition, BATCH_VIEWER, withViewer, locationAccessSql, type ViewerTerms, joinedMembership, memberAccessPrincipal, membershipByIdQuery, membershipBySlugQuery, resolveUserOrganization, type OfferingReadScope, type ResolvedMembership } from '~/server/utils/member-access'
 
 import { parsePostalAddress } from '~/utils/postal-address'
@@ -66,11 +66,6 @@ export interface DashboardLocationRow {
 export interface DashboardLocationContextRow extends LocationRecord {
   organization_id: string
   last_synced_at: string | null
-}
-
-export interface DashboardContextOptions {
-  requireOrganization?: boolean
-  organizationSlug?: string | null
 }
 
 export interface ResolveOrganizationOptions {
@@ -137,7 +132,7 @@ export async function resolveRequestedOrganization(
   return await resolveUserOrganization(env, { userId, organizationId: activeOrganizationId }, event)
 }
 
-type MemberResourcesScope = string | { slug: string } | BatchQuery
+type MemberResourcesScope = string | { slug: string | null | undefined } | BatchQuery
 
 export type MemberResources = Awaited<ReturnType<typeof readDashboardMemberResources>>
 
@@ -154,85 +149,74 @@ export interface MemberPane<T = unknown> {
   opens?: string | (() => MemberPane)
 }
 
+export type AccountSession = NonNullable<Awaited<ReturnType<typeof getAuthSession>>>
+
+/**
+ * A screen of the signed-in reader's own account: the statements it reads for them, and its document made from their rows. The account page's
+ * batch reads them beside the reader's session.
+ */
+export interface AccountPane<T = unknown> {
+  /** Whether a guest's anonymous session reads it; otherwise a guest is refused as someone signed out is. */
+  anonymous?: boolean
+  /** What someone with no session is told. */
+  refuse(): HTTPError
+  /** Its statements and how its document is made from their rows; `opens`, the account path it opens beside it on a wide screen. */
+  prepare(user: string | BatchQuery): { queries: BatchQuery[]; opens?: string; read(session: AccountSession, rows: D1Result[]): Promise<T> }
+}
+
+/** An account pane read on its own: the reader's session and its statements in one batch. */
+export async function readAccountPane<T>(event: H3Event, pane: AccountPane<T>): Promise<T> {
+  const env = cloudflareEnv(event)
+  let plan: ReturnType<AccountPane<T>['prepare']> | undefined
+  const document: DashboardAuthRead = { queries(token) { plan = pane.prepare(dashboardSessionUserQuery(token)); return plan.queries } }
+  const session = await getAuthSession(event, env, { document, authoritative: true })
+  if (!session || session.user.isAnonymous && !pane.anonymous) throw pane.refuse()
+  plan ??= pane.prepare(session.user.id)
+  return plan.read(session, document.results ?? (plan.queries.length ? await executeBatch(env.DB, plan.queries, { operation: 'Read the account pane' }) : []))
+}
+
 /** A pane read on its own: the membership and its statements in one batch. */
 export async function readMemberPane<T>(event: H3Event, pane: MemberPane<T>, at?: string): Promise<T> {
   return pane.read(await readDashboardMemberResources(event, { slug: pane.slug }, pane.statements), at)
 }
 
-/** The viewer's membership and `statements` read under it, in one batch. */
-export async function readDashboardMemberResources(event: H3Event, organization: MemberResourcesScope, statements: BatchQuery[] = []) {
+/**
+ * The viewer's membership and `statements` read under it, in one batch. With no scope it is the route's `org`; a GET's bare membership is read once
+ * per request, so a document whose first paint already read it costs nothing more.
+ */
+export async function readDashboardMemberResources(event: H3Event, organization: MemberResourcesScope = { slug: null }, statements: BatchQuery[] = []) {
   const env = cloudflareEnv(event)
   const db = env.DB
-  if (!db) throw new HTTPError({ statusCode: 503, message: 'Database unavailable' })
-  const member = (user: string | BatchQuery) => typeof organization === 'object' && 'slug' in organization
-    ? membershipBySlugQuery(organization.slug, user) : membershipByIdQuery(organization, user)
+  if (!db) throw new HTTPError({ statusCode: 503, message: 'Database not available', data: { code: 'DATABASE_UNAVAILABLE', field: 'DB' } })
+  const slug = typeof organization === 'object' && 'slug' in organization ? organization.slug || dashboardOrgQueryParam(event) : undefined
+  // With no organization there is nothing to read beside the session; someone signed out is told that before they are told it is missing.
+  const scope = slug === undefined ? organization as string | BatchQuery : slug === null ? null : { slug }
+  const member = (user: string | BatchQuery, target: string | { slug: string } | BatchQuery) => typeof target === 'object' && 'slug' in target
+    ? membershipBySlugQuery(target.slug, user) : membershipByIdQuery(target, user)
   const queries = (membership: BatchQuery) => [membership, ...statements.map(query => withViewer(membership, query))]
   const auth: DashboardAuthRead = {
-    queries: token => queries(member(dashboardSessionUserQuery(token))),
+    queries: token => scope ? queries(member(dashboardSessionUserQuery(token), scope)) : [],
   }
-  const session = await getAuthSession(event, env, { document: auth })
+  const session = await getDashboardSession(event, env, auth)
   if (!session?.user?.id) throw new HTTPError({ statusCode: 401, message: 'Authentication required', data: { code: 'UNAUTHORIZED', field: 'session' } })
-  const [viewer, ...rows] = auth.results ?? await executeBatch(
-    db, queries(member(session.user.id)), { operation: 'Read the authorized CMS resource' },
-  )
-  const resolved = dashboardOrganizationFrom(viewer!.results[0])
+  if (!scope) throw dashboardOrganizationRequired()
+  const read = () => executeBatch(db, queries(member(session.user.id, scope)), { operation: 'Read the authorized CMS resource' })
+  const cached = !auth.results && !statements.length && typeof scope === 'object' && 'slug' in scope && event.req.method === 'GET' ? scope.slug : null
+  const batch = auth.results ?? (cached ? null : await read())
+  const viewer = batch ? batch[0]!.results[0] : await readDashboardMembership(event, cached!, async () => (await read())[0]!.results[0])
+  const resolved = dashboardOrganizationFrom(viewer)
   if (resolved.userId !== session.user.id) throw new Error('CMS membership does not match the Better Auth session')
-  return { env, db, session, organization: resolved, userId: session.user.id, rows }
-}
-
-export async function getDashboardMemberContext(
-  _event: H3Event,
-  _options: DashboardContextOptions & { requireOrganization: false }
-): Promise<{
-  env: ReturnType<typeof cloudflareEnv>
-  db: D1Database
-  session: NonNullable<Awaited<ReturnType<typeof getAuthSession>>>
-  userId: string
-  organization: DashboardOrganizationRow | null
-}>
-export async function getDashboardMemberContext(
-  _event: H3Event,
-  _options?: DashboardContextOptions
-): Promise<{
-  env: ReturnType<typeof cloudflareEnv>
-  db: D1Database
-  session: NonNullable<Awaited<ReturnType<typeof getAuthSession>>>
-  userId: string
-  organization: DashboardOrganizationRow
-}>
-export async function getDashboardMemberContext(event: H3Event, options: DashboardContextOptions = {}): Promise<{
-  env: ReturnType<typeof cloudflareEnv>
-  db: D1Database
-  session: NonNullable<Awaited<ReturnType<typeof getAuthSession>>>
-  userId: string
-  organization: DashboardOrganizationRow | null
-}> {
-  const context = await dashboardSessionContext(event)
-  const slug = options.organizationSlug ?? dashboardOrgQueryParam(event)
-  if (options.requireOrganization !== false && !slug) throw dashboardOrganizationRequired()
-  // Only callers outside a tenant URL may use the session's active organization.
-  const sessionRecord = context.session.session as typeof context.session.session & { activeOrganizationId?: string | null }
-  const activeId = typeof sessionRecord.activeOrganizationId === 'string' ? sessionRecord.activeOrganizationId : null
-  const membership = slug ? membershipBySlugQuery(slug, context.userId)
-    : activeId ? membershipByIdQuery(activeId, context.userId) : null
-  let row = membership && await (slug && event.req.method === 'GET'
-    ? readDashboardMembership(event, slug, () => queryFirst(context.db, membership.query, membership.params))
-    : queryFirst(context.db, membership.query, membership.params))
-  if (!row && options.requireOrganization === false && slug && activeId) {
-    const activeMembership = membershipByIdQuery(activeId, context.userId)
-    row = await queryFirst(context.db, activeMembership.query, activeMembership.params)
-  }
-  if (!row && options.requireOrganization === false) return { ...context, organization: null }
-  return { ...context, organization: dashboardOrganizationFrom(row) }
+  return { env, db, session, organization: resolved, userId: session.user.id, rows: batch?.slice(1) ?? [] }
 }
 
 export function readDashboardMembership(event: H3Event, slug: string, read: () => Promise<unknown>) {
   return oncePerRequest(event, `dashboard-membership:${slug}`, read)
 }
 
-export function getDashboardSession(event: H3Event, env: ReturnType<typeof cloudflareEnv>, document?: DashboardAuthRead) {
+/** The reader's session, read once per request; `authoritative`, from the session row rather than Better Auth's cookie cache. */
+export function getDashboardSession(event: H3Event, env: ReturnType<typeof cloudflareEnv>, document?: DashboardAuthRead, authoritative = false) {
   return oncePerRequest(event, 'dashboard-session', () => timeRequestPhase(event, 'auth_session', () =>
-    getAuthSession(event, env, { document })))
+    getAuthSession(event, env, { document, authoritative })))
 }
 
 /** The reader's Better Auth session, as get-session gives it to the browser. */
@@ -282,29 +266,10 @@ export async function dashboardMemberQuery(event: H3Event, slug = dashboardOrgQu
   return { ...context, membership: membershipBySlugQuery(slug, context.userId), organizationFrom: dashboardOrganizationFrom }
 }
 
-export async function getDashboardContext(
-  _event: H3Event,
-  _options: DashboardContextOptions & { requireOrganization: false }
-): Promise<{
-  env: ReturnType<typeof cloudflareEnv>
-  db: D1Database
-  session: NonNullable<Awaited<ReturnType<typeof getAuthSession>>>
-  userId: string
-  organization: DashboardOrganizationRow | null
-}>
-export async function getDashboardContext(
-  _event: H3Event,
-  _options?: DashboardContextOptions
-): Promise<{
-  env: ReturnType<typeof cloudflareEnv>
-  db: D1Database
-  session: NonNullable<Awaited<ReturnType<typeof getAuthSession>>>
-  userId: string
-  organization: DashboardOrganizationRow
-}>
-export async function getDashboardContext(event: H3Event, options: DashboardContextOptions = {}) {
-  const context = await getDashboardMemberContext(event, options)
-  if (context.organization) await assertOrganizationWideAccess(context.db, memberAccessPrincipal(context.organization, { env: context.env, event }))
+/** The membership, refused unless it reaches the whole organization. */
+export async function getDashboardContext(event: H3Event, { organizationSlug }: { organizationSlug?: string | null } = {}) {
+  const context = await readDashboardMemberResources(event, { slug: organizationSlug })
+  await assertOrganizationWideAccess(context.db, memberAccessPrincipal(context.organization, { env: context.env, event }))
   return context
 }
 

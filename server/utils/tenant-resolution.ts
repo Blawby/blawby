@@ -374,6 +374,43 @@ async function resolveDashboardTenant(event: H3Event, slug: string, panel: strin
   return plan.present(results, session)
 }
 
+/**
+ * An account page's one batch: the host, the reader's session read from its row (account screens show what the session holds now), the shell
+ * and the account panes the URL draws.
+ */
+async function resolveAccountTenant(event: H3Event) {
+  const env = cloudflareEnv(event)
+  const db = env.DB
+  if (!db) return null
+  const { prepareAccountPage } = await import('~/server/utils/dashboard-first-paint')
+  // The page is planned only for a reader with a session: someone signed out is sent to sign in whatever the URL or their language says.
+  let prepared: ReturnType<typeof prepareAccountPage> | undefined
+  const page = (user: string | BatchQuery) => (prepared ??= prepareAccountPage(event, event.url.pathname + event.url.search))(user)
+  const host = platformTenantQuery()
+  // As a workspace page's batch: a URL a pane cannot be planned for is that reader's error once they are signed in, not Better Auth's 500.
+  let refused: { error: unknown } | undefined
+  let plan: ReturnType<typeof page> | undefined
+  const read: DashboardAuthRead = {
+    queries(token) {
+      try {
+        plan = page(dashboardSessionUserQuery(token))
+        return [host, ...plan.queries]
+      } catch (error) {
+        refused = { error }
+        return []
+      }
+    },
+  }
+  const session = await getDashboardSession(event, env, read, true)
+  if (!session?.user.id) return null
+  if (refused) throw refused.error
+  plan ??= page(session.user.id)
+  const [tenantResult, ...rows] = read.results ?? await executeBatch(db, [host, ...plan.queries], { operation: 'Read the account page' })
+  plan.keep(session, rows)
+  setResponseHeader(event, 'cache-control', 'private, no-store')
+  return (tenantResult!.results[0] as TenantRow | undefined) ?? null
+}
+
 /** The page's one batch: the host, the viewer's membership and workspace, Today or the catalog, and the statements of the panes the URL opens. */
 function prepareDashboardTenant(event: H3Event, db: D1Database, env: ReturnType<typeof cloudflareEnv>, membership: BatchQuery, slug: string, panel: string,
   panes: DashboardPanes) {
@@ -601,11 +638,13 @@ export async function resolveRequestTenant(event: H3Event, tenantPath: string) {
   const workspaceDocument = workspaceSlug && !['account', 'app', 'onboarding', 'select-organization'].includes(workspaceSlug)
   const workspaceTenant = workspaceDocument
     ? await resolveDashboardTenant(event, workspaceSlug, tenantPath.slice(`/dashboard/${workspaceSlug}`.length)) : undefined
+  const accountDocument = isPlatformRequest && event.method === 'GET' && dashboard && !workspaceDocument
+  const accountTenant = accountDocument ? await resolveAccountTenant(event) : undefined
   if (event.method === 'GET' && dashboard && !(await getDashboardSession(event, env))?.user.id) {
     return redirect(buildLoginUrl({ redirect: `${url.pathname}${url.search}` }), 302)
   }
 
-  const tenant = workspaceDocument ? workspaceTenant
+  const tenant = workspaceDocument ? workspaceTenant : accountDocument ? accountTenant
     : requestedSlug !== null
       ? env.db && /^[a-z0-9-]+$/.test(requestedSlug) ? await resolveRegisteredSubdomainTenant(event, env.db, requestedSlug) : null
       : isPlatformRequest ? env.db ? await resolvePlatformTenant(event, env.db) : null : await resolveTenant(host, event)

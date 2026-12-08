@@ -31,16 +31,27 @@ export function formQuestionLocalizationField(owner: FormQuestionOwner): { resou
 }
 
 
-/** The saved collection of one explicitly named owner. An owner that does not exist is not an empty form. */
-export async function readFormQuestions(db: DbClient, owner: FormQuestionOwner): Promise<FormQuestion[]> {
+/** The statement that reads one owner's saved collection; `organization` is the owner's business, or the SQL that reads it in the caller's batch. */
+export function formQuestionsQuery(organization: string | { sql: string }, owner: { kind: 'inquiry' } | { kind: 'booking'; productId: string }): BatchQuery {
+  const business = typeof organization === 'string' ? { sql: '?', params: [organization] } : { sql: organization.sql, params: [] }
+  if (owner.kind === 'inquiry') return { query: `SELECT json_extract(settings_json, '$.inquiry.questions') AS questions FROM organization WHERE id = ${business.sql}`, params: business.params }
+  return { query: `SELECT questions FROM product_booking_configs WHERE organization_id = ${business.sql} AND product_id = ?`, params: [...business.params, owner.productId] }
+}
+
+/** The saved collection from the row its statement read. An owner that does not exist is not an empty form. */
+export function formQuestionsFrom(owner: { kind: 'inquiry' | 'booking' }, row: { questions: string | null } | null | undefined): FormQuestion[] {
   if (owner.kind === 'inquiry') {
-    const row = await queryFirst<{ questions: string | null }>(db, "SELECT json_extract(settings_json, '$.inquiry.questions') AS questions FROM organization WHERE id = ?", [owner.organizationId])
     if (!row) throw new HTTPError({ statusCode: 404, statusMessage: 'Organization not found', data: { code: 'ORGANIZATION_NOT_FOUND' } })
     return inquiryQuestions(row.questions)
   }
-  const row = await queryFirst<{ questions: string }>(db, 'SELECT questions FROM product_booking_configs WHERE organization_id = ? AND product_id = ?', [owner.organizationId, owner.productId])
   if (!row) throw new HTTPError({ statusCode: 404, statusMessage: 'This product does not take bookings', data: { code: 'FORM_QUESTIONS_OWNER_NOT_FOUND', field: owner.kind } })
   return parseStoredFormQuestions(row.questions)
+}
+
+/** The saved collection of one explicitly named owner. */
+export async function readFormQuestions(db: DbClient, owner: FormQuestionOwner): Promise<FormQuestion[]> {
+  const { query, params } = formQuestionsQuery(owner.organizationId, owner)
+  return formQuestionsFrom(owner, await queryFirst<{ questions: string | null }>(db, query, params))
 }
 
 /**

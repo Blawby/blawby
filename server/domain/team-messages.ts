@@ -2,7 +2,7 @@ import { PLATFORM_MESSAGE_AUTHOR_KIND, isPlatformMessageAuthor } from '~/shared/
 import { HTTPError } from 'nitro'
 import { d1JsonStringSet, executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import { announceContentReport, assertSameReport, contentReportId, contentReportInsert, reportReason, type ContentReport, type ContentReportEnv } from '~/server/domain/content-reports'
-import { assertAssignedBookingAccess, assertLocationAccess, listAllOrganizationMembers, organizationAdapter, roleAllows, type MemberAccessPrincipal } from '~/server/utils/member-access'
+import { assertAssignedBookingAccess, assertLocationAccess, listOrganizationMembers, roleAllows, type MemberAccessPrincipal } from '~/server/utils/member-access'
 import { creationRequestHash, isUniqueDedupeConflict, organizationEventQuery, readCreationRecord } from '~/server/utils/organization-events'
 import { publishConversationEvent, publishDashboardInvalidation, type GuestInboxPublicationEnv } from '~/server/cloudflare/guest-inbox-events'
 import { notifyTeamMessage } from '~/server/utils/notifications'
@@ -79,7 +79,7 @@ async function canManageGroups(access: Pick<MemberAccessPrincipal, 'organization
 
 /** Every current member of the organization, owners and admins first. */
 export async function listTeamMembers(env: CloudflareEnv, access: MemberAccessPrincipal): Promise<TeamMember[]> {
-  const members = await listAllOrganizationMembers(await organizationAdapter(env), access.organizationId)
+  const members = await listOrganizationMembers(env.DB, access.organizationId)
   return members
     .map(member => ({ member_id: member.id, id: member.user.id, name: member.user.name, email: member.user.email, image: member.user.image ?? null, role: member.role }))
     .sort((left, right) => (ROLE_ORDER.get(left.role) ?? 99) - (ROLE_ORDER.get(right.role) ?? 99) || left.name.localeCompare(right.name))
@@ -141,7 +141,7 @@ export async function createTeamThread(env: TeamEnv, db: DbClient, access: Membe
   }
   if (bookingId !== undefined && (typeof bookingId !== 'string' || !bookingId)) fail(422, 'INVALID_BOOKING_ID', 'booking_id must name a booking', 'booking_id')
   if (locationId !== undefined && (typeof locationId !== 'string' || !locationId)) fail(422, 'INVALID_LOCATION_ID', 'location_id must name a location', 'location_id')
-  const members = await listAllOrganizationMembers(await organizationAdapter(env), access.organizationId)
+  const members = await listOrganizationMembers(env.DB, access.organizationId)
   const byUser = new Map(members.map(member => [member.user.id, member]))
   if (byUser.get(access.userId)?.id !== access.memberId) fail(404, 'ORGANIZATION_MEMBER_NOT_FOUND', 'Your workspace membership has ended', 'memberId')
   const others = [...new Set(memberIds as string[])].filter(id => id !== access.userId)

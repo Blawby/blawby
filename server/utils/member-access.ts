@@ -263,19 +263,25 @@ export async function resolveUserOrganization(
   })
 }
 
-// adapter.listMembers pages at 100 by default — every caller that needs the
-// complete membership (not just a bounded page for display) must walk every
-// page via its own total, or a large organization silently loses members
-// past the first 100.
-export async function listAllOrganizationMembers(adapter: OrganizationAdapter, organizationId: string) {
-  const pageSize = 100
-  const firstPage = await adapter.listMembers({ organizationId, limit: pageSize, offset: 0, sortBy: 'createdAt', sortOrder: 'asc' })
-  const members = [...firstPage.members]
-  for (let offset = pageSize; offset < firstPage.total; offset += pageSize) {
-    const page = await adapter.listMembers({ organizationId, limit: pageSize, offset, sortBy: 'createdAt', sortOrder: 'asc' })
-    members.push(...page.members)
-  }
-  return members
+/**
+ * Every member of a business with their user, oldest first, as Better Auth's organization adapter lists them (listMembers, every page): its
+ * member and user rows, read here as one statement so a screen's batch can carry it. A read only; Better Auth writes memberships.
+ */
+export function organizationMembersQuery(organization: BatchQuery): BatchQuery {
+  return { query: `SELECT m.id, m.userId, m.role, u.id AS user_id, u.name, u.email, u.image FROM member m JOIN user u ON u.id = m.userId
+    WHERE m.organizationId = ${organization.query} ORDER BY m.createdAt, m.id`, params: organization.params ?? [] }
+}
+
+export interface OrganizationMemberRow { id: string; userId: string; role: string; user: { id: string; name: string; email: string; image: string | null } }
+
+export function organizationMembersFrom(result: D1Result): OrganizationMemberRow[] {
+  return (result.results as Array<{ id: string; userId: string; role: string; user_id: string; name: string; email: string; image: string | null }>)
+    .map(({ user_id, name, email, image, ...member }) => ({ ...member, user: { id: user_id, name, email, image } }))
+}
+
+export async function listOrganizationMembers(db: DbClient, organizationId: string): Promise<OrganizationMemberRow[]> {
+  const [result] = await executeBatch(db, [organizationMembersQuery({ query: '?', params: [organizationId] })], { operation: 'Read the members' })
+  return organizationMembersFrom(result!)
 }
 
 /**
@@ -312,8 +318,7 @@ export async function listOrganizationNotificationMembers(
   organizationId: string,
   options: { /** Explicit previous/new provider notices. */ includeMemberIds?: readonly string[]; /** Operational notices about an assigned booking or location. */ requestId?: string; guestMessage?: boolean } = {},
 ): Promise<OrganizationNotificationMember[]> {
-  const adapter = await organizationAdapter(env)
-  const members = await listAllOrganizationMembers(adapter, organizationId)
+  const members = await listOrganizationMembers(env.DB, organizationId)
   // Keyed by user, not by member row: a duplicated membership must not become
   // a duplicated alert.
   const workspaceRoles = options.requestId ? workspaceOperationsRoles : workspaceManagementRoles

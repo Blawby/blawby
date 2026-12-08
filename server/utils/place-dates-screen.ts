@@ -1,10 +1,10 @@
 import { HTTPError, type H3Event } from 'nitro'
 import { getQuery } from 'nitro/h3'
-import { getDashboardMemberContext } from '~/server/utils/dashboard-context'
-import { memberAccessPrincipal } from '~/server/utils/member-access'
+import { readDashboardMemberResources, type MemberPane } from '~/server/utils/dashboard-context'
+import { BATCH_VIEWER, memberAccessPrincipal } from '~/server/utils/member-access'
 import { applicationLocale } from '~/server/utils/localization'
 import { jsonResponse, readRequiredBody } from '~/server/utils/api-response'
-import { readPlacesCalendar, setPlacesDates, type PlaceKind } from '~/server/domain/places'
+import { placesWindow, setPlacesDates, visiblePlaces, type Place, type PlaceKind } from '~/server/domain/places'
 import { addLocalDays, isValidCalendarDate } from '~/shared/calendar-date'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { platformText } from '~/shared/platform-locales'
@@ -24,15 +24,24 @@ function selection(query: Record<string, unknown>) {
   return { slug, places: places as Array<{ kind: PlaceKind; id: string }>, from, to }
 }
 
-/** The form for opening or blocking a selection of days at places. */
-export async function readPlaceDatesScreen(event: H3Event): Promise<CatalogScreenDocument> {
-  const query = getQuery(event)
-  const { slug, places, from, to } = selection(query)
+/** The form for opening or blocking a selection of days at places, as a pane. `query` is the document's own. */
+export function placeDatesPane(event: H3Event, slug: string, query: Record<string, unknown>): MemberPane<CatalogScreenDocument> {
+  let chosen: ReturnType<typeof selection>
+  try {
+    chosen = selection(query)
+    placesWindow({ from: chosen.from, to: chosen.to })
+  } catch (error) {
+    return { slug, statements: [], read: () => Promise.reject(error) }
+  }
+  // The form names the selected places; their days are the calendar grid's.
+  const places = visiblePlaces({ query: BATCH_VIEWER.organization, params: [] }, { sql: BATCH_VIEWER.user })
+  return { slug, statements: places.queries, read: async ({ rows }) => placeDatesDocument(event, query, chosen, places.read(rows)) }
+}
+
+function placeDatesDocument(event: H3Event, query: Record<string, unknown>, { slug, places, from, to }: ReturnType<typeof selection>, visible: Place[]): CatalogScreenDocument {
   const locale = applicationLocale(event)
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
-  const { env, db, organization } = await getDashboardMemberContext(event, {})
-  const calendar = await readPlacesCalendar(db, memberAccessPrincipal(organization, { env, event }), { from, to })
-  const chosen = places.map(place => calendar.places.find(entry => entry.place.kind === place.kind && entry.place.id === place.id)
+  const chosen = places.map(place => visible.find(entry => entry.kind === place.kind && entry.id === place.id)
     ?? (() => { throw new HTTPError({ statusCode: 404, message: 'A selected place is not available in this workspace calendar', data: { code: 'PLACE_NOT_FOUND' } }) })())
   const route = `/dashboard/${encodeURIComponent(slug)}/calendar`
   const back = `${route}?${new URLSearchParams({ view: 'places', from })}`
@@ -47,7 +56,7 @@ export async function readPlaceDatesScreen(event: H3Event): Promise<CatalogScree
   ]
   return {
     title: t('selected_nights'), presentation: dashboardPresentation, rows: [], fields,
-    lead: [from === last ? from : `${from} – ${last}`, chosen.map(entry => entry.place.name).join(', ')].join(' · '),
+    lead: [from === last ? from : `${from} – ${last}`, chosen.map(entry => entry.name).join(', ')].join(' · '),
     save_label: t('save'), cancel_label: t('cancel'), desktop_cancel: true, back_to: back,
     commit: { kind: 'submit_request', path: `${DATES_PATH}?${new URLSearchParams({ org: slug })}`, method: 'POST', return_to: back,
       base: { places: places.map(place => `${place.kind}:${place.id}`), from, to } },
@@ -58,7 +67,7 @@ export async function readPlaceDatesScreen(event: H3Event): Promise<CatalogScree
 export async function writePlaceDates(event: H3Event) {
   const body = await readRequiredBody<Record<string, unknown>>(event)
   const { places, from, to } = selection({ ...getQuery(event), ...body, places: Array.isArray(body.places) ? body.places.join(',') : undefined })
-  const { env, db, organization } = await getDashboardMemberContext(event, {})
+  const { env, db, organization } = await readDashboardMemberResources(event)
   const principal = memberAccessPrincipal(organization, { env, event })
   const weekdays = Array.isArray(body.weekdays) && body.weekdays.length ? body.weekdays.map(Number) : undefined
   await setPlacesDates(db, principal, places.map(place => ({ ...place, body: { from, to, closed: body.closed, ...(weekdays ? { weekdays } : {}) } })))

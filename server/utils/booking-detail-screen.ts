@@ -4,7 +4,7 @@ import { HTTPError, type H3Event } from 'nitro'
 import { applicationLocale } from '~/server/utils/localization'
 import type { BatchQuery } from '~/server/db'
 import type { MemberPane } from '~/server/utils/dashboard-context'
-import { dashboardBookingDetails, dashboardBookingDetailsFrom, prepareDashboardBookingRead } from '~/server/utils/dashboard-bookings'
+import { dashboardBookingDetailsFrom, prepareDashboardBookingRead } from '~/server/utils/dashboard-bookings'
 import { platformText } from '~/shared/platform-locales'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { bookingEditorPath } from '~/shared/messages-contract'
@@ -58,22 +58,38 @@ export function bookingScreenBase(event: H3Event, slug: string, bookingId: strin
   return typeof requested === 'string' && requested.startsWith(`/dashboard/${encodeURIComponent(slug)}/`) && !requested.includes('..') ? requested : bookingEditorPath(slug, bookingId)
 }
 
-export async function readBookingDetailScreen(event: H3Event, slug: string, bookingId: string): Promise<CatalogScreenDocument> {
-  return bookingDetailDocument(event, slug, bookingId, await dashboardBookingDetails(event, { orgSlug: slug, bookingId }) as DashboardBooking)
-}
+/** What a screen of a reservation draws from: the staff read of the booking, its id, the query of the document path it is drawn at and its own rows. */
+export interface BookingDraw { read: Awaited<ReturnType<typeof dashboardBookingDetailsFrom>>; bookingId: string; query: URLSearchParams; rows: D1Result[] }
 
-/** A reservation as a pane of the business's page: the booking is an id, or the SQL that reads it in the page's batch. */
-export function bookingDetailPane(event: H3Event, slug: string, booking: string | BatchQuery): MemberPane<CatalogScreenDocument> {
+/**
+ * A screen of one reservation as a pane of the business's page: the booking is an id, or the SQL that reads it in the page's batch, and `statements`
+ * are the screen's own reads beside it. The detail and a leaf open together share the booking's statements, so the page's batch reads them once
+ * and both draw from one staff read of those rows.
+ */
+export function bookingPane<T>(event: H3Event, slug: string, booking: string | BatchQuery, draw: (screen: BookingDraw) => T | Promise<T>, statements: BatchQuery[] = []): MemberPane<T> {
   const plan = prepareDashboardBookingRead(booking)
-  return { slug, statements: plan.queries, read: async ({ rows, ...member }, at) => {
-    const results = plan.read(rows)
-    const bookingId = (results[0]!.results[0] as { booking_id: string } | undefined)?.booking_id
-    if (!bookingId) throw new HTTPError({ statusCode: 404, message: 'Booking not found' })
-    const read = await dashboardBookingDetailsFrom(event, member, bookingId, plan, results)
-    // Drawn at a page's document path, the reservation goes back to the page that path names, as the catalog read of that path does.
-    return bookingDetailDocument(event, slug, bookingId, read as DashboardBooking, at === undefined ? getQuery(event).back : new URL(at, 'https://dashboard.local').searchParams.get('back') ?? undefined)
+  return { slug, statements: [...plan.queries, ...statements], read: async ({ rows, ...member }, at) => {
+    const own = rows.slice(0, plan.queries.length)
+    let read = staffReads.get(own[0]!)
+    if (!read) {
+      const results = plan.read(own)
+      const bookingId = (results[0]!.results[0] as { booking_id: string } | undefined)?.booking_id
+      if (!bookingId) throw new HTTPError({ statusCode: 404, message: 'Booking not found' })
+      read = dashboardBookingDetailsFrom(event, member, bookingId, plan, results).then(details => ({ bookingId, details }))
+      staffReads.set(own[0]!, read)
+    }
+    const { bookingId, details } = await read
+    // Drawn at a page's document path, the screen reads that path's query, as the catalog read of that path does.
+    const query = at === undefined ? new URLSearchParams(Object.entries(getQuery(event)).flatMap(([key, value]) => typeof value === 'string' ? [[key, value]] : []))
+      : new URL(at, 'https://dashboard.local').searchParams
+    return draw({ read: details, bookingId, query, rows: rows.slice(plan.queries.length) })
   } }
 }
+const staffReads = new WeakMap<D1Result, Promise<{ bookingId: string; details: BookingDraw['read'] }>>()
+
+/** A reservation's detail as a pane; it goes back to the page its document path names. */
+export const bookingDetailPane = (event: H3Event, slug: string, booking: string | BatchQuery): MemberPane<CatalogScreenDocument> =>
+  bookingPane(event, slug, booking, ({ read, bookingId, query }) => bookingDetailDocument(event, slug, bookingId, read as DashboardBooking, query.get('back') ?? undefined))
 
 function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, read: DashboardBooking, back: unknown = getQuery(event).back): CatalogScreenDocument {
   const locale = applicationLocale(event)

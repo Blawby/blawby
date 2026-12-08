@@ -151,6 +151,13 @@ export function placesPresenceQuery(organization: BatchQuery, userId: string | {
 }
 
 
+/** The places the reader may see, without their days: the calendar's own identity statements, so a page that draws both sends them once. */
+export function visiblePlaces(organization: BatchQuery, userId: string | { sql: string }) {
+  return { queries: placesIdentityQueries(organization, userId), read: ([locations, offerings]: Array<{ results: unknown[] }>): Place[] => [
+    ...(locations!.results as LocationRow[]).filter(row => row.assigned).map(placeOf),
+    ...(offerings!.results as OfferingRow[]).filter(row => row.assigned).map(placeOf)] }
+}
+
 function placeOf(row: LocationRow | OfferingRow): Place {
   if ('title' in row) {
     const address = parsePostalAddress(row.address)

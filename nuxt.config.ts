@@ -229,18 +229,14 @@ export default defineNuxtConfig({
       if (clientComposables.vue) clientComposables.vue = clientComposables.vue.filter(name => name !== 'onServerPrefetch')
     },
     'build:manifest'(manifest) {
-      // usePublicSiteBrand imports assets/css/japanese-fonts.css by URL, so Vite
-      // lists the stylesheet's ~990 Noto JP slices as assets of the entry chunk.
-      // The stylesheet loads them and fonts are never hinted, but every chunk that
-      // imports the entry would copy them into the precomputed dependency map
-      // Workers parse per isolate.
-      let removed = 0
-      for (const chunk of Object.values(manifest)) {
-        const assets = chunk.assets?.filter(asset => !/(^|\/)noto-(?:sans|serif)-jp-/.test(asset))
-        removed += (chunk.assets?.length ?? 0) - (assets?.length ?? 0)
-        chunk.assets = assets
+      // Stylesheets load the @fontsource faces and a rendered page hints no font,
+      // so the ~1,600 font files Vite lists would only be copied into the
+      // precomputed dependency map compiled into every Worker isolate.
+      const isFont = (file: string) => /\.(?:woff2?|ttf|otf|eot)$/.test(file)
+      for (const [key, chunk] of Object.entries(manifest)) {
+        if (isFont(key)) Reflect.deleteProperty(manifest, key)
+        else chunk.assets = chunk.assets?.filter(asset => !isFont(asset))
       }
-      if (!removed) throw new Error('Japanese font slices are no longer chunk assets; remove this build:manifest hook')
     },
     'app:templates'(app) {
       app.templates.push({
@@ -465,6 +461,18 @@ export default defineNuxtConfig({
       output: {
         strictExecutionOrder: true,
       },
+      // A locale catalog stays outside the Worker's script: Wrangler uploads it as a Data module (wrangler.toml rules).
+      plugins: [{
+        name: 'catalog-text',
+        resolveId: {
+          filter: { id: /\/i18n\/catalogs\/[^/]+\.json$/ },
+          async handler(this: { resolve: (id: string, importer?: string, options?: { skipSelf: boolean }) => Promise<{ id: string } | null> }, id: string, importer?: string) {
+            const resolved = await this.resolve(id, importer, { skipSelf: true })
+            if (!resolved) throw new Error(`Locale catalog ${id} could not be resolved`)
+            return { id: resolved.id, external: true }
+          },
+        },
+      }],
     },
     // Leave the resolved WASM import for Wrangler, which uploads .wasm as a precompiled
     // module. Nitro's Rollup pass cannot parse the binary, and Workers cannot compile raw

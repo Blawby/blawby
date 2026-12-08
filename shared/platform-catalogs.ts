@@ -9,8 +9,9 @@ import vietnameseMessages from '../i18n/catalogs/vi.json' with { type: 'json' }
 import simplifiedChineseMessages from '../i18n/catalogs/zh-Hans.json' with { type: 'json' }
 import traditionalChineseMessages from '../i18n/catalogs/zh-Hant.json' with { type: 'json' }
 
-// The Worker, Node and the native app hold every language's catalog: they answer in any reader's language.
-// The browser's copy of this module (platform-catalogs.browser.ts, chosen by package.json `imports`) loads one language at a time.
+// Node and the native app hold every language's catalog: they answer in any reader's language.
+// package.json `imports` chooses the Worker's copy (platform-catalogs.workerd.ts), which uploads each language as data,
+// and the browser's (platform-catalogs.browser.ts), which loads one language at a time.
 const CATALOGS: Readonly<Record<string, unknown>> = {
   de: germanMessages,
   es: spanishMessages,

@@ -562,10 +562,10 @@ export async function deliverGuestReply(db: DbClient, input: ReplyInput, append:
   }
   const guestEmail = destination.channel === 'email' || destination.channel === 'account' ? destination.email : null
   const messageChannel = recorded?.channel ?? (channel ? 'airbnb' : social ? social.provider : guestEmail ? 'email' : 'web')
-  const commit = () => append(db, {
+  const commit = (metaTarget?: Record<string, unknown>) => append(db, {
     conversation: thread, role: 'member', authorKind: actorUserId === null ? PLATFORM_MESSAGE_AUTHOR_KIND : 'member', authorUserId: recordedAuthor,
     channel: messageChannel, body: messageChannel === 'airbnb' || social ? body : body || null, eventName,
-    payload: { request_hash: requestHash, ...(replyTo !== undefined ? { comment_reply_to: replyTo } : {}) }, dedupeKey,
+    payload: { request_hash: requestHash, ...(replyTo !== undefined ? { comment_reply_to: replyTo } : {}), ...(metaTarget ? { meta_target: metaTarget } : {}) }, dedupeKey,
   }, {
     env: input.env, photos: photoInput, uploaderUserId: actorUserId, recorded, retryMessageId,
     receipt: messageChannel === 'web' ? undefined : {

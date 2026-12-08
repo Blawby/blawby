@@ -143,7 +143,17 @@ export async function readIntegrationScreen(event: H3Event, slug: string, key: I
   if (locked) { const lock = await planLock(locale, slug, organization, definition.name, definition.entitlement!); return { ...base, intro: lock.intro, rows: lock.upgrade } }
 
   const here = `/dashboard/${encodeURIComponent(slug)}/integrations/${key}`
-  const signedIn = accountId && !connection ? accountId : null
+  // Comments and messages reach Messages only once Meta sends them: read from Meta here, on this screen alone.
+  const inbox = connection && (key === 'instagram' || key === 'facebook') && 'target_id' in connection && connection.target_id && connection.target_name
+    ? await readLinkedAccount(env, connection.account_id)
+      .then(account => metaInboxSubscribed(env, key, { account_id: connection.account_id, target_id: connection.target_id!, target_name: connection.target_name! }, account?.scope ?? null))
+      .then(subscribed => subscribed ? null : t('comments_and_messages_do_not_reach_messages_yet'), (error: unknown) => {
+        if (error instanceof HTTPError || !(error instanceof Error)) throw error
+        return t('blawby_could_not_check_comments_and_messages_value_1', { value_1: error.message })
+      })
+    : null
+  // Signing in again from that row offers the connected account or Page again, and choosing it subscribes it.
+  const signedIn = accountId && (!connection || inbox) ? accountId : null
   const changeable = Boolean(connection && spec.changeable(managed))
   const reading = signedIn ?? (changeable ? connection?.account_id ?? null : null)
   let choices: Choice[] = []
@@ -178,21 +188,11 @@ export async function readIntegrationScreen(event: H3Event, slug: string, key: I
     const problems = health.channels.find(channel => channel.channel === 'instagram')?.problems ?? []
     if (problems.length) rows.push(row('problems', problems.map(problem => problem.message).join(' '), { icon: 'i-lucide-circle-alert', status: 'error', group: 'choices' }))
   }
-  // Comments and messages reach Messages only once Meta sends them: read from Meta here, on this screen alone.
-  if (connection && (key === 'instagram' || key === 'facebook') && 'target_id' in connection && connection.target_id && connection.target_name) {
-    const connected = { account_id: connection.account_id, target_id: connection.target_id, target_name: connection.target_name }
-    const inbox = await readLinkedAccount(env, connection.account_id)
-      .then(account => metaInboxSubscribed(env, key, connected, account?.scope ?? null))
-      .then(subscribed => subscribed ? null : t('comments_and_messages_do_not_reach_messages_yet'), (error: unknown) => {
-        if (error instanceof HTTPError || !(error instanceof Error)) throw error
-        return t('blawby_could_not_check_comments_and_messages_value_1', { value_1: error.message })
-      })
-    if (inbox) rows.push(row('inbox', inbox, { icon: 'i-lucide-circle-alert', status: 'error', group: 'choices',
-      action: { kind: 'connect_integration', label: t('connect_value_1', { value_1: definition.provider_name }), provider: spec.provider, scopes: [...INTEGRATION_SCOPES[key]], params: spec.params ?? {}, return_path: here } }))
-  }
+  if (inbox) rows.push(row('inbox', inbox, { icon: 'i-lucide-circle-alert', status: 'error', group: 'choices',
+    action: { kind: 'connect_integration', label: t('connect_value_1', { value_1: definition.provider_name }), provider: spec.provider, scopes: [...INTEGRATION_SCOPES[key as 'instagram' | 'facebook']], params: spec.params ?? {}, return_path: here } }))
   if (failure) rows.push(row('failure', failure, { icon: 'i-lucide-circle-alert', status: 'error', group: 'choices' }))
   if (reading && !failure && !choices.length) rows.push(row('none', t('this_account_has_no_value_1_to_choose_from', { value_1: definition.items?.plural ?? '' }), { group: 'choices', icon: 'i-lucide-info' }))
-  for (const choice of choices.filter(choice => choice.id !== current)) {
+  for (const choice of choices.filter(choice => signedIn || choice.id !== current)) {
     rows.push({ id: `choice:${choice.id}`, label: choice.title, summary: choice.unavailable ?? choice.subtitle ?? undefined, image: choice.image, group: 'choices',
       ...choice.unavailable ? {} : { action: { ...request(`${api}/${spec.selectPath ?? 'select'}`, {
         account_id: reading!, ...spec.select(choice, managed), ...spec.revisioned && revision ? { revision } : {}, ...managed && revision ? { revision } : {},

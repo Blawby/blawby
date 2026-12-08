@@ -109,9 +109,12 @@ test('a signed Instagram webhook lands in Messages, a redelivery completes it on
     }
     const conversationsOf = async (organization: string) => (await db.prepare("SELECT ct.conversation_id, ct.external_thread_id FROM channel_threads ct WHERE ct.provider = 'instagram' AND ct.organization_id = ?").bind(organization).all<{ conversation_id: string; external_thread_id: string }>()).results
 
+    // Two days ago: the person's message is past 24 hours and inside 7 days, so a direct reply is a human agent's.
+    const T = Math.floor(Date.now() / 1000) - 2 * 24 * 60 * 60
+    const at = (seconds: number) => new Date((T + seconds) * 1000).toISOString()
     const comment = { field: 'comments', value: { from: { id: PERSON, username: 'guest.one' }, id: 'comment-1', text: 'Is Friday open?', media: { id: 'media-1' } } }
-    const message = { sender: { id: PERSON }, recipient: { id: IG }, timestamp: 1765180900000, message: { mid: 'mid-1', text: 'Hi, a question about Friday' } }
-    const delivery = { object: 'instagram', entry: [{ id: IG, time: 1765180800, changes: [comment], messaging: [message] }] }
+    const message = { sender: { id: PERSON }, recipient: { id: IG }, timestamp: (T + 100) * 1000, message: { mid: 'mid-1', text: 'Hi, a question about Friday' } }
+    const delivery = { object: 'instagram', entry: [{ id: IG, time: T, changes: [comment], messaging: [message] }] }
 
     // Only what Meta signed is read.
     assert.deepEqual(await deliver(delivery, 'sha256=' + '0'.repeat(64)), { status: 403, body: { status: 403, message: 'Invalid signature', data: { code: 'INVALID_SIGNATURE', field: 'x-hub-signature-256' } } })
@@ -123,8 +126,8 @@ test('a signed Instagram webhook lands in Messages, a redelivery completes it on
     const landed = await read(thread!.conversation_id)
     // Times are Meta's: the message's timestamp, and the comment's entry time.
     assert.deepEqual(landed.map(entry => [entry.author_kind, entry.author, entry.body, entry.sent_at]), [
-      ['guest', '@guest.one', 'Hi, a question about Friday', '2025-12-08T08:01:40.000Z'],
-      ['guest', '@guest.one', 'Is Friday open?', '2025-12-08T08:00:00.000Z'],
+      ['guest', '@guest.one', 'Hi, a question about Friday', at(100)],
+      ['guest', '@guest.one', 'Is Friday open?', at(0)],
     ])
 
     // Meta delivers again: the same two messages, completed, not duplicated.
@@ -150,14 +153,14 @@ test('a signed Instagram webhook lands in Messages, a redelivery completes it on
     ])
 
     // The direct reply comes back as Instagram's echo: it is the member's reply already in the conversation.
-    const echo = { object: 'instagram', entry: [{ id: IG, time: 1765181000, messaging: [{ sender: { id: IG }, recipient: { id: PERSON }, timestamp: 1765181000000, message: { mid: 'mid-sent-2', text: 'Sent you the details.', is_echo: true } }] }] }
+    const echo = { object: 'instagram', entry: [{ id: IG, time: T + 200, messaging: [{ sender: { id: IG }, recipient: { id: PERSON }, timestamp: (T + 200) * 1000, message: { mid: 'mid-sent-2', text: 'Sent you the details.', is_echo: true } }] }] }
     assert.deepEqual(await deliver(echo), { status: 200, body: { recorded: 0, refused: [] } })
     assert.deepEqual((await read(thread!.conversation_id)).map(entry => [entry.author_kind, entry.body]), [
       ['guest', 'Hi, a question about Friday'], ['guest', 'Is Friday open?'], ['member', 'Yes, Friday is open.'], ['member', 'Sent you the details.'],
     ])
 
     // A photo whose link fails is retried: the message is recorded, its alert waits, and Meta is told to deliver it again.
-    const photo = { object: 'instagram', entry: [{ id: IG, time: 1765182000, messaging: [{ sender: { id: PERSON }, recipient: { id: IG }, timestamp: 1765182000000,
+    const photo = { object: 'instagram', entry: [{ id: IG, time: T + 1200, messaging: [{ sender: { id: PERSON }, recipient: { id: IG }, timestamp: (T + 1200) * 1000,
       message: { mid: 'mid-photo', attachments: [{ type: 'image', payload: { url: 'https://lookaside.fbsbx.com/ig_messaging_cdn/?asset_id=photo-1' } }] } }] }] }
     const failedPhoto = await deliver(photo)
     assert.equal(failedPhoto.status, 502)
@@ -178,10 +181,10 @@ test('a signed Instagram webhook lands in Messages, a redelivery completes it on
     // are refused by name so Meta stops sending them, and the other item is recorded.
     await run("DELETE FROM organization_integrations WHERE organization_id = 'org-a'")
     await connect('org-b')
-    const moved = { object: 'instagram', entry: [{ id: IG, time: 1765190000, messaging: [
-      { sender: { id: STRANGER }, recipient: { id: IG }, timestamp: 1765190000000, message: { mid: 'mid-stranger', text: 'Hello?' } },
+    const moved = { object: 'instagram', entry: [{ id: IG, time: T + 9200, messaging: [
+      { sender: { id: STRANGER }, recipient: { id: IG }, timestamp: (T + 9200) * 1000, message: { mid: 'mid-stranger', text: 'Hello?' } },
       { sender: { id: PERSON }, recipient: { id: IG }, message: { mid: 'mid-untimed', text: 'No time' } },
-      { sender: { id: PERSON }, recipient: { id: IG }, timestamp: 1765190001000, message: { mid: 'mid-2', text: 'Back again' } },
+      { sender: { id: PERSON }, recipient: { id: IG }, timestamp: (T + 9201) * 1000, message: { mid: 'mid-2', text: 'Back again' } },
     ] }] }
     const partial = await deliver(moved)
     assert.equal(partial.status, 200)
@@ -195,6 +198,10 @@ test('a signed Instagram webhook lands in Messages, a redelivery completes it on
     assert.equal(movedThread!.external_thread_id, `${IG}:${PERSON}:org-b`)
     assert.deepEqual((await read(movedThread!.conversation_id)).map(entry => [entry.author_kind, entry.body]), [['guest', 'Back again']])
     assert.equal((await read(thread!.conversation_id)).length, 5)
+    // Meta delivers the first messages again: they stay in the organization that recorded them.
+    assert.deepEqual(await deliver(delivery), { status: 200, body: { recorded: 0, refused: [] } })
+    assert.equal((await conversationsOf('org-b')).length, 1)
+    assert.equal((await read(movedThread!.conversation_id)).length, 1)
     // The old organization's conversation can no longer be answered on Instagram.
     const unreachable = await reply(thread!.conversation_id, { body: 'Still there?', idempotency_key: 'direct-2' })
     assert.equal(unreachable.status, 409)

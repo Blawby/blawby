@@ -273,16 +273,15 @@ async function mirrorMessage(db: DbClient, env: ChannelEnv, mapping: ChannelThre
  * once, when the message lands, and a message mirrored again finds its photos
  * already placed. A file that is not a photo, or whose link is gone, is not kept.
  */
-const GONE_ATTACHMENT_STATUSES = new Set([403, 404, 410])
+const CHANNEX_GONE_STATUSES = new Set([404, 410])
 
-export async function mirrorMessagePhotos(db: DbClient, env: ChannelEnv, organizationId: string, entryId: string, links: string[]): Promise<void> {
+export async function mirrorMessagePhotos(db: DbClient, env: ChannelEnv, organizationId: string, entryId: string, links: string[], gone: ReadonlySet<number> = CHANNEX_GONE_STATUSES): Promise<void> {
   if (!links.length || await hasMessagePhotos(db, entryId)) return
   const files: MessagePhoto[] = []
   for (const link of links) {
     const response = await fetch(link)
-    // A link that is gone (Meta's CDN answers 403 once its signature expires; Channex's storage 404 for a missing file)
-    // keeps no file, and the message says it has a file that can't be shown. Any other failure fails the message.
-    if (GONE_ATTACHMENT_STATUSES.has(response.status)) {
+    // A link that is gone keeps no file, and the message says it has a file that can't be shown. Any other failure fails the message.
+    if (gone.has(response.status)) {
       await response.body?.cancel()
       continue
     }

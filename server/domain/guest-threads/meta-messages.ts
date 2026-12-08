@@ -34,7 +34,10 @@ type MetaEnv = CloudflareEnv & GuestInboxPublicationEnv & UploadResolvedMediaInp
 export interface MetaThreadAddress { provider: MetaProvider; external_thread_id: string; organization_id: string; conversation_id: string }
 interface MetaConnection { organization_id: string; account_id: string; target_id: string; target_name: string }
 
-const HUMAN_AGENT_WINDOW_MS = 24 * 60 * 60 * 1000
+// Meta's CDN answers 403 once a link's signature expires.
+const META_GONE_STATUSES = new Set([403, 404, 410])
+const RESPONSE_WINDOW_MS = 24 * 60 * 60 * 1000
+const HUMAN_AGENT_WINDOW_MS = 7 * RESPONSE_WINDOW_MS
 
 function graphBase(provider: MetaProvider) {
   return provider === 'instagram' ? `https://graph.instagram.com/${INSTAGRAM_GRAPH_VERSION}` : `https://graph.facebook.com/${FACEBOOK_GRAPH_VERSION}`
@@ -307,6 +310,9 @@ async function receiveMetaItem(env: MetaEnv, item: MetaInboundItem): Promise<boo
   if (!connected) return false
   if (await getDeliveryByProviderMessageId(db, 'meta', item.id)) return false
   const dedupeKey = `meta-${item.kind}:${item.id}`
+  // A redelivered message already recorded under the organization the account was connected to before stays there.
+  const earlier = await findMessageByDedupeKey(db, dedupeKey)
+  if (earlier && !await queryFirst(db, 'SELECT 1 FROM conversations WHERE id = ? AND organization_id = ?', [earlier.conversation_id, connected.organization_id])) return false
   const token = await accessToken(env, item.provider, connected)
   const thread = await adoptMetaThread(db, connected, item.provider, item.personId, () => personTitle(item.provider, token, item))
   const recordedEntry = async () => {
@@ -328,7 +334,7 @@ async function receiveMetaItem(env: MetaEnv, item: MetaInboundItem): Promise<boo
     throw error
   })
   if (!entry) return false
-  if (item.attachments.length) await mirrorMessagePhotos(db, env, connected.organization_id, entry.id, item.attachments)
+  if (item.attachments.length) await mirrorMessagePhotos(db, env, connected.organization_id, entry.id, item.attachments, META_GONE_STATUSES)
   await publishConversationEvent(env, db, { conversationId: thread.conversation_id, type: 'MESSAGE_CREATE' })
   if (item.fromBusiness || (!entry.body?.trim() && !item.attachments.length)) return true
   const request = await getGuestRequest(db, thread.conversation_id)
@@ -359,28 +365,42 @@ export async function metaThreadConnected(db: DbClient, address: MetaThreadAddre
 /**
  * Where a reply goes. A public reply answers the comment it names under the
  * post. Otherwise it is a direct message: inside 24 hours of the person's last
- * message a response, after it a human agent's reply (up to 7 days); a person
- * who has only commented is answered privately on their latest comment, which
- * opens the conversation in their inbox.
+ * message a response, then a human agent's reply up to 7 days. Past that, or
+ * for a person who has only commented, their newer comment is answered
+ * privately, which opens the conversation in their inbox.
  */
-async function replyTarget(db: DbClient, address: MetaThreadAddress, replyTo: string | undefined) {
+async function replyTarget(db: DbClient, address: MetaThreadAddress, replyTo: string | undefined): Promise<MetaReplyTarget> {
   if (replyTo !== undefined) {
     const comment = await queryFirst<MessageRow>(db, "SELECT * FROM messages WHERE id = ? AND conversation_id = ? AND author_kind = 'guest' AND dedupe_key LIKE 'meta-comment:%'", [replyTo, address.conversation_id])
     const commentId = comment ? parseMessagePayload(comment).provider_message_id : null
     if (typeof commentId !== 'string') throw new HTTPError({ statusCode: 422, message: 'Choose a comment in this conversation to reply to', data: { code: 'COMMENT_NOT_FOUND', field: 'reply_to' } })
-    return { kind: 'public' as const, commentId }
+    return { kind: 'public', commentId }
   }
-  const [latestMessage, latestComment] = await Promise.all([
-    queryFirst<{ occurred_at: string }>(db, "SELECT occurred_at FROM messages WHERE conversation_id = ? AND author_kind = 'guest' AND dedupe_key LIKE 'meta-message:%' ORDER BY sequence DESC LIMIT 1", [address.conversation_id]),
-    queryFirst<{ payload_json: string }>(db, "SELECT payload_json FROM messages WHERE conversation_id = ? AND author_kind = 'guest' AND dedupe_key LIKE 'meta-comment:%' ORDER BY sequence DESC LIMIT 1", [address.conversation_id]),
-  ])
-  if (latestMessage) return { kind: 'message' as const, humanAgent: Date.now() - Date.parse(latestMessage.occurred_at) > HUMAN_AGENT_WINDOW_MS }
-  const commentId = latestComment ? (JSON.parse(latestComment.payload_json) as Json).provider_message_id : null
+  const latest = (prefix: string) => queryFirst<{ occurred_at: string; payload_json: string }>(db,
+    `SELECT occurred_at, payload_json FROM messages WHERE conversation_id = ? AND author_kind = 'guest' AND dedupe_key LIKE '${prefix}:%' ORDER BY occurred_at DESC, sequence DESC LIMIT 1`, [address.conversation_id])
+  const [latestMessage, latestComment] = await Promise.all([latest('meta-message'), latest('meta-comment')])
+  const age = latestMessage ? Date.now() - Date.parse(latestMessage.occurred_at) : Infinity
+  if (age <= RESPONSE_WINDOW_MS) return { kind: 'message', humanAgent: false }
+  const commentNewer = latestComment && (!latestMessage || Date.parse(latestComment.occurred_at) > Date.parse(latestMessage.occurred_at))
+  const commentId = commentNewer ? (JSON.parse(latestComment.payload_json) as Json).provider_message_id : null
+  if (latestMessage && (age <= HUMAN_AGENT_WINDOW_MS || typeof commentId !== 'string')) return { kind: 'message', humanAgent: true }
   if (typeof commentId !== 'string') throw new Error(`Conversation ${address.conversation_id} has neither a message nor a comment to answer`)
-  return { kind: 'private' as const, commentId }
+  return { kind: 'private', commentId }
 }
 
-async function sendToMeta(env: CloudflareEnv, connected: MetaConnection, address: MetaThreadAddress, target: Awaited<ReturnType<typeof replyTarget>>, body: string): Promise<string> {
+type MetaReplyTarget = { kind: 'public' | 'private'; commentId: string } | { kind: 'message'; humanAgent: boolean }
+
+/** The target a reply was recorded with, so a retry sends where the first attempt chose. */
+function recordedTarget(entry: MessageRow): MetaReplyTarget {
+  const target = parseMessagePayload(entry).meta_target as Json | undefined
+  if (target && typeof target === 'object' && !Array.isArray(target)) {
+    if ((target.kind === 'public' || target.kind === 'private') && typeof target.commentId === 'string') return { kind: target.kind, commentId: target.commentId }
+    if (target.kind === 'message' && typeof target.humanAgent === 'boolean') return { kind: 'message', humanAgent: target.humanAgent }
+  }
+  throw new Error(`Reply ${entry.id} records no target it was sent to`)
+}
+
+async function sendToMeta(env: CloudflareEnv, connected: MetaConnection, address: MetaThreadAddress, target: MetaReplyTarget, body: string): Promise<string> {
   const { provider } = address
   const token = await accessToken(env, provider, connected)
   if (target.kind === 'public') {
@@ -401,7 +421,7 @@ async function sendToMeta(env: CloudflareEnv, connected: MetaConnection, address
 /** Instagram and Facebook replies use the canonical ledger and delivery receipt every inbox reply uses. */
 export async function replyThroughMeta(db: DbClient, env: CloudflareEnv, input: {
   address: MetaThreadAddress; body: string; guard: ConversationGuard; replyTo?: string
-  commit: () => Promise<MessageRow>
+  commit: (metaTarget?: MetaReplyTarget) => Promise<MessageRow>
   receipt: GuestThreadDeliveryRow | null
   deliveryId: string
 }): Promise<MetaReplyOutcome> {
@@ -411,8 +431,9 @@ export async function replyThroughMeta(db: DbClient, env: CloudflareEnv, input: 
   if (input.receipt && isDeliverySent(input.receipt)) return { ok: true, message: await input.commit() }
   const connected = await connection(db, address.provider, metaThreadParts(address).accountId)
   if (connected?.organization_id !== address.organization_id) throw new HTTPError({ statusCode: 409, message: `This ${address.provider === 'instagram' ? 'Instagram account' : 'Facebook Page'} is no longer connected`, data: { code: 'GUEST_UNREACHABLE', field: 'conversation_id' } })
-  const target = await replyTarget(db, address, input.replyTo)
-  const entry = await input.commit()
+  // The first attempt chooses where the reply goes and records it; a retry sends there again.
+  const entry = await input.commit(input.receipt ? undefined : await replyTarget(db, address, input.replyTo))
+  const target = recordedTarget(entry)
   const receipt = input.receipt ?? await getDeliveryById(db, deliveryId)
   if (!receipt || receipt.message_id !== entry.id) throw new Error('The reply has no matching delivery receipt')
   if (isDeliverySent(receipt)) return { ok: true, message: entry }

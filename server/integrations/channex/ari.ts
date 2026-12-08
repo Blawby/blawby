@@ -556,17 +556,20 @@ export async function activeAirbnbMappings(db: DbClient, organizationId: string,
  * settings are sent whole, so one changed on Airbnb itself is the home's again. A home with no Airbnb listing has
  * nothing to send; a listing Channex no longer maps is the home's nights needing review.
  */
-export async function syncAirbnbListing(db: DbClient, env: ChannexEnv, organizationId: string, productId: string, booking: () => Promise<Record<string, unknown>>): Promise<void> {
+export async function syncAirbnbListing(db: DbClient, env: ChannexEnv, organizationId: string, productId: string, read: () => Promise<{ booking: Record<string, unknown>; price: ListingPrice }>): Promise<Array<{ listing_id: string; listed: boolean }>> {
   const mappings = await activeAirbnbMappings(db, organizationId, productId)
   const results = await Promise.allSettled(mappings.map(async (mapping) => {
     await channexRequest(env, `/meta/airbnb/${encodeURIComponent(mapping.channel_id)}/full_sync_listing`, 'POST', { listing_id: mapping.listing_id })
-    // Read after the calendar is sent, so a save made meanwhile is what goes out; `booking` reads the home's hours and house rules then too. Channex's settings are its own copy,
+    const kept = await keptBookingSettings(env, mapping.channel_id, mapping.listing_id)
+    // Read after the calendar is sent, so a save made meanwhile is what goes out; `read` reads the home's hours, house rules and price then too. Channex's settings are its own copy,
     // not Airbnb's, so they are sent whether or not they match.
     const stored = await queryFirst<{ calendar_rules: string | null }>(db, 'SELECT calendar_rules FROM product_booking_configs WHERE organization_id = ? AND product_id = ?', [organizationId, productId])
     // Hours and house rules first: Airbnb takes a pet fee only on a listing that allows pets.
-    const sent = await pushAirbnbBookingSettings(env, mapping, await booking())
-    const pushed = sent?.state === 'needs_review' ? sent : await pushAirbnbListingRules(env, mapping, parseStayCalendarRules(stored?.calendar_rules ? JSON.parse(stored.calendar_rules) : null), { discountsRemoved: false, resend: true })
+    const { booking, price } = await read()
+    const sent = await pushAirbnbBookingSettings(env, mapping, booking, kept)
+    const pushed = sent?.state === 'needs_review' ? sent : await pushAirbnbListingRules(env, mapping, parseStayCalendarRules(stored?.calendar_rules ? JSON.parse(stored.calendar_rules) : null), price, { discountsRemoved: false, resend: true })
     if (pushed.state === 'needs_review') throw new ChannexError(pushed.detail ?? MAPPING_MISSING, 404)
+    return { listing_id: mapping.listing_id, listed: kept.listed }
   }))
   const failures = results.filter(result => result.status === 'rejected').map(result => result.reason)
   if (failures.some(error => error instanceof ChannexError && error.providerStatus === 404)) {
@@ -574,20 +577,24 @@ export async function syncAirbnbListing(db: DbClient, env: ChannexEnv, organizat
       [MAPPING_MISSING, organizationId, productId])
   }
   if (failures.length) throw new AggregateError(failures, 'Channex could not sync every Airbnb listing on this home')
+  return results.flatMap(result => result.status === 'fulfilled' ? [result.value] : [])
 }
 
 /** A home's fee is a flat amount for the booking. */
 const AIRBNB_FEE_BASIS = { amount_type: 'flat', charge_period: 'PER_BOOKING', charge_type: 'PER_GROUP', offline: false } as const
 
+type ListingPrice = Pick<StayHome, 'base_price_minor' | 'currency'>
+
 /**
  * Send a connected home's listing settings to its Airbnb listing (Channex `pricing_settings` and
- * `availability_settings`): its discounts, fees, guests included and extra-guest price, and its advance notice,
- * availability window, preparation time, longest stay and request-to-book rule. Each is read first and only the fields
- * the home holds are replaced, so a setting the home leaves unset stays Airbnb's, as do Airbnb's price and taxes.
+ * `availability_settings`): its price and weekend price, which Airbnb sells a night at when the calendar holds no price
+ * for it, its discounts, fees, guests included and extra-guest price, and its advance notice, availability window,
+ * preparation time, longest stay and request-to-book rule. Each is read first and only the fields the home holds are
+ * replaced, so a setting the home leaves unset stays Airbnb's, as do Airbnb's taxes.
  * `discountsRemoved` clears Airbnb's discounts for a home whose own were just removed. A save sends only what differs
  * from Channex's copy; `resend` sends the home's settings regardless, which is how a change made on Airbnb itself is undone.
  */
-export async function pushAirbnbListingRules(env: ChannexEnv, row: Awaited<ReturnType<typeof activeAirbnbMappings>>[number], rules: StayCalendarRules | null, { discountsRemoved, resend }: { discountsRemoved: boolean; resend: boolean }): Promise<ChannelPush> {
+export async function pushAirbnbListingRules(env: ChannexEnv, row: Awaited<ReturnType<typeof activeAirbnbMappings>>[number], rules: StayCalendarRules | null, price: ListingPrice, { discountsRemoved, resend }: { discountsRemoved: boolean; resend: boolean }): Promise<ChannelPush> {
   const path = `/channels/${encodeURIComponent(row.channel_id)}`
   const channel = object((await channexRequest(env, path)).data, 'channel')
   const ratePlans = object(channel.attributes, 'channel.attributes').rate_plans
@@ -596,12 +603,16 @@ export async function pushAirbnbListingRules(env: ChannexEnv, row: Awaited<Retur
   const mapping = `${path}/mappings/${encodeURIComponent(listing.id)}`
   const held = stayListingRules(rules)
   const sendDiscounts = held.pricing_rules !== undefined || discountsRemoved
-  if (sendDiscounts || held.standard_fees !== undefined || held.guests_included !== undefined || held.price_per_extra_person !== undefined) {
+  // Airbnb's listing price is a whole amount of its currency.
+  const listingPrice = (minor: number) => Math.round(minor / 10 ** currencyFractionDigits(price.currency))
+  if (price.base_price_minor !== null || sendDiscounts || held.standard_fees !== undefined || held.guests_included !== undefined || held.price_per_extra_person !== undefined) {
     const pricing = object(object((await channexRequest(env, `${mapping}/pricing_settings`)).data, 'pricing_settings').attributes, 'pricing_settings.attributes')
     const listed = pricing.standard_fees ?? []
     if (!Array.isArray(listed)) throw new ChannexDataError('Airbnb standard_fees must be a list')
     const fees = Object.entries(held.standard_fees ?? {})
     const next = {
+      // Airbnb drops a weekend price sent as 0 and keeps one sent as null; it then gives none as null.
+      ...(price.base_price_minor === null ? {} : { default_daily_price: listingPrice(price.base_price_minor), weekend_price: rules?.weekend_price_minor === undefined ? 0 : listingPrice(rules.weekend_price_minor) }),
       // Channex takes and gives a discount here as a positive percent off.
       ...(sendDiscounts ? { default_pricing_rules: (held.pricing_rules ?? []).map(({ rule_type, threshold_one, price_change }) => ({ rule_type, threshold_one, price_change })) } : {}),
       ...(held.guests_included === undefined ? {} : { guests_included: held.guests_included }),
@@ -615,7 +626,7 @@ export async function pushAirbnbListingRules(env: ChannexEnv, row: Awaited<Retur
     const same = (field: string, value: unknown) => field === 'default_pricing_rules'
       ? JSON.stringify((Array.isArray(pricing[field]) ? pricing[field] : []).map(rule => [object(rule, 'Pricing rule').rule_type, object(rule, 'Pricing rule').threshold_one, object(rule, 'Pricing rule').price_change]).sort()) === JSON.stringify((value as Array<Record<string, unknown>>).map(rule => [rule.rule_type, rule.threshold_one, rule.price_change]).sort())
       : field === 'standard_fees' ? fees.every(([type, amount]) => listed.map(fee => object(fee, 'Standard fee')).some(fee => fee.fee_type === type && fee.amount === amount && Object.entries(AIRBNB_FEE_BASIS).every(([key, basis]) => fee[key] === basis)))
-        : pricing[field] === value
+        : field === 'weekend_price' ? (pricing[field] ?? 0) === value : pricing[field] === value
     if (resend || !Object.entries(next).every(([field, value]) => same(field, value))) await channexRequest(env, `${mapping}/pricing_settings`, 'PUT', { pricing_settings: { ...pricing, ...next } })
   }
   const settings = Object.fromEntries((['booking_lead_time', 'max_days_notice', 'turnover_days', 'default_max_nights', 'allow_rtb_below_booking_lead_time'] as const).flatMap(field => held[field] === undefined ? [] : [[field, held[field]]]))
@@ -630,14 +641,14 @@ export async function pushAirbnbListingRules(env: ChannexEnv, row: Awaited<Retur
  * Send a connected home's check-in, checkout, house rules or cancellation settings to its Airbnb listing. The listing
  * is read first and nothing is sent when Airbnb already has them. The mapped rate plan carries dated stay rules.
  */
-export async function pushAirbnbBookingSettings(env: ChannexEnv, row: Awaited<ReturnType<typeof activeAirbnbMappings>>[number], booking: Record<string, unknown>): Promise<ChannelPush | null> {
+export async function pushAirbnbBookingSettings(env: ChannexEnv, row: Awaited<ReturnType<typeof activeAirbnbMappings>>[number], booking: Record<string, unknown>, kept?: Awaited<ReturnType<typeof keptBookingSettings>>): Promise<ChannelPush | null> {
   if (!Object.keys(booking).length) return null
   const path = `/channels/${encodeURIComponent(row.channel_id)}`
   const channel = object((await channexRequest(env, path)).data, 'channel')
   const ratePlans = object(channel.attributes, 'channel.attributes').rate_plans
   const listing = Array.isArray(ratePlans) ? ratePlans.map(entry => object(entry, 'Mapping')).find(entry => entry.rate_plan_id === row.rate_plan_id && object(entry.settings, 'Mapping settings').listing_id === row.listing_id) : undefined
   if (!listing || typeof listing.id !== 'string') return { state: 'needs_review', detail: 'Channex has no mapping for this listing; its settings were not sent to Airbnb' }
-  const kept = await keptBookingSettings(env, row.channel_id, row.listing_id)
+  kept ??= await keptBookingSettings(env, row.channel_id, row.listing_id)
   const controls = booking.guest_controls
   const has = (current: unknown, value: unknown): boolean => value !== null && typeof value === 'object'
     ? Object.entries(value).every(([key, part]) => has(object(current ?? {}, 'Booking settings')[key], part)) : current === value

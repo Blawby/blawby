@@ -263,19 +263,15 @@ export async function readVrboScreen(event: H3Event, slug: string): Promise<Cata
 }
 
 const AIRBNB_LABELS = {
-  connect: 'cms.continue_with_airbnb', connect_another: 'cms.connect_another_airbnb_account', account: 'cms.account', accounts: 'cms.accounts', linked: 'cms.value_1_linked',
-  select_all: 'cms.select_all', select_none: 'cms.select_none', disconnect: 'cms.disconnect', retry_disconnecting: 'cms.retry_disconnecting', airbnb: 'cms.airbnb', missing_title: 'cms.missing_from_airbnb', missing_detail: 'cms.airbnb_no_longer_lists_these_homes_on_this_account_stopping_airbnb_sync',
-  stop_sync: 'cms.stop_airbnb_sync', checked_lead: 'cms.checked_listings_keep_their_calendar_prices_and_guest_messages_in_sync_with', empty: 'cms.airbnb_returned_no_listings_for_this_account_check_that_you_connected_your',
-  add_details: 'cms.add_details', use_existing_home: 'cms_semantics.use_existing_home', change_home: 'cms_semantics.change_home', sync_full_calendar: 'cms_semantics.sync_full_calendar', price: 'cms.price', draft: 'cms.draft',
-  done: 'cms.done', save: 'cms.save', cancel: 'cms.cancel', retry: 'cms.retry', choose: 'cms.choose', choose_home: 'cms.choose_an_existing_home', keep_current_home: 'cms.keep_current_home', import_new: 'cms.import_as_a_new_home',
-  own_home: 'cms.give_it_its_own_home', share_text: 'cms.value_1_will_share_the_chosen_home_s_calendar_price_and_stay', own_text: 'cms.or_give_it_its_own_home_again_it_takes_its_reservations_that',
-  details_intro: 'cms.airbnb_didn_t_include_these_details_add_them_once_they_re_saved', location: 'cms.location', contact: 'cms.contact', team: 'cms.team', choose_member: 'cms.choose_a_team_member',
-  price_intro: 'cms.this_listing_sells_the_home_s_calendar_its_price_follows_the_home', same_as_home: 'cms.same_as_the_home', percent_up: 'cms.home_price_plus_a_percent', percent_down: 'cms.home_price_minus_a_percent',
-  amount_up: 'cms.home_price_plus_an_amount', amount_down: 'cms.home_price_minus_an_amount', percent: 'cms.percent', amount: 'cms.amount_value_1', share_title: 'cms.share_a_home_s_calendar', own_title: 'cms.give_listings_their_own_home',
+  connect: 'cms.continue_with_airbnb', connect_another: 'cms.connect_another_airbnb_account', account: 'cms.account', accounts: 'cms.accounts', linked: 'cms.value_1_linked', select_all: 'cms.select_all',
+  select_none: 'cms.select_none', disconnect: 'cms.disconnect', retry_disconnecting: 'cms.retry_disconnecting', airbnb: 'cms.airbnb', missing_title: 'cms.missing_from_airbnb',
+  missing_detail: 'cms.airbnb_no_longer_lists_these_homes_on_this_account_stopping_airbnb_sync', stop_sync: 'cms.stop_airbnb_sync', checked_lead: 'cms.checked_listings_keep_their_calendar_prices_and_guest_messages_in_sync_with',
+  empty: 'cms.airbnb_returned_no_listings_for_this_account_check_that_you_connected_your', add_details: 'cms.add_details', sync_full_calendar: 'cms_semantics.sync_full_calendar', draft: 'cms.draft', done: 'cms.done',
+  cancel: 'cms.cancel', retry: 'cms.retry', details_intro: 'cms.airbnb_didn_t_include_these_details_add_them_once_they_re_saved', location: 'cms.location', contact: 'cms.contact', team: 'cms.team',
   syncing_count: 'cms.value_1_of_value_2_syncing', updating: 'cms.updating_value_1', needs_attention: 'cms.needs_attention_value_1', sync_items: 'cms_metadata.integrations.sync_items',
   read_connection: 'cms.the_airbnb_connection_could_not_be_read', read_progress: 'cms.the_sync_progress_could_not_be_read', read_details: 'cms.the_listing_details_could_not_be_read',
-  start_change: 'cms.the_change_could_not_be_started', send_calendar: 'cms.the_calendar_could_not_be_sent', disconnect_failed: 'cms.airbnb_could_not_be_disconnected', save_price: 'cms.the_price_could_not_be_saved',
-  stop_items: 'cms_metadata.integrations.stop_syncing_items', update_items: 'cms_metadata.integrations.update_items',
+  start_change: 'cms.the_change_could_not_be_started', send_calendar: 'cms.the_calendar_could_not_be_sent', disconnect_failed: 'cms.airbnb_could_not_be_disconnected', stop_items: 'cms_metadata.integrations.stop_syncing_items',
+  update_items: 'cms_metadata.integrations.update_items',
 } as const
 
 /** Airbnb sync: the checklist reads and writes through the connection's own endpoints; the document names them and says every word. */
@@ -294,7 +290,6 @@ export async function readAirbnbScreen(event: H3Event, slug: string): Promise<Ca
     airbnb_declined: platformText(locale, 'cms.could_not_start_the_airbnb_connection'), billing: offerActionLabel(offer('airbnb_sync', locale), locale),
     locked: platformText(locale, 'cms.an_owner_of_value_1_can_turn_this_on_from_plan_and', { value_1: organization.name }),
     stopping: platformText(locale, 'cms.stopping_sync'), preparing: platformText(locale, 'cms.preparing_your_home'), unfinished: platformText(locale, 'cms.setup_didn_t_finish_it_finishes_when_you_apply'),
-    shares: platformText(locale, 'cms.shares_the_calendar_for'), home_effects: platformText(locale, 'cms.listings_linked_to_an_existing_home_share_its_calendar'),
   })
   const migrates = features.includes('stays') && await roleAllows({ ...organization, permissions: { operations: ['update'] } })
   const rows: CatalogRow[] = [

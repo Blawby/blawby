@@ -35,6 +35,7 @@ export type OrganizationEventType =
   | 'member.invited' | 'member.role_changed' | 'member.removed' | 'member.access_scope_revoked'
   | 'owner.alerted'
   | 'google_ads.campaign_created' | 'google_ads.campaign_updated'
+  | 'google_ads.campaign_duplicated' | 'google_ads.budget_assigned'
   | 'google_ads.ad_group_created' | 'google_ads.ad_group_updated'
   | 'google_ads.keywords_added' | 'google_ads.keywords_updated'
   | 'google_ads.rsa_created' | 'google_ads.rsa_updated'

@@ -91,6 +91,9 @@ const CF_API_BASE = 'https://api.cloudflare.com/client/v4'
 const LOCK_STALE_MS = 60_000
 const LOCK_RETRY_DELAYS_MS = [100, 250, 500, 1_000, 2_000]
 const TENANT_KEY_PREFIX = 'ga-tenant-'
+const HOST_ROUTED_GA4_KEY = 'blawby-ga4'
+const GA4_DESTINATION_VARIABLE_NAME = 'GA4 destination for hostname'
+const GA4_MEASUREMENT_ID_PATTERN = '^G-[A-Z0-9]+$'
 // Not under TENANT_KEY_PREFIX: it is shared by every GA4 tool and outlives any one tenant's.
 const NATIVE_PAGEVIEW_TRIGGER_KEY = 'blawby-native-pageview'
 const NATIVE_PAGEVIEW_EVENT_PATTERN = `^${NATIVE_PAGEVIEW_ZARAZ_EVENT}$`
@@ -229,19 +232,19 @@ function configureZarazConsentManagement(config: ZarazConfig, platformOrigin: st
   }
 }
 
-function makeTenantPageviewTrigger(name: string, hostnames: string[]): ZarazTrigger {
+function makeTenantPageviewTrigger(name: string, hostnames: string[], match = '{{ system.page.url.hostname }}', value = tenantPageLocationRegex(hostnames)): ZarazTrigger {
   return {
     name,
     description: 'Fires when the Blawby collector reports a recorded native pageview on matching hosts',
     loadRules: [
       { ...nativePageviewRule },
-      { id: 'kc-tenant-hostname', match: '{{ system.page.url.hostname }}', op: 'MATCH_REGEX', value: tenantPageLocationRegex(hostnames) },
+      { id: 'kc-tenant-hostname', match, op: 'MATCH_REGEX', value },
     ],
     excludeRules: [],
   }
 }
 
-function makeTenantTracksTrigger(name: string, hostnames: string[], baseAllTracks?: ZarazTrigger): ZarazTrigger {
+function makeTenantTracksTrigger(name: string, hostnames: string[], baseAllTracks?: ZarazTrigger, match = '{{ system.page.url.hostname }}', value = tenantPageLocationRegex(hostnames)): ZarazTrigger {
   const baseRules = (baseAllTracks?.loadRules && Array.isArray(baseAllTracks.loadRules) && baseAllTracks.loadRules.length)
     ? baseAllTracks.loadRules
     : [
@@ -255,18 +258,18 @@ function makeTenantTracksTrigger(name: string, hostnames: string[], baseAllTrack
     description: 'All zaraz.track() calls on matching hosts',
     loadRules: [
       ...baseRules.filter(rule => rule.id !== 'kc-tenant-hostname'),
-      { id: 'kc-tenant-hostname', match: '{{ system.page.url.hostname }}', op: 'MATCH_REGEX', value: tenantPageLocationRegex(hostnames) },
+      { id: 'kc-tenant-hostname', match, op: 'MATCH_REGEX', value },
     ],
     excludeRules: [],
   }
 }
 
-function makeTenantOtherHostsTrigger(name: string, hostnames: string[]): ZarazTrigger {
+function makeTenantOtherHostsTrigger(name: string, hostnames: string[], match = '{{ system.page.url.hostname }}', value = tenantPageLocationRegex(hostnames)): ZarazTrigger {
   return {
     name,
     description: 'Blocks this tenant GA4 tool (including ecommerce) on other hostnames',
     loadRules: [
-      { id: 'kc-exclude-other-hosts', match: '{{ system.page.url.hostname }}', op: 'NOT_MATCH_REGEX', value: tenantPageLocationRegex(hostnames) },
+      { id: 'kc-exclude-other-hosts', match, op: 'NOT_MATCH_REGEX', value },
     ],
     excludeRules: [],
   }
@@ -465,40 +468,200 @@ interface PlatformZarazTemplate {
   allTracks: ZarazTrigger
 }
 
+// Each enabled instance of the managed component registers its own pageview
+// listener. Hostname triggers on four actions still produced four /g/collect
+// requests. Resolve the destination on one instance, including for ecommerce.
+function configureHostRoutedGa4(config: ZarazConfig, tenants: ZarazAnalyticsTenant[], template?: ZarazTool): number {
+  const sharedKey = HOST_ROUTED_GA4_KEY
+  const tracksKey = `${sharedKey}-tracks`
+  const otherHostsKey = `${sharedKey}-other-hosts`
+  const routes = new Map<string, { organizationId: string; measurementId: string }>()
+  for (const { organizationId, measurementId, hostnames } of tenants) {
+    if (!/^G-[A-Z0-9]+$/.test(measurementId) || !hostnames.length) {
+      throw new Error('Every linked Zaraz tenant requires a GA4 measurement ID and a hostname')
+    }
+    for (const rawHostname of hostnames) {
+      const host = rawHostname.toLowerCase()
+      if (!/^[a-z0-9.-]+$/.test(host) || new URL(`https://${host}`).hostname !== host) {
+        throw new Error('Invalid hostname in Zaraz GA4 routing')
+      }
+      const previous = routes.get(host)
+      if (previous && (previous.organizationId !== organizationId || previous.measurementId !== measurementId)) {
+        throw new Error(`Conflicting Zaraz GA4 routes for ${host}`)
+      }
+      routes.set(host, { organizationId, measurementId })
+    }
+  }
+  const hosts = [...routes.keys()].sort()
+  const table = Object.fromEntries(hosts.map(host => [host, routes.get(host)!.measurementId]))
+  // The managed sender accepts destination parameters from event data, including
+  // inside ecommerce. Application events never supply these reserved fields.
+  const trustedHost = '$type(system.page.url.hostname) = "string" and $not($exists(client.tid)) and $not($exists(client.ecommerce.tid)) ? $lowercase(system.page.url.hostname) : ""'
+  const destinationFor = (routesJson: string) => `{{ ($routes := ${routesJson}; $host := (${trustedHost}); $host in $keys($routes) ? $lookup($routes, $host) : "") }}`
+  const destination = destinationFor(JSON.stringify(table))
+  const variables = config.variables ?? {}
+  const namedVariables = Object.entries(variables).filter(([, variable]) =>
+    typeof variable === 'object' && variable !== null && 'name' in variable && variable.name === GA4_DESTINATION_VARIABLE_NAME)
+  if (namedVariables.length > 1) throw new Error('Multiple Zaraz GA4 destination variables have the same name')
+  const variableKey = namedVariables[0]?.[0] ?? 'blawbyGa4Destination'
+  const destinationRef = `{{ variable.${variableKey} }}`
+  if (!/^[A-Za-z0-9]+$/.test(variableKey) || destinationRef.length > 128) {
+    throw new Error('Invalid Zaraz variable ID for a GA4 trigger')
+  }
+  const existingVariable = variables[variableKey] as { name?: string; type?: string; value?: string } | undefined
+  const alreadyManaged = config.tools[sharedKey]?.settings.tid === destinationRef
+  const formerRoutes = typeof existingVariable?.value === 'string'
+    ? existingVariable.value.match(/^\{\{ \(\$routes := (\{(?:"[a-z0-9.-]+":"G-[A-Z0-9]+"(?:,"[a-z0-9.-]+":"G-[A-Z0-9]+")*)?\});/)?.[1] : undefined
+  const mayUpdateRoutes = existingVariable?.value === destinationFor('{}')
+    || (alreadyManaged && formerRoutes !== undefined && existingVariable?.value === destinationFor(formerRoutes))
+  if (Object.hasOwn(variables, variableKey) && (!existingVariable || existingVariable.name !== GA4_DESTINATION_VARIABLE_NAME || existingVariable.type !== 'string'
+    || (existingVariable.value !== destination && !mayUpdateRoutes))) {
+    throw new Error('A conflicting Zaraz GA4 destination variable prevents safe adoption')
+  }
+  const owned = (key: string) => key === sharedKey || key === 'ga-platform' || key.startsWith(TENANT_KEY_PREFIX)
+  const desiredTools = new Set(tenants.map(tenant => tenantKey(tenant.organizationId)))
+  const obsoleteTriggers = new Set<string>()
+  const retainedTriggers = new Set<string>()
+  let common: ZarazTool | undefined
+  function routedTool(key: string, tool: ZarazTool): ZarazTool {
+    const remap = (trigger: string) => {
+      if (trigger === key) return sharedKey
+      if (trigger === `${key}-tracks`) return tracksKey
+      if (trigger === `${key}-other-hosts`) return otherHostsKey
+      return trigger
+    }
+    if (tool.defaultFields?.tid !== undefined || Object.values(tool.actions).some(action => action.data?.tid !== undefined)) {
+      throw new Error('A configured GA4 field overrides the hostname measurement destination')
+    }
+    const actions = Object.fromEntries(Object.entries(tool.actions).map(([id, action]) => {
+      const firingTriggers = action.firingTriggers.map(remap).map(trigger => {
+        if (action.actionType === 'pageview' && (trigger === 'Pageview' || trigger === NATIVE_PAGEVIEW_TRIGGER_KEY)) return sharedKey
+        if (action.actionType === 'event' && trigger === 'AllTracks') return tracksKey
+        return trigger
+      })
+      const data = cleanActionData(id, action.data)
+      const { data: _rawData, ...rest } = action
+      const blockingTriggers = [...new Set([...(action.blockingTriggers ?? []).map(remap), otherHostsKey])]
+      return [id, { ...rest, ...(data !== undefined ? { data } : {}), firingTriggers, blockingTriggers }]
+    }))
+    if (tool.blockingTriggers !== undefined && !Array.isArray(tool.blockingTriggers)) {
+      throw new Error('Invalid GA4 tool blocking triggers')
+    }
+    const blocks = (tool.blockingTriggers as string[] | undefined) ?? []
+    return { ...tool, name: 'Blawby GA4', settings: { ...tool.settings, tid: destinationRef },
+      blockingTriggers: [...new Set([...blocks.map(remap), otherHostsKey])], actions }
+  }
+  let removed = 0
+  for (const [key, tool] of Object.entries(config.tools)) {
+    if (!isGa4Tool(tool) || !owned(key)) {
+      if (key === sharedKey || (isGa4Tool(tool) && tool.enabled && hosts.length)) {
+        throw new Error('An unmanaged GA4 sender or occupied shared tool key prevents isolated delivery')
+      }
+      continue
+    }
+    if (hosts.length && (key === sharedKey || desiredTools.has(key) || key === 'ga-platform')) {
+      if (desiredTools.has(key)) {
+        const legacy = config.triggers[key] as ZarazTrigger | undefined
+        const hostRule = legacy?.loadRules?.find(rule => rule.id === 'kc-tenant-hostname')
+        if (hostRule) {
+          const oldHosts = hostRule.value.slice(2, -2).split('|').map(host => host.replaceAll('\\.', '.'))
+          if (hostRule.op !== 'MATCH_REGEX' || hostRule.value !== tenantPageLocationRegex(oldHosts)
+            || oldHosts.some(host => !routes.has(host) || tenantKey(routes.get(host)!.organizationId) !== key)) {
+            throw new Error('The GA4 migration would lose or reassign an existing hostname')
+          }
+        }
+      }
+      const candidate = routedTool(key, tool)
+      if (common && stableStringify(common) !== stableStringify(candidate)) {
+        throw new Error('GA4 senders differ in settings, consent, permissions or actions beyond hostname routing')
+      }
+      common = candidate
+    }
+    if (key !== sharedKey || !hosts.length) {
+      removed++
+      for (const trigger of [key, `${key}-tracks`, `${key}-other-hosts`]) obsoleteTriggers.add(trigger)
+    }
+  }
+  if (hosts.length && !common) {
+    const base = template ?? {
+      type: 'component', component: 'google-analytics_v4', name: 'Blawby GA4', enabled: true,
+      vendorName: GOOGLE_VENDOR_NAME, vendorPolicyUrl: GOOGLE_VENDOR_POLICY_URL,
+      settings: { ecommerce: true }, defaultFields: { user_id: '{{ client.user_id }}' },
+      actions: {
+        AllPageviews: { actionType: 'pageview', enabled: true, firingTriggers: [sharedKey] },
+        AllTracks: { actionType: 'event', enabled: true, firingTriggers: [tracksKey], data: { en: '{{ client.__zarazTrack }}' } },
+      },
+    }
+    // A separate zone can supply the template with trigger IDs from its own tenant tool.
+    const templateKey = template && Object.values(template.actions).find(action => action.actionType === 'pageview')?.firingTriggers[0]
+    common = routedTool(templateKey ?? sharedKey, base)
+  }
+  for (const [key, tool] of Object.entries(config.tools)) {
+    if (isGa4Tool(tool) && owned(key)) Reflect.deleteProperty(config.tools, key)
+  }
+  if (common || alreadyManaged) {
+    // The dashboard caps both trigger fields at 128 characters. Keep the full
+    // hostname lookup in one native String Variable and test its resolved ID.
+    // If the last tenant disconnects, existing references resolve to an empty ID.
+    variables[variableKey] = { ...existingVariable, name: GA4_DESTINATION_VARIABLE_NAME, type: 'string', value: destination }
+    config.variables = variables
+  }
+  if (common) {
+    config.historyChange = false
+    config.tools[sharedKey] = common
+    const baseTracks = config.triggers.AllTracks as ZarazTrigger | undefined
+    const tracks = makeTenantTracksTrigger('GA4 events on linked hosts', hosts, baseTracks, destinationRef, GA4_MEASUREMENT_ID_PATTERN)
+    if (!tracks.loadRules.some(rule => rule.id === excludeNativePageviewRule.id)) tracks.loadRules.push({ ...excludeNativePageviewRule })
+    config.triggers[sharedKey] = makeTenantPageviewTrigger('GA4 native pageviews on linked hosts', hosts, destinationRef, GA4_MEASUREMENT_ID_PATTERN)
+    config.triggers[tracksKey] = tracks
+    config.triggers[otherHostsKey] = makeTenantOtherHostsTrigger('Unlinked GA4 host or conflicting destination', hosts, destinationRef, GA4_MEASUREMENT_ID_PATTERN)
+  }
+  for (const tool of Object.values(config.tools)) {
+    for (const trigger of Array.isArray(tool.blockingTriggers) ? tool.blockingTriggers : []) retainedTriggers.add(trigger)
+    for (const action of Object.values(tool.actions ?? {})) {
+      for (const trigger of [...(action.firingTriggers ?? []), ...(action.blockingTriggers ?? [])]) retainedTriggers.add(trigger)
+    }
+  }
+  for (const key of obsoleteTriggers) {
+    if (!retainedTriggers.has(key)) Reflect.deleteProperty(config.triggers, key)
+  }
+  return removed
+}
+
 export function reconcileZarazAnalyticsConfig(
   config: ZarazConfig,
   input: {
     tenants: ZarazAnalyticsTenant[]
     platformOrigin: string
     platformTemplate?: PlatformZarazTemplate
+    routeByHostname?: boolean
   },
 ): ZarazAnalyticsConfigChanges {
   config.triggers ||= {}
   config.tools ||= {}
   const before = stableStringify(config)
-  const desiredToolKeys = new Set(input.tenants.map(tenant => tenantKey(tenant.organizationId)))
-  const desiredTriggerKeys = new Set(input.tenants.flatMap(tenant => {
-    const k = tenantKey(tenant.organizationId)
-    return [k, `${k}-tracks`, `${k}-other-hosts`]
-  }))
-
   // The product page's ecommerce events (Product Viewed, Checkout Started)
   // reach the GA4 tools' ecommerce action only when the zone enables Zaraz's
   // ecommerce API.
   config.settings = { ...(config.settings as Record<string, unknown> | undefined), ecommerce: true }
-  if (input.tenants.length) {
+  if (input.tenants.length && (!input.routeByHostname || !config.tools['kc-consent-anchor'])) {
     configureZarazConsentManagement(config, input.platformOrigin)
-  } else {
+  } else if (!input.tenants.length) {
     delete config.tools?.['kc-consent-anchor']
     delete config.triggers?.['kc-consent-never']
   }
   if (input.platformTemplate && !config.triggers.AllTracks) {
     config.triggers.AllTracks = structuredClone(input.platformTemplate.allTracks)
   }
-  for (const tenant of input.tenants) {
-    upsertTenantZarazAnalytics(config, tenant, input.platformTemplate?.tool)
+  let removedAnalyticsTools: number
+  if (input.routeByHostname) {
+    removedAnalyticsTools = configureHostRoutedGa4(config, input.tenants, input.platformTemplate?.tool)
+  } else {
+    const desiredToolKeys = new Set(input.tenants.map(tenant => tenantKey(tenant.organizationId)))
+    const desiredTriggerKeys = new Set([...desiredToolKeys].flatMap(key => [key, `${key}-tracks`, `${key}-other-hosts`]))
+    for (const tenant of input.tenants) upsertTenantZarazAnalytics(config, tenant, input.platformTemplate?.tool)
+    removedAnalyticsTools = removeUndesiredAnalyticsConfig(config, desiredToolKeys, desiredTriggerKeys)
   }
-  const removedAnalyticsTools = removeUndesiredAnalyticsConfig(config, desiredToolKeys, desiredTriggerKeys)
 
   return {
     configuredTenants: input.tenants.length,
@@ -597,7 +760,8 @@ export async function reconcileZarazAnalytics(
   for (const zone of zones) {
     const generation = await acquireLock(db, zone.id)
     try {
-      const input = { tenants: zone.tenants, platformOrigin: platformUrl.origin, platformTemplate: zone.id === platformZone ? platformTemplate : undefined }
+      const input = { tenants: zone.tenants, platformOrigin: platformUrl.origin, routeByHostname: zone.id === platformZone,
+        platformTemplate: zone.id === platformZone ? platformTemplate : undefined }
       const config = await zarazRequest<ZarazConfig>(zone.id, token)
       const changes = reconcileZarazAnalyticsConfig(config, input)
       if (changes.updated) {

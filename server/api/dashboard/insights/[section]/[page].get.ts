@@ -2,7 +2,7 @@ import { applicationLocale } from '~/server/utils/localization'
 import { defineHandler, HTTPError } from 'nitro'
 import { getQuery, getRouterParam } from 'nitro/h3'
 import { cloudflareEnv, jsonResponse } from '~/server/utils/api-response'
-import { dashboardOrgQueryParam, getDashboardMemberContext, readMemberPane } from '~/server/utils/dashboard-context'
+import { dashboardOrgQueryParam, readDashboardMemberResources, readMemberPane } from '~/server/utils/dashboard-context'
 import { insightsPane, insightsReader, readInsightsPage } from '~/server/domain/insights'
 import { insightsPage } from '~/shared/insights'
 
@@ -18,7 +18,7 @@ export default defineHandler(async (event) => {
   const env = cloudflareEnv(event)
   // A Marketing page is the provider's read; a dashboard page's batch paints it from its stored connection first, then requests this.
   if (insightsPage(pageId)?.section === 'marketing') {
-    const { db, userId, organization } = await getDashboardMemberContext(event, {})
+    const { db, userId, organization } = await readDashboardMemberResources(event)
     return jsonResponse(await readInsightsPage(db, await insightsReader(organization, userId, applicationLocale(event)), pageId, filters, env), { headers: { 'cache-control': 'private, no-store' } })
   }
   const slug = dashboardOrgQueryParam(event)

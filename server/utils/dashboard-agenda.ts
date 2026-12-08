@@ -412,26 +412,23 @@ export function accountTodayPane(locale: string, range: 'today' | 'upcoming', do
       const plan = prepareAgenda({ buyerUserId: user }, query, null)
       return { queries: plan.queries, async read(session, rows) {
         const agenda = await plan.read(rows, false)
-        const items = range === 'today' ? agendaForToday(agenda, true, now).items : agenda.items.filter(item => item.day_key > localDateAt(now, item.timezone))
+        const items = range === 'today' ? agendaForToday(agenda, now).items : agenda.items.filter(item => item.day_key > localDateAt(now, item.timezone))
         const feed = todayFeedSchema.parse({ cards: items.map(item => agendaToTodayCard(item, { resolved_at, locale })), resolved_at })
         return document ? { session_id: session.session.id, screen: (await import('~/server/utils/agenda-layout')).personalTodayScreen(range, locale, feed.cards, items) } : feed
       } }
     } }
 }
 
-export function agendaForToday(nearby: AgendaPayload, buyer: boolean, now: Date): TodayAgendaPayload {
+export function agendaForToday(nearby: AgendaPayload, now: Date): TodayAgendaPayload {
   return {
     ...nearby,
     available_kinds: nearby.available_kinds.filter(kind => kind === 'booking' || kind === 'stay'),
     items: nearby.items.filter(item => {
-      const today = todayKeyForTimeZone(now, item.timezone)
-      return item.day_key === today || (buyer && item.kind === 'stay' && item.ends_at !== null
+      const today = localDateAt(now, item.timezone)
+      return item.day_key === today || (item.kind === 'stay' && item.ends_at !== null
         && item.day_key <= today && bookingDay(item.ends_at, item.timezone) >= today)
     }),
     resolved_at: now.toISOString(),
   }
 }
 
-export function todayKeyForTimeZone(now: Date, timeZone: string): string {
-  return localDateAt(now, timeZone)
-}

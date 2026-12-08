@@ -42,6 +42,9 @@ export type DashboardAnswer =
   | { notFound: true; context: DashboardContext | null }
   | { paint: DashboardFirstPaint; context: DashboardContext | null }
 
+/** How many rows first paint follows a screen opening on arrival. */
+const OPENING_HOPS = 3
+
 /**
  * A dashboard URL as the server answers it, in the request that serves its page: the business's context, the screen the address is answered by, and
  * the document of every pane the server reads (the account screens, Today, the inbox and its conversations, the catalog documents and the calendar
@@ -109,7 +112,7 @@ export async function readDashboardAnswer(event: H3Event): Promise<DashboardAnsw
   // an index's first row beside it on a desktop.
   const opened: string[] = []
   let at = url
-  for (let hop = 0; hop < 3 && panes.length; hop++) {
+  for (let hop = 0; hop < OPENING_HOPS && panes.length; hop++) {
     const deepest = panes.at(-1)!
     const next = openedFrom(deepest, documents[deepest.documentPath], at, desktop)
     if (!next) break
@@ -261,17 +264,23 @@ export function prepareAccountPage(event: H3Event, url: string) {
     return pane ? [{ path: level.documentPath, pane }] : []
   })
   const drawn = panesAt(url)
-  // Only the URL's deepest screen opens a row beside it, and only where first paint would follow its auto_open.
-  const deepest = resolveDashboardLevels(url).filter(level => level.screen !== 'form').at(-1)
-  const opening = desktop && deepest && drawn.at(-1)?.path === deepest.documentPath && autoOpens(deepest, url)
+  // A deepest screen opens a row beside it only where first paint would follow its auto_open, as many hops as first paint follows.
+  const opening = (at: string, last: string | undefined) => {
+    const deepest = resolveDashboardLevels(at).filter(level => level.screen !== 'form').at(-1)
+    return Boolean(desktop && deepest && last === deepest.documentPath && autoOpens(deepest, at))
+  }
   const shell = accountShellPane(event)
   return (user: string | BatchQuery) => {
     const panes = [...drawn]
     const plans = [shell, ...panes.map(({ pane }) => pane)].map(pane => pane.prepare(user))
-    const opens = opening ? plans.at(-1)!.opens : undefined
-    if (opens) for (const opened of panesAt(opens)) if (!panes.some(({ path }) => path === opened.path)) {
-      panes.push(opened)
-      plans.push(opened.pane.prepare(user))
+    let opens = opening(url, drawn.at(-1)?.path) ? plans.at(-1)!.opens : undefined
+    for (let hop = 0; hop < OPENING_HOPS && opens; hop++) {
+      const at = opens
+      for (const opened of panesAt(at)) if (!panes.some(({ path }) => path === opened.path)) {
+        panes.push(opened)
+        plans.push(opened.pane.prepare(user))
+      }
+      opens = opening(at, panes.at(-1)?.path) ? plans.at(-1)!.opens : undefined
     }
     const queries: BatchQuery[] = []
     const sent = new Map<string, number>()

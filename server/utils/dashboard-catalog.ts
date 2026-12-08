@@ -28,7 +28,7 @@ import { listingGrantSql } from '~/server/domain/listing-access'
 import type { BatchQuery } from '~/server/db'
 import { HTTPError, type H3Event } from 'nitro'
 import { getQuery } from 'nitro/h3'
-import { dashboardOrgQueryParam, getDashboardMemberContext, prepareDashboardLocations, readDashboardMemberResources, readMemberPane, type DashboardOrganizationRow, type MemberPane } from '~/server/utils/dashboard-context'
+import { dashboardOrgQueryParam, readDashboardMemberResources, prepareDashboardLocations, readMemberPane, type DashboardOrganizationRow, type MemberPane } from '~/server/utils/dashboard-context'
 import { BATCH_VIEWER, assignedOfferingCondition, type OfferingReadScope, roleAllows, assertRoleAllows, isOrganizationWideRole } from '~/server/utils/member-access'
 import { prepareCatalogOfferings, prepareCollectionList, PUBLIC_PRODUCT_SQL } from '~/server/utils/product-management'
 import { roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
@@ -218,7 +218,7 @@ async function readDashboardCatalog(event: H3Event, organizationSlug?: string, p
   let organization: DashboardOrganizationRow
   let data: ReturnType<typeof plan.read>
   if (preloaded) {
-    organization = (await getDashboardMemberContext(event, { organizationSlug: slug })).organization
+    organization = (await readDashboardMemberResources(event, { slug })).organization
     data = preloaded
   } else {
     const context = await readDashboardMemberResources(event, { slug }, plan.queries)

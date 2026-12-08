@@ -1,12 +1,12 @@
 import { defineHandler } from 'nitro'
 import { jsonResponse, readStrictBody } from '~/server/utils/api-response'
-import { getDashboardMemberContext } from '~/server/utils/dashboard-context'
+import { readDashboardMemberResources } from '~/server/utils/dashboard-context'
 import { memberAccessPrincipal } from '~/server/utils/member-access'
 import { createTeamThread, type TeamConversationInput } from '~/server/domain/team-messages'
 
 // Manual groups replay a caller's creation key; direct/contextual chats reuse their roster.
 export default defineHandler(async (event) => {
-  const { env, db, organization } = await getDashboardMemberContext(event, {})
+  const { env, db, organization } = await readDashboardMemberResources(event)
   const access = memberAccessPrincipal(organization, { env, event })
   const body = await readStrictBody<TeamConversationInput>(event, {
     member_user_ids: 'unknown',

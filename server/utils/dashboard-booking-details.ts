@@ -7,7 +7,7 @@ import type { H3Event } from 'nitro'
 import { HTTPError } from 'nitro'
 import { bound, executeBatch, mergeStatements, MERGED_SET, queryFirst, withCte, type BatchQuery, type DbClient } from '~/server/db'
 import { agreementQueries, bookingAgreementFromRows } from '~/server/domain/agreements'
-import { getDashboardMemberContext } from '~/server/utils/dashboard-context'
+import { readDashboardMemberResources, type MemberResources } from '~/server/utils/dashboard-context'
 import { assertAssignedBookingAccess, memberAccessPrincipal } from '~/server/utils/member-access'
 import { formatBookingPolicySummary, parseBookingPolicy, type FormattedBookingPolicySummary } from '~/server/utils/booking-policy-summary'
 import { freeCancellationUntil, outsideNotice } from '~/shared/availability-settings'
@@ -16,7 +16,7 @@ import { ownerPicturesFromRows } from '~/server/notifications/hero'
 import { groupMediaPlacements, mediaPlacementsQuery, type StoredMediaPlacementItem } from '~/server/utils/media-asset-manager'
 import { mediaStillUrl, resolveOwnerPicture, uniqueMediaAssets } from '~/shared/media-placement-contract'
 import { addLocalDays, isValidCalendarDate, localDateAt, localDateTimeToInstant, localPartsAt } from '~/utils/timezone'
-import { bookableSessions, slotCalendars, slotReadQueries, slotWindowResults } from '~/server/utils/availability'
+import { bookableSessions, slotCalendars, slotReadQueries } from '~/server/utils/availability'
 import { formatPostalAddress, parsePostalAddress } from '~/utils/postal-address'
 import { calculateMapUrl, coordinatesFailure } from '~/utils/location-map'
 import { pendingBookingChangeFrom, pendingBookingChangeQueries } from '~/server/domain/guest-threads/booking-changes'
@@ -183,28 +183,6 @@ export interface DashboardBookingDetails {
   deposit?: import('~/shared/deposits').BookingDeposit | null
 }
 
-interface BookingAccessContext {
-  env: Awaited<ReturnType<typeof getDashboardMemberContext>>['env']
-  db: DbClient
-  userId: string
-  organization: NonNullable<Awaited<ReturnType<typeof getDashboardMemberContext>>['organization']>
-}
-
-
-
-async function bookingContext(event: H3Event, organizationSlug?: string | null): Promise<BookingAccessContext> {
-  const context = await getDashboardMemberContext(event, {
-        organizationSlug,
-  })
-  if (!context.organization) throw new HTTPError({ statusCode: 404, message: 'Organization not found' })
-  return {
-    env: context.env,
-    db: context.db,
-    userId: context.userId,
-    organization: context.organization,
-  }
-}
-
 /** Whose booking: the business that hosts it, or the account that currently owns it. */
 type BookingScope = { organizationId: string; buyerUserId?: undefined } | { buyerUserId: string; organizationId?: undefined }
 
@@ -250,7 +228,7 @@ async function loadBookingRow(db: DbClient, ...input: Parameters<typeof bookingR
   return queryFirst<BookingRow>(db, query, params)
 }
 
-async function assertBookingAccess(context: BookingAccessContext, row: BookingRow, action: 'read' | 'update' = 'read') {
+async function assertBookingAccess(context: Pick<MemberResources, 'env' | 'db' | 'userId' | 'organization'>, row: BookingRow, action: 'read' | 'update' = 'read') {
   await assertAssignedBookingAccess(context.db, { ...memberAccessPrincipal(context.organization, { env: context.env }), bookingId: row.booking_id, action })
 }
 
@@ -503,7 +481,7 @@ function reviewInvitationState(request: ReviewInvitationRow | undefined, now: st
  */
 export async function listDashboardBookingChangeSessions(event: H3Event, input: { bookingId: string; from?: unknown; to?: unknown; locationId?: unknown }) {
   if (input.locationId !== undefined && (typeof input.locationId !== 'string' || !input.locationId)) throw new HTTPError({ statusCode: 400, message: 'location_id must name a location' })
-  const context = await bookingContext(event)
+  const context = await readDashboardMemberResources(event)
   const row = await loadBookingRow(context.db, { organizationId: context.organization.id }, 'booking', input.bookingId, 'booking')
   if (!row) throw new HTTPError({ statusCode: 404, message: 'Booking not found' })
   await assertBookingAccess(context, row, 'update')
@@ -518,13 +496,14 @@ export async function listDashboardBookingChangeSessions(event: H3Event, input: 
   const slots = bookingChangeSlotRead({ query: '?', params: [row.organization_id] }, row.booking_id,
     { from: { query: '?', params: [instant(from, -1)] }, to: { query: '?', params: [instant(to, 1)] } })
   const [result] = await executeBatch(context.db, [slots.query], { operation: 'Read the times a booking can move to' })
-  return bookingChangeSessionsFrom(slots.read(result!), row, { from, to, ...input.locationId === undefined ? {} : { locationId: input.locationId as string } })
+  return bookingChangeSessionsFrom(slots.read(result!).slots, row, { from, to, ...input.locationId === undefined ? {} : { locationId: input.locationId as string } })
 }
 
 /**
  * The times a timed booking can move to, read beside it as one statement: its own offering's slots, and for a table the business's tables'
- * slots at every place. The products are selected once and each slot part reads that set. `span` bounds the read in SQL;
- * `bookingChangeSessionsFrom` keeps the days asked for in each place's own timezone. `parts` ride in the same statement and read back first.
+ * slots at every place. The products are selected once and each slot part reads that set. `span` bounds the read in SQL, and the statement
+ * returns the instants it read between, so the calendar is computed over exactly the rows it selected; `bookingChangeSessionsFrom` then keeps
+ * the days asked for in each place's own timezone. `parts` ride in the same statement and read back first.
  */
 export function bookingChangeSlotRead(organization: BatchQuery, bookingId: string, span: { from: BatchQuery; to: BatchQuery }, parts: BatchQuery[] = []) {
   const org = organization.query, orgParams = organization.params ?? []
@@ -539,14 +518,26 @@ export function bookingChangeSlotRead(organization: BatchQuery, bookingId: strin
   }
   const slots = slotReadQueries({ organization: { query: org, params: orgParams }, products: { query: `SELECT id FROM ${MERGED_SET}`, params: [] },
     fromInstant: span.from, toInstant: span.to, scope: 'bookable', now: new Date().toISOString() })
-  return mergeStatements(products, [...parts, ...slots])
+  const bounds = { query: `SELECT ${span.from.query} AS from_instant, ${span.to.query} AS to_instant`, params: [...span.from.params ?? [], ...span.to.params ?? []] }
+  const merged = mergeStatements(products, [bounds, ...parts, ...slots])
+  return {
+    query: merged.query,
+    read(result: D1Result): { parts: D1Result[]; slots: BookingChangeSlots } {
+      const [read, ...rest] = merged.read(result)
+      const span = read!.results[0] as { from_instant: string; to_instant: string }
+      return { parts: rest.slice(0, parts.length), slots: { fromInstant: span.from_instant, toInstant: span.to_instant, results: rest.slice(parts.length) } }
+    },
+  }
 }
+
+/** A booking-change slot read's rows, with the instants its sessions were selected between. */
+export interface BookingChangeSlots { fromInstant: string; toInstant: string; results: Array<{ results: unknown[] }> }
 
 /**
  * The sessions a booking can move to from `bookingChangeSlotRead`'s rows: at its own place, or for a table at the place named, the business's
  * table there. The booking's current session is among them when it is in the window, with the booking's own party counted as open.
  */
-export function bookingChangeSessionsFrom(results: Array<{ results: unknown[] }>, row: { product_id: string; location_id: string | null; timezone: string; location_title: string | null; product_session_id: string | null; party_size: number | null },
+export function bookingChangeSessionsFrom({ results, ...read }: BookingChangeSlots, row: { product_id: string; location_id: string | null; timezone: string; location_title: string | null; product_session_id: string | null; party_size: number | null },
   input: { from: string; to: string; locationId?: string }, now = new Date().toISOString()) {
   const elsewhere = input.locationId !== undefined && input.locationId !== row.location_id
   const [configs, placements, places] = results.map(result => result.results) as [Array<{ product_id: string; product_kind: string }>, Array<{ product_id: string; location_id: string; active: number }>, Array<{ id: string; title: string; timezone: string }>]
@@ -560,10 +551,10 @@ export function bookingChangeSessionsFrom(results: Array<{ results: unknown[] }>
   if (from >= input.to) return []
   const fromInstant = localDateTimeToInstant(from, '00:00', target.timezone, 'compatible').toISOString()
   const toInstant = localDateTimeToInstant(input.to, '00:00', target.timezone, 'compatible').toISOString()
-  const window = { locationId: elsewhere ? input.locationId! : row.location_id, fromInstant, toInstant, scope: 'bookable' as const, now }
-  const calendar = slotCalendars(window, slotWindowResults(results, fromInstant, toInstant), productId => productId === target.product_id).get(target.product_id)
+  const window = { locationId: elsewhere ? input.locationId! : row.location_id, fromInstant: read.fromInstant, toInstant: read.toInstant, scope: 'bookable' as const, now }
+  const calendar = slotCalendars(window, results, productId => productId === target.product_id).get(target.product_id)
   if (!calendar) throw new HTTPError({ statusCode: 404, statusMessage: 'This product does not take bookings' })
-  return bookableSessions(calendar.schedule, calendar.places().sessions, now).map(session => ({ ...session, product_session_id: session.id, location_title: target.location_title,
+  return bookableSessions(calendar.schedule, calendar.places().sessions, now).filter(session => session.starts_at >= fromInstant && session.starts_at < toInstant).map(session => ({ ...session, product_session_id: session.id, location_title: target.location_title,
     remaining: session.id === row.product_session_id && session.remaining !== null && row.party_size !== null ? session.remaining + row.party_size : session.remaining }))
 }
 

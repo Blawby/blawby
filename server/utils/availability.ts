@@ -1005,8 +1005,7 @@ type ProviderCommitment = { member_id: string; session_id: string; starts_at: st
 type StoredConfig = StoredBookingConfig & { product_kind: string; product_on_sale: number }
 type Placement = { product_id: string; location_id: string; active: number; published: number }
 
-/** The statements of one slot read, in the order `slotFacts` reads them. */
-/** The slot read's statements, in the order `slotReadQueries` sends them and `slotRows` reads them back. */
+/** The slot read's statements, in the order `slotReadQueries` sends them and `slotCalendars` reads them back. */
 const SLOT_STATEMENTS = ['configs', 'placements', 'locations', 'rules', 'providers', 'sessions', 'commitments'] as const
 type SlotStatement = typeof SLOT_STATEMENTS[number]
 
@@ -1186,22 +1185,6 @@ function slotPlaces(schedule: SlotSchedule, openings: ScheduledOpening[], own: A
     place,
     availability: JSON.stringify(provider ? { [provider.member_id]: { windows } } : {}),
   }
-}
-
-/**
- * The rows of a slot read over a wider span, as the read of this window returns them: the saved sessions are the only rows the window selects
- * rather than bounds, so they are kept to the ones `slotReadQueries` selects for it.
- */
-export function slotWindowResults(results: Array<{ results: unknown[] }>, fromInstant: string, toInstant: string): Array<{ results: unknown[] }> {
-  const day = (instant: string, days: number) => new Date(Date.parse(instant) + days * 86_400_000).toISOString().slice(0, 10)
-  const reachFrom = day(fromInstant, -1), reachTo = day(toInstant, 1)
-  const sessions = SLOT_STATEMENTS.indexOf('sessions')
-  return results.map((result, at) => at !== sessions ? result : { results: (result.results as Array<{ starts_at: string; source_occurrence_key: string | null }>).filter(row => {
-    if (row.starts_at >= fromInstant && row.starts_at < toInstant) return true
-    if (row.source_occurrence_key === null) return false
-    const key = /^hours:/i.test(row.source_occurrence_key) ? row.source_occurrence_key.slice(-24, -14) : row.source_occurrence_key.slice(-16, -6)
-    return key >= reachFrom && key <= reachTo
-  }) })
 }
 
 /** Read slot calendars in one batch. */

@@ -691,13 +691,13 @@ export async function updateLocation(
     return { status: 200, data: { success: true, location: existing } };
   }
 
-  // Loaded before the write so a failed load cannot replace the write's own error.
-  const billing = await loadBilling();
+  // Only an activation checks capacity. Billing loads before that write so a failed load cannot replace the write's own error.
+  const billing = plan.activation === undefined ? null : await loadBilling();
   let location: LocationRecord | null;
   try {
-    const results = await (plan.activation === undefined
-      ? executeBatch(db, [...preceding, ...plan.statements], { operation: 'Update location fields' })
-      : billing.executeWithinCapacity(env, db, organizationId, [...preceding, ...plan.statements], { action: 'make it active', allowHomeActivation: options.allowHomeActivation }))
+    const results = await (billing
+      ? billing.executeWithinCapacity(env, db, organizationId, [...preceding, ...plan.statements], { action: 'make it active', allowHomeActivation: options.allowHomeActivation })
+      : executeBatch(db, [...preceding, ...plan.statements], { operation: 'Update location fields' }))
       .catch((error: unknown) => {
         if (error instanceof Error && /LOCATION_VERSION_CONFLICT/.test(error.message)) return null;
         throw error;
@@ -709,7 +709,7 @@ export async function updateLocation(
     location = results![preceding.length + 2]!.results[0] as LocationRecord | undefined ?? null;
     if (!location) throw new Error('Updated location was not returned');
   } catch (error) {
-    const refusal = billing.capacityRefusalOf(error);
+    const refusal = billing?.capacityRefusalOf(error);
     if (refusal) return refusal;
     throw error;
   }

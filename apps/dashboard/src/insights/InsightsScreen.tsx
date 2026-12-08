@@ -58,7 +58,7 @@ export function InsightsScreen({ host, documentPath, colorScheme, route, initial
       .then(value => { if (!controller.signal.aborted) setNumbers({ path: values, page: insightsPageSchema.parse(value) }) })
       .catch(cause => { if (!controller.signal.aborted) setNumbers({ path: values, failure: cause instanceof Error ? cause.message : String(cause) }) })
     return () => controller.abort()
-  }, [host, values, numbersAttempt, attempt])
+  }, [host, values, numbersAttempt])
   const read = values && numbers?.path === values ? numbers : values ? { path: values } : undefined
   const error = failure?.path === path ? failure.message : undefined
   useEffect(() => {

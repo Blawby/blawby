@@ -1,6 +1,6 @@
 import type { H3Event } from 'nitro'
 import { listTeamMembers } from '~/server/domain/team-messages'
-import { getDashboardMemberContext } from '~/server/utils/dashboard-context'
+import { readDashboardMemberResources } from '~/server/utils/dashboard-context'
 import { applicationLocale } from '~/server/utils/localization'
 import { memberAccessPrincipal, roleAllows } from '~/server/utils/member-access'
 import { isOrganizationWideRole } from '~/utils/organization-access'
@@ -13,7 +13,7 @@ import type { CatalogScreenDocument } from '~/shared/catalog-screen'
  * A conversation about one stay or one location carries it, and starts with the people who run the workspace chosen.
  */
 export async function readTeamConversationScreen(event: H3Event, slug: string, about: { booking_id?: string; location_id?: string } = {}): Promise<CatalogScreenDocument> {
-  const { env, organization, session } = await getDashboardMemberContext(event, { organizationSlug: slug })
+  const { env, organization, session } = await readDashboardMemberResources(event, { slug })
   const access = memberAccessPrincipal(organization, { env, event })
   const [members, canInvite] = await Promise.all([listTeamMembers(env, access), roleAllows({ ...access, permissions: { members: ['invite'] } })])
   const t = (key: string) => platformText(applicationLocale(event), `cms.${key}`)

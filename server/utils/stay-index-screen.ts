@@ -30,7 +30,10 @@ export function stayIndexScreenPane(event: H3Event, slug: string, productId: str
   if (screen !== 'index' && screen !== 'arrival') return null
   const listing = prepareDashboardProductRead(productId, true, undefined, { collectionMembership: true })
   const plan = screen === 'arrival' ? prepareStayHomeDocument(productId) : null
-  return { slug, statements: [...listing.queries, ...plan?.queries ?? []], read: async resources => {
+  // On a wide screen the editor opens its first leaf beside it: arrival time on the guide, the photo on a listed home or an offering's index. Named
+  // here, that leaf is read in the page's batch; when the rows choose another (a draft home, a legal service), first paint reads that one.
+  const base = `/dashboard/${encodeURIComponent(slug)}/products/${encodeURIComponent(productId)}`
+  return { slug, statements: [...listing.queries, ...plan?.queries ?? []], opens: plan ? `${base}/arrival-time?guide=arrival` : `${base}/photo`, read: async resources => {
     const read = await listing.read(resources.rows.slice(0, listing.queries.length), { ...resources, locale: applicationLocale(event) }, locationId)
     if (read.product.kind !== 'stay') {
       if (screen !== 'index' || !read.offering) throw new HTTPError({ statusCode: 404, message: 'This Product editor document is unavailable' })

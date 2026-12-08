@@ -42,12 +42,15 @@ export function Popover({ anchor, open, close, width, ink, children }: {
   const panel = Math.min(width ?? at.width, screen.width - 16)
   const left = Math.max(8, Math.min(at.x, screen.width - panel - 8))
   const below = at.y + at.height + 8
-  const top = height && below + height > screen.height - 8 && at.y - 8 - height >= 8 ? at.y - 8 - height : below
+  // Below the field where it fits, else above it, else as low as the screen lets it sit, over the field.
+  const top = !height || below + height <= screen.height - 8 ? below : at.y - 8 - height >= 8 ? at.y - 8 - height : Math.max(8, screen.height - 8 - height)
   return <Modal transparent visible animationType="none" onRequestClose={close}>
     <Pressable accessible={false} onPress={close} style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 }} />
     <View onLayout={event => setHeight(event.nativeEvent.layout.height)} style={{ position: 'absolute', top, left, width: panel, maxHeight: screen.height - 16, opacity: height ? 1 : 0,
-      padding: 16, gap: 8, borderRadius: 16, borderWidth: 1, borderColor: ink.border, backgroundColor: ink.card,
-      shadowColor: '#000', shadowOpacity: 0.12, shadowRadius: 24, shadowOffset: { width: 0, height: 8 }, elevation: 8 }}>{children}</View>
+      padding: 16, borderRadius: 16, borderWidth: 1, borderColor: ink.border, backgroundColor: ink.card,
+      shadowColor: '#000', shadowOpacity: 0.12, shadowRadius: 24, shadowOffset: { width: 0, height: 8 }, elevation: 8 }}>
+      <ScrollView keyboardShouldPersistTaps="handled" style={{ flexGrow: 0, flexShrink: 1 }} contentContainerStyle={{ gap: 8 }}>{children}</ScrollView>
+    </View>
   </Modal>
 }
 
@@ -83,7 +86,7 @@ export function SelectField({ label, value, choices, setValue, placeholder, disa
 /** A field's label: a red mark when it must be filled, and its hint at the end of the line, wrapping below when long. */
 export function FieldLabel({ label, required, hint, ink }: { label: string; required: boolean; hint?: string; ink: Ink }) {
   return <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', justifyContent: 'space-between', columnGap: 12, rowGap: 2 }}>
-    <Text style={{ color: ink.text, fontSize: 16, lineHeight: 24, ...fontStyle('Poppins', 500) }}>{label}{required ? <Text style={{ color: ink.accent }}> *</Text> : null}</Text>
+    <Text style={{ color: ink.text, fontSize: 16, lineHeight: 24, ...fontStyle('Poppins', 500) }}>{label}{required ? <Text style={{ color: ink.accent }}>&#8201;*</Text> : null}</Text>
     {hint ? <Text style={{ color: ink.secondary, fontSize: 14 }}>{hint}</Text> : null}
   </View>
 }

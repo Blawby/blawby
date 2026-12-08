@@ -52,7 +52,8 @@ export function DateTimeField({ kind, label, value, setValue, placeholder, disab
   const shown = !valid ? '' : kind === 'date' ? format().date.format(utc(value)) : kind === 'time' ? clock(value) : `${format().date.format(utc(valueDay))}, ${clock(valueTime)}`
   const Icon = kind === 'time' ? Clock : CalendarDays
   const close = () => { setOpen(false); setDay('') }
-  const chosenDay = day || (isDate(valueDay) ? valueDay : '')
+  // A date-and-time with no day of its own yet shows the form's date as its day.
+  const chosenDay = day || (isDate(valueDay) ? valueDay : kind === 'datetime' && dateFrom && isDate(dateFrom) ? dateFrom : '')
   const pickDay = (next: string) => {
     if (kind === 'date') { setValue(next); close(); return }
     if (isTime(valueTime)) setValue(`${next}T${valueTime}`)
@@ -60,9 +61,8 @@ export function DateTimeField({ kind, label, value, setValue, placeholder, disab
   }
   const pickTime = (next: string) => {
     if (kind === 'time') { setValue(next); close(); return }
-    const at = chosenDay || (dateFrom && isDate(dateFrom) ? dateFrom : '')
-    if (!at) return
-    setValue(`${at}T${next}`); close()
+    if (!chosenDay) return
+    setValue(`${chosenDay}T${next}`); close()
   }
   const both = kind === 'datetime'
   const side = both && screen.width >= MONTH_WIDTH + TIMES_WIDTH + 64

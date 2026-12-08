@@ -377,7 +377,7 @@ function prepareDashboardProductMetadata(organizationId: { sql: string }, produc
         public_url: publicUrl, public_urls: publicUrls, preview_url: previewUrl, host_profile_published: hostProfilePublished,
         offering: details?.offering ? { ...details.offering,
           preview: catalogPreview(context.locale ?? 'en', product.kind === 'service' ? platformText(context.locale ?? 'en', 'cms.legal_services_preview') : platformText(context.locale ?? 'en', 'cms.value_1_preview', { value_1: presentationForProduct(product, organization.theme_id).itemLabel }), previewUrl ?? null, canPreview),
-          ...(previewUrl ? { primary_action: { id: 'view', label: platformText(context.locale ?? 'en', 'cms.view'), icon: 'i-lucide-eye', to: `/dashboard/${encodeURIComponent(organization.slug)}/products/${encodeURIComponent(productId)}?editMode=preview&previewViewport=desktop` } } : {}) } : null }
+          ...(previewUrl ? { floating_action: { id: 'view', label: platformText(context.locale ?? 'en', 'cms.view'), icon: 'i-lucide-eye', to: `/dashboard/${encodeURIComponent(organization.slug)}/products/${encodeURIComponent(productId)}?editMode=preview&previewViewport=desktop` } } : {}) } : null }
     },
   }
 }

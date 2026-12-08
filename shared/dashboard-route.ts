@@ -1,5 +1,6 @@
 import { accountActivityPath } from './account-activity'
 import { DASHBOARD_SCREENS, PRODUCT_SCREENS, type DashboardScreen } from './dashboard-screens'
+import type { DashboardPaneKind } from './dashboard-presentation'
 import { agreementScreenEndpoint } from './booking-agreement-screen'
 import { businessCalendarLink } from './business-calendar'
 import { calendarSettingsLink } from './calendar-settings'
@@ -89,11 +90,14 @@ export interface LevelFlags {
   id: string
   /** An index lists what opens beside it; any other level is a leaf, a sheet below the pane width. `when-open` is an index only while a deeper level is open. */
   index: boolean | 'when-open'
-  column?: 'reading' | 'record' | 'leaf'
+  /** The width the level's content keeps on a wide screen; `frame` takes the whole frame and fills it, as a photo grid. */
+  column?: 'reading' | 'record' | 'leaf' | 'frame'
   /** The level takes the whole frame: the level above it steps aside. */
   frame?: true
   /** The level is the third pane beside its conversation and list, where the screen is wide enough for three. */
   thirdPane?: true
+  /** The kind of screen the level is, which sets its share of a pair (`dashboardPaneSplit`); a pair is halved otherwise. */
+  pane?: DashboardPaneKind
   /** A flow with no tabs: one that creates the organization the tabs would belong to. */
   tabs?: false
   /** The level opens its document's default child on arrival only, not again once the reader has been in one. */
@@ -134,7 +138,7 @@ const SPECIAL_FLAGS: Readonly<Record<string, LevelFlags | Omit<LevelFlags, 'id'>
   'calendar/:day': { id: 'calendar-day', index: true, column: 'leaf' },
   'calendar/nights': { id: 'stay-nights', index: false, frame: true },
   'calendar/dates': { id: 'place-dates', index: false, frame: true },
-  'calendar/sessions/:product_session_id': { id: 'calendar-session', index: false, frame: true },
+  'calendar/sessions/:product_session_id': { id: 'calendar-session', index: false },
   'calendar/settings': { id: 'calendar-settings', index: true, frame: true },
   'calendar/settings/availability': { id: 'calendar-availability', index: true },
   'calendar/settings/availability/google-calendar': { id: 'google-calendar', index: false },
@@ -216,7 +220,7 @@ function product(context: RouteContext, slug: string, productId: string, rest: s
   }
   // Before the business is read, the editor's documents, addressed by its id, are not known: the page's batch carries no pane for them.
   if (organizationId === null && (!rest || match(tables.products, rest)?.entry.field)) return undefined
-  if (!rest) return { route: catalog(catalogProductDocument(editorOrganization(organizationId), productId, locationScope(context)).endpoint + (context.query.guide === 'arrival' ? '&guide=arrival' : ''), slug), flags: { id, index: true, frame: true, preview: true } }
+  if (!rest) return { route: catalog(catalogProductDocument(editorOrganization(organizationId), productId, locationScope(context)).endpoint + (context.query.guide === 'arrival' ? '&guide=arrival' : ''), slug), flags: { id, index: true, frame: true, preview: true, pane: 'editor' } }
   // An offering's booking holds questions of the same shape as the website's inquiry form, edited by the same screens.
   const questions = /^\/questions(?:\/([^/]+))?$/.exec(rest)
   if (questions) {
@@ -231,7 +235,7 @@ function product(context: RouteContext, slug: string, productId: string, rest: s
   const screen = found.entry
   const params = { ...context.params, ...found.params }
   const document = named(screen.screen ?? screen.path, params).replace(/\/\?(\w+)/g, (_, name: string) => context.query[name] ? `/${context.query[name]}` : '')
-  const flags = { id: named(screen.id, params), index: screen.index ?? false, ...screen.column && { column: screen.column } }
+  const flags = { id: named(screen.id, params), index: screen.index ?? false, ...screen.column && { column: screen.column }, ...screen.column === 'frame' && { frame: true as const } }
   if (screen.field) return { route: catalog(catalogProductDocument(editorOrganization(organizationId), productId, locationScope(context), document).endpoint, slug), flags }
   return { route: catalog(listingScreenEndpoint(slug, productId, document), slug), flags }
 }

@@ -1,4 +1,5 @@
 import { HTTPError, type H3Event } from 'nitro'
+import { localDateAt } from '~/utils/timezone'
 import { conversationMemberSql, conversationProductSql } from '~/server/domain/conversations'
 import { messagePhotoRowsSql } from '~/server/domain/guest-threads/attachments'
 import { staffAccessWritesEnabled, staffListingsQuery } from '~/server/domain/listing-access'
@@ -71,7 +72,8 @@ export async function readTaskForm(event: H3Event, organizationId: string, range
       placeholder: text('choose_a_listing_or_location'),
       choices: availablePlaces.map(place => ({ value: placeKey(place), label: place.label, body: { product_id: place.product_id, location_id: place.location_id } })) },
     notes,
-    { key: 'due_at', kind: 'date', label: text('due'), value: '', optional: true, empty_as_null: true,
+    // The business's own day, as its calendar counts it.
+    { key: 'due_at', kind: 'date', label: text('due'), value: '', optional: true, empty_as_null: true, today: localDateAt(new Date(), organization.timezone),
       submit: { key: 'due_at', format: 'local_end_of_day' } },
     ...(!report ? [{
       key: 'assignment', kind: 'select' as const, label: text('assigned'), value: people.find(person => person.you) ? `member:${people.find(person => person.you)!.id}` : 'none', optional: true,

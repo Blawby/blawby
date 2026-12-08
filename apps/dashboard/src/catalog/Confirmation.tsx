@@ -3,6 +3,7 @@ import { ActivityIndicator, Pressable, Text, TextInput, View } from 'react-nativ
 import type { CatalogScreenAction } from '../../../../shared/catalog-screen'
 import type { DashboardHost } from '../host'
 import { message, type CatalogInk } from './ink'
+import { inputStyle } from '../FormControls'
 
 export type ConfirmationAction = Extract<CatalogScreenAction, { kind: 'sign_out' | 'delete_account' | 'delete_workspace' }>
 export const isConfirmation = (action: CatalogScreenAction): action is ConfirmationAction =>
@@ -32,7 +33,7 @@ export function Confirmation({ action, host, ink, cancel }: { action: Confirmati
     } catch (cause) { setFailure(message(cause)) }
     finally { setBusy(false) }
   }
-  const field = { color: ink.text, borderColor: ink.border, borderWidth: 1, borderRadius: 8, padding: 12 }
+  const field = inputStyle(ink)
   return <View accessibilityLabel={action.label} role="group" style={{ gap: 12, padding: 16, borderWidth: 1, borderColor: ink.border, borderRadius: 12 }}>
     <Text accessibilityRole="header" style={{ color: ink.text, fontWeight: '600' }}>{action.kind === 'sign_out' ? action.confirmation : action.label}</Text>
     {action.kind !== 'sign_out' && <>

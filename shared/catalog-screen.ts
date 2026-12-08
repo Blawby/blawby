@@ -44,6 +44,8 @@ const deleteCatalogSectionSchema = z.object({
 })
 export type DeleteCatalogSection = z.infer<typeof deleteCatalogSectionSchema>
 
+/** What is asked before a change that cannot be undone; `{value_1}` in its title or detail is the count a bulk action is about to change. */
+const confirmationSchema = z.object({ title: z.string(), detail: z.string(), confirm_label: z.string(), cancel_label: z.string() })
 const catalogScreenActionSchema = z.discriminatedUnion('kind', [
   catalogListEditSchema, deleteCatalogSectionSchema,
   z.object({ kind: z.literal('remove_product_location'), label: z.string(), title: z.string(), detail: z.string(), cancel_label: z.string(),
@@ -76,7 +78,7 @@ const catalogScreenActionSchema = z.discriminatedUnion('kind', [
   /** One request the business's own operation takes (publish a language, delete a redirect): confirmed if it names a confirmation, then the document is read again. */
   z.object({ kind: z.literal('request'), label: z.string(),
     requests: z.array(z.object({ path: z.string().startsWith('/api/'), method: z.enum(['POST', 'PUT', 'PATCH', 'DELETE']), body: z.record(z.string(), z.unknown()).optional() })).min(1),
-    confirm: z.object({ title: z.string(), detail: z.string(), confirm_label: z.string(), cancel_label: z.string() }).optional(),
+    confirm: confirmationSchema.optional(),
     /** Where to go once they succeed, for a request that removes the screen it was made from. */
     return_to: z.string().startsWith('/dashboard/').optional(),
     /** The key of a URL in the last response to open once they succeed: a payment page the server just created. */
@@ -137,6 +139,17 @@ const catalogRowSchema = z.object({
   kind_options: z.array(z.object({ value: z.enum(PRODUCT_KINDS), label: z.string() })).optional(),
   replace: z.boolean().optional(), append: z.literal(true).optional(), append_group: z.string().optional(), query: z.record(z.string(), z.string()).optional(),
   status: z.enum(['success', 'neutral', 'error']).optional(), placeholder: z.boolean().optional(),
+  /** The summary is the record's own title, shown at title size. */
+  summary_style: z.literal('title').optional(),
+  /** The summary as labelled values side by side, such as check-in beside checkout. */
+  columns: z.array(z.object({ label: z.string(), value: z.string() })).optional(),
+  /** The first few of a record's chosen features, each with its picture, then a line naming how many more there are. */
+  features: z.array(z.object({ label: z.string(), icon: z.string().optional() })).optional(), more_label: z.string().optional(),
+  /** Choices the action opens in place of going anywhere itself, such as adding photos or a room, or a photo's moves in its grid. Each goes somewhere or makes its request; one that cannot apply is drawn off. */
+  menu: z.array(z.object({ id: z.string(), label: z.string(), icon: z.string().optional(), to: z.string().optional(), document: dashboardDocumentReferenceSchema.optional(),
+    action: catalogScreenActionSchema.optional(), disabled: z.literal(true).optional() })).optional(),
+  /** What the row's own ••• menu is called, for a tile whose menu floats over its picture. */
+  menu_label: z.string().optional(),
   screen: z.literal(true).optional(), document: dashboardDocumentReferenceSchema.optional(), action: catalogScreenActionSchema.optional(),
   remove_action: deleteCatalogSectionSchema.optional(),
   device_value: z.literal('appearance').optional(),
@@ -168,6 +181,14 @@ const catalogFieldSchema = z.object({
   optional: z.boolean().optional(), disabled: z.boolean().optional(), min: z.number().optional(), max: z.number().optional(), minor_digits: z.number().int().min(0).max(4).optional(), max_length: z.number().int().positive().optional(), trim: z.literal(true).optional(),
   empty_as_null: z.literal(true).optional(), section: z.literal('details').optional(), placeholder: z.string().optional(), remaining_label: z.string().optional(), display_url: z.string().nullable().optional(),
   playback_url: z.string().nullable().optional(), hint: z.string().optional(), timezone: z.string().optional(),
+  /** A line under the control: the zone its times are in. */
+  note: z.string().optional(),
+  /** A date-and-time field's day when only its time is picked: the key of the form's date field. */
+  date_from: z.string().optional(),
+  /** A date field's today: the day it is where its dates are, by the server's clock. Its calendar opens on that month and rings that day. */
+  today: z.string().optional(),
+  /** What follows another field's choice, by the value chosen there: the note under this control and its today, for a place that has its own zone. */
+  per_choice: z.object({ field: z.string(), values: z.record(z.string(), z.object({ note: z.string().optional(), today: z.string().optional() })) }).optional(),
   display_value: z.string().optional(), empty_label: z.string().optional(), badge: catalogBadgeSchema.optional(),
   /** A choice field's map: what each choice would show guests, so the owner sees the pin or area before saving. */
   map_preview: z.object({ previews: z.record(z.string(), z.object({ embed_url: z.string().url().nullable(), title: z.string(), caption: z.string() })), empty: z.string() }).optional(),
@@ -237,6 +258,7 @@ const catalogFieldSchema = z.object({
     attribution: z.string(), no_address_label: z.string(), search_failed_label: z.string(), details_failed_label: z.string(), empty_label: z.string(), min_length: z.number().int().positive() }).optional(),
   edit: catalogFieldEditSchema.optional(), media_kind: z.enum(['image', 'video', 'any', 'document']).optional(),
 }).refine(field => field.kind !== 'tags' || field.values !== undefined, { path: ['values'], message: 'Tag controls require saved values' })
+  .refine(field => (field.kind !== 'date' && field.kind !== 'datetime') || field.today !== undefined, { path: ['today'], message: 'A date field names its today' })
 export type CatalogField = z.infer<typeof catalogFieldSchema>
 
 const calendarLink = { to: z.string(), document: dashboardDocumentReferenceSchema }
@@ -328,13 +350,25 @@ const catalogScreenSchema = z.object({
   /** The search palette opened over the dashboard: the business's records read from `results_path`, then this document's rows, filtered by what is typed. */
   palette: z.object({ title: z.string(), placeholder: z.string(), results_path: z.string().optional(), /** Other documents whose rows the palette also searches: the screens this Menu opens. */ documents: z.array(z.string().startsWith('/api/')).optional(), empty_label: z.string(), failure_label: z.string(), close_label: z.string(), groups: z.record(z.string(), z.string()), fallback_group: z.string() }).optional(),
   rows: z.array(catalogRowSchema), cards: z.array(catalogRowSchema).optional(), fields: z.array(catalogFieldSchema),
-  header_action: catalogRowSchema.optional(), insights: insightsIndexSchema.nullable().optional(),
+  /** The pane header's actions, last the primary: a picture alone is a round button (its `menu` opens choices), a label alone a text button. */
+  header_actions: z.array(catalogRowSchema).optional(), insights: insightsIndexSchema.nullable().optional(),
   permissions: z.object({ payments: z.boolean(), billing: z.boolean(), team: z.boolean(), invite: z.boolean() }).optional(),
   footer_links: z.array(z.object({ label: z.string(), to: z.string() })).optional(),
   link_cards: z.array(z.object({ id: z.string(), title: z.string(), url: z.string(), open_label: z.string(),
     copy_label: z.string(), copied_label: z.string(), copy_error: z.string() })).optional(),
   install_prompt: z.object({ label: z.string(), detail: z.string(), button_label: z.string(), image: z.string(), image_size: z.number().positive() }).optional(),
   edit_label: z.string().optional(), done_label: z.string().optional(), primary_action: catalogRowSchema.optional(),
+  /** The one action floating over the bottom of the pane, as an editor's View. */
+  floating_action: catalogRowSchema.optional(),
+  /**
+   * Picking several rows at once while the URL carries `select=1`, as Vue's Manage photos: the words of the screen that takes over, and what each action does
+   * to the picked rows. An action sends them in one request under `key`, each as its entry in `items` or as its id; one with `choices` first asks which.
+   */
+  bulk_edit: z.object({ title: z.string(), close_label: z.string(), deselect_label: z.string(), count_label: z.string(), select_label: z.string(),
+    actions: z.array(z.object({ id: z.string(), label: z.string(), icon: z.string(), tone: z.literal('error').optional(),
+      path: z.string().startsWith('/api/'), method: z.enum(['POST', 'PUT', 'DELETE']), key: z.string(), items: z.record(z.string(), z.unknown()).optional(),
+      choices: z.array(z.object({ value: z.string(), label: z.string(), image: z.string().nullable().optional(), body: z.record(z.string(), z.unknown()) })).optional(),
+      save_label: z.string().optional(), cancel_label: z.string().optional(), confirm: confirmationSchema.optional() })) }).optional(),
   groups: z.array(z.object({
     id: z.string(), label: z.string(), pinned: z.boolean().optional(),
     /** Said under the heading while the group has no rows; a group without it is left out. */
@@ -346,7 +380,8 @@ const catalogScreenSchema = z.object({
   filters: z.array(z.object({ value: z.string(), label: z.string(), to: z.string().optional(), document: dashboardDocumentReferenceSchema.optional() })).optional(),
   /** Heading over the rows flagged `optional_detail`, the details not added yet. */
   add_detail_label: z.string().optional(),
-  filter_label: z.string().optional(), active_filter: z.string().optional(), row_style: z.literal('cards').optional(),
+  filter_label: z.string().optional(), active_filter: z.string().optional(), /** Cards: raised editor cards. Grid: the rows with a picture as square tiles, the rest as rows below them. */
+  row_style: z.enum(['cards', 'grid']).optional(), filter_style: z.literal('segmented').optional(),
   revision: z.string().optional(), save_label: z.string().optional(), cancel_label: z.string().optional(), close_on_save: z.boolean().optional(),
   /** Shown after a save the connected Airbnb listing does not receive: the owner makes the same change there. */
   airbnb_notice: z.object({ title: z.string(), locked: z.string(), unlocked: z.string(), open_label: z.string(), done_label: z.string() }).optional(),
@@ -359,7 +394,9 @@ const catalogScreenSchema = z.object({
   back_step_label: z.string().optional(),
   /** A screen with nothing to show opens this dashboard path in its place. */
   redirect_to: z.string().startsWith('/dashboard/').optional(),
-  lead: z.string().optional(), back_to: z.string().optional(), back_label: z.string().optional(), desktop_cancel: z.literal(true).optional(),
+  lead: z.string().optional(), back_to: z.string().optional(), back_label: z.string().optional(),
+  /** Back is drawn as a labelled button among the screen's controls, and the header keeps the large title. */
+  back_style: z.literal('button').optional(), desktop_cancel: z.literal(true).optional(),
   selection: z.literal('single').optional(), selection_label: z.string().optional(), device_control: z.enum(['notifications', 'member_schedule']).optional(),
   location_hours: z.object({
     kind: z.enum(['timezone', 'weekly']), location_id: z.string(), updated_at: z.string(), path: z.string().startsWith('/api/dashboard/locations/'),

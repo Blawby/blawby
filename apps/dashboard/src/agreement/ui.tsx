@@ -1,15 +1,16 @@
 import React from 'react'
 import { ActivityIndicator, Pressable, Text, View } from 'react-native'
 import { dashboardButton, dashboardPresentation } from '../../../../shared/dashboard-presentation'
+import { fontStyle } from '../fonts'
 
 export type Ink = (typeof dashboardPresentation)['light']
 
-/** A button: filled for the step that moves forward, outlined for the rest. */
-export function Button({ ink, label, onPress, disabled, busy, primary, testID }: { ink: Ink; label: string; onPress(): void; disabled?: boolean; busy?: boolean; primary?: boolean; testID?: string }) {
+/** A button: filled for the step that moves forward, outlined for the rest. A form's commit bar Save is Vue's xl button: 24 px either side of a 16/24 label, no border. A disabled button is drawn at Vue's 50%. */
+export function Button({ ink, label, onPress, disabled, busy, primary, commit, testID }: { ink: Ink; label: string; onPress(): void; disabled?: boolean; busy?: boolean; primary?: boolean; commit?: boolean; testID?: string }) {
   return <Pressable testID={testID} accessibilityRole="button" accessibilityState={{ disabled: Boolean(disabled) || Boolean(busy) }} disabled={disabled || busy} onPress={onPress}
-    style={{ minHeight: dashboardButton.min_height, borderRadius: dashboardButton.corner_radius, paddingHorizontal: dashboardButton.horizontal_padding, alignItems: 'center', justifyContent: 'center', opacity: disabled ? 0.4 : 1,
-      backgroundColor: primary ? ink.text : 'transparent', borderWidth: 1, borderColor: primary ? ink.text : ink.border }}>
-    {busy ? <ActivityIndicator color={primary ? ink.background : ink.text} /> : <Text style={{ color: primary ? ink.background : ink.text, fontSize: dashboardButton.label_size, fontWeight: '600' }}>{label}</Text>}
+    style={{ minHeight: dashboardButton.min_height, borderRadius: dashboardButton.corner_radius, paddingHorizontal: commit ? 24 : dashboardButton.horizontal_padding, alignItems: 'center', justifyContent: 'center', opacity: disabled ? 0.5 : 1,
+      backgroundColor: primary ? ink.text : 'transparent', borderWidth: commit ? 0 : 1, borderColor: primary ? ink.text : ink.border }}>
+    {busy ? <ActivityIndicator color={primary ? ink.background : ink.text} /> : <Text style={{ color: primary ? ink.background : ink.text, fontSize: commit ? 16 : dashboardButton.label_size, ...commit && { lineHeight: 24 }, ...fontStyle('Poppins', 500) }}>{label}</Text>}
   </Pressable>
 }
 

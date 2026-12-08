@@ -5,7 +5,7 @@ import { BATCH_VIEWER } from '~/server/utils/member-access'
 import { prepareOrganizationLocations, readDashboardMemberResources, readOrganizationLocationIndex } from '~/server/utils/dashboard-context'
 import { prepareDashboardLocationOverview } from '~/server/utils/dashboard-editor-resources'
 import { locationHoursScreens } from '~/server/utils/location-hours-screen'
-import { applicationLocale } from '~/server/utils/localization'
+import { applicationLocale, translationControl } from '~/server/utils/localization'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { locationsScreenEndpoint, type CatalogField, type CatalogRow, type CatalogScreenDocument, type LocationLeaf } from '~/shared/catalog-screen'
 import { platformText } from '~/shared/platform-locales'
@@ -14,7 +14,7 @@ import { parseSpecialHours } from '~/shared/reservation-hours'
 import { exceptionLabel, exceptionSummary, type SpecialHoursEntry } from '~/lib/components/workspace/location/hours'
 import { listPhoneCountries } from '~/utils/phone'
 import { isLegalPractice } from '~/utils/site-routing'
-import { TIMEZONE_OPTIONS, timezoneLabel } from '~/utils/timezone'
+import { TIMEZONE_OPTIONS, localDateAt, timezoneLabel } from '~/utils/timezone'
 
 /** The locations a business has and the one-record screens of each, read in one batch per screen. */
 export async function readLocationsScreen(event: H3Event, slug: string, leaf: string): Promise<CatalogScreenDocument> {
@@ -43,7 +43,7 @@ export async function readLocationsScreen(event: H3Event, slug: string, leaf: st
     const lowered = index.title.toLowerCase()
     return { title: index.title, presentation: dashboardPresentation, fields: [], groups: [{ id: 'main', label: '' }],
       empty_title: t('no_value_1_yet', { value_1: lowered }), empty_illustration: '/images/empty-states/locations.webp',
-      ...(index.can_create ? { header_action: { id: 'add', label: t('add_value_1', { value_1: noun }), icon: 'i-lucide-plus', to: `${root}/new` } } : {}),
+      ...(index.can_create ? { header_actions: [{ id: 'add', label: t('add_value_1', { value_1: noun }), icon: 'i-lucide-plus', to: `${root}/new` }] } : {}),
       rows: index.locations.map((location): CatalogRow => {
         const lines = location.address?.addressLines?.filter(line => line.trim()) ?? []
         const place = `${root}/${encodeURIComponent(location.slug)}`
@@ -78,12 +78,12 @@ export async function readLocationsScreen(event: H3Event, slug: string, leaf: st
         const owned = row.to === `${place}/${row.id}` && (['photos', 'name', 'description', 'hours', 'address', 'contact'] as string[]).includes(row.id)
         return [{ ...row, group: 'main', ...(owned ? to(`/${row.id}`, leafId) : {}) }]
       })
-      return screen(loc.title, { rows: items, groups: [{ id: 'main', label: '' }], auto_open: items[0]?.to, back_to: root, header_action: gear })
+      return screen(loc.title, { rows: items, groups: [{ id: 'main', label: '' }], auto_open: items[0]?.to, back_to: root, header_actions: [gear] })
     }
     case 'settings': {
       return screen(t('settings'), { groups: [{ id: 'main', label: '' }],
         rows: [{ id: 'status', group: 'main', label: t('status'), summary: loc.status === 'active' ? t('published') : t('draft'), ...to('/settings/status', 'status') }],
-        localization: { organization_id: organization.id, resource_type: 'business_location', resource_id: loc.id, resource_label: 'location', row_trigger: true,
+        localization: { ...translationControl(locale, slug), organization_id: organization.id, resource_type: 'business_location', resource_id: loc.id, resource_label: 'location', row_trigger: true,
           settings_path: `/dashboard/${encodeURIComponent(slug)}/website/preferences/localization`,
           fields: [
             { key: 'title', label: t('name'), source: loc.title },
@@ -158,9 +158,9 @@ export async function readLocationsScreen(event: H3Event, slug: string, leaf: st
       const exceptionsBase = `${place}/hours/exceptions`
       const note = text('note', t('guest_message'), entry?.note ?? '', { kind: 'textarea', ...optional })
       const fields: CatalogField[] = kind === 'closure'
-        ? [{ key: 'starts_on', label: t('closed_from'), kind: 'date', placeholder: 'YYYY-MM-DD', value: entry?.kind === 'closure' ? entry.starts_on : '' },
-          { key: 'ends_on', label: t('last_closed_date'), hint: t('leave_empty_for_an_indefinite_closure'), kind: 'date', placeholder: 'YYYY-MM-DD', value: entry?.kind === 'closure' ? entry.ends_on ?? '' : '', ...optional }, note]
-        : [{ key: 'date', label: t('date'), kind: 'date', placeholder: 'YYYY-MM-DD', value: entry?.kind === 'hours' ? entry.date : '', hint: t('these_hours_replace_regular_hours_for_this_date_no_periods_means_closed') },
+        ? [{ key: 'starts_on', label: t('closed_from'), kind: 'date', value: entry?.kind === 'closure' ? entry.starts_on : '', today: localDateAt(new Date(), loc.timezone) },
+          { key: 'ends_on', label: t('last_closed_date'), hint: t('leave_empty_for_an_indefinite_closure'), kind: 'date', value: entry?.kind === 'closure' ? entry.ends_on ?? '' : '', today: localDateAt(new Date(), loc.timezone), ...optional }, note]
+        : [{ key: 'date', label: t('date'), kind: 'date', value: entry?.kind === 'hours' ? entry.date : '', today: localDateAt(new Date(), loc.timezone), hint: t('these_hours_replace_regular_hours_for_this_date_no_periods_means_closed') },
           { key: 'periods', label: t('add_period'), kind: 'records', value: JSON.stringify(entry?.kind === 'hours' ? entry.periods.map(period => ({ open_time: period.open_time, close_time: period.close_time, close_day_offset: period.close_day_offset ? '1' : '' })) : []), optional: true,
             records: { item_label: t('add_period'), remove_label: t('remove_period'), add_label: t('add_period'), columns: [
               { key: 'open_time', label: t('opens_at'), kind: 'time' }, { key: 'close_time', label: t('closes_at'), kind: 'time' }, { key: 'close_day_offset', label: t('closes_next_day'), kind: 'flag', optional: true }] } }, note]

@@ -7,6 +7,7 @@ import { localDateTimeToInstant, localPartsAt } from '../../../../utils/timezone
 import type { DashboardHost } from '../host'
 import { message, type CatalogInk } from './ink'
 import { LibraryButton } from './MediaLibrary'
+import { inputStyle } from '../FormControls'
 
 type Control = NonNullable<CatalogScreenDocument['schedule_control']>
 type Context = NonNullable<CatalogScreenDocument['availability_context']>
@@ -29,7 +30,7 @@ export function Schedule(props: Props) {
     } catch (cause) { setFailure(message(cause)); throw cause } finally { setBusy(false) }
   }
   const put = (body: Record<string, unknown>) => write(control.scheduling_path, 'PUT', { updated_at: record?.updated_at ?? null, ...body })
-  const field = { color: ink.text, borderColor: ink.border, borderWidth: 1, borderRadius: 8, padding: 12 }
+  const field = inputStyle(ink)
   const save = (text: string, onPress: () => void, enabled = true) => <Pressable testID="catalog-save" accessibilityRole="button" aria-disabled={!enabled || busy}
     disabled={!enabled || busy} onPress={onPress} style={{ padding: 12, borderRadius: 8, backgroundColor: ink.text, opacity: enabled ? 1 : 0.4, alignSelf: 'flex-start' }}>
     {busy ? <ActivityIndicator /> : <Text style={{ color: ink.background }}>{text}</Text>}</Pressable>

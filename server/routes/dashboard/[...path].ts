@@ -41,6 +41,8 @@ export default defineHandler(async (event) => {
     `<title>${escapeHtml(title)}</title>`,
     '<meta name="robots" content="noindex, nofollow">',
     '<meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="apple-mobile-web-app-title" content="Blawby">',
+    // Text is drawn with grayscale smoothing, as on every other Blawby page.
+    '<style>body{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale}</style>',
     '<link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/platform/blawby-180.png">',
     // The scripts of the screens the page opens on download beside the app's own (a screen with no code of its own draws as Today does).
     ...[...new Set([...expo.route, ...[...levels, ...opened].flatMap(each => expo.screens[each.screen] ?? expo.screens.today!)])].map(src => `<link rel="preload" as="script" href="${src}">`),

@@ -3,7 +3,7 @@ import { getQuery } from 'nitro/h3'
 import { readDashboardMemberResources, readMemberPane, prepareOrganizationLocations, type MemberPane } from '~/server/utils/dashboard-context'
 import { blockFields, blockMediaSlots, recordFields, requestBlock, type BlockReferences, type EditorBlock } from '~/server/utils/block-fields'
 import { prepareTenantPages } from '~/server/utils/content/pages'
-import { applicationLocale } from '~/server/utils/localization'
+import { applicationLocale, translationControl } from '~/server/utils/localization'
 import { BATCH_VIEWER, isOrganizationWideRole } from '~/server/utils/member-access'
 import { prepareEditorCatalog } from '~/server/utils/product-management'
 import { prepareTenantPageEditor } from '~/server/utils/tenant-pages-api'
@@ -45,7 +45,7 @@ export function pagesScreenPane(event: H3Event, slug: string): MemberPane<Catalo
     return { title: t('pages'), presentation: dashboardPresentation, fields: [], image_size: 56,
       groups: [...tasks.length ? [{ id: 'tasks', label: t('view_your_tasks_value_1', { value_1: tasks.length }) }] : [], { id: 'pages', label: '' }],
       empty_group: 'pages', empty_title: t('no_pages_yet'), empty_illustration: '/images/empty-states/pages.webp',
-      header_action: { id: 'add', label: t('add_a_page'), icon: 'i-lucide-plus', to: `${base}/new` },
+      header_actions: [{ id: 'add', label: t('add_a_page'), icon: 'i-lucide-plus', to: `${base}/new` }],
       rows: [...tasks, ...pages.map((page): CatalogRow => ({ id: page.id, group: 'pages', label: page.path === '/' ? t('home') : page.title, summary: sections(page.section_count),
         ...(page.image_url ? { image: page.image_url } : {}), to: `${base}/${encodeURIComponent(page.id)}` }))] }
   } }
@@ -156,7 +156,7 @@ const readPage: Reader = async (event, slug) => {
           confirm: { title: t('delete_page'), detail: page.title || t('page'), confirm_label: t('delete_page'), cancel_label: t('cancel') } } }],
     save_label: t('save'),
     commit: { kind: 'submit_request', path: `${api}/${encodeURIComponent(page.id)}`, method: 'PATCH', base: pageBody(page, blocks) },
-    localization: { organization_id: organization.id, resource_type: 'content_document', resource_id: page.page_id, resource_label: page.title || t('page'), page: true,
+    localization: { ...translationControl(locale, slug), organization_id: organization.id, resource_type: 'content_document', resource_id: page.page_id, resource_label: page.title || t('page'), page: true,
       settings_path: `/dashboard/${encodeURIComponent(slug)}/website/preferences/localization`,
       fields: [{ key: 'title', label: t('title'), source: page.title }, { key: 'summary', label: t('summary'), source: page.summary, multiline: true, rows: 3 }, ...localized] } }
 }

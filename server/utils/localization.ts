@@ -3,7 +3,7 @@ import { parseSiteNavigation, siteNavigationLabels } from '~/utils/site-navigati
 import { RESOURCE_LOCALIZATIONS_SQL } from '~/shared/content-registries'
 import { HTTPError, type H3Event } from 'nitro'
 import { oncePerRequest } from '~/server/utils/request-scope'
-import { negotiatePlatformLocale, platformLocale } from '~/shared/platform-locales'
+import { negotiatePlatformLocale, platformLocale, platformText } from '~/shared/platform-locales'
 import { parseSiteProductPath } from '~/utils/product-presentation'
 import { executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import type { CloudflareEnv } from '~/server/utils/auth'
@@ -926,4 +926,21 @@ export async function replaceResourceLocalizations(
     throw error
   }
   return { locale, resource_type: resourceType, updated_resource_ids: ids }
+}
+
+/** What the translation editor says, in the reader's language: it is the same for every record that can be translated. */
+function translationLabels(locale: string): Record<string, string> {
+  const text = (key: string, values?: Record<string, string>) => platformText(locale, `cms.${key}`, values)
+  return {
+    open: text('translations'), title: text('translate_value_1', { value_1: '{label}' }), source: text('value_1_is_the_source_language', { value_1: '{language}' }), language: text('language'),
+    choose: text('choose_a_language'), private: text('not_published_saving_this_translation_keeps_the_language_private'), unpublished: text('not_published_ec3772'),
+    loading_languages: text('loading_languages'), loading: text('loading_translation'), none: text('add_another_language_in_languages_before_translating_this_content'),
+    manage: text('manage_languages'), list_hint: text('one_item_per_line'), view_source: text('view_value_1_text', { value_1: '{language}' }), reload: text('use_saved_translation'),
+    cancel: text('cancel'), save: text('save'), failed_languages: text('failed_to_load_organization_languages'), failed_load: text('failed_to_load_translation'), failed_save: text('failed_to_save_translation'),
+  }
+}
+
+/** What a translatable document's translation editor says and where it saves, for the business `slug`: every document that can be translated carries it whole. */
+export function translationControl(locale: string, slug: string) {
+  return { labels: translationLabels(locale), endpoint: `/api/dashboard/localization?org=${encodeURIComponent(slug)}` }
 }

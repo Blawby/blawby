@@ -1,6 +1,9 @@
 import { apiPath } from '@blawby/dashboard/host'
 import { apiBaseUrl, requestInit } from './auth'
 
+/** The events this device's writes announced, until the platform takes them as read (`changed`). */
+export const announced: string[] = []
+
 /** A request to Blawby's API with this device's session (`requestInit`); a refusal throws with the server's message and status. */
 export async function send(path: string, method: string, body: BodyInit | undefined, json: boolean, signal?: AbortSignal): Promise<unknown> {
   const init = await requestInit()
@@ -18,6 +21,8 @@ export async function send(path: string, method: string, body: BodyInit | undefi
     }
     throw failure
   }
+  const events = response.headers.get('x-announced-events')
+  if (events) announced.push(...events.split(','))
   if (response.status === 204) return null
   return isJson ? await response.json() as unknown : await response.text()
 }

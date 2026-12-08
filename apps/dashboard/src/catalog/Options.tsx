@@ -3,6 +3,7 @@ import { Image, Pressable, Switch, Text, TextInput, View } from 'react-native'
 import type { CatalogField } from '../../../../shared/catalog-screen'
 import { optionCombinations, variantTitle, type ProductOption } from '../../../../shared/goods'
 import type { CatalogInk } from './ink'
+import { inputStyle } from '../FormControls'
 
 interface OptionDraft { name: string; values: string; swatches: Record<string, string[]> }
 interface Row { key: string; id: string | null; option_values: string[]; title: string; price: string; price_id: string | null; opened_price: string; sku: string; available: string; media_asset_id: string | null }
@@ -84,7 +85,7 @@ export function OptionsControl({ field, setValue, disabled, ink }: { field: Cata
     setOptions(next.options); setRows(next.rows); setTracked(next.tracked); setMadeToOrder(next.madeToOrder); setStockLocation(next.stockLocation)
     emit(next)
   }
-  const input = { color: ink.text, borderColor: ink.border, borderWidth: 1, borderRadius: 8, padding: 10 }
+  const input = inputStyle(ink)
   const setOption = (index: number, patch: Partial<OptionDraft>) => update({ options: options.map((option, at) => at === index ? { ...option, ...patch } : option) })
   const setRow = (key: string, patch: Partial<Row>) => update({ rows: rows.map(row => row.key === key ? { ...row, ...patch } : row) })
   const swatch = (option: OptionDraft, index: number, value: string, position: 0 | 1, color: string) => {

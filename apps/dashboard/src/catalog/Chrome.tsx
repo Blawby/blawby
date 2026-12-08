@@ -1,36 +1,90 @@
 import React from 'react'
 import { Image, Pressable, Text, View } from 'react-native'
-import type { CatalogScreenDocument } from '../../../../shared/catalog-screen'
+import type { CatalogRow, CatalogScreenDocument } from '../../../../shared/catalog-screen'
+import { fontStyle } from '../fonts'
 import { icons } from '../icons'
 import { useLink } from './link'
 import type { CatalogInk } from './ink'
 
 type Go = (to: string, replace?: boolean) => void
 
-/** The round previous, today and next steps above a calendar, and the linked tabs that choose its view. */
-export function Toolbar({ doc, ink, go }: { doc: CatalogScreenDocument; ink: CatalogInk; go: Go }) {
+/** A step that changes the period in place (previous, today, next); every other toolbar item is an action. */
+const isStep = (item: CatalogRow) => Boolean(item.replace)
+/** A document's toolbar actions, not its period steps nor a "more" that appends to a list; where the host draws no header, the header's actions join them, a menu as its choices, so they stay reachable. */
+export const toolbarActions = (doc: CatalogScreenDocument, headless = false): CatalogRow[] => [...doc.toolbar?.filter(item => !isStep(item) && !item.append) ?? [],
+  ...headless ? (doc.header_actions ?? []).flatMap(item => item.menu ? item.menu.map(choice => ({ ...choice, icon: item.icon })) : [item]) : []]
+
+/** A secondary action: an outlined button with its picture and label; compact, its picture alone, named for assistive technology. */
+export function ActionButton({ item, ink, go, compact = false }: { item: CatalogRow; ink: CatalogInk; go: Go; compact?: boolean }) {
   const link = useLink()
-  if (!doc.toolbar?.length) return null
-  return <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', gap: doc.presentation.gap }}>
-    {doc.toolbar.map(item => {
-      const Icon = item.replace && item.icon ? icons[item.icon as keyof typeof icons] : undefined
-      return <Pressable key={item.id} testID={`catalog-${item.id}`} accessibilityLabel={item.label} disabled={!item.to}
-        {...(item.to ? link(item.to, () => go(item.to!, item.replace)) : { role: 'button' as const })}
-        style={{ minHeight: 40, minWidth: 40, paddingHorizontal: Icon ? 0 : 16, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: ink.card }}>
-        {Icon ? <Icon size={20} color={ink.text} /> : <Text style={{ color: ink.text }}>{item.label}</Text>}</Pressable>
+  const Icon = item.icon ? icons[item.icon as keyof typeof icons] : undefined
+  const bare = compact && Icon
+  return <Pressable testID={`catalog-${item.id}`} accessibilityLabel={item.label} disabled={!item.to} {...(item.to ? link(item.to, () => go(item.to!, item.replace)) : { role: 'button' as const })}
+    style={({ hovered }: { hovered?: boolean }) => ({ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, minHeight: 40, ...bare ? { width: 40 } : { paddingHorizontal: 14 },
+      borderRadius: 8, borderWidth: 1, borderColor: ink.border, backgroundColor: hovered ? ink.muted : ink.background })}>
+    {Icon ? <Icon size={bare ? 20 : 18} color={ink.text} /> : null}
+    {bare ? null : <Text style={{ color: ink.text, fontSize: 16, lineHeight: 24, ...fontStyle('Poppins', 500) }}>{item.label}</Text>}</Pressable>
+}
+
+/** The document's floating action: a filled pill centred over the bottom of the pane, as the editor's View. */
+export function FloatingAction({ item, ink, go }: { item: CatalogRow; ink: CatalogInk; go: Go }) {
+  const link = useLink()
+  const Icon = item.icon ? icons[item.icon as keyof typeof icons] : undefined
+  return <View pointerEvents="box-none" style={{ position: 'absolute', left: 0, right: 0, bottom: FLOATING_INSET, alignItems: 'center' }}>
+    <Pressable testID={`catalog-${item.id}`} accessibilityLabel={item.label} disabled={!item.to} {...(item.to ? link(item.to, () => go(item.to!, item.replace)) : { role: 'button' as const })}
+      style={{ flexDirection: 'row', alignItems: 'center', gap: 8, height: FLOATING_HEIGHT, paddingHorizontal: 24, borderRadius: 999, backgroundColor: ink.text }}>
+      {Icon ? <Icon size={20} color={ink.background} /> : null}
+      <Text style={{ color: ink.background, fontSize: 16, lineHeight: 24, ...fontStyle('Poppins', 500) }}>{item.label}</Text></Pressable>
+  </View>
+}
+const FLOATING_HEIGHT = 48, FLOATING_INSET = 24
+/** The room a pane's content leaves below it for its floating action. */
+export const FLOATING_ROOM = FLOATING_HEIGHT + FLOATING_INSET * 2
+
+/** The period steps: chevrons either side of Today, drawn plainly as Vue drew them, each chevron Vue's 36 by 40 px. */
+function Steps({ items, ink, go }: { items: CatalogRow[]; ink: CatalogInk; go: Go }) {
+  const link = useLink()
+  return <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+    {items.map(item => {
+      const Icon = item.icon ? icons[item.icon as keyof typeof icons] : undefined
+      return <Pressable key={item.id} testID={`catalog-${item.id}`} accessibilityLabel={item.label} disabled={!item.to} {...(item.to ? link(item.to, () => go(item.to!, item.replace)) : { role: 'button' as const })}
+        style={({ hovered }: { hovered?: boolean }) => ({ minHeight: 40, ...Icon ? { width: 36 } : { minWidth: 40, paddingHorizontal: 12 }, borderRadius: 8, alignItems: 'center', justifyContent: 'center', backgroundColor: hovered ? ink.muted : undefined })}>
+        {Icon ? <Icon size={20} color={ink.text} /> : <Text style={{ color: ink.text, fontSize: 16, lineHeight: 24, ...fontStyle('Poppins', 500) }}>{item.label}</Text>}</Pressable>
     })}
+  </View>
+}
+
+/** The views (List, Month, Year) at the start of one row and the period steps at its end; a calendar's actions stand with its controls instead. */
+export function ViewBar({ doc, ink, go, headless }: { doc: CatalogScreenDocument; ink: CatalogInk; go: Go; headless: boolean }) {
+  const steps = doc.toolbar?.filter(isStep) ?? []
+  const actions = doc.business_calendar ? [] : toolbarActions(doc, headless)
+  const filters = <Filters doc={doc} ink={ink} go={go} />
+  if (!steps.length && !actions.length) return filters
+  // A month grid's view bar keeps Vue's 24 px from the toolbar above it and the month heading below it.
+  return <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: doc.presentation.gap, ...doc.date_grid && { marginVertical: 24 - doc.presentation.gap } }}>
+    {filters ?? <View />}
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+      {actions.map(item => <ActionButton key={item.id} item={item} ink={ink} go={go} />)}
+      {steps.length ? <Steps items={steps} ink={ink} go={go} /> : null}
+    </View>
   </View>
 }
 
 export function Filters({ doc, ink, go }: { doc: CatalogScreenDocument; ink: CatalogInk; go: Go }) {
   const linked = doc.filters?.filter(filter => filter.to) ?? []
   if (!doc.filter_label || !linked.length) return null
-  return <View accessibilityRole="tablist" accessibilityLabel={doc.filter_label} style={{ flexDirection: 'row', flexWrap: 'wrap', gap: doc.presentation.gap }}>
+  // Segmented: the choices share one muted track and the chosen one is raised in it. Otherwise each is a button and the chosen one is filled.
+  const segmented = doc.filter_style === 'segmented'
+  return <View accessibilityRole="tablist" accessibilityLabel={doc.filter_label} style={segmented
+    ? { flexDirection: 'row', gap: 8, padding: 4, borderRadius: 999, backgroundColor: ink.muted, marginBottom: 28 } : { flexDirection: 'row', flexWrap: 'wrap', gap: 4 }}>
     {linked.map(filter => {
       const active = doc.active_filter === filter.value
       return <Pressable key={filter.value} accessibilityRole="tab" aria-selected={active} onPress={() => go(filter.to!)}
-        style={{ paddingHorizontal: 16, paddingVertical: 8, borderRadius: 20, backgroundColor: active ? ink.text : ink.card }}>
-        <Text style={{ color: active ? ink.background : ink.text }}>{filter.label}</Text></Pressable>
+        style={({ hovered }: { hovered?: boolean }) => segmented ? { flex: 1, height: 40, borderRadius: 999, alignItems: 'center', justifyContent: 'center',
+          ...(active ? { backgroundColor: ink.card, shadowColor: '#000', shadowOpacity: 0.06, shadowRadius: 3, shadowOffset: { width: 0, height: 1 }, elevation: 1 } : {}) }
+          : { height: 40, paddingHorizontal: 12, borderRadius: 8, justifyContent: 'center', backgroundColor: active ? ink.text : hovered ? ink.muted : undefined }}>
+        <Text style={segmented ? { color: active ? ink.text : ink.secondary, fontSize: 14, lineHeight: 20, ...fontStyle('Poppins', 600) }
+          : { color: active ? ink.background : ink.text, fontSize: 16, lineHeight: 24, ...fontStyle('Poppins', 500) }}>{filter.label}</Text></Pressable>
     })}
   </View>
 }

@@ -8,7 +8,7 @@ import { redirectsQuery, type SiteRedirect } from '~/server/utils/content/redire
 import { prepareTenantPages } from '~/server/utils/content/pages'
 import { prepareSettingsPayload, prepareWebsiteSettings } from '~/server/utils/organization-settings'
 import { BATCH_VIEWER, assertOrganizationWideAccess, memberAccessPrincipal } from '~/server/utils/member-access'
-import { applicationLocale } from '~/server/utils/localization'
+import { applicationLocale, translationControl } from '~/server/utils/localization'
 import { siteNavigationLabelKey, siteNavigationLabels } from '~/utils/site-navigation'
 import { formQuestionsSummary } from '~/utils/form-question-editing'
 import { lodgingBookingChoices } from '~/shared/lodging-booking'
@@ -92,7 +92,7 @@ export function websiteScreenPane(event: H3Event, slug: string, screen: string):
       const card = (id: string, editor: { label: string; summary: string; to: string } | undefined, extra: Partial<NonNullable<CatalogScreenDocument['cards']>[number]> = {}) => editor ? [{ id, label: editor.label, summary: editor.summary, to: editor.to, ...extra }] : []
       const toggleTo = published ? 'inactive' : 'active'
       return { title: t('website'), presentation: dashboardPresentation, fields: [], card_image_size: 72, auto_open: opens,
-        header_action: { id: 'preferences', label: t('website_preferences'), icon: 'i-lucide-settings', to: preferences },
+        header_actions: [{ id: 'preferences', label: t('website_preferences'), icon: 'i-lucide-settings', to: preferences }],
         groups: [{ id: 'status', label: '' }, { id: 'content', label: '' }, { id: 'brand', label: t('about_the_business') }],
         cards: [
           ...card('website-pages-featured-card', content('pages'), { photos }),
@@ -136,7 +136,7 @@ export function websiteScreenPane(event: H3Event, slug: string, screen: string):
         navigation.footer_columns ? `${navigation.footer_columns.length} ${t('footer_columns').toLowerCase()}` : null, navigation.header_action ? t('header_button').toLowerCase() : null].filter(Boolean).join(' · ') || t('automatic') : t('automatic')
       return { title: t('brand'), presentation: dashboardPresentation, fields: [], back_to: website,
         // Translating the brand is a row of this list; the sheet it opens names the words that can be translated.
-        localization: { organization_id: settings.id, resource_type: 'organization', resource_id: settings.id, resource_label: settings.name ?? t('brand'), settings_path: `${preferences}/localization`, row_trigger: true,
+        localization: { ...translationControl(locale, slug), organization_id: settings.id, resource_type: 'organization', resource_id: settings.id, resource_label: settings.name ?? t('brand'), settings_path: `${preferences}/localization`, row_trigger: true,
           fields: [{ key: 'name', label: t('brand_name'), source: settings.name }, { key: 'brand_description', label: t('description'), source: settings.brand_description, multiline: true, rows: 6 },
             ...siteNavigationLabels(settings.navigation ?? null).map(label => ({ key: `navigation.${siteNavigationLabelKey(label)}`, label: platformText(locale, 'cms.navigation_value_1', { value_1: label }), source: label }))] },
         rows: [brandHeader(`${brand}/logo`),

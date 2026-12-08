@@ -1,0 +1,119 @@
+import React, { useLayoutEffect, useRef, useState } from 'react'
+import { Modal, Pressable, ScrollView, Text, TextInput, View, useWindowDimensions } from 'react-native'
+import type { DashboardPresentation } from '../../../shared/dashboard-presentation'
+import { fontStyle } from './fonts'
+import { Check, ChevronDown, Minus, Plus, Search, X } from './Glyphs'
+
+type Ink = DashboardPresentation['light']
+
+/** A field's frame: Vue's 1 px ring in the field colour, rounded 8, outlined in the text colour while its list is open. */
+export const fieldFrame = (ink: Ink, open = false) => ({ borderWidth: 1, borderRadius: 8, borderColor: open ? ink.text : ink.field_border })
+/** A text box in that frame: 44 high, the text at 16. */
+export const inputStyle = (ink: Ink) => ({ ...fieldFrame(ink), color: ink.text, fontSize: 16, minHeight: 44, paddingHorizontal: 12, paddingVertical: 10 })
+
+/** A number between its bounds: minus and plus either side of it, a step of one, and the number can also be typed. A blank number stays blank until a step is pressed. */
+export function NumberStepper({ label, value, setValue, min, max, placeholder, disabled, ink }: {
+  label: string; value: string; setValue(next: string): void; min?: number; max?: number; placeholder?: string; disabled?: boolean; ink: Ink
+}) {
+  const number = value.trim() === '' ? null : Number(value)
+  const known = number !== null && Number.isFinite(number)
+  const step = (by: number) => setValue(String(Math.min(max ?? Infinity, Math.max(min ?? -Infinity, (known ? number : 0) + by))))
+  const button = (by: number, off: boolean) => <Pressable accessibilityRole="button" accessibilityLabel={`${label} ${by > 0 ? '+' : '−'}`} disabled={disabled || off} onPress={() => step(by)}
+    style={{ width: 36, height: 34, alignItems: 'center', justifyContent: 'center', opacity: disabled || off ? 0.3 : 1 }}>
+    {by > 0 ? <Plus size={20} color={ink.text} /> : <Minus size={20} color={ink.text} />}</Pressable>
+  // Vue's stepper: 36 px high, its − and + 36 px squares 4 px in from either end.
+  return <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 3, ...fieldFrame(ink), opacity: disabled ? 0.5 : 1 }}>
+    {button(-1, known && min !== undefined && number <= min)}
+    <TextInput accessibilityLabel={label} role="spinbutton" inputMode="decimal" editable={!disabled} value={value} placeholder={placeholder} placeholderTextColor={ink.secondary} onChangeText={setValue}
+      style={{ flex: 1, minHeight: 34, textAlign: 'center', fontSize: 16, color: ink.text }} />
+    {button(1, known && max !== undefined && number >= max)}
+  </View>
+}
+
+/**
+ * A panel that floats over the form from the field it belongs to: below it, or above it where there is no room below, never moving the fields
+ * around it. A press outside it, Escape or the device's back closes it.
+ */
+export function Popover({ anchor, open, close, width, ink, children }: {
+  anchor: React.RefObject<React.ComponentRef<typeof View> | null>; open: boolean; close(): void; width?: number; ink: Ink; children: React.ReactNode
+}) {
+  const screen = useWindowDimensions()
+  const [at, setAt] = useState<{ x: number; y: number; width: number; height: number }>()
+  const [height, setHeight] = useState(0)
+  useLayoutEffect(() => {
+    if (!open) { setAt(undefined); setHeight(0); return }
+    anchor.current?.measureInWindow((x, y, w, h) => setAt({ x, y, width: w, height: h }))
+  }, [open, anchor, screen.width, screen.height])
+  if (!open || !at) return null
+  const panel = Math.min(width ?? at.width, screen.width - 16)
+  const left = Math.max(8, Math.min(at.x, screen.width - panel - 8))
+  const below = at.y + at.height + 8
+  // Below the field where it fits, else above it, else as low as the screen lets it sit, over the field.
+  const top = !height || below + height <= screen.height - 8 ? below : at.y - 8 - height >= 8 ? at.y - 8 - height : Math.max(8, screen.height - 8 - height)
+  return <Modal transparent visible animationType="none" onRequestClose={close}>
+    <Pressable accessible={false} onPress={close} style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 }} />
+    <View onLayout={event => setHeight(event.nativeEvent.layout.height)} style={{ position: 'absolute', top, left, width: panel, maxHeight: screen.height - 16, opacity: height ? 1 : 0,
+      padding: 16, borderRadius: 16, borderWidth: 1, borderColor: ink.border, backgroundColor: ink.card,
+      shadowColor: '#000', shadowOpacity: 0.12, shadowRadius: 24, shadowOffset: { width: 0, height: 8 }, elevation: 8 }}>
+      <ScrollView keyboardShouldPersistTaps="handled" style={{ flexGrow: 0, flexShrink: 1 }} contentContainerStyle={{ gap: 8 }}>{children}</ScrollView>
+    </View>
+  </Modal>
+}
+
+/** One choice from a list that opens below the field: the chosen one shown in the field, a check beside it in the list. */
+export function SelectField({ label, value, choices, setValue, placeholder, disabled, icon: Icon, pill, ink }: {
+  label: string; value: string; choices: Array<{ value: string; label: string; description?: string }>; setValue(next: string): void; placeholder?: string; disabled?: boolean
+  /** A picture before the value: a pin for a place. */
+  icon?: React.ComponentType<{ size?: number; color?: string }>
+  /** Rounded at its ends and 40 high, as a filter above a list is. */
+  pill?: boolean; ink: Ink
+}) {
+  const [open, setOpen] = useState(false)
+  const anchor = useRef<React.ComponentRef<typeof View>>(null)
+  const chosen = choices.find(choice => choice.value === value)
+  return <View ref={anchor}>
+    <Pressable accessibilityRole="combobox" accessibilityLabel={label} accessibilityValue={{ text: chosen?.label ?? '' }} accessibilityState={{ disabled: Boolean(disabled), expanded: open }}
+      disabled={disabled} onPress={() => setOpen(current => !current)}
+      style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: pill ? 40 : 44, paddingHorizontal: 12, ...fieldFrame(ink, open), ...pill && { borderRadius: 999, paddingHorizontal: 11, gap: 8 }, opacity: disabled ? 0.5 : 1 }}>
+      {Icon ? <Icon size={20} color={ink.text} /> : null}
+      {/* A pill is Vue's: its text 40 px in from the edge, the chevron at the far end. */}
+      <Text numberOfLines={1} style={{ flexShrink: 1, flexGrow: 1, fontSize: 16, ...pill && { lineHeight: 20 }, color: chosen ? ink.text : ink.secondary }}>{chosen?.label ?? placeholder ?? ''}</Text>
+      <ChevronDown size={20} color={ink.text} />
+    </Pressable>
+    <Popover anchor={anchor} open={open && !disabled} close={() => setOpen(false)} ink={ink}>
+      <ScrollView role={"listbox" as "list"} accessibilityLabel={label} style={{ maxHeight: 288 }}>
+        {choices.map(choice => <Pressable key={choice.value} role="option" accessibilityLabel={choice.label} aria-selected={choice.value === value}
+          onPress={() => { setValue(choice.value); setOpen(false) }} style={({ hovered }: { hovered?: boolean }) => ({ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 44, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 8, backgroundColor: hovered ? ink.muted : undefined })}>
+          <View style={{ flex: 1 }}>
+            <Text style={{ color: ink.text, fontSize: 16 }}>{choice.label}</Text>
+            {choice.description ? <Text style={{ color: ink.secondary, fontSize: 14 }}>{choice.description}</Text> : null}
+          </View>
+          {choice.value === value ? <Check size={18} color={ink.text} /> : null}
+        </Pressable>)}
+      </ScrollView>
+    </Popover>
+  </View>
+}
+
+/** A search box: the field's frame with a magnifier before the text, which starts 40 px in, as Vue's did. */
+export function SearchField({ label, value, setValue, ink, autoFocus, maxLength, close }: {
+  label: string; value: string; setValue(next: string): void; ink: Ink; autoFocus?: boolean; maxLength?: number; close?: { label: string; action(): void }
+}) {
+  return <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44, paddingLeft: 11, paddingRight: close ? 4 : 12, ...fieldFrame(ink) }}>
+    <Search size={20} color={ink.secondary} />
+    <TextInput accessibilityLabel={label} placeholder={label} placeholderTextColor={ink.secondary} inputMode="search" returnKeyType="search" autoCapitalize="none"
+      autoFocus={autoFocus} maxLength={maxLength} value={value} onChangeText={setValue}
+      style={{ flex: 1, minWidth: 0, color: ink.text, fontSize: 16, paddingVertical: 10 }} />
+    {close ? <Pressable accessibilityRole="button" accessibilityLabel={close.label} onPress={close.action}
+      style={({ hovered }: { hovered?: boolean }) => ({ width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: hovered ? ink.muted : undefined })}>
+      <X size={18} color={ink.text} /></Pressable> : null}
+  </View>
+}
+
+/** A field's label: a red mark when it must be filled, and its hint at the end of the line, wrapping below when long. */
+export function FieldLabel({ label, required, hint, ink }: { label: string; required: boolean; hint?: string; ink: Ink }) {
+  return <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', justifyContent: 'space-between', columnGap: 12, rowGap: 2 }}>
+    <Text style={{ color: ink.text, fontSize: 16, lineHeight: 24, ...fontStyle('Poppins', 500) }}>{label}{required ? <Text style={{ color: ink.accent }}>&#8201;*</Text> : null}</Text>
+    {hint ? <Text style={{ color: ink.secondary, fontSize: 14, lineHeight: 20 }}>{hint}</Text> : null}
+  </View>
+}

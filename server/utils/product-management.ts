@@ -2578,6 +2578,11 @@ export async function deleteProduct(db: DbClient, input: {
   if (await queryFirst(db, 'SELECT 1 FROM channel_threads WHERE organization_id = ? AND product_id = ? LIMIT 1', [input.organizationId, input.productId])) {
     conflict('This home has guest conversations from its channel. Turn it off instead of deleting it.')
   }
+  // A home imported from a channel is that channel's property; deleting the home would leave the property on the
+  // connected account with no home, which the connection refuses to read past.
+  if (await queryFirst(db, 'SELECT 1 FROM product_channel_mappings WHERE organization_id = ? AND product_id = ? AND property_id IS NOT NULL LIMIT 1', [input.organizationId, input.productId])) {
+    conflict('This home is connected to a channel. Turn it off instead of deleting it.')
+  }
   if (await queryFirst(db, "SELECT 1 FROM message_templates t, json_each(t.schedule_json, '$.productIds') home WHERE t.organization_id = ? AND t.schedule_json IS NOT NULL AND home.value = ? LIMIT 1", [input.organizationId, input.productId])) {
     conflict('An automatic message is sent for this home. Remove the home from that message before deleting it.')
   }
@@ -2587,8 +2592,9 @@ export async function deleteProduct(db: DbClient, input: {
   await executeProductWrites(db, input.env, input.organizationId, [
     { query: `UPDATE products SET updated_at=NULL WHERE organization_id=? AND id=? AND (EXISTS(SELECT 1 FROM bookings WHERE organization_id=? AND product_id=?)
       OR EXISTS(SELECT 1 FROM channel_threads WHERE organization_id=? AND product_id=?)
+      OR EXISTS(SELECT 1 FROM product_channel_mappings WHERE organization_id=? AND product_id=? AND property_id IS NOT NULL)
       OR EXISTS(SELECT 1 FROM message_templates t, json_each(t.schedule_json, '$.productIds') home WHERE t.organization_id=? AND t.schedule_json IS NOT NULL AND home.value=?)
-      OR EXISTS(SELECT 1 FROM payment_checkout_holds WHERE organization_id=? AND product_id=? AND status='active' AND expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now')))`, params: [input.organizationId, input.productId, input.organizationId, input.productId, input.organizationId, input.productId, input.organizationId, input.productId, input.organizationId, input.productId] },
+      OR EXISTS(SELECT 1 FROM payment_checkout_holds WHERE organization_id=? AND product_id=? AND status='active' AND expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now')))`, params: [input.organizationId, input.productId, input.organizationId, input.productId, input.organizationId, input.productId, input.organizationId, input.productId, input.organizationId, input.productId, input.organizationId, input.productId] },
     ...pages.flatMap(page => page.queries),
     ...resourceLocalizationDeletionQueries('product', { query: 'SELECT ?', params: [input.productId] }),
     publicResourceCacheInvalidationQuery(input.organizationId, 'product_deleted'),

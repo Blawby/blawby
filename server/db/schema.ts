@@ -1226,11 +1226,6 @@ export const bookings = sqliteTable("bookings", {
 	provider_updated_at: text(),
 	overbooked: integer({ mode: "boolean" }).default(false).notNull(),
 	booked_product_id: text(),
-	// The Airbnb listing a channel reservation was sold through (the listing
-	// whose rate plan its revision names); null for other channels and for
-	// reservations landed before it was recorded. A listing given its own home
-	// again takes its future reservations with it.
-	channel_listing_id: text(),
 	// How a guest who booked on the website arrived: the attribution channel
 	// (utils/analytics-attribution.ts ATTRIBUTION_CHANNELS) of the visit the
 	// booking was made from, or of the checkout it was paid through. NULL for a
@@ -1677,24 +1672,16 @@ export const product_airbnb_listings = sqliteTable("product_airbnb_listings", {
 	organization_id: text().notNull(),
 	product_id: text().notNull(),
 	channel_id: text().notNull(),
-	// NULL maps the listing to the home's standard rate. An independent rate is on the same room.
-	rate_plan_id: text(),
 	import_stage: text().$type<'property' | 'content' | 'draft' | 'mapping' | 'activate' | 'reservations' | 'messages' | 'complete'>().notNull(),
 	import_content: text(),
 	import_written: text(),
 	enabled: integer({ mode: "boolean" }).default(false).notNull(),
-	// A listing with its own rate plan sells at the home's price changed by this:
-	// 'percent' (whole percent) or 'amount' (minor units), signed; both null is
-	// the home's price. Sent as the rate plan's Channex derived option.
-	price_adjustment_type: text().$type<'percent' | 'amount'>(),
-	price_adjustment: integer(),
 	created_at: text().default(sql`(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`).notNull(),
 	updated_at: text().default(sql`(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`).notNull(),
 }, (table) => [
 	foreignKey({ columns: [table.organization_id, table.product_id], foreignColumns: [product_stay_configs.organization_id, product_stay_configs.product_id], name: "product_airbnb_listings_home_scope_fk" }).onDelete("cascade"),
 	index("product_airbnb_listings_home_idx").on(table.organization_id, table.product_id),
 	index("product_airbnb_listings_channel_idx").on(table.channel_id),
-	uniqueIndex("product_airbnb_listings_rate_plan_unique").on(table.rate_plan_id).where(sql`rate_plan_id IS NOT NULL`),
 	check("product_airbnb_listings_stage_check", sql`import_stage IN ('property', 'content', 'draft', 'mapping', 'activate', 'reservations', 'messages', 'complete')`),
 	check("product_airbnb_listings_enabled_check", sql`enabled IN (0, 1) AND (enabled = 0 OR import_stage IN ('mapping', 'activate', 'reservations', 'messages', 'complete'))`),
 	check("product_airbnb_listings_content_check", sql`import_content IS NULL OR (json_valid(import_content) AND json_type(import_content) = 'object')`),
@@ -1715,8 +1702,6 @@ export const airbnb_sync_jobs = sqliteTable("airbnb_sync_jobs", {
 	action: text({ enum: ["sync", "stop"] }).notNull(),
 	// The listing fields the host supplied for a sync, as JSON { field: value }: what Airbnb leaves out and the organization does not fill.
 	details: text(),
-	// A sync that gives a listing sharing a home its own home again.
-	own_home: integer({ mode: "boolean" }).default(false).notNull(),
 	state: text({ enum: ["pending", "done", "failed"] }).default("pending").notNull(),
 	requested_by: text().references(() => user.id, { onDelete: "set null" }),
 	last_error_code: text(),

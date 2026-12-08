@@ -544,7 +544,7 @@ async function deliver(db: DbClient, env: ChannexEnv, organizationId: string, ho
 }
 
 export async function activeAirbnbMappings(db: DbClient, organizationId: string, productId: string) {
-  return await queryAll<{ channel_id: string; listing_id: string; rate_plan_id: string; price_adjustment_type: 'percent' | 'amount' | null; price_adjustment: number | null }>(db, `SELECT m.channel_id, m.listing_id, m.rate_plan_id, m.price_adjustment_type, m.price_adjustment
+  return await queryAll<{ channel_id: string; listing_id: string; rate_plan_id: string }>(db, `SELECT m.channel_id, m.listing_id, m.rate_plan_id
     FROM ${AIRBNB_MAPPINGS} m JOIN channex_connections c ON c.organization_id = m.organization_id AND c.channel_id = m.channel_id
     WHERE m.organization_id = ? AND m.product_id = ? AND m.provider = 'channex' AND c.status = 'connected'
       AND m.enabled = 1 AND m.import_stage IN ('reservations', 'messages', 'complete')`, [organizationId, productId])
@@ -590,8 +590,7 @@ type ListingPrice = Pick<StayHome, 'base_price_minor' | 'currency'>
  * `availability_settings`): its price and weekend price, which Airbnb sells a night at when the calendar holds no price
  * for it, its discounts, fees, guests included and extra-guest price, and its advance notice, availability window,
  * preparation time, longest stay and request-to-book rule. Each is read first and only the fields the home holds are
- * replaced, so a setting the home leaves unset stays Airbnb's, as do Airbnb's taxes. A listing with a price of its own
- * against the home's takes that change here as it does on its nights.
+ * replaced, so a setting the home leaves unset stays Airbnb's, as do Airbnb's taxes.
  * `discountsRemoved` clears Airbnb's discounts for a home whose own were just removed. A save sends only what differs
  * from Channex's copy; `resend` sends the home's settings regardless, which is how a change made on Airbnb itself is undone.
  */
@@ -605,7 +604,7 @@ export async function pushAirbnbListingRules(env: ChannexEnv, row: Awaited<Retur
   const held = stayListingRules(rules)
   const sendDiscounts = held.pricing_rules !== undefined || discountsRemoved
   // Airbnb's listing price is a whole amount of its currency.
-  const listingPrice = (minor: number) => Math.round((row.price_adjustment_type === 'percent' ? minor * (100 + row.price_adjustment!) / 100 : row.price_adjustment_type === 'amount' ? minor + row.price_adjustment! : minor) / 10 ** currencyFractionDigits(price.currency))
+  const listingPrice = (minor: number) => Math.round(minor / 10 ** currencyFractionDigits(price.currency))
   if (price.base_price_minor !== null || sendDiscounts || held.standard_fees !== undefined || held.guests_included !== undefined || held.price_per_extra_person !== undefined) {
     const pricing = object(object((await channexRequest(env, `${mapping}/pricing_settings`)).data, 'pricing_settings').attributes, 'pricing_settings.attributes')
     const listed = pricing.standard_fees ?? []

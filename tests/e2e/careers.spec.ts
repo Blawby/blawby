@@ -38,6 +38,9 @@ test('the Careers editor preserves draft edits and publishes the saved listing',
       }
       await route.continue()
     })
+    const createResponsePromise = dashboard.waitForResponse(response =>
+      response.request().method() === 'POST'
+      && new URL(response.url()).pathname === '/api/dashboard/career-jobs')
     try {
       await dashboard.getByRole('button', { name: 'Save draft', exact: true }).click()
       await createRequestStarted
@@ -47,6 +50,8 @@ test('the Careers editor preserves draft edits and publishes the saved listing',
       releaseCreateRequest()
     }
     await dashboard.unroute('**/api/dashboard/career-jobs**', { behavior: 'wait' })
+    const createResponse = await createResponsePromise
+    expect(createResponse.status(), await createResponse.text()).toBe(201)
     const openJob = async () => {
       await dashboard.goto(`${baseURL}/dashboard/${encodeURIComponent(tenant.slug)}/website/careers`)
       await dashboard.getByRole('link', { name: new RegExp(title) }).click()

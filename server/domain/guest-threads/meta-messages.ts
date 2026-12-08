@@ -23,7 +23,10 @@ import type { GuestThreadDeliveryRow } from './types'
  * Platform webhooks), so they are recorded as sent. A conversation is a channel
  * inquiry, like an Airbnb one before a booking: kind `booking`, no booking, and
  * the person's handle as its participant. Its address is a `channel_threads`
- * row whose provider is the integration's (`instagram` or `facebook`).
+ * row whose provider is the integration's (`instagram` or `facebook`) and
+ * whose thread id is `<account>:<person>:<organization>`: an account that moves
+ * to another organization starts new conversations there and never reaches
+ * the ones it had before.
  */
 export type MetaProvider = 'instagram' | 'facebook'
 type MetaEnv = CloudflareEnv & GuestInboxPublicationEnv & UploadResolvedMediaInput['env']
@@ -37,17 +40,19 @@ function graphBase(provider: MetaProvider) {
   return provider === 'instagram' ? `https://graph.instagram.com/${INSTAGRAM_GRAPH_VERSION}` : `https://graph.facebook.com/${FACEBOOK_GRAPH_VERSION}`
 }
 
-export function metaThreadParts(address: Pick<MetaThreadAddress, 'external_thread_id'>) {
-  const at = address.external_thread_id.indexOf(':')
-  if (at < 1 || at === address.external_thread_id.length - 1) throw new Error(`Meta thread address ${address.external_thread_id} is not <account>:<person>`)
-  return { accountId: address.external_thread_id.slice(0, at), personId: address.external_thread_id.slice(at + 1) }
+export function metaThreadParts(address: Pick<MetaThreadAddress, 'external_thread_id' | 'organization_id'>) {
+  const [accountId, personId, organizationId, ...rest] = address.external_thread_id.split(':')
+  if (!accountId || !personId || organizationId !== address.organization_id || rest.length) throw new Error(`Meta thread address ${address.external_thread_id} is not <account>:<person>:${address.organization_id}`)
+  return { accountId, personId }
 }
+
+const metaThreadId = (connected: Pick<MetaConnection, 'target_id' | 'organization_id'>, personId: string) => `${connected.target_id}:${personId}:${connected.organization_id}`
 
 async function connection(db: DbClient, provider: MetaProvider, accountId: string): Promise<MetaConnection | null> {
   return queryFirst<MetaConnection>(db, 'SELECT organization_id, account_id, target_id, target_name FROM organization_integrations WHERE provider = ? AND target_id = ?', [provider, accountId])
 }
 
-async function accessToken(env: CloudflareEnv, provider: MetaProvider, connected: MetaConnection) {
+async function accessToken(env: CloudflareEnv, provider: MetaProvider, connected: Pick<MetaConnection, 'account_id' | 'target_id' | 'target_name'>) {
   return provider === 'instagram' ? instagramAccessToken(env, connected.account_id) : facebookPageToken(env, connected)
 }
 
@@ -66,7 +71,7 @@ const SUBSCRIBED_FIELDS: Record<MetaProvider, string> = { instagram: 'comments,m
  * events find no connection and are not recorded.
  */
 export async function subscribeMetaAccount(env: CloudflareEnv, provider: MetaProvider, connecting: Pick<MetaConnection, 'account_id' | 'target_id' | 'target_name'>) {
-  const token = await accessToken(env, provider, { organization_id: '', ...connecting })
+  const token = await accessToken(env, provider, connecting)
   const result = await graph<{ success?: boolean }>(provider, `${connecting.target_id}/subscribed_apps`, token, formBody({ subscribed_fields: SUBSCRIBED_FIELDS[provider] }))
   if (result.success !== true) throw new Error(`Meta did not subscribe ${connecting.target_name} to Blawby's webhook`)
 }
@@ -98,10 +103,18 @@ const required = (value: unknown, field: string): string => {
   if (!read) throw new HTTPError({ statusCode: 400, message: `The webhook needs ${field}`, data: { code: 'INVALID_WEBHOOK', field } })
   return read
 }
-const instant = (value: unknown, unit: 'ms' | 's'): string => {
-  if (typeof value === 'number') return new Date(unit === 'ms' ? value : value * 1000).toISOString()
+/**
+ * When Meta says the event happened. `unit` is the field's documented unit;
+ * `entry.time` is seconds on some objects and milliseconds on others, so
+ * `epoch` reads it by its magnitude (seconds stay below 10^11 until the year 5138).
+ */
+const instant = (value: unknown, unit: 'ms' | 's' | 'epoch', field: string): string => {
+  if (typeof value === 'number' && Number.isFinite(value) && value > 0) {
+    const ms = unit === 'ms' || (unit === 'epoch' && value >= 1e11) ? value : value * 1000
+    return new Date(ms).toISOString()
+  }
   if (typeof value === 'string' && !Number.isNaN(Date.parse(value))) return new Date(value).toISOString()
-  return new Date().toISOString()
+  throw new HTTPError({ statusCode: 400, message: `The webhook needs ${field} as a time`, data: { code: 'INVALID_WEBHOOK', field } })
 }
 
 /**
@@ -129,7 +142,7 @@ export function readMetaWebhook(body: unknown): MetaInboundItem[] {
       const attachments = (Array.isArray(message.attachments) ? message.attachments : [])
         .map(attachment => text(record(record(attachment)?.payload)?.url)).filter((url): url is string => url !== null)
       items.push({ provider, accountId, personId: fromBusiness ? recipient : sender, personName: null, kind: 'message',
-        id: required(message.mid, 'message.mid'), text: text(message.text), at: instant(messaging.timestamp, 'ms'), fromBusiness, attachments })
+        id: required(message.mid, 'message.mid'), text: text(message.text), at: instant(messaging.timestamp, 'ms', 'messaging.timestamp'), fromBusiness, attachments })
     }
     for (const change of Array.isArray(read.changes) ? read.changes : []) {
       const changed = record(change)
@@ -141,7 +154,7 @@ export function readMetaWebhook(body: unknown): MetaInboundItem[] {
         // The business's own comments are its replies; it answers in Blawby.
         if (personId === accountId) continue
         items.push({ provider, accountId, personId, personName: text(from?.username) ? `@${from!.username}` : null, kind: 'comment',
-          id: required(value.id, 'value.id'), text: text(value.text), at: new Date().toISOString(), fromBusiness: false, attachments: [],
+          id: required(value.id, 'value.id'), text: text(value.text), at: instant(read.time, 'epoch', 'entry.time'), fromBusiness: false, attachments: [],
           comment: { post_id: required(record(value.media)?.id, 'value.media.id') } })
       }
       if (provider === 'facebook' && changed.field === 'feed' && value.item === 'comment' && value.verb === 'add') {
@@ -149,7 +162,7 @@ export function readMetaWebhook(body: unknown): MetaInboundItem[] {
         const personId = required(from?.id, 'value.from.id')
         if (personId === accountId) continue
         items.push({ provider, accountId, personId, personName: text(from?.name), kind: 'comment',
-          id: required(value.comment_id, 'value.comment_id'), text: text(value.message), at: instant(value.created_time, 's'), fromBusiness: false, attachments: [],
+          id: required(value.comment_id, 'value.comment_id'), text: text(value.message), at: instant(value.created_time, 's', 'value.created_time'), fromBusiness: false, attachments: [],
           comment: { post_id: required(value.post_id, 'value.post_id') } })
       }
     }
@@ -172,13 +185,10 @@ async function postPermalink(provider: MetaProvider, token: string, postId: stri
 
 /** The person's conversation with the account, adopted the first time they write. */
 async function adoptMetaThread(db: DbClient, connected: MetaConnection, provider: MetaProvider, personId: string, title: () => Promise<string>): Promise<MetaThreadAddress> {
-  const externalThreadId = `${connected.target_id}:${personId}`
-  const read = () => queryFirst<MetaThreadAddress>(db, 'SELECT provider, external_thread_id, organization_id, conversation_id FROM channel_threads WHERE provider = ? AND external_thread_id = ?', [provider, externalThreadId])
+  const externalThreadId = metaThreadId(connected, personId)
+  const read = () => queryFirst<MetaThreadAddress>(db, 'SELECT provider, external_thread_id, organization_id, conversation_id FROM channel_threads WHERE provider = ? AND external_thread_id = ? AND organization_id = ?', [provider, externalThreadId, connected.organization_id])
   const mapped = await read()
-  if (mapped) {
-    if (mapped.organization_id !== connected.organization_id) throw new HTTPError({ statusCode: 409, message: 'The conversation belongs to another organization', data: { code: 'CHANNEL_THREAD_ASSOCIATION_CONFLICT', field: 'entry.id' } })
-    return mapped
-  }
+  if (mapped) return mapped
   const conversationId = crypto.randomUUID()
   const now = new Date().toISOString()
   await executeBatch(db, [{
@@ -198,49 +208,68 @@ async function adoptMetaThread(db: DbClient, connected: MetaConnection, provider
 
 /**
  * Record a webhook's comments and messages in Messages and tell the members.
- * A redelivered event finds the message it recorded; a message Blawby itself
- * sent comes back as an echo and is already the member's reply.
+ * Each item is recorded on its own, so one that fails leaves the others
+ * recorded; the delivery then answers that failure and Meta delivers it again.
  */
 export async function receiveMetaWebhook(env: MetaEnv, body: unknown): Promise<{ recorded: number }> {
-  const db = env.DB
   let recorded = 0
+  const failures: unknown[] = []
   for (const item of readMetaWebhook(body)) {
-    const connected = await connection(db, item.provider, item.accountId)
-    // An account no organization has connected (or one since disconnected) has nowhere to record to.
-    if (!connected) continue
-    const dedupeKey = `meta-${item.kind}:${item.id}`
-    if (await getDeliveryByProviderMessageId(db, 'meta', item.id) || await findMessageByDedupeKey(db, dedupeKey)) continue
-    const token = await accessToken(env, item.provider, connected)
-    const thread = await adoptMetaThread(db, connected, item.provider, item.personId, () => personTitle(item.provider, token, item))
-    const permalink = item.comment ? await postPermalink(item.provider, token, item.comment.post_id) : null
-    const name = item.fromBusiness ? connected.target_name : item.personName
-    const entry = await appendMessage(db, {
-      conversationId: thread.conversation_id, authorKind: item.fromBusiness ? 'member' : 'guest', authorUserId: null,
-      channel: item.provider, body: item.text, eventName: MIRRORED_EVENT, dedupeKey, occurredAt: item.at,
-      guard: { sql: "c.organization_id = ? AND NOT EXISTS (SELECT 1 FROM guest_thread_deliveries WHERE provider = 'meta' AND provider_message_id = ?)", params: [connected.organization_id, item.id] },
-      payload: { provider_message_id: item.id, attachments: item.attachments, ...(name ? { meta: { name } } : {}),
-        ...(item.comment ? { comment: { id: item.id, post_id: item.comment.post_id, permalink } } : {}) },
-    }).catch(async (error: unknown) => {
-      if (error instanceof MessageDedupeConflictError) return null
-      if (await getDeliveryByProviderMessageId(db, 'meta', item.id)) return null
-      throw error
-    })
-    if (!entry) continue
-    if (item.attachments.length) await mirrorMessagePhotos(db, env, connected.organization_id, entry.id, item.attachments)
-    recorded++
-    await publishConversationEvent(env, db, { conversationId: thread.conversation_id, type: 'MESSAGE_CREATE' })
-    if (item.fromBusiness || (!entry.body?.trim() && !item.attachments.length)) continue
-    const request = await getGuestRequest(db, thread.conversation_id)
-    if (!request) throw new Error(`Conversation ${thread.conversation_id} could not be read`)
-    const summary = await requestSummary(db, request)
-    await notifyGuestThreadReply(env, db, {
-      organizationId: request.organization_id, locationId: request.location_id,
-      threadId: request.id, messageId: entry.id, entry, submissionType: 'stay', submissionId: request.id,
-      participantLabel: summary.participantLabel, guestEmail: summary.guestEmail, guestPhone: summary.guestPhone,
-      inboundChannel: item.provider,
-    })
+    const outcome = await receiveMetaItem(env, item).then(saved => saved, (error: unknown) => failures.push(error))
+    if (outcome === true) recorded++
   }
+  if (failures.length === 1) throw failures[0]
+  if (failures.length) throw new AggregateError(failures, `${failures.length} of the webhook's comments and messages were not recorded`)
   return { recorded }
+}
+
+/**
+ * One comment or message. A message Blawby itself sent comes back as an echo
+ * and is already the member's reply. A redelivered item finds the message it
+ * recorded and completes what is missing: its photos are placed once and its
+ * alert's receipts send nothing twice.
+ */
+async function receiveMetaItem(env: MetaEnv, item: MetaInboundItem): Promise<boolean> {
+  const db = env.DB
+  const connected = await connection(db, item.provider, item.accountId)
+  // An account no organization has connected (or one since disconnected) has nowhere to record to.
+  if (!connected) return false
+  if (await getDeliveryByProviderMessageId(db, 'meta', item.id)) return false
+  const dedupeKey = `meta-${item.kind}:${item.id}`
+  const token = await accessToken(env, item.provider, connected)
+  const thread = await adoptMetaThread(db, connected, item.provider, item.personId, () => personTitle(item.provider, token, item))
+  const recordedEntry = async () => {
+    const saved = await findMessageByDedupeKey(db, dedupeKey)
+    if (saved && saved.conversation_id !== thread.conversation_id) throw new HTTPError({ statusCode: 409, message: 'The message is recorded in another conversation', data: { code: 'CHANNEL_MESSAGE_ID_CONFLICT', field: 'message.id' } })
+    return saved
+  }
+  const name = item.fromBusiness ? connected.target_name : item.personName
+  const entry = await recordedEntry() ?? await appendMessage(db, {
+    conversationId: thread.conversation_id, authorKind: item.fromBusiness ? 'member' : 'guest', authorUserId: null,
+    channel: item.provider, body: item.text, eventName: MIRRORED_EVENT, dedupeKey, occurredAt: item.at,
+    guard: { sql: "c.organization_id = ? AND NOT EXISTS (SELECT 1 FROM guest_thread_deliveries WHERE provider = 'meta' AND provider_message_id = ?)", params: [connected.organization_id, item.id] },
+    payload: { provider_message_id: item.id, attachments: item.attachments, ...(name ? { meta: { name } } : {}),
+      ...(item.comment ? { comment: { id: item.id, post_id: item.comment.post_id, permalink: await postPermalink(item.provider, token, item.comment.post_id) } } : {}) },
+  }).catch(async (error: unknown) => {
+    if (error instanceof MessageDedupeConflictError) return recordedEntry()
+    // Blawby's own reply, whose delivery was recorded while this echo was being written.
+    if (await getDeliveryByProviderMessageId(db, 'meta', item.id)) return null
+    throw error
+  })
+  if (!entry) return false
+  if (item.attachments.length) await mirrorMessagePhotos(db, env, connected.organization_id, entry.id, item.attachments)
+  await publishConversationEvent(env, db, { conversationId: thread.conversation_id, type: 'MESSAGE_CREATE' })
+  if (item.fromBusiness || (!entry.body?.trim() && !item.attachments.length)) return true
+  const request = await getGuestRequest(db, thread.conversation_id)
+  if (!request) throw new Error(`Conversation ${thread.conversation_id} could not be read`)
+  const summary = await requestSummary(db, request)
+  await notifyGuestThreadReply(env, db, {
+    organizationId: request.organization_id, locationId: request.location_id,
+    threadId: request.id, messageId: entry.id, entry, submissionType: 'stay', submissionId: request.id,
+    participantLabel: summary.participantLabel, guestEmail: summary.guestEmail, guestPhone: summary.guestPhone,
+    inboundChannel: item.provider,
+  })
+  return true
 }
 
 // ── Outbound ──────────────────────────────────────────────────────────────

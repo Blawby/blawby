@@ -1,0 +1,171 @@
+import assert from 'node:assert/strict'
+import { createHmac } from 'node:crypto'
+import test from 'node:test'
+import { Miniflare } from 'miniflare'
+import { H3 } from 'nitro/h3'
+import { hashPassword } from 'better-auth/crypto'
+import { createAuth, type CloudflareEnv } from '../../server/utils/auth.ts'
+import metaWebhook from '../../server/api/integrations/meta/webhook.post.ts'
+import readConversationRoute from '../../server/api/messages/[conversation_id].get.ts'
+import sendMessageRoute from '../../server/api/messages/[conversation_id].post.ts'
+import { applySchema } from './support/schema.ts'
+
+/**
+ * Instagram comments and direct messages, from Meta's signed webhook to the
+ * conversation the inbox reads and the host's replies, against real local D1.
+ * Only Graph is replaced, at `fetch`.
+ */
+const BASE = 'https://proof.example'
+const IG = '17841400000000001', PERSON = '7000000000000001', STRANGER = '7000000000000002'
+const SECRET = 'instagram-secret', PASSWORD = 'meta-proof-password-1'
+
+test('a signed Instagram webhook lands in Messages, a redelivery completes it once, and the host answers publicly and privately', { timeout: 120_000 }, async () => {
+  const runtime = new Miniflare({ workers: [{ config: {
+    name: 'meta-messages-proof', compatibilityDate: '2024-11-01',
+    manifest: { mainModule: 'index.mjs', modules: { 'index.mjs': { type: 'esm', contents: 'export class Hub { fetch() { return new Response(null, { status: 204 }) } } export default { fetch() { return new Response("ok") } }' } } },
+    exports: { Hub: { type: 'durable-object', storage: 'sqlite' } },
+    env: { DB: { type: 'd1' }, MEDIA_BUCKET: { type: 'r2' }, PRIVATE_MEDIA_BUCKET: { type: 'r2' }, ORGANIZATION_CACHE: { type: 'kv' }, GUEST_INBOX_HUBS: { type: 'durable-object', worker: 'meta-messages-proof', exportName: 'Hub' } },
+  } }] })
+  const realFetch = globalThis.fetch
+  try {
+    const db = await runtime.getD1Database('DB')
+    await applySchema(db)
+    const env = {
+      ...await runtime.getBindings<CloudflareEnv>(),
+      BETTER_AUTH_SECRET: 'meta-proof-secret-long-enough-for-auth', BETTER_AUTH_URL: BASE, NUXT_PUBLIC_PLATFORM_DOMAIN: BASE,
+      STRIPE_SECRET_KEY: 'sk_test_meta_no_provider_requests', EMAIL_DELIVERY_MODE: 'log_only', WHATSAPP_DELIVERY_MODE: 'log_only',
+      EMAIL_REPLY_DOMAIN: 'reply.proof.example', EMAIL_REPLY_SECRET: 'meta-reply-proof', INSTAGRAM_APP_ID: 'ig-app', INSTAGRAM_APP_SECRET: SECRET,
+    } as unknown as CloudflareEnv
+    const run = (sql: string, ...params: unknown[]) => db.prepare(sql).bind(...params).run()
+    const later = Math.floor(Date.now() / 1000) + 60 * 24 * 60 * 60
+    await run("INSERT INTO user (id, name, email, emailVerified, createdAt, updatedAt) VALUES ('owner', 'Owner', 'owner@proof.example', 1, 0, 0)")
+    for (const organization of ['org-a', 'org-b']) {
+      await run("INSERT INTO organization (id, name, slug, subdomain, status, onboarding_status, default_currency, timezone) VALUES (?, ?, ?, ?, 'active', 'active', 'USD', 'UTC')", organization, organization, organization, organization)
+      await run("INSERT INTO organization_locales (id, organization_id, locale, is_source, status) VALUES (?, ?, 'en', 1, 'published')", `${organization}-en`, organization)
+      await run("INSERT INTO member (id, organizationId, userId, role) VALUES (?, ?, 'owner', 'owner')", `member-${organization}`, organization)
+    }
+    await run("INSERT INTO account (id, accountId, providerId, userId, password, createdAt, updatedAt) VALUES ('owner-credential', 'owner', 'credential', 'owner', ?, 0, 0)", await hashPassword(PASSWORD))
+    await run("INSERT INTO account (id, accountId, providerId, userId, accessToken, accessTokenExpiresAt) VALUES ('ig-account', 'ig-subject', 'instagram', 'owner', 'ig-token', ?)", later)
+    const connect = (organization: string) => run(`INSERT INTO organization_integrations (id, organization_id, provider, account_id, target_id, target_name, revision, created_at, updated_at)
+      VALUES (?, ?, 'instagram', 'ig-account', ?, 'blawby', ?, '2026-12-01T00:00:00.000Z', '2026-12-01T00:00:00.000Z')`, `ig-${organization}`, organization, IG, `ig-rev-${organization}`)
+    await connect('org-a')
+
+    // Graph, as the Instagram API answers these calls.
+    const sent: Array<{ path: string; body: unknown }> = []
+    let replies = 0
+    globalThis.fetch = async (input: string | URL | Request, init: RequestInit = {}) => {
+      const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url)
+      if (url.hostname !== 'graph.instagram.com') return realFetch(input, init)
+      assert.equal(new Headers(init.headers).get('authorization'), 'Bearer ig-token')
+      const path = url.pathname.replace(/^\/v[\d.]+\//, '')
+      if ((init.method ?? 'GET') === 'GET') {
+        if (path === 'media-1') return Response.json({ id: 'media-1', permalink: 'https://www.instagram.com/p/media-1/' })
+        if (path === PERSON) return Response.json({ id: PERSON, username: 'guest.one' })
+        return Response.json({ error: { message: 'Unsupported get request', code: 100 } }, { status: 400 })
+      }
+      const body = new Headers(init.headers).get('content-type')?.startsWith('application/json') ? JSON.parse(String(init.body)) : Object.fromEntries(new URLSearchParams(String(init.body)))
+      sent.push({ path, body })
+      replies++
+      if (path === 'comment-1/replies') return Response.json({ id: `reply-${replies}` })
+      if (path === `${IG}/messages`) return Response.json({ recipient_id: PERSON, message_id: `mid-sent-${replies}` })
+      return Response.json({ error: { message: 'Unsupported post request', code: 100 } }, { status: 400 })
+    }
+
+    const app = new H3()
+    app.post('/api/integrations/meta/webhook', metaWebhook)
+    app.get('/api/messages/:conversation_id', readConversationRoute)
+    app.post('/api/messages/:conversation_id', sendMessageRoute)
+    const request = (path: string, init: RequestInit) => app.request(Object.assign(new Request(BASE + path, init), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
+    const deliver = async (payload: unknown, signature?: string) => {
+      const body = JSON.stringify(payload)
+      const response = await request('/api/integrations/meta/webhook', { method: 'POST', headers: { 'content-type': 'application/json',
+        'x-hub-signature-256': signature ?? `sha256=${createHmac('sha256', SECRET).update(body).digest('hex')}` }, body })
+      return { status: response.status, body: await response.json() as Record<string, unknown> }
+    }
+    const signIn = await createAuth(env).api.signInEmail({ body: { email: 'owner@proof.example', password: PASSWORD }, asResponse: true })
+    assert.equal(signIn.status, 200)
+    const bearer = { authorization: `Bearer ${signIn.headers.get('set-auth-token')}` }
+    type Page = { entries: Array<{ type: string; id: string; body: string | null; author_kind: string; author: string; sent_at: string }> }
+    const read = async (conversationId: string) => {
+      const response = await request(`/api/messages/${conversationId}`, { headers: bearer })
+      assert.equal(response.status, 200)
+      return ((await response.json()) as Page).entries.filter(entry => entry.type === 'message')
+    }
+    const reply = async (conversationId: string, body: Record<string, unknown>) => {
+      const response = await request(`/api/messages/${conversationId}`, { method: 'POST', headers: { ...bearer, 'content-type': 'application/json' }, body: JSON.stringify(body) })
+      return { status: response.status, body: await response.json() as { message?: { id: string; body: string } } }
+    }
+    const conversationsOf = async (organization: string) => (await db.prepare("SELECT ct.conversation_id, ct.external_thread_id FROM channel_threads ct WHERE ct.provider = 'instagram' AND ct.organization_id = ?").bind(organization).all<{ conversation_id: string; external_thread_id: string }>()).results
+
+    const comment = { field: 'comments', value: { from: { id: PERSON, username: 'guest.one' }, id: 'comment-1', text: 'Is Friday open?', media: { id: 'media-1' } } }
+    const message = { sender: { id: PERSON }, recipient: { id: IG }, timestamp: 1765180900000, message: { mid: 'mid-1', text: 'Hi, a question about Friday' } }
+    const delivery = { object: 'instagram', entry: [{ id: IG, time: 1765180800, changes: [comment], messaging: [message] }] }
+
+    // Only what Meta signed is read.
+    assert.deepEqual(await deliver(delivery, 'sha256=' + '0'.repeat(64)), { status: 403, body: { status: 403, message: 'Invalid signature', data: { code: 'INVALID_SIGNATURE', field: 'x-hub-signature-256' } } })
+    assert.deepEqual(await conversationsOf('org-a'), [])
+
+    assert.deepEqual(await deliver(delivery), { status: 200, body: { recorded: 2 } })
+    const [thread] = await conversationsOf('org-a')
+    assert.equal(thread!.external_thread_id, `${IG}:${PERSON}:org-a`)
+    const landed = await read(thread!.conversation_id)
+    // Times are Meta's: the message's timestamp, and the comment's entry time.
+    assert.deepEqual(landed.map(entry => [entry.author_kind, entry.author, entry.body, entry.sent_at]), [
+      ['guest', '@guest.one', 'Hi, a question about Friday', '2025-12-08T08:01:40.000Z'],
+      ['guest', '@guest.one', 'Is Friday open?', '2025-12-08T08:00:00.000Z'],
+    ])
+
+    // Meta delivers again: the same two messages, completed, not duplicated.
+    assert.deepEqual(await deliver(delivery), { status: 200, body: { recorded: 2 } })
+    assert.equal((await read(thread!.conversation_id)).length, 2)
+    const alerts = async () => (await db.prepare("SELECT d.channel, m.body FROM guest_thread_deliveries d JOIN messages m ON m.id = d.message_id WHERE d.purpose = 'owner_alert' ORDER BY m.sequence").all()).results
+    assert.deepEqual(await alerts(), [{ channel: 'email', body: 'Hi, a question about Friday' }, { channel: 'email', body: 'Is Friday open?' }])
+
+    // A public reply answers the comment under its post; a direct reply goes to the person.
+    const publicReply = await reply(thread!.conversation_id, { body: 'Yes, Friday is open.', idempotency_key: 'public-1', reply_to: landed[1]!.id })
+    assert.equal(publicReply.status, 200, JSON.stringify(publicReply.body))
+    const directReply = await reply(thread!.conversation_id, { body: 'Sent you the details.', idempotency_key: 'direct-1' })
+    assert.equal(directReply.status, 200, JSON.stringify(directReply.body))
+    assert.deepEqual(sent, [
+      { path: 'comment-1/replies', body: { message: 'Yes, Friday is open.' } },
+      // The person's last message is older than 24 hours: a human agent's reply.
+      { path: `${IG}/messages`, body: { recipient: { id: PERSON }, message: { text: 'Sent you the details.' }, messaging_type: 'MESSAGE_TAG', tag: 'HUMAN_AGENT' } },
+    ])
+    const deliveries = (await db.prepare("SELECT message_id, status, provider_message_id FROM guest_thread_deliveries WHERE provider = 'meta' ORDER BY provider_message_id").all()).results
+    assert.deepEqual(deliveries, [
+      { message_id: directReply.body.message!.id, status: 'accepted', provider_message_id: 'mid-sent-2' },
+      { message_id: publicReply.body.message!.id, status: 'accepted', provider_message_id: 'reply-1' },
+    ])
+
+    // The direct reply comes back as Instagram's echo: it is the member's reply already in the conversation.
+    const echo = { object: 'instagram', entry: [{ id: IG, time: 1765181000, messaging: [{ sender: { id: IG }, recipient: { id: PERSON }, timestamp: 1765181000000, message: { mid: 'mid-sent-2', text: 'Sent you the details.', is_echo: true } }] }] }
+    assert.deepEqual(await deliver(echo), { status: 200, body: { recorded: 0 } })
+    assert.deepEqual((await read(thread!.conversation_id)).map(entry => [entry.author_kind, entry.body]), [
+      ['guest', 'Hi, a question about Friday'], ['guest', 'Is Friday open?'], ['member', 'Yes, Friday is open.'], ['member', 'Sent you the details.'],
+    ])
+
+    // The account moves to another organization: the returning person starts a conversation there,
+    // and one item that cannot be recorded (a stranger Instagram will not name) leaves the other recorded.
+    await run("DELETE FROM organization_integrations WHERE organization_id = 'org-a'")
+    await connect('org-b')
+    const moved = { object: 'instagram', entry: [{ id: IG, time: 1765190000, messaging: [
+      { sender: { id: STRANGER }, recipient: { id: IG }, timestamp: 1765190000000, message: { mid: 'mid-stranger', text: 'Hello?' } },
+      { sender: { id: PERSON }, recipient: { id: IG }, timestamp: 1765190001000, message: { mid: 'mid-2', text: 'Back again' } },
+    ] }] }
+    const partial = await deliver(moved)
+    // The delivery answers the failure, so Meta delivers it again.
+    assert.deepEqual(partial, { status: 500, body: { status: 500, unhandled: true, message: 'HTTPError' } })
+    const [movedThread, ...others] = await conversationsOf('org-b')
+    assert.deepEqual(others, [])
+    assert.equal(movedThread!.external_thread_id, `${IG}:${PERSON}:org-b`)
+    assert.deepEqual((await read(movedThread!.conversation_id)).map(entry => [entry.author_kind, entry.body]), [['guest', 'Back again']])
+    assert.equal((await read(thread!.conversation_id)).length, 4)
+    // The old organization's conversation can no longer be answered on Instagram.
+    const unreachable = await reply(thread!.conversation_id, { body: 'Still there?', idempotency_key: 'direct-2' })
+    assert.equal(unreachable.status, 409)
+    assert.equal(sent.length, 2)
+  } finally {
+    globalThis.fetch = realFetch
+    await runtime.dispose()
+  }
+})

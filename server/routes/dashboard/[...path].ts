@@ -44,7 +44,7 @@ export default defineHandler(async (event) => {
     ...[...new Set([...expo.route, ...levels.flatMap(each => expo.screens[each.screen] ?? expo.screens.today!)])].map(src => `<link rel="preload" as="script" href="${src}">`),
     // A document the page leaves to the browser starts downloading with the page; the app's own read of the same URL (`apiPath`), same-origin,
     // takes this response.
-    ...('preload' in answer ? answer.preload : []).map(path => new URL(path, event.url.origin))
+    ...('paint' in answer ? answer.paint.preload ?? [] : []).map(path => new URL(path, event.url.origin))
       .map(target => `<link rel="preload" as="fetch" crossorigin href="${escapeHtml(target.pathname + target.search)}">`),
   ].join('')
   return new Response(expo.html

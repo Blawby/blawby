@@ -35,7 +35,7 @@ type DashboardContext = Awaited<ReturnType<typeof loadDashboardContext>>
 export type DashboardAnswer =
   | { redirect: string }
   | { notFound: true; context: DashboardContext | null }
-  | { paint: DashboardFirstPaint; context: DashboardContext | null; preload: string[] }
+  | { paint: DashboardFirstPaint; context: DashboardContext | null }
 
 /**
  * A dashboard URL as the server answers it, in the request that serves its page: the business's context, the screen the address is answered by, and
@@ -137,9 +137,9 @@ export async function readDashboardAnswer(event: H3Event): Promise<DashboardAnsw
   }
   const paint: DashboardFirstPaint = {
     url, opened, session, account: { name: account.name || account.email, image: account.image }, personal_workspace: personalWorkspace(applicationLocale(event)),
-    documents, ...accountShell && { account_shell: accountShell },
+    documents, ...preload.length && { preload }, ...accountShell && { account_shell: accountShell },
   }
-  return { paint: finalizeRequestMetrics(event, 'dashboard-first-paint', paint), context, preload }
+  return { paint: finalizeRequestMetrics(event, 'dashboard-first-paint', paint), context }
 }
 
 /** Whether the request is from a wide screen, as the panes open rows beside them. */

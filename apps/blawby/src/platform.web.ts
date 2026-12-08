@@ -6,7 +6,7 @@ import { flattenLocaleManifest } from '../../../shared/platform-locale-catalog'
 import { reconcileAnalyticsConsent } from '../../../shared/zaraz-consent-mode'
 import { loadPlatformCatalog, readPlatformCatalog } from '../../../shared/platform-catalogs.browser'
 import { dashboardOrganizationSlug } from '../../../utils/dashboard-path'
-import { api, send } from './api'
+import { api, send, startRead } from './api'
 import { authClient } from './auth.web'
 import type { PickedFile, Platform } from './host'
 import { readDashboardPage } from './page.web'
@@ -37,6 +37,9 @@ function arrive(url: string, sessionId: string | undefined) {
   if (sessionId !== paintSession) documents = undefined
   return documents
 }
+// A pane the page opens whose document the browser reads itself starts that read now, taking the page's preload of it. Answered before the pane
+// opens, the document is one the pane opens on, as if the server had read it.
+for (const path of paint?.preload ?? []) startRead(path, value => { if (documents) documents[path] = value })
 realtime.subscribe((signal) => {
   if (signal.kind === 'access_ended' || (signal.kind === 'event' && signal.event.type === 'access.changed')) documents = undefined
 })

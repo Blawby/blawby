@@ -22,5 +22,26 @@ export async function send(path: string, method: string, body: BodyInit | undefi
   return isJson ? await response.json() as unknown : await response.text()
 }
 
-export const api = (path: string, method = 'GET', body?: Record<string, unknown>, signal?: AbortSignal) =>
-  send(path, method, body && JSON.stringify(body), Boolean(body), signal)
+/** Reads started before anything asked for them, by path: the first GET of the path takes the one under way. */
+const started = new Map<string, Promise<unknown>>()
+
+export function api(path: string, method = 'GET', body?: Record<string, unknown>, signal?: AbortSignal): Promise<unknown> {
+  const early = method === 'GET' && !body ? started.get(path) : undefined
+  if (!early) return send(path, method, body && JSON.stringify(body), Boolean(body), signal)
+  started.delete(path)
+  return early
+}
+
+/**
+ * Starts reading `path` now. If it answers before anything asks for it, `landed` has the document and the next read of the path is a new one;
+ * a read that asks first takes this one, its answer or its failure.
+ */
+export function startRead(path: string, landed: (value: unknown) => void) {
+  const reading = send(path, 'GET', undefined, false)
+  started.set(path, reading)
+  reading.then(value => {
+    if (started.get(path) !== reading) return
+    started.delete(path)
+    landed(value)
+  }, () => undefined)
+}

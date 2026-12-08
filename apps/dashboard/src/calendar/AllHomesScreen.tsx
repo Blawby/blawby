@@ -694,8 +694,8 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
       <Text accessibilityRole="alert" style={{ color: colors.text }}>{scopeError || data.error?.message || actionError || searchWriteError?.message}</Text>
       {(scopeError || data.error) && <Control label={labels.retry} colors={colors} action={scopeError && retryScope ? retryScope : data.reload} />}
     </View>}
-    {searchingBookings && <BookingSearch key={JSON.stringify([bookingSearch.endpoint, document.locale, revision, searchQuery])}
-      query={searchQuery} operation={bookingSearch} colors={colors} read={read} retry={labels.retry}
+    {searchingBookings && <BookingSearch key={JSON.stringify([bookingSearch.endpoint, document.locale, searchQuery])}
+      query={searchQuery} revision={revision} operation={bookingSearch} colors={colors} read={read} retry={labels.retry}
       fill={bookingOnly} inventoryLoading={data.loading} dayLabel={day => format.bookingDay.format(new Date(day + 'T00:00:00Z'))}
       open={booking => { void open(booking.to, undefined, { home: booking.product_id, date: booking.day }) }} />}
     <View ref={frame} style={bookingOnly ? styles.collapsedCalendar : styles.screen} onLayout={({ nativeEvent: { layout: box } }) => {

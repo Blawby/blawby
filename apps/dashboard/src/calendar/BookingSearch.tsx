@@ -12,8 +12,10 @@ type SearchState = {
   failure?: { offset: number; message: string }
 }
 
-export function BookingSearch({ query, operation, read, colors, retry, fill, inventoryLoading, dayLabel, open }: {
+export function BookingSearch({ query, revision, operation, read, colors, retry, fill, inventoryLoading, dayLabel, open }: {
   query: string
+  /** A new read of the calendar's document: the same query searches again, keeping the results it shows until the new ones land. */
+  revision: number
   operation: HomeCalendarViewport['booking_search']
   read: (path: string, signal: AbortSignal) => Promise<unknown>
   colors: HomeCalendarViewport['presentation']['theme']['light']
@@ -62,7 +64,7 @@ export function BookingSearch({ query, operation, read, colors, retry, fill, inv
       pending.current?.abort()
       pending.current = null
     }
-  }, [load])
+  }, [load, revision])
 
   const { bookings, nextOffset, loading, failure } = result
   if (!fill && !bookings.length && !loading && !failure) return null

@@ -419,8 +419,8 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
     ...(field.clears && current[field.key] !== next ? Object.fromEntries(field.clears.map(key => [key, ''])) : {}) }
   })
   const input = inputStyle(ink)
-  // A form that is the whole screen keeps its footer at the foot of the pane, however few its fields.
-  return <View style={{ gap: doc.presentation.gap, flexGrow: doc.save_label && !doc.rows.length ? 1 : 0 }}>
+  // A form that is the whole screen keeps its footer at the foot of the pane, however few its fields. Its fields stand 24 px apart, each label 4 px above its control, as Vue's.
+  return <View style={{ gap: 24, flexGrow: doc.save_label && !doc.rows.length ? 1 : 0 }}>
     {step && doc.steps ? <Text style={{ color: ink.secondary }}>{step.progress + (step.detail ? ` · ${step.detail}` : '')}</Text> : null}
     {toggles.map(field => <View key={field.key} style={{ flexDirection: 'row', alignItems: 'center', gap: 16, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: ink.border }}>
       <View style={{ flex: 1, gap: 2 }}>
@@ -429,7 +429,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
       </View>
       <Switch accessibilityLabel={field.label} disabled={busy || field.disabled} value={draft[field.key] === 'true'} onValueChange={on => setDraft(current => ({ ...current, [field.key]: String(on) }))} />
     </View>)}
-    {fields.map(field => <View key={field.key} style={{ gap: 6 }}>
+    {fields.map(field => <View key={field.key} style={{ gap: 4 }}>
       <FieldLabel label={field.label} required={!field.optional} hint={field.hint} ink={ink} />
       {field.max_length && field.remaining_label ? <Text style={{ color: ink.secondary, fontWeight: '600' }}>{field.max_length - (draft[field.key]?.length ?? 0)}/{field.max_length} {field.remaining_label}</Text> : null}
       {field.kind === 'navigation' && field.navigation ? <NavigationControl field={field} value={draft[field.key] ?? field.value} setValue={next => setDraft(current => ({ ...current, [field.key]: next }))} disabled={busy || Boolean(field.disabled)} ink={ink} />

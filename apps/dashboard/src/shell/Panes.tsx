@@ -29,8 +29,8 @@ const keyOf = (level: DashboardLevel) => level.id + ' ' + level.path
 const isLeaf = (levels: readonly DashboardLevel[], at: number) => at > 0 && (levels[at]!.index === false || levels[at]!.index === 'when-open' && at === levels.length - 1)
 
 /** A screen's primary action beside its large title: filled, its picture and its label. */
-// A control that is off is drawn at three quarters, as Vue's buttons are.
-const OFF = 0.75
+// A control that is off is drawn at half, as Vue's buttons are.
+const OFF = 0.5
 
 function Pill({ ink, label, testID, to, disabled, onPress, children }: { ink: Ink; label: string; testID?: string; to: string; disabled?: boolean; onPress(): void; children: ReactNode }) {
   const link = useLink()

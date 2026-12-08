@@ -89,12 +89,12 @@ export function DateTimeField({ kind, label, value, setValue, placeholder, disab
     <View style={{ flexDirection: 'row', alignItems: 'center', ...fieldFrame(ink, open), ...value && !valid && { borderColor: ink.accent }, opacity: disabled ? 0.5 : 1 }}>
       <Pressable accessibilityRole="button" accessibilityLabel={label} aria-invalid={Boolean(value && !valid)} accessibilityValue={{ text: shown }} accessibilityState={{ disabled: Boolean(disabled), expanded: open }}
         disabled={disabled} onPress={() => open ? close() : setOpen(true)}
-        style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48, paddingHorizontal: 12 }}>
+        style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 42, paddingHorizontal: 12 }}>
         <Text numberOfLines={1} style={{ flex: 1, fontSize: 16, color: shown ? ink.text : ink.secondary }}>{shown || placeholder || (value && !valid ? value : hint(kind))}</Text>
         <Icon size={20} color={ink.text} />
       </Pressable>
       {optional && value && !disabled ? <Pressable accessibilityRole="button" accessibilityLabel={`${label} ×`} onPress={() => { setValue(''); close() }} hitSlop={8}
-        style={{ paddingHorizontal: 12, minHeight: 48, justifyContent: 'center' }}><X size={18} color={ink.secondary} /></Pressable> : null}
+        style={{ paddingHorizontal: 12, minHeight: 42, justifyContent: 'center' }}><X size={18} color={ink.secondary} /></Pressable> : null}
     </View>
     <Popover anchor={anchor} open={open && !disabled} close={close} width={width} ink={ink}>
       <View style={{ flexDirection: side ? 'row' : 'column', gap: 16 }}>

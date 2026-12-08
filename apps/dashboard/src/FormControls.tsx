@@ -19,12 +19,13 @@ export function NumberStepper({ label, value, setValue, min, max, placeholder, d
   const known = number !== null && Number.isFinite(number)
   const step = (by: number) => setValue(String(Math.min(max ?? Infinity, Math.max(min ?? -Infinity, (known ? number : 0) + by))))
   const button = (by: number, off: boolean) => <Pressable accessibilityRole="button" accessibilityLabel={`${label} ${by > 0 ? '+' : '−'}`} disabled={disabled || off} onPress={() => step(by)}
-    style={{ width: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center', opacity: disabled || off ? 0.3 : 1 }}>
+    style={{ width: 36, height: 34, alignItems: 'center', justifyContent: 'center', opacity: disabled || off ? 0.3 : 1 }}>
     {by > 0 ? <Plus size={20} color={ink.text} /> : <Minus size={20} color={ink.text} />}</Pressable>
-  return <View style={{ flexDirection: 'row', alignItems: 'center', ...fieldFrame(ink), opacity: disabled ? 0.5 : 1 }}>
+  // Vue's stepper: 36 px high, its − and + 36 px squares 4 px in from either end.
+  return <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 3, ...fieldFrame(ink), opacity: disabled ? 0.5 : 1 }}>
     {button(-1, known && min !== undefined && number <= min)}
     <TextInput accessibilityLabel={label} role="spinbutton" inputMode="decimal" editable={!disabled} value={value} placeholder={placeholder} placeholderTextColor={ink.secondary} onChangeText={setValue}
-      style={{ flex: 1, minHeight: 48, textAlign: 'center', fontSize: 16, color: ink.text }} />
+      style={{ flex: 1, minHeight: 34, textAlign: 'center', fontSize: 16, color: ink.text }} />
     {button(1, known && max !== undefined && number >= max)}
   </View>
 }

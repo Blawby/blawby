@@ -20,7 +20,7 @@ const AUTH = '/api/auth/organization'
  * The team as panes of the business's page: its members and pending invitations, one member's profile, availability and access, and one
  * invitation, each a document read in the page's batch. `query` is the document's own.
  */
-export function teamScreenPane(event: H3Event, slug: string, leaf: TeamLeaf, query: Record<string, unknown>): MemberPane<CatalogScreenDocument> {
+export function organizationTeamPane(event: H3Event, slug: string, leaf: TeamLeaf, query: Record<string, unknown>): MemberPane<CatalogScreenDocument> {
   const locale = applicationLocale(event)
   const memberId = String(query.member_id ?? '')
   if (leaf === 'member' && typeof query.section === 'string') {

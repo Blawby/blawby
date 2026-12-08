@@ -1,6 +1,6 @@
 import { HTTPError, type H3Event } from 'nitro'
 import { applicationLocale } from '~/server/utils/localization'
-import { bookingChangeSessionsFrom, bookingChangeSlotQueries } from '~/server/utils/dashboard-booking-details'
+import { bookingChangeSessionsFrom, bookingChangeSlotRead } from '~/server/utils/dashboard-booking-details'
 import { prepareStayHomeCores, stayAccessFor, type StayHomeCore } from '~/server/domain/stays'
 import { platformText } from '~/shared/platform-locales'
 import { isValidCalendarDate } from '~/shared/calendar-date'
@@ -33,14 +33,15 @@ const notFound = (message: string) => new HTTPError({ statusCode: 404, message }
  * with the write. A change reads the times the booking can move to in the same batch.
  */
 export function bookingLeafPane(event: H3Event, slug: string, bookingId: string, leaf: string): MemberPane<CatalogScreenDocument> {
-  // The days a change offers start on the booking's own day; local midnight anywhere falls within two days of the booking's start in UTC.
-  const start = (days: string) => ({ query: `strftime('%Y-%m-%dT00:00:00.000Z', (SELECT starts_at FROM bookings WHERE organization_id = ${BATCH_VIEWER.organization} AND id = ?), '${days} days')`, params: [bookingId] })
-  const change = leaf === 'change' ? [
-    { query: `SELECT (${roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ operations: ['update'] }))}) OR EXISTS (SELECT 1 FROM bookings b WHERE b.organization_id = ${BATCH_VIEWER.organization} AND b.id = ?
-      AND ${bookingListingScopeSql('b.organization_id', 'b.product_id', BATCH_VIEWER.member, BATCH_VIEWER.role!, 'update')}) AS may_move`, params: [bookingId] },
-    ...bookingChangeSlotQueries({ query: BATCH_VIEWER.organization, params: [] }, bookingId, { from: start('-2'), to: start('+32') }),
-  ] : []
-  return bookingPane(event, slug, bookingId, ({ read, query, rows }) => bookingLeafDocument(event, slug, bookingId, leaf, read, query, rows), change)
+  // The days a change offers run from the booking's own day, or today when that has passed, to thirty days after the booking's day; local
+  // midnight anywhere falls within two days of an instant in UTC.
+  const starts = `(SELECT starts_at FROM bookings WHERE organization_id = ${BATCH_VIEWER.organization} AND id = ?)`
+  const change = leaf === 'change' ? bookingChangeSlotRead({ query: BATCH_VIEWER.organization, params: [] }, bookingId, {
+    from: { query: `strftime('%Y-%m-%dT00:00:00.000Z', max(${starts}, ?), '-2 days')`, params: [bookingId, new Date().toISOString()] },
+    to: { query: `strftime('%Y-%m-%dT00:00:00.000Z', ${starts}, '+32 days')`, params: [bookingId] },
+  }, [{ query: `SELECT (${roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ operations: ['update'] }))}) OR EXISTS (SELECT 1 FROM bookings b WHERE b.organization_id = ${BATCH_VIEWER.organization} AND b.id = ?
+      AND ${bookingListingScopeSql('b.organization_id', 'b.product_id', BATCH_VIEWER.member, BATCH_VIEWER.role!, 'update')}) AS may_move`, params: [bookingId] }]) : null
+  return bookingPane(event, slug, bookingId, ({ read, query, rows }) => bookingLeafDocument(event, slug, bookingId, leaf, read, query, change ? change.read(rows[0]!) : []), change ? [change.query] : [])
 }
 
 function bookingLeafDocument(event: H3Event, slug: string, bookingId: string, leaf: string, read: BookingDraw['read'], query: URLSearchParams, [moves, ...slots]: D1Result[]): CatalogScreenDocument {

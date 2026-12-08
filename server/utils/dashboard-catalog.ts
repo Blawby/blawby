@@ -4,7 +4,7 @@ import { readIntegrationsListScreen } from '~/server/utils/dashboard-connections
 import { readHostawayScreen } from '~/server/utils/hostaway-screen'
 import { BILLING_LEAVES, readBillingScreen } from '~/server/utils/billing-screen'
 import { EARNINGS_LEAVES, readEarningsScreen } from '~/server/utils/earnings-screen'
-import { teamScreenPane, TEAM_LEAVES } from '~/server/utils/organization-team-screen'
+import { organizationTeamPane, TEAM_LEAVES } from '~/server/utils/organization-team-screen'
 import { readShippingScreen, SHIPPING_LEAVES } from '~/server/utils/shipping-screen'
 import { locationsScreenPane } from '~/server/utils/locations-screen'
 import { contentScreenPane } from '~/server/utils/content-screens'
@@ -127,7 +127,7 @@ export function catalogDocumentPane(event: H3Event, slug: string, query: Record<
       ? purchaseScreenPane(event, slug, query.booking, query.leaf, new URLSearchParams(Object.entries(query).flatMap(([key, value]) => typeof value === 'string' ? [[key, value]] : [])))
     : query.view === 'stay_new' ? stayNewPane(event, slug, query)
     : query.view === 'booking_new' ? bookingNewPane(event, slug, query)
-    : query.view === 'team' && TEAM_LEAVES.some(leaf => leaf === query.leaf) ? teamScreenPane(event, slug, query.leaf as TeamLeaf, query)
+    : query.view === 'team' && TEAM_LEAVES.some(leaf => leaf === query.leaf) ? organizationTeamPane(event, slug, query.leaf as TeamLeaf, query)
     : query.view === 'locations' && typeof query.leaf === 'string' ? locationsScreenPane(event, slug, query.leaf, query)
     : query.view === 'listing' && typeof query.product_id === 'string' && typeof query.screen === 'string' ? productScreenPane(event, slug, query.product_id, query.screen, listingLocation(query)) : undefined
   return pane && finished(event, pane)

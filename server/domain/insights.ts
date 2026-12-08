@@ -390,6 +390,7 @@ function formatInsightsPage(context: PageContext, read: PageRead): InsightsPage 
     note: hasMenu && !takesOrders && (definition.section === 'rates' || definition.id === 'conversion/booking-conversion')
       ? platformText(context.reader.locale, 'cms.insights_your_menu_is_not_booked_so_its_dishes_count_only_under_page_views_and_top_pages') : read.note ?? null,
     action: read.action ?? null,
+    values: read.values ?? null,
     filters: {
       offering: choices.length ? { label: [chosen('kind', kind) ?? platformText(context.reader.locale, 'cms.insights_all_offerings'), locationId ? chosen('location_id', locationId) : null].filter(Boolean).join(' · '), choices } : null,
       range: { start_date: range.startDate, end_date: range.endDate, start_label: shortDate(range.startDate, context.reader.locale), end_label: shortDate(range.endDate, context.reader.locale) },
@@ -446,6 +447,8 @@ interface PageRead {
   subtitle?: string
   note?: string
   action?: { label: string; to: string }
+  /** A provider page's numbers, read after the page is drawn: the request that reads them. */
+  values?: string
   currency?: string
   /** Every currency the page's range holds, when it reads one at a time. */
   currencies?: string[]
@@ -1108,6 +1111,49 @@ const PAGE_READS: Record<InsightsStoredPageId, (context: PageContext) => PageRea
   },
 }
 
+/** Each Marketing page's provider connection, its cards, and the words for a page with no connection. */
+const MARKETING: Record<keyof typeof MARKETING_READS, { provider: 'instagram' | 'google_ads' | 'youtube'; settings: string; to: string; missing: string; connected: string; cards: Array<{ key: string; label: string }> }> = {
+  'marketing/instagram': { provider: 'instagram', settings: 'cms.insights_instagram_settings', to: 'integrations/instagram',
+    missing: 'cms.insights_no_instagram_professional_account_is_connected_connect_one_in_settings_integrations_instagram', connected: 'cms.insights_username_instagram_reports_its_numbers_up_to_48_hours_late',
+    cards: [{ key: 'posts', label: 'cms.insights_posts_published' }, { key: 'reach', label: 'cms.insights_accounts_reached' }, { key: 'views', label: 'cms.insights_views' }] },
+  'marketing/google-ads': { provider: 'google_ads', settings: 'cms.insights_google_ads_settings', to: 'integrations/google-ads',
+    missing: 'cms.insights_no_google_ads_account_is_connected_connect_one_in_menu_integrations_google_ads', connected: 'cms.insights_name_spend_is_as_google_ads_reports_it',
+    cards: [{ key: 'spend', label: 'cms.insights_spend' }, { key: 'clicks', label: 'cms.insights_clicks' }, { key: 'conversions', label: 'cms.insights_conversions' }] },
+  'marketing/youtube': { provider: 'youtube', settings: 'cms.insights_youtube_settings', to: 'integrations/youtube',
+    missing: 'cms.insights_youtube_is_not_connected_for_this_organization_connect_it_in_settings_connections_first', connected: 'cms.insights_channel_youtube_counts_days_in_pacific_time_and_reports_them_up_to_two_days_late',
+    cards: [{ key: 'views', label: 'cms.insights_views' }, { key: 'minutes_watched', label: 'cms.insights_minutes_watched' }, { key: 'average_view_duration', label: 'cms.insights_average_view_duration' },
+      { key: 'subscribers_gained', label: 'cms.insights_subscribers_gained' }, { key: 'subscribers_lost', label: 'cms.insights_subscribers_lost' }] },
+}
+
+/**
+ * A Marketing page as it is drawn, from the stored connection in the page's batch: its title, the account it reads and its cards waiting for
+ * their numbers, which the provider gives in one request after the page is drawn (`values`). A page with no connection links to its settings.
+ */
+function prepareMarketingInsightsPage(db: DbClient, pageId: string, query: InsightsQuery, path: string) {
+  const { definition, kind, locationId, currency } = insightsFilters(pageId, query)
+  const marketing = MARKETING[definition.id as keyof typeof MARKETING]
+  const access = dashboardInsightsAccess(), now = new Date()
+  let reader: InsightsReader | undefined
+  return {
+    queries: [businessQuery(access.organization), { query: `SELECT target_name FROM organization_integrations WHERE organization_id = ${access.analyticsOrganization.sql} AND provider = ? AND status IS NOT 'setting_up'`, params: [marketing.provider] }],
+    read(resolved: InsightsReader, results: D1Result[]) {
+      reader = resolved
+      if (!reader.analytics) throw new HTTPError({ statusCode: 403, message: 'Access denied', data: { code: 'FORBIDDEN', field: 'permissions' } })
+      const range = parseAnalyticsRange({ startDate: query.start_date || undefined, endDate: query.end_date || undefined, timeZone: reader.timezone, now })
+      const [businessRows, connections] = results.map(rowsOf)
+      const connection = connections![0] as { target_name: string | null } | undefined
+      const t = (key: string, values?: Record<string, string>) => platformText(resolved.locale, key, values)
+      const context: PageContext = { db, reader, organization: access.organization, reviewScope: null, definition, kind, locationId, currency, dates: range.dates, range,
+        window: { from: localDateBounds(range.startDate, reader.timezone).start, until: localDateBounds(range.endDate, reader.timezone).end }, business: business(businessRows![0]!) }
+      const name = connection?.target_name ?? ''
+      return formatInsightsPage(context, connection
+        ? { metrics: marketing.cards.map(card => ({ key: card.key, label: t(card.label), format: 'count' as const, value: null })), list: null,
+            note: t(marketing.connected, { username: name, name, channel: name }), values: `${path}${path.includes('?') ? '&' : '?'}values=true` }
+        : { metrics: [], list: null, note: t(marketing.missing), action: { label: t(marketing.settings), to: `/dashboard/${reader.slug}/${marketing.to}` } })
+    },
+  }
+}
+
 /** The Marketing pages, read from the provider as they open; a page that cannot be read says why and where to fix it. */
 const MARKETING_READS: Record<'marketing/instagram' | 'marketing/google-ads' | 'marketing/youtube', (env: CloudflareEnv, context: PageContext) => Promise<PageRead>> = {
   'marketing/instagram': async (env, context) => {
@@ -1177,8 +1223,8 @@ const MARKETING_READS: Record<'marketing/instagram' | 'marketing/google-ads' | '
 }
 
 /**
- * An Insights document as a pane of the business's page: the overview or a stored page, read in the page's batch. A Marketing page is read from
- * its provider, so it is no pane.
+ * An Insights document as a pane of the business's page, read in the page's batch: the overview, a stored page, or a Marketing page drawn from its
+ * stored connection, whose provider numbers its `values` request reads after it is drawn.
  */
 export function insightsPane(slug: string, db: DbClient, locale: string, pathname: string, query: URLSearchParams): MemberPane<InsightsOverview | InsightsPage> | undefined {
   const value = (name: string) => query.get(name) ?? undefined
@@ -1188,7 +1234,10 @@ export function insightsPane(slug: string, db: DbClient, locale: string, pathnam
       await roleAllows({ organizationId: organization.id, role: organization.role, permissions: { task: ['assign'] } }), rows) }
   }
   const page = /^\/api\/dashboard\/insights\/([^/]+)\/([^/]+)$/.exec(pathname)
-  if (!page || insightsPage(`${page[1]}/${page[2]}`)?.section === 'marketing') return undefined
-  const plan = prepareStoredInsightsPage(db, `${page[1]}/${page[2]}`, { kind: value('kind'), location_id: value('location_id'), currency: value('currency'), start_date: value('start_date'), end_date: value('end_date') })
+  if (!page) return undefined
+  const filters = { kind: value('kind'), location_id: value('location_id'), currency: value('currency'), start_date: value('start_date'), end_date: value('end_date') }
+  const plan = insightsPage(`${page[1]}/${page[2]}`)?.section === 'marketing'
+    ? prepareMarketingInsightsPage(db, `${page[1]}/${page[2]}`, filters, `${pathname}?${query}`)
+    : prepareStoredInsightsPage(db, `${page[1]}/${page[2]}`, filters)
   return { slug, statements: plan.queries, read: async ({ organization, userId, rows }) => plan.read(await insightsReader(organization, userId, locale), rows) }
 }

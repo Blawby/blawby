@@ -129,6 +129,8 @@ export const insightsPageSchema = z.object({
   note: text.nullable(),
   /** Where to fix a page that cannot be read; the page then has no numbers. */
   action: z.object({ label: text, to: text }).nullable(),
+  /** A Marketing page's numbers come from its provider: the request that reads them once the page is drawn, which answers with the page and its numbers. */
+  values: text.nullable(),
   filters: z.object({
     /** One chip naming what is shown; it opens each choice the page offers ("kind", "location_id" in the query, "all" for none). */
     offering: z.object({

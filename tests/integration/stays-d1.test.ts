@@ -2,7 +2,8 @@ import { createReplayableReservationCancelToken } from '~/server/utils/reservati
 import { formQuestionsRevision } from '../../shared/form-questions.ts'
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { listAgenda, listTodayAgenda } from '../../server/utils/dashboard-agenda.ts'
+import { agendaForToday, listAgenda, type AgendaQuery, type AgendaScope } from '../../server/utils/dashboard-agenda.ts'
+import { addLocalDays } from '../../utils/timezone.ts'
 import type { CloudflareEnv } from '../../server/utils/auth.ts'
 import { Miniflare } from 'miniflare'
 import { bindDatabaseEvents } from '../../server/db/index.ts'
@@ -48,6 +49,13 @@ import { updateOrganizationSettingsFields } from '../../server/utils/organizatio
 import { buyStay } from './support/stay-checkout.ts'
 import { captureEvents } from './support/events.ts'
 import { applySchema } from './support/schema.ts'
+
+/** Today's agenda as the Today screens read it: the bookings and stays of the days around now, kept to each one's own today. */
+async function todayAgenda(db: Parameters<typeof listAgenda>[0], scope: AgendaScope, input: Pick<AgendaQuery, 'organizationSlug' | 'principal'>, now: Date) {
+  const day = now.toISOString().slice(0, 10)
+  const nearby = await listAgenda(db, scope, { from: addLocalDays(day, -1), to: addLocalDays(day, 1), kinds: ['booking', 'stay'], ...input, currentStaysAt: now })
+  return agendaForToday(nearby, Boolean(scope.buyerUserId), now)
+}
 
 // A stay write posts its cleaning job and alerts the person doing it, so every environment here can send: logged, never delivered.
 const JOB_ALERT_ENV = { MEDIA_BASE_URL: 'https://media.example.test', NUXT_PUBLIC_PLATFORM_DOMAIN: 'https://proof.example', EMAIL_REPLY_DOMAIN: 'reply.proof.example', EMAIL_REPLY_SECRET: 'local-stay-reply', EMAIL_DELIVERY_MODE: 'log_only', WHATSAPP_DELIVERY_MODE: 'log_only' }
@@ -531,7 +539,7 @@ test('a member assigned to a home reads its guest conversation and the turnover 
     assert.deepEqual((await listOrganizationNotificationMembers(env, ORG, { requestId: stay.conversation_id, guestMessage: true })).map(member => member.userId).sort(), [CLEANER, OWNER].sort())
 
     // Today names the guest by first name for the member and in full for the owner.
-    const today = (membership: typeof ownerMembership) => listTodayAgenda(db, { organizationId: ORG }, { principal: { env, membership }, organizationSlug: 'org' }, new Date('2026-11-01T18:00:00.000Z'))
+    const today = (membership: typeof ownerMembership) => todayAgenda(db, { organizationId: ORG }, { principal: { env, membership }, organizationSlug: 'org' }, new Date('2026-11-01T18:00:00.000Z'))
     assert.deepEqual((await today(cleanerMembership)).items.map(item => [item.booking_id, item.title]), [[stay.id, 'Ana']])
     assert.deepEqual((await today(ownerMembership)).items.map(item => [item.booking_id, item.title]), [[stay.id, 'Ana Silva']])
     const calendarMembership = await resolveOrganizationMembership(env, { organizationId: ORG, userId: OUTSIDER })
@@ -630,7 +638,7 @@ test('a business’s site shows a guest the stay its signed link names, from any
     assert.deepEqual(midStay.items.map(item => ({ kind: item.kind, title: item.title, requestId: item.conversation_id, to: item.to, startsAt: item.starts_at, endsAt: item.ends_at })), [
       { kind: 'stay', title: 'Cabin', requestId: activityId, to: `/dashboard/account/messages/${activityId}`, startsAt: '2026-11-01T23:00:00.000Z', endsAt: '2026-11-04T17:00:00.000Z' },
     ])
-    assert.deepEqual((await listTodayAgenda(db, { buyerUserId: booker.id }, {}, new Date('2026-11-02T19:00:00.000Z'))).items.map(item => item.to), [`/dashboard/account/messages/${activityId}`])
+    assert.deepEqual((await todayAgenda(db, { buyerUserId: booker.id }, {}, new Date('2026-11-02T19:00:00.000Z'))).items.map(item => item.to), [`/dashboard/account/messages/${activityId}`])
     assert.deepEqual((await listAgenda(db, { buyerUserId: otherGuest.id }, { from: '2026-11-02', to: '2026-11-02', kinds: ['stay'] })).items, [])
 
     assert.deepEqual(rules, ['No pets'])

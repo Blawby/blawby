@@ -46,6 +46,20 @@ export function InsightsScreen({ host, documentPath, colorScheme, route, initial
   const colors = dashboardPresentation[mode]
   const rendered = useRef(false)
   const shown = reading?.path === path ? reading.value : undefined
+  // A Marketing page is drawn from its stored connection; its provider's numbers are one request after that, failing on the cards with the reason.
+  const values = shown && 'page' in shown ? shown.page.values : null
+  const [numbers, setNumbers] = useState<{ path: string; page?: InsightsPage; failure?: string }>()
+  const [numbersAttempt, setNumbersAttempt] = useState(0)
+  useEffect(() => {
+    if (!values) return
+    const controller = new AbortController()
+    setNumbers({ path: values })
+    host.request(values, 'GET', undefined, controller.signal)
+      .then(value => { if (!controller.signal.aborted) setNumbers({ path: values, page: insightsPageSchema.parse(value) }) })
+      .catch(cause => { if (!controller.signal.aborted) setNumbers({ path: values, failure: cause instanceof Error ? cause.message : String(cause) }) })
+    return () => controller.abort()
+  }, [host, values, numbersAttempt, attempt])
+  const read = values && numbers?.path === values ? numbers : values ? { path: values } : undefined
   const error = failure?.path === path ? failure.message : undefined
   useEffect(() => {
     if ((!shown && !error) || rendered.current) return
@@ -65,7 +79,8 @@ export function InsightsScreen({ host, documentPath, colorScheme, route, initial
   return <ScrollView style={{ flex: 1, backgroundColor: colors.background }} contentContainerStyle={styles.content}>
     {error ? <Notice colors={colors} message={error} retry={retry} /> : !shown ? <ActivityIndicator /> : 'overview'
       in shown ? <Overview data={shown.overview} days={days} setDays={setDays} open={open} pageLink={pageLink} colors={colors} />
-        : <PageView key={path} data={shown.page} url={url} base={base} route={route} open={open} pageLink={pageLink} colors={colors} />}
+        : <PageView key={path} data={read?.page ?? shown.page} numbers={read && !read.page ? { failure: read.failure, retry: () => setNumbersAttempt(count => count + 1) } : undefined}
+          url={url} base={base} route={route} open={open} pageLink={pageLink} colors={colors} />}
   </ScrollView>
 }
 
@@ -132,7 +147,8 @@ function Figure({ value, label, colors }: { value: string; label: string; colors
   </View>
 }
 
-function PageView({ data, url, base, route, open, pageLink, colors }: { data: InsightsPage; url: URL; base: string; route?: string; colors: Colors } & Navigation) {
+/** `numbers` is a Marketing page's provider read while it is outstanding, or why it failed. */
+function PageView({ data, numbers, url, base, route, open, pageLink, colors }: { data: InsightsPage; numbers?: { failure?: string; retry(): void }; url: URL; base: string; route?: string; colors: Colors } & Navigation) {
   const wide = useWindowDimensions().width >= 768
   const [listOpen, setListOpen] = useState(false)
   const [rangeOpen, setRangeOpen] = useState(false)
@@ -186,10 +202,11 @@ function PageView({ data, url, base, route, open, pageLink, colors }: { data: In
         <View style={styles.row} testID="insights-metrics">
           {data.metrics.map(candidate => <Pressable key={candidate.key} accessibilityRole={candidate.chartable ? 'button' : 'text'} disabled={!candidate.chartable}
             accessibilityState={{ selected: candidate.key === selected?.key }} onPress={() => setMetric(candidate.key)} testID={`insights-metric-${candidate.key}`}>
-            <Text style={[styles.figureValue, { color: colors.text }]}>{candidate.display}</Text>
+            {numbers && !numbers.failure ? <ActivityIndicator style={styles.figure} /> : <Text style={[styles.figureValue, { color: colors.text }]}>{candidate.display}</Text>}
             <Text style={{ color: candidate.key === selected?.key ? colors.text : colors.secondary, textDecorationLine: candidate.chartable ? 'underline' : 'none' }}>{candidate.label}</Text>
           </Pressable>)}
         </View>
+        {numbers?.failure ? <Notice colors={colors} message={numbers.failure} retry={numbers.retry} /> : null}
         {selected ? <Chart page={data} metric={selected.key} label={selected.label} colors={colors} /> : null}
         {data.list?.kind === 'reviews' ? <View testID="insights-reviews">
           {data.list.reviews.map(review => <View key={review.id} nativeID={`review-${review.id}`} testID={`insights-review-${review.id}`}

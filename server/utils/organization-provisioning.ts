@@ -23,6 +23,9 @@ import { isAPIError } from 'better-auth/api'
 import { isRecord } from '~/utils/api-clients'
 import { ONBOARDING_ORGANIZATION_MARKER, onboardingDraftWriteGuard, type SavedOnboardingDraft } from '~/server/utils/onboarding-drafts'
 
+// Modules only some paths use, loaded by the path that needs one.
+const loadEmailRender = () => import('~/server/emails/render')
+
 type SetupEnv = CloudflareEnv & { PLATFORM_OWNER_EMAILS?: string }
 
 interface ExistingSubdomainRow {
@@ -249,7 +252,7 @@ async function emailOperatorOnboardingComplete(env: SetupEnv, db: D1Database, or
     privateSite: business.status === 'inactive',
     viewCustomerUrl: `https://${platformDomain}/dashboard/${platform.slug}/platform-accounts?${query}`,
   })
-  const email = await (await import('~/server/emails/render')).renderNotificationEmail(message, { platformDomain })
+  const email = await (await loadEmailRender()).renderNotificationEmail(message, { platformDomain })
 
   const results = await Promise.all(recipients.map(to => sendEmail(env, {
     to, subject: message.title, ...email, idempotencyKey: `onboarding-complete:${organizationId}:${hashEmail(to)}`,
@@ -283,7 +286,7 @@ async function emailOwnerWelcome(env: SetupEnv, db: D1Database, organizationId: 
     vertical: business.vertical,
     privateSite: business.status === 'inactive',
   })
-  const email = await (await import('~/server/emails/render')).renderNotificationEmail(message, { platformDomain })
+  const email = await (await loadEmailRender()).renderNotificationEmail(message, { platformDomain })
 
   const result = await sendEmail(env, {
     to: owner.email,

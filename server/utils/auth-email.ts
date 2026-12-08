@@ -2,6 +2,9 @@ import type { RenderedNotificationEmail } from '~/server/emails/render'
 import { sendEmail, hashEmail, isLogOnlyEmailProviderId } from '~/server/utils/email-delivery'
 import { resetPasswordMessage, verifyEmailMessage } from '~/server/notifications/guest-events'
 
+// Modules only some paths use, loaded by the path that needs one.
+const loadEmailRender = () => import('~/server/emails/render')
+
 export interface AuthEmailEnv {
   RESEND_API_KEY?: string
   EMAIL_FROM?: string
@@ -40,7 +43,7 @@ export async function sendPasswordResetEmail(
   opts: { email: string, resetUrl: string },
 ) {
   const currentPlatformDomain = platformDomain(env)
-  const email = await (await import('~/server/emails/render')).renderNotificationEmail(resetPasswordMessage({ resetUrl: opts.resetUrl }), { platformDomain: currentPlatformDomain })
+  const email = await (await loadEmailRender()).renderNotificationEmail(resetPasswordMessage({ resetUrl: opts.resetUrl }), { platformDomain: currentPlatformDomain })
 
   await sendAuthEmail(env, {
     to: opts.email,
@@ -54,7 +57,7 @@ export async function sendVerificationEmail(
   opts: { email: string, verificationUrl: string },
 ) {
   const currentPlatformDomain = platformDomain(env)
-  const email = await (await import('~/server/emails/render')).renderNotificationEmail(verifyEmailMessage({ verificationUrl: opts.verificationUrl }), { platformDomain: currentPlatformDomain })
+  const email = await (await loadEmailRender()).renderNotificationEmail(verifyEmailMessage({ verificationUrl: opts.verificationUrl }), { platformDomain: currentPlatformDomain })
 
   await sendAuthEmail(env, {
     to: opts.email,

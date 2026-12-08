@@ -40,6 +40,11 @@ import type {
   GuestThreadSubmissionType,
 } from './types'
 
+// Modules only some paths use, loaded by the path that needs one.
+const loadStays = () => import('~/server/domain/stays')
+const loadEmailRender = () => import('~/server/emails/render')
+const loadScheduledGuestMessages = () => import('~/server/domain/scheduled-guest-messages')
+
 type SuccessfulOperationOutcome = { ok: true; status: 200; thread: GuestThreadRow; availableActions: string[] }
 
 export type OperationFailure =
@@ -156,7 +161,7 @@ async function sourceMutationPlan(context: ThreadContext, action: string, now: s
     if (action === 'cancel' && context.record.payment_processing) return null
     if (action === 'reject' || action === 'cancel') return { kind, action, beforeStatus, afterStatus: 'cancelled' }
     if (action !== 'confirm') return null
-    const { stayRequestDeadline } = await import('~/server/domain/stays')
+    const { stayRequestDeadline } = await loadStays()
     const payBy = stayRequestDeadline(now, context.record.starts_at, context.record.timezone)
     return payBy > now ? { kind, action, beforeStatus, afterStatus: 'pending', payBy } : null
   }
@@ -183,7 +188,7 @@ async function operationEntryQueries(
   financialGuard: BatchQuery | null = null,
 ): Promise<BatchQuery[]> {
   const record = context.record!
-  const stay = record.unit === 'nights' ? await import('~/server/domain/stays') : null
+  const stay = record.unit === 'nights' ? await loadStays() : null
   const inventory = stay && plan.payBy ? stay.stayInventoryAvailable({
     organizationId: record.organization_id, productId: record.product_id, exceptBookingId: record.id,
     checkIn: bookingDay(record.starts_at, record.timezone), checkOut: bookingDay(record.ends_at, record.timezone),
@@ -296,7 +301,7 @@ export async function renderMemberReply(env: ReplyEmailEnv & MediaLinkEnv, db: D
     buildBuyerRequestActivityUrl(env, db, { organizationId, threadId }),
   ])
   const photos = photoRows?.get(entry.id) ?? []
-  return (await import('~/server/emails/render')).renderNotificationEmail(guestThreadReplyMessage({
+  return (await loadEmailRender()).renderNotificationEmail(guestThreadReplyMessage({
     locale: guest.locale,
     organizationName: guest.organizationName,
     organizationLogoUrl,
@@ -334,7 +339,7 @@ async function renderStatusUpdate(env: ReplyEmailEnv, db: DbClient, context: Thr
   const organizationLogoUrl = await organizationLogo(db, context.thread.organization_id)
   const manageUrl = await buildBuyerRequestActivityUrl(env, db, { organizationId: context.thread.organization_id, threadId: context.thread.id })
   if (payBy && !manageUrl) throw new Error('A stay request has no guest activity link')
-  const email = await (await import('~/server/emails/render')).renderNotificationEmail(guestThreadStatusMessage({ locale: guest.locale, organizationName: guest.organizationName, organizationLogoUrl, heading: subject, body,
+  const email = await (await loadEmailRender()).renderNotificationEmail(guestThreadStatusMessage({ locale: guest.locale, organizationName: guest.organizationName, organizationLogoUrl, heading: subject, body,
     ...(payBy ? { actionUrl: manageUrl, actionLabel: labels['booking.stay_request_pay'] } : { manageUrl }),
   }), { platformDomain: getPlatformDomain(env) })
   return { to, fromName, locale: guest.locale, subject, body, email }
@@ -359,10 +364,10 @@ export async function deliverBookingStatusUpdate(env: CloudflareEnv, event: Extr
   const record = context.record
   await recordBookingOutcome(db, context, { organizationId: event.organization_id, actorUserId: entry.author_user_id, action }, entry.occurred_at)
   if (record.unit === 'nights') {
-    const { publishStayRequest } = await import('~/server/domain/stays')
+    const { publishStayRequest } = await loadStays()
     await publishStayRequest(db, env, event.organization_id, record.id)
   } else {
-    const { planSourceMessages } = await import('~/server/domain/scheduled-guest-messages')
+    const { planSourceMessages } = await loadScheduledGuestMessages()
     await planSourceMessages(db, event.organization_id, record.id)
     if (action === 'confirm' && record.status === 'confirmed') {
       const due = bookingReviewDueAt(record.ends_at)
@@ -453,7 +458,7 @@ async function executeSourceMutation(
       payments: await queryAll<Payment>(db, refundPayment.query, refundPayment.params),
       actorRole: async () => (await queryFirst<{ role: string }>(db, 'SELECT role FROM member WHERE organizationId=? AND userId=?', [input.organizationId, input.actorUserId]))?.role ?? null,
     }) : { queries: [], guard: null }
-  const stay = nightly ? await import('~/server/domain/stays') : null
+  const stay = nightly ? await loadStays() : null
   const nightRelease = stay && plan.afterStatus === 'cancelled'
     ? stay.stayNightReleaseQueries(context.record, input.organizationId, now)
     : []
@@ -771,7 +776,7 @@ export async function executeBookingStatus(db: DbClient, input: Omit<ExecuteOper
     throw new HTTPError({ statusCode: 403, message: 'Organization access required' })
   }
   if (record.unit === 'nights' && input.action === 'cancel' && (!record.respond_by || record.status === 'confirmed')) {
-    const { cancelStay } = await import('~/server/domain/stays')
+    const { cancelStay } = await loadStays()
     const stay = await cancelStay(db, input.env, input.stayAccess!, input.bookingId, {
       version: input.version, reason: input.reason ?? input.body, authorization_id: input.financialAuthorizationId, financial_writes_allowed: input.financialWritesAllowed, actorRole: input.actorRole,
     })

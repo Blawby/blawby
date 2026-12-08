@@ -42,6 +42,26 @@ import { publishAccessInvalidation } from '~/server/cloudflare/guest-inbox-event
 import { reconcileResponsibilities } from '~/server/utils/member-access'
 import { publishEvent } from '~/server/events'
 
+// Modules only some paths use, loaded by the path that needs one.
+const loadTenantDeletion = () => import('~/server/utils/tenant-deletion')
+const loadZarazAnalytics = () => import('~/server/utils/zaraz-analytics')
+const loadConversations = () => import('~/server/domain/conversations')
+const loadConversationParticipants = () => import('~/server/domain/conversation-participants')
+const loadNotifications = () => import('~/server/utils/notifications')
+const loadGuestAccounts = () => import('~/server/utils/guest-accounts')
+const loadProductNewsContacts = () => import('~/server/domain/product-news-contacts')
+const loadBillingCustomer = () => import('~/server/utils/billing-customer')
+const loadOrganizationConversions = () => import('~/server/utils/organization-conversions')
+const loadAuthEmail = () => import('~/server/utils/auth-email')
+const loadStripeGa4 = () => import('~/server/utils/stripe-ga4')
+const loadStripeMeterUsage = () => import('~/server/utils/stripe-meter-usage')
+const loadPaymentUsage = () => import('~/server/domain/payments/usage')
+const loadBilling = () => import('~/server/utils/billing')
+const loadBillingPlanEnd = () => import('~/server/utils/billing-plan-end')
+const loadPaymentCosts = () => import('~/server/domain/payments/costs')
+const loadPaymentNotifications = () => import('~/server/domain/payments/notifications')
+const loadWhatsapp = () => import('~/server/utils/whatsapp')
+
 type IntegrationCallbackContext = GenericEndpointContext['context'] & { integrationAccountId?: string }
 
 /** The account Better Auth just linked, carried only in this callback's hook context. */
@@ -135,13 +155,13 @@ function organizationDeletionCleanupPlugin(env: CloudflareEnv): BetterAuthPlugin
         ...existingHooks,
         beforeDeleteOrganization: async (data, hookCtx) => {
           await beforeDeleteOrganization?.(data, hookCtx)
-          await (await import('~/server/utils/tenant-deletion')).cleanupOrganizationBeforeDelete(env, data.organization.id, data.user.id)
+          await (await loadTenantDeletion()).cleanupOrganizationBeforeDelete(env, data.organization.id, data.user.id)
         },
         afterDeleteOrganization: async (data, hookCtx) => {
           await afterDeleteOrganization?.(data, hookCtx)
           await publishEvent(env, { type: 'calendar.cleanup', organization_id: data.organization.id })
           await publishAccessInvalidation(env, { organizationId: data.organization.id })
-          await (await import('~/server/utils/zaraz-analytics')).reconcileZarazAnalytics(env, env.DB)
+          await (await loadZarazAnalytics()).reconcileZarazAnalytics(env, env.DB)
         },
       }
     },
@@ -454,7 +474,7 @@ function buildAuth(env: CloudflareEnv) {
   const recordMemberChange = async (organizationId: string, audit: BatchQuery[] = []) => {
     await reconcileResponsibilities(env, db, { organizationId })
     // A person who left keeps no seat or read position in the organization's conversations.
-    await executeBatch(db, [publicResourceCacheInvalidationQuery(organizationId, 'member-change'), (await import('~/server/domain/conversations')).departedParticipantsQuery(organizationId), ...audit])
+    await executeBatch(db, [publicResourceCacheInvalidationQuery(organizationId, 'member-change'), (await loadConversations()).departedParticipantsQuery(organizationId), ...audit])
     await publishEvent(env, { type: 'calendar.changed', organization_id: organizationId, booking_id: null })
     await publishAccessInvalidation(env, { organizationId })
   }
@@ -518,13 +538,13 @@ function buildAuth(env: CloudflareEnv) {
       },
       afterAddMember: async ({ member }: { member: { organizationId: string } }) => recordMemberChange(member.organizationId),
       afterAcceptInvitation: async ({ invitation, member, user, organization }: { invitation: { id: string; inviterId?: string | null; email: string; listing_access?: string | null }; member: { organizationId: string }; user?: { email?: string | null } | null; organization?: { id: string; name: string; slug: string } | null }) => {
-        await recordMemberChange(member.organizationId, invitation.listing_access ? (await import('~/server/domain/conversation-participants')).reconcileGuestListingParticipants(member.organizationId, {
-          query: `${(await import('~/server/domain/conversations')).conversationProductSql('c')} IN (SELECT json_extract(value, '$.listing_id') FROM json_each(?))`,
+        await recordMemberChange(member.organizationId, invitation.listing_access ? (await loadConversationParticipants()).reconcileGuestListingParticipants(member.organizationId, {
+          query: `${(await loadConversations()).conversationProductSql('c')} IN (SELECT json_extract(value, '$.listing_id') FROM json_each(?))`,
           params: [invitation.listing_access],
         }) : [])
         const org = organization ?? await queryFirst<{ id: string; name: string; slug: string }>(db, 'SELECT id, name, slug FROM organization WHERE id = ?', [member.organizationId])
         if (org && invitation.inviterId) {
-          await (await import('~/server/utils/notifications')).notifyOrganizationInvitationAccepted(env, db, {
+          await (await loadNotifications()).notifyOrganizationInvitationAccepted(env, db, {
             organizationId: org.id,
             organizationName: org.name,
             organizationSlug: org.slug,
@@ -565,7 +585,7 @@ function buildAuth(env: CloudflareEnv) {
       inviter: { user: { name: string; email: string } }
       invitation: { expiresAt: Date; inviterId: string }
     }) => {
-      await (await import('~/server/utils/notifications')).notifyOrganizationInvited(env, db, {
+      await (await loadNotifications()).notifyOrganizationInvited(env, db, {
         organizationId: data.organization.id,
         invitationId: data.id,
         expiresAt: data.invitation.expiresAt.toISOString(),
@@ -734,7 +754,7 @@ function buildAuth(env: CloudflareEnv) {
               model: 'user', where: [{ field: 'id', value: session.userId }], select: ['id', 'email', 'emailVerified', 'isAnonymous'],
             })
             if (!user) throw new Error('A session was created for a user that does not exist')
-            await (await import('~/server/utils/guest-accounts')).linkGuestIdentitiesByVerifiedEmail(db, user)
+            await (await loadGuestAccounts()).linkGuestIdentitiesByVerifiedEmail(db, user)
           },
         },
       },
@@ -746,9 +766,9 @@ function buildAuth(env: CloudflareEnv) {
       user: {
         delete: {
           before: async (user) => {
-            await (await import('~/server/domain/product-news-contacts')).removeProductNewsContact(env, user.email)
+            await (await loadProductNewsContacts()).removeProductNewsContact(env, user.email)
             // A deleted account's Customer at every business it paid goes with it, and the cards saved there.
-            await (await import('~/server/utils/billing-customer')).deleteBuyerCustomers(db, env, user.id)
+            await (await loadBillingCustomer()).deleteBuyerCustomers(db, env, user.id)
             accountDepartures.set(user.id, await queryAll<AccountDeparture>(db, `
               SELECT 'member' AS kind, id, "organizationId", "userId" FROM member WHERE "userId"=?
               UNION ALL
@@ -779,7 +799,7 @@ function buildAuth(env: CloudflareEnv) {
           after: async (user, context) => {
             // Verification, ban, unban and an email change, whichever route made them.
             if (context && productNewsEligibilityChanged.has(context) && !(user as { isAnonymous?: boolean }).isAnonymous) {
-              await (await import('~/server/domain/product-news-contacts')).syncProductNewsContact(db, env, user.id, 'reconcile')
+              await (await loadProductNewsContacts()).syncProductNewsContact(db, env, user.id, 'reconcile')
             }
             // A renamed member reads under the new name wherever they are a member.
             const memberships = await queryAll<{ organizationId: string }>(db, 'SELECT "organizationId" FROM member WHERE "userId" = ?', [user.id])
@@ -791,7 +811,7 @@ function buildAuth(env: CloudflareEnv) {
             if ((user as { isAnonymous?: boolean }).isAnonymous) return
             // A social sign-up arrives already verified, so it joins Product News
             // here; a password sign-up joins when update.after sees it verified.
-            if (user.emailVerified) await (await import('~/server/domain/product-news-contacts')).syncProductNewsContact(db, env, user.id, 'reconcile')
+            if (user.emailVerified) await (await loadProductNewsContacts()).syncProductNewsContact(db, env, user.id, 'reconcile')
             // Organizations are created on demand — either by organization-provisioning.ts
             // (first site) or by an admin/invitation flow the user is joining.
             // Signup itself must not assume why the user is here: they may be
@@ -806,14 +826,14 @@ function buildAuth(env: CloudflareEnv) {
             // browser session.
             if (context?.path === '/admin/create-user') return
             const [result] = await Promise.allSettled([(async () => {
-              await (await import('~/server/utils/organization-conversions')).recordAndDeliverConversion(env, db, context?.request ?? null, {
+              await (await loadOrganizationConversions()).recordAndDeliverConversion(env, db, context?.request ?? null, {
                 organizationId: (await getPlatformOrganization(db)).id,
                 eventName: 'sign_up', stage: 'completed', surface: 'auth',
                 entityType: 'user', entityId: user.id,
-                originEventId: (await import('~/server/utils/organization-conversions')).readPageEventId(context?.request?.headers.get('x-analytics-page-event')),
+                originEventId: (await loadOrganizationConversions()).readPageEventId(context?.request?.headers.get('x-analytics-page-event')),
               })
             })()])
-            const measurement = (await import('~/server/utils/organization-conversions')).measurementOutcome(result!)
+            const measurement = (await loadOrganizationConversions()).measurementOutcome(result!)
             // The user already exists. Report measurement separately from the auth result,
             // including for internal creations that have no HTTP response context.
             context?.setHeader('x-signup-measurement', encodeURIComponent(JSON.stringify(measurement)))
@@ -830,7 +850,7 @@ function buildAuth(env: CloudflareEnv) {
       autoSignIn: false,
       revokeSessionsOnPasswordReset: true,
       sendResetPassword: async ({ user, url }) => {
-        await (await import('~/server/utils/auth-email')).sendPasswordResetEmail(env, {
+        await (await loadAuthEmail()).sendPasswordResetEmail(env, {
           email: user.email,
           resetUrl: url,
         })
@@ -844,7 +864,7 @@ function buildAuth(env: CloudflareEnv) {
       sendOnSignIn: true,
       autoSignInAfterVerification: false,
       sendVerificationEmail: async ({ user, url }) => {
-        await (await import('~/server/utils/auth-email')).sendVerificationEmail(env, {
+        await (await loadAuthEmail()).sendVerificationEmail(env, {
           email: user.email,
           verificationUrl: url,
         })
@@ -892,7 +912,7 @@ function buildAuth(env: CloudflareEnv) {
           const from = anonymousUser.user.id
           const to = newUser.user.id
           if (from === to) return
-          await executeBatch(db, (await import('~/server/utils/guest-accounts')).anonymousLinkQueries(from, to, new Date().toISOString()), { operation: 'anonymous-account-link' })
+          await executeBatch(db, (await loadGuestAccounts()).anonymousLinkQueries(from, to, new Date().toISOString()), { operation: 'anonymous-account-link' })
         },
       }),
       oauthProvider({
@@ -975,24 +995,24 @@ function buildAuth(env: CloudflareEnv) {
         // `subscription` table, and Stripe's delivery retries are the retry
         // mechanism. A throw in this signed event hook reaches Stripe.
         onEvent: async (event) => {
-          await (await import('~/server/utils/stripe-ga4')).handleStripeGa4Event(env, db, stripeClient, event)
+          await (await loadStripeGa4()).handleStripeGa4Event(env, db, stripeClient, event)
           if (env.STRIPE_BILLING_METER_MIGRATION === 'true') {
-            const { replaceRenewedStripeMeters } = await import('~/server/utils/stripe-meter-usage')
+            const { replaceRenewedStripeMeters } = await loadStripeMeterUsage()
             const customer = await replaceRenewedStripeMeters(stripeClient, event)
             if (customer) {
               const [owner, ...duplicates] = await queryAll<{ id: string }>(db, 'SELECT id FROM organization WHERE "stripeCustomerId" = ?', [customer])
               if (!owner || duplicates.length) throw new Error('The renewing Stripe subscription must belong to one Blawby organization')
-              const { deliverPaymentsUsage } = await import('~/server/domain/payments/usage')
+              const { deliverPaymentsUsage } = await loadPaymentUsage()
               await deliverPaymentsUsage(db, env, owner.id)
             }
           }
-          const { reportBillingUsageForSubscriptionEvent } = await import('~/server/utils/billing')
+          const { reportBillingUsageForSubscriptionEvent } = await loadBilling()
           const organizationId = await reportBillingUsageForSubscriptionEvent(env, db, event)
           if (organizationId) await publishEvent(env, { type: 'calendar.changed', organization_id: organizationId, booking_id: null })
-          const { returnExtrasToDraftsForPlanEnd } = await import('~/server/utils/billing-plan-end')
+          const { returnExtrasToDraftsForPlanEnd } = await loadBillingPlanEnd()
           await returnExtrasToDraftsForPlanEnd(env, d1, event)
-          await (await import('~/server/domain/payments/costs')).ingestStripeFeeReportEvent(db, stripeClient, env, event)
-          const { notifySubscriptionPlanForEvent } = await import('~/server/domain/payments/notifications')
+          await (await loadPaymentCosts()).ingestStripeFeeReportEvent(db, stripeClient, env, event)
+          const { notifySubscriptionPlanForEvent } = await loadPaymentNotifications()
           await notifySubscriptionPlanForEvent(env, db, event, loadStripePlans)
           if (!event.account && event.type === 'checkout.session.completed') {
             const checkout = event.data.object
@@ -1014,7 +1034,7 @@ function buildAuth(env: CloudflareEnv) {
       phoneNumber({
         sendOTP: async ({ phoneNumber: phone, code }) => {
           try {
-            await (await import('~/server/utils/whatsapp')).sendWhatsAppOtp(env, phone, code)
+            await (await loadWhatsapp()).sendWhatsAppOtp(env, phone, code)
           } catch (error) {
             console.error('auth_whatsapp_otp_failed', {
               error: error instanceof Error ? error.message : String(error),

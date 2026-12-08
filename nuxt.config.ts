@@ -295,7 +295,12 @@ export default defineNuxtConfig({
       mkdirSync(dirname(claimedRoutesModulePath), { recursive: true })
       writeFileSync(claimedRoutesModulePath, `export const CLAIMED_PUBLIC_ROUTES = ${JSON.stringify(claimed)}\n`)
     },
-    'vite:extendConfig'(viteConfig, { isClient }) {
+    'vite:extendConfig'(viteConfig, { isClient, isServer }) {
+      // The server render reads server/ modules that Nitro bundles anyway: left as imports, Nitro resolves both to one copy.
+      if (isServer) {
+        const rollupOptions = (viteConfig.build ??= {}).rollupOptions ??= {}
+        rollupOptions.external = [workerWasmExternal, new RegExp(`^${escapeRegExp(resolve(import.meta.dirname, 'server'))}/`)]
+      }
       if (analyzeBundle && isClient) {
         viteConfig.plugins?.push(visualizer({
           filename: process.env.PERF_BUNDLE_ANALYZE_OUT || 'bundle-analysis.html',

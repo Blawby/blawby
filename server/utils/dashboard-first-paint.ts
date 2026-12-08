@@ -124,9 +124,11 @@ export async function readDashboardAnswer(event: H3Event): Promise<DashboardAnsw
     const next = openedFrom(deepest, documents[deepest.documentPath], at, desktop)
     if (!next) break
     panes = resolve(next).filter(level => level.screen !== 'form')
-    // A pane whose opened row the batch left out has the browser read that row, which starts from the page's preload.
+    // A pane whose opened row the batch left out has the browser read that row, which starts from the page's preload. The row is still one
+    // the page arrives at, so the documents read for the panes beside it stay theirs.
     if (preloaded(event).has(deepest.documentPath)) {
       preload.push(...panes.filter(level => !(level.documentPath in documents)).map(level => level.documentPath))
+      opened.push(next)
       break
     }
     await read(panes)

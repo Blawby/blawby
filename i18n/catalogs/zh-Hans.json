@@ -6053,5 +6053,7 @@
   "cms.reply_posted": "已发布回复",
   "cms.the_reply_could_not_be_posted": "无法发布回复",
   "cms.commented_on_your_post": "评论了你的帖子",
-  "cms.view_post": "查看帖子"
+  "cms.view_post": "查看帖子",
+  "cms.comments_and_messages_do_not_reach_messages_yet": "评论和私信尚未进入消息。请重新连接。",
+  "cms.blawby_could_not_check_comments_and_messages_value_1": "Blawby 无法检查评论和私信是否进入消息：{value_1}"
 }

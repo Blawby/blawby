@@ -6053,5 +6053,7 @@
   "cms.reply_posted": "Đã đăng câu trả lời",
   "cms.the_reply_could_not_be_posted": "Không thể đăng câu trả lời",
   "cms.commented_on_your_post": "Đã bình luận về bài viết của bạn",
-  "cms.view_post": "Xem bài viết"
+  "cms.view_post": "Xem bài viết",
+  "cms.comments_and_messages_do_not_reach_messages_yet": "Bình luận và tin nhắn chưa đến Tin nhắn. Hãy kết nối lại.",
+  "cms.blawby_could_not_check_comments_and_messages_value_1": "Blawby không thể kiểm tra bình luận và tin nhắn có đến Tin nhắn hay không: {value_1}"
 }

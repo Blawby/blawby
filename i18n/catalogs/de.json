@@ -6053,5 +6053,7 @@
   "cms.reply_posted": "Antwort veröffentlicht",
   "cms.the_reply_could_not_be_posted": "Die Antwort konnte nicht veröffentlicht werden",
   "cms.commented_on_your_post": "Hat Ihren Beitrag kommentiert",
-  "cms.view_post": "Beitrag ansehen"
+  "cms.view_post": "Beitrag ansehen",
+  "cms.comments_and_messages_do_not_reach_messages_yet": "Kommentare und Nachrichten kommen noch nicht in Nachrichten an. Verbinde erneut.",
+  "cms.blawby_could_not_check_comments_and_messages_value_1": "Blawby konnte nicht prüfen, ob Kommentare und Nachrichten in Nachrichten ankommen: {value_1}"
 }

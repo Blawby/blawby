@@ -1,5 +1,5 @@
 import { HTTPError, type H3Event } from 'nitro'
-import { createAuth, linkedAccountAccessToken, requireIntegrationAccount, type CloudflareEnv } from '~/server/utils/auth'
+import { createAuth, linkedAccountAccessToken, readLinkedAccount, requireIntegrationAccount, type CloudflareEnv } from '~/server/utils/auth'
 import { DISCORD_GRANTED_SCOPES, listConnectableGuilds, listMessageChannels } from '~/server/utils/discord-bot'
 import { listLinkedFacebookPages } from '~/server/utils/facebook-pages'
 import { listGa4Properties } from '~/server/utils/google-analytics'
@@ -9,6 +9,7 @@ import { listMetaAdAccounts } from '~/server/utils/meta-ads'
 import { listChannels } from '~/server/utils/youtube'
 import { organizationPublicUrl } from '~/server/utils/domains'
 import { getSocialConnections } from '~/server/utils/social-publication'
+import { metaInboxSubscribed } from '~/server/domain/guest-threads/meta-messages'
 import { dashboardOrigin } from '~/server/utils/dashboard-notification-links'
 import { hasOrganizationEntitlement } from '~/server/utils/billing'
 import { vrboEnabled, vrboHomes } from '~/server/integrations/channex/hosted-channel'
@@ -176,6 +177,18 @@ export async function readIntegrationScreen(event: H3Event, slug: string, key: I
     const health = await getSocialConnections(env, organization.id, { dashboardBase: dashboardOrigin(env, { orgSlug: organization.slug, locationSlug: null }) })
     const problems = health.channels.find(channel => channel.channel === 'instagram')?.problems ?? []
     if (problems.length) rows.push(row('problems', problems.map(problem => problem.message).join(' '), { icon: 'i-lucide-circle-alert', status: 'error', group: 'choices' }))
+  }
+  // Comments and messages reach Messages only once Meta sends them: read from Meta here, on this screen alone.
+  if (connection && (key === 'instagram' || key === 'facebook') && 'target_id' in connection && connection.target_id && connection.target_name) {
+    const connected = { account_id: connection.account_id, target_id: connection.target_id, target_name: connection.target_name }
+    const inbox = await readLinkedAccount(env, connection.account_id)
+      .then(account => metaInboxSubscribed(env, key, connected, account?.scope ?? null))
+      .then(subscribed => subscribed ? null : t('comments_and_messages_do_not_reach_messages_yet'), (error: unknown) => {
+        if (error instanceof HTTPError || !(error instanceof Error)) throw error
+        return t('blawby_could_not_check_comments_and_messages_value_1', { value_1: error.message })
+      })
+    if (inbox) rows.push(row('inbox', inbox, { icon: 'i-lucide-circle-alert', status: 'error', group: 'choices',
+      action: { kind: 'connect_integration', label: t('connect_value_1', { value_1: definition.provider_name }), provider: spec.provider, scopes: [...INTEGRATION_SCOPES[key]], params: spec.params ?? {}, return_path: here } }))
   }
   if (failure) rows.push(row('failure', failure, { icon: 'i-lucide-circle-alert', status: 'error', group: 'choices' }))
   if (reading && !failure && !choices.length) rows.push(row('none', t('this_account_has_no_value_1_to_choose_from', { value_1: definition.items?.plural ?? '' }), { group: 'choices', icon: 'i-lucide-info' }))

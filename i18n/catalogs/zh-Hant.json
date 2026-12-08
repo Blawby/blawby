@@ -6053,5 +6053,7 @@
   "cms.reply_posted": "已發佈回覆",
   "cms.the_reply_could_not_be_posted": "無法發佈回覆",
   "cms.commented_on_your_post": "留言了你的貼文",
-  "cms.view_post": "查看貼文"
+  "cms.view_post": "查看貼文",
+  "cms.comments_and_messages_do_not_reach_messages_yet": "留言和訊息尚未進入訊息。請重新連線。",
+  "cms.blawby_could_not_check_comments_and_messages_value_1": "Blawby 無法檢查留言和訊息是否進入訊息：{value_1}"
 }

@@ -6053,5 +6053,7 @@
   "cms.reply_posted": "返信を投稿しました",
   "cms.the_reply_could_not_be_posted": "返信を投稿できませんでした",
   "cms.commented_on_your_post": "投稿にコメントしました",
-  "cms.view_post": "投稿を見る"
+  "cms.view_post": "投稿を見る",
+  "cms.comments_and_messages_do_not_reach_messages_yet": "コメントとメッセージはまだメッセージに届いていません。もう一度接続してください。",
+  "cms.blawby_could_not_check_comments_and_messages_value_1": "コメントとメッセージがメッセージに届くか確認できませんでした: {value_1}"
 }

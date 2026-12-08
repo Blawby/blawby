@@ -6053,5 +6053,7 @@
   "cms.reply_posted": "답글을 게시했습니다",
   "cms.the_reply_could_not_be_posted": "답글을 게시하지 못했습니다",
   "cms.commented_on_your_post": "게시물에 댓글을 남겼습니다",
-  "cms.view_post": "게시물 보기"
+  "cms.view_post": "게시물 보기",
+  "cms.comments_and_messages_do_not_reach_messages_yet": "댓글과 메시지가 아직 메시지에 도착하지 않습니다. 다시 연결하세요.",
+  "cms.blawby_could_not_check_comments_and_messages_value_1": "Blawby에서 댓글과 메시지가 메시지에 도착하는지 확인하지 못했습니다: {value_1}"
 }

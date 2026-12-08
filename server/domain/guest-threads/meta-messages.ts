@@ -76,6 +76,26 @@ export async function subscribeMetaAccount(env: CloudflareEnv, provider: MetaPro
   if (result.success !== true) throw new Error(`Meta did not subscribe ${connecting.target_name} to Blawby's webhook`)
 }
 
+/** Instagram's grant for comments and messages, which an account connected before Messages carried them lacks. */
+const INSTAGRAM_INBOX_SCOPES = ['instagram_business_manage_comments', 'instagram_business_manage_messages']
+
+/**
+ * Whether Meta sends this account's comments and messages to Blawby: the
+ * stored grant holds the permissions (Instagram's; a Facebook Login for
+ * Business account stores none) and Meta's own subscription for this app
+ * carries every field. An account connected before Messages carried them has
+ * neither until it is connected again.
+ */
+export async function metaInboxSubscribed(env: CloudflareEnv, provider: MetaProvider, connected: Pick<MetaConnection, 'account_id' | 'target_id' | 'target_name'>, grantedScope: string | null): Promise<boolean> {
+  if (provider === 'instagram' && !INSTAGRAM_INBOX_SCOPES.every(scope => grantedScope?.split(',').some(granted => granted.trim() === scope))) return false
+  const appId = provider === 'instagram' ? env.INSTAGRAM_APP_ID : env.FACEBOOK_APP_ID
+  if (!appId) throw new Error(`Missing ${provider === 'instagram' ? 'INSTAGRAM_APP_ID' : 'FACEBOOK_APP_ID'} configuration`)
+  const token = await accessToken(env, provider, connected)
+  const apps = await graph<{ data?: Array<{ id?: string; subscribed_fields?: string[] }> }>(provider, `${connected.target_id}/subscribed_apps`, token)
+  const fields = apps.data?.find(app => app.id === appId)?.subscribed_fields ?? []
+  return SUBSCRIBED_FIELDS[provider].split(',').every(field => fields.includes(field))
+}
+
 // ── Inbound ───────────────────────────────────────────────────────────────
 
 /** One comment or direct message, as Meta's webhook delivered it. */

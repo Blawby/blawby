@@ -24,6 +24,8 @@ export async function readOfferingSetupScreen(event: H3Event, query: Record<stri
     ...(source.placeholder ? { placeholder: source.placeholder } : {}), ...(source.symbol ? { hint: source.symbol } : {}),
     ...(source.choices ? { choices: source.choices.map(choice => ({ value: choice.value, label: choice.label, ...(choice.detail ? { description: choice.detail } : {}) })) } : {}),
     ...(source.kind === 'photo' ? { upload, display_url: source.display_url ?? null } : {}),
+    // A first session's date opens on the place's today, the earliest date the step takes.
+    ...(source.kind === 'date' ? { today: source.min_date } : {}),
   })
   const scope = Object.fromEntries(Object.entries(query).filter(([key, value]) => ['org', 'location_id', 'product_id', 'return_to'].includes(key) && typeof value === 'string'))
   return { ...empty, title: step.title, lead: t('step_value_1_of_value_2', { value_1: step.position, value_2: step.total }) + (step.detail ? ` · ${step.detail}` : ''), fields: step.fields.map(field),

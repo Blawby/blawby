@@ -60,7 +60,7 @@ test('document scopes, translations, block ownership and concurrent edits persis
     assert.deepEqual(content(afterPage), content(beforePage), 'a full page read/save changing only its title preserves block content, position, level and parent')
 
     const translated = await createContentDocumentWithBlocks(db, { id: 'translation', organizationId: 'one',
-      kind: 'article', rowRole: 'representation', rootId: document.id, locale: 'th', title: 'Translated', slug: 'translated' },
+      kind: 'article', rowRole: 'representation', rootId: document.id, locale: 'th', title: 'Translated' },
     [{ id: 'translated-body', type: 'markdown', data: { markdown: 'Translated', editor_mode: 'rich' } }])
     await assert.rejects(createContentDocumentWithBlocks(db, { organizationId: 'two', kind: 'article',
       rowRole: 'representation', rootId: document.id, locale: 'th' }, []))
@@ -75,7 +75,7 @@ test('document scopes, translations, block ownership and concurrent edits persis
       kind: 'page', rowRole: 'root', locale: 'en', title: 'Links', path: '/links', metadata: { recipe: 'custom', page_type: 'custom' } },
     [{ id: 'link-a', type: 'cta', data: { label: 'A', url: '/a' } }, { id: 'link-b', type: 'cta', data: { label: 'B', url: '/b' } }])
     const translatedLinks = await createContentDocumentWithBlocks(db, { id: 'links-th', organizationId: 'one',
-      kind: 'page', rowRole: 'representation', rootId: sourceLinks.document.id, locale: 'th', title: 'Translated links', path: '/links' },
+      kind: 'page', rowRole: 'representation', rootId: sourceLinks.document.id, locale: 'th', title: 'Translated links' },
     [{ id: 'link-a-th', source_block_id: 'link-a', type: 'cta', data: { label: 'Translated A' } },
       { id: 'translated-link-image', parent_block_id: 'link-a-th', type: 'image', data: {} }])
     await assert.rejects(updateContentDocument(db, translatedLinks.document.id, { updated_at: translatedLinks.document.updated_at,
@@ -161,8 +161,8 @@ test('document scopes, translations, block ownership and concurrent edits persis
     for (const id of ['late-a', 'late-b', 'keep']) {
       await db.prepare(`INSERT INTO content_documents (id,organization_id,location_id,kind,row_role,locale,title,slug,status,visibility,published_at)
         VALUES (?,'one',?,'article','root','en',?,?,'published','listed','2026-01-01T00:00:00.000Z')`).bind(id, id === 'keep' ? 'keep-location' : 'delete-location', id, id).run()
-      await db.prepare(`INSERT INTO content_documents (id,organization_id,kind,row_role,root_id,root_role,locale,title,slug)
-        VALUES (?,'one','article','representation',?,'root','th',?,?)`).bind(id + '-th', id, id, id).run()
+      await db.prepare(`INSERT INTO content_documents (id,organization_id,kind,row_role,root_id,root_role,locale,title)
+        VALUES (?,'one','article','representation',?,'root','th',?)`).bind(id + '-th', id, id).run()
       for (const owner of [id, id + '-th']) {
         await db.prepare("INSERT INTO content_blocks (id,document_id,type,data_json) VALUES (?,?,'markdown','{}')").bind(owner + '-parent', owner).run()
         await db.prepare("INSERT INTO content_blocks (id,document_id,parent_block_id,type,data_json) VALUES (?,?,?,'image','{}')").bind(owner + '-child', owner, owner + '-parent').run()

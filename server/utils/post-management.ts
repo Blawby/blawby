@@ -691,7 +691,7 @@ function preparePublicPostProjection(records: BatchQuery) {
 }
 
 const publicPostSelect = (locale: string, block = false) => `SELECT ${block ? "block.id AS block_id, json_extract(block.data_json, '$.limit') AS block_limit, " : ''}
-    root.id, root.organization_id, root.slug AS root_slug, p.id AS representation_id, COALESCE(p.slug, root.slug) AS slug, p.title, p.summary AS body,
+    root.id, root.organization_id, root.slug AS root_slug, p.id AS representation_id, root.slug, p.title, p.summary AS body,
     root.metadata_json AS root_metadata_json, p.metadata_json, root.published_at, root.status, root.visibility,
     root.location_id, bl.title AS location_title, bl.slug AS location_slug
   FROM content_documents root

@@ -123,7 +123,7 @@ function prepareAuthoredBlockReferences(organization: { sql: string }, document:
     queries: [pages, placements,
       qaListQuery(blockScope('faq', 'organization_qa'), null, locale, true),
       qaListQuery(blockScope('faq', 'page_qa'), null, locale, true, { sql: '(SELECT path FROM page_scope)' }),
-      { query: `SELECT p.id, p.title, p.slug, p.summary AS excerpt, ${COVER_SELECT}
+      { query: `SELECT p.id, p.title, root.slug, p.summary AS excerpt, ${COVER_SELECT}
         FROM content_documents root JOIN content_documents p ON ${documentOfRootSql('p', 'root')} AND p.locale = ${locale.sql}
         ${coverJoinSql('p')}
         WHERE root.kind = 'article' AND root.row_role = 'root' AND p.organization_id = ${blockScope('feature_grid', 'organization_posts').sql}

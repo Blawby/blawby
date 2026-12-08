@@ -428,7 +428,7 @@ export async function listPublishedArticles(db: DbClient, env: CloudflareEnv, or
   await assertPublicOrganizationLanguage(db, organizationId, locale)
   const sql = `
     SELECT
-      root.id, p.title, p.slug, p.summary AS excerpt, (root.metadata_json ->> '$.collection') AS collection,
+      root.id, p.title, root.slug, p.summary AS excerpt, (root.metadata_json ->> '$.collection') AS collection,
       ${ARTICLE_CATEGORY_SELECT}, p.seo_keywords,
       root.published_at, p.updated_at, root.sort_order, ${COVER_SELECT}
     FROM content_documents root

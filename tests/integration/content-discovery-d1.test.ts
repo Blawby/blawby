@@ -57,7 +57,7 @@ test('public discovery resolves translations through current publication owners'
     await createContentDocumentWithBlocks(db, { id: 'unpublished', organizationId: 'tenant', kind: 'article', rowRole: 'root',
       locale: 'en', title: 'Unpublished', slug: 'unpublished', status: 'draft', visibility: 'listed' }, [])
     await createContentDocumentWithBlocks(db, { id: 'story-th', organizationId: 'tenant', kind: 'article', rowRole: 'representation',
-      rootId: 'tenant-story', locale: 'th', title: 'Translated story', slug: 'translated', path: '/blog/translated', summary: 'Translated summary' }, [])
+      rootId: 'tenant-story', locale: 'th', title: 'Translated story', summary: 'Translated summary' }, [])
     assert.deepEqual((await searchPublicResources(db, 'exact body', { surface: 'tenant_blog', organizationId: 'tenant' })).map(result => result.path), ['/blog/tenant-story'])
     assert.deepEqual((await searchPublicResources(db, 'other-story', { surface: 'tenant_blog', organizationId: 'tenant' })).map(result => result.path), [])
     for (const query of ['hidden', 'unpublished']) {
@@ -241,7 +241,7 @@ test('public discovery resolves translations through current publication owners'
     assert.equal(await resolvePublicPageIdentity(env, createDb(db), { ...identityInput, requestedLocale: 'en', pagePath: '/th/locations/branch/experiences' }), null)
     const translated = await listPublishedArticles(db, env, 'tenant', 'blog', 'th')
     assert.deepEqual(translated.map(row => [row.id, row.title, row.excerpt, row.slug]), [
-      ['tenant-story', 'Translated story', 'Translated summary', 'translated'],
+      ['tenant-story', 'Translated story', 'Translated summary', 'tenant-story'],
     ])
     const source = await db.prepare("SELECT updated_at FROM content_documents WHERE id = 'tenant-story'").first<string>('updated_at')
     assert(source)

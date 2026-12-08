@@ -5,7 +5,7 @@ import { editorProductPane } from '~/server/utils/dashboard-editor-resources'
 import type { MemberPane } from '~/server/utils/dashboard-context'
 import { prepareAgreementTemplate } from '~/server/domain/agreement-templates'
 import { agreementTemplatePresentation, MAX_AGREEMENT_TEMPLATE_LENGTH } from '~/shared/agreement-templates'
-import { agreementLabel } from '~/shared/agreements'
+import { agreementLabel, hasAgreement } from '~/shared/agreements'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { platformText } from '~/shared/platform-locales'
 import { listingScreenEndpoint, type CatalogField, type CatalogRow, type CatalogScreenDocument } from '~/shared/catalog-screen'
@@ -18,6 +18,7 @@ export function agreementScreenPane(event: H3Event, slug: string, productId: str
   const editor = editorProductPane(slug, productId, [stored.query], { media: true })
   return { slug, statements: editor.statements, read: async resources => {
     const { env, organization, product, rows } = await editor.read(resources)
+    if (!hasAgreement(product.kind)) throw new HTTPError({ statusCode: 404, message: 'Only a booked offering has an agreement' })
     const locale = applicationLocale(event)
     const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
     const template = await stored.read(env, rows[0]!)

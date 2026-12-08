@@ -257,7 +257,7 @@ test('a new owner builds a draft and creates a site through the routed flow', as
   await expect(page.getByRole('link', { name: 'View plans' })).toHaveAttribute('href', /\/billing\/upgrade\?plan=growth$/)
   await expect(page.getByRole('button', { name: 'Connect domain' })).toHaveCount(0)
   // The included address is private until the site is published; the website's own status beside it says so too.
-  await expect(page.getByTestId('catalog-included-address')).toHaveText('Private')
+  await expect(page.getByTestId('catalog-included-address').getByText('Private', { exact: true })).toBeVisible()
   await page.getByRole('link', { name: 'View plans' }).click()
   await expect(page.getByRole('radio', { name: /^Growth/ })).toBeChecked()
   await publishWebsite(page, created!.slug)

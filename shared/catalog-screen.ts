@@ -162,7 +162,7 @@ const catalogFieldEditSchema = z.discriminatedUnion('kind', [
 const formBodySchema = z.record(z.string(), z.unknown())
 const catalogFieldSchema = z.object({
   key: z.string(), label: z.string(), value: z.string(),
-  kind: z.enum(['text', 'phone', 'textarea', 'number', 'money', 'time', 'toggle', 'select', 'radio', 'url', 'tags', 'photos', 'pin', 'place', 'photo', 'upload', 'date', 'order', 'palette', 'navigation', 'options', 'records']),
+  kind: z.enum(['text', 'phone', 'textarea', 'number', 'money', 'time', 'toggle', 'select', 'radio', 'url', 'tags', 'photos', 'pin', 'place', 'photo', 'upload', 'date', 'datetime', 'order', 'palette', 'navigation', 'options', 'records']),
   choices: z.array(z.object({ value: z.string(), label: z.string(), group: z.string().optional(), description: z.string().optional(), icon: z.string().optional(), image: z.string().nullable().optional(), body: formBodySchema.optional(), title: z.string().optional(), save_label: z.string().optional(), labels: z.record(z.string(), z.string()).optional(),
     /** Choosing this fills these other fields: a month of a ledger fills the amount still due. */
     sets: z.record(z.string(), z.string()).optional() })).optional(),
@@ -172,6 +172,10 @@ const catalogFieldSchema = z.object({
   optional: z.boolean().optional(), disabled: z.boolean().optional(), min: z.number().optional(), max: z.number().optional(), minor_digits: z.number().int().min(0).max(4).optional(), max_length: z.number().int().positive().optional(), trim: z.literal(true).optional(),
   empty_as_null: z.literal(true).optional(), section: z.literal('details').optional(), placeholder: z.string().optional(), remaining_label: z.string().optional(), display_url: z.string().nullable().optional(),
   playback_url: z.string().nullable().optional(), hint: z.string().optional(), timezone: z.string().optional(),
+  /** A line under the control: the zone its times are in. */
+  note: z.string().optional(),
+  /** A date-and-time field's day when only its time is picked: the key of the form's date field. */
+  date_from: z.string().optional(),
   display_value: z.string().optional(), empty_label: z.string().optional(), badge: catalogBadgeSchema.optional(),
   /** A choice field's map: what each choice would show guests, so the owner sees the pin or area before saving. */
   map_preview: z.object({ previews: z.record(z.string(), z.object({ embed_url: z.string().url().nullable(), title: z.string(), caption: z.string() })), empty: z.string() }).optional(),

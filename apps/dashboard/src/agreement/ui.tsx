@@ -1,6 +1,7 @@
 import React from 'react'
 import { ActivityIndicator, Pressable, Text, View } from 'react-native'
 import { dashboardButton, dashboardPresentation } from '../../../../shared/dashboard-presentation'
+import { fontStyle } from '../fonts'
 
 export type Ink = (typeof dashboardPresentation)['light']
 
@@ -9,7 +10,7 @@ export function Button({ ink, label, onPress, disabled, busy, primary, testID }:
   return <Pressable testID={testID} accessibilityRole="button" accessibilityState={{ disabled: Boolean(disabled) || Boolean(busy) }} disabled={disabled || busy} onPress={onPress}
     style={{ minHeight: dashboardButton.min_height, borderRadius: dashboardButton.corner_radius, paddingHorizontal: dashboardButton.horizontal_padding, alignItems: 'center', justifyContent: 'center', opacity: disabled ? 0.4 : 1,
       backgroundColor: primary ? ink.text : 'transparent', borderWidth: 1, borderColor: primary ? ink.text : ink.border }}>
-    {busy ? <ActivityIndicator color={primary ? ink.background : ink.text} /> : <Text style={{ color: primary ? ink.background : ink.text, fontSize: dashboardButton.label_size, fontWeight: '600' }}>{label}</Text>}
+    {busy ? <ActivityIndicator color={primary ? ink.background : ink.text} /> : <Text style={{ color: primary ? ink.background : ink.text, fontSize: dashboardButton.label_size, ...fontStyle('Poppins', 500) }}>{label}</Text>}
   </Pressable>
 }
 

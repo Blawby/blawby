@@ -157,7 +157,7 @@ export function DashboardShell({ host, url, levels, workspace, personal, covered
         // The label is the link's name; the badge describes it, so Messages stays "Messages".
         return <Pressable key={section.id} {...link(section.to, () => go(section.to))} onHoverIn={() => intent(section.to)} onPressIn={() => intent(section.to)} accessibilityLabel={section.label} aria-current={selected ? 'page' : undefined}
           aria-describedby={badge ? `top-nav-unread-${section.id}` : undefined} style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 8 }}>
-          <Text testID="dashboard-nav-label" style={{ color: selected ? ink.text : ink.secondary, fontSize: 14, ...fontStyle('Poppins', 600) }}>{section.label}</Text>
+          <Text testID="dashboard-nav-label" style={{ color: selected ? ink.text : ink.secondary, fontSize: 14, lineHeight: 20, ...fontStyle('Poppins', 500) }}>{section.label}</Text>
           {badge === 'unavailable' ? <View testID="dashboard-nav-unread-unavailable" nativeID={`top-nav-unread-${section.id}`} role="img" accessibilityLabel={workspace.navigation.unread_unavailable_label} style={{ marginLeft: 6 }}><CircleAlert size={workspace.navigation.badge_error_size} color={ink.accent} /></View>
             : badge ? <View testID="dashboard-nav-unread" nativeID={`top-nav-unread-${section.id}`} role="img" accessibilityLabel={workspace.navigation.unread_label}
               style={{ marginLeft: 6, width: workspace.navigation.badge_size, height: workspace.navigation.badge_size, borderRadius: workspace.navigation.badge_size, backgroundColor: ink.accent }} /> : null}

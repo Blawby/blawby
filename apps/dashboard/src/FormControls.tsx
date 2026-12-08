@@ -1,6 +1,7 @@
-import React, { useState } from 'react'
-import { Pressable, ScrollView, Text, TextInput, View } from 'react-native'
+import React, { useLayoutEffect, useRef, useState } from 'react'
+import { Modal, Pressable, ScrollView, Text, TextInput, View, useWindowDimensions } from 'react-native'
 import type { DashboardPresentation } from '../../../shared/dashboard-presentation'
+import { fontStyle } from './fonts'
 import { Check, ChevronDown, Minus, Plus } from './Glyphs'
 
 type Ink = DashboardPresentation['light']
@@ -23,24 +24,51 @@ export function NumberStepper({ label, value, setValue, min, max, placeholder, d
   </View>
 }
 
+/**
+ * A panel that floats over the form from the field it belongs to: below it, or above it where there is no room below, never moving the fields
+ * around it. A press outside it, Escape or the device's back closes it.
+ */
+export function Popover({ anchor, open, close, width, ink, children }: {
+  anchor: React.RefObject<React.ComponentRef<typeof View> | null>; open: boolean; close(): void; width?: number; ink: Ink; children: React.ReactNode
+}) {
+  const screen = useWindowDimensions()
+  const [at, setAt] = useState<{ x: number; y: number; width: number; height: number }>()
+  const [height, setHeight] = useState(0)
+  useLayoutEffect(() => {
+    if (!open) { setAt(undefined); setHeight(0); return }
+    anchor.current?.measureInWindow((x, y, w, h) => setAt({ x, y, width: w, height: h }))
+  }, [open, anchor, screen.width, screen.height])
+  if (!open || !at) return null
+  const panel = Math.min(width ?? at.width, screen.width - 16)
+  const left = Math.max(8, Math.min(at.x, screen.width - panel - 8))
+  const below = at.y + at.height + 8
+  const top = height && below + height > screen.height - 8 && at.y - 8 - height >= 8 ? at.y - 8 - height : below
+  return <Modal transparent visible animationType="none" onRequestClose={close}>
+    <Pressable accessible={false} onPress={close} style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 }} />
+    <View onLayout={event => setHeight(event.nativeEvent.layout.height)} style={{ position: 'absolute', top, left, width: panel, maxHeight: screen.height - 16, opacity: height ? 1 : 0,
+      padding: 16, gap: 8, borderRadius: 16, borderWidth: 1, borderColor: ink.border, backgroundColor: ink.card,
+      shadowColor: '#000', shadowOpacity: 0.12, shadowRadius: 24, shadowOffset: { width: 0, height: 8 }, elevation: 8 }}>{children}</View>
+  </Modal>
+}
+
 /** One choice from a list that opens below the field: the chosen one shown in the field, a check beside it in the list. */
 export function SelectField({ label, value, choices, setValue, placeholder, disabled, ink }: {
   label: string; value: string; choices: Array<{ value: string; label: string; description?: string }>; setValue(next: string): void; placeholder?: string; disabled?: boolean; ink: Ink
 }) {
   const [open, setOpen] = useState(false)
+  const anchor = useRef<React.ComponentRef<typeof View>>(null)
   const chosen = choices.find(choice => choice.value === value)
-  return <View style={{ gap: 8 }}>
+  return <View ref={anchor}>
     <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityValue={{ text: chosen?.label ?? '' }} accessibilityState={{ disabled: Boolean(disabled), expanded: open }}
       disabled={disabled} onPress={() => setOpen(current => !current)}
       style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48, paddingHorizontal: 12, borderWidth: 1, borderRadius: 8, borderColor: open ? ink.text : ink.border, opacity: disabled ? 0.5 : 1 }}>
       <Text numberOfLines={1} style={{ flex: 1, fontSize: 16, color: chosen ? ink.text : ink.secondary }}>{chosen?.label ?? placeholder ?? ''}</Text>
       <ChevronDown size={20} color={ink.text} />
     </Pressable>
-    {open && !disabled ? <View style={{ borderRadius: 16, borderWidth: 1, borderColor: ink.border, backgroundColor: ink.card, padding: 8,
-      shadowColor: '#000', shadowOpacity: 0.08, shadowRadius: 16, shadowOffset: { width: 0, height: 6 }, elevation: 4 }}>
-      <ScrollView accessibilityRole="radiogroup" accessibilityLabel={label} style={{ maxHeight: 288 }} nestedScrollEnabled>
+    <Popover anchor={anchor} open={open && !disabled} close={() => setOpen(false)} ink={ink}>
+      <ScrollView accessibilityRole="radiogroup" accessibilityLabel={label} style={{ maxHeight: 288 }}>
         {choices.map(choice => <Pressable key={choice.value} accessibilityRole="radio" accessibilityLabel={choice.label} aria-checked={choice.value === value}
-          onPress={() => { setValue(choice.value); setOpen(false) }} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 44, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 8 }}>
+          onPress={() => { setValue(choice.value); setOpen(false) }} style={({ hovered }: { hovered?: boolean }) => ({ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 44, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 8, backgroundColor: hovered ? ink.muted : undefined })}>
           <View style={{ flex: 1 }}>
             <Text style={{ color: ink.text, fontSize: 16 }}>{choice.label}</Text>
             {choice.description ? <Text style={{ color: ink.secondary, fontSize: 14 }}>{choice.description}</Text> : null}
@@ -48,14 +76,14 @@ export function SelectField({ label, value, choices, setValue, placeholder, disa
           {choice.value === value ? <Check size={18} color={ink.text} /> : null}
         </Pressable>)}
       </ScrollView>
-    </View> : null}
+    </Popover>
   </View>
 }
 
 /** A field's label: a red mark when it must be filled, and its hint at the end of the line, wrapping below when long. */
 export function FieldLabel({ label, required, hint, ink }: { label: string; required: boolean; hint?: string; ink: Ink }) {
   return <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', justifyContent: 'space-between', columnGap: 12, rowGap: 2 }}>
-    <Text style={{ color: ink.text, fontSize: 15, fontWeight: '500' }}>{label}{required ? <Text style={{ color: ink.accent }}> *</Text> : null}</Text>
+    <Text style={{ color: ink.text, fontSize: 16, lineHeight: 24, ...fontStyle('Poppins', 500) }}>{label}{required ? <Text style={{ color: ink.accent }}> *</Text> : null}</Text>
     {hint ? <Text style={{ color: ink.secondary, fontSize: 14 }}>{hint}</Text> : null}
   </View>
 }

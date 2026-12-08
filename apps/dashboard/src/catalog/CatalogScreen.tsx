@@ -274,7 +274,7 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
     <Thread doc={raw} host={host} ink={ink} route={route} /></View></LinkOrigin.Provider>
   return <LinkOrigin.Provider value={host.apiBaseUrl}><MediaLibraryLabels.Provider value={doc?.media_library}><View style={{ flex: fit ? undefined : 1, minHeight: 0, backgroundColor: ink?.background }}>
     {doc && ink ? fit ? <View style={{ gap: doc.presentation.gap, paddingVertical: 8 }}>{content(doc, ink)}</View>
-      : <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: doc.presentation.gap, paddingVertical: 8 }}>{content(doc, ink)}</ScrollView> : failure && unreadable ? <View style={{ padding: 16 }}><FailureCard failure={{ ...unreadable, message: failure, retry: () => void reload() }} ink={dashboardPresentation[scheme === 'dark' ? 'dark' : 'light']} origin={host.apiBaseUrl} /></View>
+      : <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ flexGrow: 1, gap: doc.presentation.gap, paddingVertical: 8 }}>{content(doc, ink)}</ScrollView> : failure && unreadable ? <View style={{ padding: 16 }}><FailureCard failure={{ ...unreadable, message: failure, retry: () => void reload() }} ink={dashboardPresentation[scheme === 'dark' ? 'dark' : 'light']} origin={host.apiBaseUrl} /></View>
         : failure ? <Text accessibilityRole="alert" style={{ padding: 16 }}>{failure}</Text> : <ActivityIndicator />}
   </View></MediaLibraryLabels.Provider></LinkOrigin.Provider>
 }

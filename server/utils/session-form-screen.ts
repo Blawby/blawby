@@ -32,6 +32,12 @@ function local(instant: string, timezone: string) {
   return { date: parts.date, time: parts.time.slice(0, 5) }
 }
 
+/** A zone as people say it, with its city: Eastern Time (New York). */
+function zoneName(locale: string, timezone: string) {
+  const name = new Intl.DateTimeFormat(locale, { timeZone: timezone, timeZoneName: 'longGeneric' }).formatToParts(new Date()).find(part => part.type === 'timeZoneName')!.value
+  return `${name} (${timezone.split('/').at(-1)!.replaceAll('_', ' ')})`
+}
+
 /** The form for one scheduled time of an offering: a new one at an active location, or a saved one's times, limit and status. */
 export async function readSessionScreen(event: H3Event): Promise<CatalogScreenDocument> {
   const query = getQuery(event)
@@ -49,10 +55,9 @@ export async function readSessionScreen(event: H3Event): Promise<CatalogScreenDo
     timezone = saved.timezone
     const start = local(saved.starts_at, timezone), end = local(saved.ends_at, timezone)
     fields.push(
-      { key: 'date', label: t('start_date'), kind: 'date', value: start.date, disabled: hasGuests },
+      { key: 'date', label: t('date'), kind: 'date', value: start.date, disabled: hasGuests },
       { key: 'start_time', label: t('starts'), kind: 'time', value: start.time, disabled: hasGuests },
-      { key: 'end_date', label: t('end_date'), kind: 'date', value: end.date, disabled: hasGuests },
-      { key: 'end_time', label: t('ends'), kind: 'time', value: end.time, disabled: hasGuests },
+      { key: 'ends', label: t('ends'), kind: 'datetime', value: `${end.date}T${end.time}`, date_from: 'date', disabled: hasGuests },
     )
   } else {
     const active = locations.filter(entry => entry.status === 'active')
@@ -62,26 +67,28 @@ export async function readSessionScreen(event: H3Event): Promise<CatalogScreenDo
     timezone = active.length === 1 ? chosen!.timezone : ''
     const date = typeof query.date === 'string' && isValidCalendarDate(query.date) ? query.date : ''
     fields.push(
-      { key: 'location_id', label: t(service ? 'office' : 'location'), kind: 'select', value: chosen?.id ?? '', choices: active.map(entry => ({ value: entry.id, label: active.length > 1 ? `${entry.title} · ${entry.timezone}` : entry.title })) },
-      { key: 'date', label: t('start_date'), kind: 'date', value: date },
+      { key: 'location_id', label: t(service ? 'office' : 'location'), kind: 'select', value: chosen?.id ?? '', placeholder: t(service ? 'office' : 'location'),
+        choices: active.map(entry => ({ value: entry.id, label: entry.title, description: active.length > 1 ? zoneName(locale, entry.timezone) : undefined })) },
+      { key: 'date', label: t('date'), kind: 'date', value: date },
       { key: 'start_time', label: t('starts'), kind: 'time', value: '' },
-      { key: 'end_date', label: t('end_date'), kind: 'date', value: '', optional: true, empty_as_null: true },
-      { key: 'end_time', label: t('ends'), kind: 'time', value: '' },
+      { key: 'ends', label: t('ends'), kind: 'datetime', value: '', date_from: 'date' },
     )
   }
+  const ends = fields.find(field => field.key === 'ends')!
+  if (timezone) ends.note = t('times_are_in_value_1', { value_1: zoneName(locale, timezone) })
   fields.push({ key: 'capacity', label: t(service ? 'client_limit' : 'guest_limit'), kind: 'number', value: String(saved ? saved.capacity ?? '' : product.booking!.default_capacity ?? ''),
     optional: true, empty_as_null: true, min: saved?.claimed ?? 0, hint: t('blank_means_no_limit') })
   if (saved) fields.push({ key: 'status', label: t('status'), kind: 'radio', value: saved.status, disabled: hasGuests, choices: PRODUCT_SESSION_STATUSES.map(value => ({ value, label: t(value) })) })
   const savedPlace = saved?.location_id ? locations.find(entry => entry.id === saved.location_id) : undefined
   return {
     title: t(saved ? 'edit_availability' : 'add_availability'), presentation: dashboardPresentation, rows: [], fields,
-    lead: [timezone ? t('times_are_in_value_1', { value_1: timezone }) : undefined, saved ? savedPlace?.title ?? t('online') : undefined,
-      saved && sessionBlocked(saved) ? t('blocked') : undefined].filter(Boolean).join(' · '),
-    save_label: t('save'), cancel_label: t('cancel'), desktop_cancel: true, back_to: back,
+    lead: saved ? [savedPlace?.title ?? t('online'), sessionBlocked(saved) ? t('blocked') : undefined].filter(Boolean).join(' · ')
+      : t(service ? 'choose_the_office_for_this_consultation' : 'choose_where_this_experience_takes_place'),
+    save_label: t(saved ? 'save' : 'add_to_calendar'), cancel_label: t('cancel'), desktop_cancel: true, back_to: back,
     commit: { kind: 'submit_request', path: `${SESSION_PATH}?${new URLSearchParams({ org: slug })}`, method: 'POST', return_key: 'to', idempotency_key: 'idempotency_key',
       base: { product_id: product.id, ...(saved ? { session_id: saved.id, updated_at: saved.updated_at } : {}),
         // A booked time keeps its times and status: those fields are disabled, so the form does not send them.
-        ...(saved && hasGuests ? { date: local(saved.starts_at, timezone).date, start_time: local(saved.starts_at, timezone).time, end_date: local(saved.ends_at, timezone).date, end_time: local(saved.ends_at, timezone).time, status: saved.status } : {}), month: typeof query.month === 'string' ? query.month : undefined,
+        ...(saved && hasGuests ? { date: local(saved.starts_at, timezone).date, start_time: local(saved.starts_at, timezone).time, ends: `${local(saved.ends_at, timezone).date}T${local(saved.ends_at, timezone).time}`, status: saved.status } : {}), month: typeof query.month === 'string' ? query.month : undefined,
         view: typeof query.view === 'string' ? query.view : undefined, scope: typeof query.location_id === 'string' ? query.location_id : undefined } },
   } satisfies CatalogScreenDocument
 }
@@ -96,8 +103,8 @@ export async function writeSession(event: H3Event) {
   if (!saved && !place) throw new HTTPError({ statusCode: 422, message: 'Choose a location' })
   if (place && place.status !== 'active') throw new HTTPError({ statusCode: 422, message: `${place.title} is inactive` })
   const timezone = saved?.timezone ?? place!.timezone
-  const [date, startTime, endTime] = [text('date'), text('start_time'), text('end_time')]
-  const endDate = text('end_date') || date
+  const [date, startTime] = [text('date'), text('start_time')]
+  const [endDate = '', endTime = ''] = text('ends').split('T')
   if (!isValidCalendarDate(date) || !isValidCalendarDate(endDate) || !TIME.test(startTime) || !TIME.test(endTime)) throw new HTTPError({ statusCode: 422, message: 'Choose a complete start and end date and time' })
   // A time the owner did not change keeps the instant it was saved with, so a repeated hour or a changed zone rule cannot move it.
   const instant = (day: string, time: string, original?: string) => {

@@ -13,11 +13,16 @@ const jost: [number, string][] = [
   [require('@fontsource-variable/jost/files/jost-latin-ext-wght-normal.woff2'), latinExt],
   [require('@fontsource-variable/jost/files/jost-cyrillic-wght-normal.woff2'), cyrillic],
 ]
-const poppins: Record<400 | 600, [number, string][]> = {
+const poppins: Record<400 | 500 | 600, [number, string][]> = {
   400: [
     [require('@fontsource/poppins/files/poppins-latin-400-normal.woff2'), latin],
     [require('@fontsource/poppins/files/poppins-latin-ext-400-normal.woff2'), latinExt],
     [require('@fontsource/poppins/files/poppins-devanagari-400-normal.woff2'), devanagari],
+  ],
+  500: [
+    [require('@fontsource/poppins/files/poppins-latin-500-normal.woff2'), latin],
+    [require('@fontsource/poppins/files/poppins-latin-ext-500-normal.woff2'), latinExt],
+    [require('@fontsource/poppins/files/poppins-devanagari-500-normal.woff2'), devanagari],
   ],
   600: [
     [require('@fontsource/poppins/files/poppins-latin-600-normal.woff2'), latin],
@@ -32,7 +37,7 @@ const face = (family: string, weight: number, [source, range]: [number, string])
 const style = document.createElement('style')
 style.textContent = [
   ...[600, 700].flatMap(weight => jost.map(subset => face(`Jost-${weight}`, weight, subset))),
-  ...([400, 600] as const).flatMap(weight => poppins[weight].map(subset => face(`Poppins-${weight}`, weight, subset))),
+  ...([400, 500, 600] as const).flatMap(weight => poppins[weight].map(subset => face(`Poppins-${weight}`, weight, subset))),
 ].join('\n')
 document.head.appendChild(style)
 

@@ -405,7 +405,8 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
   const change = (field: CatalogField, next: string) => setDraft(current => ({ ...current, [field.key]: next, ...field.choices?.find(choice => choice.value === next)?.sets,
     ...(field.clears && current[field.key] !== next ? Object.fromEntries(field.clears.map(key => [key, ''])) : {}) }))
   const input = { color: ink.text, borderColor: ink.border, borderWidth: 1, borderRadius: 8, padding: 12 }
-  return <View style={{ gap: doc.presentation.gap }}>
+  // A form that is the whole screen keeps its footer at the foot of the pane, however few its fields.
+  return <View style={{ gap: doc.presentation.gap, flexGrow: doc.save_label && !doc.rows.length ? 1 : 0 }}>
     {step && doc.steps ? <Text style={{ color: ink.secondary }}>{step.progress + (step.detail ? ` · ${step.detail}` : '')}</Text> : null}
     {toggles.map(field => <View key={field.key} style={{ flexDirection: 'row', alignItems: 'center', gap: 16, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: ink.border }}>
       <View style={{ flex: 1, gap: 2 }}>
@@ -451,12 +452,13 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
             {field.map_preview.previews[draft[field.key] ?? ''] ? <Text style={{ color: ink.secondary }}>{field.map_preview.previews[draft[field.key]!]!.caption}</Text> : null}
           </View> : null}
         </View>
-          : field.kind === 'date' || field.kind === 'time' ? <DateTimeField kind={field.kind} label={field.label} value={draft[field.key] ?? ''} setValue={next => change(field, next)}
-            placeholder={field.placeholder} disabled={busy || Boolean(field.disabled)} optional={field.optional} ink={ink} />
+          : field.kind === 'date' || field.kind === 'time' || field.kind === 'datetime' ? <DateTimeField kind={field.kind} label={field.label} value={draft[field.key] ?? ''} setValue={next => change(field, next)}
+            placeholder={field.placeholder} disabled={busy || Boolean(field.disabled)} optional={field.optional} dateFrom={field.date_from ? draft[field.date_from] : undefined} ink={ink} />
           : field.kind === 'number' ? <NumberStepper label={field.label} value={draft[field.key] ?? ''} setValue={next => change(field, next)} min={field.min} max={field.max} placeholder={field.placeholder} disabled={busy || Boolean(field.disabled)} ink={ink} />
           : <TextInput accessibilityLabel={field.label} editable={!busy && !field.disabled} multiline={field.kind === 'textarea'} maxLength={field.max_length} placeholder={field.placeholder}
             inputMode={field.kind === 'url' ? 'url' : field.kind === 'money' ? 'decimal' : 'text'} autoCapitalize={field.kind === 'url' ? 'none' : undefined} value={draft[field.key] ?? ''}
             onChangeText={next => change(field, next)} style={input} />}
+      {field.note ? <Text style={{ color: ink.secondary, fontSize: 14 }}>{field.note}</Text> : null}
     </View>)}
     {!!failure && <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure}</Text>}
     {unfinishedRefresh && commit.kind === 'save_organization_settings' && commit.social_cards ? <View style={{ gap: 8 }}>

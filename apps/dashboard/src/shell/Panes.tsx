@@ -128,7 +128,7 @@ function Pane({ level, mode, leaf, sheet, away, first, last, basis, up, exit, he
   const gutter = bp.sm ? 24 : 16
   const backTo = head?.back_to ?? up
   const large = bp.lg ? 32 : 24
-  const heading = { color: ink.text, ...fontStyle('Jost', 600) }
+  const heading = { color: ink.text, ...fontStyle('Poppins', 600) }
   const action = head?.header_action
   const ActionIcon = action?.icon ? icons[action.icon as keyof typeof icons] : undefined
   const actions = <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 8, minWidth: 40 }}>
@@ -170,7 +170,7 @@ function Pane({ level, mode, leaf, sheet, away, first, last, basis, up, exit, he
     {away ? null : header}
     <View style={{ flex: 1, minHeight: 0, padding }}>
       <View style={[{ flex: 1, minHeight: 0, width: '100%' }, maxWidth ? { maxWidth, ...record && { alignSelf: 'center' as const } } : null]}>
-        {leaf && head?.lead ? <Text style={{ color: ink.secondary, fontSize: 16, marginBottom: 32 }}>{head.lead}</Text> : null}
+        {leaf && head?.lead ? <Text style={{ color: ink.secondary, fontSize: 16, lineHeight: 24, marginBottom: 32, ...fontStyle('Poppins', 400) }}>{head.lead}</Text> : null}
         {failure ? <Text accessibilityRole="alert" style={{ color: ink.accent, paddingBottom: 12 }}>{failure}</Text> : null}
         <Dashboard screen={level.screen} documentPath={level.documentPath} host={paneHost} route={url} colorScheme={colorScheme} initialDocument={seeded ? seed.document : undefined} revalidate={seeded && seed.revalidate} unreadable={unreadable} />
         {/* The guest page of what this level edits, over the whole screen while the URL names it. */}

@@ -494,7 +494,7 @@ test('A scheduled time is created, edited and cancelled through its form and rea
   const query = new URLSearchParams({ product_id: product.id, location_id: location.id, date })
   const saveForm = async () => {
     const saved = page.waitForResponse(response => new URL(response.url()).pathname === '/api/dashboard/sessions/form' && response.request().method() === 'POST')
-    await page.locator('#dashboard-panel-calendar-session').getByRole('button', { name: 'Save', exact: true }).click()
+    await page.locator('#dashboard-panel-calendar-session').getByTestId('catalog-save').click()
     expect((await saved).status()).toBe(200)
   }
   await page.setViewportSize(WIDE)
@@ -502,9 +502,10 @@ test('A scheduled time is created, edited and cancelled through its form and rea
   const form = page.locator('#dashboard-panel-calendar-session')
   await expect(form.getByRole('heading', { name: 'Add availability', exact: true })).toBeVisible()
   await form.getByRole('button', { name: 'Starts', exact: true }).click()
-  await form.getByTestId('time-03:15').click()
+  // The month and the times float over the form, outside its pane.
+  await page.getByTestId('time-03:15').click()
   await form.getByRole('button', { name: 'Ends', exact: true }).click()
-  await form.getByTestId('time-04:45').click()
+  await page.getByTestId('time-04:45').click()
   await form.getByRole('spinbutton', { name: 'Guest limit', exact: true }).fill('5')
   await saveForm()
   // An earlier run's cancelled record at this time stays; the one this journey made is the scheduled one.
@@ -514,7 +515,7 @@ test('A scheduled time is created, edited and cancelled through its form and rea
   await open(page, `/dashboard/${tenant.slug}/calendar/sessions/${created!.id}?${query}`)
   await expect(form.getByRole('heading', { name: 'Edit availability', exact: true })).toBeVisible()
   await form.getByRole('button', { name: 'Ends', exact: true }).click()
-  await form.getByTestId('time-05:00').click()
+  await page.getByTestId('time-05:00').click()
   await form.getByRole('spinbutton', { name: 'Guest limit', exact: true }).fill('6')
   await saveForm()
   expect((await read()).filter(session => session.id === created!.id)).toMatchObject([{ id: created!.id, starts_at: instant('03:15'), ends_at: instant('05:00'), capacity: 6, status: 'scheduled' }])
@@ -852,7 +853,7 @@ test.describe('dashboard pane hierarchy', () => {
     await editor.getByRole('combobox', { name: 'When to send', exact: true }).selectOption({ label: 'Reservation end' })
     await editor.getByRole('combobox', { name: 'Timing', exact: true }).selectOption({ label: '1 day after' })
     await editor.getByRole('button', { name: 'Local time', exact: true }).click()
-    await editor.getByTestId('time-09:30').click()
+    await page.getByTestId('time-09:30').click()
     await editor.getByTestId('form-submit').click()
     await expect(editor).toBeHidden()
     expect((await list()).find(template => template.id === created!.id)).toMatchObject({
@@ -1052,9 +1053,9 @@ test.describe('dashboard pane hierarchy', () => {
       const closureScreen = page.locator('#dashboard-panel-location-hours-exception')
       // The month opens on today's; years forward, then the month, then the day.
       await closureScreen.getByRole('button', { name: 'Closed from', exact: true }).click()
-      while (!(await closureScreen.getByRole('heading', { name: /2030|2031/ }).count())) await closureScreen.getByRole('button', { name: /^\w+ 20\d\d$/ }).nth(3).click()
-      while (!(await closureScreen.getByTestId('date-2031-01-15').count())) await closureScreen.getByRole('button', { name: /^\w+ 20\d\d$/ }).nth(2).click()
-      await closureScreen.getByTestId('date-2031-01-15').click()
+      while (!(await page.getByRole('heading', { name: /2030|2031/ }).count())) await page.getByRole('button', { name: /^\w+ 20\d\d$/ }).nth(3).click()
+      while (!(await page.getByTestId('date-2031-01-15').count())) await page.getByRole('button', { name: /^\w+ 20\d\d$/ }).nth(2).click()
+      await page.getByTestId('date-2031-01-15').click()
       await closureScreen.getByRole('button', { name: 'Save', exact: true }).click()
       await expect(page).toHaveURL(`${services}/locations/${office!.slug}/hours/exceptions`)
       expect(await storedExceptions()).toEqual([...exceptionsBefore, { kind: 'closure', starts_on: '2031-01-15', ends_on: null, note: null }])

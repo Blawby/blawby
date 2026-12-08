@@ -133,7 +133,7 @@ const SPECIAL_FLAGS: Readonly<Record<string, LevelFlags | Omit<LevelFlags, 'id'>
   'calendar/:day': { id: 'calendar-day', index: true, column: 'leaf' },
   'calendar/nights': { id: 'stay-nights', index: false, frame: true },
   'calendar/dates': { id: 'place-dates', index: false, frame: true },
-  'calendar/sessions/:product_session_id': { id: 'calendar-session', index: false, frame: true },
+  'calendar/sessions/:product_session_id': { id: 'calendar-session', index: false },
   'calendar/settings': { id: 'calendar-settings', index: true, frame: true },
   'calendar/settings/availability': { id: 'calendar-availability', index: true },
   'calendar/settings/availability/google-calendar': { id: 'google-calendar', index: false },

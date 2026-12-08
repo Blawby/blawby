@@ -1,16 +1,21 @@
 import React, { useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { Pressable, ScrollView, Text, View } from 'react-native'
+import { Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native'
 import type { DashboardPresentation } from '../../../shared/dashboard-presentation'
+import { Popover } from './FormControls'
 import { CalendarDays, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Clock, X } from './Glyphs'
 
 type Ink = DashboardPresentation['light']
 const DAY = 40
 const STEP_MINUTES = 15
 const ROW = 40
+const MONTH_WIDTH = DAY * 7 + 32
+const TIMES_WIDTH = 176
 const pad = (n: number) => String(n).padStart(2, '0')
 const utc = (date: string) => new Date(date + 'T00:00:00Z')
 const iso = (at: Date) => at.toISOString().slice(0, 10)
 const deviceToday = () => { const now = new Date(); return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}` }
+const isDate = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value)
+const isTime = (value: string) => /^([01]\d|2[0-3]):[0-5]\d$/.test(value)
 
 /** The device's words for dates and times, as the browser's own date and time inputs used them. */
 function formats() {
@@ -27,39 +32,61 @@ const format = () => shared ??= formats()
 const clock = (time: string) => { const [h, m] = time.split(':').map(Number); return format().time.format(new Date(Date.UTC(1970, 0, 1, h, m))) }
 
 /**
- * A document's date or time field: the value it saves (YYYY-MM-DD, or HH:MM) shown in the reader's own words, and a month to pick a day from or a
- * list of times to pick one from. The same control on web, iOS and Android.
+ * A document's date, time or date-and-time field: the value it saves (YYYY-MM-DD, HH:MM or YYYY-MM-DDTHH:MM) shown in the reader's own words, and
+ * a month to pick a day from and a list of times to pick one from, floating over the form from the field. The same control on web, iOS and Android.
  */
-export function DateTimeField({ kind, label, value, setValue, placeholder, disabled, optional, min, max, ink }: {
-  kind: 'date' | 'time'; label: string; value: string; setValue(next: string): void; placeholder?: string; disabled?: boolean; optional?: boolean
+export function DateTimeField({ kind, label, value, setValue, placeholder, disabled, optional, min, max, dateFrom, ink }: {
+  kind: 'date' | 'time' | 'datetime'; label: string; value: string; setValue(next: string): void; placeholder?: string; disabled?: boolean; optional?: boolean
   /** The first and last days that can be chosen. */
-  min?: string; max?: string; ink: Ink
+  min?: string; max?: string
+  /** The day a date-and-time takes when only its time is picked: the form's own date. */
+  dateFrom?: string; ink: Ink
 }) {
   const [open, setOpen] = useState(false)
-  const valid = kind === 'date' ? /^\d{4}-\d{2}-\d{2}$/.test(value) : /^([01]\d|2[0-3]):[0-5]\d$/.test(value)
-  const shown = valid ? kind === 'date' ? format().date.format(utc(value)) : clock(value) : ''
-  const Icon = kind === 'date' ? CalendarDays : Clock
-  const choose = (next: string) => { setValue(next); setOpen(false) }
-  return <View style={{ gap: 8 }}>
+  const [day, setDay] = useState('')
+  const anchor = useRef<React.ComponentRef<typeof View>>(null)
+  const screen = useWindowDimensions()
+  const valueDay = kind === 'datetime' ? value.slice(0, 10) : kind === 'date' ? value : ''
+  const valueTime = kind === 'datetime' ? value.slice(11, 16) : kind === 'time' ? value : ''
+  const valid = kind === 'date' ? isDate(value) : kind === 'time' ? isTime(value) : isDate(valueDay) && isTime(valueTime) && value.length === 16
+  const shown = !valid ? '' : kind === 'date' ? format().date.format(utc(value)) : kind === 'time' ? clock(value) : `${format().date.format(utc(valueDay))}, ${clock(valueTime)}`
+  const Icon = kind === 'time' ? Clock : CalendarDays
+  const close = () => { setOpen(false); setDay('') }
+  const chosenDay = day || (isDate(valueDay) ? valueDay : '')
+  const pickDay = (next: string) => {
+    if (kind === 'date') { setValue(next); close(); return }
+    if (isTime(valueTime)) setValue(`${next}T${valueTime}`)
+    setDay(next)
+  }
+  const pickTime = (next: string) => {
+    if (kind === 'time') { setValue(next); close(); return }
+    const at = chosenDay || (dateFrom && isDate(dateFrom) ? dateFrom : '')
+    if (!at) return
+    setValue(`${at}T${next}`); close()
+  }
+  const both = kind === 'datetime'
+  const side = both && screen.width >= MONTH_WIDTH + TIMES_WIDTH + 64
+  const width = kind === 'time' ? undefined : both ? side ? MONTH_WIDTH + TIMES_WIDTH + 16 : MONTH_WIDTH : MONTH_WIDTH
+  return <View ref={anchor}>
     <View style={{ flexDirection: 'row', alignItems: 'center', borderWidth: 1, borderRadius: 8, borderColor: open ? ink.text : ink.border, opacity: disabled ? 0.5 : 1 }}>
       <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityValue={{ text: shown }} accessibilityState={{ disabled: Boolean(disabled), expanded: open }}
-        disabled={disabled} onPress={() => setOpen(current => !current)}
+        disabled={disabled} onPress={() => open ? close() : setOpen(true)}
         style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48, paddingHorizontal: 12 }}>
         <Text numberOfLines={1} style={{ flex: 1, fontSize: 16, color: shown ? ink.text : ink.secondary }}>{shown || placeholder || (value && !valid ? value : '')}</Text>
         <Icon size={20} color={ink.text} />
       </Pressable>
-      {optional && value && !disabled ? <Pressable accessibilityRole="button" accessibilityLabel={`${label} ×`} onPress={() => choose('')} hitSlop={8}
+      {optional && value && !disabled ? <Pressable accessibilityRole="button" accessibilityLabel={`${label} ×`} onPress={() => { setValue(''); close() }} hitSlop={8}
         style={{ paddingHorizontal: 12, minHeight: 48, justifyContent: 'center' }}><X size={18} color={ink.secondary} /></Pressable> : null}
     </View>
-    {open && !disabled ? kind === 'date'
-      ? <Month value={valid ? value : ''} choose={choose} min={min} max={max} ink={ink} />
-      : <Times value={valid ? value : ''} choose={choose} ink={ink} /> : null}
+    <Popover anchor={anchor} open={open && !disabled} close={close} width={width} ink={ink}>
+      <View style={{ flexDirection: side ? 'row' : 'column', gap: 16 }}>
+        {kind !== 'time' ? <Month value={chosenDay} choose={pickDay} min={min} max={max} ink={ink} /> : null}
+        {kind !== 'date' ? <View style={{ width: both && side ? TIMES_WIDTH : undefined }}>
+          <Times value={isTime(valueTime) ? valueTime : ''} choose={pickTime} ink={ink} />
+        </View> : null}
+      </View>
+    </Popover>
   </View>
-}
-
-function Panel({ children, ink }: { children: React.ReactNode; ink: Ink }) {
-  return <View style={{ alignSelf: 'flex-start', width: '100%', maxWidth: DAY * 7 + 34, padding: 16, gap: 8, borderRadius: 16, borderWidth: 1, borderColor: ink.border, backgroundColor: ink.card,
-    shadowColor: '#000', shadowOpacity: 0.08, shadowRadius: 16, shadowOffset: { width: 0, height: 6 }, elevation: 4 }}>{children}</View>
 }
 
 function Month({ value, choose, min, max, ink }: { value: string; choose(next: string): void; min?: string; max?: string; ink: Ink }) {
@@ -79,7 +106,7 @@ function Month({ value, choose, min, max, ink }: { value: string; choose(next: s
   const arrow = (months: number, Glyph: typeof ChevronLeft) => { const to = reach(shift(months)), enabled = to !== month; return <Pressable accessibilityRole="button" accessibilityLabel={f.month.format(utc(to))}
     disabled={!enabled} onPress={() => setMonth(to)} style={({ hovered }: { hovered?: boolean }) => ({ width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center',
       backgroundColor: hovered && enabled ? ink.border : undefined, opacity: enabled ? 1 : 0.3 })}><Glyph size={18} color={ink.text} /></Pressable> }
-  return <Panel ink={ink}>
+  return <View style={{ gap: 8, width: DAY * 7 }}>
     <View style={{ flexDirection: 'row', alignItems: 'center' }}>
       {arrow(-12, ChevronsLeft)}{arrow(-1, ChevronLeft)}
       <Text accessibilityRole="header" style={{ flex: 1, textAlign: 'center', fontSize: 16, fontWeight: '600', color: ink.text }}>{f.month.format(utc(month))}</Text>
@@ -102,7 +129,7 @@ function Month({ value, choose, min, max, ink }: { value: string; choose(next: s
         </Pressable>
       })}
     </View>
-  </Panel>
+  </View>
 }
 
 function Times({ value, choose, ink }: { value: string; choose(next: string): void; ink: Ink }) {
@@ -115,8 +142,7 @@ function Times({ value, choose, ink }: { value: string; choose(next: string): vo
   // The browser's scroll view takes no starting offset, so the list scrolls there once it is drawn.
   const list = useRef<React.ComponentRef<typeof ScrollView>>(null)
   useLayoutEffect(() => { list.current?.scrollTo({ y: at * ROW, animated: false }) }, [at])
-  return <Panel ink={ink}>
-    <ScrollView ref={list} accessibilityRole="list" style={{ maxHeight: ROW * 6 }} nestedScrollEnabled>
+  return <ScrollView ref={list} accessibilityRole="list" style={{ maxHeight: ROW * 6 }} nestedScrollEnabled>
       {times.map(time => {
         const chosen = time === value
         return <Pressable key={time} testID={`time-${time}`} accessibilityRole="button" accessibilityLabel={clock(time)} accessibilityState={{ selected: chosen }} onPress={() => choose(time)}
@@ -125,5 +151,4 @@ function Times({ value, choose, ink }: { value: string; choose(next: string): vo
         </Pressable>
       })}
     </ScrollView>
-  </Panel>
 }

@@ -18,6 +18,8 @@ import { loadDashboardContext } from '~/server/utils/dashboard-context-service'
 import { readDashboardTodayDocument } from '~/server/utils/dashboard-today'
 import { inboxScreenPane, readInboxScreen } from '~/server/utils/inbox-screen'
 import { sessionScreenPane } from '~/server/utils/session-form-screen'
+import { stayNightsPane } from '~/server/utils/stay-nights-screen'
+import { placeDatesPane } from '~/server/utils/place-dates-screen'
 import { applicationLocale } from '~/server/utils/localization'
 import { finalizeRequestMetrics, timeRequestPhase } from '~/server/utils/request-metrics'
 import { readThreadScreen, threadScreenPane } from '~/server/utils/thread-screen'
@@ -130,7 +132,7 @@ const desktopRequest = (event: H3Event) => {
   return hint ? hint !== '?1' : !/Mobi/.test(event.req.headers.get('user-agent') ?? '')
 }
 
-/** A workspace pane whose statements the dashboard page's batch can carry: the inbox, the calendar, website settings and a scheduled time's form. */
+/** A workspace pane whose statements the dashboard page's batch can carry: the inbox, the calendar and its nights and dates forms, the catalog's screens and a scheduled time's form. */
 function memberPaneOf(event: H3Event, level: DashboardLevel): MemberPane | undefined {
   if (level.org === null) return undefined
   const target = new URL(level.documentPath, event.url.origin)
@@ -140,6 +142,8 @@ function memberPaneOf(event: H3Event, level: DashboardLevel): MemberPane | undef
   if (conversation) return threadScreenPane(event, level.org, decodeURIComponent(conversation[1]!), target.searchParams)
   if (target.pathname === '/api/dashboard/bookings/calendar' && query.view === 'screen') return businessCalendarPane(event, query.path, query.org)
   if (target.pathname === '/api/dashboard/catalog') return catalogDocumentPane(event, level.org, query)
+  if (target.pathname === '/api/dashboard/stay-homes/nights') return stayNightsPane(event, level.org, query)
+  if (target.pathname === '/api/dashboard/places/dates') return placeDatesPane(event, level.org, query)
   // A form that names no offering is refused by its own read, in its pane, not by the page around it.
   if (target.pathname === '/api/dashboard/sessions/form') return query.product_id ? sessionScreenPane(event, query) : undefined
   return undefined

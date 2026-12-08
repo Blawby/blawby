@@ -454,12 +454,12 @@ export async function resolveLocalizedPublicRoute(
     }
   }
 
-  // A location's section uses its location's saved representation, just as
-  // the public page loader does. The section has no separate translation row.
-  const locationChild = /^\/locations\/([^/]+)\/([^/]+)$/.exec(sourcePath)
+  // A location and its sections use the location's saved representation, just
+  // as the public page loader does. A section has no separate translation row.
+  const locationChild = /^\/locations\/([^/]+)(?:\/([^/]+))?$/.exec(sourcePath)
   if (locationChild) {
     const section = PUBLIC_LOCATION_SECTIONS.find(value => value === locationChild[2])
-    if (!section && locationChild[2] !== 'contact') localizationError(404, 'LOCALIZATION_NOT_FOUND', 'Localized route was not found', { locale, route_path: routePath })
+    if (locationChild[2] !== undefined && !section && locationChild[2] !== 'contact') localizationError(404, 'LOCALIZATION_NOT_FOUND', 'Localized route was not found', { locale, route_path: routePath })
     const { publicLocationSql } = await import('~/server/utils/public-locations')
     const resource = await queryFirst<ResourceLocalizationRow>(db, `
       SELECT rl.id, rl.organization_id, rl.resource_type, rl.resource_id, rl.locale, rl.values_json,
@@ -490,7 +490,7 @@ export async function resolveLocalizedPublicRoute(
     return {
       locale, route_path: routePath, platform_messages: language.platform_messages,
       locale_representations: await listPublicResourceLocaleRepresentations(env, db, {
-        organizationId, resource: { type: 'business_location', id: resource.resource_id, routeSuffix: `/${locationChild[2]}` },
+        organizationId, resource: { type: 'business_location', id: resource.resource_id, routeSuffix: locationChild[2] === undefined ? '' : `/${locationChild[2]}` },
       }),
       representation: { kind: 'resource', resource_type: 'business_location', resource_id: resource.resource_id, localization },
     }

@@ -30,7 +30,7 @@ export default defineHandler(async (event) => {
   const current = await readIntegration(env.DB, organization.id, 'discord')
   if ((current?.revision ?? null) !== (body?.revision ?? null)) return jsonResponse({ error: 'Discord changed. Reload the connection before saving.' }, { status: 409 })
   await requireIntegrationAccount(env, accountId, {
-    userId: session.user.id, currentAccountId: null, providerId: 'discord', scopes: DISCORD_GRANTED_SCOPES,
+    userId: session.user.id, currentAccountId: current?.account_id, providerId: 'discord', scopes: DISCORD_GRANTED_SCOPES,
   })
 
   const channel = await readMessageChannel(env, channelId)

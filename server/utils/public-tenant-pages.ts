@@ -106,8 +106,8 @@ function prepareAuthoredBlockReferences(organization: { sql: string }, document:
     SELECT 1 FROM content_blocks b WHERE b.document_id = ${document.sql} AND b.type = '${type}'
       ${source ? `AND json_extract(b.data_json, '$.source') = '${source}'` : ''}))` })
   const pages: BatchQuery = { query: `SELECT root.id, root.product_id, COALESCE(rep.title, root.title) AS title,
-    COALESCE(rep.summary, root.summary) AS summary, COALESCE(rep.slug, root.slug) AS slug,
-    CASE WHEN rep.id IS NULL THEN root.path WHEN rep.path = '/' THEN '/' || rep.locale ELSE '/' || rep.locale || rep.path END AS path
+    COALESCE(rep.summary, root.summary) AS summary, root.slug,
+    CASE WHEN rep.id IS NULL THEN root.path WHEN root.path = '/' THEN '/' || rep.locale ELSE '/' || rep.locale || root.path END AS path
     FROM content_documents root
     LEFT JOIN content_documents rep ON rep.root_id = root.id AND rep.row_role = 'representation' AND rep.locale = ${locale.sql}
     WHERE root.organization_id = ${organization.sql} AND root.row_role = 'root' AND root.kind = 'page'

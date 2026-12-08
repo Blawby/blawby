@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { View } from 'react-native'
-import { catalogScreenDocumentSchema, type CatalogScreenDocument } from '../../../../shared/catalog-screen'
-import { CatalogScreen } from '../catalog/CatalogScreen'
+import type { CatalogScreenDocument } from '../../../../shared/catalog-screen'
+import { CatalogScreen, parseCatalogScreenDocument } from '../catalog/CatalogScreen'
 import type { DashboardProps } from '../host'
 import { AllHomesScreen } from './AllHomesScreen'
 import { PlacesScreen } from './PlacesScreen'
@@ -12,7 +12,7 @@ import { PlacesScreen } from './PlacesScreen'
  * while the reader works, so the one catalog screen stays mounted and reads each of them.
  */
 export function BusinessCalendarScreen({ host, documentPath, route, colorScheme, initialDocument, revalidate, unreadable }: DashboardProps) {
-  const [document, setDocument] = useState<CatalogScreenDocument | undefined>(() => initialDocument === undefined ? undefined : catalogScreenDocumentSchema.parse(initialDocument))
+  const [document, setDocument] = useState<CatalogScreenDocument | undefined>(() => initialDocument === undefined ? undefined : parseCatalogScreenDocument(initialDocument))
   const [failure, setFailure] = useState<{ message: string; retry: () => void }>()
   const operation = document?.business_calendar?.operation
   const homes = operation?.kind === 'inventory' && operation.mode === 'homes'

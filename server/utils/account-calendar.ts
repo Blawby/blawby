@@ -1,9 +1,10 @@
-import { parseDate } from '@internationalized/date'
+import { parseDate, type CalendarDate } from '@internationalized/date'
 import { HTTPError, type H3Event } from 'nitro'
 import { ACCOUNT_CALENDAR_PATH, accountCalendarLink, calendarMonthCells, type CalendarMode } from '~/shared/account-calendar'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import type { CatalogRow, CatalogScreenDocument } from '~/shared/catalog-screen'
-import { readAccountAgenda } from '~/server/utils/dashboard-agenda'
+import { prepareAgenda, type AgendaPayload } from '~/server/utils/dashboard-agenda'
+import type { AccountPane } from '~/server/utils/dashboard-context'
 import { isValidCalendarDate, isValidTimezone, localDateAt, formatTimestamp } from '~/utils/timezone'
 import { todayIllustration } from '~/utils/today-illustration'
 
@@ -14,7 +15,23 @@ const monthName = new Intl.DateTimeFormat('en-US', { month: 'long', timeZone: 'U
 const fullDay = new Intl.DateTimeFormat('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' })
 const formatDay = (formatter: Intl.DateTimeFormat, date: string) => formatter.format(new Date(`${date}T00:00:00Z`))
 
-export async function readAccountCalendar(event: H3Event, path: unknown): Promise<CatalogScreenDocument> {
+/** The reader's own visits as a calendar: a month, a year, a list or one day, read with their session. */
+export function accountCalendarPane(event: H3Event, path: unknown): AccountPane<CatalogScreenDocument> {
+  const refuse = () => new HTTPError({ statusCode: 401, statusMessage: 'Sign in to view your bookings' })
+  let screen: ReturnType<typeof accountCalendarScreen>
+  try {
+    screen = accountCalendarScreen(event, path)
+  } catch (error) {
+    return { refuse, prepare: () => ({ queries: [], read: () => Promise.reject(error) }) }
+  }
+  const { from, to, draw } = screen
+  return { refuse, prepare(user) {
+    const plan = prepareAgenda({ buyerUserId: user }, { from, to, kinds: ['booking', 'stay'] }, null)
+    return { queries: plan.queries, read: async (_session, rows) => draw(await plan.read(rows, false)) }
+  } }
+}
+
+function accountCalendarScreen(event: H3Event, path: unknown) {
   if (typeof path !== 'string' || !path.startsWith(ACCOUNT_CALENDAR_PATH) || path.includes('\\') || path.includes('#')) throw new HTTPError({ statusCode: 404, statusMessage: 'Calendar not found' })
   const [pathname, query, extra] = path.split('?')
   if (extra !== undefined) throw new HTTPError({ statusCode: 400, statusMessage: 'Choose a valid calendar date' })
@@ -45,7 +62,15 @@ export async function readAccountCalendar(event: H3Event, path: unknown): Promis
   const grids = !selectedDay && mode !== 'list' ? months.map(date => ({ date, cells: calendarMonthCells(date) })) : []
   const from = selectedDay ?? grids[0]?.cells[0]?.key ?? first.toString()
   const to = selectedDay ?? grids.at(-1)?.cells.at(-1)?.key ?? lastDay.toString()
-  const agenda = await readAccountAgenda(event, { from, to, kinds: ['booking', 'stay'] }, true)
+  return { from, to, draw: (agenda: AgendaPayload) => calendarDocument(agenda, { selectedDay, mode, first, month, today, grids, move, dayLink, period }) }
+}
+
+function calendarDocument(agenda: AgendaPayload, { selectedDay, mode, first, month, today, grids, move, dayLink, period }: {
+  selectedDay: string | undefined; mode: CalendarMode; first: CalendarDate; month: string; today: string
+  grids: { date: CalendarDate; cells: ReturnType<typeof calendarMonthCells> }[]
+  move: (delta: -1 | 1) => ReturnType<typeof accountCalendarLink>; dayLink: (day: string) => ReturnType<typeof accountCalendarLink>
+  period: (view: CalendarMode, anchor: string, day?: string) => ReturnType<typeof accountCalendarLink>
+}): CatalogScreenDocument {
   const byDay = Map.groupBy(agenda.items, item => item.day_key)
   const title = selectedDay ? formatDay(fullDay, selectedDay) : mode === 'year' ? String(first.year) : `${formatDay(monthName, first.toString())} ${first.year}`
   const unit = selectedDay ? 'day' : mode === 'year' ? 'year' : 'month'

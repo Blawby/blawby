@@ -154,6 +154,31 @@ export interface MemberPane<T = unknown> {
   opens?: string | (() => MemberPane)
 }
 
+export type AccountSession = NonNullable<Awaited<ReturnType<typeof getAuthSession>>>
+
+/**
+ * A screen of the signed-in reader's own account: the statements it reads for them, and its document made from their rows. The account page's
+ * batch reads them beside the reader's session.
+ */
+export interface AccountPane<T = unknown> {
+  /** Whether a guest's anonymous session reads it; otherwise a guest is refused as someone signed out is. */
+  anonymous?: boolean
+  /** What someone with no session is told. */
+  refuse(): HTTPError
+  prepare(user: string | BatchQuery): { queries: BatchQuery[]; read(session: AccountSession, rows: D1Result[]): Promise<T> }
+}
+
+/** An account pane read on its own: the reader's session and its statements in one batch. */
+export async function readAccountPane<T>(event: H3Event, pane: AccountPane<T>): Promise<T> {
+  const env = cloudflareEnv(event)
+  let plan: ReturnType<AccountPane<T>['prepare']> | undefined
+  const document: DashboardAuthRead = { queries(token) { plan = pane.prepare(dashboardSessionUserQuery(token)); return plan.queries } }
+  const session = await getAuthSession(event, env, { document, authoritative: true })
+  if (!session || session.user.isAnonymous && !pane.anonymous) throw pane.refuse()
+  plan ??= pane.prepare(session.user.id)
+  return plan.read(session, document.results ?? (plan.queries.length ? await executeBatch(env.DB, plan.queries, { operation: 'Read the account pane' }) : []))
+}
+
 /** A pane read on its own: the membership and its statements in one batch. */
 export async function readMemberPane<T>(event: H3Event, pane: MemberPane<T>, at?: string): Promise<T> {
   return pane.read(await readDashboardMemberResources(event, { slug: pane.slug }, pane.statements), at)
@@ -230,9 +255,10 @@ export function readDashboardMembership(event: H3Event, slug: string, read: () =
   return oncePerRequest(event, `dashboard-membership:${slug}`, read)
 }
 
-export function getDashboardSession(event: H3Event, env: ReturnType<typeof cloudflareEnv>, document?: DashboardAuthRead) {
+/** The reader's session, read once per request; `authoritative`, from the session row rather than Better Auth's cookie cache. */
+export function getDashboardSession(event: H3Event, env: ReturnType<typeof cloudflareEnv>, document?: DashboardAuthRead, authoritative = false) {
   return oncePerRequest(event, 'dashboard-session', () => timeRequestPhase(event, 'auth_session', () =>
-    getAuthSession(event, env, { document })))
+    getAuthSession(event, env, { document, authoritative })))
 }
 
 /** The reader's Better Auth session, as get-session gives it to the browser. */

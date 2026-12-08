@@ -1,7 +1,7 @@
 import { HTTPError } from 'nitro'
 import type { CareerEmploymentType, CareerJob, CareerJobInput, CareerJobStatus, CareerWorkplaceType } from '~/shared/career-jobs'
 import { CAREER_EMPLOYMENT_TYPES, CAREER_JOB_SLUG_MAX_LENGTH, CAREER_WORKPLACE_TYPES, careerJobPath } from '~/shared/career-jobs'
-import { execute, queryAll, queryFirst, type DbClient } from '~/server/db'
+import { execute, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 
 const conflict = (message: string): never => { throw new HTTPError({ statusCode: 409, statusMessage: message }) }
 const invalid = (message: string): never => { throw new HTTPError({ statusCode: 400, statusMessage: message }) }
@@ -58,23 +58,35 @@ async function assertCareerPathAvailable(db: DbClient, organizationId: string, s
   }
 }
 
-export function listCareerJobs(db: DbClient, organizationId: string, options: { publicOnly?: boolean } = {}): Promise<CareerJob[]> {
-  return queryAll<CareerJob>(db, `SELECT id, organization_id, slug, title, summary, location, applicant_country, employment_type, workplace_type, description,
-      status, published_at, closed_at, created_at, updated_at
+const CAREER_JOB_COLUMNS = `id, organization_id, slug, title, summary, location, applicant_country, employment_type, workplace_type, description,
+      status, published_at, closed_at, created_at, updated_at`
+
+/** A business's job listings, published first, then drafts, then closed; `organization` is its id or the SQL that reads it in the caller's batch. */
+export function careerJobsQuery(organization: string | { sql: string }, options: { publicOnly?: boolean } = {}): BatchQuery {
+  return { query: `SELECT ${CAREER_JOB_COLUMNS}
     FROM career_jobs
-    WHERE organization_id = ?${options.publicOnly ? " AND status = 'published'" : ''}
-    ORDER BY CASE status WHEN 'published' THEN 0 WHEN 'draft' THEN 1 ELSE 2 END, title COLLATE NOCASE, id`, [organizationId])
+    WHERE organization_id = ${typeof organization === 'string' ? '?' : organization.sql}${options.publicOnly ? " AND status = 'published'" : ''}
+    ORDER BY CASE status WHEN 'published' THEN 0 WHEN 'draft' THEN 1 ELSE 2 END, title COLLATE NOCASE, id`, params: typeof organization === 'string' ? [organization] : [] }
+}
+
+/** One job listing of a business. */
+export function careerJobQuery(organization: string | { sql: string }, jobId: string): BatchQuery {
+  return { query: `SELECT ${CAREER_JOB_COLUMNS}
+    FROM career_jobs WHERE organization_id = ${typeof organization === 'string' ? '?' : organization.sql} AND id = ? LIMIT 1`, params: [...typeof organization === 'string' ? [organization] : [], jobId] }
+}
+
+export function listCareerJobs(db: DbClient, organizationId: string, options: { publicOnly?: boolean } = {}): Promise<CareerJob[]> {
+  const { query, params } = careerJobsQuery(organizationId, options)
+  return queryAll<CareerJob>(db, query, params)
 }
 
 export function getCareerJob(db: DbClient, input: { organizationId: string; jobId: string }): Promise<CareerJob | null> {
-  return queryFirst<CareerJob>(db, `SELECT id, organization_id, slug, title, summary, location, applicant_country, employment_type, workplace_type, description,
-      status, published_at, closed_at, created_at, updated_at
-    FROM career_jobs WHERE organization_id = ? AND id = ? LIMIT 1`, [input.organizationId, input.jobId])
+  const { query, params } = careerJobQuery(input.organizationId, input.jobId)
+  return queryFirst<CareerJob>(db, query, params)
 }
 
 export function getPublishedCareerJob(db: DbClient, input: { organizationId: string; slug: string }): Promise<CareerJob | null> {
-  return queryFirst<CareerJob>(db, `SELECT id, organization_id, slug, title, summary, location, applicant_country, employment_type, workplace_type, description,
-      status, published_at, closed_at, created_at, updated_at
+  return queryFirst<CareerJob>(db, `SELECT ${CAREER_JOB_COLUMNS}
     FROM career_jobs WHERE organization_id = ? AND slug = ? AND status = 'published' LIMIT 1`, [input.organizationId, input.slug])
 }
 

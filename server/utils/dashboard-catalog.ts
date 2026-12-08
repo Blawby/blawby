@@ -7,14 +7,13 @@ import { EARNINGS_LEAVES, readEarningsScreen } from '~/server/utils/earnings-scr
 import { teamScreenPane, TEAM_LEAVES } from '~/server/utils/organization-team-screen'
 import { readShippingScreen, SHIPPING_LEAVES } from '~/server/utils/shipping-screen'
 import { locationsScreenPane } from '~/server/utils/locations-screen'
-import { readContentScreen } from '~/server/utils/content-screens'
+import { contentScreenPane } from '~/server/utils/content-screens'
 import { PAYMENTS_LEAVES, readPaymentsScreen, type PaymentsLeaf } from '~/server/utils/payments-screen'
 import { documentedIntegration, readAirbnbScreen, readGoogleMapsScreen, readIntegrationScreen, readVrboScreen } from '~/server/utils/integration-screen'
 import { readTeamConversationScreen } from '~/server/utils/team-conversation-screen'
 import { readPlatformReportsScreen } from '~/server/utils/platform-reports-screen'
 import { readPlatformAccountsScreen } from '~/server/utils/platform-accounts-screen'
 import { websiteScreenPane } from '~/server/utils/website-screen'
-import { pagesScreenPane } from '~/server/utils/page-screens'
 import { bookingLeafPane, readBookingNewScreen, readStayNewScreen } from '~/server/utils/booking-leaf-screen'
 import { readTasksScreen } from '~/server/utils/tasks-screen'
 import { readPurchaseScreen } from '~/server/utils/purchase-screen'
@@ -122,7 +121,7 @@ export async function loadDashboardCatalog(event: H3Event, organizationSlug?: st
 /** A catalog document read as a pane, when its screen is one: the dashboard page's batch carries its statements. */
 export function catalogDocumentPane(event: H3Event, slug: string, query: Record<string, unknown>): MemberPane<CatalogScreenDocument> | undefined {
   const pane = query.view === 'website' && typeof query.screen === 'string' ? websiteScreenPane(event, slug, query.screen)
-    : query.view === 'content' && query.leaf === 'pages' && Object.keys(query).every(key => ['org', 'document', 'view', 'leaf'].includes(key)) ? pagesScreenPane(event, slug)
+    : query.view === 'content' && typeof query.leaf === 'string' ? contentScreenPane(event, slug, query.leaf, query)
     : query.view === 'booking' && typeof query.booking === 'string' && typeof query.leaf === 'string' ? query.leaf === 'detail' ? bookingDetailPane(event, slug, query.booking) : bookingLeafPane(event, slug, query.booking, query.leaf)
     : query.view === 'team' && TEAM_LEAVES.some(leaf => leaf === query.leaf) ? teamScreenPane(event, slug, query.leaf as TeamLeaf, query)
     : query.view === 'locations' && typeof query.leaf === 'string' ? locationsScreenPane(event, slug, query.leaf, query)
@@ -183,11 +182,7 @@ async function readDashboardCatalog(event: H3Event, organizationSlug?: string, p
     if (!leaf) throw new HTTPError({ statusCode: 404, message: 'Page not found' })
     return { document: await readShippingScreen(event, slug, leaf) }
   }
-  if (query.view === 'content') {
-    if (typeof query.leaf !== 'string') throw new HTTPError({ statusCode: 404, message: 'Page not found' })
-    return { document: await readContentScreen(event, slug, query.leaf) }
-  }
-  if (query.view === 'locations') throw new HTTPError({ statusCode: 404, message: 'Page not found' })
+  if (query.view === 'content' || query.view === 'locations') throw new HTTPError({ statusCode: 404, message: 'Page not found' })
   if (query.view === 'payments') {
     const leaf = PAYMENTS_LEAVES.find(entry => entry === query.leaf)
     if (!leaf) throw new HTTPError({ statusCode: 404, message: 'Page not found' })

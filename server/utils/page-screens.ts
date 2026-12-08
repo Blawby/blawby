@@ -1,6 +1,5 @@
 import { HTTPError, type H3Event } from 'nitro'
-import { getQuery } from 'nitro/h3'
-import { readDashboardMemberResources, readMemberPane, prepareOrganizationLocations, type MemberPane } from '~/server/utils/dashboard-context'
+import { prepareOrganizationLocations, type MemberPane, type MemberResources } from '~/server/utils/dashboard-context'
 import { blockFields, blockMediaSlots, recordFields, requestBlock, type BlockReferences, type EditorBlock } from '~/server/utils/block-fields'
 import { prepareTenantPages } from '~/server/utils/content/pages'
 import { applicationLocale, translationControl } from '~/server/utils/localization'
@@ -19,14 +18,40 @@ import { createTenantPageEditorData, tenantPageBlockSummary } from '~/utils/tena
 import type { CatalogField, CatalogRow, CatalogScreenDocument } from '~/shared/catalog-screen'
 import { catalogPreview } from '~/server/utils/dashboard-editor-resources'
 
-type Reader = (event: H3Event, slug: string) => Promise<CatalogScreenDocument>
-
 type PageBlock = EditorBlock & { id: string; position: number }
 
-const readPages: Reader = (event, slug) => readMemberPane(event, pagesScreenPane(event, slug))
+/**
+ * The site's pages, one page, one of its sections, and one record of a section's list, each a pane whose statements read the page and the choices
+ * its sections point at in the screen's one batch. `query` is the document's own: its page, section and record.
+ */
+export function pageScreenPane(event: H3Event, slug: string, leaf: 'pages' | 'page' | 'section' | 'record', query: Record<string, unknown>): MemberPane<CatalogScreenDocument> {
+  if (leaf === 'pages') return pagesScreenPane(event, slug)
+  const variantId = String(query.page_id ?? '')
+  if (leaf === 'page') {
+    if (!variantId) throw new HTTPError({ statusCode: 400, message: 'A page is required' })
+    return editorPane(slug, variantId, [], editor => pageDocument(event, slug, editor))
+  }
+  const blockId = String(query.block_id ?? '')
+  if (leaf === 'section') {
+    if (!variantId || !blockId) throw new HTTPError({ statusCode: 400, message: 'A page and a section are required' })
+    // A saved section's type is stored on its block; only a new section is told its type by the link that chose it.
+    const locale = applicationLocale(event)
+    const registry = tenantPageBlockRegistry(locale)
+    const creating = blockId === 'new'
+    const requested = String(query.type ?? '')
+    if (creating && !(requested in registry)) throw new HTTPError({ statusCode: 404, message: 'Section not found' })
+    // The page and the choices its sections point at are read in one batch, so a saved section reads every type's choices.
+    return editorPane(slug, variantId, referencesOf(locale, creating ? [requested] : Object.keys(registry)) as Array<keyof BlockReferences>,
+      editor => sectionDocument(event, slug, editor, blockId, requested))
+  }
+  const collection = String(query.collection ?? '')
+  const at = Number(query.record_index)
+  if (!variantId || !blockId || !collection || !Number.isInteger(at) || at < 0) throw new HTTPError({ statusCode: 400, message: 'A page, a section and a record are required' })
+  return editorPane(slug, variantId, [], editor => recordDocument(event, slug, editor, blockId, collection, at))
+}
 
 /** The site's pages, with the ones that need something first, as a pane: the dashboard page's batch carries its statements. */
-export function pagesScreenPane(event: H3Event, slug: string): MemberPane<CatalogScreenDocument> {
+function pagesScreenPane(event: H3Event, slug: string): MemberPane<CatalogScreenDocument> {
   const locale = applicationLocale(event)
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
   const plan = prepareTenantPages({ sql: BATCH_VIEWER.organization })
@@ -51,8 +76,14 @@ export function pagesScreenPane(event: H3Event, slug: string): MemberPane<Catalo
   } }
 }
 
+/** A page screen as a pane: its editor's statements, and the document `draw` makes from what they read. */
+function editorPane(slug: string, variantId: string, references: ReadonlyArray<keyof BlockReferences>, draw: (editor: Editor) => CatalogScreenDocument): MemberPane<CatalogScreenDocument> {
+  const plan = prepareEditor(variantId, references)
+  return { slug, statements: plan.queries, read: async resources => draw(await plan.read(resources)) }
+}
+
 /** Everything one page screen reads: the page, and the choices its sections point at, in one batch. */
-async function readEditor(event: H3Event, slug: string, variantId: string, references: ReadonlyArray<keyof BlockReferences>) {
+function prepareEditor(variantId: string, references: ReadonlyArray<keyof BlockReferences>) {
   const creating = variantId === 'new'
   const pages = prepareTenantPages({ sql: BATCH_VIEWER.organization })
   const editor = creating ? null : prepareTenantPageEditor(variantId)
@@ -60,22 +91,23 @@ async function readEditor(event: H3Event, slug: string, variantId: string, refer
   const catalog = references.includes('product') || references.includes('collection')
     ? prepareEditorCatalog({ organizationId: { sql: BATCH_VIEWER.organization }, assignedUserId: { user: BATCH_VIEWER.user, unrestricted: roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ products: ['read'] })) } }) : null
   const plans = [pages.queries, editor?.queries ?? [], locations?.queries ?? [], catalog?.queries ?? []]
-  const { organization, rows, env } = await readDashboardMemberResources(event, { slug }, plans.flat())
-  if (!isOrganizationWideRole(organization.role)) throw new HTTPError({ statusCode: 404, message: 'Not found or access denied' })
-  const slices = plans.map((plan, at) => rows.slice(plans.slice(0, at).reduce((sum, previous) => sum + previous.length, 0), plans.slice(0, at + 1).reduce((sum, previous) => sum + previous.length, 0)))
-  const list = pages.read(slices[0]!, organization.id)
-  const read = editor ? await editor.read(slices[1]!, organization, env) : null
-  if (!creating && !read) throw new HTTPError({ statusCode: 404, message: 'Page not found' })
-  const resolved: BlockReferences = {
-    page: list.pages.filter(page => page.id !== variantId).map(page => ({ value: page.id, label: page.title })),
-    location: locations ? locations.read(slices[2]!, organization.id).locations.map(place => ({ value: place.id, label: place.title })) : [],
-    product: catalog ? catalog.read(slices[3]!).products.map(product => ({ value: product.id, label: product.name })) : [],
-    collection: catalog ? catalog.read(slices[3]!).collections.map(collection => ({ value: collection.id, label: collection.name })) : [],
-  }
-  return { organization, env, sourceLocale: list.source_locale, page: read?.page ?? null, publicUrl: read?.public_url ?? null, previewToken: read?.preview_token ?? null, references: resolved }
+  return { queries: plans.flat(), async read({ organization, rows, env }: MemberResources) {
+    if (!isOrganizationWideRole(organization.role)) throw new HTTPError({ statusCode: 404, message: 'Not found or access denied' })
+    const slices = plans.map((plan, at) => rows.slice(plans.slice(0, at).reduce((sum, previous) => sum + previous.length, 0), plans.slice(0, at + 1).reduce((sum, previous) => sum + previous.length, 0)))
+    const list = pages.read(slices[0]!, organization.id)
+    const read = editor ? await editor.read(slices[1]!, organization, env) : null
+    if (!creating && !read) throw new HTTPError({ statusCode: 404, message: 'Page not found' })
+    const resolved: BlockReferences = {
+      page: list.pages.filter(page => page.id !== variantId).map(page => ({ value: page.id, label: page.title })),
+      location: locations ? locations.read(slices[2]!, organization.id).locations.map(place => ({ value: place.id, label: place.title })) : [],
+      product: catalog ? catalog.read(slices[3]!).products.map(product => ({ value: product.id, label: product.name })) : [],
+      collection: catalog ? catalog.read(slices[3]!).collections.map(collection => ({ value: collection.id, label: collection.name })) : [],
+    }
+    return { organization, env, sourceLocale: list.source_locale, page: read?.page ?? null, publicUrl: read?.public_url ?? null, previewToken: read?.preview_token ?? null, references: resolved }
+  } }
 }
 
-type Editor = Awaited<ReturnType<typeof readEditor>>
+type Editor = Awaited<ReturnType<ReturnType<typeof prepareEditor>['read']>>
 type SavedPage = NonNullable<Editor['page']>
 
 const upload = (organizationId: string, t: (key: string) => string): NonNullable<CatalogField['upload']> => ({
@@ -109,12 +141,10 @@ function previewOf(editor: Editor, page: SavedPage): string | null {
   return url.toString()
 }
 
-const readPage: Reader = async (event, slug) => {
+/** One page: its title and summary, its sections, the sections it can add, and where to preview or view it. */
+function pageDocument(event: H3Event, slug: string, editor: Editor): CatalogScreenDocument {
   const locale = applicationLocale(event)
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
-  const variantId = String(getQuery(event).page_id ?? '')
-  if (!variantId) throw new HTTPError({ statusCode: 400, message: 'A page is required' })
-  const editor = await readEditor(event, slug, variantId, [])
   const { page, organization } = editor
   const api = `/api/editor/organizations/${encodeURIComponent(organization.id)}/pages`
   const base = `/dashboard/${encodeURIComponent(slug)}/website/pages`
@@ -162,20 +192,11 @@ const readPage: Reader = async (event, slug) => {
 }
 
 /** One section of a page: its own fields, a screen for each record of each list, and where it sits among the page's sections. */
-const readSection: Reader = async (event, slug) => {
+function sectionDocument(event: H3Event, slug: string, editor: Editor, blockId: string, requested: string): CatalogScreenDocument {
   const locale = applicationLocale(event)
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
-  const query = getQuery(event)
-  const variantId = String(query.page_id ?? '')
-  const blockId = String(query.block_id ?? '')
-  if (!variantId || !blockId) throw new HTTPError({ statusCode: 400, message: 'A page and a section are required' })
-  // A saved section's type is stored on its block; only a new section is told its type by the link that chose it.
   const registry = tenantPageBlockRegistry(locale)
   const creating = blockId === 'new'
-  const requested = String(query.type ?? '')
-  if (creating && !(requested in registry)) throw new HTTPError({ statusCode: 404, message: 'Section not found' })
-  // The page and the choices its sections point at are read in one batch, so a saved section reads every type's choices.
-  const editor = await readEditor(event, slug, variantId, referencesOf(locale, creating ? [requested] : Object.keys(registry)) as Array<keyof BlockReferences>)
   if (!editor.page) throw new HTTPError({ statusCode: 404, message: 'Section not found' })
   const saved = creating ? null : editor.page.blocks.find(candidate => candidate.id === blockId)
   if (!creating && !saved) throw new HTTPError({ statusCode: 404, message: 'Section not found' })
@@ -229,16 +250,9 @@ const readSection: Reader = async (event, slug) => {
 }
 
 /** One record of a section's list: its columns, its pictures, and where it sits among the others. */
-const readRecord: Reader = async (event, slug) => {
+function recordDocument(event: H3Event, slug: string, editor: Editor, blockId: string, collection: string, at: number): CatalogScreenDocument {
   const locale = applicationLocale(event)
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
-  const query = getQuery(event)
-  const variantId = String(query.page_id ?? '')
-  const blockId = String(query.block_id ?? '')
-  const collection = String(query.collection ?? '')
-  const at = Number(query.record_index)
-  if (!variantId || !blockId || !collection || !Number.isInteger(at) || at < 0) throw new HTTPError({ statusCode: 400, message: 'A page, a section and a record are required' })
-  const editor = await readEditor(event, slug, variantId, [])
   const page = editor.page
   const saved = page?.blocks.find(candidate => candidate.id === blockId) as (PageBlock & { media: NonNullable<EditorBlock['media']> }) | undefined
   if (!page || !saved) throw new HTTPError({ statusCode: 404, message: 'Section not found' })
@@ -275,8 +289,4 @@ const readRecord: Reader = async (event, slug) => {
       requests: [{ path: api, method: 'PATCH' as const, body: pageBody(page, next(block => reorderTenantPageRecords(block as never, collection as TenantPageBlockCollection, remaining))) }] } }]],
     save_label: creating ? t('add') : t('save'),
     commit: { kind: 'submit_request', path: api, method: 'PATCH', base: pageBody(page, blocks.map((block, position) => position === index ? sent : block)), return_to: section } }
-}
-
-export function readPageScreen(event: H3Event, slug: string, leaf: 'pages' | 'page' | 'section' | 'record') {
-  return { pages: readPages, page: readPage, section: readSection, record: readRecord }[leaf](event, slug)
 }

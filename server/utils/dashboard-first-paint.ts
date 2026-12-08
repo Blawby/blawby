@@ -5,14 +5,15 @@ import { dashboardRedirect, paintedLevels, resolveDashboardLevels, type Dashboar
 import type { DashboardFirstPaint } from '~/shared/dashboard-first-paint'
 import { authorizePayments } from '~/server/domain/payments'
 import { paymentTransactionDestination } from '~/server/domain/payments/earnings'
-import { readAccountScreen, readAccountScreens } from '~/server/utils/account-screen'
+import { accountScreenPane } from '~/server/utils/account-screen'
 import { businessCalendarPane, readCalendarDocument } from '~/server/utils/business-calendar'
-import { readAccountCalendar } from '~/server/utils/account-calendar'
-import { readOrganizationListScreen } from '~/server/utils/organization-list-screen'
+import { accountCalendarPane } from '~/server/utils/account-calendar'
+import { accountTodayPane } from '~/server/utils/dashboard-agenda'
+import { organizationListPane } from '~/server/utils/organization-list-screen'
 import { readInvitationScreen } from '~/server/utils/invitation-screen'
 import { readDashboardMenu } from '~/server/utils/dashboard-menu'
 import { catalogDocumentPane, readDashboardCatalogDocument } from '~/server/utils/dashboard-catalog'
-import { getDashboardContext, readDashboardAccount, readDashboardSession, readMemberPane, type MemberPane, type MemberResources } from '~/server/utils/dashboard-context'
+import { getDashboardContext, readAccountPane, readDashboardAccount, readDashboardSession, readMemberPane, type AccountPane, type AccountSession, type MemberPane, type MemberResources } from '~/server/utils/dashboard-context'
 import { loadDashboardContext } from '~/server/utils/dashboard-context-service'
 import { readDashboardTodayDocument } from '~/server/utils/dashboard-today'
 import { inboxScreenPane, readInboxScreen } from '~/server/utils/inbox-screen'
@@ -23,8 +24,8 @@ import { readThreadScreen, threadScreenPane } from '~/server/utils/thread-screen
 import { isRecord } from '~/server/utils/type-guards'
 import { personalWorkspace } from '~/server/utils/workspace-description'
 import { dashboardOrganizationSlug } from '~/utils/dashboard-path'
-import { executeBatch } from '~/server/db'
-import { cloudflareEnv } from '~/server/utils/api-response'
+import type { BatchQuery } from '~/server/db'
+import { HTTPError } from 'nitro'
 import { prepareAccountWorkspaces } from '~/server/utils/account-workspaces'
 import { withViewer } from '~/server/utils/member-access'
 import { prepareUnreadMailboxes } from '~/server/domain/guest-threads/repository'
@@ -62,14 +63,8 @@ export async function readDashboardAnswer(event: H3Event): Promise<DashboardAnsw
   const levels = resolve(url)
   if (!levels.length) return { notFound: true, context }
 
-  const segments = event.url.pathname.split('/')
-  const accountViews = segments.flatMap((_, index) => {
-    const view = accountScreenView(segments.slice(0, index + 1).join('/'))
-    return view ? [view] : []
-  })
-  let accountScreens: ReturnType<typeof readAccountScreens> | undefined
   async function readLevel(level: DashboardLevel): Promise<unknown> {
-    if (level.screen !== 'today' && level.screen !== 'layout' && level.screen !== 'catalog' && level.screen !== 'business_calendar') return undefined
+    if (!drawnHere(level)) return undefined
     const painted = paintedPanes(event)
     const kept = painted.get(level.documentPath)
     if (kept) {
@@ -78,21 +73,12 @@ export async function readDashboardAnswer(event: H3Event): Promise<DashboardAnsw
     }
     const pane = memberPaneOf(event, level)
     if (pane) return readMemberPane(event, pane, level.documentPath)
+    const account = accountPaneOf(event, level)
+    if (account) return readAccountPane(event, account)
     const target = new URL(level.documentPath, event.url.origin)
     const query = Object.fromEntries(target.searchParams)
     const conversation = /^\/api\/messages\/([^/]+)\/screen$/.exec(target.pathname)
-    if (target.pathname === '/api/account/screen') {
-      const view = Object.keys(query).every(key => key === 'path') ? accountScreenView(query.path!) : undefined
-      if (!view) return undefined
-      if (!accountViews.includes(view)) return readAccountScreen(event, view)
-      accountScreens ??= readAccountScreens(event, accountViews)
-      const document = (await accountScreens).get(view)!
-      if (document.status === 'rejected') throw document.reason
-      return document.value
-    }
     if (target.pathname === '/api/messages' && query.view === 'screen') return readInboxScreen(event, query)
-    if (target.pathname === '/api/account/agenda' && query.path !== undefined) return readAccountCalendar(event, query.path)
-    if (target.pathname === '/api/account/organization-list') return readOrganizationListScreen(event)
     if (target.pathname === '/api/account/invitation' && query.id) return readInvitationScreen(event, query.id)
     if (conversation) return readThreadScreen(event, decodeURIComponent(conversation[1]!), new URLSearchParams(query))
     if (level.org === null) return undefined
@@ -114,7 +100,7 @@ export async function readDashboardAnswer(event: H3Event): Promise<DashboardAnsw
   const desktop = desktopRequest(event)
   let panes = paintedLevels(levels, desktop)
   const [session, account, , accountShell] = await Promise.all([readDashboardSession(event), readDashboardAccount(event), read(panes),
-    slug ? undefined : readDashboardSession(event).then(reader => readAccountShell(event, reader.user.id))])
+    slug ? undefined : readAccountShell(event)])
   // Each screen that opens a row on arrival is followed, so the panes it opens are drawn from this read too: a record being made at every width,
   // an index's first row beside it on a desktop.
   const opened: string[] = []
@@ -209,18 +195,80 @@ export function prepareDashboardPanes(event: H3Event, slug: string, url: string)
   }
 }
 
+/** The levels whose documents the server draws: the rest are read by the browser once the shell mounts them. */
+const drawnHere = (level: DashboardLevel) => level.screen === 'today' || level.screen === 'layout' || level.screen === 'catalog' || level.screen === 'business_calendar'
+
+/** A screen of the reader's own account whose statements the account page's batch can carry: its settings, calendar, Today and businesses. */
+function accountPaneOf(event: H3Event, level: DashboardLevel): AccountPane | undefined {
+  const target = new URL(level.documentPath, event.url.origin)
+  const query = Object.fromEntries(target.searchParams)
+  if (target.pathname === '/api/account/screen') {
+    const view = query.path === undefined ? undefined : accountScreenView(query.path)
+    return view ? accountScreenPane(event, view, true, target.searchParams) : undefined
+  }
+  if (target.pathname === '/api/account/agenda' && query.path !== undefined) return accountCalendarPane(event, query.path)
+  if (target.pathname === '/api/account/today') return accountTodayPane(applicationLocale(event), query.range === 'upcoming' ? 'upcoming' : 'today', query.document === 'true')
+  if (target.pathname === '/api/account/organization-list') return organizationListPane(event)
+  return undefined
+}
+
 /**
  * What an account page's shell reads beside its documents, which a business's context carries for its own pages: the reader's workspaces and
- * which mailboxes have something unread. One batch, by the plans `/api/account/organizations` and `/api/messages?view=unread` read.
+ * which mailboxes have something unread, by the plans `/api/account/organizations` and `/api/messages?view=unread` read.
  */
-async function readAccountShell(event: H3Event, userId: string): Promise<NonNullable<DashboardFirstPaint['account_shell']>> {
-  const workspaces = prepareAccountWorkspaces(event, userId, { activeOnly: false, actions: false })
-  const unread = prepareUnreadMailboxes()
-  const unreadQueries = unread.queries.map(query => withViewer({ query: 'SELECT (?) AS user_id', params: [userId] }, query))
-  const rows = await executeBatch(cloudflareEnv(event).DB, [...workspaces.queries, ...unreadQueries], { operation: 'Read the account shell' })
-  const { organizations } = await workspaces.read(rows.slice(0, workspaces.queries.length))
-  return { user_id: userId, workspaces: organizations.map(({ id, name, slug, image_url, workspace }) => ({ id, name, slug, image_url, workspace })),
-    unread: unread.read(rows.slice(workspaces.queries.length)) }
+function accountShellPane(event: H3Event): AccountPane<NonNullable<DashboardFirstPaint['account_shell']>> {
+  return { anonymous: true, refuse: () => new HTTPError({ statusCode: 401, message: 'Authentication required', data: { code: 'UNAUTHORIZED', field: 'session' } }),
+    prepare(user) {
+      const workspaces = prepareAccountWorkspaces(event, user, { activeOnly: false, actions: false })
+      const unread = prepareUnreadMailboxes()
+      const member = typeof user === 'string' ? { query: '?', params: [user] } : user
+      const unreadQueries = unread.queries.map(query => withViewer({ query: `SELECT (${member.query}) AS user_id`, params: member.params }, query))
+      return { queries: [...workspaces.queries, ...unreadQueries], async read(session, rows) {
+        const { organizations } = await workspaces.read(rows.slice(0, workspaces.queries.length))
+        return { user_id: session.user.id, workspaces: organizations.map(({ id, name, slug, image_url, workspace }) => ({ id, name, slug, image_url, workspace })),
+          unread: unread.read(rows.slice(workspaces.queries.length)) }
+      } }
+    } }
+}
+
+
+/** The account shell's rows are kept beside the panes', under a key no document path takes. */
+const ACCOUNT_SHELL = 'account_shell'
+
+function readAccountShell(event: H3Event) {
+  const kept = paintedPanes(event).get(ACCOUNT_SHELL) as (() => Promise<NonNullable<DashboardFirstPaint['account_shell']>>) | undefined
+  if (!kept) return readAccountPane(event, accountShellPane(event))
+  paintedPanes(event).delete(ACCOUNT_SHELL)
+  return kept()
+}
+
+/**
+ * The account page's one batch for a reader: its shell and the account panes its URL draws, each statement sent once. `keep` hands first paint
+ * each pane's rows, so it draws them instead of reading them again.
+ */
+export function prepareAccountPage(event: H3Event, url: string) {
+  const panes = paintedLevels(resolveDashboardLevels(url), desktopRequest(event)).flatMap(level => {
+    const pane = drawnHere(level) ? accountPaneOf(event, level) : undefined
+    return pane ? [{ path: level.documentPath, pane }] : []
+  })
+  const shell = accountShellPane(event)
+  return (user: string | BatchQuery) => {
+    const plans = [shell, ...panes.map(({ pane }) => pane)].map(pane => pane.prepare(user))
+    const queries: BatchQuery[] = []
+    const sent = new Map<string, number>()
+    const slots = plans.map(plan => plan.queries.map(statement => {
+      const key = `${statement.query}\0${JSON.stringify(statement.params ?? [])}`
+      let slot = sent.get(key)
+      if (slot === undefined) sent.set(key, slot = queries.push(statement) - 1)
+      return slot
+    }))
+    return { queries, keep(session: AccountSession, rows: D1Result[]) {
+      const own = (index: number) => slots[index]!.map(slot => rows[slot]!)
+      paintedPanes(event).set(ACCOUNT_SHELL, () => plans[0]!.read(session, own(0)))
+      panes.forEach(({ path, pane }, index) => paintedPanes(event).set(path, () => session.user.isAnonymous && !pane.anonymous
+        ? Promise.reject(pane.refuse()) : plans[index + 1]!.read(session, own(index + 1))))
+    } }
+  }
 }
 
 /** The row a screen opens on arrival, as the shell's panes open it; `autoOnly`, only the row its auto_open names. */

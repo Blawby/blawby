@@ -1,13 +1,13 @@
 import { defineHandler } from 'nitro'
 import { getRouterParam } from 'nitro/h3'
 import { jsonResponse, readRequiredBody } from '~/server/utils/api-response'
-import { getDashboardMemberContext } from '~/server/utils/dashboard-context'
+import { readDashboardMemberResources } from '~/server/utils/dashboard-context'
 import { memberAccessPrincipal } from '~/server/utils/member-access'
 import { airbnbUnsynced, removeStayHomePhotos, stayAccessFor } from '~/server/domain/stays'
 
 // Take several photos off a place to stay at once; the files stay in the media library.
 export default defineHandler(async (event) => {
-  const { env, db, organization } = await getDashboardMemberContext(event, {})
+  const { env, db, organization } = await readDashboardMemberResources(event)
   const principal = memberAccessPrincipal(organization, { env, event })
   const access = await stayAccessFor(principal)
   const body = await readRequiredBody<Record<string, unknown>>(event)

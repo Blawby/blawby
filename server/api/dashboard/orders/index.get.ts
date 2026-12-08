@@ -1,14 +1,14 @@
 import { defineHandler } from 'nitro'
 import { getQuery } from 'nitro/h3'
 import { jsonResponse } from '~/server/utils/api-response'
-import { getDashboardMemberContext } from '~/server/utils/dashboard-context'
+import { readDashboardMemberResources } from '~/server/utils/dashboard-context'
 import { assertRoleAllows, roleAllows } from '~/server/utils/member-access'
 import { workspaceOperationsReadPermission, workspaceOperationsUpdatePermission } from '~/utils/organization-access'
 import { listOrders, orderActionCapabilities, orderReceiptAccess, readOrder } from '~/server/domain/goods'
 
 /** Paid orders, newest first; `open=1` keeps those still to send. `conversation_id` reads the one order a conversation is about. */
 export default defineHandler(async event => {
-  const { db, organization } = await getDashboardMemberContext(event)
+  const { db, organization } = await readDashboardMemberResources(event)
   const { organizationId, role } = organization
   await assertRoleAllows({ organizationId, role, permissions: workspaceOperationsReadPermission })
   const query = getQuery(event)

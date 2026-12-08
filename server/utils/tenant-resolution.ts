@@ -383,7 +383,9 @@ async function resolveAccountTenant(event: H3Event) {
   const db = env.DB
   if (!db) return null
   const { prepareAccountPage } = await import('~/server/utils/dashboard-first-paint')
-  const page = prepareAccountPage(event, event.url.pathname + event.url.search)
+  // The page is planned only for a reader with a session: someone signed out is sent to sign in whatever the URL or their language says.
+  let prepared: ReturnType<typeof prepareAccountPage> | undefined
+  const page = (user: string | BatchQuery) => (prepared ??= prepareAccountPage(event, event.url.pathname + event.url.search))(user)
   const host = platformTenantQuery()
   // As a workspace page's batch: a URL a pane cannot be planned for is that reader's error once they are signed in, not Better Auth's 500.
   let refused: { error: unknown } | undefined

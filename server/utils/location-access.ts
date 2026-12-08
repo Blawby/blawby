@@ -147,11 +147,7 @@ export async function requireProductAccess(event: H3Event, organizationId: strin
 export async function requireRequestedOrganizationWideAccess(event: H3Event, explicitOrganizationId?: string | null) {
   if (explicitOrganizationId) return requireOrganizationAccess(event, explicitOrganizationId)
 
-  const context = await getDashboardContext(event, { requireOrganization: true })
-  if (!context.organization) {
-    throw new HTTPError({ statusCode: 404, message: 'Not found or access denied', data: { code: 'ORGANIZATION_NOT_FOUND', field: 'organizationId' } })
-  }
-  await assertOrganizationWideAccess(context.db, memberAccessPrincipal(context.organization, { env: context.env }))
+  const context = await getDashboardContext(event)
   return {
     env: context.env,
     db: context.db,
@@ -168,10 +164,7 @@ export async function requireRequestedOrganizationWideAccess(event: H3Event, exp
 export async function requireRequestedLocationAccess(event: H3Event, locationId: string, explicitOrganizationId?: string | null) {
   if (explicitOrganizationId) return requireLocationAccess(event, explicitOrganizationId, locationId)
 
-  const context = await getDashboardContext(event, { requireOrganization: true })
-  if (!context.organization) {
-    throw new HTTPError({ statusCode: 404, message: 'Not found or access denied', data: { code: 'ORGANIZATION_NOT_FOUND', field: 'organizationId' } })
-  }
+  const context = await getDashboardContext(event)
   await assertLocationAccess(context.db, {
     ...memberAccessPrincipal(context.organization, { env: context.env }),
     locationId,

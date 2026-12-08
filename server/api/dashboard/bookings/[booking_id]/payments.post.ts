@@ -2,14 +2,14 @@ import { defineHandler } from 'nitro'
 import { nightBooking } from '~/server/utils/dashboard-bookings'
 import { getRouterParam } from 'nitro/h3'
 import { jsonResponse, readRequiredBody } from '~/server/utils/api-response'
-import { getDashboardMemberContext } from '~/server/utils/dashboard-context'
+import { readDashboardMemberResources } from '~/server/utils/dashboard-context'
 import { memberAccessPrincipal } from '~/server/utils/member-access'
 import { queryFirst } from '~/server/db'
 import { recordSessionPayment, recordStayPayment, stayAccessFor } from '~/server/domain/stays'
 
 /** Money the host received outside Stripe: toward a stay, or a session's balance after its deposit (#2179). */
 export default defineHandler(async (event) => {
-  const { env, db, organization } = await getDashboardMemberContext(event, {})
+  const { env, db, organization } = await readDashboardMemberResources(event)
   const access = await stayAccessFor(memberAccessPrincipal(organization, { env, event }))
   const bookingId = getRouterParam(event, 'booking_id') ?? ''
   const body = await readRequiredBody<Record<string, unknown>>(event)

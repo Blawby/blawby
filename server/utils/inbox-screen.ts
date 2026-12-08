@@ -16,7 +16,7 @@ import { cloudflareEnv } from '~/server/utils/api-response'
 import { getAuthSession, dashboardSessionUserQuery, type DashboardAuthRead } from '~/server/utils/auth'
 import { type BatchQuery, executeBatch, withCte } from '~/server/db'
 import { BATCH_VIEWER, memberAccessPrincipal, roleAllows, withViewer } from '~/server/utils/member-access'
-import { getDashboardMemberContext, readDashboardMemberResources, readMemberPane, type MemberPane } from '~/server/utils/dashboard-context'
+import { readDashboardMemberResources, readMemberPane, type MemberPane } from '~/server/utils/dashboard-context'
 import { guestThreadListPage, parseGuestThreadListQuery } from '~/server/utils/dashboard-guest-threads'
 import { organizationFeaturesFromRow, organizationFeaturesQuery } from '~/server/utils/cms-capabilities'
 import { getVerticalCopy } from '~/utils/vertical-copy'
@@ -282,7 +282,7 @@ export async function readScheduledMessagesScreen(event: H3Event, path: unknown)
   if (productId !== null && (!productId.trim() || productId.trim() !== productId)) throw bad('Choose one product')
   const page = parseMessageListQuery({ limit: '25', offset: url.searchParams.get('offset') ?? '0' })
   const locale = applicationLocale(event)
-  const { db, env, organization, session, userId } = await getDashboardMemberContext(event, { organizationSlug: slug })
+  const { db, env, organization, session, userId } = await readDashboardMemberResources(event, { slug })
   const principal = memberAccessPrincipal(organization, { env, event })
   const access = await stayAccessFor(principal)
   const { messages, pagination } = await listScheduledGuestMessages(db, principal, page, conversationId, productId)

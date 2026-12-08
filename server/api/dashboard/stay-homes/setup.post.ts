@@ -3,7 +3,7 @@ import { queryFirst } from '~/server/db'
 import { createStayHome, placeStayHomePhotosFirst, readStayHome, stayAccessFor, stayHomeInput, stayHomeSetupAddress, updateStayHome } from '~/server/domain/stays'
 import { jsonResponse, readRequiredBody } from '~/server/utils/api-response'
 import { requireStays } from '~/server/utils/cms-capabilities'
-import { getDashboardMemberContext } from '~/server/utils/dashboard-context'
+import { readDashboardMemberResources } from '~/server/utils/dashboard-context'
 import { firstHomeSetupPath } from '~/server/utils/dashboard-links'
 import { memberAccessPrincipal } from '~/server/utils/member-access'
 import { planStayListing } from '~/server/utils/product-management'
@@ -25,7 +25,7 @@ const discountStep = steps.find(step => step.id === 'discounts')!
 export default defineHandler(async (event) => {
   const body = await readRequiredBody<Record<string, unknown>>(event)
   if (body.step === undefined) return jsonResponse((await readStayHomeSetupFlow(event)).flow)
-  const { env, db, organization } = await getDashboardMemberContext(event, {})
+  const { env, db, organization } = await readDashboardMemberResources(event)
   const principal = memberAccessPrincipal(organization, { env, event })
   const access = await stayAccessFor(principal)
   if (!access.manage) throw new HTTPError({ statusCode: 403, message: 'Only managers can add a home' })

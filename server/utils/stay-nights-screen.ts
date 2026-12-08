@@ -1,6 +1,6 @@
 import { HTTPError, type H3Event } from 'nitro'
 import { getQuery } from 'nitro/h3'
-import { getDashboardMemberContext, type MemberPane, type MemberResources } from '~/server/utils/dashboard-context'
+import { readDashboardMemberResources, type MemberPane, type MemberResources } from '~/server/utils/dashboard-context'
 import { memberAccessPrincipal } from '~/server/utils/member-access'
 import { applicationLocale } from '~/server/utils/localization'
 import { dashboardCalendarNight } from '~/server/utils/dashboard-bookings'
@@ -105,7 +105,7 @@ async function stayNightsDocument(event: H3Event, { slug, ids, from, to, weekday
 export async function writeStayNights(event: H3Event) {
   const body = await readRequiredBody<Record<string, unknown>>(event)
   const { ids, from, to, weekdays } = selection({ ...getQuery(event), ...body, product_ids: JSON.stringify(body.product_ids), weekdays: Array.isArray(body.weekdays) && body.weekdays.length ? body.weekdays.join(',') : undefined })
-  const { env, db, organization, session } = await getDashboardMemberContext(event, {})
+  const { env, db, organization, session } = await readDashboardMemberResources(event)
   const access = await stayAccessFor(memberAccessPrincipal(organization, { env, event }))
   access.audit = organizationEventContext(event, 'dashboard', session.user.id, session.session)
   const { product_ids: _ids, from: _from, to: _to, weekdays: _weekdays, booked, ...patch } = body

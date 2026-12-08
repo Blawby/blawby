@@ -4,7 +4,7 @@ import { memberAccessPrincipal } from '~/server/utils/member-access'
 import { applicationLocale } from '~/server/utils/localization'
 import { prepareDashboardProductRead } from '~/server/utils/dashboard-editor-resources'
 import { MAP_STYLE } from '~/server/utils/stay-setup-screen'
-import { prepareStayHomeDocument, stayAccessFor, type StayAccess } from '~/server/domain/stays'
+import { prepareStayHomeCore, stayAccessFor, type StayAccess } from '~/server/domain/stays'
 import { stayCheckoutTasks, stayCheckInMethods, type StayCheckoutTask } from '~/shared/stay-listing'
 import { STAY_CHECKOUT_DETAILS_LIMIT, isStayCheckoutTask, STAY_ARRIVAL_TEXT_LIMITS } from '~/shared/stay-arrival'
 import { STAY_PRICING_RULE_LABELS, STAY_PRICING_RULE_TYPES } from '~/shared/bookings'
@@ -14,15 +14,15 @@ import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { platformText } from '~/shared/platform-locales'
 import { listingScreenEndpoint, type CatalogField, type CatalogRow, type CatalogScreenDocument } from '~/shared/catalog-screen'
 
-type StayHomeRead = ReturnType<ReturnType<typeof prepareStayHomeDocument>['read']>
+type StayHomeRead = ReturnType<ReturnType<typeof prepareStayHomeCore>['read']>
 type ListingRead = Awaited<ReturnType<ReturnType<typeof prepareDashboardProductRead>['read']>>
 
 const STAY_HOME_LEAVES = new Set(['location/address', 'location/pin', 'location/sharing', 'wifi', 'house-manual', 'directions', 'check-in-method', 'check-in-method/instructions', 'check-in-method/method'])
 
-/** A home's arrival and location leaves, read from the one stay home statement and saved through the stay home operation. */
+/** A home's arrival and location leaves, read from the home's settings statement and saved through the stay home operation. */
 export function stayHomeScreenPane(event: H3Event, slug: string, productId: string, screen: string): MemberPane<CatalogScreenDocument> | null {
   if (!STAY_HOME_LEAVES.has(screen) && screen !== 'checkout-instructions' && !screen.startsWith('checkout-instructions/')) return null
-  const plan = prepareStayHomeDocument(productId)
+  const plan = prepareStayHomeCore(productId)
   // Location sharing previews the listing's saved location as guests would see it.
   const listing = screen === 'location/sharing' ? prepareDashboardProductRead(productId) : null
   return { slug, statements: [...plan.queries, ...listing?.queries ?? []], read: async resources => {

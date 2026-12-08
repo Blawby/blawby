@@ -57,7 +57,7 @@ export async function readProductScreen(event: H3Event, business: { slug: string
  */
 function productReadPane(event: H3Event, slug: string, productId: string, screen: string, locationId: string | null, leaf: ProductReadLeaf | null): MemberPane<CatalogScreenDocument> {
   const field = productFieldScreen(screen)
-  const product = prepareDashboardProductRead(productId, true, undefined, { collectionMembership: screen === 'collections' })
+  const product = prepareDashboardProductRead(productId)
   const own = product.queries.length
   return { slug, statements: [...product.queries, ...leaf?.statements ?? []], read: async resources => {
     const read = await product.read(resources.rows.slice(0, own), { ...resources, locale: applicationLocale(event) }, field ? locationId : null)
@@ -76,7 +76,7 @@ function productScreenFrom(read: DashboardProductRead, resources: MemberResource
  * page's batch sends that read once. A field or a leaf of that read is drawn from it; a leaf with rows of its own (a price, a team) is read on its own.
  */
 function openedLeafPane(event: H3Event, slug: string, productId: string): MemberPane<CatalogScreenDocument> {
-  const product = prepareDashboardProductRead(productId, true, undefined, { collectionMembership: true })
+  const product = prepareDashboardProductRead(productId)
   return { slug, statements: product.queries, read: async (resources, at) => {
     const query = new URL(at!, 'https://dashboard.local').searchParams
     const screen = query.get('screen') ?? ''

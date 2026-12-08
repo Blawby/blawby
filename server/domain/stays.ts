@@ -531,10 +531,21 @@ function prepareStayHomesRead(organizationId: string | { sql: string }, productI
   } }
 }
 
+const viewerHomes = (locationId?: string) => ({ sql: `(${roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ operations: ['update'] }))}
+    OR ${stayHomeMemberScope('c', BATCH_VIEWER.member, BATCH_VIEWER.role!)})${locationId ? ' AND c.location_id = ?' : ''}`, params: locationId ? [locationId] : [] })
+
 export function prepareStayHomesDocument(productId: string | BatchQuery | null, locationId?: string) {
-  const scope = { sql: `(${roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ operations: ['update'] }))}
-    OR ${stayHomeMemberScope('c', BATCH_VIEWER.member, BATCH_VIEWER.role!)})${locationId ? ' AND c.location_id = ?' : ''}`, params: locationId ? [locationId] : [] }
-  return prepareStayHomesRead({ sql: BATCH_VIEWER.organization }, productId, scope)
+  return prepareStayHomesRead({ sql: BATCH_VIEWER.organization }, productId, viewerHomes(locationId))
+}
+
+/** One home's settings and nightly offer for a screen's batch, without the photos, rooms and accessibility it doesn't show. */
+export function prepareStayHomeCore(productId: string) {
+  const queries = stayHomeQueries({ query: BATCH_VIEWER.organization, params: [] }, productId, viewerHomes())
+  return { queries, read([rows, prices]: D1Result[]): StayHomeCore {
+    const [home] = stayHomesFrom(rows!, prices!, stayHomeDetailsFrom)
+    if (!home) fail(404, 'PRODUCT_NOT_FOUND', 'That place to stay is not in this organization')
+    return home
+  } }
 }
 
 /** Whether the viewer looks after any home, and whether one of those is live and syncing with its channel: what Today gates on, without reading the homes. */

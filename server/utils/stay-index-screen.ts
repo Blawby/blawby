@@ -3,7 +3,7 @@ import type { MemberPane, MemberResources } from '~/server/utils/dashboard-conte
 import { memberAccessPrincipal, roleAllows } from '~/server/utils/member-access'
 import { catalogPreview, prepareDashboardProductRead } from '~/server/utils/dashboard-editor-resources'
 import { applicationLocale, translationControl } from '~/server/utils/localization'
-import { prepareStayHomeDocument, stayAccessFor } from '~/server/domain/stays'
+import { prepareStayHomeCore, stayAccessFor } from '~/server/domain/stays'
 import { PRICING_NOTE_HANDLE, type ProductDetailKey, productDetailFields, isStayFocusedDetail, stayHouseRuleLines } from '~/shared/product-details'
 import { stayAlarmLines, staySafetyLines } from '~/shared/stay-safety'
 import { stayAmenities, stayCancellationPolicies, stayCheckInMethods, stayCheckoutTasks, stayListingTypes, stayPropertyTypeGroups, stayPropertyTypes } from '~/shared/stay-listing'
@@ -28,8 +28,8 @@ import { catalogProductDocument, listingScreenEndpoint, type CatalogRow, type Ca
  */
 export function stayIndexScreenPane(event: H3Event, slug: string, productId: string, screen: string, locationId: string | null = null): MemberPane<CatalogScreenDocument> | null {
   if (screen !== 'index' && screen !== 'arrival') return null
-  const listing = prepareDashboardProductRead(productId, true, undefined, { collectionMembership: true })
-  const plan = screen === 'arrival' ? prepareStayHomeDocument(productId) : null
+  const listing = prepareDashboardProductRead(productId)
+  const plan = screen === 'arrival' ? prepareStayHomeCore(productId) : null
   return { slug, statements: [...listing.queries, ...plan?.queries ?? []], read: async resources => {
     const read = await listing.read(resources.rows.slice(0, listing.queries.length), { ...resources, locale: applicationLocale(event) }, locationId)
     if (read.product.kind !== 'stay') {
@@ -41,7 +41,7 @@ export function stayIndexScreenPane(event: H3Event, slug: string, productId: str
 }
 
 async function stayIndexScreen(event: H3Event, slug: string, productId: string, { product, locations, collections, preview_url, host_profile_published, assigned_member_name }: Awaited<ReturnType<ReturnType<typeof prepareDashboardProductRead>['read']>>,
-  { env, organization }: MemberResources, home: ReturnType<ReturnType<typeof prepareStayHomeDocument>['read']> | null): Promise<CatalogScreenDocument> {
+  { env, organization }: MemberResources, home: ReturnType<ReturnType<typeof prepareStayHomeCore>['read']> | null): Promise<CatalogScreenDocument> {
   const locale = applicationLocale(event)
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
   const stay = product.stay

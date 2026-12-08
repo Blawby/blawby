@@ -28,7 +28,7 @@ export default defineHandler(async (event) => {
       calendar = { fromInstant: new Date(query.from).toISOString(), toInstant: new Date(query.to).toISOString(), scope: 'editor' as const, now: new Date().toISOString() }
     }
     const result = await loadDashboardProduct(event, organizationId, query.location_id as string | undefined ?? null, productId, {
-      editor: query.editor === '1', calendar, template: query.include === 'agreement_template', collectionMembership: query.include === 'collection_membership',
+      editor: query.editor === '1', calendar, template: query.include === 'agreement_template',
     })
     return jsonResponse(result, { headers: { 'cache-control': 'private, no-store' } })
   } catch (error) {

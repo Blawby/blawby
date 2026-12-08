@@ -89,19 +89,15 @@ export async function readPhotoScreen(event: H3Event, slug: string, productId: s
   const additional = photos.filter(photo => !assigned.has(photo.asset_id))
   const count = (n: number) => n ? `${n} ${n === 1 ? t('photo_55c64d') : t('photos')}` : t('add_photos')
   const order = photos.map(photo => photo.asset_id)
-  // One request puts every photo in a new order; the first is the cover.
-  const reorder = (label: string, photoIds: string[]) => ({ kind: 'request' as const, label, requests: [{ path: photosPath, method: 'PUT' as const, body: { photo_ids: photoIds } }] })
   // A photo is its picture: the cover carries the cover's pill, and the photo's own screen says which room it is in. In All photos its ••• moves it one place
-  // in the order, as Vue's grid did.
+  // in the order, as Vue's grid did: one request places it before or after its neighbour, and the first photo is the cover.
   const photoRows = (list: typeof photos, moves = false): CatalogRow[] => list.map(photo => {
     const at = order.indexOf(photo.asset_id)
     const move = (id: string, label: string, icon: string, by: -1 | 1) => {
-      const to = at + by
-      if (to < 0 || to >= order.length) return { id, label, icon, disabled: true as const }
-      const next = [...order]
-      next[at] = order[to]!
-      next[to] = photo.asset_id
-      return { id, label, icon, action: reorder(label, next) }
+      const anchor = order[at + by]
+      if (!anchor) return { id, label, icon, disabled: true as const }
+      return { id, label, icon, action: { kind: 'request' as const, label, requests: [{ path: photosPath, method: 'PUT' as const,
+        body: { moves: [{ photo_id: photo.asset_id, ...(by < 0 ? { before_photo_id: anchor } : { after_photo_id: anchor }) }] } }] } }
     }
     return { id: photo.asset_id, label: photoLabel(photo.asset_id),
       ...(product.image?.asset_id === photo.asset_id ? { badge: { label: t('cover_photo'), tone: 'neutral' as const } } : {}),

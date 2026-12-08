@@ -1203,20 +1203,43 @@ export async function addStayHomePhoto(db: DbClient, env: CloudflareEnv & GuestI
 }
 
 /**
- * Put the home's photos in this order; the first is the cover. The order is
+ * Put the home's photos in a new order; the first is the cover. `photo_ids` is
  * the whole list, so it must name every photo the home has, once: a photo
- * added or removed since the caller read them refuses it.
+ * added or removed since the caller read them refuses it. `moves` places
+ * photos one at a time before or after another of the home's photos, as a
+ * gallery's placement moves do, so moving one photo sends only that photo.
  */
 export async function reorderStayHomePhotos(db: DbClient, env: CloudflareEnv & GuestInboxPublicationEnv, access: StayAccess, principal: MemberAccessPrincipal, productId: string, body: Record<string, unknown>): Promise<StayHome> {
   const home = await managedHome(db, access, productId)
-  const unknown = Object.keys(body).find(key => key !== 'photo_ids')
+  const keys = Object.keys(body)
+  const unknown = keys.find(key => key !== 'photo_ids' && key !== 'moves')
   if (unknown) fail(422, 'INVALID_PHOTO_ORDER', `${unknown} cannot be changed here`, unknown)
+  if (keys.length !== 1) fail(422, 'INVALID_PHOTO_ORDER', 'Send photo_ids or moves', 'photo_ids')
+  const current = home.photos.map(photo => photo.id)
+  if ('moves' in body) {
+    if (!Array.isArray(body.moves) || !body.moves.length) fail(422, 'INVALID_PHOTO_ORDER', 'moves must list photo moves', 'moves')
+    let order = current
+    for (const move of body.moves as unknown[]) {
+      const entry = (move && typeof move === 'object' && !Array.isArray(move) ? move : {}) as Record<string, unknown>
+      const anchor = entry.before_photo_id ?? entry.after_photo_id
+      if (typeof entry.photo_id !== 'string' || typeof anchor !== 'string' || ('before_photo_id' in entry && 'after_photo_id' in entry)
+        || Object.keys(entry).some(key => !['photo_id', 'before_photo_id', 'after_photo_id'].includes(key)) || anchor === entry.photo_id) {
+        fail(422, 'INVALID_PHOTO_ORDER', 'Each move names photo_id and one of before_photo_id or after_photo_id, another photo', 'moves')
+      }
+      if (!current.includes(entry.photo_id as string) || !current.includes(anchor as string)) {
+        fail(409, 'PHOTOS_CHANGED', 'A moved photo is no longer on the home; reload them and try again', 'moves')
+      }
+      order = order.filter(id => id !== entry.photo_id)
+      order.splice(order.indexOf(anchor as string) + ('after_photo_id' in entry ? 1 : 0), 0, entry.photo_id as string)
+    }
+    return await arrangeHomePhotos(db, env, access, principal, home, order)
+  }
   const ids = body.photo_ids
   if (!Array.isArray(ids) || ids.some(id => typeof id !== 'string' || !id) || new Set(ids).size !== ids.length) {
     fail(422, 'INVALID_PHOTO_ORDER', 'photo_ids must list photo ids, each once', 'photo_ids')
   }
   const order = ids as string[]
-  if (order.length !== home.photos.length || order.some(id => !home.photos.some(photo => photo.id === id))) {
+  if (order.length !== current.length || order.some(id => !current.includes(id))) {
     fail(409, 'PHOTOS_CHANGED', 'photo_ids must name every photo the home has; reload them and try again', 'photo_ids')
   }
   return await arrangeHomePhotos(db, env, access, principal, home, order)

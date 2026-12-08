@@ -41,14 +41,14 @@ const FLOATING_HEIGHT = 48, FLOATING_INSET = 24
 /** The room a pane's content leaves below it for its floating action. */
 export const FLOATING_ROOM = FLOATING_HEIGHT + FLOATING_INSET * 2
 
-/** The period steps: chevrons either side of Today, drawn plainly as Vue drew them. */
+/** The period steps: chevrons either side of Today, drawn plainly as Vue drew them, each chevron Vue's 36 by 40 px. */
 function Steps({ items, ink, go }: { items: CatalogRow[]; ink: CatalogInk; go: Go }) {
   const link = useLink()
   return <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
     {items.map(item => {
       const Icon = item.icon ? icons[item.icon as keyof typeof icons] : undefined
       return <Pressable key={item.id} testID={`catalog-${item.id}`} accessibilityLabel={item.label} disabled={!item.to} {...(item.to ? link(item.to, () => go(item.to!, item.replace)) : { role: 'button' as const })}
-        style={({ hovered }: { hovered?: boolean }) => ({ minHeight: 40, minWidth: 40, paddingHorizontal: Icon ? 0 : 12, borderRadius: 8, alignItems: 'center', justifyContent: 'center', backgroundColor: hovered ? ink.muted : undefined })}>
+        style={({ hovered }: { hovered?: boolean }) => ({ minHeight: 40, ...Icon ? { width: 36 } : { minWidth: 40, paddingHorizontal: 12 }, borderRadius: 8, alignItems: 'center', justifyContent: 'center', backgroundColor: hovered ? ink.muted : undefined })}>
         {Icon ? <Icon size={20} color={ink.text} /> : <Text style={{ color: ink.text, fontSize: 16, lineHeight: 24, ...fontStyle('Poppins', 500) }}>{item.label}</Text>}</Pressable>
     })}
   </View>

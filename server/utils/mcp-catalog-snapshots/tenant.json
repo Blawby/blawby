@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:324e47d021c6991ba8adcf558fce334d650e60cdf6c2468b683afe39ef529530",
-  "documentationFingerprint": "sha256:b390ac808bb627e7e551a6f22e467fd4cc4208a073a4cc703a8e6513fb631580",
+  "fingerprint": "sha256:1bcd54e093d31eb7c4c490976c08a7773412b7b17dd8e43a5ec5a692def74889",
+  "documentationFingerprint": "sha256:937ce609e3629769cf06b66ae7d514da5081966075ce939d1f485860816e18f5",
   "tools": [
     {
       "name": "add_google_ads_keywords",
@@ -112530,7 +112530,7 @@
     {
       "name": "save_media_attachment",
       "title": "Save media attachment",
-      "description": "Save an attached image, video with poster, PDF or Markdown file. Uses the host’s file reference. An optional placement puts it on the requested website owner in this operation: a PDF placed on a product’s agreement slot is what every guest signs when booking it. checklist_product_id instead stores an image privately as a reference photo for that place to stay’s turnover checklist (never the library); pass its asset_id as reference_photo_id to set_home_turnover_checklist. Repeat the same idempotency key for a retry.",
+      "description": "Save an image, video with poster, PDF or Markdown file, from the host’s file reference or a local file sent as a base64 data: URL. An optional placement puts it on the requested website owner in this operation: a PDF placed on a product’s agreement slot is what every guest signs when booking it. checklist_product_id instead stores an image privately as a reference photo for that place to stay’s turnover checklist (never the library); pass its asset_id as reference_photo_id to set_home_turnover_checklist. Repeat the same idempotency key for a retry.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -112556,7 +112556,7 @@
             "type": "string"
           },
           "file": {
-            "description": "Authorized file reference supplied by ChatGPT after rewriting the declared top-level file argument, including a temporary download_url and file_id.",
+            "description": "A file. download_url is an https URL, such as the temporary one ChatGPT supplies for an attached file, or a base64 data: URL (data:image/png;base64,...) carrying the bytes of a file the client holds locally. file_id is any name for it.",
             "properties": {
               "download_url": {
                 "type": "string"
@@ -114225,7 +114225,7 @@
             "type": "array"
           },
           "file": {
-            "description": "Authorized file reference supplied by ChatGPT after rewriting the declared top-level file argument, including a temporary download_url and file_id.",
+            "description": "A file. download_url is an https URL, such as the temporary one ChatGPT supplies for an attached file, or a base64 data: URL (data:image/png;base64,...) carrying the bytes of a file the client holds locally. file_id is any name for it.",
             "properties": {
               "download_url": {
                 "type": "string"
@@ -114554,7 +114554,7 @@
             "type": "string"
           },
           "file": {
-            "description": "Optional photo supplied as a ChatGPT file attachment.",
+            "description": "Optional photo, as a file object.",
             "properties": {
               "download_url": {
                 "type": "string"
@@ -148078,7 +148078,7 @@
         "list_locations": "sha256:7dd88e7fc4bd7ec81ea85799fc2bfd56d6e492a30ddab39669e4286937b9efdd",
         "list_product_booking_sessions": "sha256:3649a6bc69afde8d124ed5c8452177c30a70dad2c9301cc7d3f10c9522536376",
         "list_products": "sha256:76e112cfe8092528c778c4d066d079837db14504dab1eec99eefd21b499e7970",
-        "save_media_attachment": "sha256:581349b04a2ee323a26d5feecc121e0e401a5929f98c1e57f3ed1f2eaf80a7f0"
+        "save_media_attachment": "sha256:9e94cbbd35ad3be197175c7b9474fd203d482dbf7e8ba77f724c270c536e1a97"
       }
     },
     {
@@ -148103,7 +148103,7 @@
         "mark_conversation_unread": "sha256:93abd5acbb4e271d1a1bf843bc1c9a3ef04a44e20b3252461c089d612ab69161",
         "reject_product_booking": "sha256:e32106c950ae05df69644bff5533cee3a4bd1fbdf5b6fffdaaebe361c0cad461",
         "request_product_booking_change": "sha256:859d8118e495dbd1f0e323ce041f529dc15c395fddf46a5e94260208af80fe59",
-        "send_message": "sha256:04392b1689557802d60bdade93960d8c85f0fbfa81693c1962048f08e63befd7",
+        "send_message": "sha256:85dc785dc198b1691b30e562b7a0e596da7a387a23ca51a439010a15f42e589b",
         "start_conversation": "sha256:a39d46341c069673d967628f78638bb7ddbcf94a8689796860962531e8d2192d",
         "update_conversation_group": "sha256:9e592077c678b7f3e11eb78535391b0d8ae3cff57f58e5ba78923e20710142c5"
       }
@@ -148143,7 +148143,7 @@
         "get_product": "sha256:465e9f486c3aa50490593730b1cb696e40403b4feb4d94b0e089b1e4fa4439d7",
         "get_site_page": "sha256:d8c324f540cb1a95378e24dc7e6a303b1e35d6eb0096788861962f242bf7ea5c",
         "get_workspace_context": "sha256:e8760a2ee1dccde4719c76a07115d3fffd324972c6aa981e567f4934b19a550c",
-        "save_media_attachment": "sha256:581349b04a2ee323a26d5feecc121e0e401a5929f98c1e57f3ed1f2eaf80a7f0",
+        "save_media_attachment": "sha256:9e94cbbd35ad3be197175c7b9474fd203d482dbf7e8ba77f724c270c536e1a97",
         "set_media": "sha256:fddcc4c277b0d824166065874367f1af5b32b7ac8cfb8577c0f6ad4414245aee"
       }
     },
@@ -148230,7 +148230,7 @@
         "list_product_booking_sessions": "sha256:3649a6bc69afde8d124ed5c8452177c30a70dad2c9301cc7d3f10c9522536376",
         "list_products": "sha256:76e112cfe8092528c778c4d066d079837db14504dab1eec99eefd21b499e7970",
         "publish_post": "sha256:752fb1e9c0267e6ba03088081fa8a0e5c5f8034640f03df3c52078a8df8f95d4",
-        "send_message": "sha256:04392b1689557802d60bdade93960d8c85f0fbfa81693c1962048f08e63befd7",
+        "send_message": "sha256:85dc785dc198b1691b30e562b7a0e596da7a387a23ca51a439010a15f42e589b",
         "update_product": "sha256:6eab750857490476e1b9b78412e67504df3c37677f3b736cbba23c468b081821"
       }
     }

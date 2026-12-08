@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:1bcd54e093d31eb7c4c490976c08a7773412b7b17dd8e43a5ec5a692def74889",
-  "documentationFingerprint": "sha256:937ce609e3629769cf06b66ae7d514da5081966075ce939d1f485860816e18f5",
+  "fingerprint": "sha256:8e58f48f482d0c54d39100358e93149bbe840e94e4f2a310931f45deed59e581",
+  "documentationFingerprint": "sha256:f90e108f1fd7d58076e5ae571b7a9c4ec2810330fb44ab8d62a7e7dd649e234d",
   "tools": [
     {
       "name": "add_google_ads_keywords",
@@ -48367,6 +48367,10 @@
           "id": {
             "type": "string"
           },
+          "listed": {
+            "description": "Whether the listing is listed on Airbnb; an unlisted listing cannot be found or booked there.",
+            "type": "boolean"
+          },
           "max_guests": {
             "type": "integer"
           },
@@ -48406,7 +48410,8 @@
           "nightly_rate",
           "minimum_nights",
           "fields",
-          "missing_fields"
+          "missing_fields",
+          "listed"
         ],
         "type": "object"
       },
@@ -75649,7 +75654,7 @@
     {
       "name": "list_airbnb_listings",
       "title": "List airbnb listings",
-      "description": "Read the listings on every connected Airbnb account, each with the home it syncs with (import.product_id), homes whose Airbnb listing has gone, and where each sync or stop asked for stands. Two listings of the same unit (a backup listing, even on a second Airbnb account) share one calendar when the backup is synced onto the primary listing’s home with sync_airbnb_listings. This tool makes no changes.",
+      "description": "Read the listings on every connected Airbnb account, each with the home it syncs with (import.product_id), homes whose Airbnb listing has gone, and where each sync or stop asked for stands. Every listing is its own home with its own calendar, price and stay rules, on any number of Airbnb accounts. This tool makes no changes.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -75702,9 +75707,6 @@
                 "listing_id": {
                   "type": "string"
                 },
-                "own_home": {
-                  "type": "boolean"
-                },
                 "product_id": {
                   "type": [
                     "string",
@@ -75752,7 +75754,6 @@
                 "listing_id",
                 "product_id",
                 "action",
-                "own_home",
                 "status",
                 "stage",
                 "error",
@@ -75779,32 +75780,11 @@
                   "type": "string"
                 },
                 "import": {
-                  "description": "not_imported, or the home it syncs with: product_id, its stage, whether it syncs now, and its price against the home’s.",
+                  "description": "not_imported, or the home it syncs with: product_id, its stage and whether it syncs now.",
                   "properties": {
                     "content": {
                       "type": [
                         "object",
-                        "null"
-                      ]
-                    },
-                    "own_rate_plan": {
-                      "description": "The listing sells through its own rate plan derived from the home’s, so set_airbnb_listing_price can set its price. False for the listing selling at the home’s own price.",
-                      "type": "boolean"
-                    },
-                    "price_adjustment": {
-                      "type": [
-                        "integer",
-                        "null"
-                      ]
-                    },
-                    "price_adjustment_type": {
-                      "enum": [
-                        "percent",
-                        "amount",
-                        null
-                      ],
-                      "type": [
-                        "string",
                         "null"
                       ]
                     },
@@ -85060,6 +85040,67 @@
         }
       ],
       "domain": "locations",
+      "minimumRole": "admin",
+      "requiredEntitlement": null,
+      "fileParams": [],
+      "uiResourceUri": null
+    },
+    {
+      "name": "publish_airbnb_listing",
+      "title": "Publish airbnb listing",
+      "description": "List an unlisted Airbnb listing (get_airbnb_listing listed: false) so guests can find and book it on Airbnb. It answers with Airbnb’s own reason when Airbnb will not list it, such as a listing with no photos. This tool does not unlist a listing. Needs the Business plan.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "listing_id": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "organization_id": {
+            "description": "Internal organization ID from get_workspace_context or list_organizations. If omitted, uses the accessible organization saved by set_workspace_context, or the only accessible organization when no saved selection applies. Otherwise the call fails and requires a selection. Read get_workspace_context before relying on the default. A URL, domain, slug or business name is not an ID.",
+            "minLength": 1,
+            "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "listing_id"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "$defs": {},
+        "description": "Success fields for this operation. A failure returns MCP isError: true with text content explaining the reason; execution errors may include status, code and recovery fields. Failed results do not use this success schema.",
+        "properties": {
+          "listed": {
+            "type": "boolean"
+          },
+          "listing_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "listing_id",
+          "listed"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": true,
+        "openWorldHint": true,
+        "readOnlyHint": false,
+        "title": "Publish airbnb listing"
+      },
+      "securitySchemes": [
+        {
+          "scopes": [
+            "tenant"
+          ],
+          "type": "oauth2"
+        }
+      ],
+      "domain": "airbnb",
       "minimumRole": "admin",
       "requiredEntitlement": null,
       "fileParams": [],
@@ -114654,97 +114695,6 @@
       "uiResourceUri": null
     },
     {
-      "name": "set_airbnb_listing_price",
-      "title": "Set airbnb listing price",
-      "description": "Set a listing’s price against its home’s, for a listing with own_rate_plan: the home’s nightly price changed by a whole percent (price_adjustment_type percent, e.g. -10) or an amount in minor units (amount, e.g. 1500 for +15.00), or both null to sell at the home’s price. Airbnb gets it from Channex on every price the home sends. Needs the Business plan.",
-      "inputSchema": {
-        "additionalProperties": false,
-        "properties": {
-          "listing_id": {
-            "minLength": 1,
-            "type": "string"
-          },
-          "organization_id": {
-            "description": "Internal organization ID from get_workspace_context or list_organizations. If omitted, uses the accessible organization saved by set_workspace_context, or the only accessible organization when no saved selection applies. Otherwise the call fails and requires a selection. Read get_workspace_context before relying on the default. A URL, domain, slug or business name is not an ID.",
-            "minLength": 1,
-            "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
-            "type": "string"
-          },
-          "price_adjustment": {
-            "description": "Signed and not 0; a percent is above -100 and at most 1000. null with price_adjustment_type null.",
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "price_adjustment_type": {
-            "enum": [
-              "percent",
-              "amount",
-              null
-            ],
-            "type": [
-              "string",
-              "null"
-            ]
-          }
-        },
-        "required": [
-          "listing_id",
-          "price_adjustment_type",
-          "price_adjustment"
-        ],
-        "type": "object"
-      },
-      "outputSchema": {
-        "$defs": {},
-        "description": "Success fields for this operation. A failure returns MCP isError: true with text content explaining the reason; execution errors may include status, code and recovery fields. Failed results do not use this success schema.",
-        "properties": {
-          "listing_id": {
-            "type": "string"
-          },
-          "price_adjustment": {
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "price_adjustment_type": {
-            "type": [
-              "string",
-              "null"
-            ]
-          }
-        },
-        "required": [
-          "listing_id",
-          "price_adjustment_type",
-          "price_adjustment"
-        ],
-        "type": "object"
-      },
-      "annotations": {
-        "destructiveHint": true,
-        "idempotentHint": true,
-        "openWorldHint": true,
-        "readOnlyHint": false,
-        "title": "Set airbnb listing price"
-      },
-      "securitySchemes": [
-        {
-          "scopes": [
-            "tenant"
-          ],
-          "type": "oauth2"
-        }
-      ],
-      "domain": "airbnb",
-      "minimumRole": "admin",
-      "requiredEntitlement": null,
-      "fileParams": [],
-      "uiResourceUri": null
-    },
-    {
       "name": "set_booking_deposit",
       "title": "Set booking deposit",
       "description": "Set the refundable deposit a booking asks for — a security deposit, or for a law firm a retainer held in trust — in the booking’s currency, or null for none. It is not part of the booking total and never counts as revenue. Recorded entries stay.",
@@ -119600,7 +119550,7 @@
     {
       "name": "sync_airbnb_listings",
       "title": "Sync airbnb listings",
-      "description": "Start or stop syncing Airbnb listings; the work runs in the background and list_airbnb_listings reports each listing’s progress. Each sync item imports the listing as a new home (details: the missing_fields from get_airbnb_listing); or, with product_id, puts it on an existing home that already syncs, so the listings share that home’s calendar, price and stay rules; or, with own_home: true, gives a listing that shares a home its own home again (details as for an import). A listing moving off a home it shares takes its reservations that have not ended; when it is the last listing there, that home merges into the chosen one with all its bookings and conversations, so naming every listing of a home with the same product_id merges the home. stop takes homes, stop_listing_ids takes single listings; a stopped listing keeps its home and its reservations stay on that calendar. Syncing needs the Business plan.",
+      "description": "Start or stop syncing Airbnb listings; the work runs in the background and list_airbnb_listings reports each listing’s progress. Each sync item imports the listing as a new home of its own (details: the missing_fields from get_airbnb_listing). stop takes homes, stop_listing_ids takes single listings; a stopped listing keeps its home and its reservations stay on that calendar. Syncing needs the Business plan.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -119635,20 +119585,10 @@
                     "minLength": 1,
                     "type": "string"
                   },
-                  "description": "Only the missing_fields get_airbnb_listing reports, each as text, for a new home or own_home. Not with product_id.",
+                  "description": "Only the missing_fields get_airbnb_listing reports, each as text.",
                   "type": "object"
                 },
                 "listing_id": {
-                  "minLength": 1,
-                  "type": "string"
-                },
-                "own_home": {
-                  "const": true,
-                  "description": "Give this listing, which shares a home, its own home again. Not with product_id.",
-                  "type": "boolean"
-                },
-                "product_id": {
-                  "description": "An existing home from list_airbnb_listings import.product_id or list_stay_homes. Leave out to import a new home.",
                   "minLength": 1,
                   "type": "string"
                 }
@@ -119703,9 +119643,6 @@
                 "listing_id": {
                   "type": "string"
                 },
-                "own_home": {
-                  "type": "boolean"
-                },
                 "product_id": {
                   "type": [
                     "string",
@@ -119753,7 +119690,6 @@
                 "listing_id",
                 "product_id",
                 "action",
-                "own_home",
                 "status",
                 "stage",
                 "error",

@@ -5,6 +5,8 @@ import { HTTPError } from 'nitro'
 import { executeBatch, type BatchQuery, type DbClient } from '~/server/db'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import type { MemberPane } from '~/server/utils/dashboard-context'
+import { prepareOrganizationPlan } from '~/server/utils/billing-access'
+import { getPlanEntitlements } from '~/server/utils/billing-entitlements'
 import type { InsightsOverview } from '~/shared/insights-contract'
 import { localDateBounds, parseAnalyticsRange } from '~/server/utils/analytics-calendar'
 import { assignedGuestThreadScope, BATCH_VIEWER, roleAllows } from '~/server/utils/member-access'
@@ -1112,14 +1114,14 @@ const PAGE_READS: Record<InsightsStoredPageId, (context: PageContext) => PageRea
 }
 
 /** Each Marketing page's provider connection, its cards, and the words for a page with no connection. */
-const MARKETING: Record<keyof typeof MARKETING_READS, { provider: 'instagram' | 'google_ads' | 'youtube'; settings: string; to: string; missing: string; connected: string; cards: Array<{ key: string; label: string }> }> = {
-  'marketing/instagram': { provider: 'instagram', settings: 'cms.insights_instagram_settings', to: 'integrations/instagram',
+const MARKETING: Record<keyof typeof MARKETING_READS, { provider: 'instagram' | 'google_ads' | 'youtube'; plan?: string; settings: string; to: string; missing: string; connected: string; cards: Array<{ key: string; label: string }> }> = {
+  'marketing/instagram': { provider: 'instagram', plan: 'cms.insights_instagram_insights_require_the_growth_plan', settings: 'cms.insights_instagram_settings', to: 'integrations/instagram',
     missing: 'cms.insights_no_instagram_professional_account_is_connected_connect_one_in_settings_integrations_instagram', connected: 'cms.insights_username_instagram_reports_its_numbers_up_to_48_hours_late',
     cards: [{ key: 'posts', label: 'cms.insights_posts_published' }, { key: 'reach', label: 'cms.insights_accounts_reached' }, { key: 'views', label: 'cms.insights_views' }] },
   'marketing/google-ads': { provider: 'google_ads', settings: 'cms.insights_google_ads_settings', to: 'integrations/google-ads',
     missing: 'cms.insights_no_google_ads_account_is_connected_connect_one_in_menu_integrations_google_ads', connected: 'cms.insights_name_spend_is_as_google_ads_reports_it',
     cards: [{ key: 'spend', label: 'cms.insights_spend' }, { key: 'clicks', label: 'cms.insights_clicks' }, { key: 'conversions', label: 'cms.insights_conversions' }] },
-  'marketing/youtube': { provider: 'youtube', settings: 'cms.insights_youtube_settings', to: 'integrations/youtube',
+  'marketing/youtube': { provider: 'youtube', plan: 'cms.insights_youtube_requires_the_growth_plan', settings: 'cms.insights_youtube_settings', to: 'integrations/youtube',
     missing: 'cms.insights_youtube_is_not_connected_for_this_organization_connect_it_in_settings_connections_first', connected: 'cms.insights_channel_youtube_counts_days_in_pacific_time_and_reports_them_up_to_two_days_late',
     cards: [{ key: 'views', label: 'cms.insights_views' }, { key: 'minutes_watched', label: 'cms.insights_minutes_watched' }, { key: 'average_view_duration', label: 'cms.insights_average_view_duration' },
       { key: 'subscribers_gained', label: 'cms.insights_subscribers_gained' }, { key: 'subscribers_lost', label: 'cms.insights_subscribers_lost' }] },
@@ -1133,15 +1135,18 @@ function prepareMarketingInsightsPage(db: DbClient, pageId: string, query: Insig
   const { definition, kind, locationId, currency } = insightsFilters(pageId, query)
   const marketing = MARKETING[definition.id as keyof typeof MARKETING]
   const access = dashboardInsightsAccess(), now = new Date()
+  // Instagram and YouTube read only on the Growth plan, which the page says before anything about the connection.
+  const plan = prepareOrganizationPlan(access.organization, now)
   let reader: InsightsReader | undefined
   return {
-    queries: [businessQuery(access.organization), { query: `SELECT target_name FROM organization_integrations WHERE organization_id = ${access.analyticsOrganization.sql} AND provider = ? AND status IS NOT 'setting_up'`, params: [marketing.provider] }],
+    queries: [businessQuery(access.organization), plan.query, { query: `SELECT target_name FROM organization_integrations WHERE organization_id = ${access.analyticsOrganization.sql} AND provider = ? AND status IS NOT 'setting_up'`, params: [marketing.provider] }],
     read(resolved: InsightsReader, results: D1Result[]) {
       reader = resolved
       if (!reader.analytics) throw new HTTPError({ statusCode: 403, message: 'Access denied', data: { code: 'FORBIDDEN', field: 'permissions' } })
       const range = parseAnalyticsRange({ startDate: query.start_date || undefined, endDate: query.end_date || undefined, timeZone: reader.timezone, now })
-      const [businessRows, connections] = results.map(rowsOf)
-      const connection = connections![0] as { target_name: string | null } | undefined
+      const [businessRows, , connections] = results.map(rowsOf)
+      const planned = !marketing.plan || getPlanEntitlements(plan.read(results[1]!, reader.organizationId)).managed_service === true
+      const connection = planned ? connections![0] as { target_name: string | null } | undefined : undefined
       const t = (key: string, values?: Record<string, string>) => platformText(resolved.locale, key, values)
       const context: PageContext = { db, reader, organization: access.organization, reviewScope: null, definition, kind, locationId, currency, dates: range.dates, range,
         window: { from: localDateBounds(range.startDate, reader.timezone).start, until: localDateBounds(range.endDate, reader.timezone).end }, business: business(businessRows![0]!) }
@@ -1149,7 +1154,7 @@ function prepareMarketingInsightsPage(db: DbClient, pageId: string, query: Insig
       return formatInsightsPage(context, connection
         ? { metrics: marketing.cards.map(card => ({ key: card.key, label: t(card.label), format: 'count' as const, value: null })), list: null,
             note: t(marketing.connected, { username: name, name, channel: name }), values: `${path}${path.includes('?') ? '&' : '?'}values=true` }
-        : { metrics: [], list: null, note: t(marketing.missing), action: { label: t(marketing.settings), to: `/dashboard/${reader.slug}/${marketing.to}` } })
+        : { metrics: [], list: null, note: t(planned ? marketing.missing : marketing.plan!), action: { label: t(marketing.settings), to: `/dashboard/${reader.slug}/${marketing.to}` } })
     },
   }
 }

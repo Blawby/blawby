@@ -102,7 +102,7 @@ export async function readTaskForm(event: H3Event, organizationId: string, range
   return dashboardFormSchema.parse({
     title: report ? text('new_maintenance_job') : text('add_a_task'), fields, presentation: dashboardPresentation,
     rows: reportSummary ? [{ id: 'task-create-report', label: reportSummary }] : [],
-    save_label: report ? text('create') : text('add'), cancel_label: text('cancel'),
+    save_label: report ? text('create') : text('add'), cancel_label: text('cancel'), required_label: text('this_field_is_required'),
     form: {
       path, method: 'POST', return_to: returnTo, record: { key: 'task', readback_path_template: path + '/{record_id}' },
       body: report ? { kind: 'maintenance', source_message_id: sourceMessageId! } : {},

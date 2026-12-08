@@ -63,6 +63,8 @@ export function dateKind(kind: 'date' | 'time' | 'datetime', today: string | und
  */
 export function DateTimeField(props: {
   label: string; value: string; setValue(next: string): void; placeholder?: string; disabled?: boolean; optional?: boolean
+  /** The form cannot save this value: a required field left empty, or the server refused it. */
+  invalid?: boolean
   /** The first and last days that can be chosen. */
   min?: string; max?: string
   /** The day a date-and-time takes when only its time is picked: the form's own date. */
@@ -71,7 +73,7 @@ export function DateTimeField(props: {
   /** Today where the field's dates are, from the server: the month the calendar opens on and the day it rings. A time alone has none. */
   { kind: 'date' | 'datetime'; today: string } | { kind: 'time'; today?: undefined }
 )) {
-  const { kind, label, value, setValue, placeholder, disabled, optional, min, max, dateFrom, ink } = props
+  const { kind, label, value, setValue, placeholder, disabled, optional, invalid, min, max, dateFrom, ink } = props
   const [open, setOpen] = useState(false)
   const [day, setDay] = useState('')
   const anchor = useRef<React.ComponentRef<typeof View>>(null)
@@ -99,8 +101,8 @@ export function DateTimeField(props: {
   const side = both && screen.width >= MONTH_WIDTH + TIMES_WIDTH + 64
   const width = kind === 'time' ? undefined : both ? side ? MONTH_WIDTH + TIMES_WIDTH + 16 : MONTH_WIDTH : MONTH_WIDTH
   return <View ref={anchor}>
-    <View style={{ flexDirection: 'row', alignItems: 'center', ...fieldFrame(ink, open), ...value && !valid && { borderColor: ink.accent }, opacity: disabled ? 0.5 : 1 }}>
-      <Pressable accessibilityRole="button" accessibilityLabel={label} aria-invalid={Boolean(value && !valid)} accessibilityValue={{ text: shown }} accessibilityState={{ disabled: Boolean(disabled), expanded: open }}
+    <View style={{ flexDirection: 'row', alignItems: 'center', ...fieldFrame(ink, open, invalid || Boolean(value && !valid)), opacity: disabled ? 0.5 : 1 }}>
+      <Pressable accessibilityRole="button" accessibilityLabel={label} aria-invalid={invalid || Boolean(value && !valid)} accessibilityValue={{ text: shown }} accessibilityState={{ disabled: Boolean(disabled), expanded: open }}
         disabled={disabled} onPress={() => open ? close() : setOpen(true)}
         style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 42, paddingHorizontal: 12 }}>
         <Text numberOfLines={1} style={{ flex: 1, fontSize: 16, color: shown ? ink.text : ink.secondary }}>{shown || placeholder || (value && !valid ? value : hint(kind))}</Text>

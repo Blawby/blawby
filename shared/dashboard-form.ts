@@ -23,6 +23,8 @@ export type DashboardFormField = z.infer<typeof dashboardFormFieldSchema>
 export const dashboardFormSchema = z.object({
   title: z.string(), fields: z.array(dashboardFormFieldSchema), presentation: dashboardPresentationSchema,
   rows: z.array(z.object({ id: z.string(), label: z.string() })).max(1), save_label: z.string(), cancel_label: z.string(),
+  /** The words under a required field left empty. */
+  required_label: z.string(),
   form: z.object({
     path: z.string().startsWith('/api/'), method: z.enum(['POST', 'PATCH', 'PUT']), return_to: z.string().startsWith('/dashboard/'),
     /** The response key holding the saved record; with a read-back path the saved record is read again before the form closes. */

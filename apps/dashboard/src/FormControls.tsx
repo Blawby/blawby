@@ -18,8 +18,8 @@ export const spacePresses = (press: () => void, disabled?: boolean) => Platform.
   },
 } : {}
 
-/** A field's frame: Vue's 1 px ring in the field colour, rounded 8, outlined in the text colour while its list is open. */
-export const fieldFrame = (ink: Ink, open = false) => ({ borderWidth: 1, borderRadius: 8, borderColor: open ? ink.text : ink.field_border })
+/** A field's frame: Vue's 1 px ring in the field colour, rounded 8, outlined in the text colour while its list is open and in the accent colour while its value cannot be saved. */
+export const fieldFrame = (ink: Ink, open = false, invalid = false) => ({ borderWidth: 1, borderRadius: 8, borderColor: open ? ink.text : invalid ? ink.accent : ink.field_border })
 /** A text box in that frame: 44 high, the text at 16 on a 20 px line. */
 export const inputStyle = (ink: Ink) => ({ ...fieldFrame(ink), color: ink.text, fontSize: 16, lineHeight: 20, minHeight: 44, paddingHorizontal: 12, paddingVertical: 11 })
 /** Vue's focus: the frame drawn 2 px in the text colour, inside the field so nothing around it moves. */
@@ -29,17 +29,27 @@ export const focusRing = (ink: Ink) => ({ borderColor: ink.text, ...Platform.OS 
  * A text box, Vue's `UInput` and `UTextarea` at `lg`: the field frame, the focus ring while it is being typed in, and a box of several lines that
  * is three lines high (84 px) unless it asks for more, its text starting at the top. Invalid is the frame in the accent colour.
  */
-export function TextField({ ink, style, multiline, rows = 3, invalid, onFocus, onBlur, ...props }: React.ComponentProps<typeof TextInput> & { ink: Ink; rows?: number; invalid?: boolean }) {
+export function TextField({ ink, style, multiline, rows = 3, invalid, suffix, onFocus, onBlur, ...props }: React.ComponentProps<typeof TextInput> & { ink: Ink; rows?: number; invalid?: boolean
+  /** The unit after the value, inside the frame in the secondary colour, as Vue's trailing slot: a currency, kg or %. */
+  suffix?: string }) {
   const [focused, setFocused] = useState(false)
-  return <TextInput {...props} multiline={multiline} placeholderTextColor={props.placeholderTextColor ?? ink.secondary}
+  const frame = [invalid && { borderColor: ink.accent }, focused && focusRing(ink), props.editable === false && { opacity: 0.5 }]
+  const input = <TextInput {...props} multiline={multiline} placeholderTextColor={props.placeholderTextColor ?? ink.secondary}
     onFocus={event => { setFocused(true); onFocus?.(event) }} onBlur={event => { setFocused(false); onBlur?.(event) }}
-    style={[inputStyle(ink), multiline && { minHeight: rows * 20 + 24, textAlignVertical: 'top' }, invalid && { borderColor: ink.accent }, focused && focusRing(ink),
-      props.editable === false && { opacity: 0.5 }, style]} />
+    style={suffix ? [inputStyle(ink), { flex: 1, borderWidth: 0, paddingRight: 0, minHeight: 42 }, Platform.OS === 'web' && { outlineColor: 'transparent' }, style]
+      : [inputStyle(ink), multiline && { minHeight: rows * 20 + 24, textAlignVertical: 'top' }, ...frame, style]} />
+  return suffix ? <View style={[{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingRight: 12 }, fieldFrame(ink), ...frame]}>
+    {input}<Text style={{ color: ink.secondary, fontSize: 14, lineHeight: 20 }}>{suffix}</Text></View> : input
+}
+
+/** What a field says under it when its value cannot be saved, in the accent colour, read out when it appears: Vue's `UFormField` error. */
+export function FieldError({ message, ink }: { message?: string; ink: Ink }) {
+  return message ? <Text accessibilityLiveRegion="polite" style={{ color: ink.accent, fontSize: 14, lineHeight: 20 }}>{message}</Text> : null
 }
 
 /** A number between its bounds: minus and plus either side of it, a step of one, and the number can also be typed. A blank number stays blank until a step is pressed. */
-export function NumberStepper({ label, value, setValue, min, max, placeholder, disabled, ink }: {
-  label: string; value: string; setValue(next: string): void; min?: number; max?: number; placeholder?: string; disabled?: boolean; ink: Ink
+export function NumberStepper({ label, value, setValue, min, max, placeholder, disabled, invalid, ink }: {
+  label: string; value: string; setValue(next: string): void; min?: number; max?: number; placeholder?: string; disabled?: boolean; invalid?: boolean; ink: Ink
 }) {
   const number = value.trim() === '' ? null : Number(value)
   const known = number !== null && Number.isFinite(number)
@@ -48,7 +58,7 @@ export function NumberStepper({ label, value, setValue, min, max, placeholder, d
     style={{ width: 36, height: 34, alignItems: 'center', justifyContent: 'center', opacity: disabled || off ? 0.3 : 1 }}>
     {by > 0 ? <Plus size={20} color={ink.text} /> : <Minus size={20} color={ink.text} />}</Pressable>
   // Vue's stepper: 36 px high, its − and + 36 px squares 4 px in from either end.
-  return <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 3, ...fieldFrame(ink), opacity: disabled ? 0.5 : 1 }}>
+  return <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 3, ...fieldFrame(ink, false, invalid), opacity: disabled ? 0.5 : 1 }}>
     {button(-1, known && min !== undefined && number <= min)}
     <TextInput accessibilityLabel={label} role="spinbutton" inputMode="decimal" editable={!disabled} value={value} placeholder={placeholder} placeholderTextColor={ink.secondary} onChangeText={setValue}
       style={{ flex: 1, minHeight: 34, textAlign: 'center', fontSize: 16, color: ink.text }} />
@@ -87,8 +97,8 @@ export function Popover({ anchor, open, close, width, ink, children }: {
 }
 
 /** One choice from a list that opens below the field: the chosen one shown in the field, a check beside it in the list. */
-export function SelectField({ label, value, choices, setValue, placeholder, disabled, icon: Icon, pill, searchLabel, ink }: {
-  label: string; value: string; choices: Array<{ value: string; label: string; description?: string }>; setValue(next: string): void; placeholder?: string; disabled?: boolean
+export function SelectField({ label, value, choices, setValue, placeholder, disabled, invalid, icon: Icon, pill, searchLabel, ink }: {
+  label: string; value: string; choices: Array<{ value: string; label: string; description?: string }>; setValue(next: string): void; placeholder?: string; disabled?: boolean; invalid?: boolean
   /** A long list opens with a search box of this name above it, as Vue's `USelectMenu` does; the list keeps the choices whose label holds the words. */
   searchLabel?: string
   /** A picture before the value: a pin for a place. */
@@ -104,9 +114,9 @@ export function SelectField({ label, value, choices, setValue, placeholder, disa
   const shown = words ? choices.filter(choice => choice.label.toLowerCase().includes(words)) : choices
   const close = () => { setOpen(false); setQuery('') }
   return <View ref={anchor}>
-    <Pressable accessibilityRole="combobox" accessibilityLabel={label} accessibilityValue={{ text: chosen?.label ?? '' }} accessibilityState={{ disabled: Boolean(disabled), expanded: open }}
+    <Pressable accessibilityRole="combobox" accessibilityLabel={label} accessibilityValue={{ text: chosen?.label ?? '' }} aria-invalid={invalid} accessibilityState={{ disabled: Boolean(disabled), expanded: open }}
       disabled={disabled} onPress={() => open ? close() : setOpen(true)} {...spacePresses(() => open ? close() : setOpen(true), disabled)}
-      style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: pill ? 40 : 44, paddingHorizontal: 12, ...fieldFrame(ink, open), ...pill && { borderRadius: 999, paddingHorizontal: 11, gap: 8 }, opacity: disabled ? 0.5 : 1 }}>
+      style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: pill ? 40 : 44, paddingHorizontal: 12, ...fieldFrame(ink, open, invalid), ...pill && { borderRadius: 999, paddingHorizontal: 11, gap: 8 }, opacity: disabled ? 0.5 : 1 }}>
       {Icon ? <Icon size={20} color={ink.text} /> : null}
       {/* A pill is Vue's: its text 40 px in from the edge, the chevron at the far end. */}
       <Text numberOfLines={1} style={{ flexShrink: 1, flexGrow: 1, fontSize: 16, ...pill && { lineHeight: 20 }, color: chosen ? ink.text : ink.secondary }}>{chosen?.label ?? placeholder ?? ''}</Text>
@@ -200,12 +210,14 @@ export function Checkbox({ label, description, checked, setChecked, disabled, in
 }
 
 /** An icon-only action, Vue's ghost `UButton` at `lg`: a 40 px square, rounded 8, its 20 px icon in the text colour, shaded on hover; named for readers. */
-export function IconButton({ icon: Icon, label, onPress, disabled, ink, testID }: {
-  icon: React.ComponentType<{ size?: number; color?: string }>; label: string; onPress(): void; disabled?: boolean; ink: Ink; testID?: string
+export function IconButton({ icon: Icon, label, onPress, disabled, soft, ink, testID }: {
+  icon: React.ComponentType<{ size?: number; color?: string }>; label: string; onPress(): void; disabled?: boolean
+  /** Vue's soft `UButton` at `md`, laid over a photo: 32 px, rounded 6, always filled in the muted colour. */
+  soft?: boolean; ink: Ink; testID?: string
 }) {
-  return <Pressable testID={testID} accessibilityRole="button" accessibilityLabel={label} disabled={disabled} onPress={onPress} hitSlop={2}
-    style={({ hovered }: { hovered?: boolean }) => ({ width: 40, height: 40, borderRadius: 8, alignItems: 'center', justifyContent: 'center',
-      backgroundColor: hovered && !disabled ? ink.muted : undefined, opacity: disabled ? 0.5 : 1 })}>
+  return <Pressable testID={testID} accessibilityRole="button" accessibilityLabel={label} disabled={disabled} onPress={onPress} hitSlop={soft ? 6 : 2}
+    style={({ hovered }: { hovered?: boolean }) => ({ width: soft ? 32 : 40, height: soft ? 32 : 40, borderRadius: soft ? 6 : 8, alignItems: 'center', justifyContent: 'center',
+      backgroundColor: soft || hovered && !disabled ? ink.muted : undefined, opacity: disabled ? 0.5 : 1 })}>
     <Icon size={20} color={ink.text} />
   </Pressable>
 }

@@ -139,7 +139,7 @@ export async function readStaffInviteForm(event: H3Event, env: CloudflareEnv, db
   const field = (key: string, label: string, kind: DashboardFormField['kind'], extra: Partial<DashboardFormField> = {}): DashboardFormField => ({ key, label, value: '', kind, optional: false, ...extra })
   return {
     title: text('cms.invite_a_team_member'), presentation: dashboardPresentation, rows: [],
-    save_label: text('cms_metadata.registry.send_invite_76a13f'), cancel_label: text('cms.cancel'),
+    save_label: text('cms_metadata.registry.send_invite_76a13f'), cancel_label: text('cms.cancel'), required_label: text('cms.this_field_is_required'),
     fields: [
       field('email', text('cms.email_address'), 'email', { trim: true, max_length: 320, submit: { key: 'email', format: 'text' } }),
       field('role', text('cms.role'), 'checkboxes', {

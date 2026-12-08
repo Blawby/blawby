@@ -1,9 +1,11 @@
 import React, { useState } from 'react'
-import { ActivityIndicator, Pressable, Text, View } from 'react-native'
+import { Pressable, Text, View } from 'react-native'
 import type { CatalogScreenAction } from '../../../../shared/catalog-screen'
 import type { DashboardHost } from '../host'
 import { message, type CatalogInk } from './ink'
 import { TextField } from '../FormControls'
+import { SaveBar, SurfaceInset, TextStep } from '../SaveBar'
+import { Button } from '../agreement/ui'
 
 export type ConfirmationAction = Extract<CatalogScreenAction, { kind: 'sign_out' | 'delete_account' | 'delete_workspace' }>
 export const isConfirmation = (action: CatalogScreenAction): action is ConfirmationAction =>
@@ -51,12 +53,9 @@ export function Confirmation({ action, host, ink, cancel }: { action: Confirmati
       </View>
     </>}
     {!!failure && <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure}</Text>}
-    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>
-      <Pressable accessibilityRole="button" disabled={busy} onPress={cancel} style={{ padding: 12 }}>
-        <Text style={{ color: ink.text }}>{action.cancel_label}</Text></Pressable>
-      <Pressable accessibilityRole="button" aria-disabled={!ready || busy} disabled={!ready || busy} onPress={() => void confirm()}
-        style={{ padding: 12, borderRadius: 8, opacity: ready ? 1 : 0.4, backgroundColor: action.kind === 'sign_out' ? ink.text : ink.accent }}>
-        {busy ? <ActivityIndicator /> : <Text style={{ color: ink.background }}>{action.label}</Text>}</Pressable>
-    </View>
+    {/* The confirmation is a card inside the pane, so its bar keeps to the card. */}
+    <SurfaceInset.Provider value={0}><SaveBar ink={ink} save={<Button ink={ink} primary danger={action.kind !== 'sign_out'} commit disabled={!ready} busy={busy} label={action.label} onPress={() => void confirm()} />}>
+      <TextStep ink={ink} disabled={busy} label={action.cancel_label} onPress={cancel} />
+    </SaveBar></SurfaceInset.Provider>
   </View>
 }

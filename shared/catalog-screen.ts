@@ -183,6 +183,10 @@ const catalogFieldSchema = z.object({
   playback_url: z.string().nullable().optional(), hint: z.string().optional(), timezone: z.string().optional(),
   /** A line under the control: the zone its times are in. */
   note: z.string().optional(),
+  /** The words under the control when its value cannot be saved: a money amount it cannot read, a link that is not https. */
+  invalid_label: z.string().optional(),
+  /** The unit after the value, inside the field: a money field's currency, or kg, cm or %. */
+  suffix: z.string().optional(),
   /** A date-and-time field's day when only its time is picked: the key of the form's date field. */
   date_from: z.string().optional(),
   /** A date field's today: the day it is where its dates are, by the server's clock. Its calendar opens on that month and rings that day. */
@@ -481,6 +485,8 @@ const catalogScreenSchema = z.object({
   }).optional(),
   /** The words of choosing a photo already in the library, shared by every photo field of the screen. */
   media_library: z.object({ label: z.string(), empty: z.string(), failed: z.string(), close: z.string() }).optional(),
+  /** The words under a required field left empty, shared by every field of the screen. */
+  required_label: z.string().optional(),
   allow_unchanged: z.boolean().optional(),
   /** Run once when the screen opens, as a plan chosen on the pricing page starts its checkout. */
   auto_action: catalogScreenActionSchema.optional(),

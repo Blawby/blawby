@@ -23,26 +23,32 @@ const html = readFileSync(resolve(publicDir, 'index.html'), 'utf8').replace(/<bo
 rmSync(resolve(publicDir, 'index.html'))
 rmSync(resolve(publicDir, 'metadata.json'))
 const scriptDir = resolve(publicDir, '_expo/static/js/web')
-const scriptPath = (file) => `/_expo/static/js/web/${file}`
 const scripts = readdirSync(scriptDir).filter(file => file.endsWith('.js'))
 
-// Every dynamic import names, in the code that makes it, all the scripts it needs (Expo's granular chunking, app.json): the first holds the module
-// imported. The maps say which script holds which module; they are read here and not served.
-const imports = scripts.flatMap(file => [...readFileSync(resolve(scriptDir, file), 'utf8').matchAll(/"paths":(\{(?:"\d+":\[[^\]]*\],?)*\})/g)]
-  .flatMap(match => Object.values(JSON.parse(match[1]))))
-const holder = new Map()
+// Every dynamic import names, in the code that makes it, all the scripts it needs by the imported module's id (Expo's granular chunking, app.json):
+// `"paths":{"<id>":[scripts]}`. A module can share a script with others, so its id, not the script holding it, names its import. Each module of a
+// script is one section of the script's map and ends `},<id>,<dependencies>)`; the maps are read here and not served.
+const imports = new Map(scripts.flatMap(file => [...readFileSync(resolve(scriptDir, file), 'utf8').matchAll(/"paths":(\{(?:"\d+":\[[^\]]*\],?)*\})/g)]
+  .flatMap(match => Object.entries(JSON.parse(match[1])))))
+const moduleIds = new Map()
 for (const file of scripts) {
-  for (const section of JSON.parse(readFileSync(resolve(scriptDir, `${file}.map`), 'utf8')).sections) {
-    for (const source of section.map.sources ?? []) holder.set(source, scriptPath(file))
-  }
+  const text = readFileSync(resolve(scriptDir, file), 'utf8')
+  const lineStarts = [0]
+  for (const line of text.split('\n')) lineStarts.push(lineStarts.at(-1) + line.length + 1)
+  const { sections } = JSON.parse(readFileSync(resolve(scriptDir, `${file}.map`), 'utf8'))
+  const starts = [...sections.map(section => lineStarts[section.offset.line] + section.offset.column), text.length]
+  sections.forEach((section, index) => {
+    const code = text.slice(starts[index], starts[index + 1])
+    const id = code.startsWith('__d(') ? [...code.matchAll(/\},(\d+),(?:\[[\d,]*\]|\{)/g)].at(-1)?.[1] : undefined
+    if (id) for (const source of section.map.sources ?? []) moduleIds.set(source, id)
+  })
 }
 for (const file of readdirSync(scriptDir).filter(file => file.endsWith('.map'))) rmSync(resolve(scriptDir, file))
 /** The scripts a dynamic import of `module` (a path from the repository root) downloads together. */
 function importOf(module) {
-  const first = holder.get(module)
-  const lists = imports.filter(list => list[0] === first)
-  if (!first || !lists.length) throw new Error(`No script of the Expo web build is imported for ${module}`)
-  return [...new Set(lists.flat())]
+  const list = imports.get(moduleIds.get(module))
+  if (!list) throw new Error(`No script of the Expo web build is imported for ${module}`)
+  return list
 }
 // The browser loads each dashboard screen's code on demand (apps/dashboard/src/screens.web.ts); the page names the scripts of the screens it opens on.
 const screensSource = readFileSync(resolve(root, 'apps/dashboard/src/screens.web.ts'), 'utf8')

@@ -4,7 +4,7 @@ import { apiBaseUrl, requestInit } from './auth'
 /** The events this device's writes announced, until the platform takes them as read (`changed`). */
 export const announced: string[] = []
 
-/** A request to Blawby's API with this device's session (`requestInit`); a refusal throws with the server's message and status. */
+/** A request to Blawby's API with this device's session (`requestInit`); a refusal throws with the server's message, its status and the body key it names as `field`. */
 export async function send(path: string, method: string, body: BodyInit | undefined, json: boolean, signal?: AbortSignal): Promise<unknown> {
   const init = await requestInit()
   const response = await fetch(apiBaseUrl + apiPath(path, apiBaseUrl), {
@@ -13,11 +13,14 @@ export async function send(path: string, method: string, body: BodyInit | undefi
   })
   const isJson = response.headers.get('content-type')?.includes('application/json')
   if (!response.ok) {
-    const failure = Object.assign(new Error(response.statusText || `HTTP ${response.status}`), { statusCode: response.status, requestId: response.headers.get('x-request-id') })
+    const failure: Error & { statusCode: number; requestId: string | null; field?: string } = Object.assign(new Error(response.statusText || `HTTP ${response.status}`), { statusCode: response.status, requestId: response.headers.get('x-request-id') })
     if (isJson) {
-      const value = await response.json() as { message?: unknown; error?: unknown } | null
+      const value = await response.json() as { message?: unknown; error?: unknown; field?: unknown; data?: { field?: unknown } } | null
       const message = value?.message ?? value?.error
       if (typeof message === 'string' && message) failure.message = message
+      // An HTTPError names the field in its data; a JSON response names it beside its error.
+      const field = value?.data?.field ?? value?.field
+      if (typeof field === 'string' && field) failure.field = field
     }
     throw failure
   }

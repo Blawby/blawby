@@ -9,6 +9,8 @@ import { LibraryButton } from './MediaLibrary'
 import { IconButton, OutlineButton, SelectField, TextField, ToggleRow } from '../FormControls'
 import { DateTimeField } from '../DateTimeField'
 import { Plus, Trash2 } from '../Glyphs'
+import { SaveBar, SurfaceInset, TextStep } from '../SaveBar'
+import { Button } from '../agreement/ui'
 
 type Control = NonNullable<CatalogScreenDocument['schedule_control']>
 type Context = NonNullable<CatalogScreenDocument['availability_context']>
@@ -31,9 +33,10 @@ export function Schedule(props: Props) {
     } catch (cause) { setFailure(message(cause)); throw cause } finally { setBusy(false) }
   }
   const put = (body: Record<string, unknown>) => write(control.scheduling_path, 'PUT', { updated_at: record?.updated_at ?? null, ...body })
-  const save = (text: string, onPress: () => void, enabled = true) => <Pressable testID="catalog-save" accessibilityRole="button" aria-disabled={!enabled || busy}
-    disabled={!enabled || busy} onPress={onPress} style={{ padding: 12, borderRadius: 8, backgroundColor: ink.text, opacity: enabled ? 1 : 0.4, alignSelf: 'flex-start' }}>
-    {busy ? <ActivityIndicator /> : <Text style={{ color: ink.background }}>{text}</Text>}</Pressable>
+  // Each concern saves from the form's commit bar: Cancel at its start, Save filled at its end.
+  const save = (text: string, onPress: () => void, enabled = true) => <SaveBar ink={ink} sticky
+    save={<Button testID="catalog-save" ink={ink} primary commit disabled={!enabled} busy={busy} label={text} onPress={onPress} />}>
+    <TextStep ink={ink} disabled={busy} label={control.cancel_label} onPress={props.close} /></SaveBar>
   const body = control.kind === 'timezone' ? <Timezone {...props} record={record} save={save} put={put} />
     : control.kind === 'weekly' ? (record?.timezone ? <Weekly {...props} record={record} save={save} put={put} /> : <Text style={{ color: ink.secondary }}>{label('not_set')}</Text>)
     : control.kind === 'time_off' ? <TimeOff {...props} record={record} put={put} busy={busy} setFailure={setFailure} />
@@ -149,22 +152,20 @@ function TimeOff({ control, record, ink, put, busy, setFailure }: Base & { put(b
         <Text style={{ color: ink.text }}>{control.labels[edge]}</Text>
         <DateTimeField kind="datetime" today={today} label={control.labels[edge]!} value={value} setValue={set} dateFrom={edge === 'end' ? start.slice(0, 10) : undefined} ink={ink} />
       </View>)}
-      <View style={{ flexDirection: 'row', gap: 12 }}>
-        <Pressable accessibilityRole="button" disabled={busy} onPress={() => setEditing(undefined)} style={{ padding: 12 }}><Text style={{ color: ink.text }}>{control.cancel_label}</Text></Pressable>
-        {editing !== null ? <Pressable accessibilityRole="button" disabled={busy} onPress={() => commit(list.filter((_, at) => at !== editing))} style={{ padding: 12 }}>
-          <Text style={{ color: ink.accent }}>{control.labels.remove}</Text></Pressable> : null}
-        <Pressable testID="catalog-save" accessibilityRole="button" disabled={busy || !start || !end} onPress={() => {
-          try {
-            const interval = { start: instant(start), end: instant(end) }
-            commit(editing === null ? [...list, interval] : list.map((item, at) => at === editing ? interval : item))
-          } catch (cause) { setFailure(message(cause)) }
-        }} style={{ padding: 12, borderRadius: 8, backgroundColor: ink.text, opacity: start && end ? 1 : 0.4 }}><Text style={{ color: ink.background }}>{control.save_label}</Text></Pressable>
-      </View>
+      <SurfaceInset.Provider value={0}><SaveBar ink={ink} save={<Button testID="catalog-save" ink={ink} primary commit disabled={!start || !end} busy={busy} label={control.save_label} onPress={() => {
+        try {
+          const interval = { start: instant(start), end: instant(end) }
+          commit(editing === null ? [...list, interval] : list.map((item, at) => at === editing ? interval : item))
+        } catch (cause) { setFailure(message(cause)) }
+      }} />}>
+        <TextStep ink={ink} disabled={busy} label={control.cancel_label} onPress={() => setEditing(undefined)} />
+        {editing !== null ? <TextStep ink={ink} disabled={busy} label={control.labels.remove!} onPress={() => commit(list.filter((_, at) => at !== editing))} /> : null}
+      </SaveBar></SurfaceInset.Provider>
     </View>}
   </View>
 }
 
-function GoogleCalendar({ control, context, record, host, ink, route, write, busy, setFailure }: Base & { write(path: string, method: 'PUT' | 'POST', body: Record<string, unknown>): Promise<void>; busy: boolean; setFailure(value: string): void }) {
+function GoogleCalendar({ control, context, record, host, ink, route, close, write, busy, setFailure }: Base & { write(path: string, method: 'PUT' | 'POST', body: Record<string, unknown>): Promise<void>; busy: boolean; setFailure(value: string): void }) {
   const query = new URLSearchParams((route ?? '').split('?')[1] ?? '')
   const callbackAccount = query.get('account_id') ?? undefined
   const [enabled, setEnabled] = useState(Boolean(record?.calendar_ids.length) || Boolean(callbackAccount && !record?.calendar_account_id))
@@ -199,9 +200,9 @@ function GoogleCalendar({ control, context, record, host, ink, route, write, bus
       <ToggleRow label={control.labels.enabled} hint={control.labels.enabled_detail} disabled={!entitled && !enabled} value={enabled} setValue={setEnabled} last ink={ink} />
       <Pressable accessibilityRole="button" disabled={busy || linking} onPress={() => void connect()} style={{ alignSelf: 'flex-start', padding: 12, borderWidth: 1, borderColor: ink.border, borderRadius: 8 }}>
         <Text style={{ color: ink.text }}>{control.labels.reconnect}</Text></Pressable>
-      {(entitled || Boolean(record?.calendar_ids.length)) && <Pressable testID="catalog-save" accessibilityRole="button" disabled={busy || enabled === Boolean(record?.calendar_ids.length) && !callbackAccount}
-        onPress={() => void commit().catch(() => undefined)} style={{ alignSelf: 'flex-start', padding: 12, borderRadius: 8, backgroundColor: ink.text }}>
-        {busy ? <ActivityIndicator /> : <Text style={{ color: ink.background }}>{control.save_label}</Text>}</Pressable>}
+      {(entitled || Boolean(record?.calendar_ids.length)) && <SaveBar ink={ink} sticky save={<Button testID="catalog-save" ink={ink} primary commit disabled={enabled === Boolean(record?.calendar_ids.length) && !callbackAccount}
+        busy={busy} label={control.save_label} onPress={() => void commit().catch(() => undefined)} />}>
+        <TextStep ink={ink} disabled={busy} label={control.cancel_label} onPress={close} /></SaveBar>}
     </> : <>
       {!record?.timezone ? <Text style={{ color: ink.secondary }}>{control.labels.timezone_required}</Text> : null}
       <Pressable accessibilityRole="button" disabled={!record?.timezone || busy || linking} onPress={() => void connect()} style={{ padding: 14, borderRadius: 8, backgroundColor: ink.text, opacity: record?.timezone ? 1 : 0.4 }}>

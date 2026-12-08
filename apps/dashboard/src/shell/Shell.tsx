@@ -8,7 +8,7 @@ import { FailureCard } from '../FailureCard'
 import type { DashboardHost, ShellProps } from '../host'
 import { CircleAlert, Menu, Search, X } from '../Glyphs'
 import { fontStyle } from '../fonts'
-import { LinkOrigin, useLink } from '../catalog/link'
+import { CloseLabel, LinkOrigin, useLink } from '../catalog/link'
 import { WorkspaceTabs } from '../WorkspaceTabs'
 import { data, useBreakpoints } from './breakpoints'
 import { Panes, type Ink } from './Panes'
@@ -178,7 +178,7 @@ export function DashboardShell({ host, url, levels, workspace, personal, covered
     </View>
   </View> : null
 
-  return <LinkOrigin.Provider value={host.apiBaseUrl}><View {...data({ shell: 'root' })} style={{ flex: 1, minHeight: 0, backgroundColor: ink.background }}>
+  return <LinkOrigin.Provider value={host.apiBaseUrl}><CloseLabel.Provider value={chrome?.close_label}><View {...data({ shell: 'root' })} style={{ flex: 1, minHeight: 0, backgroundColor: ink.background }}>
     {notice ? <View testID="dashboard-status-banner" accessibilityRole="alert" style={{ height: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 12, paddingHorizontal: gutter, backgroundColor: ink.accent }}>
       <CircleAlert size={18} color={ink.background} />
       <Text numberOfLines={1} style={{ color: ink.background, fontSize: 14, fontWeight: '600', flexShrink: 1 }}>{notice.title}</Text>
@@ -243,5 +243,5 @@ export function DashboardShell({ host, url, levels, workspace, personal, covered
       {drawingAhead.map(({ level, document }) => <Dashboard key={level.documentPath} screen={level.screen} documentPath={level.documentPath} host={aheadHost}
         initialDocument={document} colorScheme={scheme} />)}
     </View> : null}
-  </View></LinkOrigin.Provider>
+  </View></CloseLabel.Provider></LinkOrigin.Provider>
 }

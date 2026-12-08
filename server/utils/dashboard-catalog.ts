@@ -150,10 +150,16 @@ const finished = (event: H3Event, pane: MemberPane<CatalogScreenDocument>): Memb
     ...typeof opens === 'function' ? { opens: () => finished(event, opens() as MemberPane<CatalogScreenDocument>) } : {} }
 }
 
-/** The words every catalog document's media library uses, in the reader's language. */
+/** The words every catalog document's media library and fields use, in the reader's language: what a field says under it when its value cannot be saved. */
 export function finishCatalogDocument(event: H3Event, document: CatalogScreenDocument) {
   const locale = applicationLocale(event)
   document.media_library = { label: platformText(locale, 'cms.browse_your_media_library'), empty: platformText(locale, 'cms.no_photos_yet_upload_your_first_photo'), failed: platformText(locale, 'cms.failed_to_load_media_library'), close: platformText(locale, 'cms.close') }
+  document.required_label = platformText(locale, 'cms.this_field_is_required')
+  const amount = platformText(locale, 'cms.enter_a_valid_amount'), link = platformText(locale, 'cms.enter_a_valid_link')
+  for (const field of document.fields) {
+    if (field.kind === 'money') field.invalid_label ??= amount
+    else if (field.kind === 'url') field.invalid_label ??= link
+  }
   return document
 }
 

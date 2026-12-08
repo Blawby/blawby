@@ -70,7 +70,7 @@ async function stayNightsDocument(event: H3Event, { slug, ids, from, to, weekday
     ...(prices ? [
       keep('price_mode', t('nightly_price'), [['set', t('set_price'), {}], ['percent', t('adjust_by_percentage'), {}], ['listing', t('use_listing_price'), { price_minor: null }]],
         { hint: t('existing_bookings_keep_the_price_they_were_booked_at') }),
-      ...(currency ? [{ key: 'price_minor', label: t('set_price'), kind: 'money' as const, value: '', optional: true, omit_empty: true as const, minor_digits: currencyFractionDigits(currency), min: 0,
+      ...(currency ? [{ key: 'price_minor', label: t('set_price'), kind: 'money' as const, suffix: currency, value: '', optional: true, omit_empty: true as const, minor_digits: currencyFractionDigits(currency), min: 0,
         hint: only(night => night.price_minor === null ? t('no_price_set') : String(night.price_minor)), visible_when: [{ field: 'price_mode', values: ['set'] }] }] : []),
       { key: 'price_change_percent', label: t('price_change'), kind: 'number' as const, value: '', optional: true, omit_empty: true as const, min: -NIGHT_PRICE_CHANGE_PERCENT, max: NIGHT_PRICE_CHANGE_PERCENT,
         visible_when: [{ field: 'price_mode', values: ['percent'] }] },

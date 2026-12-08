@@ -16,7 +16,7 @@ import { readPlatformAccountsScreen } from '~/server/utils/platform-accounts-scr
 import { websiteScreenPane } from '~/server/utils/website-screen'
 import { bookingLeafPane, readBookingNewScreen, readStayNewScreen } from '~/server/utils/booking-leaf-screen'
 import { readTasksScreen } from '~/server/utils/tasks-screen'
-import { readPurchaseScreen } from '~/server/utils/purchase-screen'
+import { purchaseScreenPane } from '~/server/utils/purchase-screen'
 import { readBookingAgreementScreen } from '~/server/utils/booking-agreement-screen'
 import { bookingDetailPane } from '~/server/utils/booking-detail-screen'
 import { productScreenPane, readProductScreen } from '~/server/utils/product-screen-pane'
@@ -123,6 +123,8 @@ export function catalogDocumentPane(event: H3Event, slug: string, query: Record<
   const pane = query.view === 'website' && typeof query.screen === 'string' ? websiteScreenPane(event, slug, query.screen)
     : query.view === 'content' && typeof query.leaf === 'string' ? contentScreenPane(event, slug, query.leaf, query)
     : query.view === 'booking' && typeof query.booking === 'string' && typeof query.leaf === 'string' ? query.leaf === 'detail' ? bookingDetailPane(event, slug, query.booking) : bookingLeafPane(event, slug, query.booking, query.leaf)
+    : query.view === 'purchase' && typeof query.booking === 'string' && typeof query.leaf === 'string'
+      ? purchaseScreenPane(event, slug, query.booking, query.leaf, new URLSearchParams(Object.entries(query).flatMap(([key, value]) => typeof value === 'string' ? [[key, value]] : [])))
     : query.view === 'team' && TEAM_LEAVES.some(leaf => leaf === query.leaf) ? teamScreenPane(event, slug, query.leaf as TeamLeaf, query)
     : query.view === 'locations' && typeof query.leaf === 'string' ? locationsScreenPane(event, slug, query.leaf, query)
     : query.view === 'listing' && typeof query.product_id === 'string' && typeof query.screen === 'string' ? productScreenPane(event, slug, query.product_id, query.screen, listingLocation(query)) : undefined
@@ -139,8 +141,12 @@ function listingLocation(query: Record<string, unknown>): string | null {
 /** A reservation's catalog document as a pane: the booking is an id, or the SQL that reads it in the page's batch. */
 export const bookingCatalogPane = (event: H3Event, slug: string, booking: string | BatchQuery) => finished(event, bookingDetailPane(event, slug, booking))
 
-const finished = (event: H3Event, pane: MemberPane<CatalogScreenDocument>): MemberPane<CatalogScreenDocument> =>
-  ({ ...pane, read: async (resources, at) => finishCatalogDocument(event, await pane.read(resources, at)) })
+const finished = (event: H3Event, pane: MemberPane<CatalogScreenDocument>): MemberPane<CatalogScreenDocument> => {
+  const { opens } = pane
+  return { ...pane, read: async (resources, at) => finishCatalogDocument(event, await pane.read(resources, at)),
+    // The row a screen's rows choose is a catalog document too.
+    ...typeof opens === 'function' ? { opens: () => finished(event, opens() as MemberPane<CatalogScreenDocument>) } : {} }
+}
 
 /** The words every catalog document's media library uses, in the reader's language. */
 export function finishCatalogDocument(event: H3Event, document: CatalogScreenDocument) {
@@ -157,10 +163,7 @@ async function readDashboardCatalog(event: H3Event, organizationSlug?: string, p
   if (pane) return { document: await readMemberPane(event, pane) }
   if (query.view === 'website') throw new HTTPError({ statusCode: 400, message: 'Choose a website settings screen' })
   if (query.view === 'booking') throw new HTTPError({ statusCode: 400, message: 'Choose a reservation screen' })
-  if (query.view === 'purchase') {
-    if (typeof query.booking !== 'string' || typeof query.leaf !== 'string') throw new HTTPError({ statusCode: 400, message: 'Choose a purchase screen' })
-    return { document: await readPurchaseScreen(event, slug, query.booking, query.leaf) }
-  }
+  if (query.view === 'purchase') throw new HTTPError({ statusCode: 400, message: 'Choose a purchase screen' })
   if (query.view === 'agreement') { if (typeof query.booking !== 'string' || typeof query.mode !== 'string') throw new HTTPError({ statusCode: 400, message: 'Choose an agreement screen' }); return { document: await readBookingAgreementScreen(event, slug, query.booking, query.mode, query.intent) } }
   if (query.view === 'stay_new') return { document: await readStayNewScreen(event, slug, query) }
   if (query.view === 'booking_new') return { document: await readBookingNewScreen(event, slug, query) }

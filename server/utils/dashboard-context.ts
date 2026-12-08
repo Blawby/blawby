@@ -165,7 +165,8 @@ export interface AccountPane<T = unknown> {
   anonymous?: boolean
   /** What someone with no session is told. */
   refuse(): HTTPError
-  prepare(user: string | BatchQuery): { queries: BatchQuery[]; read(session: AccountSession, rows: D1Result[]): Promise<T> }
+  /** Its statements and how its document is made from their rows; `opens`, the account path it opens beside it on a wide screen. */
+  prepare(user: string | BatchQuery): { queries: BatchQuery[]; opens?: string; read(session: AccountSession, rows: D1Result[]): Promise<T> }
 }
 
 /** An account pane read on its own: the reader's session and its statements in one batch. */

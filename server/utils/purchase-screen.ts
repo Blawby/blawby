@@ -1,18 +1,18 @@
 import type { H3Event } from 'nitro'
 import { HTTPError } from 'nitro'
 import { applicationLocale } from '~/server/utils/localization'
-import { getDashboardMemberContext } from '~/server/utils/dashboard-context'
-import { roleAllows } from '~/server/utils/member-access'
-import { loadDashboardPurchaseDetails } from '~/server/utils/dashboard-booking-details'
-import { orderActionCapabilities, orderReceiptAccess, readOrder } from '~/server/domain/goods'
-import { readOrganizationMembership } from '~/server/domain/memberships'
+import type { MemberPane } from '~/server/utils/dashboard-context'
+import { cloudflareEnv } from '~/server/utils/api-response'
+import { BATCH_VIEWER, roleAllows } from '~/server/utils/member-access'
+import { preparePurchaseDetails } from '~/server/utils/dashboard-booking-details'
+import { orderActionCapabilities, orderReceiptAccess, orderRecordFromRow, orderRecordQuery } from '~/server/domain/goods'
+import { membershipPaymentsQuery, recordedMembership } from '~/server/domain/memberships'
 import { refundScreen } from '~/server/utils/booking-leaf-screen'
 import { DISPUTE_STATUS } from '~/server/utils/earnings-screen'
-import { paymentTransactionDestination } from '~/server/domain/payments/earnings'
-import { queryAll } from '~/server/db'
+import { stripeDashboardRow } from '~/server/utils/payments-screen'
+import { paymentDestinationFrom, paymentDestinationQuery } from '~/server/domain/payments/earnings'
 import { platformText } from '~/shared/platform-locales'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
-import { membershipStateLabels } from '~/shared/memberships'
 import { pickupOrderStatus, shippingAddressLines } from '~/shared/goods'
 import { formatMinorAmount } from '~/shared/prices'
 import { paymentDisplayLines, paymentReceiptLabel, paymentStateLabel } from '~/shared/payment-display'
@@ -23,34 +23,61 @@ import { formatCalendarDate, formatTimestamp } from '~/utils/timezone'
 type Text = (key: string, values?: Record<string, string | number>) => string
 
 /**
- * A purchase the business received, as one document: its buyer, the membership or order it paid for, and its payments with their refunds.
- * The detail and its two small forms (ship the order, send a refund) read the same rows once per request.
+ * A purchase the business received, as one pane: its buyer, the membership or order it paid for, and its payments with their refunds, read in the
+ * page's one batch. A membership is drawn from its recorded payments; Stripe's dashboard holds the subscription itself. The detail and its two
+ * small forms (ship the order, send a refund) read the same rows. `query` is the document's own: the payment a refund is for.
  */
-export async function readPurchaseScreen(event: H3Event, slug: string, paymentId: string, leaf: string): Promise<CatalogScreenDocument> {
+export function purchaseScreenPane(event: H3Event, slug: string, paymentId: string, leaf: string, query: URLSearchParams): MemberPane<CatalogScreenDocument> {
+  const organization = { sql: BATCH_VIEWER.organization }
+  const purchase = preparePurchaseDetails(cloudflareEnv(event), { organizationId: organization }, paymentId)
+  const selected = purchase.queries[0]!
+  const statements = [
+    ...purchase.queries,
+    // The order is the one the purchase's conversation placed, as the guest's thread names it.
+    { query: `WITH selected_purchase AS (${selected.query}) ${orderRecordQuery(organization, { conversationId: { sql: '(SELECT conversation_id FROM selected_purchase)' } }).query}`, params: selected.params },
+    paymentDestinationQuery(organization, paymentId),
+    { query: `SELECT d.id, d.amount, d.currency, d.status, d.evidence_due_at FROM payments p JOIN payment_disputes d ON d.payment_id = p.id
+      WHERE p.organization_id = ${organization.sql} AND p.id = ? ORDER BY d.updated_at DESC, d.id DESC`, params: [paymentId] },
+    membershipPaymentsQuery({ query: organization.sql }, { query: `(SELECT subject_id FROM payments WHERE organization_id = ${organization.sql} AND id = ? AND subject_type = 'membership')`, params: [paymentId] }),
+  ]
+  return { slug, statements, read: async ({ organization, rows }) => {
+    if (!await roleAllows({ organizationId: organization.id, role: organization.role, permissions: { payments: ['read'] } })) {
+      throw new HTTPError({ statusCode: 403, message: 'Payments access is required' })
+    }
+    const [orderRows, destinationRows, disputeRows, membershipRows] = rows.slice(purchase.queries.length)
+    const details = await purchase.read(rows.slice(0, purchase.queries.length))
+    const [order, canUpdate, canManageStripe, disputes] = await Promise.all([
+      !details.membership_id && details.conversation_id && await roleAllows({ organizationId: organization.id, role: organization.role, permissions: workspaceOperationsReadPermission })
+        ? (async () => { const found = orderRecordFromRow(orderRows!.results[0]); return found && (await orderReceiptAccess(organization)).project(found) })() : null,
+      roleAllows({ organizationId: organization.id, role: organization.role, permissions: workspaceOperationsUpdatePermission }),
+      roleAllows({ organizationId: organization.id, role: organization.role, permissions: { payments: ['integration'] } }),
+      leaf === 'detail' && await roleAllows({ organizationId: organization.id, role: organization.role, permissions: { payments: ['disputes'] } })
+        ? disputeRows!.results as Array<{ id: string; amount: number; currency: string; status: string; evidence_due_at: string | null }> : [],
+    ])
+    return purchaseDocument(event, slug, paymentId, leaf, query, {
+      purchase: details, order, canUpdate, canManageStripe, disputes,
+      membership: details.membership_id ? recordedMembership(membershipRows!) : null,
+      destination: leaf === 'detail' ? paymentDestinationFrom(destinationRows!.results[0], slug, paymentId) : null,
+    })
+  } }
+}
+
+function purchaseDocument(event: H3Event, slug: string, paymentId: string, leaf: string, query: URLSearchParams, { purchase, order, canUpdate, canManageStripe, disputes, membership, destination }: {
+  purchase: Awaited<ReturnType<ReturnType<typeof preparePurchaseDetails>['read']>>; order: ReturnType<typeof orderRecordFromRow>; canUpdate: boolean; canManageStripe: boolean
+  disputes: Array<{ id: string; amount: number; currency: string; status: string; evidence_due_at: string | null }>; membership: ReturnType<typeof recordedMembership> | null; destination: { to: string } | null
+}): CatalogScreenDocument {
   const locale = applicationLocale(event)
   const t: Text = (key, values) => platformText(locale, `cms.${key}`, values)
   const tx: Text = (key, values) => platformText(locale, key, values)
-  const { db, env, organization } = await getDashboardMemberContext(event)
-  const purchase = await loadDashboardPurchaseDetails(event, paymentId)
   const org = encodeURIComponent(slug)
   const base = `/dashboard/${org}/bookings/payment/${encodeURIComponent(paymentId)}`
   const link = (name: string, query: Record<string, string> = {}): Pick<CatalogRow, 'to' | 'document'> =>
     ({ to: `${base}/${name}${Object.keys(query).length ? `?${new URLSearchParams(query)}` : ''}`, document: { kind: 'catalog_screen', endpoint: purchaseScreenEndpoint(slug, paymentId, name, query) } })
 
-  const [membership, order, canUpdate, destination, disputes] = await Promise.all([
-    purchase.membership_id ? readOrganizationMembership(db, env, organization.id, purchase.membership_id) : null,
-    !purchase.membership_id && purchase.conversation_id && await roleAllows({ organizationId: organization.id, role: organization.role, permissions: workspaceOperationsReadPermission })
-      ? readOrder(db, organization.id, { conversationId: purchase.conversation_id }).then(async found => found && (await orderReceiptAccess(organization)).project(found)) : null,
-    roleAllows({ organizationId: organization.id, role: organization.role, permissions: workspaceOperationsUpdatePermission }),
-    leaf === 'detail' ? paymentTransactionDestination(db, organization.id, slug, paymentId) : null,
-    leaf === 'detail' && await roleAllows({ organizationId: organization.id, role: organization.role, permissions: { payments: ['disputes'] } })
-      ? queryAll<{ id: string; amount: number; currency: string; status: string; evidence_due_at: string | null }>(db, `SELECT d.id, d.amount, d.currency, d.status, d.evidence_due_at FROM payments p
-        JOIN payment_disputes d ON d.payment_id = p.id WHERE p.organization_id = ? AND p.id = ? ORDER BY d.updated_at DESC, d.id DESC`, [organization.id, paymentId]) : [],
-  ])
   const capabilities = orderActionCapabilities(order, canUpdate)
 
   if (leaf === 'refund') {
-    const payment = purchase.payments?.find(entry => entry.payment.id === (event.url.searchParams.get('payment') ?? paymentId))?.payment
+    const payment = purchase.payments?.find(entry => entry.payment.id === (query.get('payment') ?? paymentId))?.payment
     if (!payment) throw new HTTPError({ statusCode: 404, message: t('payment_not_found_on_this_booking') })
     return refundScreen(locale, slug, base, payment, purchase.guest_name)
   }
@@ -81,12 +108,9 @@ export async function readPurchaseScreen(event: H3Event, slug: string, paymentId
   if (membership) {
     const money = (amount: number) => formatMinorAmount(amount, membership.currency as never, locale)
     sectionTitle = membership.title
-    add({ id: 'membership-terms', group: 'membership', label: membership.terms })
-    add({ id: 'membership-state', group: 'membership', label: t('status'), value: membershipStateLabels(locale)[membership.state] })
-    if (membership.member_name) add({ id: 'membership-member', group: 'membership', label: t('member'), value: membership.member_name })
-    add({ id: 'membership-joined', group: 'membership', label: t('joined'), value: day(membership.started_at) })
-    if (membership.current_period_end) add({ id: 'membership-next', group: 'membership', label: membership.state === 'cancelling' ? t('access_until') : membership.state === 'payment_failed' ? t('payment_was_due') : t('next_payment'), value: day(membership.current_period_end) })
-    if (membership.ended_at) add({ id: 'membership-ended', group: 'membership', label: t('ended'), value: day(membership.ended_at) })
+    add({ id: 'membership-member', group: 'membership', label: t('member'), value: membership.member_name })
+    // What the last payment paid for, as the offering's Members list words it; whether the subscription renews is Stripe's, in its dashboard.
+    add({ id: 'membership-access', group: 'membership', label: t('access_until'), value: day(membership.paid_through) })
     for (const payment of membership.payments) add({ id: `membership-payment-${payment.id}`, group: 'membership', icon: 'i-lucide-receipt-text',
       label: payment.period_start && payment.period_end ? `${day(payment.period_start)} – ${day(payment.period_end)}` : day(payment.created_at),
       value: `${money(payment.amount)}${payment.refunded_amount ? ` ${t('refunded_value_1_2cf2b7', { value_1: money(payment.refunded_amount) })}` : ''}`,
@@ -94,12 +118,15 @@ export async function readPurchaseScreen(event: H3Event, slug: string, paymentId
     const cancel = (when: 'at_period_end' | 'now', label: string, detail: string): CatalogRow['action'] => ({ kind: 'request', label,
       requests: [{ path: `/api/dashboard/memberships/${encodeURIComponent(membership.id)}/cancel`, method: 'POST', body: { when } }],
       confirm: { title: label, detail, confirm_label: when === 'now' ? t('end_now') : t('cancel_at_period_end'), cancel_label: t('keep_it') } })
-    if (membership.state === 'active' || membership.state === 'payment_failed' || membership.state === 'cancelling') {
-      if (membership.state !== 'cancelling') add({ id: 'membership-cancel-period', group: 'membership_actions', label: t('cancel_at_the_end_of_the_period'), icon: 'i-lucide-calendar-x',
-        action: cancel('at_period_end', t('cancel_at_the_end_of_the_period_63959d'), t('no_more_payments_are_taken_value_1_keeps_access_until_value_2', { value_1: membership.member_name ?? t('the_member'), value_2: membership.current_period_end ? day(membership.current_period_end) : t('the_end_of_the_period') })) })
+    // A membership whose paid period hasn't ended can still be ended; Stripe answers a subscription that already was.
+    if (membership.paid_through >= new Date().toISOString()) {
+      add({ id: 'membership-cancel-period', group: 'membership_actions', label: t('cancel_at_the_end_of_the_period'), icon: 'i-lucide-calendar-x',
+        action: cancel('at_period_end', t('cancel_at_the_end_of_the_period_63959d'), t('no_more_payments_are_taken_value_1_keeps_access_until_value_2', { value_1: membership.member_name, value_2: day(membership.paid_through) })) })
       add({ id: 'membership-cancel-now', group: 'membership_actions', label: t('end_membership_now'), icon: 'i-lucide-ban',
         action: cancel('now', t('end_this_membership_now'), t('access_ends_today_and_no_more_payments_are_taken_what_was_already')) })
     }
+    // The subscription's state, price and next payment are in the business's Stripe dashboard.
+    if (canManageStripe) add({ ...stripeDashboardRow(locale, slug), id: 'membership-stripe', group: 'membership_actions', label: t('manage') })
   } else if (order) {
     const money = (amount: number) => formatMinorAmount(amount, order.currency as never, locale)
     const orderDay = (date: string) => formatCalendarDate(date, locale, { weekday: 'short', month: 'short', day: 'numeric' })

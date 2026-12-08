@@ -16,7 +16,7 @@ type InvitationDelivery = Pick<GuestThreadDeliveryRow, 'status' | 'provider' | '
 
 export async function getInvitationDeliveries(db: DbClient, organizationId: string, invitations: { id: string }[]) {
   if (!invitations.length) return new Map<string, InvitationDelivery>()
-  const [rows] = await executeBatch(db, [invitationDeliveriesQuery({ query: '?', params: [organizationId] }, { query: 'SELECT value FROM json_each(?)', params: [JSON.stringify(invitations.map(invitation => invitation.id))] })])
+  const [rows] = await executeBatch(db, [invitationDeliveriesQuery({ query: '?', params: [organizationId] }, { query: 'SELECT value AS id FROM json_each(?)', params: [JSON.stringify(invitations.map(invitation => invitation.id))] })])
   return invitationDeliveriesFrom(rows!)
 }
 
@@ -26,9 +26,9 @@ export async function getInvitationDeliveries(db: DbClient, organizationId: stri
  */
 function invitationDeliveriesQuery(organization: BatchQuery, ids: BatchQuery): BatchQuery {
   return { query: `
-    SELECT requested.value AS invitationId, d.status, d.provider, d.provider_message_id, d.error
+    SELECT requested.id AS invitationId, d.status, d.provider, d.provider_message_id, d.error
     FROM (${ids.query}) requested
-    JOIN activity_entries a ON a.dedupe_key = 'organization-invitation:' || requested.value
+    JOIN activity_entries a ON a.dedupe_key = 'organization-invitation:' || requested.id
       AND a.organization_id = ${organization.query} AND a.event_name = 'member.invited'
     JOIN guest_thread_deliveries d ON d.id = (
       SELECT receipt.id FROM guest_thread_deliveries receipt

@@ -247,17 +247,29 @@ function readAccountShell(event: H3Event) {
 }
 
 /**
- * The account page's one batch for a reader: its shell and the account panes its URL draws, each statement sent once. `keep` hands first paint
+ * The account page's one batch for a reader: its shell, the account panes its URL draws and the row its deepest screen opens beside it, each
+ * statement sent once. `keep` hands first paint
  * each pane's rows, so it draws them instead of reading them again.
  */
 export function prepareAccountPage(event: H3Event, url: string) {
-  const panes = paintedLevels(resolveDashboardLevels(url), desktopRequest(event)).flatMap(level => {
+  const desktop = desktopRequest(event)
+  const panesAt = (at: string) => paintedLevels(resolveDashboardLevels(at), desktop).flatMap(level => {
     const pane = drawnHere(level) ? accountPaneOf(event, level) : undefined
     return pane ? [{ path: level.documentPath, pane }] : []
   })
+  const drawn = panesAt(url)
+  // Only the URL's deepest screen opens a row beside it, and only where first paint would follow its auto_open.
+  const deepest = resolveDashboardLevels(url).filter(level => level.screen !== 'form').at(-1)
+  const opening = desktop && deepest && drawn.at(-1)?.path === deepest.documentPath && autoOpens(deepest, url)
   const shell = accountShellPane(event)
   return (user: string | BatchQuery) => {
+    const panes = [...drawn]
     const plans = [shell, ...panes.map(({ pane }) => pane)].map(pane => pane.prepare(user))
+    const opens = opening ? plans.at(-1)!.opens : undefined
+    if (opens) for (const opened of panesAt(opens)) if (!panes.some(({ path }) => path === opened.path)) {
+      panes.push(opened)
+      plans.push(opened.pane.prepare(user))
+    }
     const queries: BatchQuery[] = []
     const sent = new Map<string, number>()
     const slots = plans.map(plan => plan.queries.map(statement => {

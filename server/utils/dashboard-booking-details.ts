@@ -8,7 +8,7 @@ import { HTTPError } from 'nitro'
 import { bound, executeBatch, mergeStatements, MERGED_SET, queryFirst, schema, tableColumnsSql, withCte, type BatchQuery, type DbClient } from '~/server/db'
 import { agreementQueries, bookingAgreementFromRows } from '~/server/domain/agreements'
 import { getDashboardMemberContext } from '~/server/utils/dashboard-context'
-import { assertAssignedBookingAccess, memberAccessPrincipal, roleAllows } from '~/server/utils/member-access'
+import { assertAssignedBookingAccess, memberAccessPrincipal } from '~/server/utils/member-access'
 import { formatBookingPolicySummary, parseBookingPolicy, type FormattedBookingPolicySummary } from '~/server/utils/booking-policy-summary'
 import { freeCancellationUntil, outsideNotice } from '~/shared/availability-settings'
 import type { ProductKind } from '~/shared/product-details'
@@ -279,14 +279,6 @@ async function pendingBookingChange(db: DbClient, threadId: string, row: Message
     before: terms(proposal.before, proposal.original_location_title),
     after: terms(proposal.after, proposal.location_title),
   }
-}
-
-export async function loadDashboardPurchaseDetails(event: H3Event, paymentId: string): Promise<DashboardBookingDetails> {
-  const { db, env, organization } = await bookingContext(event)
-  if (!await roleAllows({ organizationId: organization.id, role: organization.role, permissions: { payments: ['read'] } })) {
-    throw new HTTPError({ statusCode: 403, message: 'Payments access is required' })
-  }
-  return composePurchaseDetails(db, env, { organizationId: organization.id }, paymentId)
 }
 
 type BookingDetailReader = { locale?: string } & ({ env: CloudflareEnv; canReadPayments: boolean; buyerUserId?: undefined }
@@ -593,7 +585,7 @@ async function composePurchaseDetails(db: DbClient, env: CloudflareEnv, scope: B
   return await plan.read(await executeBatch(db, plan.queries, { operation: 'Read purchase, receipts and media' }))
 }
 
-type PurchaseScope = { organizationId: string; buyerUserId?: undefined } | { buyerUserId: string | BatchQuery; organizationId?: undefined }
+type PurchaseScope = { organizationId: string | { sql: string }; buyerUserId?: undefined } | { buyerUserId: string | BatchQuery; organizationId?: undefined }
 type PurchaseRow = {
   organization_id: string; location_id: string | null; created_at: string; updated_at: string; price_snapshot_json: string;
   organization_name: string; vertical: string; contact_phone: string | null; buyer_name: string | null;
@@ -604,8 +596,8 @@ type PurchaseRow = {
 
 export function preparePurchaseDetails(env: CloudflareEnv, scope: PurchaseScope, paymentId: string) {
   const buyer = scope.buyerUserId
-  const reader = buyer === undefined || typeof buyer === 'string'
-    ? { query: '?', params: [buyer ?? scope.organizationId] } : buyer
+  const reader = buyer === undefined ? typeof scope.organizationId === 'string' ? { query: '?', params: [scope.organizationId] } : { query: scope.organizationId!.sql, params: [] }
+    : typeof buyer === 'string' ? { query: '?', params: [buyer] } : buyer
   // Only a purchase held by this buyer or explicitly scoped merchant can supply media and receipts.
   const selected: BatchQuery = { query: `
     SELECT p.id AS payment_id, p.organization_id, p.location_id, p.created_at, p.updated_at, p.price_snapshot_json, s.name AS organization_name, s.vertical, p.subject_type, p.subject_id,

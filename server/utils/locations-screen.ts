@@ -28,7 +28,20 @@ export function locationsScreenPane(event: H3Event, slug: string, leaf: string, 
   // A screen that names no location is refused by its own read, not by the page around it.
   if (typeof locationSlug !== 'string' || !locationSlug) return { slug, statements: [], read: () => { throw new HTTPError({ statusCode: 400, message: 'Choose a location' }) } }
   const plan = prepareDashboardLocationOverview({ slug: locationSlug }, leaf === 'photos')
-  return { slug, statements: plan.queries, read: async ({ rows, organization }) => locationDocument(event, slug, leaf, query, plan.read(rows, organization), organization) }
+  const place = `/dashboard/${encodeURIComponent(slug)}/locations/${encodeURIComponent(locationSlug)}`
+  return { slug, statements: plan.queries, read: async ({ rows, organization }) => locationDocument(event, slug, leaf, query, plan.read(rows, organization), organization),
+    // A wide screen opens the record's first row beside it, which depends on what the business shows (media first, when it has media), and hours
+    // open their timezone; both are read in this batch.
+    ...leaf === 'overview' ? { opens: () => openedLocationRow(event, slug, locationSlug) } : leaf === 'hours' ? { opens: `${place}/hours/timezone` } : {} }
+}
+
+/** The row a location's record opens beside it, drawn at the level the record's auto_open names: its leaf is that level's own. */
+function openedLocationRow(event: H3Event, slug: string, locationSlug: string): MemberPane<CatalogScreenDocument> {
+  const plan = prepareDashboardLocationOverview({ slug: locationSlug }, true)
+  return { slug, statements: plan.queries, read: async ({ rows, organization }, at) => {
+    const query = Object.fromEntries(new URL(at!, 'https://dashboard.local').searchParams)
+    return locationDocument(event, slug, String(query.leaf), query, plan.read(rows, organization), organization)
+  } }
 }
 
 type LocationIndex = Awaited<ReturnType<typeof readOrganizationLocationIndex<ReturnType<ReturnType<typeof prepareOrganizationLocations>['read']>['locations'][number]>>>

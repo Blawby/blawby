@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { newRequestId } from '../requestId'
-import { ActivityIndicator, Image, Pressable, Text, TextInput, View } from 'react-native'
+import { ActivityIndicator, Image, Platform, Pressable, Text, TextInput, View } from 'react-native'
 import type { CatalogField, CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import type { DashboardHost } from '../host'
 import { paletteContrast, type SitePalette } from '../../../../shared/site-palette'
@@ -58,13 +58,13 @@ function Tags({ field, values, setValues, disabled, ink }: { field: CatalogField
     {values.map(value => <View key={value} style={{ flexDirection: 'row', alignItems: 'center', gap: 2, paddingHorizontal: 6, paddingVertical: 2, borderRadius: 4,
       borderWidth: 1, borderColor: ink.border, backgroundColor: ink.muted }}>
       <Text style={{ color: ink.text, fontSize: 12, lineHeight: 16, ...fontStyle('Poppins', 500) }}>{value}</Text>
-      <Pressable accessibilityRole="button" accessibilityLabel={value} disabled={disabled} hitSlop={8}
+      <Pressable accessibilityRole="button" accessibilityLabel={value} disabled={disabled} hitSlop={15}
         onPress={() => setValues(values.filter(entry => entry !== value))} style={({ hovered }: { hovered?: boolean }) => ({ borderRadius: 2, backgroundColor: hovered ? ink.border : undefined })}>
         <X size={14} color={ink.secondary} /></Pressable>
     </View>)}
     <TextInput accessibilityLabel={field.label} placeholder={field.placeholder} placeholderTextColor={ink.secondary} editable={!disabled && !full} value={text}
       onChangeText={next => next.endsWith(',') ? commit(next) : setText(next)} onSubmitEditing={() => commit(text)} onFocus={() => setFocused(true)} onBlur={() => { setFocused(false); commit(text) }}
-      style={{ flexGrow: 1, flexBasis: 80, minWidth: 80, color: ink.text, fontSize: 16, lineHeight: 20, paddingVertical: 3, outlineStyle: 'none' } as object} />
+      style={{ flexGrow: 1, flexBasis: 80, minWidth: 80, color: ink.text, fontSize: 16, lineHeight: 20, paddingVertical: 3, ...Platform.OS === 'web' && { outlineColor: 'transparent' } }} />
   </View>
 }
 

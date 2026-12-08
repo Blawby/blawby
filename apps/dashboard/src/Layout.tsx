@@ -179,6 +179,6 @@ function SuggestedReplies({ node, style, label, preference, ink }: Pick<Props, '
   const [on, setOn] = useState(preference.read)
   return <View style={[style, { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }]}>
     <Text style={label}>{node.text}</Text>
-    <Toggle testID={node.id} label={node.accessibility_label ?? node.text ?? ''} value={on} setValue={value => { preference.write(value); setOn(value) }} ink={ink} />
+    <Toggle testID={node.id} label={node.accessibility_label!} value={on} setValue={value => { preference.write(value); setOn(value) }} ink={ink} />
   </View>
 }

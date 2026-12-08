@@ -74,7 +74,7 @@ export function toolFileReference(value: unknown, key: string): ToolFileReferenc
   if (typeof value === "string" && value.trim()) {
     throw mcpProtocolError(
       MCP_ERROR.invalidParams,
-      `${key} must be sent as a ChatGPT file argument so the host rewrites the local path into an authorized file reference before Blawby receives it.`,
+      `${key} must be a file object: an https download_url, or a base64 data: URL holding the file's bytes.`,
       { field: key, expected: 'file attachment' },
     );
   }
@@ -114,9 +114,21 @@ export function toolFileReference(value: unknown, key: string): ToolFileReferenc
 const MAX_ATTACHMENT_REDIRECTS = 5;
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 
+// A client holding a file locally, such as Claude, sends its bytes as a base64 data: URL.
+// It is answered as a downloaded file would be, so the same size limit and type checks apply.
+function dataUrlResponse(file: ToolFileReference): Response {
+  const match = /^data:[^;,]*(?:;[^;,]+)*;base64,([A-Za-z0-9+/]*={0,2})$/.exec(file.download_url);
+  if (!match) {
+    throw mcpProtocolError(MCP_ERROR.invalidParams, `Attachment ${file.file_id} data URL must be base64 encoded.`);
+  }
+  const bytes = Uint8Array.from(atob(match[1]!), char => char.charCodeAt(0));
+  return new Response(bytes, { headers: { "content-length": String(bytes.byteLength) } });
+}
+
 // Redirects are followed by hand so every hop passes the same address checks
 // as the URL the client supplied; fetch's own following would skip them.
 async function fetchToolFile(file: ToolFileReference): Promise<Response> {
+  if (file.download_url.startsWith("data:")) return dataUrlResponse(file);
   const label = `Attachment ${file.file_id}`;
   let url = assertSafeDownloadUrl(file.download_url, label);
   for (let redirects = 0; ; redirects += 1) {
@@ -222,7 +234,7 @@ async function readMediaBufferWithLimit(
   return new Uint8Array(buffer);
 }
 
-/** Resolve a ChatGPT file reference and verify its type from its bytes. */
+/** Resolve a file reference and verify its type from its bytes. */
 const MAX_DOCUMENT_BYTES = 20 * 1024 * 1024;
 
 export async function resolveUserUploadedMediaFile(

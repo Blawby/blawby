@@ -1,7 +1,7 @@
 // https://nuxt.com/docs/api/configuration/nuxt-config
 import { createRequire } from 'node:module'
-import { mkdirSync, writeFileSync } from 'node:fs'
-import { dirname, resolve } from 'node:path'
+import { mkdirSync, readdirSync, writeFileSync } from 'node:fs'
+import { dirname, relative, resolve } from 'node:path'
 import { getIcons } from '@iconify/utils'
 import { visualizer } from 'rollup-plugin-visualizer'
 import { DOCS_CATEGORY_ART } from './utils/docs-category-art'
@@ -251,6 +251,22 @@ export default defineNuxtConfig({
         }
         if (!removed) throw new Error('The Vite manifest lists no font files; remove this build:manifest hook')
       })
+    },
+    'nitro:build:public-assets'(nitro) {
+      // A Worker version serves only its own static files (Cloudflare, "Version skew and static assets"), so a
+      // page rendered by the version being replaced asks the new one for its chunks. This list of the build's
+      // content-hashed files is what the next deploy copies from the live site into its own upload
+      // (scripts/carry-live-assets.mjs).
+      const publicDir = nitro.options.output.publicDir
+      const files = (['_nuxt', '_expo'] as const).flatMap(dir => readdirSync(resolve(publicDir, dir), { recursive: true, withFileTypes: true })
+        .filter(entry => entry.isFile() && !entry.name.startsWith('.'))
+        .map(entry => `/${relative(publicDir, resolve(entry.parentPath, entry.name))}`))
+        // latest.json and surfaces/ keep their names from build to build: the new version serves its own.
+        .filter(path => path !== '/_nuxt/builds/latest.json' && !path.startsWith('/_nuxt/surfaces/'))
+        .sort()
+      if (!files.length) throw new Error(`No content-hashed files under ${publicDir}`)
+      mkdirSync(resolve(publicDir, '_nuxt/builds'), { recursive: true })
+      writeFileSync(resolve(publicDir, '_nuxt/builds/assets.json'), JSON.stringify(files))
     },
     'app:templates'(app) {
       app.templates.push({

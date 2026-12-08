@@ -50,19 +50,28 @@ function typedTime(text: string) {
 }
 const clock = (time: string) => { const [h, m] = time.split(':').map(Number); return format().time.format(new Date(Date.UTC(1970, 0, 1, h, m))) }
 
+/** A field's kind and today as the control takes them. A document's schema refuses a date without its today, so one missing here is a defect that fails. */
+export function dateKind(kind: 'date' | 'time' | 'datetime', today: string | undefined): { kind: 'time' } | { kind: 'date' | 'datetime'; today: string } {
+  if (kind === 'time') return { kind }
+  if (today === undefined) throw new Error('A date field names its today')
+  return { kind, today }
+}
+
 /**
  * A document's date, time or date-and-time field: the value it saves (YYYY-MM-DD, HH:MM or YYYY-MM-DDTHH:MM) shown in the reader's own words, and
  * a month to pick a day from and a list of times to pick one from, floating over the form from the field. The same control on web, iOS and Android.
  */
-export function DateTimeField({ kind, label, value, setValue, placeholder, disabled, optional, min, max, dateFrom, today, ink }: {
-  kind: 'date' | 'time' | 'datetime'; label: string; value: string; setValue(next: string): void; placeholder?: string; disabled?: boolean; optional?: boolean
+export function DateTimeField(props: {
+  label: string; value: string; setValue(next: string): void; placeholder?: string; disabled?: boolean; optional?: boolean
   /** The first and last days that can be chosen. */
   min?: string; max?: string
   /** The day a date-and-time takes when only its time is picked: the form's own date. */
-  dateFrom?: string
+  dateFrom?: string; ink: Ink
+} & (
   /** Today where the field's dates are, from the server: the month the calendar opens on and the day it rings. A time alone has none. */
-  today?: string; ink: Ink
-}) {
+  { kind: 'date' | 'datetime'; today: string } | { kind: 'time'; today?: undefined }
+)) {
+  const { kind, label, value, setValue, placeholder, disabled, optional, min, max, dateFrom, ink } = props
   const [open, setOpen] = useState(false)
   const [day, setDay] = useState('')
   const anchor = useRef<React.ComponentRef<typeof View>>(null)
@@ -102,7 +111,7 @@ export function DateTimeField({ kind, label, value, setValue, placeholder, disab
     </View>
     <Popover anchor={anchor} open={open && !disabled} close={close} width={width} ink={ink}>
       <View style={{ flexDirection: side ? 'row' : 'column', gap: 16 }}>
-        {kind !== 'time' ? <Month value={chosenDay} today={today!} choose={pickDay} min={min} max={max} ink={ink} /> : null}
+        {props.kind !== 'time' ? <Month value={chosenDay} today={props.today} choose={pickDay} min={min} max={max} ink={ink} /> : null}
         {kind !== 'date' ? <View style={{ width: both && side ? TIMES_WIDTH : undefined }}>
           <Times label={label} value={isTime(valueTime) ? valueTime : ''} choose={pickTime} ink={ink} />
         </View> : null}

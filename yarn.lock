@@ -1281,7 +1281,6 @@ __metadata:
     "@expo-google-fonts/poppins": "npm:^0.4.0"
     "@internationalized/date": "npm:^3.12.4"
     "@maplibre/maplibre-react-native": "npm:^11.5.1"
-    "@react-native-picker/picker": "npm:2.11.4"
     "@types/react": "npm:^19.2.0"
     "@types/react-dom": "npm:^19.2.0"
     expo: "npm:58.0.22"
@@ -6349,16 +6348,6 @@ __metadata:
     react: ">=16"
     react-native: ">=0.57"
   checksum: 10c0/4ec84b7af2ded49dc21f17cc723a0ef341076cbe40cf758dd2daff8734bea63ba83e2fee7e63958984385314b8915b6804135997e07697abdd4141217c847fe9
-  languageName: node
-  linkType: hard
-
-"@react-native-picker/picker@npm:2.11.4":
-  version: 2.11.4
-  resolution: "@react-native-picker/picker@npm:2.11.4"
-  peerDependencies:
-    react: "*"
-    react-native: "*"
-  checksum: 10c0/3c9947c1a3022ffa35008cc479b718585b106ff70a5fb0f24c4117bf2eaaf5f60795cba20271af50a01d3a878d5dc06661ea1c1315664898524e291e7412a18f
   languageName: node
   linkType: hard
 

@@ -53,7 +53,7 @@ export function Confirmation({ action, host, ink, cancel }: { action: Confirmati
     {!!failure && <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure}</Text>}
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>
       <Pressable accessibilityRole="button" disabled={busy} onPress={cancel} style={{ padding: 12 }}>
-        <Text style={{ color: ink.text }}>{action.cancel_label ?? '×'}</Text></Pressable>
+        <Text style={{ color: ink.text }}>{action.cancel_label}</Text></Pressable>
       <Pressable accessibilityRole="button" aria-disabled={!ready || busy} disabled={!ready || busy} onPress={() => void confirm()}
         style={{ padding: 12, borderRadius: 8, opacity: ready ? 1 : 0.4, backgroundColor: action.kind === 'sign_out' ? ink.text : ink.accent }}>
         {busy ? <ActivityIndicator /> : <Text style={{ color: ink.background }}>{action.label}</Text>}</Pressable>

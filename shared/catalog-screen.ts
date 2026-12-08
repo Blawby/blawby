@@ -57,7 +57,7 @@ const catalogScreenActionSchema = z.discriminatedUnion('kind', [
   /** Better Auth makes this business the session's active organization, then the post-login route opens it (carrying a checkout plan or a page the reader asked for). */
   z.object({ kind: z.literal('enter_organization'), label: z.string(), organization_id: z.string(), plan: z.string().optional(), redirect: z.string().optional() }),
   z.object({ kind: z.literal('switch_workspace'), label: z.string(), organization_id: z.string().nullable(), to: z.string() }),
-  z.object({ kind: z.literal('sign_out'), label: z.string(), confirmation: z.string(), cancel_label: z.string().optional() }),
+  z.object({ kind: z.literal('sign_out'), label: z.string(), confirmation: z.string(), cancel_label: z.string() }),
   /** `to` is the invitation screen, with `{id}` the invitation id read from the pasted link. */
   z.object({ kind: z.literal('join_invitation'), label: z.string(), input_label: z.string(), submit_label: z.string(), cancel_label: z.string(), error: z.string(), to: z.string().includes('{id}') }),
   z.object({ kind: z.literal('delete_workspace'), label: z.string(), confirmation: z.string(), confirmation_label: z.string(),
@@ -333,6 +333,8 @@ const catalogScreenSchema = z.object({
     /** A photo control offers the signed-in account's photo, or a pick from the workspace media library at this upload path. */
     account_photo: z.literal(true).optional(), media_upload_path: z.string().endsWith('/media/upload').optional(),
     default_start: z.string().optional(), default_end: z.string().optional(),
+    /** Today where the member's schedule is, by the server's clock: time off's calendar opens on it. Present once the schedule has a time zone. */
+    today: z.string().optional(),
     weekday: z.number().int().min(0).max(6).optional(), max_length: z.number().positive().optional(),
     options: z.array(z.object({ value: z.string(), label: z.string() })).optional(),
   }).optional(), /** The guest page this record shows to visitors, in a full-screen frame: the signed URL (or why there is none), the title, and the words of its controls. */

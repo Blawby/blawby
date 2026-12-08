@@ -39,7 +39,8 @@ export const AIRBNB_TOOLS: McpToolDefinition[] = [
       id: text, title: text, currency: text, max_guests: { type: 'integer' }, default_occupancy: { type: 'integer' }, nightly_rate: text, minimum_nights: { type: 'integer' },
       fields: { type: 'object' }, missing_fields: { type: 'array', items: { type: 'string', enum: [...DETAIL_FIELDS] } },
       check_in_time: nullableText, check_in_end_time: nullableText, check_out_time: nullableText,
-    }, required: ['id', 'title', 'currency', 'max_guests', 'default_occupancy', 'nightly_rate', 'minimum_nights', 'fields', 'missing_fields'] },
+      listed: { type: 'boolean', description: 'Whether the listing is listed on Airbnb; an unlisted listing cannot be found or booked there.' },
+    }, required: ['id', 'title', 'currency', 'max_guests', 'default_occupancy', 'nightly_rate', 'minimum_nights', 'fields', 'missing_fields', 'listed'] },
   }),
   organizationTool({
     name: 'sync_airbnb_listings', domain: 'airbnb', minimumRole: 'admin',
@@ -67,6 +68,12 @@ export const AIRBNB_TOOLS: McpToolDefinition[] = [
     required: ['listing_id', 'price_adjustment_type', 'price_adjustment'],
     outputSchema: { type: 'object', properties: { listing_id: text, price_adjustment_type: { type: ['string', 'null'] }, price_adjustment: { type: ['integer', 'null'] } }, required: ['listing_id', 'price_adjustment_type', 'price_adjustment'] },
   }),
+  organizationTool({
+    name: 'publish_airbnb_listing', domain: 'airbnb', minimumRole: 'admin',
+    description: 'List an unlisted Airbnb listing (get_airbnb_listing listed: false) so guests can find and book it on Airbnb. It answers with Airbnb’s own reason when Airbnb will not list it, such as a listing with no photos. This tool does not unlist a listing. Needs the Business plan.',
+    inputSchema: { listing_id: id }, required: ['listing_id'],
+    outputSchema: { type: 'object', properties: { listing_id: text, listed: { type: 'boolean' } }, required: ['listing_id', 'listed'] },
+  }),
 ]
 
 export async function handleAirbnbTools(ctx: McpExecutorContext): Promise<unknown> {
@@ -80,6 +87,7 @@ export async function handleAirbnbTools(ctx: McpExecutorContext): Promise<unknow
     }
     case 'get_airbnb_listing': return await connection().details(requiredString(args, 'listing_id'))
     case 'set_airbnb_listing_price': return await connection().setListingPrice(requiredString(args, 'listing_id'), { price_adjustment_type: args.price_adjustment_type, price_adjustment: args.price_adjustment })
+    case 'publish_airbnb_listing': return await connection().publishListing(requiredString(args, 'listing_id'))
     case 'sync_airbnb_listings': return { listings: await requestAirbnbSync(env, env.DB, organizationId, userId, { sync: args.sync, stop: args.stop, stop_listing_ids: args.stop_listing_ids }) }
     default: return NOT_HANDLED
   }

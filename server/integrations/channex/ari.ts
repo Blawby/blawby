@@ -556,18 +556,20 @@ export async function activeAirbnbMappings(db: DbClient, organizationId: string,
  * settings are sent whole, so one changed on Airbnb itself is the home's again. A home with no Airbnb listing has
  * nothing to send; a listing Channex no longer maps is the home's nights needing review.
  */
-export async function syncAirbnbListing(db: DbClient, env: ChannexEnv, organizationId: string, productId: string, read: () => Promise<{ booking: Record<string, unknown>; price: ListingPrice }>): Promise<void> {
+export async function syncAirbnbListing(db: DbClient, env: ChannexEnv, organizationId: string, productId: string, read: () => Promise<{ booking: Record<string, unknown>; price: ListingPrice }>): Promise<Array<{ listing_id: string; listed: boolean }>> {
   const mappings = await activeAirbnbMappings(db, organizationId, productId)
   const results = await Promise.allSettled(mappings.map(async (mapping) => {
     await channexRequest(env, `/meta/airbnb/${encodeURIComponent(mapping.channel_id)}/full_sync_listing`, 'POST', { listing_id: mapping.listing_id })
+    const kept = await keptBookingSettings(env, mapping.channel_id, mapping.listing_id)
     // Read after the calendar is sent, so a save made meanwhile is what goes out; `read` reads the home's hours, house rules and price then too. Channex's settings are its own copy,
     // not Airbnb's, so they are sent whether or not they match.
     const stored = await queryFirst<{ calendar_rules: string | null }>(db, 'SELECT calendar_rules FROM product_booking_configs WHERE organization_id = ? AND product_id = ?', [organizationId, productId])
     // Hours and house rules first: Airbnb takes a pet fee only on a listing that allows pets.
     const { booking, price } = await read()
-    const sent = await pushAirbnbBookingSettings(env, mapping, booking)
+    const sent = await pushAirbnbBookingSettings(env, mapping, booking, kept)
     const pushed = sent?.state === 'needs_review' ? sent : await pushAirbnbListingRules(env, mapping, parseStayCalendarRules(stored?.calendar_rules ? JSON.parse(stored.calendar_rules) : null), price, { discountsRemoved: false, resend: true })
     if (pushed.state === 'needs_review') throw new ChannexError(pushed.detail ?? MAPPING_MISSING, 404)
+    return { listing_id: mapping.listing_id, listed: kept.listed }
   }))
   const failures = results.filter(result => result.status === 'rejected').map(result => result.reason)
   if (failures.some(error => error instanceof ChannexError && error.providerStatus === 404)) {
@@ -575,6 +577,7 @@ export async function syncAirbnbListing(db: DbClient, env: ChannexEnv, organizat
       [MAPPING_MISSING, organizationId, productId])
   }
   if (failures.length) throw new AggregateError(failures, 'Channex could not sync every Airbnb listing on this home')
+  return results.flatMap(result => result.status === 'fulfilled' ? [result.value] : [])
 }
 
 /** A home's fee is a flat amount for the booking. */
@@ -639,14 +642,14 @@ export async function pushAirbnbListingRules(env: ChannexEnv, row: Awaited<Retur
  * Send a connected home's check-in, checkout, house rules or cancellation settings to its Airbnb listing. The listing
  * is read first and nothing is sent when Airbnb already has them. The mapped rate plan carries dated stay rules.
  */
-export async function pushAirbnbBookingSettings(env: ChannexEnv, row: Awaited<ReturnType<typeof activeAirbnbMappings>>[number], booking: Record<string, unknown>): Promise<ChannelPush | null> {
+export async function pushAirbnbBookingSettings(env: ChannexEnv, row: Awaited<ReturnType<typeof activeAirbnbMappings>>[number], booking: Record<string, unknown>, kept?: Awaited<ReturnType<typeof keptBookingSettings>>): Promise<ChannelPush | null> {
   if (!Object.keys(booking).length) return null
   const path = `/channels/${encodeURIComponent(row.channel_id)}`
   const channel = object((await channexRequest(env, path)).data, 'channel')
   const ratePlans = object(channel.attributes, 'channel.attributes').rate_plans
   const listing = Array.isArray(ratePlans) ? ratePlans.map(entry => object(entry, 'Mapping')).find(entry => entry.rate_plan_id === row.rate_plan_id && object(entry.settings, 'Mapping settings').listing_id === row.listing_id) : undefined
   if (!listing || typeof listing.id !== 'string') return { state: 'needs_review', detail: 'Channex has no mapping for this listing; its settings were not sent to Airbnb' }
-  const kept = await keptBookingSettings(env, row.channel_id, row.listing_id)
+  kept ??= await keptBookingSettings(env, row.channel_id, row.listing_id)
   const controls = booking.guest_controls
   const has = (current: unknown, value: unknown): boolean => value !== null && typeof value === 'object'
     ? Object.entries(value).every(([key, part]) => has(object(current ?? {}, 'Booking settings')[key], part)) : current === value

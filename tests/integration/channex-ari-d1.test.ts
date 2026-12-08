@@ -6,6 +6,8 @@ import { createProduct, getProduct, reconcileProducts, updateProduct } from '../
 import { localDateAt, localDateTimeToInstant } from '../../utils/timezone.ts'
 import { cancelStay, createStay, deliverPendingChannelNights, quoteStay, readHomeCalendar, readStayHome, setStayNights, updateStay, updateStayHome, verifyStayCalendarOccupancy, type StayAccess } from '../../server/domain/stays.ts'
 import type { CloudflareEnv } from '../../server/utils/auth.ts'
+import { memberAccessPrincipal } from '../../server/utils/member-access.ts'
+import { closeTask, listTasks, taskViewer } from '../../server/domain/tasks.ts'
 import { captureEvents } from './support/events.ts'
 import { applySchema } from './support/schema.ts'
 
@@ -69,6 +71,8 @@ class FakeChannex {
   listingWrites: Array<{ path: string; body: Record<string, unknown> }> = []
   /** The listings whose whole calendar Channex was asked to send to Airbnb. */
   fullSyncs: string[] = []
+  /** The listings Airbnb reports as unlisted. */
+  unlisted = new Set<string>()
   settingsAnswer?: () => Response
 
   fetch = async (input: string | URL | Request, init: RequestInit = {}): Promise<Response> => {
@@ -101,7 +105,7 @@ class FakeChannex {
     }
     // Airbnb's own instant-booking setting, guest controls and guest expectations, which every booking-settings update restates.
     if ((init.method ?? 'GET') === 'GET' && (path as string) === '/channels/chan-1/action/listing_details') {
-      return Response.json({ data: { listing: { id: url.searchParams.get('listing_id'), images: null, rooms: [], descriptions: null, pricing_settings: { default_daily_price: 150, listing_currency: 'USD', standard_fees: [], weekly_price_factor: 0, monthly_price_factor: 0 }, availability_rules: { ...AIRBNB_AVAILABILITY, default_min_nights: this.minimums.get(url.searchParams.get('listing_id')!) }, booking_settings: { instant_booking_allowed_category: 'everyone', instant_book_welcome_message: null, check_in_time_start: '16', check_in_time_end: '21', check_out_time: 10, cancellation_policy_settings: { cancellation_policy_category: 'flexible', lts_cancellation_policy_id: 'CANCEL_LONG_TERM_FAIR', non_refundable_price_factor: null }, listing_expectations_for_guests: [{ type: 'requires_stairs', added_details: null }], guest_controls: { allows_children_as_host: true, allows_infants_as_host: true, allows_pets_as_host: false, allows_events_as_host: false, allows_smoking_as_host: false, children_not_allowed_details: null, pet_capacity: null } } } } })
+      return Response.json({ data: { listing: { id: url.searchParams.get('listing_id'), has_availability: !this.unlisted.has(url.searchParams.get('listing_id')!), images: null, rooms: [], descriptions: null, pricing_settings: { default_daily_price: 150, listing_currency: 'USD', standard_fees: [], weekly_price_factor: 0, monthly_price_factor: 0 }, availability_rules: { ...AIRBNB_AVAILABILITY, default_min_nights: this.minimums.get(url.searchParams.get('listing_id')!) }, booking_settings: { instant_booking_allowed_category: 'everyone', instant_book_welcome_message: null, check_in_time_start: '16', check_in_time_end: '21', check_out_time: 10, cancellation_policy_settings: { cancellation_policy_category: 'flexible', lts_cancellation_policy_id: 'CANCEL_LONG_TERM_FAIR', non_refundable_price_factor: null }, listing_expectations_for_guests: [{ type: 'requires_stairs', added_details: null }], guest_controls: { allows_children_as_host: true, allows_infants_as_host: true, allows_pets_as_host: false, allows_events_as_host: false, allows_smoking_as_host: false, children_not_allowed_details: null, pet_capacity: null } } } } })
     }
     if (init.method === 'PUT' && (path as string) === '/channels/chan-1/execute/update_booking_setting') {
       this.settings.push({ path, body: JSON.parse(init.body as string) })
@@ -436,6 +440,44 @@ test('night changes on a connected home reach Channex, and what it took is on ea
       [['/restrictions', [[day(495), day(501)]]], ['/availability', [[day(495), day(501)]]]])
     assert.deepEqual(channex.fullSyncs, ['listing-1'])
     assert.deepEqual((await states(unpriced, day(5), day(6)))[0], { state: 'needs_review', detail: 'Channex has no Airbnb mapping for this connected home' })
+  } finally {
+    globalThis.fetch = realFetch
+    await runtime.dispose()
+  }
+})
+
+test('a home whose Airbnb listing is unlisted is one task on Today until it is listed again or skipped', async () => {
+  const { runtime, db, env, connected } = await boot()
+  const channex = new FakeChannex()
+  const realFetch = globalThis.fetch
+  globalThis.fetch = channex.fetch as typeof fetch
+  try {
+    const owner = await taskViewer(memberAccessPrincipal({ userId: OWNER, role: 'owner', memberId: 'm-owner', organizationId: ORG } as never, { env }))
+    // The day's sync runs when the home's calendar has a night Channex was never sent.
+    const sync = async () => {
+      await db.prepare("DELETE FROM channel_night_pushes WHERE organization_id = ? AND product_id = ? AND date = ?").bind(ORG, connected, day(499)).run()
+      channex.fullSyncs.length = 0
+      await deliverPendingChannelNights(env, ORG, Date.now())
+      assert.deepEqual(channex.fullSyncs, ['listing-1'])
+      return (await listTasks(db, owner, { range: 'today', assignee: 'all', kind: 'custom' })).sections.flatMap(section => section.tasks)
+        .map(task => ({ id: task.id, title: task.title, status: task.status, product_id: task.product_id, mine: task.assignee?.you ?? false }))
+    }
+    assert.deepEqual(await sync(), [])
+    channex.unlisted.add('listing-1')
+    const [flagged, ...others] = await sync()
+    assert.deepEqual([{ ...flagged, id: null }, others], [{ id: null, title: 'Cabin is unlisted on Airbnb', status: 'open', product_id: connected, mine: true }, []])
+    assert.deepEqual(await sync(), [flagged])
+    // Skipped: the host keeps it unlisted on purpose, so the next day's sync does not ask again.
+    await closeTask(db, owner, flagged!.id, { status: 'skipped', env })
+    assert.deepEqual(await sync(), [{ ...flagged, status: 'skipped' }])
+    // Listed again, the skipped task is done; unlisted after that, it is new work.
+    channex.unlisted.clear()
+    assert.deepEqual(await sync(), [{ ...flagged, status: 'done' }])
+    channex.unlisted.add('listing-1')
+    const again = await sync()
+    assert.deepEqual(again.map(task => [task.id === flagged!.id, task.status]).sort(), [[false, 'open'], [true, 'done']])
+    channex.unlisted.clear()
+    assert.deepEqual((await sync()).map(task => task.status), ['done', 'done'])
   } finally {
     globalThis.fetch = realFetch
     await runtime.dispose()

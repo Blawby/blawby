@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:6c2ee01feaa9425dd94b95dc3809007f3efde8da6185685fd8b54f185bb41361",
-  "documentationFingerprint": "sha256:5b5a3c7fbc2a3e322b3c4442bb60a3d699138e390b0a42ce7b18614c4887c953",
+  "fingerprint": "sha256:008d2c748c368ac767d65c69269f2f0eb4b7453867e6089599025813a7ad5e14",
+  "documentationFingerprint": "sha256:6c73f9ed8596b4356db57cec110b4d8bce6f32295b27a51ef368b637baa75745",
   "tools": [
     {
       "name": "add_google_ads_keywords",
@@ -48355,6 +48355,10 @@
           "id": {
             "type": "string"
           },
+          "listed": {
+            "description": "Whether the listing is listed on Airbnb; an unlisted listing cannot be found or booked there.",
+            "type": "boolean"
+          },
           "max_guests": {
             "type": "integer"
           },
@@ -48394,7 +48398,8 @@
           "nightly_rate",
           "minimum_nights",
           "fields",
-          "missing_fields"
+          "missing_fields",
+          "listed"
         ],
         "type": "object"
       },
@@ -85064,6 +85069,67 @@
         }
       ],
       "domain": "locations",
+      "minimumRole": "admin",
+      "requiredEntitlement": null,
+      "fileParams": [],
+      "uiResourceUri": null
+    },
+    {
+      "name": "publish_airbnb_listing",
+      "title": "Publish airbnb listing",
+      "description": "List an unlisted Airbnb listing (get_airbnb_listing listed: false) so guests can find and book it on Airbnb. It answers with Airbnb’s own reason when Airbnb will not list it, such as a listing with no photos. This tool does not unlist a listing. Needs the Business plan.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "listing_id": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "organization_id": {
+            "description": "Internal organization ID from get_workspace_context or list_organizations. If omitted, uses the accessible organization saved by set_workspace_context, or the only accessible organization when no saved selection applies. Otherwise the call fails and requires a selection. Read get_workspace_context before relying on the default. A URL, domain, slug or business name is not an ID.",
+            "minLength": 1,
+            "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "listing_id"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "$defs": {},
+        "description": "Success fields for this operation. A failure returns MCP isError: true with text content explaining the reason; execution errors may include status, code and recovery fields. Failed results do not use this success schema.",
+        "properties": {
+          "listed": {
+            "type": "boolean"
+          },
+          "listing_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "listing_id",
+          "listed"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": true,
+        "openWorldHint": true,
+        "readOnlyHint": false,
+        "title": "Publish airbnb listing"
+      },
+      "securitySchemes": [
+        {
+          "scopes": [
+            "tenant"
+          ],
+          "type": "oauth2"
+        }
+      ],
+      "domain": "airbnb",
       "minimumRole": "admin",
       "requiredEntitlement": null,
       "fileParams": [],

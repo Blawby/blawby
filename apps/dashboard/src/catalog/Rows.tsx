@@ -68,10 +68,11 @@ function CardSummary({ row, ink, shown }: { row: CatalogRow; ink: CatalogInk; sh
   const [icons, failure] = useChoiceIcons(Boolean(row.features?.some(feature => feature.icon)))
   const body = { color: ink.secondary, fontSize: 16, lineHeight: 24, ...fontStyle('Poppins', 400) }
   return <View style={{ flex: 1 }}>
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+    {/* Labelled columns name themselves, so the card's own label is not drawn above them. */}
+    {row.columns?.length ? null : <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
       {row.status ? <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: { success: ink.rating_accent, neutral: ink.secondary, error: ink.accent }[row.status] }} /> : null}
       <Text style={{ color: ink.text, fontSize: 14, lineHeight: 20, ...fontStyle('Poppins', 600) }}>{row.label}</Text>
-    </View>
+    </View>}
     {row.photos?.length ? <View aria-hidden style={{ height: PHOTO.height, marginTop: 24 }}>
       {row.photos.map((photo, index) => <Image key={photo + index} accessibilityIgnoresInvertColors source={{ uri: photo }} resizeMode="cover"
         style={{ position: 'absolute', left: '50%', marginLeft: -PHOTO.width / 2, zIndex: fan[index]!.z, ...PHOTO, borderRadius: 24,
@@ -80,7 +81,7 @@ function CardSummary({ row, ink, shown }: { row: CatalogRow; ink: CatalogInk; sh
         <Text style={{ color: ink.text, fontSize: 12, lineHeight: 16, ...fontStyle('Poppins', 400), backgroundColor: ink.card, borderRadius: 999, paddingHorizontal: 12, paddingVertical: 4, overflow: 'hidden' }}>{shown}</Text>
       </View>
     </View>
-      : row.columns?.length ? <View style={{ flexDirection: 'row', marginTop: 4 }}>
+      : row.columns?.length ? <View style={{ flexDirection: 'row' }}>
         {row.columns.map((column, index) => <View key={column.label} style={{ flex: 1, ...(index < row.columns!.length - 1 ? { borderRightWidth: 1, borderRightColor: ink.border, paddingRight: 16, marginRight: 16 } : {}) }}>
           <Text style={{ color: ink.text, fontSize: 16, lineHeight: 24, ...fontStyle('Poppins', 500) }}>{column.label}</Text>
           <Text style={{ ...body, marginTop: 4 }}>{column.value}</Text>

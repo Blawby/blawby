@@ -18,7 +18,7 @@ import { Localization } from './Localization'
 import { MediaLibraryLabels } from './MediaLibrary'
 import { OrganizationCalendar } from './OrganizationCalendar'
 import { Confirmation, isConfirmation, type ConfirmationAction } from './Confirmation'
-import { EmptyState, Filters, Toolbar } from './Chrome'
+import { EmptyState, ViewBar } from './Chrome'
 import { DateGrid } from './DateGrid'
 import { DeviceNotifications } from './DeviceNotifications'
 import { FieldEdits } from './Fields'
@@ -99,7 +99,7 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
   useEffect(() => { setRetitled(undefined); setFailure('') }, [endpoint])
   useEffect(() => { setConfirmation(undefined); setTargets(undefined); setActivation(undefined); setInvitation(undefined); setEditing(false) }, [endpoint])
   useEffect(() => { setQuery(''); setShown(doc?.page_size ?? Number.POSITIVE_INFINITY) }, [doc?.page_size, endpoint])
-  useEffect(() => { if (doc) host.titled?.({ title: retitled ?? doc.title, lead: doc.lead, auto_open: doc.auto_open, back_to: doc.back_to, create_open: doc.create_open, header_action: doc.header_action, palette: doc.palette }) }, [host, retitled, doc])
+  useEffect(() => { if (doc) host.titled?.({ title: retitled ?? doc.title, lead: doc.lead, auto_open: doc.auto_open, back_to: doc.back_to, back_style: doc.back_style, create_open: doc.create_open, header_action: doc.header_action, palette: doc.palette }) }, [host, retitled, doc])
   async function act(run: () => Promise<void>) {
     if (busy) return
     setBusy(true)
@@ -218,8 +218,7 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
       {!!(failure || oauth) && <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure || oauth}</Text>}
       <Issues doc={doc} ink={ink} />
       {raw && <BusinessCalendarControls doc={raw} host={host} ink={ink} go={go} saved={saved} selection={selection} route={route} />}
-      <Toolbar doc={doc} ink={ink} go={go} />
-      <Filters doc={doc} ink={ink} go={go} />
+      <ViewBar doc={doc} ink={ink} go={go} />
       <Gallery doc={doc} />
       <Intro doc={doc} ink={ink} go={go} />
       <SearchBox doc={doc} ink={ink} query={query} setQuery={setQuery} />

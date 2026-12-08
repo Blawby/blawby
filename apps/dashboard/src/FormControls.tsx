@@ -2,7 +2,7 @@ import React, { useLayoutEffect, useRef, useState } from 'react'
 import { Modal, Pressable, ScrollView, Text, TextInput, View, useWindowDimensions } from 'react-native'
 import type { DashboardPresentation } from '../../../shared/dashboard-presentation'
 import { fontStyle } from './fonts'
-import { Check, ChevronDown, Minus, Plus } from './Glyphs'
+import { Check, ChevronDown, Minus, Plus, Search, X } from './Glyphs'
 
 type Ink = DashboardPresentation['light']
 
@@ -60,22 +60,27 @@ export function Popover({ anchor, open, close, width, ink, children }: {
 }
 
 /** One choice from a list that opens below the field: the chosen one shown in the field, a check beside it in the list. */
-export function SelectField({ label, value, choices, setValue, placeholder, disabled, ink }: {
-  label: string; value: string; choices: Array<{ value: string; label: string; description?: string }>; setValue(next: string): void; placeholder?: string; disabled?: boolean; ink: Ink
+export function SelectField({ label, value, choices, setValue, placeholder, disabled, icon: Icon, pill, ink }: {
+  label: string; value: string; choices: Array<{ value: string; label: string; description?: string }>; setValue(next: string): void; placeholder?: string; disabled?: boolean
+  /** A picture before the value: a pin for a place. */
+  icon?: React.ComponentType<{ size?: number; color?: string }>
+  /** Rounded at its ends and 40 high, as a filter above a list is. */
+  pill?: boolean; ink: Ink
 }) {
   const [open, setOpen] = useState(false)
   const anchor = useRef<React.ComponentRef<typeof View>>(null)
   const chosen = choices.find(choice => choice.value === value)
   return <View ref={anchor}>
-    <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityValue={{ text: chosen?.label ?? '' }} accessibilityState={{ disabled: Boolean(disabled), expanded: open }}
+    <Pressable accessibilityRole="combobox" accessibilityLabel={label} accessibilityValue={{ text: chosen?.label ?? '' }} accessibilityState={{ disabled: Boolean(disabled), expanded: open }}
       disabled={disabled} onPress={() => setOpen(current => !current)}
-      style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44, paddingHorizontal: 12, ...fieldFrame(ink, open), opacity: disabled ? 0.5 : 1 }}>
-      <Text numberOfLines={1} style={{ flex: 1, fontSize: 16, color: chosen ? ink.text : ink.secondary }}>{chosen?.label ?? placeholder ?? ''}</Text>
+      style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: pill ? 40 : 44, paddingHorizontal: 12, ...fieldFrame(ink, open), ...pill && { borderRadius: 999, paddingHorizontal: 16 }, opacity: disabled ? 0.5 : 1 }}>
+      {Icon ? <Icon size={20} color={ink.text} /> : null}
+      <Text numberOfLines={1} style={{ flexShrink: 1, flexGrow: pill ? 0 : 1, fontSize: 16, color: chosen ? ink.text : ink.secondary }}>{chosen?.label ?? placeholder ?? ''}</Text>
       <ChevronDown size={20} color={ink.text} />
     </Pressable>
     <Popover anchor={anchor} open={open && !disabled} close={() => setOpen(false)} ink={ink}>
-      <ScrollView accessibilityRole="radiogroup" accessibilityLabel={label} style={{ maxHeight: 288 }}>
-        {choices.map(choice => <Pressable key={choice.value} accessibilityRole="radio" accessibilityLabel={choice.label} aria-checked={choice.value === value}
+      <ScrollView role={"listbox" as "list"} accessibilityLabel={label} style={{ maxHeight: 288 }}>
+        {choices.map(choice => <Pressable key={choice.value} role="option" accessibilityLabel={choice.label} aria-selected={choice.value === value}
           onPress={() => { setValue(choice.value); setOpen(false) }} style={({ hovered }: { hovered?: boolean }) => ({ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 44, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 8, backgroundColor: hovered ? ink.muted : undefined })}>
           <View style={{ flex: 1 }}>
             <Text style={{ color: ink.text, fontSize: 16 }}>{choice.label}</Text>
@@ -85,6 +90,21 @@ export function SelectField({ label, value, choices, setValue, placeholder, disa
         </Pressable>)}
       </ScrollView>
     </Popover>
+  </View>
+}
+
+/** A search box: the field's frame with a magnifier before the text. */
+export function SearchField({ label, value, setValue, ink, autoFocus, maxLength, close }: {
+  label: string; value: string; setValue(next: string): void; ink: Ink; autoFocus?: boolean; maxLength?: number; close?: { label: string; action(): void }
+}) {
+  return <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44, paddingLeft: 12, paddingRight: close ? 4 : 12, ...fieldFrame(ink) }}>
+    <Search size={20} color={ink.secondary} />
+    <TextInput accessibilityLabel={label} placeholder={label} placeholderTextColor={ink.secondary} inputMode="search" returnKeyType="search" autoCapitalize="none"
+      autoFocus={autoFocus} maxLength={maxLength} value={value} onChangeText={setValue}
+      style={{ flex: 1, minWidth: 0, color: ink.text, fontSize: 16, paddingVertical: 10 }} />
+    {close ? <Pressable accessibilityRole="button" accessibilityLabel={close.label} onPress={close.action}
+      style={({ hovered }: { hovered?: boolean }) => ({ width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: hovered ? ink.muted : undefined })}>
+      <X size={18} color={ink.text} /></Pressable> : null}
   </View>
 }
 

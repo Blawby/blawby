@@ -300,7 +300,7 @@ export async function readBusinessCalendar(event: H3Event, path: unknown, reques
   const screen: CatalogScreenDocument = {
     title, rows: [], fields: [], presentation: dashboardPresentation, image_size: 60, business_calendar: control,
     ...(day ? { back_to: root({ month, q: undefined, offset: undefined }).to, back_label: text('back') }
-      : product ? { back_to: businessCalendarLink(slug).to, back_label: text('calendar') } : {}),
+      : product ? { back_to: businessCalendarLink(slug).to, back_label: text('calendar'), back_style: 'button' as const } : {}),
     ...(!day ? { filter_label: text('view'), active_filter: view, filters: viewChoices.map(value => ({
       value, label: text(views[value][0]), ...root({ view: value, q: undefined, offset: undefined }),
     })) } : {}),
@@ -318,8 +318,9 @@ export async function readBusinessCalendar(event: H3Event, path: unknown, reques
       { id: 'next', label: text(`next_${unit}`), icon: 'i-lucide-chevron-right', symbol: 'chevron.right', replace: true, ...step(1) },
     )
   }
-  if (canCreate) toolbar.push({ id: 'add-availability', label: text('add_availability'), icon: 'i-lucide-plus', symbol: 'plus',
-    to: `/dashboard/${encodeURIComponent(slug)}/calendar/sessions/new?${new URLSearchParams({ product_id: product!.id, ...(location ? { location_id: location.id } : {}), ...(day ? { date: day } : {}), month, view })}` })
+  // The offering's one primary action stands beside its title.
+  if (canCreate) screen.header_action = { id: 'add-availability', label: text('add_availability'), icon: 'i-lucide-plus', symbol: 'plus',
+    to: `/dashboard/${encodeURIComponent(slug)}/calendar/sessions/new?${new URLSearchParams({ product_id: product!.id, ...(location ? { location_id: location.id } : {}), ...(day ? { date: day } : {}), month, view })}` }
   else if (providerHours) toolbar.push({ id: 'bookable-times', label: text('bookable_times'), icon: 'i-lucide-clock', symbol: 'clock',
     to: placement?.config?.assigned_member_id ? `/dashboard/${encodeURIComponent(slug)}/team/${encodeURIComponent(placement.config.assigned_member_id)}/hours` : `/dashboard/${encodeURIComponent(slug)}/team` })
   if (product && location && product.kind !== 'stay') toolbar.push({ id: 'schedule-settings', label: text('schedule_settings'), icon: 'i-lucide-settings', symbol: 'gear',

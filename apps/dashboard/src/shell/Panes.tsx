@@ -26,6 +26,14 @@ const hidden = { position: 'absolute', width: 1, height: 1, overflow: 'hidden', 
 const keyOf = (level: DashboardLevel) => level.id + ' ' + level.path
 const isLeaf = (levels: readonly DashboardLevel[], at: number) => at > 0 && (levels[at]!.index === false || levels[at]!.index === 'when-open' && at === levels.length - 1)
 
+/** A screen's primary action beside its large title: filled, its picture and its label. */
+function Pill({ ink, label, testID, to, onPress, children }: { ink: Ink; label: string; testID?: string; to: string; onPress(): void; children: ReactNode }) {
+  const link = useLink()
+  return <Pressable accessibilityLabel={label} testID={testID} {...link(to, onPress)}
+    style={{ flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 40, paddingHorizontal: 18, borderRadius: 999, backgroundColor: ink.text }}>
+    {children}<Text numberOfLines={1} style={{ color: ink.background, fontSize: 16, lineHeight: 24, ...fontStyle('Poppins', 500) }}>{label}</Text></Pressable>
+}
+
 function Round({ ink, label, testID, to, onPress, children }: { ink: Ink; label: string; testID?: string; to?: string; onPress(): void; children: ReactNode }) {
   const link = useLink()
   return <Pressable accessibilityLabel={label} testID={testID} {...(to ? link(to, onPress) : { accessibilityRole: 'button' as const, onPress })}
@@ -132,12 +140,15 @@ function Pane({ level, mode, leaf, sheet, away, first, last, basis, up, exit, he
   const heading = { color: ink.text, ...fontStyle('Poppins', 600) }
   const action = head?.header_action
   const ActionIcon = action?.icon ? icons[action.icon as keyof typeof icons] : undefined
-  const actions = <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 8, minWidth: 40 }}>
+  // Beside a large title the screen's action is a filled pill with its label; in a compact header it is its round picture.
+  const actions = (pill: boolean) => <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 8, minWidth: 40 }}>
     {head?.palette && labels ? <Round ink={ink} label={head.palette.title} testID="dashboard-search" onPress={openSearch}><Search size={20} color={ink.text} /></Round> : null}
     {action?.to && action.avatar && !bp.md ? <Round ink={ink} label={action.label} to={action.to} onPress={() => void host.openRoute({ to: action.to!, presentation: 'page' }).catch(report)}>
       {action.image ? <Image accessibilityIgnoresInvertColors source={{ uri: action.image }} style={{ width: action.image_size ?? 32, height: action.image_size ?? 32, borderRadius: (action.image_size ?? 32) / 2 }} />
         : <Text style={{ color: ink.text, fontWeight: '600' }}>{(action.summary ?? action.label).slice(0, 1).toUpperCase()}</Text>}
-    </Round> : action?.to && !action.avatar && ActionIcon ? <Round ink={ink} label={action.label} to={action.to} onPress={() => void host.openRoute({ to: action.to!, presentation: 'page' }).catch(report)}><ActionIcon size={20} color={ink.text} /></Round> : null}
+    </Round> : action?.to && !action.avatar && pill ? <Pill ink={ink} label={action.label} testID={`dashboard-action-${action.id}`} to={action.to} onPress={() => void host.openRoute({ to: action.to!, presentation: 'page' }).catch(report)}>
+      {ActionIcon ? <ActionIcon size={20} color={ink.background} /> : null}</Pill>
+      : action?.to && !action.avatar && ActionIcon ? <Round ink={ink} label={action.label} to={action.to} onPress={() => void host.openRoute({ to: action.to!, presentation: 'page' }).catch(report)}><ActionIcon size={20} color={ink.text} /></Round> : null}
   </View>
   const titleProps = { ref: title, role: 'heading' as const, 'aria-level': 1, tabIndex: -1 as const }
   const back = backTo && labels && (first || !bp.lg) ? <Round ink={ink} label={labels.back_label} testID="dashboard-navbar-back" to={backTo}
@@ -149,19 +160,19 @@ function Pane({ level, mode, leaf, sheet, away, first, last, basis, up, exit, he
       {sheet ? <View style={{ width: 40 }} /> : null}
     </View>
       // A pushed level centres its compact title between Back and its actions on one row; a record beside its parent starts the row with its title.
-      : record || backTo ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 64, paddingVertical: 12, paddingHorizontal: gutter, ...record && { borderBottomWidth: 1, borderBottomColor: ink.border } }}>
+      : record || backTo && head?.back_style !== 'button' ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 64, paddingVertical: 12, paddingHorizontal: gutter, ...record && { borderBottomWidth: 1, borderBottomColor: ink.border } }}>
         {record ? null : <View style={{ minWidth: 40 }}>{back}</View>}
         <View style={{ flex: 1, minWidth: 0 }}>
           <Text {...titleProps} numberOfLines={1} style={[heading, { fontSize: record ? 20 : 16, textAlign: record ? 'left' : 'center' }]}>{head?.title ?? ''}</Text>
         </View>
-        {actions}
+        {actions(false)}
       </View>
         // A tab root opens on its large title with its actions on the same row.
         : <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 12, rowGap: 16, paddingHorizontal: gutter, paddingTop: gutter, paddingBottom: 8 }}>
           <View style={{ flex: 1, minWidth: 0 }}>
             <Text {...titleProps} style={[heading, { fontSize: large, lineHeight: large * 1.25 }]}>{head?.title ?? ''}</Text>
           </View>
-          {actions}
+          {actions(true)}
         </View>
   const padding = fill ? 0 : record ? 24 : gutter
   const inside = level.screen === 'catalog' && padding > 0

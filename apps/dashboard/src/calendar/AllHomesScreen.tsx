@@ -1,7 +1,7 @@
 import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   ActivityIndicator, Animated, FlatList, Image, Modal, Platform, Pressable, ScrollView, StyleSheet,
-  Text, TextInput, View, useColorScheme, useWindowDimensions,
+  Text, View, useColorScheme, useWindowDimensions,
 } from 'react-native'
 import type { ListRenderItem, NativeScrollEvent, NativeSyntheticEvent } from 'react-native'
 import type { DashboardHost } from '../host'
@@ -14,6 +14,7 @@ import { stayCoversNight, useHomeCalendar } from './data'
 import { ReservationBar, staysInView, type VisibleStay } from './ReservationBar'
 import type { CalendarRow, CalendarStay } from './data'
 import { Backdrop } from '../Backdrop'
+import { SearchField } from '../FormControls'
 
 type Document = ReturnType<typeof homeCalendarViewportSchema.parse>
 type ModeID = CalendarCapabilities['modes'][number]['id'] | 'places'
@@ -594,16 +595,9 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
     rowPosition.current = pendingRow.current = undefined
     list.current?.scrollToOffset({ offset: 0, animated: false })
   }, [search])
-  const searchField = <View style={[styles.searchField, wide && styles.wideSearch, {
-    minHeight: controlSize, borderColor: colors.border, backgroundColor: colors.card,
-  }]}>
-    <Search size={16} color={colors.secondary} />
-    <TextInput value={search} onChangeText={updateSearch} autoFocus={!wide && showSearch}
-      autoCapitalize="none" returnKeyType="search" maxLength={200}
-      placeholder={bookingSearch.label} accessibilityLabel={bookingSearch.label} placeholderTextColor={colors.secondary}
-      style={[styles.searchInput, { color: colors.text }]} />
-    {(!wide || search.length > 0) && <Control label={labels.close} icon={X} colors={colors} size={controlSize}
-      action={() => { updateSearch(''); setShowSearch(false) }} />}
+  const searchField = <View style={wide ? styles.wideSearch : styles.compactSearch}>
+    <SearchField label={bookingSearch.label} value={search} setValue={updateSearch} ink={colors} autoFocus={!wide && showSearch} maxLength={200}
+      close={!wide || search.length > 0 ? { label: labels.close, action: () => { updateSearch(''); setShowSearch(false) } } : undefined} />
   </View>
   const dismissPicker = () => setPicker(undefined)
   function pickDate(day: string) {
@@ -771,12 +765,8 @@ const styles = StyleSheet.create({
   controlLabel: { fontSize: 14, fontWeight: '500' },
   monthButton: { flexShrink: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 6 },
   month: { flexShrink: 1, minWidth: 0, fontWeight: '600', fontSize: 17 },
-  searchField: {
-    flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: 12, borderRadius: 22,
-    borderWidth: StyleSheet.hairlineWidth,
-  },
-  wideSearch: { width: 240, marginRight: 4 },
-  searchInput: { flexGrow: 1, flexShrink: 1, minWidth: 0, alignSelf: 'stretch', paddingRight: 12, fontSize: 14 },
+  wideSearch: { width: 280, marginRight: 4 },
+  compactSearch: { flexGrow: 1 },
   dateHeader: { borderBottomWidth: StyleSheet.hairlineWidth },
   dateColumns: { alignItems: 'stretch' },
   day: { alignItems: 'center', justifyContent: 'center', paddingHorizontal: 2, borderLeftWidth: StyleSheet.hairlineWidth },

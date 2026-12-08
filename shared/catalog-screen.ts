@@ -368,7 +368,9 @@ const catalogScreenSchema = z.object({
   back_step_label: z.string().optional(),
   /** A screen with nothing to show opens this dashboard path in its place. */
   redirect_to: z.string().startsWith('/dashboard/').optional(),
-  lead: z.string().optional(), back_to: z.string().optional(), back_label: z.string().optional(), desktop_cancel: z.literal(true).optional(),
+  lead: z.string().optional(), back_to: z.string().optional(), back_label: z.string().optional(),
+  /** Back is drawn as a labelled button among the screen's controls, and the header keeps the large title. */
+  back_style: z.literal('button').optional(), desktop_cancel: z.literal(true).optional(),
   selection: z.literal('single').optional(), selection_label: z.string().optional(), device_control: z.enum(['notifications', 'member_schedule']).optional(),
   location_hours: z.object({
     kind: z.enum(['timezone', 'weekly']), location_id: z.string(), updated_at: z.string(), path: z.string().startsWith('/api/dashboard/locations/'),

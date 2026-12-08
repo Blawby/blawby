@@ -1,11 +1,14 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { ActivityIndicator, Modal, Pressable, ScrollView, Text, TextInput, View } from 'react-native'
+import { ActivityIndicator, Pressable, Text, TextInput, View } from 'react-native'
 import { addLocalDays, isValidCalendarDate } from '../../../../shared/calendar-date'
 import { catalogScreenDocumentSchema, type BusinessCalendarScreen, type CatalogRow, type CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import type { DashboardHost } from '../host'
 import { message, type CatalogInk } from './ink'
 import { useLink } from './link'
-import { inputStyle } from '../FormControls'
+import { inputStyle, SearchField, SelectField } from '../FormControls'
+import { ArrowLeft, MapPin } from '../Glyphs'
+import { fontStyle } from '../fonts'
+import { ActionButton, toolbarActions } from './Chrome'
 
 type Control = BusinessCalendarScreen
 type Filter = NonNullable<Control['location_filter']>
@@ -47,26 +50,6 @@ function withValue(destination: string, key: string, value: string) {
   if (value) target.searchParams.set(key, value)
   else target.searchParams.delete(key)
   return target.pathname + target.search
-}
-
-function Choice({ filter, ink, go }: { filter: Filter; ink: CatalogInk; go: Go }) {
-  const [open, setOpen] = useState(false)
-  const current = filter.choices.find(choice => choice.value === filter.value)
-  return <>
-    <Pressable accessibilityRole="combobox" accessibilityLabel={filter.label} onPress={() => setOpen(true)} style={{ paddingVertical: 10, paddingHorizontal: 14, borderRadius: 8, borderWidth: 1, borderColor: ink.border }}>
-      <Text style={{ color: ink.text }}>{current?.label ?? filter.label}</Text></Pressable>
-    <Modal visible={open} transparent animationType="fade" onRequestClose={() => setOpen(false)}>
-      <Pressable accessibilityLabel={filter.label} onPress={() => setOpen(false)} style={{ flex: 1, justifyContent: 'center', padding: 16, backgroundColor: 'rgba(0,0,0,0.4)' }}>
-        <View accessibilityViewIsModal style={{ maxHeight: '80%', maxWidth: 420, width: '100%', alignSelf: 'center', borderRadius: 16, backgroundColor: ink.background, padding: 8 }}>
-          <ScrollView>
-            {filter.choices.map(choice => <Pressable key={choice.value} accessibilityRole="option" aria-selected={choice.value === filter.value}
-              onPress={() => { setOpen(false); go(choice.to, true) }} style={{ padding: 14, borderRadius: 8, backgroundColor: choice.value === filter.value ? ink.card : undefined }}>
-              <Text style={{ color: ink.text }}>{choice.label}</Text></Pressable>)}
-          </ScrollView>
-        </View>
-      </Pressable>
-    </Modal>
-  </>
 }
 
 /** A calendar's scope filters, search, month jump, availability and date selection — everything above its grid. */
@@ -153,9 +136,17 @@ export function BusinessCalendarControls({ doc, host, ink, go, saved, selection,
   return <View style={{ gap: doc.presentation.gap }}>
     {!!failure && <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure}</Text>}
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 12 }}>
-      {filters.map(filter => <Choice key={filter.label} filter={filter} ink={ink} go={go} />)}
+      {/* Back is a labelled button here, beside the filters, as Vue drew it; the pane's header then holds the title and the primary action. */}
+      {doc.back_style === 'button' && doc.back_to ? <Pressable testID="calendar-back" accessibilityLabel={doc.back_label ?? doc.back_to} {...link(doc.back_to, () => go(doc.back_to!))}
+        style={({ hovered }: { hovered?: boolean }) => ({ flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 40, paddingHorizontal: 14, borderRadius: 8, borderWidth: 1, borderColor: ink.border, backgroundColor: hovered ? ink.muted : ink.background })}>
+        <ArrowLeft size={18} color={ink.text} /><Text style={{ color: ink.text, fontSize: 16, lineHeight: 24, ...fontStyle('Poppins', 500) }}>{doc.back_label}</Text></Pressable> : null}
+      {filters.map(filter => <View key={filter.label} style={{ minWidth: 180 }}>
+        <SelectField label={filter.label} value={filter.value} choices={filter.choices} pill icon={filter === control.location_filter ? MapPin : undefined} ink={ink}
+          setValue={value => { const choice = filter.choices.find(entry => entry.value === value); if (choice) go(choice.to, true) }} />
+      </View>)}
       {control.clear_filters ? button(control.clear_filters.label, () => go(control.clear_filters!.to, true)) : null}
-      {control.search ? <TextInput accessibilityLabel={control.search.label} placeholder={control.search.label} inputMode="search" value={text} onChangeText={type} style={{ ...input, minWidth: 200 }} /> : null}
+      {control.search ? <View style={{ flexGrow: 0, flexBasis: 280, minWidth: 200 }}><SearchField label={control.search.label} value={text} setValue={type} ink={ink} /></View> : null}
+      {toolbarActions(doc).map(item => <ActionButton key={item.id} item={item} ink={ink} go={go} />)}
       {control.date_picker ? <TextInput accessibilityLabel={control.date_picker.label} placeholder="YYYY-MM" value={month} onChangeText={value => { setMonth(value); jump(value) }} style={{ ...input, minWidth: 120 }} /> : null}
       {picking && !selection.selecting ? button(picking.label, () => selection.start()) : null}
     </View>

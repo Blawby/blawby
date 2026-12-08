@@ -403,7 +403,7 @@ export function prepareHomesQuote(organizationId: string | { sql: string }) {
     const allowance = homeAllowanceFrom(resolvedId, usage.used, subscriptions.read(subscriptionRows!), adding)
     return await priceHomesQuote(env, allowance, usage.drafts, adding, native)
   }, stored([usageRows, subscriptionRows]: D1Result[], resolvedId: string, adding: number) {
-    // What the stored subscription says alone, for a screen's document: the amount each home costs is Stripe's, on the Billing screen.
+    // What the stored subscription says alone, for a screen's document, with no Stripe call.
     const usage = usageRows!.results[0] as { used: number } | undefined
     if (!usage) throw new Error('Billing usage could not be read')
     const { used, subscription, allowed } = homeAllowanceFrom(resolvedId, usage.used, subscriptions.read(subscriptionRows!), adding)

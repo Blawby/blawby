@@ -1,11 +1,11 @@
 import { HTTPError, type H3Event } from 'nitro'
-import type { MemberPane } from '~/server/utils/dashboard-context'
+import type { MemberResources } from '~/server/utils/dashboard-context'
 import { applicationLocale } from '~/server/utils/localization'
 import { formatPostalAddress } from '~/utils/postal-address'
 import { isStayAmenity, type StayAmenity, parseStayMapSharing, stayCancellationPolicies, stayListingTypes, stayLongTermCancellationPolicies, stayPropertySizeUnits, stayPropertyTypeGroups, stayPropertyTypes, stayAmenities, stayAmenityGroups, STAY_ALARM_AMENITIES, STAY_ALARM_DETAIL_KEYS, stayAmenityAvailability } from '~/shared/stay-listing'
 import { formatTime, timezoneLabel } from '~/utils/timezone'
 import { productDetailFields, STAY_DESCRIPTION_DETAIL_KEYS, STAY_LOCATION_DETAIL_KEYS, STAY_QUIET_HOUR_TIMES, stayHouseRuleToggles } from '~/shared/product-details'
-import { editorProductPane, type EditorProductRead } from '~/server/utils/dashboard-editor-resources'
+import type { DashboardProductRead, ProductReadLeaf } from '~/server/utils/dashboard-editor-resources'
 import { stayArrivalSummary } from '~/shared/stay-arrival'
 import { MAX_STAY_NIGHTS, STAY_GAP_NIGHTS, STAY_LAST_MINUTE, STAY_LISTING_SETTING_LABELS, STAY_TURNOVER_DAYS } from '~/shared/bookings'
 import { STAY_SAFETY_DETAILS_LIMIT, stayAlarmLines, staySafetyDetailFields, staySafetyFields, staySafetyLines, staySafetySections, type StaySafetySection } from '~/shared/stay-safety'
@@ -20,18 +20,17 @@ import { listingScreenEndpoint, locationsScreenEndpoint, type CatalogField, type
 
 const PRODUCT_SCREENS = new Set(['description', 'accessibility', 'location', 'internal-name', 'amenities', 'amenities/unavailable', 'property-type', 'security-deposit', 'arrival-time', 'house-rules', 'house-rules/arrival-time', 'guests', 'availability', 'rooms', 'additional-rules', 'cancellation', 'cancellation/standard', 'cancellation/long-term'])
 
-/** The leaves that save the stay's own fields or details through the one product operation, as a pane: the product, its places and its photos in one batch. */
-export function productLeafPane(event: H3Event, slug: string, productId: string, screen: string): MemberPane<CatalogScreenDocument> | null {
+/** The leaves that save the stay's own fields or details through the one product operation, drawn from the product's editor read. */
+export function productLeafScreen(event: H3Event, slug: string, productId: string, screen: string): ProductReadLeaf | null {
   const detail = screen.startsWith('location/') ? screen.slice('location/'.length) : null
   const accessibility = screen.startsWith('accessibility/') || screen.startsWith('photo/rooms/')
   const section = screen.startsWith('description/') ? screen.slice('description/'.length) : detail === 'address' || detail === 'sharing' || detail === 'pin' ? null : detail
   const safety = screen === 'guest-safety' || screen.startsWith('guest-safety/')
   if (!PRODUCT_SCREENS.has(screen) && !section && !safety && !accessibility && !screen.startsWith('amenities/')) return null
-  const pane = editorProductPane(slug, productId, [], { media: true })
-  return { ...pane, read: async resources => productLeaf(event, slug, productId, screen, section, safety, await pane.read(resources)) }
+  return { statements: [], read: ({ product, locations }, { organization }) => productLeaf(event, slug, productId, screen, section, safety, product, locations, organization) }
 }
 
-function productLeaf(event: H3Event, slug: string, productId: string, screen: string, section: string | null, safety: boolean, { product, places: locations, organization }: EditorProductRead): CatalogScreenDocument {
+function productLeaf(event: H3Event, slug: string, productId: string, screen: string, section: string | null, safety: boolean, product: DashboardProductRead['product'], locations: DashboardProductRead['locations'], organization: MemberResources['organization']): CatalogScreenDocument {
   const locale = applicationLocale(event)
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
   const stay = product.stay

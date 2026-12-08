@@ -6,15 +6,15 @@ import { bookingScreenPane } from '~/server/utils/booking-screen'
 import { offeringScreenPane } from '~/server/utils/offering-screen'
 import { optionsScreenPane } from '~/server/utils/options-screen'
 import { stayHomeScreenPane } from '~/server/utils/stay-home-screen'
-import { stayPublicationPane } from '~/server/utils/stay-publication-screen'
+import { stayPublicationLeaf } from '~/server/utils/stay-publication-screen'
 import { teamScreenPane } from '~/server/utils/team-screen'
 import { turnoverScreenPane } from '~/server/utils/turnover-screen'
 import { photoScreenPane } from '~/server/utils/photo-screen'
 import { stayIndexScreenPane } from '~/server/utils/stay-index-screen'
-import { productLeafPane } from '~/server/utils/listing-screen'
+import { productLeafScreen } from '~/server/utils/listing-screen'
 import { platformText } from '~/shared/platform-locales'
 import { productFieldScreen } from '~/shared/dashboard-route'
-import { prepareDashboardProductRead } from '~/server/utils/dashboard-editor-resources'
+import { prepareDashboardProductRead, type ProductReadLeaf } from '~/server/utils/dashboard-editor-resources'
 import type { CatalogScreenDocument } from '~/shared/catalog-screen'
 
 /**
@@ -23,10 +23,10 @@ import type { CatalogScreenDocument } from '~/shared/catalog-screen'
  */
 export function productScreenPane(event: H3Event, slug: string, productId: string, screen: string, locationId: string | null = null): MemberPane<CatalogScreenDocument> | undefined {
   const listing = bookingScreenPane(event, slug, productId, screen) ?? teamScreenPane(event, slug, productId, screen) ?? agreementScreenPane(event, slug, productId, screen)
-    ?? optionsScreenPane(event, slug, productId, screen) ?? turnoverScreenPane(event, slug, productId, screen) ?? stayPublicationPane(event, slug, productId, screen)
-    ?? stayHomeScreenPane(event, slug, productId, screen) ?? offeringScreenPane(event, slug, productId, screen) ?? photoScreenPane(event, slug, productId, screen)
-    ?? stayIndexScreenPane(event, slug, productId, screen, locationId) ?? productLeafPane(event, slug, productId, screen)
-  const pane = productFieldScreen(screen) ? productFieldPane(event, slug, productId, screen, locationId, listing) : listing
+    ?? optionsScreenPane(event, slug, productId, screen) ?? turnoverScreenPane(event, slug, productId, screen) ?? stayHomeScreenPane(event, slug, productId, screen)
+    ?? offeringScreenPane(event, slug, productId, screen) ?? photoScreenPane(event, slug, productId, screen) ?? stayIndexScreenPane(event, slug, productId, screen, locationId)
+  const leaf = listing ? null : stayPublicationLeaf(event, slug, productId, screen) ?? productLeafScreen(event, slug, productId, screen)
+  const pane = leaf || productFieldScreen(screen) ? productReadPane(event, slug, productId, screen, locationId, leaf) : listing
   return pane ? { ...pane, read: async (resources, at) => ({ ...await pane.read(resources, at), airbnb_notice: airbnbNotice(applicationLocale(event)) }) } : undefined
 }
 
@@ -37,7 +37,7 @@ export function productScreenPane(event: H3Event, slug: string, productId: strin
  */
 export async function readProductScreen(event: H3Event, business: { slug: string } | { id: string }, productId: string, screen: string, locationId: string | null = null): Promise<CatalogScreenDocument> {
   const planned = productScreenPane(event, 'slug' in business ? business.slug : business.id, productId, screen, locationId)
-  if (!planned) throw new HTTPError({ statusCode: 404, message: 'Listing screen not found' })
+  if (!planned) throw new HTTPError({ statusCode: 404, message: 'Listing screen not found', data: { code: 'PRODUCT_SCREEN_NOT_FOUND', field: 'screen' } })
   const resources = await readDashboardMemberResources(event, 'slug' in business ? business : business.id, planned.statements)
   if ('slug' in business) return planned.read(resources)
   const pane = productScreenPane(event, resources.organization.slug, productId, screen, locationId)!
@@ -46,17 +46,18 @@ export async function readProductScreen(event: H3Event, business: { slug: string
 }
 
 /**
- * A field of a product's editor at `locationId`'s scope: the offering's own field document, or for a home that has none the listing leaf of the
- * same name. The product's rows say which, so both are read in the one batch.
+ * A screen drawn from the product's one editor read: a field at `locationId`'s scope is the offering's own field document, or for a home that has
+ * none the listing leaf of the same name; any other listing leaf is the home's. The leaf's statements ride in the same batch.
  */
-function productFieldPane(event: H3Event, slug: string, productId: string, screen: string, locationId: string | null, listing: MemberPane<CatalogScreenDocument> | null): MemberPane<CatalogScreenDocument> {
+function productReadPane(event: H3Event, slug: string, productId: string, screen: string, locationId: string | null, leaf: ProductReadLeaf | null): MemberPane<CatalogScreenDocument> {
+  const field = productFieldScreen(screen)
   const product = prepareDashboardProductRead(productId, true, undefined, { collectionMembership: screen === 'collections' })
   const own = product.queries.length
-  return { slug, statements: [...product.queries, ...listing?.statements ?? []], read: async (resources, at) => {
-    const read = await product.read(resources.rows.slice(0, own), { ...resources, locale: applicationLocale(event) }, locationId)
-    if (read.field_documents && Object.hasOwn(read.field_documents, screen)) return read.field_documents[screen]!
-    if (read.product.kind === 'stay' && listing) return listing.read({ ...resources, rows: resources.rows.slice(own) }, at)
-    throw new HTTPError({ statusCode: 404, message: 'This Product editor document is unavailable' })
+  return { slug, statements: [...product.queries, ...leaf?.statements ?? []], read: async resources => {
+    const read = await product.read(resources.rows.slice(0, own), { ...resources, locale: applicationLocale(event) }, field ? locationId : null)
+    if (field && read.field_documents && Object.hasOwn(read.field_documents, screen)) return read.field_documents[screen]!
+    if (leaf && read.product.stay) return leaf.read(read, { ...resources, rows: resources.rows.slice(own) })
+    throw new HTTPError({ statusCode: 404, message: 'This Product editor document is unavailable', data: { code: 'PRODUCT_SCREEN_NOT_FOUND', field: 'screen' } })
   } }
 }
 

@@ -1,9 +1,9 @@
 import { HTTPError, type H3Event } from 'nitro'
-import type { MemberPane } from '~/server/utils/dashboard-context'
-import { prepareDashboardProductRead } from '~/server/utils/dashboard-editor-resources'
+import type { ProductReadLeaf } from '~/server/utils/dashboard-editor-resources'
 import { prepareHomesQuote } from '~/server/utils/billing'
 import { BATCH_VIEWER } from '~/server/utils/member-access'
 import { applicationLocale } from '~/server/utils/localization'
+import { formatPlanPrice, HOME_PRICE } from '~/shared/billing-model'
 import { selectPrice } from '~/shared/prices'
 import { isCurrencyCode } from '~/shared/currencies'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
@@ -11,16 +11,13 @@ import { platformText } from '~/shared/platform-locales'
 import { listingScreenEndpoint, type CatalogRow, type CatalogScreenDocument } from '~/shared/catalog-screen'
 
 /** Whether a stay is listed and taking bookings: its status index, the listing choice with what it adds to the plan, and the bookings switch. */
-export function stayPublicationPane(event: H3Event, slug: string, productId: string, screen: string): MemberPane<CatalogScreenDocument> | null {
+export function stayPublicationLeaf(event: H3Event, slug: string, productId: string, screen: string): ProductReadLeaf | null {
   if (screen !== 'publication' && !screen.startsWith('publication/')) return null
-  const plan = prepareDashboardProductRead(productId)
   // The listing choice says what listing this home adds to the plan.
   const quote = screen === 'publication/visibility' ? prepareHomesQuote({ sql: BATCH_VIEWER.organization }) : null
-  return { slug, statements: [...plan.queries, ...quote?.queries ?? []], read: async resources => {
-    const { organization, rows } = resources
+  return { statements: quote?.queries ?? [], read: ({ product, locations, public_url, public_urls, host_profile_published }, { organization, rows }) => {
     const locale = applicationLocale(event)
     const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
-    const { product, locations, public_url, public_urls, host_profile_published } = await plan.read(rows.slice(0, plan.queries.length), { ...resources, locale }, null)
     if (product.kind !== 'stay' || !product.stay) throw new HTTPError({ statusCode: 404, message: 'Listing screen not found' })
     const currency = organization.default_currency
     if (!isCurrencyCode(currency)) throw new Error('Unsupported organization currency')
@@ -63,17 +60,18 @@ export function stayPublicationPane(event: H3Event, slug: string, productId: str
         `/api/editor/organizations/${org}/products/${encodeURIComponent(productId)}`, 'PATCH', {}, t('your_page_can_stay_visible_while_bookings_are_paused'))
     }
     if (screen === 'publication/visibility' && owner) {
-      // What listing this home means for the plan, as the stored subscription says: its price is Stripe's, on the Billing screen.
-      const allowance = quote!.stored(rows.slice(plan.queries.length), organization.id, live ? 0 : 1)
+      // What listing this home adds to the plan, from the stored subscription and the published per-home price.
+      const allowance = quote!.stored(rows, organization.id, live ? 0 : 1)
       const day = (iso: string) => new Intl.DateTimeFormat(locale, { dateStyle: 'long', timeZone: 'UTC' }).format(new Date(iso))
       const homes = (count: number) => t(count === 1 ? 'home_4ea140' : 'homes_cd6688')
       const billing = (() => {
         if (!allowance.allowed) return t('basic_includes_value_1_live_value_2_choose_growth_or_business_to', { value_1: allowance.included, value_2: homes(allowance.included) })
         const billed = live ? allowance.used > allowance.included : allowance.additional_homes > 0
         if (!billed) return t(live ? 'this_home_is_included_in_basic' : 'published_this_home_is_included_in_basic')
-        if (allowance.trial_end) return t('value_1_once_your_free_trial_ends_on_value_2_it_is', { value_1: live ? 'This home is billed per home on your plan' : 'Published, this home is billed per home on your plan', value_2: day(allowance.trial_end) })
+        const adds = `${live ? 'This home adds' : 'Published, this home adds'} ${formatPlanPrice(HOME_PRICE)} per month to your plan`
+        if (allowance.trial_end) return t('value_1_once_your_free_trial_ends_on_value_2_it_is', { value_1: adds, value_2: day(allowance.trial_end) })
         if (!allowance.period_end) throw new Error(t('a_billed_home_has_no_billing_period'))
-        return t('value_1_billed_on_your_next_invoice_on_value_2', { value_1: live ? 'This home is a live home on your plan' : 'Published, this home is a live home on your plan', value_2: day(allowance.period_end) })
+        return t('value_1_billed_on_your_next_invoice_on_value_2', { value_1: adds, value_2: day(allowance.period_end) })
       })()
       return form(t('listing_status'), [{ key: 'published', label: t('listing_status'), kind: 'radio', value: published ? 'listed' : 'unlisted', choices: [
         { value: 'listed', label: t('listed'), description: t('your_listing_is_visible_on_your_website'), body: { published: true } },

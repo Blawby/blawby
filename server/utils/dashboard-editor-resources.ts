@@ -320,6 +320,12 @@ export function prepareDashboardProductRead(productId: string, editor = true, sa
   } }
 }
 
+/** What the product's editor read gives a screen drawn from it. */
+export type DashboardProductRead = Awaited<ReturnType<ReturnType<typeof prepareDashboardProductRead>['read']>>
+
+/** A listing screen drawn from the product's one editor read and the rows of `statements` read in the same batch. */
+export interface ProductReadLeaf { statements: BatchQuery[]; read(product: DashboardProductRead, resources: MemberResources): CatalogScreenDocument | Promise<CatalogScreenDocument> }
+
 function prepareDashboardProductMetadata(organizationId: { sql: string }, productId: string, editor: boolean, concerns: { members?: boolean; scheduleLocation?: string; access?: boolean; template?: boolean; collectionMembership?: boolean }) {
   const template = concerns.template ? prepareAgreementTemplate(organizationId, productId) : null
   const members = concerns.members ? prepareMemberSchedulingList(organizationId, BATCH_VIEWER) : null

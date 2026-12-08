@@ -629,7 +629,7 @@ function stayHomesFrom<T extends StayHomeSelection>(
   return (rows.results as Array<Record<string, unknown>>).map((row) => {
     if (typeof row.internal_name !== 'string' || !row.internal_name.trim()) throw new Error(`Home ${row.product_id} has no internal name`)
     const variants = JSON.parse(String(row.variant_ids)) as string[]
-    if (variants.length !== 1) throw new Error(`Home ${row.product_id} has ${variants.length} variants; a home has exactly one`)
+    if (variants.length !== 1) fail(409, 'HOME_PRICE_INVALID', `Home ${String(row.product_id)} has ${variants.length} variants; a home has exactly one`, 'variants')
     if (!isCurrencyCode(row.default_currency)) throw new Error(`The organization of home ${String(row.product_id)} has an unsupported default currency`)
     const own = (pricesByHome.get(String(row.product_id)) ?? []).map(price => ({ ...price, active: Number(price.active) === 1 }))
     const base = selectPrice(own, { currency: row.default_currency, location_id: String(row.location_id) })
@@ -2174,7 +2174,7 @@ export async function createStay(db: DbClient, env: StayMutationEnv & Cloudflare
     fail(404, 'PRODUCT_NOT_FOUND', 'That place to stay is not in this organization')
   }
   const variants = JSON.parse(home.variant_ids) as string[]
-  if (variants.length !== 1) throw new Error(`Home ${home.product_id} has ${variants.length} variants; a home has exactly one`)
+  if (variants.length !== 1) fail(409, 'HOME_PRICE_INVALID', `Home ${home.product_id} has ${variants.length} variants; a home has exactly one`, 'variants')
   if (!isCurrencyCode(home.currency)) throw new Error(`The organization of home ${home.product_id} has an unsupported default currency`)
   const fields = stayFields(input, home)
   const window = stayWindow(fields, home)

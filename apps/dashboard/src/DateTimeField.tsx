@@ -14,7 +14,6 @@ const TIMES_WIDTH = 176
 const pad = (n: number) => String(n).padStart(2, '0')
 const utc = (date: string) => new Date(date + 'T00:00:00Z')
 const iso = (at: Date) => at.toISOString().slice(0, 10)
-const deviceToday = () => { const now = new Date(); return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}` }
 // A date that names a real day: 2026-13-01 and 2026-02-30 are shown as unreadable, never formatted.
 const isDate = (value: string) => isValidCalendarDate(value)
 const isTime = (value: string) => /^([01]\d|2[0-3]):[0-5]\d$/.test(value)
@@ -55,12 +54,14 @@ const clock = (time: string) => { const [h, m] = time.split(':').map(Number); re
  * A document's date, time or date-and-time field: the value it saves (YYYY-MM-DD, HH:MM or YYYY-MM-DDTHH:MM) shown in the reader's own words, and
  * a month to pick a day from and a list of times to pick one from, floating over the form from the field. The same control on web, iOS and Android.
  */
-export function DateTimeField({ kind, label, value, setValue, placeholder, disabled, optional, min, max, dateFrom, ink }: {
+export function DateTimeField({ kind, label, value, setValue, placeholder, disabled, optional, min, max, dateFrom, today, ink }: {
   kind: 'date' | 'time' | 'datetime'; label: string; value: string; setValue(next: string): void; placeholder?: string; disabled?: boolean; optional?: boolean
   /** The first and last days that can be chosen. */
   min?: string; max?: string
   /** The day a date-and-time takes when only its time is picked: the form's own date. */
-  dateFrom?: string; ink: Ink
+  dateFrom?: string
+  /** Today where the field's dates are, from the server: the month the calendar opens on and the day it rings. A time alone has none. */
+  today?: string; ink: Ink
 }) {
   const [open, setOpen] = useState(false)
   const [day, setDay] = useState('')
@@ -100,7 +101,7 @@ export function DateTimeField({ kind, label, value, setValue, placeholder, disab
     </View>
     <Popover anchor={anchor} open={open && !disabled} close={close} width={width} ink={ink}>
       <View style={{ flexDirection: side ? 'row' : 'column', gap: 16 }}>
-        {kind !== 'time' ? <Month value={chosenDay} choose={pickDay} min={min} max={max} ink={ink} /> : null}
+        {kind !== 'time' ? <Month value={chosenDay} today={today!} choose={pickDay} min={min} max={max} ink={ink} /> : null}
         {kind !== 'date' ? <View style={{ width: both && side ? TIMES_WIDTH : undefined }}>
           <Times label={label} value={isTime(valueTime) ? valueTime : ''} choose={pickTime} ink={ink} />
         </View> : null}
@@ -109,8 +110,7 @@ export function DateTimeField({ kind, label, value, setValue, placeholder, disab
   </View>
 }
 
-function Month({ value, choose, min, max, ink }: { value: string; choose(next: string): void; min?: string; max?: string; ink: Ink }) {
-  const today = deviceToday()
+function Month({ value, today, choose, min, max, ink }: { value: string; today: string; choose(next: string): void; min?: string; max?: string; ink: Ink }) {
   const [month, setMonth] = useState(() => (value || today).slice(0, 7) + '-01')
   const days = useMemo(() => {
     const first = utc(month)
@@ -157,6 +157,8 @@ function Times({ label, value, choose, ink }: { label: string; value: string; ch
   const [typed, setTyped] = useState('')
   // What was typed becomes the value as it stands: a time it cannot read is kept, shown in error and refused when the form is saved, never swapped for the last one.
   const enter = () => { if (typed.trim()) choose(typedTime(typed) ?? typed.trim()) }
+  // A press on a listed time takes focus from the box before it lands: that time is the choice, not what was typed.
+  const picking = useRef(false)
   const times = useMemo(() => {
     const steps = Array.from({ length: 24 * 60 / STEP_MINUTES }, (_, index) => `${pad(Math.floor(index * STEP_MINUTES / 60))}:${pad(index * STEP_MINUTES % 60)}`)
     return value && !steps.includes(value) ? [...steps, value].sort() : steps
@@ -168,12 +170,13 @@ function Times({ label, value, choose, ink }: { label: string; value: string; ch
   useLayoutEffect(() => { list.current?.scrollTo({ y: at * ROW, animated: false }) }, [at])
   return <View style={{ gap: 8 }}>
     <TextInput accessibilityLabel={label} placeholder={hint('time')} placeholderTextColor={ink.secondary} value={typed} returnKeyType="done"
-      onChangeText={setTyped} onSubmitEditing={enter} onBlur={() => { if (typed.trim()) enter() }}
+      onChangeText={setTyped} onSubmitEditing={enter} onBlur={() => { if (!picking.current) enter() }}
       style={{ ...fieldFrame(ink), minHeight: ROW, paddingHorizontal: 12, fontSize: 15, color: ink.text }} />
     <ScrollView ref={list} accessibilityRole="list" style={{ maxHeight: ROW * 6 }} nestedScrollEnabled>
       {times.map(time => {
         const chosen = time === value
-        return <Pressable key={time} testID={`time-${time}`} accessibilityRole="button" accessibilityLabel={clock(time)} accessibilityState={{ selected: chosen }} onPress={() => choose(time)}
+        return <Pressable key={time} testID={`time-${time}`} accessibilityRole="button" accessibilityLabel={clock(time)} accessibilityState={{ selected: chosen }}
+          onPressIn={() => { picking.current = true }} onPressOut={() => { picking.current = false }} onPress={() => choose(time)}
           style={({ hovered }: { hovered?: boolean }) => ({ height: ROW, borderRadius: 8, paddingHorizontal: 12, justifyContent: 'center', backgroundColor: chosen ? ink.text : hovered ? ink.border : undefined })}>
           <Text style={{ fontSize: 15, fontWeight: chosen ? '600' : '400', color: chosen ? ink.background : ink.text }}>{clock(time)}</Text>
         </Pressable>

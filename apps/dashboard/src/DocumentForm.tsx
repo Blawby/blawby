@@ -154,7 +154,7 @@ export function DocumentForm({ host, endpoint, close, colorScheme }: {
               {field.placeholder && !field.choices.some(c => c.value === '') && <Picker.Item label={field.placeholder} value="" />}
               {field.choices.map(choice => <Picker.Item label={choice.label} value={choice.value} key={choice.value} />)}
             </Picker> : (field.kind === 'date' || field.kind === 'time') && ink ? <DateTimeField kind={field.kind} label={field.label} value={values[field.key] ?? ''} placeholder={field.placeholder} optional={field.optional}
-              disabled={busy || Boolean(savedId.current)} setValue={next => setValues(v => ({ ...v, [field.key]: next }))} ink={ink} />
+              disabled={busy || Boolean(savedId.current)} setValue={next => setValues(v => ({ ...v, [field.key]: next }))} today={field.today} ink={ink} />
             : <TextInput accessibilityLabel={field.label} placeholder={field.placeholder}
             placeholderTextColor={ink?.secondary} value={values[field.key]} maxLength={field.max_length} editable={!busy && !savedId.current}
             multiline={field.kind === 'textarea'} onChangeText={text => setValues(v => ({ ...v, [field.key]: text }))}

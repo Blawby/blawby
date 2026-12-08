@@ -6,12 +6,14 @@ const dashboardFormFieldSchema = z.object({
   key: z.string(), label: z.string(), value: z.string(), kind: z.enum(['text', 'textarea', 'toggle', 'select', 'date', 'time', 'url', 'email', 'checkboxes']),
   optional: z.boolean(), max_length: z.number().int().positive().optional(), trim: z.literal(true).optional(),
   empty_as_null: z.literal(true).optional(), placeholder: z.string().optional(),
+  /** A date field's today: the day it is where its dates are, by the server's clock. */
+  today: z.string().optional(),
   /** A select sends the chosen `body`; checkboxes send the chosen values as a list and describe each choice. */
   choices: z.array(z.object({ value: z.string(), label: z.string(), body: formBodySchema.optional(), description: z.string().optional() })).optional(),
   visible_when: z.array(z.object({ field: z.string(), values: z.array(z.string()).min(1) })).optional(),
   /** `list` sends the checked values as an array; `entry` adds this field's value to an object under `key`, named `entry`. */
   submit: z.object({ key: z.string(), format: z.enum(['text', 'local_end_of_day', 'list', 'entry']), entry: z.string().optional() }).optional(),
-})
+}).refine(field => field.kind !== 'date' || field.today !== undefined, { path: ['today'], message: 'A date field names its today' })
 export type DashboardFormField = z.infer<typeof dashboardFormFieldSchema>
 
 /**

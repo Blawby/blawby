@@ -54,8 +54,8 @@ export async function readBookingLeafScreen(event: H3Event, slug: string, bookin
     if (!isCurrencyCode(currency)) throw new Error(t('unsupported_stay_currency_value_1', { value_1: currency }))
     const recordedArrival = isBookingDay(night.starts_at) ? '' : dateTimeFormat('en-GB', { timeZone: night.timezone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(night.starts_at))
     return form(t('change_reservation'), [
-      { key: 'check_in_date', label: t('check_in'), kind: 'date', value: night.check_in_date },
-      { key: 'check_out_date', label: t('checkout'), kind: 'date', value: night.check_out_date },
+      { key: 'check_in_date', label: t('check_in'), kind: 'date', value: night.check_in_date, today: localDateAt(new Date(), night.timezone) },
+      { key: 'check_out_date', label: t('checkout'), kind: 'date', value: night.check_out_date, today: localDateAt(new Date(), night.timezone) },
       { key: 'adults', label: t('adults'), kind: 'number', value: String(night.adults), min: 1 },
       { key: 'children', label: t('children'), kind: 'number', value: String(night.children), min: 0 },
       { key: 'infants', label: t('infants'), kind: 'number', value: String(night.infants), min: 0, max: 99 },
@@ -118,7 +118,7 @@ export async function readBookingLeafScreen(event: H3Event, slug: string, bookin
       ...(months ? [{ key: 'period_start', label: t('for'), kind: 'select' as const, value: first?.period_start ?? 'whole-stay', choices: months }] : []),
       { key: 'amount_minor', label: t('amount_value_1', { value_1: currency }), kind: 'money', value: first ? minorAmountToMajor(open(first), currency) : '', signed: true, minor_digits: currencyFractionDigits(currency), hint: t('negative_for_a_refund') },
       { key: 'method', label: t('method'), kind: 'select', value: 'cash', choices: STAY_PAYMENT_METHODS.map(value => ({ value, label: labels[value] })) },
-      { key: 'paid_on', label: t('date'), kind: 'date', value: localDateAt(new Date(), timezone) },
+      { key: 'paid_on', label: t('date'), kind: 'date', value: localDateAt(new Date(), timezone), today: localDateAt(new Date(), timezone) },
       { key: 'reference', label: t('reference'), kind: 'text', value: '', trim: true, optional: true, omit_empty: true },
     ], { kind: 'submit_request', path: `${path}/payments?org=${org}`, method: 'POST', idempotency_key: 'idempotency_key', return_to: back },
     { save_label: t('record_payment'), lead: t('money_you_received_or_refunded_outside_blawby_recording_it_moves_no_money') })
@@ -208,7 +208,7 @@ export async function readBookingLeafScreen(event: H3Event, slug: string, bookin
     const fields: CatalogField[] = [{ key: 'amount_minor', label: t('amount_value_1', { value_1: currency }), kind: 'money', value: suggested > 0 ? minorAmountToMajor(suggested, currency) : '', minor_digits: currencyFractionDigits(currency),
       ...(kindOfEntry === 'received' ? {} : { hint: t('value_1_held', { value_1: money(deposit.held_minor) }) }) }]
     if (!kept) fields.push({ key: 'method', label: t('how'), kind: 'select', value: 'bank_transfer', choices: STAY_PAYMENT_METHODS.map(value => ({ value, label: methods[value] })) })
-    fields.push({ key: 'paid_on', label: t('date'), kind: 'date', value: localDateAt(new Date(), timezone) })
+    fields.push({ key: 'paid_on', label: t('date'), kind: 'date', value: localDateAt(new Date(), timezone), today: localDateAt(new Date(), timezone) })
     if (!kept) fields.push({ key: 'reference', label: t('reference'), kind: 'text', value: '', trim: true, optional: true, empty_as_null: true, hint: t('optional') })
     fields.push({ key: 'note', label: kept ? t('what_it_was_kept_for') : t('note'), kind: 'textarea', value: '', trim: true, empty_as_null: true, ...(kept ? {} : { optional: true, hint: t('optional') }) })
     return form(kinds[kindOfEntry].action, fields, { kind: 'submit_request', path: `${path}/deposit/entries?org=${org}`, method: 'POST', base: { kind: kindOfEntry }, idempotency_key: 'idempotency_key', return_to: index },
@@ -295,6 +295,9 @@ export async function readStayNewScreen(event: H3Event, slug: string, query: Rec
   const date = (key: string) => isValidCalendarDate(query[key]) ? query[key] : ''
   const labels = stayPaymentMethodLabels(locale)
   const paid = { field: 'record_payment', values: ['true'] }
+  // A stay's days are its home's: today follows the home chosen, each in its own zone.
+  const now = new Date()
+  const homeDay = { today: localDateAt(now, chosen.timezone), ...(supplied ? {} : { per_choice: { field: 'product_id', values: Object.fromEntries(homes.map(home => [home.product_id, { today: localDateAt(now, home.timezone) }])) } }) }
   // A home's price is in its own currency, so each currency in use gets its own total and payment amount, shown for its homes.
   const currencies = [...new Set(homes.map(home => home.currency))]
   const priced = (key: string, label: (currency: string) => string, extra: Partial<CatalogField> = {}) => currencies.map((currency): CatalogField => ({
@@ -306,8 +309,8 @@ export async function readStayNewScreen(event: H3Event, slug: string, query: Rec
     fields: [
       supplied ? { key: 'product_id', label: t('home'), kind: 'text', value: supplied, display_only: true, disabled: true, display_value: `${chosen.internal_name} · ${chosen.timezone}` }
         : { key: 'product_id', label: t('home'), kind: 'select', value: chosen.product_id, choices: homes.map(home => ({ value: home.product_id, label: home.internal_name })) },
-      { key: 'check_in_date', label: t('check_in'), kind: 'date', value: date('check_in_date') },
-      { key: 'check_out_date', label: t('checkout'), kind: 'date', value: date('check_out_date') },
+      { key: 'check_in_date', label: t('check_in'), kind: 'date', value: date('check_in_date'), ...homeDay },
+      { key: 'check_out_date', label: t('checkout'), kind: 'date', value: date('check_out_date'), ...homeDay },
       { key: 'arrival_time', label: t('arrival_time'), kind: 'time', value: '', optional: true, empty_as_null: true },
       { key: 'guest_name', label: t('name'), kind: 'text', value: '', trim: true, max_length: 200 },
       { key: 'guest_email', label: t('email'), kind: 'text', value: '', trim: true, optional: true, empty_as_null: true, max_length: 254, hint: t('optional') },
@@ -320,7 +323,7 @@ export async function readStayNewScreen(event: H3Event, slug: string, query: Rec
       { key: 'record_payment', label: t('record_a_payment_already_received'), kind: 'toggle', value: 'false', display_only: true },
       ...priced('payment.amount_minor', currency => t('amount_received_value_1', { value_1: currency }), { visible_when: [paid] }),
       { key: 'payment.method', label: t('method'), kind: 'select', value: 'cash', choices: STAY_PAYMENT_METHODS.map(value => ({ value, label: labels[value] })), visible_when: [paid] },
-      { key: 'payment.paid_on', label: t('date_received'), kind: 'date', value: localDateAt(new Date(), chosen.timezone), visible_when: [paid] },
+      { key: 'payment.paid_on', label: t('date_received'), kind: 'date', value: localDateAt(new Date(), chosen.timezone), ...homeDay, visible_when: [paid] },
       { key: 'payment.reference', label: t('reference'), kind: 'text', value: '', trim: true, optional: true, omit_empty: true, max_length: 200, visible_when: [paid] },
     ],
     commit: { kind: 'submit_request', path: `/api/dashboard/bookings?org=${encodeURIComponent(slug)}`, method: 'POST', idempotency_key: 'idempotency_key', id_key: 'booking.booking_id',

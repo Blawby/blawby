@@ -37,6 +37,20 @@ export async function readPhotoScreen(event: H3Event, slug: string, productId: s
     title, presentation: dashboardPresentation, rows: [], fields: fields.map(field => ({ ...field, disabled: !manage || field.disabled })), save_label: t('save'), cancel_label: t('cancel'), desktop_cancel: true, ...extra,
     ...(manage ? { commit: { kind: 'submit_request' as const, path, method, return_to: returnTo, base: baseBody } } : {}),
   })
+  /**
+   * A ••• item that places a photo before or after another in `order`, as one request; `request` writes that placement in the operation's own words.
+   * The first photo has no Move backward and the last no Move forward; Make cover photo is offered on every photo but the cover.
+   */
+  type Placement = { before: string } | { after: string }
+  const placeItem = (id: string, label: string, icon: string, anchor: Placement | null, request: (placement: Placement) => { path: string; method: 'POST' | 'PUT'; body: Record<string, unknown> }) =>
+    anchor ? { id, label, icon, action: { kind: 'request' as const, label, requests: [request(anchor)] } } : { id, label, icon, disabled: true as const }
+  const placeItems = (order: string[], photoId: string, request: (placement: Placement) => { path: string; method: 'POST' | 'PUT'; body: Record<string, unknown> }, cover: boolean) => {
+    const at = order.indexOf(photoId)
+    return [
+      ...(cover && at > 0 ? [placeItem('cover', t('make_cover_photo'), 'i-lucide-image', { before: order[0]! }, request)] : []),
+      placeItem('backward', t('move_backward'), 'i-lucide-arrow-left', at > 0 ? { before: order[at - 1]! } : null, request),
+      placeItem('forward', t('move_forward'), 'i-lucide-arrow-right', at < order.length - 1 ? { after: order[at + 1]! } : null, request)]
+  }
   const photos = uniqueMediaAssets([...(product.image ? [product.image] : []), ...product.gallery]).filter(photo => photo.kind === 'image')
   const photoLabel = (id: string) => t('photo_value_1', { value_1: photos.findIndex(photo => photo.asset_id === id) + 1 })
   /** Choose a photo already in the organization's library, or upload one. */
@@ -61,14 +75,9 @@ export async function readPhotoScreen(event: H3Event, slug: string, productId: s
         // Each photo is its picture in the grid; its ••• moves it one place or removes it, as the stay's photos.
         row_style: 'grid', rows: items.map((photo, at): CatalogRow => {
           const label = t('photo_value_1', { value_1: at + 1 })
-          const move = (id: string, text: string, icon: string, by: -1 | 1) => {
-            const anchor = items[at + by]
-            if (!anchor) return { id, label: text, icon, disabled: true as const }
-            return { id, label: text, icon, action: { kind: 'request' as const, label: text, requests: [{ path: `${placements}/reorder`, method: 'POST' as const,
-              body: { placement: gallery, moves: [{ asset_id: photo.asset_id, ...(by < 0 ? { before_asset_id: anchor.asset_id } : { after_asset_id: anchor.asset_id }) }] } }] } }
-          }
           return { id: photo.asset_id, label, image: mediaStillUrl(photo), ...(manage ? { menu_label: t('options_for_value_1', { value_1: label.toLowerCase() }), menu: [
-            move('backward', t('move_backward'), 'i-lucide-arrow-left', -1), move('forward', t('move_forward'), 'i-lucide-arrow-right', 1),
+            ...placeItems(items.map(item => item.asset_id), photo.asset_id, placement => ({ path: `${placements}/reorder`, method: 'POST', body: { placement: gallery,
+              moves: [{ asset_id: photo.asset_id, ...('before' in placement ? { before_asset_id: placement.before } : { after_asset_id: placement.after }) }] } }), false),
             { id: 'remove', label: t('remove_photo'), icon: 'i-lucide-trash-2', action: { kind: 'request' as const, label: t('remove_photo'),
               requests: [{ path: `${placements}/remove`, method: 'POST' as const, body: { placement: gallery, asset_id: photo.asset_id } }],
               confirm: { title: t('remove_photo'), detail: t('remove_photo'), confirm_label: t('remove_photo'), cancel_label: t('cancel') } } }] } : {}) }
@@ -91,20 +100,12 @@ export async function readPhotoScreen(event: H3Event, slug: string, productId: s
   const order = photos.map(photo => photo.asset_id)
   // A photo is its picture: the cover carries the cover's pill, and the photo's own screen says which room it is in. In All photos its ••• moves it one place
   // in the order, as Vue's grid did: one request places it before or after its neighbour, and the first photo is the cover.
-  const photoRows = (list: typeof photos, moves = false): CatalogRow[] => list.map(photo => {
-    const at = order.indexOf(photo.asset_id)
-    const move = (id: string, label: string, icon: string, by: -1 | 1) => {
-      const anchor = order[at + by]
-      if (!anchor) return { id, label, icon, disabled: true as const }
-      return { id, label, icon, action: { kind: 'request' as const, label, requests: [{ path: photosPath, method: 'PUT' as const,
-        body: { moves: [{ photo_id: photo.asset_id, ...(by < 0 ? { before_photo_id: anchor } : { after_photo_id: anchor }) }] } }] } }
-    }
-    return { id: photo.asset_id, label: photoLabel(photo.asset_id),
-      ...(product.image?.asset_id === photo.asset_id ? { badge: { label: t('cover_photo'), tone: 'neutral' as const } } : {}),
-      image: mediaStillUrl(photo), to: `${index}/photos/${encodeURIComponent(photo.asset_id)}`, document: link(`photo/photos/${photo.asset_id}`),
-      ...(moves && manage ? { menu_label: t('options_for_value_1', { value_1: photoLabel(photo.asset_id).toLowerCase() }),
-        menu: [move('backward', t('move_backward'), 'i-lucide-arrow-left', -1), move('forward', t('move_forward'), 'i-lucide-arrow-right', 1)] } : {}) }
-  })
+  const placePhoto = (photoId: string) => (placement: Placement) => ({ path: photosPath, method: 'PUT' as const,
+    body: { moves: [{ photo_id: photoId, ...('before' in placement ? { before_photo_id: placement.before } : { after_photo_id: placement.after }) }] } })
+  const photoRows = (list: typeof photos, moves = false): CatalogRow[] => list.map(photo => ({ id: photo.asset_id, label: photoLabel(photo.asset_id),
+    ...(product.image?.asset_id === photo.asset_id ? { badge: { label: t('cover_photo'), tone: 'neutral' as const } } : {}),
+    image: mediaStillUrl(photo), to: `${index}/photos/${encodeURIComponent(photo.asset_id)}`, document: link(`photo/photos/${photo.asset_id}`),
+    ...(moves && manage ? { menu_label: t('options_for_value_1', { value_1: photoLabel(photo.asset_id).toLowerCase() }), menu: placeItems(order, photo.asset_id, placePhoto(photo.asset_id), true) } : {}) }))
   // Where photos can be moved: a room, Additional photos, or a new room of a type. Built only for the screens that move photos.
   const destinations = () => [
     ...rooms.map(room => ({ value: room.id, label: roomName(room), image: mediaStillUrl(photos.find(entry => room.photo_ids.includes(entry.asset_id))) ?? roomTypes[room.type].artwork, body: { room_id: room.id } })),
@@ -119,7 +120,8 @@ export async function readPhotoScreen(event: H3Event, slug: string, productId: s
         { id: 'move', label: t('move_selected_photos'), icon: 'i-lucide-folder-input', path: `${homeApi}/photos/move?org=${encodeURIComponent(slug)}`, method: 'PUT' as const, key: 'photos',
           items: Object.fromEntries(list.map(photo => [photo.asset_id, { photo_id: photo.asset_id, expected_room_id: roomOf(photo.asset_id)?.id ?? null }])),
           choices: destinations(), save_label: t('move'), cancel_label: t('cancel') },
-        { id: 'remove', label: t('remove_selected_photos'), icon: 'i-lucide-trash-2', tone: 'error' as const, path: photosPath, method: 'DELETE' as const, key: 'photo_ids' }] } } : {}),
+        { id: 'remove', label: t('remove_selected_photos'), icon: 'i-lucide-trash-2', tone: 'error' as const, path: photosPath, method: 'DELETE' as const, key: 'photo_ids',
+          confirm: { title: t('remove_selected_photos'), detail: t('value_1_selected', { value_1: '{value_1}' }), confirm_label: t('remove'), cancel_label: t('cancel') } }] } } : {}),
   } : {}
   const emptyPhotos = { empty_title: t('add_your_first_photo'), empty_illustration: '/images/empty-states/photos.webp' }
 
@@ -180,6 +182,8 @@ export async function readPhotoScreen(event: H3Event, slug: string, productId: s
       hint: t('describe_what_s_in_this_photo_for_guests_using_a_screen_reader'), ...(mediaStillUrl(photo) ? { display_url: mediaStillUrl(photo)! } : {}) }],
     `${homeApi}/photos/${encodeURIComponent(id)}?org=${encodeURIComponent(slug)}`, 'PATCH', {}, all, { back_to: all, rows: [
       { id: 'room', label: t('choose_a_room_or_space'), summary: here ? roomName(here) : t('additional_photos'), to: `${photoBase}/room`, document: link(`photo/photos/${id}/room`) },
+      // Production's photo screen makes any photo but the cover the cover in one move to the front.
+      ...(manage && order[0] !== id ? [{ id: 'cover', label: t('make_cover_photo'), value: t('make_cover_photo'), action: { kind: 'request' as const, label: t('make_cover_photo'), requests: [placePhoto(id)({ before: order[0]! })] } }] : []),
       ...(manage ? [{ id: 'remove', label: t('remove_photo'), value: t('remove_photo'), action: { kind: 'request' as const, label: t('remove_photo'), requests: [{ path: `${homeApi}/photos/${encodeURIComponent(id)}?org=${encodeURIComponent(slug)}`, method: 'DELETE' as const }],
         confirm: { title: t('remove_photo'), detail: photoLabel(id), confirm_label: t('remove_photo'), cancel_label: t('cancel') }, return_to: all } }] : [])] })
   }

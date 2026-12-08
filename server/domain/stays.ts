@@ -1286,7 +1286,7 @@ export async function placeStayHomePhotosFirst(db: DbClient, env: CloudflareEnv 
 export async function removeStayHomePhotos(db: DbClient, env: CloudflareEnv & GuestInboxPublicationEnv, access: StayAccess, principal: MemberAccessPrincipal, productId: string, photoIds: unknown): Promise<StayHome> {
   const home = await managedHome(db, access, productId)
   if (!Array.isArray(photoIds) || !photoIds.length || photoIds.some(id => typeof id !== 'string' || !id) || new Set(photoIds).size !== photoIds.length) {
-    fail(422, 'INVALID_PHOTO_ORDER', 'photo_ids must list photo ids, each once', 'photo_ids')
+    fail(422, 'INVALID_PHOTO_IDS', 'photo_ids must list the photos to remove, each once', 'photo_ids')
   }
   for (const id of photoIds as string[]) homePhoto(home, id)
   return await arrangeHomePhotos(db, env, access, principal, home, home.photos.map(photo => photo.id).filter(id => !(photoIds as string[]).includes(id)))

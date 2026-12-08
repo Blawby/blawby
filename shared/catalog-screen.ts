@@ -44,6 +44,8 @@ const deleteCatalogSectionSchema = z.object({
 })
 export type DeleteCatalogSection = z.infer<typeof deleteCatalogSectionSchema>
 
+/** What is asked before a change that cannot be undone; `{value_1}` in its title or detail is the count a bulk action is about to change. */
+const confirmationSchema = z.object({ title: z.string(), detail: z.string(), confirm_label: z.string(), cancel_label: z.string() })
 const catalogScreenActionSchema = z.discriminatedUnion('kind', [
   catalogListEditSchema, deleteCatalogSectionSchema,
   z.object({ kind: z.literal('remove_product_location'), label: z.string(), title: z.string(), detail: z.string(), cancel_label: z.string(),
@@ -76,7 +78,7 @@ const catalogScreenActionSchema = z.discriminatedUnion('kind', [
   /** One request the business's own operation takes (publish a language, delete a redirect): confirmed if it names a confirmation, then the document is read again. */
   z.object({ kind: z.literal('request'), label: z.string(),
     requests: z.array(z.object({ path: z.string().startsWith('/api/'), method: z.enum(['POST', 'PUT', 'PATCH', 'DELETE']), body: z.record(z.string(), z.unknown()).optional() })).min(1),
-    confirm: z.object({ title: z.string(), detail: z.string(), confirm_label: z.string(), cancel_label: z.string() }).optional(),
+    confirm: confirmationSchema.optional(),
     /** Where to go once they succeed, for a request that removes the screen it was made from. */
     return_to: z.string().startsWith('/dashboard/').optional(),
     /** The key of a URL in the last response to open once they succeed: a payment page the server just created. */
@@ -183,6 +185,10 @@ const catalogFieldSchema = z.object({
   note: z.string().optional(),
   /** A date-and-time field's day when only its time is picked: the key of the form's date field. */
   date_from: z.string().optional(),
+  /** A date field's today: the day it is where its dates are, by the server's clock. Its calendar opens on that month and rings that day. */
+  today: z.string().optional(),
+  /** What follows another field's choice, by the value chosen there: the note under this control and its today, for a place that has its own zone. */
+  per_choice: z.object({ field: z.string(), values: z.record(z.string(), z.object({ note: z.string().optional(), today: z.string().optional() })) }).optional(),
   display_value: z.string().optional(), empty_label: z.string().optional(), badge: catalogBadgeSchema.optional(),
   /** A choice field's map: what each choice would show guests, so the owner sees the pin or area before saving. */
   map_preview: z.object({ previews: z.record(z.string(), z.object({ embed_url: z.string().url().nullable(), title: z.string(), caption: z.string() })), empty: z.string() }).optional(),
@@ -252,6 +258,7 @@ const catalogFieldSchema = z.object({
     attribution: z.string(), no_address_label: z.string(), search_failed_label: z.string(), details_failed_label: z.string(), empty_label: z.string(), min_length: z.number().int().positive() }).optional(),
   edit: catalogFieldEditSchema.optional(), media_kind: z.enum(['image', 'video', 'any', 'document']).optional(),
 }).refine(field => field.kind !== 'tags' || field.values !== undefined, { path: ['values'], message: 'Tag controls require saved values' })
+  .refine(field => (field.kind !== 'date' && field.kind !== 'datetime') || field.today !== undefined, { path: ['today'], message: 'A date field names its today' })
 export type CatalogField = z.infer<typeof catalogFieldSchema>
 
 const calendarLink = { to: z.string(), document: dashboardDocumentReferenceSchema }
@@ -361,7 +368,7 @@ const catalogScreenSchema = z.object({
     actions: z.array(z.object({ id: z.string(), label: z.string(), icon: z.string(), tone: z.literal('error').optional(),
       path: z.string().startsWith('/api/'), method: z.enum(['POST', 'PUT', 'DELETE']), key: z.string(), items: z.record(z.string(), z.unknown()).optional(),
       choices: z.array(z.object({ value: z.string(), label: z.string(), image: z.string().nullable().optional(), body: z.record(z.string(), z.unknown()) })).optional(),
-      save_label: z.string().optional(), cancel_label: z.string().optional() })) }).optional(),
+      save_label: z.string().optional(), cancel_label: z.string().optional(), confirm: confirmationSchema.optional() })) }).optional(),
   groups: z.array(z.object({
     id: z.string(), label: z.string(), pinned: z.boolean().optional(),
     /** Said under the heading while the group has no rows; a group without it is left out. */

@@ -10,7 +10,7 @@ import { PRODUCT_SESSION_STATUSES, type ProductSessionStatus } from '~/shared/bo
 import type { CatalogField, CatalogScreenDocument } from '~/shared/catalog-screen'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { platformText } from '~/shared/platform-locales'
-import { isValidCalendarDate, localDateTimeToInstant, localNow } from '~/utils/timezone'
+import { isValidCalendarDate, localDateAt, localDateTimeToInstant, localNow } from '~/utils/timezone'
 
 const SESSION_PATH = '/api/dashboard/sessions/form'
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/
@@ -54,7 +54,8 @@ export function sessionScreenPane(event: H3Event, query: Record<string, unknown>
   const sessionId = typeof query.session_id === 'string' && query.session_id !== 'new' ? query.session_id : undefined
   const scope = sessionScopePane(query, sessionId)
   return { slug: scope.slug, statements: scope.statements, read: async resources => {
-    const { slug, product, locations, saved } = await scope.read(resources)
+    const { slug, product, locations, saved, organization } = await scope.read(resources)
+    const now = new Date()
     const service = product.kind === 'service'
     const hasGuests = (saved?.claimed ?? 0) > 0
     const back = businessCalendarLink(slug, { product_id: product.id, month: query.month, view: query.view, location_id: query.location_id }).to
@@ -64,25 +65,29 @@ export function sessionScreenPane(event: H3Event, query: Record<string, unknown>
     if (saved) {
       timezone = saved.timezone
       const start = local(saved.starts_at, timezone), end = local(saved.ends_at, timezone)
+      const today = localDateAt(now, timezone)
       fields.push(
-        { key: 'date', label: t('date'), kind: 'date', value: start.date, disabled: hasGuests },
+        { key: 'date', label: t('date'), kind: 'date', value: start.date, today, disabled: hasGuests },
         { key: 'start_time', label: t('starts'), kind: 'time', value: start.time, disabled: hasGuests },
-        { key: 'ends', label: t('ends'), kind: 'datetime', value: `${end.date}T${end.time}`, date_from: 'date', disabled: hasGuests },
+        { key: 'ends', label: t('ends'), kind: 'datetime', value: `${end.date}T${end.time}`, date_from: 'date', today, disabled: hasGuests },
       )
     } else {
       const active = locations.filter(entry => entry.status === 'active')
       // The place is the owner's to choose, as Vue's form left it: only one named by the calendar's own filter comes chosen.
       const chosen = active.find(entry => entry.id === query.location_id)
       if (!active.length) throw new HTTPError({ statusCode: 409, message: t('no_active_value_1_is_assigned_to_this_value_2', { value_1: placeLabel, value_2: t(service ? 'consultation' : 'experience') }) })
-      // With several places the zone follows the selected place, which the choice labels show; a fixed lead would go stale.
+      // With several places the times' zone and today follow the place chosen, as Vue's lead followed it; until one is chosen the dates are the business's own day.
       timezone = active.length === 1 ? active[0]!.timezone : ''
       const date = typeof query.date === 'string' && isValidCalendarDate(query.date) ? query.date : ''
+      const today = localDateAt(now, timezone || organization.timezone)
+      const perPlace = active.length > 1 ? { per_choice: { field: 'location_id', values: Object.fromEntries(active.map(entry =>
+        [entry.id, { note: t('times_are_in_value_1', { value_1: zoneName(locale, entry.timezone) }), today: localDateAt(now, entry.timezone) }])) } } : {}
       fields.push(
         { key: 'location_id', label: t(service ? 'office' : 'location'), kind: 'select', value: chosen?.id ?? '', placeholder: t(service ? 'choose_an_office' : 'choose_a_location'),
           choices: active.map(entry => ({ value: entry.id, label: entry.title, description: active.length > 1 ? zoneName(locale, entry.timezone) : undefined })) },
-        { key: 'date', label: t('date'), kind: 'date', value: date },
+        { key: 'date', label: t('date'), kind: 'date', value: date, today, ...perPlace },
         { key: 'start_time', label: t('starts'), kind: 'time', value: '' },
-        { key: 'ends', label: t('ends'), kind: 'datetime', value: '', date_from: 'date' },
+        { key: 'ends', label: t('ends'), kind: 'datetime', value: '', date_from: 'date', today, ...perPlace },
       )
     }
     const ends = fields.find(field => field.key === 'ends')!

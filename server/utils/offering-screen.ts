@@ -3,13 +3,13 @@ import type { MemberPane } from '~/server/utils/dashboard-context'
 import { BATCH_VIEWER, memberAccessPrincipal, roleAllows } from '~/server/utils/member-access'
 import { applicationLocale } from '~/server/utils/localization'
 import { editorProductPane, prepareDashboardProductRead } from '~/server/utils/dashboard-editor-resources'
-import { stayHomeScreen } from '~/server/utils/stay-home-screen'
-import { prepareStayHomeDocument, stayAccessFor } from '~/server/domain/stays'
+import { stayPriceScreen } from '~/server/utils/stay-home-screen'
+import { stayAccessFor } from '~/server/domain/stays'
 import { authorizePayments } from '~/server/domain/payments'
 import { prepareOrganizationMemberships } from '~/server/domain/memberships'
 import { membershipStateLabels, offeredPrice, MEMBERSHIP_KINDS, billingCadence } from '~/shared/memberships'
 import { formatCalendarDate } from '~/utils/timezone'
-import { formatMinorAmount, type PriceBilling } from '~/shared/prices'
+import { formatMinorAmount, selectPrice, type PriceBilling } from '~/shared/prices'
 import { PRICING_NOTE_HANDLE } from '~/shared/product-details'
 import { currencyFractionDigits, isCurrencyCode } from '~/shared/currencies'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
@@ -21,15 +21,17 @@ export function offeringScreenPane(event: H3Event, slug: string, productId: stri
   const locale = applicationLocale(event)
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
   if (screen === 'price' || screen.startsWith('price/amounts/')) {
-    // The price screen is the nightly price when the product is a home, so it carries the home's statement beside the offering's.
-    const home = screen === 'price' ? prepareStayHomeDocument(productId) : null
-    const pane = editorProductPane(slug, productId, home?.queries ?? [])
+    const pane = editorProductPane(slug, productId)
     return { slug, statements: pane.statements, read: async resources => {
-      const { product, places, organization, rows: stayRows, env } = await pane.read(resources)
+      const { product, places, organization, env } = await pane.read(resources)
       if (product.kind === 'stay') {
-        if (!home) throw new HTTPError({ statusCode: 404, message: 'Listing screen not found' })
+        // A home's price is its nightly price: its one variant's base price at its location, and its calendar rules.
+        if (screen !== 'price') throw new HTTPError({ statusCode: 404, message: 'Listing screen not found' })
+        const [variant, ...others] = product.variants
+        if (!variant || others.length || !product.stay) throw new Error(`Home ${productId} has ${product.variants.length} variants; a home has exactly one`)
+        const nightly = selectPrice(variant.prices, { currency: organization.default_currency, location_id: product.stay.location_id })
         const access = await stayAccessFor(memberAccessPrincipal(organization, { env, event }))
-        return stayHomeScreen(event, slug, productId, screen, home.read(stayRows), access)
+        return stayPriceScreen(event, slug, productId, { currency: organization.default_currency, base_price_minor: nightly ? nightly.unit_amount : null, calendar_rules: product.stay.calendar_rules }, access)
       }
       const currency = organization.default_currency
       if (!isCurrencyCode(currency)) throw new Error('Unsupported organization currency')

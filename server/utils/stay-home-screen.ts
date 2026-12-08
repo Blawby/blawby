@@ -38,12 +38,7 @@ export function stayHomeScreen(event: H3Event, slug: string, productId: string, 
   const locale = applicationLocale(event)
   const t = (key: string) => platformText(locale, `cms.${key}`)
   const base = `/dashboard/${encodeURIComponent(slug)}/products/${encodeURIComponent(productId)}`
-  const commit = (to: string, base?: Record<string, unknown>) => access.manage
-    ? { kind: 'submit_request' as const, path: `/api/dashboard/stay-homes/${encodeURIComponent(productId)}?org=${encodeURIComponent(slug)}`, method: 'PATCH' as const, return_to: to, ...(base ? { base } : {}) } : undefined
-  const form = (title: string, to: string, fields: CatalogField[], extra: Partial<CatalogScreenDocument> = {}, base?: Record<string, unknown>): CatalogScreenDocument => ({
-    title, presentation: dashboardPresentation, rows: [], fields: fields.map(field => ({ ...field, disabled: !access.manage || field.disabled })), save_label: t('save'), cancel_label: t('cancel'),
-    desktop_cancel: true, commit: commit(to, base), ...extra,
-  })
+  const form = stayHomeForm(slug, productId, access, t)
   const text = (key: keyof typeof STAY_ARRIVAL_TEXT_LIMITS, label: string, kind: 'text' | 'textarea') =>
     ({ key, label, kind, value: home[key] ?? '', optional: true, empty_as_null: true, max_length: STAY_ARRIVAL_TEXT_LIMITS[key] } satisfies CatalogField)
   const methods = stayCheckInMethods(locale)
@@ -106,27 +101,6 @@ export function stayHomeScreen(event: H3Event, slug: string, productId: string, 
         { value: 'general', label: t('show_general_location') },
         { value: 'specific', label: t('show_specific_location'), description: t('show_a_precise_pin_on_your_public_map_your_street_address_stays') }] }])
     }
-    case 'price': {
-      if (!isCurrencyCode(home.currency)) throw new Error('Unsupported organization currency')
-      const digits = currencyFractionDigits(home.currency)
-      const major = (minor: number | null | undefined) => minor === null || minor === undefined ? '' : (minor / 10 ** digits).toFixed(digits)
-      const rules = home.calendar_rules
-      return form(t('nightly_price'), base, [
-        { key: 'base_price_minor', label: platformText(locale, 'cms.per_night_value_1', { value_1: home.currency }), kind: 'money', value: major(home.base_price_minor), optional: true, minor_digits: digits },
-        { key: 'calendar_rules.weekend_price_minor', label: platformText(locale, 'cms.weekend_price_value_1', { value_1: home.currency }), kind: 'money', value: major(rules?.weekend_price_minor), optional: true, minor_digits: digits,
-          hint: t('friday_and_saturday_nights'), placeholder: t('same_as_base_price') },
-        { key: 'calendar_rules.pricing_rules', label: STAY_PRICING_RULE_LABELS.list, kind: 'records', optional: true,
-          hint: Object.values(STAY_PRICING_RULE_TYPES).map(rule => `${rule.label}: ${rule.detail}.`).join(' '),
-          value: JSON.stringify((rules?.pricing_rules ?? []).map(rule => ({ rule_type: rule.rule_type, threshold_one: String(rule.threshold_one), price_change: String(rule.price_change) }))),
-          records: { item_label: STAY_PRICING_RULE_LABELS.item, remove_label: platformText(locale, 'cms.remove_value_1', { value_1: '{value_1}' }), add_label: STAY_PRICING_RULE_LABELS.add, columns: [
-            { key: 'rule_type', label: STAY_PRICING_RULE_LABELS.type, kind: 'choice', choices: Object.entries(STAY_PRICING_RULE_TYPES).map(([value, rule]) => ({ value, label: rule.label })) },
-            { key: 'threshold_one', label: STAY_PRICING_RULE_LABELS.threshold, kind: 'integer' },
-            { key: 'price_change', label: STAY_PRICING_RULE_LABELS.percent, kind: 'integer', suffix: '%' },
-          ] } },
-      ], { rows: [{ id: 'open-nightly-calendar', label: t('open_nightly_calendar'), summary: '', to: `/dashboard/${encodeURIComponent(slug)}/calendar?product_id=${encodeURIComponent(productId)}` }] },
-      // The rules this form does not edit ride in its write, so saving prices keeps them.
-      (() => { const { weekend_price_minor: _weekend, pricing_rules: _discounts, ...kept } = rules ?? {}; return Object.keys(kept).length ? { calendar_rules: kept } : undefined })())
-    }
     case 'wifi':
       return form(t('wifi_details'), base, [text('wifi_network', t('wifi_network'), 'text'), text('wifi_password', t('wifi_password'), 'text')])
     case 'house-manual': return form(t('house_manual'), base, [text('house_manual', t('house_manual'), 'textarea')])
@@ -146,4 +120,41 @@ export function stayHomeScreen(event: H3Event, slug: string, productId: string, 
     }
   }
   throw new HTTPError({ statusCode: 404, message: 'Listing screen not found' })
+}
+
+/** A form saved through the stay home operation, disabled for a member who can't manage the home. */
+function stayHomeForm(slug: string, productId: string, access: StayAccess, t: (key: string) => string) {
+  const commit = (to: string, base?: Record<string, unknown>) => access.manage
+    ? { kind: 'submit_request' as const, path: `/api/dashboard/stay-homes/${encodeURIComponent(productId)}?org=${encodeURIComponent(slug)}`, method: 'PATCH' as const, return_to: to, ...(base ? { base } : {}) } : undefined
+  return (title: string, to: string, fields: CatalogField[], extra: Partial<CatalogScreenDocument> = {}, base?: Record<string, unknown>): CatalogScreenDocument => ({
+    title, presentation: dashboardPresentation, rows: [], fields: fields.map(field => ({ ...field, disabled: !access.manage || field.disabled })), save_label: t('save'), cancel_label: t('cancel'),
+    desktop_cancel: true, commit: commit(to, base), ...extra,
+  })
+}
+
+/** A home's nightly price: its base price, weekend price and pricing rules, saved through the stay home operation. */
+export function stayPriceScreen(event: H3Event, slug: string, productId: string, price: { currency: string; base_price_minor: number | null; calendar_rules: StayHomeRead['calendar_rules'] }, access: StayAccess): CatalogScreenDocument {
+  const locale = applicationLocale(event)
+  const t = (key: string) => platformText(locale, `cms.${key}`)
+  const base = `/dashboard/${encodeURIComponent(slug)}/products/${encodeURIComponent(productId)}`
+  const form = stayHomeForm(slug, productId, access, t)
+  if (!isCurrencyCode(price.currency)) throw new Error('Unsupported organization currency')
+  const digits = currencyFractionDigits(price.currency)
+  const major = (minor: number | null | undefined) => minor === null || minor === undefined ? '' : (minor / 10 ** digits).toFixed(digits)
+  const rules = price.calendar_rules
+  return form(t('nightly_price'), base, [
+    { key: 'base_price_minor', label: platformText(locale, 'cms.per_night_value_1', { value_1: price.currency }), kind: 'money', value: major(price.base_price_minor), optional: true, minor_digits: digits },
+    { key: 'calendar_rules.weekend_price_minor', label: platformText(locale, 'cms.weekend_price_value_1', { value_1: price.currency }), kind: 'money', value: major(rules?.weekend_price_minor), optional: true, minor_digits: digits,
+      hint: t('friday_and_saturday_nights'), placeholder: t('same_as_base_price') },
+    { key: 'calendar_rules.pricing_rules', label: STAY_PRICING_RULE_LABELS.list, kind: 'records', optional: true,
+      hint: Object.values(STAY_PRICING_RULE_TYPES).map(rule => `${rule.label}: ${rule.detail}.`).join(' '),
+      value: JSON.stringify((rules?.pricing_rules ?? []).map(rule => ({ rule_type: rule.rule_type, threshold_one: String(rule.threshold_one), price_change: String(rule.price_change) }))),
+      records: { item_label: STAY_PRICING_RULE_LABELS.item, remove_label: platformText(locale, 'cms.remove_value_1', { value_1: '{value_1}' }), add_label: STAY_PRICING_RULE_LABELS.add, columns: [
+        { key: 'rule_type', label: STAY_PRICING_RULE_LABELS.type, kind: 'choice', choices: Object.entries(STAY_PRICING_RULE_TYPES).map(([value, rule]) => ({ value, label: rule.label })) },
+        { key: 'threshold_one', label: STAY_PRICING_RULE_LABELS.threshold, kind: 'integer' },
+        { key: 'price_change', label: STAY_PRICING_RULE_LABELS.percent, kind: 'integer', suffix: '%' },
+      ] } },
+  ], { rows: [{ id: 'open-nightly-calendar', label: t('open_nightly_calendar'), summary: '', to: `/dashboard/${encodeURIComponent(slug)}/calendar?product_id=${encodeURIComponent(productId)}` }] },
+  // The rules this form does not edit ride in its write, so saving prices keeps them.
+  (() => { const { weekend_price_minor: _weekend, pricing_rules: _discounts, ...kept } = rules ?? {}; return Object.keys(kept).length ? { calendar_rules: kept } : undefined })())
 }

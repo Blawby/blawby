@@ -198,7 +198,7 @@ export function prepareBuyerMemberships(userId: string | BatchQuery) {
 export function prepareOrganizationMemberships(organization: BatchQuery, productId: string | null) {
   return { query: { query: `SELECT ${PAYMENT_COLUMNS} FROM payments WHERE organization_id = ${organization.query} AND subject_type = 'membership'
       AND subject_id IN (SELECT subject_id FROM payments WHERE organization_id = ${organization.query} AND subject_type = 'membership' ${productId ? "AND json_extract(price_snapshot_json, '$.product_id') = ?" : ''})
-    ORDER BY created_at DESC, id DESC LIMIT 2000`, params: [...organization.params, ...organization.params, ...(productId ? [productId] : [])] } satisfies BatchQuery,
+    ORDER BY created_at DESC, id DESC LIMIT 2000`, params: [...organization.params ?? [], ...organization.params ?? [], ...(productId ? [productId] : [])] } satisfies BatchQuery,
   read: (result: D1Result, env: CloudflareEnv) => readMemberships(env, result.results as MembershipPaymentRow[]) }
 }
 

@@ -79,16 +79,33 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
   const ink = doc?.presentation[scheme === 'dark' ? 'dark' : 'light']
   threaded.current = Boolean(raw?.thread)
   const asking = useConfirm(ink)
-  const reload = useCallback(async () => {
-    const read = ++latest.current
-    try {
-      const parsed = catalogScreenDocumentSchema.parse(await host.request(endpoint))
-      if (latest.current === read) { setCurrent({ endpoint, document: parsed }); setFailure(''); setActivation(undefined) }
-    } catch (cause) { if (latest.current === read) setFailure(message(cause)) }
+  // One read of a document at a time. A change announced during a read (a save here, another member's, the socket's echo of either) reads once more after it, however many arrive, so none is missed;
+  // a save joins the read its own announcement began. The socket names no author, so an echo of this screen's write is not told apart: it costs at most that one more read.
+  const reading = useRef<{ endpoint: string; mark: number; again: boolean; done: Promise<void> }>(undefined)
+  const marks = useRef(0)
+  const reload = useCallback((after = Number.POSITIVE_INFINITY): Promise<void> => {
+    const now = reading.current
+    if (now?.endpoint === endpoint) { if (now.mark < after) now.again = true; return now.done }
+    const entry = { endpoint, mark: marks.current, again: false, done: Promise.resolve() }
+    reading.current = entry
+    entry.done = (async () => {
+      do {
+        entry.again = false
+        entry.mark = marks.current
+        const read = ++latest.current
+        try {
+          const parsed = catalogScreenDocumentSchema.parse(await host.request(endpoint))
+          if (latest.current === read) { setCurrent({ endpoint, document: parsed }); setFailure(''); setActivation(undefined) }
+        } catch (cause) { if (latest.current === read) setFailure(message(cause)) }
+      } while (entry.again)
+      if (reading.current === entry) reading.current = undefined
+    })()
+    return entry.done
   }, [host, endpoint])
   useEffect(() => { if (raw) read?.(raw) }, [raw, read])
   useEffect(() => { failed?.(failure ? { message: failure, retry: () => void reload() } : undefined) }, [failure, failed, reload])
-  const saved = useCallback(async () => { await reload(); host.changed?.() }, [reload, host])
+  // A save tells every open screen, this one included, then waits for this one's read: the one the announcement began, or its own where nothing reads on an announcement.
+  const saved = useCallback(async () => { const after = ++marks.current; host.changed?.(); await reload(after) }, [reload, host])
   // The document the server rendered is the first read: a screen opened without one, or with one read earlier, reads on mount.
   const rendered = useRef(initialDocument !== undefined && !revalidate)
   useEffect(() => {

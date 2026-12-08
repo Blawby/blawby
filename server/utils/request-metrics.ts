@@ -11,6 +11,8 @@ export interface RequestDataMetrics {
   singleStatementRoundTrips: number
   rowsRead: number
   rowsWritten: number
+  /** The events the request announced; its response names them (`x-announced-events`). */
+  announced: string[]
   d1DurationMs: number
   d1SqlDurationMs: number
   d1MetaCount: number
@@ -55,6 +57,7 @@ export function getRequestDataMetrics(event: HTTPEvent): RequestDataMetrics {
       singleStatementRoundTrips: 0,
       rowsRead: 0,
       rowsWritten: 0,
+      announced: [],
       d1DurationMs: 0,
       d1SqlDurationMs: 0,
       d1MetaCount: 0,

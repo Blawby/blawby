@@ -241,6 +241,7 @@ export const cloudflareEnv = (event: H3Event): CloudflareEnv => {
     DB: d1,
     db,
     waitUntil,
+    announced: getRequestDataMetrics(event).announced,
   } as CloudflareEnv
 }
 

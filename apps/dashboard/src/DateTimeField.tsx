@@ -80,10 +80,11 @@ export function DateTimeField({ kind, label, value, setValue, placeholder, disab
     if (isTime(valueTime)) setValue(`${next}T${valueTime}`)
     setDay(next)
   }
-  const pickTime = (next: string) => {
-    if (kind === 'time') { setValue(next); close(); return }
-    if (!chosenDay) return
-    setValue(`${chosenDay}T${next}`); close()
+  // A time typed and left as the box loses focus is kept with the list still open: the press that took the focus may be on a listed time.
+  const pickTime = (next: string, done = true) => {
+    if (kind !== 'time' && !chosenDay) return
+    setValue(kind === 'time' ? next : `${chosenDay}T${next}`)
+    if (done) close()
   }
   const both = kind === 'datetime'
   const side = both && screen.width >= MONTH_WIDTH + TIMES_WIDTH + 64
@@ -153,30 +154,28 @@ function Month({ value, today, choose, min, max, ink }: { value: string; today: 
 }
 
 /** The quarter hours to pick from, and above them a field to type any minute. */
-function Times({ label, value, choose, ink }: { label: string; value: string; choose(next: string): void; ink: Ink }) {
+function Times({ label, value, choose, ink }: { label: string; value: string; choose(next: string, done?: boolean): void; ink: Ink }) {
   const [typed, setTyped] = useState('')
   // What was typed becomes the value as it stands: a time it cannot read is kept, shown in error and refused when the form is saved, never swapped for the last one.
-  const enter = () => { if (typed.trim()) choose(typedTime(typed) ?? typed.trim()) }
-  // A press on a listed time takes focus from the box before it lands: that time is the choice, not what was typed.
-  const picking = useRef(false)
+  const enter = (done: boolean) => { if (typed.trim()) choose(typedTime(typed) ?? typed.trim(), done) }
   const times = useMemo(() => {
     const steps = Array.from({ length: 24 * 60 / STEP_MINUTES }, (_, index) => `${pad(Math.floor(index * STEP_MINUTES / 60))}:${pad(index * STEP_MINUTES % 60)}`)
     return value && !steps.includes(value) ? [...steps, value].sort() : steps
   }, [value])
-  // Opens on the chosen time, or on the morning when nothing is chosen yet.
-  const at = Math.max(0, times.indexOf(value || '09:00') - 2)
+  // Opens on the chosen time, or on the morning when nothing is chosen yet, and stays put after: a time typed and entered as the box loses focus to a press on the list must not move that list under the press.
+  const [at] = useState(() => Math.max(0, times.indexOf(value || '09:00') - 2))
   // The browser's scroll view takes no starting offset, so the list scrolls there once it is drawn.
   const list = useRef<React.ComponentRef<typeof ScrollView>>(null)
   useLayoutEffect(() => { list.current?.scrollTo({ y: at * ROW, animated: false }) }, [at])
   return <View style={{ gap: 8 }}>
     <TextInput accessibilityLabel={label} placeholder={hint('time')} placeholderTextColor={ink.secondary} value={typed} returnKeyType="done"
-      onChangeText={setTyped} onSubmitEditing={enter} onBlur={() => { if (!picking.current) enter() }}
+      onChangeText={setTyped} onSubmitEditing={() => enter(true)} onBlur={() => enter(false)}
       style={{ ...fieldFrame(ink), minHeight: ROW, paddingHorizontal: 12, fontSize: 15, color: ink.text }} />
-    <ScrollView ref={list} accessibilityRole="list" style={{ maxHeight: ROW * 6 }} nestedScrollEnabled>
+    <ScrollView ref={list} accessibilityRole="list" style={{ maxHeight: ROW * 6 }} nestedScrollEnabled keyboardShouldPersistTaps="handled">
       {times.map(time => {
         const chosen = time === value
         return <Pressable key={time} testID={`time-${time}`} accessibilityRole="button" accessibilityLabel={clock(time)} accessibilityState={{ selected: chosen }}
-          onPressIn={() => { picking.current = true }} onPressOut={() => { picking.current = false }} onPress={() => choose(time)}
+          onPress={() => { setTyped(''); choose(time) }}
           style={({ hovered }: { hovered?: boolean }) => ({ height: ROW, borderRadius: 8, paddingHorizontal: 12, justifyContent: 'center', backgroundColor: chosen ? ink.text : hovered ? ink.border : undefined })}>
           <Text style={{ fontSize: 15, fontWeight: chosen ? '600' : '400', color: chosen ? ink.background : ink.text }}>{clock(time)}</Text>
         </Pressable>

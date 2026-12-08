@@ -86,7 +86,7 @@ export async function handleQaTools(ctx: McpExecutorContext): Promise<unknown> {
             SELECT cb.id, cb.data_json
             FROM content_blocks cb
             JOIN content_documents cd ON cd.id = cb.document_id
-            WHERE cd.organization_id = ? AND cd.kind = 'page' AND cd.path = ? AND cb.type = 'faq'
+            WHERE cd.organization_id = ? AND cd.kind = 'page' AND cd.row_role = 'root' AND cd.path = ? AND cb.type = 'faq'
           `, [organization.organizationId, normalized])
           for (const block of faqBlocks) {
             try {

@@ -170,15 +170,16 @@ export async function createRedirects(db: DbClient, input: {
   const pagePaths = [...new Set(resolved.map(row => row.pagePath))]
   const [stored, pages, articles] = await Promise.all([
     queryAll<{ locale: string; from_path: string; to_path: string | null }>(db, 'SELECT locale, from_path, to_path FROM organization_redirects WHERE organization_id = ?', [organizationId]),
-    queryAll<{ locale: string; path: string; title: string }>(db, `SELECT locale, path, title FROM content_documents
-      WHERE organization_id = ? AND kind = 'page' AND row_role IN ('root', 'representation')
-        AND path IN (SELECT value FROM json_each(?))`, [organizationId, JSON.stringify(pagePaths)]),
-    queryAll<{ locale: string; slug: string; title: string; collection: string | null }>(db, `SELECT d.locale, COALESCE(d.slug, root.slug) AS slug, d.title, json_extract(root.metadata_json, '$.collection') AS collection
+    // A page or article in each language, at its source document's path or slug.
+    queryAll<{ locale: string; path: string; title: string }>(db, `SELECT d.locale, root.path, d.title FROM content_documents d
+      JOIN content_documents root ON root.id = COALESCE(d.root_id, d.id) AND root.row_role = 'root'
+      WHERE d.organization_id = ? AND d.kind = 'page' AND d.row_role IN ('root', 'representation')
+        AND root.path IN (SELECT value FROM json_each(?))`, [organizationId, JSON.stringify(pagePaths)]),
+    queryAll<{ locale: string; slug: string; title: string; collection: string | null }>(db, `SELECT d.locale, root.slug, d.title, json_extract(root.metadata_json, '$.collection') AS collection
       FROM content_documents d
-      LEFT JOIN content_documents root ON root.id = d.root_id
-      WHERE d.organization_id = ? AND d.kind = 'article' AND d.row_role IN ('root', 'representation')
-        AND (d.row_role = 'root' AND d.status = 'published' OR d.row_role = 'representation' AND root.status = 'published')
-        AND COALESCE(d.slug, root.slug) IN (SELECT value FROM json_each(?))`, [organizationId, JSON.stringify(fromPaths.map(path => path.split('/').at(-1)))]),
+      JOIN content_documents root ON root.id = COALESCE(d.root_id, d.id) AND root.row_role = 'root'
+      WHERE d.organization_id = ? AND d.kind = 'article' AND d.row_role IN ('root', 'representation') AND root.status = 'published'
+        AND root.slug IN (SELECT value FROM json_each(?))`, [organizationId, JSON.stringify(fromPaths.map(path => path.split('/').at(-1)))]),
   ])
   const storedFrom = new Set(stored.map(row => `${row.locale}:${row.from_path}`))
   const storedTo = new Set(stored.flatMap(row => row.to_path ? [`${resolveRedirectLocale(row.to_path, sourceLocale, otherLocales).locale}:${row.to_path}`] : []))

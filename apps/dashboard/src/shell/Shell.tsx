@@ -86,8 +86,8 @@ export function DashboardShell({ host, url, levels, workspace, personal, covered
   // Beside an empty pane a wide screen opens the row a document names (Panes), and that row the one its own document names (a conversation, then
   // its reservation), so each of those documents is read ahead with it.
   const opensBeside = bp.known && bp.lg
-  // A tab's code downloads beside its document, so it draws on the click without waiting for either.
-  const readAhead = (level: DashboardLevel) => (preloadScreen(level.screen), store.prefetch(level.documentPath, FRESH_MS)).then(async value => {
+  // A tab's code downloads beside its document, so it draws on the click without waiting for either; it is drawn ahead once both are here.
+  const readAhead = (level: DashboardLevel) => Promise.all([store.prefetch(level.documentPath, FRESH_MS), preloadScreen(level.screen)]).then(async ([value]) => {
     if (web && value !== undefined && !drawnAhead.current.has(level.documentPath) && !shownPaths.current.has(level.documentPath)) {
       drawnAhead.current.add(level.documentPath)
       setDrawingAhead(drawing => [...drawing, { level, document: value }])

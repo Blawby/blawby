@@ -30,7 +30,9 @@ import { applySchema } from './support/schema.ts'
 
 const OWNER = 'owner-user'
 const NOW = new Date().toISOString()
-const hourOn = (days: number, hour: number) => { const at = new Date(Date.now() + days * 86_400_000); at.setUTCHours(hour, 0, 0, 0); return at.toISOString() }
+// One clock for the whole run: a run that crosses midnight UTC otherwise expects a different day than it booked.
+const startedAt = Date.now()
+const hourOn = (days: number, hour: number) => { const at = new Date(startedAt + days * 86_400_000); at.setUTCHours(hour, 0, 0, 0); return at.toISOString() }
 const plus = (instant: string, minutes: number) => new Date(Date.parse(instant) + minutes * 60_000).toISOString()
 
 test('consultations, classes and table bookings are sent their automatic messages, cancelled and moved with them', { timeout: 120_000 }, async () => {
@@ -154,7 +156,7 @@ test('consultations, classes and table bookings are sent their automatic message
     const ana = await book(law.organizationId, 'service', 'law-1', 'Ana')
     const ben = await book(law.organizationId, 'service', 'law-2', 'Ben')
     const cy = await book(studio.organizationId, 'experience', 'clay-1', 'Cy')
-    const dinner = { date: localDateAt(new Date(Date.now() + 7 * 86_400_000), 'Asia/Bangkok'), time: '19:00' }
+    const dinner = { date: localDateAt(new Date(startedAt + 7 * 86_400_000), 'Asia/Bangkok'), time: '19:00' }
     const seatingAt = async (time: string) => {
       const at = localDateTimeToInstant(dinner.date, time, 'Asia/Bangkok', 'reject').toISOString()
       const [seating] = await listBookableSessions(db, { env, organizationId: bistro.organizationId, productId: tables.id, fromInstant: at, toInstant: plus(at, 1) })

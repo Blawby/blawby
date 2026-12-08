@@ -239,7 +239,7 @@ test('MCP site-page saves and product publication link to the guest page or the 
 
     await call('add_organization_language', { locale: 'es' })
     const translation = await call('create_site_page', {
-      page_id: officePage.page_id, locale: 'es', path: `/informacion-oficina-${suffix}`,
+      page_id: officePage.page_id, locale: 'es', path: officePage.path,
       title: 'Información de la oficina', blocks: paragraphs('La oficina de Raleigh ofrece consultas.'),
     })
     const { page: translatedPage } = mcpData<{ page: SavedPage }>(translation)

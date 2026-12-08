@@ -35,7 +35,7 @@ const SOCIAL_CARD_OWNERS = {
   organization: { table: 'organization', tenant: 'o.id', filter: "o.status = 'active'" },
   business_location: { table: 'business_locations', tenant: 'o.organization_id', filter: "o.status = 'active'" },
   product: { table: 'products', tenant: 'o.organization_id', filter: 'o.active = 1' },
-  content_document: { table: 'content_documents', tenant: 'o.organization_id', filter: "o.kind IN ('page','article','social_post') AND EXISTS (SELECT 1 FROM content_documents root WHERE root.id = COALESCE(o.root_id, o.id) AND (root.kind = 'page' OR root.status = 'published')) AND (o.kind != 'page' OR o.path != '/')" },
+  content_document: { table: 'content_documents', tenant: 'o.organization_id', filter: "o.kind IN ('page','article','social_post') AND EXISTS (SELECT 1 FROM content_documents root WHERE root.id = COALESCE(o.root_id, o.id) AND (root.kind = 'page' OR root.status = 'published') AND (root.kind != 'page' OR root.path != '/'))" },
   review: { table: 'reviews', tenant: 'o.organization_id', filter: "o.status = 'approved' AND o.organization_id IS NOT NULL" },
 } satisfies Record<string, { table: string; tenant: string; filter: string }>
 
@@ -270,8 +270,9 @@ export async function socialCardRefreshOwnersForPlacement(db: DbClient, placemen
         SELECT d.id
           FROM content_blocks cb
           JOIN content_documents d ON d.id = cb.document_id
+          JOIN content_documents root ON root.id = COALESCE(d.root_id, d.id)
          WHERE cb.id = ? AND cb.parent_block_id IS NULL
-           AND d.kind IN ('page','article') AND (d.kind != 'page' OR d.path != '/')
+           AND d.kind IN ('page','article') AND (d.kind != 'page' OR root.path != '/')
          LIMIT 1
       `, [placement.owner_id])
       return document ? [{ owner_type: 'content_document', owner_id: document.id }] : []

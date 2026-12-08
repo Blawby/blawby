@@ -1,6 +1,8 @@
+import { documentSourcePath } from '~/server/utils/public-locale-representations'
+import { localePath } from '~/utils/tenant-locale-path'
 import { RESOURCE_LOCALIZATIONS_SQL } from '~/shared/content-registries'
 import type { ProductKind } from '~/shared/product-details'
-import { catalogNavigation, hasSiteProductPage, locationSurfacePath, productSurfaceOf, presentationForProduct, resolveProductPresentation } from '~/utils/product-presentation'
+import { catalogNavigation, hasSiteProductPage, locationSurfacePath, productSurfaceOf, presentationForProduct, publicLocationPath, resolveProductPresentation } from '~/utils/product-presentation'
 import { locationTakesTablesSql, PUBLIC_CONTENT_SECTION_QUERIES, PUBLIC_CONTENT_SECTIONS, productCatalogRows, publicContentSectionRows, publicSections, type PublicContentSectionRow } from '~/server/utils/public-shell-query'
 import { publicLocationSql } from '~/server/utils/public-locations'
 import type { PublicSiteSection } from '~/utils/public-resource-contracts'
@@ -137,18 +139,15 @@ export async function readSitemapInput(ctx: SitemapInputCtx) {
       throw error
     }
     publishedLocales.push(candidate)
-    const pages = await queryAll<{ path: string; updated_at: string }>(db, `
-      SELECT d.path, d.updated_at FROM content_documents d
-        JOIN content_documents root ON root.id = d.root_id AND root.row_role = 'root'
-       WHERE d.organization_id = ? AND d.locale = ? AND d.row_role = 'representation' AND d.path IS NOT NULL
+    // Each translated document, at its source document's path in this language.
+    const documents = await queryAll<{ id: string; kind: string; path: string | null; slug: string | null; collection: string | null; updated_at: string }>(db, `
+      SELECT root.id, root.kind, root.path, root.slug, (root.metadata_json ->> '$.collection') AS collection, d.updated_at
+        FROM content_documents d JOIN content_documents root ON root.id = d.root_id AND root.row_role = 'root'
+       WHERE d.organization_id = ? AND d.locale = ? AND d.row_role = 'representation'
          AND ((root.kind = 'page' AND ${publicTenantPageSql('root')}) OR (root.kind = 'article' AND root.status = 'published' AND root.visibility = 'listed')
            OR (root.kind = 'social_post' AND root.status = 'published' AND root.visibility = 'listed'))
-       ORDER BY d.path
     `, [organizationId, candidate.locale])
-    for (const page of pages) {
-      const localizedPath = page.path === '/' ? `/${candidate.locale}` : `/${candidate.locale}${page.path}`
-      entries.push({ loc: localizedPath, lastmod: page.updated_at })
-    }
+    for (const document of documents) entries.push({ loc: localePath(documentSourcePath(document), candidate.locale), lastmod: document.updated_at })
   }
 
   if (isPlatform) {
@@ -214,14 +213,13 @@ export async function readSitemapInput(ctx: SitemapInputCtx) {
   // Every published language's localized routes, products and categories: one batch.
   const localeRows = publishedLocales.length === 0 ? [] : await executeBatch(db, publishedLocales.flatMap(candidate => [
     { query: `
-        SELECT route_path, updated_at FROM ${RESOURCE_LOCALIZATIONS_SQL} localized
-         WHERE organization_id = ? AND locale = ? AND route_path IS NOT NULL
-           AND (resource_type <> 'product' OR resource_id IN (SELECT value FROM json_each(?)))
-           AND (resource_type <> 'business_location' OR resource_id IN (SELECT bl.id FROM business_locations bl WHERE bl.organization_id = localized.organization_id AND ${publicLocationSql('bl')}))
-         ORDER BY route_path
-      `, params: [organizationId, candidate.locale, publicProductIds] },
+        SELECT bl.slug, localized.updated_at FROM ${RESOURCE_LOCALIZATIONS_SQL} localized
+          JOIN business_locations bl ON bl.id = localized.resource_id AND bl.organization_id = localized.organization_id AND ${publicLocationSql('bl')}
+         WHERE localized.organization_id = ? AND localized.locale = ? AND localized.resource_type = 'business_location'
+         ORDER BY bl.slug
+      `, params: [organizationId, candidate.locale] },
     ...(productPresentation ? [{ query: `
-        SELECT p.id, ll.route_path AS location_path, p.slug, rl.updated_at,
+        SELECT p.id, CASE WHEN ll.id IS NOT NULL THEN bl.slug END AS location_slug, p.slug, rl.updated_at,
                p.kind
           FROM ${RESOURCE_LOCALIZATIONS_SQL} rl
           JOIN products p ON p.id = rl.resource_id AND p.organization_id = rl.organization_id
@@ -246,15 +244,15 @@ export async function readSitemapInput(ctx: SitemapInputCtx) {
   ]), { operation: 'Read localized sitemap entries' })
   let cursor = 0
   for (const candidate of publishedLocales) {
-    const resources = localeRows[cursor++]!.results as Array<{ route_path: string; updated_at: string }>
-    for (const resource of resources) entries.push({ loc: resource.route_path, lastmod: resource.updated_at })
+    const locations = localeRows[cursor++]!.results as Array<{ slug: string; updated_at: string }>
+    for (const location of locations) entries.push({ loc: localePath(publicLocationPath(location), candidate.locale), lastmod: location.updated_at })
     // A Product's localized route is derived from the location it is offered
     // at, so a Product offered at two locations lists both.
     if (productPresentation) {
-      const localizedProducts = localeRows[cursor++]!.results as Array<{ id: string; location_path: string | null; slug: string; updated_at: string; kind: ProductKind }>
+      const localizedProducts = localeRows[cursor++]!.results as Array<{ id: string; location_slug: string | null; slug: string; updated_at: string; kind: ProductKind }>
       for (const product of localizedProducts) {
         const presentation = presentationForProduct(product)
-        const locationSlug = product.location_path?.split('/').filter(Boolean).at(-1)
+        const locationSlug = product.location_slug
         if (!hasSiteProductPage(product.kind) && !locationSlug) continue
         const images = productImagesById.get(product.id)
         entries.push({

@@ -34,7 +34,7 @@ export function prepareHomeChecklist(productId: string) {
     FROM product_stay_configs c WHERE c.organization_id = ${BATCH_VIEWER.organization} AND c.product_id = ?`, params: [productId] }
   return { query, async read(result: D1Result, env: MediaLinkEnv, access: StayAccess): Promise<HomeTurnoverChecklist> {
     const row = result.results[0] as (ChecklistColumns & { product_id: string; visible: number }) | undefined
-    if (!row || (access.manage ? access.listingId !== undefined && access.listingId !== row.product_id : !row.visible)) fail(404, 'HOME_NOT_FOUND', 'That place to stay is not in this organization')
+    if (!row || (access.manage ? access.listingId !== undefined && access.listingId !== row.product_id : !row.visible)) fail(404, 'PRODUCT_NOT_FOUND', 'That place to stay is not in this organization')
     const items = await checklistOf(env, row, row.product_id)
     return { product_id: row.product_id, items, revision: checklistRevision(items) }
   } }
@@ -118,7 +118,7 @@ export async function saveHomeChecklist(db: DbClient, env: MediaLinkEnv, access:
     params: [access.organizationId, d1JsonStringSet(assetIds), productId],
   }], { operation: 'Read a turnover checklist to save' })).map(result => result.results as Array<Record<string, string>>)
   const current = homeRows![0] as (ChecklistColumns & { product_id: string; location_id: string; references_key: string }) | undefined
-  if (!current) fail(404, 'HOME_NOT_FOUND', 'That place to stay is not in this organization')
+  if (!current) fail(404, 'PRODUCT_NOT_FOUND', 'That place to stay is not in this organization')
   if (checklistRevision(await checklistOf(env, current, productId)) !== body.expected_revision) fail(409, 'CHECKLIST_CHANGED', 'The checklist changed since you opened it; reload it', 'expected_revision')
   const found = new Set(assetRows!.map(row => row.id))
   const missing = items.findIndex(item => item.reference_photo_id && !found.has(item.reference_photo_id))
@@ -156,7 +156,7 @@ export async function copyHomeChecklist(db: DbClient, env: MediaLinkEnv, access:
   const homes = await queryAll<{ product_id: string; location_id: string }>(db, `SELECT product_id, location_id FROM product_stay_configs
     WHERE organization_id = ? AND product_id IN (SELECT value FROM json_each(?))`, [access.organizationId, d1JsonStringSet(targets as string[])])
   const absent = (targets as string[]).filter(id => !homes.some(home => home.product_id === id))
-  if (absent.length) fail(404, 'HOME_NOT_FOUND', `These are not places to stay in this organization: ${absent.join(', ')}`, 'product_ids')
+  if (absent.length) fail(404, 'PRODUCT_NOT_FOUND', `These are not places to stay in this organization: ${absent.join(', ')}`, 'product_ids')
   const stored = JSON.stringify(source.items.map(({ reference_photo: _reference, ...item }) => item))
   const references = source.items.flatMap(item => item.reference_photo ? [{ itemId: item.id, assetId: item.reference_photo.id }] : [])
   const now = new Date().toISOString()
@@ -177,7 +177,7 @@ export async function storeReferencePhoto(db: DbClient, env: UploadResolvedMedia
   organizationId: string; userId: string; productId: string; idempotencyKey?: string; sourceFileId?: string; category?: UploadResolvedMediaInput['category']; altText?: string | null; file: () => Promise<{ buffer: Uint8Array<ArrayBuffer>; contentType: string; filename: string }>
 }): Promise<{ asset_id: string; url: string; thumbnail_url: string }> {
   const home = await queryFirst<{ product_id: string }>(db, 'SELECT product_id FROM product_stay_configs WHERE organization_id = ? AND product_id = ?', [input.organizationId, input.productId])
-  if (!home) fail(404, 'HOME_NOT_FOUND', 'That place to stay is not in this organization', 'checklist_product_id')
+  if (!home) fail(404, 'PRODUCT_NOT_FOUND', 'That place to stay is not in this organization', 'checklist_product_id')
   const placement = { owner_type: 'product', owner_id: input.productId, slot: `${SLOT}upload-${input.idempotencyKey ? (await creationRequestHash({ key: input.idempotencyKey.trim() })).slice(0, 48) : crypto.randomUUID()}` } as const
   const identity = input.idempotencyKey ? { ...input, idempotencyKey: input.idempotencyKey, sourceFileId: input.sourceFileId ?? '', placement } : null
   let uploaded = identity ? await getMediaUploadReplay(db, identity) : null

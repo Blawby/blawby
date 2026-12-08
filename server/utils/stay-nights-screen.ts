@@ -43,7 +43,7 @@ export async function readStayNightsScreen(event: H3Event): Promise<CatalogScree
   const access = await stayAccessFor(memberAccessPrincipal(organization, { env, event }))
   const calendar = plan.read(rows, access.manage)
   if (calendar.homes.length !== ids.length || calendar.homes.some(row => !row.can_edit_nights)) {
-    throw new HTTPError({ statusCode: 404, message: 'A selected home is not available in this workspace calendar', data: { code: 'HOME_NOT_FOUND' } })
+    throw new HTTPError({ statusCode: 404, message: 'A selected home is not available in this workspace calendar', data: { code: 'PRODUCT_NOT_FOUND' } })
   }
   const chosen = calendar.homes.flatMap(row => row.nights.map(dashboardCalendarNight).filter(night => !weekdays || weekdays.includes(weekdayOf(night.date))).map(night => ({ home: row.home, night })))
   const free = chosen.filter(entry => !entry.night.booking_id)

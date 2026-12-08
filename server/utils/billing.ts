@@ -402,6 +402,14 @@ export function prepareHomesQuote(organizationId: string | { sql: string }) {
     if (!usage) throw new Error('Billing usage could not be read')
     const allowance = homeAllowanceFrom(resolvedId, usage.used, subscriptions.read(subscriptionRows!), adding)
     return await priceHomesQuote(env, allowance, usage.drafts, adding, native)
+  }, stored([usageRows, subscriptionRows]: D1Result[], resolvedId: string, adding: number) {
+    // What the stored subscription says alone, for a screen's document: the amount each home costs is Stripe's, on the Billing screen.
+    const usage = usageRows!.results[0] as { used: number } | undefined
+    if (!usage) throw new Error('Billing usage could not be read')
+    const { used, subscription, allowed } = homeAllowanceFrom(resolvedId, usage.used, subscriptions.read(subscriptionRows!), adding)
+    const included = subscription ? 0 : BASIC_HOMES
+    return { used, included, allowed, additional_homes: additionalHomes(included, used, adding),
+      period_end: subscription?.periodEnd?.toISOString() ?? null, trial_end: subscription?.trialEnd && subscription.trialEnd.getTime() > Date.now() ? subscription.trialEnd.toISOString() : null }
   } }
 }
 
@@ -449,7 +457,7 @@ async function priceHomesQuote(env: CloudflareEnv, { plan, used, subscription, a
  */
 export async function requireHomeCapacity(env: CloudflareEnv, db: DbClient, organizationId: string, productId: string): Promise<void> {
   const live = await queryFirst<{ live: number }>(db, `SELECT ${liveHomeSql('p')} AS live FROM products p WHERE p.organization_id = ? AND p.id = ?`, [organizationId, productId])
-  if (!live) throw new HTTPError({ statusCode: 404, statusMessage: 'Home not found', data: { code: 'HOME_NOT_FOUND' } })
+  if (!live) throw new HTTPError({ statusCode: 404, statusMessage: 'Home not found', data: { code: 'PRODUCT_NOT_FOUND' } })
   if (live.live) return
   const { used, allowed } = await homeAllowance(env, db, organizationId, 1)
   if (!allowed) throw capacityRefusalError(homeLimit(used))

@@ -553,7 +553,7 @@ export function prepareStayHomeDocument(productId: string) {
   const plan = prepareStayHomesDocument(productId)
   return { queries: plan.queries, read(rows: D1Result[]) {
     const [home] = plan.read(rows)
-    if (!home) fail(404, 'HOME_NOT_FOUND', 'That place to stay is not in this organization')
+    if (!home) fail(404, 'PRODUCT_NOT_FOUND', 'That place to stay is not in this organization')
     return home
   } }
 }
@@ -778,7 +778,7 @@ export async function listStayHomes(db: DbClient, access: StayAccess): Promise<S
 
 export async function readStayHome(db: DbClient, access: StayAccess, productId: string): Promise<StayHome> {
   const [home] = await stayHomes(db, access, productId)
-  if (!home) fail(404, 'HOME_NOT_FOUND', 'That place to stay is not in this organization')
+  if (!home) fail(404, 'PRODUCT_NOT_FOUND', 'That place to stay is not in this organization')
   return home
 }
 
@@ -1516,7 +1516,7 @@ export async function readStayCalendar(db: DbClient, access: StayAccess, input: 
   const plan = prepareStayCalendar({ from, to, productId: input.productId ?? null })
   const rows = await executeBatch(db, plan.queries.map(query => withViewer(viewer, query)), { operation: 'Read homes calendar' })
   const { homes, stays } = plan.read(rows, access.manage)
-  if (input.productId && !homes.length) fail(404, 'HOME_NOT_FOUND', 'That place to stay is not in this organization')
+  if (input.productId && !homes.length) fail(404, 'PRODUCT_NOT_FOUND', 'That place to stay is not in this organization')
   return { from, to, homes: homes.map(({ home, nights }) => ({ home, nights })), stays }
 }
 
@@ -1760,7 +1760,7 @@ function nightDates(ranges: ReadonlyArray<readonly [string, string]>): string[] 
 async function pushNights(db: DbClient, env: ChannexEnv & GuestInboxPublicationEnv, access: StayAccess, productId: string, ranges: ReadonlyArray<readonly [string, string]>, queue: NightQueue = 'dates'): Promise<ChannelPushCompletion> {
   try {
     const [home] = await stayHomeRows(db, access.organizationId, productId, { sql: '1 = 1', params: [] })
-    if (!home) fail(404, 'HOME_NOT_FOUND', 'That place to stay is not in this organization')
+    if (!home) fail(404, 'PRODUCT_NOT_FOUND', 'That place to stay is not in this organization')
     return await pushStayNights(db, env, access.organizationId, home, nightDates(ranges), (from, to) => homeNights(db, access.organizationId, home, from, to), queue)
   } catch (cause) {
     return cause instanceof Error ? cause : new Error(String(cause))
@@ -2171,7 +2171,7 @@ export async function createStay(db: DbClient, env: StayMutationEnv & Cloudflare
   const homeQuery = stayCreationHomeQuery({ query: '?', params: [access.organizationId] }, { query: '?', params: [input.product_id] }, input.check_in_date, key)
   const home = options && 'home' in options ? options.home : await queryFirst<StayCreationHome>(db, homeQuery.query, homeQuery.params)
   if (!home || home.organization_id !== access.organizationId || home.product_id !== input.product_id) {
-    fail(404, 'HOME_NOT_FOUND', 'That place to stay is not in this organization')
+    fail(404, 'PRODUCT_NOT_FOUND', 'That place to stay is not in this organization')
   }
   const variants = JSON.parse(home.variant_ids) as string[]
   if (variants.length !== 1) throw new Error(`Home ${home.product_id} has ${variants.length} variants; a home has exactly one`)
@@ -2304,7 +2304,7 @@ export async function updateStay(db: DbClient, env: StayMutationEnv, inputAccess
   assertStayRequestEditable(current)
   if (input.version !== current.version) fail(409, 'STAY_VERSION_CONFLICT', 'This stay changed since you opened it; reload it and try again', 'version')
   const home = (prepared ? prepared.home : homeResult?.results[0]) as (TurnoverHome & Pick<StayHome, 'max_guests'>) | undefined
-  if (!home || home.product_id !== current.product_id) fail(404, 'HOME_NOT_FOUND', 'That place to stay is not in this organization')
+  if (!home || home.product_id !== current.product_id) fail(404, 'PRODUCT_NOT_FOUND', 'That place to stay is not in this organization')
   const before: StayFields = { check_in_date: current.check_in_date, check_out_date: current.check_out_date, arrival_time: recordedArrival(current, home), adults: current.adults, children: current.children, infants: current.infants,
     guest_name: current.guest_name ?? '', guest_email: current.guest_email, guest_phone: current.guest_phone, total_minor: current.total_minor, private_notes: current.private_notes }
   const fields = stayFields({ ...before, ...input }, home)
@@ -2486,7 +2486,7 @@ export async function cancelStay(db: DbClient, env: StayMutationEnv & Cloudflare
     return replayed
   }
   const home = homeResult?.results[0] as TurnoverHome | undefined
-  if (!home) fail(404, 'HOME_NOT_FOUND', 'That place to stay is not in this organization')
+  if (!home) fail(404, 'PRODUCT_NOT_FOUND', 'That place to stay is not in this organization')
   const next = current.version + 1
   const now = new Date().toISOString()
   const refund = await visitRefundQueries(db, {
@@ -3124,7 +3124,7 @@ async function prepareStayNights(db: DbClient, env: StayMutationEnv, inputAccess
   if (!dates.length) fail(422, 'INVALID_STAY_FIELD', 'No night in this range falls on the chosen weekdays', 'weekdays')
   const home = await readStayHome(db, access, input.product_id)
   if (input.location_id !== undefined && input.location_id !== home.location_id) {
-    fail(404, 'HOME_NOT_FOUND', 'That place to stay is not at this location', 'location_id')
+    fail(404, 'PRODUCT_NOT_FOUND', 'That place to stay is not at this location', 'location_id')
   }
   const patch: Record<string, number | null> = {}
   if (input.closed !== undefined) { if (typeof input.closed !== 'boolean') fail(422, 'INVALID_STAY_FIELD', 'closed must be true or false', 'closed'); patch.closed = input.closed ? 1 : 0 }
@@ -3389,7 +3389,7 @@ export async function applyChannelBooking(db: DbClient, env: GuestInboxPublicati
     throw new HTTPError({ statusCode: 409, message: 'The provider booking and conversation belong to different homes', data: { code: 'CHANNEL_THREAD_ASSOCIATION_CONFLICT', field: 'external_booking_id' } })
   }
   const [home] = await stayHomesWhere(db, organizationId, landing, { sql: '1 = 1', params: [] })
-  if (!home) fail(404, 'STAY_HOME_NOT_FOUND', 'The channel booking home was not found', 'product_id')
+  if (!home) fail(404, 'STAY_PRODUCT_NOT_FOUND', 'The channel booking home was not found', 'product_id')
   if (booking.currency !== home.currency) fail(409, 'CURRENCY_MISMATCH', `The channel booking is in ${booking.currency} and the business is in ${home.currency}`, 'currency')
   // The channel's conversation about this reservation is its booking's one conversation: a booking that opened its own joins it.
   const joinChannelConversation = async (bookingId: string, from: string, into: string) => executeBatch(db,

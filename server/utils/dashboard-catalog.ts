@@ -20,8 +20,7 @@ import { readTasksScreen } from '~/server/utils/tasks-screen'
 import { readPurchaseScreen } from '~/server/utils/purchase-screen'
 import { readBookingAgreementScreen } from '~/server/utils/booking-agreement-screen'
 import { bookingDetailPane, readBookingDetailScreen } from '~/server/utils/booking-detail-screen'
-import { readListingScreen } from '~/server/utils/listing-screen'
-import { productScreenPane } from '~/server/utils/product-screen-pane'
+import { productScreenPane, readProductScreen } from '~/server/utils/product-screen-pane'
 import { readProductCreateScreen } from '~/server/utils/product-create-screen'
 import { readStayHomeSetupScreen } from '~/server/utils/stay-setup-screen'
 import { readOfferingSetupScreen } from '~/server/utils/offering-setup-screen'
@@ -44,7 +43,6 @@ import { mediaStillUrl } from '~/shared/media-placement-contract'
 import { CATALOG_NON_PRODUCT_SEGMENTS, catalogFilterLink, catalogMenuLink, listingScreenEndpoint, type CatalogListEdit, type CatalogRow, type DeleteCatalogSection, type CatalogScreen, type CatalogScreenDocument } from '~/shared/catalog-screen'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import type { Product } from '~/server/types/products'
-import { loadDashboardProduct } from '~/server/utils/dashboard-editor-resources'
 import { oncePerRequest } from '~/server/utils/request-scope'
 
 const kinds = [
@@ -111,12 +109,7 @@ async function projectDashboardCatalogPath(event: H3Event, path: string, query: 
   if (CATALOG_NON_PRODUCT_SEGMENTS.some(reserved => reserved === record)) {
     throw new HTTPError({ statusCode: 404, statusMessage: 'Catalog document path not found' })
   }
-  const product = await loadDashboardProduct(event, { slug: slug! }, location[0] ?? null, record!, { editor: true, collectionMembership: field === 'collections' })
-  const document = field ? product.field_documents?.[field] : product.offering
-  // A stay's other screens are its listing screens.
-  if (!document && product.product.kind === 'stay') return await readListingScreen(event, slug!, record!, field ?? (url.searchParams.get('guide') === 'arrival' ? 'arrival' : 'index'))
-  if (!document || field && !Object.hasOwn(product.field_documents ?? {}, field)) throw new HTTPError({ statusCode: 404, statusMessage: 'Catalog document path not found' })
-  return document
+  return readProductScreen(event, { slug: slug! }, record!, field ?? (url.searchParams.get('guide') === 'arrival' ? 'arrival' : 'index'), location[0] ?? null)
 }
 
 export async function loadDashboardCatalog(event: H3Event, organizationSlug?: string, preloaded?: CatalogData, query: Record<string, unknown> = getQuery(event)) {
@@ -228,7 +221,7 @@ async function readDashboardCatalog(event: H3Event, organizationSlug?: string, p
   if (query.view === 'product_create') return { document: await readProductCreateScreen(event, slug, query) }
   if (query.view === 'listing') {
     if (typeof query.screen !== 'string' || typeof query.product_id !== 'string') throw new HTTPError({ statusCode: 400, message: 'Choose a listing screen' })
-    return { document: await readListingScreen(event, slug, query.product_id, query.screen, listingLocation(query)) }
+    return { document: await readProductScreen(event, { slug }, query.product_id, query.screen, listingLocation(query)) }
   }
   const plan = prepareDashboardCatalog({ organizationId: { sql: BATCH_VIEWER.organization },
     assignedUserId: { user: BATCH_VIEWER.user, unrestricted: roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ products: ['read'] })) } }, query)

@@ -3,7 +3,7 @@ import { platformText } from '~/shared/platform-locales'
 import { agreementTemplatePresentation } from '~/shared/agreement-templates'
 import { prepareAgreementTemplate } from '~/server/domain/agreement-templates'
 import { listMediaAssetsQuery, groupMediaPlacements, mediaPlacementsQuery, type MediaAsset } from '~/server/utils/media-asset-manager'
-import { dashboardLocationQuery, readDashboardMemberResources, readMemberPane, type DashboardLocationContextRow, type DashboardOrganizationRow, type MemberPane, type MemberResources } from '~/server/utils/dashboard-context'
+import { dashboardLocationQuery, readDashboardMemberResources, type DashboardLocationContextRow, type DashboardOrganizationRow, type MemberPane, type MemberResources } from '~/server/utils/dashboard-context'
 import { listingAccessGrantsQuery, listingAccessGrantsFromRows, staffAccessWritesEnabled } from '~/server/domain/listing-access'
 import { prepareMemberSchedulingList } from '~/server/domain/member-scheduling'
 import { availabilityRulesQuery, slotReadQueries, slotCalendars, scheduleSessions, type SlotWindow, type ProductAvailabilityRule } from '~/server/utils/availability'
@@ -262,13 +262,8 @@ export function authorizedProductQueries(productId: string, statements: BatchQue
   return { queries: [merged.query], read: ([result]: D1Result[]) => merged.read(result!) }
 }
 
-/** Refuses a viewer whose role can neither edit products nor edit the ones assigned to them. */
+/** A place an offering is bound to, as its editor screens show it. */
 export interface ProductPlace { id: string; slug: string; title: string; status: string; timezone: string | null; address: PostalAddress | null; stay_map_sharing: string; latitude: number | null; longitude: number | null }
-
-/** The offering an editor screen shows, the places it is bound to and the screen's own statements, in the request's one batch. */
-export function readEditorProduct(event: H3Event, slug: string, productId: string, statements: BatchQuery[] = [], options: { media?: boolean } = {}) {
-  return readMemberPane(event, editorProductPane(slug, productId, statements, options))
-}
 
 /** What `editorProductPane` reads: the member's resources, the offering, its places and the rows of the statements read beside it. */
 export type EditorProductRead = Awaited<ReturnType<ReturnType<typeof editorProductPane>['read']>>
@@ -292,6 +287,7 @@ export function editorProductPane(slug: string, productId: string, statements: B
   } } satisfies MemberPane
 }
 
+/** Refuses a viewer whose role can neither edit products nor edit the ones assigned to them. */
 export async function assertProductEditorRole(organization: { organizationId: string; role: string }) {
   if (!await roleAllows({ ...organization, permissions: { products: ['update'] } })) await assertRoleAllows({ ...organization, permissions: { products: ['assigned'] } })
 }

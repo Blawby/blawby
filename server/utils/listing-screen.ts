@@ -1,10 +1,9 @@
 import { HTTPError, type H3Event } from 'nitro'
-import { readMemberPane, type MemberPane } from '~/server/utils/dashboard-context'
+import type { MemberPane } from '~/server/utils/dashboard-context'
 import { applicationLocale } from '~/server/utils/localization'
 import { formatPostalAddress } from '~/utils/postal-address'
 import { isStayAmenity, type StayAmenity, parseStayMapSharing, stayCancellationPolicies, stayListingTypes, stayLongTermCancellationPolicies, stayPropertySizeUnits, stayPropertyTypeGroups, stayPropertyTypes, stayAmenities, stayAmenityGroups, STAY_ALARM_AMENITIES, STAY_ALARM_DETAIL_KEYS, stayAmenityAvailability } from '~/shared/stay-listing'
 import { formatTime, timezoneLabel } from '~/utils/timezone'
-import { productScreenPane } from '~/server/utils/product-screen-pane'
 import { productDetailFields, STAY_DESCRIPTION_DETAIL_KEYS, STAY_LOCATION_DETAIL_KEYS, STAY_QUIET_HOUR_TIMES, stayHouseRuleToggles } from '~/shared/product-details'
 import { editorProductPane, type EditorProductRead } from '~/server/utils/dashboard-editor-resources'
 import { stayArrivalSummary } from '~/shared/stay-arrival'
@@ -18,13 +17,6 @@ import { uniqueMediaAssets, mediaStillUrl } from '~/shared/media-placement-contr
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { platformText } from '~/shared/platform-locales'
 import { listingScreenEndpoint, locationsScreenEndpoint, type CatalogField, type CatalogRow, type CatalogScreenDocument } from '~/shared/catalog-screen'
-
-/** The screens under a stay listing's editor, each a pane read with the membership in one batch: the same pane the dashboard page's batch carries. */
-export function readListingScreen(event: H3Event, slug: string, productId: string, screen: string, locationId: string | null = null): Promise<CatalogScreenDocument> {
-  const pane = productScreenPane(event, slug, productId, screen, locationId)
-  if (!pane) throw new HTTPError({ statusCode: 404, message: 'Listing screen not found' })
-  return readMemberPane(event, pane)
-}
 
 const PRODUCT_SCREENS = new Set(['description', 'accessibility', 'location', 'internal-name', 'amenities', 'amenities/unavailable', 'property-type', 'security-deposit', 'arrival-time', 'house-rules', 'house-rules/arrival-time', 'guests', 'availability', 'rooms', 'additional-rules', 'cancellation', 'cancellation/standard', 'cancellation/long-term'])
 

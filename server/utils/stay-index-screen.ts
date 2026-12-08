@@ -57,7 +57,7 @@ async function stayIndexScreen(event: H3Event, slug: string, productId: string, 
   const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
   const guide = arrival ? '?guide=arrival' : ''
   const listing = (leaf: string) => ({ kind: 'catalog_screen' as const, endpoint: listingScreenEndpoint(slug, productId, leaf) })
-  const field = (leaf: string) => catalogProductDocument(organization.id, productId, null, leaf)
+  const field = (leaf: string) => catalogProductDocument(slug, productId, null, leaf)
   const row = (id: string, label: string, summary: string, extra: Partial<CatalogRow> = {}): CatalogRow =>
     ({ id, label, summary, to: `${base}/${id}${guide}`, document: listing(id), ...extra })
   const filters = [{ value: 'space', label: t('your_space'), to: base, document: listing('index') },

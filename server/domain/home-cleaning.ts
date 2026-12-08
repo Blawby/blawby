@@ -61,7 +61,7 @@ export function prepareHomeTeam(productId: string) {
   return { queries, read(results: D1Result[], access: StayAccess): HomeTeam {
     const [homeRows, memberRows, cleanerRows] = results.map(result => result.results)
     const home = homeRows![0] as { product_id: string; offer_cleans_to_all: number; host_id: string; host_name: string; visible: number } | undefined
-    if (!home || (access.manage ? access.listingId !== undefined && access.listingId !== home.product_id : !home.visible)) fail(404, 'HOME_NOT_FOUND', 'That place to stay is not in this organization')
+    if (!home || (access.manage ? access.listingId !== undefined && access.listingId !== home.product_id : !home.visible)) fail(404, 'PRODUCT_NOT_FOUND', 'That place to stay is not in this organization')
     return {
       product_id: home.product_id, host: { member_id: home.host_id, name: home.host_name },
       members: (memberRows as Array<Omit<HomeTeamMember, 'cleaner'> & { cleaner: number }>).map(row => ({ ...row, cleaner: row.cleaner === 1 })),

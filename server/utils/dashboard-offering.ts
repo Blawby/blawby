@@ -86,7 +86,7 @@ export function prepareDashboardOffering(organizationId: string | { sql: string 
     const webQuery = webParams.size ? `?${webParams}` : ''
     const params = { product_id: productId, ...(locationId ? { location_id: locationId } : {}) }
     const endpoint = `/api/editor/organizations/${encodeURIComponent(organization.id)}/products/${encodeURIComponent(productId)}`
-    const fieldLink = (field: string) => catalogProductDocument(organization.id, productId, locationId, field)
+    const fieldLink = (field: string) => catalogProductDocument(organization.slug, productId, locationId, field)
     const form = (title: string, fields: CatalogScreenDocument['fields'], lead?: string,
       write?: Partial<Extract<CatalogScreenDocument['commit'], { kind: 'save_catalog_fields' }>>, desktopCancel = true): CatalogScreenDocument => ({
       title, fields, lead, rows: [], presentation: dashboardPresentation, desktop_cancel: desktopCancel ? true : undefined, save_label: 'Save', cancel_label: 'Cancel', close_on_save: true,
@@ -229,7 +229,7 @@ export function prepareDashboardOffering(organizationId: string | { sql: string 
             detail: `This offering stays in your catalog and is removed from ${place.title}.`, cancel_label: 'Cancel',
             path: endpoint + '/locations/' + encodeURIComponent(place.id), product_id: product.id, location_id: place.id,
             return_to: web + '/locations' + (returnParams.size ? '?' + returnParams : ''),
-            return_document: catalogProductDocument(organization.id, productId, returnScope, 'locations'),
+            return_document: catalogProductDocument(organization.slug, productId, returnScope, 'locations'),
           }
           field_documents[field]!.rows.push({ id: 'remove-location', label, icon: 'i-lucide-trash-2', action })
         }

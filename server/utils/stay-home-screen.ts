@@ -34,7 +34,7 @@ export function stayHomeScreenPane(event: H3Event, slug: string, productId: stri
 }
 
 /** The leaf `screen` of a home, from its stay home read. */
-export function stayHomeScreen(event: H3Event, slug: string, productId: string, screen: string, home: StayHomeRead, access: StayAccess, sharing?: ListingRead): CatalogScreenDocument {
+function stayHomeScreen(event: H3Event, slug: string, productId: string, screen: string, home: StayHomeRead, access: StayAccess, sharing?: ListingRead): CatalogScreenDocument {
   const locale = applicationLocale(event)
   const t = (key: string) => platformText(locale, `cms.${key}`)
   const base = `/dashboard/${encodeURIComponent(slug)}/products/${encodeURIComponent(productId)}`

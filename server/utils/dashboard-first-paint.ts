@@ -58,7 +58,7 @@ export async function readDashboardAnswer(event: H3Event): Promise<DashboardAnsw
     }
   }
   const context = slug ? await loadDashboardContext(event, { orgSlug: slug }) : null
-  const resolve = (at: string) => resolveDashboardLevels(at, context?.organization.id)
+  const resolve = resolveDashboardLevels
   const levels = resolve(url)
   if (!levels.length) return { notFound: true, context }
 
@@ -160,21 +160,21 @@ const paintedPanes = (event: H3Event) => (event.context[PAINTED_PANES] ??= new M
  * instead of reading it again.
  */
 export function prepareDashboardPanes(event: H3Event, slug: string, url: string) {
-  const panesAt = (at: string) => resolveDashboardLevels(at, null).flatMap(level => {
+  const panesAt = (at: string) => resolveDashboardLevels(at).flatMap(level => {
     const pane = level.screen === 'form' ? undefined : memberPaneOf(event, level)
     return pane && pane.slug === slug ? [{ level, pane }] : []
   })
   const panes = panesAt(url)
   // What a screen opens beside it on a wide screen is read with it, as first paint follows it: the row's own panes when its path is known, else
   // the panes of the rows the screen's rows choose. Only the URL's deepest screen opens one, and only when first paint would follow its auto_open.
-  const deepest = resolveDashboardLevels(url, null).filter(level => level.screen !== 'form').at(-1)
+  const deepest = resolveDashboardLevels(url).filter(level => level.screen !== 'form').at(-1)
   const last = panes.at(-1)
   const opens = desktopRequest(event) && deepest && last?.level.documentPath === deepest.documentPath && autoOpens(deepest, url) ? last.pane.opens : undefined
   if (typeof opens === 'string') panes.push(...panesAt(opens).filter(opened => !panes.some(pane => pane.level.documentPath === opened.level.documentPath)))
   const chosen: MemberPane[] = []
   for (let next = typeof opens === 'function' ? opens() : undefined; next; next = typeof next.opens === 'function' ? next.opens() : undefined) chosen.push(next)
   // The catalog list a product's screens open beside is read in the page's batch, by its own level's query.
-  const first = resolveDashboardLevels(url, null)[0]
+  const first = resolveDashboardLevels(url)[0]
   const listed = first && new URL(first.documentPath, 'https://dashboard.local')
   return {
     list: listed?.pathname === '/api/dashboard/catalog' && !listed.searchParams.has('view') ? Object.fromEntries(listed.searchParams) : undefined,
@@ -192,7 +192,7 @@ export function prepareDashboardPanes(event: H3Event, slug: string, url: string)
         const value = await document(level.documentPath)
         // The rows a screen's rows choose are the ones its auto_open names: a create_open is the shell's own step, read by no chosen pane.
         const target = next.length ? openedFrom(level, value, at, true, true) : undefined
-        const opened = target ? resolveDashboardLevels(target, null).at(-1) : undefined
+        const opened = target ? resolveDashboardLevels(target).at(-1) : undefined
         // A row in another workspace is read by its own workspace's pane, not by rows this batch read under this one.
         if (target && opened && opened.org === slug && opened.documentPath !== level.documentPath && opened.screen !== 'form') draw(opened, next[0]!, target, next.slice(1))
         return value

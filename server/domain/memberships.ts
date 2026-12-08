@@ -202,6 +202,20 @@ export function prepareOrganizationMemberships(organization: BatchQuery, product
   read: (result: D1Result, env: CloudflareEnv) => readMemberships(env, result.results as MembershipPaymentRow[]) }
 }
 
+/** A business's members as their recorded payments name them, read from the newest payment of each: Stripe holds each subscription's state. */
+export function readPaidMembers(result: D1Result): Array<{ id: string; member_name: string; payment_id: string; amount: number; currency: CurrencyCode; paid_through: string }> {
+  const members = new Map<string, { id: string; member_name: string; payment_id: string; amount: number; currency: CurrencyCode; paid_through: string }>()
+  for (const row of result.results as MembershipPaymentRow[]) {
+    if (members.has(row.subject_id)) continue
+    const { membership } = JSON.parse(row.price_snapshot_json) as { membership?: { member_name?: unknown; period_end?: unknown } }
+    if (typeof membership?.member_name !== 'string' || typeof membership.period_end !== 'string') throw new Error(`Membership ${row.subject_id} has no recorded member or period`)
+    const currency = row.currency.toUpperCase()
+    if (!isCurrencyCode(currency)) throw new Error(`Membership payment ${row.id} is in an unsupported currency`)
+    members.set(row.subject_id, { id: row.subject_id, member_name: membership.member_name, payment_id: row.id, amount: row.amount, currency, paid_through: membership.period_end })
+  }
+  return [...members.values()]
+}
+
 export async function organizationMemberships(db: DbClient, env: CloudflareEnv, organizationId: string, productId: string | null): Promise<Membership[]> {
   const plan = prepareOrganizationMemberships({ query: '?', params: [organizationId] }, productId)
   const [result] = await executeBatch(db, [plan.query], { operation: 'Read memberships' })

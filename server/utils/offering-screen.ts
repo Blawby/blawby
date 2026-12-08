@@ -7,8 +7,8 @@ import { editorProductPane, prepareDashboardProductRead } from '~/server/utils/d
 import { stayPriceScreen } from '~/server/utils/stay-home-screen'
 import { stayAccessFor } from '~/server/domain/stays'
 import { authorizePayments } from '~/server/domain/payments'
-import { prepareOrganizationMemberships } from '~/server/domain/memberships'
-import { membershipStateLabels, offeredPrice, MEMBERSHIP_KINDS, billingCadence } from '~/shared/memberships'
+import { prepareOrganizationMemberships, readPaidMembers } from '~/server/domain/memberships'
+import { offeredPrice, MEMBERSHIP_KINDS, billingCadence } from '~/shared/memberships'
 import { formatCalendarDate } from '~/utils/timezone'
 import { formatMinorAmount, selectPrice, type PriceBilling } from '~/shared/prices'
 import { PRICING_NOTE_HANDLE } from '~/shared/product-details'
@@ -29,7 +29,7 @@ export function offeringScreenPane(event: H3Event, slug: string, productId: stri
         // A home's price is its nightly price, as the guest quote reads it: its one active variant's undated base price at its location, and its calendar rules.
         if (screen !== 'price') throw new HTTPError({ statusCode: 404, message: 'Listing screen not found' })
         const [variant, ...others] = product.variants
-        if (!variant || others.length || !product.stay) throw new Error(`Home ${productId} has ${product.variants.length} variants; a home has exactly one`)
+        if (!variant || others.length || !product.stay) throw new HTTPError({ statusCode: 409, message: `This home has ${product.variants.length} prices; a home has exactly one`, data: { code: 'HOME_PRICE_INVALID', field: 'variants' } })
         const nightly = variant.active ? selectPrice(variant.prices, { currency: organization.default_currency, location_id: product.stay.location_id }) : null
         const access = await stayAccessFor(memberAccessPrincipal(organization, { env, event }))
         return stayPriceScreen(event, slug, productId, { currency: organization.default_currency, base_price_minor: nightly ? nightly.unit_amount : null, calendar_rules: product.stay.calendar_rules }, access)
@@ -140,15 +140,16 @@ export function offeringScreenPane(event: H3Event, slug: string, productId: stri
   const plan = prepareOrganizationMemberships({ query: BATCH_VIEWER.organization, params: [] }, productId)
   // The offering is this business's own, or the screen doesn't exist.
   const offering: BatchQuery = { query: `SELECT id FROM products WHERE organization_id = ${BATCH_VIEWER.organization} AND id = ?`, params: [productId] }
-  return { slug, statements: [offering, plan.query], read: async ({ env, organization, userId, rows }) => {
+  return { slug, statements: [offering, plan.query], read: async ({ organization, userId, rows }) => {
     await authorizePayments({ organizationId: organization.id, userId, role: organization.role }, 'read')
     if (!rows[0]!.results.length) throw new HTTPError({ statusCode: 404, message: 'Offering not found', data: { code: 'PRODUCT_NOT_FOUND', field: 'product_id' } })
-    const memberships = await plan.read(rows[1]!, env)
+    const members = readPaidMembers(rows[1]!)
     const day = (at: string) => formatCalendarDate(at.slice(0, 10), locale, { month: 'short', day: 'numeric', year: 'numeric' })
     return { title: t('members'), presentation: dashboardPresentation, fields: [], back_to: `/dashboard/${encodeURIComponent(slug)}/products/${encodeURIComponent(productId)}`,
-      ...(memberships.length ? {} : { empty_title: t('no_members_yet'), empty_illustration: '/images/empty-states/memberships.webp' }),
-      rows: memberships.map(membership => ({ id: membership.id, label: membership.member_name ?? membership.member_email ?? t('member'), icon: 'i-lucide-user',
-        summary: [membershipStateLabels(locale)[membership.state], membership.terms, membership.current_period_end ? `${membership.state === 'cancelling' ? 'Access until' : 'Next payment'} ${day(membership.current_period_end)}` : null].filter(Boolean).join(' · '),
-        to: `/dashboard/${encodeURIComponent(slug)}/bookings/payment/${encodeURIComponent(membership.payments[0]!.id)}` })) }
+      ...(members.length ? {} : { empty_title: t('no_members_yet'), empty_illustration: '/images/empty-states/memberships.webp' }),
+      // What each member last paid and the period it covers; the payment's own page opens the subscription in Stripe.
+      rows: members.map(member => ({ id: member.id, label: member.member_name, icon: 'i-lucide-user',
+        summary: `${formatMinorAmount(member.amount, member.currency)} · ${t('access_until')} ${day(member.paid_through)}`,
+        to: `/dashboard/${encodeURIComponent(slug)}/bookings/payment/${encodeURIComponent(member.payment_id)}` })) }
   } }
 }

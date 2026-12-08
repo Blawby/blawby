@@ -5,7 +5,7 @@ import { agreementScreenEndpoint } from './booking-agreement-screen'
 import { businessCalendarLink } from './business-calendar'
 import { calendarSettingsLink } from './calendar-settings'
 import {
-  bookingScreenEndpoint, catalogFilterLink, catalogMenuLink, catalogProductDocument, contentScreenEndpoint, listingScreenEndpoint,
+  bookingScreenEndpoint, catalogFilterLink, catalogMenuLink, contentScreenEndpoint, listingScreenEndpoint,
   productCreateEndpoint, purchaseScreenEndpoint, stayHomeSetupEndpoint, websiteScreenEndpoint,
 } from './catalog-screen'
 import {
@@ -29,7 +29,6 @@ export interface RouteContext {
   fullPath: string
   /** The business's id, which the product editor's endpoints are addressed by; the slug names the business everywhere else. Null while the page's
    * batch is planned from the URL alone, before the business is read. */
-  organizationId?: string | null
   /** The path of the whole URL this screen is a level of. */
   open?: string
 }
@@ -198,10 +197,8 @@ const SPECIAL = ([
 
 const organization = [...DASHBOARD_SCREENS.filter(screen => screen.scope !== 'account').map(screen => matcher<Entry>(screen.path, { screen })), ...SPECIAL]
 
-const editorOrganization = (id: string | null | undefined) => {
-  if (!id) throw new Error('The product editor is addressed by the business id, which this route was resolved without')
-  return id
-}
+/** Whether a screen under a product's editor is one of its field documents: an offering's own field, or a home's listing leaf of that name. */
+export const productFieldScreen = (screen: string) => match(tables.products, '/' + screen)?.entry.field === true
 
 /** `under` names the level a screen opens beside when it is not the nearest one above it. */
 interface Resolved { route: DashboardRoute; flags: LevelFlags; under?: string }
@@ -211,15 +208,12 @@ interface Resolved { route: DashboardRoute; flags: LevelFlags; under?: string }
 const locationScope = (context: RouteContext) => !context.query.location_id || context.query.location_id === 'online' ? null : context.query.location_id
 
 function product(context: RouteContext, slug: string, productId: string, rest: string): Resolved | undefined {
-  const organizationId = context.organizationId
   const id = 'product'
   if (productId === 'new' && !rest) {
     const kind = context.query.kind
     const documentPath = kind === 'stay' && context.query.setup === 'guided' ? stayHomeSetupEndpoint(slug) : productCreateEndpoint(slug, { kind, location_id: context.query.location_id, collection_id: context.query.collection_id })
     return { route: catalog(documentPath, slug), flags: { id, index: true, frame: true } }
   }
-  // Before the business is read, the editor's field documents, addressed by its id, are not known: the page's batch carries no pane for them.
-  if (organizationId === null && rest && match(tables.products, rest)?.entry.field) return undefined
   // The product's editor is addressed by the business's slug, so the page's batch carries it.
   if (!rest) return { route: catalog(listingScreenEndpoint(slug, productId, context.query.guide === 'arrival' ? 'arrival' : 'index', locationScope(context)), slug), flags: { id, index: true, frame: true, preview: true, pane: 'editor' } }
   // An offering's booking holds questions of the same shape as the website's inquiry form, edited by the same screens.
@@ -237,8 +231,8 @@ function product(context: RouteContext, slug: string, productId: string, rest: s
   const params = { ...context.params, ...found.params }
   const document = named(screen.screen ?? screen.path, params).replace(/\/\?(\w+)/g, (_, name: string) => context.query[name] ? `/${context.query[name]}` : '')
   const flags = { id: named(screen.id, params), index: screen.index ?? false, ...screen.column && { column: screen.column }, ...screen.column === 'frame' && { frame: true as const } }
-  if (screen.field) return { route: catalog(catalogProductDocument(editorOrganization(organizationId), productId, locationScope(context), document).endpoint, slug), flags }
-  return { route: catalog(listingScreenEndpoint(slug, productId, document), slug), flags }
+  // A field document is drawn at the place the editor is scoped to.
+  return { route: catalog(listingScreenEndpoint(slug, productId, document, screen.field ? locationScope(context) : null), slug), flags }
 }
 
 // A small form returns to the page that opened it: the booking's own page, or the conversation's reservation pane. The rest return to the booking's page.
@@ -276,13 +270,13 @@ function tableRoute(entry: DashboardScreen, context: RouteContext, slug: string 
 }
 
 /** One URL's own screen, with how it is a pane. */
-function resolveScreen(url: string, organizationId?: string | null, open?: string): Resolved | undefined {
+function resolveScreen(url: string, open?: string): Resolved | undefined {
   const target = new URL(url, 'https://dashboard.local')
   const [, scope, ...segments] = target.pathname.replace(/\/+$/, '').split('/').slice(1)
   if (!scope || target.pathname.split('/')[1] !== 'dashboard') return undefined
   const rest = '/' + segments.join('/')
   const context: RouteContext = {
-    params: {}, query: Object.fromEntries(target.searchParams), path: target.pathname.replace(/\/+$/, ''), fullPath: target.pathname.replace(/\/+$/, '') + target.search, organizationId, open,
+    params: {}, query: Object.fromEntries(target.searchParams), path: target.pathname.replace(/\/+$/, ''), fullPath: target.pathname.replace(/\/+$/, '') + target.search, open,
   }
   // Website setup creates the organization and choosing one enters it, so neither has a workspace's tabs; both are account screens (shared/account-screen.ts).
   if (scope === 'onboarding' && rest === '/') return { route: { screen: 'catalog', org: null, documentPath: '/api/account/screen?' + new URLSearchParams({ path: '/dashboard/account/onboarding', ...context.query.returnTo ? { returnTo: context.query.returnTo } : {} }) }, flags: { id: 'website-onboarding', index: false, tabs: false } }
@@ -329,14 +323,14 @@ export interface DashboardLevel extends DashboardRoute, LevelFlags {
  * nested route records were, and the URL itself is the last. The Expo renderer draws the levels on web and in the native apps, so a route the dashboard
  * reaches is a route the app reaches. Empty for a URL that is no dashboard screen.
  */
-export function resolveDashboardLevels(url: string, organizationId?: string | null): DashboardLevel[] {
+export function resolveDashboardLevels(url: string): DashboardLevel[] {
   const target = new URL(url, 'https://dashboard.local')
   const segments = target.pathname.replace(/\/+$/, '').split('/').slice(1)
   const levels: DashboardLevel[] = []
   // The scope's own root is a level only when it is the URL: Today is beside the other tabs, not above them.
   for (let length = segments.length; length >= Math.min(3, segments.length); length--) {
     const path = '/' + segments.slice(0, length).join('/')
-    const resolved = resolveScreen(path + target.search, organizationId, target.pathname.replace(/\/+$/, ''))
+    const resolved = resolveScreen(path + target.search, target.pathname.replace(/\/+$/, ''))
     if (!resolved) {
       if (length === segments.length) return []
       continue
@@ -368,8 +362,8 @@ export function paneModes(levels: readonly DashboardLevel[], wide: boolean): Arr
 }
 
 /** The leaf of a dashboard URL's levels: the screen and document it draws. */
-export function resolveDashboardRoute(url: string, organizationId?: string): DashboardLevel | undefined {
-  return resolveDashboardLevels(url, organizationId).at(-1)
+export function resolveDashboardRoute(url: string): DashboardLevel | undefined {
+  return resolveDashboardLevels(url).at(-1)
 }
 
 /**

@@ -72,7 +72,7 @@ async function photoScreen(event: H3Event, slug: string, productId: string, part
     const placements = `/api/editor/organizations/${org}/media/placements`
     const gallery = { owner_type: 'product', owner_id: productId, slot: 'gallery' }
     const items = product.gallery.filter(photo => photo.kind === 'image')
-    if (!area) return form(t('photo'), [{ key: 'asset_id', label: t('value_1_photo', { value_1: product.name }), kind: 'upload', value: product.image?.asset_id ?? '', display_url: product.image ? mediaStillUrl(product.image) : null, optional: true, empty_as_null: true, upload }],
+    if (!area) return form(t('photo'), [{ key: 'asset_id', label: t('value_1_photo', { value_1: product.name }), kind: 'upload', value: product.image?.asset_id ?? '', display_url: product.image ? mediaStillUrl(product.image) : null, optional: true, empty_as_null: true, upload: { ...upload, choose_label: t('add_photo'), replace_label: t('change_photo') } }],
       placements, 'PUT', { placement: { owner_type: 'product', owner_id: productId, slot: 'image' } }, index, {
         lead: t('the_picture_guests_recognise_this_by_in_the_list_and_on_your'), back_to: base,
         ...(manage ? { primary_action: { id: 'add', label: t('add_photos'), icon: 'i-lucide-plus', to: `${index}/gallery/add`, document: link('photo/gallery/add') } } : {}),

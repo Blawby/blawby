@@ -23,6 +23,7 @@ import type { CloudflareEnv } from '~/server/utils/auth'
 import { planSourceMessages } from '~/server/domain/scheduled-guest-messages'
 import type { GuestThreadDeliveryRow } from './types'
 import type { StayChannel } from '~/shared/bookings'
+import type { MetaProvider } from './meta-messages'
 
 type ChannelEnv = ChannexEnv & GuestInboxPublicationEnv & CloudflareEnv & UploadResolvedMediaInput['env']
 interface HomeMapping { organization_id: string; product_id: string; property_id: string; location_id: string; enabled: number }
@@ -33,6 +34,8 @@ function fail(statusCode: number, code: string, message: string, field: string):
 }
 
 export type GuestThreadChannelRow = Omit<ChannelThreadMapping, 'product_id' | 'external_thread_id'> & {
+  provider: 'channex' | MetaProvider | null
+  social_connected: number
   product_id: string | null
   mapped_product_id: string | null
   external_thread_id: string | null
@@ -46,7 +49,10 @@ export function guestThreadChannelQuery(conversationId: string | { sql: string }
   const conversation = typeof conversationId === 'string' ? '?' : conversationId.sql
   const organization = typeof organizationId === 'string' ? '?' : organizationId.sql
   return { query: `
-    SELECT c.organization_id, c.id AS conversation_id, ct.external_thread_id, ct.external_booking_id, ct.moved_from_thread_id,
+    SELECT c.organization_id, c.id AS conversation_id, ct.provider, ct.external_thread_id, ct.external_booking_id, ct.moved_from_thread_id,
+      EXISTS (SELECT 1 FROM organization_integrations oi WHERE ct.provider IN ('instagram', 'facebook')
+        AND oi.organization_id = ct.organization_id AND oi.provider = ct.provider
+        AND oi.target_id = substr(ct.external_thread_id, 1, instr(ct.external_thread_id, ':') - 1)) AS social_connected,
       ct.product_id AS mapped_product_id, COALESCE(ct.product_id, CASE WHEN b.owner = 'channel' THEN b.product_id END) AS product_id,
       EXISTS (SELECT 1 FROM product_channel_mappings pcm
         WHERE pcm.provider = ct.provider AND pcm.organization_id = ct.organization_id AND pcm.product_id = ct.product_id AND pcm.enabled = 1) AS connected,
@@ -59,10 +65,14 @@ export function guestThreadChannelQuery(conversationId: string | { sql: string }
 }
 
 export function parseGuestThreadChannel(row: GuestThreadChannelRow) {
-  const { product_id, mapped_product_id, connected, booking_channel, booking_owner, ...mapping } = row
+  const { product_id, mapped_product_id, connected, booking_channel, booking_owner, provider, social_connected, ...mapping } = row
   return {
     productId: product_id,
-    mapping: mapped_product_id !== null && mapping.external_thread_id !== null
+    // An Instagram or Facebook conversation's address, and whether its account is still connected.
+    social: (provider === 'instagram' || provider === 'facebook') && mapping.external_thread_id !== null
+      ? { address: { provider, external_thread_id: mapping.external_thread_id, organization_id: mapping.organization_id, conversation_id: mapping.conversation_id }, connected: social_connected === 1 }
+      : null,
+    mapping: provider === 'channex' && mapped_product_id !== null && mapping.external_thread_id !== null
       ? { ...mapping, product_id: mapped_product_id, external_thread_id: mapping.external_thread_id }
       : null,
     connected: connected === 1,
@@ -256,18 +266,26 @@ async function mirrorMessage(db: DbClient, env: ChannelEnv, mapping: ChannelThre
 }
 
 /**
- * Airbnb's photos, kept as our own media on the message they arrived with, so
- * the conversation draws them inline and its gallery reads them. A Channex
- * attachment link answers with a redirect to a signed download; the file is
- * read once, when the message lands, and a message mirrored again finds its
- * photos already placed. A file that is not a photo is not kept.
+ * A channel's photos (Airbnb's, Instagram's, Messenger's), kept as our own
+ * media on the message they arrived with, so the conversation draws them inline
+ * and its gallery reads them. A Channex attachment link answers with a redirect
+ * to a signed download; Meta's is a CDN link that expires. The file is read
+ * once, when the message lands, and a message mirrored again finds its photos
+ * already placed. A file that is not a photo, or whose link is gone, is not kept.
  */
-async function mirrorMessagePhotos(db: DbClient, env: ChannelEnv, organizationId: string, entryId: string, links: string[]): Promise<void> {
+const CHANNEX_GONE_STATUSES = new Set([404, 410])
+
+export async function mirrorMessagePhotos(db: DbClient, env: ChannelEnv, organizationId: string, entryId: string, links: string[], gone: ReadonlySet<number> = CHANNEX_GONE_STATUSES): Promise<void> {
   if (!links.length || await hasMessagePhotos(db, entryId)) return
   const files: MessagePhoto[] = []
   for (const link of links) {
     const response = await fetch(link)
-    if (!response.ok) fail(502, 'CHANNEL_ATTACHMENT_UNAVAILABLE', `Channex answered ${response.status} for a message attachment`, 'attachments')
+    // A link that is gone keeps no file, and the message says it has a file that can't be shown. Any other failure fails the message.
+    if (gone.has(response.status)) {
+      await response.body?.cancel()
+      continue
+    }
+    if (!response.ok) fail(502, 'CHANNEL_ATTACHMENT_UNAVAILABLE', `The channel answered ${response.status} for a message attachment`, 'attachments')
     // A file larger than a message photo is not kept, so it is never read past that size.
     const bytes = await boundedBody(response, MAX_IMAGE_BYTES)
     if (bytes) files.push({ filename: new URL(link).pathname.split('/').pop()!, bytes })

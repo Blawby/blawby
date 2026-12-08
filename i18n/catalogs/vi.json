@@ -6047,5 +6047,13 @@
   "cms.google_ads_connected": "Đã kết nối Google Ads",
   "cms.business_subscription": "Gói đăng ký Business",
   "cms.resolve_overdue_payment": "Xử lý khoản thanh toán quá hạn",
-  "cms.review_the_unpaid_subscription_in_stripe_before_turning_on_this_service": "Xem lại gói đăng ký chưa thanh toán trong Stripe trước khi bật dịch vụ này."
+  "cms.review_the_unpaid_subscription_in_stripe_before_turning_on_this_service": "Xem lại gói đăng ký chưa thanh toán trong Stripe trước khi bật dịch vụ này.",
+  "cms.reply_publicly": "Trả lời công khai",
+  "cms.your_public_reply": "Câu trả lời công khai của bạn",
+  "cms.reply_posted": "Đã đăng câu trả lời",
+  "cms.the_reply_could_not_be_posted": "Không thể đăng câu trả lời",
+  "cms.commented_on_your_post": "Đã bình luận về bài viết của bạn",
+  "cms.view_post": "Xem bài viết",
+  "cms.comments_and_messages_do_not_reach_messages_yet": "Bình luận và tin nhắn chưa đến Tin nhắn. Hãy kết nối lại.",
+  "cms.blawby_could_not_check_comments_and_messages_value_1": "Blawby không thể kiểm tra bình luận và tin nhắn có đến Tin nhắn hay không: {value_1}"
 }

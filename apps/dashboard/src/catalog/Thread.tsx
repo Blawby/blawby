@@ -374,6 +374,8 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
         <Text style={{ color: ink.secondary, fontSize: 12 }}><Text style={{ ...text, fontWeight: '600' }}>{[first.author, first.side === 'business' ? person?.title : null].filter(Boolean).join(' · ')}</Text> {first.time}</Text>
       </View>
       {row.runs.map(entry => <View key={entry.id} style={{ alignItems: row.mine ? 'flex-end' : 'flex-start', gap: 2 }}>
+        {entry.comment ? <Text style={{ color: ink.secondary, fontSize: 12 }}>{entry.comment.label}{entry.comment.permalink
+          ? <Text accessibilityRole="link" style={{ textDecorationLine: 'underline' }} onPress={() => void host.openRoute({ to: entry.comment!.permalink!, presentation: 'external' })}>{` · ${L('cms.view_post')}`}</Text> : null}</Text> : null}
         {entry.checklist ? <ChecklistCard checklist={entry.checklist} sentAt={entry.sent_at} ink={ink} L={L} view={photo => setViewer({ photos: [photo.url], at: 0 })} />
           : entry.photos.length ? <ThreadPhotos photos={entry.photos} label={n => L('cms.open_photo_value_1_of_value_2_from_value_3', { value_1: n, value_2: entry.photos.length, value_3: entry.author })} open={at => setViewer({ photos: entry.photos.map(photo => photo.url), at })} ink={ink} /> : null}
         {entry.body && !entry.checklist ? <View style={{ paddingHorizontal: 14, paddingVertical: 10, borderRadius: 18, backgroundColor: row.mine ? ink.text : ink.card, opacity: entry.id.startsWith('pending:') ? 0.6 : 1 }}>
@@ -456,7 +458,7 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
         {button(requestingChange && !changeSent ? L('booking.request_change') : conversation.kind === 'team' ? L('cms.default_send_message') : L('cms.send_reply'), () => void send(), sending || incompatible || Boolean(sendAt && photos.length) || (!draft.trim() && !photos.length))}
       </View>
       {adding ? <View style={{ flexDirection: 'row', gap: 8 }}>
-        {host.photos && channel !== 'team' ? button(L('cms.photos_5e3147'), () => void addPhoto(), Boolean(sendAt)) : null}
+        {host.photos && channel !== 'team' && channel !== 'instagram' && channel !== 'facebook' ? button(L('cms.photos_5e3147'), () => void addPhoto(), Boolean(sendAt)) : null}
         {!data.personal && guestThread ? button(L('cms.send_later'), () => { setAdding(false); { const at = new Date(sendAt ?? Date.now() + 3_600_000); setScheduling(new Date(at.getTime() - at.getTimezoneOffset() * 60_000).toISOString().slice(0, 16).replace('T', ' ')) } }) : null}
       </View> : null}
     </View>

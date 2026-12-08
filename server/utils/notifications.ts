@@ -221,7 +221,7 @@ interface GuestThreadReplyNotificationInput extends Omit<OrganizationContext, 'o
   participantLabel: string
   guestEmail?: string | null
   guestPhone?: string | null
-  inboundChannel: 'email' | 'whatsapp' | 'web' | 'airbnb'
+  inboundChannel: 'email' | 'whatsapp' | 'web' | 'airbnb' | 'instagram' | 'facebook'
 }
 
 function organizationName(opts: OrganizationContext): string {
@@ -1734,7 +1734,7 @@ export async function notifyGuestThreadReply(
   const ownerMessage = {
     ...messageReceived({
       sender: support ? { kind: 'support' } : { kind: 'person', name: guestName, email: opts.guestEmail ?? null },
-      conversationLabel: { email: 'Email reply', whatsapp: 'WhatsApp reply', web: 'Website reply', airbnb: 'Airbnb message' }[opts.inboundChannel],
+      conversationLabel: { email: 'Email reply', whatsapp: 'WhatsApp reply', web: 'Website reply', airbnb: 'Airbnb message', instagram: 'Instagram message', facebook: 'Facebook message' }[opts.inboundChannel],
       about: summary.productTitle ?? summary.locationTitle,
       messagePreview: preview, body, photos, history,
       record: support ? null : await conversationRecord(db, thread),

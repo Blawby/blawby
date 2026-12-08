@@ -186,7 +186,7 @@ function inboxScreen(scope: Scope | null, values: InboxScreenQuery, page: InboxL
       ? { kind: 'image', id: 'inbox-photo:' + id, url: thread.image_url, accessibility_label: thread.home ?? thread.title, style: 'photo' }
       : label('inbox-initial:' + id, thread.kind === 'support' ? 'Airbnb' : thread.avatar_initial, 'avatar')
     if (thread.kind !== 'team' && !thread.image_url) {
-      const channel = thread.channel === 'airbnb' ? 'Airbnb' : 'Direct'
+      const channel = { airbnb: 'Airbnb', instagram: 'Instagram', facebook: 'Facebook', direct: 'Direct' }[thread.channel]
       summary.push(label('inbox-channel:' + id, channel, 'detail'))
     }
     const content: Node = { ...group('row', 'inbox-open:' + id, 'thread', [

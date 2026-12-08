@@ -2488,6 +2488,14 @@ export default {
     }
   },
   "cms": {
+    "comments_and_messages_do_not_reach_messages_yet": "Comments and messages don’t reach Messages yet. Connect again.",
+    "blawby_could_not_check_comments_and_messages_value_1": "Blawby couldn’t check whether comments and messages reach Messages: {value_1}",
+    "reply_publicly": "Reply publicly",
+    "your_public_reply": "Your public reply",
+    "reply_posted": "Reply posted",
+    "the_reply_could_not_be_posted": "The reply could not be posted",
+    "commented_on_your_post": "Commented on your post",
+    "view_post": "View post",
     "offline": {
       "status": "You’re using Blawby offline",
       "title": "No internet connection",

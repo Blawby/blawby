@@ -6047,5 +6047,13 @@
   "cms.google_ads_connected": "Google Ads connecté",
   "cms.business_subscription": "Abonnement Business",
   "cms.resolve_overdue_payment": "Régler le paiement en retard",
-  "cms.review_the_unpaid_subscription_in_stripe_before_turning_on_this_service": "Vérifiez l'abonnement impayé dans Stripe avant d'activer ce service."
+  "cms.review_the_unpaid_subscription_in_stripe_before_turning_on_this_service": "Vérifiez l'abonnement impayé dans Stripe avant d'activer ce service.",
+  "cms.reply_publicly": "Répondre publiquement",
+  "cms.your_public_reply": "Votre réponse publique",
+  "cms.reply_posted": "Réponse publiée",
+  "cms.the_reply_could_not_be_posted": "La réponse n’a pas pu être publiée",
+  "cms.commented_on_your_post": "A commenté votre publication",
+  "cms.view_post": "Voir la publication",
+  "cms.comments_and_messages_do_not_reach_messages_yet": "Les commentaires et messages n’arrivent pas encore dans Messages. Reconnectez-vous.",
+  "cms.blawby_could_not_check_comments_and_messages_value_1": "Blawby n’a pas pu vérifier si les commentaires et messages arrivent dans Messages : {value_1}"
 }

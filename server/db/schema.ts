@@ -223,7 +223,9 @@ export const conversation_guest_invites = sqliteTable("conversation_guest_invite
 // messages, and events (event_name: a cancellation, a change, a
 // payment, a review), which names the person who caused it in author_user_id
 // when one did. Unread counts every message from someone else.
-// channel: where it was written or relayed (web, email, whatsapp, airbnb).
+// channel: where it was written or relayed (web, email, whatsapp, airbnb,
+//   instagram, facebook). Facebook is the Page's Messenger conversation and its
+//   comments; a comment carries payload.comment.
 // dedupe_key: a replay of the same message (an inbound id, a sender's
 //   idempotency key) returns it; a different message under the key is refused.
 // Photos are media_placements (owner_type 'message', slot 'attachments').
@@ -235,7 +237,7 @@ export const messages = sqliteTable("messages", {
 	sequence: integer().notNull(),
 	author_kind: text({ enum: ["guest", "member", ...PLATFORM_MESSAGE_AUTHOR_KINDS] }).notNull(),
 	author_user_id: text().references((): AnySQLiteColumn => user.id, { onDelete: "set null" }),
-	channel: text({ enum: ["web", "email", "whatsapp", "airbnb"] }),
+	channel: text({ enum: ["web", "email", "whatsapp", "airbnb", "instagram", "facebook"] }),
 	body: text(),
 	event_name: text(),
 	payload_json: text().default("{}").notNull(),
@@ -300,7 +302,7 @@ export const guest_thread_deliveries = sqliteTable("guest_thread_deliveries", {
 	index("guest_thread_deliveries_message_status_idx").on(table.message_id, table.status),
 	index("guest_thread_deliveries_activity_idx").on(table.activity_entry_id),
 	index("guest_thread_deliveries_task_idx").on(table.task_id),
-	check("guest_thread_deliveries_provider_check", sql`(channel = 'email' AND provider IN ('resend', 'log_only')) OR (channel = 'whatsapp' AND provider IN ('meta', 'log_only')) OR (channel = 'airbnb' AND provider = 'channex') OR (channel = 'push' AND provider IN ('apns', 'web_push', 'fcm'))`),
+	check("guest_thread_deliveries_provider_check", sql`(channel = 'email' AND provider IN ('resend', 'log_only')) OR (channel = 'whatsapp' AND provider IN ('meta', 'log_only')) OR (channel = 'airbnb' AND provider = 'channex') OR (channel IN ('instagram', 'facebook') AND provider = 'meta') OR (channel = 'push' AND provider IN ('apns', 'web_push', 'fcm'))`),
 ]);
 
 export const invitation = sqliteTable("invitation", {
@@ -1947,13 +1949,18 @@ export const oauthAccessToken = sqliteTable("oauthAccessToken", {
 });
 
 // The provider address of one guest conversation.
-// A channel inquiry has no stay yet; external_booking_id records a later provider
+// `channex`: an Airbnb conversation about one home (product_id). A channel
+// inquiry has no stay yet; external_booking_id records a later provider
 // association without inventing an operational booking or guest contact.
+// `instagram` / `facebook`: one person's comments and direct messages to the
+// organization's connected Instagram account or Facebook Page. external_thread_id
+// is `<account id>:<the person's Instagram-scoped or Page-scoped id>`; there is
+// no home or booking.
 export const channel_threads = sqliteTable("channel_threads", {
-	provider: text().$type<'channex'>().notNull(),
+	provider: text().$type<'channex' | 'instagram' | 'facebook'>().notNull(),
 	external_thread_id: text().notNull(),
 	organization_id: text().notNull(),
-	product_id: text().notNull(),
+	product_id: text(),
 	conversation_id: text().notNull(),
 	external_booking_id: text(),
 	provider_updated_at: text().notNull(),
@@ -1972,7 +1979,7 @@ export const channel_threads = sqliteTable("channel_threads", {
 	uniqueIndex("channel_threads_booking_unique").on(table.provider, table.external_booking_id).where(sql`external_booking_id IS NOT NULL`),
 	index("channel_threads_org_idx").on(table.organization_id),
 	index("channel_threads_org_product_idx").on(table.organization_id, table.product_id),
-	check("channel_threads_provider_check", sql`provider = 'channex'`),
+	check("channel_threads_provider_check", sql`provider IN ('channex', 'instagram', 'facebook') AND (provider = 'channex') = (product_id IS NOT NULL) AND (provider = 'channex' OR external_booking_id IS NULL)`),
 	check("channel_threads_instants_check", sql`strftime('%Y-%m-%dT%H:%M:%fZ', created_at, '+0 days') IS created_at AND strftime('%Y-%m-%dT%H:%M:%fZ', updated_at, '+0 days') IS updated_at`),
 ]);
 

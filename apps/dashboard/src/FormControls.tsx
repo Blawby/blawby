@@ -1,5 +1,5 @@
 import React, { useLayoutEffect, useRef, useState } from 'react'
-import { Modal, Pressable, ScrollView, Text, TextInput, View, useWindowDimensions } from 'react-native'
+import { Modal, Platform, Pressable, ScrollView, Text, TextInput, View, useWindowDimensions } from 'react-native'
 import type { DashboardPresentation } from '../../../shared/dashboard-presentation'
 import { fontStyle } from './fonts'
 import { Check, ChevronDown, Minus, Plus, Search, X } from './Glyphs'
@@ -126,14 +126,22 @@ export function SearchField({ label, value, setValue, ink, autoFocus, maxLength,
 
 /**
  * A yes/no switch, Vue's `USwitch` at `lg`: a 40 × 22 track, filled in the text colour when on and in the field edge when off, and an 18 px thumb in
- * the page colour that slides 18 px. Focus from the keyboard draws a 3 px ring in the text colour at a quarter strength; disabled is three-quarters strength.
+ * the page colour that slides 18 px. Keyboard focus draws a solid 2 px ring in the text colour 2 px out, not Nuxt UI's quarter-strength one, which falls under 3:1 contrast; disabled is three-quarters strength.
  */
 export function Toggle({ label, value, setValue, disabled, ink, testID }: { label: string; value: boolean; setValue(next: boolean): void; disabled?: boolean; ink: Ink; testID?: string }) {
   const [focused, setFocused] = useState(false)
   return <Pressable testID={testID} role="switch" accessibilityLabel={label} aria-checked={value} accessibilityState={{ checked: value, disabled: Boolean(disabled) }} disabled={disabled}
     onPress={() => setValue(!value)} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)} hitSlop={11}
+    {...Platform.OS === 'web' && {
+      // react-native-web presses on Space only for a button role, so a switch takes Space here, as a checkbox does, without scrolling the page.
+      onKeyDown(event: Parameters<NonNullable<React.ComponentProps<typeof Pressable>['onKeyDown']>>[0]) {
+        if (disabled || event.nativeEvent.key !== ' ') return
+        event.preventDefault()
+        setValue(!value)
+      },
+    }}
     style={{ width: 40, height: 22, padding: 2, borderRadius: 11, backgroundColor: value ? ink.text : ink.field_border, opacity: disabled ? 0.75 : 1,
-      ...focused && { outlineStyle: 'solid', outlineWidth: 3, outlineColor: ink.text + '40' } }}>
+      ...focused && { outlineStyle: 'solid', outlineWidth: 2, outlineOffset: 2, outlineColor: ink.text } }}>
     <View style={{ width: 18, height: 18, borderRadius: 9, backgroundColor: ink.background, transform: [{ translateX: value ? 18 : 0 }],
       shadowColor: '#000', shadowOpacity: 0.1, shadowRadius: 6, shadowOffset: { width: 0, height: 4 }, elevation: 2 }} />
   </Pressable>

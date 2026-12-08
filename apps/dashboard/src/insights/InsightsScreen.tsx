@@ -4,29 +4,35 @@ import type { DashboardHost } from '../host'
 import { dashboardPresentation } from '../../../../shared/dashboard-presentation'
 import { insightsOverviewSchema, insightsPageSchema, type InsightsIndex, type InsightsOverview, type InsightsPage } from '../../../../shared/insights-contract'
 
-type Props = { host: DashboardHost; documentPath: string; colorScheme?: 'light' | 'dark'; route?: string }
+type Props = { host: DashboardHost; documentPath: string; colorScheme?: 'light' | 'dark'; route?: string; initialDocument?: unknown }
 type Reading = { overview: InsightsOverview } | { page: InsightsPage }
 const RANGES = [7, 30, 365] as const
 
 /** Performance: the overview of every Insights page and each metric page, read from the server's one contract. */
-export function InsightsScreen({ host, documentPath, colorScheme, route }: Props) {
+export function InsightsScreen({ host, documentPath, colorScheme, route, initialDocument }: Props) {
   const system = useColorScheme()
   const mode = (colorScheme ?? system) === 'dark' ? 'dark' : 'light'
   const url = useMemo(() => new URL(documentPath, host.apiBaseUrl), [documentPath, host.apiBaseUrl])
   const overview = url.pathname === '/api/dashboard/insights/overview'
   const slug = url.searchParams.get('org')
   const [days, setDays] = useState<(typeof RANGES)[number]>(7)
-  const [reading, setReading] = useState<{ path: string; value: Reading }>()
+  // The page's first paint drew the document at its own path; it is read again only when the path, the range or a refresh changes it.
+  const [reading, setReading] = useState<{ path: string; value: Reading } | undefined>(() => initialDocument === undefined ? undefined
+    : { path: url.pathname + url.search, value: overview ? { overview: insightsOverviewSchema.parse(initialDocument) } : { page: insightsPageSchema.parse(initialDocument) } })
   const [failure, setFailure] = useState<{ path: string; message: string }>()
   const [attempt, setAttempt] = useState(0)
   const retry = useCallback(() => setAttempt(count => count + 1), [])
   const path = useMemo(() => {
     const read = new URL(url)
-    if (overview) read.searchParams.set('days', String(days))
+    // Seven days is the overview's own range, so its document path reads it.
+    if (overview && days !== 7) read.searchParams.set('days', String(days))
     return read.pathname + read.search
   }, [url, overview, days])
   useEffect(() => host.subscribeRefresh(retry), [host, retry])
+  const served = useRef(initialDocument === undefined ? undefined : url.pathname + url.search)
   useEffect(() => {
+    if (served.current === path && attempt === 0) return
+    served.current = undefined
     const controller = new AbortController()
     host.request(path, 'GET', undefined, controller.signal)
       .then(value => {

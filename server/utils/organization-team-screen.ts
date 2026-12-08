@@ -2,7 +2,7 @@ import { HTTPError, type H3Event } from 'nitro'
 import { prepareMemberSchedulingSettings } from '~/server/domain/member-scheduling'
 import type { DashboardOrganizationRow, MemberPane } from '~/server/utils/dashboard-context'
 import { prepareOrganizationMembersData } from '~/server/utils/dashboard-members'
-import { accountAvailabilityScreen } from '~/server/utils/account-screen'
+import { accountAvailabilityScreen, availabilityOpens } from '~/server/utils/account-screen'
 import { applicationLocale } from '~/server/utils/localization'
 import { assertRoleAllows, BATCH_VIEWER, roleAllows } from '~/server/utils/member-access'
 import { accountAvailabilityPath } from '~/shared/account-screen'
@@ -25,7 +25,11 @@ export function teamScreenPane(event: H3Event, slug: string, leaf: TeamLeaf, que
   const memberId = String(query.member_id ?? '')
   if (leaf === 'member' && typeof query.section === 'string') {
     const settings = prepareMemberSchedulingSettings({ sql: BATCH_VIEWER.organization }, memberId)
-    return { slug, statements: [{ query: `SELECT id, userId FROM member WHERE id = ? AND organizationId = ${BATCH_VIEWER.organization}`, params: [memberId] }, settings.query],
+    const concern = typeof query.concern === 'string' ? query.concern : undefined
+    const opened = availabilityOpens(query.section, concern)
+    // The row it opens beside it on a wide screen is planned in the same batch.
+    return { slug, ...opened ? { opens: `/dashboard/${encodeURIComponent(slug)}/team/${encodeURIComponent(memberId)}${opened}` } : {},
+      statements: [{ query: `SELECT id, userId FROM member WHERE id = ? AND organizationId = ${BATCH_VIEWER.organization}`, params: [memberId] }, settings.query],
       read: async ({ organization, userId, rows: [target, saved] }) => {
         const member = target!.results[0] as { id: string; userId: string } | undefined
         if (!member) throw new HTTPError({ statusCode: 404, message: 'Member not found' })
@@ -33,7 +37,7 @@ export function teamScreenPane(event: H3Event, slug: string, leaf: TeamLeaf, que
         await assertRoleAllows({ organizationId: organization.id, role: organization.role, permissions: member.userId === userId ? { scheduling: ['own'] } : { members: ['update'] } })
         const path = `/dashboard/${encodeURIComponent(slug)}/team/${encodeURIComponent(memberId)}`
         return accountAvailabilityScreen(path, { organization_id: organization.id, member_id: memberId, can_manage: canManage, calendar_sync: false, scheduling: settings.read(saved!) },
-          { slug, name: organization.name, canManageBilling: false, own: memberId === organization.memberId }, locale, query.section as string, typeof query.concern === 'string' ? query.concern : undefined, undefined,
+          { slug, name: organization.name, canManageBilling: false, own: memberId === organization.memberId }, locale, query.section as string, concern, undefined,
           full => { const [section, concern] = full.slice(path.length + 1).split('/'); return { kind: 'catalog_screen', endpoint: teamScreenEndpoint(slug, 'member', { member_id: memberId, section, concern }) } })
       } }
   }

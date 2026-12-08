@@ -4,6 +4,8 @@ import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { HTTPError } from 'nitro'
 import { executeBatch, type BatchQuery, type DbClient } from '~/server/db'
 import type { CloudflareEnv } from '~/server/utils/auth'
+import type { MemberPane } from '~/server/utils/dashboard-context'
+import type { InsightsOverview } from '~/shared/insights-contract'
 import { localDateBounds, parseAnalyticsRange } from '~/server/utils/analytics-calendar'
 import { assignedGuestThreadScope, BATCH_VIEWER, roleAllows } from '~/server/utils/member-access'
 import { loadInstagramInsights } from '~/server/utils/instagram-insights'
@@ -1172,4 +1174,21 @@ const MARKETING_READS: Record<'marketing/instagram' | 'marketing/google-ads' | '
       },
     }
   },
+}
+
+/**
+ * An Insights document as a pane of the business's page: the overview or a stored page, read in the page's batch. A Marketing page is read from
+ * its provider, so it is no pane.
+ */
+export function insightsPane(slug: string, db: DbClient, locale: string, pathname: string, query: URLSearchParams): MemberPane<InsightsOverview | InsightsPage> | undefined {
+  const value = (name: string) => query.get(name) ?? undefined
+  if (pathname === '/api/dashboard/insights/overview') {
+    const plan = prepareInsightsOverview(db, value('days'))
+    return { slug, statements: plan.queries, read: async ({ organization, userId, rows }) => plan.read(await insightsReader(organization, userId, locale),
+      await roleAllows({ organizationId: organization.id, role: organization.role, permissions: { task: ['assign'] } }), rows) }
+  }
+  const page = /^\/api\/dashboard\/insights\/([^/]+)\/([^/]+)$/.exec(pathname)
+  if (!page || insightsPage(`${page[1]}/${page[2]}`)?.section === 'marketing') return undefined
+  const plan = prepareStoredInsightsPage(db, `${page[1]}/${page[2]}`, { kind: value('kind'), location_id: value('location_id'), currency: value('currency'), start_date: value('start_date'), end_date: value('end_date') })
+  return { slug, statements: plan.queries, read: async ({ organization, userId, rows }) => plan.read(await insightsReader(organization, userId, locale), rows) }
 }

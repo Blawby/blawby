@@ -21,6 +21,8 @@ import { sessionScreenPane } from '~/server/utils/session-form-screen'
 import { stayNightsPane } from '~/server/utils/stay-nights-screen'
 import { placeDatesPane } from '~/server/utils/place-dates-screen'
 import { applicationLocale } from '~/server/utils/localization'
+import { cloudflareEnv } from '~/server/utils/api-response'
+import { insightsPane } from '~/server/domain/insights'
 import { finalizeRequestMetrics, timeRequestPhase } from '~/server/utils/request-metrics'
 import { readThreadScreen, threadScreenPane } from '~/server/utils/thread-screen'
 import { isRecord } from '~/server/utils/type-guards'
@@ -144,6 +146,7 @@ function memberPaneOf(event: H3Event, level: DashboardLevel): MemberPane | undef
   if (target.pathname === '/api/dashboard/catalog') return catalogDocumentPane(event, level.org, query)
   if (target.pathname === '/api/dashboard/stay-homes/nights') return stayNightsPane(event, level.org, query)
   if (target.pathname === '/api/dashboard/places/dates') return placeDatesPane(event, level.org, query)
+  if (target.pathname.startsWith('/api/dashboard/insights/')) return insightsPane(level.org, cloudflareEnv(event).DB, applicationLocale(event), target.pathname, target.searchParams)
   // A form that names no offering is refused by its own read, in its pane, not by the page around it.
   if (target.pathname === '/api/dashboard/sessions/form') return query.product_id ? sessionScreenPane(event, query) : undefined
   return undefined
@@ -200,7 +203,7 @@ export function prepareDashboardPanes(event: H3Event, slug: string, url: string)
 }
 
 /** The levels whose documents the server draws: the rest are read by the browser once the shell mounts them. */
-const drawnHere = (level: DashboardLevel) => level.screen === 'today' || level.screen === 'layout' || level.screen === 'catalog' || level.screen === 'business_calendar'
+const drawnHere = (level: DashboardLevel) => level.screen === 'today' || level.screen === 'layout' || level.screen === 'catalog' || level.screen === 'business_calendar' || level.screen === 'insights'
 
 /** A screen of the reader's own account whose statements the account page's batch can carry: its settings, calendar, Today and businesses. */
 function accountPaneOf(event: H3Event, level: DashboardLevel): AccountPane | undefined {

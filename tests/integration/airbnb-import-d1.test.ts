@@ -273,7 +273,7 @@ class FakeChannex {
         }
         return [id, Object.fromEntries([...this.restrictionsByRate.get(String(plan.parent_rate_plan_id)) ?? new Map()].map(([date, value]) => [date, { rate: rate(value) }]))]
       })
-      return json({ data: { [this.ratePlan]: Object.fromEntries(Object.entries(this.restrictions).map(([date, rule]) => [date, { ...rule, rate: String(rule.rate) }])), ...Object.fromEntries(derived) } })
+      return json({ data: { [this.ratePlan]: Object.fromEntries(Object.entries(this.restrictions).map(([date, rule]) => [date, { ...rule, rate: String(rule.rate), stop_sell: rule.stop_sell === true || this.availability[date] === 0, stop_sell_manual: rule.stop_sell }])), ...Object.fromEntries(derived) } })
     }
     if (method === 'POST' && path === '/channels/chan-1/mappings') {
       const id = `map-${++this.mappingIds}`

@@ -62,7 +62,7 @@ function Tags({ field, values, setValues, disabled, ink }: { field: CatalogField
         onPress={() => setValues(values.filter(entry => entry !== value))} style={({ hovered }: { hovered?: boolean }) => ({ borderRadius: 2, backgroundColor: hovered ? ink.border : undefined })}>
         <X size={14} color={ink.secondary} /></Pressable>
     </View>)}
-    <TextInput accessibilityLabel={field.label} placeholder={values.length ? undefined : field.placeholder} placeholderTextColor={ink.secondary} editable={!disabled && !full} value={text}
+    <TextInput accessibilityLabel={field.label} placeholder={field.placeholder} placeholderTextColor={ink.secondary} editable={!disabled && !full} value={text}
       onChangeText={next => next.endsWith(',') ? commit(next) : setText(next)} onSubmitEditing={() => commit(text)} onFocus={() => setFocused(true)} onBlur={() => { setFocused(false); commit(text) }}
       style={{ flexGrow: 1, flexBasis: 80, minWidth: 80, color: ink.text, fontSize: 16, lineHeight: 20, paddingVertical: 3, outlineStyle: 'none' } as object} />
   </View>

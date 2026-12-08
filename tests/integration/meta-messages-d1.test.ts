@@ -8,6 +8,7 @@ import { createAuth, type CloudflareEnv } from '../../server/utils/auth.ts'
 import metaWebhook from '../../server/api/integrations/meta/webhook.post.ts'
 import readConversationRoute from '../../server/api/messages/[conversation_id].get.ts'
 import sendMessageRoute from '../../server/api/messages/[conversation_id].post.ts'
+import disconnectFacebookRoute from '../../server/api/organizations/[organization_id]/integrations/facebook/disconnect.post.ts'
 import { applySchema } from './support/schema.ts'
 
 /**
@@ -34,7 +35,7 @@ test('a signed Instagram webhook lands in Messages, a redelivery completes it on
       ...await runtime.getBindings<CloudflareEnv>(),
       BETTER_AUTH_SECRET: 'meta-proof-secret-long-enough-for-auth', BETTER_AUTH_URL: BASE, NUXT_PUBLIC_PLATFORM_DOMAIN: BASE,
       STRIPE_SECRET_KEY: 'sk_test_meta_no_provider_requests', EMAIL_DELIVERY_MODE: 'log_only', WHATSAPP_DELIVERY_MODE: 'log_only',
-      EMAIL_REPLY_DOMAIN: 'reply.proof.example', EMAIL_REPLY_SECRET: 'meta-reply-proof', INSTAGRAM_APP_ID: 'ig-app', INSTAGRAM_APP_SECRET: SECRET,
+      EMAIL_REPLY_DOMAIN: 'reply.proof.example', EMAIL_REPLY_SECRET: 'meta-reply-proof', INSTAGRAM_APP_ID: 'ig-app', INSTAGRAM_APP_SECRET: SECRET, FACEBOOK_APP_ID: 'fb-app', FACEBOOK_APP_SECRET: 'fb-secret',
     } as unknown as CloudflareEnv
     const run = (sql: string, ...params: unknown[]) => db.prepare(sql).bind(...params).run()
     const later = Math.floor(Date.now() / 1000) + 60 * 24 * 60 * 60
@@ -54,10 +55,17 @@ test('a signed Instagram webhook lands in Messages, a redelivery completes it on
     const sent: Array<{ path: string; body: unknown }> = []
     let replies = 0
     let photoLink = 503
+    let unsubscribes = 0, unsubscribeRefused = true
     globalThis.fetch = async (input: string | URL | Request, init: RequestInit = {}) => {
       const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url)
       // Instagram's attachment CDN: the photo link answers as the test sets it, then expires.
       if (url.hostname === 'lookaside.fbsbx.com') return new Response(null, { status: photoLink })
+      // A Page's webhook subscription, removed with the app's own token.
+      if (url.hostname === 'graph.facebook.com') {
+        assert.deepEqual([init.method, url.pathname.replace(/^\/v[\d.]+\//, ''), new Headers(init.headers).get('authorization')], ['DELETE', 'page-1/subscribed_apps', 'Bearer fb-app|fb-secret'])
+        unsubscribes++
+        return unsubscribeRefused ? Response.json({ error: { message: 'An unknown error has occurred.', type: 'OAuthException', code: 1 } }, { status: 500 }) : Response.json({ success: true })
+      }
       if (url.hostname !== 'graph.instagram.com') return realFetch(input, init)
       assert.equal(new Headers(init.headers).get('authorization'), 'Bearer ig-token')
       const path = url.pathname.replace(/^\/v[\d.]+\//, '')
@@ -78,6 +86,7 @@ test('a signed Instagram webhook lands in Messages, a redelivery completes it on
     app.post('/api/integrations/meta/webhook', metaWebhook)
     app.get('/api/messages/:conversation_id', readConversationRoute)
     app.post('/api/messages/:conversation_id', sendMessageRoute)
+    app.post('/api/organizations/:organization_id/integrations/facebook/disconnect', disconnectFacebookRoute)
     const request = (path: string, init: RequestInit) => app.request(Object.assign(new Request(BASE + path, init), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
     const deliver = async (payload: unknown, signature?: string) => {
       const body = JSON.stringify(payload)
@@ -190,6 +199,20 @@ test('a signed Instagram webhook lands in Messages, a redelivery completes it on
     const unreachable = await reply(thread!.conversation_id, { body: 'Still there?', idempotency_key: 'direct-2' })
     assert.equal(unreachable.status, 409)
     assert.equal(sent.length, 2)
+
+    // Disconnecting a Page stops Meta sending its events first: refused by Meta, nothing is disconnected; accepted, the connection goes.
+    await run(`INSERT INTO organization_integrations (id, organization_id, provider, account_id, target_id, target_name, revision, created_at, updated_at)
+      VALUES ('fb-org-a', 'org-a', 'facebook', 'ig-account', 'page-1', 'Blawby', 'fb-rev', '2026-12-01T00:00:00.000Z', '2026-12-01T00:00:00.000Z')`)
+    const disconnect = () => request('/api/organizations/org-a/integrations/facebook/disconnect', { method: 'POST', headers: { ...bearer, 'content-type': 'application/json' }, body: '{}' })
+    const pageConnected = async () => (await db.prepare("SELECT count(*) AS n FROM organization_integrations WHERE organization_id = 'org-a' AND provider = 'facebook'").first<{ n: number }>())!.n
+    assert.equal((await disconnect()).status, 502)
+    assert.equal(await pageConnected(), 1)
+    unsubscribeRefused = false
+    const disconnected = await disconnect()
+    assert.equal(disconnected.status, 200)
+    assert.deepEqual(await disconnected.json(), { success: true, product: 'facebook', released: true })
+    assert.equal(await pageConnected(), 0)
+    assert.equal(unsubscribes, 2)
   } finally {
     globalThis.fetch = realFetch
     await runtime.dispose()

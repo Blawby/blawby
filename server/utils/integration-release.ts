@@ -7,6 +7,7 @@ import { deleteIntegration, integrationsThroughAccount } from './organization-in
 import { publicResourceCacheInvalidationQuery } from './public-resource-cache'
 import { reconcileZarazAnalytics } from './zaraz-analytics'
 import { publishManagedAdSpendWake, requireRecordedManagedSpend } from '~/server/domain/payments/ad-spend'
+import { unsubscribeMetaPage } from '~/server/domain/guest-threads/meta-messages'
 
 /**
  * Removing an organization's integration, and what Meta's callbacks ask for.
@@ -56,6 +57,12 @@ export async function releaseIntegration(
 ): Promise<ReleaseIntegrationResult> {
   const ads = product === 'google-ads' || product === 'meta-ads'
   if (ads) await requireRecordedManagedSpend(env.DB, env, organizationId, product)
+  // A disconnected Page stops sending its comments and messages first: if Meta refuses, nothing is disconnected.
+  if (product === 'facebook') {
+    const page = await queryFirst<{ target_id: string | null }>(env.DB, `SELECT target_id FROM organization_integrations WHERE organization_id = ? AND provider = 'facebook'${expected ? ' AND revision = ?' : ''}`,
+      expected ? [organizationId, expected.revision] : [organizationId])
+    if (page?.target_id) await unsubscribeMetaPage(env, page.target_id)
+  }
   const released = await deleteIntegration(env.DB, organizationId, PROVIDER[product], expected)
   if (expected && !released) throw new HTTPError({ statusCode: 409, message: 'The connection changed. Reload it before disconnecting.' })
 

@@ -76,24 +76,39 @@ export async function subscribeMetaAccount(env: CloudflareEnv, provider: MetaPro
   if (result.success !== true) throw new Error(`Meta did not subscribe ${connecting.target_name} to Blawby's webhook`)
 }
 
+/**
+ * Stop Meta sending a Page's events to Blawby, as the Page is disconnected:
+ * DELETE /{page-id}/subscribed_apps with the app's own token, which Meta
+ * accepts even after the person who connected the Page revoked Blawby
+ * (https://developers.facebook.com/docs/graph-api/reference/page/subscribed_apps/).
+ * Meta documents no such call for an Instagram professional account.
+ */
+export async function unsubscribeMetaPage(env: CloudflareEnv, pageId: string) {
+  if (!env.FACEBOOK_APP_ID || !env.FACEBOOK_APP_SECRET) throw new Error('Missing FACEBOOK_APP_ID or FACEBOOK_APP_SECRET configuration')
+  const refused = (reason: string) => new HTTPError({ statusCode: 502, message: `Facebook did not stop sending this Page's comments and messages, so it is still connected: ${reason}`, data: { code: 'META_UNSUBSCRIBE_FAILED', field: 'target_id' } })
+  const result = await graph<{ success?: boolean }>('facebook', `${pageId}/subscribed_apps`, `${env.FACEBOOK_APP_ID}|${env.FACEBOOK_APP_SECRET}`, { method: 'DELETE' })
+    .catch((error: unknown) => { throw error instanceof MetaGraphError ? refused(error.message) : error })
+  if (result.success !== true) throw refused('Meta did not confirm it')
+}
+
 /** Instagram's grant for comments and messages, which an account connected before Messages carried them lacks. */
 const INSTAGRAM_INBOX_SCOPES = ['instagram_business_manage_comments', 'instagram_business_manage_messages']
 
 /**
- * Whether Meta sends this account's comments and messages to Blawby: the
- * stored grant holds the permissions (Instagram's; a Facebook Login for
- * Business account stores none) and Meta's own subscription for this app
- * carries every field. An account connected before Messages carried them has
+ * Whether Meta sends this account's comments and messages to Blawby. An
+ * Instagram account is subscribed when it is connected with these permissions,
+ * and Meta documents no read of that subscription, so its stored grant answers.
+ * A Page's subscription is Meta's documented subscribed_apps read, which must
+ * carry every field. An account connected before Messages carried them has
  * neither until it is connected again.
  */
 export async function metaInboxSubscribed(env: CloudflareEnv, provider: MetaProvider, connected: Pick<MetaConnection, 'account_id' | 'target_id' | 'target_name'>, grantedScope: string | null): Promise<boolean> {
-  if (provider === 'instagram' && !INSTAGRAM_INBOX_SCOPES.every(scope => grantedScope?.split(',').some(granted => granted.trim() === scope))) return false
-  const appId = provider === 'instagram' ? env.INSTAGRAM_APP_ID : env.FACEBOOK_APP_ID
-  if (!appId) throw new Error(`Missing ${provider === 'instagram' ? 'INSTAGRAM_APP_ID' : 'FACEBOOK_APP_ID'} configuration`)
+  if (provider === 'instagram') return INSTAGRAM_INBOX_SCOPES.every(scope => grantedScope?.split(',').some(granted => granted.trim() === scope))
+  if (!env.FACEBOOK_APP_ID) throw new Error('Missing FACEBOOK_APP_ID configuration')
   const token = await accessToken(env, provider, connected)
   const apps = await graph<{ data?: Array<{ id?: string; subscribed_fields?: string[] }> }>(provider, `${connected.target_id}/subscribed_apps`, token)
-  const fields = apps.data?.find(app => app.id === appId)?.subscribed_fields ?? []
-  return SUBSCRIBED_FIELDS[provider].split(',').every(field => fields.includes(field))
+  const fields = apps.data?.find(app => app.id === env.FACEBOOK_APP_ID)?.subscribed_fields ?? []
+  return SUBSCRIBED_FIELDS.facebook.split(',').every(field => fields.includes(field))
 }
 
 // ── Inbound ───────────────────────────────────────────────────────────────

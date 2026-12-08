@@ -7,6 +7,7 @@ import { deleteIntegration, integrationsThroughAccount } from './organization-in
 import { publicResourceCacheInvalidationQuery } from './public-resource-cache'
 import { reconcileZarazAnalytics } from './zaraz-analytics'
 import { publishManagedAdSpendWake, requireRecordedManagedSpend } from '~/server/domain/payments/ad-spend'
+import { unsubscribeMetaPage } from '~/server/domain/guest-threads/meta-messages'
 
 /**
  * Removing an organization's integration, and what Meta's callbacks ask for.
@@ -56,8 +57,15 @@ export async function releaseIntegration(
 ): Promise<ReleaseIntegrationResult> {
   const ads = product === 'google-ads' || product === 'meta-ads'
   if (ads) await requireRecordedManagedSpend(env.DB, env, organizationId, product)
+  const changed = () => new HTTPError({ statusCode: 409, message: 'The connection changed. Reload it before disconnecting.' })
+  // A disconnected Page stops sending its comments and messages first: if Meta refuses, nothing is disconnected.
+  if (product === 'facebook') {
+    const page = await queryFirst<{ target_id: string | null; revision: string }>(env.DB, "SELECT target_id, revision FROM organization_integrations WHERE organization_id = ? AND provider = 'facebook'", [organizationId])
+    if (expected && page?.revision !== expected.revision) throw changed()
+    if (page?.target_id) await unsubscribeMetaPage(env, page.target_id)
+  }
   const released = await deleteIntegration(env.DB, organizationId, PROVIDER[product], expected)
-  if (expected && !released) throw new HTTPError({ statusCode: 409, message: 'The connection changed. Reload it before disconnecting.' })
+  if (expected && !released) throw changed()
 
   // Zaraz serves the measurement id of connected sites, so losing Analytics
   // has to withdraw the tag rather than keep collecting for a tenant who
@@ -72,13 +80,17 @@ export async function releaseIntegration(
  * Meta ended one person's authorization of one app. Every organization
  * connected through that person's linked account loses the selection, and the
  * dead linked account is removed — Meta has already revoked it. Content stays.
+ * Meta documents nothing about a Page's webhook subscription at this point, so
+ * none is changed here; the webhook refuses events for an account no longer connected.
  */
 export async function deauthorizeMetaSubject(env: CloudflareEnv, subject: VerifiedMetaRequest): Promise<ReleaseIntegrationResult[]> {
   const context = await createAuth(env).$context
   const account = await context.internalAdapter.findAccountByKey({ providerId: subject.channel, accountId: subject.providerSubjectId })
   if (!account) return []
   const results: ReleaseIntegrationResult[] = []
-  for (const organizationId of await integrationsThroughAccount(env.DB, subject.channel, account.id)) results.push(await releaseIntegration(env, organizationId, subject.channel))
+  for (const organizationId of await integrationsThroughAccount(env.DB, subject.channel, account.id)) {
+    results.push({ product: subject.channel, released: await deleteIntegration(env.DB, organizationId, subject.channel) })
+  }
   await context.internalAdapter.deleteAccount(account.id)
   return results
 }

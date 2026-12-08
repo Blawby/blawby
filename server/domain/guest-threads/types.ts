@@ -45,7 +45,7 @@ export interface GuestThreadEntryAttachmentViewModel {
 }
 
 /** The mark at the corner of the person's circle: Airbnb, or the business's own site and email. */
-export type InboxChannel = 'airbnb' | 'direct'
+export type InboxChannel = 'airbnb' | 'instagram' | 'facebook' | 'direct'
 
 /** One row of the list, as Airbnb's hosting inbox draws it. */
 export interface InboxRow {

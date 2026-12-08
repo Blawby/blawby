@@ -209,6 +209,7 @@ export function guestRequestMappingQuery(id: string | { sql: string }, organizat
       LEFT JOIN product_stay_configs c ON c.organization_id = ct.organization_id AND c.product_id = ct.product_id
       WHERE r.id = ${idSql} AND r.organization_id = ${orgSql} AND (
         (ct.conversation_id IS NULL AND b.owner = 'channel')
+        OR (ct.provider IN ('instagram', 'facebook') AND r.booking_id IS NULL)
         OR (c.product_id IS NOT NULL AND (CASE WHEN b.id IS NULL THEN c.location_id = r.location_id
           ELSE ct.product_id = b.product_id END))
       )`, params: [...(typeof id === 'string' ? [id] : []), ...(typeof organizationId === 'string' ? [organizationId] : [])] }

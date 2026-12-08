@@ -69,7 +69,7 @@ export default defineHandler(async event => {
     const session = await auth.api.verifyOneTimeToken({ body: { token: query.ticket } })
     const headers = new Headers({ authorization: `Bearer ${session.session.token}` })
     const loginHint = await selectedAccountLoginHint(headers)
-    const scopes = personally ? [...MEMBER_BUSY_SCOPES] : integration === 'instagram' ? [] : [...INTEGRATION_SCOPES[integration]]
+    const scopes = personally ? [...MEMBER_BUSY_SCOPES] : [...INTEGRATION_SCOPES[integration]]
     const response = await auth.api.linkSocialAccount({
       headers, asResponse: true,
       body: {

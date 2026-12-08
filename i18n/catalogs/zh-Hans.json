@@ -6047,5 +6047,13 @@
   "cms.google_ads_connected": "已连接 Google Ads",
   "cms.business_subscription": "商业版订阅",
   "cms.resolve_overdue_payment": "处理逾期付款",
-  "cms.review_the_unpaid_subscription_in_stripe_before_turning_on_this_service": "开启此服务前，请先在 Stripe 中查看未付款的订阅。"
+  "cms.review_the_unpaid_subscription_in_stripe_before_turning_on_this_service": "开启此服务前，请先在 Stripe 中查看未付款的订阅。",
+  "cms.reply_publicly": "公开回复",
+  "cms.your_public_reply": "你的公开回复",
+  "cms.reply_posted": "已发布回复",
+  "cms.the_reply_could_not_be_posted": "无法发布回复",
+  "cms.commented_on_your_post": "评论了你的帖子",
+  "cms.view_post": "查看帖子",
+  "cms.comments_and_messages_do_not_reach_messages_yet": "评论和私信尚未进入消息。请重新连接。",
+  "cms.blawby_could_not_check_comments_and_messages_value_1": "Blawby 无法检查评论和私信是否进入消息：{value_1}"
 }

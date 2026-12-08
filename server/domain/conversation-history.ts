@@ -1,5 +1,5 @@
 import { platformText } from '~/shared/platform-locales'
-import { conversationDeliveryFailed } from '~/shared/messages-contract'
+import { conversationDeliveryFailed, guestConversationPath } from '~/shared/messages-contract'
 import { workspaceOperationsReadPermission, roleMatchesSql, workspaceOperationsRoles } from '~/utils/organization-access'
 import { HTTPError } from 'nitro'
 import { bound, executeBatch, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
@@ -31,7 +31,7 @@ type TranscriptViewer = { conversationId: string; userId: string; organizationId
 /** The reader and conversation as values, or as the SQL that reads them in the batch the page's statements ride in. */
 type BatchedViewer = { conversationId: string | BatchQuery; userId: string | BatchQuery; organizationId?: string; locale?: string }
 type MessageContext = Pick<ConversationHistory, 'photos' | 'deliveriesByMessage'>
-type HistoryContext = { order_id: string | null; order_number: number | null; vertical: string | null; product_kind: ProductKind | null; organization_name: string; organization_slug: string; timezone: string; record_title: string | null; session: string | null; session_guests: string | null; place_product_id: string | null; place_location_id: string | null; booking_type: 'booking' | 'stay' | null; booking_assigned: number; support: number; airbnb: number; roster: string | null; jobs: string | null; review: number | null; reservation: string | null }
+type HistoryContext = { order_id: string | null; order_number: number | null; vertical: string | null; product_kind: ProductKind | null; organization_name: string; organization_slug: string; timezone: string; record_title: string | null; session: string | null; session_guests: string | null; place_product_id: string | null; place_location_id: string | null; booking_type: 'booking' | 'stay' | null; booking_assigned: number; support: number; airbnb: number; social: 'instagram' | 'facebook' | null; roster: string | null; jobs: string | null; review: number | null; reservation: string | null }
 
 type ConversationJob = { task_id: string; version: number; message_id: string | null; respond: 0 | 1 }
 
@@ -176,6 +176,9 @@ function presentEntries(
       if (!checklist) throw new HTTPError({ statusCode: 500, message: `Message ${message.id} carries a checklist that cannot be read`, data: { code: 'INVALID_CHECKLIST_SUBMISSION', entry_id: message.id } })
       projected.checklist = checklist
     }
+    // An Instagram or Facebook comment says it is one, and links the post it is under.
+    const comment = payload.comment && typeof payload.comment === 'object' ? payload.comment as { permalink?: unknown } : null
+    if (comment) projected.comment = { label: platformText(locale, 'cms.commented_on_your_post'), permalink: typeof comment.permalink === 'string' ? comment.permalink : null }
     if (side === 'business') {
       if (newestBusiness && !conversationDeliveryFailed(newestBusiness.deliveries)) newestBusiness.receipt = null
       newestBusiness = projected
@@ -212,8 +215,10 @@ export function prepareConversationPage({ conversationId, userId, organizationId
         -- The order a buyer's conversation is about, for the people who send it.
         ${head ? `CASE WHEN c.viewer_role = 'member' AND c.kind = 'contact' THEN (SELECT ord.id FROM orders ord WHERE ord.organization_id = c.organization_id AND ord.conversation_id = c.id) END` : 'NULL'} AS order_id,
         CASE WHEN c.viewer_role = 'member' AND c.kind = 'booking'
-          THEN EXISTS (SELECT 1 FROM channel_threads t WHERE t.conversation_id = c.id) OR COALESCE(b.owner = 'channel', 0)
+          THEN EXISTS (SELECT 1 FROM channel_threads t WHERE t.conversation_id = c.id AND t.provider = 'channex') OR COALESCE(b.owner = 'channel', 0)
           ELSE 0 END AS airbnb,
+        CASE WHEN c.viewer_role = 'member' AND c.kind = 'booking'
+          THEN (SELECT t.provider FROM channel_threads t WHERE t.conversation_id = c.id AND t.provider IN ('instagram', 'facebook')) END AS social,
         ${head ? `CASE WHEN c.viewer_role = 'guest' AND b.owner = 'app' AND b.user_id = ${user.query} AND c.user_id = ${user.query}
           THEN CASE WHEN b.product_session_id IS NULL THEN 'stay' ELSE 'booking' END END` : 'NULL'} AS booking_type,
         ${head ? `(c.viewer_role = 'member' AND EXISTS (SELECT 1 FROM product_booking_configs cfg
@@ -308,9 +313,17 @@ export function prepareConversationPage({ conversationId, userId, organizationId
       && await roleAllows({ ...membership, permissions: { task: ['create'] } })
     const result = {
       entries: presentEntries({ conversation, userId, role }, history, { ...context, guestName, contactAnswers, references, sessionGuestName }, now, locale)
-        .map(entry => createsTasks && entry.type === 'message' && entry.author_kind === 'guest'
-          ? { ...entry, actions: [taskReportAction(conversation.organization_id, context.organization_slug, conversation.id, entry.id, locale)] }
-          : entry),
+        .map(entry => {
+          if (entry.type !== 'message' || entry.author_kind !== 'guest' || role !== 'member') return entry
+          const actions = [
+            // A comment is answered publicly, under its post, from its own menu; the composer answers it privately.
+            ...entry.comment && context.social ? [{ label: platformText(locale, 'cms.reply_publicly'), icon: 'i-lucide-message-circle-reply', symbol: 'arrowshape.turn.up.left',
+              action: { kind: 'route' as const, presentation: 'dialog' as const, to: guestConversationPath(context.organization_slug, conversation.id),
+                document: { kind: 'catalog_screen' as const, endpoint: `/api/messages/${encodeURIComponent(conversation.id)}/comment-reply?${new URLSearchParams({ message_id: entry.id })}` } } }] : [],
+            ...createsTasks ? [taskReportAction(conversation.organization_id, context.organization_slug, conversation.id, entry.id, locale)] : [],
+          ]
+          return actions.length ? { ...entry, actions } : entry
+        }),
       page: { ...history.page, read_through: readThrough },
     }
     if (!head) return { conversation_id: conversation.id, ...result }
@@ -348,7 +361,7 @@ export function prepareConversationPage({ conversationId, userId, organizationId
             || (role === 'member' && person.id !== null && person.id !== conversation.user_id))
           return { ...person, can_remove, ...(can_remove && invitation_id !== null ? { invitation_id } : {}) }
         }),
-        composer: { channel: conversation.kind === 'team' ? 'team' : context.airbnb ? 'airbnb' : 'email' },
+        composer: { channel: conversation.kind === 'team' ? 'team' : context.airbnb ? 'airbnb' : context.social ?? 'email' },
         session: sessionInThread(context.session, locale),
       },
       ...result, viewer_role: role,

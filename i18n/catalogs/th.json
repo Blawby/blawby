@@ -6047,5 +6047,13 @@
   "cms.google_ads_connected": "เชื่อมต่อ Google Ads แล้ว",
   "cms.business_subscription": "การสมัครสมาชิก Business",
   "cms.resolve_overdue_payment": "ชำระยอดที่เกินกำหนด",
-  "cms.review_the_unpaid_subscription_in_stripe_before_turning_on_this_service": "ตรวจสอบการสมัครสมาชิกที่ยังไม่ชำระใน Stripe ก่อนเปิดบริการนี้"
+  "cms.review_the_unpaid_subscription_in_stripe_before_turning_on_this_service": "ตรวจสอบการสมัครสมาชิกที่ยังไม่ชำระใน Stripe ก่อนเปิดบริการนี้",
+  "cms.reply_publicly": "ตอบกลับแบบสาธารณะ",
+  "cms.your_public_reply": "คำตอบแบบสาธารณะของคุณ",
+  "cms.reply_posted": "โพสต์คำตอบแล้ว",
+  "cms.the_reply_could_not_be_posted": "ไม่สามารถโพสต์คำตอบได้",
+  "cms.commented_on_your_post": "แสดงความคิดเห็นในโพสต์ของคุณ",
+  "cms.view_post": "ดูโพสต์",
+  "cms.comments_and_messages_do_not_reach_messages_yet": "ความคิดเห็นและข้อความยังไม่เข้ามาในข้อความ เชื่อมต่ออีกครั้ง",
+  "cms.blawby_could_not_check_comments_and_messages_value_1": "Blawby ตรวจสอบไม่ได้ว่าความคิดเห็นและข้อความเข้ามาในข้อความหรือไม่: {value_1}"
 }

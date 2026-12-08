@@ -10,7 +10,7 @@ import { bookChannelConversationGuest, reconcileGuestListingParticipants } from 
 import { HTTPError } from 'nitro'
 import { bookingStatusQuery } from '~/server/domain/bookings'
 import { CURRENT_GUEST_SQL, messageQueries, readGuestConversation } from '~/server/domain/conversations'
-import { mergedHomeTurnovers, readTurnoverHomes, TURNOVER_HOME_FROM, turnoverHomeColumns, turnoverTaskQueries, type TurnoverHome } from '~/server/domain/tasks'
+import { airbnbUnlistedTaskQueries, mergedHomeTurnovers, readTurnoverHomes, TURNOVER_HOME_FROM, turnoverHomeColumns, turnoverTaskQueries, type TurnoverHome } from '~/server/domain/tasks'
 import { PRODUCT_LIMITS } from '~/shared/product-limits'
 import { formAnswersFingerprint, formAnswerSnapshotsSchema, formQuestionsRevision, parseStoredFormQuestions, type FormAnswerSnapshot, type FormQuestion } from '~/shared/form-questions'
 import { validateFormAnswers } from '~/server/domain/form-questions'
@@ -1816,12 +1816,15 @@ export async function deliverPendingChannelNights(env: CloudflareEnv, organizati
     // Before the new nights are queued: a sync Channex did not take leaves them unsent, so the wake's retry asks again.
     if (added.length) {
       try {
-        await syncAirbnbListing(db, env, organizationId, home.product_id, async () => {
+        const listings = await syncAirbnbListing(db, env, organizationId, home.product_id, async () => {
           const current = await readStayHome(db, { organizationId, actorId: 'system', manage: true }, home.product_id)
           const settings = airbnbListingSettings(current, (await getProduct(db, organizationId, home.product_id)).details, { booking: true, cancellation: false, availability: false, discounts: false, listing: false })
           if ('refusal' in settings) throw new Error(settings.refusal)
           return { booking: settings.booking, price: current }
         })
+        // An unlisted listing takes no bookings however open its nights are: it is a task on Today until it is listed again.
+        const at = new Date().toISOString()
+        if (listings.length) await executeBatch(db, listings.flatMap(listing => airbnbUnlistedTaskQueries({ organizationId, productId: home.product_id, listingId: listing.listing_id, listed: listing.listed, now: at })), { operation: 'Record Airbnb listed state' })
       } catch (cause) {
         syncFailures.push(cause)
         continue

@@ -32,6 +32,7 @@ import { publishBusinessInvalidation, publishStayInvalidation } from '~/server/c
 import { assertBookingBatchWrite, bookingBatchWriteRefused } from '~/server/utils/availability'
 import { requireStays, organizationFeaturesQuery, organizationFeaturesFromRow } from '~/server/utils/cms-capabilities'
 import { publishAirbnbSync } from '~/server/events'
+import { airbnbUnlistedTaskQueries } from '~/server/domain/tasks'
 
 /**
  * An organization's Channex group and property inventory, including Airbnb's
@@ -865,6 +866,26 @@ export class ChannexConnection {
     if (!saved.meta.changes) fail(409, 'IMPORT_CHANGED', 'The listing moved while its price was set. Refresh and try again.')
     await publishBusinessInvalidation(this.env, this.organizationId)
     return { listing_id: listingId, ...adjustment }
+  }
+
+  /**
+   * List an unlisted Airbnb listing so guests can find and book it. Airbnb can answer that it is published and keep it
+   * unlisted, so the listing is read back; what Airbnb refuses (a listing with no photos) is its own message.
+   */
+  async publishListing(listingId: string): Promise<{ listing_id: string; listed: true }> {
+    const membership = await resolveOrganizationMembership(this.env, { organizationId: this.organizationId, userId: this.userId })
+    if (!membership) fail(404, 'ORGANIZATION_NOT_FOUND', 'Not found or access denied')
+    await assertRoleAllows({ organizationId: this.organizationId, role: membership.role, permissions: { integrations: ['update'] }, message: 'Only people who manage Airbnb can list a listing' })
+    await this.requireChannelSync()
+    const mapping = await this.listingMapping(listingId)
+    if (!mapping.channel_id) fail(409, 'NOT_CONNECTED', 'This home has no connected Airbnb listing.')
+    await this.connected(mapping.channel_id)
+    await channexRequest(this.env, `/channels/${encodeURIComponent(mapping.channel_id)}/execute/publish`, 'PUT', { listing_id: listingId })
+    const { listed } = await listingDetails(this.env, mapping.channel_id, listingId, await this.organizationContact())
+    if (!listed) fail(409, 'AIRBNB_KEPT_UNLISTED', 'Airbnb kept this listing unlisted. List it from Airbnb.')
+    await executeBatch(this.db, airbnbUnlistedTaskQueries({ organizationId: this.organizationId, productId: mapping.product_id, listingId, listed, now: now() }), { operation: 'Close the unlisted Airbnb listing’s task' })
+    await publishBusinessInvalidation(this.env, this.organizationId)
+    return { listing_id: listingId, listed }
   }
 
   private manager(): StayAccess {

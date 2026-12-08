@@ -1,6 +1,6 @@
 import { HTTPError } from 'nitro'
 import type { McpToolDefinition } from './shared'
-import { chatgptFileInput, mediaAssetObject, mediaPlacementSlotInputSchema, pageInfoObject, paginationInputSchema, resolvedMediaAssetObject, organizationTool, workspaceContextObject } from './shared'
+import { fileInput, mediaAssetObject, mediaPlacementSlotInputSchema, pageInfoObject, paginationInputSchema, resolvedMediaAssetObject, organizationTool, workspaceContextObject } from './shared'
 import { EDITABLE_MEDIA_PLACEMENT_OWNERS, WRITABLE_MEDIA_CATEGORIES,
   attachMediaPlacement,
   parseMediaPlacementKey,
@@ -167,15 +167,15 @@ export const MEDIA_TOOLS: McpToolDefinition[] = [
     }),
   organizationTool({
       name: 'save_media_attachment',
-      description: 'Save an attached image, video with poster, PDF or Markdown file. Uses the host’s file reference. An optional placement puts it on the requested website owner in this operation: a PDF placed on a product’s agreement slot is what every guest signs when booking it. checklist_product_id instead stores an image privately as a reference photo for that place to stay’s turnover checklist (never the library); pass its asset_id as reference_photo_id to set_home_turnover_checklist. Repeat the same idempotency key for a retry.',
+      description: 'Save an image, video with poster, PDF or Markdown file, from the host’s file reference or a local file sent as a base64 data: URL. An optional placement puts it on the requested website owner in this operation: a PDF placed on a product’s agreement slot is what every guest signs when booking it. checklist_product_id instead stores an image privately as a reference photo for that place to stay’s turnover checklist (never the library); pass its asset_id as reference_photo_id to set_home_turnover_checklist. Repeat the same idempotency key for a retry.',
       domain: 'media',
       minimumRole: 'admin',
       inputSchema: {
-        file: chatgptFileInput,
+        file: fileInput,
         idempotency_key: { type: 'string', minLength: 1, maxLength: 200 },
         placement: mediaPlacementObject,
         checklist_product_id: { type: 'string', minLength: 1, description: 'A place to stay whose turnover checklist this image is a private reference photo for.' },
-        poster_file: { ...chatgptFileInput, description: 'Required poster/thumbnail image for video uploads. Invalid for non-video uploads.' },
+        poster_file: { ...fileInput, description: 'Required poster/thumbnail image for video uploads. Invalid for non-video uploads.' },
         category: { type: 'string', enum: [...WRITABLE_MEDIA_CATEGORIES], description: 'Optional visual subject used to organize the media library. It never assigns the asset to content.' },
         description: { type: 'string', description: 'Description of the media (stored as alt text).' },
       },

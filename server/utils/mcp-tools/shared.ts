@@ -517,9 +517,9 @@ export const fileReferenceObject = {
   required: ['download_url', 'file_id'],
 }
 
-export const chatgptFileInput = {
+export const fileInput = {
   ...fileReferenceObject,
-  description: 'Authorized file reference supplied by ChatGPT after rewriting the declared top-level file argument, including a temporary download_url and file_id.',
+  description: 'A file. download_url is an https URL, such as the temporary one ChatGPT supplies for an attached file, or a base64 data: URL (data:image/png;base64,...) carrying the bytes of a file the client holds locally. file_id is any name for it.',
 }
 
 export const resolvedMediaAssetObject = {

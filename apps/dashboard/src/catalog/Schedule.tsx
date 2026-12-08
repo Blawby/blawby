@@ -1,13 +1,14 @@
 import React, { useState } from 'react'
 import { ActivityIndicator, Image, Pressable, Text, View } from 'react-native'
-import { Picker } from '@react-native-picker/picker'
 import { memberSchedulingResponseSchema, type MemberSchedulingSettings, type WorkingHours } from '../../../../shared/member-scheduling'
 import type { CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import { localDateTimeToInstant, localPartsAt } from '../../../../utils/timezone'
 import type { DashboardHost } from '../host'
 import { message, type CatalogInk } from './ink'
 import { LibraryButton } from './MediaLibrary'
-import { TextField, ToggleRow } from '../FormControls'
+import { IconButton, OutlineButton, SelectField, TextField, ToggleRow } from '../FormControls'
+import { DateTimeField } from '../DateTimeField'
+import { Plus, Trash2 } from '../Glyphs'
 
 type Control = NonNullable<CatalogScreenDocument['schedule_control']>
 type Context = NonNullable<CatalogScreenDocument['availability_context']>
@@ -55,10 +56,7 @@ const run = (work: Promise<void>) => { work.catch(() => undefined) }
 function Timezone({ control, record, ink, save, put }: Part) {
   const [value, setValue] = useState(record?.timezone ?? '')
   return <View style={{ gap: 12 }}>
-    <Picker accessibilityLabel={control.labels.input} selectedValue={value} style={{ color: ink.text }} onValueChange={next => setValue(String(next))}>
-      {!value && <Picker.Item label={control.labels.input ?? ''} value="" />}
-      {control.options?.map(option => <Picker.Item key={option.value} label={option.label} value={option.value} />)}
-    </Picker>
+    <SelectField label={control.labels.input!} value={value} choices={control.options ?? []} placeholder={control.labels.input} searchLabel={control.labels.search} setValue={setValue} ink={ink} />
     {save(control.save_label, () => run(put({ timezone: value, ...(record?.timezone ? {} : { weekly: [], time_off: [] }) })), Boolean(value) && value !== record?.timezone)}
   </View>
 }
@@ -73,12 +71,11 @@ function Weekly({ control, record, ink, save, put }: Part & { record: MemberSche
     {slots.map((slot, index) => <View key={index} style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 12 }}>
       {(['start', 'end'] as const).map(edge => <View key={edge} style={{ flex: 1, gap: 4 }}>
         <Text style={{ color: ink.text }}>{control.labels[edge]}</Text>
-        <TextField accessibilityLabel={control.labels[edge]} value={slot[edge]} placeholder="HH:MM" onChangeText={text => setSlots(current => current.map((item, at) => at === index ? { ...item, [edge]: text } : item))} ink={ink} />
+        <DateTimeField kind="time" label={control.labels[edge]!} value={slot[edge]} setValue={text => setSlots(current => current.map((item, at) => at === index ? { ...item, [edge]: text } : item))} ink={ink} />
       </View>)}
-      <Pressable accessibilityRole="button" accessibilityLabel={control.labels.remove} onPress={() => setSlots(current => current.filter((_, at) => at !== index))} style={{ padding: 12 }}>
-        <Text style={{ color: ink.accent }}>{control.labels.remove}</Text></Pressable>
+      <IconButton icon={Trash2} label={control.labels.remove!} onPress={() => setSlots(current => current.filter((_, at) => at !== index))} ink={ink} />
     </View>)}
-    {slots.length ? <Pressable accessibilityRole="button" onPress={add}><Text style={{ color: ink.text, textDecorationLine: 'underline' }}>{control.labels.add}</Text></Pressable> : null}
+    {slots.length ? <OutlineButton icon={Plus} label={control.labels.add!} onPress={add} ink={ink} /> : null}
     {save(control.save_label, () => run(put({ weekly: [...(record.weekly ?? []).filter(slot => slot.weekday !== weekday), ...slots] })), changed)}
   </View>
 }
@@ -143,11 +140,11 @@ function TimeOff({ control, record, ink, put, busy, setFailure }: Base & { put(b
   return <View style={{ gap: 12 }}>
     {list.map((interval, index) => <Pressable key={index} accessibilityRole="button" onPress={() => open(index)} style={{ paddingVertical: 16, borderBottomWidth: 1, borderBottomColor: ink.border }}>
       <Text style={{ color: ink.text }}>{show(interval.start)} – {show(interval.end)}</Text></Pressable>)}
-    <Pressable accessibilityRole="button" onPress={() => open(null)} style={{ alignSelf: 'flex-start', padding: 12 }}><Text style={{ color: ink.text, textDecorationLine: 'underline' }}>{control.labels.add}</Text></Pressable>
+    <OutlineButton icon={Plus} label={control.labels.add!} onPress={() => open(null)} ink={ink} />
     {editing !== undefined && <View accessibilityLabel={control.labels.add} role="group" style={{ gap: 12, padding: 16, borderWidth: 1, borderColor: ink.border, borderRadius: 12 }}>
       {([['start', start, setStart], ['end', end, setEnd]] as const).map(([edge, value, set]) => <View key={edge} style={{ gap: 4 }}>
         <Text style={{ color: ink.text }}>{control.labels[edge]}</Text>
-        <TextField accessibilityLabel={control.labels[edge]} value={value} placeholder="YYYY-MM-DDTHH:MM" onChangeText={set} ink={ink} />
+        <DateTimeField kind="datetime" label={control.labels[edge]!} value={value} setValue={set} dateFrom={edge === 'end' ? start.slice(0, 10) : undefined} ink={ink} />
       </View>)}
       <View style={{ flexDirection: 'row', gap: 12 }}>
         <Pressable accessibilityRole="button" disabled={busy} onPress={() => setEditing(undefined)} style={{ padding: 12 }}><Text style={{ color: ink.text }}>{control.cancel_label}</Text></Pressable>

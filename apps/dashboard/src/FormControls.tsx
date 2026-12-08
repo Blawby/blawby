@@ -75,29 +75,36 @@ export function Popover({ anchor, open, close, width, ink, children }: {
 }
 
 /** One choice from a list that opens below the field: the chosen one shown in the field, a check beside it in the list. */
-export function SelectField({ label, value, choices, setValue, placeholder, disabled, icon: Icon, pill, ink }: {
+export function SelectField({ label, value, choices, setValue, placeholder, disabled, icon: Icon, pill, searchLabel, ink }: {
   label: string; value: string; choices: Array<{ value: string; label: string; description?: string }>; setValue(next: string): void; placeholder?: string; disabled?: boolean
+  /** A long list opens with a search box of this name above it, as Vue's `USelectMenu` does; the list keeps the choices whose label holds the words. */
+  searchLabel?: string
   /** A picture before the value: a pin for a place. */
   icon?: React.ComponentType<{ size?: number; color?: string }>
   /** Rounded at its ends and 40 high, as a filter above a list is. */
   pill?: boolean; ink: Ink
 }) {
   const [open, setOpen] = useState(false)
+  const [query, setQuery] = useState('')
   const anchor = useRef<React.ComponentRef<typeof View>>(null)
   const chosen = choices.find(choice => choice.value === value)
+  const words = query.trim().toLowerCase()
+  const shown = words ? choices.filter(choice => choice.label.toLowerCase().includes(words)) : choices
+  const close = () => { setOpen(false); setQuery('') }
   return <View ref={anchor}>
     <Pressable accessibilityRole="combobox" accessibilityLabel={label} accessibilityValue={{ text: chosen?.label ?? '' }} accessibilityState={{ disabled: Boolean(disabled), expanded: open }}
-      disabled={disabled} onPress={() => setOpen(current => !current)}
+      disabled={disabled} onPress={() => open ? close() : setOpen(true)}
       style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: pill ? 40 : 44, paddingHorizontal: 12, ...fieldFrame(ink, open), ...pill && { borderRadius: 999, paddingHorizontal: 11, gap: 8 }, opacity: disabled ? 0.5 : 1 }}>
       {Icon ? <Icon size={20} color={ink.text} /> : null}
       {/* A pill is Vue's: its text 40 px in from the edge, the chevron at the far end. */}
       <Text numberOfLines={1} style={{ flexShrink: 1, flexGrow: 1, fontSize: 16, ...pill && { lineHeight: 20 }, color: chosen ? ink.text : ink.secondary }}>{chosen?.label ?? placeholder ?? ''}</Text>
       <ChevronDown size={20} color={ink.text} />
     </Pressable>
-    <Popover anchor={anchor} open={open && !disabled} close={() => setOpen(false)} ink={ink}>
+    <Popover anchor={anchor} open={open && !disabled} close={close} ink={ink}>
+      {searchLabel ? <SearchField label={searchLabel} value={query} setValue={setQuery} autoFocus ink={ink} /> : null}
       <ScrollView role={"listbox" as "list"} accessibilityLabel={label} style={{ maxHeight: 288 }}>
-        {choices.map(choice => <Pressable key={choice.value} role="option" accessibilityLabel={choice.label} aria-selected={choice.value === value}
-          onPress={() => { setValue(choice.value); setOpen(false) }} style={({ hovered }: { hovered?: boolean }) => ({ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 44, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 8, backgroundColor: hovered ? ink.muted : undefined })}>
+        {shown.map(choice => <Pressable key={choice.value} role="option" accessibilityLabel={choice.label} aria-selected={choice.value === value}
+          onPress={() => { setValue(choice.value); close() }} style={({ hovered }: { hovered?: boolean }) => ({ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 44, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 8, backgroundColor: hovered ? ink.muted : undefined })}>
           <View style={{ flex: 1 }}>
             <Text style={{ color: ink.text, fontSize: 16 }}>{choice.label}</Text>
             {choice.description ? <Text style={{ color: ink.secondary, fontSize: 14 }}>{choice.description}</Text> : null}
@@ -161,6 +168,59 @@ export function ToggleRow({ label, hint, value, setValue, disabled, last, ink, t
     </Pressable>
     <View style={{ marginTop: 1 }}><Toggle testID={testID} label={label} value={value} setValue={setValue} disabled={disabled} ink={ink} /></View>
   </View>
+}
+
+/**
+ * One choice of several, Vue's `UCheckbox` at `lg`: an 18 px box with the field corner, its edge in the field colour, filled in the text colour with a
+ * check when chosen; a 16 px medium label 10 px after it and a 14 px line under the label. The whole row is the target.
+ */
+export function Checkbox({ label, description, checked, setChecked, disabled, ink }: {
+  label: string; description?: string; checked: boolean; setChecked(next: boolean): void; disabled?: boolean; ink: Ink
+}) {
+  const [focused, setFocused] = useState(false)
+  return <Pressable role="checkbox" aria-checked={checked} accessibilityLabel={label} accessibilityHint={description} accessibilityState={{ checked, disabled: Boolean(disabled) }}
+    disabled={disabled} onPress={() => setChecked(!checked)} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
+    {...Platform.OS === 'web' && {
+      // react-native-web presses on Space only for a button role; a checkbox takes Space as the browser's own does.
+      onKeyDown(event: Parameters<NonNullable<React.ComponentProps<typeof Pressable>['onKeyDown']>>[0]) {
+        if (disabled || event.nativeEvent.key !== ' ') return
+        event.preventDefault()
+        setChecked(!checked)
+      },
+    }}
+    style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 10, minHeight: 44, paddingVertical: 10, opacity: disabled ? 0.5 : 1 }}>
+    <View style={{ width: 18, height: 18, marginTop: 3, borderRadius: 4, borderWidth: checked ? 0 : 1, borderColor: ink.field_border, backgroundColor: checked ? ink.text : ink.background,
+      alignItems: 'center', justifyContent: 'center', ...focused && Platform.OS === 'web' && { outlineStyle: 'solid', outlineWidth: 2, outlineOffset: 2, outlineColor: ink.text } }}>
+      {checked ? <Check size={14} color={ink.background} /> : null}
+    </View>
+    <View style={{ flex: 1, minWidth: 0 }}>
+      <Text style={{ color: ink.text, fontSize: 16, lineHeight: 24, ...fontStyle('Poppins', 500) }}>{label}</Text>
+      {description ? <Text style={{ color: ink.secondary, fontSize: 14, lineHeight: 20 }}>{description}</Text> : null}
+    </View>
+  </Pressable>
+}
+
+/** An icon-only action, Vue's ghost `UButton` at `lg`: a 40 px square, rounded 8, its 20 px icon in the text colour, shaded on hover; named for readers. */
+export function IconButton({ icon: Icon, label, onPress, disabled, ink, testID }: {
+  icon: React.ComponentType<{ size?: number; color?: string }>; label: string; onPress(): void; disabled?: boolean; ink: Ink; testID?: string
+}) {
+  return <Pressable testID={testID} accessibilityRole="button" accessibilityLabel={label} disabled={disabled} onPress={onPress} hitSlop={2}
+    style={({ hovered }: { hovered?: boolean }) => ({ width: 40, height: 40, borderRadius: 8, alignItems: 'center', justifyContent: 'center',
+      backgroundColor: hovered && !disabled ? ink.muted : undefined, opacity: disabled ? 0.5 : 1 })}>
+    <Icon size={20} color={ink.text} />
+  </Pressable>
+}
+
+/** A secondary action, Vue's outline `UButton` at `lg`: 40 px high, rounded 8, a 1 px edge in the field colour, an optional 20 px icon before 16 px text. */
+export function OutlineButton({ icon: Icon, label, onPress, disabled, ink, testID }: {
+  icon?: React.ComponentType<{ size?: number; color?: string }>; label: string; onPress(): void; disabled?: boolean; ink: Ink; testID?: string
+}) {
+  return <Pressable testID={testID} accessibilityRole="button" disabled={disabled} onPress={onPress} hitSlop={2}
+    style={({ hovered }: { hovered?: boolean }) => ({ alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 40, paddingHorizontal: 12,
+      borderRadius: 8, borderWidth: 1, borderColor: ink.field_border, backgroundColor: hovered && !disabled ? ink.muted : undefined, opacity: disabled ? 0.5 : 1 })}>
+    {Icon ? <Icon size={20} color={ink.text} /> : null}
+    <Text style={{ color: ink.text, fontSize: 16, lineHeight: 20, ...fontStyle('Poppins', 500) }}>{label}</Text>
+  </Pressable>
 }
 
 /** A field's label: a red mark when it must be filled, and its hint at the end of the line, wrapping below when long. */

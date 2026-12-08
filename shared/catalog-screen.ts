@@ -57,7 +57,7 @@ const catalogScreenActionSchema = z.discriminatedUnion('kind', [
   /** Better Auth makes this business the session's active organization, then the post-login route opens it (carrying a checkout plan or a page the reader asked for). */
   z.object({ kind: z.literal('enter_organization'), label: z.string(), organization_id: z.string(), plan: z.string().optional(), redirect: z.string().optional() }),
   z.object({ kind: z.literal('switch_workspace'), label: z.string(), organization_id: z.string().nullable(), to: z.string() }),
-  z.object({ kind: z.literal('sign_out'), label: z.string(), confirmation: z.string(), cancel_label: z.string().optional() }),
+  z.object({ kind: z.literal('sign_out'), label: z.string(), confirmation: z.string(), cancel_label: z.string() }),
   /** `to` is the invitation screen, with `{id}` the invitation id read from the pasted link. */
   z.object({ kind: z.literal('join_invitation'), label: z.string(), input_label: z.string(), submit_label: z.string(), cancel_label: z.string(), error: z.string(), to: z.string().includes('{id}') }),
   z.object({ kind: z.literal('delete_workspace'), label: z.string(), confirmation: z.string(), confirmation_label: z.string(),

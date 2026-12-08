@@ -114,6 +114,6 @@ export function SearchField({ label, value, setValue, ink, autoFocus, maxLength,
 export function FieldLabel({ label, required, hint, ink }: { label: string; required: boolean; hint?: string; ink: Ink }) {
   return <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', justifyContent: 'space-between', columnGap: 12, rowGap: 2 }}>
     <Text style={{ color: ink.text, fontSize: 16, lineHeight: 24, ...fontStyle('Poppins', 500) }}>{label}{required ? <Text style={{ color: ink.accent }}>&#8201;*</Text> : null}</Text>
-    {hint ? <Text style={{ color: ink.secondary, fontSize: 14 }}>{hint}</Text> : null}
+    {hint ? <Text style={{ color: ink.secondary, fontSize: 14, lineHeight: 20 }}>{hint}</Text> : null}
   </View>
 }

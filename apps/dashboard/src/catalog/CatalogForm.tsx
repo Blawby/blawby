@@ -472,7 +472,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
           : <TextInput accessibilityLabel={field.label} editable={!busy && !field.disabled} multiline={field.kind === 'textarea'} maxLength={field.max_length} placeholder={field.placeholder}
             inputMode={field.kind === 'url' ? 'url' : field.kind === 'money' ? 'decimal' : 'text'} autoCapitalize={field.kind === 'url' ? 'none' : undefined} value={draft[field.key] ?? ''}
             onChangeText={next => change(field, next)} style={input} />}
-      {field.note ? <Text style={{ color: ink.secondary, fontSize: 14 }}>{field.note}</Text> : null}
+      {field.note ? <Text style={{ color: ink.secondary, fontSize: 14, lineHeight: 20 }}>{field.note}</Text> : null}
     </View>)}
     {!!failure && <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure}</Text>}
     {unfinishedRefresh && commit.kind === 'save_organization_settings' && commit.social_cards ? <View style={{ gap: 8 }}>

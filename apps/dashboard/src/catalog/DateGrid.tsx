@@ -23,8 +23,8 @@ export function DateGrid({ grid, ink, go, activeDay, selection }: {
     {grid.months.map(month => <View key={month.key} testID={`month-${month.key}`} style={{ gap: 4 }}>
       {compact ? <Pressable {...link(month.to, () => go(month.to))}><Text style={{ color: ink.text, textAlign: 'center', ...fontStyle('Poppins', 600) }}>{month.label}</Text></Pressable> : null}
       <View accessibilityLabel={month.label} style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
-        {/* A weekday's name takes its column's whole width, as Vue's, so Monday fits a phone's column. */}
-        {grid.weekdays.map(day => <Text key={day} numberOfLines={1} style={{ width: `${100 / 7}%`, paddingBottom: compact ? 4 : times ? 0.5 : 0, textAlign: 'center', color: ink.secondary, fontSize: 12, lineHeight: 16, ...fontStyle('Poppins', 400) }}>{compact ? day.slice(0, 2) : day}</Text>)}
+        {/* A weekday's name is Vue's: half a pixel in from either side of its column, so Monday fits a phone's column and Tuesday does not. */}
+        {grid.weekdays.map(day => <Text key={day} numberOfLines={1} style={{ width: `${100 / 7}%`, paddingHorizontal: 0.5, paddingBottom: compact ? 4 : times ? 0.5 : 0, textAlign: 'center', color: ink.secondary, fontSize: 12, lineHeight: 16, ...fontStyle('Poppins', 400) }}>{compact ? day.slice(0, 2) : day}</Text>)}
         {month.days.map(day => {
           const tint = day.in_month ? ink.text : ink.secondary
           const chosen = activeDay === day.date || Boolean(selection?.range && day.date >= selection.range.from && day.date <= selection.range.to)

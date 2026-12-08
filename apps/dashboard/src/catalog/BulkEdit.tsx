@@ -36,11 +36,12 @@ export function BulkEdit({ doc, bulk, host, ink, close, saved, announce }: { doc
     } catch (cause) { setFailure(message(cause)) } finally { setBusy(false) }
   }
   const title = { color: ink.text, fontSize: 16, lineHeight: 24, textAlign: 'center' as const, ...fontStyle('Poppins', 600) }
-  const square = { width: 32, height: 32, borderRadius: 6, alignItems: 'center' as const, justifyContent: 'center' as const }
+  // Vue's header buttons: Move a 36 px button with a 20 px icon, Remove and Close its small 28 px button with a 16 px icon.
+  const square = (small: boolean) => ({ width: small ? 28 : 36, height: small ? 28 : 36, borderRadius: 6, alignItems: 'center' as const, justifyContent: 'center' as const })
   const Close = icons['i-lucide-x']
   return <Modal visible animationType="fade" onRequestClose={() => { if (!busy) close() }}>
     <View testID="catalog-bulk-edit" style={{ flex: 1, backgroundColor: ink.background }}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 14, paddingHorizontal: gutter, borderBottomWidth: 1, borderColor: ink.border }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 12, paddingHorizontal: gutter, borderBottomWidth: 1, borderColor: ink.border }}>
         {selected.length ? <>
           <View style={{ flex: 1, alignItems: 'flex-start' }}>
             <Pressable accessibilityRole="button" disabled={busy} onPress={() => setSelected([])} style={{ paddingHorizontal: 10, paddingVertical: 6, borderRadius: 6 }}>
@@ -51,13 +52,14 @@ export function BulkEdit({ doc, bulk, host, ink, close, saved, announce }: { doc
             {bulk.actions.map(action => {
               const Icon = icons[action.icon as keyof typeof icons]
               return <Pressable key={action.id} testID={`catalog-bulk-${action.id}`} accessibilityRole="button" accessibilityLabel={action.label} disabled={busy}
-                onPress={() => { if (action.choices) { setChoice(''); setAsking(action) } else void run(action) }} style={square}>
-                <Icon size={20} color={action.tone === 'error' ? ink.accent : ink.text} /></Pressable>
+                onPress={() => { if (action.choices) { setChoice(''); setAsking(action) } else void run(action) }} style={square(action.tone === 'error')}>
+                <Icon size={action.tone === 'error' ? 16 : 20} color={action.tone === 'error' ? ink.accent : ink.text} /></Pressable>
             })}
           </View>
         </> : <>
-          <View style={{ flex: 1, alignItems: 'flex-start' }}>
-            <Pressable testID="catalog-bulk-close" accessibilityRole="button" accessibilityLabel={bulk.close_label} onPress={close} style={square}><Close size={20} color={ink.text} /></Pressable>
+          {/* The close sits in Vue's 29 px line, so the header is its 54 px before a photo is picked. */}
+          <View style={{ flex: 1, alignItems: 'flex-start', minHeight: 29 }}>
+            <Pressable testID="catalog-bulk-close" accessibilityRole="button" accessibilityLabel={bulk.close_label} onPress={close} style={square(true)}><Close size={16} color={ink.text} /></Pressable>
           </View>
           <Text accessibilityRole="header" numberOfLines={1} style={title}>{bulk.title}</Text>
           <View style={{ flex: 1 }} />

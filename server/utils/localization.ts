@@ -62,7 +62,6 @@ export interface ResourceLocalizationRecord {
 export interface LocalizedPublicRoute {
   locale: string
   route_path: string
-  platform_messages: Record<string, string>
   locale_representations: PublicLocaleRepresentation[]
   representation:
     | { kind: 'document'; document_kind: ContentDocumentKind; resource_type: 'content_document'; resource_id: string; document_id: string }
@@ -186,12 +185,12 @@ export async function assertOrganizationLanguage(
   // One question, one query, and the caller says which answer it needs.
   requires: 'available' | 'exists' | 'published' = 'exists',
   sourceLocale?: OrganizationLocaleRecord,
-): Promise<{ locale: string; source: boolean; status: OrganizationLocaleRecord['status'] | null; platform_messages: Record<string, string> | null }> {
+): Promise<{ locale: string; source: boolean; status: OrganizationLocaleRecord['status'] | null}> {
   const locale = assertExactCanonicalLocale(localeInput)
   const catalog = platformLocale(locale)
   if (!catalog) localizationError(403, 'PLATFORM_LOCALE_UNAVAILABLE', 'The platform locale is unavailable', { locale })
   const source = sourceLocale ?? await getPersistedSourceLocale(db, organizationId)
-  if (locale === source.locale) return { locale, source: true, status: source.status, platform_messages: { ...catalog.messages } }
+  if (locale === source.locale) return { locale, source: true, status: source.status }
   const row = await queryFirst<OrganizationLanguageStateRow & { organization_slug: string | null }>(db, `
     SELECT sl.status AS locale_status, o.slug AS organization_slug
       FROM organization o
@@ -209,7 +208,7 @@ export async function assertOrganizationLanguage(
       dashboard_url: row.organization_slug ? `/dashboard/${encodeURIComponent(row.organization_slug)}/website/preferences/localization` : null,
     })
   }
-  return { locale, source: false, status: row.locale_status, platform_messages: { ...catalog.messages } }
+  return { locale, source: false, status: row.locale_status }
 }
 
 export async function assertPublicOrganizationLanguage(
@@ -247,7 +246,7 @@ export function readPublicOrganizationLanguage(
     if (!catalog || (locale !== source.locale && !published.includes(locale))) {
       throw new HTTPError({ statusCode: 404, statusMessage: 'Localized route was not found' })
     }
-    return { locale, source: locale === source.locale, status: 'published' as const, platform_messages: { ...catalog.messages } }
+    return { locale, source: locale === source.locale, status: 'published' as const }
   })
 }
 
@@ -398,9 +397,6 @@ export async function resolveLocalizedPublicRoute(
   if (language.source) {
     localizationError(404, 'LOCALIZATION_NOT_FOUND', 'Primary-language routes are unprefixed', { locale, route_path: routePath })
   }
-  if (!language.platform_messages) {
-    localizationError(500, 'PLATFORM_LOCALE_UNAVAILABLE', 'Published platform locale messages are unavailable', { locale })
-  }
   const { listPublicLocaleRepresentations, listPublicResourceLocaleRepresentations } = await import('~/server/utils/public-locale-representations')
 
   const sourcePath = routePath.slice(locale.length + 1)
@@ -414,7 +410,6 @@ export async function resolveLocalizedPublicRoute(
     return {
       locale,
       route_path: routePath,
-      platform_messages: language.platform_messages,
       locale_representations: detail.locale_representations,
       representation: { kind: 'resource', resource_type: 'product', resource_id: detail.product.id, localization },
     }
@@ -444,7 +439,6 @@ export async function resolveLocalizedPublicRoute(
     return {
       locale,
       route_path: routePath,
-      platform_messages: language.platform_messages,
       locale_representations: await listPublicLocaleRepresentations(env, db, {
         organizationId,
         sourcePath: productRoute.sourcePath,
@@ -488,7 +482,7 @@ export async function resolveLocalizedPublicRoute(
     }
     const localization = mapLocalization(resource)
     return {
-      locale, route_path: routePath, platform_messages: language.platform_messages,
+      locale, route_path: routePath,
       locale_representations: await listPublicResourceLocaleRepresentations(env, db, {
         organizationId, resource: { type: 'business_location', id: resource.resource_id, routeSuffix: locationChild[2] === undefined ? '' : `/${locationChild[2]}` },
       }),
@@ -513,7 +507,7 @@ export async function resolveLocalizedPublicRoute(
   `, [locale, organizationId, documentPath, collection && single, collection, first === 'posts' ? single : null])
   if (!document) localizationError(404, 'LOCALIZATION_NOT_FOUND', 'Localized route was not found', { locale, route_path: routePath })
   const { resolvePublicDocumentSourcePath } = await import('~/server/utils/public-locale-representations')
-  return { locale, route_path: routePath, platform_messages: language.platform_messages,
+  return { locale, route_path: routePath,
     locale_representations: await listPublicLocaleRepresentations(env, db, { organizationId,
       sourcePath: await resolvePublicDocumentSourcePath(db, organizationId, document.root_id), documentId: document.root_id }),
     representation: { kind: 'document', document_kind: document.kind, resource_type: 'content_document',

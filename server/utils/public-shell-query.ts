@@ -363,7 +363,6 @@ export function buildPublicShellPayload(
   if (organization.search_console_verification) config.search_console_verification = organization.search_console_verification
 
   return {
-    platform_messages: null,
     organization: {
       name: organization.name,
       brand_description: organization.brand_description,

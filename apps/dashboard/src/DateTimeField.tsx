@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react'
+import React, { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Pressable, ScrollView, Text, View } from 'react-native'
 import type { DashboardPresentation } from '../../../shared/dashboard-presentation'
 import { CalendarDays, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Clock, X } from './Glyphs'
@@ -112,8 +112,11 @@ function Times({ value, choose, ink }: { value: string; choose(next: string): vo
   }, [value])
   // Opens on the chosen time, or on the morning when nothing is chosen yet.
   const at = Math.max(0, times.indexOf(value || '09:00') - 2)
+  // The browser's scroll view takes no starting offset, so the list scrolls there once it is drawn.
+  const list = useRef<ScrollView>(null)
+  useLayoutEffect(() => { list.current?.scrollTo({ y: at * ROW, animated: false }) }, [at])
   return <Panel ink={ink}>
-    <ScrollView accessibilityRole="list" style={{ maxHeight: ROW * 6 }} contentOffset={{ x: 0, y: at * ROW }} nestedScrollEnabled>
+    <ScrollView ref={list} accessibilityRole="list" style={{ maxHeight: ROW * 6 }} contentOffset={{ x: 0, y: at * ROW }} nestedScrollEnabled>
       {times.map(time => {
         const chosen = time === value
         return <Pressable key={time} testID={`time-${time}`} accessibilityRole="button" accessibilityLabel={clock(time)} accessibilityState={{ selected: chosen }} onPress={() => choose(time)}

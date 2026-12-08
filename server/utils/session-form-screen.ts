@@ -62,7 +62,7 @@ export async function readSessionScreen(event: H3Event): Promise<CatalogScreenDo
     timezone = active.length === 1 ? chosen!.timezone : ''
     const date = typeof query.date === 'string' && isValidCalendarDate(query.date) ? query.date : ''
     fields.push(
-      { key: 'location_id', label: placeLabel, kind: 'select', value: chosen?.id ?? '', choices: active.map(entry => ({ value: entry.id, label: active.length > 1 ? `${entry.title} · ${entry.timezone}` : entry.title })) },
+      { key: 'location_id', label: t(service ? 'office' : 'location'), kind: 'select', value: chosen?.id ?? '', choices: active.map(entry => ({ value: entry.id, label: active.length > 1 ? `${entry.title} · ${entry.timezone}` : entry.title })) },
       { key: 'date', label: t('start_date'), kind: 'date', value: date },
       { key: 'start_time', label: t('starts'), kind: 'time', value: '' },
       { key: 'end_date', label: t('end_date'), kind: 'date', value: '', optional: true, empty_as_null: true },

@@ -722,6 +722,7 @@
   "cms.choose_a_listing_or_location": "リスティングまたは拠点を選択",
   "cms.choose_a_listing_type": "リスティングの種類を選択",
   "cms.choose_a_location": "場所を選択",
+  "cms.choose_an_office": "オフィスを選択",
   "cms.choose_a_location_9266e4": "拠点を選択してください。",
   "cms.choose_a_location_above_to_manage_availability": "予約枠を管理するには、上で拠点を選択してください。",
   "cms.choose_a_location_for_the_weekly_schedule_before_adding_start_times": "開始時刻を追加する前に週間スケジュールの拠点を選択してください。",

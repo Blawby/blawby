@@ -4448,6 +4448,7 @@ export default {
     "add_detail": "Add detail",
     "your_draft_is_saved_finish_creating_it_to_apply_the_selected_photo": "Your draft is saved. Finish creating it to apply the selected photo and catalog placement.",
     "choose_a_location": "Choose a location",
+    "choose_an_office": "Choose an office",
     "edit_address": "Edit address",
     "add_address": "Add address",
     "a_short_name_for_your_team": "A short name for your team.",

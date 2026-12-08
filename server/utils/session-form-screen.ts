@@ -61,13 +61,14 @@ export async function readSessionScreen(event: H3Event): Promise<CatalogScreenDo
     )
   } else {
     const active = locations.filter(entry => entry.status === 'active')
-    const chosen = active.find(entry => entry.id === query.location_id) ?? (active.length === 1 ? active[0] : undefined)
+    // The place is the owner's to choose, as Vue's form left it: only one named by the calendar's own filter comes chosen.
+    const chosen = active.find(entry => entry.id === query.location_id)
     if (!active.length) throw new HTTPError({ statusCode: 409, message: t('no_active_value_1_is_assigned_to_this_value_2', { value_1: placeLabel, value_2: t(service ? 'consultation' : 'experience') }) })
     // With several places the zone follows the selected place, which the choice labels show; a fixed lead would go stale.
-    timezone = active.length === 1 ? chosen!.timezone : ''
+    timezone = active.length === 1 ? active[0]!.timezone : ''
     const date = typeof query.date === 'string' && isValidCalendarDate(query.date) ? query.date : ''
     fields.push(
-      { key: 'location_id', label: t(service ? 'office' : 'location'), kind: 'select', value: chosen?.id ?? '', placeholder: t(service ? 'office' : 'location'),
+      { key: 'location_id', label: t(service ? 'office' : 'location'), kind: 'select', value: chosen?.id ?? '', placeholder: t(service ? 'choose_an_office' : 'choose_a_location'),
         choices: active.map(entry => ({ value: entry.id, label: entry.title, description: active.length > 1 ? zoneName(locale, entry.timezone) : undefined })) },
       { key: 'date', label: t('date'), kind: 'date', value: date },
       { key: 'start_time', label: t('starts'), kind: 'time', value: '' },

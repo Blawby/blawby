@@ -147,7 +147,7 @@ export function DashboardShell({ host, url, levels, workspace, personal, covered
     <View style={{ flex: 1, flexDirection: 'row' }}>
       {chrome ? <Pressable accessibilityLabel={chrome.home_label} {...link(home, () => go(home))} style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
         <Image accessibilityIgnoresInvertColors source={{ uri: new URL(chrome.mark, host.apiBaseUrl).href }} style={{ width: 32, height: 32, borderRadius: 9 }} />
-        {bp.lg ? <Text style={{ color: ink.text, fontSize: 20, letterSpacing: -0.2, ...fontStyle('Jost', 600) }}>{chrome.wordmark}</Text> : null}
+        {bp.lg ? <Text style={{ color: ink.body, fontSize: 20, lineHeight: 28, letterSpacing: -0.2, ...fontStyle('Jost', 400) }}>{chrome.wordmark}</Text> : null}
       </Pressable> : null}
     </View>
     {tabs.length && workspace ? <View role="navigation" aria-label={workspace.navigation.label} style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 24 }}>

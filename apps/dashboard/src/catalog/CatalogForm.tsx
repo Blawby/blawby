@@ -204,6 +204,12 @@ function PaletteControl({ field, value, setValue, disabled, ink, reset }: { fiel
 export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsaved }: { doc: CatalogScreenDocument; host: DashboardHost; ink: CatalogInk; saved(): Promise<void>; go(to: string, replace?: boolean): void; announce(response: unknown, next: () => void): boolean; retitle?(title: string | undefined): void; unsaved?(unsaved: boolean): void }) {
   const commit = doc.commit?.kind === 'save_catalog_fields' || doc.commit?.kind === 'save_organization_settings' || doc.commit?.kind === 'submit_request' || doc.commit?.kind === 'start_checkout' ? doc.commit : undefined
   const initial = (source: CatalogScreenDocument) => Object.fromEntries(source.fields.map(field => [field.key, field.value]))
+  // An end set on another day than the form's date keeps that day: it is pinned until it is set on the form's date again.
+  const pinned = useRef(new Set<string>())
+  const pin = (source: CatalogScreenDocument) => {
+    const value = (key: string) => source.fields.find(field => field.key === key)?.value ?? ''
+    pinned.current = new Set(source.fields.filter(field => field.date_from && field.value && !field.value.startsWith(`${value(field.date_from)}T`)).map(field => field.key))
+  }
   const initialLists = (source: CatalogScreenDocument) => Object.fromEntries(source.fields.flatMap(field => (field.kind === 'tags' || field.kind === 'photos') && field.values ? [[field.key, field.values.slice()]] : []))
   const [draft, setDraft] = useState<Record<string, string>>(() => initial(doc))
   // One request identity for the form, so a save repeated after a lost response is the same operation.
@@ -242,6 +248,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
       && doc.fields.map(field => field.key).join(':') === before.fields.map(field => field.key).join(':') && dirtyRef.current && !busy) return
     setBaseline(doc)
     setDraft(initial(doc))
+    pin(doc)
     setLists(initialLists(doc))
   }, [doc])
   if (!commit) return null
@@ -267,7 +274,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
     if (field.kind === 'money') return Boolean(field.disabled) || !text.trim() && Boolean(field.optional) || minorAmount(text.trim(), field.minor_digits ?? 2, field.signed, field.min === 0) !== null
     return field.disabled || (field.optional || Boolean(text.trim())) && (!field.max_length || text.length <= field.max_length) && (field.kind !== 'url' || !text.trim() || httpsUrl(text.trim()))
   })
-  const reset = () => { setBaseline(doc); setDraft(initial(doc)); setLists(initialLists(doc)); setFailure('') }
+  const reset = () => { setBaseline(doc); setDraft(initial(doc)); pin(doc); setLists(initialLists(doc)); setFailure('') }
   /** A saved name leaves the social cards to regenerate; they are run to their end, and a failure keeps the retry in view. */
   async function finishSocialCards(path: string, refreshId: string) {
     let next: unknown
@@ -402,11 +409,14 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
     } catch (cause) { setFailure(message(cause)) } finally { setBusy(false) }
   }
   /** A reader's edit to a field, which may blank the fields it makes stale. */
-  // A date-and-time on the form's date moves with that date, so an end picked by its time alone stays on the day the session starts; one on another day keeps it.
-  const follow = (field: CatalogField, current: Record<string, string>, next: string) => Object.fromEntries(fields.filter(other => other.date_from === field.key && current[other.key]?.startsWith(`${current[field.key]}T`))
+  // A date-and-time on the form's date moves with that date, so an end picked by its time alone stays on the day the session starts; one set on another day keeps it.
+  const follow = (field: CatalogField, current: Record<string, string>, next: string) => Object.fromEntries(fields.filter(other => other.date_from === field.key && !pinned.current.has(other.key) && current[other.key])
     .map(other => [other.key, `${next}${current[other.key]!.slice(10)}`]))
-  const change = (field: CatalogField, next: string) => setDraft(current => ({ ...current, [field.key]: next, ...field.kind === 'date' && current[field.key] ? follow(field, current, next) : {}, ...field.choices?.find(choice => choice.value === next)?.sets,
-    ...(field.clears && current[field.key] !== next ? Object.fromEntries(field.clears.map(key => [key, ''])) : {}) }))
+  const change = (field: CatalogField, next: string) => setDraft(current => {
+    if (field.date_from) { if (next.startsWith(`${current[field.date_from]}T`)) pinned.current.delete(field.key); else if (next) pinned.current.add(field.key) }
+    return { ...current, [field.key]: next, ...field.kind === 'date' && current[field.key] ? follow(field, current, next) : {}, ...field.choices?.find(choice => choice.value === next)?.sets,
+    ...(field.clears && current[field.key] !== next ? Object.fromEntries(field.clears.map(key => [key, ''])) : {}) }
+  })
   const input = inputStyle(ink)
   // A form that is the whole screen keeps its footer at the foot of the pane, however few its fields.
   return <View style={{ gap: doc.presentation.gap, flexGrow: doc.save_label && !doc.rows.length ? 1 : 0 }}>

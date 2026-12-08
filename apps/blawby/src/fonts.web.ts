@@ -36,7 +36,7 @@ const face = (family: string, weight: number, [source, range]: [number, string])
 
 const style = document.createElement('style')
 style.textContent = [
-  ...[600, 700].flatMap(weight => jost.map(subset => face(`Jost-${weight}`, weight, subset))),
+  ...[400, 600, 700].flatMap(weight => jost.map(subset => face(`Jost-${weight}`, weight, subset))),
   ...([400, 500, 600] as const).flatMap(weight => poppins[weight].map(subset => face(`Poppins-${weight}`, weight, subset))),
 ].join('\n')
 document.head.appendChild(style)

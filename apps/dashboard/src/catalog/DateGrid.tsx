@@ -26,10 +26,10 @@ export function DateGrid({ grid, ink, go, activeDay, selection }: {
         {grid.weekdays.map(day => <Text key={day} numberOfLines={1} style={{ width: `${100 / 7}%`, paddingHorizontal: 2, paddingBottom: 4, textAlign: 'center', color: ink.secondary, fontSize: 12, lineHeight: 16, ...fontStyle('Poppins', 400) }}>{compact ? day.slice(0, 2) : day}</Text>)}
         {month.days.map(day => {
           const chosen = activeDay === day.date || Boolean(selection?.range && day.date >= selection.range.from && day.date <= selection.range.to)
-          return <View key={day.date} style={{ width: `${100 / 7}%`, padding: 2 }}>
+          return <View key={day.date} style={{ width: `${100 / 7}%`, padding: times || compact ? 2 : 1 }}>
             <Pressable testID={`day-${day.date}`} accessibilityLabel={day.accessibility_label} aria-selected={day.today || chosen}
               {...(selection?.selecting ? { role: 'button' as const, onPress: () => selection.choose(day.date) } : link(day.to, () => go(day.to)))}
-              style={({ hovered }: { hovered?: boolean }) => ({ minHeight: compact ? 32 : times ? 80 : 56, padding: 4, alignItems: 'center', borderWidth: 1, borderRadius: 6,
+              style={({ hovered }: { hovered?: boolean }) => ({ minHeight: compact ? 32 : times ? 80 : 47, padding: 4, alignItems: 'center', borderWidth: 1, borderRadius: 6,
                 borderColor: day.today || chosen ? ink.accent : ink.border, backgroundColor: day.unavailable || chosen || hovered ? ink.muted : undefined })}>
               {/* A day of the next or last month is drawn quietly, its times too. */}
               <View style={{ alignItems: 'center', opacity: day.in_month ? 1 : 0.55 }}>

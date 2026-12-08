@@ -53,6 +53,9 @@ function withValue(destination: string, key: string, value: string) {
   return target.pathname + target.search
 }
 
+/** Vue's booking search is 221 px at every width. */
+const SEARCH_WIDTH = 221
+
 /** A calendar's scope filters, search, month jump, availability and date selection — everything above its grid. */
 export function BusinessCalendarControls({ doc, host, ink, go, saved, selection, route, headless }: {
   doc: CatalogScreenDocument; host: DashboardHost; ink: CatalogInk; go: Go; saved(): Promise<void>
@@ -141,19 +144,19 @@ export function BusinessCalendarControls({ doc, host, ink, go, saved, selection,
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 12 }}>
       {/* Back is a labelled button here, beside the filters, as Vue drew it; the pane's header then holds the title and the primary action. */}
       {doc.back_style === 'button' && doc.back_to ? <Pressable testID="calendar-back" accessibilityLabel={doc.back_label ?? doc.back_to} {...link(doc.back_to, () => go(doc.back_to!))}
-        style={({ hovered }: { hovered?: boolean }) => ({ flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 40, paddingHorizontal: 14, borderRadius: 8, borderWidth: 1, borderColor: ink.border, backgroundColor: hovered ? ink.muted : ink.background })}>
-        <ArrowLeft size={18} color={ink.text} /><Text style={{ color: ink.text, fontSize: 16, lineHeight: 24, ...fontStyle('Poppins', 500) }}>{doc.back_label}</Text></Pressable> : null}
-      {filters.map(filter => <View key={filter.label} style={{ minWidth: 180 }}>
+        style={({ hovered }: { hovered?: boolean }) => ({ flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 40, paddingHorizontal: 11, borderRadius: 8, borderWidth: 1, borderColor: ink.border, backgroundColor: hovered ? ink.muted : ink.background })}>
+        <ArrowLeft size={20} color={ink.text} /><Text style={{ color: ink.text, fontSize: 16, lineHeight: 24, ...fontStyle('Poppins', 500) }}>{doc.back_label}</Text></Pressable> : null}
+      {filters.map(filter => <View key={filter.label} style={{ minWidth: 192 }}>
         <SelectField label={filter.label} value={filter.value} choices={filter.choices} pill icon={filter === control.location_filter ? MapPin : undefined} ink={ink}
           setValue={value => { const choice = filter.choices.find(entry => entry.value === value); if (choice) go(choice.to, true) }} />
       </View>)}
       {control.clear_filters ? button(control.clear_filters.label, () => go(control.clear_filters!.to, true)) : null}
       {/* Below md the actions are their pictures at the end of the search's own row, so they never wrap onto a row of their own. */}
       {compact ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, flexGrow: 1, flexBasis: 260 }}>
-        {control.search ? <View style={{ flex: 1 }}><SearchField label={control.search.label} value={text} setValue={type} ink={ink} /></View> : null}
+        {control.search ? <View style={{ width: SEARCH_WIDTH }}><SearchField label={control.search.label} value={text} setValue={type} ink={ink} /></View> : null}
         {toolbarActions(doc, headless).map(item => <ActionButton key={item.id} item={item} ink={ink} go={go} compact />)}
       </View> : <>
-        {control.search ? <View style={{ flexGrow: 0, flexBasis: 280, minWidth: 200 }}><SearchField label={control.search.label} value={text} setValue={type} ink={ink} /></View> : null}
+        {control.search ? <View style={{ width: SEARCH_WIDTH }}><SearchField label={control.search.label} value={text} setValue={type} ink={ink} /></View> : null}
         {toolbarActions(doc, headless).map(item => <ActionButton key={item.id} item={item} ink={ink} go={go} />)}
       </>}
       {control.date_picker ? <TextInput accessibilityLabel={control.date_picker.label} placeholder="YYYY-MM" value={month} onChangeText={value => { setMonth(value); jump(value) }} style={{ ...input, minWidth: 120 }} /> : null}

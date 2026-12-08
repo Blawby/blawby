@@ -11,7 +11,7 @@ import { integrationsListEndpoint, type CatalogRow, type CatalogScreenDocument }
 import { applicationLocale } from '~/server/utils/localization'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { platformText } from '~/shared/platform-locales'
-import { prepareConnectionSummary, type loadConnectionSummary } from '~/server/utils/organization-settings'
+import { prepareConnectionSummary } from '~/server/utils/organization-settings'
 
 const plans = [STARTER_PLAN_ID, GROWTH_PLAN_ID, BUSINESS_PLAN_ID] as const
 const planLabel = (plan: string) => plan === STARTER_PLAN_ID ? 'Free' : plan.charAt(0).toUpperCase() + plan.slice(1)
@@ -20,7 +20,7 @@ export const planIncluding = (entitlement: string) => plans.find(plan => getPlan
 export const connectionGroups = [{ id: 'sync', label: 'Sync' }, { id: 'connection', label: 'Connections' }]
 export const connectionFilters = [{ value: 'all', label: 'All' }, ...plans.map(plan => ({ value: plan, label: planLabel(plan) }))]
 
-type Summary = Awaited<ReturnType<typeof loadConnectionSummary>>
+type Summary = ReturnType<ReturnType<typeof prepareConnectionSummary>['read']>
 type ConnectionRow = CatalogRow & { group: 'sync' | 'connection'; plan: typeof plans[number] | null }
 
 function target(summary: Summary, integration: IntegrationKey) {

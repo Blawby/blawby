@@ -94,7 +94,9 @@ function FieldEdit({ field, edit, host, ink, size, open, toggle, saved }: {
 
 export function FieldEdits({ doc, host, ink, saved }: { doc: CatalogScreenDocument; host: DashboardHost; ink: CatalogInk; saved(): Promise<void> }) {
   const [open, setOpen] = useState<string>()
-  return <View>{doc.fields.flatMap(field => field.edit ? [<FieldEdit key={field.key} field={field} edit={field.edit} host={host} ink={ink} size={doc.image_size}
+  const edits = doc.fields.flatMap(field => field.edit ? [<FieldEdit key={field.key} field={field} edit={field.edit} host={host} ink={ink} size={doc.image_size}
     open={open === field.key} toggle={() => setOpen(current => current === field.key ? undefined : field.key)}
-    saved={async () => { setOpen(current => current === field.key ? undefined : current); await saved() }} />] : [])}</View>
+    saved={async () => { setOpen(current => current === field.key ? undefined : current); await saved() }} />] : [])
+  // With nothing to edit it draws nothing, so the screen's gap does not open under a form's footer.
+  return edits.length ? <View>{edits}</View> : null
 }

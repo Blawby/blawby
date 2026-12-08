@@ -318,9 +318,9 @@ export async function readBusinessCalendar(event: H3Event, path: unknown, reques
       { id: 'next', label: text(`next_${unit}`), icon: 'i-lucide-chevron-right', symbol: 'chevron.right', replace: true, ...step(1) },
     )
   }
-  // The offering's one primary action stands beside its title.
+  // The offering's one primary action stands beside its title. It carries the location only when the owner filtered by one, so the form asks which place, as Vue's did.
   if (canCreate) screen.header_actions = [{ id: 'add-availability', label: text('add_availability'), icon: 'i-lucide-plus', symbol: 'plus',
-    to: `/dashboard/${encodeURIComponent(slug)}/calendar/sessions/new?${new URLSearchParams({ product_id: product!.id, ...(location ? { location_id: location.id } : {}), ...(day ? { date: day } : {}), month, view })}` }]
+    to: `/dashboard/${encodeURIComponent(slug)}/calendar/sessions/new?${new URLSearchParams({ product_id: product!.id, ...(params.location_id && location ? { location_id: location.id } : {}), ...(day ? { date: day } : {}), month, view })}` }]
   else if (providerHours) toolbar.push({ id: 'bookable-times', label: text('bookable_times'), icon: 'i-lucide-clock', symbol: 'clock',
     to: placement?.config?.assigned_member_id ? `/dashboard/${encodeURIComponent(slug)}/team/${encodeURIComponent(placement.config.assigned_member_id)}/hours` : `/dashboard/${encodeURIComponent(slug)}/team` })
   if (product && location && product.kind !== 'stay') toolbar.push({ id: 'schedule-settings', label: text('schedule_settings'), icon: 'i-lucide-settings', symbol: 'gear',

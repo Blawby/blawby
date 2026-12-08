@@ -48,7 +48,7 @@ export function BulkEdit({ doc, bulk, host, ink, close, saved, announce }: { doc
               <Text style={{ color: ink.text, fontSize: 12, lineHeight: 16, ...fontStyle('Poppins', 500) }}>{bulk.deselect_label}</Text></Pressable>
           </View>
           <Text accessibilityRole="header" numberOfLines={1} style={title}>{bulk.count_label.replace('{value_1}', String(selected.length))}</Text>
-          <View style={{ flex: 1, flexDirection: 'row', justifyContent: 'flex-end', gap: 4 }}>
+          <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 4 }}>
             {bulk.actions.map(action => {
               const Icon = icons[action.icon as keyof typeof icons]
               return <Pressable key={action.id} testID={`catalog-bulk-${action.id}`} accessibilityRole="button" accessibilityLabel={action.label} disabled={busy}

@@ -168,7 +168,7 @@ export function DocumentForm({ host, endpoint, close, colorScheme }: {
       {failure ? <Text accessibilityRole="alert" style={{ color }}>{failure}</Text> : null}
     </ScrollView>
     <View style={{ paddingHorizontal: 24, backgroundColor: ink.background }}><SurfaceInset.Provider value={24}>
-      <SaveBar ink={ink} save={doc ? <Button testID="form-submit" ink={ink} primary busy={busy} label={doc.save_label} onPress={() => void save()} /> : null}>
+      <SaveBar ink={ink} save={doc ? <Button testID="form-submit" ink={ink} primary commit busy={busy} label={doc.save_label} onPress={() => void save()} /> : null}>
         <TextStep ink={ink} disabled={busy} label={doc?.cancel_label ?? '×'} onPress={() => void cancel()} />
       </SaveBar></SurfaceInset.Provider></View>
   </Modal>

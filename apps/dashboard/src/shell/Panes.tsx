@@ -221,8 +221,8 @@ function Pane({ level, mode, leaf, sheet, away, first, last, basis, up, exit, he
     {/* A catalog draws the pane's side and bottom padding inside its own scroll (SurfaceInset), so its form footer spans the pane. */}
     <View style={{ flex: 1, minHeight: 0, ...inside ? { paddingTop: padding } : { padding } }}>
       <View style={[{ flex: 1, minHeight: 0, width: '100%' }, maxWidth ? { maxWidth, ...record && { alignSelf: 'center' as const } } : null]}>
-        {/* The level's one muted sentence under its header, as Vue's photo tour says how it is managed; with the content's own 8 px it sits 32 px above it. */}
-        {!ownsHeader && head?.lead ? <Text style={{ color: ink.secondary, fontSize: 16, lineHeight: 24, marginBottom: 24, paddingHorizontal: inside ? padding : 0, ...fontStyle('Poppins', 400) }}>{head.lead}</Text> : null}
+        {/* The level's one muted sentence under its header, as Vue's photo tour says how it is managed, 32 px above the content. */}
+        {!ownsHeader && head?.lead ? <Text style={{ color: ink.secondary, fontSize: 16, lineHeight: 24, marginBottom: 32, paddingHorizontal: inside ? padding : 0, ...fontStyle('Poppins', 400) }}>{head.lead}</Text> : null}
         {failure ? <Text accessibilityRole="alert" style={{ color: ink.accent, paddingBottom: 12, paddingHorizontal: inside ? padding : 0 }}>{failure}</Text> : null}
         <SurfaceInset.Provider value={inside ? padding : 0}><Dashboard screen={level.screen} documentPath={level.documentPath} host={paneHost} route={url} colorScheme={colorScheme} initialDocument={seeded ? seed.document : undefined} revalidate={seeded && seed.revalidate} unreadable={unreadable} /></SurfaceInset.Provider>
         {/* The guest page of what this level edits, over the whole screen while the URL names it. */}

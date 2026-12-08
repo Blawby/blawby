@@ -28,7 +28,7 @@ const autoOpen = (value: unknown) => {
 function Avatar({ name, image, size, ink }: { name: string; image: string | null; size: number; ink: Ink }) {
   return image ? <Image accessibilityIgnoresInvertColors source={{ uri: image }} style={{ width: size, height: size, borderRadius: size / 2 }} />
     : <View style={{ width: size, height: size, borderRadius: size / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: ink.card }}>
-      <Text style={{ color: ink.secondary, fontSize: size * 0.44, fontWeight: '500' }}>{name.split(/\s+/).map(part => part.slice(0, 1)).join('').slice(0, 2).toUpperCase()}</Text></View>
+      <Text style={{ color: ink.secondary, fontSize: 16, lineHeight: 24, ...fontStyle('Poppins', 500) }}>{name.split(/\s+/).map(part => part.slice(0, 1)).join('').slice(0, 2).toUpperCase()}</Text></View>
 }
 
 /**
@@ -167,9 +167,9 @@ export function DashboardShell({ host, url, levels, workspace, personal, covered
     </View> : null}
     <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 12 }}>
       {chrome && account ? <Pressable testID="dashboard-account-link" accessibilityLabel={chrome.account_label.replace('{name}', account.name)} {...link(chrome.account_to, () => go(chrome.account_to))}>
-        <Avatar name={account.name} image={account.image} size={32} ink={ink} /></Pressable> : null}
+        <Avatar name={account.name} image={account.image} size={40} ink={ink} /></Pressable> : null}
       {menu ? <Pressable testID="dashboard-top-nav-menu-button" accessibilityRole="button" accessibilityLabel={menu.label} aria-current={active === 'menu' ? 'page' : undefined} onPress={() => setMenuOpen(true)}
-        style={{ width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center', backgroundColor: active === 'menu' ? `${ink.accent}1A` : ink.card }}>
+        style={{ width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: active === 'menu' ? `${ink.accent}1A` : ink.card }}>
         <Menu size={20} color={active === 'menu' ? ink.accent : ink.text} /></Pressable> : null}
     </View>
   </View> : null

@@ -6,6 +6,18 @@ import { Check, ChevronDown, Minus, Plus, Search, X } from './Glyphs'
 
 type Ink = DashboardPresentation['light']
 
+/**
+ * react-native-web presses a Pressable on Space only when its role is button, so a switch, checkbox, combobox or option takes Space here, as the
+ * browser's own controls do, without scrolling the page. Enter is react-native-web's.
+ */
+export const spacePresses = (press: () => void, disabled?: boolean) => Platform.OS === 'web' ? {
+  onKeyDown(event: Parameters<NonNullable<React.ComponentProps<typeof Pressable>['onKeyDown']>>[0]) {
+    if (disabled || event.nativeEvent.key !== ' ') return
+    event.preventDefault()
+    press()
+  },
+} : {}
+
 /** A field's frame: Vue's 1 px ring in the field colour, rounded 8, outlined in the text colour while its list is open. */
 export const fieldFrame = (ink: Ink, open = false) => ({ borderWidth: 1, borderRadius: 8, borderColor: open ? ink.text : ink.field_border })
 /** A text box in that frame: 44 high, the text at 16 on a 20 px line. */
@@ -93,7 +105,7 @@ export function SelectField({ label, value, choices, setValue, placeholder, disa
   const close = () => { setOpen(false); setQuery('') }
   return <View ref={anchor}>
     <Pressable accessibilityRole="combobox" accessibilityLabel={label} accessibilityValue={{ text: chosen?.label ?? '' }} accessibilityState={{ disabled: Boolean(disabled), expanded: open }}
-      disabled={disabled} onPress={() => open ? close() : setOpen(true)}
+      disabled={disabled} onPress={() => open ? close() : setOpen(true)} {...spacePresses(() => open ? close() : setOpen(true), disabled)}
       style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: pill ? 40 : 44, paddingHorizontal: 12, ...fieldFrame(ink, open), ...pill && { borderRadius: 999, paddingHorizontal: 11, gap: 8 }, opacity: disabled ? 0.5 : 1 }}>
       {Icon ? <Icon size={20} color={ink.text} /> : null}
       {/* A pill is Vue's: its text 40 px in from the edge, the chevron at the far end. */}
@@ -104,7 +116,7 @@ export function SelectField({ label, value, choices, setValue, placeholder, disa
       {searchLabel ? <SearchField label={searchLabel} value={query} setValue={setQuery} autoFocus ink={ink} /> : null}
       <ScrollView role={"listbox" as "list"} accessibilityLabel={label} style={{ maxHeight: 288 }}>
         {shown.map(choice => <Pressable key={choice.value} role="option" accessibilityLabel={choice.label} aria-selected={choice.value === value}
-          onPress={() => { setValue(choice.value); close() }} style={({ hovered }: { hovered?: boolean }) => ({ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 44, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 8, backgroundColor: hovered ? ink.muted : undefined })}>
+          onPress={() => { setValue(choice.value); close() }} {...spacePresses(() => { setValue(choice.value); close() })} style={({ hovered }: { hovered?: boolean }) => ({ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 44, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 8, backgroundColor: hovered ? ink.muted : undefined })}>
           <View style={{ flex: 1 }}>
             <Text style={{ color: ink.text, fontSize: 16 }}>{choice.label}</Text>
             {choice.description ? <Text style={{ color: ink.secondary, fontSize: 14 }}>{choice.description}</Text> : null}
@@ -140,14 +152,7 @@ export function Toggle({ label, value, setValue, disabled, ink, testID }: { labe
   const [focused, setFocused] = useState(false)
   return <Pressable testID={testID} role="switch" accessibilityLabel={label} aria-checked={value} accessibilityState={{ checked: value, disabled: Boolean(disabled) }} disabled={disabled}
     onPress={() => setValue(!value)} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)} hitSlop={11}
-    {...Platform.OS === 'web' && {
-      // react-native-web presses on Space only for a button role, so a switch takes Space here, as a checkbox does, without scrolling the page.
-      onKeyDown(event: Parameters<NonNullable<React.ComponentProps<typeof Pressable>['onKeyDown']>>[0]) {
-        if (disabled || event.nativeEvent.key !== ' ') return
-        event.preventDefault()
-        setValue(!value)
-      },
-    }}
+    {...spacePresses(() => setValue(!value), disabled)}
     style={{ width: 40, height: 22, padding: 2, borderRadius: 11, backgroundColor: value ? ink.text : ink.field_border, opacity: disabled ? 0.75 : 1,
       ...focused && Platform.OS === 'web' && { outlineStyle: 'solid', outlineWidth: 2, outlineOffset: 2, outlineColor: ink.text } }}>
     <View style={{ width: 18, height: 18, borderRadius: 9, backgroundColor: ink.background, transform: [{ translateX: value ? 18 : 0 }],
@@ -181,14 +186,7 @@ export function Checkbox({ label, description, checked, setChecked, disabled, in
   const [focused, setFocused] = useState(false)
   return <Pressable role="checkbox" aria-checked={checked} accessibilityLabel={label} accessibilityHint={description} accessibilityState={{ checked, disabled: Boolean(disabled) }}
     disabled={disabled} onPress={() => setChecked(!checked)} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
-    {...Platform.OS === 'web' && {
-      // react-native-web presses on Space only for a button role; a checkbox takes Space as the browser's own does.
-      onKeyDown(event: Parameters<NonNullable<React.ComponentProps<typeof Pressable>['onKeyDown']>>[0]) {
-        if (disabled || event.nativeEvent.key !== ' ') return
-        event.preventDefault()
-        setChecked(!checked)
-      },
-    }}
+    {...spacePresses(() => setChecked(!checked), disabled)}
     style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 10, minHeight: 44, paddingVertical: 10, opacity: disabled ? 0.5 : 1 }}>
     <View style={{ width: 18, height: 18, marginTop: 3, borderRadius: 4, borderWidth: checked ? 0 : 1, borderColor: ink.field_border, backgroundColor: checked ? ink.text : ink.background,
       alignItems: 'center', justifyContent: 'center', ...focused && Platform.OS === 'web' && { outlineStyle: 'solid', outlineWidth: 2, outlineOffset: 2, outlineColor: ink.text } }}>

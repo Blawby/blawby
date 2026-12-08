@@ -183,8 +183,8 @@ export async function readPhotoScreen(event: H3Event, slug: string, productId: s
     `${homeApi}/photos/${encodeURIComponent(id)}?org=${encodeURIComponent(slug)}`, 'PATCH', {}, all, { back_to: all, rows: [
       { id: 'room', label: t('choose_a_room_or_space'), summary: here ? roomName(here) : t('additional_photos'), to: `${photoBase}/room`, document: link(`photo/photos/${id}/room`) },
       // Production's photo screen makes any photo but the cover the cover in one move to the front.
-      ...(manage && order[0] !== id ? [{ id: 'cover', label: t('make_cover_photo'), value: t('make_cover_photo'), action: { kind: 'request' as const, label: t('make_cover_photo'), requests: [placePhoto(id)({ before: order[0]! })] } }] : []),
-      ...(manage ? [{ id: 'remove', label: t('remove_photo'), value: t('remove_photo'), action: { kind: 'request' as const, label: t('remove_photo'), requests: [{ path: `${homeApi}/photos/${encodeURIComponent(id)}?org=${encodeURIComponent(slug)}`, method: 'DELETE' as const }],
+      ...(manage && order[0] !== id ? [{ id: 'cover', label: t('make_cover_photo'), action: { kind: 'request' as const, label: t('make_cover_photo'), requests: [placePhoto(id)({ before: order[0]! })] } }] : []),
+      ...(manage ? [{ id: 'remove', label: t('remove_photo'), action: { kind: 'request' as const, label: t('remove_photo'), requests: [{ path: `${homeApi}/photos/${encodeURIComponent(id)}?org=${encodeURIComponent(slug)}`, method: 'DELETE' as const }],
         confirm: { title: t('remove_photo'), detail: photoLabel(id), confirm_label: t('remove_photo'), cancel_label: t('cancel') }, return_to: all } }] : [])] })
   }
   throw new HTTPError({ statusCode: 404, message: 'Photo screen not found' })

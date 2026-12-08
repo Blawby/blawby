@@ -60,7 +60,7 @@ function Tags({ field, values, setValues, disabled, ink }: { field: CatalogField
 
 /** The registries' choice pictures, a chunk of their own fetched the first time a picker shows one. */
 let choiceIcons: typeof import('../choiceIcons').choiceIcons | undefined
-function useChoiceIcons(wanted: boolean): [typeof choiceIcons, string] {
+export function useChoiceIcons(wanted: boolean): [typeof choiceIcons, string] {
   const [icons, setIcons] = useState(choiceIcons)
   const [failure, setFailure] = useState('')
   useEffect(() => {

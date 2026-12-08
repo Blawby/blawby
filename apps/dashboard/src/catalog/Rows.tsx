@@ -5,6 +5,8 @@ import { icons } from '../icons'
 import { ChevronRight } from '../Glyphs'
 import type { CatalogInk } from './ink'
 import { useLink } from './link'
+import { fontStyle } from '../fonts'
+import { useChoiceIcons } from './CatalogForm'
 
 const tones = (ink: CatalogInk) => ({ success: ink.rating_accent, neutral: ink.secondary, warning: ink.comparison_accent, error: ink.accent })
 
@@ -61,30 +63,41 @@ const PHOTO = { width: 144, height: 176 }
 // The top three photos fanned behind one another, as the listing's own cover stack.
 const fan = [{ x: 0, rotate: '0deg', scale: 1, z: 2 }, { x: -58, rotate: '-5deg', scale: 0.9, z: 1 }, { x: 58, rotate: '5deg', scale: 0.9, z: 0 }]
 
-/** An editor card's content: its label with any status dot, then its photos, its labelled columns, its title or its summary. */
+/** An editor card's content, in Vue's type: its label with any status dot, then its photos, its labelled columns, its features with their pictures, its lines, its title or its summary. */
 function CardSummary({ row, ink, shown }: { row: CatalogRow; ink: CatalogInk; shown?: string }) {
+  const [icons, failure] = useChoiceIcons(Boolean(row.features?.some(feature => feature.icon)))
+  const body = { color: ink.secondary, fontSize: 16, lineHeight: 24, ...fontStyle('Poppins', 400) }
   return <View style={{ flex: 1 }}>
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
       {row.status ? <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: { success: ink.rating_accent, neutral: ink.secondary, error: ink.accent }[row.status] }} /> : null}
-      <Text style={{ color: ink.text, fontSize: 14, fontWeight: '600' }}>{row.label}</Text>
+      <Text style={{ color: ink.text, fontSize: 14, lineHeight: 20, ...fontStyle('Poppins', 600) }}>{row.label}</Text>
     </View>
     {row.photos?.length ? <View aria-hidden style={{ height: PHOTO.height, marginTop: 24 }}>
       {row.photos.map((photo, index) => <Image key={photo + index} accessibilityIgnoresInvertColors source={{ uri: photo }} resizeMode="cover"
         style={{ position: 'absolute', left: '50%', marginLeft: -PHOTO.width / 2, zIndex: fan[index]!.z, ...PHOTO, borderRadius: 24,
           transform: [{ translateX: fan[index]!.x }, { rotate: fan[index]!.rotate }, { scale: fan[index]!.scale }] }} />)}
       <View style={{ position: 'absolute', top: 12, left: 0, right: 0, zIndex: 3, alignItems: 'center' }}>
-        <Text style={{ color: ink.text, fontSize: 12, backgroundColor: ink.card, borderRadius: 999, paddingHorizontal: 12, paddingVertical: 4, overflow: 'hidden' }}>{shown}</Text>
+        <Text style={{ color: ink.text, fontSize: 12, lineHeight: 16, ...fontStyle('Poppins', 400), backgroundColor: ink.card, borderRadius: 999, paddingHorizontal: 12, paddingVertical: 4, overflow: 'hidden' }}>{shown}</Text>
       </View>
     </View>
       : row.columns?.length ? <View style={{ flexDirection: 'row', marginTop: 4 }}>
         {row.columns.map((column, index) => <View key={column.label} style={{ flex: 1, ...(index < row.columns!.length - 1 ? { borderRightWidth: 1, borderRightColor: ink.border, paddingRight: 16, marginRight: 16 } : {}) }}>
-          <Text style={{ color: ink.text, fontSize: 16, fontWeight: '500' }}>{column.label}</Text>
-          <Text style={{ color: ink.secondary, fontSize: 16, marginTop: 4 }}>{column.value}</Text>
+          <Text style={{ color: ink.text, fontSize: 16, lineHeight: 24, ...fontStyle('Poppins', 500) }}>{column.label}</Text>
+          <Text style={{ ...body, marginTop: 4 }}>{column.value}</Text>
         </View>)}
       </View>
-      : row.lines?.length ? row.lines.map(line => <Text key={line} numberOfLines={1} style={{ color: ink.secondary, fontSize: 14 }}>{line}</Text>)
-        : shown ? <Text numberOfLines={2} style={row.summary_style === 'title' ? { color: ink.text, fontSize: 20, fontWeight: '500', lineHeight: 26, marginTop: 4 }
-          : { color: ink.secondary, fontSize: 16, marginTop: 4 }}>{shown}</Text> : null}
+      : row.features?.length ? <View style={{ marginTop: 4 }}>
+        {row.features.map(feature => { const Icon = feature.icon && icons ? icons[feature.icon as keyof typeof icons] : undefined
+          return <View key={feature.label} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 32 }}>
+            <View style={{ width: 24, height: 24 }}>{Icon ? <Icon size={24} color={ink.text} /> : null}</View>
+            <Text numberOfLines={1} style={{ flex: 1, color: ink.text, fontSize: 14, lineHeight: 20, ...fontStyle('Poppins', 400) }}>{feature.label}</Text>
+          </View> })}
+        {row.more_label ? <Text style={{ color: ink.secondary, fontSize: 14, lineHeight: 20, paddingTop: 12, ...fontStyle('Poppins', 400) }}>{row.more_label}</Text> : null}
+        {failure ? <Text accessibilityRole="alert" style={{ color: ink.accent, fontSize: 14 }}>{failure}</Text> : null}
+      </View>
+      : row.lines?.length ? <View style={{ marginTop: 4, gap: 8 }}>{row.lines.map(line => <Text key={line} numberOfLines={1} style={body}>{line}</Text>)}</View>
+        : shown ? <Text numberOfLines={2} style={row.summary_style === 'title' ? { color: ink.text, fontSize: 20, lineHeight: 27.5, marginTop: 4, ...fontStyle('Poppins', 500) }
+          : { ...body, marginTop: 4 }}>{shown}</Text> : null}
   </View>
 }
 

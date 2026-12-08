@@ -93,7 +93,7 @@ export async function readStayIndexScreen(event: H3Event, slug: string, productI
     stay.bedrooms === null ? null : stay.bedrooms === 0 ? 'Studio' : `${stay.bedrooms} ${stay.bedrooms === 1 ? 'bedroom' : 'bedrooms'}`,
     stay.beds === null ? null : `${stay.beds} ${stay.beds === 1 ? 'bed' : 'beds'}`,
     stay.bathrooms === null ? null : `${stay.bathrooms} ${stay.bathrooms === 1 ? 'bath' : 'baths'}`].filter(Boolean).join(' · ')
-  const amenityLines = stay.amenities.map(code => stayAmenities(locale)[code].label).sort((left, right) => left.localeCompare(right))
+  const amenityLines = stay.amenities.map(code => stayAmenities(locale)[code]).sort((left, right) => left.label.localeCompare(right.label))
   const answered = stay.accessibility.filter(answer => answer.available !== null)
   const memberships = (collections ?? []).filter(entry => product.collections.some(binding => binding.collection_id === entry.id)).map(entry => entry.name)
   const attributes = productDetailFields('stay', locale).filter(definition => ![PRICING_NOTE_HANDLE, 'tagline'].includes(definition.key) && !isStayFocusedDetail(definition.key))
@@ -112,7 +112,8 @@ export async function readStayIndexScreen(event: H3Event, slug: string, productI
     row('price', t('nightly_price'), nightly || (typeof pricingNote === 'string' && pricingNote.trim() ? pricingNote : t('no_price_set')), { placeholder: !nightly && !(typeof pricingNote === 'string' && pricingNote.trim()), to: `${base}/price`, document: listing('price') }),
     row('property-type', t('property_type'), typeLabel || t('choose_property_type'), { placeholder: !typeLabel }),
     row('rooms', t('rooms_and_beds'), rooms || t('none_set'), { placeholder: stay.bedrooms === null && stay.beds === null && stay.bathrooms === null }),
-    { ...row('amenities', t('amenities'), amenityLines.length ? count(amenityLines.length, t('amenity'), t('amenities_514362')) : t('no_amenities_selected'), { placeholder: !amenityLines.length }), lines: amenityLines.slice(0, 3) },
+    { ...row('amenities', t('amenities'), amenityLines.length ? count(amenityLines.length, t('amenity'), t('amenities_514362')) : t('no_amenities_selected'), { placeholder: !amenityLines.length }),
+      features: amenityLines.slice(0, 3).map(({ label, icon }) => ({ label, icon })), ...(amenityLines.length > 3 ? { more_label: t('value_1_more', { value_1: amenityLines.length - 3 }) } : {}) },
     row('accessibility', t('accessibility_features'), answered.map(answer => `${stayHomeAccessibilityDefinitions(locale)[answer.feature].label}${answer.available === false ? ': Not available' : ''}`).join(', ') || t('add_details'), { placeholder: !answered.length }),
     row('cancellation', t('cancellation_policy'), stay.cancellation_policy ? stayCancellationPolicies(locale)[stay.cancellation_policy].label : t('no_policy_set'), { placeholder: !stay.cancellation_policy }),
     { ...row('agreement', agreementLabel('stay', false, locale), product.agreement_template ? t('your_template') : product.agreement?.file_name ?? platformText(locale, 'cms_semantics.no_agreement'), { placeholder: !product.agreement && !product.agreement_template }) },

@@ -141,6 +141,8 @@ const catalogRowSchema = z.object({
   summary_style: z.literal('title').optional(),
   /** The summary as labelled values side by side, such as check-in beside checkout. */
   columns: z.array(z.object({ label: z.string(), value: z.string() })).optional(),
+  /** The first few of a record's chosen features, each with its picture, then a line naming how many more there are. */
+  features: z.array(z.object({ label: z.string(), icon: z.string().optional() })).optional(), more_label: z.string().optional(),
   screen: z.literal(true).optional(), document: dashboardDocumentReferenceSchema.optional(), action: catalogScreenActionSchema.optional(),
   remove_action: deleteCatalogSectionSchema.optional(),
   device_value: z.literal('appearance').optional(),

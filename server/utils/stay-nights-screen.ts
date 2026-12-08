@@ -14,6 +14,7 @@ import { currencyFractionDigits } from '~/shared/currencies'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { platformText } from '~/shared/platform-locales'
 import type { CatalogField, CatalogScreenDocument } from '~/shared/catalog-screen'
+import { finishCatalogDocument } from '~/server/utils/dashboard-catalog'
 
 const NIGHTS_PATH = '/api/dashboard/stay-homes/nights'
 const weekdayOf = (date: string) => new Date(`${date}T00:00:00Z`).getUTCDay()
@@ -89,7 +90,7 @@ async function stayNightsDocument(event: H3Event, { slug, ids, from, to, weekday
   // `to` is the exclusive end: the last night is the day before it.
   const last = new Date(Date.parse(`${to}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10)
   const dateRange = last === from ? from : `${from} – ${last}`
-  return {
+  return finishCatalogDocument(event, {
     title: t('selected_nights'), presentation: dashboardPresentation, fields,
     rows: [],
     lead: [dateRange, `${ids.length} ${t(ids.length === 1 ? 'home_4ea140' : 'homes_cd6688')}`, `${free.length} ${t(free.length === 1 ? 'night' : 'nights')}`,
@@ -98,7 +99,7 @@ async function stayNightsDocument(event: H3Event, { slug, ids, from, to, weekday
     save_label: t('save'), cancel_label: t('cancel'), desktop_cancel: true, back_to: route,
     commit: { kind: 'submit_request', path: `${NIGHTS_PATH}?${new URLSearchParams({ org: slug })}`, method: 'POST', return_to: route,
       base: { product_ids: ids, from, to, booked: Object.fromEntries(calendar.homes.map(row => [row.home.product_id, row.nights.map(dashboardCalendarNight).filter(night => night.booking_id).map(night => night.date)])) } },
-  } satisfies CatalogScreenDocument
+  } satisfies CatalogScreenDocument)
 }
 
 /** One write for the selection: every home's nights commit together, or none do. */

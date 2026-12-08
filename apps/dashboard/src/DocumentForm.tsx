@@ -1,4 +1,4 @@
-import React, { useContext, useLayoutEffect, useState, useRef } from 'react'
+import React, { useContext, useId, useLayoutEffect, useState, useRef } from 'react'
 import { ActivityIndicator, Modal, Pressable, ScrollView, Text, View, useColorScheme } from 'react-native'
 import { dashboardFormSchema, type DashboardForm, type DashboardFormField } from '../../../shared/dashboard-form'
 import { refusedField, type DashboardHost } from './host'
@@ -8,7 +8,7 @@ import { DateTimeField, dateKind } from './DateTimeField'
 import { SaveBar, SurfaceInset, TextStep } from './SaveBar'
 import { Button } from './agreement/ui'
 import { dashboardPresentation } from '../../../shared/dashboard-presentation'
-import { Checkbox, FieldError, SelectField, TextField, Toggle } from './FormControls'
+import { Checkbox, FieldError, SelectField, TextField, Toggle, problemProps } from './FormControls'
 
 function visible(f: DashboardFormField, values: Record<string, string>) {
   return f.visible_when?.every(rule => (values[rule.field] ?? '').split(',').some(value => rule.values.includes(value))) ?? true
@@ -71,6 +71,7 @@ export function DocumentForm({ host, endpoint, close, colorScheme }: {
   const [confirming, setConfirming] = useState(false)
   const activeRead = useRef<AbortSignal | undefined>(undefined)
   const closeLabel = useContext(CloseLabel)
+  const formId = useId()
   const systemScheme = useColorScheme()
   const scheme = colorScheme ?? systemScheme
   useLayoutEffect(() => {
@@ -152,26 +153,27 @@ export function DocumentForm({ host, endpoint, close, colorScheme }: {
       {doc ? <><Text accessibilityRole="header" style={{ color, fontSize: 24, fontWeight: '600' }}>{doc.title}</Text>
         {doc.rows.map(row => <Text key={row.id} style={{ color }}>{row.label}</Text>)}
         {doc.fields.filter(f => visible(f, values)).map(field => {
-          const problem = refused[field.key] ?? (checked.has(field.key) && missing(field, values) ? doc.required_label : undefined)
+          const message = refused[field.key] ?? (checked.has(field.key) && missing(field, values) ? doc.required_label : undefined)
+          const problem = message ? { id: `${formId}-${field.key}-error`, message } : undefined
           return <View key={field.key} style={{ gap: 6 }}>
           <Text style={{ color }}>{field.label}</Text>
-          {field.kind === 'checkboxes' ? <View role="group" accessibilityLabel={field.label}>{field.choices!.map(choice =>
-            <Checkbox key={choice.value} label={choice.label} description={choice.description} disabled={busy || Boolean(savedId.current)}
+          {field.kind === 'checkboxes' ? <View role="group" accessibilityLabel={field.label} {...problemProps(problem)}>{field.choices!.map(choice =>
+            <Checkbox key={choice.value} label={choice.label} description={choice.description} problem={problem} disabled={busy || Boolean(savedId.current)}
               checked={(values[field.key] ?? '').split(',').includes(choice.value)} ink={ink}
               setChecked={on => edit(field.key, current => {
                 const chosen = current.split(',').filter(Boolean)
                 return (on ? [...chosen, choice.value] : chosen.filter(value => value !== choice.value)).join(',')
-              })} />)}</View> : field.kind === 'toggle' ? <Toggle label={field.label} disabled={busy || Boolean(savedId.current)}
+              })} />)}</View> : field.kind === 'toggle' ? <Toggle label={field.label} problem={problem} disabled={busy || Boolean(savedId.current)}
             value={values[field.key] === 'true'} setValue={on => edit(field.key, () => String(on))} ink={ink} />
             : field.choices ? <SelectField label={field.label} value={values[field.key] ?? ''} placeholder={field.placeholder}
-              choices={field.choices} invalid={Boolean(problem)}
-              disabled={busy || Boolean(savedId.current)} setValue={value => edit(field.key, () => value)} ink={ink} /> : (field.kind === 'date' || field.kind === 'time') && ink ? <DateTimeField {...dateKind(field.kind, field.today)} label={field.label} value={values[field.key] ?? ''} placeholder={field.placeholder} optional={field.optional} invalid={Boolean(problem)}
+              choices={field.choices} problem={problem}
+              disabled={busy || Boolean(savedId.current)} setValue={value => edit(field.key, () => value)} ink={ink} /> : (field.kind === 'date' || field.kind === 'time') && ink ? <DateTimeField {...dateKind(field.kind, field.today)} label={field.label} value={values[field.key] ?? ''} placeholder={field.placeholder} optional={field.optional} problem={problem}
               disabled={busy || Boolean(savedId.current)} setValue={next => edit(field.key, () => next)} ink={ink} />
             : <TextField accessibilityLabel={field.label} placeholder={field.placeholder}
             placeholderTextColor={ink?.secondary} value={values[field.key]} maxLength={field.max_length} editable={!busy && !savedId.current}
-            multiline={field.kind === 'textarea'} onChangeText={text => edit(field.key, () => text)} invalid={Boolean(problem)} aria-invalid={Boolean(problem)}
+            multiline={field.kind === 'textarea'} onChangeText={text => edit(field.key, () => text)} problem={problem}
             ink={ink} />}
-          <FieldError message={problem} ink={ink} />
+          <FieldError problem={problem} ink={ink} />
         </View>})}
         {doc.form.delete && !savedId.current ? <>
           {confirming ? <Text style={{ color }}>{doc.form.delete.description}</Text> : null}

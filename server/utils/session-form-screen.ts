@@ -3,6 +3,7 @@ import { getQuery } from 'nitro/h3'
 import { jsonResponse, readRequiredBody } from '~/server/utils/api-response'
 import { createSession, prepareOfferingSchedule, prepareScheduleSession, sessionBlocked, updateSession } from '~/server/utils/availability'
 import { assertProductEditorRole, authorizedProductQueries } from '~/server/utils/dashboard-editor-resources'
+import { finishCatalogDocument } from '~/server/utils/dashboard-catalog'
 import { readMemberPane, type MemberPane, type MemberResources } from '~/server/utils/dashboard-context'
 import { applicationLocale } from '~/server/utils/localization'
 import { businessCalendarLink } from '~/shared/business-calendar'
@@ -106,7 +107,7 @@ export function sessionScreenPane(event: H3Event, query: Record<string, unknown>
       optional: true, empty_as_null: true, min: saved?.claimed ?? 0, hint: t('blank_means_no_limit') })
     if (saved) fields.push({ key: 'status', label: t('status'), kind: 'radio', value: saved.status, disabled: hasGuests, choices: PRODUCT_SESSION_STATUSES.map(value => ({ value, label: t(value) })) })
     const savedPlace = saved?.location_id ? locations.find(entry => entry.id === saved.location_id) : undefined
-    return {
+    return finishCatalogDocument(event, {
       title: t(saved ? 'edit_availability' : 'add_availability'), presentation: dashboardPresentation, rows: [], fields,
       lead: saved ? [savedPlace?.title ?? t('online'), sessionBlocked(saved) ? t('blocked') : undefined].filter(Boolean).join(' · ')
         : t(service ? 'choose_the_office_for_this_consultation' : 'choose_where_this_experience_takes_place'),
@@ -116,7 +117,7 @@ export function sessionScreenPane(event: H3Event, query: Record<string, unknown>
           // A booked time keeps its times and status: those fields are disabled, so the form does not send them.
           ...(saved && hasGuests ? { date: local(saved.starts_at, timezone).date, start_time: local(saved.starts_at, timezone).time, ends: `${local(saved.ends_at, timezone).date}T${local(saved.ends_at, timezone).time}`, status: saved.status } : {}), month: typeof query.month === 'string' ? query.month : undefined,
           view: typeof query.view === 'string' ? query.view : undefined, scope: typeof query.location_id === 'string' ? query.location_id : undefined } },
-    } satisfies CatalogScreenDocument
+    } satisfies CatalogScreenDocument)
   } }
 }
 

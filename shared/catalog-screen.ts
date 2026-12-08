@@ -498,12 +498,23 @@ const catalogScreenSchema = z.object({
 })
 export type CatalogScreen = z.infer<typeof catalogScreenSchema>
 
-export const catalogScreenDocumentSchema = catalogScreenSchema.required({ presentation: true })
-export type CatalogScreenDocument = z.infer<typeof catalogScreenDocumentSchema>
+/** The kinds whose typed value the form checks beyond its being filled in; each such field names what it says under itself when the check fails. */
+export const CHECKED_KINDS = ['money', 'url', 'number', 'time', 'datetime', 'records', 'navigation', 'palette'] as const
+export type CheckedKind = typeof CHECKED_KINDS[number]
+export const isCheckedKind = (kind: string): kind is CheckedKind => (CHECKED_KINDS as readonly string[]).includes(kind)
 
-export function isCatalogScreenDocument(value: unknown): value is CatalogScreenDocument {
-  return catalogScreenDocumentSchema.safeParse(value).success
-}
+/** A screen read by the dashboard. A field that can stop Save says why under itself, so a screen without those words is refused when it is read, never drawn with a Save that stays off in silence. */
+export const catalogScreenDocumentSchema = catalogScreenSchema.required({ presentation: true }).superRefine((document, context) => {
+  if (document.required_label === undefined && document.fields.some(field => !field.optional && !field.disabled)) {
+    context.addIssue({ code: 'custom', path: ['required_label'], message: 'A screen with a required field names what it says when that field is empty' })
+  }
+  document.fields.forEach((field, index) => {
+    if (isCheckedKind(field.kind) && !field.disabled && field.invalid_label === undefined) {
+      context.addIssue({ code: 'custom', path: ['fields', index, 'invalid_label'], message: `A ${field.kind} field names what it says when its value cannot be saved` })
+    }
+  })
+})
+export type CatalogScreenDocument = z.infer<typeof catalogScreenDocumentSchema>
 
 /** A catalog filter selected from the workspace tab, guided setup, or the filter control. */
 export function catalogFilterLink(slug: string, kind = 'all'): DashboardDocumentLink {

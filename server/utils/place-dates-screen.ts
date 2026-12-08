@@ -9,6 +9,7 @@ import { addLocalDays, isValidCalendarDate } from '~/shared/calendar-date'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { platformText } from '~/shared/platform-locales'
 import type { CatalogField, CatalogScreenDocument } from '~/shared/catalog-screen'
+import { finishCatalogDocument } from '~/server/utils/dashboard-catalog'
 
 const DATES_PATH = '/api/dashboard/places/dates'
 const WEEKDAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'] as const
@@ -54,13 +55,13 @@ function placeDatesDocument(event: H3Event, query: Record<string, unknown>, { sl
     { key: 'weekdays', label: t('apply_to_weekdays'), kind: 'tags', value: '', values: weekdays, optional: true, empty_as_null: true as const,
       choices: WEEKDAYS.map((name, index) => ({ value: String(index), label: platformText(locale, `cms.${name}`) })) },
   ]
-  return {
+  return finishCatalogDocument(event, {
     title: t('selected_nights'), presentation: dashboardPresentation, rows: [], fields,
     lead: [from === last ? from : `${from} – ${last}`, chosen.map(entry => entry.name).join(', ')].join(' · '),
     save_label: t('save'), cancel_label: t('cancel'), desktop_cancel: true, back_to: back,
     commit: { kind: 'submit_request', path: `${DATES_PATH}?${new URLSearchParams({ org: slug })}`, method: 'POST', return_to: back,
       base: { places: places.map(place => `${place.kind}:${place.id}`), from, to } },
-  } satisfies CatalogScreenDocument
+  } satisfies CatalogScreenDocument)
 }
 
 /** Every selected place saves in one batch, or none does. */

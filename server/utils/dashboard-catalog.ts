@@ -39,7 +39,7 @@ import { PRODUCT_KINDS } from '~/shared/product-kinds'
 import { PRICING_NOTE_HANDLE, productKindLabels } from '~/shared/product-details'
 import { PRODUCT_LIMITS } from '~/shared/product-limits'
 import { mediaStillUrl } from '~/shared/media-placement-contract'
-import { CATALOG_NON_PRODUCT_SEGMENTS, catalogFilterLink, catalogMenuLink, listingScreenEndpoint, type CatalogListEdit, type CatalogRow, type DeleteCatalogSection, type CatalogScreen, type CatalogScreenDocument, type TeamLeaf } from '~/shared/catalog-screen'
+import { CATALOG_NON_PRODUCT_SEGMENTS, catalogFilterLink, catalogMenuLink, listingScreenEndpoint, type CatalogListEdit, type CatalogRow, type DeleteCatalogSection, type CatalogScreen, type CatalogScreenDocument, type CheckedKind, type TeamLeaf, isCheckedKind } from '~/shared/catalog-screen'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import type { Product } from '~/server/types/products'
 import { oncePerRequest } from '~/server/utils/request-scope'
@@ -150,16 +150,20 @@ const finished = (event: H3Event, pane: MemberPane<CatalogScreenDocument>): Memb
     ...typeof opens === 'function' ? { opens: () => finished(event, opens() as MemberPane<CatalogScreenDocument>) } : {} }
 }
 
-/** The words every catalog document's media library and fields use, in the reader's language: what a field says under it when its value cannot be saved. */
+/**
+ * The words every catalog document's media library and fields use, in the reader's language: what a field says under it when its value cannot be
+ * saved. A screen that uses a kind for another unit (a weight or a rate kept as a fixed decimal) names its own words, which are kept.
+ */
 export function finishCatalogDocument(event: H3Event, document: CatalogScreenDocument) {
   const locale = applicationLocale(event)
   document.media_library = { label: platformText(locale, 'cms.browse_your_media_library'), empty: platformText(locale, 'cms.no_photos_yet_upload_your_first_photo'), failed: platformText(locale, 'cms.failed_to_load_media_library'), close: platformText(locale, 'cms.close') }
   document.required_label = platformText(locale, 'cms.this_field_is_required')
-  const amount = platformText(locale, 'cms.enter_a_valid_amount'), link = platformText(locale, 'cms.enter_a_valid_link')
-  for (const field of document.fields) {
-    if (field.kind === 'money') field.invalid_label ??= amount
-    else if (field.kind === 'url') field.invalid_label ??= link
-  }
+  const invalid = {
+    money: platformText(locale, 'cms.enter_a_valid_amount'), url: platformText(locale, 'cms.enter_a_valid_link'), number: platformText(locale, 'cms.enter_a_valid_number'),
+    time: platformText(locale, 'cms.enter_a_valid_time'), datetime: platformText(locale, 'cms.enter_a_valid_time'), records: platformText(locale, 'cms.complete_every_row'),
+    navigation: platformText(locale, 'cms.give_every_menu_item_a_link'), palette: platformText(locale, 'cms.enter_every_colour_as_hex'),
+  } satisfies Record<CheckedKind, string>
+  for (const field of document.fields) if (isCheckedKind(field.kind)) field.invalid_label ??= invalid[field.kind]
   return document
 }
 

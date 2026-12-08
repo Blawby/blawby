@@ -37,6 +37,7 @@ import { validatedInternalPath } from '~/shared/auth/return-target'
 import { isNewSalePlan } from '~/shared/billing-model'
 import { organizationRoleLabel } from '~/utils/organization-access'
 import { describeWorkspace, personalWorkspace } from '~/server/utils/workspace-description'
+import { finishCatalogDocument } from '~/server/utils/dashboard-catalog'
 
 /** Where the account settings open their personal information, beside them on a wide screen. */
 const ACCOUNT_PERSONAL_PATH = `${ACCOUNT_SETTINGS_DESTINATION.to}/personal`
@@ -650,8 +651,8 @@ export function accountScreenPane(event: H3Event, view: AccountScreenView, inclu
           const document = row.to ? accountScreenReference(row.to) : undefined
           return document ? { ...row, document } : row
         }
-        return { ...screen, rows: screen.rows.map(link), ...(screen.cards ? { cards: screen.cards.map(link) } : {}),
-          ...(screen.primary_action ? { primary_action: link(screen.primary_action) } : {}) }
+        return finishCatalogDocument(event, { ...screen, rows: screen.rows.map(link), ...(screen.cards ? { cards: screen.cards.map(link) } : {}),
+          ...(screen.primary_action ? { primary_action: link(screen.primary_action) } : {}) })
       } }
     },
   }

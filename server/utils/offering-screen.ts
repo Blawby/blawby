@@ -106,7 +106,7 @@ export function offeringScreenPane(event: H3Event, slug: string, productId: stri
       const parcel = product.variants.flatMap((variant, index): CatalogField[] => {
         const named = (label: string) => product.variants.length > 1 ? `${variant.name} · ${label}` : label
         const measure = (key: 'weight_grams' | 'length_mm' | 'width_mm' | 'height_mm', label: string, suffix: string, digits: number): CatalogField =>
-          ({ key: `variants.${index}.${key}`, label: named(label), kind: 'money', suffix, value: variant[key] === null ? '' : String(variant[key] / 10 ** digits), optional: true, minor_digits: digits })
+          ({ key: `variants.${index}.${key}`, label: named(label), kind: 'money', suffix, invalid_label: t('enter_a_valid_measurement'), value: variant[key] === null ? '' : String(variant[key] / 10 ** digits), optional: true, minor_digits: digits })
         return [measure('weight_grams', t('packed_weight'), t('kg'), 3), measure('length_mm', `${t('packed_size')} · ${t('length')}`, t('cm'), 1), measure('width_mm', `${t('packed_size')} · ${t('width')}`, t('cm'), 1), measure('height_mm', `${t('packed_size')} · ${t('height')}`, t('cm'), 1),
           { key: `variants.${index}.country_of_origin`, label: named(t('country_of_origin')), kind: 'text', value: variant.country_of_origin ?? '', optional: true, empty_as_null: true, max_length: 2, trim: true, hint: t('two_letter_code_such_as_th') },
           { key: `variants.${index}.hs_code`, label: named(t('hs_code')), kind: 'text', value: variant.hs_code ?? '', optional: true, empty_as_null: true, trim: true, hint: t('the_customs_tariff_code_such_as_6913_90') }]

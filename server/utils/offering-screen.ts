@@ -25,11 +25,11 @@ export function offeringScreenPane(event: H3Event, slug: string, productId: stri
     return { slug, statements: pane.statements, read: async resources => {
       const { product, places, organization, env } = await pane.read(resources)
       if (product.kind === 'stay') {
-        // A home's price is its nightly price: its one variant's base price at its location, and its calendar rules.
+        // A home's price is its nightly price, as the guest quote reads it: its one active variant's undated base price at its location, and its calendar rules.
         if (screen !== 'price') throw new HTTPError({ statusCode: 404, message: 'Listing screen not found' })
         const [variant, ...others] = product.variants
         if (!variant || others.length || !product.stay) throw new Error(`Home ${productId} has ${product.variants.length} variants; a home has exactly one`)
-        const nightly = selectPrice(variant.prices, { currency: organization.default_currency, location_id: product.stay.location_id })
+        const nightly = variant.active ? selectPrice(variant.prices, { currency: organization.default_currency, location_id: product.stay.location_id }) : null
         const access = await stayAccessFor(memberAccessPrincipal(organization, { env, event }))
         return stayPriceScreen(event, slug, productId, { currency: organization.default_currency, base_price_minor: nightly ? nightly.unit_amount : null, calendar_rules: product.stay.calendar_rules }, access)
       }

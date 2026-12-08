@@ -2,7 +2,7 @@ import { HTTPError, type H3Event } from 'nitro'
 import { readDashboardMemberResources } from '~/server/utils/dashboard-context'
 import { memberAccessPrincipal, roleAllows } from '~/server/utils/member-access'
 import { catalogPreview, loadDashboardProduct } from '~/server/utils/dashboard-editor-resources'
-import { applicationLocale } from '~/server/utils/localization'
+import { applicationLocale, translationControl } from '~/server/utils/localization'
 import { prepareStayHomeDocument, stayAccessFor } from '~/server/domain/stays'
 import { PRICING_NOTE_HANDLE, type ProductDetailKey, productDetailFields, isStayFocusedDetail, stayHouseRuleLines } from '~/shared/product-details'
 import { stayAlarmLines, staySafetyLines } from '~/shared/stay-safety'
@@ -132,7 +132,7 @@ export async function readStayIndexScreen(event: H3Event, slug: string, productI
   const details = attributes.filter(definition => !given(definition.key)).map(definition => ({ ...row(definition.key, definition.name, '', { optional_detail: true }),
     to: `${base}/attributes/${encodeURIComponent(definition.id)}`, document: field(`attributes/${definition.id}`) }))
   return { ...frame, add_detail_label: t('add_detail'), rows: [...rows, ...details], ...(draft ? {} : { auto_open: firstLeaf(rows) }),
-    ...(canPreview ? { localization: { organization_id: organization.id, resource_type: 'product', resource_id: productId, resource_label: product.name,
+    ...(canPreview ? { localization: { ...translationControl(locale, slug), organization_id: organization.id, resource_type: 'product', resource_id: productId, resource_label: product.name,
       fields: [{ key: 'name', label: t('name'), source: product.name }, { key: 'description', label: t('description'), source: product.description, multiline: true, rows: 4 }],
       settings_path: `/dashboard/${encodeURIComponent(slug)}/website/preferences/localization` } } : {}) }
 

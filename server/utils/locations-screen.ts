@@ -5,7 +5,7 @@ import { BATCH_VIEWER } from '~/server/utils/member-access'
 import { prepareOrganizationLocations, readDashboardMemberResources, readOrganizationLocationIndex } from '~/server/utils/dashboard-context'
 import { prepareDashboardLocationOverview } from '~/server/utils/dashboard-editor-resources'
 import { locationHoursScreens } from '~/server/utils/location-hours-screen'
-import { applicationLocale } from '~/server/utils/localization'
+import { applicationLocale, translationControl } from '~/server/utils/localization'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { locationsScreenEndpoint, type CatalogField, type CatalogRow, type CatalogScreenDocument, type LocationLeaf } from '~/shared/catalog-screen'
 import { platformText } from '~/shared/platform-locales'
@@ -83,7 +83,7 @@ export async function readLocationsScreen(event: H3Event, slug: string, leaf: st
     case 'settings': {
       return screen(t('settings'), { groups: [{ id: 'main', label: '' }],
         rows: [{ id: 'status', group: 'main', label: t('status'), summary: loc.status === 'active' ? t('published') : t('draft'), ...to('/settings/status', 'status') }],
-        localization: { organization_id: organization.id, resource_type: 'business_location', resource_id: loc.id, resource_label: 'location', row_trigger: true,
+        localization: { ...translationControl(locale, slug), organization_id: organization.id, resource_type: 'business_location', resource_id: loc.id, resource_label: 'location', row_trigger: true,
           settings_path: `/dashboard/${encodeURIComponent(slug)}/website/preferences/localization`,
           fields: [
             { key: 'title', label: t('name'), source: loc.title },

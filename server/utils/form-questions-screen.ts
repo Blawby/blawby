@@ -3,7 +3,7 @@ import { getQuery } from 'nitro/h3'
 import { queryAll } from '~/server/db'
 import { readFormQuestions, formQuestionLocalizationField, type FormQuestionOwner } from '~/server/domain/form-questions'
 import { getDashboardContext } from '~/server/utils/dashboard-context'
-import { applicationLocale } from '~/server/utils/localization'
+import { applicationLocale, translationControl } from '~/server/utils/localization'
 import { assertRoleAllows } from '~/server/utils/member-access'
 import { contentScreenEndpoint, type CatalogField, type CatalogRow, type CatalogScreenDocument, type ContentLeaf } from '~/shared/catalog-screen'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
@@ -67,7 +67,7 @@ export async function readFormQuestionsScreen(event: H3Event, slug: string, leaf
         ...(questions.length ? [] : [{ id: 'new', group: 'tools', label: t('add_a_question'), icon: 'i-lucide-plus', ...link(`${base}/new`, 'question', { question_id: 'new' }) }]),
         ...(questions.length < FORM_QUESTION_LIMITS.questions ? [{ id: 'copy', group: 'tools', label: t('copy_questions'), icon: 'i-lucide-copy', ...link(`${base}/copy`, 'questions-copy') }] : []),
       ],
-      ...(questions.length ? { localization: { organization_id: organization.id, resource_type: field.resourceType, resource_id: field.resourceId, resource_label: title,
+      ...(questions.length ? { localization: { ...translationControl(locale, slug), organization_id: organization.id, resource_type: field.resourceType, resource_id: field.resourceId, resource_label: title,
         settings_path: `/dashboard/${encodeURIComponent(slug)}/website/preferences/localization`,
         fields: questions.flatMap(question => [
           { key: `${field.field}.${question.id}.label`, label: question.label, source: question.label },

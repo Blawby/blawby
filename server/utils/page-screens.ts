@@ -3,7 +3,7 @@ import { getQuery } from 'nitro/h3'
 import { readDashboardMemberResources, prepareOrganizationLocations } from '~/server/utils/dashboard-context'
 import { blockFields, blockMediaSlots, recordFields, requestBlock, type BlockReferences, type EditorBlock } from '~/server/utils/block-fields'
 import { prepareTenantPages } from '~/server/utils/content/pages'
-import { applicationLocale } from '~/server/utils/localization'
+import { applicationLocale, translationControl } from '~/server/utils/localization'
 import { BATCH_VIEWER, isOrganizationWideRole } from '~/server/utils/member-access'
 import { prepareEditorCatalog } from '~/server/utils/product-management'
 import { prepareTenantPageEditor } from '~/server/utils/tenant-pages-api'
@@ -153,7 +153,7 @@ const readPage: Reader = async (event, slug) => {
           confirm: { title: t('delete_page'), detail: page.title || t('page'), confirm_label: t('delete_page'), cancel_label: t('cancel') } } }],
     save_label: t('save'),
     commit: { kind: 'submit_request', path: `${api}/${encodeURIComponent(page.id)}`, method: 'PATCH', base: pageBody(page, blocks) },
-    localization: { organization_id: organization.id, resource_type: 'content_document', resource_id: page.page_id, resource_label: page.title || t('page'), page: true,
+    localization: { ...translationControl(locale, slug), organization_id: organization.id, resource_type: 'content_document', resource_id: page.page_id, resource_label: page.title || t('page'), page: true,
       settings_path: `/dashboard/${encodeURIComponent(slug)}/website/preferences/localization`,
       fields: [{ key: 'title', label: t('title'), source: page.title }, { key: 'summary', label: t('summary'), source: page.summary, multiline: true, rows: 3 }, ...localized] } }
 }

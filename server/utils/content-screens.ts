@@ -16,7 +16,7 @@ import { cloudflareEnv } from '~/server/utils/api-response'
 import { dashboardLocationQuery, getDashboardContext, readDashboardMemberResources } from '~/server/utils/dashboard-context'
 import { prepareDashboardQa } from '~/server/utils/location-qa'
 import { prepareOrganizationReviews } from '~/server/utils/organization-reviews'
-import { applicationLocale } from '~/server/utils/localization'
+import { applicationLocale, translationControl } from '~/server/utils/localization'
 import { assertRoleAllows, BATCH_VIEWER, isOrganizationWideRole } from '~/server/utils/member-access'
 import { contentScreenEndpoint, type CatalogField, type CatalogRow, type CatalogScreenDocument, type ContentLeaf } from '~/shared/catalog-screen'
 import { CAREER_EMPLOYMENT_TYPES, CAREER_JOB_SLUG_MAX_LENGTH, CAREER_WORKPLACE_TYPES, careerJobPath } from '~/shared/career-jobs'
@@ -106,7 +106,7 @@ async function readQaScreen(event: H3Event, slug: string, leaf: ContentLeaf): Pr
     commit: { kind: 'submit_request', path: creating ? api : `${api}/${encodeURIComponent(id)}`, method: creating ? 'POST' : 'PATCH', ...(locationId ? {} : { base: { page_path: ownPath } }), return_to: list },
     rows: [...move(-1), ...move(1), ...(row && !imported ? [{ id: 'remove', label: t('remove_question'), action: { kind: 'request' as const, label: t('remove_question'), return_to: list,
       requests: [{ path: `${api}/${encodeURIComponent(id)}${ownPath ? `?${new URLSearchParams({ page_path: ownPath })}` : ''}`, method: 'DELETE' as const }] } }] : [])],
-    ...(row ? { localization: { organization_id: organization.id, resource_type: 'content_document' as const, resource_id: row.id, resource_label: row.question,
+    ...(row ? { localization: { ...translationControl(locale, slug), organization_id: organization.id, resource_type: 'content_document' as const, resource_id: row.id, resource_label: row.question,
       settings_path: `/dashboard/${encodeURIComponent(slug)}/website/preferences/localization`,
       fields: [{ key: 'title', label: t('question'), source: row.question }, { key: 'summary', label: t('answer'), source: row.answer, multiline: true, rows: 4 }] } } : {}) }
 }
@@ -280,7 +280,7 @@ async function readCategoriesScreen(event: H3Event, slug: string, leaf: ContentL
     commit: { kind: 'submit_request', path: creating ? api : `${api}/${encodeURIComponent(categoryId)}`, method: creating ? 'POST' : 'PATCH', ...(creating ? { base: { collection } } : {}), return_to: list },
     rows: category ? [...move(-1), ...move(1), { id: 'remove', label: t('remove_category'), action: { kind: 'request' as const, label: t('remove_category'), return_to: list,
       requests: [{ path: `${api}/${encodeURIComponent(categoryId)}`, method: 'DELETE' as const }] } }] : [],
-    ...(category ? { localization: { organization_id: organization.id, resource_type: 'article_category' as const, resource_id: category.id, resource_label: category.name,
+    ...(category ? { localization: { ...translationControl(locale, slug), organization_id: organization.id, resource_type: 'article_category' as const, resource_id: category.id, resource_label: category.name,
       settings_path: `/dashboard/${encodeURIComponent(slug)}/website/preferences/localization`,
       fields: [{ key: 'name', label: t('name'), source: category.name }, { key: 'description', label: t('description'), source: category.description, multiline: true }] } } : {}) }
 }

@@ -1,3 +1,4 @@
+import { translationControl } from '~/server/utils/localization'
 import type { Product } from '~/server/types/products'
 import { catalogMenuLink, catalogProductDocument, contentScreenEndpoint, type CatalogListEdit, type CatalogRow, type CatalogScreenDocument } from '~/shared/catalog-screen'
 import type { ProductEditorContext } from '~/server/utils/dashboard-editor-resources'
@@ -271,7 +272,7 @@ export function prepareDashboardOffering(organizationId: string | { sql: string 
         ...(definition.value_type === 'list.single_line_text' ? { kind: 'string-list' as const } : {}), ...(definition.value_type === 'multi_line_text' ? { multiline: true } : {}) }
     })
     const offering: CatalogScreenDocument = { title, fields: [], presentation: dashboardPresentation, image_size: 48, add_detail_label: 'Add detail',
-      ...(canPreview ? { localization: { organization_id: organization.id, resource_type: 'product' as const, resource_id: productId, resource_label: product.name,
+      ...(canPreview ? { localization: { ...translationControl(locale, organization.slug), organization_id: organization.id, resource_type: 'product' as const, resource_id: productId, resource_label: product.name,
         fields: [{ key: 'name', label: 'Name', source: product.name }, { key: 'description', label: 'Description', source: product.description, multiline: true, rows: 4 }, ...localizable],
         settings_path: `/dashboard/${organization.slug}/website/preferences/localization` } } : {}),
       ...(product.kind === 'table' ? {} : { row_style: 'cards' }), rows: [

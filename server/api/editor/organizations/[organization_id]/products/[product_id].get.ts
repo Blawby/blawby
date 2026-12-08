@@ -2,7 +2,9 @@ import { jsonResponse, rethrowHttpError } from '~/server/utils/api-response'
 import { loadDashboardProduct } from '~/server/utils/dashboard-editor-resources'
 import { readDashboardMemberResources } from '~/server/utils/dashboard-context'
 import { readListingScreen } from '~/server/utils/listing-screen'
+import { finishCatalogDocument } from '~/server/utils/dashboard-catalog'
 import { defineHandler, HTTPError } from 'nitro'
+import type { CatalogScreenDocument } from '~/shared/catalog-screen'
 import { getQuery, getRouterParam } from 'nitro/h3'
 export default defineHandler(async (event) => {
   const organizationId = getRouterParam(event, 'organization_id')
@@ -27,12 +29,16 @@ export default defineHandler(async (event) => {
     // A stay's other documents are its listing screens.
     if (query.document === 'true' && result.product.kind === 'stay' && (typeof query.field === 'string' ? !Object.hasOwn(result.field_documents ?? {}, query.field) : !result.offering)) {
       const { organization } = await readDashboardMemberResources(event, organizationId)
-      return jsonResponse(await readListingScreen(event, organization.slug, productId, typeof query.field === 'string' ? query.field : query.guide === 'arrival' ? 'arrival' : 'index'), { headers: { 'cache-control': 'private, no-store' } })
+      const document = await readListingScreen(event, organization.slug, productId, typeof query.field === 'string' ? query.field : query.guide === 'arrival' ? 'arrival' : 'index')
+      finishCatalogDocument(event, document)
+      return jsonResponse(document, { headers: { 'cache-control': 'private, no-store' } })
     }
     const payload = typeof query.field === 'string' ? result.field_documents?.[query.field] : query.document === 'true' ? result.offering : result
     if (!payload || query.field !== undefined && (typeof query.field !== 'string' || !Object.hasOwn(result.field_documents ?? {}, query.field))) {
       throw new HTTPError({ statusCode: 404, statusMessage: 'This Product editor document is unavailable' })
     }
+    // A catalog document gets its media library's words; an agreement's own document has none.
+    if ((query.document === 'true' || typeof query.field === 'string') && 'rows' in payload) finishCatalogDocument(event, payload as CatalogScreenDocument)
     return jsonResponse(payload, { headers: { 'cache-control': 'private, no-store' } })
   } catch (error) {
     rethrowHttpError(error)

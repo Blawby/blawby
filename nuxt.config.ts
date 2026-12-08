@@ -231,24 +231,26 @@ export default defineNuxtConfig({
     ready(nuxt) {
       const clientComposables = nuxt.options.optimization.treeShake.composables.client
       if (clientComposables.vue) clientComposables.vue = clientComposables.vue.filter(name => name !== 'onServerPrefetch')
-    },
-    'build:manifest'(manifest) {
-      // Stylesheets load the @fontsource faces and a rendered page hints no font,
-      // so the ~1,600 font files Vite lists would only be copied into the
-      // precomputed dependency map compiled into every Worker isolate.
-      const isFont = (file: string) => /\.(?:woff2?|ttf|otf|eot)$/.test(file)
-      let removed = 0
-      for (const [key, chunk] of Object.entries(manifest)) {
-        if (isFont(key)) {
-          Reflect.deleteProperty(manifest, key)
-          removed += 1
+      // The development manifest lists only the entry; a build's lists every font file Vite emitted.
+      if (nuxt.options.dev) return
+      nuxt.hook('build:manifest', (manifest) => {
+        // Stylesheets load the @fontsource faces and a rendered page hints no font,
+        // so the ~1,600 font files Vite lists would only be copied into the
+        // precomputed dependency map compiled into every Worker isolate.
+        const isFont = (file: string) => /\.(?:woff2?|ttf|otf|eot)$/.test(file)
+        let removed = 0
+        for (const [key, chunk] of Object.entries(manifest)) {
+          if (isFont(key)) {
+            Reflect.deleteProperty(manifest, key)
+            removed += 1
+          }
+          else if (chunk.assets?.some(isFont)) {
+            chunk.assets = chunk.assets.filter(asset => !isFont(asset))
+            removed += 1
+          }
         }
-        else if (chunk.assets?.some(isFont)) {
-          chunk.assets = chunk.assets.filter(asset => !isFont(asset))
-          removed += 1
-        }
-      }
-      if (!removed) throw new Error('The Vite manifest lists no font files; remove this build:manifest hook')
+        if (!removed) throw new Error('The Vite manifest lists no font files; remove this build:manifest hook')
+      })
     },
     'app:templates'(app) {
       app.templates.push({

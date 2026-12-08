@@ -29,6 +29,9 @@ import type { BatchQuery } from '~/server/db'
 import { HTTPError, type H3Event } from 'nitro'
 import { getQuery } from 'nitro/h3'
 import { dashboardOrgQueryParam, readDashboardMemberResources, prepareDashboardLocations, readMemberPane, type DashboardOrganizationRow, type MemberPane } from '~/server/utils/dashboard-context'
+import { calendarSettingsPane } from '~/server/utils/dashboard-calendar-settings'
+import { readCalendarDocument } from '~/server/utils/business-calendar'
+import { CALENDAR_SETTINGS_ENDPOINT } from '~/shared/calendar-settings'
 import { BATCH_VIEWER, assignedOfferingCondition, type OfferingReadScope, roleAllows, assertRoleAllows, isOrganizationWideRole } from '~/server/utils/member-access'
 import { prepareCatalogOfferings, prepareCollectionList, PUBLIC_PRODUCT_SQL } from '~/server/utils/product-management'
 import { roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
@@ -136,7 +139,23 @@ export function catalogDocumentPane(event: H3Event, slug: string, query: Record<
     : query.view === 'integrations' ? integrationsListPane(event, slug, typeof query.plan === 'string' ? query.plan : 'all')
     : query.view === 'billing' && BILLING_LEAVES.some(leaf => leaf === query.leaf) ? billingScreenPane(event, slug, query.leaf as BillingLeaf)
     : query.view === 'listing' && typeof query.product_id === 'string' && typeof query.screen === 'string' ? productScreenPane(event, slug, query.product_id, query.screen, listingLocation(query)) : undefined
-  return pane && finished(event, pane)
+  if (!pane) return undefined
+  const done = finished(event, pane)
+  return query.view === 'integrations' ? { ...done, opens: () => openedConnectionPane(event, slug) } : done
+}
+
+/**
+ * The connection Connections opens beside it, its first row: Google Calendar's settings are read in the page's batch, as the first row is for most
+ * businesses; any other connection is read on its own.
+ */
+function openedConnectionPane(event: H3Event, slug: string): MemberPane<unknown> {
+  const calendar = calendarSettingsPane(event, `/dashboard/${encodeURIComponent(slug)}/integrations/google-calendar`)
+  return { slug, statements: calendar.statements, read: async (resources, at) => {
+    const target = new URL(at!, 'https://dashboard.local')
+    if (target.pathname === CALENDAR_SETTINGS_ENDPOINT) return target.searchParams.get('path') === `/dashboard/${encodeURIComponent(slug)}/integrations/google-calendar`
+      ? calendar.read(resources, at) : readCalendarDocument(event, Object.fromEntries(target.searchParams))
+    return (await readDashboardCatalogDocument(event, slug, Object.fromEntries(target.searchParams))).document
+  } }
 }
 
 /** The place an offering's editor is scoped to, named by its listing address; none is the whole business. */

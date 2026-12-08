@@ -57,7 +57,8 @@ export function calendarSettingsPane(event: H3Event, path: string, requestedOrg?
       calendarCoverageQuery({ organization: managedOrg.sql, user: BATCH_VIEWER.user,
         admin: roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ members: ['read'] })) }),
     ]
-    return { slug, statements, read: async ({ rows, organization }) => {
+    // Settings opens Availability beside it, its one row.
+    return { slug, statements, ...section === '' ? { opens: calendarSettingsLink(slug, scope, '/availability').to } : {}, read: async ({ rows, organization }) => {
     const location = locationPlan?.read(rows.slice(0, locationQueries.length), organization)
     const loc = location?.location.location
     const wide = isOrganizationWideRole(organization.role)

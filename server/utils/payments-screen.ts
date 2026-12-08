@@ -42,7 +42,9 @@ export function paymentsScreenPane(event: H3Event, slug: string, leaf: PaymentsL
   const connect = prepareConnect()
   // Who still owes is read for the index and its own leaf; the readers it is not shown to are refused before its rows are used.
   const owed = leaf === 'index' || leaf === 'unpaid' ? [unpaidQuery({ sql: BATCH_VIEWER.organization })] : []
-  return { slug, statements: [...connect.queries, ...owed], read: resources => paymentsScreen(event, slug, leaf, resources, connect) }
+  return { slug, statements: [...connect.queries, ...owed], read: resources => paymentsScreen(event, slug, leaf, resources, connect),
+    // Payments opens how the business gets paid beside it, its first row.
+    ...leaf === 'index' ? { opens: `/dashboard/${encodeURIComponent(slug)}/payments/payout-method` } : {} }
 }
 
 async function paymentsScreen(event: H3Event, slug: string, leaf: PaymentsLeaf, resources: MemberResources, connect: ReturnType<typeof prepareConnect>): Promise<CatalogScreenDocument> {

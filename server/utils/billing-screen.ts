@@ -34,7 +34,13 @@ const NEXT: Record<string, [string, string]> = {
 /** Plan and billing: the subscription Better Auth Stripe keeps and the agreements Blawby stores, in one document per screen. Cards, invoices and the schedule are Stripe's portal. */
 export function billingScreenPane(event: H3Event, slug: string, leaf: BillingLeaf): MemberPane<CatalogScreenDocument> {
   const plan = prepareBillingDocument()
-  return { slug, statements: plan.queries, read: async resources => billingScreen(event, slug, leaf, await plan.read(resources)) }
+  return { slug, statements: plan.queries, read: async resources => billingScreen(event, slug, leaf, await plan.read(resources)),
+    // The plan screen opens a change, an upgrade or Managed Ads beside it, chosen by its rows: every leaf reads the same rows.
+    ...leaf === 'index' ? { opens: () => ({ slug, statements: plan.queries, read: async (resources, at) => {
+      const opened = BILLING_LEAVES.find(entry => entry === new URL(at!, 'https://dashboard.local').searchParams.get('leaf'))
+      if (!opened) throw new HTTPError({ statusCode: 404, message: 'Page not found' })
+      return billingScreen(event, slug, opened, await plan.read(resources))
+    } }) } : {} }
 }
 
 function billingScreen(event: H3Event, slug: string, leaf: BillingLeaf, document: Awaited<ReturnType<ReturnType<typeof prepareBillingDocument>['read']>>): CatalogScreenDocument {

@@ -271,7 +271,7 @@ test('Vrbo hosts open only the selected mapped property and bookings use the sha
     return await channex.fetch(input, init)
   }) as typeof fetch
   try {
-    await assert.rejects(startVrboSetup(db, env, ORG, 'unmapped-home', OWNER, 'Owner'), { data: { code: 'HOME_NOT_FOUND' } })
+    await assert.rejects(startVrboSetup(db, env, ORG, 'unmapped-home', OWNER, 'Owner'), { data: { code: 'PRODUCT_NOT_FOUND' } })
     assert.equal(tokenRequests, 0)
     const started = await startVrboSetup(db, env, ORG, productId, OWNER, 'Owner')
     assert.ok('url' in started)

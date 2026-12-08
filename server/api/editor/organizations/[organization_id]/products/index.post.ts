@@ -58,7 +58,7 @@ export default defineHandler(async (event) => {
     }
     const editor = created.kind === 'stay' ? undefined : {
       to: productEditorPath(organization.slug, created.id, locationId),
-      document: catalogProductDocument(organization.id, created.id, locationId),
+      document: catalogProductDocument(organization.slug, created.id, locationId),
     }
     return jsonResponse({ success: true, product: created, organization_id: organizationId, editor }, { status: 201 })
   } catch (error) {

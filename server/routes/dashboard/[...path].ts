@@ -31,9 +31,9 @@ export default defineHandler(async (event) => {
   if ('redirect' in answer) return redirect(answer.redirect, 302)
   const locale = applicationLocale(event)
   const messages = platformLocale(locale)!.messages
-  const levels = resolveDashboardLevels(event.url.pathname + event.url.search, answer.context?.organization.id)
+  const levels = resolveDashboardLevels(event.url.pathname + event.url.search)
   // The panes the page opens beside its own (a conversation, its reservation) draw from the same first paint, so their screens' scripts download too.
-  const opened = 'paint' in answer ? answer.paint.opened.flatMap(url => resolveDashboardLevels(url, answer.context?.organization.id)) : []
+  const opened = 'paint' in answer ? answer.paint.opened.flatMap(url => resolveDashboardLevels(url)) : []
   const level = levels.at(-1)
   const title = level?.title?.startsWith('cms.') ? messages[level.title] ?? level.title : level?.title ?? 'Blawby'
   const payload: DashboardPage = { context: answer.context, ...'paint' in answer && { paint: answer.paint }, vapid_public_key: cloudflareEnv(event).NUXT_PUBLIC_VAPID_PUBLIC_KEY?.trim() || null }

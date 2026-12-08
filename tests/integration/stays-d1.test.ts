@@ -512,7 +512,7 @@ test('a member assigned to a home reads its guest conversation and the turnover 
     // The member's calendar holds only the homes they look after, and a home with stays is not deleted.
     const lake = await home(db, env, { name: 'Lake house', location: 'lake-site' })
     assert.deepEqual((await readStayCalendar(db, cleaner, window)).homes.map(entry => entry.home.product_id), [cabin.id])
-    await assert.rejects(readHomeCalendar(db, cleaner, { productId: lake.id, ...window }), code('HOME_NOT_FOUND'))
+    await assert.rejects(readHomeCalendar(db, cleaner, { productId: lake.id, ...window }), code('PRODUCT_NOT_FOUND'))
     await assert.rejects(deleteProduct(db, { env, organizationId: ORG, productId: cabin.id }), /has bookings or stays/)
     // The outbox shows a member only their own replies: none of the business's automatic messages the manager reads.
     await saveMessageTemplate(db, env, manager, null, { title: 'After your stay', body: 'Thanks for staying.', schedule: { trigger: 'check_out', offset_days: 1, local_time: '10:00', product_ids: [cabin.id] } }, '2026-11-01T18:00:00.000Z')

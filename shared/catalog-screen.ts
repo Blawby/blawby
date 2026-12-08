@@ -522,10 +522,9 @@ export function catalogMenuLink(slug: string, locationId?: string | null, sectio
   }
 }
 
-/** Existing Product editor reads expose one signed document for the index or its selected field. */
-export function catalogProductDocument(organizationId: string, productId: string, locationId?: string | null, field?: string): DashboardDocumentLink['document'] {
-  const query = new URLSearchParams({ editor: '1', document: 'true', ...(locationId ? { location_id: locationId } : {}), ...(field ? { field } : {}) })
-  return { kind: 'catalog_screen', endpoint: `/api/editor/organizations/${encodeURIComponent(organizationId)}/products/${encodeURIComponent(productId)}?${query}` }
+/** A product editor's document, or one of its fields', addressed by its business's slug at `locationId`'s scope. */
+export function catalogProductDocument(slug: string, productId: string, locationId?: string | null, field?: string): DashboardDocumentLink['document'] {
+  return { kind: 'catalog_screen', endpoint: listingScreenEndpoint(slug, productId, field ?? 'index', locationId) }
 }
 
 export const CATALOG_NON_PRODUCT_SEGMENTS = ['new', 'menu', 'first-menu', 'first-experience'] as const
@@ -545,8 +544,8 @@ export function catalogScreenPatterns(slug: string, includesProductEditor: boole
 }
 
 /** One screen of a stay listing's editor: the list or leaf under its product, read as a catalog document. */
-export function listingScreenEndpoint(slug: string, productId: string, screen: string) {
-  return '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'listing', product_id: productId, screen })
+export function listingScreenEndpoint(slug: string, productId: string, screen: string, locationId?: string | null) {
+  return '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'listing', product_id: productId, screen, ...(locationId ? { location_id: locationId } : {}) })
 }
 
 /** A small form of one reservation: its dates, guest, private note, a payment recorded or a refund sent. */

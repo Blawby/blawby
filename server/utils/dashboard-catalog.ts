@@ -20,7 +20,7 @@ import { readTasksScreen } from '~/server/utils/tasks-screen'
 import { readPurchaseScreen } from '~/server/utils/purchase-screen'
 import { readBookingAgreementScreen } from '~/server/utils/booking-agreement-screen'
 import { bookingDetailPane, readBookingDetailScreen } from '~/server/utils/booking-detail-screen'
-import { readListingScreen } from '~/server/utils/listing-screen'
+import { productScreenPane, readProductScreen } from '~/server/utils/product-screen-pane'
 import { readProductCreateScreen } from '~/server/utils/product-create-screen'
 import { readStayHomeSetupScreen } from '~/server/utils/stay-setup-screen'
 import { readOfferingSetupScreen } from '~/server/utils/offering-setup-screen'
@@ -40,10 +40,9 @@ import { PRODUCT_KINDS } from '~/shared/product-kinds'
 import { PRICING_NOTE_HANDLE, productKindLabels } from '~/shared/product-details'
 import { PRODUCT_LIMITS } from '~/shared/product-limits'
 import { mediaStillUrl } from '~/shared/media-placement-contract'
-import { CATALOG_NON_PRODUCT_SEGMENTS, catalogFilterLink, catalogMenuLink, catalogProductDocument, type CatalogListEdit, type CatalogRow, type DeleteCatalogSection, type CatalogScreen, type CatalogScreenDocument } from '~/shared/catalog-screen'
+import { CATALOG_NON_PRODUCT_SEGMENTS, catalogFilterLink, catalogMenuLink, listingScreenEndpoint, type CatalogListEdit, type CatalogRow, type DeleteCatalogSection, type CatalogScreen, type CatalogScreenDocument } from '~/shared/catalog-screen'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import type { Product } from '~/server/types/products'
-import { loadDashboardProduct } from '~/server/utils/dashboard-editor-resources'
 import { oncePerRequest } from '~/server/utils/request-scope'
 
 const kinds = [
@@ -110,12 +109,7 @@ async function projectDashboardCatalogPath(event: H3Event, path: string, query: 
   if (CATALOG_NON_PRODUCT_SEGMENTS.some(reserved => reserved === record)) {
     throw new HTTPError({ statusCode: 404, statusMessage: 'Catalog document path not found' })
   }
-  const product = await loadDashboardProduct(event, { slug: slug! }, location[0] ?? null, record!, { editor: true, collectionMembership: field === 'collections' })
-  const document = field ? product.field_documents?.[field] : product.offering
-  // A stay's other screens are its listing screens.
-  if (!document && product.product.kind === 'stay') return await readListingScreen(event, slug!, record!, field ?? (url.searchParams.get('guide') === 'arrival' ? 'arrival' : 'index'))
-  if (!document || field && !Object.hasOwn(product.field_documents ?? {}, field)) throw new HTTPError({ statusCode: 404, statusMessage: 'Catalog document path not found' })
-  return document
+  return readProductScreen(event, { slug: slug! }, record!, field ?? (url.searchParams.get('guide') === 'arrival' ? 'arrival' : 'index'), location[0] ?? null)
 }
 
 export async function loadDashboardCatalog(event: H3Event, organizationSlug?: string, preloaded?: CatalogData, query: Record<string, unknown> = getQuery(event)) {
@@ -129,8 +123,16 @@ export async function loadDashboardCatalog(event: H3Event, organizationSlug?: st
 export function catalogDocumentPane(event: H3Event, slug: string, query: Record<string, unknown>): MemberPane<CatalogScreenDocument> | undefined {
   const pane = query.view === 'website' && typeof query.screen === 'string' ? websiteScreenPane(event, slug, query.screen)
     : query.view === 'content' && query.leaf === 'pages' && Object.keys(query).every(key => ['org', 'document', 'view', 'leaf'].includes(key)) ? pagesScreenPane(event, slug)
-    : query.view === 'booking' && query.leaf === 'detail' && typeof query.booking === 'string' ? bookingDetailPane(event, slug, query.booking) : undefined
+    : query.view === 'booking' && query.leaf === 'detail' && typeof query.booking === 'string' ? bookingDetailPane(event, slug, query.booking)
+    : query.view === 'listing' && typeof query.product_id === 'string' && typeof query.screen === 'string' ? productScreenPane(event, slug, query.product_id, query.screen, listingLocation(query)) : undefined
   return pane && finished(event, pane)
+}
+
+/** The place an offering's editor is scoped to, named by its listing address; none is the whole business. */
+function listingLocation(query: Record<string, unknown>): string | null {
+  if (query.location_id === undefined) return null
+  if (typeof query.location_id !== 'string' || !query.location_id.trim()) throw new HTTPError({ statusCode: 400, message: 'Choose a valid location', data: { code: 'INVALID_PRODUCT_SCOPE', field: 'location_id' } })
+  return query.location_id
 }
 
 /** A reservation's catalog document as a pane: the booking is an id, or the SQL that reads it in the page's batch. */
@@ -219,7 +221,7 @@ async function readDashboardCatalog(event: H3Event, organizationSlug?: string, p
   if (query.view === 'product_create') return { document: await readProductCreateScreen(event, slug, query) }
   if (query.view === 'listing') {
     if (typeof query.screen !== 'string' || typeof query.product_id !== 'string') throw new HTTPError({ statusCode: 400, message: 'Choose a listing screen' })
-    return { document: await readListingScreen(event, slug, query.product_id, query.screen) }
+    return { document: await readProductScreen(event, { slug }, query.product_id, query.screen, listingLocation(query)) }
   }
   const plan = prepareDashboardCatalog({ organizationId: { sql: BATCH_VIEWER.organization },
     assignedUserId: { user: BATCH_VIEWER.user, unrestricted: roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ products: ['read'] })) } }, query)
@@ -281,7 +283,7 @@ async function readDashboardCatalog(event: H3Event, organizationSlug?: string, p
       to: `${base}/${product.id}${locationId ? `?location_id=${encodeURIComponent(locationId)}&kind=${product.kind}` : ''}`,
       native: product.kind === 'stay' ? 'stay' : 'offering',
       query: { product_id: product.id, ...(locationId ? { location_id: locationId } : {}) },
-      ...(product.kind === 'stay' ? {} : { document: catalogProductDocument(organization.id, product.id, locationId) }),
+      ...(product.kind === 'stay' ? {} : { document: { kind: 'catalog_screen' as const, endpoint: listingScreenEndpoint(organization.slug, product.id, 'index', locationId) } }),
     }
   }
   const screen: CatalogScreen = { title: location ? `${location.title} catalog` : 'Catalog', fields: [], rows: [], empty_title: 'No offerings' }

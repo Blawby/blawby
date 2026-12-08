@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Image, Modal, Platform, Pressable, Text, View } from 'react-native'
-import { paneModes, type DashboardLevel } from '../../../../shared/dashboard-route'
+import { isLeafLevel, shownLevels, type DashboardLevel } from '../../../../shared/dashboard-route'
 import { dashboardPaneSplit, type DashboardPresentation } from '../../../../shared/dashboard-presentation'
 import { Dashboard } from '../Dashboard'
 import type { CatalogHead, DashboardHost, ShellWorkspace } from '../host'
@@ -23,10 +23,8 @@ type Mode = 'index' | 'pair' | 'yield'
 const COLUMN = { leaf: 576, reading: 768, record: 504 } as const
 const hidden = { position: 'absolute', width: 1, height: 1, overflow: 'hidden', opacity: 0 } as const
 
-/** A leaf is a sheet over its index below the pane width and a pane beside it from there; the outermost level is always the screen. */
 /** A pane is one screen at one path: two products are two panes of the same name. */
 const keyOf = (level: DashboardLevel) => level.id + ' ' + level.path
-const isLeaf = (levels: readonly DashboardLevel[], at: number) => at > 0 && (levels[at]!.index === false || levels[at]!.index === 'when-open' && at === levels.length - 1)
 
 /** A screen's primary action beside its large title: filled, its picture and its label. */
 // A control that is off is drawn at half, as Vue's buttons are.
@@ -271,7 +269,7 @@ export function Panes({ host, url, levels: every, bp, ink, labels, colorScheme, 
   // A form is drawn over the page that opened it and is no pane of its own.
   const levels = useMemo(() => every.filter(level => level.screen !== 'form'), [every])
   const forms = every.filter(level => level.screen === 'form')
-  const modes = paneModes(levels, bp.wide)
+  const { modes, inline, sheet: sheetLevel } = shownLevels(levels, bp.lg, bp.wide)
   const search = url.includes('?') ? url.slice(url.indexOf('?')) : ''
   // Back is the level's declared exit (the Menu, or a path under its scope) or the level above it; the query rides along, so a calendar is left for the same calendar.
   function upOf(at: number): string | null {
@@ -283,7 +281,7 @@ export function Panes({ host, url, levels: every, bp, ink, labels, colorScheme, 
   // Dismissing a step of a record being made leaves the making, for where its index's own Back goes.
   const exitOf = (at: number) => at > 0 && heads[keyOf(levels[at - 1]!)]?.create_open ? upOf(at - 1) ?? upOf(at) : upOf(at)
   const end = levels.length - 1
-  const lastLeaf = end >= 0 && isLeaf(levels, end)
+  const lastLeaf = end >= 0 && isLeafLevel(levels, end)
   // Three panes share the width; a pair halves it.
   const third = bp.wide && levels[end]?.thirdPane === true
   function pane(at: number, sheet: boolean, first: boolean, last: boolean, away = false) {
@@ -291,9 +289,9 @@ export function Panes({ host, url, levels: every, bp, ink, labels, colorScheme, 
     const below = end - at
     const served = initialDocuments?.[level.documentPath]
     const earlier = served === undefined ? held(level.documentPath) : undefined
-    return <Pane key={keyOf(level)} level={level} mode={modes[at]!} leaf={isLeaf(levels, at)} sheet={sheet} away={away} first={first} last={last}
+    return <Pane key={keyOf(level)} level={level} mode={modes[at]!} leaf={isLeafLevel(levels, at)} sheet={sheet} away={away} first={first} last={last}
       basis={sheet || last ? undefined : third && below === 2 ? '24.3%' : third && below === 1 ? '51.4%' : `${dashboardPaneSplit[level.pane ?? 'pair']}%`} up={upOf(at)} exit={exitOf(at)}
-      held={at < end && isLeaf(levels, at + 1)} besideEditor={levels[at - 1]?.pane === 'editor'} head={heads[keyOf(level)]} bp={bp} host={host} url={url} ink={ink} labels={labels} colorScheme={colorScheme}
+      held={at < end && isLeafLevel(levels, at + 1)} besideEditor={levels[at - 1]?.pane === 'editor'} head={heads[keyOf(level)]} bp={bp} host={host} url={url} ink={ink} labels={labels} colorScheme={colorScheme}
       initialDocument={served ?? earlier} revalidate={earlier !== undefined} titled={titled} changed={changed} openSearch={openSearch} />
   }
   const [failure, setFailure] = useState('')
@@ -303,9 +301,6 @@ export function Panes({ host, url, levels: every, bp, ink, labels, colorScheme, 
     {forms.map(level => <FormOverlay key={keyOf(level)} level={level} host={host} url={url} colorScheme={colorScheme} changed={changed} />)}
   </>
   // The panes are one keyed list at every width, so a change of width keeps each screen and what it holds; a level not drawn in place stays in it, hidden.
-  const base = lastLeaf ? (modes[end - 1] === 'yield' ? -1 : end - 1) : end
-  const inline = bp.lg ? levels.map((_, at) => at).filter(at => modes[at] !== 'yield') : base >= 0 ? [base] : []
-  const sheetLevel = !bp.lg && lastLeaf ? end : -1
   const exit = lastLeaf ? exitOf(end) : null
   return <LinkOrigin.Provider value={host.apiBaseUrl}><View style={{ flex: 1, minHeight: 0, flexDirection: bp.lg ? 'row' : 'column' }}>
     {levels.map((_, at) => at === sheetLevel ? null : pane(at, false, at === inline[0], at === inline[inline.length - 1], !inline.includes(at)))}

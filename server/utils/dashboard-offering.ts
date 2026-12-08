@@ -21,21 +21,18 @@ import { formQuestionsSummary } from '~/utils/form-question-editing'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import type { BatchQuery } from '~/server/db'
 
-export function prepareDashboardOffering(organizationId: string | { sql: string }, productId: string, collectionMembership = false) {
+export function prepareDashboardOffering(organizationId: string | { sql: string }, productId: string) {
   const organization = typeof organizationId === 'string' ? '?' : organizationId.sql
   const params = typeof organizationId === 'string' ? [organizationId] : []
   const assignment = (action: 'read' | 'update') => ({ user: BATCH_VIEWER.user, unrestricted: roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ products: [action] })) })
   const locationPlan = prepareDashboardLocations(organizationId, assignment('read'), true)
-  const collectionPlan = prepareCollectionList({ organizationId, assignedUserId: assignment('update'),
-    ...(!collectionMembership ? { collectionIds: { query: `SELECT collection_id FROM collection_products WHERE organization_id = ${organization} AND product_id = ?`,
-      params: [...params, productId] } } : {}) })
+  const collectionPlan = prepareCollectionList({ organizationId, assignedUserId: assignment('update') })
   const collectionEnd = locationPlan.queries.length + collectionPlan.queries.length
-  const membershipQuery = collectionMembership ? [{
+  const readMembers = roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ members: ['read'] }))
+  const queries: BatchQuery[] = [...locationPlan.queries, ...collectionPlan.queries, {
     query: `SELECT collection_id, product_id FROM collection_products
       WHERE organization_id = ${organization} AND ${BATCH_VIEWER.organizationWide} = 1 ORDER BY collection_id, sort_order, product_id`, params,
-  }] : []
-  const readMembers = roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ members: ['read'] }))
-  const queries: BatchQuery[] = [...locationPlan.queries, ...collectionPlan.queries, ...membershipQuery, {
+  }, {
     query: `SELECT ${MEMBER_NAME_SQL} AS name FROM member m JOIN user u ON u.id = m.userId
       LEFT JOIN member_scheduling ms ON ms.member_id = m.id AND ms.organization_id = m.organizationId
       WHERE m.organizationId = ${organization} AND m.id IN (SELECT assigned_member_id FROM product_booking_configs WHERE organization_id = m.organizationId AND product_id = ?) AND (${readMembers} OR m.userId = ${BATCH_VIEWER.user})`,
@@ -86,7 +83,7 @@ export function prepareDashboardOffering(organizationId: string | { sql: string 
     const webQuery = webParams.size ? `?${webParams}` : ''
     const params = { product_id: productId, ...(locationId ? { location_id: locationId } : {}) }
     const endpoint = `/api/editor/organizations/${encodeURIComponent(organization.id)}/products/${encodeURIComponent(productId)}`
-    const fieldLink = (field: string) => catalogProductDocument(organization.id, productId, locationId, field)
+    const fieldLink = (field: string) => catalogProductDocument(organization.slug, productId, locationId, field)
     const form = (title: string, fields: CatalogScreenDocument['fields'], lead?: string,
       write?: Partial<Extract<CatalogScreenDocument['commit'], { kind: 'save_catalog_fields' }>>, desktopCancel = true): CatalogScreenDocument => ({
       title, fields, lead, rows: [], presentation: dashboardPresentation, desktop_cancel: desktopCancel ? true : undefined, save_label: 'Save', cancel_label: 'Cancel', close_on_save: true,
@@ -115,7 +112,7 @@ export function prepareDashboardOffering(organizationId: string | { sql: string 
         ...(kind === 'tags' ? { values: Array.isArray(value) ? value : [], max_items: definition.validations.max_items, placeholder: 'Add a value' } : {}),
       }], undefined, undefined, false)
     }
-    if (collectionMembership && (wide || stay)) {
+    if (wide || stay) {
       const noun = dish ? 'section' : 'collection'
       const memberships = new Map<string, string[]>()
       for (const { collection_id, product_id } of rows[collectionEnd]!.results as { collection_id: string; product_id: string }[]) {
@@ -229,7 +226,7 @@ export function prepareDashboardOffering(organizationId: string | { sql: string 
             detail: `This offering stays in your catalog and is removed from ${place.title}.`, cancel_label: 'Cancel',
             path: endpoint + '/locations/' + encodeURIComponent(place.id), product_id: product.id, location_id: place.id,
             return_to: web + '/locations' + (returnParams.size ? '?' + returnParams : ''),
-            return_document: catalogProductDocument(organization.id, productId, returnScope, 'locations'),
+            return_document: catalogProductDocument(organization.slug, productId, returnScope, 'locations'),
           }
           field_documents[field]!.rows.push({ id: 'remove-location', label, icon: 'i-lucide-trash-2', action })
         }

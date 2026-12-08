@@ -117,7 +117,7 @@ test('a home added by hand is a new location and an unpublished stay, checked, r
     assert.partialDeepStrictEqual((await getProduct(db, ORG, made.product_id)).stay, unspecifiedPropertyDetails)
     assert.deepEqual(await db.prepare('SELECT listing_type, total_floors, listing_floor, year_built, property_size, property_size_unit FROM product_stay_configs WHERE product_id = ?').bind(made.product_id).first(), unspecifiedPropertyDetails)
     await assert.rejects(readStayHome(db, { organizationId: ORG, actorId: 'owner', manage: true }, ''), {
-      status: 404, data: { code: 'HOME_NOT_FOUND' },
+      status: 404, data: { code: 'PRODUCT_NOT_FOUND' },
     })
     const location = (await getLocation(db, ORG, made.location_id))!
     assert.deepEqual({ title: location.title, timezone: location.timezone, phone: location.phone, email: location.email, address: location.address }, {

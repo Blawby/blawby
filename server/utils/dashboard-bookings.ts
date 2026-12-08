@@ -363,9 +363,9 @@ function prepareHomesCalendar(event: H3Event, window: BookingWindow & { coverPho
       throw new HTTPError({ statusCode: 404, message: 'This location is not available in the workspace calendar' })
     }
     if (window.productIds && window.productIds.length !== calendar.homes.length) {
-      throw new HTTPError({ statusCode: 404, message: 'A selected home is not available in this workspace calendar', data: { code: 'HOME_NOT_FOUND' } })
+      throw new HTTPError({ statusCode: 404, message: 'A selected home is not available in this workspace calendar', data: { code: 'PRODUCT_NOT_FOUND' } })
     }
-    if (window.productId && !calendar.homes.length) throw new HTTPError({ statusCode: 404, message: 'That place to stay is not in this organization', data: { code: 'HOME_NOT_FOUND' } })
+    if (window.productId && !calendar.homes.length) throw new HTTPError({ statusCode: 404, message: 'That place to stay is not in this organization', data: { code: 'PRODUCT_NOT_FOUND' } })
     const airbnb = connection && access.manage && organization.vertical === 'lodging' && calendar.homes.length === 0
       ? await new ChannexConnection(env.DB, env, organization.id, userId).status(connection.read(rows.slice(plan.queries.length + context!.queries.length, -1))) : null
     const readable = new Set(calendar.records.filter(record => record.viewer_can_read_details).map(record => record.id))

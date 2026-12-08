@@ -389,11 +389,12 @@ function prepareDashboardTenant(event: H3Event, db: D1Database, env: ReturnType<
   const query = getQuery(event)
   const catalogRead = { products: ['read'] } as const
   const catalogRoles = [...rolesAllowing({ products: ['read'] }), ...rolesAllowing({ products: ['assigned'] })]
-  const catalog = panel === '/products' || menuDocument
+  const catalogQuery = menuDocument ? { ...query, kind: 'menu', view: 'menu' } : /^\/products(?:\/|$)/.test(panel) ? panes.list : undefined
+  const catalog = catalogQuery
     ? prepareDashboardCatalog({
       organizationId: { sql: `CASE WHEN ${roleMatchesSql(BATCH_VIEWER.role!, catalogRoles)} THEN ${BATCH_VIEWER.organization} END` },
       assignedUserId: { user: BATCH_VIEWER.user, unrestricted: roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ products: [...catalogRead.products] })) },
-    }, menuDocument ? { ...query, kind: 'menu', view: 'menu' } : query) : null
+    }, catalogQuery) : null
   const statements = [
     host, membership,
     ...workspace.queries.map(query => withViewer(membership, query)),

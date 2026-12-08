@@ -1,7 +1,8 @@
 import { HTTPError, type H3Event } from 'nitro'
-import { isOrganizationWideRole, memberAccessPrincipal } from '~/server/utils/member-access'
+import { BATCH_VIEWER, isOrganizationWideRole, memberAccessPrincipal } from '~/server/utils/member-access'
 import { applicationLocale } from '~/server/utils/localization'
-import { readEditorProduct } from '~/server/utils/dashboard-editor-resources'
+import type { DashboardProductRead, ProductReadLeaf } from '~/server/utils/dashboard-editor-resources'
+import type { MemberResources } from '~/server/utils/dashboard-context'
 import { listMediaAssetsQuery, type MediaAsset } from '~/server/utils/media-asset-manager'
 import { stayAccessFor } from '~/server/domain/stays'
 import { stayAmenities } from '~/shared/stay-listing'
@@ -17,16 +18,20 @@ import { listingScreenEndpoint, type CatalogField, type CatalogRow, type Catalog
  * (visual description, room, place in the order, remove). Any other listing has a cover and an ordered gallery. Each change is
  * one request to the operation that owns it: the stay home's photo routes, or the media placement routes.
  */
-export async function readPhotoScreen(event: H3Event, slug: string, productId: string, screen: string): Promise<CatalogScreenDocument | null> {
+export function photoLeaf(event: H3Event, slug: string, productId: string, screen: string): ProductReadLeaf | null {
   if (screen !== 'photo' && !screen.startsWith('photo/')) return null
   const parts = screen.split('/')
+  if (parts[1] === 'rooms' && parts[3] && !['add', 'delete'].includes(parts[3])) return null
+  // Adding offers the organization's own photos beside the upload.
+  const adding = parts.at(-1) === 'add'
+  return { statements: adding ? [listMediaAssetsQuery({ sql: BATCH_VIEWER.organization }, { kind: 'image', limit: 100 })] : [],
+    read: ({ product }, { env, organization, rows }) => photoScreen(event, slug, productId, parts, { env, organization, product, rows }) }
+}
+
+async function photoScreen(event: H3Event, slug: string, productId: string, parts: string[], { env, organization, product, rows }: Pick<MemberResources, 'env' | 'organization' | 'rows'> & { product: DashboardProductRead['product'] }): Promise<CatalogScreenDocument> {
   const area = parts[1]
-  if (area === 'rooms' && parts[3] && !['add', 'delete'].includes(parts[3])) return null
   const locale = applicationLocale(event)
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
-  const adding = parts.at(-1) === 'add'
-  const { env, organization, product, rows } = await readEditorProduct(event, slug, productId,
-    adding ? [listMediaAssetsQuery({ sql: '(SELECT organization_id FROM editor_product)' }, { kind: 'image', limit: 100 })] : [], { media: true })
   const manage = product.kind === 'stay' ? (await stayAccessFor(memberAccessPrincipal(organization, { env, event }))).manage : true
   const org = encodeURIComponent(organization.id)
   const base = `/dashboard/${encodeURIComponent(slug)}/products/${encodeURIComponent(productId)}`
@@ -68,7 +73,7 @@ export async function readPhotoScreen(event: H3Event, slug: string, productId: s
     const placements = `/api/editor/organizations/${org}/media/placements`
     const gallery = { owner_type: 'product', owner_id: productId, slot: 'gallery' }
     const items = product.gallery.filter(photo => photo.kind === 'image')
-    if (!area) return form(t('photo'), [{ key: 'asset_id', label: t('value_1_photo', { value_1: product.name }), kind: 'upload', value: product.image?.asset_id ?? '', display_url: product.image ? mediaStillUrl(product.image) : null, optional: true, empty_as_null: true, upload }],
+    if (!area) return form(t('photo'), [{ key: 'asset_id', label: t('value_1_photo', { value_1: product.name }), kind: 'upload', value: product.image?.asset_id ?? '', display_url: product.image ? mediaStillUrl(product.image) : null, optional: true, empty_as_null: true, upload: { ...upload, choose_label: t('add_photo'), replace_label: t('change_photo') } }],
       placements, 'PUT', { placement: { owner_type: 'product', owner_id: productId, slot: 'image' } }, index, {
         lead: t('the_picture_guests_recognise_this_by_in_the_list_and_on_your'), back_to: base,
         ...(manage ? { primary_action: { id: 'add', label: t('add_photos'), icon: 'i-lucide-plus', to: `${index}/gallery/add`, document: link('photo/gallery/add') } } : {}),

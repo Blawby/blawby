@@ -51,9 +51,10 @@ const nodeFields = z.object({
   options: z.array(z.object({ label: z.string(), icon: z.string(), symbol: z.string(), action: layoutAction })).optional(),
 }).strict()
 export type DashboardLayoutNode = z.infer<typeof nodeFields> & { children?: DashboardLayoutNode[] }
+/** A toggle is a control with no visible text of its own, so the document names it. */
 export const dashboardLayoutNodeSchema: z.ZodType<DashboardLayoutNode> = nodeFields.extend({
   children: z.lazy(() => z.array(dashboardLayoutNodeSchema)).optional(),
-})
+}).refine(node => node.kind !== 'toggle' || Boolean(node.accessibility_label), { message: 'A toggle needs an accessibility_label', path: ['accessibility_label'] })
 export const dashboardLayoutSchema = z.object({
   styles: z.record(z.string(), dashboardLayoutStyleSchema), header: dashboardLayoutNodeSchema, body: dashboardLayoutNodeSchema,
 }).strict()

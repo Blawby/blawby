@@ -1,8 +1,8 @@
 import React from 'react'
-import { Pressable, Text, TextInput, View } from 'react-native'
+import { Pressable, Text, View } from 'react-native'
 import type { CatalogField } from '../../../../shared/catalog-screen'
 import type { CatalogInk } from './ink'
-import { inputStyle } from '../FormControls'
+import { TextField } from '../FormControls'
 
 type Kind = 'page_id' | 'path' | 'url'
 interface Link { label?: string; target: Partial<Record<Kind, string>> }
@@ -44,11 +44,11 @@ function Button({ label, onPress, disabled, ink }: { label: string; onPress(): v
     style={{ alignSelf: 'flex-start', paddingVertical: 8, paddingHorizontal: 12, borderRadius: 8, borderWidth: 1, borderColor: ink.border, opacity: disabled ? 0.4 : 1 }}><Text style={{ color: ink.text }}>{label}</Text></Pressable>
 }
 
-interface Shared { labels: Record<string, string>; pages: Array<{ id: string; title: string; path: string }>; disabled: boolean; ink: CatalogInk; input: object }
+interface Shared { labels: Record<string, string>; pages: Array<{ id: string; title: string; path: string }>; disabled: boolean; ink: CatalogInk }
 const Context = React.createContext<Shared>(undefined as unknown as Shared)
 
 function Target({ link, set }: { link: Link; set(next: Link): void }) {
-  const { labels, pages, disabled, ink, input } = React.useContext(Context)
+  const { labels, pages, disabled, ink } = React.useContext(Context)
     const kind = kindOf(link)
     const text = link.target[kind] ?? ''
     return <View style={{ gap: 8 }}>
@@ -64,8 +64,8 @@ function Target({ link, set }: { link: Link; set(next: Link): void }) {
             onPress={() => set({ ...link, target: { page_id: page.id } })} style={{ padding: 10, borderRadius: 8, borderWidth: 1, borderColor: text === page.id ? ink.text : ink.border }}>
             <Text style={{ color: ink.text }}>{page.title} ({page.path})</Text></Pressable>)}
         </View>
-        : <TextInput accessibilityLabel={kind === 'path' ? labels.path : labels.url} editable={!disabled} placeholder={kind === 'path' ? labels.path_placeholder : labels.url_placeholder} autoCapitalize="none"
-          value={text} onChangeText={next => set({ ...link, target: { [kind]: next } })} style={input} />}
+        : <TextField accessibilityLabel={kind === 'path' ? labels.path : labels.url} editable={!disabled} placeholder={kind === 'path' ? labels.path_placeholder : labels.url_placeholder} autoCapitalize="none"
+          value={text} onChangeText={next => set({ ...link, target: { [kind]: next } })} ink={ink} />}
     </View>
 }
 function Move({ index, count, onMove, onRemove }: { index: number; count: number; onMove(direction: -1 | 1): void; onRemove(): void }) {
@@ -77,8 +77,8 @@ function Move({ index, count, onMove, onRemove }: { index: number; count: number
   </View>
 }
 function Name({ text, label, set }: { text: string; label: string; set(next: string): void }) {
-  const { disabled, input } = React.useContext(Context)
-  return <TextInput accessibilityLabel={label} editable={!disabled} placeholder={label} value={text} onChangeText={set} style={input} />
+  const { disabled, ink } = React.useContext(Context)
+  return <TextField accessibilityLabel={label} editable={!disabled} placeholder={label} value={text} onChangeText={set} ink={ink} />
 }
 function Automatic({ onChoose }: { onChoose(): void }) {
   const { labels, disabled, ink } = React.useContext(Context)
@@ -91,7 +91,6 @@ export function NavigationControl({ field, value, setValue, disabled, ink }: { f
   const { pages, limits, labels } = field.navigation!
   const navigation = parse(value)
   const commit = (next: Navigation) => setValue(serialize(next))
-  const input = inputStyle(ink)
   const blank = (): Link => ({ target: { page_id: '' } })
   const move = <T,>(list: T[], index: number, direction: -1 | 1) => { const to = index + direction; if (to < 0 || to >= list.length) return list; const next = [...list];[next[index], next[to]] = [next[to]!, next[index]!]; return next }
 
@@ -99,7 +98,7 @@ export function NavigationControl({ field, value, setValue, disabled, ink }: { f
   const heading = (text: string) => <Text accessibilityRole="header" style={{ color: ink.text, fontWeight: '600', fontSize: 16 }}>{text}</Text>
   const { header, header_action: action, footer_columns: columns } = navigation
 
-  return <Context.Provider value={{ labels, pages, disabled, ink, input }}><View testID="navigation-editor" style={{ gap: 28 }}>
+  return <Context.Provider value={{ labels, pages, disabled, ink }}><View testID="navigation-editor" style={{ gap: 28 }}>
     <View style={{ gap: 12 }}>{heading(labels.header_links)}
       {header ? <>
         {header.map((item, index) => <View key={index} style={card}>

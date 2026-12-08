@@ -3,7 +3,7 @@ import { platformText } from '~/shared/platform-locales'
 import { agreementTemplatePresentation } from '~/shared/agreement-templates'
 import { prepareAgreementTemplate } from '~/server/domain/agreement-templates'
 import { listMediaAssetsQuery, groupMediaPlacements, mediaPlacementsQuery, type MediaAsset } from '~/server/utils/media-asset-manager'
-import { dashboardLocationQuery, readDashboardMemberResources, readMemberPane, type DashboardLocationContextRow, type DashboardOrganizationRow, type MemberPane, type MemberResources } from '~/server/utils/dashboard-context'
+import { dashboardLocationQuery, readDashboardMemberResources, type DashboardLocationContextRow, type DashboardOrganizationRow, type MemberPane, type MemberResources } from '~/server/utils/dashboard-context'
 import { listingAccessGrantsQuery, listingAccessGrantsFromRows, staffAccessWritesEnabled } from '~/server/domain/listing-access'
 import { prepareMemberSchedulingList } from '~/server/domain/member-scheduling'
 import { availabilityRulesQuery, slotReadQueries, slotCalendars, scheduleSessions, type SlotWindow, type ProductAvailabilityRule } from '~/server/utils/availability'
@@ -222,9 +222,9 @@ export type ProductEditorContext = {
 
 export async function loadDashboardProduct(
   event: H3Event, organization: string | { slug: string }, locationId: string | null, productId: string,
-  { editor = false, calendar, template, collectionMembership }: { editor?: boolean; calendar?: SlotWindow; template?: boolean; collectionMembership?: boolean } = {},
+  { editor = false, calendar, template }: { editor?: boolean; calendar?: SlotWindow; template?: boolean } = {},
 ) {
-  const plan = prepareDashboardProductRead(productId, editor || calendar !== undefined, undefined, { calendar, template, collectionMembership })
+  const plan = prepareDashboardProductRead(productId, editor || calendar !== undefined, undefined, { calendar, template })
   const context = await readDashboardMemberResources(event, organization, plan.queries)
   return plan.read(context.rows, { ...context, locale: applicationLocale(event) }, locationId)
 }
@@ -262,13 +262,9 @@ export function authorizedProductQueries(productId: string, statements: BatchQue
   return { queries: [merged.query], read: ([result]: D1Result[]) => merged.read(result!) }
 }
 
-/** Refuses a viewer whose role can neither edit products nor edit the ones assigned to them. */
+/** A place an offering is bound to, as its editor screens show it. */
 export interface ProductPlace { id: string; slug: string; title: string; status: string; timezone: string | null; address: PostalAddress | null; stay_map_sharing: string; latitude: number | null; longitude: number | null }
-
-/** The offering an editor screen shows, the places it is bound to and the screen's own statements, in the request's one batch. */
-export function readEditorProduct(event: H3Event, slug: string, productId: string, statements: BatchQuery[] = [], options: { media?: boolean } = {}) {
-  return readMemberPane(event, editorProductPane(slug, productId, statements, options))
-}
+export type EditorProductRead = Awaited<ReturnType<ReturnType<typeof editorProductPane>['read']>>
 
 /** An offering the member may edit, its places and `statements` read beside it, as a pane: the dashboard page's batch carries its statements. */
 export function editorProductPane(slug: string, productId: string, statements: BatchQuery[] = [], { media = false } = {}) {
@@ -289,12 +285,13 @@ export function editorProductPane(slug: string, productId: string, statements: B
   } } satisfies MemberPane
 }
 
+/** Refuses a viewer whose role can neither edit products nor edit the ones assigned to them. */
 export async function assertProductEditorRole(organization: { organizationId: string; role: string }) {
   if (!await roleAllows({ ...organization, permissions: { products: ['update'] } })) await assertRoleAllows({ ...organization, permissions: { products: ['assigned'] } })
 }
 
 /** The same authorized product read joins either the document batch or its direct API batch. */
-export function prepareDashboardProductRead(productId: string, editor = true, saved?: Product, concerns: { members?: boolean; scheduleLocation?: string; access?: boolean; template?: boolean; calendar?: SlotWindow; collectionMembership?: boolean } = {}) {
+export function prepareDashboardProductRead(productId: string, editor = true, saved?: Product, concerns: { members?: boolean; scheduleLocation?: string; access?: boolean; template?: boolean; calendar?: SlotWindow } = {}) {
   const organization = { sql: '(SELECT organization_id FROM editor_product)' }
   const record = saved ? null : prepareOrganizationProduct(organization, productId)
   const metadata = prepareDashboardProductMetadata(organization, productId, editor, concerns)
@@ -302,7 +299,7 @@ export function prepareDashboardProductRead(productId: string, editor = true, sa
   const slots = concerns.calendar ? { organization: { query: organization.sql, params: [] }, products: { query: 'SELECT ?', params: [productId] }, ...concerns.calendar } : null
   const calendarQueries = slots ? slotReadQueries(slots) : []
   const authorized = authorizedProductQueries(productId, [...recordQueries, ...metadata.queries, ...calendarQueries])
-  return { queries: authorized.queries, async read(merged: D1Result[], context: ProductEditorContext, locationId: string | null) {
+  const read = async (merged: D1Result[], context: ProductEditorContext, locationId: string | null) => {
     await assertProductEditorRole(context.organization)
     const rows = authorized.read(merged)
     if (saved && rows[0]!.results.length !== 1) throw new HTTPError({ statusCode: 404, message: 'Product not found', data: { code: 'PRODUCT_NOT_FOUND', field: 'product_id' } })
@@ -318,17 +315,33 @@ export function prepareDashboardProductRead(productId: string, editor = true, sa
     if (!calendar) throw new HTTPError({ statusCode: 409, message: 'This offering has no session calendar', data: { code: 'NO_SESSION_CALENDAR', field: 'product.booking' } })
     return { ...document, locations, calendar: { from: slots.fromInstant, to: slots.toInstant,
       sessions: scheduleSessions(calendar, await calendar.places(), slots) } }
+  }
+  // Two panes of a page drawn from the same read (an editor and the leaf it opens) share its rows, so they share its decoded document.
+  return { queries: authorized.queries, read(merged: D1Result[], context: ProductEditorContext, locationId: string | null): ReturnType<typeof read> {
+    const drawn = (productReads.get(merged[0]!) ?? new Map()) as Map<string | null, ReturnType<typeof read>>
+    productReads.set(merged[0]!, drawn)
+    const document = drawn.get(locationId) ?? read(merged, context, locationId)
+    drawn.set(locationId, document)
+    return document
   } }
 }
 
-function prepareDashboardProductMetadata(organizationId: { sql: string }, productId: string, editor: boolean, concerns: { members?: boolean; scheduleLocation?: string; access?: boolean; template?: boolean; collectionMembership?: boolean }) {
+const productReads = new WeakMap<D1Result, Map<string | null, Promise<unknown>>>()
+
+/** What the product's editor read gives a screen drawn from it. */
+export type DashboardProductRead = Awaited<ReturnType<ReturnType<typeof prepareDashboardProductRead>['read']>>
+
+/** A listing screen drawn from the product's one editor read and the rows of `statements` read in the same batch. */
+export interface ProductReadLeaf { statements: BatchQuery[]; read(product: DashboardProductRead, resources: MemberResources): CatalogScreenDocument | Promise<CatalogScreenDocument> }
+
+function prepareDashboardProductMetadata(organizationId: { sql: string }, productId: string, editor: boolean, concerns: { members?: boolean; scheduleLocation?: string; access?: boolean; template?: boolean }) {
   const template = concerns.template ? prepareAgreementTemplate(organizationId, productId) : null
   const members = concerns.members ? prepareMemberSchedulingList(organizationId, BATCH_VIEWER) : null
   const schedule = concerns.scheduleLocation ? availabilityRulesQuery(organizationId, productId, concerns.scheduleLocation) : null
   const access = concerns.access ? listingAccessGrantsQuery({ sql: `CASE WHEN ${roleMatchesSql(BATCH_VIEWER.role!, ['owner'])} THEN ${organizationId.sql} END` }, productId) : null
   const media = preparePublicSocialMedia(organizationId, 'product', [productId])
   const links = prepareProductPublicPresentation(organizationId, productId)
-  const navigation = editor ? prepareDashboardOffering(organizationId, productId, concerns.collectionMembership) : null
+  const navigation = editor ? prepareDashboardOffering(organizationId, productId) : null
   const mediaEnd = media.queries.length
   const linksEnd = mediaEnd + links.queries.length
   const navigationEnd = linksEnd + (navigation?.queries.length ?? 0)

@@ -1,5 +1,5 @@
 import React, { useLayoutEffect, useState, useRef } from 'react'
-import { ActivityIndicator, Modal, Pressable, ScrollView, Switch, Text, TextInput, View, useColorScheme } from 'react-native'
+import { ActivityIndicator, Modal, Pressable, ScrollView, Text, View, useColorScheme } from 'react-native'
 import { Picker } from '@react-native-picker/picker'
 import { dashboardFormSchema, type DashboardForm, type DashboardFormField } from '../../../shared/dashboard-form'
 import type { DashboardHost } from './host'
@@ -8,7 +8,7 @@ import { DateTimeField } from './DateTimeField'
 import { SaveBar, SurfaceInset, TextStep } from './SaveBar'
 import { Button } from './agreement/ui'
 import { dashboardPresentation } from '../../../shared/dashboard-presentation'
-import { inputStyle } from './FormControls'
+import { TextField, Toggle } from './FormControls'
 
 function visible(f: DashboardFormField, values: Record<string, string>) {
   return f.visible_when?.every(rule => (values[rule.field] ?? '').split(',').some(value => rule.values.includes(value))) ?? true
@@ -144,8 +144,8 @@ export function DocumentForm({ host, endpoint, close, colorScheme }: {
               <Text style={{ color, fontWeight: '600' }}>{checked ? '☑ ' : '☐ '}{choice.label}</Text>
               {choice.description ? <Text style={{ color: ink?.secondary }}>{choice.description}</Text> : null}
             </Pressable>
-          }) : field.kind === 'toggle' ? <Switch accessibilityLabel={field.label} disabled={busy || Boolean(savedId.current)}
-            value={values[field.key] === 'true'} onValueChange={on => setValues(v => ({ ...v, [field.key]: String(on) }))} />
+          }) : field.kind === 'toggle' ? <Toggle label={field.label} disabled={busy || Boolean(savedId.current)}
+            value={values[field.key] === 'true'} setValue={on => setValues(v => ({ ...v, [field.key]: String(on) }))} ink={ink} />
             : field.choices && (busy || savedId.current) ? <Text style={{ color }}>
               {field.choices.find(choice => choice.value === values[field.key])?.label ?? field.placeholder}
             </Text>
@@ -155,10 +155,10 @@ export function DocumentForm({ host, endpoint, close, colorScheme }: {
               {field.choices.map(choice => <Picker.Item label={choice.label} value={choice.value} key={choice.value} />)}
             </Picker> : (field.kind === 'date' || field.kind === 'time') && ink ? <DateTimeField kind={field.kind} label={field.label} value={values[field.key] ?? ''} placeholder={field.placeholder} optional={field.optional}
               disabled={busy || Boolean(savedId.current)} setValue={next => setValues(v => ({ ...v, [field.key]: next }))} today={field.today} ink={ink} />
-            : <TextInput accessibilityLabel={field.label} placeholder={field.placeholder}
+            : <TextField accessibilityLabel={field.label} placeholder={field.placeholder}
             placeholderTextColor={ink?.secondary} value={values[field.key]} maxLength={field.max_length} editable={!busy && !savedId.current}
             multiline={field.kind === 'textarea'} onChangeText={text => setValues(v => ({ ...v, [field.key]: text }))}
-            style={[inputStyle(ink), { color }]} />}
+            ink={ink} />}
         </View>)}
         {doc.form.delete && !savedId.current ? <>
           {confirming ? <Text style={{ color }}>{doc.form.delete.description}</Text> : null}

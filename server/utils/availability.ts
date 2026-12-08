@@ -1248,12 +1248,19 @@ export async function listScheduleSessions(db: DbClient, input: SlotRange & { en
 /** One session: a saved one with its places left, or a time the schedule offers. */
 export async function getScheduleSession(db: DbClient, env: CloudflareEnv, input: SessionSelector): Promise<SessionAvailability> {
   const plan = prepareScheduleSession({ query: '?', params: [input.organizationId] }, input)
-  return plan.read(env, await executeBatch(db, plan.queries, { operation: 'Read the scheduled session' }))
+  return (await plan.read(env, await executeBatch(db, plan.queries, { operation: 'Read the scheduled session' }))).session
+}
+
+/** An offering's schedule as the slot reader reads it for every calendar: its kind, booking settings and the places it is bound to. */
+export function prepareOfferingSchedule(organization: BatchQuery, productId: string, include?: (productId: string, kind: string) => boolean, now = new Date().toISOString()) {
+  const window: SlotWindow = { now, scope: 'editor', fromInstant: now, toInstant: now }
+  return { queries: slotReadQueries({ organization, products: { query: 'SELECT ?', params: [productId] }, ...window }),
+    read: (rows: D1Result[]) => slotCalendars(window, rows, include).get(productId)?.schedule }
 }
 
 /**
  * A saved or offered session's statements for a request's batch: its saved start, then the slot reader at that instant,
- * which takes the start as SQL. `read` answers the session as the editor shows it.
+ * which takes the start as SQL. `read` answers the session as the editor shows it, and its offering's schedule.
  */
 export function prepareScheduleSession(organization: BatchQuery, input: Omit<SessionSelector, 'organizationId'>) {
   const now = input.now ?? new Date().toISOString()
@@ -1265,14 +1272,14 @@ export function prepareScheduleSession(organization: BatchQuery, input: Omit<Ses
     fromInstant: starts, toInstant: { query: `strftime('%Y-%m-%dT%H:%M:%fZ', ${starts.query}, '+0.001 seconds')`, params: starts.params },
   })]
   // `operator` reads the session as the operator's schedule shows it: a saved future time guests can no longer book reads full there.
-  return { queries, async read(env: CloudflareEnv, [savedRows, ...slots]: D1Result[], { operator = false } = {}): Promise<SessionAvailability> {
+  return { queries, async read(env: CloudflareEnv, [savedRows, ...slots]: D1Result[], { operator = false, include }: { operator?: boolean; include?: (productId: string, kind: string) => boolean } = {}): Promise<{ session: SessionAvailability; schedule: SlotSchedule }> {
     const stored = savedRows!.results[0] as SavedBookingOpening | undefined
     const from = bookingOpeningInstant(input.sessionId, stored)
     if (!from) throw new HTTPError({ statusCode: 404, statusMessage: 'Session not found for this offering' })
     const calendar = slotCalendars({
       now, scope: 'editor', locationId: input.locationId === undefined ? stored?.location_id : input.locationId,
       fromInstant: from, toInstant: new Date(Date.parse(from) + 1).toISOString(),
-    }, slots).get(input.productId)
+    }, slots, include).get(input.productId)
     if (!calendar) throw new HTTPError({ statusCode: 404, statusMessage: 'This product does not take bookings' })
     const opening = openingInCalendar(calendar, input.sessionId, now)
     if (!opening && !calendar.stored.some(row => row.id === input.sessionId)) {
@@ -1281,8 +1288,8 @@ export function prepareScheduleSession(organization: BatchQuery, input: Omit<Ses
     const places = await calendar.places()
     const session = places.recorded.find(row => row.id === input.sessionId) ?? (opening && places.place(opening.session))
     if (!session) throw new HTTPError({ statusCode: 404, statusMessage: 'Session not found for this offering' })
-    if (operator) return (scheduleSessions(calendar, places, { now }).find(row => row.id === session.id) ?? session) as SessionAvailability
-    return session as SessionAvailability
+    const shown = operator ? scheduleSessions(calendar, places, { now }).find(row => row.id === session.id) ?? session : session
+    return { session: shown as SessionAvailability, schedule: calendar.schedule }
   } }
 }
 

@@ -16,7 +16,7 @@ export default defineHandler(async (event) => {
   try {
     const query = getQuery(event)
     return jsonResponse(await loadDashboardProduct(event, organizationId, locationId, productId, {
-      editor: query.editor === '1', template: query.include === 'agreement_template', collectionMembership: query.include === 'collection_membership',
+      editor: query.editor === '1', template: query.include === 'agreement_template',
     }), { headers: { 'cache-control': 'private, no-store' } })
   } catch (error) {
     rethrowHttpError(error)

@@ -31,10 +31,10 @@ export function DashboardScreen() {
   const resolved = useMemo(() => {
     if (!ready && !error) return undefined
     try {
-      const levels = resolveDashboardLevels(url, routed?.id)
+      const levels = resolveDashboardLevels(url)
       return levels.length ? levels : new Error(`Blawby has no screen for ${pathname}`)
     } catch (cause) { return cause as Error }
-  }, [url, pathname, routed?.id, ready, error])
+  }, [url, pathname, ready, error])
   const levels = Array.isArray(resolved) ? resolved : []
   const user = session.data?.user
   const shell = platform.useShell({ pathname, url, levels, organizationId: business?.id ?? null, userId: user?.id, sessionId: session.data?.session.id })

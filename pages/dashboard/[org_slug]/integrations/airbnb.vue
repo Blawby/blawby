@@ -89,11 +89,6 @@
 <script setup lang="ts">
 import IntegrationLeaf, { type IntegrationLeafConnection, type IntegrationLeafItem, type IntegrationLeafItemsStatus } from '~/components/dashboard/IntegrationLeaf.vue'
 import AirbnbListingDetailsDialog, { type AirbnbListingDetails } from '~/components/dashboard/AirbnbListingDetailsDialog.vue'
-import AirbnbExistingHomeDialog from '~/components/dashboard/AirbnbExistingHomeDialog.vue'
-import AirbnbListingPriceDialog, { type ListingPriceAdjustment } from '~/components/dashboard/AirbnbListingPriceDialog.vue'
-import { isCurrencyCode, type CurrencyCode } from '~/shared/currencies'
-import { formatMinorAmount } from '~/shared/prices'
-import DashboardConfirmDialog from '~/components/dashboard/DashboardConfirmDialog.vue'
 import OfferCard from '~/components/dashboard/OfferCard.vue'
 import { integrationDefinition, itemsApplyLabel, itemsCount } from '~/shared/integrations'
 import { IMPORT_STAGES, importStageTitle, isInterruptedStage, type ImportStage } from '~/shared/airbnb-import'
@@ -114,9 +109,7 @@ definePageMeta({ layout: 'dashboard' })
   as a free draft. The changes apply together from one button, after the plan
   check, and Blawby runs them in the background (sync.post, then sync.get
   until nothing is waiting). A listing Airbnb left details out of gets them in
-  its own dialog first. "Use existing home" syncs a listing onto a home that
-  already syncs instead (a backup listing of the same unit), so both share
-  its calendar; a listing with its own home is merged into the chosen one.
+  its own dialog first. Every listing is its own home.
 */
 interface AirbnbAccount {
   channel_id: string | null
@@ -130,16 +123,15 @@ interface AirbnbAccount {
 
 interface AirbnbStatus extends AirbnbAccount { connections: AirbnbAccount[] }
 
-type ListingImport = { status: 'not_imported' } | ({ status: 'imported'; product_id: string; stage: ImportStage; syncing: boolean; own_rate_plan: boolean } & ListingPriceAdjustment)
+type ListingImport = { status: 'not_imported' } | { status: 'imported'; product_id: string; stage: ImportStage; syncing: boolean }
 interface AirbnbListing { id: string; channel_id: string; title: string; city: string; country_code: string; import: ListingImport; review_required: boolean }
 interface MissingAirbnbListing { listing_id: string; product_id: string; internal_name: string }
-interface SyncRequest { sync?: Array<{ listing_id: string; product_id?: string; own_home?: true; details?: Record<string, string> }>; stop_listing_ids: string[] }
+interface SyncRequest { sync?: Array<{ listing_id: string; details?: Record<string, string> }>; stop_listing_ids: string[] }
 
 interface SyncChange {
   listing_id: string
   product_id: string | null
   action: 'sync' | 'stop'
-  own_home: boolean
   status: 'queued' | 'running' | 'done' | 'failed'
   stage: ImportStage | null
   error: { code: string; message: string } | null
@@ -155,10 +147,7 @@ const canManage = computed(() => dashboard.organization.value?.role.split(',').s
   return access?.authorize({ integrations: ['update'] }).success === true
 }) ?? false)
 const api = `/api/organizations/${integrations.organizationId}/integrations/airbnb`
-const confirmDialog = useOverlay().create(DashboardConfirmDialog)
 const detailsDialog = useOverlay().create(AirbnbListingDetailsDialog)
-const homeDialog = useOverlay().create(AirbnbExistingHomeDialog)
-const priceDialog = useOverlay().create(AirbnbListingPriceDialog)
 
 const isStage = (value: unknown): value is ImportStage => typeof value === 'string' && (IMPORT_STAGES as readonly string[]).includes(value)
 const isAccount = (value: unknown): value is AirbnbAccount =>
@@ -177,7 +166,7 @@ const isListings = (value: unknown): value is { listings: AirbnbListing[]; missi
   && Array.isArray(value.missing_listings) && value.missing_listings.every(listing => isRecord(listing)
     && typeof listing.listing_id === 'string' && typeof listing.product_id === 'string' && typeof listing.internal_name === 'string')
 const isChange = (value: unknown): value is SyncChange =>
-  isRecord(value) && typeof value.listing_id === 'string' && (value.action === 'sync' || value.action === 'stop') && typeof value.own_home === 'boolean'
+  isRecord(value) && typeof value.listing_id === 'string' && (value.action === 'sync' || value.action === 'stop')
   && ['queued', 'running', 'done', 'failed'].includes(String(value.status)) && (value.stage === null || isStage(value.stage))
   && (value.error === null || (isRecord(value.error) && typeof value.error.message === 'string'))
   && (value.status !== 'failed' || value.error !== null)
@@ -188,12 +177,7 @@ const isDetails = (value: unknown): value is AirbnbListingDetails =>
 const isStart = (value: unknown): value is { authorization_url: string } => isRecord(value) && typeof value.authorization_url === 'string'
 const isDisconnect = (value: unknown): value is { disconnected: boolean } => isRecord(value) && typeof value.disconnected === 'boolean'
 
-type SyncedHome = { product_id: string; internal_name: string; currency: CurrencyCode; channel: { status: string } | null }
-const isSyncedHome = (home: unknown): home is SyncedHome => isRecord(home)
-  && typeof home.product_id === 'string' && typeof home.internal_name === 'string' && typeof home.currency === 'string' && isCurrencyCode(home.currency)
-  && (home.channel === null || (isRecord(home.channel) && typeof home.channel.status === 'string'))
 type AirbnbWorkspace = {
-  home_context: { homes: SyncedHome[] }
   connection: AirbnbStatus
   inventory: { listings: AirbnbListing[]; missing_listings: MissingAirbnbListing[] } | null
   listing_details: Array<AirbnbListingDetails & { id: string }>
@@ -206,7 +190,6 @@ const isAirbnbWorkspace = (value: unknown): value is AirbnbWorkspace =>
   && (value.inventory === null || isListings(value.inventory) && value.inventory.listings.every(listing => !listing.review_required || (value.listing_details as Array<{ id: string }>).some(detail => detail.id === listing.id)))
   && Array.isArray(value.member_options) && value.member_options.every(option => isRecord(option) && typeof option.value === 'string' && typeof option.label === 'string')
   && Array.isArray(value.jobs) && value.jobs.every(isChange)
-  && isRecord(value.home_context) && Array.isArray(value.home_context.homes) && value.home_context.homes.every(isSyncedHome)
 
 const { data: workspace, error: statusError, pending: listingsPending, refresh: refreshWorkspace } = await useAsyncData(
   () => `integration-airbnb-workspace:${integrations.organizationId}`,
@@ -219,27 +202,6 @@ function accountsListingName(channelId: string) {
   return workspace.value?.inventory?.listings.find(listing => listing.channel_id === channelId)?.title ?? 'Airbnb account'
 }
 const listings = computed(() => workspace.value?.inventory?.listings ?? [])
-const syncedHomes = computed(() => workspace.value?.home_context.homes.filter(home => home.channel?.status === 'connected') ?? [])
-/** The existing home the host chose for a listing, by listing id; sent as its product_id when the change applies. */
-const assigned = ref<Record<string, string>>({})
-/** Listings sharing a home the host chose to give their own home again; sent as own_home. */
-const ownHome = ref<string[]>([])
-const homesFor = (listing: AirbnbListing) => syncedHomes.value.filter(home => listing.import.status !== 'imported' || home.product_id !== listing.import.product_id)
-/** Another listing on the account is on this listing's home. */
-const sharesHome = (listing: AirbnbListing) => listing.import.status === 'imported'
-  && listings.value.some(other => other.id !== listing.id && other.import.status === 'imported' && other.import.product_id === (listing.import as { product_id: string }).product_id)
-const canUseExistingHome = (listing: AirbnbListing) => canManage.value && (homesFor(listing).length > 0 || sharesHome(listing))
-  && (listing.import.status === 'not_imported' || listing.import.stage === 'complete' || listing.import.stage === 'draft')
-/** A listing's price against its home's, as its row reads it. */
-function priceNote(listing: AirbnbListing): string | null {
-  if (listing.import.status !== 'imported' || !listing.import.own_rate_plan) return null
-  const { price_adjustment_type: type, price_adjustment: value } = listing.import
-  if (type === null || value === null) return 'Home’s price'
-  const currency = syncedHomes.value.find(home => home.product_id === (listing.import as { product_id: string }).product_id)?.currency
-  if (type === 'amount' && !currency) return 'Home’s price, adjusted'
-  const amount = type === 'percent' ? `${Math.abs(value)}%` : formatMinorAmount(Math.abs(value), currency!)
-  return `Home’s price ${value > 0 ? '+' : '−'} ${amount}`
-}
 const missingListings = computed(() => workspace.value?.inventory?.missing_listings ?? [])
 
 const { data: changes, error: changesError, refresh: refreshChanges, clear: clearChanges } = useAsyncData(
@@ -296,12 +258,9 @@ const details = ref<Record<string, AirbnbListingDetails>>({})
 watch(() => workspace.value?.listing_details, value => { if (value) details.value = Object.fromEntries(value.map(detail => [detail.id, detail])) }, { immediate: true })
 const needsDetails = (listing: AirbnbListing) => {
   const known = details.value[listing.id]
-  return (listing.review_required || ownHome.value.includes(listing.id)) && known !== undefined && !entered.value[listing.id] && !assigned.value[listing.id]
-    && known.missing_fields.length > 0
+  return listing.review_required && known !== undefined && !entered.value[listing.id] && known.missing_fields.length > 0
 }
 
-/** "Backup" in the title, or a title already used by an earlier listing on the account. */
-const isBackup = (listing: AirbnbListing) => /backup/i.test(listing.title) || listings.value.find(other => other.title === listing.title)?.id !== listing.id
 const fullSyncProduct = (listing: AirbnbListing) => entitled.value && canManage.value
   && listing.import.status === 'imported' && listing.import.stage === 'complete' && listing.import.syncing ? listing.import.product_id : null
 const fullSyncStatus = ref<{ id: string; status: IntegrationLeafItem['status']; note: string } | null>(null)
@@ -309,23 +268,17 @@ const fullSyncStatus = ref<{ id: string; status: IntegrationLeafItem['status']; 
 const rows = computed<IntegrationLeafItem[]>(() => listings.value.map((listing) => {
   const job = jobOf(listing.id)
   const subtitle = [listing.city, listing.country_code].filter(Boolean).join(', ') || null
-  const hint = isBackup(listing) ? 'Looks like a backup listing' : null
   const to = listing.import.status === 'imported' ? `/dashboard/${String(route.params.org_slug)}/products/${listing.import.product_id}` : undefined
   if (job && (job.status === 'queued' || job.status === 'running')) {
     const note = job.action === 'stop' ? 'Stopping sync…' : job.status === 'queued' ? 'Waiting to sync' : job.stage ? importStageTitle(job.stage) : 'Preparing your home…'
     return { id: listing.id, title: listing.title, subtitle, status: 'pending', note, to }
   }
-  const home = syncedHomes.value.find(candidate => candidate.product_id === assigned.value[listing.id])
-  const own = ownHome.value.includes(listing.id)
-  const shares = home ? `Shares the calendar for ${home.internal_name}` : own ? 'Gets its own home' : null
-  const choice = canUseExistingHome(listing) ? [{ id: home || own ? 'change_home' : 'use_existing_home', label: t(home || own ? 'cms_semantics.change_home' : 'cms_semantics.use_existing_home') }] : []
-  const price = canManage.value && entitled.value && priceNote(listing) && !home && !own ? [{ id: 'price', label: t('cms.price') }] : []
-  const actions = [...choice, ...price, ...(fullSyncProduct(listing) && !home && !own ? [{ id: 'full_sync', label: t('cms_semantics.sync_full_calendar') }] : [])]
+  const actions = fullSyncProduct(listing) ? [{ id: 'full_sync', label: t('cms_semantics.sync_full_calendar') }] : []
   if (actions.some(action => action.id === 'full_sync') && fullSyncStatus.value?.id === listing.id) return { title: listing.title, subtitle, to, actions, ...fullSyncStatus.value }
   if (job?.status === 'failed') return { id: listing.id, title: listing.title, subtitle, status: 'attention', note: job.error!.message, to, actions }
   if (interrupted(listing)) return { id: listing.id, title: listing.title, subtitle, status: 'attention', note: 'Setup didn’t finish · it finishes when you apply', to }
-  if (needsDetails(listing)) return { id: listing.id, title: listing.title, subtitle, status: 'not_syncing', note: hint, actions: [...choice, { id: 'add_details', label: t('cms.add_details') }] }
-  return { id: listing.id, title: listing.title, subtitle, status: syncing(listing) ? 'syncing' : 'not_syncing', note: shares ?? (listing.import.status === 'imported' && listing.import.stage === 'draft' ? t('cms.draft') : priceNote(listing) ?? hint), to, actions }
+  if (needsDetails(listing)) return { id: listing.id, title: listing.title, subtitle, status: 'not_syncing', note: null, actions: [{ id: 'add_details', label: t('cms.add_details') }] }
+  return { id: listing.id, title: listing.title, subtitle, status: syncing(listing) ? 'syncing' : 'not_syncing', note: listing.import.status === 'imported' && listing.import.stage === 'draft' ? t('cms.draft') : null, to, actions }
 }))
 
 /** Listings whose details are still being read or asked for: nothing applies until each is settled. */
@@ -344,7 +297,7 @@ const itemsStatus = computed<IntegrationLeafItemsStatus | null>(() => {
 })
 
 /** Checked listings that are not syncing yet, or whose sync setup stopped part-way, and have every detail the import asks for. */
-const toSync = computed(() => listings.value.filter(listing => checked.value.includes(listing.id) && (!syncing(listing) || interrupted(listing) || assigned.value[listing.id] || ownHome.value.includes(listing.id)) && !needsDetails(listing)))
+const toSync = computed(() => listings.value.filter(listing => checked.value.includes(listing.id) && (!syncing(listing) || interrupted(listing)) && !needsDetails(listing)))
 /** Syncing listings the host unchecked. */
 const toStop = computed(() => listings.value.filter(listing => !checked.value.includes(listing.id) && syncing(listing)))
 const applyLabel = computed(() => connected.value && !pending.value ? itemsApplyLabel(integrationDefinition('airbnb', registryLocale.value).items!, toSync.value.length, toStop.value.length, registryLocale.value) : null)
@@ -363,7 +316,7 @@ const panelError = computed(() => failure.value
  */
 async function choose(id: string, chosen: boolean) {
   const listing = listings.value.find(candidate => candidate.id === id)
-  if (!chosen || !listing || (!listing.review_required && !ownHome.value.includes(id)) || assigned.value[id]) return
+  if (!chosen || !listing || !listing.review_required) return
   failure.value = ''
   resolving.value = new Set([...resolving.value, id])
   try {
@@ -372,9 +325,7 @@ async function choose(id: string, chosen: boolean) {
     if (!checked.value.includes(id)) return
     if (needsDetails(listing)) await addDetails(id)
   } catch (cause) {
-    // A home chosen meanwhile needs none of this listing's own details: it stays chosen, and the failure is still said.
     failure.value = getErrorMessage(cause, t('cms.could_not_read_value_1_from_airbnb', { value_1: listing.title }))
-    if (assigned.value[id]) return
     checked.value = checked.value.filter(value => value !== id)
   } finally {
     resolving.value = new Set([...resolving.value].filter(value => value !== id))
@@ -410,49 +361,11 @@ async function addDetails(id: string): Promise<boolean> {
   }
 }
 
-/** "Use existing home": the chosen home is held until the change applies; going back clears it. */
-async function chooseHome(listing: AirbnbListing) {
-  const own = ownHome.value.includes(listing.id)
-  const chosen = await homeDialog.open({ listing: listing.title, homes: homesFor(listing), assigned: own ? 'own' : assigned.value[listing.id] ?? null, imported: listing.import.status === 'imported', shares: sharesHome(listing) })
-  if (chosen === undefined) return
-  const { [listing.id]: _previous, ...others } = assigned.value
-  assigned.value = chosen === null || chosen === 'own' ? others : { ...others, [listing.id]: chosen }
-  ownHome.value = chosen === 'own' ? [...new Set([...ownHome.value, listing.id])] : ownHome.value.filter(id => id !== listing.id)
-  if (chosen !== null && !checked.value.includes(listing.id)) checked.value = [...checked.value, listing.id]
-  // A new home of its own, or back to importing one: a checked listing needs the details Airbnb left out, as when it is first checked.
-  if ((chosen === null || chosen === 'own') && checked.value.includes(listing.id)) await choose(listing.id, true)
-}
-
-/** A second listing's price against its home's, saved straight away. */
-async function setPrice(listing: AirbnbListing) {
-  if (listing.import.status !== 'imported') return
-  const currency = syncedHomes.value.find(home => home.product_id === (listing.import as { product_id: string }).product_id)?.currency
-  if (!currency) { failure.value = 'Could not read this listing’s home currency.'; return }
-  const chosen = await priceDialog.open({ listing: listing.title, currency, adjustment: { price_adjustment_type: listing.import.price_adjustment_type, price_adjustment: listing.import.price_adjustment } })
-  if (!chosen) return
-  applying.value = true
-  failure.value = ''
-  try {
-    await dashboardApi(`${api}/listings/${encodeURIComponent(listing.id)}`, { method: 'PATCH', body: chosen,
-      validate: (value): value is ListingPriceAdjustment & { listing_id: string } => isRecord(value) && value.listing_id === listing.id })
-    // The price is saved on its own; the checklist keeps the choices not yet applied.
-    const choices = checked.value
-    await refreshStatus()
-    checked.value = choices.filter(id => listings.value.some(candidate => candidate.id === id))
-  } catch (cause) {
-    failure.value = getErrorMessage(cause, t('cms.could_not_set_the_price_of_value_1', { value_1: listing.title }))
-  } finally {
-    applying.value = false
-  }
-}
-
 async function actOnListing(id: string, action: string) {
   if (applying.value || pending.value || disconnecting.value) return
   const listing = listings.value.find(candidate => candidate.id === id)
   if (!listing) return
-  if (action === 'use_existing_home' || action === 'change_home') { await chooseHome(listing); return }
   if (action === 'add_details') { await addDetails(id); return }
-  if (action === 'price') { await setPrice(listing); return }
   if (action !== 'full_sync') throw new Error(`Unsupported Airbnb listing action: ${action}`)
   const productId = fullSyncProduct(listing)
   if (!productId) return
@@ -476,18 +389,7 @@ async function actOnListing(id: string, action: string) {
 /** Hands the change to Blawby, then follows its progress until nothing is waiting. */
 async function apply() {
   if (!applyLabel.value) return
-  const sync = toSync.value.map(listing => ({ listing_id: listing.id, ...(assigned.value[listing.id] ? { product_id: assigned.value[listing.id] }
-    : { ...(ownHome.value.includes(listing.id) ? { own_home: true as const } : {}), ...(entered.value[listing.id] ? { details: entered.value[listing.id] } : {}) }) }))
-  const linking = toSync.value.some(listing => assigned.value[listing.id])
-  const separating = toSync.value.some(listing => ownHome.value.includes(listing.id))
-  if ((linking || separating) && !await confirmDialog.open({
-    get title() { return linking ? t('cms.share_a_home_s_calendar') : t('cms.give_listings_their_own_home') },
-    description: [
-      linking ? 'Listings linked to an existing home share its calendar. If a listing already has a Blawby home, its reservations and conversations move to the selected home and the duplicate is removed from the calendar and website. A listing leaving a home it shares takes only its reservations that have not ended.' : '',
-      separating ? 'A listing given its own home takes its reservations that have not ended, and those nights stay closed on the home it shared until each stay ends. Its past reservations stay with the home it shared.' : '',
-    ].filter(Boolean).join(' '),
-    confirmLabel: applyLabel.value, get cancelLabel() { return t('cms.cancel') },
-  })) return
+  const sync = toSync.value.map(listing => ({ listing_id: listing.id, ...(entered.value[listing.id] ? { details: entered.value[listing.id] } : {}) }))
   return submitChanges({ sync, stop_listing_ids: toStop.value.map(listing => listing.id) })
 }
 
@@ -521,9 +423,7 @@ async function retryFailed() {
     for (const job of batch.sync) {
       // Listings may have been read again while an earlier dialog was open.
       const listing = listings.value.find(candidate => candidate.id === job.listing_id)
-      if (!listing || (job.product_id && !job.own_home) || (listing.import.status !== 'not_imported' && !job.own_home)) continue
-      // A page opened after the request was made holds no own-home choice; the failed job carries it.
-      if (job.own_home && !ownHome.value.includes(listing.id)) ownHome.value = [...ownHome.value, listing.id]
+      if (!listing || listing.import.status !== 'not_imported') continue
       // A detail the server refused is corrected in the same dialog; details still held are otherwise sent as they are.
       if (entered.value[listing.id] && job.error?.code !== 'INVALID_DETAIL') continue
       try {
@@ -544,8 +444,7 @@ async function retryFailed() {
     changes.value = await dashboardApi(`${api}/sync`, {
       method: 'POST',
       body: {
-        sync: current.sync.map(job => ({ listing_id: job.listing_id, ...(job.product_id && !job.own_home ? { product_id: job.product_id }
-          : { ...(job.own_home ? { own_home: true as const } : {}), ...(entered.value[job.listing_id] ? { details: entered.value[job.listing_id] } : {}) }) })),
+        sync: current.sync.map(job => ({ listing_id: job.listing_id, ...(entered.value[job.listing_id] ? { details: entered.value[job.listing_id] } : {}) })),
         stop_listing_ids: current.stop.map(job => job.listing_id),
       },
       validate: isChanges,
@@ -568,10 +467,6 @@ async function refreshSync() {
   await Promise.all([refreshStatus(), integrations.refresh()])
   // What a listing now syncing was given is spent; a listing still waiting keeps what the host typed.
   entered.value = Object.fromEntries(Object.entries(entered.value).filter(([id]) => !listings.value.some(listing => listing.id === id && syncing(listing))))
-  // A listing now on the home chosen for it has its choice spent; one whose change failed keeps it.
-  assigned.value = Object.fromEntries(Object.entries(assigned.value).filter(([id, productId]) => !listings.value.some(listing => listing.id === id && listing.import.status === 'imported' && listing.import.product_id === productId)))
-  // A listing now alone on its home has its own home.
-  ownHome.value = ownHome.value.filter(id => listings.value.some(listing => listing.id === id && sharesHome(listing)))
 }
 
 function follow(delay = 3000) {

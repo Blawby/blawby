@@ -1,7 +1,7 @@
 import { HTTPError, type H3Event } from 'nitro'
 import { cloudflareEnv } from '~/server/utils/api-response'
 import { createAuth } from '~/server/utils/auth'
-import { getDashboardMemberContext } from '~/server/utils/dashboard-context'
+import { readDashboardMemberResources } from '~/server/utils/dashboard-context'
 import { applicationLocale } from '~/server/utils/localization'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { platformText } from '~/shared/platform-locales'
@@ -12,8 +12,8 @@ export const PLATFORM_ACCOUNTS_PAGE_SIZE = 50
 
 /** Every account on the platform, listed by Better Auth's admin plugin, each with the one action it has: act as that person. */
 export async function readPlatformAccountsScreen(event: H3Event, slug: string, offset: number, userId: string | null): Promise<CatalogScreenDocument> {
-  const { session, organization } = await getDashboardMemberContext(event, { organizationSlug: slug })
-  if (!organization || !canOpenPlatformAccounts(organization, (session.user as { role?: string | null }).role)) throw new HTTPError({ statusCode: 404, message: 'Page not found' })
+  const { session, organization } = await readDashboardMemberResources(event, { slug })
+  if (!canOpenPlatformAccounts(organization, (session.user as { role?: string | null }).role)) throw new HTTPError({ statusCode: 404, message: 'Page not found' })
   const auth = createAuth(cloudflareEnv(event))
   const headers = event.req.headers
   const [page, target] = await Promise.all([

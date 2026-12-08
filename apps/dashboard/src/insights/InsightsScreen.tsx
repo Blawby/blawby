@@ -4,29 +4,35 @@ import type { DashboardHost } from '../host'
 import { dashboardPresentation } from '../../../../shared/dashboard-presentation'
 import { insightsOverviewSchema, insightsPageSchema, type InsightsIndex, type InsightsOverview, type InsightsPage } from '../../../../shared/insights-contract'
 
-type Props = { host: DashboardHost; documentPath: string; colorScheme?: 'light' | 'dark'; route?: string }
+type Props = { host: DashboardHost; documentPath: string; colorScheme?: 'light' | 'dark'; route?: string; initialDocument?: unknown }
 type Reading = { overview: InsightsOverview } | { page: InsightsPage }
 const RANGES = [7, 30, 365] as const
 
 /** Performance: the overview of every Insights page and each metric page, read from the server's one contract. */
-export function InsightsScreen({ host, documentPath, colorScheme, route }: Props) {
+export function InsightsScreen({ host, documentPath, colorScheme, route, initialDocument }: Props) {
   const system = useColorScheme()
   const mode = (colorScheme ?? system) === 'dark' ? 'dark' : 'light'
   const url = useMemo(() => new URL(documentPath, host.apiBaseUrl), [documentPath, host.apiBaseUrl])
   const overview = url.pathname === '/api/dashboard/insights/overview'
   const slug = url.searchParams.get('org')
   const [days, setDays] = useState<(typeof RANGES)[number]>(7)
-  const [reading, setReading] = useState<{ path: string; value: Reading }>()
+  // The page's first paint drew the document at its own path; it is read again only when the path, the range or a refresh changes it.
+  const [reading, setReading] = useState<{ path: string; value: Reading } | undefined>(() => initialDocument === undefined ? undefined
+    : { path: url.pathname + url.search, value: overview ? { overview: insightsOverviewSchema.parse(initialDocument) } : { page: insightsPageSchema.parse(initialDocument) } })
   const [failure, setFailure] = useState<{ path: string; message: string }>()
   const [attempt, setAttempt] = useState(0)
   const retry = useCallback(() => setAttempt(count => count + 1), [])
   const path = useMemo(() => {
     const read = new URL(url)
-    if (overview) read.searchParams.set('days', String(days))
+    // Seven days is the overview's own range, so its document path reads it.
+    if (overview && days !== 7) read.searchParams.set('days', String(days))
     return read.pathname + read.search
   }, [url, overview, days])
   useEffect(() => host.subscribeRefresh(retry), [host, retry])
+  const served = useRef(initialDocument === undefined ? undefined : url.pathname + url.search)
   useEffect(() => {
+    if (served.current === path && attempt === 0) return
+    served.current = undefined
     const controller = new AbortController()
     host.request(path, 'GET', undefined, controller.signal)
       .then(value => {
@@ -40,6 +46,20 @@ export function InsightsScreen({ host, documentPath, colorScheme, route }: Props
   const colors = dashboardPresentation[mode]
   const rendered = useRef(false)
   const shown = reading?.path === path ? reading.value : undefined
+  // A Marketing page is drawn from its stored connection; its provider's numbers are one request after that, failing on the cards with the reason.
+  const values = shown && 'page' in shown ? shown.page.values : null
+  const [numbers, setNumbers] = useState<{ path: string; page?: InsightsPage; failure?: string }>()
+  const [numbersAttempt, setNumbersAttempt] = useState(0)
+  useEffect(() => {
+    if (!values) return
+    const controller = new AbortController()
+    setNumbers({ path: values })
+    host.request(values, 'GET', undefined, controller.signal)
+      .then(value => { if (!controller.signal.aborted) setNumbers({ path: values, page: insightsPageSchema.parse(value) }) })
+      .catch(cause => { if (!controller.signal.aborted) setNumbers({ path: values, failure: cause instanceof Error ? cause.message : String(cause) }) })
+    return () => controller.abort()
+  }, [host, values, numbersAttempt])
+  const read = values && numbers?.path === values ? numbers : values ? { path: values } : undefined
   const error = failure?.path === path ? failure.message : undefined
   useEffect(() => {
     if ((!shown && !error) || rendered.current) return
@@ -59,7 +79,8 @@ export function InsightsScreen({ host, documentPath, colorScheme, route }: Props
   return <ScrollView style={{ flex: 1, backgroundColor: colors.background }} contentContainerStyle={styles.content}>
     {error ? <Notice colors={colors} message={error} retry={retry} /> : !shown ? <ActivityIndicator /> : 'overview'
       in shown ? <Overview data={shown.overview} days={days} setDays={setDays} open={open} pageLink={pageLink} colors={colors} />
-        : <PageView key={path} data={shown.page} url={url} base={base} route={route} open={open} pageLink={pageLink} colors={colors} />}
+        : <PageView key={path} data={read?.page ?? shown.page} numbers={read && !read.page ? { failure: read.failure, retry: () => setNumbersAttempt(count => count + 1) } : undefined}
+          url={url} base={base} route={route} open={open} pageLink={pageLink} colors={colors} />}
   </ScrollView>
 }
 
@@ -126,7 +147,8 @@ function Figure({ value, label, colors }: { value: string; label: string; colors
   </View>
 }
 
-function PageView({ data, url, base, route, open, pageLink, colors }: { data: InsightsPage; url: URL; base: string; route?: string; colors: Colors } & Navigation) {
+/** `numbers` is a Marketing page's provider read while it is outstanding, or why it failed. */
+function PageView({ data, numbers, url, base, route, open, pageLink, colors }: { data: InsightsPage; numbers?: { failure?: string; retry(): void }; url: URL; base: string; route?: string; colors: Colors } & Navigation) {
   const wide = useWindowDimensions().width >= 768
   const [listOpen, setListOpen] = useState(false)
   const [rangeOpen, setRangeOpen] = useState(false)
@@ -180,10 +202,11 @@ function PageView({ data, url, base, route, open, pageLink, colors }: { data: In
         <View style={styles.row} testID="insights-metrics">
           {data.metrics.map(candidate => <Pressable key={candidate.key} accessibilityRole={candidate.chartable ? 'button' : 'text'} disabled={!candidate.chartable}
             accessibilityState={{ selected: candidate.key === selected?.key }} onPress={() => setMetric(candidate.key)} testID={`insights-metric-${candidate.key}`}>
-            <Text style={[styles.figureValue, { color: colors.text }]}>{candidate.display}</Text>
+            {numbers && !numbers.failure ? <ActivityIndicator style={styles.figure} /> : <Text style={[styles.figureValue, { color: colors.text }]}>{candidate.display}</Text>}
             <Text style={{ color: candidate.key === selected?.key ? colors.text : colors.secondary, textDecorationLine: candidate.chartable ? 'underline' : 'none' }}>{candidate.label}</Text>
           </Pressable>)}
         </View>
+        {numbers?.failure ? <Notice colors={colors} message={numbers.failure} retry={numbers.retry} /> : null}
         {selected ? <Chart page={data} metric={selected.key} label={selected.label} colors={colors} /> : null}
         {data.list?.kind === 'reviews' ? <View testID="insights-reviews">
           {data.list.reviews.map(review => <View key={review.id} nativeID={`review-${review.id}`} testID={`insights-review-${review.id}`}

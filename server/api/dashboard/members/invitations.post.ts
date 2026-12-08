@@ -1,10 +1,10 @@
 import { defineHandler, HTTPError } from 'nitro'
 import { jsonResponse, readRequiredBody } from '~/server/utils/api-response'
-import { getDashboardMemberContext } from '~/server/utils/dashboard-context'
+import { readDashboardMemberResources } from '~/server/utils/dashboard-context'
 import { inviteStaffMember } from '~/server/utils/dashboard-members'
 
 export default defineHandler(async (event) => {
-  const { env, db, organization } = await getDashboardMemberContext(event, {})
+  const { env, db, organization } = await readDashboardMemberResources(event)
   const body = await readRequiredBody<{ email?: unknown; role?: unknown; listing_access?: unknown }>(event)
   const grants = body.listing_access
   if (typeof body.email !== 'string' || !body.email.trim() || !Array.isArray(body.role) || !body.role.length || body.role.some(role => typeof role !== 'string')

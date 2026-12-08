@@ -1005,7 +1005,10 @@ type ProviderCommitment = { member_id: string; session_id: string; starts_at: st
 type StoredConfig = StoredBookingConfig & { product_kind: string; product_on_sale: number }
 type Placement = { product_id: string; location_id: string; active: number; published: number }
 
-/** The statements of one slot read, in the order `slotFacts` reads them. */
+/** The slot read's statements, in the order `slotReadQueries` sends them and `slotCalendars` reads them back. */
+const SLOT_STATEMENTS = ['configs', 'placements', 'locations', 'rules', 'providers', 'sessions', 'commitments'] as const
+type SlotStatement = typeof SLOT_STATEMENTS[number]
+
 export function slotReadQueries(read: Omit<SlotRead, 'fromInstant' | 'toInstant'> & {
   fromInstant: string | BatchQuery; toInstant: string | BatchQuery
 }): BatchQuery[] {
@@ -1022,27 +1025,27 @@ export function slotReadQueries(read: Omit<SlotRead, 'fromInstant' | 'toInstant'
   // A moved weekly or hours session keeps the occurrence key of the time it came from.
   const keyDate = `CASE WHEN s.source_occurrence_key LIKE 'hours:%' THEN substr(s.source_occurrence_key,-24,10) ELSE substr(s.source_occurrence_key,-16,10) END`
   const consuming = `FROM bookings b WHERE b.organization_id=s.organization_id AND b.product_session_id=s.id AND ${CAPACITY_CONSUMING_SQL}`
-  return [{
+  const statements: Record<SlotStatement, BatchQuery> = { configs: {
     query: `SELECT ${BOOKING_CONFIG_COLUMNS.map(column => `c.${column}`).join(', ')}, p.kind AS product_kind,
         p.active AND EXISTS (SELECT 1 FROM product_publications pub WHERE pub.organization_id=p.organization_id AND pub.product_id=p.id AND pub.published=1) AS product_on_sale
       FROM product_booking_configs c
       JOIN products p ON p.id=c.product_id AND p.organization_id=c.organization_id
       WHERE c.organization_id=${org.query} AND c.product_id IN (${products.query})`,
     params: [...org.params!, ...products.params!],
-  }, {
+  }, placements: {
     query: `SELECT product_id, location_id, active, published FROM product_locations WHERE organization_id=${org.query} AND product_id IN (${products.query})`,
     params: [...org.params!, ...products.params!],
-  }, {
+  }, locations: {
     query: `SELECT l.id, l.title, l.timezone, l.status, l.opening_hours, l.special_hours FROM business_locations l
       WHERE l.organization_id=${org.query} AND (l.id IN (SELECT location_id FROM product_locations WHERE organization_id=l.organization_id AND product_id IN (${products.query}))
         OR l.id IN (SELECT location_id FROM product_sessions WHERE organization_id=l.organization_id AND product_id IN (${products.query}) AND starts_at>=${from.query} AND starts_at<${to.query})
         OR l.id IS ?)`,
     params: [...org.params!, ...products.params!, ...products.params!, ...from.params ?? [], ...to.params ?? [], typeof read.locationId === 'string' ? read.locationId : null],
-  }, {
+  }, rules: {
     query: `SELECT id, organization_id, product_id, location_id, timezone, weekday, start_time, capacity FROM product_availability_rules
       WHERE organization_id=${org.query} AND product_id IN (${products.query}) ORDER BY weekday, start_time, id`,
     params: [...org.params!, ...products.params!],
-  }, {
+  }, providers: {
     query: `SELECT ms.member_id, ms.timezone, ms.weekly_json, ms.time_off_json, ms.updated_at,
         ${PUBLISHED_PROFILE_SQL} AS profile_published,
         (SELECT json_group_array(json_object('start', t.starts_at, 'end', t.ends_at)) FROM member_busy_times t
@@ -1050,21 +1053,22 @@ export function slotReadQueries(read: Omit<SlotRead, 'fromInstant' | 'toInstant'
       FROM member_scheduling ms
       WHERE ms.organization_id=${org.query} AND ms.timezone IS NOT NULL AND ms.member_id IN (${members.query})`,
     params: [...from.params ?? [], ...to.params ?? [], ...org.params!, ...members.params!],
-  }, {
+  }, sessions: {
     query: `SELECT ${tableColumnsSql(schema.product_sessions, 's')}, COALESCE((SELECT SUM(b.party_size) ${consuming}), 0) AS booked, (SELECT COUNT(*) ${consuming}) AS bookings,
         ${historySql('s')} AS has_history
       FROM product_sessions s WHERE s.organization_id=${org.query} AND s.product_id IN (${products.query})
         AND ((s.starts_at>=${from.query} AND s.starts_at<${to.query}) OR (s.source_occurrence_key IS NOT NULL AND ${keyDate}>=substr(${reachFrom},1,10) AND ${keyDate}<=substr(${reachTo},1,10)))
       ORDER BY s.starts_at, s.id`,
     params: [...org.params!, ...products.params!, ...from.params ?? [], ...to.params ?? [], ...from.params ?? [], ...to.params ?? []],
-  }, {
+  }, commitments: {
     query: `SELECT config.assigned_member_id AS member_id, occupied.id AS session_id, occupied.starts_at, occupied.ends_at FROM bookings b
         JOIN product_sessions occupied ON occupied.id=b.product_session_id AND occupied.organization_id=b.organization_id
         JOIN product_booking_configs config ON config.product_id=b.product_id AND config.organization_id=b.organization_id AND config.scheduling_mode='provider'
       WHERE b.organization_id=${org.query} AND config.assigned_member_id IN (${members.query}) AND b.status IN ('pending','confirmed')
         AND occupied.starts_at<${reachTo} AND occupied.ends_at>${reachFrom}`,
     params: [...org.params!, ...members.params!, ...to.params ?? [], ...from.params ?? []],
-  }]
+  } }
+  return SLOT_STATEMENTS.map(name => statements[name])
 }
 
 /** One offering's slots in the window, as every calendar reads them. */
@@ -1093,10 +1097,11 @@ export interface SlotPlaces {
 
 /** Read the batch's rows into each offering's calendar. */
 export function slotCalendars(read: SlotWindow, results: Array<{ results: unknown[] }>, include: (productId: string, kind: string) => boolean = () => true): Map<string, SlotCalendar> {
-  const [configs, placements, locationRows, rules, providers, sessions, commitments] = results.map(result => result.results) as [
-    StoredConfig[], Placement[], SessionLocation[], ProductAvailabilityRule[], SlotProvider[], Array<ProductSession & SessionClaims>, ProviderCommitment[],
-  ]
-  if (commitments === undefined) throw new Error('The slot read returned fewer statements than it sent')
+  if (results.length !== SLOT_STATEMENTS.length) throw new Error('The slot read returned a different number of statements than it sent')
+  const rows = <T>(name: SlotStatement) => results[SLOT_STATEMENTS.indexOf(name)]!.results as T[]
+  const configs = rows<StoredConfig>('configs'), placements = rows<Placement>('placements'), locationRows = rows<SessionLocation>('locations')
+  const rules = rows<ProductAvailabilityRule>('rules'), providers = rows<SlotProvider>('providers'), sessions = rows<ProductSession & SessionClaims>('sessions')
+  const commitments = rows<ProviderCommitment>('commitments')
   const allLocations = new Map(locationRows.map(location => [location.id, location]))
   const providerById = new Map(providers.map(provider => [provider.member_id, provider]))
   const stored = configs.filter(row => include(row.product_id, row.product_kind)).map(row => {

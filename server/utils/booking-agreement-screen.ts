@@ -1,6 +1,7 @@
 import { HTTPError, type H3Event } from 'nitro'
 import { applicationLocale } from '~/server/utils/localization'
-import { dashboardBookingDetails } from '~/server/utils/dashboard-bookings'
+import { bookingPane, type BookingDraw } from '~/server/utils/booking-detail-screen'
+import type { MemberPane } from '~/server/utils/dashboard-context'
 import { platformText } from '~/shared/platform-locales'
 import { bookingEditorPath } from '~/shared/messages-contract'
 import { MAX_AGREEMENT_BYTES } from '~/server/domain/agreements'
@@ -45,12 +46,15 @@ export function agreementSignScreen(locale: string, input: { agreement: BookingA
   return { mode: 'sign', intent: 'send', title: label, locale, back_to: back, labels, max_bytes: MAX_AGREEMENT_BYTES, endpoints: agreementEndpoints(conversation), sign: { agreement, default_name: viewer?.name ?? '' } }
 }
 
-/** A booking's agreement screens: the document being prepared for signing, or the one a signer reviews. */
-export async function readBookingAgreementScreen(event: H3Event, slug: string, bookingId: string, mode: string, intent?: unknown): Promise<AgreementScreen> {
+/** A booking's agreement screens as a pane: the document being prepared for signing, or the one a signer reviews. */
+export function bookingAgreementPane(event: H3Event, slug: string, bookingId: string, mode: string, intent?: unknown): MemberPane<AgreementScreen> {
   if (mode !== 'prepare' && mode !== 'sign') throw new HTTPError({ statusCode: 404, message: 'Agreement screen not found' })
+  return bookingPane(event, slug, bookingId, ({ read }) => agreementDocument(event, slug, bookingId, mode, intent, read))
+}
+
+function agreementDocument(event: H3Event, slug: string, bookingId: string, mode: 'prepare' | 'sign', intent: unknown, read: BookingDraw['read']): AgreementScreen {
   const locale = applicationLocale(event)
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
-  const read = await dashboardBookingDetails(event, { orgSlug: slug, bookingId })
   const record = read.booking
   const back = bookingEditorPath(slug, bookingId)
   const conversation = 'conversation_id' in record && typeof record.conversation_id === 'string' ? record.conversation_id : null

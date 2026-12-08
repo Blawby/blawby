@@ -1,10 +1,9 @@
 import { HTTPError, type H3Event } from 'nitro'
-import { getQuery } from 'nitro/h3'
 import { platformOrigin } from '~/server/utils/dashboard-notification-links'
 import { articleCategoriesQuery, readArticleCategories } from '~/server/utils/content/article-categories'
 import { blogPostCategoriesQuery, prepareBlogList, prepareBlogPost } from '~/server/utils/content/publishing'
 import { blockFields, blockMediaSlots, requestBlock, type EditorBlock } from '~/server/utils/block-fields'
-import { readDashboardMemberResources } from '~/server/utils/dashboard-context'
+import type { DashboardOrganizationRow, MemberPane, MemberResources } from '~/server/utils/dashboard-context'
 import { applicationLocale } from '~/server/utils/localization'
 import { isOrganizationWideRole } from '~/server/utils/member-access'
 import { mcpPageWindow } from '~/server/utils/mcp-pagination'
@@ -35,13 +34,12 @@ type Post = Awaited<ReturnType<ReturnType<typeof prepareBlogPost>['read']>> & Re
 type ListedPost = { id: string; title: string; status: 'draft' | 'published'; visibility: 'listed' | 'unlisted'; collection?: string | null; published_at: string | null; updated_at: string
   category?: { name: string } | null; author_name?: string | null; cover?: Parameters<typeof mediaStillUrl>[0] }
 
-/** The blog: a list of articles, and one article as its title, its blocks, its filing and where it is published. */
-export async function readBlogScreen(event: H3Event, slug: string, leaf: 'blog' | 'article'): Promise<CatalogScreenDocument> {
-  const locale = applicationLocale(event)
-  const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
-  const query = getQuery(event)
+/**
+ * The blog: a list of articles, and one article as its title, its blocks, its filing and where it is published. Each screen's rows are read in its
+ * one batch; `query` is the document's own: its filter, page and article.
+ */
+export function blogScreenPane(event: H3Event, slug: string, leaf: 'blog' | 'article', query: Record<string, unknown>): MemberPane<CatalogScreenDocument> {
   const platform = slug === 'platform'
-  const base = `/dashboard/${encodeURIComponent(slug)}/website/blog`
   const one = (name: string) => typeof query[name] === 'string' && query[name] ? query[name] as string : null
   const collectionParam = one('collection')
   if (collectionParam !== null && !isArticleCollection(collectionParam)) throw new HTTPError({ statusCode: 400, message: 'Choose the blog or the docs' })
@@ -53,53 +51,73 @@ export async function readBlogScreen(event: H3Event, slug: string, leaf: 'blog' 
     const cursor = one('cursor')
     const resource = { resource: `blog-posts:${slug}:${filter ?? ''}` }
     const list = prepareBlogList(websiteEditorOrganization, status, mcpPageWindow({ ...collection ? { limit: 100 } : {}, ...cursor ? { cursor } : {} }, resource), collection)
-    const { organization, rows } = await readDashboardMemberResources(event, { slug }, list.queries)
-    if (!isOrganizationWideRole(organization.role)) throw new HTTPError({ statusCode: 404, message: 'Not found or access denied' })
-    const page = list.read(rows, resource)
-    const date = (iso: string) => formatTimestamp(iso, locale, organization.timezone, { month: 'short', day: 'numeric', year: 'numeric' })
-    const screen = (extra: Record<string, string>) => ({ kind: 'catalog_screen' as const, endpoint: contentScreenEndpoint(slug, 'blog', extra) })
-    const filters = [['all', t('all')], ['draft', t('drafts')], ['published', t('live')], ...platform ? ARTICLE_COLLECTION_SLUGS.map(value => [value, ARTICLE_COLLECTIONS[value].label]) : []]
-      .map(([value, label]) => ({ value: value!, label: label!, to: `${base}${value === 'all' ? '' : `?${new URLSearchParams({ filter: value! })}`}`, document: screen(value === 'all' ? {} : { filter: value! }) }))
-    const article = (id: string) => ({ to: `${base}/${encodeURIComponent(id)}`, document: { kind: 'catalog_screen' as const, endpoint: contentScreenEndpoint(slug, 'article', { post_id: id }) } })
-    const addTail = collection ? `?${new URLSearchParams({ collection })}` : ''
-    return { title: t('blog'), presentation: dashboardPresentation, fields: [], groups: [{ id: 'main', label: '' }, { id: 'tools', label: '' }],
-      filters, filter_label: t('post_status'), active_filter: filter ?? 'all',
-      empty_title: t('no_posts_yet'), empty_illustration: '/images/empty-states/articles.webp',
-      header_actions: [{ id: 'add', label: t('write_a_post'), icon: 'i-lucide-plus', to: `${base}/new${addTail}`,
-        document: { kind: 'catalog_screen', endpoint: contentScreenEndpoint(slug, 'article', { post_id: 'new', ...collection ? { collection } : {} }) } }],
-      rows: [
-        ...(page.posts as unknown as ListedPost[]).map((post): CatalogRow => {
-          const cover = mediaStillUrl(post.cover)
-          return { id: post.id, group: 'main', label: post.title.trim() || t('untitled_post'), ...cover ? { image: cover } : {},
-            summary: [post.status === 'draft' ? t('draft') : t('live'), post.collection && post.collection !== 'blog' ? ARTICLE_COLLECTIONS[post.collection as ArticleCollection]?.label : '', post.category?.name ?? t('no_category'),
-              post.published_at ? t('published_value_1', { value_1: date(post.published_at) }) : t('updated_value_1', { value_1: date(post.updated_at) })].filter(Boolean).join(' · '),
-            lines: post.author_name ? [t('by_value_1', { value_1: post.author_name })] : [],
-            badge: post.status === 'draft' ? { label: t('draft'), tone: 'neutral' } : { label: post.visibility === 'unlisted' ? t('unlisted') : t('listed'), tone: post.visibility === 'unlisted' ? 'neutral' : 'success' },
-            ...article(post.id) }
-        }),
-        ...page.page_info.next_cursor ? [{ id: 'more', group: 'main', label: t('load_more_posts'), to: `${base}?${new URLSearchParams({ ...filter ? { filter } : {}, cursor: page.page_info.next_cursor })}`,
-          document: screen({ ...filter ? { filter } : {}, cursor: page.page_info.next_cursor }) }] : [],
-        { id: 'categories', group: 'tools', label: t('categories'), icon: 'i-lucide-folder', to: `${base}/categories`,
-          document: { kind: 'catalog_screen', endpoint: contentScreenEndpoint(slug, 'categories', collection ? { collection } : {}) } },
-      ] }
+    return { slug, statements: list.queries, read: async ({ organization, rows }) => {
+      if (!isOrganizationWideRole(organization.role)) throw new HTTPError({ statusCode: 404, message: 'Not found or access denied' })
+      return blogListDocument(event, slug, organization, filter, collection, list.read(rows, resource))
+    } }
   }
 
   const postId = one('post_id')
   if (!postId) throw new HTTPError({ statusCode: 400, message: 'An article is required' })
   const creating = postId === 'new'
-  const added = (one('add') ?? '').split(',').filter(type => type in NEW_BLOCKS)
   const saved = creating ? null : prepareBlogPost(postId, websiteEditorOrganization)
   const categories = saved ? blogPostCategoriesQuery(postId, websiteEditorOrganization) : articleCategoriesQuery(websiteEditorOrganization, collectionParam ?? 'blog')
   const resource = { resource: `blog-order:${slug}` }
   const siblings = saved && platform ? prepareBlogList(websiteEditorOrganization, null, mcpPageWindow({ limit: 100 }, resource), null) : null
-  const { env, organization, rows } = await readDashboardMemberResources(event, { slug }, [...saved?.queries ?? [], categories, ...siblings?.queries ?? []])
-  if (!isOrganizationWideRole(organization.role)) throw new HTTPError({ statusCode: 404, message: 'Not found or access denied' })
-  const post = saved ? await saved.read(rows.slice(0, saved.queries.length), env) as Post : null
-  const offset = saved?.queries.length ?? 0
-  const tree = readArticleCategories(rows[offset]!.results)
-  const collection = (post?.collection as ArticleCollection | null | undefined) ?? collectionParam ?? 'blog'
-  const order = siblings ? (siblings.read(rows.slice(offset + 1), resource).posts as unknown as ListedPost[]).filter(item => (item.collection ?? 'blog') === collection).map(item => item.id) : []
+  return { slug, statements: [...saved?.queries ?? [], categories, ...siblings?.queries ?? []], read: async ({ env, organization, rows }) => {
+    if (!isOrganizationWideRole(organization.role)) throw new HTTPError({ statusCode: 404, message: 'Not found or access denied' })
+    const post = saved ? await saved.read(rows.slice(0, saved.queries.length), env) as Post : null
+    const offset = saved?.queries.length ?? 0
+    const tree = readArticleCategories(rows[offset]!.results)
+    const collection = (post?.collection as ArticleCollection | null | undefined) ?? collectionParam ?? 'blog'
+    const order = siblings ? (siblings.read(rows.slice(offset + 1), resource).posts as unknown as ListedPost[]).filter(item => (item.collection ?? 'blog') === collection).map(item => item.id) : []
+    return articleDocument(event, slug, env, organization, postId, collectionParam, (one('add') ?? '').split(',').filter(type => type in NEW_BLOCKS), post, tree, collection, order)
+  } }
+}
 
+/** The list of articles, a page at a time, filtered by status or, on Blawby's own site, by collection. */
+function blogListDocument(event: H3Event, slug: string, organization: DashboardOrganizationRow, filter: string | null, collection: ArticleCollection | null,
+  page: ReturnType<ReturnType<typeof prepareBlogList>['read']>): CatalogScreenDocument {
+  const locale = applicationLocale(event)
+  const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
+  const platform = slug === 'platform'
+  const base = `/dashboard/${encodeURIComponent(slug)}/website/blog`
+  const date = (iso: string) => formatTimestamp(iso, locale, organization.timezone, { month: 'short', day: 'numeric', year: 'numeric' })
+  const screen = (extra: Record<string, string>) => ({ kind: 'catalog_screen' as const, endpoint: contentScreenEndpoint(slug, 'blog', extra) })
+  const filters = [['all', t('all')], ['draft', t('drafts')], ['published', t('live')], ...platform ? ARTICLE_COLLECTION_SLUGS.map(value => [value, ARTICLE_COLLECTIONS[value].label]) : []]
+    .map(([value, label]) => ({ value: value!, label: label!, to: `${base}${value === 'all' ? '' : `?${new URLSearchParams({ filter: value! })}`}`, document: screen(value === 'all' ? {} : { filter: value! }) }))
+  const article = (id: string) => ({ to: `${base}/${encodeURIComponent(id)}`, document: { kind: 'catalog_screen' as const, endpoint: contentScreenEndpoint(slug, 'article', { post_id: id }) } })
+  const addTail = collection ? `?${new URLSearchParams({ collection })}` : ''
+  return { title: t('blog'), presentation: dashboardPresentation, fields: [], groups: [{ id: 'main', label: '' }, { id: 'tools', label: '' }],
+    filters, filter_label: t('post_status'), active_filter: filter ?? 'all',
+    empty_title: t('no_posts_yet'), empty_illustration: '/images/empty-states/articles.webp',
+    header_actions: [{ id: 'add', label: t('write_a_post'), icon: 'i-lucide-plus', to: `${base}/new${addTail}`,
+      document: { kind: 'catalog_screen', endpoint: contentScreenEndpoint(slug, 'article', { post_id: 'new', ...collection ? { collection } : {} }) } }],
+    rows: [
+      ...(page.posts as unknown as ListedPost[]).map((post): CatalogRow => {
+        const cover = mediaStillUrl(post.cover)
+        return { id: post.id, group: 'main', label: post.title.trim() || t('untitled_post'), ...cover ? { image: cover } : {},
+          summary: [post.status === 'draft' ? t('draft') : t('live'), post.collection && post.collection !== 'blog' ? ARTICLE_COLLECTIONS[post.collection as ArticleCollection]?.label : '', post.category?.name ?? t('no_category'),
+            post.published_at ? t('published_value_1', { value_1: date(post.published_at) }) : t('updated_value_1', { value_1: date(post.updated_at) })].filter(Boolean).join(' · '),
+          lines: post.author_name ? [t('by_value_1', { value_1: post.author_name })] : [],
+          badge: post.status === 'draft' ? { label: t('draft'), tone: 'neutral' } : { label: post.visibility === 'unlisted' ? t('unlisted') : t('listed'), tone: post.visibility === 'unlisted' ? 'neutral' : 'success' },
+          ...article(post.id) }
+      }),
+      ...page.page_info.next_cursor ? [{ id: 'more', group: 'main', label: t('load_more_posts'), to: `${base}?${new URLSearchParams({ ...filter ? { filter } : {}, cursor: page.page_info.next_cursor })}`,
+        document: screen({ ...filter ? { filter } : {}, cursor: page.page_info.next_cursor }) }] : [],
+      { id: 'categories', group: 'tools', label: t('categories'), icon: 'i-lucide-folder', to: `${base}/categories`,
+        document: { kind: 'catalog_screen', endpoint: contentScreenEndpoint(slug, 'categories', collection ? { collection } : {}) } },
+    ] }
+}
+
+/** One article: its title, its blocks with the ones the owner is adding, its filing, and where it is published. */
+function articleDocument(event: H3Event, slug: string, env: MemberResources['env'], organization: DashboardOrganizationRow, postId: string, collectionParam: ArticleCollection | null, added: string[],
+  post: Post | null, tree: ReturnType<typeof readArticleCategories>, collection: ArticleCollection, order: string[]): CatalogScreenDocument {
+  const locale = applicationLocale(event)
+  const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
+  const platform = slug === 'platform'
+  const base = `/dashboard/${encodeURIComponent(slug)}/website/blog`
+  const creating = postId === 'new'
   const api = `/api/editor/organizations/${encodeURIComponent(organization.id)}/blog`
   const own = (block: EditorBlock) => requestBlock(block, slot => blockMediaSlots(locale, block.type).has(slot))
   const upload = { path: `/api/editor/organizations/${encodeURIComponent(organization.id)}/media/upload`, field: 'image' as const, accept: 'image' as const, max_bytes: 20 * 1024 * 1024,

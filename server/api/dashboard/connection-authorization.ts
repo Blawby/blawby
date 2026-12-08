@@ -8,7 +8,7 @@ import { INTEGRATION_SCOPES } from '~/shared/organization-settings'
 import { cloudflareEnv, jsonResponse } from '~/server/utils/api-response'
 import { createAuth, NATIVE_CONNECTION_RETURN_ORIGIN, NATIVE_TOKEN_PREFIX, NATIVE_TOKEN_PURPOSE_HEADER } from '~/server/utils/auth'
 import { hasOrganizationEntitlement } from '~/server/utils/billing'
-import { getDashboardMemberContext } from '~/server/utils/dashboard-context'
+import { readDashboardMemberResources } from '~/server/utils/dashboard-context'
 import { assertOrganizationWideAccess, memberAccessPrincipal } from '~/server/utils/member-access'
 
 const request = z.object({ integration: z.enum([
@@ -42,7 +42,7 @@ export default defineHandler(async event => {
   const callback = new URL(`${NATIVE_CONNECTION_RETURN_ORIGIN}/${integration}`)
   callback.searchParams.set('attempt', attempt)
   if (event.req.method === 'POST') {
-    const { db, organization } = await getDashboardMemberContext(event)
+    const { db, organization } = await readDashboardMemberResources(event)
     if (!personally) await assertOrganizationWideAccess(db, memberAccessPrincipal(organization, { env, event }))
     const entitlement = personally ? 'calendar_sync' : INTEGRATIONS().find(item => item.key === integration)?.entitlement
     if (entitlement && !await hasOrganizationEntitlement(env, organization.id, entitlement)) {

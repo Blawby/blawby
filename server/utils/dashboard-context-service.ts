@@ -1,10 +1,5 @@
 import type { H3Event } from 'nitro'
-import {
-  dashboardOrgQueryParam,
-  getDashboardMemberContext,
-  prepareDashboardLocations,
-  type DashboardOrganizationRow,
-} from '~/server/utils/dashboard-context'
+import { dashboardOrgQueryParam, readDashboardMemberResources, prepareDashboardLocations, type DashboardOrganizationRow, type MemberResources } from '~/server/utils/dashboard-context'
 import { HTTPError } from 'nitro'
 import { placesPresenceQuery } from '~/server/domain/places'
 import { stayHomeMemberScope } from '~/server/domain/stays'
@@ -71,7 +66,7 @@ export function prepareCalendarCapabilities(organization: BatchQuery, userId: st
 
 export function readDashboardWorkspaceAccess(
   event: H3Event,
-  { db, organization }: Pick<Awaited<ReturnType<typeof getDashboardMemberContext>>, 'db' | 'env' | 'organization'>,
+  { db, organization }: Pick<MemberResources, 'db' | 'env' | 'organization'>,
   includeLocations = Boolean(event.context.dashboardDocumentProvider),
   preloaded?: Awaited<ReturnType<ReturnType<typeof prepareDashboardWorkspaceAccess>['read']>>,
 ) {
@@ -133,9 +128,7 @@ export async function loadDashboardContext(
   scope: { orgSlug: string | null } = { orgSlug: dashboardOrgQueryParam(event) },
 ) {
   const contextStartedAt = performance.now()
-  const context = await getDashboardMemberContext(event, {
-    organizationSlug: scope.orgSlug,
-  })
+  const context = await readDashboardMemberResources(event, { slug: scope.orgSlug })
   const { organization } = context
   recordRequestPhase(event, 'context', contextStartedAt)
 

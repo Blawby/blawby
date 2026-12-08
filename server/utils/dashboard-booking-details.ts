@@ -7,16 +7,16 @@ import type { H3Event } from 'nitro'
 import { HTTPError } from 'nitro'
 import { bound, executeBatch, mergeStatements, MERGED_SET, queryFirst, schema, tableColumnsSql, withCte, type BatchQuery, type DbClient } from '~/server/db'
 import { agreementQueries, bookingAgreementFromRows } from '~/server/domain/agreements'
-import { getDashboardMemberContext } from '~/server/utils/dashboard-context'
-import { assertAssignedBookingAccess, memberAccessPrincipal, roleAllows } from '~/server/utils/member-access'
+import { readDashboardMemberResources, type MemberResources } from '~/server/utils/dashboard-context'
+import { assertAssignedBookingAccess, memberAccessPrincipal } from '~/server/utils/member-access'
 import { formatBookingPolicySummary, parseBookingPolicy, type FormattedBookingPolicySummary } from '~/server/utils/booking-policy-summary'
 import { freeCancellationUntil, outsideNotice } from '~/shared/availability-settings'
 import type { ProductKind } from '~/shared/product-details'
 import { ownerPicturesFromRows } from '~/server/notifications/hero'
 import { groupMediaPlacements, mediaPlacementsQuery, type StoredMediaPlacementItem } from '~/server/utils/media-asset-manager'
 import { mediaStillUrl, resolveOwnerPicture, uniqueMediaAssets } from '~/shared/media-placement-contract'
-import { addLocalDays, isValidCalendarDate, localDateTimeToInstant, localPartsAt } from '~/utils/timezone'
-import { listBookableSessions } from '~/server/utils/availability'
+import { addLocalDays, isValidCalendarDate, localDateAt, localDateTimeToInstant, localPartsAt } from '~/utils/timezone'
+import { bookableSessions, slotCalendars, slotReadQueries } from '~/server/utils/availability'
 import { formatPostalAddress, parsePostalAddress } from '~/utils/postal-address'
 import { calculateMapUrl, coordinatesFailure } from '~/utils/location-map'
 import { pendingBookingChangeView } from '~/server/domain/guest-threads/booking-changes'
@@ -183,28 +183,6 @@ export interface DashboardBookingDetails {
   deposit?: import('~/shared/deposits').BookingDeposit | null
 }
 
-interface BookingAccessContext {
-  env: Awaited<ReturnType<typeof getDashboardMemberContext>>['env']
-  db: DbClient
-  userId: string
-  organization: NonNullable<Awaited<ReturnType<typeof getDashboardMemberContext>>['organization']>
-}
-
-
-
-async function bookingContext(event: H3Event, organizationSlug?: string | null): Promise<BookingAccessContext> {
-  const context = await getDashboardMemberContext(event, {
-        organizationSlug,
-  })
-  if (!context.organization) throw new HTTPError({ statusCode: 404, message: 'Organization not found' })
-  return {
-    env: context.env,
-    db: context.db,
-    userId: context.userId,
-    organization: context.organization,
-  }
-}
-
 /** Whose booking: the business that hosts it, or the account that currently owns it. */
 type BookingScope = { organizationId: string; buyerUserId?: undefined } | { buyerUserId: string; organizationId?: undefined }
 
@@ -250,7 +228,7 @@ async function loadBookingRow(db: DbClient, ...input: Parameters<typeof bookingR
   return queryFirst<BookingRow>(db, query, params)
 }
 
-async function assertBookingAccess(context: BookingAccessContext, row: BookingRow, action: 'read' | 'update' = 'read') {
+async function assertBookingAccess(context: Pick<MemberResources, 'env' | 'db' | 'userId' | 'organization'>, row: BookingRow, action: 'read' | 'update' = 'read') {
   await assertAssignedBookingAccess(context.db, { ...memberAccessPrincipal(context.organization, { env: context.env }), bookingId: row.booking_id, action })
 }
 
@@ -279,14 +257,6 @@ async function pendingBookingChange(db: DbClient, threadId: string, row: Message
     before: terms(proposal.before, proposal.original_location_title),
     after: terms(proposal.after, proposal.location_title),
   }
-}
-
-export async function loadDashboardPurchaseDetails(event: H3Event, paymentId: string): Promise<DashboardBookingDetails> {
-  const { db, env, organization } = await bookingContext(event)
-  if (!await roleAllows({ organizationId: organization.id, role: organization.role, permissions: { payments: ['read'] } })) {
-    throw new HTTPError({ statusCode: 403, message: 'Payments access is required' })
-  }
-  return composePurchaseDetails(db, env, { organizationId: organization.id }, paymentId)
 }
 
 type BookingDetailReader = { locale?: string } & ({ env: CloudflareEnv; canReadPayments: boolean; buyerUserId?: undefined }
@@ -516,31 +486,81 @@ function reviewInvitationState(request: ReviewInvitationRow | undefined, now: st
  */
 export async function listDashboardBookingChangeSessions(event: H3Event, input: { bookingId: string; from?: unknown; to?: unknown; locationId?: unknown }) {
   if (input.locationId !== undefined && (typeof input.locationId !== 'string' || !input.locationId)) throw new HTTPError({ statusCode: 400, message: 'location_id must name a location' })
-  const context = await bookingContext(event)
+  const context = await readDashboardMemberResources(event)
   const row = await loadBookingRow(context.db, { organizationId: context.organization.id }, 'booking', input.bookingId, 'booking')
   if (!row) throw new HTTPError({ statusCode: 404, message: 'Booking not found' })
   await assertBookingAccess(context, row, 'update')
-  const elsewhere = input.locationId !== undefined && input.locationId !== row.location_id
-  if (elsewhere && row.product_kind !== 'table') throw new HTTPError({ statusCode: 409, message: 'Only a table booking can move to another location' })
-  const target = elsewhere
-    ? await queryFirst<{ product_id: string; timezone: string; location_title: string }>(context.db, `SELECT p.id AS product_id, l.timezone, l.title AS location_title FROM products p
-        JOIN product_locations pl ON pl.organization_id = p.organization_id AND pl.product_id = p.id
-        JOIN business_locations l ON l.organization_id = pl.organization_id AND l.id = pl.location_id
-        JOIN product_booking_configs c ON c.organization_id = p.organization_id AND c.product_id = p.id
-       WHERE p.organization_id = ? AND p.kind = 'table' AND p.active = 1 AND pl.active = 1 AND pl.location_id = ?`, [row.organization_id, input.locationId])
-    : { product_id: row.product_id, timezone: row.timezone, location_title: row.location_title }
-  if (!target) throw new HTTPError({ statusCode: 404, message: 'That location takes no table bookings' })
+  if (input.locationId !== undefined && input.locationId !== row.location_id && row.product_kind !== 'table') throw new HTTPError({ statusCode: 409, message: 'Only a table booking can move to another location' })
   const from = input.from ?? localDateOf(row)
   const to = input.to ?? (isValidCalendarDate(from) ? addLocalDays(from, 7) : null)
   if (!isValidCalendarDate(from) || !isValidCalendarDate(to) || to <= from) {
     throw new HTTPError({ statusCode: 422, message: 'Choose calendar dates with to after from' })
   }
-  const locationId = elsewhere ? input.locationId as string : row.location_id
-  const sessions = await listBookableSessions(context.db, { env: context.env, organizationId: row.organization_id, productId: target.product_id, locationId,
-    fromInstant: localDateTimeToInstant(from, '00:00', target.timezone, 'compatible').toISOString(),
-    toInstant: localDateTimeToInstant(to, '00:00', target.timezone, 'compatible').toISOString() })
-  return sessions.map(session => ({ ...session, product_session_id: session.id, location_title: target.location_title,
-    remaining: session.id === row.product_session_id && session.remaining !== null ? session.remaining + row.party_size : session.remaining }))
+  // Local midnight anywhere falls within a day of UTC midnight; the read keeps each place's own window.
+  const instant = (day: string, days: number) => `${addLocalDays(day, days)}T00:00:00.000Z`
+  const slots = bookingChangeSlotRead({ query: '?', params: [row.organization_id] }, row.booking_id,
+    { from: { query: '?', params: [instant(from, -1)] }, to: { query: '?', params: [instant(to, 1)] } })
+  const [result] = await executeBatch(context.db, [slots.query], { operation: 'Read the times a booking can move to' })
+  return bookingChangeSessionsFrom(slots.read(result!).slots, row, { from, to, ...input.locationId === undefined ? {} : { locationId: input.locationId as string } })
+}
+
+/**
+ * The times a timed booking can move to, read beside it as one statement: its own offering's slots, and for a table the business's tables'
+ * slots at every place. The products are selected once and each slot part reads that set. `span` bounds the read in SQL, and the statement
+ * returns the instants it read between, so the calendar is computed over exactly the rows it selected; `bookingChangeSessionsFrom` then keeps
+ * the days asked for in each place's own timezone. `parts` ride in the same statement and read back first.
+ */
+export function bookingChangeSlotRead(organization: BatchQuery, bookingId: string, span: { from: BatchQuery; to: BatchQuery }, parts: BatchQuery[] = []) {
+  const org = organization.query, orgParams = organization.params ?? []
+  const booked = `SELECT product_id FROM bookings WHERE organization_id=${org} AND id=?`
+  const products = {
+    query: `SELECT product_id AS id FROM bookings WHERE organization_id=${org} AND id=? UNION SELECT p.id FROM products p
+      JOIN product_locations pl ON pl.organization_id=p.organization_id AND pl.product_id=p.id
+      JOIN product_booking_configs c ON c.organization_id=p.organization_id AND c.product_id=p.id
+      WHERE p.organization_id=${org} AND p.kind='table' AND p.active=1 AND pl.active=1
+        AND (SELECT kind FROM products WHERE organization_id=${org} AND id=(${booked}))='table'`,
+    params: [...orgParams, bookingId, ...orgParams, ...orgParams, ...orgParams, bookingId],
+  }
+  const slots = slotReadQueries({ organization: { query: org, params: orgParams }, products: { query: `SELECT id FROM ${MERGED_SET}`, params: [] },
+    fromInstant: span.from, toInstant: span.to, scope: 'bookable', now: new Date().toISOString() })
+  const bounds = { query: `SELECT ${span.from.query} AS from_instant, ${span.to.query} AS to_instant`, params: [...span.from.params ?? [], ...span.to.params ?? []] }
+  const merged = mergeStatements(products, [bounds, ...parts, ...slots])
+  return {
+    query: merged.query,
+    read(result: D1Result): { parts: D1Result[]; slots: BookingChangeSlots } {
+      const [read, ...rest] = merged.read(result)
+      const span = read!.results[0] as { from_instant: string; to_instant: string }
+      return { parts: rest.slice(0, parts.length), slots: { fromInstant: span.from_instant, toInstant: span.to_instant, results: rest.slice(parts.length) } }
+    },
+  }
+}
+
+/** A booking-change slot read's rows, with the instants its sessions were selected between. */
+export interface BookingChangeSlots { fromInstant: string; toInstant: string; results: Array<{ results: unknown[] }> }
+
+/**
+ * The sessions a booking can move to from `bookingChangeSlotRead`'s rows: at its own place, or for a table at the place named, the business's
+ * table there. The booking's current session is among them when it is in the window, with the booking's own party counted as open.
+ */
+export function bookingChangeSessionsFrom({ results, ...read }: BookingChangeSlots, row: { product_id: string; location_id: string | null; timezone: string; location_title: string | null; product_session_id: string | null; party_size: number | null },
+  input: { from: string; to: string; locationId?: string }, now = new Date().toISOString()) {
+  const elsewhere = input.locationId !== undefined && input.locationId !== row.location_id
+  const [configs, placements, places] = results.map(result => result.results) as [Array<{ product_id: string; product_kind: string }>, Array<{ product_id: string; location_id: string; active: number }>, Array<{ id: string; title: string; timezone: string }>]
+  const place = elsewhere ? places!.find(entry => entry.id === input.locationId) : undefined
+  const table = elsewhere ? placements!.filter(entry => entry.location_id === input.locationId && entry.active === 1 && configs!.some(config => config.product_id === entry.product_id && config.product_kind === 'table'))
+    .map(entry => entry.product_id).sort()[0] : undefined
+  const target = !elsewhere ? { product_id: row.product_id, timezone: row.timezone, location_title: row.location_title } : table && place ? { product_id: table, timezone: place.timezone, location_title: place.title } : null
+  if (!target) throw new HTTPError({ statusCode: 404, message: 'That location takes no table bookings' })
+  // Only a time after now can be offered, so a booking in the past reads from today.
+  const from = [input.from, localDateAt(new Date(now), target.timezone)].sort()[1]!
+  if (from >= input.to) return []
+  const fromInstant = localDateTimeToInstant(from, '00:00', target.timezone, 'compatible').toISOString()
+  const toInstant = localDateTimeToInstant(input.to, '00:00', target.timezone, 'compatible').toISOString()
+  const window = { locationId: elsewhere ? input.locationId! : row.location_id, fromInstant: read.fromInstant, toInstant: read.toInstant, scope: 'bookable' as const, now }
+  const calendar = slotCalendars(window, results, productId => productId === target.product_id).get(target.product_id)
+  if (!calendar) throw new HTTPError({ statusCode: 404, statusMessage: 'This product does not take bookings' })
+  return bookableSessions(calendar.schedule, calendar.places().sessions, now).filter(session => session.starts_at >= fromInstant && session.starts_at < toInstant).map(session => ({ ...session, product_session_id: session.id, location_title: target.location_title,
+    remaining: session.id === row.product_session_id && session.remaining !== null && row.party_size !== null ? session.remaining + row.party_size : session.remaining }))
 }
 
 export function isDashboardBookingType(value: string | undefined): value is DashboardBookingType {
@@ -563,7 +583,7 @@ async function composePurchaseDetails(db: DbClient, env: CloudflareEnv, scope: B
   return await plan.read(await executeBatch(db, plan.queries, { operation: 'Read purchase, receipts and media' }))
 }
 
-type PurchaseScope = { organizationId: string; buyerUserId?: undefined } | { buyerUserId: string | BatchQuery; organizationId?: undefined }
+type PurchaseScope = { organizationId: string | { sql: string }; buyerUserId?: undefined } | { buyerUserId: string | BatchQuery; organizationId?: undefined }
 type PurchaseRow = {
   organization_id: string; location_id: string | null; created_at: string; updated_at: string; price_snapshot_json: string;
   organization_name: string; vertical: string; contact_phone: string | null; buyer_name: string | null;
@@ -574,8 +594,8 @@ type PurchaseRow = {
 
 export function preparePurchaseDetails(env: CloudflareEnv, scope: PurchaseScope, paymentId: string) {
   const buyer = scope.buyerUserId
-  const reader = buyer === undefined || typeof buyer === 'string'
-    ? { query: '?', params: [buyer ?? scope.organizationId] } : buyer
+  const reader = buyer === undefined ? typeof scope.organizationId === 'string' ? { query: '?', params: [scope.organizationId] } : { query: scope.organizationId!.sql, params: [] }
+    : typeof buyer === 'string' ? { query: '?', params: [buyer] } : buyer
   // Only a purchase held by this buyer or explicitly scoped merchant can supply media and receipts.
   const selected: BatchQuery = { query: `
     SELECT p.id AS payment_id, p.organization_id, p.location_id, p.created_at, p.updated_at, p.price_snapshot_json, s.name AS organization_name, s.vertical, p.subject_type, p.subject_id,

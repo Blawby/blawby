@@ -310,10 +310,20 @@ function paymentTransactionPath(organizationSlug: string, paymentId: string, boo
 
 /** Links from payout and refund detail only need the record the transaction paid. */
 export async function paymentTransactionDestination(db: DbClient, organizationId: string, organizationSlug: string, paymentId: string) {
-  const row = await queryFirst<{ booking_id: string | null }>(db, `SELECT b.id AS booking_id FROM payments p
-    ${paymentBookingJoin} WHERE p.organization_id = ? AND p.id = ?`, [organizationId, paymentId])
+  const plan = paymentDestinationQuery(organizationId, paymentId)
+  return paymentDestinationFrom(await queryFirst(db, plan.query, plan.params), organizationSlug, paymentId)
+}
+
+/** The booking a payment paid for, if it paid for one; `organization` is the business's id, or SQL naming it for a caller's batch. */
+export function paymentDestinationQuery(organization: string | { sql: string }, paymentId: string): BatchQuery {
+  return { query: `SELECT b.id AS booking_id FROM payments p ${paymentBookingJoin} WHERE p.organization_id = ${typeof organization === 'string' ? '?' : organization.sql} AND p.id = ?`,
+    params: [...(typeof organization === 'string' ? [organization] : []), paymentId] }
+}
+
+/** Where a payment's record is: the booking it paid for, or the purchase itself. */
+export function paymentDestinationFrom(row: unknown, organizationSlug: string, paymentId: string) {
   if (!row) throw new HTTPError({ statusCode: 404, statusMessage: 'Payment not found' })
-  return { to: paymentTransactionPath(organizationSlug, paymentId, row.booking_id) }
+  return { to: paymentTransactionPath(organizationSlug, paymentId, (row as { booking_id: string | null }).booking_id) }
 }
 
 /** The month's transactions as Airbnb's list reads them: the picture, the buyer, and the record each opens. */

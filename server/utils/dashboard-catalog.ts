@@ -1,4 +1,4 @@
-import { translationControl } from '~/server/utils/localization'
+import { applicationLocale, translationControl } from '~/server/utils/localization'
 import { platformText } from '~/shared/platform-locales'
 import { readIntegrationsListScreen } from '~/server/utils/dashboard-connections'
 import { readHostawayScreen } from '~/server/utils/hostaway-screen'

@@ -346,8 +346,8 @@ E2E_ALLOW_DEV_ROUTES = "true"
 
 [[env.staging.d1_databases]]
 binding = "DB"
-database_name = "blawby-staging-v32"
-database_id = "e34e07b6-a1ec-4689-b4d5-f80f96437137"
+database_name = "blawby-staging-v32b"
+database_id = "2298643f-4887-437c-b284-a9c67902fff0"
 migrations_dir = "migrations"
 remote = false
 

@@ -14,6 +14,7 @@ import { PinControl } from './Pin'
 import { PlaceControl } from './Place'
 import { RecordsControl, recordsValid, recordsValue } from './Records'
 import { DateTimeField } from '../DateTimeField'
+import { Check, Plus, Search } from '../Glyphs'
 
 /** A dotted path into a request body: a numeric step is an array index. */
 function setPath(target: Record<string, unknown>, path: string, value: unknown) {
@@ -54,22 +55,43 @@ function Tags({ field, values, setValues, disabled, ink }: { field: CatalogField
 }
 
 
-/** A tags field that names its choices is picked from them: a searchable checklist, grouped by each choice's group. */
+/** The registries' choice pictures, a chunk of their own fetched the first time a picker shows one. */
+let choiceIcons: typeof import('../choiceIcons').choiceIcons | undefined
+function useChoiceIcons(wanted: boolean): [typeof choiceIcons, string] {
+  const [icons, setIcons] = useState(choiceIcons)
+  const [failure, setFailure] = useState('')
+  useEffect(() => {
+    if (wanted && !icons) import('../choiceIcons').then(module => { choiceIcons = module.choiceIcons; setIcons(choiceIcons) }, (cause: unknown) => setFailure(message(cause)))
+  }, [wanted, icons])
+  return [icons, failure]
+}
+
+/** A tags field that names its choices is picked from them: a searchable list in its groups, each choice with its picture and a round add or chosen mark. */
 function ChoicePicker({ field, values, setValues, disabled, ink }: { field: CatalogField; values: string[]; setValues(next: string[]): void; disabled: boolean; ink: CatalogInk }) {
   const [query, setQuery] = useState('')
+  const [icons, failure] = useChoiceIcons(Boolean(field.choices?.some(choice => choice.icon)))
   const needle = query.trim().toLocaleLowerCase()
   const shown = (field.choices ?? []).filter(choice => !needle || choice.label.toLocaleLowerCase().includes(needle))
   const groups = [...new Set(shown.map(choice => choice.group ?? ''))]
-  return <View style={{ gap: 12 }}>
-    <TextInput accessibilityLabel={field.placeholder ?? field.label} placeholder={field.placeholder} value={query} onChangeText={setQuery} style={{ color: ink.text, borderColor: ink.border, borderWidth: 1, borderRadius: 8, padding: 12 }} />
-    {groups.map(group => <View key={group} style={{ gap: 4 }}>
-      {group ? <Text style={{ color: ink.secondary, fontWeight: '600' }}>{group}</Text> : null}
+  return <View>
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 48, paddingHorizontal: 16, borderColor: ink.border, borderWidth: 1, borderRadius: 999, marginBottom: 16 }}>
+      <Search size={20} color={ink.secondary} />
+      <TextInput accessibilityLabel={field.placeholder ?? field.label} placeholder={field.placeholder} placeholderTextColor={ink.secondary} value={query} onChangeText={setQuery} style={{ flex: 1, color: ink.text, fontSize: 16, paddingVertical: 12 }} />
+    </View>
+    {!!failure && <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure}</Text>}
+    {groups.map(group => <View key={group}>
+      {group ? <Text accessibilityRole="header" aria-level={3} style={{ color: ink.secondary, fontSize: 14, fontWeight: '600', paddingTop: 16 }}>{group}</Text> : null}
       {shown.filter(choice => (choice.group ?? '') === group).map(choice => {
         const on = values.includes(choice.value)
-        return <Pressable key={choice.value} accessibilityRole="checkbox" accessibilityLabel={choice.label} aria-checked={on} disabled={disabled}
+        const Icon = choice.icon ? icons?.[choice.icon as keyof typeof icons] : undefined
+        return <Pressable key={choice.value} role="checkbox" accessibilityLabel={choice.label} aria-checked={on} disabled={disabled}
           onPress={() => setValues(on ? values.filter(value => value !== choice.value) : [...values, choice.value])}
-          style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10 }}>
-          <Text style={{ color: ink.text }}>{on ? '☑' : '☐'}</Text>{choice.image ? <Image source={{ uri: choice.image }} accessibilityLabel={choice.label} style={{ width: 64, height: 48, borderRadius: 6 }} /> : null}<Text style={{ color: ink.text, flex: 1 }}>{choice.label}</Text>
+          style={{ flexDirection: 'row', alignItems: 'center', gap: 20, paddingVertical: 20, opacity: disabled ? 0.5 : 1 }}>
+          {Icon ? <Icon size={28} color={ink.text} /> : null}
+          {choice.image ? <Image source={{ uri: choice.image }} accessibilityIgnoresInvertColors style={{ width: 64, height: 48, borderRadius: 6 }} /> : null}
+          <Text style={{ flex: 1, color: ink.text, fontSize: 16 }}>{choice.label}</Text>
+          <View style={{ width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: on ? ink.text : ink.border, backgroundColor: on ? ink.text : undefined }}>
+            {on ? <Check size={16} color={ink.background} /> : <Plus size={16} color={ink.text} />}</View>
         </Pressable>
       })}
     </View>)}

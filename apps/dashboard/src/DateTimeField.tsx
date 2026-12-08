@@ -83,8 +83,8 @@ export function DateTimeField({ kind, label, value, setValue, placeholder, disab
   const side = both && screen.width >= MONTH_WIDTH + TIMES_WIDTH + 64
   const width = kind === 'time' ? undefined : both ? side ? MONTH_WIDTH + TIMES_WIDTH + 16 : MONTH_WIDTH : MONTH_WIDTH
   return <View ref={anchor}>
-    <View style={{ flexDirection: 'row', alignItems: 'center', ...fieldFrame(ink, open), opacity: disabled ? 0.5 : 1 }}>
-      <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityValue={{ text: shown }} accessibilityState={{ disabled: Boolean(disabled), expanded: open }}
+    <View style={{ flexDirection: 'row', alignItems: 'center', ...fieldFrame(ink, open), ...value && !valid && { borderColor: ink.accent }, opacity: disabled ? 0.5 : 1 }}>
+      <Pressable accessibilityRole="button" accessibilityLabel={label} aria-invalid={Boolean(value && !valid)} accessibilityValue={{ text: shown }} accessibilityState={{ disabled: Boolean(disabled), expanded: open }}
         disabled={disabled} onPress={() => open ? close() : setOpen(true)}
         style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48, paddingHorizontal: 12 }}>
         <Text numberOfLines={1} style={{ flex: 1, fontSize: 16, color: shown ? ink.text : ink.secondary }}>{shown || placeholder || (value && !valid ? value : hint(kind))}</Text>
@@ -150,8 +150,8 @@ function Month({ value, choose, min, max, ink }: { value: string; choose(next: s
 /** The quarter hours to pick from, and above them a field to type any minute. */
 function Times({ label, value, choose, ink }: { label: string; value: string; choose(next: string): void; ink: Ink }) {
   const [typed, setTyped] = useState('')
-  const [wrong, setWrong] = useState(false)
-  const enter = () => { const time = typedTime(typed); setWrong(!time); if (time) choose(time) }
+  // What was typed becomes the value as it stands: a time it cannot read is kept, shown in error and refused when the form is saved, never swapped for the last one.
+  const enter = () => { if (typed.trim()) choose(typedTime(typed) ?? typed.trim()) }
   const times = useMemo(() => {
     const steps = Array.from({ length: 24 * 60 / STEP_MINUTES }, (_, index) => `${pad(Math.floor(index * STEP_MINUTES / 60))}:${pad(index * STEP_MINUTES % 60)}`)
     return value && !steps.includes(value) ? [...steps, value].sort() : steps
@@ -162,9 +162,9 @@ function Times({ label, value, choose, ink }: { label: string; value: string; ch
   const list = useRef<React.ComponentRef<typeof ScrollView>>(null)
   useLayoutEffect(() => { list.current?.scrollTo({ y: at * ROW, animated: false }) }, [at])
   return <View style={{ gap: 8 }}>
-    <TextInput accessibilityLabel={label} aria-invalid={wrong} placeholder={hint('time')} placeholderTextColor={ink.secondary} value={typed} returnKeyType="done"
-      onChangeText={next => { setTyped(next); setWrong(false) }} onSubmitEditing={enter} onBlur={() => { if (typed.trim()) enter() }}
-      style={{ ...fieldFrame(ink), borderColor: wrong ? ink.accent : ink.field_border, minHeight: ROW, paddingHorizontal: 12, fontSize: 15, color: ink.text }} />
+    <TextInput accessibilityLabel={label} placeholder={hint('time')} placeholderTextColor={ink.secondary} value={typed} returnKeyType="done"
+      onChangeText={setTyped} onSubmitEditing={enter} onBlur={() => { if (typed.trim()) enter() }}
+      style={{ ...fieldFrame(ink), minHeight: ROW, paddingHorizontal: 12, fontSize: 15, color: ink.text }} />
     <ScrollView ref={list} accessibilityRole="list" style={{ maxHeight: ROW * 6 }} nestedScrollEnabled>
       {times.map(time => {
         const chosen = time === value

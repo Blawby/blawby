@@ -36,8 +36,11 @@ export function DateGrid({ grid, ink, go, activeDay, selection }: {
                 <Text style={{ color: ink.text, fontSize: compact ? 14 : 16, lineHeight: compact ? 20 : 24, ...fontStyle('Poppins', day.today ? 600 : 400),
                   textDecorationLine: day.unavailable ? 'line-through' : 'none' }}>{day.label}</Text>
                 {day.entries.length ? <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: ink.accent }} /> : null}
-                {times ? (day.entry_rows ?? []).map(row => <Text key={row.id} numberOfLines={1} style={{ color: day.today ? ink.text : ink.secondary, fontSize: 12, lineHeight: 16, ...fontStyle('Poppins', day.today ? 600 : 400) }}>
-                  {row.value ?? row.label}{row.badge ? <Text style={{ color: tones(ink)[row.badge.tone] }}> · {row.badge.label}</Text> : null}</Text>) : null}
+                {/* A cancelled or blocked time names its status on its own line, so a narrow cell cannot clip it. */}
+                {times ? (day.entry_rows ?? []).map(row => <View key={row.id} style={{ alignItems: 'center' }}>
+                  <Text numberOfLines={1} style={{ color: day.today ? ink.text : ink.secondary, fontSize: 12, lineHeight: 16, ...fontStyle('Poppins', day.today ? 600 : 400) }}>{row.value ?? row.label}</Text>
+                  {row.badge ? <Text style={{ color: tones(ink)[row.badge.tone], fontSize: 12, lineHeight: 16, textAlign: 'center', ...fontStyle('Poppins', 500) }}>{row.badge.label}</Text> : null}
+                </View>) : null}
                 {times && day.overflow_label ? <Text numberOfLines={1} style={{ color: ink.secondary, fontSize: 12, lineHeight: 16 }}>{day.overflow_label}</Text> : null}
                 {times && !day.entry_rows ? day.entries.map((entry, index) => <Text key={index} numberOfLines={1} style={{ color: ink.secondary, fontSize: 12, lineHeight: 16 }}>{entry}</Text>) : null}
               </View>

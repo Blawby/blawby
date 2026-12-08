@@ -164,7 +164,7 @@ function Pane({ level, mode, leaf, sheet, away, first, last, basis, up, exit, he
         </View>
   const padding = fill ? 0 : record ? 24 : gutter
   const name = level.name === undefined ? undefined : labels?.screen_names[level.name]
-  const unreadable = useMemo(() => labels && { title: name ? labels.load_failure_label.replace('{name}', name) : labels.page_failure_label, image: labels.load_failure_image, retry_label: labels.retry_label }, [labels, name])
+  const unreadable = labels && { title: name ? labels.load_failure_label.replace('{name}', name) : labels.page_failure_label, image: labels.load_failure_image, retry_label: labels.retry_label }
   return <View nativeID={`dashboard-panel-${level.id}`} {...data({ shellPane: mode })} style={[{ minWidth: 0, minHeight: 0, backgroundColor: ink.background },
     sheet ? { flex: 1 } : basis ? { flexBasis: basis, flexGrow: 0, flexShrink: 0 } : { flex: 1 }, !sheet && !last && { borderRightWidth: 1, borderRightColor: ink.border }, away && { display: 'none' }]}>
     {away ? null : header}

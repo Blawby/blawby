@@ -147,7 +147,8 @@ function memberPaneOf(event: H3Event, level: DashboardLevel): MemberPane | undef
   if (conversation) return threadScreenPane(event, level.org, decodeURIComponent(conversation[1]!), target.searchParams)
   if (target.pathname === '/api/dashboard/bookings/calendar' && query.view === 'screen') return businessCalendarPane(event, query.path, query.org)
   if (target.pathname === '/api/dashboard/catalog') return catalogDocumentPane(event, level.org, query)
-  if (target.pathname === '/api/dashboard/sessions/form') return sessionScreenPane(event, query)
+  // A form that names no offering is refused by its own read, in its pane, not by the page around it.
+  if (target.pathname === '/api/dashboard/sessions/form') return query.product_id ? sessionScreenPane(event, query) : undefined
   return undefined
 }
 

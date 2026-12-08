@@ -90,8 +90,10 @@ export async function readPhotoScreen(event: H3Event, slug: string, productId: s
   const emptyPhotos = { empty_title: t('add_your_first_photo'), empty_illustration: '/images/empty-states/photos.webp' }
 
   if (!area) return { title: t('photo_tour'), lead: t('manage_photos_by_room_or_space_guests_see_your_photo_tour_once'), presentation: dashboardPresentation, fields: [], back_to: base, row_style: 'grid',
-    header_action: { id: 'all', label: t('all_photos'), summary: count(photos.length), icon: 'i-lucide-layout-grid', to: `${index}/photos`, document: link('photo/photos') },
-    ...(manage ? { primary_action: { id: 'room', label: t('add_a_room_or_space'), icon: 'i-lucide-plus', to: `${index}/rooms/add`, document: link('photo/rooms/add') } } : {}),
+    // Every photo, then adding photos or a room, as Vue's header held them.
+    header_actions: [{ id: 'all', label: t('all_photos'), summary: count(photos.length), to: `${index}/photos`, document: link('photo/photos') },
+      ...(manage ? [{ id: 'add', label: t('add_photos_room_or_space'), icon: 'i-lucide-plus', menu: [{ id: 'photos', label: t('add_photos'), to: `${index}/add`, document: link('photo/add') },
+        { id: 'room', label: t('add_a_room_or_space'), to: `${index}/rooms/add`, document: link('photo/rooms/add') }] }] : [])],
     rows: [...rooms.map((room): CatalogRow => ({ id: room.id, label: roomName(room), summary: count(room.photo_ids.length), image: mediaStillUrl(photos.find(photo => room.photo_ids.includes(photo.asset_id))) ?? roomTypes[room.type].artwork,
       to: `${index}/rooms/${encodeURIComponent(room.id)}`, document: link(`photo/rooms/${room.id}`) })),
     { id: 'additional', label: t('additional_photos'), summary: count(additional.length), image: mediaStillUrl(additional[0]) ?? '/images/empty-states/photos.webp', to: `${index}/additional-photos`, document: link('photo/additional-photos') }] }

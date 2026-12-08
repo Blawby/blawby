@@ -148,8 +148,14 @@ export function BusinessCalendarControls({ doc, host, ink, go, saved, selection,
           setValue={value => { const choice = filter.choices.find(entry => entry.value === value); if (choice) go(choice.to, true) }} />
       </View>)}
       {control.clear_filters ? button(control.clear_filters.label, () => go(control.clear_filters!.to, true)) : null}
-      {control.search ? <View style={{ flexGrow: compact ? 1 : 0, flexBasis: compact ? 200 : 280, minWidth: 200 }}><SearchField label={control.search.label} value={text} setValue={type} ink={ink} /></View> : null}
-      {toolbarActions(doc, headless).map(item => <ActionButton key={item.id} item={item} ink={ink} go={go} compact={compact} />)}
+      {/* Below md the actions are their pictures at the end of the search's own row, so they never wrap onto a row of their own. */}
+      {compact ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, flexGrow: 1, flexBasis: 260 }}>
+        {control.search ? <View style={{ flex: 1 }}><SearchField label={control.search.label} value={text} setValue={type} ink={ink} /></View> : null}
+        {toolbarActions(doc, headless).map(item => <ActionButton key={item.id} item={item} ink={ink} go={go} compact />)}
+      </View> : <>
+        {control.search ? <View style={{ flexGrow: 0, flexBasis: 280, minWidth: 200 }}><SearchField label={control.search.label} value={text} setValue={type} ink={ink} /></View> : null}
+        {toolbarActions(doc, headless).map(item => <ActionButton key={item.id} item={item} ink={ink} go={go} />)}
+      </>}
       {control.date_picker ? <TextInput accessibilityLabel={control.date_picker.label} placeholder="YYYY-MM" value={month} onChangeText={value => { setMonth(value); jump(value) }} style={{ ...input, minWidth: 120 }} /> : null}
       {picking && !selection.selecting ? button(picking.label, () => selection.start()) : null}
     </View>

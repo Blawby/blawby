@@ -49,7 +49,7 @@ export async function readStayIndexScreen(event: H3Event, slug: string, productI
   // House rules lead with the times and the guest limit, as the guest reads them.
   const houseRuleSummary = [arrivalSummary, stay.max_guests === 1 ? t('one_guest_maximum') : t('value_1_guests_maximum', { value_1: stay.max_guests }), ...houseRules].join('\n')
   const preview: CatalogRow | undefined = preview_url ? { id: 'view', label: t('view'), icon: 'i-lucide-eye', to: `${base}?editMode=preview&previewViewport=desktop` } : undefined
-  const frame = { title: t('listing_editor'), presentation: dashboardPresentation, fields: [], row_style: 'cards' as const, image_size: 56, filters, filter_label: t('listing_editor_sections'), filter_style: 'segmented' as const, active_filter: arrival ? 'arrival' : 'space', preview: catalogPreview(locale, t('listing_preview'), preview_url ?? null, canPreview), ...(preview && !arrival ? { primary_action: preview } : {}) }
+  const frame = { title: t('listing_editor'), presentation: dashboardPresentation, fields: [], row_style: 'cards' as const, image_size: 56, filters, filter_label: t('listing_editor_sections'), filter_style: 'segmented' as const, active_filter: arrival ? 'arrival' : 'space', preview: catalogPreview(locale, t('listing_preview'), preview_url ?? null, canPreview), ...(preview && !arrival ? { floating_action: preview } : {}) }
 
   // On a wide screen the editor opens its first leaf beside the cards; a draft listing opens none.
   const opens = ['photo', 'internal-name', 'name', 'price', 'property-type', 'rooms', 'guests', 'security-deposit', 'availability', 'arrival-time', 'directions', 'wifi', 'house-manual', 'house-rules', 'team']

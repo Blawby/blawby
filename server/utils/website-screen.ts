@@ -83,7 +83,7 @@ export async function readWebsiteScreen(event: H3Event, slug: string, screen: st
     const card = (id: string, editor: { label: string; summary: string; to: string } | undefined, extra: Partial<NonNullable<CatalogScreenDocument['cards']>[number]> = {}) => editor ? [{ id, label: editor.label, summary: editor.summary, to: editor.to, ...extra }] : []
     const toggleTo = published ? 'inactive' : 'active'
     return { title: t('website'), presentation: dashboardPresentation, fields: [], card_image_size: 72, auto_open: content('pages')?.to,
-      header_action: { id: 'preferences', label: t('website_preferences'), icon: 'i-lucide-settings', to: preferences },
+      header_actions: [{ id: 'preferences', label: t('website_preferences'), icon: 'i-lucide-settings', to: preferences }],
       groups: [{ id: 'status', label: '' }, { id: 'content', label: '' }, { id: 'brand', label: t('about_the_business') }],
       cards: [
         ...card('website-pages-featured-card', content('pages'), { photos }),

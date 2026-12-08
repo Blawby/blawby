@@ -36,6 +36,10 @@ export const dashboardPresentation = dashboardPresentationSchema.parse({
 })
 export type DashboardPresentation = z.infer<typeof dashboardPresentationSchema>
 
+/** The percent of the width an index takes beside the level it opened, by kind of screen: an editor's summary cards beside the field they open, as Vue's editor drew them, and any other pair halved. */
+export const dashboardPaneSplit = { editor: 39, pair: 50 } as const
+export type DashboardPaneKind = keyof typeof dashboardPaneSplit
+
 const positiveDimension = z.int().positive()
 export const calendarPresentationSchema = z.object({
   title: z.string(), settings_label: z.string(), row_height: positiveDimension, home_column_width: positiveDimension,

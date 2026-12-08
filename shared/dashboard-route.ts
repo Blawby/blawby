@@ -1,5 +1,6 @@
 import { accountActivityPath } from './account-activity'
 import { DASHBOARD_SCREENS, PRODUCT_SCREENS, type DashboardScreen } from './dashboard-screens'
+import type { DashboardPaneKind } from './dashboard-presentation'
 import { agreementScreenEndpoint } from './booking-agreement-screen'
 import { businessCalendarLink } from './business-calendar'
 import { calendarSettingsLink } from './calendar-settings'
@@ -93,6 +94,8 @@ export interface LevelFlags {
   frame?: true
   /** The level is the third pane beside its conversation and list, where the screen is wide enough for three. */
   thirdPane?: true
+  /** The kind of screen the level is, which sets its share of a pair (`dashboardPaneSplit`); a pair is halved otherwise. */
+  pane?: DashboardPaneKind
   /** A flow with no tabs: one that creates the organization the tabs would belong to. */
   tabs?: false
   /** The level opens its document's default child on arrival only, not again once the reader has been in one. */
@@ -213,7 +216,7 @@ function product(context: RouteContext, slug: string, productId: string, rest: s
     const documentPath = kind === 'stay' && context.query.setup === 'guided' ? stayHomeSetupEndpoint(slug) : productCreateEndpoint(slug, { kind, location_id: context.query.location_id, collection_id: context.query.collection_id })
     return { route: catalog(documentPath, slug), flags: { id, index: true, frame: true } }
   }
-  if (!rest) return { route: catalog(catalogProductDocument(editorOrganization(organizationId), productId, locationScope(context)).endpoint + (context.query.guide === 'arrival' ? '&guide=arrival' : ''), slug), flags: { id, index: true, frame: true, preview: true } }
+  if (!rest) return { route: catalog(catalogProductDocument(editorOrganization(organizationId), productId, locationScope(context)).endpoint + (context.query.guide === 'arrival' ? '&guide=arrival' : ''), slug), flags: { id, index: true, frame: true, preview: true, pane: 'editor' } }
   // An offering's booking holds questions of the same shape as the website's inquiry form, edited by the same screens.
   const questions = /^\/questions(?:\/([^/]+))?$/.exec(rest)
   if (questions) {

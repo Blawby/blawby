@@ -43,7 +43,7 @@ export async function readLocationsScreen(event: H3Event, slug: string, leaf: st
     const lowered = index.title.toLowerCase()
     return { title: index.title, presentation: dashboardPresentation, fields: [], groups: [{ id: 'main', label: '' }],
       empty_title: t('no_value_1_yet', { value_1: lowered }), empty_illustration: '/images/empty-states/locations.webp',
-      ...(index.can_create ? { header_action: { id: 'add', label: t('add_value_1', { value_1: noun }), icon: 'i-lucide-plus', to: `${root}/new` } } : {}),
+      ...(index.can_create ? { header_actions: [{ id: 'add', label: t('add_value_1', { value_1: noun }), icon: 'i-lucide-plus', to: `${root}/new` }] } : {}),
       rows: index.locations.map((location): CatalogRow => {
         const lines = location.address?.addressLines?.filter(line => line.trim()) ?? []
         const place = `${root}/${encodeURIComponent(location.slug)}`
@@ -78,7 +78,7 @@ export async function readLocationsScreen(event: H3Event, slug: string, leaf: st
         const owned = row.to === `${place}/${row.id}` && (['photos', 'name', 'description', 'hours', 'address', 'contact'] as string[]).includes(row.id)
         return [{ ...row, group: 'main', ...(owned ? to(`/${row.id}`, leafId) : {}) }]
       })
-      return screen(loc.title, { rows: items, groups: [{ id: 'main', label: '' }], auto_open: items[0]?.to, back_to: root, header_action: gear })
+      return screen(loc.title, { rows: items, groups: [{ id: 'main', label: '' }], auto_open: items[0]?.to, back_to: root, header_actions: [gear] })
     }
     case 'settings': {
       return screen(t('settings'), { groups: [{ id: 'main', label: '' }],

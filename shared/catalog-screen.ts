@@ -143,6 +143,8 @@ const catalogRowSchema = z.object({
   columns: z.array(z.object({ label: z.string(), value: z.string() })).optional(),
   /** The first few of a record's chosen features, each with its picture, then a line naming how many more there are. */
   features: z.array(z.object({ label: z.string(), icon: z.string().optional() })).optional(), more_label: z.string().optional(),
+  /** Choices the action opens in place of going anywhere itself, such as adding photos or a room. */
+  menu: z.array(z.object({ id: z.string(), label: z.string(), to: z.string(), document: dashboardDocumentReferenceSchema.optional() })).optional(),
   screen: z.literal(true).optional(), document: dashboardDocumentReferenceSchema.optional(), action: catalogScreenActionSchema.optional(),
   remove_action: deleteCatalogSectionSchema.optional(),
   device_value: z.literal('appearance').optional(),
@@ -338,13 +340,16 @@ const catalogScreenSchema = z.object({
   /** The search palette opened over the dashboard: the business's records read from `results_path`, then this document's rows, filtered by what is typed. */
   palette: z.object({ title: z.string(), placeholder: z.string(), results_path: z.string().optional(), /** Other documents whose rows the palette also searches: the screens this Menu opens. */ documents: z.array(z.string().startsWith('/api/')).optional(), empty_label: z.string(), failure_label: z.string(), close_label: z.string(), groups: z.record(z.string(), z.string()), fallback_group: z.string() }).optional(),
   rows: z.array(catalogRowSchema), cards: z.array(catalogRowSchema).optional(), fields: z.array(catalogFieldSchema),
-  header_action: catalogRowSchema.optional(), insights: insightsIndexSchema.nullable().optional(),
+  /** The pane header's actions, last the primary: a picture alone is a round button (its `menu` opens choices), a label alone a text button. */
+  header_actions: z.array(catalogRowSchema).optional(), insights: insightsIndexSchema.nullable().optional(),
   permissions: z.object({ payments: z.boolean(), billing: z.boolean(), team: z.boolean(), invite: z.boolean() }).optional(),
   footer_links: z.array(z.object({ label: z.string(), to: z.string() })).optional(),
   link_cards: z.array(z.object({ id: z.string(), title: z.string(), url: z.string(), open_label: z.string(),
     copy_label: z.string(), copied_label: z.string(), copy_error: z.string() })).optional(),
   install_prompt: z.object({ label: z.string(), detail: z.string(), button_label: z.string(), image: z.string(), image_size: z.number().positive() }).optional(),
   edit_label: z.string().optional(), done_label: z.string().optional(), primary_action: catalogRowSchema.optional(),
+  /** The one action floating over the bottom of the pane, as an editor's View. */
+  floating_action: catalogRowSchema.optional(),
   groups: z.array(z.object({
     id: z.string(), label: z.string(), pinned: z.boolean().optional(),
     /** Said under the heading while the group has no rows; a group without it is left out. */

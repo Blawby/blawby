@@ -77,7 +77,7 @@ async function readQaScreen(event: H3Event, slug: string, leaf: ContentLeaf): Pr
     return { title: 'Q&A', presentation: dashboardPresentation, fields: [], groups: [{ id: 'main', label: '' }],
       ...(filters.length ? { filters, filter_label: t('q_a_page_scope'), active_filter: rawPath ?? GENERAL } : {}),
       empty_title: locationId ? t('no_q_a_yet') : t('no_site_q_a_yet'), empty_illustration: '/images/empty-states/questions.webp',
-      header_action: { id: 'add', label: t('add_a_question'), icon: 'i-lucide-plus', ...link(`${base}/new${tail}`, 'qa-record', { qa_id: 'new' }) },
+      header_actions: [{ id: 'add', label: t('add_a_question'), icon: 'i-lucide-plus', ...link(`${base}/new${tail}`, 'qa-record', { qa_id: 'new' }) }],
       rows: read.qa.map((row): CatalogRow => ({ id: row.id, group: 'main', label: row.question, summary: row.answer || t('no_answer_yet'),
         badge: { label: row.status === 'published' ? t('published') : t('draft'), tone: row.status === 'published' ? 'success' : 'neutral' },
         ...(row.upvote_count ? { value: t('value_1_upvotes', { value_1: row.upvote_count }) } : {}),
@@ -184,7 +184,7 @@ async function readCareersScreen(event: H3Event, slug: string, leaf: ContentLeaf
     const jobs = await listCareerJobs(db, organization.id)
     return { title: t('careers'), presentation: dashboardPresentation, fields: [], groups: [{ id: 'main', label: '' }],
       empty_title: t('no_jobs_yet'), empty_illustration: '/images/empty-states/pages.webp',
-      header_action: { id: 'add', label: t('add_a_job'), icon: 'i-lucide-plus', ...link(`${base}/new`, 'career', { job_id: 'new' }) },
+      header_actions: [{ id: 'add', label: t('add_a_job'), icon: 'i-lucide-plus', ...link(`${base}/new`, 'career', { job_id: 'new' }) }],
       rows: jobs.map((job): CatalogRow => ({ id: job.id, group: 'main', label: job.title, summary: `${job.location || workplace[job.workplace_type]} · ${employment[job.employment_type]}`,
         badge: { label: statusLabel(job.status), tone: job.status === 'published' ? 'success' : 'neutral' }, ...link(`${base}/${encodeURIComponent(job.id)}`, 'career', { job_id: job.id }) })) }
   }
@@ -244,7 +244,7 @@ async function readCategoriesScreen(event: H3Event, slug: string, leaf: ContentL
     return { title: t('categories'), presentation: dashboardPresentation, fields: [], groups: [{ id: 'main', label: '' }],
       ...(filters.length ? { filters, filter_label: t('collection'), active_filter: collection } : {}),
       empty_title: t('no_categories_yet'), empty_illustration: '/images/empty-states/collections.webp',
-      header_action: { id: 'add', label: t('add_a_category'), icon: 'i-lucide-plus', ...link(`${base}/new${tail}`, 'category', { category_id: 'new' }) },
+      header_actions: [{ id: 'add', label: t('add_a_category'), icon: 'i-lucide-plus', ...link(`${base}/new${tail}`, 'category', { category_id: 'new' }) }],
       rows: categories.map((row): CatalogRow => ({ id: row.id, group: 'main', label: `${'\u2003'.repeat(depth(row.parent_id))}${row.name}`,
         ...(row.updated_at ? { summary: t('updated_value_1', { value_1: formatTimestamp(row.updated_at, locale, 'UTC', { month: 'short', day: 'numeric', year: 'numeric' }) }) } : {}),
         ...link(`${base}/${encodeURIComponent(row.id)}${tail}`, 'category', { category_id: row.id }) })) }
@@ -313,7 +313,7 @@ async function readPostsScreen(event: H3Event, slug: string): Promise<CatalogScr
   return { title: t('posts'), presentation: dashboardPresentation, fields: [], groups: [{ id: 'main', label: '' }, ...unconnected.length ? [{ id: 'connect', label: t('connect_your_social_accounts_to_publish_posts_from_here') }] : []],
     filters, filter_label: t('post_status'), active_filter: status ?? 'all', empty_group: 'main',
     empty_title: status === 'draft' ? t('no_drafts') : status === 'published' ? t('no_live_posts') : t('no_posts_yet'), empty_illustration: '/images/empty-states/articles.webp',
-    header_action: { id: 'add', label: t('write_a_post'), icon: 'i-lucide-plus', to: `${base}/new${tail()}` },
+    header_actions: [{ id: 'add', label: t('write_a_post'), icon: 'i-lucide-plus', to: `${base}/new${tail()}` }],
     rows: [
       ...page.posts.map((post): CatalogRow => {
         const cover = post.media.find(entry => entry.slot === 'cover')?.thumbnail_url ?? null

@@ -65,8 +65,8 @@ export async function readBlogScreen(event: H3Event, slug: string, leaf: 'blog' 
     return { title: t('blog'), presentation: dashboardPresentation, fields: [], groups: [{ id: 'main', label: '' }, { id: 'tools', label: '' }],
       filters, filter_label: t('post_status'), active_filter: filter ?? 'all',
       empty_title: t('no_posts_yet'), empty_illustration: '/images/empty-states/articles.webp',
-      header_action: { id: 'add', label: t('write_a_post'), icon: 'i-lucide-plus', to: `${base}/new${addTail}`,
-        document: { kind: 'catalog_screen', endpoint: contentScreenEndpoint(slug, 'article', { post_id: 'new', ...collection ? { collection } : {} }) } },
+      header_actions: [{ id: 'add', label: t('write_a_post'), icon: 'i-lucide-plus', to: `${base}/new${addTail}`,
+        document: { kind: 'catalog_screen', endpoint: contentScreenEndpoint(slug, 'article', { post_id: 'new', ...collection ? { collection } : {} }) } }],
       rows: [
         ...(page.posts as unknown as ListedPost[]).map((post): CatalogRow => {
           const cover = mediaStillUrl(post.cover)

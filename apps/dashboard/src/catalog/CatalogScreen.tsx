@@ -18,7 +18,7 @@ import { Localization } from './Localization'
 import { MediaLibraryLabels } from './MediaLibrary'
 import { OrganizationCalendar } from './OrganizationCalendar'
 import { Confirmation, isConfirmation, type ConfirmationAction } from './Confirmation'
-import { EmptyState, ViewBar } from './Chrome'
+import { EmptyState, FLOATING_ROOM, FloatingAction, ViewBar } from './Chrome'
 import { DateGrid } from './DateGrid'
 import { DeviceNotifications } from './DeviceNotifications'
 import { FieldEdits } from './Fields'
@@ -101,7 +101,8 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
   useEffect(() => { setRetitled(undefined); setFailure('') }, [endpoint])
   useEffect(() => { setConfirmation(undefined); setTargets(undefined); setActivation(undefined); setInvitation(undefined); setEditing(false) }, [endpoint])
   useEffect(() => { setQuery(''); setShown(doc?.page_size ?? Number.POSITIVE_INFINITY) }, [doc?.page_size, endpoint])
-  useEffect(() => { if (doc) host.titled?.({ title: retitled ?? doc.title, lead: doc.lead, auto_open: doc.auto_open, back_to: doc.back_to, back_style: doc.back_style, create_open: doc.create_open, header_action: doc.header_action, palette: doc.palette }) }, [host, retitled, doc])
+  useEffect(() => { if (doc) host.titled?.({ title: retitled ?? doc.title, lead: doc.lead, auto_open: doc.auto_open, back_to: doc.back_to, back_style: doc.back_style, create_open: doc.create_open, header_actions: doc.header_actions, palette: doc.palette,
+    translate: doc.localization && !doc.localization.row_trigger ? doc.localization.labels?.open : undefined }) }, [host, retitled, doc])
   async function act(run: () => Promise<void>) {
     if (busy) return
     setBusy(true)
@@ -245,7 +246,7 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
       <HostawayMigration doc={doc} host={host} ink={ink} saved={saved} />
       <AirbnbSync doc={doc} host={host} ink={ink} route={route} saved={saved} confirm={question => asking.confirm(question)} />
       <PlaceSearch doc={doc} host={host} ink={ink} saved={saved} />
-      <Localization doc={doc} host={host} ink={ink} route={route} saved={saved} />
+      <Localization doc={doc} host={host} ink={ink} route={route} saved={saved} header={!headless} />
       <LogoEditor key={doc.logo_edit ? doc.logo_edit.path + JSON.stringify(doc.logo_edit.logos) : ''} doc={doc} host={host} ink={ink} saved={saved} />
       <OrganizationCalendar doc={doc} host={host} ink={ink} route={route} saved={saved} confirm={question => asking.confirm(question)} />
       <Settings doc={doc} host={host} ink={ink} saved={saved} closed={() => host.closed?.()} />
@@ -278,7 +279,8 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
     <Thread doc={raw} host={host} ink={ink} route={route} /></View></LinkOrigin.Provider>
   return <LinkOrigin.Provider value={host.apiBaseUrl}><MediaLibraryLabels.Provider value={doc?.media_library}><View style={{ flex: fit ? undefined : 1, minHeight: 0, backgroundColor: ink?.background }}>
     {doc && ink ? fit ? <View style={{ gap: doc.presentation.gap, paddingTop: 8, paddingHorizontal: inset, paddingBottom: inset }}>{content(doc, ink)}</View>
-      : <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ flexGrow: 1, gap: doc.presentation.gap, paddingTop: 8, paddingHorizontal: inset, paddingBottom: doc.save_label ? 0 : inset }}>{content(doc, ink)}</ScrollView> : failure && unreadable ? <View style={{ padding: 16, paddingHorizontal: inset || 16 }}><FailureCard failure={{ ...unreadable, message: failure, retry: () => void reload() }} ink={dashboardPresentation[scheme === 'dark' ? 'dark' : 'light']} origin={host.apiBaseUrl} /></View>
+      : <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ flexGrow: 1, gap: doc.presentation.gap, paddingTop: 8, paddingHorizontal: inset, paddingBottom: doc.save_label ? 0 : doc.floating_action ? FLOATING_ROOM : inset }}>{content(doc, ink)}</ScrollView> : failure && unreadable ? <View style={{ padding: 16, paddingHorizontal: inset || 16 }}><FailureCard failure={{ ...unreadable, message: failure, retry: () => void reload() }} ink={dashboardPresentation[scheme === 'dark' ? 'dark' : 'light']} origin={host.apiBaseUrl} /></View>
         : failure ? <Text accessibilityRole="alert" style={{ padding: 16 }}>{failure}</Text> : <ActivityIndicator />}
+    {doc?.floating_action && ink && !editing ? <FloatingAction item={doc.floating_action} ink={ink} go={go} /> : null}
   </View></MediaLibraryLabels.Provider></LinkOrigin.Provider>
 }

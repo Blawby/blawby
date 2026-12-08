@@ -60,7 +60,7 @@ export async function readFormQuestionsScreen(event: H3Event, slug: string, leaf
     const field = formQuestionLocalizationField(owner)
     return { title, lead, presentation: dashboardPresentation, fields: [], groups: [{ id: 'main', label: '' }, { id: 'tools', label: '' }],
       empty_title: t('no_questions_yet'), empty_illustration: '/images/empty-states/questions.webp', empty_group: 'main',
-      ...(questions.length < FORM_QUESTION_LIMITS.questions ? { header_action: { id: 'add', label: t('add_a_question'), icon: 'i-lucide-plus', ...link(`${base}/new`, 'question', { question_id: 'new' }) } } : {}),
+      ...(questions.length < FORM_QUESTION_LIMITS.questions ? { header_actions: [{ id: 'add', label: t('add_a_question'), icon: 'i-lucide-plus', ...link(`${base}/new`, 'question', { question_id: 'new' }) }] } : {}),
       rows: [
         ...questions.map((question): CatalogRow => ({ id: question.id, group: 'main', label: question.label, summary: formQuestionRowSummary(question, locale), ...link(`${base}/${encodeURIComponent(question.id)}`, 'question', { question_id: question.id }) })),
         // An empty form offers its first question beside the empty state, as well as in the header.

@@ -43,7 +43,7 @@ const readPages: Reader = async (event, slug) => {
   return { title: t('pages'), presentation: dashboardPresentation, fields: [], image_size: 56,
     groups: [...tasks.length ? [{ id: 'tasks', label: t('view_your_tasks_value_1', { value_1: tasks.length }) }] : [], { id: 'pages', label: '' }],
     empty_group: 'pages', empty_title: t('no_pages_yet'), empty_illustration: '/images/empty-states/pages.webp',
-    header_action: { id: 'add', label: t('add_a_page'), icon: 'i-lucide-plus', to: `${base}/new` },
+    header_actions: [{ id: 'add', label: t('add_a_page'), icon: 'i-lucide-plus', to: `${base}/new` }],
     rows: [...tasks, ...pages.map((page): CatalogRow => ({ id: page.id, group: 'pages', label: page.path === '/' ? t('home') : page.title, summary: sections(page.section_count),
       ...(page.image_url ? { image: page.image_url } : {}), to: `${base}/${encodeURIComponent(page.id)}` }))] }
 }

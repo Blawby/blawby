@@ -25,12 +25,17 @@ export function Toolbar({ doc, ink, go }: { doc: CatalogScreenDocument; ink: Cat
 export function Filters({ doc, ink, go }: { doc: CatalogScreenDocument; ink: CatalogInk; go: Go }) {
   const linked = doc.filters?.filter(filter => filter.to) ?? []
   if (!doc.filter_label || !linked.length) return null
-  return <View accessibilityRole="tablist" accessibilityLabel={doc.filter_label} style={{ flexDirection: 'row', flexWrap: 'wrap', gap: doc.presentation.gap }}>
+  // Segmented: the choices share one muted track and the chosen one is raised in it.
+  const segmented = doc.filter_style === 'segmented'
+  return <View accessibilityRole="tablist" accessibilityLabel={doc.filter_label} style={segmented
+    ? { flexDirection: 'row', padding: 4, borderRadius: 999, backgroundColor: ink.muted, marginBottom: 24 } : { flexDirection: 'row', flexWrap: 'wrap', gap: doc.presentation.gap }}>
     {linked.map(filter => {
       const active = doc.active_filter === filter.value
       return <Pressable key={filter.value} accessibilityRole="tab" aria-selected={active} onPress={() => go(filter.to!)}
-        style={{ paddingHorizontal: 16, paddingVertical: 8, borderRadius: 20, backgroundColor: active ? ink.text : ink.card }}>
-        <Text style={{ color: active ? ink.background : ink.text }}>{filter.label}</Text></Pressable>
+        style={segmented ? { flex: 1, height: 40, borderRadius: 999, alignItems: 'center', justifyContent: 'center',
+          ...(active ? { backgroundColor: ink.card, shadowColor: '#000', shadowOpacity: 0.06, shadowRadius: 3, shadowOffset: { width: 0, height: 1 }, elevation: 1 } : {}) }
+          : { paddingHorizontal: 16, paddingVertical: 8, borderRadius: 20, backgroundColor: active ? ink.text : ink.card }}>
+        <Text style={segmented ? { color: active ? ink.text : ink.secondary, fontSize: 14, fontWeight: '600' } : { color: active ? ink.background : ink.text }}>{filter.label}</Text></Pressable>
     })}
   </View>
 }

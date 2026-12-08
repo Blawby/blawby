@@ -13,6 +13,7 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
   row: CatalogRow; doc: CatalogScreenDocument; ink: CatalogInk; value?: string; active: boolean; busy: boolean; editing?: boolean; press(row: CatalogRow): void; menu?: boolean; unsaved?: boolean; copies?: boolean
 }) {
   const link = useLink()
+  const card = doc.row_style === 'cards'
   if (row.heading) return <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, paddingVertical: 8 }}>
     <Text accessibilityRole="header" aria-level={2} style={{ flex: 1, color: ink.text, fontSize: doc.presentation.title_size + 4, fontWeight: '600' }}>{row.label}</Text>
     {row.badge ? <Text style={{ color: tones(ink)[row.badge.tone], fontSize: doc.presentation.body_size }}>{row.badge.label}</Text> : null}
@@ -34,24 +35,57 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
   return <Pressable testID={`catalog-${row.id}`} accessibilityLabel={row.action?.kind === 'request' && row.action.label === row.label ? row.label : [row.label, shown, ...(row.lines ?? [])].filter(Boolean).join(' ')}
     accessibilityHint={row.action?.kind === 'request' && row.action.label === row.label ? [shown, ...(row.lines ?? [])].filter(Boolean).join(' ') || undefined : undefined} aria-disabled={busy || waiting} aria-selected={active}
     disabled={busy || waiting || !((!editing && row.action) || to || (!editing && row.external_url) || copying)} {...nav} {...(menu ? { role: 'menuitem' as const } : {})}
-    style={{ flexDirection: 'row', alignItems: 'center', gap: doc.presentation.gap, minHeight: 56, paddingVertical: 12,
-      ...(doc.row_style === 'cards' ? { padding: 12, marginBottom: doc.presentation.gap, borderRadius: doc.presentation.corner_radius, backgroundColor: ink.card }
-        : { borderBottomWidth: 1, borderBottomColor: ink.border, backgroundColor: active ? ink.card : undefined }) }}>
+    style={card
+      // An editor card: a status sits flat on the muted ground, every other card is raised, and the open one is ringed.
+      ? { flexDirection: 'row', alignItems: 'center', gap: 16, padding: 20, marginBottom: 16, borderRadius: 12, borderWidth: 2, borderColor: active ? ink.secondary : 'transparent',
+        backgroundColor: row.status ? ink.muted : ink.card, ...(row.status ? {} : { shadowColor: '#000', shadowOpacity: 0.08, shadowRadius: 24, shadowOffset: { width: 0, height: 8 }, elevation: 3 }) }
+      : { flexDirection: 'row', alignItems: 'center', gap: doc.presentation.gap, minHeight: 56, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: ink.border, backgroundColor: active ? ink.card : undefined }}>
     {doc.image_size || row.avatar ? row.image ? <Image accessibilityIgnoresInvertColors source={{ uri: row.image }} resizeMode={row.image_fit ?? 'cover'}
       style={{ width: doc.image_size ?? 40, height: doc.image_size ?? 40, borderRadius: row.avatar ? (doc.image_size ?? 40) / 2 : 12 }} />
       : Icon ? <View style={{ width: doc.image_size ?? 40, height: doc.image_size ?? 40, alignItems: 'center', justifyContent: 'center' }}><Icon size={22} color={ink.text} /></View>
         : row.avatar ? <View style={{ width: doc.image_size ?? 40, height: doc.image_size ?? 40, borderRadius: (doc.image_size ?? 40) / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: ink.border }}>
           <Text style={{ color: ink.text, fontWeight: '600' }}>{row.label.slice(0, 1).toUpperCase()}</Text></View> : null
-      : Icon ? <Icon size={22} color={ink.text} /> : null}
-    <View style={{ flex: 1, gap: 2 }}>
+      : Icon && !card ? <Icon size={22} color={ink.text} /> : null}
+    {card ? <CardSummary row={row} ink={ink} shown={shown} /> : <View style={{ flex: 1, gap: 2 }}>
       <Text style={{ color: row.action?.kind === 'delete_account' || row.action?.kind === 'delete_workspace' ? ink.accent : ink.text, fontSize: doc.presentation.title_size, fontWeight: '500' }}>{row.label}</Text>
       {shown ? <Text style={{ color: ink.secondary, fontSize: doc.presentation.body_size }}>{shown}</Text> : null}
       {row.lines?.map(line => <Text key={line} style={{ color: ink.secondary, fontSize: doc.presentation.body_size }}>{line}</Text>)}
-    </View>
+    </View>}
     {row.value_detail ? <Text style={{ color: ink.secondary }}>{row.value_detail}</Text> : null}
     {row.badge ? <Text style={{ color: tones(ink)[row.badge.tone], fontSize: doc.presentation.body_size }}>{row.badge.label}</Text> : null}
-    {opens && <ChevronRight size={20} color={ink.secondary} />}
+    {opens && !card && <ChevronRight size={20} color={ink.secondary} />}
   </Pressable>
+}
+
+const PHOTO = { width: 144, height: 176 }
+// The top three photos fanned behind one another, as the listing's own cover stack.
+const fan = [{ x: 0, rotate: '0deg', scale: 1, z: 2 }, { x: -58, rotate: '-5deg', scale: 0.9, z: 1 }, { x: 58, rotate: '5deg', scale: 0.9, z: 0 }]
+
+/** An editor card's content: its label with any status dot, then its photos, its labelled columns, its title or its summary. */
+function CardSummary({ row, ink, shown }: { row: CatalogRow; ink: CatalogInk; shown?: string }) {
+  return <View style={{ flex: 1 }}>
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+      {row.status ? <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: { success: ink.rating_accent, neutral: ink.secondary, error: ink.accent }[row.status] }} /> : null}
+      <Text style={{ color: ink.text, fontSize: 14, fontWeight: '600' }}>{row.label}</Text>
+    </View>
+    {row.photos?.length ? <View aria-hidden style={{ height: PHOTO.height, marginTop: 24 }}>
+      {row.photos.map((photo, index) => <Image key={photo + index} accessibilityIgnoresInvertColors source={{ uri: photo }} resizeMode="cover"
+        style={{ position: 'absolute', left: '50%', marginLeft: -PHOTO.width / 2, zIndex: fan[index]!.z, ...PHOTO, borderRadius: 24,
+          transform: [{ translateX: fan[index]!.x }, { rotate: fan[index]!.rotate }, { scale: fan[index]!.scale }] }} />)}
+      <View style={{ position: 'absolute', top: 12, left: 0, right: 0, zIndex: 3, alignItems: 'center' }}>
+        <Text style={{ color: ink.text, fontSize: 12, backgroundColor: ink.card, borderRadius: 999, paddingHorizontal: 12, paddingVertical: 4, overflow: 'hidden' }}>{shown}</Text>
+      </View>
+    </View>
+      : row.columns?.length ? <View style={{ flexDirection: 'row', marginTop: 4 }}>
+        {row.columns.map((column, index) => <View key={column.label} style={{ flex: 1, ...(index < row.columns!.length - 1 ? { borderRightWidth: 1, borderRightColor: ink.border, paddingRight: 16, marginRight: 16 } : {}) }}>
+          <Text style={{ color: ink.text, fontSize: 16, fontWeight: '500' }}>{column.label}</Text>
+          <Text style={{ color: ink.secondary, fontSize: 16, marginTop: 4 }}>{column.value}</Text>
+        </View>)}
+      </View>
+      : row.lines?.length ? row.lines.map(line => <Text key={line} numberOfLines={1} style={{ color: ink.secondary, fontSize: 14 }}>{line}</Text>)
+        : shown ? <Text numberOfLines={2} style={row.summary_style === 'title' ? { color: ink.text, fontSize: 20, fontWeight: '500', lineHeight: 26, marginTop: 4 }
+          : { color: ink.secondary, fontSize: 16, marginTop: 4 }}>{shown}</Text> : null}
+  </View>
 }
 
 /** The rows of a document in its groups, in order; a group with no rows is not shown. */

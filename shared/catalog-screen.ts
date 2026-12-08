@@ -137,6 +137,10 @@ const catalogRowSchema = z.object({
   kind_options: z.array(z.object({ value: z.enum(PRODUCT_KINDS), label: z.string() })).optional(),
   replace: z.boolean().optional(), append: z.literal(true).optional(), append_group: z.string().optional(), query: z.record(z.string(), z.string()).optional(),
   status: z.enum(['success', 'neutral', 'error']).optional(), placeholder: z.boolean().optional(),
+  /** The summary is the record's own title, shown at title size. */
+  summary_style: z.literal('title').optional(),
+  /** The summary as labelled values side by side, such as check-in beside checkout. */
+  columns: z.array(z.object({ label: z.string(), value: z.string() })).optional(),
   screen: z.literal(true).optional(), document: dashboardDocumentReferenceSchema.optional(), action: catalogScreenActionSchema.optional(),
   remove_action: deleteCatalogSectionSchema.optional(),
   device_value: z.literal('appearance').optional(),
@@ -346,7 +350,7 @@ const catalogScreenSchema = z.object({
   filters: z.array(z.object({ value: z.string(), label: z.string(), to: z.string().optional(), document: dashboardDocumentReferenceSchema.optional() })).optional(),
   /** Heading over the rows flagged `optional_detail`, the details not added yet. */
   add_detail_label: z.string().optional(),
-  filter_label: z.string().optional(), active_filter: z.string().optional(), row_style: z.literal('cards').optional(),
+  filter_label: z.string().optional(), active_filter: z.string().optional(), row_style: z.literal('cards').optional(), filter_style: z.literal('segmented').optional(),
   revision: z.string().optional(), save_label: z.string().optional(), cancel_label: z.string().optional(), close_on_save: z.boolean().optional(),
   /** Shown after a save the connected Airbnb listing does not receive: the owner makes the same change there. */
   airbnb_notice: z.object({ title: z.string(), locked: z.string(), unlocked: z.string(), open_label: z.string(), done_label: z.string() }).optional(),

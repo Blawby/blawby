@@ -49,7 +49,7 @@ export async function readStayIndexScreen(event: H3Event, slug: string, productI
   // House rules lead with the times and the guest limit, as the guest reads them.
   const houseRuleSummary = [arrivalSummary, stay.max_guests === 1 ? t('one_guest_maximum') : t('value_1_guests_maximum', { value_1: stay.max_guests }), ...houseRules].join('\n')
   const preview: CatalogRow | undefined = preview_url ? { id: 'view', label: t('view'), icon: 'i-lucide-eye', to: `${base}?editMode=preview&previewViewport=desktop` } : undefined
-  const frame = { title: t('listing_editor'), presentation: dashboardPresentation, fields: [], row_style: 'cards' as const, image_size: 56, filters, active_filter: arrival ? 'arrival' : 'space', preview: catalogPreview(locale, t('listing_preview'), preview_url ?? null, canPreview), ...(preview && !arrival ? { primary_action: preview } : {}) }
+  const frame = { title: t('listing_editor'), presentation: dashboardPresentation, fields: [], row_style: 'cards' as const, image_size: 56, filters, filter_label: t('listing_editor_sections'), filter_style: 'segmented' as const, active_filter: arrival ? 'arrival' : 'space', preview: catalogPreview(locale, t('listing_preview'), preview_url ?? null, canPreview), ...(preview && !arrival ? { primary_action: preview } : {}) }
 
   // On a wide screen the editor opens its first leaf beside the cards; a draft listing opens none.
   const opens = ['photo', 'internal-name', 'name', 'price', 'property-type', 'rooms', 'guests', 'security-deposit', 'availability', 'arrival-time', 'directions', 'wifi', 'house-manual', 'house-rules', 'team']
@@ -61,7 +61,9 @@ export async function readStayIndexScreen(event: H3Event, slug: string, productI
     const home = plan.read(rows)
     const add = t('add_details')
     const items = [
-      row('arrival-time', t('check_in_checkout'), arrivalSummary),
+      row('arrival-time', t('check_in_checkout'), arrivalSummary, { columns: [
+        { label: t('check_in'), value: stay.check_in_time === null ? t('not_set') : [stay.check_in_time, stay.check_in_end_time].filter((value): value is string => value !== null).map(value => formatTime(value, locale)).join(' – ') },
+        { label: t('checkout'), value: stay.check_out_time === null ? t('not_set') : formatTime(stay.check_out_time, locale) }] }),
       row('directions', t('directions'), home.directions || add, { placeholder: !home.directions }),
       row('check-in-method', t('check_in_method'), home.check_in_method ? stayCheckInMethods(locale)[home.check_in_method].label : add, { placeholder: !home.check_in_method }),
       row('wifi', t('wifi_details'), home.wifi_network || add, { placeholder: !home.wifi_network }),
@@ -103,9 +105,9 @@ export async function readStayIndexScreen(event: H3Event, slug: string, productI
     { ...row('publication', draft ? t('complete_steps_to_publish') : published ? t('listed') : t('unlisted'),
       draft ? (hasPrice ? host_profile_published ? t('review_and_publish_your_listing') : t('publish_your_host_profile') : t('add_a_nightly_price')) : published ? (product.active ? t('your_listing_is_visible_on_your_website') : t('your_listing_is_visible_bookings_are_paused')) : t('your_listing_is_hidden_from_your_website_publish_it_when_you_re')),
     ...(draft ? { icon: 'i-lucide-list-checks' } : { status: published ? 'success' as const : 'neutral' as const }) },
-    { ...row('photo', t('photos_5e3147'), photos.length ? count(photos.length, t('photo_55c64d'), t('photos')) : t('no_photos_yet'), { placeholder: !photos.length }), image: mediaStillUrl(photos[0] ?? null), image_fit: 'cover' as const },
+    { ...row('photo', t('photos_5e3147'), photos.length ? count(photos.length, t('photo_55c64d'), t('photos')) : t('no_photos_yet'), { placeholder: !photos.length }), photos: photos.slice(0, 3).map(mediaStillUrl).filter((url): url is string => Boolean(url)) },
     row('internal-name', t('internal_name'), stay.internal_name ?? ''),
-    { ...row('name', t('listing_title'), product.name || t('not_named_yet'), { placeholder: !product.name }), document: field('name') },
+    { ...row('name', t('listing_title'), product.name || t('not_named_yet'), { placeholder: !product.name, ...(product.name ? { summary_style: 'title' as const } : {}) }), document: field('name') },
     row('description', t('description'), product.description || t('nothing_written_yet'), { placeholder: !product.description }),
     row('price', t('nightly_price'), nightly || (typeof pricingNote === 'string' && pricingNote.trim() ? pricingNote : t('no_price_set')), { placeholder: !nightly && !(typeof pricingNote === 'string' && pricingNote.trim()), to: `${base}/price`, document: listing('price') }),
     row('property-type', t('property_type'), typeLabel || t('choose_property_type'), { placeholder: !typeLabel }),

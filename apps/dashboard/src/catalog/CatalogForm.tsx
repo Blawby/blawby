@@ -16,6 +16,7 @@ import { RecordsControl, recordsValid, recordsValue } from './Records'
 import { DateTimeField } from '../DateTimeField'
 import { Check, Plus, Search } from '../Glyphs'
 import { SaveBar, TextStep } from '../SaveBar'
+import { FieldLabel, NumberStepper, SelectField } from '../FormControls'
 import { Button } from '../agreement/ui'
 
 /** A dotted path into a request body: a numeric step is an array index. */
@@ -414,8 +415,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
       <Switch accessibilityLabel={field.label} disabled={busy || field.disabled} value={draft[field.key] === 'true'} onValueChange={on => setDraft(current => ({ ...current, [field.key]: String(on) }))} />
     </View>)}
     {fields.map(field => <View key={field.key} style={{ gap: 6 }}>
-      <Text style={{ color: ink.text, fontWeight: '500' }}>{field.label}{field.optional ? '' : ' *'}</Text>
-      {field.hint ? <Text style={{ color: ink.secondary }}>{field.hint}</Text> : null}
+      <FieldLabel label={field.label} required={!field.optional} hint={field.hint} ink={ink} />
       {field.max_length && field.remaining_label ? <Text style={{ color: ink.secondary, fontWeight: '600' }}>{field.max_length - (draft[field.key]?.length ?? 0)}/{field.max_length} {field.remaining_label}</Text> : null}
       {field.kind === 'navigation' && field.navigation ? <NavigationControl field={field} value={draft[field.key] ?? field.value} setValue={next => setDraft(current => ({ ...current, [field.key]: next }))} disabled={busy || Boolean(field.disabled)} ink={ink} />
         : field.kind === 'palette' && field.palette ? <PaletteControl field={field} value={draft[field.key] ?? field.value} setValue={next => setDraft(current => ({ ...current, [field.key]: next }))} disabled={busy || Boolean(field.disabled)} ink={ink} reset={commit.kind === 'save_organization_settings' ? () => void resetPalette() : undefined} />
@@ -427,11 +427,22 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
         : field.kind === 'photos' && field.upload ? <PhotosControl field={field} values={lists[field.key] ?? []} setValues={next => setLists(current => ({ ...current, [field.key]: next }))} host={host} disabled={busy || Boolean(field.disabled)} ink={ink} />
         : field.kind === 'tags' && field.choices ? <ChoicePicker field={field} values={lists[field.key] ?? []} setValues={next => setLists(current => ({ ...current, [field.key]: next }))} disabled={busy || Boolean(field.disabled)} ink={ink} />
         : field.kind === 'tags' ? <Tags field={field} values={lists[field.key] ?? []} setValues={next => setLists(current => ({ ...current, [field.key]: next }))} disabled={busy || Boolean(field.disabled)} ink={ink} />
-        : field.kind === 'select' || field.kind === 'radio' ? <View accessibilityRole="radiogroup" accessibilityLabel={field.label} style={{ gap: 8 }}>
-          {field.choices?.map(choice => <Pressable key={choice.value} accessibilityRole="radio" accessibilityLabel={choice.label} aria-checked={draft[field.key] === choice.value}
-            disabled={busy || field.disabled} onPress={() => change(field, choice.value)}
-            style={{ padding: 14, borderRadius: 12, borderWidth: 1, borderColor: draft[field.key] === choice.value ? ink.text : ink.border }}>
-            <Text style={{ color: ink.text }}>{choice.label}</Text>{choice.description ? <Text style={{ color: ink.secondary }}>{choice.description}</Text> : null}</Pressable>)}
+        : field.kind === 'select' || field.kind === 'radio' ? <View style={{ gap: 8 }}>
+          {field.kind === 'select' ? <SelectField label={field.label} value={draft[field.key] ?? ''} choices={field.choices ?? []} placeholder={field.placeholder} disabled={busy || Boolean(field.disabled)} setValue={next => change(field, next)} ink={ink} />
+            : <View accessibilityRole="radiogroup" accessibilityLabel={field.label} style={{ gap: 8 }}>
+              {field.choices?.map(choice => {
+                const on = draft[field.key] === choice.value
+                // A card per choice: its round mark, its label and what it means; the chosen card is outlined in the text colour.
+                return <Pressable key={choice.value} accessibilityRole="radio" accessibilityLabel={choice.label} aria-checked={on} disabled={busy || field.disabled} onPress={() => change(field, choice.value)}
+                  style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 12, padding: 16, borderRadius: 8, borderWidth: on ? 2 : 1, margin: on ? 0 : 1, borderColor: on ? ink.text : ink.border }}>
+                  <View style={{ width: 20, height: 20, marginTop: 1, borderRadius: 10, borderWidth: on ? 6 : 1.5, borderColor: on ? ink.text : ink.border }} />
+                  <View style={{ flex: 1, gap: 2 }}>
+                    <Text style={{ color: ink.text, fontSize: 16, fontWeight: '500' }}>{choice.label}</Text>
+                    {choice.description ? <Text style={{ color: ink.secondary, fontSize: 14 }}>{choice.description}</Text> : null}
+                  </View>
+                </Pressable>
+              })}
+            </View>}
           {field.map_preview ? <View style={{ gap: 8 }}>
             {field.map_preview.previews[draft[field.key] ?? '']?.embed_url
               ? <View accessibilityLabel={field.map_preview.previews[draft[field.key]!]!.title} style={{ height: 288, borderRadius: 12, overflow: 'hidden', borderWidth: 1, borderColor: ink.border }}>
@@ -442,8 +453,9 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
         </View>
           : field.kind === 'date' || field.kind === 'time' ? <DateTimeField kind={field.kind} label={field.label} value={draft[field.key] ?? ''} setValue={next => change(field, next)}
             placeholder={field.placeholder} disabled={busy || Boolean(field.disabled)} optional={field.optional} ink={ink} />
-          : <TextInput accessibilityLabel={field.label} role={field.kind === 'number' ? 'spinbutton' : undefined} editable={!busy && !field.disabled} multiline={field.kind === 'textarea'} maxLength={field.max_length} placeholder={field.placeholder}
-            inputMode={field.kind === 'url' ? 'url' : field.kind === 'number' || field.kind === 'money' ? 'decimal' : 'text'} autoCapitalize={field.kind === 'url' ? 'none' : undefined} value={draft[field.key] ?? ''}
+          : field.kind === 'number' ? <NumberStepper label={field.label} value={draft[field.key] ?? ''} setValue={next => change(field, next)} min={field.min} max={field.max} placeholder={field.placeholder} disabled={busy || Boolean(field.disabled)} ink={ink} />
+          : <TextInput accessibilityLabel={field.label} editable={!busy && !field.disabled} multiline={field.kind === 'textarea'} maxLength={field.max_length} placeholder={field.placeholder}
+            inputMode={field.kind === 'url' ? 'url' : field.kind === 'money' ? 'decimal' : 'text'} autoCapitalize={field.kind === 'url' ? 'none' : undefined} value={draft[field.key] ?? ''}
             onChangeText={next => change(field, next)} style={input} />}
     </View>)}
     {!!failure && <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure}</Text>}

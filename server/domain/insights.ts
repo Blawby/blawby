@@ -1129,7 +1129,8 @@ const MARKETING: Record<keyof typeof MARKETING_READS, { provider: 'instagram' | 
 
 /**
  * A Marketing page as it is drawn, from the stored connection in the page's batch: its title, the account it reads and its cards waiting for
- * their numbers, which the provider gives in one request after the page is drawn (`values`). A page with no connection links to its settings.
+ * their numbers. `values` is the page's own endpoint, which answers with the provider's read; the page requests it once drawn. A page with no
+ * connection links to its settings.
  */
 function prepareMarketingInsightsPage(db: DbClient, pageId: string, query: InsightsQuery, path: string) {
   const { definition, kind, locationId, currency } = insightsFilters(pageId, query)
@@ -1153,7 +1154,7 @@ function prepareMarketingInsightsPage(db: DbClient, pageId: string, query: Insig
       const name = connection?.target_name ?? ''
       return formatInsightsPage(context, connection
         ? { metrics: marketing.cards.map(card => ({ key: card.key, label: t(card.label), format: 'count' as const, value: null })), list: null,
-            note: t(marketing.connected, { username: name, name, channel: name }), values: `${path}${path.includes('?') ? '&' : '?'}values=true` }
+            note: t(marketing.connected, { username: name, name, channel: name }), values: path }
         : { metrics: [], list: null, note: t(planned ? marketing.missing : marketing.plan!), action: { label: t(marketing.settings), to: `/dashboard/${reader.slug}/${marketing.to}` } })
     },
   }
@@ -1242,7 +1243,7 @@ export function insightsPane(slug: string, db: DbClient, locale: string, pathnam
   if (!page) return undefined
   const filters = { kind: value('kind'), location_id: value('location_id'), currency: value('currency'), start_date: value('start_date'), end_date: value('end_date') }
   const plan = insightsPage(`${page[1]}/${page[2]}`)?.section === 'marketing'
-    ? prepareMarketingInsightsPage(db, `${page[1]}/${page[2]}`, filters, `${pathname}?${query}`)
+    ? prepareMarketingInsightsPage(db, `${page[1]}/${page[2]}`, filters, query.size ? `${pathname}?${query}` : pathname)
     : prepareStoredInsightsPage(db, `${page[1]}/${page[2]}`, filters)
   return { slug, statements: plan.queries, read: async ({ organization, userId, rows }) => plan.read(await insightsReader(organization, userId, locale), rows) }
 }

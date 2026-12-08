@@ -16,9 +16,8 @@ export default defineHandler(async (event) => {
   const pageId = `${getRouterParam(event, 'section')}/${getRouterParam(event, 'page')}`
   const filters = { kind: value('kind'), location_id: value('location_id'), currency: value('currency'), start_date: value('start_date'), end_date: value('end_date') }
   const env = cloudflareEnv(event)
-  // A Marketing page's numbers: the provider's read, requested once the page is drawn.
-  if (value('values') !== undefined) {
-    if (value('values') !== 'true' || insightsPage(pageId)?.section !== 'marketing') throw new HTTPError({ statusCode: 400, message: 'Only a Marketing page reads its numbers apart', data: { code: 'INVALID_FILTER', field: 'values' } })
+  // A Marketing page is the provider's read; a dashboard page's batch paints it from its stored connection first, then requests this.
+  if (insightsPage(pageId)?.section === 'marketing') {
     const { db, userId, organization } = await getDashboardMemberContext(event, {})
     return jsonResponse(await readInsightsPage(db, await insightsReader(organization, userId, applicationLocale(event)), pageId, filters, env), { headers: { 'cache-control': 'private, no-store' } })
   }

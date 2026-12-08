@@ -80,14 +80,15 @@ export function sessionScreenPane(event: H3Event, query: Record<string, unknown>
       timezone = active.length === 1 ? active[0]!.timezone : ''
       const date = typeof query.date === 'string' && isValidCalendarDate(query.date) ? query.date : ''
       const today = localDateAt(now, timezone || organization.timezone)
-      const perPlace = active.length > 1 ? { per_choice: { field: 'location_id', values: Object.fromEntries(active.map(entry =>
-        [entry.id, { note: t('times_are_in_value_1', { value_1: zoneName(locale, entry.timezone) }), today: localDateAt(now, entry.timezone) }])) } } : {}
+      // The zone is named once, under Ends, as the single-place form names it.
+      const perPlace = (named: boolean) => active.length > 1 ? { per_choice: { field: 'location_id', values: Object.fromEntries(active.map(entry =>
+        [entry.id, { ...named && { note: t('times_are_in_value_1', { value_1: zoneName(locale, entry.timezone) }) }, today: localDateAt(now, entry.timezone) }])) } } : {}
       fields.push(
         { key: 'location_id', label: t(service ? 'office' : 'location'), kind: 'select', value: chosen?.id ?? '', placeholder: t(service ? 'choose_an_office' : 'choose_a_location'),
           choices: active.map(entry => ({ value: entry.id, label: entry.title, description: active.length > 1 ? zoneName(locale, entry.timezone) : undefined })) },
-        { key: 'date', label: t('date'), kind: 'date', value: date, today, ...perPlace },
+        { key: 'date', label: t('date'), kind: 'date', value: date, today, ...perPlace(false) },
         { key: 'start_time', label: t('starts'), kind: 'time', value: '' },
-        { key: 'ends', label: t('ends'), kind: 'datetime', value: '', date_from: 'date', today, ...perPlace },
+        { key: 'ends', label: t('ends'), kind: 'datetime', value: '', date_from: 'date', today, ...perPlace(true) },
       )
     }
     const ends = fields.find(field => field.key === 'ends')!

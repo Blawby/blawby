@@ -45,13 +45,15 @@ export function parseCatalogScreenDocument(value: unknown): CatalogScreenDocumen
   return parsed
 }
 
-export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocument, revalidate, unreadable, read, failed }: { host: DashboardHost; endpoint: string; route?: string; colorScheme?: 'light' | 'dark'; initialDocument?: unknown
+export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocument, revalidate, unreadable, read, failed, headless = !host.titled }: { host: DashboardHost; endpoint: string; route?: string; colorScheme?: 'light' | 'dark'; initialDocument?: unknown
   revalidate?: boolean
   unreadable?: DashboardProps['unreadable']
   /** Each document the screen shows, for a screen composed around it. */
   read?(document: CatalogScreenDocument): void
   /** A screen that hides this one shows its failed read and retries it. */
-  failed?(failure: { message: string; retry: () => void } | undefined): void }) {
+  failed?(failure: { message: string; retry: () => void } | undefined): void
+  /** The host draws no header, so the header's action shows with the screen's own actions. */
+  headless?: boolean }) {
   // A document is shown only for the endpoint it was read from: while another loads, nothing of the last one can act on it.
   const [current, setCurrent] = useState<{ endpoint: string; document: CatalogScreenDocument } | undefined>(() => initialDocument === undefined ? undefined : { endpoint, document: parseCatalogScreenDocument(initialDocument) })
   const raw = current?.endpoint === endpoint ? current.document : undefined
@@ -217,8 +219,8 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
   const content = (doc: CatalogScreenDocument, ink: CatalogInk) => <>
       {!!(failure || oauth) && <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure || oauth}</Text>}
       <Issues doc={doc} ink={ink} />
-      {raw && <BusinessCalendarControls doc={raw} host={host} ink={ink} go={go} saved={saved} selection={selection} route={route} />}
-      <ViewBar doc={doc} ink={ink} go={go} />
+      {raw && <BusinessCalendarControls doc={raw} host={host} ink={ink} go={go} saved={saved} selection={selection} route={route} headless={headless} />}
+      <ViewBar doc={doc} ink={ink} go={go} headless={headless} />
       <Gallery doc={doc} />
       <Intro doc={doc} ink={ink} go={go} />
       <SearchBox doc={doc} ink={ink} query={query} setQuery={setQuery} />

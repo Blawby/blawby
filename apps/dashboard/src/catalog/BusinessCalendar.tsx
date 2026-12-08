@@ -53,9 +53,9 @@ function withValue(destination: string, key: string, value: string) {
 }
 
 /** A calendar's scope filters, search, month jump, availability and date selection — everything above its grid. */
-export function BusinessCalendarControls({ doc, host, ink, go, saved, selection, route }: {
+export function BusinessCalendarControls({ doc, host, ink, go, saved, selection, route, headless }: {
   doc: CatalogScreenDocument; host: DashboardHost; ink: CatalogInk; go: Go; saved(): Promise<void>
-  selection: DateSelection; route?: string
+  selection: DateSelection; route?: string; headless: boolean
 }) {
   const control = doc.business_calendar
   const link = useLink()
@@ -146,7 +146,7 @@ export function BusinessCalendarControls({ doc, host, ink, go, saved, selection,
       </View>)}
       {control.clear_filters ? button(control.clear_filters.label, () => go(control.clear_filters!.to, true)) : null}
       {control.search ? <View style={{ flexGrow: 0, flexBasis: 280, minWidth: 200 }}><SearchField label={control.search.label} value={text} setValue={type} ink={ink} /></View> : null}
-      {toolbarActions(doc).map(item => <ActionButton key={item.id} item={item} ink={ink} go={go} />)}
+      {toolbarActions(doc, headless).map(item => <ActionButton key={item.id} item={item} ink={ink} go={go} />)}
       {control.date_picker ? <TextInput accessibilityLabel={control.date_picker.label} placeholder="YYYY-MM" value={month} onChangeText={value => { setMonth(value); jump(value) }} style={{ ...input, minWidth: 120 }} /> : null}
       {picking && !selection.selecting ? button(picking.label, () => selection.start()) : null}
     </View>

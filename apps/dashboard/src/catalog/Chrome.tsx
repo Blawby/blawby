@@ -11,7 +11,8 @@ type Go = (to: string, replace?: boolean) => void
 /** A step that changes the period in place (previous, today, next); every other toolbar item is an action. */
 const isStep = (item: CatalogRow) => Boolean(item.replace)
 /** A document's actions that stand beside its controls: not its period steps, not a "more" that appends to a list. */
-export const toolbarActions = (doc: CatalogScreenDocument) => doc.toolbar?.filter(item => !isStep(item) && !item.append) ?? []
+/** A document's toolbar actions; where the host draws no header, the header's action joins them so it stays reachable. */
+export const toolbarActions = (doc: CatalogScreenDocument, headless = false) => [...doc.toolbar?.filter(item => !isStep(item) && !item.append) ?? [], ...headless && doc.header_action ? [doc.header_action] : []]
 
 /** A secondary action: an outlined button with its picture and label. */
 export function ActionButton({ item, ink, go }: { item: CatalogRow; ink: CatalogInk; go: Go }) {
@@ -37,9 +38,9 @@ function Steps({ items, ink, go }: { items: CatalogRow[]; ink: CatalogInk; go: G
 }
 
 /** The views (List, Month, Year) at the start of one row and the period steps at its end; a calendar's actions stand with its controls instead. */
-export function ViewBar({ doc, ink, go }: { doc: CatalogScreenDocument; ink: CatalogInk; go: Go }) {
+export function ViewBar({ doc, ink, go, headless }: { doc: CatalogScreenDocument; ink: CatalogInk; go: Go; headless: boolean }) {
   const steps = doc.toolbar?.filter(isStep) ?? []
-  const actions = doc.business_calendar ? [] : toolbarActions(doc)
+  const actions = doc.business_calendar ? [] : toolbarActions(doc, headless)
   const filters = <Filters doc={doc} ink={ink} go={go} />
   if (!steps.length && !actions.length) return filters
   return <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: doc.presentation.gap }}>

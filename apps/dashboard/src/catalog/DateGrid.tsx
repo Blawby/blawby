@@ -4,6 +4,7 @@ import type { CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import { fontStyle } from '../fonts'
 import type { CatalogInk } from './ink'
 import { useLink } from './link'
+import { tones } from './Rows'
 
 /** A cell narrower than this shows its day's dot alone, as Vue's did on a phone. */
 const TIMES_FROM = 80
@@ -35,7 +36,8 @@ export function DateGrid({ grid, ink, go, activeDay, selection }: {
                 <Text style={{ color: ink.text, fontSize: compact ? 14 : 16, lineHeight: compact ? 20 : 24, ...fontStyle('Poppins', day.today ? 600 : 400),
                   textDecorationLine: day.unavailable ? 'line-through' : 'none' }}>{day.label}</Text>
                 {day.entries.length ? <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: ink.accent }} /> : null}
-                {times ? (day.entry_rows ?? []).map(row => <Text key={row.id} numberOfLines={1} style={{ color: day.today ? ink.text : ink.secondary, fontSize: 12, lineHeight: 16, ...fontStyle('Poppins', day.today ? 600 : 400) }}>{row.value ?? row.label}</Text>) : null}
+                {times ? (day.entry_rows ?? []).map(row => <Text key={row.id} numberOfLines={1} style={{ color: day.today ? ink.text : ink.secondary, fontSize: 12, lineHeight: 16, ...fontStyle('Poppins', day.today ? 600 : 400) }}>
+                  {row.value ?? row.label}{row.badge ? <Text style={{ color: tones(ink)[row.badge.tone] }}> · {row.badge.label}</Text> : null}</Text>) : null}
                 {times && day.overflow_label ? <Text numberOfLines={1} style={{ color: ink.secondary, fontSize: 12, lineHeight: 16 }}>{day.overflow_label}</Text> : null}
                 {times && !day.entry_rows ? day.entries.map((entry, index) => <Text key={index} numberOfLines={1} style={{ color: ink.secondary, fontSize: 12, lineHeight: 16 }}>{entry}</Text>) : null}
               </View>

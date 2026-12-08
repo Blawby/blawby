@@ -1,5 +1,5 @@
 import React, { useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native'
+import { Pressable, ScrollView, Text, TextInput, View, useWindowDimensions } from 'react-native'
 import type { DashboardPresentation } from '../../../shared/dashboard-presentation'
 import { Popover, fieldFrame } from './FormControls'
 import { CalendarDays, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Clock, X } from './Glyphs'
@@ -35,6 +35,15 @@ let hints: Record<'date' | 'time' | 'datetime', string> | undefined
 const hint = (kind: 'date' | 'time' | 'datetime') => (hints ??= { date: blank(format().numeric), time: blank(format().time), datetime: `${blank(format().numeric)}, ${blank(format().time)}` })[kind]
 let shared: ReturnType<typeof formats> | undefined
 const format = () => shared ??= formats()
+/** A typed time, any minute, as 9:10, 9:10 pm or 21:10; undefined when it is not one. */
+function typedTime(text: string) {
+  const match = /^\s*(\d{1,2})(?:[:.h](\d{2}))?\s*(?:([ap])\.?\s*m?\.?)?\s*$/i.exec(text)
+  if (!match) return undefined
+  const [hour, minute] = [Number(match[1]), Number(match[2] ?? 0)]
+  const meridiem = match[3]?.toLowerCase()
+  if (minute > 59 || (meridiem ? hour < 1 || hour > 12 : hour > 23)) return undefined
+  return `${pad(meridiem ? hour % 12 + (meridiem === 'p' ? 12 : 0) : hour)}:${pad(minute)}`
+}
 const clock = (time: string) => { const [h, m] = time.split(':').map(Number); return format().time.format(new Date(Date.UTC(1970, 0, 1, h, m))) }
 
 /**
@@ -88,7 +97,7 @@ export function DateTimeField({ kind, label, value, setValue, placeholder, disab
       <View style={{ flexDirection: side ? 'row' : 'column', gap: 16 }}>
         {kind !== 'time' ? <Month value={chosenDay} choose={pickDay} min={min} max={max} ink={ink} /> : null}
         {kind !== 'date' ? <View style={{ width: both && side ? TIMES_WIDTH : undefined }}>
-          <Times value={isTime(valueTime) ? valueTime : ''} choose={pickTime} ink={ink} />
+          <Times label={label} value={isTime(valueTime) ? valueTime : ''} choose={pickTime} ink={ink} />
         </View> : null}
       </View>
     </Popover>
@@ -138,7 +147,11 @@ function Month({ value, choose, min, max, ink }: { value: string; choose(next: s
   </View>
 }
 
-function Times({ value, choose, ink }: { value: string; choose(next: string): void; ink: Ink }) {
+/** The quarter hours to pick from, and above them a field to type any minute. */
+function Times({ label, value, choose, ink }: { label: string; value: string; choose(next: string): void; ink: Ink }) {
+  const [typed, setTyped] = useState('')
+  const [wrong, setWrong] = useState(false)
+  const enter = () => { const time = typedTime(typed); setWrong(!time); if (time) choose(time) }
   const times = useMemo(() => {
     const steps = Array.from({ length: 24 * 60 / STEP_MINUTES }, (_, index) => `${pad(Math.floor(index * STEP_MINUTES / 60))}:${pad(index * STEP_MINUTES % 60)}`)
     return value && !steps.includes(value) ? [...steps, value].sort() : steps
@@ -148,7 +161,11 @@ function Times({ value, choose, ink }: { value: string; choose(next: string): vo
   // The browser's scroll view takes no starting offset, so the list scrolls there once it is drawn.
   const list = useRef<React.ComponentRef<typeof ScrollView>>(null)
   useLayoutEffect(() => { list.current?.scrollTo({ y: at * ROW, animated: false }) }, [at])
-  return <ScrollView ref={list} accessibilityRole="list" style={{ maxHeight: ROW * 6 }} nestedScrollEnabled>
+  return <View style={{ gap: 8 }}>
+    <TextInput accessibilityLabel={label} aria-invalid={wrong} placeholder={hint('time')} placeholderTextColor={ink.secondary} value={typed} returnKeyType="done"
+      onChangeText={next => { setTyped(next); setWrong(false) }} onSubmitEditing={enter} onBlur={() => { if (typed.trim()) enter() }}
+      style={{ ...fieldFrame(ink), borderColor: wrong ? ink.accent : ink.field_border, minHeight: ROW, paddingHorizontal: 12, fontSize: 15, color: ink.text }} />
+    <ScrollView ref={list} accessibilityRole="list" style={{ maxHeight: ROW * 6 }} nestedScrollEnabled>
       {times.map(time => {
         const chosen = time === value
         return <Pressable key={time} testID={`time-${time}`} accessibilityRole="button" accessibilityLabel={clock(time)} accessibilityState={{ selected: chosen }} onPress={() => choose(time)}
@@ -157,4 +174,5 @@ function Times({ value, choose, ink }: { value: string; choose(next: string): vo
         </Pressable>
       })}
     </ScrollView>
+  </View>
 }

@@ -23,7 +23,7 @@ export function NumberStepper({ label, value, setValue, min, max, placeholder, d
     {by > 0 ? <Plus size={20} color={ink.text} /> : <Minus size={20} color={ink.text} />}</Pressable>
   return <View style={{ flexDirection: 'row', alignItems: 'center', ...fieldFrame(ink), opacity: disabled ? 0.5 : 1 }}>
     {button(-1, known && min !== undefined && number <= min)}
-    <TextInput accessibilityLabel={label} role="spinbutton" inputMode="numeric" editable={!disabled} value={value} placeholder={placeholder} placeholderTextColor={ink.secondary} onChangeText={setValue}
+    <TextInput accessibilityLabel={label} role="spinbutton" inputMode="decimal" editable={!disabled} value={value} placeholder={placeholder} placeholderTextColor={ink.secondary} onChangeText={setValue}
       style={{ flex: 1, minHeight: 48, textAlign: 'center', fontSize: 16, color: ink.text }} />
     {button(1, known && max !== undefined && number >= max)}
   </View>

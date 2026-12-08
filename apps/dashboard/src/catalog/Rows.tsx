@@ -8,7 +8,7 @@ import { useLink } from './link'
 import { fontStyle } from '../fonts'
 import { useChoiceIcons } from './CatalogForm'
 
-const tones = (ink: CatalogInk) => ({ success: ink.rating_accent, neutral: ink.secondary, warning: ink.comparison_accent, error: ink.accent })
+export const tones = (ink: CatalogInk) => ({ success: ink.rating_accent, neutral: ink.secondary, warning: ink.comparison_accent, error: ink.accent })
 
 /** One document row: its label, value and badge, and a chevron when it opens something. */
 export function RowButton({ row, doc, ink, value, active, busy, editing, press, menu, unsaved, copies }: {

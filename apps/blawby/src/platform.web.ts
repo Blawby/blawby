@@ -1,6 +1,8 @@
 import { useEffect, useSyncExternalStore } from 'react'
 import { router, type Href } from 'expo-router'
+import { preloadScreen } from '@blawby/dashboard/native'
 import { buildPostLoginUrl } from '../../../shared/auth/return-target'
+import { resolveDashboardLevels } from '../../../shared/dashboard-route'
 import { inboxScreenLink } from '../../../shared/inbox-screen'
 import { flattenLocaleManifest } from '../../../shared/platform-locale-catalog'
 import { reconcileAnalyticsConsent } from '../../../shared/zaraz-consent-mode'
@@ -26,6 +28,10 @@ const refresh = () => refreshers.forEach(fn => fn())
 const paint = page?.paint
 let documents = paint?.documents
 const arrival = paint ? [paint.url, ...paint.opened] : []
+// Their screens' code is run before the app first draws, as the page downloads it beside the app's own: a pane that opens on arrival then draws on
+// the render that opens it instead of waiting for its code (React holds a screen that waits for code for up to 300ms).
+const arrivalOrganizationId = (page?.context as { organization?: { id: string } } | null | undefined)?.organization?.id
+for (const level of arrival.flatMap(url => resolveDashboardLevels(url, arrivalOrganizationId))) void preloadScreen(level.screen)
 const paintSession = (paint?.session as { session?: { id?: string } } | null | undefined)?.session?.id
 let arrived = -1
 function arrive(url: string, sessionId: string | undefined) {

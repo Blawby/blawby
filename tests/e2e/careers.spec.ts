@@ -38,9 +38,9 @@ test('the Careers editor preserves draft edits and publishes the saved listing',
       }
       await route.continue()
     })
-    // The job is read back from the list once its create has answered; leaving earlier would cancel the request.
     const createResponsePromise = dashboard.waitForResponse(response =>
-      response.url().includes('/api/dashboard/career-jobs') && response.request().method() === 'POST')
+      response.request().method() === 'POST'
+      && new URL(response.url()).pathname === '/api/dashboard/career-jobs')
     try {
       await dashboard.getByRole('button', { name: 'Save draft', exact: true }).click()
       await createRequestStarted

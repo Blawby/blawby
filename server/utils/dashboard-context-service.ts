@@ -16,7 +16,7 @@ import { executeBatch, type BatchQuery } from '~/server/db'
 import { prepareOrganizationPlan } from '~/server/utils/billing-access'
 import { organizationFeaturesFromRow, organizationFeaturesQuery } from '~/server/utils/cms-capabilities'
 import { recordRequestPhase } from '~/server/utils/request-metrics'
-import { oncePerRequest } from '~/server/utils/request-scope'
+import { oncePerRequest, requestNow } from '~/server/utils/request-scope'
 import { hasUnreadQuery, presentHasUnread } from '~/server/domain/guest-threads/repository'
 import type { WorkspaceDescription } from '~/utils/workspace-description'
 import { applicationLocale } from '~/server/utils/localization'
@@ -77,7 +77,7 @@ export function readDashboardWorkspaceAccess(
 ) {
   return oncePerRequest(event, `dashboard-workspace-access:${organization.id}:${includeLocations}`, async () => {
     if (preloaded) return preloaded
-    const plan = prepareDashboardWorkspaceAccess(organization.id, organization.userId, includeLocations, applicationLocale(event))
+    const plan = prepareDashboardWorkspaceAccess(organization.id, organization.userId, includeLocations, applicationLocale(event), requestNow(event))
     return plan.read(await executeBatch(db, plan.queries, { operation: 'Read dashboard workspace access' }), organization.id)
   })
 }
@@ -88,7 +88,7 @@ const ORGANIZATION_LOGO_URL_SQL = `(SELECT NULLIF(CASE ma.kind WHEN 'image' THEN
   WHERE mp.organization_id = o.id AND mp.owner_type = 'organization' AND mp.owner_id = o.id AND mp.slot = 'logo' AND mp.status = 'active'
   ORDER BY mp.sort_order LIMIT 1)`
 
-export function prepareDashboardWorkspaceAccess(organizationId: string | { sql: string }, userId: string | { sql: string }, includeLocations: boolean, locale: string) {
+export function prepareDashboardWorkspaceAccess(organizationId: string | { sql: string }, userId: string | { sql: string }, includeLocations: boolean, locale: string, now: Date) {
   const plan = prepareOrganizationPlan(organizationId)
   const user = typeof userId === 'string' ? '?' : userId.sql
   const calendar = prepareCalendarCapabilities({ query: typeof organizationId === 'string' ? '?' : organizationId.sql, params: typeof organizationId === 'string' ? [organizationId] : [] }, userId, locale)
@@ -98,7 +98,7 @@ export function prepareDashboardWorkspaceAccess(organizationId: string | { sql: 
       plan.query,
       organizationFeaturesQuery(organizationId),
       ...(locations ? [
-        hasUnreadQuery(organizationId, userId, new Date()),
+        hasUnreadQuery(organizationId, userId, now),
         // Each workspace's mark is its `logo` placement, read here so the switcher shows it beside the name.
         { query: `SELECT o.id, o.name, o.slug, o.vertical, m.role, ${ORGANIZATION_LOGO_URL_SQL} AS image_url FROM member m JOIN organization o ON o.id = m.organizationId
           WHERE m.userId = ${user} ORDER BY o.name, o.id`, params: typeof userId === 'string' ? [userId] : [] },

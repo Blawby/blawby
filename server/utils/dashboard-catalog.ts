@@ -13,12 +13,13 @@ import { documentedIntegration, readAirbnbScreen, readGoogleMapsScreen, readInte
 import { readTeamConversationScreen } from '~/server/utils/team-conversation-screen'
 import { readPlatformReportsScreen } from '~/server/utils/platform-reports-screen'
 import { readPlatformAccountsScreen } from '~/server/utils/platform-accounts-screen'
-import { readWebsiteScreen } from '~/server/utils/website-screen'
+import { readWebsiteScreen, websiteScreenPane } from '~/server/utils/website-screen'
+import { pagesScreenPane } from '~/server/utils/page-screens'
 import { readBookingLeafScreen, readBookingNewScreen, readStayNewScreen } from '~/server/utils/booking-leaf-screen'
 import { readTasksScreen } from '~/server/utils/tasks-screen'
 import { readPurchaseScreen } from '~/server/utils/purchase-screen'
 import { readBookingAgreementScreen } from '~/server/utils/booking-agreement-screen'
-import { readBookingDetailScreen } from '~/server/utils/booking-detail-screen'
+import { bookingDetailPane, readBookingDetailScreen } from '~/server/utils/booking-detail-screen'
 import { readListingScreen } from '~/server/utils/listing-screen'
 import { readProductCreateScreen } from '~/server/utils/product-create-screen'
 import { readStayHomeSetupScreen } from '~/server/utils/stay-setup-screen'
@@ -28,7 +29,7 @@ import { listingGrantSql } from '~/server/domain/listing-access'
 import type { BatchQuery } from '~/server/db'
 import { HTTPError, type H3Event } from 'nitro'
 import { getQuery } from 'nitro/h3'
-import { dashboardOrgQueryParam, getDashboardMemberContext, prepareDashboardLocations, readDashboardMemberResources, type DashboardOrganizationRow } from '~/server/utils/dashboard-context'
+import { dashboardOrgQueryParam, getDashboardMemberContext, prepareDashboardLocations, readDashboardMemberResources, type DashboardOrganizationRow, type MemberPane } from '~/server/utils/dashboard-context'
 import { BATCH_VIEWER, assignedOfferingCondition, type OfferingReadScope, roleAllows, assertRoleAllows, isOrganizationWideRole } from '~/server/utils/member-access'
 import { prepareCatalogOfferings, prepareCollectionList, PUBLIC_PRODUCT_SQL } from '~/server/utils/product-management'
 import { roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
@@ -124,10 +125,25 @@ export async function loadDashboardCatalog(event: H3Event, organizationSlug?: st
   return result
 }
 
+/** A catalog document read as a pane, when its screen is one: the dashboard page's batch carries its statements. */
+export function catalogDocumentPane(event: H3Event, slug: string, query: Record<string, unknown>): MemberPane<CatalogScreenDocument> | undefined {
+  const pane = query.view === 'website' && typeof query.screen === 'string' ? websiteScreenPane(event, slug, query.screen)
+    : query.view === 'content' && query.leaf === 'pages' && Object.keys(query).every(key => ['org', 'document', 'view', 'leaf'].includes(key)) ? pagesScreenPane(event, slug)
+    : query.view === 'booking' && query.leaf === 'detail' && typeof query.booking === 'string' ? bookingDetailPane(event, slug, query.booking) : undefined
+  return pane && finished(event, pane)
+}
+
+/** A reservation's catalog document as a pane: the booking is an id, or the SQL that reads it in the page's batch. */
+export const bookingCatalogPane = (event: H3Event, slug: string, booking: string | BatchQuery) => finished(event, bookingDetailPane(event, slug, booking))
+
+const finished = (event: H3Event, pane: MemberPane<CatalogScreenDocument>): MemberPane<CatalogScreenDocument> =>
+  ({ ...pane, read: async (resources, at) => finishCatalogDocument(event, await pane.read(resources, at)) })
+
 /** The words every catalog document's media library uses, in the reader's language. */
 export function finishCatalogDocument(event: H3Event, document: CatalogScreenDocument) {
   const locale = applicationLocale(event)
   document.media_library = { label: platformText(locale, 'cms.browse_your_media_library'), empty: platformText(locale, 'cms.no_photos_yet_upload_your_first_photo'), failed: platformText(locale, 'cms.failed_to_load_media_library'), close: platformText(locale, 'cms.close') }
+  return document
 }
 
 async function readDashboardCatalog(event: H3Event, organizationSlug?: string, preloaded?: CatalogData, query: Record<string, unknown> = getQuery(event)) {

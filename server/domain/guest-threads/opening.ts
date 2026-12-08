@@ -5,6 +5,7 @@ import { formatFormAnswer, type FormAnswerSnapshot } from '~/shared/form-questio
 import { formatPhone } from '~/utils/phone'
 import { normalizeVertical } from '~/utils/vertical-copy'
 import type { ProductKind } from '~/shared/product-details'
+import { dateTimeFormat } from '~/utils/timezone'
 
 /*
   How a booking (a table, a class, a consultation request) or a site stay opens its
@@ -31,11 +32,11 @@ export type OpeningFacts = {
 const LOCALE = 'en-US'
 const when = (startsAt: string, timeZone: string) => {
   const at = new Date(startsAt)
-  const day = new Intl.DateTimeFormat(LOCALE, { timeZone, weekday: 'short', month: 'short', day: 'numeric' }).format(at)
-  const time = new Intl.DateTimeFormat(LOCALE, { timeZone, hour: 'numeric', minute: '2-digit' }).format(at)
+  const day = dateTimeFormat(LOCALE, { timeZone, weekday: 'short', month: 'short', day: 'numeric' }).format(at)
+  const time = dateTimeFormat(LOCALE, { timeZone, hour: 'numeric', minute: '2-digit' }).format(at)
   return `${day} at ${time}`
 }
-const date = (value: string) => new Intl.DateTimeFormat(LOCALE, { timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric' }).format(new Date(`${value}T00:00:00Z`))
+const date = (value: string) => dateTimeFormat(LOCALE, { timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric' }).format(new Date(`${value}T00:00:00Z`))
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
 
 /**

@@ -5,7 +5,7 @@ import { bookingDay, getGuestRequest, timedBookingActions } from '~/server/domai
 import { CURRENT_GUEST_SQL, GUEST_NOTE_EVENT, type MessageRow } from '~/server/domain/conversations'
 import type { H3Event } from 'nitro'
 import { HTTPError } from 'nitro'
-import { executeBatch, mergeStatements, MERGED_SET, queryFirst, schema, tableColumnsSql, withCte, type BatchQuery, type DbClient } from '~/server/db'
+import { bound, executeBatch, mergeStatements, MERGED_SET, queryFirst, schema, tableColumnsSql, withCte, type BatchQuery, type DbClient } from '~/server/db'
 import { agreementQueries, bookingAgreementFromRows } from '~/server/domain/agreements'
 import { getDashboardMemberContext } from '~/server/utils/dashboard-context'
 import { assertAssignedBookingAccess, memberAccessPrincipal, roleAllows } from '~/server/utils/member-access'
@@ -211,9 +211,10 @@ type BookingScope = { organizationId: string; buyerUserId?: undefined } | { buye
 function bookingRowQuery(
   scope: BookingScope | { organizationId: { sql: string }; buyerUserId?: undefined },
   type: DashboardBookingType,
-  bookingId: string,
+  bookingId: string | BatchQuery,
   lookup: 'booking' | 'conversation' = 'conversation',
 ) {
+  const target = bound(bookingId)
   // When, for how many and against what all live on the booking the thread
   // refers to, not on the thread. The thread carries the conversation and the
   // guest.
@@ -241,7 +242,7 @@ function bookingRowQuery(
     LEFT JOIN member_scheduling ms ON ms.organization_id = record.organization_id AND ms.member_id = record.assigned_member_id
     LEFT JOIN member host_member ON host_member.organizationId = record.organization_id AND host_member.id = record.assigned_member_id
     LEFT JOIN user u ON u.id = host_member.userId
-    WHERE ${lookup === 'booking' ? 'record.id' : 'r.id'} = ? AND record.product_session_id IS NOT NULL AND r.kind = ? AND ${scope.buyerUserId ? `r.user_id = ? AND ${CURRENT_GUEST_SQL('r')}` : `r.organization_id = ${typeof scope.organizationId === 'object' ? scope.organizationId.sql : '?'}`}`, params: [bookingId, type, ...(typeof scope.organizationId === 'object' ? [] : [scope.buyerUserId ?? scope.organizationId])] }
+    WHERE ${lookup === 'booking' ? 'record.id' : 'r.id'} = ${target.query} AND record.product_session_id IS NOT NULL AND r.kind = ? AND ${scope.buyerUserId ? `r.user_id = ? AND ${CURRENT_GUEST_SQL('r')}` : `r.organization_id = ${typeof scope.organizationId === 'object' ? scope.organizationId.sql : '?'}`}`, params: [...target.params, type, ...(typeof scope.organizationId === 'object' ? [] : [scope.buyerUserId ?? scope.organizationId])] }
 }
 
 async function loadBookingRow(db: DbClient, ...input: Parameters<typeof bookingRowQuery>) {
@@ -291,12 +292,13 @@ export async function loadDashboardPurchaseDetails(event: H3Event, paymentId: st
 type BookingDetailReader = { locale?: string } & ({ env: CloudflareEnv; canReadPayments: boolean; buyerUserId?: undefined }
   | { buyerUserId: string; verifiedEmail: string | null; env: CloudflareEnv; canReadPayments?: undefined })
 
-export function prepareStaffBookingDetails(bookingId: string, source: BatchQuery) {
+/** `photos` is the booked resource's photos statement when the caller's batch shares it with another reader. */
+export function prepareStaffBookingDetails(source: BatchQuery, photos?: BatchQuery) {
   const scoped = (query: BatchQuery) => withCte('selected_booking', source, query)
   const organization = { sql: '(SELECT organization_id FROM selected_booking)' }
   const queries = [
-    scoped(bookingRowQuery({ organizationId: organization }, 'booking', bookingId, 'booking')),
-    ...bookingDetailFacts(source, true),
+    scoped(bookingRowQuery({ organizationId: organization }, 'booking', { query: '(SELECT booking_id FROM selected_booking)' }, 'booking')),
+    ...bookingDetailFacts(source, true, undefined, photos),
   ]
   return { queries, read }
 
@@ -362,7 +364,7 @@ export async function loadBuyerBookingDetails(
   return composeBookingDetails(db, row, type, { env, buyerUserId: userId, verifiedEmail: viewer.verifiedEmail, locale })
 }
 
-function bookingDetailFacts(source: BatchQuery, staff: boolean, buyerUserId?: string) {
+function bookingDetailFacts(source: BatchQuery, staff: boolean, buyerUserId?: string, photos?: BatchQuery) {
   const site = { sql: '(SELECT organization_id FROM selected_booking)' }
   const bookingId = '(SELECT booking_id FROM selected_booking)'
   const scope = (query: BatchQuery): BatchQuery => ({
@@ -383,17 +385,23 @@ function bookingDetailFacts(source: BatchQuery, staff: boolean, buyerUserId?: st
              WHERE pub.organization_id=p.organization_id AND pub.product_id=p.id AND pub.published=1)
        ))`
   return [
-    { query: `${places} ORDER BY l.title` },
-    mediaPlacementsQuery({ organizationId: site, ownerType: 'business_location', includeOrganizationFallback: true,
-      owners: { sql: `SELECT id FROM (${places})` } }),
-    mediaPlacementsQuery({ organizationId: site,
-      ownerType: { sql: "(SELECT CASE WHEN product_kind = 'table' THEN 'business_location' ELSE 'product' END FROM selected_booking)" },
-      owners: { sql: "SELECT CASE WHEN product_kind = 'table' THEN location_id ELSE product_id END FROM selected_booking" } }),
-    { query: `SELECT ${tableColumnsSql(schema.messages, 'messages')} FROM messages WHERE conversation_id=(SELECT conversation_id FROM selected_booking) AND event_name='booking_change.requested' ORDER BY sequence DESC LIMIT 1` },
+    scope({ query: `${places} ORDER BY l.title` }),
+    scope(mediaPlacementsQuery({ organizationId: site, ownerType: 'business_location', includeOrganizationFallback: true,
+      owners: { sql: `SELECT id FROM (${places})` } })),
+    photos ?? scope(bookedResourcePhotosQuery('selected_booking')),
+    ...[{ query: `SELECT ${tableColumnsSql(schema.messages, 'messages')} FROM messages WHERE conversation_id=(SELECT conversation_id FROM selected_booking) AND event_name='booking_change.requested' ORDER BY sequence DESC LIMIT 1` },
     { query: `SELECT first_sent_at, submitted_at, revoked_at, expires_at FROM review_requests WHERE booking_id = ${bookingId} AND ? = 1 ORDER BY created_at DESC LIMIT 1`,
       params: [Number(staff)] },
     paymentReceiptsQuery({ sql: '(SELECT organization_id FROM selected_booking WHERE can_read_payments = 1)' }, { bookingId: { sql: bookingId } }, buyerUserId),
-  ].map(scope)
+    ].map(scope),
+  ]
+}
+
+/** The booked resource's photos from a CTE carrying the booking's organization, product kind, product and location: a table's location, otherwise its product. */
+export function bookedResourcePhotosQuery(booking: string) {
+  return mediaPlacementsQuery({ organizationId: { sql: `(SELECT organization_id FROM ${booking})` },
+    ownerType: { sql: `(SELECT CASE WHEN product_kind = 'table' THEN 'business_location' ELSE 'product' END FROM ${booking})` },
+    owners: { sql: `SELECT CASE WHEN product_kind = 'table' THEN location_id ELSE product_id END FROM ${booking}` } })
 }
 
 async function composeBookingDetails(

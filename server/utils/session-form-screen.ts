@@ -2,7 +2,8 @@ import { HTTPError, type H3Event } from 'nitro'
 import { getQuery } from 'nitro/h3'
 import { jsonResponse, readRequiredBody } from '~/server/utils/api-response'
 import { createSession, prepareScheduleSession, sessionBlocked, updateSession } from '~/server/utils/availability'
-import { readEditorProduct } from '~/server/utils/dashboard-editor-resources'
+import { editorProductPane } from '~/server/utils/dashboard-editor-resources'
+import { readMemberPane, type MemberPane, type MemberResources } from '~/server/utils/dashboard-context'
 import { applicationLocale } from '~/server/utils/localization'
 import { businessCalendarLink } from '~/shared/business-calendar'
 import { PRODUCT_SESSION_STATUSES, type ProductSessionStatus } from '~/shared/bookings'
@@ -16,14 +17,17 @@ const TIME = /^([01]\d|2[0-3]):[0-5]\d$/
 
 interface SessionLocation { id: string; title: string; status: string; timezone: string }
 
-/** The member, the offering they may edit, its places and the saved session, in the request's one batch. */
-async function readSessionScope(event: H3Event, query: Record<string, unknown>, sessionId: string | undefined) {
+/** The member, the offering they may edit, its places and the saved session, in one batch. */
+function sessionScopePane(query: Record<string, unknown>, sessionId: string | undefined) {
   const { org: slug, product_id: productId } = query
   if (typeof slug !== 'string' || !slug || typeof productId !== 'string' || !productId) throw new HTTPError({ statusCode: 400, message: 'Choose the offering whose availability you want to edit' })
   const session = sessionId ? prepareScheduleSession({ query: '(SELECT organization_id FROM editor_product)', params: [] }, { productId, sessionId }) : null
-  const { product, places, rows, ...context } = await readEditorProduct(event, slug, productId, session?.queries ?? [])
-  if ((product.kind !== 'experience' && product.kind !== 'service') || !product.booking) throw new HTTPError({ statusCode: 404, message: 'This offering has no scheduled times' })
-  return { ...context, slug, product, locations: places as SessionLocation[], saved: session ? await session.read(context.env, rows, { operator: true }) : undefined }
+  const offering = editorProductPane(slug, productId, session?.queries ?? [])
+  return { slug, statements: offering.statements, read: async (resources: MemberResources) => {
+    const { product, places, rows, ...context } = await offering.read(resources)
+    if ((product.kind !== 'experience' && product.kind !== 'service') || !product.booking) throw new HTTPError({ statusCode: 404, message: 'This offering has no scheduled times' })
+    return { ...context, slug, product, locations: places as SessionLocation[], saved: session ? await session.read(context.env, rows, { operator: true }) : undefined }
+  } } satisfies MemberPane
 }
 
 /** The local date and time an instant reads as at a zone, the form's two fields for it. */
@@ -39,59 +43,66 @@ function zoneName(locale: string, timezone: string) {
 }
 
 /** The form for one scheduled time of an offering: a new one at an active location, or a saved one's times, limit and status. */
-export async function readSessionScreen(event: H3Event): Promise<CatalogScreenDocument> {
-  const query = getQuery(event)
+export function readSessionScreen(event: H3Event): Promise<CatalogScreenDocument> {
+  return readMemberPane(event, sessionScreenPane(event, getQuery(event)))
+}
+
+/** The scheduled time's form as a pane: the dashboard page's batch carries its statements. */
+export function sessionScreenPane(event: H3Event, query: Record<string, unknown>): MemberPane<CatalogScreenDocument> {
   const locale = applicationLocale(event)
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
   const sessionId = typeof query.session_id === 'string' && query.session_id !== 'new' ? query.session_id : undefined
-  const { slug, product, locations, saved } = await readSessionScope(event, query, sessionId)
-  const service = product.kind === 'service'
-  const hasGuests = (saved?.claimed ?? 0) > 0
-  const back = businessCalendarLink(slug, { product_id: product.id, month: query.month, view: query.view, location_id: query.location_id }).to
-  const placeLabel = t(service ? 'office_5cc3f8' : 'location_e6eaea')
-  const fields: CatalogField[] = []
-  let timezone: string
-  if (saved) {
-    timezone = saved.timezone
-    const start = local(saved.starts_at, timezone), end = local(saved.ends_at, timezone)
-    fields.push(
-      { key: 'date', label: t('date'), kind: 'date', value: start.date, disabled: hasGuests },
-      { key: 'start_time', label: t('starts'), kind: 'time', value: start.time, disabled: hasGuests },
-      { key: 'ends', label: t('ends'), kind: 'datetime', value: `${end.date}T${end.time}`, date_from: 'date', disabled: hasGuests },
-    )
-  } else {
-    const active = locations.filter(entry => entry.status === 'active')
-    // The place is the owner's to choose, as Vue's form left it: only one named by the calendar's own filter comes chosen.
-    const chosen = active.find(entry => entry.id === query.location_id)
-    if (!active.length) throw new HTTPError({ statusCode: 409, message: t('no_active_value_1_is_assigned_to_this_value_2', { value_1: placeLabel, value_2: t(service ? 'consultation' : 'experience') }) })
-    // With several places the zone follows the selected place, which the choice labels show; a fixed lead would go stale.
-    timezone = active.length === 1 ? active[0]!.timezone : ''
-    const date = typeof query.date === 'string' && isValidCalendarDate(query.date) ? query.date : ''
-    fields.push(
-      { key: 'location_id', label: t(service ? 'office' : 'location'), kind: 'select', value: chosen?.id ?? '', placeholder: t(service ? 'choose_an_office' : 'choose_a_location'),
-        choices: active.map(entry => ({ value: entry.id, label: entry.title, description: active.length > 1 ? zoneName(locale, entry.timezone) : undefined })) },
-      { key: 'date', label: t('date'), kind: 'date', value: date },
-      { key: 'start_time', label: t('starts'), kind: 'time', value: '' },
-      { key: 'ends', label: t('ends'), kind: 'datetime', value: '', date_from: 'date' },
-    )
-  }
-  const ends = fields.find(field => field.key === 'ends')!
-  if (timezone) ends.note = t('times_are_in_value_1', { value_1: zoneName(locale, timezone) })
-  fields.push({ key: 'capacity', label: t(service ? 'client_limit' : 'guest_limit'), kind: 'number', value: String(saved ? saved.capacity ?? '' : product.booking!.default_capacity ?? ''),
-    optional: true, empty_as_null: true, min: saved?.claimed ?? 0, hint: t('blank_means_no_limit') })
-  if (saved) fields.push({ key: 'status', label: t('status'), kind: 'radio', value: saved.status, disabled: hasGuests, choices: PRODUCT_SESSION_STATUSES.map(value => ({ value, label: t(value) })) })
-  const savedPlace = saved?.location_id ? locations.find(entry => entry.id === saved.location_id) : undefined
-  return {
-    title: t(saved ? 'edit_availability' : 'add_availability'), presentation: dashboardPresentation, rows: [], fields,
-    lead: saved ? [savedPlace?.title ?? t('online'), sessionBlocked(saved) ? t('blocked') : undefined].filter(Boolean).join(' · ')
-      : t(service ? 'choose_the_office_for_this_consultation' : 'choose_where_this_experience_takes_place'),
-    save_label: t(saved ? 'save' : 'add_to_calendar'), cancel_label: t('cancel'), desktop_cancel: true, back_to: back,
-    commit: { kind: 'submit_request', path: `${SESSION_PATH}?${new URLSearchParams({ org: slug })}`, method: 'POST', return_key: 'to', idempotency_key: 'idempotency_key',
-      base: { product_id: product.id, ...(saved ? { session_id: saved.id, updated_at: saved.updated_at } : {}),
-        // A booked time keeps its times and status: those fields are disabled, so the form does not send them.
-        ...(saved && hasGuests ? { date: local(saved.starts_at, timezone).date, start_time: local(saved.starts_at, timezone).time, ends: `${local(saved.ends_at, timezone).date}T${local(saved.ends_at, timezone).time}`, status: saved.status } : {}), month: typeof query.month === 'string' ? query.month : undefined,
-        view: typeof query.view === 'string' ? query.view : undefined, scope: typeof query.location_id === 'string' ? query.location_id : undefined } },
-  } satisfies CatalogScreenDocument
+  const scope = sessionScopePane(query, sessionId)
+  return { slug: scope.slug, statements: scope.statements, read: async resources => {
+    const { slug, product, locations, saved } = await scope.read(resources)
+    const service = product.kind === 'service'
+    const hasGuests = (saved?.claimed ?? 0) > 0
+    const back = businessCalendarLink(slug, { product_id: product.id, month: query.month, view: query.view, location_id: query.location_id }).to
+    const placeLabel = t(service ? 'office_5cc3f8' : 'location_e6eaea')
+    const fields: CatalogField[] = []
+    let timezone: string
+    if (saved) {
+      timezone = saved.timezone
+      const start = local(saved.starts_at, timezone), end = local(saved.ends_at, timezone)
+      fields.push(
+        { key: 'date', label: t('date'), kind: 'date', value: start.date, disabled: hasGuests },
+        { key: 'start_time', label: t('starts'), kind: 'time', value: start.time, disabled: hasGuests },
+        { key: 'ends', label: t('ends'), kind: 'datetime', value: `${end.date}T${end.time}`, date_from: 'date', disabled: hasGuests },
+      )
+    } else {
+      const active = locations.filter(entry => entry.status === 'active')
+      // The place is the owner's to choose, as Vue's form left it: only one named by the calendar's own filter comes chosen.
+      const chosen = active.find(entry => entry.id === query.location_id)
+      if (!active.length) throw new HTTPError({ statusCode: 409, message: t('no_active_value_1_is_assigned_to_this_value_2', { value_1: placeLabel, value_2: t(service ? 'consultation' : 'experience') }) })
+      // With several places the zone follows the selected place, which the choice labels show; a fixed lead would go stale.
+      timezone = active.length === 1 ? active[0]!.timezone : ''
+      const date = typeof query.date === 'string' && isValidCalendarDate(query.date) ? query.date : ''
+      fields.push(
+        { key: 'location_id', label: t(service ? 'office' : 'location'), kind: 'select', value: chosen?.id ?? '', placeholder: t(service ? 'choose_an_office' : 'choose_a_location'),
+          choices: active.map(entry => ({ value: entry.id, label: entry.title, description: active.length > 1 ? zoneName(locale, entry.timezone) : undefined })) },
+        { key: 'date', label: t('date'), kind: 'date', value: date },
+        { key: 'start_time', label: t('starts'), kind: 'time', value: '' },
+        { key: 'ends', label: t('ends'), kind: 'datetime', value: '', date_from: 'date' },
+      )
+    }
+    const ends = fields.find(field => field.key === 'ends')!
+    if (timezone) ends.note = t('times_are_in_value_1', { value_1: zoneName(locale, timezone) })
+    fields.push({ key: 'capacity', label: t(service ? 'client_limit' : 'guest_limit'), kind: 'number', value: String(saved ? saved.capacity ?? '' : product.booking!.default_capacity ?? ''),
+      optional: true, empty_as_null: true, min: saved?.claimed ?? 0, hint: t('blank_means_no_limit') })
+    if (saved) fields.push({ key: 'status', label: t('status'), kind: 'radio', value: saved.status, disabled: hasGuests, choices: PRODUCT_SESSION_STATUSES.map(value => ({ value, label: t(value) })) })
+    const savedPlace = saved?.location_id ? locations.find(entry => entry.id === saved.location_id) : undefined
+    return {
+      title: t(saved ? 'edit_availability' : 'add_availability'), presentation: dashboardPresentation, rows: [], fields,
+      lead: saved ? [savedPlace?.title ?? t('online'), sessionBlocked(saved) ? t('blocked') : undefined].filter(Boolean).join(' · ')
+        : t(service ? 'choose_the_office_for_this_consultation' : 'choose_where_this_experience_takes_place'),
+      save_label: t(saved ? 'save' : 'add_to_calendar'), cancel_label: t('cancel'), desktop_cancel: true, back_to: back,
+      commit: { kind: 'submit_request', path: `${SESSION_PATH}?${new URLSearchParams({ org: slug })}`, method: 'POST', return_key: 'to', idempotency_key: 'idempotency_key',
+        base: { product_id: product.id, ...(saved ? { session_id: saved.id, updated_at: saved.updated_at } : {}),
+          // A booked time keeps its times and status: those fields are disabled, so the form does not send them.
+          ...(saved && hasGuests ? { date: local(saved.starts_at, timezone).date, start_time: local(saved.starts_at, timezone).time, ends: `${local(saved.ends_at, timezone).date}T${local(saved.ends_at, timezone).time}`, status: saved.status } : {}), month: typeof query.month === 'string' ? query.month : undefined,
+          view: typeof query.view === 'string' ? query.view : undefined, scope: typeof query.location_id === 'string' ? query.location_id : undefined } },
+    } satisfies CatalogScreenDocument
+  } }
 }
 
 /** Creates or updates one scheduled time and answers the calendar the owner returns to. */
@@ -99,7 +110,7 @@ export async function writeSession(event: H3Event) {
   const body = await readRequiredBody<Record<string, unknown>>(event)
   const text = (key: string) => typeof body[key] === 'string' ? (body[key] as string) : ''
   const sessionId = text('session_id') || undefined
-  const { env, db, session: auth, organization, slug, product, locations, saved } = await readSessionScope(event, { ...getQuery(event), product_id: body.product_id }, sessionId)
+  const { env, db, session: auth, organization, slug, product, locations, saved } = await readMemberPane(event, sessionScopePane({ ...getQuery(event), product_id: body.product_id }, sessionId))
   const place = saved ? undefined : locations.find(entry => entry.id === text('location_id'))
   if (!saved && !place) throw new HTTPError({ statusCode: 422, message: 'Choose a location' })
   if (place && place.status !== 'active') throw new HTTPError({ statusCode: 422, message: `${place.title} is inactive` })

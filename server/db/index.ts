@@ -98,6 +98,11 @@ export function prepareStatement(db: DbClient, query: string) {
 
 export type BatchQuery = { query: string; params?: unknown[]; event?: DomainEvent }
 
+/** A value a statement binds, or the SQL that reads it in the statement's batch, as SQL with its parameters. */
+export function bound(value: string | BatchQuery): { query: string; params: unknown[] } {
+  return typeof value === 'string' ? { query: '?', params: [value] } : { query: value.query, params: value.params ?? [] }
+}
+
 /**
  * Runs multiple writes as a single atomic D1 batch (all-or-nothing), unlike
  * sequential execute() calls, which have no transactional guarantee.
@@ -169,11 +174,15 @@ function selectedColumnNames(query: string): string[] {
   })
 }
 
-/** A statement that reads `source` as the CTE `name`, merged into the statement's own leading WITH. */
-export function withCte(name: string, source: BatchQuery, statement: BatchQuery): BatchQuery {
+/**
+ * A statement that reads `source` as the CTE `name`, merged into the statement's own leading WITH. A materialized CTE is read once; D1 otherwise
+ * plans its definition into every reference.
+ */
+export function withCte(name: string, source: BatchQuery, statement: BatchQuery, materialized = false): BatchQuery {
   const query = statement.query.trimStart()
+  const cte = `${name} AS ${materialized ? 'MATERIALIZED ' : ''}(${source.query})`
   return {
-    query: /^WITH\s/i.test(query) ? `WITH ${name} AS (${source.query}), ${query.slice(5)}` : `WITH ${name} AS (${source.query}) ${query}`,
+    query: /^WITH\s/i.test(query) ? `WITH ${cte}, ${query.slice(5)}` : `WITH ${cte} ${query}`,
     params: [...source.params ?? [], ...statement.params ?? []],
   }
 }

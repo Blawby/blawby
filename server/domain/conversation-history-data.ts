@@ -7,6 +7,7 @@ import type { ConversationEntry, ConversationMessage } from '~/shared/messages-c
 import type { GuestThreadEntryAttachmentViewModel } from './guest-threads/types'
 import { transcriptDays } from './guest-threads/presentation'
 import type { TaskStatus } from './tasks'
+import { referenceAssetsSql } from './turnover-checklists'
 import { PLATFORM_MESSAGE_AUTHOR_KINDS_SQL } from '~/shared/messages-contract'
 
 export function groupConversationEntries(entries: Exclude<ConversationEntry, { type: 'day' }>[], timeZone: string, now: Date, locale: string = 'en'): ConversationEntry[] {
@@ -53,11 +54,15 @@ export type HistoryRow = Pick<MessageRow, 'id' | 'organization_id' | 'conversati
   delivery_rows: string | null
   job_status?: TaskStatus | null
   job_confirmation?: 'confirmed' | 'not_confirmed' | null
+  reference_assets?: string | null
 }
 
 const receiptFields = HISTORY_DELIVERY_FIELDS.map(field => `'${field}', d.${field}`).join(', ')
 
-/** The display window uses the conversation sequence index and fetches one extra row for the cursor. */
+/**
+ * The display window uses the conversation sequence index and fetches one extra row for the cursor. With `authorized`, the
+ * page reads the `authorized` conversation as `a`: joined once beside the index, since D1 plans a CTE again at every reference.
+ */
 export function conversationHistorySql(
   window: ConversationWindow,
   scope: BatchQuery,
@@ -76,8 +81,8 @@ export function conversationHistorySql(
   ) END` : 'NULL'
   return { query: `WITH page AS MATERIALIZED (
       SELECT m.id, m.organization_id, m.conversation_id, m.sequence, m.author_kind, m.author_user_id,
-        m.event_name, m.occurred_at, m.body, m.payload_json${authorized ? ', (SELECT viewer_role FROM authorized) AS viewer_role, (SELECT kind FROM authorized) AS kind' : ''}
-      FROM messages m WHERE ${scope.query}
+        m.event_name, m.occurred_at, m.body, m.payload_json${authorized ? ', a.viewer_role, a.kind' : ''}
+      FROM messages m${authorized ? ' CROSS JOIN authorized a ON a.id = m.conversation_id WHERE m.conversation_id = (SELECT id FROM authorized) AND' : ' WHERE'} ${scope.query}
         ${window.before === null ? '' : 'AND m.sequence < ?'}
       ORDER BY m.sequence DESC LIMIT ?
     ), display AS MATERIALIZED (
@@ -93,6 +98,7 @@ export function conversationHistorySql(
         'cloudflare_image_id', p.cloudflare_image_id, 'public_url', p.public_url, 'thumbnail_url', p.thumbnail_url, 'alt_text', p.alt_text,
         'width', p.width, 'height', p.height)) FROM (${photos}) p) END AS photo_rows,
       ${receipts} AS delivery_rows,
+      CASE WHEN m.enrich THEN ${referenceAssetsSql('m')} END AS reference_assets,
       CASE WHEN m.author_kind IN (${PLATFORM_MESSAGE_AUTHOR_KINDS_SQL}) AND instr(json_extract(m.payload_json, '$.key'), 'job:') = 1
         THEN (SELECT t.status FROM tasks t WHERE t.organization_id = m.organization_id
           AND t.id = substr(json_extract(m.payload_json, '$.key'), 5, instr(substr(json_extract(m.payload_json, '$.key'), 5) || ':', ':') - 1))

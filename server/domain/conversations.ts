@@ -1,7 +1,7 @@
 import { platformText } from '~/shared/platform-locales'
 import { HTTPError } from 'nitro'
 import { AGREEMENT_EVENTS } from '~/shared/agreements'
-import { executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
+import { bound, executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import { d1JsonStringSet } from '~/server/db/d1-limits'
 import type { MessagePhotoInput } from './guest-threads/attachments'
 import type { UploadResolvedMediaInput } from '~/server/utils/media-upload'
@@ -72,17 +72,17 @@ export function conversationGuestUsersQuery(organizationId: string, conversation
 }
 
 /** Only the live roster is shown. Guests never receive internal account or member IDs. */
-export function conversationParticipantsSql(conversation: string, viewerRole: string, locale: string = 'en'): string {
-  return `SELECT CASE WHEN ${viewerRole} = 'member' OR seat.user_id = ? THEN u.id END AS id,
+export function conversationParticipantsSql(conversation: string, viewerRole: string, locale: string = 'en', user = '?'): string {
+  return `SELECT CASE WHEN ${viewerRole} = 'member' OR seat.user_id = ${user} THEN u.id END AS id,
            -- A conversation's own guest (a booking's booker, an order's buyer) is named by what they typed, whichever browser account holds the seat.
            CASE WHEN ${conversation}.kind IN ('booking', 'contact') AND seat.role = 'guest' AND seat.user_id = ${conversation}.user_id
                   THEN COALESCE(NULLIF(TRIM(json_extract(${conversation}.payload_json, '$.guest.name')), ''), u.name)
                 WHEN seat.booker_name IS NOT NULL THEN seat.booker_name
                 WHEN ${viewerRole} = 'guest' AND seat.role = 'member' AND ${PUBLISHED_PROFILE_SQL} THEN ms.public_name
                 ELSE u.name END AS name,
-           CASE WHEN ${viewerRole} = 'member' OR seat.user_id = ? THEN u.image
+           CASE WHEN ${viewerRole} = 'member' OR seat.user_id = ${user} THEN u.image
                 WHEN seat.role = 'member' AND ${PUBLISHED_PROFILE_SQL} THEN ms.public_photo_url END AS image, seat.role,
-           CASE WHEN ${viewerRole} = 'guest' AND ${conversation}.kind = 'booking' AND ${conversation}.user_id = ?
+           CASE WHEN ${viewerRole} = 'guest' AND ${conversation}.kind = 'booking' AND ${conversation}.user_id = ${user}
                   AND seat.role = 'guest' AND seat.user_id <> ${conversation}.user_id THEN (
              SELECT min(invite.id) FROM conversation_guest_invites invite WHERE invite.conversation_id = seat.conversation_id
                AND invite.organization_id = seat.organization_id AND invite.accepted_user_id = seat.user_id
@@ -558,11 +558,14 @@ export function conversationProductSql(conversation: string): string {
   )`
 }
 
-/** Staff access to guest conversations follows current membership and responsibility or a listing grant. */
-export function guestConversationMemberSql(conversation: string, member: string): string {
+/**
+ * Staff access to guest conversations follows current membership and responsibility or a listing grant. `guest` is whether the member
+ * is the conversation's guest, when the statement has already read it.
+ */
+export function guestConversationMemberSql(conversation: string, member: string, guest = guestSeatSql(conversation, `${member}.userId`)): string {
   const product = conversationProductSql(conversation)
   return `(${guestConversationSql(conversation)} AND ${member}.organizationId = ${conversation}.organization_id
-    AND NOT ${guestSeatSql(conversation, `${member}.userId`)}
+    AND NOT ${guest}
     AND (${roleMatchesSql(`${member}.role`, workspaceGuestMessagingRoles)}
       OR (${roleMatchesSql(`${member}.role`, assignedOperationsRoles)}
         AND EXISTS (SELECT 1 FROM product_booking_configs cfg WHERE cfg.organization_id = ${conversation}.organization_id
@@ -615,20 +618,23 @@ export type ConversationAccessRow = ConversationRow & {
   viewer_role: ParticipantRole; read_through: number | null; member_id: string | null; member_role: string | null
 }
 
-export function conversationAccessQuery(userId: string, conversationId: string, organizationId?: string): BatchQuery {
-  const guest = guestSeatSql('c', 'viewer.user_id')
-  const member = `(NOT ${guest} AND membership.id IS NOT NULL AND (${guestConversationMemberSql('c', 'membership')}
+export function conversationAccessQuery(userId: string | BatchQuery, conversationId: string | BatchQuery, organizationId?: string): BatchQuery {
+  const user = bound(userId), conversation = bound(conversationId)
+  // Whether the reader is the conversation's guest is read once: D1 plans an expression again everywhere it is written.
+  const member = `(NOT who.guest AND membership.id IS NOT NULL AND (${guestConversationMemberSql('c', 'membership', 'who.guest')}
     OR (c.kind = 'team' AND seat.role = 'member')))`
   return { query: `
-    SELECT c.*, CASE WHEN ${guest} THEN 'guest' ELSE 'member' END AS viewer_role, reader.sequence AS read_through,
-      CASE WHEN NOT ${guest} THEN membership.id END AS member_id, CASE WHEN NOT ${guest} THEN membership.role END AS member_role
-    FROM conversations c
-    CROSS JOIN (SELECT ? AS user_id) viewer
-    LEFT JOIN conversation_participants seat ON seat.conversation_id = c.id AND seat.organization_id = c.organization_id AND seat.user_id = viewer.user_id
-    LEFT JOIN member membership ON membership.organizationId = c.organization_id AND membership.userId = viewer.user_id
+    WITH who AS MATERIALIZED (SELECT c.id, viewing.user_id, ${guestSeatSql('c', 'viewing.user_id')} AS guest
+      FROM conversations c CROSS JOIN (SELECT ${user.query} AS user_id) viewing WHERE c.id = ${conversation.query})
+    SELECT c.*, CASE WHEN who.guest THEN 'guest' ELSE 'member' END AS viewer_role, reader.sequence AS read_through,
+      CASE WHEN NOT who.guest THEN membership.id END AS member_id, CASE WHEN NOT who.guest THEN membership.role END AS member_role
+    FROM who
+    JOIN conversations c ON c.id = who.id
+    LEFT JOIN conversation_participants seat ON seat.conversation_id = c.id AND seat.organization_id = c.organization_id AND seat.user_id = who.user_id
+    LEFT JOIN member membership ON membership.organizationId = c.organization_id AND membership.userId = who.user_id
     LEFT JOIN messages reader ON reader.id = seat.last_read_message_id AND reader.conversation_id = c.id
-    WHERE c.id = ? AND ${organizationId === undefined ? `(${guest} OR ${member})` : `c.organization_id = ? AND ${member}`}`,
-  params: organizationId === undefined ? [userId, conversationId] : [userId, conversationId, organizationId] }
+    WHERE ${organizationId === undefined ? `(who.guest OR ${member})` : `c.organization_id = ? AND ${member}`}`,
+  params: [...user.params, ...conversation.params, ...organizationId === undefined ? [] : [organizationId]] }
 }
 
 export function conversationAccessFromRow(row: ConversationAccessRow | null | undefined, userId: string) {

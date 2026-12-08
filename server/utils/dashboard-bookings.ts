@@ -10,23 +10,23 @@ import { assignedOperationsRoles, roleMatchesSql, rolesAllowing, workspaceManage
 import type { H3Event } from 'nitro'
 import { HTTPError } from 'nitro'
 import { getRouterParam } from 'nitro/h3'
-import { executeBatch, mergeStatements, MERGED_SET, type BatchQuery } from '~/server/db'
+import { bound, executeBatch, mergeStatements, MERGED_SET, withCte, type BatchQuery } from '~/server/db'
 import { d1JsonStringSet } from '~/server/db/d1-limits'
 import { agreementQueries, bookingAgreementFromRows } from '~/server/domain/agreements'
-import { dashboardMemberQuery, dashboardOrganizationRequired, dashboardOrgQueryParam, readDashboardMemberResources, prepareOrganizationLocations } from '~/server/utils/dashboard-context'
+import { dashboardMemberQuery, dashboardOrganizationRequired, dashboardOrgQueryParam, readDashboardMemberResources, prepareOrganizationLocations, type DashboardOrganizationRow, type MemberResources } from '~/server/utils/dashboard-context'
 import { readRequiredBody } from '~/server/utils/api-response'
 import { assignedMemberSql, BATCH_VIEWER, memberAccessPrincipal, roleAllows, withViewer } from '~/server/utils/member-access'
 import { bookedRecordsInRange, type BookedRecordInRange } from '~/server/domain/product-bookings'
 import { BOOKING_RECORDS_SQL, bookingDay, guestRequestMappingQuery, guestRequestQuery, requestActions, threadOperationalRecordFromRow, threadOperationalRecordQuery, validateGuestRequest, type BookedRecord } from '~/server/domain/requests'
 import { guestReplyAccountQuery, guestReplyDestination, type GuestReplyAccount } from '~/server/domain/guest-threads/operations'
 import { pendingStayChangesFromRows, pendingStayChangesQuery } from '~/server/domain/guest-threads/stay-change-requests'
-import { calendarStays, canReleaseStayNights, dashboardStayEditQueries, prepareStayReservationHome, prepareStayHomesDocument, prepareStayCalendar, stayAccessFor, stayCalendarHomeIds, stayDetailFrom, stayDetailQuery, stayDetailSelection, type StayHome, type StayNight, type StayReservationHome } from '~/server/domain/stays'
+import { calendarStays, canReleaseStayNights, dashboardStayEditQueries, prepareStayReservationHome, prepareStayHomesDocument, prepareStayCalendar, stayAccessFor, stayCalendarHomeIds, stayDetailFrom, stayDetailSelection, type StayHome, type StayNight, type StayReservationHome } from '~/server/domain/stays'
 import { guestThreadChannelQuery, parseGuestThreadChannel, type GuestThreadChannelRow } from '~/server/domain/guest-threads/channel-messages'
 import { calendarLocationAccessSql, placesCalendarOf, placesCalendarQueries, placesWindow } from '~/server/domain/places'
-import { prepareStaffBookingDetails } from '~/server/utils/dashboard-booking-details'
+import { bookedResourcePhotosQuery, prepareStaffBookingDetails } from '~/server/utils/dashboard-booking-details'
 import { isChannelManagedStay, STAY_CALENDAR_DAYS, stayGuestFirstName } from '~/shared/bookings'
 import { messageListPage } from '~/server/domain/guest-message-schedule'
-import { groupMediaPlacements, mediaPlacementsQuery } from '~/server/utils/media-asset-manager'
+import { groupMediaPlacements } from '~/server/utils/media-asset-manager'
 import { mediaStillUrl } from '~/shared/media-placement-contract'
 import { productPhotosFromPlacements } from '~/server/utils/media-placement'
 import { addLocalDays, isValidCalendarDate, isValidTimezone, localDateAt } from '~/utils/timezone'
@@ -50,9 +50,9 @@ function bookingPatchChangesStay(body: Record<string, unknown>) {
   return Object.keys(body).some(field => field !== 'version' && field !== 'private_notes')
 }
 
-export async function dashboardBookingContext(event: H3Event, action: 'read' | 'update' = 'read', readPatch?: true, record?: { orgSlug: string; bookingId: string }, preloaded?: D1Result[]) {
-  const { env, db, session, userId, membership, organizationFrom } = await dashboardMemberQuery(event, record?.orgSlug)
-  const bookingId = record?.bookingId ?? getRouterParam(event, 'booking_id')
+export async function dashboardBookingContext(event: H3Event, action: 'read' | 'update' = 'read', readPatch?: true) {
+  const { env, db, session, userId, membership, organizationFrom } = await dashboardMemberQuery(event)
+  const bookingId = getRouterParam(event, 'booking_id')
   if (!bookingId) throw new HTTPError({ statusCode: 400, message: 'Booking ID is required' })
   const patch = readPatch ? await readRequiredBody<Record<string, unknown>>(event).then(
     body => ({ body }), (error: unknown) => ({ error }),
@@ -60,28 +60,36 @@ export async function dashboardBookingContext(event: H3Event, action: 'read' | '
   const patchBody = patch && 'body' in patch ? patch.body : undefined
   const changesStay = patchBody ? bookingPatchChangesStay(patchBody) : false
   const stayQueries = changesStay ? dashboardStayEditQueries({ query: BATCH_VIEWER.organization }, bookingId, patchBody?.check_in_date) : []
-  const [memberResult, bookingResult, stayResult, homeResult] = preloaded ?? await executeBatch(db, [
+  const [memberResult, bookingResult, stayResult, homeResult] = await executeBatch(db, [
     membership, withViewer(membership, bookingAccessQuery(bookingId)), ...stayQueries.map(query => withViewer(membership, query)),
   ], { operation: 'Read dashboard booking access' })
   const organization = organizationFrom(memberResult?.results[0])
-  const principal = memberAccessPrincipal(organization, { env, event })
-  const workspace = await stayAccessFor(principal)
-  const booking = bookingResult?.results[0] as Pick<BookedRecord, 'unit' | 'status' | 'respond_by' | 'product_id' | 'location_id' | 'product_kind'>
-    & { conversation_id: string; conversation_location_id: string | null; assigned: number; granted: number; operates: number } | undefined
-  const hasReadAccess = booking?.granted || booking?.assigned || workspace.manage
-  const hasUpdateAccess = booking?.operates || booking?.assigned || workspace.manage
-  if (!booking || (action === 'read' ? !hasReadAccess : !hasUpdateAccess || (readPatch && !changesStay && !hasReadAccess))) {
-    throw new HTTPError({ statusCode: 404, message: 'Booking not found' })
-  }
-  const access = !workspace.manage && booking.operates
-    ? { ...workspace, manage: true as const, listingId: booking.product_id, operationalOnly: true }
-    : workspace
+  const { principal, access, booking } = await bookingAccessFrom(event, env, organization, bookingResult, action, readPatch && !changesStay)
   if (patch && 'error' in patch) throw patch.error
   const stayEdit = changesStay ? { current: stayResult?.results[0], home: homeResult?.results[0] } : undefined
   return { db, env, session, userId, organization, principal, access, bookingId, booking, patchBody, stayEdit }
 }
 
-function bookingAccessQuery(bookingId: string): BatchQuery {
+/** The viewer's access to a booking from its access row (bookingAccessQuery): a booking the viewer may not read, or not change, is not found. */
+async function bookingAccessFrom(event: H3Event, env: MemberResources['env'], organization: DashboardOrganizationRow, row: D1Result | undefined,
+  action: 'read' | 'update', alsoRead?: boolean) {
+  const principal = memberAccessPrincipal(organization, { env, event })
+  const workspace = await stayAccessFor(principal)
+  const booking = row?.results[0] as Pick<BookedRecord, 'unit' | 'status' | 'respond_by' | 'product_id' | 'location_id' | 'product_kind'>
+    & { conversation_id: string; conversation_location_id: string | null; assigned: number; granted: number; operates: number } | undefined
+  const hasReadAccess = booking?.granted || booking?.assigned || workspace.manage
+  const hasUpdateAccess = booking?.operates || booking?.assigned || workspace.manage
+  if (!booking || (action === 'read' ? !hasReadAccess : !hasUpdateAccess || (alsoRead && !hasReadAccess))) {
+    throw new HTTPError({ statusCode: 404, message: 'Booking not found' })
+  }
+  const access = !workspace.manage && booking.operates
+    ? { ...workspace, manage: true as const, listingId: booking.product_id, operationalOnly: true }
+    : workspace
+  return { principal, access, booking }
+}
+
+function bookingAccessQuery(bookingId: string | BatchQuery): BatchQuery {
+  const booking = bound(bookingId)
   return {
     query: `SELECT b.id AS booking_id, b.organization_id, b.unit,
         ${BATCH_VIEWER.organizationWide} AS manages,
@@ -91,91 +99,95 @@ function bookingAccessQuery(bookingId: string): BatchQuery {
         ${listingGrantSql('b.organization_id', 'b.product_id', BATCH_VIEWER.member, 'update', BATCH_VIEWER.role)} AS operates
       FROM ${BOOKING_RECORDS_SQL} b
       JOIN conversations c ON c.booking_id=b.id AND c.organization_id=b.organization_id AND c.kind='booking'
-      WHERE b.organization_id = ${BATCH_VIEWER.organization} AND b.id = ?`,
-    params: [bookingId],
+      WHERE b.organization_id = ${BATCH_VIEWER.organization} AND b.id = ${booking.query}`,
+    params: booking.params,
   }
 }
 
-const BOOKING_ACCESS_COLUMNS = ['booking_id', 'organization_id', 'unit', 'manages', 'can_read_payments', 'conversation_id', 'product_id', 'location_id', 'product_kind', 'assigned', 'granted', 'operates']
+const BOOKING_ACCESS_COLUMNS = ['booking_id', 'organization_id', 'unit', 'manages', 'can_read_payments', 'conversation_id', 'conversation_location_id', 'status',
+  'respond_by', 'product_id', 'location_id', 'product_kind', 'assigned', 'granted', 'operates']
 
 /**
- * The staff reservation in one round trip: the access row, then every fact as one merged statement that reads
- * that row once. D1 plans a CTE again at each reference, and the access row's membership and grants dominated the read.
+ * The staff reservation in one round trip: the viewer's membership, then the access row and every fact as one merged statement that reads that
+ * row once. D1 plans a CTE again at each reference, and the access row's membership and grants dominated the read.
  */
-export function prepareDashboardBookingRead(membership: BatchQuery, bookingId: string) {
-  const access = withViewer(membership, bookingAccessQuery(bookingId))
+export function prepareDashboardBookingRead(booking: string | BatchQuery) {
+  const access = bookingAccessQuery(booking)
   const target = `(SELECT ${BOOKING_ACCESS_COLUMNS.map(column => `json_extract(id, '$.${column}') AS ${column}`).join(', ')} FROM ${MERGED_SET})`
-  const timed = prepareStaffBookingDetails(bookingId, {
-    query: `SELECT * FROM ${target} target WHERE unit = 'slot' AND (manages = 1 OR assigned = 1 OR granted = 1)`,
-  })
-  // Only a readable, managed stay supplies an organization, conversation and home.
-  const managed = `SELECT * FROM ${target} target
-    WHERE unit = 'nights' AND (manages = 1 OR (operates = 1 AND (assigned = 1 OR granted = 1)))`
+  const reads = '(manages = 1 OR assigned = 1 OR granted = 1)'
+  const readable = `SELECT * FROM ${target} target WHERE ${reads}`
+  // One photos part serves every reader: a timed booking's product or table, a stay's home.
+  const photos = withCte('booked', { query: readable }, bookedResourcePhotosQuery('booked'))
+  const timed = prepareStaffBookingDetails({ query: `${readable} AND unit = 'slot'` }, photos)
+  // A readable stay supplies its record and home to the member who looks after it; only a managed stay supplies its conversation.
+  const readableStay = `${readable} AND unit = 'nights'`
+  const managed = `SELECT * FROM ${target} target WHERE unit = 'nights' AND (manages = 1 OR (operates = 1 AND (assigned = 1 OR granted = 1)))`
   const organizationId = { sql: '(SELECT organization_id FROM reservation)' }
   const conversationId = { sql: '(SELECT conversation_id FROM reservation)' }
   const home = prepareStayReservationHome({
     organizationId, productId: { sql: '(SELECT product_id FROM reservation)' },
   })
   const stayQueries = [
-    stayDetailSelection({ query: organizationId.sql }, bookingId, true),
-    guestRequestQuery(conversationId, organizationId, 'booking'),
+    ...[stayDetailSelection({ query: organizationId.sql }, { query: '(SELECT booking_id FROM reservation)' }, true), home.queries[0]!]
+      .map(query => ({ query: `WITH reservation AS (${readableStay}) ${query.query}`, params: query.params })),
+    ...[guestRequestQuery(conversationId, organizationId, 'booking'),
     guestRequestMappingQuery(conversationId, organizationId),
     guestThreadChannelQuery(conversationId, organizationId),
     guestReplyAccountQuery({ query: `SELECT user_id FROM conversations WHERE id = ${conversationId.sql} AND organization_id = ${organizationId.sql}` }),
     threadOperationalRecordQuery(conversationId),
-    pendingStayChangesQuery({ bookingId, conversationId, organizationId, userId: { sql: BATCH_VIEWER.user } }),
-    ...home.queries,
-  ].map(query => withViewer(membership, { query: `WITH reservation AS (${managed}) ${query.query}`, params: query.params }))
+    pendingStayChangesQuery({ bookingId: { sql: '(SELECT booking_id FROM reservation)' }, conversationId, organizationId, userId: { sql: BATCH_VIEWER.user } }),
+    ].map(query => ({ query: `WITH reservation AS (${managed}) ${query.query}`, params: query.params })),
+  ]
   // The booking's agreement rides in the same round trip, for any booking the viewer may read.
-  const readable = `SELECT * FROM ${target} target WHERE manages = 1 OR assigned = 1 OR granted = 1`
-  const agreement = agreementQueries({ booking: { sql: '?', params: [bookingId] }, organization: { sql: '(SELECT organization_id FROM readable)', params: [] } }, true)
-    .map(query => withViewer(membership, { query: `WITH readable AS (${readable}) ${query.query}`, params: query.params }))
+  const agreement = agreementQueries({ booking: { sql: '(SELECT booking_id FROM readable)', params: [] }, organization: { sql: '(SELECT organization_id FROM readable)', params: [] } }, true)
+    .map(query => ({ query: `WITH readable AS (${readable}) ${query.query}`, params: query.params }))
   const facts = mergeStatements({
     query: `SELECT json_object(${BOOKING_ACCESS_COLUMNS.map(column => `'${column}', ${column}`).join(', ')}) AS id FROM (${access.query})`,
     params: access.params,
-  }, [...timed.queries, ...stayQueries, ...agreement])
+  }, [{ query: `SELECT ${BOOKING_ACCESS_COLUMNS.join(', ')} FROM ${target} target` }, ...timed.queries, ...stayQueries, ...agreement])
+  // The statement reads the viewer through BATCH_VIEWER, whose membership the caller's batch reads; the access row is its first part.
   return {
-    queries: [membership, access, facts.query],
-    read: ([member, booking, merged]: D1Result[]) => [member!, booking!, ...facts.read(merged!)],
-    timed, home, stayOffset: 2 + timed.queries.length, agreementOffset: 2 + timed.queries.length + stayQueries.length,
+    queries: [facts.query],
+    read: ([merged]: D1Result[]) => facts.read(merged!),
+    timed, home, photosAt: 1 + timed.queries.indexOf(photos), stayOffset: 1 + timed.queries.length, agreementOffset: 1 + timed.queries.length + stayQueries.length,
   }
 }
 
 export async function dashboardBookingDetails(event: H3Event, record?: { orgSlug: string; bookingId: string }) {
-  const { env, db, membership } = await dashboardMemberQuery(event, record?.orgSlug)
+  const { env, db, session, membership, organizationFrom } = await dashboardMemberQuery(event, record?.orgSlug)
   const bookingId = record?.bookingId ?? getRouterParam(event, 'booking_id')
   if (!bookingId) throw new HTTPError({ statusCode: 400, message: 'Booking ID is required' })
-  const plan = prepareDashboardBookingRead(membership, bookingId)
-  const rows = plan.read(await executeBatch(db, plan.queries, { operation: 'Read the staff reservation' }))
-  const { access, organization, booking, session } = await dashboardBookingContext(event, 'read', undefined, record, rows)
+  const plan = prepareDashboardBookingRead(bookingId)
+  const [member, ...rows] = await executeBatch(db, [membership, ...plan.queries.map(query => withViewer(membership, query))], { operation: 'Read the staff reservation' })
+  return dashboardBookingDetailsFrom(event, { env, db, session, organization: organizationFrom(member?.results[0]) }, bookingId, plan, plan.read(rows))
+}
+
+/** The staff reservation from its plan's rows (`plan.read`) under the viewer's membership, whether this request's batch read them or the dashboard page's. */
+export async function dashboardBookingDetailsFrom(
+  event: H3Event, { env, db, session, organization }: Pick<MemberResources, 'env' | 'db' | 'session' | 'organization'>,
+  bookingId: string, plan: ReturnType<typeof prepareDashboardBookingRead>, rows: D1Result[],
+) {
+  const { access, booking } = await bookingAccessFrom(event, env, organization, rows[0], 'read')
   const viewer = { userId: session.user.id, verifiedEmail: session.user.emailVerified ? session.user.email : null, canManage: Boolean(access.manage || booking.operates || booking.assigned), guest: false }
   const agreementOf = () => bookingAgreementFromRows(env, rows.slice(plan.agreementOffset), viewer, { userId: session.user.id, name: session.user.name }, applicationLocale(event))
   if (booking.unit === 'slot') {
-    const facts = rows.slice(2, plan.stayOffset)
+    const facts = rows.slice(1, plan.stayOffset)
     const canReadPayments = await roleAllows({ ...organization, permissions: { payments: ['read'] } })
     return { booking: { ...await plan.timed.read(db, env, facts, canReadPayments, applicationLocale(event)), ...await agreementOf() }, manage: access.manage }
   }
+  const [stayRows, houseRows, threadRows, mapping, channelRows, accountRows, operations, changes] = rows.slice(plan.stayOffset, plan.agreementOffset)
   if (!access.manage) {
-    const [stayRows, houseRows, media] = await executeBatch(db, [
-      stayDetailQuery(access, bookingId),
-      { query: `SELECT p.name, c.internal_name, b.check_in_time, b.check_in_end_time, b.check_out_time,
-        c.check_in_method, c.check_in_instructions
-        FROM product_stay_configs c
-        JOIN products p ON p.organization_id=c.organization_id AND p.id=c.product_id
-        JOIN product_booking_configs b ON b.organization_id=c.organization_id AND b.product_id=c.product_id
-        WHERE c.organization_id=? AND c.product_id=?`, params: [organization.id, booking.product_id] },
-      mediaPlacementsQuery({ organizationId: organization.id, ownerType: 'product', owners: [booking.product_id] }),
-    ], { operation: 'Read turnover reservation and home' })
-    const stay = stayDetailFrom(access, stayRows!.results[0])
-    const house = houseRows!.results[0] as Omit<TurnoverBookingHome, 'image_url'> | undefined
-    const photos = productPhotosFromPlacements(groupMediaPlacements(media!.results, [booking.product_id]))
+    const house = houseRows!.results[0] as TurnoverBookingHome | undefined
     if (!house) throw new Error('The booking has no home')
-    const home = { ...house, image_url: mediaStillUrl(photos.get(booking.product_id)?.[0]) }
-    return { booking: nightBooking(stay), manage: false as const, home }
+    const { name, internal_name, check_in_time, check_in_end_time, check_out_time, check_in_method, check_in_instructions } = house
+    const photos = productPhotosFromPlacements(groupMediaPlacements(rows[plan.photosAt]!.results, [booking.product_id]))
+    const home: TurnoverBookingHome = { name, internal_name, check_in_time, check_in_end_time, check_out_time, check_in_method, check_in_instructions,
+      image_url: mediaStillUrl(photos.get(booking.product_id)?.[0]) }
+    // stayDetailFrom keeps a turnover's fields when the viewer does not manage the stay.
+    return { booking: nightBooking(stayDetailFrom(access, stayRows!.results[0])), manage: false as const, home }
   }
-  const [stayRows, threadRows, mapping, channelRows, accountRows, operations, changes, ...homeRows] = rows.slice(plan.stayOffset, plan.agreementOffset)
   const stay = stayDetailFrom(access, stayRows!.results[0])
-  const home = plan.home.read(homeRows, { showLocation: true, showArrival: true })
+  const home = plan.home.read([houseRows!, rows[plan.photosAt]!], { showLocation: true, showArrival: true })
   const threadRow = threadRows!.results[0] as Record<string, unknown> | undefined
   if (!threadRow) throw new Error('The booking has no guest conversation')
   const thread = await validateGuestRequest(db, threadRow, Boolean(mapping!.results.length))
@@ -334,8 +346,6 @@ async function dashboardHomesCalendar(event: H3Event, window: BookingWindow & { 
   const { env, organization, userId, rows } = await readDashboardMemberResources(event, { slug }, homes.queries)
   return homes.read(rows, { env, organization, userId })
 }
-
-type MemberResources = Awaited<ReturnType<typeof readDashboardMemberResources>>
 
 /** A window of the homes calendar as statements for the caller's batch and the reader of their rows. */
 function prepareHomesCalendar(event: H3Event, window: BookingWindow & { coverPhotoOnly: boolean }, slug: string, includeHomes = false) {

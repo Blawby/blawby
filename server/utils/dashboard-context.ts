@@ -138,28 +138,29 @@ export async function resolveRequestedOrganization(
 }
 
 type MemberResourcesScope = string | { slug: string } | BatchQuery
-const memberResourcesKey = (organization: MemberResourcesScope, statements: BatchQuery[]) => `member-resources:${JSON.stringify([organization, statements])}`
 
-type MemberResources = Awaited<ReturnType<typeof readMemberResources>>
-const PRELOADED_MEMBER_RESOURCES = '__preloadedMemberResources'
-const preloadedMemberResources = (event: H3Event) =>
-  (event.context[PRELOADED_MEMBER_RESOURCES] ??= new Map<string, MemberResources>()) as Map<string, MemberResources>
+export type MemberResources = Awaited<ReturnType<typeof readDashboardMemberResources>>
 
-/** The viewer's membership and `statements` read under it, in one batch: the page's own batch when it already read them (preloadDashboardMemberResources). */
+/** A screen of a workspace read under the viewer's membership: its statements, and its document made from their rows. The dashboard page's batch reads them beside its own. */
+export interface MemberPane<T = unknown> {
+  slug: string
+  statements: BatchQuery[]
+  /** The pane's document from its rows; `at` is the document path a page draws it at, when a page does. */
+  read(resources: MemberResources, at?: string): Promise<T>
+  /**
+   * What the screen opens beside it on a wide screen: the row's path, when that is known before its rows are read, or the pane of the row its own
+   * rows choose, whose statements read that row in the screen's batch.
+   */
+  opens?: string | (() => MemberPane)
+}
+
+/** A pane read on its own: the membership and its statements in one batch. */
+export async function readMemberPane<T>(event: H3Event, pane: MemberPane<T>, at?: string): Promise<T> {
+  return pane.read(await readDashboardMemberResources(event, { slug: pane.slug }, pane.statements), at)
+}
+
+/** The viewer's membership and `statements` read under it, in one batch. */
 export async function readDashboardMemberResources(event: H3Event, organization: MemberResourcesScope, statements: BatchQuery[] = []) {
-  const key = memberResourcesKey(organization, statements)
-  const preloaded = preloadedMemberResources(event).get(key)
-  if (!preloaded) return readMemberResources(event, organization, statements)
-  preloadedMemberResources(event).delete(key)
-  return preloaded
-}
-
-/** `statements` the page's batch already read under the membership, served once to the reader that asks for exactly those. */
-export function preloadDashboardMemberResources(event: H3Event, organization: MemberResourcesScope, statements: BatchQuery[], resources: MemberResources) {
-  preloadedMemberResources(event).set(memberResourcesKey(organization, statements), resources)
-}
-
-async function readMemberResources(event: H3Event, organization: MemberResourcesScope, statements: BatchQuery[]) {
   const env = cloudflareEnv(event)
   const db = env.DB
   if (!db) throw new HTTPError({ statusCode: 503, message: 'Database unavailable' })

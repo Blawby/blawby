@@ -5,7 +5,7 @@ import { recordBookingChangeAnswer } from '~/server/domain/booking-analytics'
 import { createHmac, timingSafeEqual } from 'node:crypto'
 import { HTTPError } from 'nitro'
 import { z } from 'zod'
-import { executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
+import { executeBatch, queryAll, queryFirst, withCte, type BatchQuery, type DbClient } from '~/server/db'
 import { readStayMoney, receiptsAre, stayMoneyTaskQueries } from '~/server/domain/unpaid'
 import { bookingCharge } from '~/shared/booking-payment'
 import { parseBookingPolicy } from '~/server/utils/booking-policy-summary'
@@ -16,19 +16,22 @@ import { dateTimeFormat, formatTimestamp } from '~/utils/timezone'
 import { assertResourceAccess, assertAssignedBookingAccess, resolveOrganizationMembership, memberAccessPrincipal } from '~/server/utils/member-access'
 import { resolveBookingPresentation } from '~/utils/booking-presentation'
 import type { CloudflareEnv } from '~/server/utils/auth'
-import { guestPresentation, notifyBookingChangeOwner } from '~/server/utils/notifications'
+import { guestPresentationFrom, notifyBookingChangeOwner } from '~/server/utils/notifications'
+import { sourceLocaleFromRows } from '~/server/utils/localization'
+import { indexStoredPublicLocalizations, type StoredPublicLocalizationRow } from '~/server/utils/public-localization'
+import { RESOURCE_LOCALIZATIONS_SQL } from '~/shared/content-registries'
 import { platformLocale } from '~/shared/platform-locales'
 import { getVerticalCopy } from '~/utils/vertical-copy'
 import { formatTenantLocalePath } from '~/utils/tenant-locale-path'
 import { publishAccessInvalidation, publishConversationEvent, scheduleBusinessWake } from '~/server/cloudflare/guest-inbox-events'
-import { CURRENT_GUEST_SQL, MessageStateConflictError, appendMessage, findMessageByDedupeKey, getMessage, messageQueries, type MessageRow } from '~/server/domain/conversations'
+import { CURRENT_GUEST_SQL, MessageStateConflictError, appendMessage, findMessageByDedupeKey, getMessage, messageQueries } from '~/server/domain/conversations'
 import { createDeliveryReceipt, deliverGuestThreadEmail, isDeliverySent } from './deliveries'
 import { getEmailDeliveryMode } from '~/server/utils/email-delivery'
 import { bookingChangeProposalMessage } from '~/server/notifications/guest-events'
 import { occurrenceChangeDifferences } from '~/server/notifications/events'
 import { organizationLogo } from '~/server/notifications/hero'
 import { getPlatformDomain, buildBuyerRequestActivityUrl } from '~/server/utils/dashboard-notification-links'
-import { bookingChangeStates, type BookingChangeStatus } from './booking-change-state'
+import { bookingChangeStates, latestBookingChangeQuery, type BookingChangeStatus } from './booking-change-state'
 import { isStayChangeRequest } from './stay-change-requests'
 import { conversationTaskQueries, reconcileConversationTasks } from './repository'
 import { bookingDay, getGuestRequest, getThreadOperationalRecord, readBookedRecord, requestSummary } from '~/server/domain/requests'
@@ -83,6 +86,7 @@ const proposalSchema = z.object({
   afterStartsAt: z.string().optional(), afterEndsAt: z.string().optional(), afterTimezone: z.string().optional(), afterLocationId: z.string().nullable().optional(),
 })
 type Fields = z.infer<typeof fieldsSchema>
+type Proposal = z.infer<typeof proposalSchema>
 type Source = z.infer<typeof sourceSchema> & { version: number }
 type ChangeEnv = CloudflareEnv
 
@@ -293,40 +297,95 @@ function linkToken(env: ChangeEnv, threadId: string, requestId: string) {
   return createHmac('sha256', env.EMAIL_REPLY_SECRET).update(`booking-change:v1:${threadId}:${requestId}`).digest('hex')
 }
 
+const memberNameSql = 'CASE WHEN ms.public_approved=1 THEN ms.public_name ELSE u.name END'
+
 async function assignedMemberName(db: DbClient, organizationId: string, memberId: string | null | undefined): Promise<string | null> {
   if (!memberId) return null
-  const member = await queryFirst<{ name: string }>(db, 'SELECT CASE WHEN ms.public_approved=1 THEN ms.public_name ELSE u.name END name FROM member m JOIN user u ON u.id=m.userId LEFT JOIN member_scheduling ms ON ms.member_id=m.id AND ms.organization_id=m.organizationId WHERE m.id=? AND m.organizationId=?', [memberId, organizationId])
+  const member = await queryFirst<{ name: string }>(db, `SELECT ${memberNameSql} name FROM member m JOIN user u ON u.id=m.userId LEFT JOIN member_scheduling ms ON ms.member_id=m.id AND ms.organization_id=m.organizationId WHERE m.id=? AND m.organizationId=?`, [memberId, organizationId])
   if (!member?.name?.trim()) throw new HTTPError({ statusCode: 409, message: 'The assigned attorney identity is unavailable' })
   return member.name
 }
 
-async function changePresentation(db: DbClient, thread: GuestThreadRow, proposal: z.infer<typeof proposalSchema>, displayLocale?: string) {
-  const organization = await queryFirst<{ name: string; vertical: string | null }>(db, 'SELECT name, vertical FROM organization WHERE id = ?', [thread.organization_id])
-  if (!organization?.name) throw new HTTPError({ statusCode: 409, message: 'Organization name is not configured' })
+/**
+ * What a change's presentation reads besides the proposal, as one statement. `input` is one row: the conversation's organization_id, the
+ * guest's guest_locale, and the proposal's after_session_id, after_location_id, before_location_id, before_member_id and after_member_id. The
+ * guest's language falls back to the business's source language, and only a language other than the source has translations to read.
+ */
+export function changeFactsQuery(input: BatchQuery): BatchQuery {
+  const source = 'SELECT locale FROM organization_locales WHERE organization_id = change_input.organization_id AND is_source = 1'
+  const locale = `coalesce(change_input.guest_locale, (${source}))`
+  return withCte('change_input', input, { query: `SELECT o.name AS organization_name, o.vertical AS organization_vertical,
+    (SELECT json_group_array(json_object('id', l.id, 'organization_id', l.organization_id, 'locale', l.locale, 'label', l.label, 'is_source', l.is_source, 'status', l.status,
+      'created_at', l.created_at, 'updated_at', l.updated_at)) FROM organization_locales l WHERE l.organization_id = change_input.organization_id AND l.is_source = 1) AS source_json,
+    (SELECT json_object('starts_at', s.starts_at, 'timezone', s.timezone, 'location_id', s.location_id) FROM product_sessions s
+      WHERE s.id = change_input.after_session_id AND s.organization_id = change_input.organization_id) AS target_json,
+    (SELECT json_group_array(json_object('resource_type', rl.resource_type, 'resource_id', rl.resource_id, 'locale', rl.locale, 'values_json', rl.values_json, 'product_kind', p.kind))
+      FROM ${RESOURCE_LOCALIZATIONS_SQL} rl LEFT JOIN products p ON rl.resource_type = 'product' AND p.id = rl.resource_id AND p.organization_id = rl.organization_id
+      WHERE rl.organization_id = change_input.organization_id AND rl.locale = ${locale} AND rl.locale IS NOT (${source})
+        AND ((rl.resource_type = 'organization' AND rl.resource_id = change_input.organization_id)
+          OR (rl.resource_type = 'product' AND rl.resource_id = change_input.product_id)
+          OR (rl.resource_type = 'business_location' AND rl.resource_id IN (change_input.after_location_id, change_input.before_location_id,
+            (SELECT s.location_id FROM product_sessions s WHERE s.id = change_input.after_session_id AND s.organization_id = change_input.organization_id))))) AS localizations_json,
+    (SELECT json_group_object(m.id, ${memberNameSql}) FROM member m JOIN user u ON u.id = m.userId
+      LEFT JOIN member_scheduling ms ON ms.member_id = m.id AND ms.organization_id = m.organizationId
+      WHERE m.organizationId = change_input.organization_id AND m.id IN (change_input.before_member_id, change_input.after_member_id)) AS members_json
+    FROM change_input JOIN organization o ON o.id = change_input.organization_id`, params: [] })
+}
+
+/** The input row of `changeFactsQuery` for a proposal already parsed. */
+function changeInput(thread: Pick<GuestThreadRow, 'organization_id' | 'payload'>, proposal: Proposal): BatchQuery {
+  return { query: 'SELECT ? AS organization_id, ? AS guest_locale, ? AS product_id, ? AS after_session_id, ? AS after_location_id, ? AS before_location_id, ? AS before_member_id, ? AS after_member_id',
+    params: [thread.organization_id, thread.payload.guest.locale ?? null, proposal.before.productId, proposal.after.product_session_id, proposal.afterLocationId ?? null,
+      proposal.before.locationId, proposal.before.assignedMemberId, proposal.afterAssignedMemberId ?? null] }
+}
+
+export interface ChangeFacts {
+  organization_name: string | null; organization_vertical: string | null; source_json: string; target_json: string | null; localizations_json: string; members_json: string | null
+}
+
+async function changePresentation(db: DbClient, thread: GuestThreadRow, proposal: Proposal, displayLocale?: string) {
+  const { query, params } = changeFactsQuery(changeInput(thread, proposal))
+  const facts = await queryFirst<ChangeFacts>(db, query, params)
+  if (!facts) throw new HTTPError({ statusCode: 409, message: 'Organization name is not configured' })
+  return changePresentationFrom(thread.organization_id, thread.payload.guest.locale, proposal, facts, displayLocale)
+}
+
+/** A proposal as its guest reads it, from the facts `changeFactsQuery` reads: the business, its language and translations, the moved time and names. */
+function changePresentationFrom(organizationId: string, recordedLocale: string | undefined, proposal: Proposal, facts: ChangeFacts, displayLocale?: string) {
+  const organization = { name: facts.organization_name, vertical: facts.organization_vertical }
+  if (!organization.name) throw new HTTPError({ statusCode: 409, message: 'Organization name is not configured' })
   // Keep the proposed instant immutable. Older entries are rendered from their
   // canonical target only while it still agrees with the recorded label.
   let startsAt = proposal.afterStartsAt
   let timezone = proposal.afterTimezone
   let locationId = proposal.afterLocationId !== undefined ? proposal.afterLocationId : proposal.before.locationId
   if (!startsAt || !timezone) {
-    const target = await queryFirst<{ starts_at: string; timezone: string; location_id: string | null }>(db,
-      'SELECT starts_at, timezone, location_id FROM product_sessions WHERE id = ? AND organization_id = ?',
-      [proposal.after.product_session_id, thread.organization_id])
+    const target = facts.target_json ? JSON.parse(facts.target_json) as { starts_at: string; timezone: string; location_id: string | null } : null
     if (!target || localLabel(target.starts_at, target.timezone) !== proposal.afterLabel) throw new HTTPError({ statusCode: 409, message: 'The proposed time has changed. Ask the business for a new change request.' })
     startsAt = target.starts_at
     timezone = target.timezone
     locationId = target.location_id
   }
-  const guest = await guestPresentation(db, {
-    organizationId: thread.organization_id, organizationName: organization.name, locale: thread.payload.guest.locale,
+  const source = sourceLocaleFromRows(organizationId, JSON.parse(facts.source_json) as unknown[])
+  const guestLocale = recordedLocale ?? source.locale
+  const localizations = indexStoredPublicLocalizations(JSON.parse(facts.localizations_json) as StoredPublicLocalizationRow[])
+  const guest = guestPresentationFrom(guestLocale, localizations, null, {
+    organizationId, organizationName: organization.name, locale: guestLocale,
     productId: proposal.before.productId, locationId, locationName: proposal.locationTitle,
   })
   const original = locationId === proposal.before.locationId ? guest
-    : await guestPresentation(db, { organizationId: thread.organization_id, organizationName: organization.name, locale: guest.locale,
+    : guestPresentationFrom(guestLocale, localizations, null, { organizationId, organizationName: organization.name, locale: guestLocale,
         locationId: proposal.before.locationId, locationName: proposal.originalLocationTitle })
-  const beforeAssignedMemberName = proposal.beforeAssignedMemberName !== undefined ? proposal.beforeAssignedMemberName : await assignedMemberName(db, thread.organization_id, proposal.before.assignedMemberId)
+  const members = JSON.parse(facts.members_json ?? '{}') as Record<string, string | null>
+  const assignedMemberName = (memberId: string | null | undefined) => {
+    if (!memberId) return null
+    const name = members[memberId]
+    if (!name?.trim()) throw new HTTPError({ statusCode: 409, message: 'The assigned attorney identity is unavailable' })
+    return name
+  }
+  const beforeAssignedMemberName = proposal.beforeAssignedMemberName !== undefined ? proposal.beforeAssignedMemberName : assignedMemberName(proposal.before.assignedMemberId)
   const afterAssignedMemberId = proposal.afterAssignedMemberId !== undefined ? proposal.afterAssignedMemberId : null
-  const afterAssignedMemberName = proposal.afterAssignedMemberName !== undefined ? proposal.afterAssignedMemberName : await assignedMemberName(db, thread.organization_id, afterAssignedMemberId)
+  const afterAssignedMemberName = proposal.afterAssignedMemberName !== undefined ? proposal.afterAssignedMemberName : assignedMemberName(afterAssignedMemberId)
   const locale = displayLocale ?? guest.locale
   const labels = platformLocale(locale)!.messages
   const copy = getVerticalCopy(organization.vertical, locale)
@@ -630,13 +689,26 @@ async function proposalView(db: DbClient, thread: GuestThreadRow, proposal: z.in
     before: guest.before, after: guest.after, location_title: guest.location_title, original_location_title: guest.original_location_title, ...state }
 }
 
-/** The booking record reuses the direct change response's immutable terms and state. */
-export async function pendingBookingChangeView(db: DbClient, thread: GuestThreadRow, entry: MessageRow, locale = 'en'): Promise<BookingChangeView | null> {
-  const state = (await bookingChangeStates(db, [entry.id])).get(entry.id)
-  if (!state) throw new Error('The booking change proposal disappeared')
-  if (state.status !== 'pending') return null
-  const proposal = proposalSchema.parse(JSON.parse(entry.payload_json || '{}'))
-  return proposalView(db, thread, proposal, state, locale)
+/**
+ * The booking record's pending change, read in its caller's batch: the conversation's latest proposal with its state, then what its
+ * presentation reads. `conversation` is SQL for the conversation's id.
+ */
+export function pendingBookingChangeQueries(conversation: string): BatchQuery[] {
+  const proposal = (columns: string) => latestBookingChangeQuery(conversation, columns)
+  const input = proposal(`owner.organization_id, json_extract(owner.payload_json, '$.guest.locale') AS guest_locale, json_extract(proposal.payload_json, '$.before.productId') AS product_id,
+    json_extract(proposal.payload_json, '$.after.product_session_id') AS after_session_id, json_extract(proposal.payload_json, '$.afterLocationId') AS after_location_id,
+    json_extract(proposal.payload_json, '$.before.locationId') AS before_location_id, json_extract(proposal.payload_json, '$.before.assignedMemberId') AS before_member_id,
+    json_extract(proposal.payload_json, '$.afterAssignedMemberId') AS after_member_id`)
+  return [proposal(`proposal.id, proposal.payload_json, owner.organization_id, json_extract(owner.payload_json, '$.guest.locale') AS guest_locale`), changeFactsQuery(input)]
+}
+
+/** The terms of the pending change from `pendingBookingChangeQueries`' rows, or null when the latest proposal is not pending. */
+export function pendingBookingChangeFrom([proposal, facts]: Array<{ results: unknown[] }>, locale = 'en') {
+  const row = proposal!.results[0] as { id: string; payload_json: string; organization_id: string; guest_locale: string | null; change_status: BookingChangeStatus } | undefined
+  if (!row || row.change_status !== 'pending') return null
+  const fact = facts!.results[0] as ChangeFacts | undefined
+  if (!fact) throw new HTTPError({ statusCode: 409, message: 'Organization name is not configured' })
+  return { message_id: row.id, ...changePresentationFrom(row.organization_id, row.guest_locale ?? undefined, proposalSchema.parse(JSON.parse(row.payload_json || '{}')), fact, locale) }
 }
 
 /** GET only reads the immutable proposal. POST records one idempotent guest decision. */

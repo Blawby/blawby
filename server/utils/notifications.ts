@@ -66,7 +66,7 @@ import type { GuestThreadDeliveryPurpose, GuestThreadDeliveryRow } from '~/serve
 import { getPersistedSourceLocale } from '~/server/utils/localization'
 import { formatTenantLocalePath } from '~/utils/tenant-locale-path'
 import { createReplayableReservationCancelToken } from '~/server/utils/reservation-cancel-token'
-import { indexStoredPublicLocalizations, type StoredPublicLocalizationRow } from '~/server/utils/public-localization'
+import { indexStoredPublicLocalizations, type ExactPublicLocalization, type StoredPublicLocalizationRow } from '~/server/utils/public-localization'
 import { platformLocale } from '~/shared/platform-locales'
 import { getVerticalCopy } from '~/utils/vertical-copy'
 import { resolveLocationContact } from '~/server/utils/contact-resolution'
@@ -241,12 +241,14 @@ function organizationName(opts: OrganizationContext): string {
   return value
 }
 
-export async function guestPresentation(db: DbClient, opts: OrganizationContext & {
+type GuestPresentationInput = OrganizationContext & {
   productId?: string | null
   productTitle?: string | null
   locationId?: string | null
   locationName?: string | null
-}) {
+}
+
+export async function guestPresentation(db: DbClient, opts: GuestPresentationInput) {
   const source = await getPersistedSourceLocale(db, opts.organizationId)
   const locale = opts.locale ?? source.locale
   const [localizations, location] = await Promise.all([
@@ -263,8 +265,13 @@ export async function guestPresentation(db: DbClient, opts: OrganizationContext 
       ? queryFirst<{ title: string }>(db, 'SELECT title FROM business_locations WHERE organization_id = ? AND id = ?', [opts.organizationId, opts.locationId])
       : null,
   ])
+  return guestPresentationFrom(locale, localizations, location, opts)
+}
+
+/** The names a guest reads in their language: the business's translations where it has one, else its own words. `locale` is the guest's language. */
+export function guestPresentationFrom(locale: string, localizations: readonly ExactPublicLocalization[], location: { title: string } | null, opts: GuestPresentationInput) {
   const translated = (type: string, id: string | null | undefined, field: string) => {
-    const value = localizations.find(item => item.resourceType === type && item.resourceId === id)?.values[field]
+    const value = localizations.find(item => item.resourceType === type && item.resourceId === id && item.locale === locale)?.values[field]
     return typeof value === 'string' && value.trim() ? value : undefined
   }
   return {

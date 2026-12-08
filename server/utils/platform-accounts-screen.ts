@@ -13,7 +13,7 @@ export const PLATFORM_ACCOUNTS_PAGE_SIZE = 50
 /** Every account on the platform, listed by Better Auth's admin plugin, each with the one action it has: act as that person. */
 export async function readPlatformAccountsScreen(event: H3Event, slug: string, offset: number, userId: string | null): Promise<CatalogScreenDocument> {
   const { session, organization } = await readDashboardMemberResources(event, { slug })
-  if (!organization || !canOpenPlatformAccounts(organization, (session.user as { role?: string | null }).role)) throw new HTTPError({ statusCode: 404, message: 'Page not found' })
+  if (!canOpenPlatformAccounts(organization, (session.user as { role?: string | null }).role)) throw new HTTPError({ statusCode: 404, message: 'Page not found' })
   const auth = createAuth(cloudflareEnv(event))
   const headers = event.req.headers
   const [page, target] = await Promise.all([

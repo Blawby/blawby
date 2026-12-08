@@ -187,19 +187,20 @@ export async function readMemberPane<T>(event: H3Event, pane: MemberPane<T>, at?
 export async function readDashboardMemberResources(event: H3Event, organization: MemberResourcesScope = { slug: null }, statements: BatchQuery[] = []) {
   const env = cloudflareEnv(event)
   const db = env.DB
-  if (!db) throw new HTTPError({ statusCode: 503, message: 'Database unavailable' })
+  if (!db) throw new HTTPError({ statusCode: 503, message: 'Database not available', data: { code: 'DATABASE_UNAVAILABLE', field: 'DB' } })
   const slug = typeof organization === 'object' && 'slug' in organization ? organization.slug || dashboardOrgQueryParam(event) : undefined
-  if (slug === null) throw dashboardOrganizationRequired()
-  const scope = slug === undefined ? organization as string | BatchQuery : { slug }
-  const member = (user: string | BatchQuery) => typeof scope === 'object' && 'slug' in scope
-    ? membershipBySlugQuery(scope.slug, user) : membershipByIdQuery(scope, user)
+  // With no organization there is nothing to read beside the session; someone signed out is told that before they are told it is missing.
+  const scope = slug === undefined ? organization as string | BatchQuery : slug === null ? null : { slug }
+  const member = (user: string | BatchQuery, target: string | { slug: string } | BatchQuery) => typeof target === 'object' && 'slug' in target
+    ? membershipBySlugQuery(target.slug, user) : membershipByIdQuery(target, user)
   const queries = (membership: BatchQuery) => [membership, ...statements.map(query => withViewer(membership, query))]
   const auth: DashboardAuthRead = {
-    queries: token => queries(member(dashboardSessionUserQuery(token))),
+    queries: token => scope ? queries(member(dashboardSessionUserQuery(token), scope)) : [],
   }
   const session = await getDashboardSession(event, env, auth)
   if (!session?.user?.id) throw new HTTPError({ statusCode: 401, message: 'Authentication required', data: { code: 'UNAUTHORIZED', field: 'session' } })
-  const read = () => executeBatch(db, queries(member(session.user.id)), { operation: 'Read the authorized CMS resource' })
+  if (!scope) throw dashboardOrganizationRequired()
+  const read = () => executeBatch(db, queries(member(session.user.id, scope)), { operation: 'Read the authorized CMS resource' })
   const cached = !auth.results && !statements.length && typeof scope === 'object' && 'slug' in scope && event.req.method === 'GET' ? scope.slug : null
   const batch = auth.results ?? (cached ? null : await read())
   const viewer = batch ? batch[0]!.results[0] : await readDashboardMembership(event, cached!, async () => (await read())[0]!.results[0])

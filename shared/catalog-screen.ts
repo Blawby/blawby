@@ -158,7 +158,7 @@ const catalogFieldEditSchema = z.discriminatedUnion('kind', [
 const formBodySchema = z.record(z.string(), z.unknown())
 const catalogFieldSchema = z.object({
   key: z.string(), label: z.string(), value: z.string(),
-  kind: z.enum(['text', 'phone', 'textarea', 'number', 'money', 'time', 'toggle', 'select', 'radio', 'url', 'tags', 'photos', 'pin', 'place', 'photo', 'upload', 'date', 'datetime', 'order', 'palette', 'navigation', 'options', 'records']),
+  kind: z.enum(['text', 'phone', 'textarea', 'number', 'money', 'time', 'toggle', 'select', 'radio', 'url', 'tags', 'photos', 'pin', 'place', 'photo', 'upload', 'date', 'order', 'palette', 'navigation', 'options', 'records']),
   choices: z.array(z.object({ value: z.string(), label: z.string(), group: z.string().optional(), description: z.string().optional(), icon: z.string().optional(), image: z.string().nullable().optional(), body: formBodySchema.optional(), title: z.string().optional(), save_label: z.string().optional(), labels: z.record(z.string(), z.string()).optional(),
     /** Choosing this fills these other fields: a month of a ledger fills the amount still due. */
     sets: z.record(z.string(), z.string()).optional() })).optional(),

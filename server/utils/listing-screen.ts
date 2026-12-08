@@ -275,9 +275,9 @@ async function readProductScreen(event: H3Event, slug: string, productId: string
     }
     case 'arrival-time': case 'house-rules/arrival-time':
       return form(t('check_in_checkout'), screen === 'arrival-time' ? base : `${base}/house-rules`, [
-        { key: 'stay.check_in_time', label: `${t('check_in_window')} · ${t('start_time')}`, kind: 'time', value: stay.check_in_time ?? '', optional: true, empty_as_null: true, placeholder: 'HH:MM' },
-        { key: 'stay.check_in_end_time', label: `${t('check_in_window')} · ${t('end_time')}`, kind: 'time', value: stay.check_in_end_time ?? '', optional: true, empty_as_null: true, placeholder: 'HH:MM' },
-        { key: 'stay.check_out_time', label: `${t('checkout')} · ${t('time')}`, kind: 'time', value: stay.check_out_time ?? '', optional: true, empty_as_null: true, placeholder: 'HH:MM' }])
+        { key: 'stay.check_in_time', label: `${t('check_in_window')} · ${t('start_time')}`, kind: 'time', value: stay.check_in_time ?? '', optional: true, empty_as_null: true },
+        { key: 'stay.check_in_end_time', label: `${t('check_in_window')} · ${t('end_time')}`, kind: 'time', value: stay.check_in_end_time ?? '', optional: true, empty_as_null: true },
+        { key: 'stay.check_out_time', label: `${t('checkout')} · ${t('time')}`, kind: 'time', value: stay.check_out_time ?? '', optional: true, empty_as_null: true }])
     case 'house-rules': {
       const rules = Object.entries(stayHouseRuleToggles(locale))
       const state = (value: unknown) => value === true ? 'yes' : value === false ? 'no' : 'unset'

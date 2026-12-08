@@ -158,9 +158,9 @@ export async function readLocationsScreen(event: H3Event, slug: string, leaf: st
       const exceptionsBase = `${place}/hours/exceptions`
       const note = text('note', t('guest_message'), entry?.note ?? '', { kind: 'textarea', ...optional })
       const fields: CatalogField[] = kind === 'closure'
-        ? [{ key: 'starts_on', label: t('closed_from'), kind: 'date', placeholder: 'YYYY-MM-DD', value: entry?.kind === 'closure' ? entry.starts_on : '' },
-          { key: 'ends_on', label: t('last_closed_date'), hint: t('leave_empty_for_an_indefinite_closure'), kind: 'date', placeholder: 'YYYY-MM-DD', value: entry?.kind === 'closure' ? entry.ends_on ?? '' : '', ...optional }, note]
-        : [{ key: 'date', label: t('date'), kind: 'date', placeholder: 'YYYY-MM-DD', value: entry?.kind === 'hours' ? entry.date : '', hint: t('these_hours_replace_regular_hours_for_this_date_no_periods_means_closed') },
+        ? [{ key: 'starts_on', label: t('closed_from'), kind: 'date', value: entry?.kind === 'closure' ? entry.starts_on : '' },
+          { key: 'ends_on', label: t('last_closed_date'), hint: t('leave_empty_for_an_indefinite_closure'), kind: 'date', value: entry?.kind === 'closure' ? entry.ends_on ?? '' : '', ...optional }, note]
+        : [{ key: 'date', label: t('date'), kind: 'date', value: entry?.kind === 'hours' ? entry.date : '', hint: t('these_hours_replace_regular_hours_for_this_date_no_periods_means_closed') },
           { key: 'periods', label: t('add_period'), kind: 'records', value: JSON.stringify(entry?.kind === 'hours' ? entry.periods.map(period => ({ open_time: period.open_time, close_time: period.close_time, close_day_offset: period.close_day_offset ? '1' : '' })) : []), optional: true,
             records: { item_label: t('add_period'), remove_label: t('remove_period'), add_label: t('add_period'), columns: [
               { key: 'open_time', label: t('opens_at'), kind: 'time' }, { key: 'close_time', label: t('closes_at'), kind: 'time' }, { key: 'close_day_offset', label: t('closes_next_day'), kind: 'flag', optional: true }] } }, note]

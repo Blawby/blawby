@@ -13,6 +13,7 @@ import { LibraryButton } from './MediaLibrary'
 import { PinControl } from './Pin'
 import { PlaceControl } from './Place'
 import { RecordsControl, recordsValid, recordsValue } from './Records'
+import { DateTimeField } from '../DateTimeField'
 
 /** A dotted path into a request body: a numeric step is an array index. */
 function setPath(target: Record<string, unknown>, path: string, value: unknown) {
@@ -415,6 +416,8 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
             {field.map_preview.previews[draft[field.key] ?? ''] ? <Text style={{ color: ink.secondary }}>{field.map_preview.previews[draft[field.key]!]!.caption}</Text> : null}
           </View> : null}
         </View>
+          : field.kind === 'date' || field.kind === 'time' ? <DateTimeField kind={field.kind} label={field.label} value={draft[field.key] ?? ''} setValue={next => change(field, next)}
+            placeholder={field.placeholder} disabled={busy || Boolean(field.disabled)} optional={field.optional} ink={ink} />
           : <TextInput accessibilityLabel={field.label} role={field.kind === 'number' ? 'spinbutton' : undefined} editable={!busy && !field.disabled} multiline={field.kind === 'textarea'} maxLength={field.max_length} placeholder={field.placeholder}
             inputMode={field.kind === 'url' ? 'url' : field.kind === 'number' || field.kind === 'money' ? 'decimal' : 'text'} autoCapitalize={field.kind === 'url' ? 'none' : undefined} value={draft[field.key] ?? ''}
             onChangeText={next => change(field, next)} style={input} />}

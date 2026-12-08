@@ -370,8 +370,8 @@ export async function readMessageTemplateForm(event: H3Event, slug: string, temp
       field('timing', text('timing'), 'select', 'offset_hours' in schedule ? 'h:' + schedule.offset_hours : 'offset_days' in schedule ? 'd:' + schedule.offset_days : '', {
         choices: timings, visible_when: [{ field: 'trigger', values: moment }],
       }),
-      field('local_time', text('local_time'), 'text', 'local_time' in schedule ? schedule.local_time : '09:00', {
-        placeholder: 'HH:MM', max_length: 5, trim: true, submit: { key: 'schedule.local_time', format: 'text' },
+      field('local_time', text('local_time'), 'time', 'local_time' in schedule ? schedule.local_time : '09:00', {
+        submit: { key: 'schedule.local_time', format: 'text' },
         visible_when: [{ field: 'trigger', values: moment }, { field: 'timing', values: dayValues }],
       }),
     ],

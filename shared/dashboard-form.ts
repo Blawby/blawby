@@ -3,7 +3,7 @@ import { dashboardPresentationSchema } from './dashboard-presentation'
 
 const formBodySchema = z.record(z.string(), z.union([z.string(), z.boolean(), z.number(), z.null()]))
 const dashboardFormFieldSchema = z.object({
-  key: z.string(), label: z.string(), value: z.string(), kind: z.enum(['text', 'textarea', 'toggle', 'select', 'date', 'url', 'email', 'checkboxes']),
+  key: z.string(), label: z.string(), value: z.string(), kind: z.enum(['text', 'textarea', 'toggle', 'select', 'date', 'time', 'url', 'email', 'checkboxes']),
   optional: z.boolean(), max_length: z.number().int().positive().optional(), trim: z.literal(true).optional(),
   empty_as_null: z.literal(true).optional(), placeholder: z.string().optional(),
   /** A select sends the chosen `body`; checkboxes send the chosen values as a list and describe each choice. */

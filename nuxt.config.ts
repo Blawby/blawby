@@ -298,7 +298,8 @@ export default defineNuxtConfig({
     'vite:extendConfig'(viteConfig, { isClient, isServer }) {
       // The server render reads server/ modules that Nitro bundles anyway: left as imports, Nitro resolves both to one copy.
       if (isServer) {
-        const rollupOptions = (viteConfig.build ??= {}).rollupOptions ??= {}
+        const rollupOptions = viteConfig.build?.rollupOptions
+        if (!rollupOptions) throw new Error('Nuxt gave the server build no Rollup options')
         rollupOptions.external = [workerWasmExternal, new RegExp(`^${escapeRegExp(resolve(import.meta.dirname, 'server'))}/`)]
       }
       if (analyzeBundle && isClient) {

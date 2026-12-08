@@ -257,7 +257,7 @@ class FakeChannex {
     }
     if (method === 'GET' && path === '/availability') return json({ data: { [Object.keys(this.availability).length ? this.roomType : 'none']: this.availability } })
     if (method === 'GET' && path === '/restrictions') {
-      return json({ data: { [this.ratePlan]: Object.fromEntries(Object.entries(this.restrictions).map(([date, rule]) => [date, { ...rule, rate: String(rule.rate) }])) } })
+      return json({ data: { [this.ratePlan]: Object.fromEntries(Object.entries(this.restrictions).map(([date, rule]) => [date, { ...rule, rate: String(rule.rate), stop_sell: rule.stop_sell === true || this.availability[date] === 0, stop_sell_manual: rule.stop_sell }])) } })
     }
     if (method === 'POST' && path === '/channels/chan-1/mappings') {
       const id = `map-${++this.mappingIds}`

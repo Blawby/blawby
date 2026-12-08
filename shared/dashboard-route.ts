@@ -78,9 +78,21 @@ function match<T>(matchers: readonly Matcher<T>[], path: string): { entry: T; pa
   for (const candidate of matchers) {
     const found = candidate.pattern.exec(path)
     if (!found || (best && best.statics >= candidate.statics)) continue
-    best = { entry: candidate.entry, params: Object.fromEntries(candidate.names.map((name, at) => [name, found[at + 1] === undefined ? undefined : decodeURIComponent(found[at + 1]!)])), statics: candidate.statics }
+    const values = found.slice(1, candidate.names.length + 1).map(value => value === undefined ? undefined : decoded(value))
+    // A segment that is not a percent-encoded UTF-8 string names no record.
+    if (values.includes(null)) continue
+    best = { entry: candidate.entry, params: Object.fromEntries(candidate.names.map((name, at) => [name, values[at] ?? undefined])), statics: candidate.statics }
   }
   return best && { entry: best.entry, params: best.params }
+}
+/** A path segment as text, or null when it does not decode. */
+function decoded(segment: string): string | null {
+  try {
+    return decodeURIComponent(segment)
+  } catch (error) {
+    if (error instanceof URIError) return null
+    throw error
+  }
 }
 
 /** What a level of the pane chain is to the shell: how it is drawn and where Back leads. The chrome itself comes from the document the level reads. */

@@ -1,5 +1,6 @@
 import { HTTPError, type H3Event } from 'nitro'
 import type { MemberPane } from '~/server/utils/dashboard-context'
+import type { BatchQuery } from '~/server/db'
 import { BATCH_VIEWER, memberAccessPrincipal, roleAllows } from '~/server/utils/member-access'
 import { applicationLocale } from '~/server/utils/localization'
 import { editorProductPane, prepareDashboardProductRead } from '~/server/utils/dashboard-editor-resources'
@@ -137,9 +138,12 @@ export function offeringScreenPane(event: H3Event, slug: string, productId: stri
   }
   if (screen !== 'members') return null
   const plan = prepareOrganizationMemberships({ query: BATCH_VIEWER.organization, params: [] }, productId)
-  return { slug, statements: [plan.query], read: async ({ env, organization, userId, rows }) => {
+  // The offering is this business's own, or the screen doesn't exist.
+  const offering: BatchQuery = { query: `SELECT id FROM products WHERE organization_id = ${BATCH_VIEWER.organization} AND id = ?`, params: [productId] }
+  return { slug, statements: [offering, plan.query], read: async ({ env, organization, userId, rows }) => {
     await authorizePayments({ organizationId: organization.id, userId, role: organization.role }, 'read')
-    const memberships = await plan.read(rows[0]!, env)
+    if (!rows[0]!.results.length) throw new HTTPError({ statusCode: 404, message: 'Offering not found', data: { code: 'PRODUCT_NOT_FOUND', field: 'product_id' } })
+    const memberships = await plan.read(rows[1]!, env)
     const day = (at: string) => formatCalendarDate(at.slice(0, 10), locale, { month: 'short', day: 'numeric', year: 'numeric' })
     return { title: t('members'), presentation: dashboardPresentation, fields: [], back_to: `/dashboard/${encodeURIComponent(slug)}/products/${encodeURIComponent(productId)}`,
       ...(memberships.length ? {} : { empty_title: t('no_members_yet'), empty_illustration: '/images/empty-states/memberships.webp' }),

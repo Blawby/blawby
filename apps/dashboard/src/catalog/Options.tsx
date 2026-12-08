@@ -1,9 +1,9 @@
 import React, { useState } from 'react'
-import { Image, Pressable, Switch, Text, TextInput, View } from 'react-native'
+import { Image, Pressable, Text, View } from 'react-native'
 import type { CatalogField } from '../../../../shared/catalog-screen'
 import { optionCombinations, variantTitle, type ProductOption } from '../../../../shared/goods'
 import type { CatalogInk } from './ink'
-import { inputStyle } from '../FormControls'
+import { TextField, ToggleRow } from '../FormControls'
 
 interface OptionDraft { name: string; values: string; swatches: Record<string, string[]> }
 interface Row { key: string; id: string | null; option_values: string[]; title: string; price: string; price_id: string | null; opened_price: string; sku: string; available: string; media_asset_id: string | null }
@@ -85,7 +85,6 @@ export function OptionsControl({ field, setValue, disabled, ink }: { field: Cata
     setOptions(next.options); setRows(next.rows); setTracked(next.tracked); setMadeToOrder(next.madeToOrder); setStockLocation(next.stockLocation)
     emit(next)
   }
-  const input = inputStyle(ink)
   const setOption = (index: number, patch: Partial<OptionDraft>) => update({ options: options.map((option, at) => at === index ? { ...option, ...patch } : option) })
   const setRow = (key: string, patch: Partial<Row>) => update({ rows: rows.map(row => row.key === key ? { ...row, ...patch } : row) })
   const swatch = (option: OptionDraft, index: number, value: string, position: 0 | 1, color: string) => {
@@ -100,18 +99,18 @@ export function OptionsControl({ field, setValue, disabled, ink }: { field: Cata
     <View style={{ gap: 12 }}>
       {options.map((option, index) => <View key={index} style={{ gap: 8, padding: 12, borderRadius: 12, borderWidth: 1, borderColor: ink.border }}>
         <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
-          <TextInput accessibilityLabel={fill(l.option_name!, { value_1: String(index + 1) })} editable={!disabled} maxLength={50} placeholder={l.name_placeholder} value={option.name} onChangeText={name => setOption(index, { name })} style={{ ...input, flex: 1 }} />
+          <TextField accessibilityLabel={fill(l.option_name!, { value_1: String(index + 1) })} editable={!disabled} maxLength={50} placeholder={l.name_placeholder} value={option.name} onChangeText={name => setOption(index, { name })} style={{ flex: 1 }} ink={ink} />
           <Pressable accessibilityRole="button" accessibilityLabel={fill(l.remove!, { value_1: option.name || l.option! })} disabled={disabled} onPress={() => update({ options: options.filter((_, at) => at !== index) })}><Text style={{ color: ink.text }}>✕</Text></Pressable>
         </View>
-        <TextInput accessibilityLabel={fill(l.values_of!, { value_1: option.name || l.option! })} editable={!disabled} placeholder={l.values_placeholder} value={option.values} onChangeText={values => setOption(index, { values })} style={input} />
+        <TextField accessibilityLabel={fill(l.values_of!, { value_1: option.name || l.option! })} editable={!disabled} placeholder={l.values_placeholder} value={option.values} onChangeText={values => setOption(index, { values })} ink={ink} />
         <Text style={{ color: ink.secondary }}>{l.separate_values}</Text>
         {valuesOf(option).length ? <View style={{ gap: 8 }}>
           <Text style={{ color: ink.secondary }}>{l.swatches_note}</Text>
           {valuesOf(option).map(value => <View key={value} style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
             {dot(option.swatches[value])}
             <Text style={{ color: ink.text, flex: 1 }} numberOfLines={1}>{value}</Text>
-            <TextInput accessibilityLabel={fill(l.swatch_color_of!, { value_1: value })} editable={!disabled} autoCapitalize="none" placeholder="#1f4e8c" value={option.swatches[value]?.[0] ?? ''} onChangeText={color => swatch(option, index, value, 0, color)} style={{ ...input, width: 100 }} />
-            <TextInput accessibilityLabel={fill(l.swatch_second_color_of!, { value_1: value })} editable={!disabled} autoCapitalize="none" placeholder="#ffffff" value={option.swatches[value]?.[1] ?? ''} onChangeText={color => swatch(option, index, value, 1, color)} style={{ ...input, width: 100 }} />
+            <TextField accessibilityLabel={fill(l.swatch_color_of!, { value_1: value })} editable={!disabled} autoCapitalize="none" placeholder="#1f4e8c" value={option.swatches[value]?.[0] ?? ''} onChangeText={color => swatch(option, index, value, 0, color)} style={{ width: 100 }} ink={ink} />
+            <TextField accessibilityLabel={fill(l.swatch_second_color_of!, { value_1: value })} editable={!disabled} autoCapitalize="none" placeholder="#ffffff" value={option.swatches[value]?.[1] ?? ''} onChangeText={color => swatch(option, index, value, 1, color)} style={{ width: 100 }} ink={ink} />
             {option.swatches[value] ? <Pressable accessibilityRole="button" accessibilityLabel={fill(l.remove_swatch!, { value_1: value })} disabled={disabled} onPress={() => setOption(index, { swatches: Object.fromEntries(Object.entries(option.swatches).filter(([key]) => key !== value)) })}><Text style={{ color: ink.text }}>✕</Text></Pressable> : null}
           </View>)}
         </View> : null}
@@ -132,18 +131,16 @@ export function OptionsControl({ field, setValue, disabled, ink }: { field: Cata
             {photo.url ? <Image source={{ uri: photo.url }} accessibilityLabel={photo.label} style={{ width: 48, height: 48 }} /> : <Text style={{ color: ink.text, padding: 12 }}>{photo.label}</Text>}</Pressable>)}
         </View> : null}
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-          <TextInput accessibilityLabel={fill(l.variant_price!, { value_1: row.title })} editable={!disabled} inputMode="decimal" placeholder={fill(l.price!, { value_1: control.currency })} value={row.price} onChangeText={price => setRow(row.key, { price })} style={{ ...input, minWidth: 110 }} />
-          <TextInput accessibilityLabel={fill(l.variant_sku!, { value_1: row.title })} editable={!disabled} placeholder={l.sku} value={row.sku} onChangeText={sku => setRow(row.key, { sku })} style={{ ...input, minWidth: 110 }} />
-          {tracked && stockLocation ? <TextInput accessibilityLabel={fill(l.variant_stock!, { value_1: row.title })} editable={!disabled} inputMode="numeric" placeholder={l.in_stock} value={row.available} onChangeText={available => setRow(row.key, { available })} style={{ ...input, minWidth: 110 }} /> : null}
+          <TextField accessibilityLabel={fill(l.variant_price!, { value_1: row.title })} editable={!disabled} inputMode="decimal" placeholder={fill(l.price!, { value_1: control.currency })} value={row.price} onChangeText={price => setRow(row.key, { price })} style={{ minWidth: 110 }} ink={ink} />
+          <TextField accessibilityLabel={fill(l.variant_sku!, { value_1: row.title })} editable={!disabled} placeholder={l.sku} value={row.sku} onChangeText={sku => setRow(row.key, { sku })} style={{ minWidth: 110 }} ink={ink} />
+          {tracked && stockLocation ? <TextField accessibilityLabel={fill(l.variant_stock!, { value_1: row.title })} editable={!disabled} inputMode="numeric" placeholder={l.in_stock} value={row.available} onChangeText={available => setRow(row.key, { available })} style={{ minWidth: 110 }} ink={ink} /> : null}
         </View>
       </View>)}
       {tracked && !linked.length ? <Text style={{ color: ink.secondary }}>{l.offer_at_location}</Text> : null}
     </View>
     <View style={{ gap: 12 }}>
       {[{ label: l.track_stock!, hint: l.track_stock_hint!, value: tracked, set: (on: boolean) => update({ tracked: on }) },
-        ...(tracked ? [{ label: l.made_to_order!, hint: l.made_to_order_hint!, value: madeToOrder, set: (on: boolean) => update({ madeToOrder: on }) }] : [])].map(entry => <View key={entry.label} style={{ flexDirection: 'row', alignItems: 'center', gap: 16 }}>
-        <View style={{ flex: 1, gap: 2 }}><Text style={{ color: ink.text, fontWeight: '500' }}>{entry.label}</Text><Text style={{ color: ink.secondary }}>{entry.hint}</Text></View>
-        <Switch accessibilityLabel={entry.label} disabled={disabled} value={entry.value} onValueChange={entry.set} /></View>)}
+        ...(tracked ? [{ label: l.made_to_order!, hint: l.made_to_order_hint!, value: madeToOrder, set: (on: boolean) => update({ madeToOrder: on }) }] : [])].map((entry, index, all) => <ToggleRow key={entry.label} label={entry.label} hint={entry.hint} value={entry.value} setValue={entry.set} disabled={disabled} last={index === all.length - 1} ink={ink} />)}
     </View>
     {!!problem && <Text accessibilityRole="alert" style={{ color: ink.accent }}>{problem}</Text>}
   </View>

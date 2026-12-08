@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react'
-import { ActivityIndicator, Pressable, Switch, Text, View } from 'react-native'
+import { ActivityIndicator, Pressable, Text, View } from 'react-native'
+import { ToggleRow } from '../FormControls'
 import type { CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import type { DashboardHost } from '../host'
 import { message, type CatalogInk } from './ink'
@@ -49,13 +50,8 @@ export function Settings({ doc, host, ink, saved, closed }: { doc: CatalogScreen
         <Text style={{ color: ink.text, fontWeight: '600' }}>{option.label}</Text>
         {option.summary ? <Text style={{ color: ink.secondary }}>{option.summary}</Text> : null}
       </Pressable>)}
-    </View> : toggles.map(field => <View key={field.key} style={{ flexDirection: 'row', alignItems: 'center', gap: 16, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: ink.border }}>
-      <View style={{ flex: 1, gap: 2 }}>
-        <Text style={{ color: ink.text, fontWeight: '500' }}>{field.label}</Text>
-        {field.hint ? <Text style={{ color: ink.secondary }}>{field.hint}</Text> : null}
-      </View>
-      <Switch accessibilityLabel={field.label} disabled={busy || field.disabled} value={draft[field.key] ?? false} onValueChange={on => setDraft(current => ({ ...current, [field.key]: on }))} />
-    </View>)}
+    </View> : <View>{toggles.map((field, index) => <ToggleRow key={field.key} label={field.label} hint={field.hint} last={index === toggles.length - 1} disabled={busy || field.disabled}
+      value={draft[field.key] ?? false} setValue={on => setDraft(current => ({ ...current, [field.key]: on }))} ink={ink} />)}</View>}
     {!!failure && <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure}</Text>}
     <View style={{ flexDirection: 'row', gap: 12 }}>
       {doc.cancel_label ? <Pressable accessibilityRole="button" disabled={busy || !dirty} onPress={cancel} style={{ padding: 12 }}><Text style={{ color: ink.text }}>{doc.cancel_label}</Text></Pressable> : null}

@@ -1,5 +1,5 @@
 import React from 'react'
-import { Image, Pressable, Text, View } from 'react-native'
+import { Image, Pressable, Text, View, useWindowDimensions } from 'react-native'
 import type { CatalogRow, CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import { fontStyle } from '../fonts'
 import { icons } from '../icons'
@@ -93,9 +93,18 @@ export function EmptyState({ doc, ink }: { doc: CatalogScreenDocument; ink: Cata
   const empty = doc.empty_title && !doc.fields.length && !doc.issues?.length && !doc.date_grid
     && !doc.intro && !doc.cards?.length && !doc.rows.some(row => !doc.empty_group || row.group === doc.empty_group)
   if (!empty) return null
-  return <View style={{ alignItems: 'center', gap: doc.presentation.gap, padding: 24 }}>
-    {doc.empty_illustration ? <Image accessibilityIgnoresInvertColors source={{ uri: doc.empty_illustration }} resizeMode="contain"
-      style={{ width: doc.empty_image_size ?? 112, height: doc.empty_image_size ?? 112 }} /> : null}
-    <Text accessibilityRole="header" style={{ color: ink.text, fontSize: doc.presentation.title_size, fontWeight: '600' }}>{doc.empty_title}</Text>
+  return <EmptyPanel title={doc.empty_title!} illustration={doc.empty_illustration} size={doc.empty_image_size} ink={ink} />
+}
+
+/**
+ * Nothing here yet, Vue's `DashboardEmptyState` (`UEmpty`, outline): a rounded 16 panel ringed in the border colour, its picture (112 px) above a
+ * 16 px title in the middle, 16 px apart, padded 16 on a phone, 24 on a tablet and 32 wider.
+ */
+export function EmptyPanel({ title, illustration, size = 112, ink, testID }: { title: string; illustration?: string; size?: number; ink: CatalogInk; testID?: string }) {
+  const { width } = useWindowDimensions()
+  return <View testID={testID} style={{ alignItems: 'center', justifyContent: 'center', gap: 16, padding: width >= 1024 ? 32 : width >= 640 ? 24 : 16,
+    borderRadius: 16, borderWidth: 1, borderColor: ink.border, backgroundColor: ink.background }}>
+    {illustration ? <Image accessibilityIgnoresInvertColors source={{ uri: illustration }} resizeMode="contain" style={{ width: size, height: size }} /> : null}
+    <Text accessibilityRole="header" style={{ maxWidth: 384, textAlign: 'center', color: ink.text, fontSize: 16, lineHeight: 24, ...fontStyle('Poppins', 500) }}>{title}</Text>
   </View>
 }

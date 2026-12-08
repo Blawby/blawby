@@ -1,5 +1,6 @@
 import React from 'react'
-import { Pressable, Switch, Text, TextInput, View } from 'react-native'
+import { Pressable, Text, TextInput, View } from 'react-native'
+import { ToggleRow } from '../FormControls'
 import type { CatalogField } from '../../../../shared/catalog-screen'
 import type { CatalogInk } from './ink'
 
@@ -68,11 +69,8 @@ export function RecordsControl({ field, value, setValue, disabled, ink }: { fiel
         {!disabled ? <Pressable accessibilityRole="button" accessibilityLabel={fill(control.remove_label, { value_1: row[control.columns[0]!.key]?.trim() || fill(control.item_label, { value_1: String(index + 1) }) })}
           onPress={() => write(rows.filter((_, at) => at !== index))}><Text style={{ color: ink.accent }}>×</Text></Pressable> : null}
       </View>
-      {control.columns.map(column => column.kind === 'flag' ? <View key={column.key} style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-        <Text style={{ color: ink.text, flex: 1 }}>{column.label}</Text>
-        <Switch accessibilityLabel={column.label} disabled={disabled} value={row[column.key] === '1'}
-          onValueChange={on => write(rows.map((entry, at) => at === index ? { ...entry, [column.key]: on ? '1' : '' } : entry))} />
-      </View> : column.kind === 'choice' ? <View key={column.key} style={{ gap: 4 }}>
+      {control.columns.map(column => column.kind === 'flag' ? <ToggleRow key={column.key} label={column.label} hint={column.hint} disabled={disabled} value={row[column.key] === '1'} last
+        setValue={on => write(rows.map((entry, at) => at === index ? { ...entry, [column.key]: on ? '1' : '' } : entry))} ink={ink} /> : column.kind === 'choice' ? <View key={column.key} style={{ gap: 4 }}>
         <Text style={{ color: ink.text }}>{column.label}{column.optional ? '' : ' *'}</Text>
         {column.hint ? <Text style={{ color: ink.secondary }}>{column.hint}</Text> : null}
         <View accessibilityRole="radiogroup" accessibilityLabel={column.label} style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>

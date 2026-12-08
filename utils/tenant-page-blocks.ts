@@ -744,7 +744,6 @@ function languageOptions() {
   return languages
 }
 
-const BLOCK_TYPES = new Set(Object.keys(tenantPageBlockRegistry()))
 const EMBEDDED_MEDIA_FIELDS = new Set(['asset_id', 'asset_ids', 'image_url', 'public_url', 'thumbnail_url', 'media'])
 
 export function assertNoEmbeddedMediaFields(value: unknown, path = 'data'): void {
@@ -913,7 +912,7 @@ export function validateContentBlockData(type: string, data: Record<string, unkn
 }
 
 export function createTenantPageBlock(type: TenantPageBlockType, data: Record<string, unknown> = {}, position = 0): TenantPageBlock {
-  if (!BLOCK_TYPES.has(type)) throw new Error('Unsupported tenant page block type: ' + type)
+  if (!Object.hasOwn(tenantPageBlockRegistry(), type)) throw new Error('Unsupported tenant page block type: ' + type)
   return { id: crypto.randomUUID(), type, position, level: type === 'heading' ? 2 : null, data: { ...data }, media: [] }
 }
 
@@ -951,9 +950,9 @@ function blockTextFields(fields: Readonly<Record<string, TenantPageField>>, pref
   return collected
 }
 
-export const CONTENT_BLOCK_TEXT_FIELDS = Object.fromEntries<readonly ContentBlockTextField[]>(
+const contentBlockTextFields = memoize(() => Object.fromEntries<readonly ContentBlockTextField[]>(
   Object.entries(tenantPageBlockRegistry()).map(([type, definition]) => [type, blockTextFields(definition.fields)]),
-) as Record<TenantPageBlockType, readonly ContentBlockTextField[]>
+) as Record<TenantPageBlockType, readonly ContentBlockTextField[]>, { getKey: () => 'en' })
 
 export type ContentFieldPath = ReadonlyArray<string | number>
 
@@ -992,7 +991,7 @@ export interface TenantPageLocalizedTextField {
 }
 
 export function tenantPageLocalizedTextFields(block: TenantPageBlock, locale = 'en'): TenantPageLocalizedTextField[] {
-  return CONTENT_BLOCK_TEXT_FIELDS[block.type].flatMap(({ path: pattern }) => {
+  return contentBlockTextFields()[block.type].flatMap(({ path: pattern }) => {
     let fields = tenantPageBlockRegistry(locale)[block.type].fields
     let field: TenantPageField | undefined
     for (const key of pattern) {
@@ -1086,7 +1085,7 @@ export function normalizeTenantPageBlocks(value: unknown): TenantPageBlock[] {
   return value.map((rawBlock, index) => {
     const block = asRecord(rawBlock, 'blocks[' + index + ']')
     const type = asString(block.type, 'blocks[' + index + '].type', true) as TenantPageBlockType
-    if (!BLOCK_TYPES.has(type)) throw new Error('blocks[' + index + '].type "' + type + '" is not registered.')
+    if (!Object.hasOwn(tenantPageBlockRegistry(), type)) throw new Error('blocks[' + index + '].type "' + type + '" is not registered.')
     const id = asString(block.id, 'blocks[' + index + '].id') || crypto.randomUUID()
     const sourceBlockId = block.source_block_id == null ? null : asString(block.source_block_id, 'blocks[' + index + '].source_block_id', true)
     const parentBlockId = block.parent_block_id == null ? null : asString(block.parent_block_id, 'blocks[' + index + '].parent_block_id', true)

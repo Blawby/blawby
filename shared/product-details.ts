@@ -2,7 +2,7 @@ import { memoize } from './memoize'
 import { platformText } from './platform-locales.ts'
 import { PRODUCT_KINDS } from './product-kinds.ts'
 import { PRODUCT_LIMITS } from './product-limits.ts'
-import { staySafetyDetailFields, staySafetyFields, STAY_SAFETY_DETAIL_KEYS } from './stay-safety.ts'
+import { staySafetyDetailFields, staySafetyFields, staySafetyDetailKeys } from './stay-safety.ts'
 import { STAY_ALARM_AMENITIES, STAY_ALARM_DETAIL_KEYS, stayAmenityAvailability, type StayAmenityAnswer } from './stay-listing.ts'
 
 
@@ -85,9 +85,9 @@ export type ProductDetailKey = keyof ReturnType<typeof detailFields>
 /** The additional sections of a home's Description; its introduction is Product.description. */
 export const STAY_DESCRIPTION_DETAIL_KEYS = ['your_property', 'guest_access', 'interaction_with_guests', 'other_details_to_note'] as const satisfies readonly ProductDetailKey[]
 export const STAY_LOCATION_DETAIL_KEYS = ['neighborhood_description', 'getting_around'] as const satisfies readonly ProductDetailKey[]
-export const STAY_HOUSE_RULE_DETAIL_KEYS = [...Object.keys(stayHouseRuleToggles()) as Array<keyof ReturnType<typeof stayHouseRuleToggles>>, 'quiet_hours_start', 'quiet_hours_end', 'house_rules'] as const satisfies readonly ProductDetailKey[]
-const STAY_FOCUSED_DETAIL_KEYS: ReadonlySet<string> = new Set([...STAY_DESCRIPTION_DETAIL_KEYS, ...STAY_HOUSE_RULE_DETAIL_KEYS, ...STAY_LOCATION_DETAIL_KEYS, ...STAY_SAFETY_DETAIL_KEYS])
-export function isStayFocusedDetail(key: string): boolean { return STAY_FOCUSED_DETAIL_KEYS.has(key) }
+export const stayHouseRuleDetailKeys = memoize((): readonly ProductDetailKey[] => [...Object.keys(stayHouseRuleToggles()) as Array<keyof ReturnType<typeof stayHouseRuleToggles>>, 'quiet_hours_start', 'quiet_hours_end', 'house_rules'], { getKey: () => 'en' })
+const stayFocusedDetailKeys = memoize((): ReadonlySet<string> => new Set([...STAY_DESCRIPTION_DETAIL_KEYS, ...stayHouseRuleDetailKeys(), ...STAY_LOCATION_DETAIL_KEYS, ...staySafetyDetailKeys()]), { getKey: () => 'en' })
+export function isStayFocusedDetail(key: string): boolean { return stayFocusedDetailKeys().has(key) }
 export const allProductDetailFields = memoize((locale: string = 'en'): readonly ProductDetailField[] => (Object.entries(detailFields(locale)).map(([key, { service_name: _service, ...field }]: [string, ReturnType<typeof detailFields>[keyof ReturnType<typeof detailFields>] & { service_name?: string }]) => ({ ...field, id: key, key: key as ProductDetailKey, localizable: 'localizable' in field ? field.localizable : field.value_type !== 'boolean', validations: 'validations' in field ? field.validations : {} }))), { getKey: (locale: string = 'en') => locale })
 /** A legal practice area names the shared consultation fields in a law office's words. */
 const serviceDetailNames = memoize((locale: string = 'en'): Partial<Record<ProductDetailKey, string>> => (Object.fromEntries(Object.entries(detailFields(locale)).flatMap(([key, field]) => 'service_name' in field ? [[key, field.service_name]] : []))), { getKey: (locale: string = 'en') => locale })

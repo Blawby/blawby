@@ -5,7 +5,6 @@ import { createAuth, type CloudflareEnv } from '~/server/utils/auth'
 import { getResendClient, resendData, type ResendEnv } from '~/server/utils/resend'
 import { getPlatformDomain } from '~/server/utils/dashboard-notification-links'
 import { guestEmailRefusal, sendEmail } from '~/server/utils/email-delivery'
-import { renderNotificationEmail } from '~/server/emails/render'
 import { readNewsletterSettings, type NewsletterSettings } from '~/shared/newsletter'
 import { getClientIp, hashClientIp, incrementHourlyRateLimit, HOUR_MS, DEFAULT_IP_HOURLY_LIMIT } from '~/server/utils/hourly-rate-limit'
 import { isPlatformSite } from '~/utils/site-routing'
@@ -208,7 +207,7 @@ export async function requestNewsletterSubscription(event: H3Event, env: Cloudfl
   await internalAdapter.createVerificationValue({ identifier: `newsletter:${organization.id}:${token}`, value: JSON.stringify({ organization_id: organization.id, email, consent: block.consent }), expiresAt: new Date(Date.now() + 24 * HOUR_MS) })
   const url = new URL('/newsletter/confirm', organization.public_url)
   url.searchParams.set('token', token)
-  const message = await renderNotificationEmail({
+  const message = await (await import('~/server/emails/render')).renderNotificationEmail({
     emailPurpose: 'transactional', category: 'product_news', emailReason: `You asked to receive ${organization.name}’s newsletter.`,
     organizationName: organization.name, title: 'Confirm your subscription', preheader: `Receive ${organization.name}’s newsletter`, hero: null, facts: [],
     intro: `Confirm that you want to receive ${organization.name}’s newsletter.`, primaryAction: { label: 'Confirm subscription', url: url.toString() }, finePrint: 'This link expires in 24 hours. If you did not request this newsletter, ignore this email.',

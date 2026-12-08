@@ -1,4 +1,4 @@
-import { APIError } from 'better-auth'
+import { APIError } from 'better-auth/api'
 import { z } from 'zod'
 import { queryAll, type BatchQuery, type DbClient } from '~/server/db'
 import {

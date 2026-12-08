@@ -1,5 +1,5 @@
 import { AIRBNB_MAPPINGS } from './listing-mappings'
-import { APIError } from 'better-auth'
+import { APIError } from 'better-auth/api'
 import { HTTPError } from 'nitro'
 import { STAY_CALENDAR_DAYS, STAY_LISTING_SETTING_FIELDS, resolveStayNightPolicy, stayChannelCalendarRules, type StayCalendarRules } from '~/shared/bookings'
 import { executeWithinCapacity, hasOrganizationEntitlement, requireHomeCapacity } from '~/server/utils/billing'

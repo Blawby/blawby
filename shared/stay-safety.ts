@@ -41,7 +41,7 @@ export const staySafetyDetailFields = memoize((locale: string = 'en') => ({
   [STAY_ALARM_DETAIL_KEYS.smoke_detector]: { name: stayAlarmDetails(locale).smoke_detector.name, description: stayAlarmDetails(locale).smoke_detector.description, value_type: 'multi_line_text', kinds: ['stay'], localizable: true, validations: { max_length: STAY_SAFETY_DETAILS_LIMIT } },
   special_safety_considerations: { name: platformText(locale, 'cms_metadata.registry.special_safety_considerations_70351a'), description: platformText(locale, 'cms_metadata.registry.other_property_features_that_guests_should_know_could_be_unsafe_and_why_8fd216'), value_type: 'multi_line_text', kinds: ['stay'], localizable: true, validations: { max_length: STAY_SAFETY_DETAILS_LIMIT } },
 } as const), { getKey: (locale: string = 'en') => locale })
-export const STAY_SAFETY_DETAIL_KEYS = Object.keys(staySafetyDetailFields()) as StaySafetyKey[]
+export const staySafetyDetailKeys = memoize(() => Object.keys(staySafetyDetailFields()) as StaySafetyKey[], { getKey: () => 'en' })
 
 export function staySafetySectionKeys(section: StaySafetySection): StaySafetyKey[] {
   const group = staySafetySections()[section]

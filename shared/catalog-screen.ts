@@ -350,7 +350,8 @@ const catalogScreenSchema = z.object({
   filters: z.array(z.object({ value: z.string(), label: z.string(), to: z.string().optional(), document: dashboardDocumentReferenceSchema.optional() })).optional(),
   /** Heading over the rows flagged `optional_detail`, the details not added yet. */
   add_detail_label: z.string().optional(),
-  filter_label: z.string().optional(), active_filter: z.string().optional(), row_style: z.literal('cards').optional(), filter_style: z.literal('segmented').optional(),
+  filter_label: z.string().optional(), active_filter: z.string().optional(), /** Cards: raised editor cards. Grid: the rows with a picture as square tiles, the rest as rows below them. */
+  row_style: z.enum(['cards', 'grid']).optional(), filter_style: z.literal('segmented').optional(),
   revision: z.string().optional(), save_label: z.string().optional(), cancel_label: z.string().optional(), close_on_save: z.boolean().optional(),
   /** Shown after a save the connected Airbnb listing does not receive: the owner makes the same change there. */
   airbnb_notice: z.object({ title: z.string(), locked: z.string(), unlocked: z.string(), open_label: z.string(), done_label: z.string() }).optional(),

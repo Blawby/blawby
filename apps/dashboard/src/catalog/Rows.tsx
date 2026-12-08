@@ -88,6 +88,26 @@ function CardSummary({ row, ink, shown }: { row: CatalogRow; ink: CatalogInk; sh
   </View>
 }
 
+/** The rows with a picture as square tiles, two to four across as the pane allows: a tile's pill on its picture, and its caption when it has a summary. */
+function TileGrid({ rows, ink, press }: { rows: CatalogRow[]; ink: CatalogInk; press(row: CatalogRow): void }) {
+  const link = useLink()
+  const [width, setWidth] = useState(0)
+  const columns = width >= 760 ? 4 : width >= 520 ? 3 : 2
+  const size = (width - 16 * (columns - 1)) / columns
+  return <View onLayout={event => setWidth(event.nativeEvent.layout.width)} style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 16, marginBottom: 24 }}>
+    {width ? rows.map(row => <Pressable key={row.id} testID={`catalog-${row.id}`} accessibilityLabel={[row.label, row.summary, row.badge?.label].filter(Boolean).join(' ')}
+      {...(row.to ? link(row.to, () => press(row)) : { role: 'button' as const, onPress: () => press(row) })} style={{ width: size }}>
+      <View style={{ width: size, height: size, borderRadius: 12, overflow: 'hidden', backgroundColor: ink.muted }}>
+        <Image accessibilityIgnoresInvertColors source={{ uri: row.image! }} resizeMode={row.image_fit ?? 'cover'} style={{ width: '100%', height: '100%' }} />
+        {row.badge ? <Text style={{ position: 'absolute', top: 12, left: 12, color: ink.text, backgroundColor: ink.card, fontSize: 12, fontWeight: '500', borderRadius: 999, paddingHorizontal: 12, paddingVertical: 6, overflow: 'hidden' }}>{row.badge.label}</Text> : null}
+      </View>
+      {row.summary ? <>
+        <Text numberOfLines={1} style={{ marginTop: 12, color: ink.text, fontSize: 17, fontWeight: '500' }}>{row.label}</Text>
+        <Text numberOfLines={1} style={{ marginTop: 2, color: ink.secondary, fontSize: 15 }}>{row.summary}</Text></> : null}
+    </Pressable>) : null}
+  </View>
+}
+
 /** The rows of a document in its groups, in order; a group with no rows is not shown. */
 export function RowGroups({ doc, ink, valueFor, route, busy, editing, visible, press, unsaved, copies }: {
   doc: CatalogScreenDocument; ink: CatalogInk; valueFor(row: CatalogRow): string | undefined; route?: string; busy: boolean; unsaved?: boolean; editing?: boolean; visible(row: CatalogRow): boolean; press(row: CatalogRow): void; copies?: boolean
@@ -104,9 +124,11 @@ export function RowGroups({ doc, ink, valueFor, route, busy, editing, visible, p
     if (!rows.length && group.empty_label) return <View key={group.id}>
       <Text accessibilityRole="header" aria-level={2} style={{ color: ink.text, fontSize: doc.presentation.title_size, fontWeight: '600', paddingVertical: 8 }}>{group.label}</Text>
       <Text style={{ color: ink.secondary, paddingVertical: 8 }}>{group.empty_label}</Text></View>
+    const tiles = doc.row_style === 'grid' ? rows.filter(row => row.image) : []
     return rows.length ? <View key={group.id ?? 'screen'}>
       {group.label ? <Text accessibilityRole="header" aria-level={2} style={{ color: ink.text, fontSize: doc.presentation.title_size, fontWeight: '600', paddingVertical: 8 }}>{group.label}</Text> : null}
-      {rows.map(row => button(row))}
+      {tiles.length ? <TileGrid rows={tiles} ink={ink} press={row => { setAdding(false); press(row) }} /> : null}
+      {rows.filter(row => !tiles.includes(row)).map(row => button(row))}
     </View> : null
   })}{optional.length ? <View key="add-detail">
     <Pressable accessibilityRole="button" aria-expanded={adding} onPress={() => setAdding(open => !open)} style={{ minHeight: 56, justifyContent: 'center' }}>

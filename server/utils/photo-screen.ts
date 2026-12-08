@@ -82,19 +82,21 @@ export async function readPhotoScreen(event: H3Event, slug: string, productId: s
   const assigned = new Set(rooms.flatMap(room => room.photo_ids))
   const additional = photos.filter(photo => !assigned.has(photo.asset_id))
   const count = (n: number) => n ? `${n} ${n === 1 ? t('photo_55c64d') : t('photos')}` : t('add_photos')
-  const photoRows = (list: typeof photos): CatalogRow[] => list.map(photo => ({ id: photo.asset_id, label: photoLabel(photo.asset_id), summary: product.image?.asset_id === photo.asset_id ? t('cover_photo') : roomOf(photo.asset_id) ? roomName(roomOf(photo.asset_id)!) : t('additional_photos'),
+  // A photo is its picture: the cover carries the cover's pill, and the photo's own screen says which room it is in.
+  const photoRows = (list: typeof photos): CatalogRow[] => list.map(photo => ({ id: photo.asset_id, label: photoLabel(photo.asset_id),
+    ...(product.image?.asset_id === photo.asset_id ? { badge: { label: t('cover_photo'), tone: 'neutral' as const } } : {}),
     image: mediaStillUrl(photo), to: `${index}/photos/${encodeURIComponent(photo.asset_id)}`, document: link(`photo/photos/${photo.asset_id}`) }))
   const addAction = (to: string) => manage ? { primary_action: { id: 'add', label: t('add_photos'), icon: 'i-lucide-plus', to: `${base}/${to}`, document: link(to) } } : {}
   const emptyPhotos = { empty_title: t('add_your_first_photo'), empty_illustration: '/images/empty-states/photos.webp' }
 
-  if (!area) return { title: t('photo_tour'), lead: t('manage_photos_by_room_or_space_guests_see_your_photo_tour_once'), presentation: dashboardPresentation, fields: [], back_to: base,
+  if (!area) return { title: t('photo_tour'), lead: t('manage_photos_by_room_or_space_guests_see_your_photo_tour_once'), presentation: dashboardPresentation, fields: [], back_to: base, row_style: 'grid',
+    header_action: { id: 'all', label: t('all_photos'), summary: count(photos.length), icon: 'i-lucide-layout-grid', to: `${index}/photos`, document: link('photo/photos') },
     ...(manage ? { primary_action: { id: 'room', label: t('add_a_room_or_space'), icon: 'i-lucide-plus', to: `${index}/rooms/add`, document: link('photo/rooms/add') } } : {}),
     rows: [...rooms.map((room): CatalogRow => ({ id: room.id, label: roomName(room), summary: count(room.photo_ids.length), image: mediaStillUrl(photos.find(photo => room.photo_ids.includes(photo.asset_id))) ?? roomTypes[room.type].artwork,
       to: `${index}/rooms/${encodeURIComponent(room.id)}`, document: link(`photo/rooms/${room.id}`) })),
-    { id: 'additional', label: t('additional_photos'), summary: count(additional.length), image: mediaStillUrl(additional[0]) ?? '/images/empty-states/photos.webp', to: `${index}/additional-photos`, document: link('photo/additional-photos') },
-    { id: 'all', label: t('all_photos'), summary: count(photos.length), to: `${index}/photos`, document: link('photo/photos') }] }
-  if (area === 'photos' && !parts[2]) return { title: t('all_photos'), presentation: dashboardPresentation, fields: [], back_to: index, ...(photos.length ? {} : emptyPhotos), ...addAction('photo/add'), rows: photoRows(photos) }
-  if (area === 'additional-photos') return { title: t('additional_photos'), presentation: dashboardPresentation, fields: [], back_to: index, ...(additional.length ? {} : emptyPhotos), ...addAction('photo/add'), rows: photoRows(additional) }
+    { id: 'additional', label: t('additional_photos'), summary: count(additional.length), image: mediaStillUrl(additional[0]) ?? '/images/empty-states/photos.webp', to: `${index}/additional-photos`, document: link('photo/additional-photos') }] }
+  if (area === 'photos' && !parts[2]) return { title: t('all_photos'), presentation: dashboardPresentation, fields: [], back_to: index, row_style: 'grid', ...(photos.length ? {} : emptyPhotos), ...addAction('photo/add'), rows: photoRows(photos) }
+  if (area === 'additional-photos') return { title: t('additional_photos'), presentation: dashboardPresentation, fields: [], back_to: index, row_style: 'grid', ...(additional.length ? {} : emptyPhotos), ...addAction('photo/add'), rows: photoRows(additional) }
   if (area === 'add') { const add = await addFields(photosPath, {}); return form(t('add_photos'), add.fields, add.path, 'POST', add.base, `${index}/photos`) }
 
   if (area === 'rooms') {
@@ -109,7 +111,7 @@ export async function readPhotoScreen(event: H3Event, slug: string, productId: s
     const labels = stayAmenities(locale)
     const accessibility = stayRoomAccessibilityDefinitions(locale)
     const detail = (id: string, label: string, summary: string, placeholder?: boolean): CatalogRow => ({ id, label, summary, ...(placeholder ? { placeholder: true } : {}), to: `${roomBase}/${id}`, document: link(`photo/rooms/${room.id}/${id}`) })
-    return { title: roomName(room), presentation: dashboardPresentation, fields: [], back_to: index, ...(mine.length ? {} : emptyPhotos), ...addAction(`photo/rooms/${room.id}/add`),
+    return { title: roomName(room), presentation: dashboardPresentation, fields: [], back_to: index, row_style: 'grid', ...(mine.length ? {} : emptyPhotos), ...addAction(`photo/rooms/${room.id}/add`),
       rows: [...photoRows(mine),
         detail('beds', t('sleeping_arrangements'), room.sleeping_arrangements === null ? t('add_details') : room.sleeping_arrangements.map(bed => `${bed.count} ${stayBedTypes(locale)[bed.type].label}`).join(', '), room.sleeping_arrangements === null),
         ...(room.type === 'bedroom' ? [detail('privacy', t('privacy_info'), room.private_attached_bathroom === null ? t('add_details') : room.private_attached_bathroom ? t('private_attached_bathroom') : t('no_private_attached_bathroom'), room.private_attached_bathroom === null)] : []),

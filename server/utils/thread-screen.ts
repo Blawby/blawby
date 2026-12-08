@@ -1,19 +1,42 @@
 import type { H3Event } from 'nitro'
-import { loadConversationPage } from '~/server/domain/conversation-history'
+import { loadConversationPage, prepareConversationPage } from '~/server/domain/conversation-history'
+import { bound, type BatchQuery } from '~/server/db'
+import { bookingCatalogPane } from '~/server/utils/dashboard-catalog'
+import type { MemberPane } from '~/server/utils/dashboard-context'
+import { BATCH_VIEWER } from '~/server/utils/member-access'
 import { messageSession } from '~/server/utils/conversation-request'
 import { applicationLocale } from '~/server/utils/localization'
 import type { CatalogScreenDocument } from '~/shared/catalog-screen'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { platformLocale } from '~/shared/platform-locales'
 import { THREAD_LABEL_KEYS } from '~/shared/thread-labels'
-import { accountReservationPath, guestConversationPath } from '~/shared/messages-contract'
+import { accountReservationPath, guestConversationPath, type ConversationPage } from '~/shared/messages-contract'
 import { getVerticalCopy } from '~/utils/vertical-copy'
+
+const THREAD_WINDOW = { before: null, limit: 40 } as const
 
 /** The conversation as a catalog document: its first page, read once, and every word the thread shows in the reader's language. */
 export async function readThreadScreen(event: H3Event, conversationId: string, query: URLSearchParams): Promise<CatalogScreenDocument> {
   const { db, env, user } = await messageSession(event)
   const locale = applicationLocale(event)
-  const page = await loadConversationPage(db, env, { conversationId, userId: user.id, locale }, { before: null, limit: 40 })
+  return threadDocument(locale, query, await loadConversationPage(db, env, { conversationId, userId: user.id, locale }, THREAD_WINDOW), user.id)
+}
+
+/** A business's conversation as a pane of its page, read as the member: the conversation is an id, or the SQL that reads it in the page's batch. */
+export function threadScreenPane(event: H3Event, slug: string, conversation: string | BatchQuery, query: URLSearchParams): MemberPane<CatalogScreenDocument> {
+  const locale = applicationLocale(event)
+  const page = prepareConversationPage({ conversationId: conversation, userId: { query: BATCH_VIEWER.user }, locale }, THREAD_WINDOW)
+  const id = bound(conversation)
+  return { slug, statements: page.queries, read: async ({ db, env, rows, userId }) => {
+    const read = await page.read(db, env, rows, userId)
+    if (!('conversation' in read)) throw new Error('A conversation pane reads its first page')
+    return threadDocument(locale, query, read, userId)
+  },
+  // Its booking's reservation, which the conversation opens beside it when the member can read it.
+  opens: () => bookingCatalogPane(event, slug, { query: `(SELECT booking_id FROM conversations WHERE id = ${id.query})`, params: id.params }) }
+}
+
+function threadDocument(locale: string, query: URLSearchParams, page: ConversationPage, viewerUserId: string): CatalogScreenDocument {
   const catalog = platformLocale(locale)
   if (!catalog) throw new Error(`No platform locale catalog for locale "${locale}"`)
   const labels = Object.fromEntries(THREAD_LABEL_KEYS.map(key => {
@@ -22,12 +45,12 @@ export async function readThreadScreen(event: H3Event, conversationId: string, q
     return [key, text]
   }))
   const personal = query.get('scope') === 'account'
-  const { vertical, organization_slug: slug, booking_id: bookingId } = page.conversation
+  const { id: conversationId, vertical, organization_slug: slug, booking_id: bookingId } = page.conversation
   // The booking's reservation opens beside its conversation, unless the guest came to ask for a change.
   const reservation = bookingId && !(personal && query.get('intent') === 'booking-change')
     ? personal ? accountReservationPath(conversationId) : `${guestConversationPath(slug, conversationId)}/reservation/${encodeURIComponent(bookingId)}` : undefined
   return {
     title: page.conversation.title, rows: [], fields: [], presentation: dashboardPresentation, ...(reservation ? { auto_open: reservation } : {}),
-    thread: { conversation_id: conversationId, api_path: `/api/messages/${encodeURIComponent(conversationId)}`, personal, org_slug: personal ? null : slug, viewer_user_id: user.id, party: vertical === 'service' ? 'clients' : 'guests', party_label: getVerticalCopy(vertical, locale).guestsLabelPlural, locale, labels, page },
+    thread: { conversation_id: conversationId, api_path: `/api/messages/${encodeURIComponent(conversationId)}`, personal, org_slug: personal ? null : slug, viewer_user_id: viewerUserId, party: vertical === 'service' ? 'clients' : 'guests', party_label: getVerticalCopy(vertical, locale).guestsLabelPlural, locale, labels, page },
   }
 }

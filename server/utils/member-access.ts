@@ -503,9 +503,10 @@ export function joinedMembership(row: { organization_id: string; member_id: stri
   return resolvedMembershipOf({ organizationId: row.organization_id, memberId: row.member_id, userId: row.user_id, role: row.role })
 }
 
-/** A statement that reads BATCH_VIEWER, with the membership row it reads in front. */
+/** A statement that reads BATCH_VIEWER, with the membership row it reads in front: materialized, so it is read once rather than planned again at
+ * every reference to it. */
 export function withViewer(membership: BatchQuery, statement: BatchQuery): BatchQuery {
-  return withCte('viewer', membership, statement)
+  return withCte('viewer', membership, statement, true)
 }
 
 export function assignedMemberSql(alias: string, userSql = '?'): string {

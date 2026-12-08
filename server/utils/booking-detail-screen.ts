@@ -1,8 +1,10 @@
 import { randomUUID } from 'node:crypto'
 import { getQuery } from 'nitro/h3'
-import type { H3Event } from 'nitro'
+import { HTTPError, type H3Event } from 'nitro'
 import { applicationLocale } from '~/server/utils/localization'
-import { dashboardBookingDetails } from '~/server/utils/dashboard-bookings'
+import type { BatchQuery } from '~/server/db'
+import type { MemberPane } from '~/server/utils/dashboard-context'
+import { dashboardBookingDetails, dashboardBookingDetailsFrom, prepareDashboardBookingRead } from '~/server/utils/dashboard-bookings'
 import { platformText } from '~/shared/platform-locales'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { bookingEditorPath } from '~/shared/messages-contract'
@@ -52,19 +54,34 @@ export function timedItinerary(record: DashboardBookingDetails, code: string): C
  * composed into a catalog document; every action is a row that sends the request its own endpoint takes.
  */
 /** The page that rendered a screen, when it is one of this business's dashboard pages (the conversation's reservation panel, say); else the booking's own page. */
-export function bookingScreenBase(event: H3Event, slug: string, bookingId: string) {
-  const requested = getQuery(event).back
+export function bookingScreenBase(event: H3Event, slug: string, bookingId: string, requested: unknown = getQuery(event).back) {
   return typeof requested === 'string' && requested.startsWith(`/dashboard/${encodeURIComponent(slug)}/`) && !requested.includes('..') ? requested : bookingEditorPath(slug, bookingId)
 }
 
 export async function readBookingDetailScreen(event: H3Event, slug: string, bookingId: string): Promise<CatalogScreenDocument> {
+  return bookingDetailDocument(event, slug, bookingId, await dashboardBookingDetails(event, { orgSlug: slug, bookingId }) as DashboardBooking)
+}
+
+/** A reservation as a pane of the business's page: the booking is an id, or the SQL that reads it in the page's batch. */
+export function bookingDetailPane(event: H3Event, slug: string, booking: string | BatchQuery): MemberPane<CatalogScreenDocument> {
+  const plan = prepareDashboardBookingRead(booking)
+  return { slug, statements: plan.queries, read: async ({ rows, ...member }, at) => {
+    const results = plan.read(rows)
+    const bookingId = (results[0]!.results[0] as { booking_id: string } | undefined)?.booking_id
+    if (!bookingId) throw new HTTPError({ statusCode: 404, message: 'Booking not found' })
+    const read = await dashboardBookingDetailsFrom(event, member, bookingId, plan, results)
+    // Drawn at a page's document path, the reservation goes back to the page that path names, as the catalog read of that path does.
+    return bookingDetailDocument(event, slug, bookingId, read as DashboardBooking, at === undefined ? getQuery(event).back : new URL(at, 'https://dashboard.local').searchParams.get('back') ?? undefined)
+  } }
+}
+
+function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, read: DashboardBooking, back: unknown = getQuery(event).back): CatalogScreenDocument {
   const locale = applicationLocale(event)
   const t: Text = (key, values) => platformText(locale, `cms.${key}`, values)
   const tx: Text = (key, values) => platformText(locale, key, values)
-  const read = await dashboardBookingDetails(event, { orgSlug: slug, bookingId }) as DashboardBooking
   const org = encodeURIComponent(slug)
   const path = `/api/dashboard/bookings/${encodeURIComponent(bookingId)}`
-  const base = bookingScreenBase(event, slug, bookingId)
+  const base = bookingScreenBase(event, slug, bookingId, back)
   const link = (leaf: string, query: Record<string, unknown> = {}): Pick<CatalogRow, 'to' | 'document'> =>
     ({ to: `${base}/${leaf.replace(/^(deposit|agreement)-/, '$1/')}`, document: { kind: 'catalog_screen', endpoint: bookingScreenEndpoint(slug, bookingId, leaf, query) } })
   const day = (date: string) => formatCalendarDate(date, locale, { weekday: 'short', month: 'short', day: 'numeric' })

@@ -16,7 +16,7 @@ import { paymentMoney } from '~/shared/payment-display'
 import { bookingScreenEndpoint, type CatalogField, type CatalogRow, type CatalogScreenDocument } from '~/shared/catalog-screen'
 import { agreementStatusLine } from '~/shared/agreements'
 import { DEPOSIT_ENTRY_KINDS, depositLabel, type DepositEntryKind } from '~/shared/deposits'
-import { addLocalDays, formatCalendarDate, formatTimestamp, localDateAt } from '~/utils/timezone'
+import { addLocalDays, dateTimeFormat, formatCalendarDate, formatTimestamp, localDateAt } from '~/utils/timezone'
 import { isBookingDay } from '~/server/domain/requests'
 import { readDashboardMemberResources } from '~/server/utils/dashboard-context'
 import { BATCH_VIEWER, bookingListingScopeSql } from '~/server/utils/member-access'
@@ -51,7 +51,7 @@ export async function readBookingLeafScreen(event: H3Event, slug: string, bookin
     if (!night) throw notFound('This reservation has no dates to change')
     const currency = night.currency
     if (!isCurrencyCode(currency)) throw new Error(t('unsupported_stay_currency_value_1', { value_1: currency }))
-    const recordedArrival = isBookingDay(night.starts_at) ? '' : new Intl.DateTimeFormat('en-GB', { timeZone: night.timezone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(night.starts_at))
+    const recordedArrival = isBookingDay(night.starts_at) ? '' : dateTimeFormat('en-GB', { timeZone: night.timezone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(night.starts_at))
     return form(t('change_reservation'), [
       { key: 'check_in_date', label: t('check_in'), kind: 'date', value: night.check_in_date },
       { key: 'check_out_date', label: t('checkout'), kind: 'date', value: night.check_out_date },

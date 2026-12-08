@@ -12,7 +12,7 @@ import { parseBookingPolicy } from '~/server/utils/booking-policy-summary'
 import { assertBookingBatchWrite, bookingBatchWriteRefused, partyPaysOnline, partySizeRefusal, requireBookingConfig, resolveBookingSession, sessionMoveQuery, sessionAllocationPredicate } from '~/server/utils/availability'
 import { readTimedBookingPrice } from '~/server/domain/bookings'
 import { isCurrencyCode } from '~/shared/currencies'
-import { formatTimestamp } from '~/utils/timezone'
+import { dateTimeFormat, formatTimestamp } from '~/utils/timezone'
 import { assertResourceAccess, assertAssignedBookingAccess, resolveOrganizationMembership, memberAccessPrincipal } from '~/server/utils/member-access'
 import { resolveBookingPresentation } from '~/utils/booking-presentation'
 import type { CloudflareEnv } from '~/server/utils/auth'
@@ -109,7 +109,7 @@ function localLabel(instant: string, timezone: string): string {
  */
 function localParts(instant: string, timezone: string): { label: string; date: string; time: string } {
   const at = new Date(instant)
-  const format = (options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat('en-US', { timeZone: timezone, ...options }).format(at)
+  const format = (options: Intl.DateTimeFormatOptions) => dateTimeFormat('en-US', { timeZone: timezone, ...options }).format(at)
   return {
     label: format({ dateStyle: 'medium', timeStyle: 'short' }),
     date: format({ dateStyle: 'medium' }),

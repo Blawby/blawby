@@ -2,7 +2,7 @@ import { platformText } from '~/shared/platform-locales'
 import { conversationDeliveryFailed } from '~/shared/messages-contract'
 import { workspaceOperationsReadPermission, roleMatchesSql, workspaceOperationsRoles } from '~/utils/organization-access'
 import { HTTPError } from 'nitro'
-import { executeBatch, queryFirst, type DbClient } from '~/server/db'
+import { bound, executeBatch, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import { PLATFORM_MESSAGE_AUTHOR_KINDS_SQL, isPlatformMessageAuthor, type ConversationEntriesPage, type ConversationEntry, type ConversationHeader, type ConversationMessage, type ConversationPage, type ConversationViewerRole } from '~/shared/messages-contract'
 import { taskReportAction } from '~/server/utils/task-form'
 import { accountActivityPath } from '~/shared/account-activity'
@@ -28,6 +28,8 @@ import { submissionView, submittedReferencePhotos } from './turnover-checklists'
 import type { ChecklistPhoto } from '~/shared/turnover-checklist'
 
 type TranscriptViewer = { conversationId: string; userId: string; organizationId?: string; locale?: string }
+/** The reader and conversation as values, or as the SQL that reads them in the batch the page's statements ride in. */
+type BatchedViewer = { conversationId: string | BatchQuery; userId: string | BatchQuery; organizationId?: string; locale?: string }
 type MessageContext = Pick<ConversationHistory, 'photos' | 'deliveriesByMessage'>
 type HistoryContext = { order_id: string | null; order_number: number | null; vertical: string | null; product_kind: ProductKind | null; organization_name: string; organization_slug: string; timezone: string; record_title: string | null; session: string | null; session_guests: string | null; place_product_id: string | null; place_location_id: string | null; booking_type: 'booking' | 'stay' | null; booking_assigned: number; support: number; airbnb: number; roster: string | null; jobs: string | null; review: number | null; reservation: string | null }
 
@@ -188,16 +190,22 @@ export async function loadConversationPage(db: DbClient, env: MediaLinkEnv, view
 export async function loadConversationPage(db: DbClient, env: MediaLinkEnv, viewer: TranscriptViewer, window: ConversationWindow & { before: number }, now?: Date): Promise<ConversationEntriesPage>
 export async function loadConversationPage(db: DbClient, env: MediaLinkEnv, viewer: TranscriptViewer, window: ConversationWindow, now?: Date): Promise<ConversationPage | ConversationEntriesPage>
 export async function loadConversationPage(
-  db: DbClient, env: MediaLinkEnv, { conversationId, userId, organizationId, locale = 'en' }: TranscriptViewer, window: ConversationWindow, now = new Date(),
+  db: DbClient, env: MediaLinkEnv, viewer: TranscriptViewer, window: ConversationWindow, now = new Date(),
 ): Promise<ConversationPage | ConversationEntriesPage> {
+  const page = prepareConversationPage(viewer, window)
+  return page.read(db, env, await executeBatch(db, page.queries, { operation: 'Read conversation' }), viewer.userId, now)
+}
+
+/** A conversation page's two statements, and how their rows read for the reader. */
+export function prepareConversationPage({ conversationId, userId, organizationId, locale = 'en' }: BatchedViewer, window: ConversationWindow) {
   const head = window.before === null
+  const user = bound(userId)
   const access = conversationAccessQuery(userId, conversationId, organizationId)
   const historyQuery = conversationHistorySql(window, {
-    query: `m.conversation_id = (SELECT id FROM authorized)
-      AND ((SELECT viewer_role FROM authorized) = 'member' OR ${guestVisibleSql('m', '(SELECT user_id FROM authorized) = ?')})`,
-    params: [userId],
+    query: `(a.viewer_role = 'member' OR ${guestVisibleSql('m', `a.user_id = ${user.query}`)})`,
+    params: user.params,
   }, true)
-  const [headerRows, messageRows] = await executeBatch(db, [{
+  const queries: BatchQuery[] = [{
     query: `WITH authorized AS MATERIALIZED (${access.query})
       SELECT c.*, (SELECT ord.number FROM orders ord WHERE ord.organization_id = c.organization_id AND ord.conversation_id = c.id) AS order_number, (SELECT booked.kind FROM products booked WHERE booked.id = b.product_id AND booked.organization_id = b.organization_id) AS product_kind, o.vertical, o.name AS organization_name, o.slug AS organization_slug, COALESCE(l.timezone, o.timezone) AS timezone,
         CASE WHEN c.viewer_role = 'member' THEN ${SUPPORT_CONVERSATION_SQL('c')} ELSE 0 END AS support,
@@ -206,12 +214,12 @@ export async function loadConversationPage(
         CASE WHEN c.viewer_role = 'member' AND c.kind = 'booking'
           THEN EXISTS (SELECT 1 FROM channel_threads t WHERE t.conversation_id = c.id) OR COALESCE(b.owner = 'channel', 0)
           ELSE 0 END AS airbnb,
-        ${head ? `CASE WHEN c.viewer_role = 'guest' AND b.owner = 'app' AND b.user_id = ? AND c.user_id = ?
+        ${head ? `CASE WHEN c.viewer_role = 'guest' AND b.owner = 'app' AND b.user_id = ${user.query} AND c.user_id = ${user.query}
           THEN CASE WHEN b.product_session_id IS NULL THEN 'stay' ELSE 'booking' END END` : 'NULL'} AS booking_type,
         ${head ? `(c.viewer_role = 'member' AND EXISTS (SELECT 1 FROM product_booking_configs cfg
-          WHERE cfg.organization_id = b.organization_id AND cfg.product_id = b.product_id AND ${assignedMemberSql('cfg')}))` : '0'} AS booking_assigned,
+          WHERE cfg.organization_id = b.organization_id AND cfg.product_id = b.product_id AND ${assignedMemberSql('cfg', user.query)}))` : '0'} AS booking_assigned,
         ${head ? `(SELECT json_group_array(json_object('id', p.id, 'name', p.name, 'image', p.image, 'role', p.role, 'title', p.title, 'invitation_id', p.invitation_id))
-          FROM (${conversationParticipantsSql('c', 'c.viewer_role', locale)}) p)` : 'NULL'} AS roster,
+          FROM (${conversationParticipantsSql('c', 'c.viewer_role', locale, user.query)}) p)` : 'NULL'} AS roster,
         -- What a conversation about a listing is titled by, as Airbnb heads it and its row in the list reads:
         -- the host's name for the home, the guest the listing's own.
         ${head ? `(SELECT CASE WHEN c.viewer_role = 'guest' THEN p.name ELSE COALESCE(sc.internal_name, p.name) END FROM products p
@@ -245,7 +253,7 @@ export async function loadConversationPage(
                 OR (t.kind = 'maintenance' AND c.kind = 'team' AND c.booking_id IS NULL AND t.location_id = c.location_id))
               AND (c.kind = 'team' OR c.member_id = t.assigned_member_id OR (t.assigned_member_id IS NULL AND c.member_role IN ('owner', 'admin')))
               AND ${taskScopeSql('t', () => ({
-                organization: 'c.organization_id', user: '?', member: 'c.member_id', organizationWide: roleMatchesSql('c.member_role', workspaceOperationsRoles),
+                organization: 'c.organization_id', user: user.query, member: 'c.member_id', organizationWide: roleMatchesSql('c.member_role', workspaceOperationsRoles),
               }))}
             ORDER BY t.created_at, t.id
           ) job
@@ -269,83 +277,87 @@ export async function loadConversationPage(
       JOIN organization o ON o.id = c.organization_id
       LEFT JOIN business_locations l ON l.id = c.location_id AND l.organization_id = c.organization_id
       LEFT JOIN bookings b ON c.kind IN ('booking', 'team') AND b.id = c.booking_id AND b.organization_id = c.organization_id`,
-    params: [...(access.params ?? []), ...(head ? [userId, userId, userId, userId, userId, userId, userId] : [])],
+    params: [...(access.params ?? []), ...(head ? Array.from({ length: 7 }, () => user.params).flat() : [])],
   }, {
     query: `WITH authorized AS MATERIALIZED (${access.query}), ${historyQuery.query.slice('WITH '.length)}`,
     params: [...(access.params ?? []), ...(historyQuery.params ?? [])],
-  }], { operation: 'Read conversation' })
-  const context = headerRows!.results[0] as (ConversationAccessRow & HistoryContext) | undefined
-  if (!context) conversationAccessDenied()
-  const { conversation, role, readThrough, membership } = conversationAccessFromRow(context, userId)
-  const history = await projectConversationHistory(env, messageRows!.results as HistoryRow[], window.limit)
-  const thread = conversation.kind === 'team' || conversation.kind === 'session' ? null : parseGuestRequest(conversation)
-  const guestName = thread ? conversationGuestName(thread, Boolean(context.support), Boolean(context.airbnb)) : conversation.kind === 'session' ? platformText(locale, 'cms.guest') : context.organization_name
-  const sessionGuests = context.session_guests === null ? [] : JSON.parse(context.session_guests) as { booking_id: string; user_id: string | null; name: string | null }[]
-  const sessionGuestName = (message: Pick<MessageRow, 'author_kind' | 'author_user_id' | 'payload_json'>) => {
-    if (conversation.kind !== 'session' || message.author_kind !== 'guest') return null
-    const booking = parseMessagePayload(message).booking_id
-    return (sessionGuests.find(guest => guest.booking_id === booking) ?? sessionGuests.find(guest => guest.user_id !== null && guest.user_id === message.author_user_id))?.name ?? null
-  }
-  const contactAnswers = thread?.kind === 'contact' && history.entries.some(entry => entry.event_name === SUBMISSION_EVENT)
-    ? [
-      ...(thread.payload.career_application ? [`Position: ${thread.payload.career_application.title}`] : []),
-      ...thread.payload.answers.map(answer => `${answer.label} ${formatFormAnswer(answer, { yes: platformText(locale, 'cms.yes'), no: platformText(locale, 'cms.no') })}`),
-    ] : []
-  // A submitted checklist's reference photos are linked for this reader as the page is read.
-  const references = await submittedReferencePhotos(db, env, conversation.organization_id, history.entries.map(entry => parseMessagePayload(entry).checklist))
-  const createsTasks = role === 'member' && membership && (conversation.kind === 'contact' || conversation.kind === 'booking')
-    && await roleAllows({ ...membership, permissions: { task: ['create'] } })
-  const result = {
-    entries: presentEntries({ conversation, userId, role }, history, { ...context, guestName, contactAnswers, references, sessionGuestName }, now, locale)
-      .map(entry => createsTasks && entry.type === 'message' && entry.author_kind === 'guest'
-        ? { ...entry, actions: [taskReportAction(conversation.organization_id, context.organization_slug, conversation.id, entry.id, locale)] }
-        : entry),
-    page: { ...history.page, read_through: readThrough },
-  }
-  if (!head) return { conversation_id: conversation.id, ...result }
-  if (context.roster === null) throw new Error('Conversation roster was not read')
-  const roster = JSON.parse(context.roster) as ConversationParticipantRow[]
-  const jobs = context.jobs === null ? [] : JSON.parse(context.jobs) as ConversationJob[]
-  const job = jobs[0]
-  const jobActions = Object.fromEntries(jobs.flatMap(({ message_id, task_id }) => message_id === null ? [] : [[message_id, task_id] as const]))
-  const jobResponses = Object.fromEntries(jobs.flatMap(({ message_id, task_id, version, respond }) => message_id === null || !respond ? [] : [[message_id, { task_id, version }] as const]))
-  const managesBookingGuests = context.booking_type !== null || (role === 'member' && conversation.kind === 'booking' && conversation.booking_id !== null)
-  const activityPath = context.booking_type ? accountActivityPath(context.booking_type, conversation.id) : null
-  const [groupCapabilities, bookingScope, canReadOrder] = await Promise.all([
-    conversationGroupCapabilities(membership, conversation),
-    membership && conversation.booking_id ? bookingOperationsScope(membership) : null,
-    membership && context.order_id ? roleAllows({ ...membership, permissions: workspaceOperationsReadPermission }) : false,
-  ])
-  const canReadBooking = activityPath !== null || bookingScope === 'manage' || (bookingScope === 'assigned' && context.booking_assigned === 1)
-  // A team chat keeps the name it was given; a guest conversation is headed by its listing, as Airbnb's are.
-  const title = (conversation.kind === 'team' ? conversation.name || context.record_title : context.record_title || conversation.name)
-    || (role === 'guest' ? context.organization_name : conversation.kind === 'team' ? null : guestName)
-    || roster.filter(person => person.id !== userId).map(person => person.name).join(', ') || platformText(locale, 'cms.you_08b041')
-  return {
-    conversation: {
-      id: conversation.id, organization_id: conversation.organization_id, title, kind: conversation.kind === 'team' ? 'team' : context.support ? 'support' : 'guest',
-      name: conversation.name, is_group: conversation.is_group === 1,
-      created_by_user_id: role === 'member' ? conversation.created_by_user_id : null,
-      booking_id: canReadBooking ? conversation.booking_id : null,
-      order_id: canReadOrder ? context.order_id : null,
-      organization_slug: context.organization_slug,
-      vertical: context.vertical,
-      activity_path: activityPath,
-      reservation: canReadBooking ? reservationInThread(context, { conversation, role }, now, locale) : undefined,
-      participants: roster.map(({ invitation_id, ...person }) => {
-        const can_remove = managesBookingGuests && person.role === 'guest' && (invitation_id !== null
-          || (role === 'member' && person.id !== null && person.id !== conversation.user_id))
-        return { ...person, can_remove, ...(can_remove && invitation_id !== null ? { invitation_id } : {}) }
-      }),
-      composer: { channel: conversation.kind === 'team' ? 'team' : context.airbnb ? 'airbnb' : 'email' },
-      session: sessionInThread(context.session, locale),
-    },
-    ...result, viewer_role: role,
-    capabilities: { ...groupCapabilities, can_invite_guest: managesBookingGuests && conversation.blocked_at === null },
-    work: job ? { type: 'done' as const, task_id: job.task_id, version: job.version } : context.review ? { type: 'review' as const } : null,
-    ...(Object.keys(jobActions).length ? { job_actions: jobActions } : {}),
-    ...(Object.keys(jobResponses).length ? { job_responses: jobResponses } : {}),
-    // A guest's message can become a maintenance job for whoever creates tasks.
-    ...(createsTasks ? { maintenance: { product_id: context.place_product_id, location_id: context.place_location_id, guest: firstName(guestName) } } : {}),
+  }]
+  return { queries, read }
+
+  async function read(db: DbClient, env: MediaLinkEnv, [headerRows, messageRows]: D1Result[], userId: string, now = new Date()): Promise<ConversationPage | ConversationEntriesPage> {
+    const context = headerRows!.results[0] as (ConversationAccessRow & HistoryContext) | undefined
+    if (!context) conversationAccessDenied()
+    const { conversation, role, readThrough, membership } = conversationAccessFromRow(context, userId)
+    const history = await projectConversationHistory(env, messageRows!.results as HistoryRow[], window.limit)
+    const thread = conversation.kind === 'team' || conversation.kind === 'session' ? null : parseGuestRequest(conversation)
+    const guestName = thread ? conversationGuestName(thread, Boolean(context.support), Boolean(context.airbnb)) : conversation.kind === 'session' ? platformText(locale, 'cms.guest') : context.organization_name
+    const sessionGuests = context.session_guests === null ? [] : JSON.parse(context.session_guests) as { booking_id: string; user_id: string | null; name: string | null }[]
+    const sessionGuestName = (message: Pick<MessageRow, 'author_kind' | 'author_user_id' | 'payload_json'>) => {
+      if (conversation.kind !== 'session' || message.author_kind !== 'guest') return null
+      const booking = parseMessagePayload(message).booking_id
+      return (sessionGuests.find(guest => guest.booking_id === booking) ?? sessionGuests.find(guest => guest.user_id !== null && guest.user_id === message.author_user_id))?.name ?? null
+    }
+    const contactAnswers = thread?.kind === 'contact' && history.entries.some(entry => entry.event_name === SUBMISSION_EVENT)
+      ? [
+        ...(thread.payload.career_application ? [`Position: ${thread.payload.career_application.title}`] : []),
+        ...thread.payload.answers.map(answer => `${answer.label} ${formatFormAnswer(answer, { yes: platformText(locale, 'cms.yes'), no: platformText(locale, 'cms.no') })}`),
+      ] : []
+    // A submitted checklist's reference photos are linked for this reader as the page is read.
+    const references = await submittedReferencePhotos(env, (messageRows!.results as HistoryRow[]).map(row => row.reference_assets))
+    const createsTasks = role === 'member' && membership && (conversation.kind === 'contact' || conversation.kind === 'booking')
+      && await roleAllows({ ...membership, permissions: { task: ['create'] } })
+    const result = {
+      entries: presentEntries({ conversation, userId, role }, history, { ...context, guestName, contactAnswers, references, sessionGuestName }, now, locale)
+        .map(entry => createsTasks && entry.type === 'message' && entry.author_kind === 'guest'
+          ? { ...entry, actions: [taskReportAction(conversation.organization_id, context.organization_slug, conversation.id, entry.id, locale)] }
+          : entry),
+      page: { ...history.page, read_through: readThrough },
+    }
+    if (!head) return { conversation_id: conversation.id, ...result }
+    if (context.roster === null) throw new Error('Conversation roster was not read')
+    const roster = JSON.parse(context.roster) as ConversationParticipantRow[]
+    const jobs = context.jobs === null ? [] : JSON.parse(context.jobs) as ConversationJob[]
+    const job = jobs[0]
+    const jobActions = Object.fromEntries(jobs.flatMap(({ message_id, task_id }) => message_id === null ? [] : [[message_id, task_id] as const]))
+    const jobResponses = Object.fromEntries(jobs.flatMap(({ message_id, task_id, version, respond }) => message_id === null || !respond ? [] : [[message_id, { task_id, version }] as const]))
+    const managesBookingGuests = context.booking_type !== null || (role === 'member' && conversation.kind === 'booking' && conversation.booking_id !== null)
+    const activityPath = context.booking_type ? accountActivityPath(context.booking_type, conversation.id) : null
+    const [groupCapabilities, bookingScope, canReadOrder] = await Promise.all([
+      conversationGroupCapabilities(membership, conversation),
+      membership && conversation.booking_id ? bookingOperationsScope(membership) : null,
+      membership && context.order_id ? roleAllows({ ...membership, permissions: workspaceOperationsReadPermission }) : false,
+    ])
+    const canReadBooking = activityPath !== null || bookingScope === 'manage' || (bookingScope === 'assigned' && context.booking_assigned === 1)
+    // A team chat keeps the name it was given; a guest conversation is headed by its listing, as Airbnb's are.
+    const title = (conversation.kind === 'team' ? conversation.name || context.record_title : context.record_title || conversation.name)
+      || (role === 'guest' ? context.organization_name : conversation.kind === 'team' ? null : guestName)
+      || roster.filter(person => person.id !== userId).map(person => person.name).join(', ') || platformText(locale, 'cms.you_08b041')
+    return {
+      conversation: {
+        id: conversation.id, organization_id: conversation.organization_id, title, kind: conversation.kind === 'team' ? 'team' : context.support ? 'support' : 'guest',
+        name: conversation.name, is_group: conversation.is_group === 1,
+        created_by_user_id: role === 'member' ? conversation.created_by_user_id : null,
+        booking_id: canReadBooking ? conversation.booking_id : null,
+        order_id: canReadOrder ? context.order_id : null,
+        organization_slug: context.organization_slug,
+        vertical: context.vertical,
+        activity_path: activityPath,
+        reservation: canReadBooking ? reservationInThread(context, { conversation, role }, now, locale) : undefined,
+        participants: roster.map(({ invitation_id, ...person }) => {
+          const can_remove = managesBookingGuests && person.role === 'guest' && (invitation_id !== null
+            || (role === 'member' && person.id !== null && person.id !== conversation.user_id))
+          return { ...person, can_remove, ...(can_remove && invitation_id !== null ? { invitation_id } : {}) }
+        }),
+        composer: { channel: conversation.kind === 'team' ? 'team' : context.airbnb ? 'airbnb' : 'email' },
+        session: sessionInThread(context.session, locale),
+      },
+      ...result, viewer_role: role,
+      capabilities: { ...groupCapabilities, can_invite_guest: managesBookingGuests && conversation.blocked_at === null },
+      work: job ? { type: 'done' as const, task_id: job.task_id, version: job.version } : context.review ? { type: 'review' as const } : null,
+      ...(Object.keys(jobActions).length ? { job_actions: jobActions } : {}),
+      ...(Object.keys(jobResponses).length ? { job_responses: jobResponses } : {}),
+      // A guest's message can become a maintenance job for whoever creates tasks.
+      ...(createsTasks ? { maintenance: { product_id: context.place_product_id, location_id: context.place_location_id, guest: firstName(guestName) } } : {}),
+    }
   }
 }

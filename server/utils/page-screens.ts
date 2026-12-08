@@ -1,6 +1,6 @@
 import { HTTPError, type H3Event } from 'nitro'
 import { getQuery } from 'nitro/h3'
-import { readDashboardMemberResources, prepareOrganizationLocations } from '~/server/utils/dashboard-context'
+import { readDashboardMemberResources, readMemberPane, prepareOrganizationLocations, type MemberPane } from '~/server/utils/dashboard-context'
 import { blockFields, blockMediaSlots, recordFields, requestBlock, type BlockReferences, type EditorBlock } from '~/server/utils/block-fields'
 import { prepareTenantPages } from '~/server/utils/content/pages'
 import { applicationLocale } from '~/server/utils/localization'
@@ -23,29 +23,32 @@ type Reader = (event: H3Event, slug: string) => Promise<CatalogScreenDocument>
 
 type PageBlock = EditorBlock & { id: string; position: number }
 
-/** The site's pages, with the ones that need something first. */
-const readPages: Reader = async (event, slug) => {
+const readPages: Reader = (event, slug) => readMemberPane(event, pagesScreenPane(event, slug))
+
+/** The site's pages, with the ones that need something first, as a pane: the dashboard page's batch carries its statements. */
+export function pagesScreenPane(event: H3Event, slug: string): MemberPane<CatalogScreenDocument> {
   const locale = applicationLocale(event)
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
   const plan = prepareTenantPages({ sql: BATCH_VIEWER.organization })
-  const { organization, rows } = await readDashboardMemberResources(event, { slug }, plan.queries)
-  if (!isOrganizationWideRole(organization.role)) throw new HTTPError({ statusCode: 404, message: 'Not found or access denied' })
-  const pages = plan.read(rows, organization.id).pages.slice().sort((left, right) => Number(right.path === '/') - Number(left.path === '/'))
-  const base = `/dashboard/${encodeURIComponent(slug)}/website/pages`
-  const sections = (count: number) => count === 0 ? t('no_sections_yet') : count === 1 ? t('1_section') : t('value_1_sections', { value_1: count })
-  const tasks = pages.flatMap((page): CatalogRow[] => {
-    if (page.section_count === 0) return [{ id: `task-empty-${page.id}`, group: 'tasks', label: t('add_content_value_1', { value_1: page.title }), summary: t('this_page_is_empty_add_sections_so_visitors_learn_about_your_practice_and_offerings'),
-      ...(page.image_url ? { image: page.image_url } : {}), to: `${base}/${encodeURIComponent(page.id)}` }]
-    if (!page.image_url && ['/', '/about', '/services', '/contact'].includes(page.path)) return [{ id: `task-photo-${page.id}`, group: 'tasks', label: t('add_photo_value_1', { value_1: page.title }),
-      summary: t('pages_with_photos_build_client_trust_and_appear_in_search_result_previews'), to: `${base}/${encodeURIComponent(page.id)}` }]
-    return []
-  })
-  return { title: t('pages'), presentation: dashboardPresentation, fields: [], image_size: 56,
-    groups: [...tasks.length ? [{ id: 'tasks', label: t('view_your_tasks_value_1', { value_1: tasks.length }) }] : [], { id: 'pages', label: '' }],
-    empty_group: 'pages', empty_title: t('no_pages_yet'), empty_illustration: '/images/empty-states/pages.webp',
-    header_action: { id: 'add', label: t('add_a_page'), icon: 'i-lucide-plus', to: `${base}/new` },
-    rows: [...tasks, ...pages.map((page): CatalogRow => ({ id: page.id, group: 'pages', label: page.path === '/' ? t('home') : page.title, summary: sections(page.section_count),
-      ...(page.image_url ? { image: page.image_url } : {}), to: `${base}/${encodeURIComponent(page.id)}` }))] }
+  return { slug, statements: plan.queries, read: async ({ organization, rows }) => {
+    if (!isOrganizationWideRole(organization.role)) throw new HTTPError({ statusCode: 404, message: 'Not found or access denied' })
+    const pages = plan.read(rows, organization.id).pages.slice().sort((left, right) => Number(right.path === '/') - Number(left.path === '/'))
+    const base = `/dashboard/${encodeURIComponent(slug)}/website/pages`
+    const sections = (count: number) => count === 0 ? t('no_sections_yet') : count === 1 ? t('1_section') : t('value_1_sections', { value_1: count })
+    const tasks = pages.flatMap((page): CatalogRow[] => {
+      if (page.section_count === 0) return [{ id: `task-empty-${page.id}`, group: 'tasks', label: t('add_content_value_1', { value_1: page.title }), summary: t('this_page_is_empty_add_sections_so_visitors_learn_about_your_practice_and_offerings'),
+        ...(page.image_url ? { image: page.image_url } : {}), to: `${base}/${encodeURIComponent(page.id)}` }]
+      if (!page.image_url && ['/', '/about', '/services', '/contact'].includes(page.path)) return [{ id: `task-photo-${page.id}`, group: 'tasks', label: t('add_photo_value_1', { value_1: page.title }),
+        summary: t('pages_with_photos_build_client_trust_and_appear_in_search_result_previews'), to: `${base}/${encodeURIComponent(page.id)}` }]
+      return []
+    })
+    return { title: t('pages'), presentation: dashboardPresentation, fields: [], image_size: 56,
+      groups: [...tasks.length ? [{ id: 'tasks', label: t('view_your_tasks_value_1', { value_1: tasks.length }) }] : [], { id: 'pages', label: '' }],
+      empty_group: 'pages', empty_title: t('no_pages_yet'), empty_illustration: '/images/empty-states/pages.webp',
+      header_action: { id: 'add', label: t('add_a_page'), icon: 'i-lucide-plus', to: `${base}/new` },
+      rows: [...tasks, ...pages.map((page): CatalogRow => ({ id: page.id, group: 'pages', label: page.path === '/' ? t('home') : page.title, summary: sections(page.section_count),
+        ...(page.image_url ? { image: page.image_url } : {}), to: `${base}/${encodeURIComponent(page.id)}` }))] }
+  } }
 }
 
 /** Everything one page screen reads: the page, and the choices its sections point at, in one batch. */

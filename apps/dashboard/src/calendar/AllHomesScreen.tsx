@@ -579,8 +579,9 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
   ]
   const hasViewPicker = Boolean(host.selectCalendarMode && (modes.length > 1 || document.add_stay_to))
   const addStay = !refreshing && document.add_stay_to
-  const searchingBookings = Boolean(searchQuery && !refreshing)
-  const bookingOnly = searchingBookings && !rows.length
+  // The booking search stays mounted while the calendar's document is read again; its results are replaced when the new read lands.
+  const searchingBookings = Boolean(searchQuery)
+  const bookingOnly = searchingBookings && !refreshing && !rows.length
   const updateSearch = (text: string) => {
     if (text.trim() !== searchQuery) setSearchWriteError(undefined)
     setSearch(text)
@@ -694,8 +695,8 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
       <Text accessibilityRole="alert" style={{ color: colors.text }}>{scopeError || data.error?.message || actionError || searchWriteError?.message}</Text>
       {(scopeError || data.error) && <Control label={labels.retry} colors={colors} action={scopeError && retryScope ? retryScope : data.reload} />}
     </View>}
-    {searchingBookings && <BookingSearch key={JSON.stringify([bookingSearch.endpoint, document.locale, revision, searchQuery])}
-      query={searchQuery} operation={bookingSearch} colors={colors} read={read} retry={labels.retry}
+    {searchingBookings && <BookingSearch key={JSON.stringify([bookingSearch.endpoint, document.locale, searchQuery])}
+      query={searchQuery} revision={revision} operation={bookingSearch} colors={colors} read={read} retry={labels.retry}
       fill={bookingOnly} inventoryLoading={data.loading} dayLabel={day => format.bookingDay.format(new Date(day + 'T00:00:00Z'))}
       open={booking => { void open(booking.to, undefined, { home: booking.product_id, date: booking.day }) }} />}
     <View ref={frame} style={bookingOnly ? styles.collapsedCalendar : styles.screen} onLayout={({ nativeEvent: { layout: box } }) => {

@@ -249,7 +249,7 @@ export async function respondToStayChangeRequest(db: DbClient, env: AnswerEnv, i
 
 /** A channel decides when its request closes. Until its recorded answer arrives, show it on the authorized stay. */
 export function pendingStayChangesQuery(input: {
-  bookingId: string
+  bookingId: string | { sql: string }
   conversationId: string | { sql: string }
   organizationId: string | { sql: string }
   userId: string | { sql: string }
@@ -258,14 +258,15 @@ export function pendingStayChangesQuery(input: {
   const conversation = typeof conversationId === 'string' ? '?' : conversationId.sql
   const organization = typeof organizationId === 'string' ? '?' : organizationId.sql
   const user = typeof userId === 'string' ? '?' : userId.sql
+  const booking = typeof bookingId === 'string' ? '?' : bookingId.sql
   return { query: `SELECT proposal.id, proposal.payload_json
     FROM conversations c JOIN messages proposal ON proposal.conversation_id = c.id
-    WHERE c.id = ${conversation} AND c.organization_id = ${organization} AND c.booking_id = ? AND ${conversationMemberSql('c', user)}
+    WHERE c.id = ${conversation} AND c.organization_id = ${organization} AND c.booking_id = ${booking} AND ${conversationMemberSql('c', user)}
       AND proposal.event_name = 'booking_change.requested' AND proposal.dedupe_key GLOB ?
       AND NOT EXISTS (SELECT 1 FROM messages decision WHERE decision.conversation_id = c.id AND decision.dedupe_key = 'booking-change-decision:' || proposal.id)
     ORDER BY proposal.sequence DESC`, params: [
     ...(typeof conversationId === 'string' ? [conversationId] : []), ...(typeof organizationId === 'string' ? [organizationId] : []),
-    bookingId, ...(typeof userId === 'string' ? [userId] : []), `${PREFIX}*`,
+    ...(typeof bookingId === 'string' ? [bookingId] : []), ...(typeof userId === 'string' ? [userId] : []), `${PREFIX}*`,
   ] }
 }
 

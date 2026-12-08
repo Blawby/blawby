@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react'
+import React, { useMemo, useRef } from 'react'
 import { Platform, Text, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { useGlobalSearchParams, useIsFocused, useLocalSearchParams, usePathname } from 'expo-router'
@@ -39,7 +39,10 @@ export function DashboardScreen() {
   const user = session.data?.user
   const shell = platform.useShell({ pathname, url, levels, organizationId: business?.id ?? null, userId: user?.id, sessionId: session.data?.session.id })
   const org = levels.at(-1)?.org ?? null
-  const host = useMemo(() => ({ ...createHost({ org, organizationId: routed?.id ?? null, path: pathname, query }), loaded: shell.loaded }), [url, org, routed?.id])
+  // One host per business: a screen reads its document again for a new host, as for a new session, so moving between screens keeps this one.
+  const here = useRef({ path: pathname, query })
+  here.current = { path: pathname, query }
+  const host = useMemo(() => ({ ...createHost({ org, organizationId: routed?.id ?? null, here }), loaded: shell.loaded }), [org, routed?.id])
   if (!resolved) return error ? <Text accessibilityRole="alert">{error}</Text> : null
   const impersonated = (session.data?.session as { impersonatedBy?: string } | undefined)?.impersonatedBy
   return <View style={{ flex: 1, backgroundColor: workspace?.presentation[shell.colorScheme ?? 'light'].background }}>

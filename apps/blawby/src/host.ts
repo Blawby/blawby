@@ -54,8 +54,11 @@ const form = (fields: Record<string, string>) => {
   return body
 }
 
-/** The host of one dashboard route: the device's adapters, Better Auth's account calls and the navigation that route's screen asks for. */
-export function createHost(context: { org: string | null; organizationId: string | null; path: string; query: Record<string, string> }): DashboardHost {
+/**
+ * The host of one business's dashboard (or the account's): the device's adapters, Better Auth's account calls and the navigation its screens ask
+ * for. It reads the address the reader is at when a call needs it (`here`), so moving between that business's screens keeps the same host.
+ */
+export function createHost(context: { org: string | null; organizationId: string | null; here: { readonly current: { path: string; query: Record<string, string> } } }): DashboardHost {
   const open = (to: string, replace = false) => {
     if (replace) router.replace(to as Href)
     else router.push(to as Href)
@@ -65,8 +68,11 @@ export function createHost(context: { org: string | null; organizationId: string
     return { id: context.organizationId, slug: context.org }
   }
   // A provider returns to the screen it was opened from, without the outcome of an earlier return.
-  const returned = Object.entries(context.query).filter(([key]) => !['account_id', 'error', 'error_description'].includes(key))
-  const callback = context.path + (returned.length ? '?' + new URLSearchParams(returned) : '')
+  const callback = () => {
+    const { path, query } = context.here.current
+    const returned = Object.entries(query).filter(([key]) => !['account_id', 'error', 'error_description'].includes(key))
+    return path + (returned.length ? '?' + new URLSearchParams(returned) : '')
+  }
   const link = (provider: string, scopes: readonly string[], additionalParams: Record<string, string> | undefined, returnPath: string, loginHint?: string) =>
     authClient.linkSocial({ provider, scopes: [...scopes], callbackURL: returnPath, errorCallbackURL: returnPath, additionalParams, loginHint }, { throw: true })
   return {
@@ -92,13 +98,14 @@ export function createHost(context: { org: string | null; organizationId: string
     // The calendar's modes are the same calendar at another query; the homes list is the catalog's.
     async selectCalendarMode(mode, date) {
       if (mode === 'all_homes' || !context.org) return
+      const { location_id } = context.here.current.query
       const org = encodeURIComponent(context.org)
       if (mode === 'homes') {
-        open(`/dashboard/${org}/products?` + new URLSearchParams({ kind: 'stay', ...context.query.location_id && { location_id: context.query.location_id } }), false)
+        open(`/dashboard/${org}/products?` + new URLSearchParams({ kind: 'stay', ...location_id && { location_id } }), false)
         return
       }
       const view = mode === 'bookings' ? 'list' : mode === 'availability' ? 'month' : 'places'
-      open(`/dashboard/${org}/calendar?` + new URLSearchParams({ ...context.query.location_id && { location_id: context.query.location_id }, view, ...(view === 'places' ? { from: date } : { month: date.slice(0, 7) }) }), true)
+      open(`/dashboard/${org}/calendar?` + new URLSearchParams({ ...location_id && { location_id }, view, ...(view === 'places' ? { from: date } : { month: date.slice(0, 7) }) }), true)
     },
     device: platform.device,
     subscribeDevice: platform.subscribeDevice,
@@ -156,7 +163,7 @@ export function createHost(context: { org: string | null; organizationId: string
           loginHint = data?.find(account => account.id === linkedAccountId && account.providerId === 'google')?.accountId
           if (!loginHint) throw new Error('The selected account is no longer linked. Connect that account again in Account settings.')
         }
-        await link('google', MEMBER_BUSY_SCOPES, { access_type: 'offline', prompt: 'consent select_account' }, callback, loginHint)
+        await link('google', MEMBER_BUSY_SCOPES, { access_type: 'offline', prompt: 'consent select_account' }, callback(), loginHint)
       },
       // With a business named, Better Auth makes it the impersonated session's active organization, which it refuses unless the person belongs to
       // it; refused, the impersonation is stopped rather than left open on some other business.

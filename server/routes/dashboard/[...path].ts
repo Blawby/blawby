@@ -32,6 +32,8 @@ export default defineHandler(async (event) => {
   const locale = applicationLocale(event)
   const messages = platformLocale(locale)!.messages
   const levels = resolveDashboardLevels(event.url.pathname + event.url.search, answer.context?.organization.id)
+  // The panes the page opens beside its own (a conversation, its reservation) draw from the same first paint, so their screens' scripts download too.
+  const opened = 'paint' in answer ? answer.paint.opened.flatMap(url => resolveDashboardLevels(url, answer.context?.organization.id)) : []
   const level = levels.at(-1)
   const title = level?.title?.startsWith('cms.') ? messages[level.title] ?? level.title : level?.title ?? 'Blawby'
   const payload: DashboardPage = { context: answer.context, ...'paint' in answer && { paint: answer.paint }, vapid_public_key: cloudflareEnv(event).NUXT_PUBLIC_VAPID_PUBLIC_KEY?.trim() || null }
@@ -41,7 +43,7 @@ export default defineHandler(async (event) => {
     '<meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="apple-mobile-web-app-title" content="Blawby">',
     '<link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/platform/blawby-180.png">',
     // The scripts of the screens the page opens on download beside the app's own (a screen with no code of its own draws as Today does).
-    ...[...new Set([...expo.route, ...levels.flatMap(each => expo.screens[each.screen] ?? expo.screens.today!)])].map(src => `<link rel="preload" as="script" href="${src}">`),
+    ...[...new Set([...expo.route, ...[...levels, ...opened].flatMap(each => expo.screens[each.screen] ?? expo.screens.today!)])].map(src => `<link rel="preload" as="script" href="${src}">`),
   ].join('')
   return new Response(expo.html
     .replace('<html lang="en">', `<html lang="${locale}">`)

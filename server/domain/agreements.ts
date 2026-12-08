@@ -21,6 +21,7 @@ import { mediaLinks } from '~/server/utils/private-media'
 import { AGREEMENT_EVENTS, agreementLabel, isAgreementField, type AgreementField, type AgreementSigner, type BookingAgreement } from '~/shared/agreements'
 import { PLATFORM_MESSAGE_AUTHOR_KIND, guestConversationPath } from '~/shared/messages-contract'
 import type { ProductKind } from '~/shared/product-details'
+import { dateTimeFormat } from '~/utils/timezone'
 
 /** The largest PDF a business may store or send: the same ceiling as a photo. */
 export const MAX_AGREEMENT_BYTES = 20 * 1024 * 1024
@@ -672,7 +673,7 @@ async function renderSignedAgreement(env: CloudflareEnv, input: SignedCopyInput)
 
   const layout = agreementTextLayout(env, pdf)
 
-  const day = (at: string) => new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }).format(new Date(at))
+  const day = (at: string) => dateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }).format(new Date(at))
   for (const field of input.fields) {
     const page = pdf.getPage(field.page - 1)
     // Fields were placed on the page as a viewer shows it: its crop box, which need not start at the origin.

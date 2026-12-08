@@ -4,6 +4,7 @@
   "type": "module",
   "imports": {
     "#platform-catalogs": {
+      "workerd": "./shared/platform-catalogs.workerd.ts",
       "browser": "./shared/platform-catalogs.browser.ts",
       "default": "./shared/platform-catalogs.ts"
     }

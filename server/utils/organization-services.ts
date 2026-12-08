@@ -3,10 +3,12 @@ import { AD_SPEND_RATE, BUSINESS_PLAN_ID } from '~/shared/billing-model'
 import { execute, queryAll, queryFirst, type DbClient } from '~/server/db'
 import { linkedAccountAccessToken, type CloudflareEnv } from '~/server/utils/auth'
 import { getOrganizationBillingStatus, getStripe } from '~/server/utils/billing'
-import { publishManagedAdSpendWake } from '~/server/domain/payments/ad-spend'
 import { paymentUsagePricing } from '~/server/domain/payments/usage'
 import { readIntegration } from '~/server/utils/organization-integrations'
 import { getGoogleAdsCustomer } from '~/server/utils/google-ads'
+
+// Modules only some paths use, loaded by the path that needs one.
+const loadAdSpend = () => import('~/server/domain/payments/ad-spend')
 
 /**
  * The services a business asked Blawby's people for. Managed ads: Chris and
@@ -83,7 +85,7 @@ export async function agreeToService(db: DbClient, env: CloudflareEnv, organizat
   if (result.meta.changes !== 1) throw new HTTPError({ statusCode: 409, message: 'Google Ads changed. Reload before turning on managed ads.', data: { code: 'SERVICE_OPERATION_REFUSED', field: 'service' } })
   const written = (await listServices(db, organizationId))[service]
   if (!written || written.id !== id) throw new Error('Service agreement was not recorded')
-  await publishManagedAdSpendWake(env, organizationId)
+  await (await loadAdSpend()).publishManagedAdSpendWake(env, organizationId)
   return written
 }
 
@@ -91,5 +93,5 @@ export async function endService(db: DbClient, env: CloudflareEnv, organizationI
   const now = new Date().toISOString()
   const result = await execute(db, 'UPDATE organization_services SET ended_at=?,ended_by_user_id=? WHERE organization_id=? AND service=? AND ended_at IS NULL', [now, userId, organizationId, service])
   if (!result.meta.changes) throw new HTTPError({ statusCode: 409, statusMessage: 'This service is not on', data: { code: 'SERVICE_NOT_ACTIVE', field: 'service' } })
-  await publishManagedAdSpendWake(env, organizationId)
+  await (await loadAdSpend()).publishManagedAdSpendWake(env, organizationId)
 }

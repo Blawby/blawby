@@ -9,7 +9,6 @@ import { uploadToR2, buildR2Key, deleteFromR2, readR2Object } from "~/server/uti
 import { executeBatch } from "~/server/db";
 import { publicResourceCacheInvalidationQuery } from "~/server/utils/public-resource-cache";
 import { assertNotPinnedByPublication, createMediaAsset, getMediaAsset, getMediaStorageReferenceState, publicationPinGuardQuery, type MediaAsset } from "~/server/utils/media-asset-manager";
-import { fastStartMp4, readMp4Metadata } from "~/server/utils/video-metadata";
 import { imagePixelSize, POSTER_IMAGE_MIME_TYPES, R2_IMAGE_MIME_TYPES } from "~/server/utils/media-mime";
 
 interface UploadResolvedMediaInputBase {
@@ -131,8 +130,9 @@ export async function uploadResolvedMediaToAssetStore(
   // An MP4 is stored with its header first so a player has its length and size
   // from the first bytes; both are read from that header before anything is
   // stored, so an unreadable file is refused rather than saved without them.
-  const mp4 = input.kind === "video" && input.contentType === "video/mp4" ? fastStartMp4(input.buffer) : null;
-  const video = mp4 ? readMp4Metadata(mp4) : null;
+  const mp4Reader = input.kind === "video" && input.contentType === "video/mp4" ? await import("~/server/utils/video-metadata") : null;
+  const mp4 = mp4Reader ? mp4Reader.fastStartMp4(input.buffer) : null;
+  const video = mp4 ? mp4Reader!.readMp4Metadata(mp4) : null;
   const imageSize = input.kind === 'image' ? imagePixelSize(input.buffer instanceof Uint8Array ? input.buffer : new Uint8Array(input.buffer)) : null;
 
   const r2Key = provider === "cloudflare_r2" ? buildR2Key(input.organizationId, assetId, input.filename) : null;

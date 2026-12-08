@@ -10,7 +10,6 @@ import { uploadResolvedMediaToAssetStore, type UploadResolvedMediaInput } from '
 import { cloudflareImagesConfigured } from '~/server/utils/cloudflare-images'
 import { publicResourceCacheInvalidationQuery } from '~/server/utils/public-resource-cache'
 import { publishEvent, type EventsEnv } from '~/server/events'
-import { renderOgImagePng } from '~/server/utils/og-image/render'
 import { sha256 } from '@noble/hashes/sha2.js'
 import { bytesToHex } from '@noble/hashes/utils.js'
 import {
@@ -483,6 +482,7 @@ export async function refreshSocialCard(input: {
   if (!cloudflareImagesConfigured(env)) return { kind: 'skipped', owner, reason: 'images_unavailable' }
   if (!env.IMAGES) throw new Error('Cloudflare Images binding is required to render social cards')
   if (!env.NUXT_PUBLIC_PLATFORM_DOMAIN) throw new Error('NUXT_PUBLIC_PLATFORM_DOMAIN is required to render social cards')
+  const { renderOgImagePng } = await import('~/server/utils/og-image/render')
   const png = await renderOgImagePng(payload, { images: env.IMAGES, publicOrigin: env.NUXT_PUBLIC_PLATFORM_DOMAIN })
   const uploaded = await uploadResolvedMediaToAssetStore({
     db,

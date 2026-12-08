@@ -13,6 +13,12 @@ minify = true
 # failed. Minification keeps function names, which is what stack traces read.
 upload_source_maps = false
 
+# The locale catalogs are uploaded beside the script as bytes (shared/platform-catalogs.workerd.ts).
+[[rules]]
+type = "Data"
+globs = ["**/i18n/catalogs/*.json"]
+fallthrough = false
+
 # Every D1 batch is a round trip to the database's primary, so the Worker runs beside it.
 # Production's primary is in DFW; gcp:us-south1 is Dallas. From aws:us-west-2 (served
 # from SEA) a production round trip cost about 100 ms beyond its SQL.

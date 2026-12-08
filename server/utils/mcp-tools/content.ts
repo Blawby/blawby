@@ -1,4 +1,4 @@
-import { CONTENT_BLOCK_TYPES, PAGE_CONTENT_BLOCK_TYPES, contentBlockDataSchema } from '~/shared/content-registries'
+import { contentBlockTypes, pageContentBlockTypes, contentBlockDataSchema } from '~/shared/content-registries'
 import { platformOrigin } from '~/server/utils/dashboard-notification-links'
 import { listPublicLocaleRepresentations, resolvePublicDocumentSourcePath } from '~/server/utils/public-locale-representations'
 import { loadExactPublicLocalizations } from '~/server/utils/public-localization'
@@ -74,9 +74,9 @@ function blockArraySchema(types: readonly ContentBlockType[]) {
   }
 }
 
-export const TENANT_PAGE_BLOCKS_SCHEMA = blockArraySchema(PAGE_CONTENT_BLOCK_TYPES)
+export const TENANT_PAGE_BLOCKS_SCHEMA = blockArraySchema(pageContentBlockTypes())
 /** Any content document's blocks: a translation may be of an article or a page. */
-export const CONTENT_DOCUMENT_BLOCKS_SCHEMA = blockArraySchema(CONTENT_BLOCK_TYPES)
+export const CONTENT_DOCUMENT_BLOCKS_SCHEMA = blockArraySchema(contentBlockTypes())
 
 // One block, addressed by id, on any content document: a blog article, a tenant
 // page variant, a doc. Where it sits is a relationship to a neighbour, so an
@@ -84,7 +84,7 @@ export const CONTENT_DOCUMENT_BLOCKS_SCHEMA = blockArraySchema(CONTENT_BLOCK_TYP
 // document write (update_blog_post, update_site_page) is for rewriting an
 // article; these are for changing one thing in it.
 const CONTENT_BLOCK_WRITE_SCHEMA = {
-  type: { type: 'string', enum: [...CONTENT_BLOCK_TYPES] },
+  type: { type: 'string', enum: [...contentBlockTypes()] },
   data: contentBlockDataInputSchema,
   media: { type: 'array', items: contentBlockMediaInputRef, description: 'Required on image blocks: one item, the picture. Send a block\'s media as a read returned it.' },
   level: { type: ['integer', 'null'], minimum: 1, maximum: 6, description: 'Heading blocks only.' },

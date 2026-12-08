@@ -24,7 +24,6 @@ import { publishAccessInvalidation, publishConversationEvent, scheduleBusinessWa
 import { CURRENT_GUEST_SQL, MessageStateConflictError, appendMessage, findMessageByDedupeKey, getMessage, messageQueries, type MessageRow } from '~/server/domain/conversations'
 import { createDeliveryReceipt, deliverGuestThreadEmail, isDeliverySent } from './deliveries'
 import { getEmailDeliveryMode } from '~/server/utils/email-delivery'
-import { renderNotificationEmail } from '~/server/emails/render'
 import { bookingChangeProposalMessage } from '~/server/notifications/guest-events'
 import { occurrenceChangeDifferences } from '~/server/notifications/events'
 import { organizationLogo } from '~/server/notifications/hero'
@@ -428,7 +427,7 @@ async function deliverEmail(db: DbClient, env: ChangeEnv, thread: GuestThreadRow
     to: summary.guestEmail,
     fromName: guest.fromName,
     subject,
-    email: await renderNotificationEmail(bookingChangeProposalMessage({
+    email: await (await import('~/server/emails/render')).renderNotificationEmail(bookingChangeProposalMessage({
       guestName: summary.guestName,
       locale: guest.locale,
       organizationName: guest.organizationName,

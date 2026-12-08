@@ -402,7 +402,10 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
     } catch (cause) { setFailure(message(cause)) } finally { setBusy(false) }
   }
   /** A reader's edit to a field, which may blank the fields it makes stale. */
-  const change = (field: CatalogField, next: string) => setDraft(current => ({ ...current, [field.key]: next, ...field.choices?.find(choice => choice.value === next)?.sets,
+  // A date-and-time on the form's date moves with that date, so an end picked by its time alone stays on the day the session starts; one on another day keeps it.
+  const follow = (field: CatalogField, current: Record<string, string>, next: string) => Object.fromEntries(fields.filter(other => other.date_from === field.key && current[other.key]?.startsWith(`${current[field.key]}T`))
+    .map(other => [other.key, `${next}${current[other.key]!.slice(10)}`]))
+  const change = (field: CatalogField, next: string) => setDraft(current => ({ ...current, [field.key]: next, ...field.kind === 'date' && current[field.key] ? follow(field, current, next) : {}, ...field.choices?.find(choice => choice.value === next)?.sets,
     ...(field.clears && current[field.key] !== next ? Object.fromEntries(field.clears.map(key => [key, ''])) : {}) }))
   const input = inputStyle(ink)
   // A form that is the whole screen keeps its footer at the foot of the pane, however few its fields.

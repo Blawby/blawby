@@ -59,11 +59,11 @@ function ActionMenu({ ink, action, open, children }: { ink: Ink; action: Catalog
   const link = useLink()
   return <View style={{ zIndex: 2 }}>
     <Round ink={ink} label={action.label} testID={`dashboard-action-${action.id}`} expanded={shown} onPress={() => setShown(!shown)}>{children}</Round>
-    {shown ? <View accessibilityRole="menu" style={{ position: 'absolute', top: 44, right: 0, minWidth: 220, padding: 4, borderRadius: 12, borderWidth: 1, borderColor: ink.border, backgroundColor: ink.background,
+    {shown ? <View accessibilityRole="menu" style={{ position: 'absolute', top: 44, right: 0, minWidth: 128, padding: 4, borderRadius: 6, borderWidth: 1, borderColor: ink.border, backgroundColor: ink.background,
       shadowColor: '#000', shadowOpacity: 0.1, shadowRadius: 16, shadowOffset: { width: 0, height: 6 }, elevation: 4 }}>
       {action.menu!.map(choice => <Pressable key={choice.id} testID={`dashboard-action-${action.id}-${choice.id}`} {...link(choice.to, () => { setShown(false); open(choice.to) })} role="menuitem"
-        style={({ hovered }: { hovered?: boolean }) => ({ paddingHorizontal: 12, paddingVertical: 8, borderRadius: 8, backgroundColor: hovered ? ink.muted : undefined })}>
-        <Text style={{ color: ink.text, fontSize: 14, lineHeight: 20, ...fontStyle('Poppins', 500) }}>{choice.label}</Text></Pressable>)}
+        style={({ hovered }: { hovered?: boolean }) => ({ paddingHorizontal: 8, paddingVertical: 6, borderRadius: 4, backgroundColor: hovered ? ink.muted : undefined })}>
+        <Text numberOfLines={1} style={{ color: ink.text, fontSize: 14, lineHeight: 20, ...fontStyle('Poppins', 400) }}>{choice.label}</Text></Pressable>)}
     </View> : null}
   </View>
 }
@@ -85,6 +85,8 @@ interface PaneProps {
   exit: string | null
   /** The level below this one was a leaf, so focus returns here when it closes. */
   held: boolean
+  /** Opened beside an editor's list, so it fills its side of the pair as Vue's editor panes do. */
+  besideEditor: boolean
   head?: Head
   bp: Breakpoints
   host: DashboardHost
@@ -101,7 +103,7 @@ interface PaneProps {
 }
 
 /** One level of the chain: its header from the document it reads, and the screen itself. */
-function Pane({ level, mode, leaf, sheet, away, first, last, basis, up, exit, held, head, bp, host, url, ink, labels, colorScheme, initialDocument, revalidate, titled, changed, openSearch }: PaneProps) {
+function Pane({ level, mode, leaf, sheet, away, first, last, basis, up, exit, held, besideEditor, head, bp, host, url, ink, labels, colorScheme, initialDocument, revalidate, titled, changed, openSearch }: PaneProps) {
   const [failure, setFailure] = useState('')
   // A pane opens on the document it had when it opened, for the path it was read for; its screen reads from there.
   const [seed] = useState(() => ({ path: level.documentPath, document: initialDocument, revalidate }))
@@ -159,7 +161,7 @@ function Pane({ level, mode, leaf, sheet, away, first, last, basis, up, exit, he
 
   const ownsHeader = level.screen === 'today' || level.screen === 'layout' || head?.owns_header === true
   const fill = ownsHeader || level.screen === 'insights' || level.screen === 'agreement_sign' || level.screen === 'agreement_prepare'
-  const column = level.column ?? (level.screen === 'catalog' && !leaf ? 'reading' : undefined)
+  const column = besideEditor ? undefined : level.column ?? (level.screen === 'catalog' && !leaf ? 'reading' : undefined)
   const record = column === 'record'
   const maxWidth = !column || leaf || mode === 'pair' && !record ? undefined : record ? COLUMN.record : bp.lg ? COLUMN[column] : undefined
   const gutter = bp.sm ? 24 : 16
@@ -198,8 +200,9 @@ function Pane({ level, mode, leaf, sheet, away, first, last, basis, up, exit, he
       <Text {...titleProps} style={[heading, sheet ? { flex: 1, textAlign: 'center', fontSize: 16 } : { flex: 1, fontSize: 32, lineHeight: 40 }]}>{head?.title ?? ''}</Text>
       {sheet ? <View style={{ width: 40 }} /> : null}
     </View>
-      // A pushed level centres its compact title between Back and its actions on one row; a record beside its parent starts the row with its title.
-      : record || backTo && head?.back_style !== 'button' ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 64, paddingVertical: 12, paddingHorizontal: gutter, ...record && { borderBottomWidth: 1, borderBottomColor: ink.border } }}>
+      // A pushed level centres its compact title between Back and its actions on one row; a record beside its parent starts the row with its title. A header stacks over
+      // the content under it, so an action's menu opens over the page.
+      : record || backTo && head?.back_style !== 'button' ? <View style={{ zIndex: 1, flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 64, paddingVertical: 12, paddingHorizontal: gutter, ...record && { borderBottomWidth: 1, borderBottomColor: ink.border } }}>
         {record ? null : <View style={{ minWidth: 40 }}>{back}</View>}
         <View style={{ flex: 1, minWidth: 0 }}>
           <Text {...titleProps} numberOfLines={1} style={[heading, { fontSize: record ? 20 : 16, textAlign: record ? 'left' : 'center' }]}>{head?.title ?? ''}</Text>
@@ -207,7 +210,7 @@ function Pane({ level, mode, leaf, sheet, away, first, last, basis, up, exit, he
         {actions(false)}
       </View>
         // A tab root opens on its large title with its actions on the same row.
-        : <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 12, rowGap: 16, paddingHorizontal: gutter, paddingTop: gutter, paddingBottom: 8 }}>
+        : <View style={{ zIndex: 1, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 12, rowGap: 16, paddingHorizontal: gutter, paddingTop: gutter, paddingBottom: 8 }}>
           <View style={{ flex: 1, minWidth: 0 }}>
             <Text {...titleProps} style={[heading, { fontSize: large, lineHeight: bp.lg ? 40 : 32 }]}>{head?.title ?? ''}</Text>
           </View>
@@ -223,8 +226,8 @@ function Pane({ level, mode, leaf, sheet, away, first, last, basis, up, exit, he
     {/* A catalog draws the pane's side and bottom padding inside its own scroll (SurfaceInset), so its form footer spans the pane. */}
     <View style={{ flex: 1, minHeight: 0, ...inside ? { paddingTop: padding } : { padding } }}>
       <View style={[{ flex: 1, minHeight: 0, width: '100%' }, maxWidth ? { maxWidth, ...record && { alignSelf: 'center' as const } } : null]}>
-        {/* The level's one muted sentence under its header, as Vue's photo tour says how it is managed. */}
-        {!ownsHeader && head?.lead ? <Text style={{ color: ink.secondary, fontSize: 16, lineHeight: 24, marginBottom: 32, paddingHorizontal: inside ? padding : 0, ...fontStyle('Poppins', 400) }}>{head.lead}</Text> : null}
+        {/* The level's one muted sentence under its header, as Vue's photo tour says how it is managed; with the content's own 8 px it sits 32 px above it. */}
+        {!ownsHeader && head?.lead ? <Text style={{ color: ink.secondary, fontSize: 16, lineHeight: 24, marginBottom: 24, paddingHorizontal: inside ? padding : 0, ...fontStyle('Poppins', 400) }}>{head.lead}</Text> : null}
         {failure ? <Text accessibilityRole="alert" style={{ color: ink.accent, paddingBottom: 12, paddingHorizontal: inside ? padding : 0 }}>{failure}</Text> : null}
         <SurfaceInset.Provider value={inside ? padding : 0}><Dashboard screen={level.screen} documentPath={level.documentPath} host={paneHost} route={url} colorScheme={colorScheme} initialDocument={seeded ? seed.document : undefined} revalidate={seeded && seed.revalidate} unreadable={unreadable} /></SurfaceInset.Provider>
         {/* The guest page of what this level edits, over the whole screen while the URL names it. */}
@@ -293,7 +296,7 @@ export function Panes({ host, url, levels: every, bp, ink, labels, colorScheme, 
     const earlier = served === undefined ? held(level.documentPath) : undefined
     return <Pane key={keyOf(level)} level={level} mode={modes[at]!} leaf={isLeaf(levels, at)} sheet={sheet} away={away} first={first} last={last}
       basis={sheet || last ? undefined : third && below === 2 ? '24.3%' : third && below === 1 ? '51.4%' : `${dashboardPaneSplit[level.pane ?? 'pair']}%`} up={upOf(at)} exit={exitOf(at)}
-      held={at < end && isLeaf(levels, at + 1)} head={heads[keyOf(level)]} bp={bp} host={host} url={url} ink={ink} labels={labels} colorScheme={colorScheme}
+      held={at < end && isLeaf(levels, at + 1)} besideEditor={levels[at - 1]?.pane === 'editor'} head={heads[keyOf(level)]} bp={bp} host={host} url={url} ink={ink} labels={labels} colorScheme={colorScheme}
       initialDocument={served ?? earlier} revalidate={earlier !== undefined} titled={titled} changed={changed} openSearch={openSearch} />
   }
   const [failure, setFailure] = useState('')

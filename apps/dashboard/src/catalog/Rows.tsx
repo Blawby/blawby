@@ -108,16 +108,16 @@ function TileGrid({ rows, ink, press }: { rows: CatalogRow[]; ink: CatalogInk; p
   const [width, setWidth] = useState(0)
   const columns = width >= 760 ? 4 : width >= 520 ? 3 : 2
   const size = (width - 16 * (columns - 1)) / columns
-  return <View onLayout={event => setWidth(event.nativeEvent.layout.width)} style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 16, marginBottom: 24 }}>
+  return <View onLayout={event => setWidth(event.nativeEvent.layout.width)} style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 16, rowGap: 32, marginBottom: 24 }}>
     {width ? rows.map(row => <Pressable key={row.id} testID={`catalog-${row.id}`} accessibilityLabel={[row.label, row.summary, row.badge?.label].filter(Boolean).join(' ')}
       {...(row.to ? link(row.to, () => press(row)) : { role: 'button' as const, onPress: () => press(row) })} style={{ width: size }}>
-      <View style={{ width: size, height: size, borderRadius: 12, overflow: 'hidden', backgroundColor: ink.muted }}>
+      <View style={{ width: size, height: size, borderRadius: 16, overflow: 'hidden', backgroundColor: ink.muted }}>
         <Image accessibilityIgnoresInvertColors source={{ uri: row.image! }} resizeMode={row.image_fit ?? 'cover'} style={{ width: '100%', height: '100%' }} />
-        {row.badge ? <Text style={{ position: 'absolute', top: 12, left: 12, color: ink.text, backgroundColor: ink.card, fontSize: 12, fontWeight: '500', borderRadius: 999, paddingHorizontal: 12, paddingVertical: 6, overflow: 'hidden' }}>{row.badge.label}</Text> : null}
+        {row.badge ? <Text style={{ position: 'absolute', top: 12, left: 12, color: ink.text, backgroundColor: ink.card, fontSize: 12, lineHeight: 16, ...fontStyle('Poppins', 500), borderRadius: 999, paddingHorizontal: 12, paddingVertical: 6, overflow: 'hidden' }}>{row.badge.label}</Text> : null}
       </View>
       {row.summary ? <>
-        <Text numberOfLines={1} style={{ marginTop: 12, color: ink.text, fontSize: 17, fontWeight: '500' }}>{row.label}</Text>
-        <Text numberOfLines={1} style={{ marginTop: 2, color: ink.secondary, fontSize: 15 }}>{row.summary}</Text></> : null}
+        <Text numberOfLines={1} style={{ marginTop: 12, color: ink.text, fontSize: 16, lineHeight: 24, ...fontStyle('Poppins', 500) }}>{row.label}</Text>
+        <Text numberOfLines={1} style={{ marginTop: 4, color: ink.secondary, fontSize: 14, lineHeight: 20, ...fontStyle('Poppins', 400) }}>{row.summary}</Text></> : null}
     </Pressable>) : null}
   </View>
 }

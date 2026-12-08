@@ -75,8 +75,10 @@ const SUBSCRIBED_FIELDS: Record<MetaProvider, string> = { instagram: 'comments,m
  */
 export async function subscribeMetaAccount(env: CloudflareEnv, provider: MetaProvider, connecting: Pick<MetaConnection, 'account_id' | 'target_id' | 'target_name'>) {
   const token = await accessToken(env, provider, connecting)
+  const refused = (reason: string) => new HTTPError({ statusCode: 502, message: `Meta did not send ${connecting.target_name}'s comments and messages to Blawby, so nothing changed: ${reason}`, data: { code: 'META_SUBSCRIBE_FAILED', field: 'target_id', reason } })
   const result = await graph<{ success?: boolean }>(provider, `${connecting.target_id}/subscribed_apps`, token, formBody({ subscribed_fields: SUBSCRIBED_FIELDS[provider] }))
-  if (result.success !== true) throw new Error(`Meta did not subscribe ${connecting.target_name} to Blawby's webhook`)
+    .catch((error: unknown) => { throw error instanceof MetaGraphError ? refused(error.message) : error })
+  if (result.success !== true) throw refused('Meta did not confirm it')
 }
 
 /**
@@ -88,7 +90,7 @@ export async function subscribeMetaAccount(env: CloudflareEnv, provider: MetaPro
  */
 export async function unsubscribeMetaPage(env: CloudflareEnv, pageId: string) {
   if (!env.FACEBOOK_APP_ID || !env.FACEBOOK_APP_SECRET) throw new Error('Missing FACEBOOK_APP_ID or FACEBOOK_APP_SECRET configuration')
-  const refused = (reason: string) => new HTTPError({ statusCode: 502, message: `Facebook did not stop sending this Page's comments and messages, so it is still connected: ${reason}`, data: { code: 'META_UNSUBSCRIBE_FAILED', field: 'target_id' } })
+  const refused = (reason: string) => new HTTPError({ statusCode: 502, message: `Facebook did not stop sending this Page's comments and messages, so it is still connected: ${reason}`, data: { code: 'META_UNSUBSCRIBE_FAILED', field: 'target_id', reason } })
   const result = await graph<{ success?: boolean }>('facebook', `${pageId}/subscribed_apps`, `${env.FACEBOOK_APP_ID}|${env.FACEBOOK_APP_SECRET}`, { method: 'DELETE' })
     .catch((error: unknown) => { throw error instanceof MetaGraphError ? refused(error.message) : error })
   if (result.success !== true) throw refused('Meta did not confirm it')

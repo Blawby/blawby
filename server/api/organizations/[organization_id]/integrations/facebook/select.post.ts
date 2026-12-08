@@ -1,4 +1,4 @@
-import { defineHandler } from 'nitro'
+import { HTTPError, defineHandler } from 'nitro'
 import { getRouterParam, readBody } from 'nitro/h3'
 import { jsonResponse } from '~/server/utils/api-response'
 import { requireIntegrationAccount } from '~/server/utils/auth'
@@ -36,13 +36,24 @@ export default defineHandler(async (event) => {
   const page = (await listLinkedFacebookPages(env, accountId)).find(candidate => candidate.id === pageId)
   if (!page) return jsonResponse({ error: 'That Facebook account does not manage that Page.' }, { status: 400 })
 
-  // The Page's comments and Messenger conversations come to Messages from the moment it is connected,
-  // and a Page it replaces stops sending them: if Meta refuses, the Page connected before stays connected.
+  // The new Page is subscribed before it is stored, so a chosen Page always sends its comments and Messenger
+  // conversations to Messages; Meta refusing changes nothing. If the store then fails, the new Page is subscribed
+  // but not chosen: its events are refused as not connected, and choosing it again subscribes it again.
   await subscribeMetaAccount(env, 'facebook', { account_id: accountId, target_id: page.id, target_name: page.name })
-  if (current?.target_id && current.target_id !== page.id) await unsubscribeMetaPage(env, current.target_id)
   await storeIntegration(env.DB, organization.id, 'facebook', {
     account_id: accountId, target_id: page.id, target_name: page.name,
   }, { revision: current?.revision ?? null })
+  // The Page it replaces stops sending them last. If Meta refuses, the new Page is chosen and the old one still
+  // subscribed, and the change answers that failure.
+  if (current?.target_id && current.target_id !== page.id) {
+    const replaced = current.target_name ?? current.target_id
+    await unsubscribeMetaPage(env, current.target_id).catch((error: unknown) => {
+      const data = HTTPError.isError(error) ? error.data as { code?: unknown; reason?: unknown } | undefined : undefined
+      if (data?.code !== 'META_UNSUBSCRIBE_FAILED') throw error
+      throw new HTTPError({ statusCode: 502, message: `${page.name} is now the connected Page, but Facebook did not stop sending ${replaced}'s comments and messages: ${String(data.reason)}`,
+        data: { code: 'META_UNSUBSCRIBE_FAILED', field: 'target_id', page_id: page.id } })
+    })
+  }
 
   return jsonResponse({ success: true, page_id: page.id, page_name: page.name })
 })

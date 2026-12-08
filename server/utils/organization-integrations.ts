@@ -111,7 +111,7 @@ export async function storeIntegration(
     }
     throw error
   }
-  if (changes !== 1) throw new HTTPError({ statusCode: 409, message: `The ${NAMES[provider]} changed. Reload before saving.` })
+  if (changes !== 1) throw new HTTPError({ statusCode: 409, message: `The ${NAMES[provider]} changed. Reload before saving.`, data: { code: 'INTEGRATION_CHANGED', field: 'revision' } })
   return revision
 }
 

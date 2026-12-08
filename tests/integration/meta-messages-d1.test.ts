@@ -9,6 +9,8 @@ import metaWebhook from '../../server/api/integrations/meta/webhook.post.ts'
 import readConversationRoute from '../../server/api/messages/[conversation_id].get.ts'
 import sendMessageRoute from '../../server/api/messages/[conversation_id].post.ts'
 import disconnectFacebookRoute from '../../server/api/organizations/[organization_id]/integrations/facebook/disconnect.post.ts'
+import { readIntegrationScreen } from '../../server/utils/integration-screen.ts'
+import { defineHandler } from 'nitro'
 import selectFacebookRoute from '../../server/api/organizations/[organization_id]/integrations/facebook/select.post.ts'
 import deauthorizeRoute from '../../server/api/integrations/meta/deauthorize.post.ts'
 import { applySchema } from './support/schema.ts'
@@ -58,7 +60,10 @@ test('a signed Instagram webhook lands in Messages, a redelivery completes it on
     let replies = 0
     let photoLink = 503
     const unsubscribed: string[] = [], subscribed: string[] = []
-    let unsubscribeRefused = true
+    let unsubscribeRefused = true, subscribeRefused = false
+    // Which Pages Meta sends to Blawby, and a write that lands while Meta answers a subscribe.
+    const pagesSubscribed = new Set(['page-1'])
+    let whileSubscribing: (() => Promise<unknown>) | null = null
     globalThis.fetch = async (input: string | URL | Request, init: RequestInit = {}) => {
       const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url)
       // Instagram's attachment CDN: the photo link answers as the test sets it, then expires.
@@ -71,14 +76,24 @@ test('a signed Instagram webhook lands in Messages, a redelivery completes it on
           return Response.json({ data: [{ id: 'page-1', name: 'Blawby', access_token: 'page-1-token' }, { id: 'page-2', name: 'Blawby Two', access_token: 'page-2-token' }] })
         }
         const page = path.replace('/subscribed_apps', '')
+        const refusal = () => Response.json({ error: { message: 'An unknown error has occurred.', type: 'OAuthException', code: 1 } }, { status: 500 })
+        if ((init.method ?? 'GET') === 'GET') {
+          assert.equal(authorization, `Bearer ${page}-token`)
+          return Response.json({ data: pagesSubscribed.has(page) ? [{ id: 'fb-app', name: 'Blawby', subscribed_fields: ['feed', 'messages'] }] : [] })
+        }
         if (init.method === 'POST') {
           assert.equal(authorization, `Bearer ${page}-token`)
           subscribed.push(page)
+          if (subscribeRefused) return refusal()
+          pagesSubscribed.add(page)
+          await whileSubscribing?.()
           return Response.json({ success: true })
         }
         assert.deepEqual([init.method, path, authorization], ['DELETE', `${page}/subscribed_apps`, 'Bearer fb-app|fb-secret'])
         unsubscribed.push(page)
-        return unsubscribeRefused ? Response.json({ error: { message: 'An unknown error has occurred.', type: 'OAuthException', code: 1 } }, { status: 500 }) : Response.json({ success: true })
+        if (unsubscribeRefused) return refusal()
+        pagesSubscribed.delete(page)
+        return Response.json({ success: true })
       }
       if (url.hostname !== 'graph.instagram.com') return realFetch(input, init)
       assert.equal(new Headers(init.headers).get('authorization'), 'Bearer ig-token')
@@ -103,6 +118,8 @@ test('a signed Instagram webhook lands in Messages, a redelivery completes it on
     app.post('/api/organizations/:organization_id/integrations/facebook/disconnect', disconnectFacebookRoute)
     app.post('/api/organizations/:organization_id/integrations/facebook/select', selectFacebookRoute)
     app.post('/api/integrations/meta/deauthorize', deauthorizeRoute)
+    // The Facebook integration screen's document, as the dashboard catalog serves it.
+    app.get('/integration/facebook', defineHandler(event => readIntegrationScreen(event, 'org-a', 'facebook', null, false)))
     const request = (path: string, init: RequestInit) => app.request(Object.assign(new Request(BASE + path, init), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
     const deliver = async (payload: unknown, signature?: string) => {
       const body = JSON.stringify(payload)
@@ -242,18 +259,48 @@ test('a signed Instagram webhook lands in Messages, a redelivery completes it on
     const post = (path: string, body: Record<string, string>) => request(`/api/organizations/org-a/integrations/facebook/${path}`, { method: 'POST', headers: { ...bearer, 'content-type': 'application/json' }, body: JSON.stringify(body) })
     const failure = async (response: Response) => [response.status, ((await response.json()) as { data?: { code?: string } }).data?.code]
 
-    // Choosing another Page subscribes it and unsubscribes the one it replaces: if Meta refuses, the first Page stays connected.
-    assert.deepEqual(await failure(await post('select', { account_id: 'fb-account', page_id: 'page-2', revision: 'fb-rev' })), [502, 'META_UNSUBSCRIBE_FAILED'])
-    assert.equal((await page())!.target_id, 'page-1')
-    unsubscribeRefused = false
-    assert.equal((await post('select', { account_id: 'fb-account', page_id: 'page-2', revision: 'fb-rev' })).status, 200)
+    // The Facebook screen the owner reads: which Page is connected, and whether Meta sends its comments and messages.
+    const screen = async () => {
+      const response = await request('/integration/facebook', { headers: bearer })
+      assert.equal(response.status, 200)
+      const rows = ((await response.json()) as { rows: Array<{ id: string; label: string }> }).rows
+      return { connected: rows.find(row => row.id === 'connected')?.label, inbox: rows.find(row => row.id === 'inbox')?.label ?? null }
+    }
+    const calls = () => ({ subscribed: [...subscribed], unsubscribed: [...unsubscribed] })
+    const NOT_RECEIVING = 'Comments and messages don’t reach Messages yet. Connect again.'
+    assert.deepEqual(await screen(), { connected: 'Blawby', inbox: null })
+    // A Page Meta does not send to Blawby (one connected before Messages carried comments) says so on its screen.
+    pagesSubscribed.delete('page-1')
+    assert.deepEqual(await screen(), { connected: 'Blawby', inbox: NOT_RECEIVING })
+    pagesSubscribed.add('page-1')
+
+    // Choosing another Page: Meta refusing to subscribe it changes nothing.
+    subscribeRefused = true
+    assert.deepEqual(await failure(await post('select', { account_id: 'fb-account', page_id: 'page-2', revision: 'fb-rev' })), [502, 'META_SUBSCRIBE_FAILED'])
+    assert.deepEqual(await screen(), { connected: 'Blawby', inbox: null })
+    assert.deepEqual(calls(), { subscribed: ['page-2'], unsubscribed: [] })
+    subscribeRefused = false
+    // The connection changes while Meta subscribes the new Page: the new Page is subscribed but not chosen, and the old one stays.
+    whileSubscribing = () => run("UPDATE organization_integrations SET revision = 'fb-rev-elsewhere' WHERE organization_id = 'org-a' AND provider = 'facebook'")
+    assert.deepEqual(await failure(await post('select', { account_id: 'fb-account', page_id: 'page-2', revision: 'fb-rev' })), [409, 'INTEGRATION_CHANGED'])
+    whileSubscribing = null
+    assert.deepEqual(await screen(), { connected: 'Blawby', inbox: null })
+    assert.deepEqual(calls(), { subscribed: ['page-2', 'page-2'], unsubscribed: [] })
+    // Meta refuses to stop the replaced Page: the new Page is chosen, the change answers the failure, and the old Page is still subscribed.
+    const refusedReplacement = await post('select', { account_id: 'fb-account', page_id: 'page-2', revision: 'fb-rev-elsewhere' })
+    assert.equal(refusedReplacement.status, 502)
+    const refusedBody = await refusedReplacement.json() as { message: string; data: { code: string; page_id: string } }
+    assert.deepEqual([refusedBody.data.code, refusedBody.data.page_id], ['META_UNSUBSCRIBE_FAILED', 'page-2'])
+    assert.match(refusedBody.message, /^Blawby Two is now the connected Page, but Facebook did not stop sending Blawby's comments and messages: /)
+    assert.deepEqual(await screen(), { connected: 'Blawby Two', inbox: null })
+    assert.deepEqual(calls(), { subscribed: ['page-2', 'page-2', 'page-2'], unsubscribed: ['page-1'] })
+    assert.deepEqual([...pagesSubscribed].sort(), ['page-1', 'page-2'])
     const switched = (await page())!
-    assert.equal(switched.target_id, 'page-2')
-    assert.deepEqual([subscribed, unsubscribed], [['page-2', 'page-2'], ['page-1', 'page-1']])
+    unsubscribeRefused = false
 
     // A disconnect naming an older revision changes nothing, at Meta or here.
     assert.equal((await post('disconnect', { revision: 'fb-rev' })).status, 409)
-    assert.equal(unsubscribed.length, 2)
+    assert.equal(unsubscribed.length, 1)
     // Disconnecting stops Meta sending the Page's events first: refused by Meta, nothing is disconnected; accepted, the connection goes.
     unsubscribeRefused = true
     assert.deepEqual(await failure(await post('disconnect', { revision: switched.revision })), [502, 'META_UNSUBSCRIBE_FAILED'])
@@ -263,7 +310,8 @@ test('a signed Instagram webhook lands in Messages, a redelivery completes it on
     assert.equal(disconnected.status, 200)
     assert.deepEqual(await disconnected.json(), { success: true, product: 'facebook', released: true })
     assert.equal(await page(), null)
-    assert.deepEqual(unsubscribed, ['page-1', 'page-1', 'page-2', 'page-2'])
+    assert.deepEqual(unsubscribed, ['page-1', 'page-2', 'page-2'])
+    assert.deepEqual([...pagesSubscribed], ['page-1'])
 
     // The person removes Blawby on Facebook: the connection and their linked account go, and Meta's callback is answered.
     await run(`INSERT INTO organization_integrations (id, organization_id, provider, account_id, target_id, target_name, revision, created_at, updated_at)
@@ -275,7 +323,7 @@ test('a signed Instagram webhook lands in Messages, a redelivery completes it on
     assert.deepEqual(await deauthorized.json(), { success: true, released: 1 })
     assert.equal(await page(), null)
     assert.equal(await db.prepare("SELECT 1 FROM account WHERE id = 'fb-account'").first(), null)
-    assert.equal(unsubscribed.length, 4)
+    assert.equal(unsubscribed.length, 3)
   } finally {
     globalThis.fetch = realFetch
     await runtime.dispose()

@@ -269,7 +269,7 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
       {confirmation && <Confirmation key={confirmation.kind} action={confirmation} host={host} ink={ink} cancel={() => setConfirmation(undefined)} />}
       {targets && <TargetPicker action={targets} host={host} ink={ink} cancel={() => setTargets(undefined)} done={async () => { setTargets(undefined); await saved() }} />}
       {asking.dialog}
-      {doc.bulk_edit && search.get('select') === '1' ? <BulkEdit doc={doc} bulk={doc.bulk_edit} host={host} ink={ink} saved={saved} close={unpick} /> : null}
+      {doc.bulk_edit && search.get('select') === '1' ? <BulkEdit doc={doc} bulk={doc.bulk_edit} host={host} ink={ink} saved={saved} close={unpick} announce={announce} /> : null}
   </>
   // A calendar that a host fills with its own grid below takes the height of its controls; every other screen scrolls.
   const fit = Boolean(raw?.business_calendar?.operation)

@@ -14,7 +14,8 @@ type BulkAction = Bulk['actions'][number]
  * Picking photos takes over the window, as Vue's grid editor did: one bar that is a way out while nothing is picked and what can be done to the picks once
  * something is. An action with choices asks which first; each sends every pick in one request.
  */
-export function BulkEdit({ doc, bulk, host, ink, close, saved }: { doc: CatalogScreenDocument; bulk: Bulk; host: DashboardHost; ink: CatalogInk; close(): void; saved(): Promise<void> }) {
+export function BulkEdit({ doc, bulk, host, ink, close, saved, announce }: { doc: CatalogScreenDocument; bulk: Bulk; host: DashboardHost; ink: CatalogInk; close(): void; saved(): Promise<void>
+  announce(response: unknown, next: () => void): boolean }) {
   const [selected, setSelected] = useState<string[]>([])
   const [asking, setAsking] = useState<BulkAction>()
   const [choice, setChoice] = useState('')
@@ -27,9 +28,11 @@ export function BulkEdit({ doc, bulk, host, ink, close, saved }: { doc: CatalogS
     setBusy(true)
     setFailure('')
     try {
-      await host.request(action.path, action.method, { ...body, [action.key]: selected.map(id => action.items?.[id] ?? id) })
+      const response = await host.request(action.path, action.method, { ...body, [action.key]: selected.map(id => action.items?.[id] ?? id) })
       await saved()
       close()
+      // A change Airbnb did not receive is named over the grid once the takeover is gone.
+      announce(response, () => {})
     } catch (cause) { setFailure(message(cause)) } finally { setBusy(false) }
   }
   const title = { color: ink.text, fontSize: 16, lineHeight: 24, textAlign: 'center' as const, ...fontStyle('Poppins', 600) }

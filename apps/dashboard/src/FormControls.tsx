@@ -11,7 +11,7 @@ export const fieldFrame = (ink: Ink, open = false) => ({ borderWidth: 1, borderR
 /** A text box in that frame: 44 high, the text at 16 on a 20 px line. */
 export const inputStyle = (ink: Ink) => ({ ...fieldFrame(ink), color: ink.text, fontSize: 16, lineHeight: 20, minHeight: 44, paddingHorizontal: 12, paddingVertical: 11 })
 /** Vue's focus: the frame drawn 2 px in the text colour, inside the field so nothing around it moves. */
-export const focusRing = (ink: Ink) => ({ borderColor: ink.text, boxShadow: `inset 0 0 0 1px ${ink.text}`, outlineWidth: 0 })
+export const focusRing = (ink: Ink) => ({ borderColor: ink.text, boxShadow: `inset 0 0 0 1px ${ink.text}`, outlineColor: 'transparent' })
 
 /**
  * A text box, Vue's `UInput` and `UTextarea` at `lg`: the field frame, the focus ring while it is being typed in, and a box of several lines that

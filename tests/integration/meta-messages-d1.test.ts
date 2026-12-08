@@ -154,6 +154,8 @@ test('a signed Instagram webhook lands in Messages, a redelivery completes it on
     assert.equal(failedPhoto.status, 502)
     assert.deepEqual((failedPhoto.body.data as { code: string; failed: Array<{ id: string }> }).code, 'META_WEBHOOK_INCOMPLETE')
     assert.deepEqual((failedPhoto.body.data as { failed: Array<{ id: string }> }).failed.map(failure => failure.id), ['mid-photo'])
+    const stored = (await read(thread!.conversation_id)).at(-1)!
+    assert.deepEqual([stored.author_kind, stored.body, stored.unshown_files, stored.photos], ['guest', null, 1, []])
     assert.equal((await alerts()).length, 2)
     // By the redelivery the link has expired: the message keeps no photo, says it has a file that can't be shown, and its alert goes out.
     photoLink = 403

@@ -2,7 +2,7 @@ import { HTTPError, type H3Event } from 'nitro'
 import { readDashboardMemberResources } from '~/server/utils/dashboard-context'
 import { memberAccessPrincipal, roleAllows } from '~/server/utils/member-access'
 import { catalogPreview, loadDashboardProduct } from '~/server/utils/dashboard-editor-resources'
-import { applicationLocale } from '~/server/utils/localization'
+import { applicationLocale, translationControl } from '~/server/utils/localization'
 import { prepareStayHomeDocument, stayAccessFor } from '~/server/domain/stays'
 import { PRICING_NOTE_HANDLE, type ProductDetailKey, productDetailFields, isStayFocusedDetail, stayHouseRuleLines } from '~/shared/product-details'
 import { stayAlarmLines, staySafetyLines } from '~/shared/stay-safety'
@@ -49,7 +49,7 @@ export async function readStayIndexScreen(event: H3Event, slug: string, productI
   // House rules lead with the times and the guest limit, as the guest reads them.
   const houseRuleSummary = [arrivalSummary, stay.max_guests === 1 ? t('one_guest_maximum') : t('value_1_guests_maximum', { value_1: stay.max_guests }), ...houseRules].join('\n')
   const preview: CatalogRow | undefined = preview_url ? { id: 'view', label: t('view'), icon: 'i-lucide-eye', to: `${base}?editMode=preview&previewViewport=desktop` } : undefined
-  const frame = { title: t('listing_editor'), presentation: dashboardPresentation, fields: [], row_style: 'cards' as const, image_size: 56, filters, active_filter: arrival ? 'arrival' : 'space', preview: catalogPreview(locale, t('listing_preview'), preview_url ?? null, canPreview), ...(preview && !arrival ? { primary_action: preview } : {}) }
+  const frame = { title: t('listing_editor'), presentation: dashboardPresentation, fields: [], row_style: 'cards' as const, image_size: 56, filters, filter_label: t('listing_editor_sections'), filter_style: 'segmented' as const, active_filter: arrival ? 'arrival' : 'space', preview: catalogPreview(locale, t('listing_preview'), preview_url ?? null, canPreview), ...(preview && !arrival ? { floating_action: preview } : {}) }
 
   // On a wide screen the editor opens its first leaf beside the cards; a draft listing opens none.
   const opens = ['photo', 'internal-name', 'name', 'price', 'property-type', 'rooms', 'guests', 'security-deposit', 'availability', 'arrival-time', 'directions', 'wifi', 'house-manual', 'house-rules', 'team']
@@ -61,7 +61,9 @@ export async function readStayIndexScreen(event: H3Event, slug: string, productI
     const home = plan.read(rows)
     const add = t('add_details')
     const items = [
-      row('arrival-time', t('check_in_checkout'), arrivalSummary),
+      row('arrival-time', t('check_in_checkout'), arrivalSummary, { columns: [
+        { label: t('check_in'), value: stay.check_in_time === null ? t('not_set') : [stay.check_in_time, stay.check_in_end_time].filter((value): value is string => value !== null).map(value => formatTime(value, locale)).join(' – ') },
+        { label: t('checkout'), value: stay.check_out_time === null ? t('not_set') : formatTime(stay.check_out_time, locale) }] }),
       row('directions', t('directions'), home.directions || add, { placeholder: !home.directions }),
       row('check-in-method', t('check_in_method'), home.check_in_method ? stayCheckInMethods(locale)[home.check_in_method].label : add, { placeholder: !home.check_in_method }),
       row('wifi', t('wifi_details'), home.wifi_network || add, { placeholder: !home.wifi_network }),
@@ -91,7 +93,7 @@ export async function readStayIndexScreen(event: H3Event, slug: string, productI
     stay.bedrooms === null ? null : stay.bedrooms === 0 ? 'Studio' : `${stay.bedrooms} ${stay.bedrooms === 1 ? 'bedroom' : 'bedrooms'}`,
     stay.beds === null ? null : `${stay.beds} ${stay.beds === 1 ? 'bed' : 'beds'}`,
     stay.bathrooms === null ? null : `${stay.bathrooms} ${stay.bathrooms === 1 ? 'bath' : 'baths'}`].filter(Boolean).join(' · ')
-  const amenityLines = stay.amenities.map(code => stayAmenities(locale)[code].label).sort((left, right) => left.localeCompare(right))
+  const amenityLines = stay.amenities.map(code => stayAmenities(locale)[code]).sort((left, right) => left.label.localeCompare(right.label))
   const answered = stay.accessibility.filter(answer => answer.available !== null)
   const memberships = (collections ?? []).filter(entry => product.collections.some(binding => binding.collection_id === entry.id)).map(entry => entry.name)
   const attributes = productDetailFields('stay', locale).filter(definition => ![PRICING_NOTE_HANDLE, 'tagline'].includes(definition.key) && !isStayFocusedDetail(definition.key))
@@ -103,14 +105,15 @@ export async function readStayIndexScreen(event: H3Event, slug: string, productI
     { ...row('publication', draft ? t('complete_steps_to_publish') : published ? t('listed') : t('unlisted'),
       draft ? (hasPrice ? host_profile_published ? t('review_and_publish_your_listing') : t('publish_your_host_profile') : t('add_a_nightly_price')) : published ? (product.active ? t('your_listing_is_visible_on_your_website') : t('your_listing_is_visible_bookings_are_paused')) : t('your_listing_is_hidden_from_your_website_publish_it_when_you_re')),
     ...(draft ? { icon: 'i-lucide-list-checks' } : { status: published ? 'success' as const : 'neutral' as const }) },
-    { ...row('photo', t('photos_5e3147'), photos.length ? count(photos.length, t('photo_55c64d'), t('photos')) : t('no_photos_yet'), { placeholder: !photos.length }), image: mediaStillUrl(photos[0] ?? null), image_fit: 'cover' as const },
+    { ...row('photo', t('photos_5e3147'), photos.length ? count(photos.length, t('photo_55c64d'), t('photos')) : t('no_photos_yet'), { placeholder: !photos.length }), photos: photos.slice(0, 3).map(mediaStillUrl).filter((url): url is string => Boolean(url)) },
     row('internal-name', t('internal_name'), stay.internal_name ?? ''),
-    { ...row('name', t('listing_title'), product.name || t('not_named_yet'), { placeholder: !product.name }), document: field('name') },
+    { ...row('name', t('listing_title'), product.name || t('not_named_yet'), { placeholder: !product.name, ...(product.name ? { summary_style: 'title' as const } : {}) }), document: field('name') },
     row('description', t('description'), product.description || t('nothing_written_yet'), { placeholder: !product.description }),
     row('price', t('nightly_price'), nightly || (typeof pricingNote === 'string' && pricingNote.trim() ? pricingNote : t('no_price_set')), { placeholder: !nightly && !(typeof pricingNote === 'string' && pricingNote.trim()), to: `${base}/price`, document: listing('price') }),
     row('property-type', t('property_type'), typeLabel || t('choose_property_type'), { placeholder: !typeLabel }),
     row('rooms', t('rooms_and_beds'), rooms || t('none_set'), { placeholder: stay.bedrooms === null && stay.beds === null && stay.bathrooms === null }),
-    { ...row('amenities', t('amenities'), amenityLines.length ? count(amenityLines.length, t('amenity'), t('amenities_514362')) : t('no_amenities_selected'), { placeholder: !amenityLines.length }), lines: amenityLines.slice(0, 3) },
+    { ...row('amenities', t('amenities'), amenityLines.length ? count(amenityLines.length, t('amenity'), t('amenities_514362')) : t('no_amenities_selected'), { placeholder: !amenityLines.length }),
+      features: amenityLines.slice(0, 3).map(({ label, icon }) => ({ label, icon })), ...(amenityLines.length > 3 ? { more_label: t('value_1_more', { value_1: amenityLines.length - 3 }) } : {}) },
     row('accessibility', t('accessibility_features'), answered.map(answer => `${stayHomeAccessibilityDefinitions(locale)[answer.feature].label}${answer.available === false ? ': Not available' : ''}`).join(', ') || t('add_details'), { placeholder: !answered.length }),
     row('cancellation', t('cancellation_policy'), stay.cancellation_policy ? stayCancellationPolicies(locale)[stay.cancellation_policy].label : t('no_policy_set'), { placeholder: !stay.cancellation_policy }),
     { ...row('agreement', agreementLabel('stay', false, locale), product.agreement_template ? t('your_template') : product.agreement?.file_name ?? platformText(locale, 'cms_semantics.no_agreement'), { placeholder: !product.agreement && !product.agreement_template }) },
@@ -129,7 +132,7 @@ export async function readStayIndexScreen(event: H3Event, slug: string, productI
   const details = attributes.filter(definition => !given(definition.key)).map(definition => ({ ...row(definition.key, definition.name, '', { optional_detail: true }),
     to: `${base}/attributes/${encodeURIComponent(definition.id)}`, document: field(`attributes/${definition.id}`) }))
   return { ...frame, add_detail_label: t('add_detail'), rows: [...rows, ...details], ...(draft ? {} : { auto_open: firstLeaf(rows) }),
-    ...(canPreview ? { localization: { organization_id: organization.id, resource_type: 'product', resource_id: productId, resource_label: product.name,
+    ...(canPreview ? { localization: { ...translationControl(locale, slug), organization_id: organization.id, resource_type: 'product', resource_id: productId, resource_label: product.name,
       fields: [{ key: 'name', label: t('name'), source: product.name }, { key: 'description', label: t('description'), source: product.description, multiline: true, rows: 4 }],
       settings_path: `/dashboard/${encodeURIComponent(slug)}/website/preferences/localization` } } : {}) }
 

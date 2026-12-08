@@ -331,7 +331,7 @@ test('All Homes draws its first dates from the calendar document and returns to 
     expect((await staleWrite.json()).data.code).toBe('STAY_NIGHT_IN_PAST')
     expect(await readPastNight()).toEqual(beforeRejectedWrite)
 
-    const search = page.getByRole('textbox', { name: 'Search', exact: true })
+    const search = page.getByRole('searchbox', { name: 'Search', exact: true })
     await search.fill('June Park')
     const result = page.getByTestId('calendar-booking-result-' + june.booking_id)
     await expect(result).toContainText('June Park')
@@ -492,34 +492,39 @@ test('A scheduled time is created, edited and cancelled through its form and rea
     return sessions.filter(session => session.starts_at === instant('03:15'))
   }
   const query = new URLSearchParams({ product_id: product.id, location_id: location.id, date })
-  const saveForm = async () => {
+  // A new time is added to the calendar; a saved one is saved.
+  const saveForm = async (label: 'Add to calendar' | 'Save') => {
     const saved = page.waitForResponse(response => new URL(response.url()).pathname === '/api/dashboard/sessions/form' && response.request().method() === 'POST')
-    await page.locator('#dashboard-panel-calendar-session').getByRole('button', { name: 'Save', exact: true }).click()
+    await page.locator('#dashboard-panel-calendar-session').getByRole('button', { name: label, exact: true }).click()
     expect((await saved).status()).toBe(200)
   }
   await page.setViewportSize(WIDE)
   await open(page, `/dashboard/${tenant.slug}/calendar/sessions/new?${query}`)
   const form = page.locator('#dashboard-panel-calendar-session')
   await expect(form.getByRole('heading', { name: 'Add availability', exact: true })).toBeVisible()
-  await form.getByRole('textbox', { name: 'Starts', exact: true }).fill('03:15')
-  await form.getByRole('textbox', { name: 'Ends', exact: true }).fill('04:45')
+  await form.getByRole('button', { name: 'Starts', exact: true }).click()
+  // The month and the times float over the form, outside its pane.
+  await page.getByTestId('time-03:15').click()
+  await form.getByRole('button', { name: 'Ends', exact: true }).click()
+  await page.getByTestId('time-04:45').click()
   await form.getByRole('spinbutton', { name: 'Guest limit', exact: true }).fill('5')
-  await saveForm()
+  await saveForm('Add to calendar')
   // An earlier run's cancelled record at this time stays; the one this journey made is the scheduled one.
   const created = (await read()).find(session => session.status === 'scheduled' && session.location_id === location.id)
   expect(created).toMatchObject({ starts_at: instant('03:15'), ends_at: instant('04:45'), capacity: 5, status: 'scheduled', location_id: location.id })
 
   await open(page, `/dashboard/${tenant.slug}/calendar/sessions/${created!.id}?${query}`)
   await expect(form.getByRole('heading', { name: 'Edit availability', exact: true })).toBeVisible()
-  await form.getByRole('textbox', { name: 'Ends', exact: true }).fill('05:00')
+  await form.getByRole('button', { name: 'Ends', exact: true }).click()
+  await page.getByTestId('time-05:00').click()
   await form.getByRole('spinbutton', { name: 'Guest limit', exact: true }).fill('6')
-  await saveForm()
+  await saveForm('Save')
   expect((await read()).filter(session => session.id === created!.id)).toMatchObject([{ id: created!.id, starts_at: instant('03:15'), ends_at: instant('05:00'), capacity: 6, status: 'scheduled' }])
 
   // A scheduled time is cancelled, not deleted: nothing in the product removes one.
   await open(page, `/dashboard/${tenant.slug}/calendar/sessions/${created!.id}?${query}`)
   await form.getByRole('radio', { name: 'Cancelled', exact: true }).click()
-  await saveForm()
+  await saveForm('Save')
   expect((await read()).filter(session => session.id === created!.id)).toMatchObject([{ id: created!.id, ends_at: instant('05:00'), capacity: 6, status: 'cancelled' }])
   } finally { await release() }
 })
@@ -848,7 +853,8 @@ test.describe('dashboard pane hierarchy', () => {
     await editor.getByRole('textbox', { name: 'Message', exact: true }).fill('Your table is ready when you are.')
     await editor.getByRole('combobox', { name: 'When to send', exact: true }).selectOption({ label: 'Reservation end' })
     await editor.getByRole('combobox', { name: 'Timing', exact: true }).selectOption({ label: '1 day after' })
-    await editor.getByRole('textbox', { name: 'Local time', exact: true }).fill('09:30')
+    await editor.getByRole('button', { name: 'Local time', exact: true }).click()
+    await page.getByTestId('time-09:30').click()
     await editor.getByTestId('form-submit').click()
     await expect(editor).toBeHidden()
     expect((await list()).find(template => template.id === created!.id)).toMatchObject({
@@ -1046,7 +1052,18 @@ test.describe('dashboard pane hierarchy', () => {
       const exceptionsBefore = await storedExceptions()
       await open(page, `${services}/locations/${office!.slug}/hours/exceptions/new-closure`)
       const closureScreen = page.locator('#dashboard-panel-location-hours-exception')
-      await closureScreen.getByRole('textbox', { name: 'Closed from', exact: true }).fill('2031-01-15')
+      // The month opens on the office's today. Each arrow is named for the month it shows: a year on while a year or more remains, then a month on.
+      await closureScreen.getByRole('button', { name: 'Closed from', exact: true }).click()
+      const monthName = (at: number) => new Intl.DateTimeFormat('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(Date.UTC(Math.floor(at / 12), at % 12, 1)))
+      const target = 2031 * 12
+      for (;;) {
+        const shown = await page.getByRole('heading', { name: /^[A-Z][a-z]+ \d{4}$/ }).innerText()
+        const [name, year] = shown.split(' ')
+        const at = Number(year) * 12 + Array.from({ length: 12 }, (_, month) => monthName(2000 * 12 + month).split(' ')[0]).indexOf(name!)
+        if (at === target) break
+        await page.getByRole('button', { name: monthName(at + (target - at >= 12 ? 12 : 1)), exact: true }).click()
+      }
+      await page.getByTestId('date-2031-01-15').click()
       await closureScreen.getByRole('button', { name: 'Save', exact: true }).click()
       await expect(page).toHaveURL(`${services}/locations/${office!.slug}/hours/exceptions`)
       expect(await storedExceptions()).toEqual([...exceptionsBefore, { kind: 'closure', starts_on: '2031-01-15', ends_on: null, note: null }])

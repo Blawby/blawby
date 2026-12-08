@@ -6,6 +6,8 @@ export interface GuestInboxPublicationEnv {
   GUEST_INBOX_HUBS?: DurableObjectNamespace
   /** A request's waitUntil: the broadcast is sent after the response, and a failed one is recorded by the runtime. */
   waitUntil?: (_promise: Promise<unknown>) => void
+  /** The events this request announced: its response names them (`x-announced-events`), so the tab that wrote knows its own echo. */
+  announced?: string[]
 }
 
 export const SCHEDULED_AUTHOR_HEADER = 'x-blawby-scheduled-author'
@@ -75,6 +77,7 @@ export async function publishDashboardInvalidation(
     throw new HTTPError({ statusCode: 503, message: 'GUEST_INBOX_HUBS binding is not configured', data: { code: 'REALTIME_CONFIGURATION_REQUIRED', field: 'GUEST_INBOX_HUBS' } })
   }
 
+  env.announced?.push(event.event_id)
   const hub = env.GUEST_INBOX_HUBS.get(env.GUEST_INBOX_HUBS.idFromName(event.organization_id))
   const request = {
     method: 'POST',

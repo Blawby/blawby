@@ -8,7 +8,7 @@ import { flattenLocaleManifest } from '../../../shared/platform-locale-catalog'
 import { reconcileAnalyticsConsent } from '../../../shared/zaraz-consent-mode'
 import { loadPlatformCatalog, readPlatformCatalog } from '../../../shared/platform-catalogs.browser'
 import { dashboardOrganizationSlug } from '../../../utils/dashboard-path'
-import { api, send } from './api'
+import { announced, api, send } from './api'
 import { authClient } from './auth.web'
 import type { PickedFile, Platform } from './host'
 import { readDashboardPage } from './page.web'
@@ -22,6 +22,8 @@ const realtime = createRealtime(() => organizationId)
 const unread = createUnread(realtime, path => api(path), page)
 const refreshers = new Set<() => void>()
 const refresh = () => refreshers.forEach(fn => fn())
+// What this tab's last saves announced: every open screen read again when they were saved, so their echo on the socket reads nothing.
+let echoes = new Set<string>()
 
 // The documents the server read belong to the URL the page arrived at, the rows its screens open on arrival in that order, and the session it read
 // them for. Any other navigation, a saved change or a change of access drops them, and panes read their current document.
@@ -106,7 +108,7 @@ export const platform: Platform = {
   subscribeRefresh(fn) {
     refreshers.add(fn)
     const stop = realtime.subscribe((signal) => {
-      if ((signal.kind === 'event' && signal.event.type !== 'access.changed' && businessChanged(signal.event)) || (signal.kind === 'reconnect' && signal.epoch > 0)) fn()
+      if ((signal.kind === 'event' && signal.event.type !== 'access.changed' && businessChanged(signal.event) && !echoes.has(signal.event.event_id)) || (signal.kind === 'reconnect' && signal.epoch > 0)) fn()
     })
     // Coming back re-reads what the screen showed before it left; the focus a page gets as it loads is not a return.
     let away = document.visibilityState === 'hidden'
@@ -138,6 +140,7 @@ export const platform: Platform = {
   },
   changed() {
     documents = undefined
+    echoes = new Set(announced.splice(0))
     refresh()
   },
   async printItinerary(itinerary) {

@@ -1,3 +1,4 @@
+import { translationControl } from '~/server/utils/localization'
 import { platformText } from '~/shared/platform-locales'
 import { readIntegrationsListScreen } from '~/server/utils/dashboard-connections'
 import { readHostawayScreen } from '~/server/utils/hostaway-screen'
@@ -68,8 +69,15 @@ export function readDashboardCatalogDocument(event: H3Event, slug: string, query
     loadDashboardCatalog(read, slug, context?.slug === slug ? context.data : undefined, query))
 }
 
-/** Resolve signed native deep links through the same projectors used for explicit editor links. */
+/** Resolve signed native deep links through the same projectors used for explicit editor links, finished as every catalog document is. */
 export async function readDashboardCatalogPath(event: H3Event, path: string, query: Record<string, unknown>) {
+  const document = await projectDashboardCatalogPath(event, path, query)
+  // A path can name an agreement's own document, which has no media library.
+  if (document && 'rows' in document) finishCatalogDocument(event, document)
+  return document
+}
+
+async function projectDashboardCatalogPath(event: H3Event, path: string, query: Record<string, unknown>) {
   if (!path.startsWith('/dashboard/')) throw new HTTPError({ statusCode: 404, statusMessage: 'Catalog document path not found' })
   const url = new URL(path, event.url.origin)
   const target = /^\/dashboard\/([a-zA-Z0-9_-]+)\/products\/([a-zA-Z0-9_-]+)(?:\/([a-zA-Z0-9_/-]+))?$/.exec(url.pathname)
@@ -111,22 +119,10 @@ export async function readDashboardCatalogPath(event: H3Event, path: string, que
   return document
 }
 
-/** What the translation editor says, in the reader's language: it is the same for every record that can be translated. */
-function translationLabels(locale: string): Record<string, string> {
-  const text = (key: string, values?: Record<string, string>) => platformText(locale, `cms.${key}`, values)
-  return {
-    open: text('translations'), title: text('translate_value_1', { value_1: '{label}' }), source: text('value_1_is_the_source_language', { value_1: '{language}' }), language: text('language'),
-    choose: text('choose_a_language'), private: text('not_published_saving_this_translation_keeps_the_language_private'), unpublished: text('not_published_ec3772'),
-    loading_languages: text('loading_languages'), loading: text('loading_translation'), none: text('add_another_language_in_languages_before_translating_this_content'),
-    manage: text('manage_languages'), list_hint: text('one_item_per_line'), view_source: text('view_value_1_text', { value_1: '{language}' }), reload: text('use_saved_translation'),
-    cancel: text('cancel'), save: text('save'), failed_languages: text('failed_to_load_organization_languages'), failed_load: text('failed_to_load_translation'), failed_save: text('failed_to_save_translation'),
-  }
-}
-
 export async function loadDashboardCatalog(event: H3Event, organizationSlug?: string, preloaded?: CatalogData, query: Record<string, unknown> = getQuery(event)) {
   const result = await readDashboardCatalog(event, organizationSlug, preloaded, query)
   const document = (result as { document?: CatalogScreenDocument }).document
-  if (document) withCatalogLabels(event, organizationSlug ?? dashboardOrgQueryParam(event), document)
+  if (document) finishCatalogDocument(event, document)
   return result
 }
 
@@ -136,20 +132,19 @@ export function catalogDocumentPane(event: H3Event, slug: string, query: Record<
     : query.view === 'content' && query.leaf === 'pages' && Object.keys(query).every(key => ['org', 'document', 'view', 'leaf'].includes(key)) ? pagesScreenPane(event, slug)
     : query.view === 'booking' && query.leaf === 'detail' && typeof query.booking === 'string' ? bookingDetailPane(event, slug, query.booking)
     : query.view === 'listing' && typeof query.product_id === 'string' && typeof query.screen === 'string' ? productScreenPane(event, slug, query.product_id, query.screen) : undefined
-  return pane && labelled(event, slug, pane)
+  return pane && finished(event, pane)
 }
 
 /** A reservation's catalog document as a pane: the booking is an id, or the SQL that reads it in the page's batch. */
-export const bookingCatalogPane = (event: H3Event, slug: string, booking: string | BatchQuery) => labelled(event, slug, bookingDetailPane(event, slug, booking))
+export const bookingCatalogPane = (event: H3Event, slug: string, booking: string | BatchQuery) => finished(event, bookingDetailPane(event, slug, booking))
 
-const labelled = (event: H3Event, slug: string, pane: MemberPane<CatalogScreenDocument>): MemberPane<CatalogScreenDocument> =>
-  ({ ...pane, read: async (resources, at) => withCatalogLabels(event, slug, await pane.read(resources, at)) })
+const finished = (event: H3Event, pane: MemberPane<CatalogScreenDocument>): MemberPane<CatalogScreenDocument> =>
+  ({ ...pane, read: async (resources, at) => finishCatalogDocument(event, await pane.read(resources, at)) })
 
-/** What every catalog document's media library and translation editor say, in the reader's language. */
-function withCatalogLabels(event: H3Event, slug: string | null | undefined, document: CatalogScreenDocument) {
+/** The words every catalog document's media library uses, in the reader's language. */
+export function finishCatalogDocument(event: H3Event, document: CatalogScreenDocument) {
   const locale = applicationLocale(event)
   document.media_library = { label: platformText(locale, 'cms.browse_your_media_library'), empty: platformText(locale, 'cms.no_photos_yet_upload_your_first_photo'), failed: platformText(locale, 'cms.failed_to_load_media_library'), close: platformText(locale, 'cms.close') }
-  if (document.localization && slug) Object.assign(document.localization, { labels: translationLabels(locale), endpoint: `/api/dashboard/localization?org=${encodeURIComponent(slug)}` })
   return document
 }
 
@@ -345,6 +340,7 @@ async function readDashboardCatalog(event: H3Event, organizationSlug?: string, p
         ...(authoredSection ? { record_id: authoredSection.id } : { body: { location_id: sectionLocation }, return_path_template, return_document_template }),
       }
       if (authoredSection && field === 'name') document.localization = {
+        ...translationControl(applicationLocale(event), slug),
         organization_id: organization.id, resource_type: 'collection', resource_id: authoredSection.id, resource_label: authoredSection.name,
         fields: [{ key: 'name', label: title, source: authoredSection.name }], settings_path: `/dashboard/${encodeURIComponent(slug)}/website/preferences/localization`,
       }

@@ -4,6 +4,11 @@ import { Picker } from '@react-native-picker/picker'
 import { dashboardFormSchema, type DashboardForm, type DashboardFormField } from '../../../shared/dashboard-form'
 import type { DashboardHost } from './host'
 import { newRequestId } from './requestId'
+import { DateTimeField } from './DateTimeField'
+import { SaveBar, SurfaceInset, TextStep } from './SaveBar'
+import { Button } from './agreement/ui'
+import { dashboardPresentation } from '../../../shared/dashboard-presentation'
+import { inputStyle } from './FormControls'
 
 function visible(f: DashboardFormField, values: Record<string, string>) {
   return f.visible_when?.every(rule => (values[rule.field] ?? '').split(',').some(value => rule.values.includes(value))) ?? true
@@ -111,7 +116,8 @@ export function DocumentForm({ host, endpoint, close, colorScheme }: {
     } catch (cause) { setFailure(cause instanceof Error ? cause.message : String(cause)) }
     finally { locked.current = false; setBusy(false) }
   }
-  const ink = doc?.presentation[scheme === 'dark' ? 'dark' : 'light']
+  // Before the form arrives, and if it never does, its Cancel still wears the platform's own theme.
+  const ink = (doc?.presentation ?? dashboardPresentation)[scheme === 'dark' ? 'dark' : 'light']
   const color = ink?.text
   async function cancel() {
     if (locked.current) return
@@ -147,20 +153,23 @@ export function DocumentForm({ host, endpoint, close, colorScheme }: {
               style={{ color }} onValueChange={value => setValues(v => ({ ...v, [field.key]: String(value) }))}>
               {field.placeholder && !field.choices.some(c => c.value === '') && <Picker.Item label={field.placeholder} value="" />}
               {field.choices.map(choice => <Picker.Item label={choice.label} value={choice.value} key={choice.value} />)}
-            </Picker> : <TextInput accessibilityLabel={field.label} placeholder={field.placeholder ?? (field.kind === 'date' ? 'YYYY-MM-DD' : undefined)}
+            </Picker> : (field.kind === 'date' || field.kind === 'time') && ink ? <DateTimeField kind={field.kind} label={field.label} value={values[field.key] ?? ''} placeholder={field.placeholder} optional={field.optional}
+              disabled={busy || Boolean(savedId.current)} setValue={next => setValues(v => ({ ...v, [field.key]: next }))} today={field.today} ink={ink} />
+            : <TextInput accessibilityLabel={field.label} placeholder={field.placeholder}
             placeholderTextColor={ink?.secondary} value={values[field.key]} maxLength={field.max_length} editable={!busy && !savedId.current}
             multiline={field.kind === 'textarea'} onChangeText={text => setValues(v => ({ ...v, [field.key]: text }))}
-            style={{ color, borderColor: ink?.border, borderWidth: 1, borderRadius: 8, padding: 12 }} />}
+            style={[inputStyle(ink), { color }]} />}
         </View>)}
         {doc.form.delete && !savedId.current ? <>
           {confirming ? <Text style={{ color }}>{doc.form.delete.description}</Text> : null}
           <Pressable testID="form-delete" accessibilityRole="button" disabled={busy} onPress={remove}
             style={{ padding: 14, borderColor: ink?.accent, borderWidth: 1, borderRadius: 8 }}><Text style={{ color: ink?.accent }}>{doc.form.delete.label}</Text></Pressable></> : null}
-        <Pressable testID="form-submit" accessibilityRole="button" disabled={busy} onPress={save} style={{ padding: 14, backgroundColor: color, borderRadius: 8 }}>
-          <Text style={{ color: ink?.background }}>{doc.save_label}</Text></Pressable>
       </> : !failure && <ActivityIndicator />}
       {failure ? <Text accessibilityRole="alert" style={{ color }}>{failure}</Text> : null}
-      <Pressable accessibilityRole="button" disabled={busy} onPress={cancel}><Text style={{ color }}>{doc?.cancel_label ?? '×'}</Text></Pressable>
     </ScrollView>
+    <View style={{ paddingHorizontal: 24, backgroundColor: ink.background }}><SurfaceInset.Provider value={24}>
+      <SaveBar ink={ink} save={doc ? <Button testID="form-submit" ink={ink} primary commit busy={busy} label={doc.save_label} onPress={() => void save()} /> : null}>
+        <TextStep ink={ink} disabled={busy} label={doc?.cancel_label ?? '×'} onPress={() => void cancel()} />
+      </SaveBar></SurfaceInset.Provider></View>
   </Modal>
 }

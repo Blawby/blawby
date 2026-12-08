@@ -106,7 +106,7 @@ async function readProductScreen(event: H3Event, slug: string, productId: string
     if (leaf === 'amenities') {
       const amenities = stayAmenities(locale)
       return roomForm(t('add_amenities'), [{ key: 'amenities', label: t('amenities'), kind: 'tags', value: '', values: [...room.amenities], optional: true, placeholder: t('search_amenities'),
-        choices: stay.amenities.map(code => ({ value: code, label: amenities[code].label })) }], {}, { lead: t('let_guests_know_which_amenities_are_in_this_room_or_space') })
+        choices: stay.amenities.map(code => ({ value: code, label: amenities[code].label, icon: amenities[code].icon })) }], {}, { lead: t('let_guests_know_which_amenities_are_in_this_room_or_space') })
     }
     if (leaf === 'accessibility') {
       if (room.type !== 'bedroom') throw new HTTPError({ statusCode: 404, message: 'Bedroom not found' })
@@ -146,9 +146,9 @@ async function readProductScreen(event: H3Event, slug: string, productId: string
     }
     case 'arrival-time': case 'house-rules/arrival-time':
       return form(t('check_in_checkout'), screen === 'arrival-time' ? base : `${base}/house-rules`, [
-        { key: 'stay.check_in_time', label: `${t('check_in_window')} · ${t('start_time')}`, kind: 'time', value: stay.check_in_time ?? '', optional: true, empty_as_null: true, placeholder: 'HH:MM' },
-        { key: 'stay.check_in_end_time', label: `${t('check_in_window')} · ${t('end_time')}`, kind: 'time', value: stay.check_in_end_time ?? '', optional: true, empty_as_null: true, placeholder: 'HH:MM' },
-        { key: 'stay.check_out_time', label: `${t('checkout')} · ${t('time')}`, kind: 'time', value: stay.check_out_time ?? '', optional: true, empty_as_null: true, placeholder: 'HH:MM' }])
+        { key: 'stay.check_in_time', label: `${t('check_in_window')} · ${t('start_time')}`, kind: 'time', value: stay.check_in_time ?? '', optional: true, empty_as_null: true },
+        { key: 'stay.check_in_end_time', label: `${t('check_in_window')} · ${t('end_time')}`, kind: 'time', value: stay.check_in_end_time ?? '', optional: true, empty_as_null: true },
+        { key: 'stay.check_out_time', label: `${t('checkout')} · ${t('time')}`, kind: 'time', value: stay.check_out_time ?? '', optional: true, empty_as_null: true }])
     case 'house-rules': {
       const rules = Object.entries(stayHouseRuleToggles(locale))
       const state = (value: unknown) => value === true ? 'yes' : value === false ? 'no' : 'unset'
@@ -209,7 +209,7 @@ async function readProductScreen(event: H3Event, slug: string, productId: string
     }
     case 'amenities': {
       const amenities = stayAmenities(locale)
-      const choices = Object.values(stayAmenityGroups(locale)).flatMap(group => group.amenities.map(code => ({ value: code, label: amenities[code].label, group: group.label })))
+      const choices = Object.values(stayAmenityGroups(locale)).flatMap(group => group.amenities.map(code => ({ value: code, label: amenities[code].label, icon: amenities[code].icon, group: group.label })))
       const missing = stay.amenity_answers.filter(answer => !answer.available).map(answer => amenities[answer.code].label).join(', ')
       return form(t('amenities'), base, [{ key: 'stay.amenities', label: t('amenities'), kind: 'tags', value: '', values: [...stay.amenities], choices, placeholder: t('search_amenities') }], {},
         { lead: t('you_ve_added_these_to_your_listing_so_far'), rows: [link('unavailable', t('not_available'), missing || t('none'), `${base}/amenities/unavailable`)] })

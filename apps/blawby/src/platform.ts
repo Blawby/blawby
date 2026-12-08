@@ -9,7 +9,7 @@ import * as WebBrowser from 'expo-web-browser'
 import { router, type Href } from 'expo-router'
 import type { DeviceSnapshot } from '@blawby/dashboard/host'
 import { classifyStripePlanChange } from '../../../shared/stripe-ga4'
-import { api } from './api'
+import { announced, api } from './api'
 import { authClient } from './auth'
 import type { Platform } from './host'
 
@@ -167,7 +167,8 @@ export const platform: Platform = {
   async openExternal(url) { await WebBrowser.openBrowserAsync(url) },
   extras: {},
   // A screen reads again when the app returns to the foreground.
-  changed() {},
+  // The app listens for no echo, so what a write announced is let go.
+  changed() { announced.length = 0 },
   useShell() {
     const scheme = useColorScheme() === 'dark' ? 'dark' : 'light'
     const [unread, setUnread] = useState(false)

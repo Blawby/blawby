@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useMemo, useRef, useState, useContext } from 'react'
 import { ActivityIndicator, Pressable, ScrollView, Text, useColorScheme, View } from 'react-native'
 import { catalogScreenDocumentSchema, type ActivationReview, type CatalogListEdit, type CatalogRow, type CatalogScreenAction, type CatalogScreenDocument, type DeleteCatalogSection } from '../../../../shared/catalog-screen'
 import type { DashboardHost, DashboardProps } from '../host'
@@ -18,7 +18,7 @@ import { Localization } from './Localization'
 import { MediaLibraryLabels } from './MediaLibrary'
 import { OrganizationCalendar } from './OrganizationCalendar'
 import { Confirmation, isConfirmation, type ConfirmationAction } from './Confirmation'
-import { EmptyState, Filters, Toolbar } from './Chrome'
+import { EmptyState, FLOATING_ROOM, FloatingAction, ViewBar } from './Chrome'
 import { DateGrid } from './DateGrid'
 import { DeviceNotifications } from './DeviceNotifications'
 import { FieldEdits } from './Fields'
@@ -26,10 +26,12 @@ import { oauthErrorMessage } from '../../../../shared/oauth-error'
 import { message, type CatalogInk } from './ink'
 import { LinkOrigin } from './link'
 import { RowGroups } from './Rows'
+import { BulkEdit } from './BulkEdit'
 import { Schedule } from './Schedule'
 import { Hours } from './Hours'
 import { Settings } from './Settings'
 import { Thread } from './Thread'
+import { SurfaceInset } from '../SaveBar'
 
 /** One server catalog document, the contract installed iOS decodes, rendered once for every family that uses it. */
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -44,13 +46,15 @@ export function parseCatalogScreenDocument(value: unknown): CatalogScreenDocumen
   return parsed
 }
 
-export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocument, revalidate, unreadable, read, failed }: { host: DashboardHost; endpoint: string; route?: string; colorScheme?: 'light' | 'dark'; initialDocument?: unknown
+export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocument, revalidate, unreadable, read, failed, headless = !host.titled }: { host: DashboardHost; endpoint: string; route?: string; colorScheme?: 'light' | 'dark'; initialDocument?: unknown
   revalidate?: boolean
   unreadable?: DashboardProps['unreadable']
   /** Each document the screen shows, for a screen composed around it. */
   read?(document: CatalogScreenDocument): void
   /** A screen that hides this one shows its failed read and retries it. */
-  failed?(failure: { message: string; retry: () => void } | undefined): void }) {
+  failed?(failure: { message: string; retry: () => void } | undefined): void
+  /** The host draws no header, so the header's action shows with the screen's own actions. */
+  headless?: boolean }) {
   // A document is shown only for the endpoint it was read from: while another loads, nothing of the last one can act on it.
   const [current, setCurrent] = useState<{ endpoint: string; document: CatalogScreenDocument } | undefined>(() => initialDocument === undefined ? undefined : { endpoint, document: parseCatalogScreenDocument(initialDocument) })
   const raw = current?.endpoint === endpoint ? current.document : undefined
@@ -75,16 +79,33 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
   const ink = doc?.presentation[scheme === 'dark' ? 'dark' : 'light']
   threaded.current = Boolean(raw?.thread)
   const asking = useConfirm(ink)
-  const reload = useCallback(async () => {
-    const read = ++latest.current
-    try {
-      const parsed = catalogScreenDocumentSchema.parse(await host.request(endpoint))
-      if (latest.current === read) { setCurrent({ endpoint, document: parsed }); setFailure(''); setActivation(undefined) }
-    } catch (cause) { if (latest.current === read) setFailure(message(cause)) }
+  // One read of a document at a time. A change announced during a read (a save here, another member's, the socket's echo of either) reads once more after it, however many arrive, so none is missed;
+  // a save joins the read its own announcement began. The socket names no author, so an echo of this screen's write is not told apart: it costs at most that one more read.
+  const reading = useRef<{ endpoint: string; mark: number; again: boolean; done: Promise<void> }>(undefined)
+  const marks = useRef(0)
+  const reload = useCallback((after = Number.POSITIVE_INFINITY): Promise<void> => {
+    const now = reading.current
+    if (now?.endpoint === endpoint) { if (now.mark < after) now.again = true; return now.done }
+    const entry = { endpoint, mark: marks.current, again: false, done: Promise.resolve() }
+    reading.current = entry
+    entry.done = (async () => {
+      do {
+        entry.again = false
+        entry.mark = marks.current
+        const read = ++latest.current
+        try {
+          const parsed = catalogScreenDocumentSchema.parse(await host.request(endpoint))
+          if (latest.current === read) { setCurrent({ endpoint, document: parsed }); setFailure(''); setActivation(undefined) }
+        } catch (cause) { if (latest.current === read) setFailure(message(cause)) }
+      } while (entry.again)
+      if (reading.current === entry) reading.current = undefined
+    })()
+    return entry.done
   }, [host, endpoint])
   useEffect(() => { if (raw) read?.(raw) }, [raw, read])
   useEffect(() => { failed?.(failure ? { message: failure, retry: () => void reload() } : undefined) }, [failure, failed, reload])
-  const saved = useCallback(async () => { await reload(); host.changed?.() }, [reload, host])
+  // A save tells every open screen, this one included, then waits for this one's read: the one the announcement began, or its own where nothing reads on an announcement.
+  const saved = useCallback(async () => { const after = ++marks.current; host.changed?.(); await reload(after) }, [reload, host])
   // The document the server rendered is the first read: a screen opened without one, or with one read earlier, reads on mount.
   const rendered = useRef(initialDocument !== undefined && !revalidate)
   useEffect(() => {
@@ -98,7 +119,8 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
   useEffect(() => { setRetitled(undefined); setFailure('') }, [endpoint])
   useEffect(() => { setConfirmation(undefined); setTargets(undefined); setActivation(undefined); setInvitation(undefined); setEditing(false) }, [endpoint])
   useEffect(() => { setQuery(''); setShown(doc?.page_size ?? Number.POSITIVE_INFINITY) }, [doc?.page_size, endpoint])
-  useEffect(() => { if (doc) host.titled?.({ title: retitled ?? doc.title, lead: doc.lead, auto_open: doc.auto_open, back_to: doc.back_to, create_open: doc.create_open, header_action: doc.header_action, palette: doc.palette }) }, [host, retitled, doc])
+  useEffect(() => { if (doc) host.titled?.({ title: retitled ?? doc.title, lead: doc.lead, auto_open: doc.auto_open, back_to: doc.back_to, back_style: doc.back_style, create_open: doc.create_open, header_actions: doc.header_actions, palette: doc.palette,
+    translate: doc.localization && !doc.localization.row_trigger ? doc.localization.labels?.open : undefined }) }, [host, retitled, doc])
   async function act(run: () => Promise<void>) {
     if (busy) return
     setBusy(true)
@@ -129,6 +151,8 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
   const billing = () => host.billing!
   const account = () => { if (!host.account) throw new Error('This host cannot change the account.'); return host.account }
   const search = new URLSearchParams((route ?? '').split('?')[1] ?? '')
+  // Picking is a mode of the screen in its URL: leaving it takes that screen's place in history.
+  const unpick = () => { search.delete('select'); const rest = search.toString(); return host.openRoute({ to: `${(route ?? '').split('?')[0]}${rest ? `?${rest}` : ''}`, presentation: 'page', replace: true }) }
   const oauth = doc?.rows.some(row => row.action?.kind === 'link_login_provider' || row.action?.kind === 'connect_integration') ? oauthErrorMessage(search.get('error'), search.get('error_description')) : ''
   async function deleteSection(action: DeleteCatalogSection) {
     if (!await asking.confirm({ title: action.title, description: action.detail, confirmLabel: action.label, cancelLabel: action.cancel_label })) return
@@ -216,9 +240,8 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
   const content = (doc: CatalogScreenDocument, ink: CatalogInk) => <>
       {!!(failure || oauth) && <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure || oauth}</Text>}
       <Issues doc={doc} ink={ink} />
-      {raw && <BusinessCalendarControls doc={raw} host={host} ink={ink} go={go} saved={saved} selection={selection} route={route} />}
-      <Toolbar doc={doc} ink={ink} go={go} />
-      <Filters doc={doc} ink={ink} go={go} />
+      {raw && <BusinessCalendarControls doc={raw} host={host} ink={ink} go={go} saved={saved} selection={selection} route={route} headless={headless} />}
+      <ViewBar doc={doc} ink={ink} go={go} headless={headless} />
       <Gallery doc={doc} />
       <Intro doc={doc} ink={ink} go={go} />
       <SearchBox doc={doc} ink={ink} query={query} setQuery={setQuery} />
@@ -243,7 +266,7 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
       <HostawayMigration doc={doc} host={host} ink={ink} saved={saved} />
       <AirbnbSync doc={doc} host={host} ink={ink} route={route} saved={saved} confirm={question => asking.confirm(question)} />
       <PlaceSearch doc={doc} host={host} ink={ink} saved={saved} />
-      <Localization doc={doc} host={host} ink={ink} route={route} saved={saved} />
+      <Localization doc={doc} host={host} ink={ink} route={route} saved={saved} header={!headless} />
       <LogoEditor key={doc.logo_edit ? doc.logo_edit.path + JSON.stringify(doc.logo_edit.logos) : ''} doc={doc} host={host} ink={ink} saved={saved} />
       <OrganizationCalendar doc={doc} host={host} ink={ink} route={route} saved={saved} confirm={question => asking.confirm(question)} />
       <Settings doc={doc} host={host} ink={ink} saved={saved} closed={() => host.closed?.()} />
@@ -263,18 +286,22 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
       {confirmation && <Confirmation key={confirmation.kind} action={confirmation} host={host} ink={ink} cancel={() => setConfirmation(undefined)} />}
       {targets && <TargetPicker action={targets} host={host} ink={ink} cancel={() => setTargets(undefined)} done={async () => { setTargets(undefined); await saved() }} />}
       {asking.dialog}
+      {doc.bulk_edit && search.get('select') === '1' ? <BulkEdit doc={doc} bulk={doc.bulk_edit} host={host} ink={ink} saved={saved} close={unpick} announce={announce} /> : null}
   </>
   // A calendar that a host fills with its own grid below takes the height of its controls; every other screen scrolls.
   const fit = Boolean(raw?.business_calendar?.operation)
+  // The pane's side padding is drawn inside the scroll, so a form's footer and the scroll bar reach the pane's edges.
+  const inset = useContext(SurfaceInset)
   // A conversation whose read failed stays on what it showed and says so, with the read to try again.
-  if (raw?.thread && ink) return <LinkOrigin.Provider value={host.apiBaseUrl}><View style={{ flex: 1, minHeight: 0, backgroundColor: ink.background }}>
+  if (raw?.thread && ink) return <LinkOrigin.Provider value={host.apiBaseUrl}><View style={{ flex: 1, minHeight: 0, paddingHorizontal: inset, paddingBottom: inset, backgroundColor: ink.background }}>
     {failure ? <Pressable accessibilityRole="button" onPress={() => void reload()} style={{ paddingHorizontal: 16, paddingVertical: 12 }}>
       <Text accessibilityRole="alert" style={{ color: ink.accent }}>{unreadable?.retry_label ? `${failure} · ${unreadable.retry_label}` : failure}</Text>
     </Pressable> : null}
     <Thread doc={raw} host={host} ink={ink} route={route} /></View></LinkOrigin.Provider>
   return <LinkOrigin.Provider value={host.apiBaseUrl}><MediaLibraryLabels.Provider value={doc?.media_library}><View style={{ flex: fit ? undefined : 1, minHeight: 0, backgroundColor: ink?.background }}>
-    {doc && ink ? fit ? <View style={{ gap: doc.presentation.gap, paddingVertical: 8 }}>{content(doc, ink)}</View>
-      : <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: doc.presentation.gap, paddingVertical: 8 }}>{content(doc, ink)}</ScrollView> : failure && unreadable ? <View style={{ padding: 16 }}><FailureCard failure={{ ...unreadable, message: failure, retry: () => void reload() }} ink={dashboardPresentation[scheme === 'dark' ? 'dark' : 'light']} origin={host.apiBaseUrl} /></View>
+    {doc && ink ? fit ? <View style={{ gap: doc.presentation.gap, paddingHorizontal: inset, paddingBottom: inset }}>{content(doc, ink)}</View>
+      : <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ flexGrow: 1, gap: doc.presentation.gap, paddingHorizontal: inset, paddingBottom: doc.save_label ? 0 : doc.floating_action ? FLOATING_ROOM : inset }}>{content(doc, ink)}</ScrollView> : failure && unreadable ? <View style={{ padding: 16, paddingHorizontal: inset || 16 }}><FailureCard failure={{ ...unreadable, message: failure, retry: () => void reload() }} ink={dashboardPresentation[scheme === 'dark' ? 'dark' : 'light']} origin={host.apiBaseUrl} /></View>
         : failure ? <Text accessibilityRole="alert" style={{ padding: 16 }}>{failure}</Text> : <ActivityIndicator />}
+    {doc?.floating_action && ink && !editing ? <FloatingAction item={doc.floating_action} ink={ink} go={go} /> : null}
   </View></MediaLibraryLabels.Provider></LinkOrigin.Provider>
 }

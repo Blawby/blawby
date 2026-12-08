@@ -2,7 +2,7 @@ import { HTTPError, type H3Event } from 'nitro'
 import { getQuery } from 'nitro/h3'
 import { dashboardOrigin } from '~/server/utils/dashboard-notification-links'
 import { dashboardLocationQuery, prepareOrganizationLocations, readDashboardMemberResources } from '~/server/utils/dashboard-context'
-import { applicationLocale } from '~/server/utils/localization'
+import { applicationLocale, translationControl } from '~/server/utils/localization'
 import { BATCH_VIEWER } from '~/server/utils/member-access'
 import { preparePost } from '~/server/utils/post-management'
 import { prepareSocialConnections, presentSocialConnections } from '~/server/utils/social-publication'
@@ -92,7 +92,7 @@ export async function readPostEditorScreen(event: H3Event, slug: string): Promis
     commit: post
       ? { kind: 'submit_request', path: `${api}/${encodeURIComponent(post.id)}`, method: 'PATCH', base: { updated_at: post.updated_at } }
       : { kind: 'submit_request', path: api, method: 'POST', idempotency_key: 'idempotency_key', id_key: 'post.id', return_to: `${list}/{id}${tail}` },
-    ...(post ? { localization: { organization_id: organization.id, resource_type: 'content_document' as const, resource_id: post.id, resource_label: post.title ?? post.id,
+    ...(post ? { localization: { ...translationControl(locale, slug), organization_id: organization.id, resource_type: 'content_document' as const, resource_id: post.id, resource_label: post.title ?? post.id,
       settings_path: `/dashboard/${encodeURIComponent(slug)}/website/preferences/localization`,
       fields: [{ key: 'title', label: t('title'), source: post.title }, { key: 'summary', label: t('caption'), source: post.body, multiline: true, rows: 6 },
         ...post.call_to_action ? [{ key: 'metadata.call_to_action.label', label: t('link_button_label'), source: post.call_to_action.label }] : []] } } : {}) }

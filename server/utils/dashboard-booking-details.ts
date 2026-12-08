@@ -334,10 +334,7 @@ export async function loadBuyerBookingDetails(
 function bookingDetailFacts(source: BatchQuery, staff: boolean, buyerUserId?: string, photos?: BatchQuery) {
   const site = { sql: '(SELECT organization_id FROM selected_booking)' }
   const bookingId = '(SELECT booking_id FROM selected_booking)'
-  const scope = (query: BatchQuery): BatchQuery => ({
-    query: `WITH selected_booking AS (${source.query}) ${query.query}`,
-    params: [...source.params ?? [], ...query.params ?? []],
-  })
+  const scope = (query: BatchQuery): BatchQuery => withCte('selected_booking', source, query)
   // A table may move to the business's tables at any of its locations.
   const places = `SELECT DISTINCT l.id, l.title
     FROM business_locations l JOIN selected_booking selection ON l.organization_id = selection.organization_id

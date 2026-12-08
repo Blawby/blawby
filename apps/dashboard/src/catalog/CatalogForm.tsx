@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { newRequestId } from '../requestId'
-import { ActivityIndicator, Image, Pressable, Switch, Text, TextInput, View } from 'react-native'
+import { ActivityIndicator, Image, Pressable, Text, TextInput, View } from 'react-native'
 import type { CatalogField, CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import type { DashboardHost } from '../host'
 import { paletteContrast, type SitePalette } from '../../../../shared/site-palette'
@@ -16,7 +16,7 @@ import { RecordsControl, recordsValid, recordsValue } from './Records'
 import { DateTimeField, dateTimeValid } from '../DateTimeField'
 import { Check, Plus, Search } from '../Glyphs'
 import { SaveBar, TextStep } from '../SaveBar'
-import { FieldLabel, NumberStepper, SelectField, inputStyle } from '../FormControls'
+import { FieldLabel, NumberStepper, SelectField, TextField, ToggleRow } from '../FormControls'
 import { Button } from '../agreement/ui'
 
 /** A dotted path into a request body: a numeric step is an array index. */
@@ -51,9 +51,9 @@ function Tags({ field, values, setValues, disabled, ink }: { field: CatalogField
       {values.map(value => <Pressable key={value} accessibilityRole="button" accessibilityLabel={value} disabled={disabled} onPress={() => setValues(values.filter(entry => entry !== value))}
         style={{ paddingVertical: 6, paddingHorizontal: 10, borderRadius: 16, backgroundColor: ink.card }}><Text style={{ color: ink.text }}>{value} ×</Text></Pressable>)}
     </View>
-    <TextInput accessibilityLabel={field.label} placeholder={field.placeholder} editable={!disabled && (!field.max_items || values.length < field.max_items)} value={text}
+    <TextField accessibilityLabel={field.label} placeholder={field.placeholder} editable={!disabled && (!field.max_items || values.length < field.max_items)} value={text}
       onChangeText={next => next.endsWith(',') ? commit(next) : setText(next)} onSubmitEditing={() => commit(text)} onBlur={() => commit(text)}
-      style={inputStyle(ink)} />
+      ink={ink} />
   </View>
 }
 
@@ -420,17 +420,11 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
     return { ...current, [field.key]: next, ...field.kind === 'date' && current[field.key] ? follow(field, current, next) : {}, ...field.choices?.find(choice => choice.value === next)?.sets,
     ...(field.clears && current[field.key] !== next ? Object.fromEntries(field.clears.map(key => [key, ''])) : {}) }
   })
-  const input = inputStyle(ink)
   // A form that is the whole screen keeps its footer at the foot of the pane, however few its fields. Its fields stand 24 px apart, each label 4 px above its control, as Vue's.
   return <View style={{ gap: 24, flexGrow: doc.save_label && !doc.rows.length ? 1 : 0 }}>
     {step && doc.steps ? <Text style={{ color: ink.secondary }}>{step.progress + (step.detail ? ` · ${step.detail}` : '')}</Text> : null}
-    {toggles.map(field => <View key={field.key} style={{ flexDirection: 'row', alignItems: 'center', gap: 16, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: ink.border }}>
-      <View style={{ flex: 1, gap: 2 }}>
-        <Text style={{ color: ink.text, fontWeight: '500' }}>{field.label}</Text>
-        {field.hint ? <Text style={{ color: ink.secondary }}>{field.hint}</Text> : null}
-      </View>
-      <Switch accessibilityLabel={field.label} disabled={busy || field.disabled} value={draft[field.key] === 'true'} onValueChange={on => setDraft(current => ({ ...current, [field.key]: String(on) }))} />
-    </View>)}
+    {toggles.length ? <View>{toggles.map((field, index) => <ToggleRow key={field.key} label={field.label} hint={field.hint} last={index === toggles.length - 1} disabled={busy || field.disabled}
+      value={draft[field.key] === 'true'} setValue={on => setDraft(current => ({ ...current, [field.key]: String(on) }))} ink={ink} />)}</View> : null}
     {fields.map(field => <View key={field.key} style={{ gap: 4 }}>
       <FieldLabel label={field.label} required={!field.optional} hint={field.hint} ink={ink} />
       {field.max_length && field.remaining_label ? <Text style={{ color: ink.secondary, fontWeight: '600' }}>{field.max_length - (draft[field.key]?.length ?? 0)}/{field.max_length} {field.remaining_label}</Text> : null}
@@ -471,9 +465,9 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
           : field.kind === 'date' || field.kind === 'time' || field.kind === 'datetime' ? <DateTimeField kind={field.kind} label={field.label} value={draft[field.key] ?? ''} setValue={next => change(field, next)}
             placeholder={field.placeholder} disabled={busy || Boolean(field.disabled)} optional={field.optional} dateFrom={field.date_from ? draft[field.date_from] : undefined} today={following(field)?.today ?? field.today} ink={ink} />
           : field.kind === 'number' ? <NumberStepper label={field.label} value={draft[field.key] ?? ''} setValue={next => change(field, next)} min={field.min} max={field.max} placeholder={field.placeholder} disabled={busy || Boolean(field.disabled)} ink={ink} />
-          : <TextInput accessibilityLabel={field.label} editable={!busy && !field.disabled} multiline={field.kind === 'textarea'} maxLength={field.max_length} placeholder={field.placeholder}
+          : <TextField accessibilityLabel={field.label} editable={!busy && !field.disabled} multiline={field.kind === 'textarea'} maxLength={field.max_length} placeholder={field.placeholder}
             inputMode={field.kind === 'url' ? 'url' : field.kind === 'money' ? 'decimal' : 'text'} autoCapitalize={field.kind === 'url' ? 'none' : undefined} value={draft[field.key] ?? ''}
-            onChangeText={next => change(field, next)} style={input} />}
+            onChangeText={next => change(field, next)} ink={ink} />}
       {following(field)?.note ?? field.note ? <Text style={{ color: ink.secondary, fontSize: 14, lineHeight: 20 }}>{following(field)?.note ?? field.note}</Text> : null}
     </View>)}
     {!!failure && <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure}</Text>}

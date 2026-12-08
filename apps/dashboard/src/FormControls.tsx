@@ -8,8 +8,22 @@ type Ink = DashboardPresentation['light']
 
 /** A field's frame: Vue's 1 px ring in the field colour, rounded 8, outlined in the text colour while its list is open. */
 export const fieldFrame = (ink: Ink, open = false) => ({ borderWidth: 1, borderRadius: 8, borderColor: open ? ink.text : ink.field_border })
-/** A text box in that frame: 44 high, the text at 16. */
-export const inputStyle = (ink: Ink) => ({ ...fieldFrame(ink), color: ink.text, fontSize: 16, minHeight: 44, paddingHorizontal: 12, paddingVertical: 10 })
+/** A text box in that frame: 44 high, the text at 16 on a 20 px line. */
+export const inputStyle = (ink: Ink) => ({ ...fieldFrame(ink), color: ink.text, fontSize: 16, lineHeight: 20, minHeight: 44, paddingHorizontal: 12, paddingVertical: 11 })
+/** Vue's focus: the frame drawn 2 px in the text colour, inside the field so nothing around it moves. */
+export const focusRing = (ink: Ink) => ({ borderColor: ink.text, boxShadow: `inset 0 0 0 1px ${ink.text}` })
+
+/**
+ * A text box, Vue's `UInput` and `UTextarea` at `lg`: the field frame, the focus ring while it is being typed in, and a box of several lines that
+ * is three lines high (84 px) unless it asks for more, its text starting at the top. Invalid is the frame in the accent colour.
+ */
+export function TextField({ ink, style, multiline, rows = 3, invalid, onFocus, onBlur, ...props }: React.ComponentProps<typeof TextInput> & { ink: Ink; rows?: number; invalid?: boolean }) {
+  const [focused, setFocused] = useState(false)
+  return <TextInput {...props} multiline={multiline} placeholderTextColor={props.placeholderTextColor ?? ink.secondary}
+    onFocus={event => { setFocused(true); onFocus?.(event) }} onBlur={event => { setFocused(false); onBlur?.(event) }}
+    style={[inputStyle(ink), multiline && { minHeight: rows * 20 + 24, textAlignVertical: 'top' }, invalid && { borderColor: ink.accent }, focused && focusRing(ink),
+      props.editable === false && { opacity: 0.5 }, style]} />
+}
 
 /** A number between its bounds: minus and plus either side of it, a step of one, and the number can also be typed. A blank number stays blank until a step is pressed. */
 export function NumberStepper({ label, value, setValue, min, max, placeholder, disabled, ink }: {
@@ -107,6 +121,37 @@ export function SearchField({ label, value, setValue, ink, autoFocus, maxLength,
     {close ? <Pressable accessibilityRole="button" accessibilityLabel={close.label} onPress={close.action}
       style={({ hovered }: { hovered?: boolean }) => ({ width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: hovered ? ink.muted : undefined })}>
       <X size={18} color={ink.text} /></Pressable> : null}
+  </View>
+}
+
+/**
+ * A yes/no switch, Vue's `USwitch` at `lg`: a 40 × 22 track, filled in the text colour when on and in the field edge when off, and an 18 px thumb in
+ * the page colour that slides 18 px. Focus from the keyboard draws a 3 px ring in the text colour at a quarter strength; disabled is three-quarters strength.
+ */
+export function Toggle({ label, value, setValue, disabled, ink, testID }: { label: string; value: boolean; setValue(next: boolean): void; disabled?: boolean; ink: Ink; testID?: string }) {
+  const [focused, setFocused] = useState(false)
+  return <Pressable testID={testID} role="switch" accessibilityLabel={label} aria-checked={value} accessibilityState={{ checked: value, disabled: Boolean(disabled) }} disabled={disabled}
+    onPress={() => setValue(!value)} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)} hitSlop={11}
+    style={{ width: 40, height: 22, padding: 2, borderRadius: 11, backgroundColor: value ? ink.text : ink.field_border, opacity: disabled ? 0.75 : 1,
+      ...focused && { outlineStyle: 'solid', outlineWidth: 3, outlineColor: ink.text + '40' } }}>
+    <View style={{ width: 18, height: 18, borderRadius: 9, backgroundColor: ink.background, transform: [{ translateX: value ? 18 : 0 }],
+      shadowColor: '#000', shadowOpacity: 0.1, shadowRadius: 6, shadowOffset: { width: 0, height: 4 }, elevation: 2 }} />
+  </Pressable>
+}
+
+/**
+ * One setting answered by a switch on the right, Vue's `SettingRow`: the 16 px label and a 14 px line under it, 24 px above and below, and a rule
+ * between rows but not after the last. Pressing the label flips the switch too.
+ */
+export function ToggleRow({ label, hint, value, setValue, disabled, last, ink, testID }: {
+  label: string; hint?: string; value: boolean; setValue(next: boolean): void; disabled?: boolean; last?: boolean; ink: Ink; testID?: string
+}) {
+  return <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 16, paddingVertical: 24, ...!last && { borderBottomWidth: 1, borderBottomColor: ink.border } }}>
+    <Pressable accessible={false} disabled={disabled} onPress={() => setValue(!value)} style={{ flex: 1, minWidth: 0 }}>
+      <Text style={{ color: ink.text, fontSize: 16, lineHeight: 24 }}>{label}</Text>
+      {hint ? <Text style={{ marginTop: 4, color: ink.secondary, fontSize: 14, lineHeight: 20 }}>{hint}</Text> : null}
+    </Pressable>
+    <View style={{ marginTop: 1 }}><Toggle testID={testID} label={label} value={value} setValue={setValue} disabled={disabled} ink={ink} /></View>
   </View>
 }
 

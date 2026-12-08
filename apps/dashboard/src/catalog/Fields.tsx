@@ -1,10 +1,10 @@
 import React, { useState } from 'react'
-import { ActivityIndicator, Image, Pressable, Text, TextInput, View } from 'react-native'
+import { ActivityIndicator, Image, Pressable, Text, View } from 'react-native'
 import type { CatalogField, CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import type { CountryCode } from '../../../../utils/phone'
 import type { DashboardHost } from '../host'
 import { message, type CatalogInk } from './ink'
-import { inputStyle } from '../FormControls'
+import { TextField } from '../FormControls'
 
 type Edit = NonNullable<CatalogField['edit']>
 const region = () => Intl.DateTimeFormat().resolvedOptions().locale.split('-')[1]?.toUpperCase() as CountryCode | undefined
@@ -28,7 +28,6 @@ function FieldEdit({ field, edit, host, ink, size, open, toggle, saved }: {
     try { await work() } catch (cause) { setFailure(message(cause)) } finally { setPending(false) }
   }
   const done = async () => { await host.account?.refreshSession(); await saved() }
-  const input = inputStyle(ink)
   const button = (label: string, onPress: () => void, enabled = true) => <Pressable accessibilityRole="button" disabled={!enabled || pending} onPress={onPress}
     style={{ padding: 12, borderRadius: 8, backgroundColor: ink.text, opacity: enabled ? 1 : 0.4, alignSelf: 'flex-start' }}>
     {pending ? <ActivityIndicator /> : <Text style={{ color: ink.background }}>{label}</Text>}</Pressable>
@@ -61,8 +60,8 @@ function FieldEdit({ field, edit, host, ink, size, open, toggle, saved }: {
       })}><Text style={{ color: ink.accent }}>{edit.remove.label}</Text></Pressable>}
     </View>}
     {open && edit.kind !== 'upload_avatar' && !verifying && <View style={{ gap: 12 }}>
-      <TextInput accessibilityLabel={field.label} autoFocus editable={!pending} value={draft} onChangeText={setDraft}
-        keyboardType={edit.kind === 'verify_phone_number' ? 'phone-pad' : 'default'} style={input} />
+      <TextField accessibilityLabel={field.label} autoFocus editable={!pending} value={draft} onChangeText={setDraft}
+        keyboardType={edit.kind === 'verify_phone_number' ? 'phone-pad' : 'default'} ink={ink} />
       {button(edit.save_label, () => void run(async () => {
         if (edit.kind === 'update_profile_name') {
           await host.request(edit.path, 'POST', { name: draft.trim() })
@@ -81,8 +80,8 @@ function FieldEdit({ field, edit, host, ink, size, open, toggle, saved }: {
     {open && verify && verifying && <View accessibilityLabel={verify.title} role="group" style={{ gap: 12, padding: 16, borderWidth: 1, borderColor: ink.border, borderRadius: 12 }}>
       <Text accessibilityRole="header" style={{ color: ink.text, fontWeight: '600' }}>{verify.title}</Text>
       <Text style={{ color: ink.secondary }}>{verify.detail.replace('{phone}', phone.display)}</Text>
-      <TextInput accessibilityLabel={verify.code_label} keyboardType="number-pad" autoComplete="one-time-code" maxLength={verify.code_length}
-        editable={!pending} value={code} onChangeText={setCode} style={input} />
+      <TextField accessibilityLabel={verify.code_label} keyboardType="number-pad" autoComplete="one-time-code" maxLength={verify.code_length}
+        editable={!pending} value={code} onChangeText={setCode} ink={ink} />
       {button(verify.label, () => void run(async () => {
         await host.request(verify.path, 'POST', { phoneNumber: phone.number, code, updatePhoneNumber: true })
         await done()

@@ -1,5 +1,5 @@
 import React, { useState } from 'react'
-import { ActivityIndicator, Image, Pressable, Switch, Text, TextInput, View } from 'react-native'
+import { ActivityIndicator, Image, Pressable, Text, View } from 'react-native'
 import { Picker } from '@react-native-picker/picker'
 import { memberSchedulingResponseSchema, type MemberSchedulingSettings, type WorkingHours } from '../../../../shared/member-scheduling'
 import type { CatalogScreenDocument } from '../../../../shared/catalog-screen'
@@ -7,7 +7,7 @@ import { localDateTimeToInstant, localPartsAt } from '../../../../utils/timezone
 import type { DashboardHost } from '../host'
 import { message, type CatalogInk } from './ink'
 import { LibraryButton } from './MediaLibrary'
-import { inputStyle } from '../FormControls'
+import { TextField, ToggleRow } from '../FormControls'
 
 type Control = NonNullable<CatalogScreenDocument['schedule_control']>
 type Context = NonNullable<CatalogScreenDocument['availability_context']>
@@ -30,16 +30,15 @@ export function Schedule(props: Props) {
     } catch (cause) { setFailure(message(cause)); throw cause } finally { setBusy(false) }
   }
   const put = (body: Record<string, unknown>) => write(control.scheduling_path, 'PUT', { updated_at: record?.updated_at ?? null, ...body })
-  const field = inputStyle(ink)
   const save = (text: string, onPress: () => void, enabled = true) => <Pressable testID="catalog-save" accessibilityRole="button" aria-disabled={!enabled || busy}
     disabled={!enabled || busy} onPress={onPress} style={{ padding: 12, borderRadius: 8, backgroundColor: ink.text, opacity: enabled ? 1 : 0.4, alignSelf: 'flex-start' }}>
     {busy ? <ActivityIndicator /> : <Text style={{ color: ink.background }}>{text}</Text>}</Pressable>
-  const body = control.kind === 'timezone' ? <Timezone {...props} record={record} save={save} put={put} field={field} />
-    : control.kind === 'weekly' ? (record?.timezone ? <Weekly {...props} record={record} save={save} put={put} field={field} /> : <Text style={{ color: ink.secondary }}>{label('not_set')}</Text>)
-    : control.kind === 'time_off' ? <TimeOff {...props} record={record} put={put} field={field} busy={busy} setFailure={setFailure} />
-    : control.kind === 'name' || control.kind === 'bio' ? <Text_ {...props} record={record} save={save} put={put} field={field} />
-    : control.kind === 'photo' ? <Photo {...props} record={record} save={save} put={put} field={field} />
-    : control.kind === 'published' ? <Published {...props} record={record} save={save} put={put} field={field} />
+  const body = control.kind === 'timezone' ? <Timezone {...props} record={record} save={save} put={put} />
+    : control.kind === 'weekly' ? (record?.timezone ? <Weekly {...props} record={record} save={save} put={put} /> : <Text style={{ color: ink.secondary }}>{label('not_set')}</Text>)
+    : control.kind === 'time_off' ? <TimeOff {...props} record={record} put={put} busy={busy} setFailure={setFailure} />
+    : control.kind === 'name' || control.kind === 'bio' ? <Text_ {...props} record={record} save={save} put={put} />
+    : control.kind === 'photo' ? <Photo {...props} record={record} save={save} put={put} />
+    : control.kind === 'published' ? <Published {...props} record={record} save={save} put={put} />
     : control.kind === 'google_calendar' ? <GoogleCalendar {...props} record={record} write={write} busy={busy} setFailure={setFailure} />
     : null
   return <View style={{ gap: doc_gap(props) }}>
@@ -50,7 +49,7 @@ export function Schedule(props: Props) {
 }
 const doc_gap = (props: Props) => props.doc.presentation.gap
 type Base = Props & { record: MemberSchedulingSettings | null }
-type Part = Base & { save(text: string, onPress: () => void, enabled?: boolean): React.ReactElement; put(body: Record<string, unknown>): Promise<void>; field: object }
+type Part = Base & { save(text: string, onPress: () => void, enabled?: boolean): React.ReactElement; put(body: Record<string, unknown>): Promise<void> }
 const run = (work: Promise<void>) => { work.catch(() => undefined) }
 
 function Timezone({ control, record, ink, save, put }: Part) {
@@ -64,20 +63,17 @@ function Timezone({ control, record, ink, save, put }: Part) {
   </View>
 }
 
-function Weekly({ control, record, ink, save, put, field }: Part & { record: MemberSchedulingSettings }) {
+function Weekly({ control, record, ink, save, put }: Part & { record: MemberSchedulingSettings }) {
   const weekday = control.weekday!
   const [slots, setSlots] = useState<WorkingHours[]>(() => (record.weekly ?? []).filter(slot => slot.weekday === weekday).map(slot => ({ ...slot })))
   const changed = JSON.stringify(slots) !== JSON.stringify((record.weekly ?? []).filter(slot => slot.weekday === weekday))
   const add = () => setSlots(current => [...current, { weekday, start: control.default_start ?? '09:00', end: control.default_end ?? '17:00' }])
   return <View style={{ gap: 12 }}>
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 16 }}>
-      <Text style={{ flex: 1, color: ink.text }}>{control.labels.available}</Text>
-      <Switch accessibilityLabel={control.labels.available} value={slots.length > 0} onValueChange={on => on ? add() : setSlots([])} />
-    </View>
+    <ToggleRow label={control.labels.available} value={slots.length > 0} setValue={on => on ? add() : setSlots([])} last ink={ink} />
     {slots.map((slot, index) => <View key={index} style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 12 }}>
       {(['start', 'end'] as const).map(edge => <View key={edge} style={{ flex: 1, gap: 4 }}>
         <Text style={{ color: ink.text }}>{control.labels[edge]}</Text>
-        <TextInput accessibilityLabel={control.labels[edge]} value={slot[edge]} placeholder="HH:MM" onChangeText={text => setSlots(current => current.map((item, at) => at === index ? { ...item, [edge]: text } : item))} style={field} />
+        <TextField accessibilityLabel={control.labels[edge]} value={slot[edge]} placeholder="HH:MM" onChangeText={text => setSlots(current => current.map((item, at) => at === index ? { ...item, [edge]: text } : item))} ink={ink} />
       </View>)}
       <Pressable accessibilityRole="button" accessibilityLabel={control.labels.remove} onPress={() => setSlots(current => current.filter((_, at) => at !== index))} style={{ padding: 12 }}>
         <Text style={{ color: ink.accent }}>{control.labels.remove}</Text></Pressable>
@@ -87,13 +83,13 @@ function Weekly({ control, record, ink, save, put, field }: Part & { record: Mem
   </View>
 }
 
-function Text_({ control, record, ink, save, put, field }: Part) {
+function Text_({ control, record, ink, save, put }: Part) {
   const key = control.kind === 'name' ? 'public_name' : 'public_bio'
   const [value, setValue] = useState(record?.[key] ?? '')
   const limit = control.max_length ?? 2000
   return <View style={{ gap: 8 }}>
     <Text style={{ color: ink.secondary }}>{`${limit - value.length}/${limit} ${control.labels.available}`}</Text>
-    <TextInput accessibilityLabel={control.labels.input} multiline={control.kind === 'bio'} maxLength={limit} value={value} onChangeText={setValue} style={field} />
+    <TextField accessibilityLabel={control.labels.input} multiline={control.kind === 'bio'} maxLength={limit} value={value} onChangeText={setValue} ink={ink} />
     {save(control.save_label, () => run(put({ [key]: (control.kind === 'name' ? value.trim() : value) || null })), value !== (record?.[key] ?? ''))}
   </View>
 }
@@ -116,15 +112,12 @@ function Photo({ control, record, host, ink, doc, save, put }: Part) {
 function Published({ control, record, ink, save, put }: Part) {
   const [on, setOn] = useState(Boolean(record?.public_approved))
   return <View style={{ gap: 12 }}>
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 16 }}>
-      <Text style={{ flex: 1, color: ink.text }}>{control.labels.input}</Text>
-      <Switch accessibilityLabel={control.labels.input} value={on} onValueChange={setOn} />
-    </View>
+    <ToggleRow label={control.labels.input} value={on} setValue={setOn} last ink={ink} />
     {save(control.save_label, () => run(put({ public_approved: on })), on !== Boolean(record?.public_approved))}
   </View>
 }
 
-function TimeOff({ control, record, ink, put, field, busy, setFailure }: Base & { put(body: Record<string, unknown>): Promise<void>; field: object; busy: boolean; setFailure(value: string): void }) {
+function TimeOff({ control, record, ink, put, busy, setFailure }: Base & { put(body: Record<string, unknown>): Promise<void>; busy: boolean; setFailure(value: string): void }) {
   const zone = record?.timezone
   const [editing, setEditing] = useState<number | null | undefined>()
   const [start, setStart] = useState('')
@@ -154,7 +147,7 @@ function TimeOff({ control, record, ink, put, field, busy, setFailure }: Base & 
     {editing !== undefined && <View accessibilityLabel={control.labels.add} role="group" style={{ gap: 12, padding: 16, borderWidth: 1, borderColor: ink.border, borderRadius: 12 }}>
       {([['start', start, setStart], ['end', end, setEnd]] as const).map(([edge, value, set]) => <View key={edge} style={{ gap: 4 }}>
         <Text style={{ color: ink.text }}>{control.labels[edge]}</Text>
-        <TextInput accessibilityLabel={control.labels[edge]} value={value} placeholder="YYYY-MM-DDTHH:MM" onChangeText={set} style={field} />
+        <TextField accessibilityLabel={control.labels[edge]} value={value} placeholder="YYYY-MM-DDTHH:MM" onChangeText={set} ink={ink} />
       </View>)}
       <View style={{ flexDirection: 'row', gap: 12 }}>
         <Pressable accessibilityRole="button" disabled={busy} onPress={() => setEditing(undefined)} style={{ padding: 12 }}><Text style={{ color: ink.text }}>{control.cancel_label}</Text></Pressable>
@@ -203,13 +196,7 @@ function GoogleCalendar({ control, context, record, host, ink, route, write, bus
         <Text style={{ flex: 1, color: ink.text, fontWeight: '500' }}>{control.labels.provider}</Text>
         <Text style={{ color: ink.rating_accent }}>{control.labels.linked}</Text>
       </View>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 16 }}>
-        <View style={{ flex: 1, gap: 2 }}>
-          <Text style={{ color: ink.text }}>{control.labels.enabled}</Text>
-          <Text style={{ color: ink.secondary }}>{control.labels.enabled_detail}</Text>
-        </View>
-        <Switch accessibilityLabel={control.labels.enabled} disabled={!entitled && !enabled} value={enabled} onValueChange={setEnabled} />
-      </View>
+      <ToggleRow label={control.labels.enabled} hint={control.labels.enabled_detail} disabled={!entitled && !enabled} value={enabled} setValue={setEnabled} last ink={ink} />
       <Pressable accessibilityRole="button" disabled={busy || linking} onPress={() => void connect()} style={{ alignSelf: 'flex-start', padding: 12, borderWidth: 1, borderColor: ink.border, borderRadius: 8 }}>
         <Text style={{ color: ink.text }}>{control.labels.reconnect}</Text></Pressable>
       {(entitled || Boolean(record?.calendar_ids.length)) && <Pressable testID="catalog-save" accessibilityRole="button" disabled={busy || enabled === Boolean(record?.calendar_ids.length) && !callbackAccount}

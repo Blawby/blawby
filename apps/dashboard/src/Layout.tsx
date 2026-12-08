@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { Image, Platform, Pressable, Switch, Text, TextInput, View, type LayoutChangeEvent, type TextStyle, type ViewStyle } from 'react-native'
+import { Image, Platform, Pressable, Text, TextInput, View, type LayoutChangeEvent, type TextStyle, type ViewStyle } from 'react-native'
+import { Toggle } from './FormControls'
 import { icons } from './icons'
 import type { DashboardLayoutAction, DashboardLayoutNode, DashboardLayoutStyle, DashboardLayout } from '../../../shared/dashboard-layout'
 import type { DashboardPresentation } from '../../../shared/dashboard-presentation'
@@ -67,7 +68,7 @@ export function Layout(props: Props) {
   if (node.kind === 'search') return <SearchField node={node} style={[frame, label]} origin={props.origin} action={props.action} />
   if (node.kind === 'toggle') {
     if (node.binding !== 'suggested_replies' || !props.suggestedReplies) throw new Error('This screen needs its suggested replies preference')
-    return <SuggestedReplies node={node} style={frame} label={label} preference={props.suggestedReplies} />
+    return <SuggestedReplies node={node} style={frame} label={label} preference={props.suggestedReplies} ink={props.ink} />
   }
   if (node.kind === 'divider') return <View {...aria} style={[frame, { borderBottomWidth: s.border_width ?? 1, borderColor: ink.border }]} />
   if (node.kind === 'spacer') return <View {...aria} style={[frame, { flexGrow: 1 }]} />
@@ -174,10 +175,10 @@ function SearchField({ node, style, origin, action }: Pick<Props, 'node' | 'orig
     autoFocus inputMode="search" enterKeyHint="search" style={style} onChangeText={value => search(value)} onSubmitEditing={event => search(event.nativeEvent.text, true)} />
 }
 
-function SuggestedReplies({ node, style, label, preference }: Pick<Props, 'node'> & { style: ViewStyle; label: TextStyle; preference: NonNullable<Props['suggestedReplies']> }) {
+function SuggestedReplies({ node, style, label, preference, ink }: Pick<Props, 'node'> & { style: ViewStyle; label: TextStyle; preference: NonNullable<Props['suggestedReplies']>; ink: Ink }) {
   const [on, setOn] = useState(preference.read)
   return <View style={[style, { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }]}>
     <Text style={label}>{node.text}</Text>
-    <Switch testID={node.id} accessibilityLabel={node.accessibility_label} value={on} onValueChange={value => { preference.write(value); setOn(value) }} />
+    <Toggle testID={node.id} label={node.accessibility_label ?? node.text ?? ''} value={on} setValue={value => { preference.write(value); setOn(value) }} ink={ink} />
   </View>
 }

@@ -1,11 +1,11 @@
 import React, { Suspense, lazy, useCallback, useMemo, useRef, useState } from 'react'
-import { ActivityIndicator, Modal, PanResponder, Pressable, ScrollView, Text, TextInput, View, useWindowDimensions } from 'react-native'
+import { ActivityIndicator, Modal, PanResponder, Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native'
 import type { AgreementPlacedField, AgreementScreen } from '../../../../shared/booking-agreement-screen'
 import type { DashboardProps, PickedPdf } from '../host'
 import { bytesFromBase64 } from './pdf'
 import { leave, message, useAgreementScreen, useInk, words } from './common'
 import { Button, Card, Failure, type Ink } from './ui'
-import { inputStyle } from '../FormControls'
+import { TextField } from '../FormControls'
 
 // pdf.js is large: it is read when a PDF is first shown, not with the dashboard.
 const PdfPages = lazy(() => import('./PdfPages').then(module => ({ default: module.PdfPages })))
@@ -155,7 +155,6 @@ function SignersDialog({ ink, t, open, available, chosen, close, save }: { ink: 
     setInvite({ name: '', email: '' })
     setError('')
   }
-  const input = inputStyle(ink)
   return <Modal visible={open} animationType="slide" onRequestClose={close}>
     <ScrollView style={{ flex: 1, backgroundColor: ink.background }} contentContainerStyle={{ padding: 16, gap: 12 }}>
       <Text style={{ color: ink.text, fontSize: 20, fontWeight: '700' }}>{t('signers')}</Text>
@@ -169,8 +168,8 @@ function SignersDialog({ ink, t, open, available, chosen, close, save }: { ink: 
         </View>
       </Pressable>)}
       <Text style={{ color: ink.text, fontSize: 15, fontWeight: '600', marginTop: 8 }}>{t('someone_else_by_email')}</Text>
-      <TextInput testID="invite-name" value={invite.name} onChangeText={name => setInvite({ ...invite, name })} placeholder={t('full_name')} placeholderTextColor={ink.secondary} autoComplete="off" style={input} />
-      <TextInput testID="invite-email" value={invite.email} onChangeText={email => setInvite({ ...invite, email })} placeholder={t('email')} placeholderTextColor={ink.secondary} keyboardType="email-address" autoCapitalize="none" autoComplete="off" style={input} />
+      <TextField testID="invite-name" value={invite.name} onChangeText={name => setInvite({ ...invite, name })} placeholder={t('full_name')} placeholderTextColor={ink.secondary} autoComplete="off" ink={ink} />
+      <TextField testID="invite-email" value={invite.email} onChangeText={email => setInvite({ ...invite, email })} placeholder={t('email')} placeholderTextColor={ink.secondary} keyboardType="email-address" autoCapitalize="none" autoComplete="off" ink={ink} />
       <Button ink={ink} label={t('add')} disabled={!invite.name.trim() || !EMAIL.test(invite.email.trim())} onPress={add} />
       {error ? <Failure ink={ink} message={error} /> : null}
       <Button ink={ink} primary label={t('done')} disabled={!entries.some(entry => entry.on && entry.role === 'guest')} onPress={() => save(entries.filter(entry => entry.on).map(({ key, name, role }) => ({ key, name, role })))} />

@@ -1,11 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { ActivityIndicator, Pressable, Text, TextInput, View } from 'react-native'
+import { ActivityIndicator, Pressable, Text, View } from 'react-native'
 import { addLocalDays, isValidCalendarDate } from '../../../../shared/calendar-date'
 import { catalogScreenDocumentSchema, type BusinessCalendarScreen, type CatalogRow, type CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import type { DashboardHost } from '../host'
 import { message, type CatalogInk } from './ink'
 import { useLink } from './link'
-import { inputStyle, SearchField, SelectField } from '../FormControls'
+import { SearchField, SelectField, TextField } from '../FormControls'
 import { ArrowLeft, MapPin } from '../Glyphs'
 import { fontStyle } from '../fonts'
 import { ActionButton, toolbarActions } from './Chrome'
@@ -83,7 +83,6 @@ export function BusinessCalendarControls({ doc, host, ink, go, saved, selection,
     .filter((filter): filter is Filter => !!filter && filter.choices.length > (control.day && filter === control.location_filter ? 2 : 1))
   const searchRows = [...doc.rows.filter(row => row.group === 'booking-search'), ...extra]
   const append = appended === undefined ? doc.toolbar?.find(row => row.append) : appended
-  const input = inputStyle(ink)
   function type(value: string) {
     const action = control!.search
     setText(value)
@@ -159,7 +158,7 @@ export function BusinessCalendarControls({ doc, host, ink, go, saved, selection,
         {control.search ? <View style={{ width: SEARCH_WIDTH }}><SearchField label={control.search.label} value={text} setValue={type} ink={ink} /></View> : null}
         {toolbarActions(doc, headless).map(item => <ActionButton key={item.id} item={item} ink={ink} go={go} />)}
       </>}
-      {control.date_picker ? <TextInput accessibilityLabel={control.date_picker.label} placeholder="YYYY-MM" value={month} onChangeText={value => { setMonth(value); jump(value) }} style={{ ...input, minWidth: 120 }} /> : null}
+      {control.date_picker ? <TextField accessibilityLabel={control.date_picker.label} placeholder="YYYY-MM" value={month} onChangeText={value => { setMonth(value); jump(value) }} style={{ minWidth: 120 }} ink={ink} /> : null}
       {picking && !selection.selecting ? button(picking.label, () => selection.start()) : null}
     </View>
     {control.day && control.location_filter?.choices.length === 2 ? <Text style={{ color: ink.secondary }}>{control.location_filter.choices[1]?.label}</Text> : null}
@@ -175,9 +174,9 @@ export function BusinessCalendarControls({ doc, host, ink, go, saved, selection,
     </View> : null}
     {selection.selecting && picking ? <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-end', gap: 12 }}>
       <View style={{ gap: 4 }}><Text style={{ color: ink.text }}>{picking.labels.first_date}</Text>
-        <TextInput accessibilityLabel={picking.labels.first_date} placeholder="YYYY-MM-DD" editable={!saving} value={selection.from} onChangeText={selection.setFrom} style={input} /></View>
+        <TextField accessibilityLabel={picking.labels.first_date} placeholder="YYYY-MM-DD" editable={!saving} value={selection.from} onChangeText={selection.setFrom} ink={ink} /></View>
       <View style={{ gap: 4 }}><Text style={{ color: ink.text }}>{picking.labels.last_date}</Text>
-        <TextInput accessibilityLabel={picking.labels.last_date} placeholder="YYYY-MM-DD" editable={!saving} value={selection.to} onChangeText={selection.setTo} style={input} /></View>
+        <TextField accessibilityLabel={picking.labels.last_date} placeholder="YYYY-MM-DD" editable={!saving} value={selection.to} onChangeText={selection.setTo} ink={ink} /></View>
       {button(picking.labels.block, () => chosen && void save({ ...picking, body: { from: chosen.from, to: addLocalDays(chosen.to, 1), closed: true, updated_at: picking.updated_at } }), { disabled: !chosen, solid: true })}
       {button(picking.labels.open, () => chosen && void save({ ...picking, body: { from: chosen.from, to: addLocalDays(chosen.to, 1), closed: false, updated_at: picking.updated_at } }), { disabled: !chosen })}
       {button(picking.labels.cancel, () => selection.stop())}

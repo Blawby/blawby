@@ -1,9 +1,9 @@
 import React, { useState } from 'react'
-import { ActivityIndicator, Pressable, Text, TextInput, View } from 'react-native'
+import { ActivityIndicator, Pressable, Text, View } from 'react-native'
 import type { CatalogScreenAction } from '../../../../shared/catalog-screen'
 import type { DashboardHost } from '../host'
 import { message, type CatalogInk } from './ink'
-import { inputStyle } from '../FormControls'
+import { TextField } from '../FormControls'
 
 export type ConfirmationAction = Extract<CatalogScreenAction, { kind: 'sign_out' | 'delete_account' | 'delete_workspace' }>
 export const isConfirmation = (action: CatalogScreenAction): action is ConfirmationAction =>
@@ -33,7 +33,6 @@ export function Confirmation({ action, host, ink, cancel }: { action: Confirmati
     } catch (cause) { setFailure(message(cause)) }
     finally { setBusy(false) }
   }
-  const field = inputStyle(ink)
   return <View accessibilityLabel={action.label} role="group" style={{ gap: 12, padding: 16, borderWidth: 1, borderColor: ink.border, borderRadius: 12 }}>
     <Text accessibilityRole="header" style={{ color: ink.text, fontWeight: '600' }}>{action.kind === 'sign_out' ? action.confirmation : action.label}</Text>
     {action.kind !== 'sign_out' && <>
@@ -43,12 +42,12 @@ export function Confirmation({ action, host, ink, cancel }: { action: Confirmati
         <Text style={{ color: ink.accent, textDecorationLine: 'underline' }}>{action.apple_help.label}</Text></Pressable>}
       {needsPassword && <View style={{ gap: 6 }}>
         <Text style={{ color: ink.text }}>{action.password_label}</Text>
-        <TextInput accessibilityLabel={action.password_label} secureTextEntry autoComplete="current-password" editable={!busy}
-          value={password} onChangeText={setPassword} style={field} />
+        <TextField accessibilityLabel={action.password_label} secureTextEntry autoComplete="current-password" editable={!busy}
+          value={password} onChangeText={setPassword} ink={ink} />
       </View>}
       <View style={{ gap: 6 }}>
         <Text style={{ color: ink.text }}>{action.confirmation_label}</Text>
-        <TextInput accessibilityLabel={action.confirmation_label} editable={!busy} value={typed} onChangeText={setTyped} style={field} />
+        <TextField accessibilityLabel={action.confirmation_label} editable={!busy} value={typed} onChangeText={setTyped} ink={ink} />
       </View>
     </>}
     {!!failure && <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure}</Text>}

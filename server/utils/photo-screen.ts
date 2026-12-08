@@ -6,7 +6,7 @@ import { listMediaAssetsQuery, type MediaAsset } from '~/server/utils/media-asse
 import { stayAccessFor } from '~/server/domain/stays'
 import { stayAmenities } from '~/shared/stay-listing'
 import { stayRoomAccessibilityDefinitions } from '~/shared/stay-accessibility'
-import { isStayPhotoRoomType, stayBedTypes, stayPhotoRoomName, stayPhotoRoomTypes, type StayPhotoRoom } from '~/shared/stay-photos'
+import { stayBedTypes, stayPhotoRoomName, stayPhotoRoomTypes, type StayPhotoRoom } from '~/shared/stay-photos'
 import { mediaStillUrl, uniqueMediaAssets } from '~/shared/media-placement-contract'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { platformText } from '~/shared/platform-locales'
@@ -109,11 +109,11 @@ export async function readPhotoScreen(event: H3Event, slug: string, productId: s
       ...(moves && manage ? { menu_label: t('options_for_value_1', { value_1: photoLabel(photo.asset_id).toLowerCase() }),
         menu: [move('backward', t('move_backward'), 'i-lucide-arrow-left', -1), move('forward', t('move_forward'), 'i-lucide-arrow-right', 1)] } : {}) }
   })
-  // Where photos can be moved: a room, Additional photos, or a new room of a type.
-  const destinations = [
+  // Where photos can be moved: a room, Additional photos, or a new room of a type. Built only for the screens that move photos.
+  const destinations = () => [
     ...rooms.map(room => ({ value: room.id, label: roomName(room), image: mediaStillUrl(photos.find(entry => room.photo_ids.includes(entry.asset_id))) ?? roomTypes[room.type].artwork, body: { room_id: room.id } })),
     { value: 'additional', label: t('additional_photos'), image: '/images/empty-states/photos.webp', body: { room_id: null } },
-    ...Object.entries(roomTypes).filter(([type]) => isStayPhotoRoomType(type)).map(([type, entry]) => ({ value: `new:${type}`, label: `${t('add_new')} ${entry.label}`, image: entry.artwork, body: { new_room_type: type } }))]
+    ...Object.entries(roomTypes).map(([type, entry]) => ({ value: `new:${type}`, label: `${t('add_new')} ${entry.label}`, image: entry.artwork, body: { new_room_type: type } }))]
   // A grid of photos is headed by Manage photos and its +; managing picks photos to move to a room or take off the home, each in one request.
   const photoGrid = (here: string, list: typeof photos, add: string): Partial<CatalogScreenDocument> => manage ? {
     header_actions: [...(list.length ? [{ id: 'manage', label: t('manage_photos'), to: `${here}?select=1` }] : []),
@@ -122,7 +122,7 @@ export async function readPhotoScreen(event: H3Event, slug: string, productId: s
       count_label: t('value_1_selected', { value_1: '{value_1}' }), select_label: t('select_value_1', { value_1: '{value_1}' }), actions: [
         { id: 'move', label: t('move_selected_photos'), icon: 'i-lucide-folder-input', path: `${homeApi}/photos/move?org=${encodeURIComponent(slug)}`, method: 'PUT' as const, key: 'photos',
           items: Object.fromEntries(list.map(photo => [photo.asset_id, { photo_id: photo.asset_id, expected_room_id: roomOf(photo.asset_id)?.id ?? null }])),
-          choices: destinations, save_label: t('move'), cancel_label: t('cancel') },
+          choices: destinations(), save_label: t('move'), cancel_label: t('cancel') },
         { id: 'remove', label: t('remove_selected_photos'), icon: 'i-lucide-trash-2', tone: 'error' as const, path: photosPath, method: 'DELETE' as const, key: 'photo_ids' }] } } : {}),
   } : {}
   const emptyPhotos = { empty_title: t('add_your_first_photo'), empty_illustration: '/images/empty-states/photos.webp' }
@@ -176,7 +176,7 @@ export async function readPhotoScreen(event: H3Event, slug: string, productId: s
     if (leaf === 'room') {
       const move = (target: Record<string, unknown>) => ({ ...target, photos: [{ photo_id: id, expected_room_id: here?.id ?? null }] })
       return form(t('choose_a_room_or_space'), [{ key: 'destination', label: t('choose_a_room_or_space'), kind: 'radio', value: here?.id ?? 'additional',
-        choices: destinations.map(choice => ({ ...choice, body: move(choice.body) })) }],
+        choices: destinations().map(choice => ({ ...choice, body: move(choice.body) })) }],
       `${homeApi}/photos/move?org=${encodeURIComponent(slug)}`, 'PUT', {}, photoBase, { lead: t('move_from_value_1', { value_1: here ? roomName(here) : t('additional_photos') }) })
     }
     if (leaf) throw new HTTPError({ statusCode: 404, message: 'Photo screen not found' })

@@ -1607,7 +1607,8 @@ export class ChannexConnection {
     if (!sent.length) throw new Error(`Import of ${mapping.product_id} has no delivered calendar to verify`)
     const query = new URLSearchParams({ 'filter[property_id]': mapping.property_id, 'filter[date][gte]': sent[0]!.date, 'filter[date][lte]': sent.at(-1)!.date })
     const availability = await channexRequest(this.env, `/availability?${query}`)
-    query.set('filter[restrictions]', 'rate,min_stay_arrival,max_stay,closed_to_arrival,closed_to_departure,stop_sell')
+    // Channex reads `stop_sell` true on any night with nothing left to sell; `stop_sell_manual` is the value it was sent.
+    query.set('filter[restrictions]', 'rate,min_stay_arrival,max_stay,closed_to_arrival,closed_to_departure,stop_sell_manual')
     const restrictions = await channexRequest(this.env, `/restrictions?${query}`)
     return provided(() => {
       const available = object(object(availability.data, 'availability')[mapping.room_type_id], 'room type availability')
@@ -1620,7 +1621,7 @@ export class ChannexConnection {
         const rate = Number(rule.rate)
         if (!Number.isFinite(rate) || rate < 0) throw new ChannexDataError(`rate on ${night.date} must be a non-negative number`)
         return count === values.availability && rate === Number(values.rate) && rule.min_stay_arrival === values.min_stay_arrival
-          && rule.max_stay === values.max_stay && rule.closed_to_arrival === values.closed_to_arrival && rule.closed_to_departure === values.closed_to_departure && rule.stop_sell === values.stop_sell
+          && rule.max_stay === values.max_stay && rule.closed_to_arrival === values.closed_to_arrival && rule.closed_to_departure === values.closed_to_departure && rule.stop_sell_manual === values.stop_sell
       })
     })
   }

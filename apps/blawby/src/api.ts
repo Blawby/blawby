@@ -33,15 +33,21 @@ export function api(path: string, method = 'GET', body?: Record<string, unknown>
 }
 
 /**
- * Starts reading `path` now. If it answers before anything asks for it, `landed` has the document and the next read of the path is a new one;
- * a read that asks first takes this one, its answer or its failure.
+ * Starts reading `path` now. If it answers before anything asks for it, `landed` has the document; if it fails first, the next read of the path
+ * is a new request that reports its own outcome. A read that asks while it is under way takes this one, its answer or its failure.
  */
 export function startRead(path: string, landed: (value: unknown) => void) {
   const reading = send(path, 'GET', undefined, false)
   started.set(path, reading)
-  reading.then(value => {
-    if (started.get(path) !== reading) return
-    started.delete(path)
-    landed(value)
-  }, () => undefined)
+  const settle = () => {
+    const unclaimed = started.get(path) === reading
+    if (unclaimed) started.delete(path)
+    return unclaimed
+  }
+  reading.then(value => { if (settle()) landed(value) }, settle)
+}
+
+/** Reads started for documents that are no longer current (a navigation away, a saved change): the next read of each path is a new request. */
+export function dropStartedReads() {
+  started.clear()
 }

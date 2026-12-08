@@ -6,7 +6,7 @@ import { flattenLocaleManifest } from '../../../shared/platform-locale-catalog'
 import { reconcileAnalyticsConsent } from '../../../shared/zaraz-consent-mode'
 import { loadPlatformCatalog, readPlatformCatalog } from '../../../shared/platform-catalogs.browser'
 import { dashboardOrganizationSlug } from '../../../utils/dashboard-path'
-import { api, send, startRead } from './api'
+import { api, dropStartedReads, send, startRead } from './api'
 import { authClient } from './auth.web'
 import type { PickedFile, Platform } from './host'
 import { readDashboardPage } from './page.web'
@@ -28,20 +28,25 @@ let documents = paint?.documents
 const arrival = paint ? [paint.url, ...paint.opened] : []
 const paintSession = (paint?.session as { session?: { id?: string } } | null | undefined)?.session?.id
 let arrived = -1
+/** The documents read for the first paint stop being current, with any read still under way for one of them. */
+function dropDocuments() {
+  documents = undefined
+  dropStartedReads()
+}
 function arrive(url: string, sessionId: string | undefined) {
   if (!documents) return undefined
   if (url !== arrival[arrived]) {
     if (url === arrival[arrived + 1]) arrived++
-    else documents = undefined
+    else dropDocuments()
   }
-  if (sessionId !== paintSession) documents = undefined
+  if (sessionId !== paintSession) dropDocuments()
   return documents
 }
 // A pane the page opens whose document the browser reads itself starts that read now, taking the page's preload of it. Answered before the pane
 // opens, the document is one the pane opens on, as if the server had read it.
 for (const path of paint?.preload ?? []) startRead(path, value => { if (documents) documents[path] = value })
 realtime.subscribe((signal) => {
-  if (signal.kind === 'access_ended' || (signal.kind === 'event' && signal.event.type === 'access.changed')) documents = undefined
+  if (signal.kind === 'access_ended' || (signal.kind === 'event' && signal.event.type === 'access.changed')) dropDocuments()
 })
 
 /** The browser's chooser: a photo made at most 1600px on its long side, as JPEG, with a data URL that lives and dies with the draft. */
@@ -134,7 +139,7 @@ export const platform: Platform = {
     })
   },
   changed() {
-    documents = undefined
+    dropDocuments()
     refresh()
   },
   async printItinerary(itinerary) {

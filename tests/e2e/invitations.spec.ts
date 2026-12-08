@@ -33,9 +33,10 @@ test('the email link returns through normal sign-in and only the invited account
     await team.getByLabel('Email address').fill(invitee.email)
     // Nothing is chosen for the owner: a role is required.
     await expect(team.getByRole('checkbox', { name: /^General Staff/ })).not.toBeChecked()
-    // Sending with an email and no role names the Role field, keeps the form open and creates nothing.
+    // Sending with an email and no role puts the server's required message under Role only, keeps the form open and creates nothing.
     await team.getByRole('button', { name: 'Send invite', exact: true }).click()
-    await expect(team.getByRole('alert')).toHaveText('Role')
+    const required = team.getByText('This field is required', { exact: true })
+    await expect(required).toHaveCount(1)
     await expect(team.getByRole('dialog', { name: 'Invite a team member', exact: true })).toBeVisible()
     const unsent = await request.get('/api/auth/organization/list-invitations', { params: { organizationId: restaurant.organizationId } })
     expect(unsent.status()).toBe(200)
@@ -43,6 +44,8 @@ test('the email link returns through normal sign-in and only the invited account
     await expect(team.getByRole('checkbox', { name: /^Restaurant Manager/ })).toBeVisible()
     await expect(team.getByRole('checkbox', { name: /^Cleaner/ })).toHaveCount(0)
     await team.getByRole('checkbox', { name: /^Kitchen/ }).click()
+    // Choosing a role answers the Role field, so its message goes.
+    await expect(required).toHaveCount(0)
     // A member can hold several roles; Better Auth stores them together.
     await team.getByRole('checkbox', { name: /^Host/ }).click()
     const table = Object.values(restaurant.products).find(product => product.kind === 'table')

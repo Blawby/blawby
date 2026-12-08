@@ -1259,11 +1259,14 @@ export async function placeStayHomePhotosFirst(db: DbClient, env: CloudflareEnv 
   return await arrangeHomePhotos(db, env, access, principal, home, order)
 }
 
-/** Take a photo off the home. The file stays in the organization's media library; when the cover goes, the next photo becomes the cover. */
-export async function removeStayHomePhoto(db: DbClient, env: CloudflareEnv & GuestInboxPublicationEnv, access: StayAccess, principal: MemberAccessPrincipal, productId: string, photoId: string): Promise<StayHome> {
+/** Take photos off the home in one write. The files stay in the organization's media library; when the cover goes, the next photo left becomes the cover. */
+export async function removeStayHomePhotos(db: DbClient, env: CloudflareEnv & GuestInboxPublicationEnv, access: StayAccess, principal: MemberAccessPrincipal, productId: string, photoIds: unknown): Promise<StayHome> {
   const home = await managedHome(db, access, productId)
-  homePhoto(home, photoId)
-  return await arrangeHomePhotos(db, env, access, principal, home, home.photos.map(photo => photo.id).filter(id => id !== photoId))
+  if (!Array.isArray(photoIds) || !photoIds.length || photoIds.some(id => typeof id !== 'string' || !id) || new Set(photoIds).size !== photoIds.length) {
+    fail(422, 'INVALID_PHOTO_ORDER', 'photo_ids must list photo ids, each once', 'photo_ids')
+  }
+  for (const id of photoIds as string[]) homePhoto(home, id)
+  return await arrangeHomePhotos(db, env, access, principal, home, home.photos.map(photo => photo.id).filter(id => !(photoIds as string[]).includes(id)))
 }
 
 function stayPhotoRoomInsert(access: StayAccess, productId: string, roomId: string, type: StayPhotoRoomType): BatchQuery {

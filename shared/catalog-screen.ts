@@ -143,8 +143,11 @@ const catalogRowSchema = z.object({
   columns: z.array(z.object({ label: z.string(), value: z.string() })).optional(),
   /** The first few of a record's chosen features, each with its picture, then a line naming how many more there are. */
   features: z.array(z.object({ label: z.string(), icon: z.string().optional() })).optional(), more_label: z.string().optional(),
-  /** Choices the action opens in place of going anywhere itself, such as adding photos or a room. */
-  menu: z.array(z.object({ id: z.string(), label: z.string(), to: z.string(), document: dashboardDocumentReferenceSchema.optional() })).optional(),
+  /** Choices the action opens in place of going anywhere itself, such as adding photos or a room, or a photo's moves in its grid. Each goes somewhere or makes its request; one that cannot apply is drawn off. */
+  menu: z.array(z.object({ id: z.string(), label: z.string(), icon: z.string().optional(), to: z.string().optional(), document: dashboardDocumentReferenceSchema.optional(),
+    action: catalogScreenActionSchema.optional(), disabled: z.literal(true).optional() })).optional(),
+  /** What the row's own ••• menu is called, for a tile whose menu floats over its picture. */
+  menu_label: z.string().optional(),
   screen: z.literal(true).optional(), document: dashboardDocumentReferenceSchema.optional(), action: catalogScreenActionSchema.optional(),
   remove_action: deleteCatalogSectionSchema.optional(),
   device_value: z.literal('appearance').optional(),
@@ -350,6 +353,15 @@ const catalogScreenSchema = z.object({
   edit_label: z.string().optional(), done_label: z.string().optional(), primary_action: catalogRowSchema.optional(),
   /** The one action floating over the bottom of the pane, as an editor's View. */
   floating_action: catalogRowSchema.optional(),
+  /**
+   * Picking several rows at once while the URL carries `select=1`, as Vue's Manage photos: the words of the screen that takes over, and what each action does
+   * to the picked rows. An action sends them in one request under `key`, each as its entry in `items` or as its id; one with `choices` first asks which.
+   */
+  bulk_edit: z.object({ title: z.string(), close_label: z.string(), deselect_label: z.string(), count_label: z.string(), select_label: z.string(),
+    actions: z.array(z.object({ id: z.string(), label: z.string(), icon: z.string(), tone: z.literal('error').optional(),
+      path: z.string().startsWith('/api/'), method: z.enum(['POST', 'PUT', 'DELETE']), key: z.string(), items: z.record(z.string(), z.unknown()).optional(),
+      choices: z.array(z.object({ value: z.string(), label: z.string(), image: z.string().nullable().optional(), body: z.record(z.string(), z.unknown()) })).optional(),
+      save_label: z.string().optional(), cancel_label: z.string().optional() })) }).optional(),
   groups: z.array(z.object({
     id: z.string(), label: z.string(), pinned: z.boolean().optional(),
     /** Said under the heading while the group has no rows; a group without it is left out. */

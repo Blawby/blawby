@@ -9,6 +9,7 @@ import { ArrowLeft, Languages, Search, X } from '../Glyphs'
 import { icons } from '../icons'
 import { fontStyle } from '../fonts'
 import { LinkOrigin, useLink } from '../catalog/link'
+import { MenuPopover } from '../MenuPopover'
 import { data, type Breakpoints } from './breakpoints'
 import { Backdrop } from '../Backdrop'
 import { SurfaceInset } from '../SaveBar'
@@ -56,15 +57,9 @@ function Label({ ink, label, testID, to, disabled, onPress }: { ink: Ink; label:
 /** An action that opens its choices below it, as Vue's + offers adding photos or a room. */
 function ActionMenu({ ink, action, open, children }: { ink: Ink; action: CatalogRow; open(to: string): void; children: ReactNode }) {
   const [shown, setShown] = useState(false)
-  const link = useLink()
   return <View style={{ zIndex: 2 }}>
     <Round ink={ink} label={action.label} testID={`dashboard-action-${action.id}`} expanded={shown} onPress={() => setShown(!shown)}>{children}</Round>
-    {shown ? <View accessibilityRole="menu" style={{ position: 'absolute', top: 44, right: 0, minWidth: 128, padding: 4, borderRadius: 6, borderWidth: 1, borderColor: ink.border, backgroundColor: ink.background,
-      shadowColor: '#000', shadowOpacity: 0.1, shadowRadius: 16, shadowOffset: { width: 0, height: 6 }, elevation: 4 }}>
-      {action.menu!.map(choice => <Pressable key={choice.id} testID={`dashboard-action-${action.id}-${choice.id}`} {...link(choice.to, () => { setShown(false); open(choice.to) })} role="menuitem"
-        style={({ hovered }: { hovered?: boolean }) => ({ paddingHorizontal: 8, paddingVertical: 6, borderRadius: 4, backgroundColor: hovered ? ink.muted : undefined })}>
-        <Text numberOfLines={1} style={{ color: ink.text, fontSize: 14, lineHeight: 20, ...fontStyle('Poppins', 400) }}>{choice.label}</Text></Pressable>)}
-    </View> : null}
+    {shown ? <MenuPopover ink={ink} choices={action.menu!} testID={`dashboard-action-${action.id}`} top={44} choose={choice => { setShown(false); if (choice.to) open(choice.to) }} /> : null}
   </View>
 }
 
@@ -169,9 +164,9 @@ function Pane({ level, mode, leaf, sheet, away, first, last, basis, up, exit, he
   const large = bp.lg ? 32 : 24
   const heading = { color: ink.text, ...fontStyle('Poppins', 600) }
   const open = (to: string) => void host.openRoute({ to, presentation: 'page' }).catch(report)
-  // An action whose destination is already open beside it, as Add availability while its form is, is drawn off.
+  // An action whose destination is already open beside it, as Add availability while its form is, is drawn off; one that changes this level's own state, as Manage photos, is not.
   const here = url.split('?')[0]
-  const opened = (to?: string) => Boolean(to) && to!.split('?')[0] === here
+  const opened = (to?: string) => Boolean(to) && to!.split('?')[0] === here && to!.split('?')[0] !== level.path
   const translateTo = head?.translate ? (() => { const [path, query] = url.split('?') as [string, string | undefined]; const next = new URLSearchParams(query); next.delete('locale'); next.set('editMode', 'translations'); return `${path}?${next}` })() : undefined
   // Beside a large title an action is a filled pill with its label; in a compact header it is its round picture, or its label where it has none.
   const actions = (pill: boolean) => <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 8, minWidth: 40 }}>

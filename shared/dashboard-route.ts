@@ -231,7 +231,7 @@ function product(context: RouteContext, slug: string, productId: string, rest: s
   const screen = found.entry
   const params = { ...context.params, ...found.params }
   const document = named(screen.screen ?? screen.path, params).replace(/\/\?(\w+)/g, (_, name: string) => context.query[name] ? `/${context.query[name]}` : '')
-  const flags = { id: named(screen.id, params), index: screen.index ?? false, ...screen.column && { column: screen.column } }
+  const flags = { id: named(screen.id, params), index: screen.index ?? false, ...screen.column && { column: screen.column }, ...screen.frame && { frame: true as const } }
   if (screen.field) return { route: catalog(catalogProductDocument(editorOrganization(organizationId), productId, locationScope(context), document).endpoint, slug), flags }
   return { route: catalog(listingScreenEndpoint(slug, productId, document), slug), flags }
 }

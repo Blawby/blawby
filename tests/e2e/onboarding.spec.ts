@@ -262,7 +262,7 @@ test('a new owner builds a draft and creates a site through the routed flow', as
   await page.goto(`/dashboard/${created!.slug}/website/preferences/domains`)
   await expect(page.getByRole('link', { name: 'View plans' })).toHaveAttribute('href', /\/billing\/upgrade\?plan=growth$/)
   await expect(page.getByRole('button', { name: 'Connect domain' })).toHaveCount(0)
-  await expect(page.getByText('Private', { exact: true })).toBeVisible()
+  await expect(page.getByTestId('catalog-included-address')).toContainText('Private')
   await page.getByRole('link', { name: 'View plans' }).click()
   await expect(page.getByRole('radio', { name: /^Growth/ })).toBeChecked()
   await publishWebsite(page, created!.slug)

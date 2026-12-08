@@ -15,6 +15,8 @@ import { PlaceControl } from './Place'
 import { RecordsControl, recordsValid, recordsValue } from './Records'
 import { DateTimeField } from '../DateTimeField'
 import { Check, Plus, Search } from '../Glyphs'
+import { SaveBar, TextStep } from '../SaveBar'
+import { Button } from '../agreement/ui'
 
 /** A dotted path into a request body: a numeric step is an array index. */
 function setPath(target: Record<string, unknown>, path: string, value: unknown) {
@@ -450,13 +452,11 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
       <Pressable accessibilityRole="button" disabled={busy} onPress={() => { setBusy(true); setFailure(''); finishSocialCards(commit.social_cards!.path, unfinishedRefresh).then(() => { setUnfinishedRefresh(''); return saved() }).catch(cause => setFailure(message(cause))).finally(() => setBusy(false)) }}
         style={{ alignSelf: 'flex-start', padding: 12, borderRadius: 8, borderWidth: 1, borderColor: ink.border }}><Text style={{ color: ink.text }}>{commit.social_cards.retry_label}</Text></Pressable>
     </View> : null}
-    {doc.save_label ? <View style={{ flexDirection: 'row', gap: 12 }}>
-      {step && stepIndex > 0 ? <Pressable testID="catalog-back" accessibilityRole="button" disabled={busy} onPress={() => { setFailure(''); setStepId(visited.at(-1) ?? doc.steps![stepIndex - 1]!.id); setVisited(current => current.slice(0, -1)) }} style={{ padding: 12 }}><Text style={{ color: ink.text }}>{doc.back_step_label}</Text></Pressable> : null}
-      {commit.kind === 'submit_request' && commit.exit ? <Pressable testID="catalog-exit" accessibilityRole="button" disabled={busy} onPress={() => void save(true)} style={{ padding: 12 }}><Text style={{ color: ink.text }}>{commit.exit.empty && !draft[commit.exit.empty.field] ? commit.exit.empty.label : commit.exit.label}</Text></Pressable> : null}
-      {doc.cancel_label ? <Pressable accessibilityRole="button" disabled={busy} onPress={() => { reset(); host.closed?.() }} style={{ padding: 12 }}><Text style={{ color: ink.text }}>{doc.cancel_label}</Text></Pressable> : null}
-      <Pressable testID="catalog-save" accessibilityRole="button" aria-disabled={(!sends && !dirty && !failure) || !valid || busy} disabled={(!sends && !dirty && !failure) || !valid || busy} onPress={() => void save()}
-        style={{ padding: 12, borderRadius: 8, backgroundColor: ink.text, opacity: (sends || dirty || failure) && valid ? 1 : 0.4 }}>
-        {busy ? <ActivityIndicator /> : <Text style={{ color: ink.background }}>{chosen?.save_label ?? (finishing ? step?.finish?.label : step && !lastStep ? step.next_label : undefined) ?? doc.save_label}</Text>}</Pressable>
-    </View> : null}
+    {doc.save_label ? <SaveBar ink={ink} sticky save={<Button testID="catalog-save" ink={ink} primary disabled={(!sends && !dirty && !failure) || !valid} busy={busy} onPress={() => void save()}
+      label={chosen?.save_label ?? (finishing ? step?.finish?.label : step && !lastStep ? step.next_label : undefined) ?? doc.save_label} />}>
+      {step && stepIndex > 0 && doc.back_step_label ? <TextStep testID="catalog-back" ink={ink} disabled={busy} label={doc.back_step_label} onPress={() => { setFailure(''); setStepId(visited.at(-1) ?? doc.steps![stepIndex - 1]!.id); setVisited(current => current.slice(0, -1)) }} /> : null}
+      {commit.kind === 'submit_request' && commit.exit ? <TextStep testID="catalog-exit" ink={ink} disabled={busy} label={commit.exit.empty && !draft[commit.exit.empty.field] ? commit.exit.empty.label : commit.exit.label} onPress={() => void save(true)} /> : null}
+      {doc.cancel_label ? <TextStep ink={ink} disabled={busy} label={doc.cancel_label} onPress={() => { reset(); host.closed?.() }} /> : null}
+    </SaveBar> : null}
   </View>
 }

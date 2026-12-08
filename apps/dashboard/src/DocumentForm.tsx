@@ -5,6 +5,9 @@ import { dashboardFormSchema, type DashboardForm, type DashboardFormField } from
 import type { DashboardHost } from './host'
 import { newRequestId } from './requestId'
 import { DateTimeField } from './DateTimeField'
+import { SaveBar, TextStep } from './SaveBar'
+import { Button } from './agreement/ui'
+import { dashboardPresentation } from '../../../shared/dashboard-presentation'
 
 function visible(f: DashboardFormField, values: Record<string, string>) {
   return f.visible_when?.every(rule => (values[rule.field] ?? '').split(',').some(value => rule.values.includes(value))) ?? true
@@ -112,7 +115,8 @@ export function DocumentForm({ host, endpoint, close, colorScheme }: {
     } catch (cause) { setFailure(cause instanceof Error ? cause.message : String(cause)) }
     finally { locked.current = false; setBusy(false) }
   }
-  const ink = doc?.presentation[scheme === 'dark' ? 'dark' : 'light']
+  // Before the form arrives, and if it never does, its Cancel still wears the platform's own theme.
+  const ink = (doc?.presentation ?? dashboardPresentation)[scheme === 'dark' ? 'dark' : 'light']
   const color = ink?.text
   async function cancel() {
     if (locked.current) return
@@ -159,11 +163,12 @@ export function DocumentForm({ host, endpoint, close, colorScheme }: {
           {confirming ? <Text style={{ color }}>{doc.form.delete.description}</Text> : null}
           <Pressable testID="form-delete" accessibilityRole="button" disabled={busy} onPress={remove}
             style={{ padding: 14, borderColor: ink?.accent, borderWidth: 1, borderRadius: 8 }}><Text style={{ color: ink?.accent }}>{doc.form.delete.label}</Text></Pressable></> : null}
-        <Pressable testID="form-submit" accessibilityRole="button" disabled={busy} onPress={save} style={{ padding: 14, backgroundColor: color, borderRadius: 8 }}>
-          <Text style={{ color: ink?.background }}>{doc.save_label}</Text></Pressable>
       </> : !failure && <ActivityIndicator />}
       {failure ? <Text accessibilityRole="alert" style={{ color }}>{failure}</Text> : null}
-      <Pressable accessibilityRole="button" disabled={busy} onPress={cancel}><Text style={{ color }}>{doc?.cancel_label ?? '×'}</Text></Pressable>
     </ScrollView>
+    <View style={{ paddingHorizontal: 24, backgroundColor: ink.background }}>
+      <SaveBar ink={ink} save={doc ? <Button testID="form-submit" ink={ink} primary busy={busy} label={doc.save_label} onPress={() => void save()} /> : null}>
+        <TextStep ink={ink} disabled={busy} label={doc?.cancel_label ?? '×'} onPress={() => void cancel()} />
+      </SaveBar></View>
   </Modal>
 }

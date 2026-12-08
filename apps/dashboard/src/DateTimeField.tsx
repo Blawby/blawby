@@ -1,6 +1,7 @@
 import React, { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Pressable, ScrollView, Text, TextInput, View, useWindowDimensions } from 'react-native'
 import type { DashboardPresentation } from '../../../shared/dashboard-presentation'
+import { isValidCalendarDate } from '../../../shared/calendar-date'
 import { Popover, fieldFrame } from './FormControls'
 import { CalendarDays, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Clock, X } from './Glyphs'
 
@@ -14,7 +15,8 @@ const pad = (n: number) => String(n).padStart(2, '0')
 const utc = (date: string) => new Date(date + 'T00:00:00Z')
 const iso = (at: Date) => at.toISOString().slice(0, 10)
 const deviceToday = () => { const now = new Date(); return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}` }
-const isDate = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value)
+// A date that names a real day: 2026-13-01 and 2026-02-30 are shown as unreadable, never formatted.
+const isDate = (value: string) => isValidCalendarDate(value)
 const isTime = (value: string) => /^([01]\d|2[0-3]):[0-5]\d$/.test(value)
 /** Whether a date, time or date-and-time value is complete and readable: the form saves only such values. */
 export const dateTimeValid = (kind: 'date' | 'time' | 'datetime', value: string) =>

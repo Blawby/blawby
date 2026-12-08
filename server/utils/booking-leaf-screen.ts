@@ -5,6 +5,7 @@ import { dashboardBookingDetails } from '~/server/utils/dashboard-bookings'
 import { listDashboardBookingChangeSessions } from '~/server/utils/dashboard-booking-details'
 import { readDashboardStayHomes } from '~/server/utils/dashboard-stay-homes'
 import { platformText } from '~/shared/platform-locales'
+import { isValidCalendarDate } from '~/shared/calendar-date'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { bookingScreenBase } from '~/server/utils/booking-detail-screen'
 import { STAY_PAYMENT_METHODS, isChannelManagedStay, stayGuestFirstName, stayPaymentMethodLabels } from '~/shared/bookings'
@@ -290,7 +291,8 @@ export async function readStayNewScreen(event: H3Event, slug: string, query: Rec
   if (supplied && !homes.some(home => home.product_id === supplied)) throw notFound(t('that_home_is_not_available_in_this_organization'))
   if (!homes.length) throw notFound(t('add_a_home_in_catalog_before_recording_a_stay'))
   const chosen = homes.find(home => home.product_id === supplied) ?? homes[0]!
-  const date = (key: string) => typeof query[key] === 'string' ? query[key] : ''
+  // Only a real day comes through from the link: 2026-13-01 leaves the field empty.
+  const date = (key: string) => isValidCalendarDate(query[key]) ? query[key] : ''
   const labels = stayPaymentMethodLabels(locale)
   const paid = { field: 'record_payment', values: ['true'] }
   // A home's price is in its own currency, so each currency in use gets its own total and payment amount, shown for its homes.

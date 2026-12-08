@@ -167,7 +167,8 @@ function Pane({ level, mode, leaf, sheet, away, first, last, basis, up, exit, he
   // An action whose destination is already open beside it, as Add availability while its form is, is drawn off; one that changes this level's own state, as Manage photos, is not.
   const here = url.split('?')[0]
   const opened = (to?: string) => Boolean(to) && to!.split('?')[0] === here && to!.split('?')[0] !== level.path
-  const translateTo = head?.translate ? (() => { const [path, query] = url.split('?') as [string, string | undefined]; const next = new URLSearchParams(query); next.delete('locale'); next.set('editMode', 'translations'); return `${path}?${next}` })() : undefined
+  // Translate opens this level's own translations: a deeper level open beside it is closed, so only this level's sheet opens.
+  const translateTo = head?.translate ? (() => { const [path, query] = url.split('?') as [string, string | undefined]; const next = new URLSearchParams(path === level.path ? query : ''); next.delete('locale'); next.set('editMode', 'translations'); return `${level.path}?${next}` })() : undefined
   const translate = translateTo ? <Round ink={ink} label={head!.translate!} testID="dashboard-translate" to={translateTo} onPress={() => open(translateTo)}><Languages size={20} color={ink.text} /></Round> : null
   // Beside a large title an action is a filled pill with its label; in a compact header it is its round picture, or its label where it has none.
   const actions = (pill: boolean) => <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 8, minWidth: 40 }}>

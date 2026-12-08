@@ -59,7 +59,7 @@ export function BulkEdit({ doc, bulk, host, ink, close, saved, announce }: { doc
         </> : <>
           {/* The close sits in Vue's 29 px line, so the header is its 54 px before a photo is picked. */}
           <View style={{ flex: 1, alignItems: 'flex-start', minHeight: 29 }}>
-            <Pressable testID="catalog-bulk-close" accessibilityRole="button" accessibilityLabel={bulk.close_label} onPress={close} style={square(true)}><Close size={16} color={ink.text} /></Pressable>
+            <Pressable testID="catalog-bulk-close" accessibilityRole="button" accessibilityLabel={bulk.close_label} disabled={busy} onPress={close} style={square(true)}><Close size={16} color={ink.text} /></Pressable>
           </View>
           <Text accessibilityRole="header" numberOfLines={1} style={title}>{bulk.title}</Text>
           <View style={{ flex: 1 }} />
@@ -68,7 +68,7 @@ export function BulkEdit({ doc, bulk, host, ink, close, saved, announce }: { doc
       <ScrollView contentContainerStyle={{ paddingVertical: 16, paddingHorizontal: gutter }}>
         {failure && !asking ? <Text accessibilityRole="alert" style={{ color: ink.accent, marginBottom: 16 }}>{failure}</Text> : null}
         <TileGrid rows={tiles} ink={ink} press={() => undefined} picking={{ selected, label: bulk.select_label,
-          toggle: id => setSelected(current => current.includes(id) ? current.filter(other => other !== id) : [...current, id]) }} />
+          toggle: id => busy ? undefined : setSelected(current => current.includes(id) ? current.filter(other => other !== id) : [...current, id]) }} />
       </ScrollView>
     </View>
     {asking?.choices ? <Modal visible transparent animationType="fade" onRequestClose={() => { if (!busy) setAsking(undefined) }}>

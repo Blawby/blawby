@@ -5,7 +5,7 @@ import { platformText } from '~/shared/platform-locales'
 import { HTTPError, type H3Event } from 'nitro'
 import { staffAccessWritesEnabled, staffListings } from '~/server/domain/listing-access'
 import { createAuth, organizationOptions, type CloudflareEnv } from '~/server/utils/auth'
-import { roleAllows } from '~/server/utils/member-access'
+import { organizationMembersFrom, organizationMembersQuery, roleAllows } from '~/server/utils/member-access'
 import { executeBatch, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import { accountAvailabilityPath } from '~/shared/account-screen'
 import { isDeliverySent } from '~/server/domain/guest-threads/deliveries'
@@ -48,18 +48,17 @@ export async function getOrganizationMembersData(env: CloudflareEnv, organizatio
 
 /**
  * The business's members and pending invitations with each invitation's email receipt, as statements: Better Auth's member, user and invitation
- * rows, selected as its organization adapter's listMembers and findPendingInvitations select them.
+ * rows, selected as its organization adapter's listMembers and findPendingInvitations select them (`organizationMembersQuery`).
  */
 export function prepareOrganizationMembersData(organization: BatchQuery) {
   const org = organization.query, params = organization.params ?? []
   const pending = { query: `SELECT id FROM invitation WHERE organizationId = ${org} AND status = 'pending' AND expiresAt > unixepoch()`, params }
   return { queries: [
-    { query: `SELECT m.id, m.userId, m.role, u.name, u.email, u.image FROM member m JOIN user u ON u.id = m.userId WHERE m.organizationId = ${org} ORDER BY m.createdAt, m.id`, params },
+    organizationMembersQuery(organization),
     { query: `SELECT id, email, role, expiresAt, createdAt FROM invitation WHERE id IN (${pending.query})`, params },
     invitationDeliveriesQuery(organization, pending),
   ], read: (env: CloudflareEnv, organization: { id: string; role: string; vertical: string | null }, userId: string, [members, invited, receipts]: D1Result[]) =>
-    organizationMembersData(env, organization, userId, (members!.results as Array<{ id: string; userId: string; role: string; name: string; email: string; image: string | null }>)
-      .map(({ name, email, image, ...member }) => ({ ...member, user: { name, email, image } })),
+    organizationMembersData(env, organization, userId, organizationMembersFrom(members!),
     (invited!.results as Array<{ id: string; email: string; role: string; expiresAt: number; createdAt: number }>)
       .map(invitation => ({ ...invitation, expiresAt: new Date(invitation.expiresAt * 1000), createdAt: new Date(invitation.createdAt * 1000) })), invitationDeliveriesFrom(receipts!)) }
 }

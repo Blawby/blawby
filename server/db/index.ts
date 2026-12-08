@@ -164,9 +164,11 @@ function selectedColumnNames(query: string): string[] {
     } else if (depth === 0 && start >= 0 && (char === ',' || word(at, 'FROM'))) {
       items.push(query.slice(item, at).trim())
       item = at + 1
-      if (char !== ',') break
+      if (char !== ',') { item = -1; break }
     }
   }
+  // A select list with no FROM ends with the statement.
+  if (item >= 0) items.push(query.slice(item).trim())
   return items.map(expression => {
     const name = /\bAS\s+(\w+)$/i.exec(expression)?.[1] ?? /^(?:\w+\.)?(\w+)$/.exec(expression)?.[1]
     if (!name) throw new Error(`Merged statement column needs a name: ${expression}`)

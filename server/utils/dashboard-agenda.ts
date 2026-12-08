@@ -401,8 +401,7 @@ export function prepareAgenda(
 }
 
 /** The reader's Today and Upcoming, scoped to the visits their account (a guest's included) owns; `document`, as the agenda screen. */
-export function accountTodayPane(locale: string, range: 'today' | 'upcoming', document: boolean): AccountPane<TodayFeedPayload | { session_id: string; screen: unknown }> {
-  const now = new Date()
+export function accountTodayPane(locale: string, range: 'today' | 'upcoming', document: boolean, now = new Date()): AccountPane<TodayFeedPayload | { session_id: string; screen: unknown }> {
   const resolved_at = now.toISOString()
   const from = addLocalDays(resolved_at.slice(0, 10), -1)
   const query: AgendaQuery = range === 'today'

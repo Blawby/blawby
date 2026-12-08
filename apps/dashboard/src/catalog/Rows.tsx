@@ -118,11 +118,11 @@ export function TileGrid({ rows, ink, press, picking }: { rows: CatalogRow[]; in
     {width ? rows.map(row => {
       const radius = row.summary ? 16 : 8
       const chosen = picking?.selected.includes(row.id) ?? false
-      const picture = <View style={{ width: size, height: size, borderRadius: radius, overflow: 'hidden', backgroundColor: ink.muted, borderWidth: picking ? 2 : 0, borderColor: chosen ? ink.text : 'transparent' }}>
+      const picture = <View style={{ width: size, height: size, borderRadius: radius, overflow: 'hidden', backgroundColor: ink.muted, borderWidth: picking ? 2 : 0, borderColor: chosen ? ink.accent : 'transparent' }}>
         <Image accessibilityIgnoresInvertColors source={{ uri: row.image! }} resizeMode={row.image_fit ?? 'cover'} style={{ width: '100%', height: '100%' }} />
         {row.badge ? <Text style={{ position: 'absolute', top: 12, left: 12, color: ink.text, backgroundColor: ink.card, fontSize: 12, lineHeight: 16, ...fontStyle('Poppins', 500), borderRadius: 999, paddingHorizontal: 12, paddingVertical: 6, overflow: 'hidden' }}>{row.badge.label}</Text> : null}
-        {picking ? <View style={{ position: 'absolute', top: 6, left: 6, width: 20, height: 20, borderRadius: 4, alignItems: 'center', justifyContent: 'center', backgroundColor: chosen ? ink.text : 'rgba(0,0,0,0.4)' }}>
-          {chosen ? <Check size={12} color={ink.background} /> : null}</View> : null}
+        {picking ? <View style={{ position: 'absolute', top: 6, left: 6, width: 20, height: 20, borderRadius: 4, alignItems: 'center', justifyContent: 'center', backgroundColor: chosen ? ink.accent : 'rgba(0,0,0,0.4)' }}>
+          {chosen ? <Check size={12} color="#FFFFFF" /> : null}</View> : null}
       </View>
       if (picking) return <Pressable key={row.id} testID={`catalog-pick-${row.id}`} role="checkbox" aria-checked={chosen} accessibilityLabel={picking.label.replace('{value_1}', row.label)}
         onPress={() => picking.toggle(row.id)} style={{ width: size }}>{picture}</Pressable>

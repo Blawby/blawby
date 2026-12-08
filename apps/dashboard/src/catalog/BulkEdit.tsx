@@ -37,7 +37,7 @@ export function BulkEdit({ doc, bulk, host, ink, close, saved }: { doc: CatalogS
   const Close = icons['i-lucide-x']
   return <Modal visible animationType="fade" onRequestClose={() => { if (!busy) close() }}>
     <View testID="catalog-bulk-edit" style={{ flex: 1, backgroundColor: ink.background }}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 12, paddingHorizontal: gutter, borderBottomWidth: 1, borderColor: ink.border }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 14, paddingHorizontal: gutter, borderBottomWidth: 1, borderColor: ink.border }}>
         {selected.length ? <>
           <View style={{ flex: 1, alignItems: 'flex-start' }}>
             <Pressable accessibilityRole="button" disabled={busy} onPress={() => setSelected([])} style={{ paddingHorizontal: 10, paddingVertical: 6, borderRadius: 6 }}>

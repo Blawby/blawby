@@ -158,7 +158,7 @@ function Pane({ level, mode, leaf, sheet, away, first, last, basis, up, exit, he
   const fill = ownsHeader || level.screen === 'insights' || level.screen === 'agreement_sign' || level.screen === 'agreement_prepare'
   const column = besideEditor ? undefined : level.column ?? (level.screen === 'catalog' && !leaf ? 'reading' : undefined)
   const record = column === 'record'
-  const maxWidth = !column || leaf || mode === 'pair' && !record ? undefined : record ? COLUMN.record : bp.lg ? COLUMN[column] : undefined
+  const maxWidth = !column || column === 'frame' || leaf || mode === 'pair' && !record ? undefined : record ? COLUMN.record : bp.lg ? COLUMN[column] : undefined
   const gutter = bp.sm ? 24 : 16
   const backTo = head?.back_to ?? up
   const large = bp.lg ? 32 : 24

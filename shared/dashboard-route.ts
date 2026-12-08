@@ -89,7 +89,8 @@ export interface LevelFlags {
   id: string
   /** An index lists what opens beside it; any other level is a leaf, a sheet below the pane width. `when-open` is an index only while a deeper level is open. */
   index: boolean | 'when-open'
-  column?: 'reading' | 'record' | 'leaf'
+  /** The width the level's content keeps on a wide screen; `frame` takes the whole frame and fills it, as a photo grid. */
+  column?: 'reading' | 'record' | 'leaf' | 'frame'
   /** The level takes the whole frame: the level above it steps aside. */
   frame?: true
   /** The level is the third pane beside its conversation and list, where the screen is wide enough for three. */
@@ -231,7 +232,7 @@ function product(context: RouteContext, slug: string, productId: string, rest: s
   const screen = found.entry
   const params = { ...context.params, ...found.params }
   const document = named(screen.screen ?? screen.path, params).replace(/\/\?(\w+)/g, (_, name: string) => context.query[name] ? `/${context.query[name]}` : '')
-  const flags = { id: named(screen.id, params), index: screen.index ?? false, ...screen.column && { column: screen.column }, ...screen.frame && { frame: true as const } }
+  const flags = { id: named(screen.id, params), index: screen.index ?? false, ...screen.column && { column: screen.column }, ...screen.column === 'frame' && { frame: true as const } }
   if (screen.field) return { route: catalog(catalogProductDocument(editorOrganization(organizationId), productId, locationScope(context), document).endpoint, slug), flags }
   return { route: catalog(listingScreenEndpoint(slug, productId, document), slug), flags }
 }

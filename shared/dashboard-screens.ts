@@ -210,7 +210,7 @@ export const DASHBOARD_SCREENS: readonly DashboardScreen[] = [
  * `field` marks a field of the product (read at the catalog's location scope) rather than a screen of the stay listing.
  */
 /** `frame` takes the whole frame, as Vue's photo grids did, stepping the editor aside. */
-export interface ProductScreen { path: string; id: string; screen?: string; field?: true; index?: true | 'when-open'; column?: 'leaf'; frame?: true }
+export interface ProductScreen { path: string; id: string; screen?: string; field?: true; index?: true | 'when-open'; column?: 'leaf' | 'frame' }
 
 export const PRODUCT_SCREENS: readonly ProductScreen[] = [
   { path: 'accessibility', id: 'product-accessibility', index: true },
@@ -262,12 +262,12 @@ export const PRODUCT_SCREENS: readonly ProductScreen[] = [
   { path: 'page', id: 'product-page' },
   { path: 'photo', id: 'product-photo', index: true },
   { path: 'photo/add', id: 'product-photo-add' },
-  { path: 'photo/additional-photos', id: 'product-additional-photos', index: true, frame: true },
+  { path: 'photo/additional-photos', id: 'product-additional-photos', index: true, column: 'frame' },
   { path: 'photo/gallery/add', id: 'product-gallery-add' },
-  { path: 'photo/photos', id: 'product-all-photos', index: true, frame: true },
+  { path: 'photo/photos', id: 'product-all-photos', index: true, column: 'frame' },
   { path: 'photo/photos/:photo_id', id: 'product-photo-detail', index: true },
   { path: 'photo/photos/:photo_id/room', id: 'product-photo-room' },
-  { path: 'photo/rooms/:room_id', id: 'product-photo-room-index', index: true, frame: true },
+  { path: 'photo/rooms/:room_id', id: 'product-photo-room-index', index: true, column: 'frame' },
   { path: 'photo/rooms/:room_id/accessibility', id: 'product-room-accessibility', index: true },
   { path: 'photo/rooms/:room_id/accessibility/:feature', id: 'product-room-accessibility-feature' },
   { path: 'photo/rooms/:room_id/add', id: 'product-room-photo-add' },

@@ -1,5 +1,5 @@
 import { listingGrantSql } from '~/server/domain/listing-access'
-import { chatgptFileInput, paginationInputSchema, pageInfoObject, organizationTool, type McpToolDefinition } from './shared'
+import { fileInput, paginationInputSchema, pageInfoObject, organizationTool, type McpToolDefinition } from './shared'
 import { PRODUCT_KINDS } from '~/shared/product-details'
 import { HTTPError } from 'nitro'
 import { renderStructuredResponse } from '~/server/utils/mcp-render'
@@ -126,7 +126,7 @@ export const BOOKINGS_TOOLS: McpToolDefinition[] = [
     description: 'Send a PDF for a booking’s guests to sign — a lease, engagement letter, waiver or event contract — with each signer’s signature and date placed on its pages. Each guest is emailed a link and signs with their typed name; the business signs last. Signers are the keys get_product_booking lists in agreement_signers, or email:<address> for someone invited by email. Fields are fractions of a page from its top-left corner.',
     inputSchema: {
       anyOf: [{ required: ['file', 'fields'] }, { required: ['from_template'], properties: { from_template: { const: true } } }],
-      booking_id: bookingId, file: chatgptFileInput,
+      booking_id: bookingId, file: fileInput,
       from_template: { type: 'boolean', description: 'Fill the listing’s own agreement template from this booking instead of attaching a file; signature and date lines are placed for each signer. Fails naming any booking fact the template needs and the booking lacks.' },
       signers: { type: 'array', minItems: 1, items: { type: 'object', properties: { key: text, name: text, role: { type: 'string', enum: ['guest', 'host'] } }, required: ['key', 'name', 'role'] } },
       fields: { type: 'array', minItems: 1, items: { type: 'object', properties: {

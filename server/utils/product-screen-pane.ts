@@ -19,11 +19,11 @@ import type { CatalogScreenDocument } from '~/shared/catalog-screen'
  * A screen under a product's editor as a pane: its statements, chosen from the screen's name alone, and its document from their rows. The
  * dashboard page's batch carries them, and the screen's own address reads them in one batch with the membership.
  */
-export function productScreenPane(event: H3Event, slug: string, productId: string, screen: string): MemberPane<CatalogScreenDocument> | undefined {
+export function productScreenPane(event: H3Event, slug: string, productId: string, screen: string, locationId: string | null = null): MemberPane<CatalogScreenDocument> | undefined {
   const pane = bookingScreenPane(event, slug, productId, screen) ?? teamScreenPane(event, slug, productId, screen) ?? agreementScreenPane(event, slug, productId, screen)
     ?? optionsScreenPane(event, slug, productId, screen) ?? turnoverScreenPane(event, slug, productId, screen) ?? stayPublicationPane(event, slug, productId, screen)
     ?? stayHomeScreenPane(event, slug, productId, screen) ?? offeringScreenPane(event, slug, productId, screen) ?? photoScreenPane(event, slug, productId, screen)
-    ?? stayIndexScreenPane(event, slug, productId, screen) ?? productLeafPane(event, slug, productId, screen)
+    ?? stayIndexScreenPane(event, slug, productId, screen, locationId) ?? productLeafPane(event, slug, productId, screen)
   return pane ? { ...pane, read: async (resources, at) => ({ ...await pane.read(resources, at), airbnb_notice: airbnbNotice(applicationLocale(event)) }) } : undefined
 }
 

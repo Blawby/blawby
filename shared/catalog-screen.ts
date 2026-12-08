@@ -545,8 +545,8 @@ export function catalogScreenPatterns(slug: string, includesProductEditor: boole
 }
 
 /** One screen of a stay listing's editor: the list or leaf under its product, read as a catalog document. */
-export function listingScreenEndpoint(slug: string, productId: string, screen: string) {
-  return '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'listing', product_id: productId, screen })
+export function listingScreenEndpoint(slug: string, productId: string, screen: string, locationId?: string | null) {
+  return '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'listing', product_id: productId, screen, ...(locationId ? { location_id: locationId } : {}) })
 }
 
 /** A small form of one reservation: its dates, guest, private note, a payment recorded or a refund sent. */

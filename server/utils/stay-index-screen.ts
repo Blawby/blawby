@@ -22,13 +22,20 @@ import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { platformText } from '~/shared/platform-locales'
 import { catalogProductDocument, listingScreenEndpoint, type CatalogRow, type CatalogScreenDocument } from '~/shared/catalog-screen'
 
-/** A stay listing's editor, the cards of the listing and the private arrival guide beside them, as a pane: the product, and for the guide its home, in one batch. */
-export function stayIndexScreenPane(event: H3Event, slug: string, productId: string, screen: string): MemberPane<CatalogScreenDocument> | null {
+/**
+ * A product's editor as a pane: a stay's cards of the listing and the private arrival guide beside them, another offering's own editor document at
+ * `locationId`'s scope. The product, and for the guide its home, in one batch.
+ */
+export function stayIndexScreenPane(event: H3Event, slug: string, productId: string, screen: string, locationId: string | null = null): MemberPane<CatalogScreenDocument> | null {
   if (screen !== 'index' && screen !== 'arrival') return null
   const listing = prepareDashboardProductRead(productId, true, undefined, { collectionMembership: true })
   const plan = screen === 'arrival' ? prepareStayHomeDocument(productId) : null
   return { slug, statements: [...listing.queries, ...plan?.queries ?? []], read: async resources => {
-    const read = await listing.read(resources.rows.slice(0, listing.queries.length), { ...resources, locale: applicationLocale(event) }, null)
+    const read = await listing.read(resources.rows.slice(0, listing.queries.length), { ...resources, locale: applicationLocale(event) }, locationId)
+    if (read.product.kind !== 'stay') {
+      if (screen !== 'index' || !read.offering) throw new HTTPError({ statusCode: 404, message: 'This Product editor document is unavailable' })
+      return read.offering
+    }
     return stayIndexScreen(event, slug, productId, read, resources, plan ? plan.read(resources.rows.slice(listing.queries.length)) : null)
   } }
 }

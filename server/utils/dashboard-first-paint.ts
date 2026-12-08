@@ -173,7 +173,11 @@ export function prepareDashboardPanes(event: H3Event, slug: string, url: string)
   if (typeof opens === 'string') panes.push(...panesAt(opens).filter(opened => !panes.some(pane => pane.level.documentPath === opened.level.documentPath)))
   const chosen: MemberPane[] = []
   for (let next = typeof opens === 'function' ? opens() : undefined; next; next = typeof next.opens === 'function' ? next.opens() : undefined) chosen.push(next)
+  // The catalog list a product's screens open beside is read in the page's batch, by its own level's query.
+  const first = resolveDashboardLevels(url, null)[0]
+  const listed = first && new URL(first.documentPath, 'https://dashboard.local')
   return {
+    list: listed?.pathname === '/api/dashboard/catalog' && !listed.searchParams.has('view') ? Object.fromEntries(listed.searchParams) : undefined,
     statements: [...panes.map(({ pane }) => pane), ...chosen].flatMap(pane => pane.statements),
     keep(resources: Omit<MemberResources, 'rows'>, rows: D1Result[]) {
       let at = 0

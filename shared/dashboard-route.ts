@@ -218,9 +218,10 @@ function product(context: RouteContext, slug: string, productId: string, rest: s
     const documentPath = kind === 'stay' && context.query.setup === 'guided' ? stayHomeSetupEndpoint(slug) : productCreateEndpoint(slug, { kind, location_id: context.query.location_id, collection_id: context.query.collection_id })
     return { route: catalog(documentPath, slug), flags: { id, index: true, frame: true } }
   }
-  // Before the business is read, the editor's documents, addressed by its id, are not known: the page's batch carries no pane for them.
-  if (organizationId === null && (!rest || match(tables.products, rest)?.entry.field)) return undefined
-  if (!rest) return { route: catalog(catalogProductDocument(editorOrganization(organizationId), productId, locationScope(context)).endpoint + (context.query.guide === 'arrival' ? '&guide=arrival' : ''), slug), flags: { id, index: true, frame: true, preview: true, pane: 'editor' } }
+  // Before the business is read, the editor's field documents, addressed by its id, are not known: the page's batch carries no pane for them.
+  if (organizationId === null && rest && match(tables.products, rest)?.entry.field) return undefined
+  // The product's editor is addressed by the business's slug, so the page's batch carries it.
+  if (!rest) return { route: catalog(listingScreenEndpoint(slug, productId, context.query.guide === 'arrival' ? 'arrival' : 'index', locationScope(context)), slug), flags: { id, index: true, frame: true, preview: true, pane: 'editor' } }
   // An offering's booking holds questions of the same shape as the website's inquiry form, edited by the same screens.
   const questions = /^\/questions(?:\/([^/]+))?$/.exec(rest)
   if (questions) {

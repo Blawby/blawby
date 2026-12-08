@@ -20,8 +20,8 @@ import { platformText } from '~/shared/platform-locales'
 import { listingScreenEndpoint, locationsScreenEndpoint, type CatalogField, type CatalogRow, type CatalogScreenDocument } from '~/shared/catalog-screen'
 
 /** The screens under a stay listing's editor, each a pane read with the membership in one batch: the same pane the dashboard page's batch carries. */
-export function readListingScreen(event: H3Event, slug: string, productId: string, screen: string): Promise<CatalogScreenDocument> {
-  const pane = productScreenPane(event, slug, productId, screen)
+export function readListingScreen(event: H3Event, slug: string, productId: string, screen: string, locationId: string | null = null): Promise<CatalogScreenDocument> {
+  const pane = productScreenPane(event, slug, productId, screen, locationId)
   if (!pane) throw new HTTPError({ statusCode: 404, message: 'Listing screen not found' })
   return readMemberPane(event, pane)
 }

@@ -1,8 +1,7 @@
 import { HTTPError, type H3Event } from 'nitro'
-import { getQuery } from 'nitro/h3'
 import type { MediaAsset } from '~/server/utils/media-asset-manager'
 import { BATCH_VIEWER } from '~/server/utils/member-access'
-import { prepareOrganizationLocations, readDashboardMemberResources, readOrganizationLocationIndex } from '~/server/utils/dashboard-context'
+import { prepareOrganizationLocations, readOrganizationLocationIndex, type DashboardOrganizationRow, type MemberPane } from '~/server/utils/dashboard-context'
 import { prepareDashboardLocationOverview } from '~/server/utils/dashboard-editor-resources'
 import { locationHoursScreens } from '~/server/utils/location-hours-screen'
 import { applicationLocale, translationControl } from '~/server/utils/localization'
@@ -16,48 +15,60 @@ import { listPhoneCountries } from '~/utils/phone'
 import { isLegalPractice } from '~/utils/site-routing'
 import { TIMEZONE_OPTIONS, localDateAt, timezoneLabel } from '~/utils/timezone'
 
-/** The locations a business has and the one-record screens of each, read in one batch per screen. */
-export async function readLocationsScreen(event: H3Event, slug: string, leaf: string): Promise<CatalogScreenDocument> {
+/**
+ * The locations a business has and the one-record screens of each, as panes of the business's page: the list, or one location's record, read in the
+ * page's batch. `query` is the document's own: its location and exception.
+ */
+export function locationsScreenPane(event: H3Event, slug: string, leaf: string, query: Record<string, unknown>): MemberPane<CatalogScreenDocument> {
+  if (leaf === 'index' || leaf === 'new') {
+    const plan = prepareOrganizationLocations(BATCH_VIEWER, true)
+    return { slug, statements: plan.queries, read: async ({ rows, organization }) => locationListDocument(event, slug, leaf, await readOrganizationLocationIndex(organization, plan.read(rows, organization.id).locations), organization) }
+  }
+  const locationSlug = query.location_slug
+  // A screen that names no location is refused by its own read, not by the page around it.
+  if (typeof locationSlug !== 'string' || !locationSlug) return { slug, statements: [], read: () => { throw new HTTPError({ statusCode: 400, message: 'Choose a location' }) } }
+  const plan = prepareDashboardLocationOverview({ slug: locationSlug }, leaf === 'photos')
+  return { slug, statements: plan.queries, read: async ({ rows, organization }) => locationDocument(event, slug, leaf, query, plan.read(rows, organization), organization) }
+}
+
+type LocationIndex = Awaited<ReturnType<typeof readOrganizationLocationIndex<ReturnType<ReturnType<typeof prepareOrganizationLocations>['read']>['locations'][number]>>>
+
+function locationListDocument(event: H3Event, slug: string, leaf: string, index: LocationIndex, organization: DashboardOrganizationRow): CatalogScreenDocument {
   const locale = applicationLocale(event)
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
-  const query = getQuery(event)
   const org = `?${new URLSearchParams({ org: slug })}`
   const root = `/dashboard/${encodeURIComponent(slug)}/locations`
   const link = (to: string, endpoint: string) => ({ to, document: { kind: 'catalog_screen' as const, endpoint } })
-
-  if (leaf === 'index' || leaf === 'new') {
-    const plan = prepareOrganizationLocations(BATCH_VIEWER, true)
-    const { rows, organization } = await readDashboardMemberResources(event, { slug }, plan.queries)
-    const index = await readOrganizationLocationIndex(organization, plan.read(rows, organization.id).locations)
-    const noun = isLegalPractice(organization.vertical) ? t('office_5cc3f8') : t('location_e6eaea')
-    if (leaf === 'new') {
-      if (!index.can_create) throw new HTTPError({ statusCode: 403, message: 'Only the owner can add a location' })
-      return { title: t('add_value_1', { value_1: noun }), presentation: dashboardPresentation, back_to: root, rows: [],
-        fields: [
-          { key: 'title', label: t('name'), kind: 'text', value: '', trim: true },
-          { key: 'timezone', label: t('timezone'), kind: 'select', value: '', placeholder: t('choose_the_time_zone'),
-            choices: TIMEZONE_OPTIONS.map(value => ({ value, label: timezoneLabel(value) })) },
-        ],
-        save_label: t('save'), commit: { kind: 'submit_request', path: `/api/dashboard/locations${org}`, method: 'POST', return_to: root } }
-    }
-    const lowered = index.title.toLowerCase()
-    return { title: index.title, presentation: dashboardPresentation, fields: [], groups: [{ id: 'main', label: '' }],
-      empty_title: t('no_value_1_yet', { value_1: lowered }), empty_illustration: '/images/empty-states/locations.webp',
-      ...(index.can_create ? { header_actions: [{ id: 'add', label: t('add_value_1', { value_1: noun }), icon: 'i-lucide-plus', to: `${root}/new` }] } : {}),
-      rows: index.locations.map((location): CatalogRow => {
-        const lines = location.address?.addressLines?.filter(line => line.trim()) ?? []
-        const place = `${root}/${encodeURIComponent(location.slug)}`
-        return { id: location.id, label: location.title, group: 'main', summary: lines.length ? lines.join(', ') : t('address_not_set'), image: location.picture_url ?? undefined,
-          ...(location.status === 'active' ? {} : { badge: { label: t('draft'), tone: 'neutral' as const } }),
-          ...link(place, locationsScreenEndpoint(slug, 'overview', { location_slug: location.slug })) }
-      }) }
+  const noun = isLegalPractice(organization.vertical) ? t('office_5cc3f8') : t('location_e6eaea')
+  if (leaf === 'new') {
+    if (!index.can_create) throw new HTTPError({ statusCode: 403, message: 'Only the owner can add a location' })
+    return { title: t('add_value_1', { value_1: noun }), presentation: dashboardPresentation, back_to: root, rows: [],
+      fields: [
+        { key: 'title', label: t('name'), kind: 'text', value: '', trim: true },
+        { key: 'timezone', label: t('timezone'), kind: 'select', value: '', placeholder: t('choose_the_time_zone'),
+          choices: TIMEZONE_OPTIONS.map(value => ({ value, label: timezoneLabel(value) })) },
+      ],
+      save_label: t('save'), commit: { kind: 'submit_request', path: `/api/dashboard/locations${org}`, method: 'POST', return_to: root } }
   }
+  const lowered = index.title.toLowerCase()
+  return { title: index.title, presentation: dashboardPresentation, fields: [], groups: [{ id: 'main', label: '' }],
+    empty_title: t('no_value_1_yet', { value_1: lowered }), empty_illustration: '/images/empty-states/locations.webp',
+    ...(index.can_create ? { header_actions: [{ id: 'add', label: t('add_value_1', { value_1: noun }), icon: 'i-lucide-plus', to: `${root}/new` }] } : {}),
+    rows: index.locations.map((location): CatalogRow => {
+      const lines = location.address?.addressLines?.filter(line => line.trim()) ?? []
+      const place = `${root}/${encodeURIComponent(location.slug)}`
+      return { id: location.id, label: location.title, group: 'main', summary: lines.length ? lines.join(', ') : t('address_not_set'), image: location.picture_url ?? undefined,
+        ...(location.status === 'active' ? {} : { badge: { label: t('draft'), tone: 'neutral' as const } }),
+        ...link(place, locationsScreenEndpoint(slug, 'overview', { location_slug: location.slug })) }
+    }) }
+}
 
-  const locationSlug = query.location_slug
-  if (typeof locationSlug !== 'string' || !locationSlug) throw new HTTPError({ statusCode: 400, message: 'Choose a location' })
-  const plan = prepareDashboardLocationOverview({ slug: locationSlug }, leaf === 'photos')
-  const { rows, organization } = await readDashboardMemberResources(event, { slug }, plan.queries)
-  const overview = plan.read(rows, organization)
+function locationDocument(event: H3Event, slug: string, leaf: string, query: Record<string, unknown>, overview: ReturnType<ReturnType<typeof prepareDashboardLocationOverview>['read']>, organization: DashboardOrganizationRow): CatalogScreenDocument {
+  const locale = applicationLocale(event)
+  const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
+  const org = `?${new URLSearchParams({ org: slug })}`
+  const root = `/dashboard/${encodeURIComponent(slug)}/locations`
+  const link = (to: string, endpoint: string) => ({ to, document: { kind: 'catalog_screen' as const, endpoint } })
   const loc = overview.location.location
   const place = `${root}/${encodeURIComponent(loc.slug)}`
   const endpoint = (target: LocationLeaf, params: Record<string, string> = {}) => locationsScreenEndpoint(slug, target, { location_slug: loc.slug, ...params })

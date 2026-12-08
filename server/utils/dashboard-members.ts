@@ -5,8 +5,8 @@ import { platformText } from '~/shared/platform-locales'
 import { HTTPError, type H3Event } from 'nitro'
 import { staffAccessWritesEnabled, staffListings } from '~/server/domain/listing-access'
 import { createAuth, organizationOptions, type CloudflareEnv } from '~/server/utils/auth'
-import { listAllOrganizationMembers, organizationAdapter, roleAllows } from '~/server/utils/member-access'
-import { createDb, queryAll, queryFirst, type DbClient } from '~/server/db'
+import { roleAllows } from '~/server/utils/member-access'
+import { executeBatch, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import { accountAvailabilityPath } from '~/shared/account-screen'
 import { isDeliverySent } from '~/server/domain/guest-threads/deliveries'
 import { listingAccessDefinitions, organizationRoleDefinitions, organizationRoleLabel, rolesForVertical, type OrganizationRole } from '~/utils/organization-access'
@@ -16,22 +16,57 @@ type InvitationDelivery = Pick<GuestThreadDeliveryRow, 'status' | 'provider' | '
 
 export async function getInvitationDeliveries(db: DbClient, organizationId: string, invitations: { id: string }[]) {
   if (!invitations.length) return new Map<string, InvitationDelivery>()
-  // The invitation's audit entry owns every send. Better Auth can update expiresAt
-  // when resending, and the stored expiry has lower precision than the email hook.
-  const rows = await queryAll<InvitationDelivery & { invitationId: string }>(db, `
+  const [rows] = await executeBatch(db, [invitationDeliveriesQuery({ query: '?', params: [organizationId] }, { query: 'SELECT value FROM json_each(?)', params: [JSON.stringify(invitations.map(invitation => invitation.id))] })])
+  return invitationDeliveriesFrom(rows!)
+}
+
+/**
+ * The latest email receipt of each invitation `ids` selects. The invitation's audit entry owns every send: Better Auth can update expiresAt when
+ * resending, and the stored expiry has lower precision than the email hook.
+ */
+function invitationDeliveriesQuery(organization: BatchQuery, ids: BatchQuery): BatchQuery {
+  return { query: `
     SELECT requested.value AS invitationId, d.status, d.provider, d.provider_message_id, d.error
-    FROM json_each(?) requested
+    FROM (${ids.query}) requested
     JOIN activity_entries a ON a.dedupe_key = 'organization-invitation:' || requested.value
-      AND a.organization_id = ? AND a.event_name = 'member.invited'
+      AND a.organization_id = ${organization.query} AND a.event_name = 'member.invited'
     JOIN guest_thread_deliveries d ON d.id = (
       SELECT receipt.id FROM guest_thread_deliveries receipt
       WHERE receipt.activity_entry_id = a.id AND receipt.channel = 'email'
       ORDER BY receipt.created_at DESC, receipt.id DESC LIMIT 1
-    )`, [JSON.stringify(invitations.map(invitation => invitation.id)), organizationId])
-  return new Map(rows.map(({ invitationId, ...delivery }) => [invitationId, delivery]))
+    )`, params: [...ids.params ?? [], ...organization.params ?? []] }
 }
 
+const invitationDeliveriesFrom = (result: D1Result) =>
+  new Map((result.results as Array<InvitationDelivery & { invitationId: string }>).map(({ invitationId, ...delivery }) => [invitationId, delivery]))
+
+/** The members list of a business, read by the dashboard's batch or this request's own. */
 export async function getOrganizationMembersData(env: CloudflareEnv, organization: { id: string; role: string; vertical: string | null }, userId: string) {
+  const plan = prepareOrganizationMembersData({ query: '?', params: [organization.id] })
+  return plan.read(env, organization, userId, await executeBatch(env.DB, plan.queries, { operation: 'Read the team' }))
+}
+
+/**
+ * The business's members and pending invitations with each invitation's email receipt, as statements: Better Auth's member, user and invitation
+ * rows, selected as its organization adapter's listMembers and findPendingInvitations select them.
+ */
+export function prepareOrganizationMembersData(organization: BatchQuery) {
+  const org = organization.query, params = organization.params ?? []
+  const pending = { query: `SELECT id FROM invitation WHERE organizationId = ${org} AND status = 'pending' AND expiresAt > unixepoch()`, params }
+  return { queries: [
+    { query: `SELECT m.id, m.userId, m.role, u.name, u.email, u.image FROM member m JOIN user u ON u.id = m.userId WHERE m.organizationId = ${org} ORDER BY m.createdAt, m.id`, params },
+    { query: `SELECT id, email, role, expiresAt, createdAt FROM invitation WHERE id IN (${pending.query})`, params },
+    invitationDeliveriesQuery(organization, pending),
+  ], read: (env: CloudflareEnv, organization: { id: string; role: string; vertical: string | null }, userId: string, [members, invited, receipts]: D1Result[]) =>
+    organizationMembersData(env, organization, userId, (members!.results as Array<{ id: string; userId: string; role: string; name: string; email: string; image: string | null }>)
+      .map(({ name, email, image, ...member }) => ({ ...member, user: { name, email, image } })),
+    (invited!.results as Array<{ id: string; email: string; role: string; expiresAt: number; createdAt: number }>)
+      .map(invitation => ({ ...invitation, expiresAt: new Date(invitation.expiresAt * 1000), createdAt: new Date(invitation.createdAt * 1000) })), invitationDeliveriesFrom(receipts!)) }
+}
+
+async function organizationMembersData(env: CloudflareEnv, organization: { id: string; role: string; vertical: string | null }, userId: string,
+  memberRows: Array<{ id: string; userId: string; role: string; user: { name: string; email: string; image: string | null } }>,
+  pendingRows: Array<{ id: string; email: string; role: string; expiresAt: Date; createdAt: Date }>, deliveries: Map<string, InvitationDelivery>) {
   const principal = { organizationId: organization.id, role: organization.role }
   const [canInvite, canCancel, canUpdate, canRemove] = await Promise.all([
     roleAllows({ ...principal, permissions: { invitation: ['create'] } }),
@@ -48,11 +83,7 @@ export async function getOrganizationMembersData(env: CloudflareEnv, organizatio
     .map(value => ({ value, label: organizationRoleLabel(value) }))
   const inviteRoles = canInvite ? roleChoices.filter(({ value }) => !organizationRoleDefinitions()[value].vertical) : []
   const canViewInvitations = canInvite || canCancel
-  const adapter = await organizationAdapter(env)
-  const [memberRows, invitationRows] = await Promise.all([
-    listAllOrganizationMembers(adapter, organization.id),
-    canViewInvitations ? adapter.findPendingInvitations({ organizationId: organization.id }) : [],
-  ])
+  const invitationRows = canViewInvitations ? pendingRows : []
   const onlyOwner = memberRows.filter(member => hasCreatorRole(member.role)).length === 1
   const roleOrder = new Map([['owner', 0], ['admin', 1]])
   const members = memberRows.sort((left, right) => (roleOrder.get(left.role) ?? 99) - (roleOrder.get(right.role) ?? 99) || left.user.name.localeCompare(right.user.name))
@@ -69,7 +100,6 @@ export async function getOrganizationMembersData(env: CloudflareEnv, organizatio
         canRemove: canRemove && !owner && member.userId !== userId,
       }
     })
-  const deliveries = await getInvitationDeliveries(createDb(env.DB), organization.id, invitationRows)
   const invitations = invitationRows.sort((left, right) => right.createdAt.getTime() - left.createdAt.getTime())
     .map(invitation => {
       const delivery = deliveries.get(invitation.id) ?? null

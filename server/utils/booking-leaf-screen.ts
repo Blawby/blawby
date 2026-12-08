@@ -1,13 +1,12 @@
 import { HTTPError, type H3Event } from 'nitro'
-import { getQuery } from 'nitro/h3'
 import { applicationLocale } from '~/server/utils/localization'
-import { dashboardBookingDetails } from '~/server/utils/dashboard-bookings'
-import { listDashboardBookingChangeSessions } from '~/server/utils/dashboard-booking-details'
+import { bookingChangeSessionsFrom, bookingChangeSlotQueries } from '~/server/utils/dashboard-booking-details'
 import { readDashboardStayHomes } from '~/server/utils/dashboard-stay-homes'
 import { platformText } from '~/shared/platform-locales'
 import { isValidCalendarDate } from '~/shared/calendar-date'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
-import { bookingScreenBase } from '~/server/utils/booking-detail-screen'
+import { bookingPane, bookingScreenBase, type BookingDraw } from '~/server/utils/booking-detail-screen'
+import type { MemberPane } from '~/server/utils/dashboard-context'
 import { STAY_PAYMENT_METHODS, isChannelManagedStay, stayGuestFirstName, stayPaymentMethodLabels } from '~/shared/bookings'
 import { isCurrencyCode, currencyFractionDigits, type CurrencyCode } from '~/shared/currencies'
 import { formatMinorAmount, minorAmountToMajor } from '~/shared/prices'
@@ -30,16 +29,27 @@ type Text = (key: string, values?: Record<string, string | number>) => string
 const notFound = (message: string) => new HTTPError({ statusCode: 404, message })
 
 /**
- * The small forms of a reservation — its dates, guest, private note, a payment recorded or a refund sent — as catalog documents.
- * Each reads the one reservation read the detail screen reads and writes through the same endpoint the app calls; the version read goes back with the write.
+ * The small forms of a reservation — its dates, guest, private note, a payment recorded or a refund sent — as panes of the business's page.
+ * Each draws from the one reservation read the detail screen reads and writes through the same endpoint the app calls; the version read goes back
+ * with the write. A change reads the times the booking can move to in the same batch.
  */
-export async function readBookingLeafScreen(event: H3Event, slug: string, bookingId: string, leaf: string): Promise<CatalogScreenDocument> {
+export function bookingLeafPane(event: H3Event, slug: string, bookingId: string, leaf: string): MemberPane<CatalogScreenDocument> {
+  // The days a change offers start on the booking's own day; local midnight anywhere falls within two days of the booking's start in UTC.
+  const start = (days: string) => ({ query: `strftime('%Y-%m-%dT00:00:00.000Z', (SELECT starts_at FROM bookings WHERE organization_id = ${BATCH_VIEWER.organization} AND id = ?), '${days} days')`, params: [bookingId] })
+  const change = leaf === 'change' ? [
+    { query: `SELECT (${roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ operations: ['update'] }))}) OR EXISTS (SELECT 1 FROM bookings b WHERE b.organization_id = ${BATCH_VIEWER.organization} AND b.id = ?
+      AND ${bookingListingScopeSql('b.organization_id', 'b.product_id', BATCH_VIEWER.member, BATCH_VIEWER.role!, 'update')}) AS may_move`, params: [bookingId] },
+    ...bookingChangeSlotQueries({ query: BATCH_VIEWER.organization, params: [] }, bookingId, { from: start('-2'), to: start('+32') }),
+  ] : []
+  return bookingPane(event, slug, bookingId, ({ read, query, rows }) => bookingLeafDocument(event, slug, bookingId, leaf, read, query, rows), change)
+}
+
+function bookingLeafDocument(event: H3Event, slug: string, bookingId: string, leaf: string, read: BookingDraw['read'], query: URLSearchParams, [moves, ...slots]: D1Result[]): CatalogScreenDocument {
   const locale = applicationLocale(event)
   const t: Text = (key, values) => platformText(locale, `cms.${key}`, values)
-  const read = await dashboardBookingDetails(event, { orgSlug: slug, bookingId })
   const org = encodeURIComponent(slug)
   const path = `/api/dashboard/bookings/${encodeURIComponent(bookingId)}`
-  const back = bookingScreenBase(event, slug, bookingId)
+  const back = bookingScreenBase(event, slug, bookingId, query.get('back'))
   const form = (title: string, fields: CatalogField[], commit: Extract<NonNullable<CatalogScreenDocument['commit']>, { kind: 'submit_request' }>, extra: Partial<CatalogScreenDocument> = {}): CatalogScreenDocument =>
     ({ title, presentation: dashboardPresentation, rows: [], fields, save_label: t('save'), cancel_label: t('cancel'), back_to: back, commit, ...extra })
   const text = (key: string, label: string, value: string, more: Partial<CatalogField> = {}): CatalogField => ({ key, label, kind: 'text', value, trim: true, ...more })
@@ -125,7 +135,7 @@ export async function readBookingLeafScreen(event: H3Event, slug: string, bookin
   }
 
   if (leaf === 'refund') {
-    const paymentId = getQuery(event).payment
+    const paymentId = query.get('payment')
     const payment = !timed || typeof paymentId !== 'string' ? null : timed.payments?.find(entry => entry.payment.id === paymentId)?.payment
     if (!payment) throw notFound(t('payment_not_found_on_this_booking'))
     return refundScreen(locale, slug, back, payment, timed!.guest_name)
@@ -254,12 +264,14 @@ export async function readBookingLeafScreen(event: H3Event, slug: string, bookin
 
   if (leaf === 'change') {
     if (!timed || !timed.booking_id || timed.version === null || !timed.product_id || !timed.available_actions.includes('edit') && !timed.available_actions.includes('move')) throw notFound('This booking cannot be changed')
-    const from = timed.booking_date
-    const to = addLocalDays(from, 30)
-    const here = await listDashboardBookingChangeSessions(event, { bookingId, from, to })
+    // Moving a booking is for whoever may change it: an operations role, or the member its listing names for updates.
+    if (!(moves!.results[0] as { may_move: number } | undefined)?.may_move) throw new HTTPError({ statusCode: 404, message: 'Conversation not found or access denied', data: { code: 'THREAD_NOT_FOUND', field: 'bookingId' } })
+    const window = { from: timed.booking_date, to: addLocalDays(timed.booking_date, 30) }
+    const booked = { product_id: timed.product_id, location_id: timed.location_id, timezone: timed.timezone, location_title: timed.location_title, product_session_id: timed.product_session_id, party_size: timed.party_size }
+    const here = bookingChangeSessionsFrom(slots, booked, window)
     // A table may move to the business's tables at another of its locations.
     const elsewhere = timed.product_kind === 'table' ? timed.locations.filter(location => location.id !== timed.location_id) : []
-    const others = await Promise.all(elsewhere.map(location => listDashboardBookingChangeSessions(event, { bookingId, from, to, locationId: location.id })))
+    const others = elsewhere.map(location => bookingChangeSessionsFrom(slots, booked, { ...window, locationId: location.id }))
     const sessions = [...here, ...others.flat()]
     const choices = sessions.map(row => {
       const day = formatTimestamp(row.starts_at, locale, row.timezone, { weekday: 'long', month: 'long', day: 'numeric' })

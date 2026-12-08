@@ -16,7 +16,7 @@ import { ownerPicturesFromRows } from '~/server/notifications/hero'
 import { groupMediaPlacements, mediaPlacementsQuery, type StoredMediaPlacementItem } from '~/server/utils/media-asset-manager'
 import { mediaStillUrl, resolveOwnerPicture, uniqueMediaAssets } from '~/shared/media-placement-contract'
 import { addLocalDays, isValidCalendarDate, localDateTimeToInstant, localPartsAt } from '~/utils/timezone'
-import { listBookableSessions } from '~/server/utils/availability'
+import { bookableSessions, slotCalendars, slotReadQueries, slotWindowResults } from '~/server/utils/availability'
 import { formatPostalAddress, parsePostalAddress } from '~/utils/postal-address'
 import { calculateMapUrl, coordinatesFailure } from '~/utils/location-map'
 import { pendingBookingChangeView } from '~/server/domain/guest-threads/booking-changes'
@@ -520,27 +520,57 @@ export async function listDashboardBookingChangeSessions(event: H3Event, input: 
   const row = await loadBookingRow(context.db, { organizationId: context.organization.id }, 'booking', input.bookingId, 'booking')
   if (!row) throw new HTTPError({ statusCode: 404, message: 'Booking not found' })
   await assertBookingAccess(context, row, 'update')
-  const elsewhere = input.locationId !== undefined && input.locationId !== row.location_id
-  if (elsewhere && row.product_kind !== 'table') throw new HTTPError({ statusCode: 409, message: 'Only a table booking can move to another location' })
-  const target = elsewhere
-    ? await queryFirst<{ product_id: string; timezone: string; location_title: string }>(context.db, `SELECT p.id AS product_id, l.timezone, l.title AS location_title FROM products p
-        JOIN product_locations pl ON pl.organization_id = p.organization_id AND pl.product_id = p.id
-        JOIN business_locations l ON l.organization_id = pl.organization_id AND l.id = pl.location_id
-        JOIN product_booking_configs c ON c.organization_id = p.organization_id AND c.product_id = p.id
-       WHERE p.organization_id = ? AND p.kind = 'table' AND p.active = 1 AND pl.active = 1 AND pl.location_id = ?`, [row.organization_id, input.locationId])
-    : { product_id: row.product_id, timezone: row.timezone, location_title: row.location_title }
-  if (!target) throw new HTTPError({ statusCode: 404, message: 'That location takes no table bookings' })
+  if (input.locationId !== undefined && input.locationId !== row.location_id && row.product_kind !== 'table') throw new HTTPError({ statusCode: 409, message: 'Only a table booking can move to another location' })
   const from = input.from ?? localDateOf(row)
   const to = input.to ?? (isValidCalendarDate(from) ? addLocalDays(from, 7) : null)
   if (!isValidCalendarDate(from) || !isValidCalendarDate(to) || to <= from) {
     throw new HTTPError({ statusCode: 422, message: 'Choose calendar dates with to after from' })
   }
-  const locationId = elsewhere ? input.locationId as string : row.location_id
-  const sessions = await listBookableSessions(context.db, { env: context.env, organizationId: row.organization_id, productId: target.product_id, locationId,
-    fromInstant: localDateTimeToInstant(from, '00:00', target.timezone, 'compatible').toISOString(),
-    toInstant: localDateTimeToInstant(to, '00:00', target.timezone, 'compatible').toISOString() })
-  return sessions.map(session => ({ ...session, product_session_id: session.id, location_title: target.location_title,
-    remaining: session.id === row.product_session_id && session.remaining !== null ? session.remaining + row.party_size : session.remaining }))
+  // Local midnight anywhere falls within a day of UTC midnight; the read keeps each place's own window.
+  const instant = (day: string, days: number) => `${addLocalDays(day, days)}T00:00:00.000Z`
+  const results = await executeBatch(context.db, bookingChangeSlotQueries({ query: '?', params: [row.organization_id] }, row.booking_id,
+    { from: { query: '?', params: [instant(from, -1)] }, to: { query: '?', params: [instant(to, 1)] } }), { operation: 'Read the times a booking can move to' })
+  return bookingChangeSessionsFrom(results, row, { from, to, ...input.locationId === undefined ? {} : { locationId: input.locationId as string } })
+}
+
+/**
+ * The statements of the times a timed booking can move to, read beside it: its own offering's slots, and for a table the business's tables'
+ * slots at every place. `span` bounds the read in SQL; `bookingChangeSessionsFrom` keeps the days asked for in each place's own timezone.
+ */
+export function bookingChangeSlotQueries(organization: BatchQuery, bookingId: string, span: { from: BatchQuery; to: BatchQuery }): BatchQuery[] {
+  const org = organization.query, orgParams = organization.params ?? []
+  const booked = `SELECT product_id FROM bookings WHERE organization_id=${org} AND id=?`
+  const products = {
+    query: `${booked} UNION SELECT p.id FROM products p
+      JOIN product_locations pl ON pl.organization_id=p.organization_id AND pl.product_id=p.id
+      JOIN product_booking_configs c ON c.organization_id=p.organization_id AND c.product_id=p.id
+      WHERE p.organization_id=${org} AND p.kind='table' AND p.active=1 AND pl.active=1
+        AND (SELECT kind FROM products WHERE organization_id=${org} AND id=(${booked}))='table'`,
+    params: [...orgParams, bookingId, ...orgParams, ...orgParams, ...orgParams, bookingId],
+  }
+  return slotReadQueries({ organization: { query: org, params: orgParams }, products, fromInstant: span.from, toInstant: span.to, scope: 'bookable', now: new Date().toISOString() })
+}
+
+/**
+ * The sessions a booking can move to from `bookingChangeSlotQueries`' rows: at its own place, or for a table at the place named, the business's
+ * table there. The booking's current session is among them when it is in the window, with the booking's own party counted as open.
+ */
+export function bookingChangeSessionsFrom(results: Array<{ results: unknown[] }>, row: { product_id: string; location_id: string | null; timezone: string; location_title: string | null; product_session_id: string | null; party_size: number | null },
+  input: { from: string; to: string; locationId?: string }, now = new Date().toISOString()) {
+  const elsewhere = input.locationId !== undefined && input.locationId !== row.location_id
+  const [configs, placements, places] = results.map(result => result.results) as [Array<{ product_id: string; product_kind: string }>, Array<{ product_id: string; location_id: string; active: number }>, Array<{ id: string; title: string; timezone: string }>]
+  const place = elsewhere ? places!.find(entry => entry.id === input.locationId) : undefined
+  const table = elsewhere ? placements!.filter(entry => entry.location_id === input.locationId && entry.active === 1 && configs!.some(config => config.product_id === entry.product_id && config.product_kind === 'table'))
+    .map(entry => entry.product_id).sort()[0] : undefined
+  const target = !elsewhere ? { product_id: row.product_id, timezone: row.timezone, location_title: row.location_title } : table && place ? { product_id: table, timezone: place.timezone, location_title: place.title } : null
+  if (!target) throw new HTTPError({ statusCode: 404, message: 'That location takes no table bookings' })
+  const fromInstant = localDateTimeToInstant(input.from, '00:00', target.timezone, 'compatible').toISOString()
+  const toInstant = localDateTimeToInstant(input.to, '00:00', target.timezone, 'compatible').toISOString()
+  const window = { locationId: elsewhere ? input.locationId! : row.location_id, fromInstant, toInstant, scope: 'bookable' as const, now }
+  const calendar = slotCalendars(window, slotWindowResults(results, fromInstant, toInstant), productId => productId === target.product_id).get(target.product_id)
+  if (!calendar) throw new HTTPError({ statusCode: 404, statusMessage: 'This product does not take bookings' })
+  return bookableSessions(calendar.schedule, calendar.places().sessions, now).map(session => ({ ...session, product_session_id: session.id, location_title: target.location_title,
+    remaining: session.id === row.product_session_id && session.remaining !== null && row.party_size !== null ? session.remaining + row.party_size : session.remaining }))
 }
 
 export function isDashboardBookingType(value: string | undefined): value is DashboardBookingType {

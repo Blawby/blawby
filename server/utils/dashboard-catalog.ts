@@ -4,22 +4,22 @@ import { readIntegrationsListScreen } from '~/server/utils/dashboard-connections
 import { readHostawayScreen } from '~/server/utils/hostaway-screen'
 import { BILLING_LEAVES, readBillingScreen } from '~/server/utils/billing-screen'
 import { EARNINGS_LEAVES, readEarningsScreen } from '~/server/utils/earnings-screen'
-import { readOrganizationTeamScreen, TEAM_LEAVES } from '~/server/utils/organization-team-screen'
+import { teamScreenPane, TEAM_LEAVES } from '~/server/utils/organization-team-screen'
 import { readShippingScreen, SHIPPING_LEAVES } from '~/server/utils/shipping-screen'
-import { readLocationsScreen } from '~/server/utils/locations-screen'
+import { locationsScreenPane } from '~/server/utils/locations-screen'
 import { readContentScreen } from '~/server/utils/content-screens'
 import { PAYMENTS_LEAVES, readPaymentsScreen, type PaymentsLeaf } from '~/server/utils/payments-screen'
 import { documentedIntegration, readAirbnbScreen, readGoogleMapsScreen, readIntegrationScreen, readVrboScreen } from '~/server/utils/integration-screen'
 import { readTeamConversationScreen } from '~/server/utils/team-conversation-screen'
 import { readPlatformReportsScreen } from '~/server/utils/platform-reports-screen'
 import { readPlatformAccountsScreen } from '~/server/utils/platform-accounts-screen'
-import { readWebsiteScreen, websiteScreenPane } from '~/server/utils/website-screen'
+import { websiteScreenPane } from '~/server/utils/website-screen'
 import { pagesScreenPane } from '~/server/utils/page-screens'
-import { readBookingLeafScreen, readBookingNewScreen, readStayNewScreen } from '~/server/utils/booking-leaf-screen'
+import { bookingLeafPane, readBookingNewScreen, readStayNewScreen } from '~/server/utils/booking-leaf-screen'
 import { readTasksScreen } from '~/server/utils/tasks-screen'
 import { readPurchaseScreen } from '~/server/utils/purchase-screen'
 import { readBookingAgreementScreen } from '~/server/utils/booking-agreement-screen'
-import { bookingDetailPane, readBookingDetailScreen } from '~/server/utils/booking-detail-screen'
+import { bookingDetailPane } from '~/server/utils/booking-detail-screen'
 import { productScreenPane, readProductScreen } from '~/server/utils/product-screen-pane'
 import { readProductCreateScreen } from '~/server/utils/product-create-screen'
 import { readStayHomeSetupScreen } from '~/server/utils/stay-setup-screen'
@@ -29,7 +29,7 @@ import { listingGrantSql } from '~/server/domain/listing-access'
 import type { BatchQuery } from '~/server/db'
 import { HTTPError, type H3Event } from 'nitro'
 import { getQuery } from 'nitro/h3'
-import { dashboardOrgQueryParam, getDashboardMemberContext, prepareDashboardLocations, readDashboardMemberResources, type DashboardOrganizationRow, type MemberPane } from '~/server/utils/dashboard-context'
+import { dashboardOrgQueryParam, getDashboardMemberContext, prepareDashboardLocations, readDashboardMemberResources, readMemberPane, type DashboardOrganizationRow, type MemberPane } from '~/server/utils/dashboard-context'
 import { BATCH_VIEWER, assignedOfferingCondition, type OfferingReadScope, roleAllows, assertRoleAllows, isOrganizationWideRole } from '~/server/utils/member-access'
 import { prepareCatalogOfferings, prepareCollectionList, PUBLIC_PRODUCT_SQL } from '~/server/utils/product-management'
 import { roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
@@ -40,7 +40,7 @@ import { PRODUCT_KINDS } from '~/shared/product-kinds'
 import { PRICING_NOTE_HANDLE, productKindLabels } from '~/shared/product-details'
 import { PRODUCT_LIMITS } from '~/shared/product-limits'
 import { mediaStillUrl } from '~/shared/media-placement-contract'
-import { CATALOG_NON_PRODUCT_SEGMENTS, catalogFilterLink, catalogMenuLink, listingScreenEndpoint, type CatalogListEdit, type CatalogRow, type DeleteCatalogSection, type CatalogScreen, type CatalogScreenDocument } from '~/shared/catalog-screen'
+import { CATALOG_NON_PRODUCT_SEGMENTS, catalogFilterLink, catalogMenuLink, listingScreenEndpoint, type CatalogListEdit, type CatalogRow, type DeleteCatalogSection, type CatalogScreen, type CatalogScreenDocument, type TeamLeaf } from '~/shared/catalog-screen'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import type { Product } from '~/server/types/products'
 import { oncePerRequest } from '~/server/utils/request-scope'
@@ -123,7 +123,9 @@ export async function loadDashboardCatalog(event: H3Event, organizationSlug?: st
 export function catalogDocumentPane(event: H3Event, slug: string, query: Record<string, unknown>): MemberPane<CatalogScreenDocument> | undefined {
   const pane = query.view === 'website' && typeof query.screen === 'string' ? websiteScreenPane(event, slug, query.screen)
     : query.view === 'content' && query.leaf === 'pages' && Object.keys(query).every(key => ['org', 'document', 'view', 'leaf'].includes(key)) ? pagesScreenPane(event, slug)
-    : query.view === 'booking' && query.leaf === 'detail' && typeof query.booking === 'string' ? bookingDetailPane(event, slug, query.booking)
+    : query.view === 'booking' && typeof query.booking === 'string' && typeof query.leaf === 'string' ? query.leaf === 'detail' ? bookingDetailPane(event, slug, query.booking) : bookingLeafPane(event, slug, query.booking, query.leaf)
+    : query.view === 'team' && TEAM_LEAVES.some(leaf => leaf === query.leaf) ? teamScreenPane(event, slug, query.leaf as TeamLeaf, query)
+    : query.view === 'locations' && typeof query.leaf === 'string' ? locationsScreenPane(event, slug, query.leaf, query)
     : query.view === 'listing' && typeof query.product_id === 'string' && typeof query.screen === 'string' ? productScreenPane(event, slug, query.product_id, query.screen, listingLocation(query)) : undefined
   return pane && finished(event, pane)
 }
@@ -151,14 +153,11 @@ export function finishCatalogDocument(event: H3Event, document: CatalogScreenDoc
 async function readDashboardCatalog(event: H3Event, organizationSlug?: string, preloaded?: CatalogData, query: Record<string, unknown> = getQuery(event)) {
   const slug = organizationSlug ?? dashboardOrgQueryParam(event)
   if (!slug) throw new HTTPError({ statusCode: 400, message: 'Organization context is required', data: { code: 'ORGANIZATION_REQUIRED', field: 'org' } })
-  if (query.view === 'website') {
-    if (typeof query.screen !== 'string') throw new HTTPError({ statusCode: 400, message: 'Choose a website settings screen' })
-    return { document: await readWebsiteScreen(event, slug, query.screen) }
-  }
-  if (query.view === 'booking') {
-    if (typeof query.booking !== 'string' || typeof query.leaf !== 'string') throw new HTTPError({ statusCode: 400, message: 'Choose a reservation screen' })
-    return { document: query.leaf === 'detail' ? await readBookingDetailScreen(event, slug, query.booking) : await readBookingLeafScreen(event, slug, query.booking, query.leaf) }
-  }
+  // A document that is a pane reads as the page's batch reads it: its statements under the viewer's membership, in one round trip.
+  const pane = catalogDocumentPane(event, slug, query)
+  if (pane) return { document: await readMemberPane(event, pane) }
+  if (query.view === 'website') throw new HTTPError({ statusCode: 400, message: 'Choose a website settings screen' })
+  if (query.view === 'booking') throw new HTTPError({ statusCode: 400, message: 'Choose a reservation screen' })
   if (query.view === 'purchase') {
     if (typeof query.booking !== 'string' || typeof query.leaf !== 'string') throw new HTTPError({ statusCode: 400, message: 'Choose a purchase screen' })
     return { document: await readPurchaseScreen(event, slug, query.booking, query.leaf) }
@@ -188,10 +187,7 @@ async function readDashboardCatalog(event: H3Event, organizationSlug?: string, p
     if (typeof query.leaf !== 'string') throw new HTTPError({ statusCode: 404, message: 'Page not found' })
     return { document: await readContentScreen(event, slug, query.leaf) }
   }
-  if (query.view === 'locations') {
-    if (typeof query.leaf !== 'string') throw new HTTPError({ statusCode: 404, message: 'Page not found' })
-    return { document: await readLocationsScreen(event, slug, query.leaf) }
-  }
+  if (query.view === 'locations') throw new HTTPError({ statusCode: 404, message: 'Page not found' })
   if (query.view === 'payments') {
     const leaf = PAYMENTS_LEAVES.find(entry => entry === query.leaf)
     if (!leaf) throw new HTTPError({ statusCode: 404, message: 'Page not found' })
@@ -209,11 +205,7 @@ async function readDashboardCatalog(event: H3Event, organizationSlug?: string, p
     if (!Number.isInteger(offset) || offset < 0) throw new HTTPError({ statusCode: 400, message: 'Choose a valid page of accounts' })
     return { document: await readPlatformAccountsScreen(event, slug, offset, typeof query.user === 'string' ? query.user : null) }
   }
-  if (query.view === 'team') {
-    const leaf = TEAM_LEAVES.find(entry => entry === query.leaf)
-    if (!leaf) throw new HTTPError({ statusCode: 404, message: 'Page not found' })
-    return { document: await readOrganizationTeamScreen(event, slug, leaf) }
-  }
+  if (query.view === 'team') throw new HTTPError({ statusCode: 404, message: 'Page not found' })
   if (query.view === 'team-conversation') return { document: await readTeamConversationScreen(event, slug, { ...typeof query.booking_id === 'string' ? { booking_id: query.booking_id } : {}, ...typeof query.location_id === 'string' ? { location_id: query.location_id } : {} }) }
   if (query.view === 'platform-reports') return { document: await readPlatformReportsScreen(event, slug, typeof query.status === 'string' ? query.status : 'open') }
   if (query.view === 'stay_setup') return { document: await readStayHomeSetupScreen(event) }
@@ -221,7 +213,7 @@ async function readDashboardCatalog(event: H3Event, organizationSlug?: string, p
   if (query.view === 'product_create') return { document: await readProductCreateScreen(event, slug, query) }
   if (query.view === 'listing') {
     if (typeof query.screen !== 'string' || typeof query.product_id !== 'string') throw new HTTPError({ statusCode: 400, message: 'Choose a listing screen' })
-    return { document: await readProductScreen(event, { slug }, query.product_id, query.screen, listingLocation(query)) }
+    throw new HTTPError({ statusCode: 404, message: 'Listing screen not found', data: { code: 'PRODUCT_SCREEN_NOT_FOUND', field: 'screen' } })
   }
   const plan = prepareDashboardCatalog({ organizationId: { sql: BATCH_VIEWER.organization },
     assignedUserId: { user: BATCH_VIEWER.user, unrestricted: roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ products: ['read'] })) } }, query)

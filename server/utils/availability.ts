@@ -1182,6 +1182,21 @@ function slotPlaces(schedule: SlotSchedule, openings: ScheduledOpening[], own: A
   }
 }
 
+/**
+ * The rows of a slot read over a wider span, as the read of this window returns them: the saved sessions are the only rows the window selects
+ * rather than bounds, so they are kept to the ones `slotReadQueries` selects for it.
+ */
+export function slotWindowResults(results: Array<{ results: unknown[] }>, fromInstant: string, toInstant: string): Array<{ results: unknown[] }> {
+  const day = (instant: string, days: number) => new Date(Date.parse(instant) + days * 86_400_000).toISOString().slice(0, 10)
+  const reachFrom = day(fromInstant, -1), reachTo = day(toInstant, 1)
+  return results.map((result, at) => at !== 5 ? result : { results: (result.results as Array<{ starts_at: string; source_occurrence_key: string | null }>).filter(row => {
+    if (row.starts_at >= fromInstant && row.starts_at < toInstant) return true
+    if (row.source_occurrence_key === null) return false
+    const key = /^hours:/i.test(row.source_occurrence_key) ? row.source_occurrence_key.slice(-24, -14) : row.source_occurrence_key.slice(-16, -6)
+    return key >= reachFrom && key <= reachTo
+  }) })
+}
+
 /** Read slot calendars in one batch. */
 export async function readSlots(db: DbClient, read: SlotRead): Promise<Map<string, SlotCalendar>> {
   return slotCalendars(read, await executeBatch(db, slotReadQueries(read), { operation: 'Read slots' }))

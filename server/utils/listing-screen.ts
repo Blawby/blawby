@@ -1,5 +1,5 @@
 import { HTTPError, type H3Event } from 'nitro'
-import { getDashboardMemberContext, readDashboardMemberResources } from '~/server/utils/dashboard-context'
+import { getDashboardMemberContext, readDashboardMemberResources, readMemberPane } from '~/server/utils/dashboard-context'
 import { memberAccessPrincipal, roleAllows } from '~/server/utils/member-access'
 import { applicationLocale } from '~/server/utils/localization'
 import { formatPostalAddress } from '~/utils/postal-address'
@@ -10,14 +10,9 @@ import { membershipStateLabels, offeredPrice, MEMBERSHIP_KINDS, billingCadence  
 import { formatCalendarDate, formatTime, timezoneLabel } from '~/utils/timezone'
 import { MAP_STYLE } from '~/server/utils/stay-setup-screen'
 import { prepareStayHomeDocument, stayAccessFor } from '~/server/domain/stays'
-import { readBookingScreen } from '~/server/utils/booking-screen'
-import { readAgreementScreen } from '~/server/utils/agreement-screen'
 import { readPhotoScreen } from '~/server/utils/photo-screen'
-import { readOptionsScreen } from '~/server/utils/options-screen'
-import { readTeamScreen } from '~/server/utils/team-screen'
-import { readTurnoverScreen } from '~/server/utils/turnover-screen'
 import { readStayIndexScreen } from '~/server/utils/stay-index-screen'
-import { readStayPublicationScreen } from '~/server/utils/stay-publication-screen'
+import { airbnbNotice, productScreenPane } from '~/server/utils/product-screen-pane'
 import { formatMinorAmount, type PriceBilling } from '~/shared/prices'
 import { PRICING_NOTE_HANDLE, productDetailFields, STAY_DESCRIPTION_DETAIL_KEYS, STAY_LOCATION_DETAIL_KEYS, STAY_QUIET_HOUR_TIMES, stayHouseRuleToggles  } from '~/shared/product-details'
 import { loadDashboardProduct, readEditorProduct } from '~/server/utils/dashboard-editor-resources'
@@ -36,14 +31,13 @@ import { listingScreenEndpoint, locationsScreenEndpoint, type CatalogField, type
 
 /** The screens under a stay listing's editor, composed from the one stay home read and saved through the stay home operation. */
 export async function readListingScreen(event: H3Event, slug: string, productId: string, screen: string): Promise<CatalogScreenDocument> {
-  const locale = applicationLocale(event)
-  const t = (key: string) => platformText(locale, `cms.${key}`)
-  return { ...await composeListingScreen(event, slug, productId, screen), airbnb_notice: { title: t('airbnb_didn_t_get_this_change'), locked: t('airbnb_has_this_locked_unlock_it_in_the_listing_s_preferences_then_make_the_same_change'),
-    unlocked: t('airbnb_doesn_t_let_blawby_change_this_make_the_same_change_on_airbnb'), open_label: t('open_on_airbnb'), done_label: t('done') } }
+  const pane = productScreenPane(event, slug, productId, screen)
+  if (pane) return readMemberPane(event, pane)
+  return { ...await composeListingScreen(event, slug, productId, screen), airbnb_notice: airbnbNotice(applicationLocale(event)) }
 }
 
 async function composeListingScreen(event: H3Event, slug: string, productId: string, screen: string): Promise<CatalogScreenDocument> {
-  const document = await readBookingScreen(event, slug, productId, screen) ?? await readTeamScreen(event, slug, productId, screen) ?? await readAgreementScreen(event, slug, productId, screen) ?? await readPhotoScreen(event, slug, productId, screen) ?? await readOptionsScreen(event, slug, productId, screen) ?? await readTurnoverScreen(event, slug, productId, screen) ?? await readStayIndexScreen(event, slug, productId, screen) ?? await readStayPublicationScreen(event, slug, productId, screen) ?? await readPriceScreen(event, slug, productId, screen) ?? await readOfferingScreen(event, slug, productId, screen) ?? await readProductScreen(event, slug, productId, screen)
+  const document = await readPhotoScreen(event, slug, productId, screen) ?? await readStayIndexScreen(event, slug, productId, screen) ?? await readPriceScreen(event, slug, productId, screen) ?? await readOfferingScreen(event, slug, productId, screen) ?? await readProductScreen(event, slug, productId, screen)
   if (document) return document
   const plan = prepareStayHomeDocument(productId)
   const { env, organization, rows } = await readDashboardMemberResources(event, { slug }, plan.queries)

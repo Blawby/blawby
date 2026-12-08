@@ -4,7 +4,8 @@ import { creationRequestHash, organizationEventQuery } from '~/server/utils/orga
 import { mediaLinks, type MediaLinkEnv } from '~/server/utils/private-media'
 import { buildMediaPlacementInsertQuery, getMediaAsset } from '~/server/utils/media-asset-manager'
 import { getMediaUploadReplay, uploadResolvedMediaToAssetStore, type UploadResolvedMediaInput } from '~/server/utils/media-upload'
-import { requireManager, visibleHomes, type StayAccess } from '~/server/domain/stays'
+import { requireManager, stayHomeMemberScope, visibleHomes, type StayAccess } from '~/server/domain/stays'
+import { BATCH_VIEWER, membershipByIdQuery, withViewer } from '~/server/utils/member-access'
 import { checkedItem, checklistColumnsSql, checklistOf, fail, SLOT, type ChecklistColumns } from '~/server/domain/turnover-checklists'
 import { CHECKLIST_LIMITS, checklistRevision, type HomeTurnoverChecklist, type TurnoverChecklistItem } from '~/shared/turnover-checklist'
 
@@ -24,13 +25,26 @@ const homeQuery = (access: StayAccess, productId: string): BatchQuery => {
     WHERE c.organization_id = ? AND c.product_id = ? AND ${scope.sql}`, params: [access.organizationId, productId, ...scope.params] }
 }
 
-/** A home's checklist, for the people who can see the home. */
+/**
+ * A home's checklist under the batch's viewer (BATCH_VIEWER), for the people who can see the home: every home for those who manage stays, the
+ * homes they look after or hold a grant on for the rest. `visible` is that test for a member who doesn't manage.
+ */
+export function prepareHomeChecklist(productId: string) {
+  const query: BatchQuery = { query: `SELECT c.product_id, ${checklistColumnsSql('c')}, ${stayHomeMemberScope('c', BATCH_VIEWER.member, BATCH_VIEWER.role!)} AS visible
+    FROM product_stay_configs c WHERE c.organization_id = ${BATCH_VIEWER.organization} AND c.product_id = ?`, params: [productId] }
+  return { query, async read(result: D1Result, env: MediaLinkEnv, access: StayAccess): Promise<HomeTurnoverChecklist> {
+    const row = result.results[0] as (ChecklistColumns & { product_id: string; visible: number }) | undefined
+    if (!row || (access.manage ? access.listingId !== undefined && access.listingId !== row.product_id : !row.visible)) fail(404, 'HOME_NOT_FOUND', 'That place to stay is not in this organization')
+    const items = await checklistOf(env, row, row.product_id)
+    return { product_id: row.product_id, items, revision: checklistRevision(items) }
+  } }
+}
+
+/** A home's checklist, read on its own under the member `access` names. */
 export async function readHomeChecklist(db: DbClient, env: MediaLinkEnv, access: StayAccess, productId: string): Promise<HomeTurnoverChecklist> {
-  const query = homeQuery(access, productId)
-  const row = await queryFirst<ChecklistColumns & { product_id: string }>(db, query.query, query.params)
-  if (!row) fail(404, 'HOME_NOT_FOUND', 'That place to stay is not in this organization')
-  const items = await checklistOf(env, row, row.product_id)
-  return { product_id: row.product_id, items, revision: checklistRevision(items) }
+  const plan = prepareHomeChecklist(productId)
+  const [result] = await executeBatch(db, [withViewer(membershipByIdQuery(access.organizationId, access.actorId), plan.query)], { operation: 'Read the home checklist' })
+  return plan.read(result!, env, access)
 }
 
 /** A statement that fails the batch unless the one before it changed exactly `count` rows. */

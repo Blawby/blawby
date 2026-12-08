@@ -38,3 +38,9 @@ export function oncePerRequest<T>(event: H3Event | HTTPEvent, key: string, read:
   pending.catch(() => store.delete(key))
   return pending
 }
+
+/** The request's one instant: every read a page sends that depends on the time carries the same value, so identical reads are sent once. */
+export function requestNow(event: H3Event | HTTPEvent): Date {
+  const context = getEventContext(event) as Record<string, unknown>
+  return (context.__requestNow ??= new Date()) as Date
+}

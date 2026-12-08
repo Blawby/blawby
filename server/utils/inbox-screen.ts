@@ -22,6 +22,7 @@ import { organizationFeaturesFromRow, organizationFeaturesQuery } from '~/server
 import { getVerticalCopy } from '~/utils/vertical-copy'
 import { threadScreenPane } from '~/server/utils/thread-screen'
 import { dateTimeFormat } from '~/utils/timezone'
+import { requestNow } from '~/server/utils/request-scope'
 
 const bad = (reason: string) => new HTTPError({ statusCode: 400, statusMessage: reason })
 type Scope = { slug: string; vertical: string | null; hosts_stays: boolean }
@@ -37,7 +38,7 @@ export async function readInboxScreen(event: H3Event, filters: Record<string, un
   if (request.pane) return readMemberPane(event, request.pane)
   // A person's own inbox across the businesses they write to.
   const env = cloudflareEnv(event)
-  const plan = prepareInboxRead(null, request.options, { sql: BATCH_VIEWER.user })
+  const plan = prepareInboxRead(null, request.options, { sql: BATCH_VIEWER.user }, requestNow(event))
   const queries = (user: BatchQuery) => plan.queries.map(statement => withViewer({query: `SELECT (${user.query}) AS user_id`, params: user.params}, statement))
   const auth: DashboardAuthRead = { queries: token => queries(dashboardSessionUserQuery(token)) }
   const session = await getAuthSession(event, env, { document: auth })
@@ -87,7 +88,7 @@ function inboxRequest(event: H3Event, filters: Record<string, unknown>) {
   if (parsed.q) values.q = parsed.q
   const options = { ...parsed, limit: (parsed.limit ?? 100) + 1, mailbox: parsed.q ? null : (parsed.mailbox ?? 'current' as const) }
   if (typeof org !== 'string') return { pane: undefined, parsed, values, options }
-  const plan = prepareInboxRead({ sql: BATCH_VIEWER.organization }, options, { sql: BATCH_VIEWER.user })
+  const plan = prepareInboxRead({ sql: BATCH_VIEWER.organization }, options, { sql: BATCH_VIEWER.user }, requestNow(event))
   const pane: MemberPane<InboxDocument> = { slug: org, statements: [...plan.queries, organizationFeaturesQuery({ sql: BATCH_VIEWER.organization })],
     read: async ({ rows, userId, organization, session }) => {
       const features = organizationFeaturesFromRow(rows[plan.queries.length]!.results[0] as Parameters<typeof organizationFeaturesFromRow>[0])

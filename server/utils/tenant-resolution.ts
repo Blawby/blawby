@@ -27,6 +27,7 @@ import { dashboardOrganizationFrom, getDashboardSession, readDashboardMembership
 import type { prepareDashboardPanes } from '~/server/utils/dashboard-first-paint'
 import { prepareDashboardWorkspaceAccess, readDashboardWorkspaceAccess } from '~/server/utils/dashboard-context-service'
 import { membershipBySlugQuery, BATCH_VIEWER, withViewer } from '~/server/utils/member-access'
+import { requestNow } from '~/server/utils/request-scope'
 import { prepareToday } from '~/server/domain/today'
 import { staffAccessWritesEnabled } from '~/server/domain/listing-access'
 import { readDashboardTodayDocument } from '~/server/utils/dashboard-today'
@@ -378,10 +379,10 @@ function prepareDashboardTenant(event: H3Event, db: D1Database, env: ReturnType<
   panes: DashboardPanes) {
   const user = { sql: BATCH_VIEWER.user }
   const host = platformTenantQuery()
-  const workspace = prepareDashboardWorkspaceAccess({ sql: BATCH_VIEWER.organization }, user, true, applicationLocale(event))
+  const workspace = prepareDashboardWorkspaceAccess({ sql: BATCH_VIEWER.organization }, user, true, applicationLocale(event), requestNow(event))
   const todayPresentation = { env, event, notificationOffers: false }
   const today = panel === '' ? prepareToday({
-    slug, membership, now: new Date(), locale: applicationLocale(event), range: event.url.searchParams.get('range') === 'upcoming' ? 'upcoming' : 'today',
+    slug, membership, now: requestNow(event), locale: applicationLocale(event), range: event.url.searchParams.get('range') === 'upcoming' ? 'upcoming' : 'today',
     staffAccessWrites: staffAccessWritesEnabled(env), presentation: todayPresentation, document: true,
   }) : null
   const menuDocument = /^\/products\/menu(?:\/|$)/.test(panel)

@@ -10,7 +10,7 @@ import { assignedOperationsRoles, roleMatchesSql, rolesAllowing, workspaceManage
 import type { H3Event } from 'nitro'
 import { HTTPError } from 'nitro'
 import { getRouterParam } from 'nitro/h3'
-import { bound, executeBatch, mergeStatements, MERGED_SET, type BatchQuery } from '~/server/db'
+import { bound, executeBatch, mergeStatements, MERGED_SET, withCte, type BatchQuery } from '~/server/db'
 import { d1JsonStringSet } from '~/server/db/d1-limits'
 import { agreementQueries, bookingAgreementFromRows } from '~/server/domain/agreements'
 import { dashboardMemberQuery, dashboardOrganizationRequired, dashboardOrgQueryParam, readDashboardMemberResources, prepareOrganizationLocations, type DashboardOrganizationRow, type MemberResources } from '~/server/utils/dashboard-context'
@@ -23,7 +23,7 @@ import { pendingStayChangesFromRows, pendingStayChangesQuery } from '~/server/do
 import { calendarStays, canReleaseStayNights, dashboardStayEditQueries, prepareStayReservationHome, prepareStayHomesDocument, prepareStayCalendar, stayAccessFor, stayCalendarHomeIds, stayDetailFrom, stayDetailQuery, stayDetailSelection, type StayHome, type StayNight, type StayReservationHome } from '~/server/domain/stays'
 import { guestThreadChannelQuery, parseGuestThreadChannel, type GuestThreadChannelRow } from '~/server/domain/guest-threads/channel-messages'
 import { calendarLocationAccessSql, placesCalendarOf, placesCalendarQueries, placesWindow } from '~/server/domain/places'
-import { prepareStaffBookingDetails } from '~/server/utils/dashboard-booking-details'
+import { bookedResourcePhotosQuery, prepareStaffBookingDetails } from '~/server/utils/dashboard-booking-details'
 import { isChannelManagedStay, STAY_CALENDAR_DAYS, stayGuestFirstName } from '~/shared/bookings'
 import { messageListPage } from '~/server/domain/guest-message-schedule'
 import { groupMediaPlacements, mediaPlacementsQuery } from '~/server/utils/media-asset-manager'
@@ -114,12 +114,13 @@ const BOOKING_ACCESS_COLUMNS = ['booking_id', 'organization_id', 'unit', 'manage
 export function prepareDashboardBookingRead(booking: string | BatchQuery) {
   const access = bookingAccessQuery(booking)
   const target = `(SELECT ${BOOKING_ACCESS_COLUMNS.map(column => `json_extract(id, '$.${column}') AS ${column}`).join(', ')} FROM ${MERGED_SET})`
-  const timed = prepareStaffBookingDetails({
-    query: `SELECT * FROM ${target} target WHERE unit = 'slot' AND (manages = 1 OR assigned = 1 OR granted = 1)`,
-  })
+  const readableSlot = `unit = 'slot' AND (manages = 1 OR assigned = 1 OR granted = 1)`
   // Only a readable, managed stay supplies an organization, conversation and home.
-  const managed = `SELECT * FROM ${target} target
-    WHERE unit = 'nights' AND (manages = 1 OR (operates = 1 AND (assigned = 1 OR granted = 1)))`
+  const managedNights = `unit = 'nights' AND (manages = 1 OR (operates = 1 AND (assigned = 1 OR granted = 1)))`
+  // One photos part serves both readers: a timed booking's product or table, a managed stay's home.
+  const photos = withCte('booked', { query: `SELECT * FROM ${target} target WHERE (${readableSlot}) OR (${managedNights})` }, bookedResourcePhotosQuery('booked'))
+  const timed = prepareStaffBookingDetails({ query: `SELECT * FROM ${target} target WHERE ${readableSlot}` }, photos)
+  const managed = `SELECT * FROM ${target} target WHERE ${managedNights}`
   const organizationId = { sql: '(SELECT organization_id FROM reservation)' }
   const conversationId = { sql: '(SELECT conversation_id FROM reservation)' }
   const home = prepareStayReservationHome({
@@ -133,7 +134,7 @@ export function prepareDashboardBookingRead(booking: string | BatchQuery) {
     guestReplyAccountQuery({ query: `SELECT user_id FROM conversations WHERE id = ${conversationId.sql} AND organization_id = ${organizationId.sql}` }),
     threadOperationalRecordQuery(conversationId),
     pendingStayChangesQuery({ bookingId: { sql: '(SELECT booking_id FROM reservation)' }, conversationId, organizationId, userId: { sql: BATCH_VIEWER.user } }),
-    ...home.queries,
+    home.queries[0]!,
   ].map(query => ({ query: `WITH reservation AS (${managed}) ${query.query}`, params: query.params }))
   // The booking's agreement rides in the same round trip, for any booking the viewer may read.
   const readable = `SELECT * FROM ${target} target WHERE manages = 1 OR assigned = 1 OR granted = 1`
@@ -147,7 +148,7 @@ export function prepareDashboardBookingRead(booking: string | BatchQuery) {
   return {
     queries: [facts.query],
     read: ([merged]: D1Result[]) => facts.read(merged!),
-    timed, home, stayOffset: 1 + timed.queries.length, agreementOffset: 1 + timed.queries.length + stayQueries.length,
+    timed, home, photosAt: 1 + timed.queries.indexOf(photos), stayOffset: 1 + timed.queries.length, agreementOffset: 1 + timed.queries.length + stayQueries.length,
   }
 }
 
@@ -191,9 +192,9 @@ export async function dashboardBookingDetailsFrom(
     const home = { ...house, image_url: mediaStillUrl(photos.get(booking.product_id)?.[0]) }
     return { booking: nightBooking(stay), manage: false as const, home }
   }
-  const [stayRows, threadRows, mapping, channelRows, accountRows, operations, changes, ...homeRows] = rows.slice(plan.stayOffset, plan.agreementOffset)
+  const [stayRows, threadRows, mapping, channelRows, accountRows, operations, changes, houseRows] = rows.slice(plan.stayOffset, plan.agreementOffset)
   const stay = stayDetailFrom(access, stayRows!.results[0])
-  const home = plan.home.read(homeRows, { showLocation: true, showArrival: true })
+  const home = plan.home.read([houseRows!, rows[plan.photosAt]!], { showLocation: true, showArrival: true })
   const threadRow = threadRows!.results[0] as Record<string, unknown> | undefined
   if (!threadRow) throw new Error('The booking has no guest conversation')
   const thread = await validateGuestRequest(db, threadRow, Boolean(mapping!.results.length))

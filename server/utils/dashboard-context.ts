@@ -152,8 +152,6 @@ export interface MemberPane<T = unknown> {
    * rows choose, whose statements read that row in the screen's batch.
    */
   opens?: string | (() => MemberPane)
-  /** What this pane's document opens beside it is not read with the page: its HTML preloads that document for the browser's own read. */
-  preloadsOpened?: true
 }
 
 /** A pane read on its own: the membership and its statements in one batch. */

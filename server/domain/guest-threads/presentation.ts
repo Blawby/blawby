@@ -19,13 +19,13 @@ import { platformText } from '~/shared/platform-locales'
   change. Every one of them is read in the home's own timezone.
 */
 
-import { formatCalendarDate, formatCalendarRange, formatTimestamp } from '~/utils/timezone'
+import { dateTimeFormat, formatCalendarDate, formatCalendarRange, formatTimestamp } from '~/utils/timezone'
 
 // Numeric date keys remain Gregorian ASCII independently of presentation language.
 const DATE_KEY_LOCALE = 'en-US'
 
 function dateParts(timeZone: string) {
-  const formatter = new Intl.DateTimeFormat(DATE_KEY_LOCALE, { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' })
+  const formatter = dateTimeFormat(DATE_KEY_LOCALE, { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' })
   return (instant: Date) => {
     const values = Object.fromEntries(formatter.formatToParts(instant).map(part => [part.type, part.value]))
     return { year: Number(values.year), key: `${values.year}-${values.month}-${values.day}` }
@@ -44,11 +44,11 @@ export function localDateKey(instant: string, timeZone: string): string {
 
 /** "2:33 PM". */
 export function clockTime(instant: string, timeZone: string, locale: string = 'en'): string {
-  return new Intl.DateTimeFormat(locale, { timeZone, hour: 'numeric', minute: '2-digit' }).format(new Date(instant))
+  return dateTimeFormat(locale, { timeZone, hour: 'numeric', minute: '2-digit' }).format(new Date(instant))
 }
 
 function monthDay(instant: Date, timeZone: string, withYear: boolean, locale: string): string {
-  return new Intl.DateTimeFormat(locale, { timeZone, month: 'short', day: 'numeric', ...(withYear ? { year: 'numeric' } : {}) }).format(instant)
+  return dateTimeFormat(locale, { timeZone, month: 'short', day: 'numeric', ...(withYear ? { year: 'numeric' } : {}) }).format(instant)
 }
 
 /** The list row's time: "2:33 PM", "Yesterday", "Mon", "Nov 2", "Nov 2, 2025". */
@@ -60,7 +60,7 @@ export function listTime(instant: string, timeZone: string, now: Date, locale: s
   const days = daysBefore(date.key, today.key)
   if (days <= 0) return clockTime(instant, timeZone, locale)
   if (days === 1) return platformText(locale, 'cms_metadata.messages.yesterday')
-  if (days < 7) return new Intl.DateTimeFormat(locale, { timeZone, weekday: 'short' }).format(at)
+  if (days < 7) return dateTimeFormat(locale, { timeZone, weekday: 'short' }).format(at)
   return monthDay(at, timeZone, date.year !== today.year, locale)
 }
 
@@ -68,9 +68,8 @@ export function listTime(instant: string, timeZone: string, now: Date, locale: s
 export function transcriptDays(timeZone: string, now: Date, locale: string = 'en') {
   const parts = dateParts(timeZone)
   const today = parts(now)
-  const clock = new Intl.DateTimeFormat(locale, { timeZone, hour: 'numeric', minute: '2-digit' })
-  const weekday = new Intl.DateTimeFormat(locale, { timeZone, weekday: 'long' })
-  const labels = new Map<boolean, Intl.DateTimeFormat>()
+  const clock = dateTimeFormat(locale, { timeZone, hour: 'numeric', minute: '2-digit' })
+  const weekday = dateTimeFormat(locale, { timeZone, weekday: 'long' })
   return {
     date: parts,
     time: (at: Date) => clock.format(at),
@@ -79,13 +78,7 @@ export function transcriptDays(timeZone: string, now: Date, locale: string = 'en
       if (days <= 0) return platformText(locale, 'cms.today')
       if (days === 1) return platformText(locale, 'cms_metadata.messages.yesterday')
       if (days < 7) return weekday.format(at)
-      const withYear = date.year !== today.year
-      let formatter = labels.get(withYear)
-      if (!formatter) {
-        formatter = new Intl.DateTimeFormat(locale, { timeZone, month: 'short', day: 'numeric', ...(withYear ? { year: 'numeric' } : {}) })
-        labels.set(withYear, formatter)
-      }
-      return formatter.format(at)
+      return monthDay(at, timeZone, date.year !== today.year, locale)
     },
   }
 }

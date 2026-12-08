@@ -393,14 +393,23 @@ function prepareDashboardTenant(event: H3Event, db: D1Database, env: ReturnType<
       organizationId: { sql: `CASE WHEN ${roleMatchesSql(BATCH_VIEWER.role!, catalogRoles)} THEN ${BATCH_VIEWER.organization} END` },
       assignedUserId: { user: BATCH_VIEWER.user, unrestricted: roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ products: [...catalogRead.products] })) },
     }, menuDocument ? { ...query, kind: 'menu', view: 'menu' } : query) : null
-  const queries = [
+  const statements = [
     host, membership,
     ...workspace.queries.map(query => withViewer(membership, query)),
     ...(today?.queries.slice(1) ?? []),
     ...(catalog?.queries.map(query => withViewer(membership, query)) ?? []),
     ...panes.statements.map(query => withViewer(membership, query)),
   ]
-  return { queries, present }
+  // A read two parts of the page make (the workspace's calendar and a calendar pane's, its features and the inbox's) is sent once.
+  const queries: BatchQuery[] = []
+  const sent = new Map<string, number>()
+  const slots = statements.map(statement => {
+    const key = `${statement.query}\0${JSON.stringify(statement.params ?? [])}`
+    let slot = sent.get(key)
+    if (slot === undefined) sent.set(key, slot = queries.push(statement) - 1)
+    return slot
+  })
+  return { queries, present: (results: D1Result[], session: NonNullable<Awaited<ReturnType<typeof getDashboardSession>>>) => present(slots.map(slot => results[slot]!), session) }
 
   async function present([tenantResult, viewerResult, ...rest]: D1Result[], session: NonNullable<Awaited<ReturnType<typeof getDashboardSession>>>) {
     const tenant = tenantResult!.results[0] as TenantRow | undefined

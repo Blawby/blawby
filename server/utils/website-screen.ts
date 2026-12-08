@@ -20,6 +20,7 @@ import { ORIGINAL_LOGO_PRESENTATION } from '~/shared/media-placement-contract'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { platformText } from '~/shared/platform-locales'
 import { websiteScreenEndpoint, type CatalogField, type CatalogRow, type CatalogScreenDocument } from '~/shared/catalog-screen'
+import { dateTimeFormat } from '~/utils/timezone'
 
 
 /** The website settings screens: lists of leaves and each leaf's form, composed from the one settings resource and saved through the one settings operation. */
@@ -215,7 +216,7 @@ export function websiteScreenPane(event: H3Event, slug: string, screen: string):
           text('redirects.0.to_path', t('to'), '', { placeholder: t('new_page'), visible_when: [{ field: 'redirects.0.type', values: redirecting }] }),
         ], { save_label: t('add_redirect'), cancel_label: undefined, desktop_cancel: undefined, commit: { kind: 'submit_request', path: base, method: 'POST' }, empty_title: t('no_redirects'), empty_illustration: '/images/empty-states/domains.webp' }),
         rows: redirects.map(row => ({ id: row.id, label: row.from_path, summary: row.to_path ?? undefined, badge: { label: type(row.behavior, row.status_code), tone: 'neutral' as const },
-          value_detail: new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(row.created_at)),
+          value_detail: dateTimeFormat(locale, { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(row.created_at)),
           action: { kind: 'request' as const, label: t('delete_redirect'), requests: [{ path: `${base}/${encodeURIComponent(row.id)}`, method: 'DELETE' as const }],
             confirm: { title: platformText(locale, 'cms.delete_the_redirect_from_value_1', { value_1: row.from_path }), detail: t('visitors_to_the_old_path_will_no_longer_be_sent_on'), confirm_label: t('delete_redirect'), cancel_label: t('keep_redirect') } } })) }
       }
@@ -236,7 +237,7 @@ export function websiteScreenPane(event: H3Event, slug: string, screen: string):
                 badge: { label: group.status_label, tone: tone(group.status) }, external_url: `https://${group.domain}`, group: id },
               ...group.warning || group.error ? [{ id: `${id}-issue`, label: t(group.error ? 'action_required' : 'needs_attention'), summary: group.error ?? group.warning ?? undefined, status: group.error ? 'error' as const : 'neutral' as const, group: id }] : [],
               ...group.status === 'active' ? [] : group.records.map((record, index) => ({ id: `${id}-record-${index}`, label: `${record.type} ${record.name}`, summary: record.value, copy_value: record.value, group: id })),
-              { id: `${id}-checked`, label: group.last_synced_at ? platformText(locale, 'cms.last_checked_value_1', { value_1: new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' }).format(new Date(group.last_synced_at)) + ' UTC' }) : t('not_checked_yet'), group: id },
+              { id: `${id}-checked`, label: group.last_synced_at ? platformText(locale, 'cms.last_checked_value_1', { value_1: dateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' }).format(new Date(group.last_synced_at)) + ' UTC' }) : t('not_checked_yet'), group: id },
               ...group.primary_domain_id && group.status !== 'active' ? [{ id: `${id}-check`, label: t('check_dns'), icon: 'i-lucide-refresh-cw', group: id,
                 action: { kind: 'request' as const, label: t('check_dns'), requests: [{ path: `${base}/${encodeURIComponent(group.primary_domain_id)}/sync`, method: 'POST' as const }] } }] : [],
               ...group.primary_domain_id && group.status === 'active' && group.role !== 'canonical' ? [{ id: `${id}-primary`, label: t('make_primary'), icon: 'i-lucide-star', group: id,

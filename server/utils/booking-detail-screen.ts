@@ -65,10 +65,11 @@ export async function readBookingDetailScreen(event: H3Event, slug: string, book
 /** A reservation as a pane of the business's page: the booking is an id, or the SQL that reads it in the page's batch. */
 export function bookingDetailPane(event: H3Event, slug: string, booking: string | BatchQuery): MemberPane<CatalogScreenDocument> {
   const plan = prepareDashboardBookingRead(booking)
-  return { slug, statements: plan.queries, read: async ({ env, db, rows }, at) => {
-    const bookingId = (rows[1]!.results[0] as { booking_id: string } | undefined)?.booking_id
+  return { slug, statements: plan.queries, read: async ({ rows, ...member }, at) => {
+    const results = plan.read(rows)
+    const bookingId = (results[0]!.results[0] as { booking_id: string } | undefined)?.booking_id
     if (!bookingId) throw new HTTPError({ statusCode: 404, message: 'Booking not found' })
-    const read = await dashboardBookingDetailsFrom(event, { env, db }, { orgSlug: slug, bookingId }, bookingId, plan, rows)
+    const read = await dashboardBookingDetailsFrom(event, member, bookingId, plan, results)
     // Drawn at a page's document path, the reservation goes back to the page that path names, as the catalog read of that path does.
     return bookingDetailDocument(event, slug, bookingId, read as DashboardBooking, at === undefined ? getQuery(event).back : new URL(at, 'https://dashboard.local').searchParams.get('back') ?? undefined)
   } }

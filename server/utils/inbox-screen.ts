@@ -21,6 +21,7 @@ import { guestThreadListPage, parseGuestThreadListQuery } from '~/server/utils/d
 import { organizationFeaturesFromRow, organizationFeaturesQuery } from '~/server/utils/cms-capabilities'
 import { getVerticalCopy } from '~/utils/vertical-copy'
 import { threadScreenPane } from '~/server/utils/thread-screen'
+import { dateTimeFormat } from '~/utils/timezone'
 
 const bad = (reason: string) => new HTTPError({ statusCode: 400, statusMessage: reason })
 type Scope = { slug: string; vertical: string | null; hosts_stays: boolean }
@@ -93,12 +94,12 @@ function inboxRequest(event: H3Event, filters: Record<string, unknown>) {
       const page = guestThreadListPage(plan.read(rows, userId), parsed)
       return { screen: inboxScreen({ slug: organization.slug, vertical: organization.vertical, hosts_stays: features.includes('stays') }, values, page), has_unread: page.has_unread, session_id: session.session.id }
     },
-    // The first conversation opens beside the list, reading the list's first row as the CTE `opened` in the list's batch. Its reservation is not
-    // in the batch: the page preloads it, as the browser reads it.
-    opens: () => {
-      const { opens: _reservation, ...thread } = threadScreenPane(event, org, { query: '(SELECT id FROM opened)' }, new URLSearchParams({ org }))
-      return { ...thread, statements: thread.statements.map(statement => withCte('opened', plan.first, statement)), preloadsOpened: true }
-    } }
+    // The first conversation opens beside the list, and what it opens beside it: each reads the list's first row, as the CTE `opened`, in the
+    // list's batch.
+    opens: () => fromOpened(threadScreenPane(event, org, { query: '(SELECT id FROM opened)' }, new URLSearchParams({ org }))) }
+  const fromOpened = ({ opens, ...chosen }: MemberPane): MemberPane => ({ ...chosen,
+    statements: chosen.statements.map(statement => statement.query.includes('FROM opened') ? withCte('opened', plan.first, statement) : statement),
+    opens: typeof opens === 'function' ? () => fromOpened(opens()) : opens })
   return { pane }
 }
 
@@ -288,7 +289,7 @@ export async function readScheduledMessagesScreen(event: H3Event, path: unknown)
   const scope = new URLSearchParams()
   if (conversationId) scope.set('conversation_id', conversationId)
   if (productId) scope.set('product_id', productId)
-  const at = (value: string, timezone: string | null) => new Intl.DateTimeFormat(locale, { ...(timezone ? { timeZone: timezone } : {}), dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value))
+  const at = (value: string, timezone: string | null) => dateTimeFormat(locale, { ...(timezone ? { timeZone: timezone } : {}), dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value))
   const items = messages.map(message => {
     const id = message.id
     const failing = message.status === 'failed' || message.status === 'needs_review'

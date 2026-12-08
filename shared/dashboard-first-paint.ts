@@ -12,8 +12,6 @@ export interface DashboardFirstPaint {
   account: { name: string; image: string | null }
   personal_workspace: ShellWorkspace
   documents: Record<string, unknown>
-  /** Documents of the panes the page opens that the browser reads itself, starting from the page's `<link rel="preload">` for each. */
-  preload?: string[]
   /** An account page's workspaces and unread mailboxes, read for `user_id`; a business's page has them in its context. */
   account_shell?: { user_id: string; workspaces: Array<{ id: string; name: string; slug: string; image_url: string | null; workspace: ShellWorkspace }>; unread: UnreadMailboxes }
 }

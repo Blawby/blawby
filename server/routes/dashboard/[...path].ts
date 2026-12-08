@@ -44,10 +44,6 @@ export default defineHandler(async (event) => {
     '<link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/platform/blawby-180.png">',
     // The scripts of the screens the page opens on download beside the app's own (a screen with no code of its own draws as Today does).
     ...[...new Set([...expo.route, ...[...levels, ...opened].flatMap(each => expo.screens[each.screen] ?? expo.screens.today!)])].map(src => `<link rel="preload" as="script" href="${src}">`),
-    // A document the page leaves to the browser starts downloading with the page; the app's own read of the same URL (`apiPath`), same-origin,
-    // takes this response.
-    ...('paint' in answer ? answer.paint.preload ?? [] : []).map(path => new URL(path, event.url.origin))
-      .map(target => `<link rel="preload" as="fetch" crossorigin href="${escapeHtml(target.pathname + target.search)}">`),
   ].join('')
   return new Response(expo.html
     .replace('<html lang="en">', `<html lang="${locale}">`)

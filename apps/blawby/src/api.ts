@@ -22,33 +22,5 @@ export async function send(path: string, method: string, body: BodyInit | undefi
   return isJson ? await response.json() as unknown : await response.text()
 }
 
-/** Reads started before anything asked for them, by path: the first GET of the path takes the one under way. */
-const started = new Map<string, Promise<unknown>>()
-
-export function api(path: string, method = 'GET', body?: Record<string, unknown>, signal?: AbortSignal): Promise<unknown> {
-  const early = method === 'GET' && !body ? started.get(path) : undefined
-  if (!early) return send(path, method, body && JSON.stringify(body), Boolean(body), signal)
-  started.delete(path)
-  return early
-}
-
-/**
- * Starts reading `path` now. If it answers before anything asks for it, `landed` has the document. A failure stays started, so the read that
- * asks for the path, during or after it, rejects with that failure.
- */
-export function startRead(path: string, landed: (value: unknown) => void) {
-  const reading = send(path, 'GET', undefined, false)
-  started.set(path, reading)
-  const land = (value: unknown) => {
-    if (started.get(path) !== reading) return
-    started.delete(path)
-    landed(value)
-  }
-  // The failure is the asking read's: it stays in `started` for `api(path)` to hand over.
-  reading.then(land, () => undefined)
-}
-
-/** Reads started for documents that are no longer current (a navigation away, a saved change): the next read of each path is a new request. */
-export function dropStartedReads() {
-  started.clear()
-}
+export const api = (path: string, method = 'GET', body?: Record<string, unknown>, signal?: AbortSignal) =>
+  send(path, method, body && JSON.stringify(body), Boolean(body), signal)

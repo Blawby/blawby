@@ -116,7 +116,6 @@ export async function readDashboardAnswer(event: H3Event): Promise<DashboardAnsw
   // an index's first row beside it on a desktop.
   const desktop = desktopRequest(event)
   const opened: string[] = []
-  const preload: string[] = []
   let at = url
   let panes = levels.filter(level => level.screen !== 'form')
   for (let hop = 0; hop < 3 && panes.length; hop++) {
@@ -124,20 +123,13 @@ export async function readDashboardAnswer(event: H3Event): Promise<DashboardAnsw
     const next = openedFrom(deepest, documents[deepest.documentPath], at, desktop)
     if (!next) break
     panes = resolve(next).filter(level => level.screen !== 'form')
-    // A pane whose opened row the batch left out has the browser read that row, which starts from the page's preload. The row is still one
-    // the page arrives at, so the documents read for the panes beside it stay theirs.
-    if (preloaded(event).has(deepest.documentPath)) {
-      preload.push(...panes.filter(level => !(level.documentPath in documents)).map(level => level.documentPath))
-      opened.push(next)
-      break
-    }
     await read(panes)
     opened.push(next)
     at = next
   }
   const paint: DashboardFirstPaint = {
     url, opened, session, account: { name: account.name || account.email, image: account.image }, personal_workspace: personalWorkspace(applicationLocale(event)),
-    documents, ...preload.length && { preload }, ...accountShell && { account_shell: accountShell },
+    documents, ...accountShell && { account_shell: accountShell },
   }
   return { paint: finalizeRequestMetrics(event, 'dashboard-first-paint', paint), context }
 }
@@ -161,9 +153,6 @@ function memberPaneOf(event: H3Event, level: DashboardLevel): MemberPane | undef
 
 const PAINTED_PANES = '__dashboardPaintedPanes'
 const paintedPanes = (event: H3Event) => (event.context[PAINTED_PANES] ??= new Map<string, () => Promise<unknown>>()) as Map<string, () => Promise<unknown>>
-const PRELOADED = '__dashboardPreloaded'
-/** The painted panes whose opened row the page preloads instead of reading (`MemberPane.preloadsOpened`), by document path. */
-const preloaded = (event: H3Event) => (event.context[PRELOADED] ??= new Set<string>()) as Set<string>
 
 /**
  * The panes of a dashboard URL whose statements the page's batch carries, and how each keeps its rows: first paint draws the pane from them
@@ -187,23 +176,19 @@ export function prepareDashboardPanes(event: H3Event, slug: string, url: string)
       let at = 0
       const read = (pane: MemberPane) => {
         const own = rows.slice(at, at += pane.statements.length)
-        return { pane, document: (path: string) => pane.read({ ...resources, rows: own }, path) }
+        return (path: string) => pane.read({ ...resources, rows: own }, path)
       }
-      type Kept = ReturnType<typeof read>
-      const drawn = panes.map(({ level, pane }) => ({ level, kept: read(pane) }))
+      const drawn = panes.map(({ level, pane }) => ({ level, read: read(pane) }))
       const following = chosen.map(read)
       // A chosen pane is drawn at the level its screen's document opens, once that document is read.
-      const draw = (level: DashboardLevel, { pane, document }: Kept, at: string, next: Kept[]) => {
-        if (pane.preloadsOpened) preloaded(event).add(level.documentPath)
-        paintedPanes(event).set(level.documentPath, async () => {
-          const value = await document(level.documentPath)
-          const target = next.length ? openedFrom(level, value, at, true) : undefined
-          const opened = target ? resolveDashboardLevels(target, null).at(-1) : undefined
-          if (target && opened && opened.documentPath !== level.documentPath && opened.screen !== 'form') draw(opened, next[0]!, target, next.slice(1))
-          return value
-        })
-      }
-      drawn.forEach(({ level, kept }, index) => draw(level, kept, url, index === drawn.length - 1 ? following : []))
+      const draw = (level: DashboardLevel, document: (path: string) => Promise<unknown>, at: string, next: Array<(path: string) => Promise<unknown>>) => paintedPanes(event).set(level.documentPath, async () => {
+        const value = await document(level.documentPath)
+        const target = next.length ? openedFrom(level, value, at, true) : undefined
+        const opened = target ? resolveDashboardLevels(target, null).at(-1) : undefined
+        if (target && opened && opened.documentPath !== level.documentPath && opened.screen !== 'form') draw(opened, next[0]!, target, next.slice(1))
+        return value
+      })
+      drawn.forEach(({ level, read }, index) => draw(level, read, url, index === drawn.length - 1 ? following : []))
     },
   }
 }

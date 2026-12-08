@@ -264,8 +264,6 @@ export function authorizedProductQueries(productId: string, statements: BatchQue
 
 /** A place an offering is bound to, as its editor screens show it. */
 export interface ProductPlace { id: string; slug: string; title: string; status: string; timezone: string | null; address: PostalAddress | null; stay_map_sharing: string; latitude: number | null; longitude: number | null }
-
-/** What `editorProductPane` reads: the member's resources, the offering, its places and the rows of the statements read beside it. */
 export type EditorProductRead = Awaited<ReturnType<ReturnType<typeof editorProductPane>['read']>>
 
 /** An offering the member may edit, its places and `statements` read beside it, as a pane: the dashboard page's batch carries its statements. */

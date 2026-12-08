@@ -361,6 +361,28 @@ export function paneModes(levels: readonly DashboardLevel[], wide: boolean): Arr
   })
 }
 
+/** A leaf is a sheet over its index below the pane width and a pane beside it from there; the outermost level is always the screen. */
+export const isLeafLevel = (levels: readonly DashboardLevel[], at: number) => at > 0 && (levels[at]!.index === false || levels[at]!.index === 'when-open' && at === levels.length - 1)
+
+/**
+ * The levels drawn on screen, by position: every level that doesn't step aside on a wide screen; below it, the deepest index, with its leaf as a
+ * sheet over it. A level stepped aside is drawn once the reader comes back to it, so first paint reads only these.
+ */
+export function shownLevels(levels: readonly DashboardLevel[], lg: boolean, wide = lg): { modes: Array<'index' | 'pair' | 'yield'>; inline: number[]; sheet: number } {
+  const modes = paneModes(levels, wide)
+  const end = levels.length - 1
+  const lastLeaf = end >= 0 && isLeafLevel(levels, end)
+  const base = lastLeaf ? (modes[end - 1] === 'yield' ? -1 : end - 1) : end
+  return { modes, inline: lg ? levels.map((_, at) => at).filter(at => modes[at] !== 'yield') : base >= 0 ? [base] : [], sheet: !lg && lastLeaf ? end : -1 }
+}
+
+/** The levels of a dashboard URL its first paint draws at this width: the screens on show, never a form. */
+export function paintedLevels(levels: readonly DashboardLevel[], wide: boolean): DashboardLevel[] {
+  const panes = levels.filter(level => level.screen !== 'form')
+  const { inline, sheet } = shownLevels(panes, wide)
+  return panes.filter((_, at) => inline.includes(at) || at === sheet)
+}
+
 /** The leaf of a dashboard URL's levels: the screen and document it draws. */
 export function resolveDashboardRoute(url: string): DashboardLevel | undefined {
   return resolveDashboardLevels(url).at(-1)

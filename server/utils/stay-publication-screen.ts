@@ -18,7 +18,7 @@ export function stayPublicationLeaf(event: H3Event, slug: string, productId: str
   return { statements: quote?.queries ?? [], read: ({ product, locations, public_url, public_urls, host_profile_published }, { organization, rows }) => {
     const locale = applicationLocale(event)
     const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
-    if (product.kind !== 'stay' || !product.stay) throw new HTTPError({ statusCode: 404, message: 'Listing screen not found' })
+    if (product.kind !== 'stay' || !product.stay) throw new HTTPError({ statusCode: 404, message: 'Listing screen not found', data: { code: 'PRODUCT_SCREEN_NOT_FOUND', field: 'screen' } })
     const currency = organization.default_currency
     if (!isCurrencyCode(currency)) throw new Error('Unsupported organization currency')
     const owner = organization.role.split(',').some(role => role === 'owner' || role === 'admin')
@@ -78,6 +78,6 @@ export function stayPublicationLeaf(event: H3Event, slug: string, productId: str
         { value: 'unlisted', label: t('unlisted'), description: t('your_listing_is_hidden_from_your_website'), body: { published: false } }] }],
       `/api/editor/organizations/${org}/products/${encodeURIComponent(productId)}/publication`, 'PUT', {}, billing)
     }
-    throw new HTTPError({ statusCode: 404, message: 'Listing screen not found' })
+    throw new HTTPError({ statusCode: 404, message: 'Listing screen not found', data: { code: 'PRODUCT_SCREEN_NOT_FOUND', field: 'screen' } })
   } }
 }

@@ -34,7 +34,7 @@ function productLeaf(event: H3Event, slug: string, productId: string, screen: st
   const locale = applicationLocale(event)
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
   const stay = product.stay
-  if (product.kind !== 'stay' || !stay) throw new HTTPError({ statusCode: 404, message: 'Listing screen not found' })
+  if (product.kind !== 'stay' || !stay) throw new HTTPError({ statusCode: 404, message: 'Listing screen not found', data: { code: 'PRODUCT_SCREEN_NOT_FOUND', field: 'screen' } })
   const base = `/dashboard/${encodeURIComponent(slug)}/products/${encodeURIComponent(productId)}`
   const form = (title: string, to: string, fields: CatalogField[], write: Record<string, unknown> = {}, extra: Partial<CatalogScreenDocument> = {}): CatalogScreenDocument => ({
     title, presentation: dashboardPresentation, rows: [], fields, save_label: t('save'), cancel_label: t('cancel'), desktop_cancel: true, ...extra,
@@ -55,7 +55,7 @@ function productLeaf(event: H3Event, slug: string, productId: string, screen: st
       choices: photos.filter(photo => !among || among.includes(photo.asset_id)).map((photo, index) => ({ value: photo.asset_id, label: photo.alt_text || `${t('photo_55c64d')} ${index + 1}`, image: mediaStillUrl(photo) })) }]
   if (screen.startsWith('amenities/') && screen !== 'amenities/unavailable') {
     const code = screen.slice('amenities/'.length)
-    if (!isStayAmenity(code)) throw new HTTPError({ statusCode: 404, message: 'Listing screen not found' })
+    if (!isStayAmenity(code)) throw new HTTPError({ statusCode: 404, message: 'Listing screen not found', data: { code: 'PRODUCT_SCREEN_NOT_FOUND', field: 'screen' } })
     const amenity = stayAmenities(locale)[code], answer = stayAmenityAvailability(stay.amenity_answers, code)
     return form(amenity.label, `${base}/amenities/unavailable`, [{ key: 'stay.amenity_answers.0.available', label: amenity.label, ...'description' in amenity ? { hint: amenity.description } : {}, kind: 'radio', value: answer === null ? 'unset' : answer ? 'yes' : 'no', choices: [
       { value: 'yes', label: t('yes'), body: { code, available: true } }, { value: 'no', label: t('not_available'), body: { code, available: false } }, { value: 'unset', label: t('not_set'), body: { code, available: null } }] }])
@@ -255,7 +255,7 @@ function productLeaf(event: H3Event, slug: string, productId: string, screen: st
   if (safety) {
     const id = screen.slice('guest-safety/'.length)
     const sections = staySafetySections(locale)
-    if (!Object.hasOwn(sections, id)) throw new HTTPError({ statusCode: 404, message: 'Listing screen not found' })
+    if (!Object.hasOwn(sections, id)) throw new HTTPError({ statusCode: 404, message: 'Listing screen not found', data: { code: 'PRODUCT_SCREEN_NOT_FOUND', field: 'screen' } })
     const group = sections[id as StaySafetySection]
     const flags = staySafetyFields(locale), details = staySafetyDetailFields(locale)
     const unset = (detail: string) => ({ [detail]: null })
@@ -293,7 +293,7 @@ function productLeaf(event: H3Event, slug: string, productId: string, screen: st
       { details_mode: 'merge' })
   }
   const field = fields.find(entry => entry.key === section)
-  if (!field) throw new HTTPError({ statusCode: 404, message: 'Listing screen not found' })
+  if (!field) throw new HTTPError({ statusCode: 404, message: 'Listing screen not found', data: { code: 'PRODUCT_SCREEN_NOT_FOUND', field: 'screen' } })
   const value = product.details[field.key]
   return form(field.name, base, [{ key: `details.${field.key}`, label: field.name, kind: 'textarea', value: typeof value === 'string' ? value : '', optional: true, empty_as_null: true, max_length: PRODUCT_LIMITS.description }], { details_mode: 'merge' })
 }

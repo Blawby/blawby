@@ -1,5 +1,5 @@
 import { HTTPError, type H3Event } from 'nitro'
-import { readDashboardMemberResources, type MemberPane } from '~/server/utils/dashboard-context'
+import { readDashboardMemberResources, type MemberPane, type MemberResources } from '~/server/utils/dashboard-context'
 import { applicationLocale } from '~/server/utils/localization'
 import { agreementScreenPane } from '~/server/utils/agreement-screen'
 import { bookingScreenPane } from '~/server/utils/booking-screen'
@@ -9,12 +9,12 @@ import { stayHomeScreenPane } from '~/server/utils/stay-home-screen'
 import { stayPublicationLeaf } from '~/server/utils/stay-publication-screen'
 import { teamScreenPane } from '~/server/utils/team-screen'
 import { turnoverScreenPane } from '~/server/utils/turnover-screen'
-import { photoScreenPane } from '~/server/utils/photo-screen'
+import { photoLeaf } from '~/server/utils/photo-screen'
 import { stayIndexScreenPane } from '~/server/utils/stay-index-screen'
 import { productLeafScreen } from '~/server/utils/listing-screen'
 import { platformText } from '~/shared/platform-locales'
 import { productFieldScreen } from '~/shared/dashboard-route'
-import { prepareDashboardProductRead, type ProductReadLeaf } from '~/server/utils/dashboard-editor-resources'
+import { prepareDashboardProductRead, type DashboardProductRead, type ProductReadLeaf } from '~/server/utils/dashboard-editor-resources'
 import type { CatalogScreenDocument } from '~/shared/catalog-screen'
 
 /**
@@ -24,11 +24,17 @@ import type { CatalogScreenDocument } from '~/shared/catalog-screen'
 export function productScreenPane(event: H3Event, slug: string, productId: string, screen: string, locationId: string | null = null): MemberPane<CatalogScreenDocument> | undefined {
   const listing = bookingScreenPane(event, slug, productId, screen) ?? teamScreenPane(event, slug, productId, screen) ?? agreementScreenPane(event, slug, productId, screen)
     ?? optionsScreenPane(event, slug, productId, screen) ?? turnoverScreenPane(event, slug, productId, screen) ?? stayHomeScreenPane(event, slug, productId, screen)
-    ?? offeringScreenPane(event, slug, productId, screen) ?? photoScreenPane(event, slug, productId, screen) ?? stayIndexScreenPane(event, slug, productId, screen, locationId)
-  const leaf = listing ? null : stayPublicationLeaf(event, slug, productId, screen) ?? productLeafScreen(event, slug, productId, screen)
+    ?? offeringScreenPane(event, slug, productId, screen) ?? stayIndexScreenPane(event, slug, productId, screen, locationId)
+  const leaf = listing ? null : productLeaf(event, slug, productId, screen)
   const pane = leaf || productFieldScreen(screen) ? productReadPane(event, slug, productId, screen, locationId, leaf) : listing
-  return pane ? { ...pane, read: async (resources, at) => ({ ...await pane.read(resources, at), airbnb_notice: airbnbNotice(applicationLocale(event)) }) } : undefined
+  // The editor opens a leaf beside it on a wide screen, which its rows choose: that leaf is drawn from the editor's own product read.
+  const opens = screen === 'index' || screen === 'arrival' ? { opens: () => openedLeafPane(event, slug, productId) } : {}
+  return pane ? { ...pane, ...opens, read: async (resources, at) => ({ ...await pane.read(resources, at), airbnb_notice: airbnbNotice(applicationLocale(event)) }) } : undefined
 }
+
+/** A leaf drawn from the product's editor read: a home's publication and listing leaves, and any listing's photos. */
+const productLeaf = (event: H3Event, slug: string, productId: string, screen: string) =>
+  stayPublicationLeaf(event, slug, productId, screen) ?? photoLeaf(event, slug, productId, screen) ?? productLeafScreen(event, slug, productId, screen)
 
 /**
  * A product's screen read on its own: the pane the page's batch carries, its statements read with the membership in one batch. The business is
@@ -47,7 +53,7 @@ export async function readProductScreen(event: H3Event, business: { slug: string
 
 /**
  * A screen drawn from the product's one editor read: a field at `locationId`'s scope is the offering's own field document, or for a home that has
- * none the listing leaf of the same name; any other listing leaf is the home's. The leaf's statements ride in the same batch.
+ * none the listing leaf of the same name; any other listing leaf is the product's. The leaf's statements ride in the same batch.
  */
 function productReadPane(event: H3Event, slug: string, productId: string, screen: string, locationId: string | null, leaf: ProductReadLeaf | null): MemberPane<CatalogScreenDocument> {
   const field = productFieldScreen(screen)
@@ -55,9 +61,31 @@ function productReadPane(event: H3Event, slug: string, productId: string, screen
   const own = product.queries.length
   return { slug, statements: [...product.queries, ...leaf?.statements ?? []], read: async resources => {
     const read = await product.read(resources.rows.slice(0, own), { ...resources, locale: applicationLocale(event) }, field ? locationId : null)
-    if (field && read.field_documents && Object.hasOwn(read.field_documents, screen)) return read.field_documents[screen]!
-    if (leaf && read.product.stay) return leaf.read(read, { ...resources, rows: resources.rows.slice(own) })
-    throw new HTTPError({ statusCode: 404, message: 'This Product editor document is unavailable', data: { code: 'PRODUCT_SCREEN_NOT_FOUND', field: 'screen' } })
+    return productScreenFrom(read, { ...resources, rows: resources.rows.slice(own) }, screen, leaf)
+  } }
+}
+
+function productScreenFrom(read: DashboardProductRead, resources: MemberResources, screen: string, leaf: ProductReadLeaf | null): CatalogScreenDocument | Promise<CatalogScreenDocument> {
+  if (productFieldScreen(screen) && read.field_documents && Object.hasOwn(read.field_documents, screen)) return read.field_documents[screen]!
+  if (leaf) return leaf.read(read, resources)
+  throw new HTTPError({ statusCode: 404, message: 'This Product editor document is unavailable', data: { code: 'PRODUCT_SCREEN_NOT_FOUND', field: 'screen' } })
+}
+
+/**
+ * The leaf an editor opens beside it, at the path its rows chose: its statements are the editor's own product read, statement for statement, so the
+ * page's batch sends that read once. A field or a leaf of that read is drawn from it; a leaf with rows of its own (a price, a team) is read on its own.
+ */
+function openedLeafPane(event: H3Event, slug: string, productId: string): MemberPane<CatalogScreenDocument> {
+  const product = prepareDashboardProductRead(productId, true, undefined, { collectionMembership: true })
+  return { slug, statements: product.queries, read: async (resources, at) => {
+    const query = new URL(at!, 'https://dashboard.local').searchParams
+    const screen = query.get('screen') ?? ''
+    const locationId = query.get('location_id')
+    const field = productFieldScreen(screen)
+    const leaf = productLeaf(event, slug, productId, screen)
+    if (!field && (!leaf || leaf.statements.length)) return readProductScreen(event, { slug }, productId, screen, locationId)
+    const read = await product.read(resources.rows, { ...resources, locale: applicationLocale(event) }, field ? locationId : null)
+    return { ...await productScreenFrom(read, resources, screen, leaf), airbnb_notice: airbnbNotice(applicationLocale(event)) }
   } }
 }
 

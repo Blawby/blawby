@@ -1,8 +1,8 @@
 import { HTTPError, type H3Event } from 'nitro'
-import { isOrganizationWideRole, memberAccessPrincipal } from '~/server/utils/member-access'
+import { BATCH_VIEWER, isOrganizationWideRole, memberAccessPrincipal } from '~/server/utils/member-access'
 import { applicationLocale } from '~/server/utils/localization'
-import { editorProductPane, type EditorProductRead } from '~/server/utils/dashboard-editor-resources'
-import type { MemberPane } from '~/server/utils/dashboard-context'
+import type { DashboardProductRead, ProductReadLeaf } from '~/server/utils/dashboard-editor-resources'
+import type { MemberResources } from '~/server/utils/dashboard-context'
 import { listMediaAssetsQuery, type MediaAsset } from '~/server/utils/media-asset-manager'
 import { stayAccessFor } from '~/server/domain/stays'
 import { stayAmenities } from '~/shared/stay-listing'
@@ -18,16 +18,17 @@ import { listingScreenEndpoint, type CatalogField, type CatalogRow, type Catalog
  * (visual description, room, place in the order, remove). Any other listing has a cover and an ordered gallery. Each change is
  * one request to the operation that owns it: the stay home's photo routes, or the media placement routes.
  */
-export function photoScreenPane(event: H3Event, slug: string, productId: string, screen: string): MemberPane<CatalogScreenDocument> | null {
+export function photoLeaf(event: H3Event, slug: string, productId: string, screen: string): ProductReadLeaf | null {
   if (screen !== 'photo' && !screen.startsWith('photo/')) return null
   const parts = screen.split('/')
   if (parts[1] === 'rooms' && parts[3] && !['add', 'delete'].includes(parts[3])) return null
+  // Adding offers the organization's own photos beside the upload.
   const adding = parts.at(-1) === 'add'
-  const pane = editorProductPane(slug, productId, adding ? [listMediaAssetsQuery({ sql: '(SELECT organization_id FROM editor_product)' }, { kind: 'image', limit: 100 })] : [], { media: true })
-  return { ...pane, read: async resources => photoScreen(event, slug, productId, parts, await pane.read(resources)) }
+  return { statements: adding ? [listMediaAssetsQuery({ sql: BATCH_VIEWER.organization }, { kind: 'image', limit: 100 })] : [],
+    read: ({ product }, { env, organization, rows }) => photoScreen(event, slug, productId, parts, { env, organization, product, rows }) }
 }
 
-async function photoScreen(event: H3Event, slug: string, productId: string, parts: string[], { env, organization, product, rows }: EditorProductRead): Promise<CatalogScreenDocument> {
+async function photoScreen(event: H3Event, slug: string, productId: string, parts: string[], { env, organization, product, rows }: Pick<MemberResources, 'env' | 'organization' | 'rows'> & { product: DashboardProductRead['product'] }): Promise<CatalogScreenDocument> {
   const area = parts[1]
   const locale = applicationLocale(event)
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)

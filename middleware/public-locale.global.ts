@@ -1,19 +1,14 @@
 import { splitLocalePrefix } from '~/utils/tenant-locale-path'
-import { loadPlatformLocale, platformLocale } from '~/shared/platform-locales'
+import { platformLocale } from '~/shared/platform-locales'
 import { TENANT_NON_INDEXABLE_EXACT_PATHS } from '~/utils/site-routing'
 
 export default defineNuxtRouteMiddleware(async (to) => {
   const state = useState<string>('public-locale', () => 'en')
   const sourceLocale = useState<string | null>('public-source-locale', () => null)
   const { $setAppLocale } = useNuxtApp() as {
-    $setAppLocale?: (value: string, catalog: Record<string, string> | null) => Promise<void>
+    $setAppLocale?: (value: string) => Promise<void>
   }
   if (!$setAppLocale) throw new Error('Application locale setter is unavailable')
-  // A language's messages are read once its catalog is loaded; the browser loads it here.
-  const languageMessages = async (locale: string) => {
-    await loadPlatformLocale(locale)
-    return { ...platformLocale(locale)!.messages }
-  }
   // The URL names the language, whether the route declares a `locale` param or
   // the path simply carries the prefix. One reading of it, so a client
   // navigation and a hard load cannot disagree about what the URL means.
@@ -48,8 +43,7 @@ export default defineNuxtRouteMiddleware(async (to) => {
         throw createError({ statusCode: 404, statusMessage: 'Primary language routes are unprefixed' })
       }
       state.value = catalog.locale
-      const messages = await languageMessages(catalog.locale)
-      await $setAppLocale(catalog.locale, messages)
+      await $setAppLocale(catalog.locale)
       return
     }
     // No prefix: the site's own language. With no representations loaded there
@@ -61,8 +55,7 @@ export default defineNuxtRouteMiddleware(async (to) => {
     const catalog = platformLocale(source.locale)
     if (!catalog) throw createError({ statusCode: 500, statusMessage: 'Application language catalog is unavailable' })
     state.value = source.locale
-    const messages = await languageMessages(source.locale)
-    await $setAppLocale(source.locale, messages)
+    await $setAppLocale(source.locale)
     return
   }
 
@@ -83,24 +76,16 @@ export default defineNuxtRouteMiddleware(async (to) => {
   const sourceCatalog = platformLocale(source.locale)
   if (!sourceCatalog) throw createError({ statusCode: 500, statusMessage: 'Organization primary language is unavailable' })
   state.value = source.locale
-  const sourceMessages = await languageMessages(source.locale)
-  await $setAppLocale(source.locale, sourceMessages)
+  await $setAppLocale(source.locale)
   if (!candidate || !platformLocale(candidate)) return
   // Guest capabilities use supported UI copy; the host's public language publication does not authorize the token.
   if (privateGuestRoute) {
-    const messages = await languageMessages(candidate)
     state.value = candidate
-    useState<Record<string, string> | null>('platform-locale-messages', () => null).value = messages
-    await $setAppLocale(candidate, messages)
+    await $setAppLocale(candidate)
     return
   }
   if (candidate === source.locale) throw createError({ statusCode: 404, statusMessage: 'Primary language routes are unprefixed' })
   const language = await readPublicOrganizationLanguage(event, db, organizationId, candidate, source)
-  if (!language.platform_messages) {
-    throw createError({ statusCode: 503, statusMessage: 'Published platform locale messages are unavailable' })
-  }
-  const messages = language.platform_messages
   state.value = language.locale
-  useState<Record<string, string> | null>('platform-locale-messages', () => null).value = messages
-  await $setAppLocale(language.locale, messages)
+  await $setAppLocale(language.locale)
 })

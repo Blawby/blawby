@@ -45,7 +45,6 @@ export interface PublicShellPayload {
   config: Record<string, string>
   google_maps: ApiRecord
   sections: Record<PublicSiteSection, boolean>
-  platform_messages: Record<string, string> | null
   consultation?: import('~/types/public-site').PublicConsultationSettings | null
   can_schedule?: boolean
   compliance?: import('~/types/public-site').PublicCompliance | null
@@ -97,8 +96,6 @@ export const isPublicShellPayload = (value: unknown): value is PublicShellPayloa
     || (value.google_maps.business !== null && !isRecord(value.google_maps.business))
     || !Array.isArray(value.google_maps.reviews)
     || !Array.isArray(value.google_maps.media)) return false
-  if (value.platform_messages !== null && (!isRecord(value.platform_messages)
-    || !Object.values(value.platform_messages).every(message => typeof message === 'string'))) return false
   if (value.consultation !== undefined && value.consultation !== null && (!isRecord(value.consultation) || typeof value.consultation.mode !== 'string')) return false
   if (value.can_schedule !== undefined && typeof value.can_schedule !== 'boolean') return false
   if (value.compliance !== undefined && value.compliance !== null && !isRecord(value.compliance)) return false

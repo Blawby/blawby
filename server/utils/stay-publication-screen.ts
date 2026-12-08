@@ -3,7 +3,6 @@ import type { ProductReadLeaf } from '~/server/utils/dashboard-editor-resources'
 import { prepareHomesQuote } from '~/server/utils/billing'
 import { BATCH_VIEWER } from '~/server/utils/member-access'
 import { applicationLocale } from '~/server/utils/localization'
-import { formatPlanPrice, HOME_PRICE } from '~/shared/billing-model'
 import { selectPrice } from '~/shared/prices'
 import { isCurrencyCode } from '~/shared/currencies'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
@@ -68,7 +67,9 @@ export function stayPublicationLeaf(event: H3Event, slug: string, productId: str
         if (!allowance.allowed) return t('basic_includes_value_1_live_value_2_choose_growth_or_business_to', { value_1: allowance.included, value_2: homes(allowance.included) })
         const billed = live ? allowance.used > allowance.included : allowance.additional_homes > 0
         if (!billed) return t(live ? 'this_home_is_included_in_basic' : 'published_this_home_is_included_in_basic')
-        const adds = `${live ? 'This home adds' : 'Published, this home adds'} ${formatPlanPrice(HOME_PRICE)} per month to your plan`
+        // The stored subscription row names no price, and whether a subscriber holds a beta spot is known only to Stripe: the line names the
+        // charge without asserting an amount that may not be theirs.
+        const adds = t(live ? 'this_home_adds_one_home_to_your_plan_s_per_home_monthly_charge' : 'published_this_home_adds_one_home_to_your_plan_s_per_home_monthly_charge')
         if (allowance.trial_end) return t('value_1_once_your_free_trial_ends_on_value_2_it_is', { value_1: adds, value_2: day(allowance.trial_end) })
         if (!allowance.period_end) throw new Error(t('a_billed_home_has_no_billing_period'))
         return t('value_1_billed_on_your_next_invoice_on_value_2', { value_1: adds, value_2: day(allowance.period_end) })

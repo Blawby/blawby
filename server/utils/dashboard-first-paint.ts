@@ -135,8 +135,14 @@ export async function readDashboardAnswer(event: H3Event): Promise<DashboardAnsw
   return { paint: finalizeRequestMetrics(event, 'dashboard-first-paint', paint), context }
 }
 
-/** Whether the request is from a wide screen, as the panes open rows beside them. */
-const desktopRequest = (event: H3Event) => event.req.headers.get('sec-ch-ua-mobile') !== '?1'
+/**
+ * Whether the request is from a wide screen, as the panes open rows beside them: a phone is told by its client hint, or by the User-Agent's
+ * mobile token from browsers that send no hint (Safari, Firefox, in-app web views).
+ */
+const desktopRequest = (event: H3Event) => {
+  const hint = event.req.headers.get('sec-ch-ua-mobile')
+  return hint ? hint !== '?1' : !/Mobi/.test(event.req.headers.get('user-agent') ?? '')
+}
 
 /** A workspace pane whose statements the dashboard page's batch can carry: the inbox, the calendar, website settings and a scheduled time's form. */
 function memberPaneOf(event: H3Event, level: DashboardLevel): MemberPane | undefined {

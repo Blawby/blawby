@@ -1,7 +1,8 @@
 import { HTTPError, type H3Event } from 'nitro'
-import { readConnect } from '~/server/utils/connect-payout'
-import { readUnpaid } from '~/server/domain/unpaid'
-import { getDashboardContext } from '~/server/utils/dashboard-context'
+import { prepareConnect } from '~/server/utils/connect-payout'
+import { assertUnpaidReader, unpaidBookings, unpaidQuery, type UnpaidRow } from '~/server/domain/unpaid'
+import type { MemberPane, MemberResources } from '~/server/utils/dashboard-context'
+import { BATCH_VIEWER } from '~/server/utils/member-access'
 import { applicationLocale } from '~/server/utils/localization'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { paymentsScreenEndpoint, type CatalogRow, type CatalogScreenDocument } from '~/shared/catalog-screen'
@@ -36,8 +37,19 @@ export function stripeDashboardRow(locale: string, slug: string): CatalogRow {
     action: { kind: 'request', label, requests: [{ path: `/api/dashboard/connect/dashboard?${new URLSearchParams({ org: slug })}`, method: 'POST' }], open_response_url: 'url' } }
 }
 
-/** Where the money comes from and goes to: Stripe Connect's setup, the card surcharge and who still owes, read from D1 alone. */
-export async function readPaymentsScreen(event: H3Event, slug: string, leaf: PaymentsLeaf): Promise<CatalogScreenDocument> {
+/** Where the money comes from and goes to: Stripe Connect's setup, the card surcharge and who still owes, read from D1 alone in the screen's batch. */
+export function paymentsScreenPane(event: H3Event, slug: string, leaf: PaymentsLeaf): MemberPane<CatalogScreenDocument> {
+  const connect = prepareConnect()
+  // Who still owes is read for the index and its own leaf; the readers it is not shown to are refused before its rows are used.
+  const owed = leaf === 'index' || leaf === 'unpaid' ? [unpaidQuery({ sql: BATCH_VIEWER.organization })] : []
+  return { slug, statements: [...connect.queries, ...owed], read: resources => paymentsScreen(event, slug, leaf, resources, connect) }
+}
+
+async function paymentsScreen(event: H3Event, slug: string, leaf: PaymentsLeaf, resources: MemberResources, connect: ReturnType<typeof prepareConnect>): Promise<CatalogScreenDocument> {
+  const unpaidOf = async () => {
+    await assertUnpaidReader({ organizationId: resources.organization.id, role: resources.organization.role })
+    return unpaidBookings(resources.rows.at(-1)!.results as UnpaidRow[])
+  }
   const locale = applicationLocale(event)
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, key, values)
   const base = `/dashboard/${encodeURIComponent(slug)}/payments`
@@ -45,8 +57,7 @@ export async function readPaymentsScreen(event: H3Event, slug: string, leaf: Pay
   const org = `?${new URLSearchParams({ org: slug })}`
 
   if (leaf === 'unpaid') {
-    const { db, organization } = await getDashboardContext(event, { organizationSlug: slug })
-    const { bookings } = await readUnpaid(db, { organizationId: organization.id, role: organization.role })
+    const bookings = await unpaidOf()
     return { title: t('cms.payments_to_collect'), lead: t('cms.rent_past_its_due_day_stays_that_began_unpaid_and_deposits_or'), presentation: dashboardPresentation, fields: [],
       empty_title: t('cms.no_overdue_payments'), empty_illustration: '/images/empty-states/payments.webp',
       rows: bookings.map(row => ({ id: row.booking_id, label: row.guest_name ?? t('cms.no_name_recorded'), icon: 'credit-card', status: 'error' as const,
@@ -57,7 +68,7 @@ export async function readPaymentsScreen(event: H3Event, slug: string, leaf: Pay
         value: paymentMoney(row.owed_minor, row.currency, locale), to: bookingConversationOrRecordPath(slug, row.booking_id, row.conversation_id) })) }
   }
 
-  const { organization, db, can_manage: canManage, account, countries, suggested_country } = await readConnect(event, slug)
+  const { can_manage: canManage, account, countries, suggested_country } = await connect.read(resources)
 
   if (leaf === 'surcharge') {
     if (account?.status !== 'ready') throw new HTTPError({ statusCode: 404, message: 'Page not found' })
@@ -90,7 +101,7 @@ export async function readPaymentsScreen(event: H3Event, slug: string, leaf: Pay
       rows: [...rows.map(row => ({ ...row, group: 'main' })), ...help.rows], groups: [{ id: 'main', label: '' }, { id: 'help', label: help.group.label }], ...form }
   }
 
-  const unpaid = (await readUnpaid(db, { organizationId: organization.id, role: organization.role })).bookings
+  const unpaid = await unpaidOf()
   const help = paymentsHelp(locale)
   const rows: CatalogRow[] = [
     { id: 'payout-method', label: account ? t('cms.how_you_get_paid') : t('cms.accept_online_payments'), ...link('payout-method'),

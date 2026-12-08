@@ -3,7 +3,8 @@ import { getQuery } from 'nitro/h3'
 import { applicationLocale } from '~/server/utils/localization'
 import { earningsChart } from '~/server/utils/earnings-chart'
 import { paymentsHelp, stripeDashboardRow } from '~/server/utils/payments-screen'
-import { readPaymentsView, readRefundAuthorization } from '~/server/utils/dashboard-earnings'
+import { prepareDashboardBookingValue, prepareDashboardEarnings, readPaymentsView, readRefundAuthorization } from '~/server/utils/dashboard-earnings'
+import type { MemberPane } from '~/server/utils/dashboard-context'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { earningsScreenEndpoint, type CatalogRow, type CatalogScreenDocument, type EarningsLeaf } from '~/shared/catalog-screen'
 import type { BookingValueReport, EarningsOverview, EarningsPerformance, TransactionRow, TransactionsScreen } from '~/shared/earnings-display'
@@ -32,11 +33,30 @@ const monthKey = (date: Date) => `${date.getUTCFullYear()}-${String(date.getUTCM
 const query = (event: H3Event, key: string) => { const value = getQuery(event)[key]; return typeof value === 'string' && value ? value : undefined }
 
 /** Money in and refunds out, from the payments D1 holds, in the words and order of one server document per screen. Payouts are Stripe's, opened in its Express Dashboard. */
-export async function readEarningsScreen(event: H3Event, slug: string, leaf: EarningsLeaf): Promise<CatalogScreenDocument> {
+/** The leaves whose numbers are stored statements alone, read in the screen's batch: the month's summary, the year's performance and booking value. */
+export function earningsScreenPane(event: H3Event, slug: string, leaf: EarningsLeaf): MemberPane<CatalogScreenDocument> | undefined {
+  if (leaf === 'index' || leaf === 'performance') {
+    const month = query(event, 'month') ?? monthKey(new Date())
+    const year = Number(month.slice(0, 4))
+    const plan = leaf === 'index' ? prepareDashboardEarnings({ month }) : prepareDashboardEarnings({ month, year: String(year), ...(year > 2000 ? { comparison: 'previous_year' } : {}) })
+    return { slug, statements: plan.queries, read: async resources => {
+      const performance = await plan.read(resources)
+      return readEarningsScreen(event, slug, leaf, async () => leaf === 'index' ? { presentation: dashboardPresentation, month, performance, payouts: null } satisfies EarningsOverview : performance)
+    } }
+  }
+  if (leaf === 'booking-value') {
+    const plan = prepareDashboardBookingValue({ year: query(event, 'year') ?? new Date().getUTCFullYear() })
+    return { slug, statements: plan.queries, read: async resources => { const report = await plan.read(resources); return readEarningsScreen(event, slug, leaf, async () => report) } }
+  }
+  return undefined
+}
+
+/** `views` answers the screen's one view when its rows were read in the screen's batch; otherwise each view is read on its own. */
+export async function readEarningsScreen(event: H3Event, slug: string, leaf: EarningsLeaf, views?: () => Promise<unknown>): Promise<CatalogScreenDocument> {
   const locale = applicationLocale(event)
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, key, values)
   const money = (amount: number, currency: string) => paymentMoney(amount, currency.toUpperCase(), locale)
-  const view = <T>(params: Record<string, string | undefined>) => readPaymentsView(event, Object.fromEntries(Object.entries(params).filter(entry => entry[1] !== undefined))) as Promise<T>
+  const view = <T>(params: Record<string, string | undefined>) => (views ? views() : readPaymentsView(event, Object.fromEntries(Object.entries(params).filter(entry => entry[1] !== undefined)))) as Promise<T>
   const base = `/dashboard/${encodeURIComponent(slug)}/earnings`
   const pathFor = (leaf: EarningsLeaf) => leaf === 'index' ? '' : leaf === 'refund-approval' ? '/refunds/approve' : `/${leaf}`
   const route = (leaf: EarningsLeaf, params: Record<string, string | undefined> = {}) => {

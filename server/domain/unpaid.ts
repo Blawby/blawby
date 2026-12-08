@@ -357,10 +357,14 @@ export function unpaidBookings(rows: readonly UnpaidRow[], now = new Date()): Un
 
 /** Who owes the business, for the people who manage it. */
 export async function readUnpaid(db: DbClient, principal: { organizationId: string; role: string }, now = new Date()): Promise<{ bookings: UnpaidBooking[] }> {
-  // The people who manage the business, as a booking's payments are shown only to them.
-  await assertRoleAllows({ organizationId: principal.organizationId, role: principal.role, permissions: { settings: ['update'] }, message: 'Only owners and admins see who owes the business' })
+  await assertUnpaidReader(principal)
   const [rows] = await executeBatch(db, [unpaidQuery({ sql: '?', params: [principal.organizationId] })], { operation: 'Read unpaid bookings' })
   return { bookings: unpaidBookings(rows!.results as UnpaidRow[], now) }
+}
+
+/** The people who manage the business, as a booking's payments are shown only to them. */
+export function assertUnpaidReader(principal: { organizationId: string; role: string }) {
+  return assertRoleAllows({ organizationId: principal.organizationId, role: principal.role, permissions: { settings: ['update'] }, message: 'Only owners and admins see who owes the business' })
 }
 
 /**

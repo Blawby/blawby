@@ -7,6 +7,7 @@ import { authorizePayments } from '~/server/domain/payments'
 import { paymentTransactionDestination } from '~/server/domain/payments/earnings'
 import { accountScreenPane } from '~/server/utils/account-screen'
 import { businessCalendarPane, readCalendarDocument } from '~/server/utils/business-calendar'
+import { calendarSettingsPane } from '~/server/utils/dashboard-calendar-settings'
 import { accountCalendarPane } from '~/server/utils/account-calendar'
 import { accountTodayPane } from '~/server/utils/dashboard-agenda'
 import { organizationListPane } from '~/server/utils/organization-list-screen'
@@ -146,6 +147,7 @@ function memberPaneOf(event: H3Event, level: DashboardLevel): MemberPane | undef
   const conversation = /^\/api\/messages\/([^/]+)\/screen$/.exec(target.pathname)
   if (conversation) return threadScreenPane(event, level.org, decodeURIComponent(conversation[1]!), target.searchParams)
   if (target.pathname === '/api/dashboard/bookings/calendar' && query.view === 'screen') return businessCalendarPane(event, query.path, query.org)
+  if (target.pathname === '/api/dashboard/bookings/calendar' && query.view === 'settings' && query.path) return calendarSettingsPane(event, query.path, query.org)
   if (target.pathname === '/api/dashboard/catalog') return catalogDocumentPane(event, level.org, query)
   if (target.pathname === '/api/dashboard/stay-homes/nights') return stayNightsPane(event, level.org, query)
   if (target.pathname === '/api/dashboard/places/dates') return placeDatesPane(event, level.org, query)

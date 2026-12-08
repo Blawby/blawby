@@ -1,7 +1,8 @@
 import { HTTPError, type H3Event } from 'nitro'
 import { useRuntimeConfig } from 'nitro/runtime-config'
 import { cloudflareEnv } from '~/server/utils/api-response'
-import { readDashboardMemberResources } from '~/server/utils/dashboard-context'
+import { readDashboardMemberResources, type MemberResources } from '~/server/utils/dashboard-context'
+import { organizationFeaturesFromRow, organizationFeaturesQuery } from '~/server/utils/cms-capabilities'
 import { BATCH_VIEWER, assertOrganizationWideAccess, assertRoleAllows, memberAccessPrincipal, roleAllows } from '~/server/utils/member-access'
 import { prepareServices } from '~/server/utils/organization-services'
 import { strategyFromAgreement } from '~/server/utils/strategy-service'
@@ -24,14 +25,20 @@ export async function readOrganizationBillingScreen(event: H3Event, organization
   }
 }
 
-/** Plan and billing as the dashboard document shows it: one D1 batch of stored rows, no Stripe call. */
-export async function readBillingDocument(event: H3Event, slug: string) {
+/** Plan and billing as the dashboard document shows it: stored rows read in the screen's batch, no Stripe call. */
+export function prepareBillingDocument() {
   const plan = prepareOrganizationBillingScreen({ sql: BATCH_VIEWER.organization })
   const integrations = integrationsQuery({ sql: BATCH_VIEWER.organization })
-  const read = await readDashboardMemberResources(event, { slug }, [...plan.queries, integrations])
-  await assertRoleAllows({ ...read.organization, permissions: { billing: ['read'] } })
-  const stored = await plan.stored(read.rows, read.organization)
-  return { ...stored, google_ads: integrationsFromRows(read.rows.at(-1)!.results).find(row => row.provider === 'google_ads') ?? null }
+  return {
+    queries: [...plan.queries, integrations, organizationFeaturesQuery({ sql: BATCH_VIEWER.organization })],
+    async read({ organization, rows }: Pick<MemberResources, 'organization' | 'rows'>) {
+      await assertRoleAllows({ ...organization, permissions: { billing: ['read'] } })
+      const [integrationRows, featureRows] = rows.slice(plan.queries.length)
+      const stored = await plan.stored(rows.slice(0, plan.queries.length), organization)
+      return { ...stored, google_ads: integrationsFromRows(integrationRows!.results).find(row => row.provider === 'google_ads') ?? null,
+        features: organizationFeaturesFromRow(featureRows!.results[0] as Parameters<typeof organizationFeaturesFromRow>[0]) }
+    },
+  }
 }
 
 /** Services, eligibility and the next permitted step share the screen's authorized read. */

@@ -1,14 +1,13 @@
 import React, { useLayoutEffect, useState, useRef } from 'react'
 import { ActivityIndicator, Modal, Pressable, ScrollView, Text, View, useColorScheme } from 'react-native'
-import { Picker } from '@react-native-picker/picker'
 import { dashboardFormSchema, type DashboardForm, type DashboardFormField } from '../../../shared/dashboard-form'
 import type { DashboardHost } from './host'
 import { newRequestId } from './requestId'
-import { DateTimeField } from './DateTimeField'
+import { DateTimeField, dateKind } from './DateTimeField'
 import { SaveBar, SurfaceInset, TextStep } from './SaveBar'
 import { Button } from './agreement/ui'
 import { dashboardPresentation } from '../../../shared/dashboard-presentation'
-import { TextField, Toggle } from './FormControls'
+import { Checkbox, SelectField, TextField, Toggle } from './FormControls'
 
 function visible(f: DashboardFormField, values: Record<string, string>) {
   return f.visible_when?.every(rule => (values[rule.field] ?? '').split(',').some(value => rule.values.includes(value))) ?? true
@@ -133,28 +132,18 @@ export function DocumentForm({ host, endpoint, close, colorScheme }: {
         {doc.rows.map(row => <Text key={row.id} style={{ color }}>{row.label}</Text>)}
         {doc.fields.filter(f => visible(f, values)).map(field => <View key={field.key} style={{ gap: 6 }}>
           <Text style={{ color }}>{field.label}</Text>
-          {field.kind === 'checkboxes' ? field.choices!.map(choice => {
-            const checked = (values[field.key] ?? '').split(',').includes(choice.value)
-            return <Pressable key={choice.value} accessibilityRole="checkbox" accessibilityLabel={choice.label} accessibilityState={{ checked, disabled: busy || Boolean(savedId.current) }}
-              disabled={busy || Boolean(savedId.current)} style={{ borderColor: ink?.border, borderWidth: 1, borderRadius: 8, padding: 12, gap: 2 }}
-              onPress={() => setValues(v => {
+          {field.kind === 'checkboxes' ? <View role="group" accessibilityLabel={field.label}>{field.choices!.map(choice =>
+            <Checkbox key={choice.value} label={choice.label} description={choice.description} disabled={busy || Boolean(savedId.current)}
+              checked={(values[field.key] ?? '').split(',').includes(choice.value)} ink={ink}
+              setChecked={on => setValues(v => {
                 const chosen = (v[field.key] ?? '').split(',').filter(Boolean)
-                return { ...v, [field.key]: (checked ? chosen.filter(value => value !== choice.value) : [...chosen, choice.value]).join(',') }
-              })}>
-              <Text style={{ color, fontWeight: '600' }}>{checked ? '☑ ' : '☐ '}{choice.label}</Text>
-              {choice.description ? <Text style={{ color: ink?.secondary }}>{choice.description}</Text> : null}
-            </Pressable>
-          }) : field.kind === 'toggle' ? <Toggle label={field.label} disabled={busy || Boolean(savedId.current)}
+                return { ...v, [field.key]: (on ? [...chosen, choice.value] : chosen.filter(value => value !== choice.value)).join(',') }
+              })} />)}</View> : field.kind === 'toggle' ? <Toggle label={field.label} disabled={busy || Boolean(savedId.current)}
             value={values[field.key] === 'true'} setValue={on => setValues(v => ({ ...v, [field.key]: String(on) }))} ink={ink} />
-            : field.choices && (busy || savedId.current) ? <Text style={{ color }}>
-              {field.choices.find(choice => choice.value === values[field.key])?.label ?? field.placeholder}
-            </Text>
-            : field.choices ? <Picker accessibilityLabel={field.label} selectedValue={values[field.key]}
-              style={{ color }} onValueChange={value => setValues(v => ({ ...v, [field.key]: String(value) }))}>
-              {field.placeholder && !field.choices.some(c => c.value === '') && <Picker.Item label={field.placeholder} value="" />}
-              {field.choices.map(choice => <Picker.Item label={choice.label} value={choice.value} key={choice.value} />)}
-            </Picker> : (field.kind === 'date' || field.kind === 'time') && ink ? <DateTimeField kind={field.kind} label={field.label} value={values[field.key] ?? ''} placeholder={field.placeholder} optional={field.optional}
-              disabled={busy || Boolean(savedId.current)} setValue={next => setValues(v => ({ ...v, [field.key]: next }))} today={field.today} ink={ink} />
+            : field.choices ? <SelectField label={field.label} value={values[field.key] ?? ''} placeholder={field.placeholder}
+              choices={field.choices}
+              disabled={busy || Boolean(savedId.current)} setValue={value => setValues(v => ({ ...v, [field.key]: value }))} ink={ink} /> : (field.kind === 'date' || field.kind === 'time') && ink ? <DateTimeField {...dateKind(field.kind, field.today)} label={field.label} value={values[field.key] ?? ''} placeholder={field.placeholder} optional={field.optional}
+              disabled={busy || Boolean(savedId.current)} setValue={next => setValues(v => ({ ...v, [field.key]: next }))} ink={ink} />
             : <TextField accessibilityLabel={field.label} placeholder={field.placeholder}
             placeholderTextColor={ink?.secondary} value={values[field.key]} maxLength={field.max_length} editable={!busy && !savedId.current}
             multiline={field.kind === 'textarea'} onChangeText={text => setValues(v => ({ ...v, [field.key]: text }))}

@@ -104,6 +104,7 @@ export function accountAvailabilityScreen(
     return control('Time off', 'time_off', { start: 'Starts', end: 'Ends', time: 'Time', add: 'Add time off', remove: 'Remove' }, {
       lead: timezone ? 'Block dates when you’re away.' : 'Choose your timezone in Hours before adding time off.',
       ...(date && timezone ? {
+        today: localDateAt(new Date(), timezone),
         default_start: localDateTimeToInstant(date, '09:00', timezone).toISOString(),
         default_end: localDateTimeToInstant(date, '17:00', timezone).toISOString(),
       } : {}),

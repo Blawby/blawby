@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { ActivityIndicator, Pressable, Text, TextInput, View } from 'react-native'
-import { Picker } from '@react-native-picker/picker'
+import { SelectField } from '../FormControls'
 import type { CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import { isMigrationPreview, isMigrationVerification, type MigrationListing, type MigrationPreview, type MigrationRules, type MigrationVerification } from '../../../../shared/stay-migration'
 import type { DashboardHost } from '../host'
@@ -75,11 +75,9 @@ export function HostawayMigration({ doc, host, ink, saved }: { doc: CatalogScree
     const here = row.stays.filter(stay => stay.state === 'existing').length
     return <View key={row.listing_id} style={{ gap: 6, padding: 12, borderRadius: 12, backgroundColor: ink.card }}>
       {heading(row.name)}
-      <Picker accessibilityLabel={text('blawby_home_for_value_1', row.name)} selectedValue={homes[row.listing_id] || NOT_MOVING} style={{ color: ink.text }} enabled={!busy}
-        onValueChange={value => void read({ ...homes, [row.listing_id]: value === NOT_MOVING ? '' : String(value) })}>
-        <Picker.Item label={text('not_moving')} value={NOT_MOVING} />
-        {(preview?.homes ?? []).map(home => <Picker.Item key={home.product_id} label={home.name} value={home.product_id} />)}
-      </Picker>
+      <SelectField label={text('blawby_home_for_value_1', row.name)} value={homes[row.listing_id] || NOT_MOVING} disabled={busy}
+        choices={[{ value: NOT_MOVING, label: text('not_moving') }, ...(preview?.homes ?? []).map(home => ({ value: home.product_id, label: home.name }))]}
+        setValue={value => void read({ ...homes, [row.listing_id]: value === NOT_MOVING ? '' : value })} ink={ink} />
       {row.matched_by_airbnb ? secondary(text('matched_by_its_airbnb_listing')) : null}
       {row.product_id ? <View style={{ gap: 4 }}><Text style={{ color: ink.text }}>{text('gap_nights_in_hostaway_empty_if_off')}</Text>
         <TextInput accessibilityLabel={text('gap_nights_in_hostaway_empty_if_off')} keyboardType="number-pad" editable={!busy} value={gaps[row.listing_id] ?? (row.rules.gap_nights ? String(row.rules.gap_nights) : '')}

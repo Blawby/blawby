@@ -1,6 +1,8 @@
 import React from 'react'
-import { Pressable, Text, TextInput, View } from 'react-native'
-import { ToggleRow } from '../FormControls'
+import { Pressable, Text, View } from 'react-native'
+import { IconButton, OutlineButton, TextField, ToggleRow } from '../FormControls'
+import { DateTimeField } from '../DateTimeField'
+import { ArrowDown, ArrowUp, CircleMinus, Plus } from '../Glyphs'
 import type { CatalogField } from '../../../../shared/catalog-screen'
 import type { CatalogInk } from './ink'
 
@@ -60,14 +62,14 @@ export function RecordsControl({ field, value, setValue, disabled, ink }: { fiel
       style={{ gap: 12, padding: 14, borderRadius: 12, borderWidth: 1, borderColor: ink.border }}>
       <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
         <Text accessibilityRole="header" style={{ color: ink.text, fontWeight: '600' }}>{fill(control.item_label, { value_1: String(index + 1) })}</Text>
-        {!disabled && control.move_up_label && control.move_down_label ? <View style={{ flexDirection: 'row', gap: 16 }}>
-          {index > 0 ? <Pressable accessibilityRole="button" accessibilityLabel={fill(control.move_up_label, { value_1: String(index + 1) })}
-            onPress={() => write(rows.map((entry, at) => at === index - 1 ? rows[index]! : at === index ? rows[index - 1]! : entry))}><Text style={{ color: ink.text }}>↑</Text></Pressable> : null}
-          {index < rows.length - 1 ? <Pressable accessibilityRole="button" accessibilityLabel={fill(control.move_down_label, { value_1: String(index + 1) })}
-            onPress={() => write(rows.map((entry, at) => at === index + 1 ? rows[index]! : at === index ? rows[index + 1]! : entry))}><Text style={{ color: ink.text }}>↓</Text></Pressable> : null}
+        {!disabled ? <View style={{ flexDirection: 'row', gap: 4 }}>
+          {control.move_up_label && index > 0 ? <IconButton icon={ArrowUp} label={fill(control.move_up_label, { value_1: String(index + 1) })}
+            onPress={() => write(rows.map((entry, at) => at === index - 1 ? rows[index]! : at === index ? rows[index - 1]! : entry))} ink={ink} /> : null}
+          {control.move_down_label && index < rows.length - 1 ? <IconButton icon={ArrowDown} label={fill(control.move_down_label, { value_1: String(index + 1) })}
+            onPress={() => write(rows.map((entry, at) => at === index + 1 ? rows[index]! : at === index ? rows[index + 1]! : entry))} ink={ink} /> : null}
+          <IconButton icon={CircleMinus} label={fill(control.remove_label, { value_1: row[control.columns[0]!.key]?.trim() || fill(control.item_label, { value_1: String(index + 1) }) })}
+            onPress={() => write(rows.filter((_, at) => at !== index))} ink={ink} />
         </View> : null}
-        {!disabled ? <Pressable accessibilityRole="button" accessibilityLabel={fill(control.remove_label, { value_1: row[control.columns[0]!.key]?.trim() || fill(control.item_label, { value_1: String(index + 1) }) })}
-          onPress={() => write(rows.filter((_, at) => at !== index))}><Text style={{ color: ink.accent }}>×</Text></Pressable> : null}
       </View>
       {control.columns.map(column => column.kind === 'flag' ? <ToggleRow key={column.key} label={column.label} hint={column.hint} disabled={disabled} value={row[column.key] === '1'} last
         setValue={on => write(rows.map((entry, at) => at === index ? { ...entry, [column.key]: on ? '1' : '' } : entry))} ink={ink} /> : column.kind === 'choice' ? <View key={column.key} style={{ gap: 4 }}>
@@ -83,16 +85,16 @@ export function RecordsControl({ field, value, setValue, disabled, ink }: { fiel
       </View> : <View key={column.key} style={{ gap: 4 }}>
         <Text style={{ color: ink.text }}>{column.label}{column.optional ? '' : ' *'}</Text>
         {column.hint ? <Text style={{ color: ink.secondary }}>{column.hint}</Text> : null}
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-          <TextInput accessibilityLabel={`${column.label} ${fill(control.item_label, { value_1: String(index + 1) })}`} editable={!disabled} value={row[column.key] ?? ''}
-            inputMode={column.kind === 'text' || column.kind === 'time' ? 'text' : column.kind === 'integer' ? 'numeric' : 'decimal'}
-            onChangeText={text => write(rows.map((entry, at) => at === index ? { ...entry, [column.key]: text } : entry))}
-            style={{ flex: 1, minHeight: 44, paddingHorizontal: 12, borderRadius: 8, borderWidth: 1, borderColor: ink.border, color: ink.text }} />
+        {column.kind === 'time' ? <DateTimeField kind="time" label={`${column.label} ${fill(control.item_label, { value_1: String(index + 1) })}`} value={row[column.key] ?? ''} disabled={disabled}
+          optional={column.optional} setValue={text => write(rows.map((entry, at) => at === index ? { ...entry, [column.key]: text } : entry))} ink={ink} />
+        : <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+          <TextField accessibilityLabel={`${column.label} ${fill(control.item_label, { value_1: String(index + 1) })}`} editable={!disabled} value={row[column.key] ?? ''}
+            inputMode={column.kind === 'text' ? 'text' : column.kind === 'integer' ? 'numeric' : 'decimal'}
+            onChangeText={text => write(rows.map((entry, at) => at === index ? { ...entry, [column.key]: text } : entry))} style={{ flex: 1 }} ink={ink} />
           {column.suffix ? <Text style={{ color: ink.secondary }}>{column.suffix}</Text> : null}
-        </View>
+        </View>}
       </View>)}
     </View>)}
-    {!disabled ? <Pressable accessibilityRole="button" onPress={() => write([...rows, blank(field)])} style={{ alignSelf: 'flex-start', padding: 12 }}>
-      <Text style={{ color: ink.accent }}>{control.add_label}</Text></Pressable> : null}
+    {!disabled ? <OutlineButton icon={Plus} label={control.add_label} onPress={() => write([...rows, blank(field)])} ink={ink} /> : null}
   </View>
 }

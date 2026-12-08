@@ -914,6 +914,8 @@ export const EXPECTED_TOOL_ANNOTATIONS = {
   // Ad copy sent to the provider's ad review cannot be recalled.
   create_google_ads_search_campaign: { ...D, openWorldHint: true },
   update_google_ads_campaign: { ...D, openWorldHint: true },
+  duplicate_google_ads_search_campaign: { ...D, openWorldHint: true },
+  assign_google_ads_campaign_budget: { ...D, openWorldHint: true },
   create_google_ads_ad_group: { ...D, openWorldHint: true },
   update_google_ads_ad_group: { ...D, openWorldHint: true },
   add_google_ads_keywords: { ...D, openWorldHint: true },

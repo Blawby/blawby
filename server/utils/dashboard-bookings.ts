@@ -20,13 +20,13 @@ import { bookedRecordsInRange, type BookedRecordInRange } from '~/server/domain/
 import { BOOKING_RECORDS_SQL, bookingDay, guestRequestMappingQuery, guestRequestQuery, requestActions, threadOperationalRecordFromRow, threadOperationalRecordQuery, validateGuestRequest, type BookedRecord } from '~/server/domain/requests'
 import { guestReplyAccountQuery, guestReplyDestination, type GuestReplyAccount } from '~/server/domain/guest-threads/operations'
 import { pendingStayChangesFromRows, pendingStayChangesQuery } from '~/server/domain/guest-threads/stay-change-requests'
-import { calendarStays, canReleaseStayNights, dashboardStayEditQueries, prepareStayReservationHome, prepareStayHomesDocument, prepareStayCalendar, stayAccessFor, stayCalendarHomeIds, stayDetailFrom, stayDetailQuery, stayDetailSelection, type StayHome, type StayNight, type StayReservationHome } from '~/server/domain/stays'
+import { calendarStays, canReleaseStayNights, dashboardStayEditQueries, prepareStayReservationHome, prepareStayHomesDocument, prepareStayCalendar, stayAccessFor, stayCalendarHomeIds, stayDetailFrom, stayDetailSelection, type StayHome, type StayNight, type StayReservationHome } from '~/server/domain/stays'
 import { guestThreadChannelQuery, parseGuestThreadChannel, type GuestThreadChannelRow } from '~/server/domain/guest-threads/channel-messages'
 import { calendarLocationAccessSql, placesCalendarOf, placesCalendarQueries, placesWindow } from '~/server/domain/places'
 import { bookedResourcePhotosQuery, prepareStaffBookingDetails } from '~/server/utils/dashboard-booking-details'
 import { isChannelManagedStay, STAY_CALENDAR_DAYS, stayGuestFirstName } from '~/shared/bookings'
 import { messageListPage } from '~/server/domain/guest-message-schedule'
-import { groupMediaPlacements, mediaPlacementsQuery } from '~/server/utils/media-asset-manager'
+import { groupMediaPlacements } from '~/server/utils/media-asset-manager'
 import { mediaStillUrl } from '~/shared/media-placement-contract'
 import { productPhotosFromPlacements } from '~/server/utils/media-placement'
 import { addLocalDays, isValidCalendarDate, isValidTimezone, localDateAt } from '~/utils/timezone'
@@ -114,30 +114,31 @@ const BOOKING_ACCESS_COLUMNS = ['booking_id', 'organization_id', 'unit', 'manage
 export function prepareDashboardBookingRead(booking: string | BatchQuery) {
   const access = bookingAccessQuery(booking)
   const target = `(SELECT ${BOOKING_ACCESS_COLUMNS.map(column => `json_extract(id, '$.${column}') AS ${column}`).join(', ')} FROM ${MERGED_SET})`
-  const readableSlot = `unit = 'slot' AND (manages = 1 OR assigned = 1 OR granted = 1)`
-  // Only a readable, managed stay supplies an organization, conversation and home.
-  const managedNights = `unit = 'nights' AND (manages = 1 OR (operates = 1 AND (assigned = 1 OR granted = 1)))`
-  // One photos part serves both readers: a timed booking's product or table, a managed stay's home.
-  const photos = withCte('booked', { query: `SELECT * FROM ${target} target WHERE (${readableSlot}) OR (${managedNights})` }, bookedResourcePhotosQuery('booked'))
-  const timed = prepareStaffBookingDetails({ query: `SELECT * FROM ${target} target WHERE ${readableSlot}` }, photos)
-  const managed = `SELECT * FROM ${target} target WHERE ${managedNights}`
+  const reads = '(manages = 1 OR assigned = 1 OR granted = 1)'
+  const readable = `SELECT * FROM ${target} target WHERE ${reads}`
+  // One photos part serves every reader: a timed booking's product or table, a stay's home.
+  const photos = withCte('booked', { query: readable }, bookedResourcePhotosQuery('booked'))
+  const timed = prepareStaffBookingDetails({ query: `${readable} AND unit = 'slot'` }, photos)
+  // A readable stay supplies its record and home to the member who looks after it; only a managed stay supplies its conversation.
+  const readableStay = `${readable} AND unit = 'nights'`
+  const managed = `SELECT * FROM ${target} target WHERE unit = 'nights' AND (manages = 1 OR (operates = 1 AND (assigned = 1 OR granted = 1)))`
   const organizationId = { sql: '(SELECT organization_id FROM reservation)' }
   const conversationId = { sql: '(SELECT conversation_id FROM reservation)' }
   const home = prepareStayReservationHome({
     organizationId, productId: { sql: '(SELECT product_id FROM reservation)' },
   })
   const stayQueries = [
-    stayDetailSelection({ query: organizationId.sql }, { query: '(SELECT booking_id FROM reservation)' }, true),
-    guestRequestQuery(conversationId, organizationId, 'booking'),
+    ...[stayDetailSelection({ query: organizationId.sql }, { query: '(SELECT booking_id FROM reservation)' }, true), home.queries[0]!]
+      .map(query => ({ query: `WITH reservation AS (${readableStay}) ${query.query}`, params: query.params })),
+    ...[guestRequestQuery(conversationId, organizationId, 'booking'),
     guestRequestMappingQuery(conversationId, organizationId),
     guestThreadChannelQuery(conversationId, organizationId),
     guestReplyAccountQuery({ query: `SELECT user_id FROM conversations WHERE id = ${conversationId.sql} AND organization_id = ${organizationId.sql}` }),
     threadOperationalRecordQuery(conversationId),
     pendingStayChangesQuery({ bookingId: { sql: '(SELECT booking_id FROM reservation)' }, conversationId, organizationId, userId: { sql: BATCH_VIEWER.user } }),
-    home.queries[0]!,
-  ].map(query => ({ query: `WITH reservation AS (${managed}) ${query.query}`, params: query.params }))
+    ].map(query => ({ query: `WITH reservation AS (${managed}) ${query.query}`, params: query.params })),
+  ]
   // The booking's agreement rides in the same round trip, for any booking the viewer may read.
-  const readable = `SELECT * FROM ${target} target WHERE manages = 1 OR assigned = 1 OR granted = 1`
   const agreement = agreementQueries({ booking: { sql: '(SELECT booking_id FROM readable)', params: [] }, organization: { sql: '(SELECT organization_id FROM readable)', params: [] } }, true)
     .map(query => ({ query: `WITH readable AS (${readable}) ${query.query}`, params: query.params }))
   const facts = mergeStatements({
@@ -174,25 +175,17 @@ export async function dashboardBookingDetailsFrom(
     const canReadPayments = await roleAllows({ ...organization, permissions: { payments: ['read'] } })
     return { booking: { ...await plan.timed.read(db, env, facts, canReadPayments, applicationLocale(event)), ...await agreementOf() }, manage: access.manage }
   }
+  const [stayRows, houseRows, threadRows, mapping, channelRows, accountRows, operations, changes] = rows.slice(plan.stayOffset, plan.agreementOffset)
   if (!access.manage) {
-    const [stayRows, houseRows, media] = await executeBatch(db, [
-      stayDetailQuery(access, bookingId),
-      { query: `SELECT p.name, c.internal_name, b.check_in_time, b.check_in_end_time, b.check_out_time,
-        c.check_in_method, c.check_in_instructions
-        FROM product_stay_configs c
-        JOIN products p ON p.organization_id=c.organization_id AND p.id=c.product_id
-        JOIN product_booking_configs b ON b.organization_id=c.organization_id AND b.product_id=c.product_id
-        WHERE c.organization_id=? AND c.product_id=?`, params: [organization.id, booking.product_id] },
-      mediaPlacementsQuery({ organizationId: organization.id, ownerType: 'product', owners: [booking.product_id] }),
-    ], { operation: 'Read turnover reservation and home' })
-    const stay = stayDetailFrom(access, stayRows!.results[0])
-    const house = houseRows!.results[0] as Omit<TurnoverBookingHome, 'image_url'> | undefined
-    const photos = productPhotosFromPlacements(groupMediaPlacements(media!.results, [booking.product_id]))
+    const house = houseRows!.results[0] as TurnoverBookingHome | undefined
     if (!house) throw new Error('The booking has no home')
-    const home = { ...house, image_url: mediaStillUrl(photos.get(booking.product_id)?.[0]) }
-    return { booking: nightBooking(stay), manage: false as const, home }
+    const { name, internal_name, check_in_time, check_in_end_time, check_out_time, check_in_method, check_in_instructions } = house
+    const photos = productPhotosFromPlacements(groupMediaPlacements(rows[plan.photosAt]!.results, [booking.product_id]))
+    const home: TurnoverBookingHome = { name, internal_name, check_in_time, check_in_end_time, check_out_time, check_in_method, check_in_instructions,
+      image_url: mediaStillUrl(photos.get(booking.product_id)?.[0]) }
+    // stayDetailFrom keeps a turnover's fields when the viewer does not manage the stay.
+    return { booking: nightBooking(stayDetailFrom(access, stayRows!.results[0])), manage: false as const, home }
   }
-  const [stayRows, threadRows, mapping, channelRows, accountRows, operations, changes, houseRows] = rows.slice(plan.stayOffset, plan.agreementOffset)
   const stay = stayDetailFrom(access, stayRows!.results[0])
   const home = plan.home.read([houseRows!, rows[plan.photosAt]!], { showLocation: true, showArrival: true })
   const threadRow = threadRows!.results[0] as Record<string, unknown> | undefined

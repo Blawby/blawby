@@ -28,7 +28,9 @@ export function BookingSearch({ query, revision, operation, read, colors, retry,
   const [result, setResult] = useState<SearchState>({ bookings: [], nextOffset: null, loading: true })
   const pending = useRef<AbortController | null>(null)
   const load = useCallback(async (offset: number) => {
-    if (pending.current) return
+    // A first page replaces whatever is in flight, so a More pressed before a new revision's read starts cannot hold that read back.
+    if (pending.current && offset) return
+    pending.current?.abort()
     const controller = new AbortController()
     pending.current = controller
     setResult(current => ({ ...current, loading: true, failure: undefined }))

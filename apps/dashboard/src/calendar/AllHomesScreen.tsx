@@ -579,8 +579,9 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
   ]
   const hasViewPicker = Boolean(host.selectCalendarMode && (modes.length > 1 || document.add_stay_to))
   const addStay = !refreshing && document.add_stay_to
-  const searchingBookings = Boolean(searchQuery && !refreshing)
-  const bookingOnly = searchingBookings && !rows.length
+  // The booking search stays mounted while the calendar's document is read again; its results are replaced when the new read lands.
+  const searchingBookings = Boolean(searchQuery)
+  const bookingOnly = searchingBookings && !refreshing && !rows.length
   const updateSearch = (text: string) => {
     if (text.trim() !== searchQuery) setSearchWriteError(undefined)
     setSearch(text)

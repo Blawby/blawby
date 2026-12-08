@@ -303,7 +303,7 @@ export function prepareConversationPage({ conversationId, userId, organizationId
         ...thread.payload.answers.map(answer => `${answer.label} ${formatFormAnswer(answer, { yes: platformText(locale, 'cms.yes'), no: platformText(locale, 'cms.no') })}`),
       ] : []
     // A submitted checklist's reference photos are linked for this reader as the page is read.
-    const references = await submittedReferencePhotos(db, env, conversation.organization_id, history.entries.map(entry => parseMessagePayload(entry).checklist))
+    const references = await submittedReferencePhotos(env, (messageRows!.results as HistoryRow[]).map(row => row.reference_assets))
     const createsTasks = role === 'member' && membership && (conversation.kind === 'contact' || conversation.kind === 'booking')
       && await roleAllows({ ...membership, permissions: { task: ['create'] } })
     const result = {

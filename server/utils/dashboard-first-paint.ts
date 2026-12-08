@@ -165,8 +165,10 @@ export function prepareDashboardPanes(event: H3Event, slug: string, url: string)
   })
   const panes = panesAt(url)
   // What a screen opens beside it on a wide screen is read with it, as first paint follows it: the row's own panes when its path is known, else
-  // the panes of the rows the screen's rows choose.
-  const opens = desktopRequest(event) && !new URL(url, 'https://dashboard.local').searchParams.has('editMode') ? panes.at(-1)?.pane.opens : undefined
+  // the panes of the rows the screen's rows choose. Only the URL's deepest screen opens one, and only when first paint would follow its auto_open.
+  const deepest = resolveDashboardLevels(url, null).filter(level => level.screen !== 'form').at(-1)
+  const last = panes.at(-1)
+  const opens = desktopRequest(event) && deepest && last?.level.documentPath === deepest.documentPath && autoOpens(deepest, url) ? last.pane.opens : undefined
   if (typeof opens === 'string') panes.push(...panesAt(opens).filter(opened => !panes.some(pane => pane.level.documentPath === opened.level.documentPath)))
   const chosen: MemberPane[] = []
   for (let next = typeof opens === 'function' ? opens() : undefined; next; next = typeof next.opens === 'function' ? next.opens() : undefined) chosen.push(next)
@@ -185,7 +187,8 @@ export function prepareDashboardPanes(event: H3Event, slug: string, url: string)
         const value = await document(level.documentPath)
         const target = next.length ? openedFrom(level, value, at, true) : undefined
         const opened = target ? resolveDashboardLevels(target, null).at(-1) : undefined
-        if (target && opened && opened.documentPath !== level.documentPath && opened.screen !== 'form') draw(opened, next[0]!, target, next.slice(1))
+        // A row in another workspace is read by its own workspace's pane, not by rows this batch read under this one.
+        if (target && opened && opened.org === slug && opened.documentPath !== level.documentPath && opened.screen !== 'form') draw(opened, next[0]!, target, next.slice(1))
         return value
       })
       drawn.forEach(({ level, read }, index) => draw(level, read, url, index === drawn.length - 1 ? following : []))
@@ -211,8 +214,12 @@ async function readAccountShell(event: H3Event, userId: string): Promise<NonNull
 function openedFrom(level: DashboardLevel, document: unknown, at: string, desktop: boolean): string | undefined {
   if (!isRecord(document)) return undefined
   const head = level.screen === 'layout' && isRecord(document.screen) ? document.screen : document
-  const query = new URL(at, 'https://dashboard.local').searchParams
-  const chosen = query.has('editMode') || level.screen === 'layout' && (query.has('settings') || query.has('search'))
-  const target = typeof head.create_open === 'string' ? head.create_open : desktop && !chosen && typeof head.auto_open === 'string' ? head.auto_open : undefined
+  const target = typeof head.create_open === 'string' ? head.create_open : desktop && autoOpens(level, at) && typeof head.auto_open === 'string' ? head.auto_open : undefined
   return target && target.split('?')[0] !== level.path ? target : undefined
+}
+
+/** Whether a screen opens its auto_open row at this URL: not while editing, nor while an index's search or settings is open. */
+function autoOpens(level: DashboardLevel, at: string) {
+  const query = new URL(at, 'https://dashboard.local').searchParams
+  return !(query.has('editMode') || level.screen === 'layout' && (query.has('settings') || query.has('search')))
 }

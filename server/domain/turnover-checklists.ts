@@ -1,5 +1,4 @@
 import { HTTPError } from 'nitro'
-import { d1JsonStringSet, queryAll, type DbClient } from '~/server/db'
 import { mediaLinks, type LinkedMediaAsset, type MediaLinkEnv } from '~/server/utils/private-media'
 import { formatCalendarDate } from '~/utils/timezone'
 import { isRecord } from '~/utils/api-clients'
@@ -36,14 +35,17 @@ async function referencePhoto(env: MediaLinkEnv, asset: ReferenceAsset, slot = `
   return { id: asset.id, url: links.url, thumbnail_url: links.thumbnail_url ?? links.url }
 }
 
-/** The reference photos submissions name, by asset id, linked for their reader. */
-export async function submittedReferencePhotos(db: DbClient, env: MediaLinkEnv, organizationId: string, payloads: unknown[]): Promise<Map<string, ChecklistPhoto>> {
-  const ids = [...new Set(payloads.flatMap(payload => isRecord(payload) && Array.isArray(payload.items)
-    ? payload.items.flatMap(item => isRecord(item) && isRecord(item.reference_photo) && typeof item.reference_photo.id === 'string' ? [item.reference_photo.id] : []) : []))]
-  if (!ids.length) return new Map()
-  const rows = await queryAll<ReferenceAsset>(db, `SELECT ma.id, ma.kind, ma.provider, ma.cloudflare_image_id, ma.public_url, ma.thumbnail_url FROM media_assets ma WHERE ma.organization_id = ? AND ma.id IN (SELECT value FROM json_each(?)) AND ma.status = 'active'`,
-    [organizationId, d1JsonStringSet(ids)])
-  return new Map(await Promise.all(rows.map(async row => [row.id, await referencePhoto(env, row)] as const)))
+/** The active reference photos a submitted checklist names, as a column of a query that reads its message as `alias`: a JSON array, or NULL. */
+export function referenceAssetsSql(alias: string): string {
+  return `CASE WHEN json_type(${alias}.payload_json, '$.checklist') = 'object' THEN (SELECT json_group_array(json_object(${referenceAssetColumns}))
+    FROM media_assets ma WHERE ma.organization_id = ${alias}.organization_id AND ma.status = 'active'
+      AND ma.id IN (SELECT json_extract(item.value, '$.reference_photo.id') FROM json_each(${alias}.payload_json, '$.checklist.items') item)) END`
+}
+
+/** The reference photos submissions' rows carry (`referenceAssetsSql`), by asset id, linked for their reader. */
+export async function submittedReferencePhotos(env: MediaLinkEnv, columns: Array<string | null | undefined>): Promise<Map<string, ChecklistPhoto>> {
+  const assets = new Map(columns.flatMap(column => column ? JSON.parse(column) as ReferenceAsset[] : []).map(asset => [asset.id, asset]))
+  return new Map(await Promise.all([...assets.values()].map(async asset => [asset.id, await referencePhoto(env, asset)] as const)))
 }
 
 /** The checklist and its reference photos, as columns of a projection that reads the home as `alias`. */

@@ -538,11 +538,17 @@ export function prepareStayHomesDocument(productId: string | BatchQuery | null, 
   return prepareStayHomesRead({ sql: BATCH_VIEWER.organization }, productId, viewerHomes(locationId))
 }
 
-/** One home's settings and nightly offer for a screen's batch, without the photos, rooms and accessibility it doesn't show. */
-export function prepareStayHomeCore(productId: string) {
+/** The viewer's homes' settings and nightly offers for a screen's batch, without the photos, rooms and accessibility it doesn't show. */
+export function prepareStayHomeCores(productId: string | null = null) {
   const queries = stayHomeQueries({ query: BATCH_VIEWER.organization, params: [] }, productId, viewerHomes())
-  return { queries, read([rows, prices]: D1Result[]): StayHomeCore {
-    const [home] = stayHomesFrom(rows!, prices!, stayHomeDetailsFrom)
+  return { queries, read: ([rows, prices]: D1Result[]): StayHomeCore[] => stayHomesFrom(rows!, prices!, stayHomeDetailsFrom) }
+}
+
+/** One home's settings and nightly offer for a screen's batch. */
+export function prepareStayHomeCore(productId: string) {
+  const plan = prepareStayHomeCores(productId)
+  return { queries: plan.queries, read(rows: D1Result[]): StayHomeCore {
+    const [home] = plan.read(rows)
     if (!home) fail(404, 'PRODUCT_NOT_FOUND', 'That place to stay is not in this organization')
     return home
   } }
@@ -570,7 +576,7 @@ export function prepareStayHomeDocument(productId: string) {
 }
 
 /** A home's settings and nightly offer, without its photos, rooms and accessibility. */
-type StayHomeCore = Omit<StayHome, 'photos' | 'photo_rooms' | 'accessibility'>
+export type StayHomeCore = Omit<StayHome, 'photos' | 'photo_rooms' | 'accessibility'>
 type StayHomeSelection = Omit<StayCalendarHome, 'photos'> & Pick<StayHomeCore, 'variant_id' | 'location_id' | 'base_price_tax_behavior'>
 
 /** The statements that read homes and their nightly prices, for a caller's batch; `organization` is SQL naming the organization. */

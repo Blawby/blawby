@@ -333,6 +333,8 @@ const catalogScreenSchema = z.object({
     /** A photo control offers the signed-in account's photo, or a pick from the workspace media library at this upload path. */
     account_photo: z.literal(true).optional(), media_upload_path: z.string().endsWith('/media/upload').optional(),
     default_start: z.string().optional(), default_end: z.string().optional(),
+    /** Today where the member's schedule is, by the server's clock: time off's calendar opens on it. Present once the schedule has a time zone. */
+    today: z.string().optional(),
     weekday: z.number().int().min(0).max(6).optional(), max_length: z.number().positive().optional(),
     options: z.array(z.object({ value: z.string(), label: z.string() })).optional(),
   }).optional(), /** The guest page this record shows to visitors, in a full-screen frame: the signed URL (or why there is none), the title, and the words of its controls. */

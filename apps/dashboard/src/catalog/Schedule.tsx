@@ -127,6 +127,9 @@ function TimeOff({ control, record, ink, put, busy, setFailure }: Base & { put(b
   const show = (value: string) => new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short', timeZone: zone! }).format(new Date(value))
   const instant = (value: string) => { const [date, time] = value.split('T'); return localDateTimeToInstant(date!, time!, zone!, 'reject').toISOString() }
   if (!zone || !record?.time_off) return <Text style={{ color: ink.secondary }}>{control.labels.not_set}</Text>
+  // The server names today wherever the schedule has a zone; time off's calendar opens on it.
+  const today = control.today
+  if (!today) throw new Error('Time off names its today')
   const list = record.time_off
   function open(index: number | null) {
     if (busy) return
@@ -144,7 +147,7 @@ function TimeOff({ control, record, ink, put, busy, setFailure }: Base & { put(b
     {editing !== undefined && <View accessibilityLabel={control.labels.add} role="group" style={{ gap: 12, padding: 16, borderWidth: 1, borderColor: ink.border, borderRadius: 12 }}>
       {([['start', start, setStart], ['end', end, setEnd]] as const).map(([edge, value, set]) => <View key={edge} style={{ gap: 4 }}>
         <Text style={{ color: ink.text }}>{control.labels[edge]}</Text>
-        <DateTimeField kind="datetime" label={control.labels[edge]!} value={value} setValue={set} dateFrom={edge === 'end' ? start.slice(0, 10) : undefined} ink={ink} />
+        <DateTimeField kind="datetime" today={today} label={control.labels[edge]!} value={value} setValue={set} dateFrom={edge === 'end' ? start.slice(0, 10) : undefined} ink={ink} />
       </View>)}
       <View style={{ flexDirection: 'row', gap: 12 }}>
         <Pressable accessibilityRole="button" disabled={busy} onPress={() => setEditing(undefined)} style={{ padding: 12 }}><Text style={{ color: ink.text }}>{control.cancel_label}</Text></Pressable>

@@ -539,13 +539,18 @@ export async function deliverGuestReply(db: DbClient, input: ReplyInput, append:
   if (socialRecorded && !channelFacts?.social) throw new Error(`Reply ${recorded!.id} was recorded on ${recorded!.channel} but its conversation has no social address`)
   const social = recorded ? socialRecorded ? channelFacts!.social!.address : null
     : destination.channel === 'instagram' || destination.channel === 'facebook' ? destination.address : null
-  if (input.replyTo !== undefined && !social) throw new HTTPError({ statusCode: 422, message: 'Only an Instagram or Facebook comment can be answered publicly', data: { code: 'COMMENT_NOT_FOUND', field: 'reply_to' } })
+  // The comment a public reply answers is part of what was asked: a retry answers the recorded one, and the same key cannot answer another.
+  const recordedReplyTo = recorded ? parseMessagePayload(recorded).comment_reply_to : undefined
+  if (recordedReplyTo !== undefined && typeof recordedReplyTo !== 'string') throw new Error(`Reply ${recorded!.id} records a comment it answers that cannot be read`)
+  const replyTo = recorded ? recordedReplyTo : input.replyTo
+  if (replyTo !== undefined && !social) throw new HTTPError({ statusCode: 422, message: 'Only an Instagram or Facebook comment can be answered publicly', data: { code: 'COMMENT_NOT_FOUND', field: 'reply_to' } })
   if (social && photoCount) throw new HTTPError({ statusCode: 400, message: `Send text to ${social.provider === 'instagram' ? 'Instagram' : 'Facebook'}; photos are not sent there from Blawby`, data: { code: 'CHANNEL_PHOTO_MESSAGE_INVALID', field: 'photos' } })
   if (channel && (photoCount > 1 || (photoCount && body))) throw new HTTPError({ statusCode: 400, message: 'Send one Airbnb photo at a time, separately from text', data: { code: 'CHANNEL_PHOTO_MESSAGE_INVALID', field: 'photos' } })
   if (recorded?.channel === 'airbnb' && typeof parseMessagePayload(recorded).request_hash !== 'string') {
     throw new HTTPError({ statusCode: 500, message: 'The channel reply intent has no recorded request hash', data: { code: 'CHANNEL_REPLY_INTENT_INVALID', field: 'payload.request_hash' } })
   }
-  if (recorded && (recorded.author_user_id !== recordedAuthor || !entryMatchesRequest(recorded, eventName, body) || parseMessagePayload(recorded).request_hash !== requestHash)) {
+  if (recorded && (recorded.author_user_id !== recordedAuthor || !entryMatchesRequest(recorded, eventName, body) || parseMessagePayload(recorded).request_hash !== requestHash
+    || ((!retryMessageId || input.replyTo !== undefined) && input.replyTo !== recordedReplyTo))) {
     if (recorded.channel === 'airbnb') throw new HTTPError({ statusCode: 409, message: 'The reply key was already used for a different message', data: { code: 'IDEMPOTENCY_CONFLICT', field: 'idempotencyKey' } })
     return conflict()
   }
@@ -560,7 +565,7 @@ export async function deliverGuestReply(db: DbClient, input: ReplyInput, append:
   const commit = () => append(db, {
     conversation: thread, role: 'member', authorKind: actorUserId === null ? PLATFORM_MESSAGE_AUTHOR_KIND : 'member', authorUserId: recordedAuthor,
     channel: messageChannel, body: messageChannel === 'airbnb' || social ? body : body || null, eventName,
-    payload: { request_hash: requestHash, ...(input.replyTo !== undefined ? { comment_reply_to: input.replyTo } : {}) }, dedupeKey,
+    payload: { request_hash: requestHash, ...(replyTo !== undefined ? { comment_reply_to: replyTo } : {}) }, dedupeKey,
   }, {
     env: input.env, photos: photoInput, uploaderUserId: actorUserId, recorded, retryMessageId,
     receipt: messageChannel === 'web' ? undefined : {
@@ -592,7 +597,7 @@ export async function deliverGuestReply(db: DbClient, input: ReplyInput, append:
       return sent.ok ? sentReply(sent.message) : { ...sent, reason: 'delivery_failed' }
     }
     if (social) {
-      const sent = await replyThroughMeta(db, input.env, { address: social, body, guard, receipt: delivered, deliveryId, commit, replyTo: input.replyTo })
+      const sent = await replyThroughMeta(db, input.env, { address: social, body, guard, receipt: delivered, deliveryId, commit, replyTo })
       return sent.ok ? sentReply(sent.message) : { ...sent, reason: 'delivery_failed' }
     }
     if (recorded && delivered && isDeliverySent(delivered) && !delivered.error) {

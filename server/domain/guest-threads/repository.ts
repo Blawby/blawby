@@ -81,8 +81,8 @@ function mailboxWhere(mailbox: GuestThreadMailbox | null, now: string, buyerAudi
   return { sql: ` AND gt.blocked_at IS NULL AND ${mailbox === 'current' ? 'NOT ' : ''}${past.sql}`, params: past.params }
 }
 
-/** A stay's conversation: its booking is a home's nights, or it is a channel's conversation whose guest has not booked yet (an inquiry). */
-const STAY_CONVERSATION_SQL = `(gt.kind = 'booking' AND ((${RECORD_UNIT_SQL}) = 'nights' OR ((${RECORD_UNIT_SQL}) IS NULL AND EXISTS (SELECT 1 FROM channel_threads stay_channel WHERE stay_channel.conversation_id = gt.id AND stay_channel.provider = 'channex'))))`
+/** A stay's conversation: its booking is a home's nights, or it is an Airbnb conversation whose guest has not booked yet (an inquiry). Never NULL, so an Instagram or Facebook conversation, which has no booking, is listed with bookings rather than in neither. */
+const STAY_CONVERSATION_SQL = `(gt.kind = 'booking' AND (COALESCE((${RECORD_UNIT_SQL}) = 'nights', 0) OR ((${RECORD_UNIT_SQL}) IS NULL AND EXISTS (SELECT 1 FROM channel_threads stay_channel WHERE stay_channel.conversation_id = gt.id AND stay_channel.provider = 'channex'))))`
 
 /**
  * Every booking is a conversation in the inbox from the moment it is made, a stay's as much as any other, as Airbnb lists every reservation.

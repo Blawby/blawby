@@ -20,7 +20,11 @@ const loaded = new Map<() => Promise<unknown>, Code>()
 const load = (loader: () => Promise<unknown>) => {
   let code = loaded.get(loader)
   if (!code) {
-    const loading: Code = loader().then(component => loading.component = component)
+    // Code that failed to download is asked for again by the next screen that needs it; this one still fails.
+    const loading: Code = loader().then(component => loading.component = component, (cause: unknown) => {
+      loaded.delete(loader)
+      throw cause
+    })
     loaded.set(loader, code = loading)
   }
   return code

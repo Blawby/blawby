@@ -15,8 +15,8 @@ import type { CatalogRow } from './catalog-screen'
  *
  * What each integration asks its provider for. Google scopes are requested
  * incrementally on the one linked Google account, so connecting Search Console
- * adds to what Analytics was granted rather than replacing it. Instagram's
- * scopes are fixed by its provider configuration in server/utils/auth.ts.
+ * adds to what Analytics was granted rather than replacing it. Meta's
+ * permissions are fixed by provider configuration, so none are requested here.
  */
 export const INTEGRATION_SCOPES = {
   'google-calendar': ['https://www.googleapis.com/auth/calendar.calendarlist.readonly', 'https://www.googleapis.com/auth/calendar.app.created'],
@@ -27,10 +27,13 @@ export const INTEGRATION_SCOPES = {
     'https://www.googleapis.com/auth/siteverification',
   ],
   // Facebook Login for Business: the configuration (FACEBOOK_CONFIG_ID) holds
-  // the Page permissions and Meta rejects any scope sent beside it, so nothing
-  // is requested and a linked Facebook account is matched by provider alone.
+  // the Page, Messenger and ads permissions and Meta rejects any scope sent
+  // beside it, so nothing is requested and a linked Facebook account is matched
+  // by provider alone. Meta Ads links the same Facebook account.
   'facebook': [],
-  'meta-ads': ['ads_management', 'ads_read'],
+  'meta-ads': [],
+  // Fixed by the Instagram provider configuration in server/utils/auth.ts.
+  'instagram': [],
   // `bot` adds the Blawby bot to the server the owner picks on Discord's
   // consent screen; `guilds` lets the linked account say which servers it manages.
   'discord': ['guilds', 'bot'],

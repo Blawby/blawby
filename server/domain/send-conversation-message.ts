@@ -37,6 +37,8 @@ type MessageSend = {
   photos: MessagePhotoInput
   idempotencyKey: string
   locale?: string
+  /** An Instagram or Facebook comment in a guest conversation to answer publicly. */
+  replyTo?: string
 }
 
 type ProviderReply = MessageSend & { role: 'member'; providerReply: true }
@@ -200,7 +202,7 @@ export async function sendConversationMessage(env: CloudflareEnv, input: Message
         return deliverLocalMessage(env, { conversation: await validateGuestRequest(db, conversation), userId, body, photos, channel: 'web', dedupeKey: `guest-web-reply:${threadId}:${idempotencyKey}` }, append)
       }
       const outcome = await deliverGuestReply(db, { conversation, threadId, organizationId: conversation.organization_id,
-        actorUserId: userId, body, photos, idempotencyKey, env }, append)
+        actorUserId: userId, body, photos, idempotencyKey, env, ...(input.replyTo !== undefined ? { replyTo: input.replyTo } : {}) }, append)
       assertConversationOperation(outcome)
       return outcome.message
     })

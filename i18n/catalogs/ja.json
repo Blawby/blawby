@@ -6047,5 +6047,11 @@
   "cms.google_ads_connected": "Google 広告が接続されている",
   "cms.business_subscription": "ビジネスサブスクリプション",
   "cms.resolve_overdue_payment": "期限超過の支払いを解決",
-  "cms.review_the_unpaid_subscription_in_stripe_before_turning_on_this_service": "このサービスをオンにする前に、Stripe で未払いのサブスクリプションを確認してください。"
+  "cms.review_the_unpaid_subscription_in_stripe_before_turning_on_this_service": "このサービスをオンにする前に、Stripe で未払いのサブスクリプションを確認してください。",
+  "cms.reply_publicly": "公開で返信",
+  "cms.your_public_reply": "公開返信",
+  "cms.reply_posted": "返信を投稿しました",
+  "cms.the_reply_could_not_be_posted": "返信を投稿できませんでした",
+  "cms.commented_on_your_post": "投稿にコメントしました",
+  "cms.view_post": "投稿を見る"
 }

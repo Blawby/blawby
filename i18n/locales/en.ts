@@ -2488,6 +2488,12 @@ export default {
     }
   },
   "cms": {
+    "reply_publicly": "Reply publicly",
+    "your_public_reply": "Your public reply",
+    "reply_posted": "Reply posted",
+    "the_reply_could_not_be_posted": "The reply could not be posted",
+    "commented_on_your_post": "Commented on your post",
+    "view_post": "View post",
     "offline": {
       "status": "You’re using Blawby offline",
       "title": "No internet connection",

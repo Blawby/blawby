@@ -18,7 +18,7 @@ import { formatCalendarRange } from '~/utils/timezone'
 import { pastByRuleSql, pastSql, type GuestThreadMailbox } from './mailbox'
 import { searchIndexMatch, searchMatchSql } from '~/server/domain/search'
 
-const REPLY_CHANNEL_SQL = "CASE WHEN EXISTS (SELECT 1 FROM channel_threads ct WHERE ct.conversation_id = gt.id AND ct.organization_id = gt.organization_id) OR EXISTS (SELECT 1 FROM bookings st WHERE st.id = gt.booking_id AND st.organization_id = gt.organization_id AND st.owner = 'channel') THEN 'airbnb' ELSE 'email' END"
+const REPLY_CHANNEL_SQL = "COALESCE((SELECT CASE ct.provider WHEN 'channex' THEN 'airbnb' ELSE ct.provider END FROM channel_threads ct WHERE ct.conversation_id = gt.id AND ct.organization_id = gt.organization_id), CASE WHEN EXISTS (SELECT 1 FROM bookings st WHERE st.id = gt.booking_id AND st.organization_id = gt.organization_id AND st.owner = 'channel') THEN 'airbnb' ELSE 'email' END)"
 
 /**
  * A business response is visible on the web or evidenced by the guest's real
@@ -82,7 +82,7 @@ function mailboxWhere(mailbox: GuestThreadMailbox | null, now: string, buyerAudi
 }
 
 /** A stay's conversation: its booking is a home's nights, or it is a channel's conversation whose guest has not booked yet (an inquiry). */
-const STAY_CONVERSATION_SQL = `(gt.kind = 'booking' AND ((${RECORD_UNIT_SQL}) = 'nights' OR ((${RECORD_UNIT_SQL}) IS NULL AND EXISTS (SELECT 1 FROM channel_threads stay_channel WHERE stay_channel.conversation_id = gt.id))))`
+const STAY_CONVERSATION_SQL = `(gt.kind = 'booking' AND ((${RECORD_UNIT_SQL}) = 'nights' OR ((${RECORD_UNIT_SQL}) IS NULL AND EXISTS (SELECT 1 FROM channel_threads stay_channel WHERE stay_channel.conversation_id = gt.id AND stay_channel.provider = 'channex'))))`
 
 /**
  * Every booking is a conversation in the inbox from the moment it is made, a stay's as much as any other, as Airbnb lists every reservation.
@@ -175,7 +175,7 @@ type ListRow = {
   name: string | null
   created_at: string
   last_message_at: string
-  reply_channel: 'email' | 'airbnb'
+  reply_channel: 'email' | 'airbnb' | 'instagram' | 'facebook'
   support: number
   organization_name: string
   location_title: string | null
@@ -342,7 +342,7 @@ function presentConversationList(rows: ListRow[], opts: ListGuestThreadsOptions,
       title: shownName,
       avatar_initial: initial(shownName),
       image_url: support ? null : row.record_image_url,
-      channel: row.reply_channel === 'airbnb' ? 'airbnb' : 'direct',
+      channel: row.reply_channel === 'email' ? 'direct' : row.reply_channel,
       home: row.order_number === null ? row.location_title : platformText(locale, 'cms.order_value_1', { value_1: row.order_number }),
       when: support || traveler ? null : when ?? (inquiry ? formatCalendarRange(inquiry.check_in_date, inquiry.check_out_date, locale) : null),
       preview: message ? messagePreview(message.text, message.photos, locale) : '',

@@ -6047,5 +6047,11 @@
   "cms.google_ads_connected": "Google Ads verbunden",
   "cms.business_subscription": "Business-Abonnement",
   "cms.resolve_overdue_payment": "Überfällige Zahlung klären",
-  "cms.review_the_unpaid_subscription_in_stripe_before_turning_on_this_service": "Prüfe das unbezahlte Abonnement in Stripe, bevor du diesen Service aktivierst."
+  "cms.review_the_unpaid_subscription_in_stripe_before_turning_on_this_service": "Prüfe das unbezahlte Abonnement in Stripe, bevor du diesen Service aktivierst.",
+  "cms.reply_publicly": "Öffentlich antworten",
+  "cms.your_public_reply": "Ihre öffentliche Antwort",
+  "cms.reply_posted": "Antwort veröffentlicht",
+  "cms.the_reply_could_not_be_posted": "Die Antwort konnte nicht veröffentlicht werden",
+  "cms.commented_on_your_post": "Hat Ihren Beitrag kommentiert",
+  "cms.view_post": "Beitrag ansehen"
 }

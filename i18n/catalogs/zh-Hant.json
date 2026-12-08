@@ -6047,5 +6047,11 @@
   "cms.google_ads_connected": "已連結 Google Ads",
   "cms.business_subscription": "商業版訂閱",
   "cms.resolve_overdue_payment": "處理逾期付款",
-  "cms.review_the_unpaid_subscription_in_stripe_before_turning_on_this_service": "開啟此服務前，請先在 Stripe 中查看未付款的訂閱。"
+  "cms.review_the_unpaid_subscription_in_stripe_before_turning_on_this_service": "開啟此服務前，請先在 Stripe 中查看未付款的訂閱。",
+  "cms.reply_publicly": "公開回覆",
+  "cms.your_public_reply": "你的公開回覆",
+  "cms.reply_posted": "已發佈回覆",
+  "cms.the_reply_could_not_be_posted": "無法發佈回覆",
+  "cms.commented_on_your_post": "留言了你的貼文",
+  "cms.view_post": "查看貼文"
 }

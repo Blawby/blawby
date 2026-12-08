@@ -18,7 +18,7 @@ export default defineHandler(async event => {
     throw new HTTPError({ statusCode: 413, message: 'Message photos are too large', data: { code: 'INVALID_PHOTO', field: 'photos' } })
   }
   const form = multipart ? await event.req.formData() : null
-  const json = form ? null : await readStrictBody<{ body?: string; idempotency_key?: string; suggestion?: unknown }>(event, { body: 'string', idempotency_key: 'string', suggestion: 'unknown' })
+  const json = form ? null : await readStrictBody<{ body?: string; idempotency_key?: string; suggestion?: unknown; reply_to?: string }>(event, { body: 'string', idempotency_key: 'string', suggestion: 'unknown', reply_to: 'string' })
   const text = (key: 'body' | 'idempotency_key') => {
     const value = form ? form.get(key) : json?.[key]
     if (value == null) return ''
@@ -35,7 +35,9 @@ export default defineHandler(async event => {
   const idempotencyKey = text('idempotency_key')
   const suggestion = role === 'member' && conversation.kind !== 'team' ? parseSuggestionUse(form ? form.get('suggestion') : json?.suggestion) : null
   const draft = suggestion ? await suggestedDraft(db, { organizationId: conversation.organization_id, threadId: conversation.id, suggestion }) : null
-  const message = await sendConversationMessage(env, { conversation, role, userId: user.id, senderName: user.name, body, photos, idempotencyKey, locale: applicationLocale(event) })
+  const replyTo = json?.reply_to
+  if (replyTo !== undefined && role !== 'member') throw new HTTPError({ statusCode: 403, message: 'Only the business answers a comment publicly', data: { code: 'FORBIDDEN', field: 'reply_to' } })
+  const message = await sendConversationMessage(env, { conversation, role, userId: user.id, senderName: user.name, body, photos, idempotencyKey, locale: applicationLocale(event), ...(replyTo !== undefined ? { replyTo } : {}) })
   if (draft) await recordSuggestionAccepted(db, { organizationId: conversation.organization_id, threadId: conversation.id, userId: user.id, body, draft })
   return jsonResponse(finalizeRequestMetrics(event, 'messages-send', { message }))
 })

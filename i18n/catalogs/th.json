@@ -6047,5 +6047,11 @@
   "cms.google_ads_connected": "เชื่อมต่อ Google Ads แล้ว",
   "cms.business_subscription": "การสมัครสมาชิก Business",
   "cms.resolve_overdue_payment": "ชำระยอดที่เกินกำหนด",
-  "cms.review_the_unpaid_subscription_in_stripe_before_turning_on_this_service": "ตรวจสอบการสมัครสมาชิกที่ยังไม่ชำระใน Stripe ก่อนเปิดบริการนี้"
+  "cms.review_the_unpaid_subscription_in_stripe_before_turning_on_this_service": "ตรวจสอบการสมัครสมาชิกที่ยังไม่ชำระใน Stripe ก่อนเปิดบริการนี้",
+  "cms.reply_publicly": "ตอบกลับแบบสาธารณะ",
+  "cms.your_public_reply": "คำตอบแบบสาธารณะของคุณ",
+  "cms.reply_posted": "โพสต์คำตอบแล้ว",
+  "cms.the_reply_could_not_be_posted": "ไม่สามารถโพสต์คำตอบได้",
+  "cms.commented_on_your_post": "แสดงความคิดเห็นในโพสต์ของคุณ",
+  "cms.view_post": "ดูโพสต์"
 }

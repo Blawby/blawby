@@ -158,6 +158,7 @@ export const THREAD_LABEL_KEYS = [
   'cms.value_1_must_be_a_jpeg_png_webp_gif_or_avif_photo',
   'cms.value_1_notifications_failed',
   'cms.view',
+  'cms.view_post',
   'cms.what_is_wrong',
   'cms.why_optional',
   'cms.workspace_members_could_not_be_loaded',

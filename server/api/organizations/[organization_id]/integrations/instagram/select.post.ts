@@ -4,6 +4,7 @@ import { jsonResponse } from '~/server/utils/api-response'
 import { linkedAccountAccessToken, requireIntegrationAccount } from '~/server/utils/auth'
 import { hasOrganizationEntitlement } from '~/server/utils/billing'
 import { getInstagramAccount } from '~/server/utils/instagram'
+import { subscribeMetaAccount } from '~/server/domain/guest-threads/meta-messages'
 import { readIntegration, storeIntegration } from '~/server/utils/organization-integrations'
 import { requireOrganizationAccess } from '~/server/utils/location-access'
 
@@ -32,6 +33,8 @@ export default defineHandler(async (event) => {
   })
 
   const account = await getInstagramAccount((await linkedAccountAccessToken(env, accountId)).accessToken)
+  // The account's comments and direct messages come to Messages from the moment it is connected.
+  await subscribeMetaAccount(env, 'instagram', { account_id: accountId, target_id: account.id, target_name: account.username })
   await storeIntegration(env.DB, organization.id, 'instagram', {
     account_id: accountId, target_id: account.id, target_name: account.username,
   }, { revision: current?.revision ?? null })

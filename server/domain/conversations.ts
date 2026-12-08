@@ -27,7 +27,7 @@ import { assignedOperationsRoles, roleMatchesSql, workspaceGuestMessagingRoles }
 
 export type ConversationKind = 'contact' | 'booking' | 'team' | 'session'
 export type MessageAuthorKind = 'guest' | 'member' | typeof PLATFORM_MESSAGE_AUTHOR_KINDS[number]
-export type MessageChannel = 'web' | 'email' | 'whatsapp' | 'airbnb'
+export type MessageChannel = 'web' | 'email' | 'whatsapp' | 'airbnb' | 'instagram' | 'facebook'
 
 export type ConversationParticipantRow = Omit<ConversationParticipant, 'can_remove' | 'invitation_id'> & { invitation_id: string | null }
 

@@ -6047,5 +6047,11 @@
   "cms.google_ads_connected": "Google Ads conectado",
   "cms.business_subscription": "Suscripción Business",
   "cms.resolve_overdue_payment": "Resolver el pago vencido",
-  "cms.review_the_unpaid_subscription_in_stripe_before_turning_on_this_service": "Revisa la suscripción impagada en Stripe antes de activar este servicio."
+  "cms.review_the_unpaid_subscription_in_stripe_before_turning_on_this_service": "Revisa la suscripción impagada en Stripe antes de activar este servicio.",
+  "cms.reply_publicly": "Responder públicamente",
+  "cms.your_public_reply": "Tu respuesta pública",
+  "cms.reply_posted": "Respuesta publicada",
+  "cms.the_reply_could_not_be_posted": "No se pudo publicar la respuesta",
+  "cms.commented_on_your_post": "Comentó tu publicación",
+  "cms.view_post": "Ver publicación"
 }

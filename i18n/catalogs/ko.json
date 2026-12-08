@@ -6047,5 +6047,11 @@
   "cms.google_ads_connected": "Google Ads 연결됨",
   "cms.business_subscription": "비즈니스 구독",
   "cms.resolve_overdue_payment": "연체된 결제 해결",
-  "cms.review_the_unpaid_subscription_in_stripe_before_turning_on_this_service": "이 서비스를 켜기 전에 Stripe에서 미결제 구독을 확인하세요."
+  "cms.review_the_unpaid_subscription_in_stripe_before_turning_on_this_service": "이 서비스를 켜기 전에 Stripe에서 미결제 구독을 확인하세요.",
+  "cms.reply_publicly": "공개 답글 달기",
+  "cms.your_public_reply": "공개 답글",
+  "cms.reply_posted": "답글을 게시했습니다",
+  "cms.the_reply_could_not_be_posted": "답글을 게시하지 못했습니다",
+  "cms.commented_on_your_post": "게시물에 댓글을 남겼습니다",
+  "cms.view_post": "게시물 보기"
 }

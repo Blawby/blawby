@@ -113,10 +113,10 @@ function Times({ value, choose, ink }: { value: string; choose(next: string): vo
   // Opens on the chosen time, or on the morning when nothing is chosen yet.
   const at = Math.max(0, times.indexOf(value || '09:00') - 2)
   // The browser's scroll view takes no starting offset, so the list scrolls there once it is drawn.
-  const list = useRef<ScrollView>(null)
+  const list = useRef<React.ComponentRef<typeof ScrollView>>(null)
   useLayoutEffect(() => { list.current?.scrollTo({ y: at * ROW, animated: false }) }, [at])
   return <Panel ink={ink}>
-    <ScrollView ref={list} accessibilityRole="list" style={{ maxHeight: ROW * 6 }} contentOffset={{ x: 0, y: at * ROW }} nestedScrollEnabled>
+    <ScrollView ref={list} accessibilityRole="list" style={{ maxHeight: ROW * 6 }} nestedScrollEnabled>
       {times.map(time => {
         const chosen = time === value
         return <Pressable key={time} testID={`time-${time}`} accessibilityRole="button" accessibilityLabel={clock(time)} accessibilityState={{ selected: chosen }} onPress={() => choose(time)}

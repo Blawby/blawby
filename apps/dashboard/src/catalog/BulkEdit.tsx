@@ -44,7 +44,7 @@ export function BulkEdit({ doc, bulk, host, ink, close, saved, announce }: { doc
         {selected.length ? <>
           <View style={{ flex: 1, alignItems: 'flex-start' }}>
             <Pressable accessibilityRole="button" disabled={busy} onPress={() => setSelected([])} style={{ paddingHorizontal: 10, paddingVertical: 6, borderRadius: 6 }}>
-              <Text style={{ color: ink.text, fontSize: 14, lineHeight: 20, ...fontStyle('Poppins', 500) }}>{bulk.deselect_label}</Text></Pressable>
+              <Text style={{ color: ink.text, fontSize: 12, lineHeight: 16, ...fontStyle('Poppins', 500) }}>{bulk.deselect_label}</Text></Pressable>
           </View>
           <Text accessibilityRole="header" numberOfLines={1} style={title}>{bulk.count_label.replace('{value_1}', String(selected.length))}</Text>
           <View style={{ flex: 1, flexDirection: 'row', justifyContent: 'flex-end', gap: 4 }}>

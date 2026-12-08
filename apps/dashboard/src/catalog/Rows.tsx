@@ -118,8 +118,10 @@ export function TileGrid({ rows, ink, press, picking }: { rows: CatalogRow[]; in
     {width ? rows.map(row => {
       const radius = row.summary ? 16 : 8
       const chosen = picking?.selected.includes(row.id) ?? false
-      const picture = <View style={{ width: size, height: size, borderRadius: radius, overflow: 'hidden', backgroundColor: ink.muted, borderWidth: picking ? 2 : 0, borderColor: chosen ? ink.accent : 'transparent' }}>
-        <Image accessibilityIgnoresInvertColors source={{ uri: row.image! }} resizeMode={row.image_fit ?? 'cover'} style={{ width: '100%', height: '100%' }} />
+      // A photo of the grid editor sits inside the 2 px ring that marks it picked, as Vue's did; a titled tile, as a room of the photo tour, fills its square.
+      const ring = picking || !row.summary
+      const picture = <View style={{ width: size, height: size, borderRadius: radius, overflow: 'hidden', borderWidth: ring ? 2 : 0, borderColor: chosen ? ink.accent : 'transparent' }}>
+        <Image accessibilityIgnoresInvertColors source={{ uri: row.image! }} resizeMode={row.image_fit ?? 'cover'} style={{ width: '100%', height: '100%', backgroundColor: ink.muted }} />
         {row.badge ? <Text style={{ position: 'absolute', top: 12, left: 12, color: ink.text, backgroundColor: ink.card, fontSize: 12, lineHeight: 16, ...fontStyle('Poppins', 500), borderRadius: 999, paddingHorizontal: 12, paddingVertical: 6, overflow: 'hidden' }}>{row.badge.label}</Text> : null}
         {picking ? <View style={{ position: 'absolute', top: 6, left: 6, width: 20, height: 20, borderRadius: 4, alignItems: 'center', justifyContent: 'center', backgroundColor: chosen ? ink.accent : 'rgba(0,0,0,0.4)' }}>
           {chosen ? <Check size={12} color="#FFFFFF" /> : null}</View> : null}

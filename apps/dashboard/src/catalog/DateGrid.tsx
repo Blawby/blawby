@@ -23,7 +23,7 @@ export function DateGrid({ grid, ink, go, activeDay, selection }: {
     {grid.months.map(month => <View key={month.key} testID={`month-${month.key}`} style={{ gap: 4 }}>
       {compact ? <Pressable {...link(month.to, () => go(month.to))}><Text style={{ color: ink.text, textAlign: 'center', ...fontStyle('Poppins', 600) }}>{month.label}</Text></Pressable> : null}
       <View accessibilityLabel={month.label} style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
-        {grid.weekdays.map(day => <Text key={day} numberOfLines={1} style={{ width: `${100 / 7}%`, paddingHorizontal: 2, paddingBottom: 4, textAlign: 'center', color: ink.secondary, fontSize: 12, lineHeight: 16, ...fontStyle('Poppins', 400) }}>{compact ? day.slice(0, 2) : day}</Text>)}
+        {grid.weekdays.map(day => <Text key={day} numberOfLines={1} style={{ width: `${100 / 7}%`, paddingHorizontal: 2, paddingBottom: compact ? 4 : 0, textAlign: 'center', color: ink.secondary, fontSize: 12, lineHeight: 16, ...fontStyle('Poppins', 400) }}>{compact ? day.slice(0, 2) : day}</Text>)}
         {month.days.map(day => {
           const chosen = activeDay === day.date || Boolean(selection?.range && day.date >= selection.range.from && day.date <= selection.range.to)
           return <View key={day.date} style={{ width: `${100 / 7}%`, padding: times || compact ? 2 : 1 }}>

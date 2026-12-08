@@ -4,7 +4,7 @@ import { jsonResponse } from '~/server/utils/api-response'
 import { requireIntegrationAccount } from '~/server/utils/auth'
 import { hasOrganizationEntitlement } from '~/server/utils/billing'
 import { listLinkedFacebookPages } from '~/server/utils/facebook-pages'
-import { subscribeMetaAccount } from '~/server/domain/guest-threads/meta-messages'
+import { subscribeMetaAccount, unsubscribeMetaPage } from '~/server/domain/guest-threads/meta-messages'
 import { readIntegration, storeIntegration } from '~/server/utils/organization-integrations'
 import { requireOrganizationAccess } from '~/server/utils/location-access'
 
@@ -36,8 +36,10 @@ export default defineHandler(async (event) => {
   const page = (await listLinkedFacebookPages(env, accountId)).find(candidate => candidate.id === pageId)
   if (!page) return jsonResponse({ error: 'That Facebook account does not manage that Page.' }, { status: 400 })
 
-  // The Page's comments and Messenger conversations come to Messages from the moment it is connected.
+  // The Page's comments and Messenger conversations come to Messages from the moment it is connected,
+  // and a Page it replaces stops sending them: if Meta refuses, the Page connected before stays connected.
   await subscribeMetaAccount(env, 'facebook', { account_id: accountId, target_id: page.id, target_name: page.name })
+  if (current?.target_id && current.target_id !== page.id) await unsubscribeMetaPage(env, current.target_id)
   await storeIntegration(env.DB, organization.id, 'facebook', {
     account_id: accountId, target_id: page.id, target_name: page.name,
   }, { revision: current?.revision ?? null })

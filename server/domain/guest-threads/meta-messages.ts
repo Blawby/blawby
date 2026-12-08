@@ -80,9 +80,9 @@ export async function subscribeMetaAccount(env: CloudflareEnv, provider: MetaPro
 }
 
 /**
- * Stop Meta sending a Page's events to Blawby, as the Page is disconnected:
- * DELETE /{page-id}/subscribed_apps with the app's own token, which Meta
- * accepts even after the person who connected the Page revoked Blawby
+ * Stop Meta sending a Page's events to Blawby, as the Page is disconnected or
+ * replaced: DELETE /{page-id}/subscribed_apps with the app's own token, as
+ * "an app can remove its own webhook subscription from a Page with an App Access Token"
  * (https://developers.facebook.com/docs/graph-api/reference/page/subscribed_apps/).
  * Meta documents no such call for an Instagram professional account.
  */
@@ -156,7 +156,7 @@ const instant = (value: unknown, unit: 'ms' | 's' | 'epoch', field: string): str
 }
 
 /** An item Meta will send the same way every time, answered so it is not sent again and named in the answer. */
-export interface MetaRefusal { id: string | null; code: 'INVALID_WEBHOOK' | 'META_PERSON_UNAVAILABLE'; field: string; message: string }
+export interface MetaRefusal { id: string | null; code: 'INVALID_WEBHOOK' | 'META_PERSON_UNAVAILABLE' | 'META_ACCOUNT_NOT_CONNECTED' | 'META_RECORDED_ELSEWHERE'; field: string; message: string }
 
 const invalid = (error: unknown): { field: string; message: string } | null => {
   const data = HTTPError.isError(error) ? error.data as { code?: unknown; field?: unknown } | undefined : undefined
@@ -234,6 +234,12 @@ export function readMetaWebhook(body: unknown): { items: MetaInboundItem[]; refu
 
 /** A person Meta says does not exist for this account (deleted, or not visible to it): Meta sends their event the same way every time. */
 class PersonUnavailable extends Error {}
+/** An item Meta would send the same way every time and Blawby will never record. */
+class ItemRefused extends Error {
+  readonly code: 'META_ACCOUNT_NOT_CONNECTED' | 'META_RECORDED_ELSEWHERE'
+  readonly field: string
+  constructor(code: ItemRefused['code'], field: string, message: string) { super(message); this.code = code; this.field = field }
+}
 
 async function personTitle(provider: MetaProvider, token: string, item: MetaInboundItem): Promise<string> {
   if (item.personName) return item.personName
@@ -290,6 +296,7 @@ export async function receiveMetaWebhook(env: MetaEnv, body: unknown): Promise<{
   for (const item of items) {
     const outcome = await receiveMetaItem(env, item).then(saved => saved, (error: unknown) => error)
     if (outcome === true) recorded++
+    else if (outcome instanceof ItemRefused) refused.push({ id: item.id, code: outcome.code, field: outcome.field, message: outcome.message })
     else if (outcome instanceof PersonUnavailable) refused.push({ id: item.id, code: 'META_PERSON_UNAVAILABLE', field: item.fromBusiness ? 'messaging.recipient.id' : item.kind === 'comment' ? 'value.from.id' : 'messaging.sender.id', message: outcome.message })
     else if (outcome !== false) failed.push({ id: item.id, message: outcome instanceof Error ? outcome.message : String(outcome) })
   }
@@ -307,12 +314,14 @@ async function receiveMetaItem(env: MetaEnv, item: MetaInboundItem): Promise<boo
   const db = env.DB
   const connected = await connection(db, item.provider, item.accountId)
   // An account no organization has connected (or one since disconnected) has nowhere to record to.
-  if (!connected) return false
+  if (!connected) throw new ItemRefused('META_ACCOUNT_NOT_CONNECTED', 'entry.id', `No Blawby organization has ${item.provider === 'instagram' ? 'Instagram account' : 'Facebook Page'} ${item.accountId} connected`)
   if (await getDeliveryByProviderMessageId(db, 'meta', item.id)) return false
   const dedupeKey = `meta-${item.kind}:${item.id}`
   // A redelivered message already recorded under the organization the account was connected to before stays there.
   const earlier = await findMessageByDedupeKey(db, dedupeKey)
-  if (earlier && !await queryFirst(db, 'SELECT 1 FROM conversations WHERE id = ? AND organization_id = ?', [earlier.conversation_id, connected.organization_id])) return false
+  if (earlier && !await queryFirst(db, 'SELECT 1 FROM conversations WHERE id = ? AND organization_id = ?', [earlier.conversation_id, connected.organization_id])) {
+    throw new ItemRefused('META_RECORDED_ELSEWHERE', item.kind === 'comment' ? 'value.id' : 'message.mid', 'This item is recorded in the organization the account was connected to before')
+  }
   const token = await accessToken(env, item.provider, connected)
   const thread = await adoptMetaThread(db, connected, item.provider, item.personId, () => personTitle(item.provider, token, item))
   const recordedEntry = async () => {

@@ -275,8 +275,13 @@ export async function cancelMembership(db: DbClient, env: CloudflareEnv, organiz
   const row = await membershipRow(db, { organizationId }, subscriptionId)
   const stripe = paymentsStripe(env, Boolean(row.livemode))
   const account = { stripeAccount: row.stripe_account_id }
-  if (when === 'now') await stripe.subscriptions.cancel(subscriptionId, {}, { ...account, idempotencyKey: `membership-cancel:${subscriptionId}` })
-  else await stripe.subscriptions.update(subscriptionId, { cancel_at_period_end: true }, account)
+  // Stripe holds the subscription's state: one it has already ended refuses, and the business is told Stripe's reason.
+  const refused = (error: unknown): never => {
+    if (error instanceof stripe.errors.StripeInvalidRequestError) throw new HTTPError({ statusCode: error.statusCode ?? 400, message: error.message, data: { code: 'STRIPE_REQUEST_REFUSED' } })
+    throw error
+  }
+  if (when === 'now') await stripe.subscriptions.cancel(subscriptionId, {}, account).catch(refused)
+  else await stripe.subscriptions.update(subscriptionId, { cancel_at_period_end: true }, account).catch(refused)
   const [membership] = await organizationMembershipRead(db, env, organizationId, subscriptionId)
   return membership!
 }

@@ -116,7 +116,7 @@ function purchaseDocument(event: H3Event, slug: string, paymentId: string, leaf:
       value: `${money(payment.amount)}${payment.refunded_amount ? ` ${t('refunded_value_1_2cf2b7', { value_1: money(payment.refunded_amount) })}` : ''}`,
       to: `/dashboard/${org}/bookings/payment/${encodeURIComponent(payment.id)}` })
     const cancel = (when: 'at_period_end' | 'now', label: string, detail: string): CatalogRow['action'] => ({ kind: 'request', label,
-      requests: [{ path: `/api/dashboard/memberships/${encodeURIComponent(membership.id)}/cancel`, method: 'POST', body: { when } }],
+      requests: [{ path: `/api/dashboard/memberships/${encodeURIComponent(membership.id)}/cancel?org=${org}`, method: 'POST', body: { when } }],
       confirm: { title: label, detail, confirm_label: when === 'now' ? t('end_now') : t('cancel_at_period_end'), cancel_label: t('keep_it') } })
     // A membership whose paid period hasn't ended can still be ended; Stripe answers a subscription that already was.
     if (membership.paid_through >= new Date().toISOString()) {

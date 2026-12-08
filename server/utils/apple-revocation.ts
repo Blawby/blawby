@@ -1,4 +1,4 @@
-import { APIError } from 'better-auth'
+import { APIError } from 'better-auth/api'
 
 import type { CloudflareEnv } from '~/server/utils/auth'
 

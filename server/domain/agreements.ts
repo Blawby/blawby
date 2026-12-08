@@ -6,7 +6,6 @@ import { findMessageByDedupeKey, messageQueries, type ConversationRow, type Mess
 import { createConversationGuestInvite } from '~/server/domain/conversation-participants'
 import { createDeliveryReceipt, deliverGuestThreadEmail, isDeliverySent } from '~/server/domain/guest-threads/deliveries'
 import { publishConversationEvent } from '~/server/cloudflare/guest-inbox-events'
-import { renderNotificationEmail } from '~/server/emails/render'
 import { guestThreadStatusMessage } from '~/server/notifications/guest-events'
 import { organizationLogo } from '~/server/notifications/hero'
 import type { CloudflareEnv } from '~/server/utils/auth'
@@ -420,7 +419,7 @@ async function emailSigners(env: CloudflareEnv, conversation: ConversationRow, b
     const heading = `${organization.name} asked you to sign the ${label}`
     const delivered = await deliverGuestThreadEmail(env.DB, {
       delivery, env, to: email, fromName: organization.name, subject: heading, conversationId: conversation.id,
-      email: await renderNotificationEmail(guestThreadStatusMessage({
+      email: await (await import('~/server/emails/render')).renderNotificationEmail(guestThreadStatusMessage({
         organizationName: organization.name, organizationLogoUrl: logo, heading,
         body: `${actor.name} sent you the ${label} for your booking. Read it and sign with your name.`,
         actionUrl: link.href, actionLabel: `Sign the ${label}`,

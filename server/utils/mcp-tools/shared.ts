@@ -1,4 +1,4 @@
-import { contentBlockDataSchema, contentBlockSchemaDefinitions, CONTENT_BLOCK_TYPES, type ContentBlockType } from '~/shared/content-registries'
+import { contentBlockDataSchema, contentBlockSchemaDefinitions, contentBlockTypes, type ContentBlockType } from '~/shared/content-registries'
 import { timezoneSchema } from '~/utils/timezone'
 import { POSTAL_REGION_CODE_PATTERN } from '~/utils/postal-address'
 import { openingHoursSchema, specialHoursSchema } from '~/shared/reservation-hours'
@@ -169,7 +169,7 @@ export function contentBlockTypeBranches(schema: {
   properties: Record<string, unknown>
   required: readonly string[]
   additionalProperties?: boolean
-}, types: readonly ContentBlockType[] = CONTENT_BLOCK_TYPES) {
+}, types: readonly ContentBlockType[] = contentBlockTypes()) {
   return types.map(type => ({
     type: 'object',
     ...schema,
@@ -228,7 +228,7 @@ const contentBlockKnownDefinitions = { content_block_media: contentBlockMediaInp
 export const contentBlockUpdatedAtInput = { type: ['string', 'null'], description: 'As read. Ignored on a whole-document write.' }
 
 export const contentBlockDataInputSchema = {
-  anyOf: CONTENT_BLOCK_TYPES.map(type => ({ ...contentBlockDataSchema(type), title: type })),
+  anyOf: contentBlockTypes().map(type => ({ ...contentBlockDataSchema(type), title: type })),
 }
 
 /** The article's leading image block, or null when it opens with text. */
@@ -250,7 +250,7 @@ const blogCoverObject = {
 const contentBlockProperties = {
   id: { type: 'string' },
   parent_block_id: { type: ['string', 'null'] },
-  type: { type: 'string', enum: [...CONTENT_BLOCK_TYPES] },
+  type: { type: 'string', enum: [...contentBlockTypes()] },
   source_block_id: { type: ['string', 'null'] },
   position: { type: 'integer' },
   level: { type: ['number', 'null'] },

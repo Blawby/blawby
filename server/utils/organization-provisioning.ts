@@ -17,7 +17,6 @@ import { getPlatformOrganization } from '~/server/utils/platform-organization'
 import { platformOperatorEmails } from '~/server/utils/domain-notifications'
 import { getPlatformDomain } from '~/server/utils/dashboard-notification-links'
 import { hashEmail, sendEmail } from '~/server/utils/email-delivery'
-import { renderNotificationEmail } from '~/server/emails/render'
 import { onboardingCompletedMessage, ownerWelcomeMessage } from '~/server/notifications/events'
 import { HTTPError } from 'nitro'
 import { isAPIError } from 'better-auth/api'
@@ -250,7 +249,7 @@ async function emailOperatorOnboardingComplete(env: SetupEnv, db: D1Database, or
     privateSite: business.status === 'inactive',
     viewCustomerUrl: `https://${platformDomain}/dashboard/${platform.slug}/platform-accounts?${query}`,
   })
-  const email = await renderNotificationEmail(message, { platformDomain })
+  const email = await (await import('~/server/emails/render')).renderNotificationEmail(message, { platformDomain })
 
   const results = await Promise.all(recipients.map(to => sendEmail(env, {
     to, subject: message.title, ...email, idempotencyKey: `onboarding-complete:${organizationId}:${hashEmail(to)}`,
@@ -284,7 +283,7 @@ async function emailOwnerWelcome(env: SetupEnv, db: D1Database, organizationId: 
     vertical: business.vertical,
     privateSite: business.status === 'inactive',
   })
-  const email = await renderNotificationEmail(message, { platformDomain })
+  const email = await (await import('~/server/emails/render')).renderNotificationEmail(message, { platformDomain })
 
   const result = await sendEmail(env, {
     to: owner.email,

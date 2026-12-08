@@ -19,7 +19,6 @@ import { MEMBER_REPLY_EVENT, SCHEDULED_MESSAGE_EVENT, MessageDedupeConflictError
 import { listMessagePhotos, MessagePhotoRejection, messagePhotoCount, messagePhotoHashes, type MessagePhotoInput } from './attachments'
 import type { UploadResolvedMediaInput } from '~/server/utils/media-upload'
 import { conversationTaskQueries } from './repository'
-import { renderNotificationEmail } from '~/server/emails/render'
 import { guestThreadReplyMessage, guestThreadStatusMessage } from '~/server/notifications/guest-events'
 import { organizationLogo } from '~/server/notifications/hero'
 import { getPlatformDomain, buildBuyerRequestActivityUrl } from '~/server/utils/dashboard-notification-links'
@@ -297,7 +296,7 @@ export async function renderMemberReply(env: ReplyEmailEnv & MediaLinkEnv, db: D
     buildBuyerRequestActivityUrl(env, db, { organizationId, threadId }),
   ])
   const photos = photoRows?.get(entry.id) ?? []
-  return renderNotificationEmail(guestThreadReplyMessage({
+  return (await import('~/server/emails/render')).renderNotificationEmail(guestThreadReplyMessage({
     locale: guest.locale,
     organizationName: guest.organizationName,
     organizationLogoUrl,
@@ -335,7 +334,7 @@ async function renderStatusUpdate(env: ReplyEmailEnv, db: DbClient, context: Thr
   const organizationLogoUrl = await organizationLogo(db, context.thread.organization_id)
   const manageUrl = await buildBuyerRequestActivityUrl(env, db, { organizationId: context.thread.organization_id, threadId: context.thread.id })
   if (payBy && !manageUrl) throw new Error('A stay request has no guest activity link')
-  const email = await renderNotificationEmail(guestThreadStatusMessage({ locale: guest.locale, organizationName: guest.organizationName, organizationLogoUrl, heading: subject, body,
+  const email = await (await import('~/server/emails/render')).renderNotificationEmail(guestThreadStatusMessage({ locale: guest.locale, organizationName: guest.organizationName, organizationLogoUrl, heading: subject, body,
     ...(payBy ? { actionUrl: manageUrl, actionLabel: labels['booking.stay_request_pay'] } : { manageUrl }),
   }), { platformDomain: getPlatformDomain(env) })
   return { to, fromName, locale: guest.locale, subject, body, email }

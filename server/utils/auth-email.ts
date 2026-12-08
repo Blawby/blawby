@@ -1,4 +1,4 @@
-import { renderNotificationEmail, type RenderedNotificationEmail } from '~/server/emails/render'
+import type { RenderedNotificationEmail } from '~/server/emails/render'
 import { sendEmail, hashEmail, isLogOnlyEmailProviderId } from '~/server/utils/email-delivery'
 import { resetPasswordMessage, verifyEmailMessage } from '~/server/notifications/guest-events'
 
@@ -40,7 +40,7 @@ export async function sendPasswordResetEmail(
   opts: { email: string, resetUrl: string },
 ) {
   const currentPlatformDomain = platformDomain(env)
-  const email = await renderNotificationEmail(resetPasswordMessage({ resetUrl: opts.resetUrl }), { platformDomain: currentPlatformDomain })
+  const email = await (await import('~/server/emails/render')).renderNotificationEmail(resetPasswordMessage({ resetUrl: opts.resetUrl }), { platformDomain: currentPlatformDomain })
 
   await sendAuthEmail(env, {
     to: opts.email,
@@ -54,7 +54,7 @@ export async function sendVerificationEmail(
   opts: { email: string, verificationUrl: string },
 ) {
   const currentPlatformDomain = platformDomain(env)
-  const email = await renderNotificationEmail(verifyEmailMessage({ verificationUrl: opts.verificationUrl }), { platformDomain: currentPlatformDomain })
+  const email = await (await import('~/server/emails/render')).renderNotificationEmail(verifyEmailMessage({ verificationUrl: opts.verificationUrl }), { platformDomain: currentPlatformDomain })
 
   await sendAuthEmail(env, {
     to: opts.email,

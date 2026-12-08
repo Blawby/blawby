@@ -86,7 +86,8 @@ export function createPlatformI18n(locale: string) {
   return createI18n({
     legacy: false,
     globalInjection: true,
-    flatJson: true,
+    // Catalogs are flat: a key is read as it is rather than unflattening every message into a tree first.
+    messageResolver: (messages, key) => Object.hasOwn(messages as object, key) ? (messages as Record<string, string>)[key]! : null,
     locale,
     fallbackLocale: false,
     messages: { [locale]: { ...catalog.messages } },

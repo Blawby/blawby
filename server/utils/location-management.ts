@@ -1,7 +1,6 @@
 import { hasCompletedWebsiteSetup } from '~/shared/onboarding-flow'
 import { slugifyTitle } from '~/utils/post-slugs'
-import { prepareSlugRenameRedirects, type SlugRenamePair } from '~/server/utils/content/redirects'
-import { getSourceLocale } from '~/server/utils/organization-locales'
+import type { SlugRenamePair } from '~/server/utils/content/redirects'
 import { parsePostalAddress, type PostalAddress } from '~/utils/postal-address'
 import { coordinatesFailure, parseMapUrl } from '~/utils/location-map'
 import { parseStayMapSharing, type StayMapSharing } from '~/shared/stay-listing'
@@ -12,12 +11,6 @@ import { executeBatch, queryAll, queryFirst, type BatchQuery } from "~/server/db
 import { isValidTimezone, normalizeTimezone } from "~/utils/timezone";
 import { toE164 } from "~/utils/phone";
 import type { CloudflareEnv } from "~/server/utils/auth";
-import { refreshSocialCard } from '~/server/utils/social-card'
-import { resourceLocalizationDeletionQueries } from '~/server/utils/localization'
-import { prepareContentDocumentDeletion } from '~/server/utils/content/documents'
-import { publicResourceCacheInvalidationQuery, purgePublicResourceCacheNow } from '~/server/utils/public-resource-cache'
-import { capacityRefusalOf, executeWithinCapacity, reportBillingUsage } from '~/server/utils/billing'
-import { publishStayInvalidation } from '~/server/cloudflare/guest-inbox-events'
 
 type SetupEnv = CloudflareEnv;
 
@@ -240,12 +233,12 @@ export async function createLocation(
     if (record.requestHash !== requestHash) throw new HTTPError({ statusCode: 409, statusMessage: 'This idempotency_key was already used for a different location', data: { code: 'IDEMPOTENCY_CONFLICT', field: 'idempotency_key' } });
     const location = await loadLocation(db, organizationId, record.entityId, true);
     if (!location) throw new HTTPError({ statusCode: 410, statusMessage: 'The location this idempotency_key created has been deleted; it is not created again', data: { code: 'LOCATION_DELETED', field: 'idempotency_key' } });
-    await reportBillingUsage(env, db, organizationId, { committed: true });
+    await (await import('~/server/utils/billing')).reportBillingUsage(env, db, organizationId, { committed: true });
     return location;
   };
   const complete = async (location: LocationRecord) => {
     if (options.refreshSocialCardAfterCreate !== false) {
-      await refreshSocialCard({ db, env, owner: { owner_type: 'business_location', owner_id: location.id }, actorId: userId });
+      await (await import('~/server/utils/social-card')).refreshSocialCard({ db, env, owner: { owner_type: 'business_location', owner_id: location.id }, actorId: userId });
     }
     return { status: 201, data: { success: true, location } };
   };
@@ -372,14 +365,14 @@ export async function createLocation(
         },
         ...(dedupeKey ? { dedupeKey } : {}),
       }));
-      statements.push(publicResourceCacheInvalidationQuery(organizationId, 'location_created'));
+      statements.push((await import('~/server/utils/public-resource-cache')).publicResourceCacheInvalidationQuery(organizationId, 'location_created'));
 
-      await executeWithinCapacity(env, db, organizationId, statements, { action: 'create it' });
+      await (await import('~/server/utils/billing')).executeWithinCapacity(env, db, organizationId, statements, { action: 'create it' });
       created = await loadLocation(db, organizationId, id, true);
       if (!created) throw new HTTPError({ statusCode: 500, statusMessage: 'Created location could not be read back', data: { code: 'LOCATION_NOT_READABLE', field: 'location.id' } });
       break;
     } catch (error) {
-      const refusal = capacityRefusalOf(error);
+      const refusal = (await import('~/server/utils/billing')).capacityRefusalOf(error);
       if (refusal) return refusal;
       // The location insert can collide on its slug before the audit key is
       // reached. Either collision may mean this same request just committed.
@@ -418,8 +411,8 @@ export async function publishLocationHomes(db: D1Database, env: CloudflareEnv, o
   if (typeof updatedAt !== 'string' || !updatedAt) throw new HTTPError({ statusCode: 500, message: 'The saved home location has no update timestamp', data: { code: 'LOCATION_NOT_READABLE', field: 'location.updated_at', committed: true, location_id: locationId } });
   for (const home of homes) {
     const input = { organization_id: organizationId, product_id: home.product_id, location_id: locationId, booking_id: null };
-    await publishStayInvalidation(env, { ...input, type: 'stay.changed' }, { updated_at: updatedAt });
-    await publishStayInvalidation(env, { ...input, type: 'nights.changed' }, { updated_at: updatedAt });
+    await (await import('~/server/cloudflare/guest-inbox-events')).publishStayInvalidation(env, { ...input, type: 'stay.changed' }, { updated_at: updatedAt });
+    await (await import('~/server/cloudflare/guest-inbox-events')).publishStayInvalidation(env, { ...input, type: 'nights.changed' }, { updated_at: updatedAt });
   }
 }
 
@@ -598,7 +591,7 @@ export async function prepareLocationUpdate(db: D1Database, organizationId: stri
   params.push(locationId, organizationId);
   const statements: BatchQuery[] = [
     { query: `SELECT CASE WHEN (${version.query}) THEN NULL ELSE json_extract('{}', 'LOCATION_VERSION_CONFLICT') END`, params: version.params },
-    publicResourceCacheInvalidationQuery(organizationId, 'location_updated', version),
+    (await import('~/server/utils/public-resource-cache')).publicResourceCacheInvalidationQuery(organizationId, 'location_updated', version),
   ];
   statements.push({
     query: `
@@ -628,7 +621,7 @@ export async function prepareLocationUpdate(db: D1Database, organizationId: stri
     const locales = await queryAll<{ locale: string; is_source: number }>(db,
       "SELECT locale, is_source FROM organization_locales WHERE organization_id = ? AND status = 'published'",
       [organizationId]);
-    if (!locales.some(row => row.is_source === 1)) await getSourceLocale(db, organizationId);
+    if (!locales.some(row => row.is_source === 1)) await (await import('~/server/utils/organization-locales')).getSourceLocale(db, organizationId);
     const oldOverviewPath = `/locations/${existing.slug}`;
     const newOverviewPath = `/locations/${nextSlug}`;
     // Move any authored location overview page so /locations/<new> keeps its content; its translations follow it.
@@ -643,7 +636,7 @@ export async function prepareLocationUpdate(db: D1Database, organizationId: stri
       oldPath: row.is_source ? `${oldOverviewPath}${suffix}` : `/${row.locale}${oldOverviewPath}${suffix}`,
       newPath: row.is_source ? `${newOverviewPath}${suffix}` : `/${row.locale}${newOverviewPath}${suffix}`,
     })));
-    statements.push(...prepareSlugRenameRedirects({ organizationId, pairs, now }));
+    statements.push(...(await import('~/server/utils/content/redirects')).prepareSlugRenameRedirects({ organizationId, pairs, now }));
   }
   return { prepared: true, existing, version, cardInputChanged, statements, activation: input.status };
 }
@@ -678,9 +671,9 @@ export async function updateLocation(
         .then(() => true, (error: unknown) => { if (error instanceof Error && /LOCATION_VERSION_CONFLICT/.test(error.message)) return false; throw error });
       if (!landed) return LOCATION_STALE;
     }
-    await reportBillingUsage(env, db, organizationId, { committed: true });
-    if (cardInputChanged) await refreshSocialCard({ db, env, owner: { owner_type: 'business_location', owner_id: locationId }, actorId: userId });
-    await purgePublicResourceCacheNow(env, organizationId);
+    await (await import('~/server/utils/billing')).reportBillingUsage(env, db, organizationId, { committed: true });
+    if (cardInputChanged) await (await import('~/server/utils/social-card')).refreshSocialCard({ db, env, owner: { owner_type: 'business_location', owner_id: locationId }, actorId: userId });
+    await (await import('~/server/utils/public-resource-cache')).purgePublicResourceCacheNow(env, organizationId);
     await publishLocationHomes(db, env, organizationId, locationId, existing.updated_at);
     return { status: 200, data: { success: true, location: existing } };
   }
@@ -689,24 +682,24 @@ export async function updateLocation(
   try {
     const results = await (plan.activation === undefined
       ? executeBatch(db, [...preceding, ...plan.statements], { operation: 'Update location fields' })
-      : executeWithinCapacity(env, db, organizationId, [...preceding, ...plan.statements], { action: 'make it active', allowHomeActivation: options.allowHomeActivation }))
+      : (await import('~/server/utils/billing')).executeWithinCapacity(env, db, organizationId, [...preceding, ...plan.statements], { action: 'make it active', allowHomeActivation: options.allowHomeActivation }))
       .catch((error: unknown) => {
         if (error instanceof Error && /LOCATION_VERSION_CONFLICT/.test(error.message)) return null;
         throw error;
       });
     const changed = results?.[preceding.length + 2]?.results.length === 1;
     // The saved privacy mode must be visible even if readback or card work fails.
-    if (changed) await purgePublicResourceCacheNow(env, organizationId);
+    if (changed) await (await import('~/server/utils/public-resource-cache')).purgePublicResourceCacheNow(env, organizationId);
     if (!changed) return LOCATION_STALE;
     location = results![preceding.length + 2]!.results[0] as LocationRecord | undefined ?? null;
     if (!location) throw new Error('Updated location was not returned');
   } catch (error) {
-    const refusal = capacityRefusalOf(error);
+    const refusal = (await import('~/server/utils/billing')).capacityRefusalOf(error);
     if (refusal) return refusal;
     throw error;
   }
-  if (cardInputChanged) await refreshSocialCard({ db, env, owner: { owner_type: 'business_location', owner_id: locationId }, actorId: userId })
-  await purgePublicResourceCacheNow(env, organizationId);
+  if (cardInputChanged) await (await import('~/server/utils/social-card')).refreshSocialCard({ db, env, owner: { owner_type: 'business_location', owner_id: locationId }, actorId: userId })
+  await (await import('~/server/utils/public-resource-cache')).purgePublicResourceCacheNow(env, organizationId);
   await publishLocationHomes(db, env, organizationId, locationId, location.updated_at);
   return { status: 200, data: { success: true, location } };
 }
@@ -728,8 +721,8 @@ export async function deleteLocation(
   const statements = [
     { query: `UPDATE business_locations SET updated_at=NULL WHERE id=? AND organization_id=?
       AND EXISTS (SELECT 1 FROM payment_checkout_holds WHERE organization_id=? AND location_id=? AND status='active' AND expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now'))`, params: [locationId, organizationId, organizationId, locationId] },
-    ...prepareContentDocumentDeletion({ locationId, organizationId}),
-    ...resourceLocalizationDeletionQueries('business_location', { query: 'SELECT id FROM business_locations WHERE id = ? AND organization_id = ?', params: [locationId, organizationId] }),
+    ...(await import('~/server/utils/content/documents')).prepareContentDocumentDeletion({ locationId, organizationId}),
+    ...(await import('~/server/utils/localization')).resourceLocalizationDeletionQueries('business_location', { query: 'SELECT id FROM business_locations WHERE id = ? AND organization_id = ?', params: [locationId, organizationId] }),
     // Deleting a location does NOT delete the products it offered: the
     // catalog belongs to the organization and other locations may still sell
     // them. The membership row goes (cascaded by the foreign key) and the
@@ -780,7 +773,7 @@ export async function deleteLocation(
   if (!deleteResult?.meta.changes) {
     return { status: 404, data: { error: "Location not found." } };
   }
-  await reportBillingUsage(env, db, organizationId);
+  await (await import('~/server/utils/billing')).reportBillingUsage(env, db, organizationId);
 
   return {
     status: 200,

@@ -8,7 +8,7 @@ import { isArticleCollection, type ArticleCollection } from '~/utils/article-col
 import { mcpProtocolError, MCP_ERROR } from '~/server/utils/mcp-protocol'
 import { mcpPageWindow } from '~/server/utils/mcp-pagination'
 import { absolutizeOrganizationUrl, NOT_HANDLED, omit, optionalString, requiredString } from './execution'
-import { CONTENT_BLOCK_TYPES } from '~/server/utils/content/documents'
+import { contentBlockTypes } from '~/server/utils/content/documents'
 import { sendArticleBroadcast } from '~/server/domain/article-broadcast'
 import { createArticleCategory, deleteArticleCategory, listArticleCategories, reorderArticleCategories, updateArticleCategory, type ArticleCategory } from '~/server/utils/content/article-categories'
 
@@ -271,7 +271,7 @@ function optionalArticleCollection(args: Record<string, unknown>): ArticleCollec
   return args.collection
 }
 
-const BLOG_CONTENT_BLOCK_TYPES = new Set<string>(CONTENT_BLOCK_TYPES)
+const BLOG_CONTENT_BLOCK_TYPES = new Set<string>(contentBlockTypes())
 
 const BLOG_POST_STATUSES = new Set(['draft', 'published'])
 const BLOG_VISIBILITIES = new Set(['listed', 'unlisted'])

@@ -16,16 +16,15 @@ import { buildReplyToAddress, type ReplyAs } from '~/server/utils/reply-address'
 import { assignedMemberSql, listOrganizationNotificationMembers } from '~/server/utils/member-access'
 import { wantsNotification } from '~/server/domain/notification-preferences'
 import { listUserDevices, retireDevice, type UserDevice } from '~/server/domain/devices'
-import { sendApnsAlert, type ApnsAlert, type ApnsEnv } from '~/server/utils/apns'
+import type { ApnsAlert, ApnsEnv } from '~/server/utils/apns'
 import { unreadBadge } from '~/server/domain/guest-threads/repository'
 import type { FcmEnv } from '~/server/utils/fcm'
-import { sendWebPush, type WebPushEnv } from '~/server/utils/web-push'
+import type { WebPushEnv } from '~/server/utils/web-push'
 import { isRecord } from '~/server/utils/type-guards'
 import { buildUnsubscribeUrls } from '~/server/utils/unsubscribe'
 import type { NotificationCategory, NotificationChannel } from '~/shared/notification-categories'
-import { renderNotificationEmail, type RenderedNotificationEmail } from '~/server/emails/render'
+import type { RenderedNotificationEmail } from '~/server/emails/render'
 import { toWhatsAppVars } from '~/server/notifications/whatsapp-mapping'
-import { NOTIFICATION_CATALOG } from '~/server/notifications/catalog'
 import { loadOwnerPictures, organizationLogo } from '~/server/notifications/hero'
 import {
   guestBookingCancelledMessage,
@@ -504,14 +503,14 @@ async function dispatchPush(env: NotificationEnv, db: DbClient, userId: string, 
   if (device.kind === 'apns') {
     const apnsId = crypto.randomUUID()
     // Read when it is sent, after the notification it announces was recorded, so the icon counts it.
-    const result = await sendApnsAlert(env, { deviceToken: device.token, environment: device.environment, apnsId, alert: { title: alert.title, body: alert.body, threadId: alert.threadId, data: alert.data, badge: await unreadBadge(db, userId) } })
+    const result = await (await import('~/server/utils/apns')).sendApnsAlert(env, { deviceToken: device.token, environment: device.environment, apnsId, alert: { title: alert.title, body: alert.body, threadId: alert.threadId, data: alert.data, badge: await unreadBadge(db, userId) } })
     return result.status === 'sent' ? { status: 'sent', providerMessageId: apnsId } : { status: 'failed', error: result.error, deviceGone: result.tokenRetired }
   }
   if (device.kind === 'fcm') {
     const { sendFcm } = await import('~/server/utils/fcm')
     return sendFcm(env, device.fid, alert.data)
   }
-  const result = await sendWebPush(env, {
+  const result = await (await import('~/server/utils/web-push')).sendWebPush(env, {
     subscription: { endpoint: device.token, p256dh: device.p256dh, auth: device.auth },
     alert: { title: alert.title, body: alert.body, url: await alert.url(), tag: alert.threadId, image: alert.image },
   })
@@ -594,7 +593,7 @@ function memberNotificationSends(
   if (recipient.email) {
     const to = recipient.email
     sends.push((async () => {
-      const rendered = await renderNotificationEmail(input.message, {
+      const rendered = await (await import('~/server/emails/render')).renderNotificationEmail(input.message, {
         platformDomain: getPlatformDomain(env),
         preferencesUrl: `https://${getPlatformDomain(env)}/dashboard/account/profile/notifications`,
         unsubscribeUrl: recipient.unsubscribeUrl,
@@ -874,7 +873,7 @@ export async function notifyOwner(
   const operatorEmails = [...new Set(opts.operatorEmails ?? [])].filter(to => !memberEmails.has(to.toLowerCase()))
   const message = linkMessage(opts.message, null)
   const operatorResults = await Promise.allSettled(operatorEmails.map(async (to) => {
-    const rendered = await renderNotificationEmail(message, {
+    const rendered = await (await import('~/server/emails/render')).renderNotificationEmail(message, {
       platformDomain: getPlatformDomain(env),
       preferencesUrl: `https://${getPlatformDomain(env)}/dashboard/account/profile/notifications`,
       unsubscribeUrl: null,
@@ -941,7 +940,7 @@ export async function notifyFinancialNotification(
     const guest = input.guest
     const to = input.guest.email
     tasks.push((async () => {
-      const rendered = await renderNotificationEmail(guest.message, {
+      const rendered = await (await import('~/server/emails/render')).renderNotificationEmail(guest.message, {
         platformDomain: getPlatformDomain(env),
       })
       await sendEmailNotification(env, db, {
@@ -1006,7 +1005,7 @@ export async function notifyContactSubmitted(
     productTitle: guest.productTitle, message: opts.message, answers: opts.answers ?? [],
     consentAcknowledged: Boolean(opts.consentAcknowledged),
   })
-  const guestEmail = await renderNotificationEmail(guestMessage, { platformDomain })
+  const guestEmail = await (await import('~/server/emails/render')).renderNotificationEmail(guestMessage, { platformDomain })
 
   const results = await Promise.allSettled([
     notifyOwner(env, db, {
@@ -1120,7 +1119,7 @@ export async function notifyReviewRequest(
           oneClickUrl: `${origin}/api/public/review-requests/opt-out?token=${encodedToken}`,
         }
   if (message.emailPurpose !== 'transactional' && !unsubscribe) throw new Error('Review requests require email unsubscribe links')
-  const email = await renderNotificationEmail(message, {
+  const email = await (await import('~/server/emails/render')).renderNotificationEmail(message, {
     platformDomain,
     unsubscribeUrl: unsubscribe?.pageUrl ?? null,
     preferencesUrl: opts.userId ? `${origin}/dashboard/account/profile/notifications` : null,
@@ -1234,7 +1233,7 @@ export async function notifyBookingCreated(
     receiptUrl: opts.receiptUrl ?? null, heroImageUrl: hero?.imageUrl ?? null,
     paid: opts.paid ? formatMinorAmount(opts.paid.amount, opts.paid.currency, guest.locale) : null,
   })
-  const guestEmail = await renderNotificationEmail(guestMessage, { platformDomain })
+  const guestEmail = await (await import('~/server/emails/render')).renderNotificationEmail(guestMessage, { platformDomain })
   const guestTitle = `${guestMessage.title} — ${guest.productTitle}`
 
   const results = await Promise.allSettled([
@@ -1437,7 +1436,7 @@ export async function notifyStayBooked(env: NotificationEnv, db: DbClient, organ
     booking_id: stay.id, guest_name: stay.guest_name, email: stay.guest_email, home: home.name, check_in_date: stay.check_in_date, check_out_date: stay.check_out_date,
     party_size: String(stay.adults + stay.children), organization_name: studio, deep_link: inboxUrl ?? '',
   }
-  const guestEmail = await renderNotificationEmail(guestMessage, { platformDomain: getPlatformDomain(env) })
+  const guestEmail = await (await import('~/server/emails/render')).renderNotificationEmail(guestMessage, { platformDomain: getPlatformDomain(env) })
   const guestTitle = guestMessage.title
   const results = await Promise.allSettled([
     notifyOwner(env, db, {
@@ -1487,7 +1486,7 @@ export async function notifyStayCancelled(env: NotificationEnv, db: DbClient, or
       date: `${day(stay.check_in_date, guest.locale)} – ${day(stay.check_out_date, guest.locale)}`, time: home.check_in_time ? formatTime(home.check_in_time, guest.locale) : '',
       partySize: String(stay.adults + stay.children), contactPhone: contact.contactPhone ?? null, contactEmail: contact.contactEmail ?? null, wasConfirmed: true, wording: 'booking',
     })
-    const guestEmail = await renderNotificationEmail(guestMessage, { platformDomain: getPlatformDomain(env) })
+    const guestEmail = await (await import('~/server/emails/render')).renderNotificationEmail(guestMessage, { platformDomain: getPlatformDomain(env) })
     const guestTitle = `${guestMessage.title} — ${guestMessage.preheader?.split(' · ')[0] ?? home.name}`
     entry = await appendMessage(db, {
       conversationId: stay.conversation_id, authorKind: PLATFORM_MESSAGE_AUTHOR_KIND, authorUserId: null, channel: 'web', body: guestEmail.text,
@@ -1599,7 +1598,7 @@ export async function notifyBookingCancelled(
     notes: opts.notes, wasConfirmed: confirmed, wording,
     organizationLogoUrl: logoUrl,
   })
-  const guestEmail = await renderNotificationEmail(guestMessage, { platformDomain })
+  const guestEmail = await (await import('~/server/emails/render')).renderNotificationEmail(guestMessage, { platformDomain })
   const threadContext: DeliveryAnchor = { conversationId: opts.bookingId, subject: { messageId: opts.cancellationMessageId } }
 
   const results = await Promise.allSettled([
@@ -1996,7 +1995,7 @@ export async function notifyOrganizationInvited(
   const entry = await queryFirst<{ id: string }>(db, 'SELECT id FROM activity_entries WHERE dedupe_key = ? AND organization_id = ?', [eventKey, opts.organizationId])
   if (!entry) throw new Error('Invitation delivery has no organization receipt')
 
-  const rendered = await renderNotificationEmail(organizationInviteMessage({
+  const rendered = await (await import('~/server/emails/render')).renderNotificationEmail(organizationInviteMessage({
     organizationName: opts.organizationName,
     inviterName: opts.inviterName,
     role: opts.role,
@@ -2059,7 +2058,7 @@ export async function notifyOrganizationInvitationAccepted(
     inviteeEmail: opts.inviteeEmail,
     teamSettingsUrl,
   })
-  const rendered = await renderNotificationEmail(message, { platformDomain })
+  const rendered = await (await import('~/server/emails/render')).renderNotificationEmail(message, { platformDomain })
 
   await sendEmailNotification(env, db, {
     organizationId: opts.organizationId,
@@ -2120,8 +2119,9 @@ export interface CatalogPreviewEntry {
  */
 export async function renderNotificationCatalog(origin: string): Promise<CatalogPreviewEntry[]> {
   const root = origin.trim().replace(/\/$/, '')
+  const { NOTIFICATION_CATALOG } = await import('~/server/notifications/catalog')
   return Promise.all(NOTIFICATION_CATALOG.map(async (entry) => {
-    const rendered = await renderNotificationEmail(entry.message, {
+    const rendered = await (await import('~/server/emails/render')).renderNotificationEmail(entry.message, {
       platformDomain: root,
       preferencesUrl: entry.audience === 'guest' && entry.message.emailPurpose === 'transactional'
         ? null
@@ -2280,7 +2280,7 @@ export async function notifyOrderPlaced(env: NotificationEnv, db: DbClient, orga
     shipBy: shipBy(guest.locale), manageUrl, contactPhone: contact.contactPhone ?? null, contactEmail: contact.contactEmail ?? null,
   })
   const payload = { order_id: order.id, order_number: String(order.number), guest_name: guestContact.name, email: guestContact.email, organization_name: studio, deep_link: inboxUrl ?? '' }
-  const guestEmail = await renderNotificationEmail(guestMessage, { platformDomain: getPlatformDomain(env) })
+  const guestEmail = await (await import('~/server/emails/render')).renderNotificationEmail(guestMessage, { platformDomain: getPlatformDomain(env) })
   const results = await Promise.allSettled([
     notifyOwner(env, db, {
       organizationId, organizationName: studio, locationId: order.location_id, template: 'new_order', title: ownerMessage.title, payload, message: ownerMessage,
@@ -2347,7 +2347,7 @@ export async function notifyOrderCancelled(env: NotificationEnv, db: DbClient, o
     sendEmailNotification(env, db, {
       organizationId, organizationName: studio, locationId: order.location_id, to: guestContact.email, replyAs: { kind: 'guest' },
       template: 'order_customer_cancelled', title: guestMessage.title, payload,
-      email: { subject: guestMessage.title, ...await renderNotificationEmail(guestMessage, { platformDomain: getPlatformDomain(env) }) },
+      email: { subject: guestMessage.title, ...await (await import('~/server/emails/render')).renderNotificationEmail(guestMessage, { platformDomain: getPlatformDomain(env) }) },
       delivery: threadDelivery(cancelled, 'guest_acknowledgement', 'email', 'order_customer_cancelled', guestContact.email),
     }),
   ])
@@ -2383,7 +2383,7 @@ export async function notifyOrderFulfilled(env: NotificationEnv, db: DbClient, o
   await sendEmailNotification(env, db, {
     organizationId, organizationName: studio, locationId: order.location_id, to: guestContact.email, replyAs: { kind: 'guest' },
     template: 'order_customer_shipped', title: message.title, payload,
-    email: { subject: message.title, ...await renderNotificationEmail(message, { platformDomain: getPlatformDomain(env) }) },
+    email: { subject: message.title, ...await (await import('~/server/emails/render')).renderNotificationEmail(message, { platformDomain: getPlatformDomain(env) }) },
     delivery: threadDelivery(threadContext, 'guest_acknowledgement', 'email', 'order_customer_shipped', guestContact.email),
   })
 }

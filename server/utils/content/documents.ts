@@ -10,7 +10,7 @@ import { d1JsonStringSet } from '../../db/d1-limits.ts'
 import { transcriptMarkdown, validateContentBlockData } from '../../../utils/tenant-page-blocks.ts'
 import type { content_documents } from '../../db/schema.ts'
 import {
-  CONTENT_BLOCK_TYPES,
+  contentBlockTypes,
   type ContentBlockType,
   type ContentDocumentKind,
 } from '~/shared/content-registries'
@@ -27,7 +27,7 @@ export function documentOfRootSql(document: string, root: string): string {
 }
 
 export {
-  CONTENT_BLOCK_TYPES,
+  contentBlockTypes,
   CONTENT_DOCUMENT_KINDS,
   type ContentBlockType,
   type ContentDocumentKind,
@@ -122,8 +122,8 @@ interface ContentDocumentWriteOptions {
 }
 
 function assertBlockType(type: string): ContentBlockType {
-  if (!(CONTENT_BLOCK_TYPES as readonly string[]).includes(type)) {
-    badRequest(`content block type must be one of: ${CONTENT_BLOCK_TYPES.join(', ')}`)
+  if (!(contentBlockTypes() as readonly string[]).includes(type)) {
+    badRequest(`content block type must be one of: ${contentBlockTypes().join(', ')}`)
   }
   return type as ContentBlockType
 }

@@ -194,12 +194,18 @@ export function prepareBuyerMemberships(userId: string | BatchQuery) {
   } }
 }
 
-/** A business's members, optionally of one offering, as Stripe has them now. */
+/** A business's members, optionally of one offering, as Stripe has them now; `organization` is SQL naming the business, for a caller's batch. */
+export function prepareOrganizationMemberships(organization: BatchQuery, productId: string | null) {
+  return { query: { query: `SELECT ${PAYMENT_COLUMNS} FROM payments WHERE organization_id = ${organization.query} AND subject_type = 'membership'
+      AND subject_id IN (SELECT subject_id FROM payments WHERE organization_id = ${organization.query} AND subject_type = 'membership' ${productId ? "AND json_extract(price_snapshot_json, '$.product_id') = ?" : ''})
+    ORDER BY created_at DESC, id DESC LIMIT 2000`, params: [...organization.params, ...organization.params, ...(productId ? [productId] : [])] } satisfies BatchQuery,
+  read: (result: D1Result, env: CloudflareEnv) => readMemberships(env, result.results as MembershipPaymentRow[]) }
+}
+
 export async function organizationMemberships(db: DbClient, env: CloudflareEnv, organizationId: string, productId: string | null): Promise<Membership[]> {
-  const rows = await queryAll<MembershipPaymentRow>(db, `SELECT ${PAYMENT_COLUMNS} FROM payments WHERE organization_id = ? AND subject_type = 'membership'
-      AND subject_id IN (SELECT subject_id FROM payments WHERE organization_id = ? AND subject_type = 'membership' ${productId ? "AND json_extract(price_snapshot_json, '$.product_id') = ?" : ''})
-    ORDER BY created_at DESC, id DESC LIMIT 2000`, [organizationId, organizationId, ...(productId ? [productId] : [])])
-  return readMemberships(env, rows)
+  const plan = prepareOrganizationMemberships({ query: '?', params: [organizationId] }, productId)
+  const [result] = await executeBatch(db, [plan.query], { operation: 'Read memberships' })
+  return plan.read(result!, env)
 }
 
 async function membershipRow(db: DbClient, where: { organizationId: string } | { buyerUserId: string }, subscriptionId: string): Promise<MembershipPaymentRow> {

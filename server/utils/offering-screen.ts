@@ -1,0 +1,148 @@
+import { HTTPError, type H3Event } from 'nitro'
+import type { MemberPane } from '~/server/utils/dashboard-context'
+import { BATCH_VIEWER, memberAccessPrincipal, roleAllows } from '~/server/utils/member-access'
+import { applicationLocale } from '~/server/utils/localization'
+import { editorProductPane, prepareDashboardProductRead } from '~/server/utils/dashboard-editor-resources'
+import { stayHomeScreen } from '~/server/utils/stay-home-screen'
+import { prepareStayHomeDocument, stayAccessFor } from '~/server/domain/stays'
+import { authorizePayments } from '~/server/domain/payments'
+import { prepareOrganizationMemberships } from '~/server/domain/memberships'
+import { membershipStateLabels, offeredPrice, MEMBERSHIP_KINDS, billingCadence } from '~/shared/memberships'
+import { formatCalendarDate } from '~/utils/timezone'
+import { formatMinorAmount, type PriceBilling } from '~/shared/prices'
+import { PRICING_NOTE_HANDLE } from '~/shared/product-details'
+import { currencyFractionDigits, isCurrencyCode } from '~/shared/currencies'
+import { dashboardPresentation } from '~/shared/dashboard-presentation'
+import { platformText } from '~/shared/platform-locales'
+import { listingScreenEndpoint, type CatalogField, type CatalogRow, type CatalogScreenDocument } from '~/shared/catalog-screen'
+
+/** An offering's price, members, page and shipping screens; a home's price is its nightly price, read with the home. */
+export function offeringScreenPane(event: H3Event, slug: string, productId: string, screen: string): MemberPane<CatalogScreenDocument> | null {
+  const locale = applicationLocale(event)
+  const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
+  if (screen === 'price' || screen.startsWith('price/amounts/')) {
+    // The price screen is the nightly price when the product is a home, so it carries the home's statement beside the offering's.
+    const home = screen === 'price' ? prepareStayHomeDocument(productId) : null
+    const pane = editorProductPane(slug, productId, home?.queries ?? [])
+    return { slug, statements: pane.statements, read: async resources => {
+      const { product, places, organization, rows: stayRows, env } = await pane.read(resources)
+      if (product.kind === 'stay') {
+        if (!home) throw new HTTPError({ statusCode: 404, message: 'Listing screen not found' })
+        const access = await stayAccessFor(memberAccessPrincipal(organization, { env, event }))
+        return stayHomeScreen(event, slug, productId, screen, home.read(stayRows), access)
+      }
+      const currency = organization.default_currency
+      if (!isCurrencyCode(currency)) throw new Error('Unsupported organization currency')
+      const digits = currencyFractionDigits(currency)
+      const base = `/dashboard/${encodeURIComponent(slug)}/products/${encodeURIComponent(productId)}`
+      const recurring = !product.booking && !product.order_url && (MEMBERSHIP_KINDS as readonly string[]).includes(product.kind)
+      const offer = (variant: (typeof product.variants)[number], locationId: string | null) => offeredPrice(variant.prices, { currency, location_id: locationId, at: new Date().toISOString() }, !product.booking && (MEMBERSHIP_KINDS as readonly string[]).includes(product.kind))
+      const placed = places
+      if (screen === 'price') {
+        const row = (id: string, label: string, summary: string, to: string, leaf: string): CatalogRow =>
+          ({ id, label, summary, to, document: { kind: 'catalog_screen', endpoint: listingScreenEndpoint(slug, productId, leaf) } })
+        const summary = (variant: (typeof product.variants)[number], locationId: string | null) => {
+          const price = offer(variant, locationId)
+          return price ? `${formatMinorAmount(price.unit_amount, currency)}${price.type === 'recurring' ? ` / ${billingCadence(price)}` : ''}` : t('no_price_set')
+        }
+        const rows = placed.length
+          ? placed.flatMap(place => product.variants.map(variant => row(`${variant.id}:${place.id}`, product.variants.length > 1 ? `${variant.name} · ${place.title}` : t('price_at_value_1', { value_1: place.title }),
+            `${summary(variant, place.id)}${place.status === 'active' ? '' : t('location_inactive')}`, `${base}/price/amounts/${encodeURIComponent(variant.id)}?location_id=${encodeURIComponent(place.id)}`, `price/amounts/${variant.id}/${place.id}`)))
+          : product.variants.map(variant => row(variant.id, product.variants.length > 1 ? variant.name : t('price'), summary(variant, null), `${base}/price/amounts/${encodeURIComponent(variant.id)}`, `price/amounts/${variant.id}`))
+        return { title: t('price'), presentation: dashboardPresentation, fields: [], back_to: base, rows }
+      }
+      const [variantId, locationId = null] = screen.slice('price/amounts/'.length).split('/')
+      const variant = product.variants.find(entry => entry.id === variantId)
+      const place = locationId === null ? null : placed.find(entry => entry.id === locationId)
+      if (!variant || (locationId !== null && !place)) throw new HTTPError({ statusCode: 404, message: 'Price not found' })
+      const current = offer(variant, locationId)
+      // A price in force in the scope is changed in place; where only a neutral one applies, the location gets its own.
+      const own = current && current.location_id === locationId ? current : null
+      const major = (minor: number | undefined) => minor === undefined ? '' : (minor / 10 ** digits).toFixed(digits)
+      const billingKey = (billing: PriceBilling) => billing.type === 'one_time' ? 'one_time' : `${billing.interval}:${billing.interval_count}`
+      const billingOf = (price: NonNullable<typeof current>): PriceBilling => price.type === 'recurring'
+        ? { type: 'recurring', interval: price.recurring_interval!, interval_count: price.recurring_interval_count! } : { type: 'one_time' }
+      const choices: Array<{ value: string; billing: PriceBilling; label: string }> = recurring && own ? [
+        { value: 'one_time', billing: { type: 'one_time' }, label: t('once') },
+        { value: 'month:1', billing: { type: 'recurring', interval: 'month', interval_count: 1 }, label: t('every_month') }] : []
+      if (own && current && current.type === 'recurring' && !choices.some(choice => choice.value === billingKey(billingOf(current)))) {
+        choices.push({ value: billingKey(billingOf(current)), billing: billingOf(current), label: t('every_value_1', { value_1: billingCadence(current) }) })
+      }
+      const amountKey = (index: number) => `variants.0.prices.${index}.unit_amount`
+      const amount = (index: number, extra: Partial<CatalogField> = {}): CatalogField =>
+        ({ key: amountKey(index), label: platformText(locale, 'cms.amount_value_1', { value_1: currency }), kind: 'money', value: major(current?.unit_amount), optional: true, minor_digits: digits, ...extra })
+      const currentBilling = current ? billingKey(billingOf(current)) : 'one_time'
+      const changed = choices.filter(choice => choice.value !== currentBilling).map(choice => choice.value)
+      const scoped = { currency, location_id: locationId, ...(current ? { tax_behavior: current.tax_behavior } : {}) }
+      const wording = product.variants.length === 1
+      return {
+        title: place ? t('price_at_value_1', { value_1: place.title }) : product.variants.length === 1 ? t('price') : variant.name, presentation: dashboardPresentation, rows: [],
+        save_label: t('save'), cancel_label: t('cancel'), desktop_cancel: true, back_to: `${base}/price`,
+        fields: [
+          ...(choices.length > 1 ? [
+            { key: 'billing', label: t('charged'), kind: 'radio', value: currentBilling, hint: current?.type === 'recurring' ? t('bought_as_a_membership_on_your_website_with_no_date_to_book') : undefined,
+              choices: choices.map(choice => ({ value: choice.value, label: choice.label, body: choice.value === currentBilling ? {} : {
+                'variants.0.prices.0.active': false, 'variants.0.prices.1.currency': currency, 'variants.0.prices.1.location_id': locationId, 'variants.0.prices.1.tax_behavior': current?.tax_behavior ?? 'unspecified',
+                ...(choice.billing.type === 'recurring' ? { 'variants.0.prices.1.type': 'recurring', 'variants.0.prices.1.recurring_interval': choice.billing.interval, 'variants.0.prices.1.recurring_interval_count': choice.billing.interval_count } : {}) } })) } satisfies CatalogField,
+            amount(0, { visible_when: [{ field: 'billing', values: [currentBilling] }] }),
+            amount(1, { visible_when: [{ field: 'billing', values: changed }] }),
+          ] : [amount(0)]),
+          ...(wording ? [{ key: `details.${PRICING_NOTE_HANDLE}`, label: t(locationId ? 'price_wording_all_locations' : 'price_wording'), kind: 'text', value: String(product.details[PRICING_NOTE_HANDLE] ?? ''),
+            optional: true, empty_as_null: true, hint: t('optional'), placeholder: product.kind === 'dish' ? 'Market price' : 'Price on request' } satisfies CatalogField] : []),
+        ],
+        commit: { kind: 'submit_request', path: `/api/editor/organizations/${encodeURIComponent(product.organization_id)}/products/${encodeURIComponent(productId)}`, method: 'PATCH', return_to: `${base}/price`,
+          base: { updated_at: product.updated_at, variants: [{ id: variant.id, prices: [own ? { id: own.id } : scoped] }], ...(wording ? { details_mode: 'merge' } : {}) } },
+      }
+    } }
+  }
+  if (screen === 'shipping') {
+    const pane = editorProductPane(slug, productId)
+    return { slug, statements: pane.statements, read: async resources => {
+      const { product } = await pane.read(resources)
+      // How a physical item ships: the times to send it, and the packed parcel each variant ships in, which weight-based rates and customs read.
+      const unit = (label: string, suffix: string) => `${label} (${suffix})`
+      const parcel = product.variants.flatMap((variant, index): CatalogField[] => {
+        const named = (label: string) => product.variants.length > 1 ? `${variant.name} · ${label}` : label
+        const measure = (key: 'weight_grams' | 'length_mm' | 'width_mm' | 'height_mm', label: string, digits: number): CatalogField =>
+          ({ key: `variants.${index}.${key}`, label: named(label), kind: 'money', value: variant[key] === null ? '' : String(variant[key] / 10 ** digits), optional: true, minor_digits: digits })
+        return [measure('weight_grams', unit(t('packed_weight'), t('kg')), 3), measure('length_mm', unit(`${t('packed_size')} · ${t('length')}`, t('cm')), 1), measure('width_mm', unit(`${t('packed_size')} · ${t('width')}`, t('cm')), 1), measure('height_mm', unit(`${t('packed_size')} · ${t('height')}`, t('cm')), 1),
+          { key: `variants.${index}.country_of_origin`, label: named(t('country_of_origin')), kind: 'text', value: variant.country_of_origin ?? '', optional: true, empty_as_null: true, max_length: 2, trim: true, hint: t('two_letter_code_such_as_th') },
+          { key: `variants.${index}.hs_code`, label: named(t('hs_code')), kind: 'text', value: variant.hs_code ?? '', optional: true, empty_as_null: true, trim: true, hint: t('the_customs_tariff_code_such_as_6913_90') }]
+      })
+      const days = (key: 'processing_days' | 'made_to_order_days', label: string): CatalogField =>
+        ({ key, label: unit(label, t('days')), kind: 'number', value: product[key] === null ? '' : String(product[key]), optional: true, min: 0, max: 365 })
+      return { title: platformText(locale, 'shop.shipping'), presentation: dashboardPresentation, rows: [], fields: [days('processing_days', t('ships_from_stock_in')), days('made_to_order_days', t('made_to_order_in')), ...parcel],
+        lead: t('shipping_times_are_business_days_the_parcel_is_the_packed_box_used'), save_label: t('save'), cancel_label: t('cancel'), desktop_cancel: true,
+        commit: { kind: 'submit_request', path: `/api/editor/organizations/${encodeURIComponent(product.organization_id)}/products/${encodeURIComponent(productId)}`, method: 'PATCH',
+          return_to: `/dashboard/${encodeURIComponent(slug)}/products/${encodeURIComponent(productId)}`, base: { updated_at: product.updated_at, variants: product.variants.map(variant => ({ id: variant.id })) } } }
+    } }
+  }
+  if (screen === 'page') {
+    const plan = prepareDashboardProductRead(productId)
+    return { slug, statements: plan.queries, read: async resources => {
+      const { product } = await plan.read(resources.rows, { ...resources, locale }, null)
+      const { env, organization } = resources
+      // The page is website content: a role that cannot read it has no such section.
+      if (!await roleAllows({ ...memberAccessPrincipal(organization, { env, event }), permissions: { content: ['read'] } })) throw new HTTPError({ statusCode: 404, statusMessage: t('page_not_found') })
+      const back = `/dashboard/${encodeURIComponent(slug)}/products/${encodeURIComponent(productId)}`
+      if (product.page) return { title: t('page_content'), presentation: dashboardPresentation, fields: [], back_to: back,
+        rows: [{ id: 'page', label: product.page.title, summary: t('edit_page_content'), icon: 'i-lucide-file-text', to: `/dashboard/${encodeURIComponent(slug)}/website/pages/${encodeURIComponent(product.page.id)}` }] }
+      // A service with no page gets one, bound to it in the same write: its name as the first title and its slug under /services/.
+      return { title: t('page_content'), presentation: dashboardPresentation, rows: [], fields: [], allow_unchanged: true, save_label: t('create_page'), cancel_label: t('cancel'), desktop_cancel: true, empty_title: t('no_page'), empty_illustration: '/images/empty-states/pages.webp',
+        commit: { kind: 'submit_request', path: `/api/editor/organizations/${encodeURIComponent(product.organization_id)}/pages`, method: 'POST', return_to: `${back}/page`,
+          base: { product_id: product.id, path: `/services/${product.slug}`, title: product.name, page_type: 'recipe', recipe: 'service-detail', blocks: [] } } }
+    } }
+  }
+  if (screen !== 'members') return null
+  const plan = prepareOrganizationMemberships({ query: BATCH_VIEWER.organization, params: [] }, productId)
+  return { slug, statements: [plan.query], read: async ({ env, organization, userId, rows }) => {
+    await authorizePayments({ organizationId: organization.id, userId, role: organization.role }, 'read')
+    const memberships = await plan.read(rows[0]!, env)
+    const day = (at: string) => formatCalendarDate(at.slice(0, 10), locale, { month: 'short', day: 'numeric', year: 'numeric' })
+    return { title: t('members'), presentation: dashboardPresentation, fields: [], back_to: `/dashboard/${encodeURIComponent(slug)}/products/${encodeURIComponent(productId)}`,
+      ...(memberships.length ? {} : { empty_title: t('no_members_yet'), empty_illustration: '/images/empty-states/memberships.webp' }),
+      rows: memberships.map(membership => ({ id: membership.id, label: membership.member_name ?? membership.member_email ?? t('member'), icon: 'i-lucide-user',
+        summary: [membershipStateLabels(locale)[membership.state], membership.terms, membership.current_period_end ? `${membership.state === 'cancelling' ? 'Access until' : 'Next payment'} ${day(membership.current_period_end)}` : null].filter(Boolean).join(' · '),
+        to: `/dashboard/${encodeURIComponent(slug)}/bookings/payment/${encodeURIComponent(membership.payments[0]!.id)}` })) }
+  } }
+}

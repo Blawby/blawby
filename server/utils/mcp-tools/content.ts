@@ -238,7 +238,7 @@ export const CONTENT_TOOLS: McpToolDefinition[] = [
         variant_id: { type: ['string', 'null'], description: 'Optional new document ID. An existing document ID is refused.' },
         locale: { type: ['string', 'null'], description: 'Authored language of the new page version. Omit or use null for the site’s source language.' },
         ...TENANT_PAGE_METADATA_SCHEMA,
-        path: { ...TENANT_PAGE_METADATA_SCHEMA.path, description: 'New unused path in this language. An occupied path or redirect is refused; creation does not move an existing page.' },
+        path: { ...TENANT_PAGE_METADATA_SCHEMA.path, description: 'Path of a new source page; an occupied path or redirect is refused. A language version is served at its source page’s path in its language: supply that same path.' },
         summary: { ...TENANT_PAGE_METADATA_SCHEMA.summary, description: 'Summary of the new page; null means no summary.' },
         page_type: { ...TENANT_PAGE_METADATA_SCHEMA.page_type, description: 'Type of a new source page. A language version inherits its source page’s type; omit this field or supply the same type.' },
         recipe: { ...TENANT_PAGE_METADATA_SCHEMA.recipe, description: 'Template section a new source page fills, or null for none. A language version inherits its source page’s recipe when omitted; an explicit value, including null, must match the source.' },

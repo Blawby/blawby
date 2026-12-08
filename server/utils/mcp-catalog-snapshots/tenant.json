@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:9e6742f1eaa2e915760558a13c5b6d0675cc82773f79b28efa8697f3c76eea30",
-  "documentationFingerprint": "sha256:541c8091f46186af50bfb31c1387ebe349546572be2ac36e61a4ff308e7a60bd",
+  "fingerprint": "sha256:324e47d021c6991ba8adcf558fce334d650e60cdf6c2468b683afe39ef529530",
+  "documentationFingerprint": "sha256:b390ac808bb627e7e551a6f22e467fd4cc4208a073a4cc703a8e6513fb631580",
   "tools": [
     {
       "name": "add_google_ads_keywords",
@@ -37572,7 +37572,7 @@
             "type": "string"
           },
           "path": {
-            "description": "New unused path in this language. An occupied path or redirect is refused; creation does not move an existing page.",
+            "description": "Path of a new source page; an occupied path or redirect is refused. A language version is served at its source page’s path in its language: supply that same path.",
             "type": "string"
           },
           "recipe": {

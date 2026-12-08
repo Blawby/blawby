@@ -5,6 +5,7 @@ import type { DashboardProps, PickedPdf } from '../host'
 import { bytesFromBase64 } from './pdf'
 import { leave, message, useAgreementScreen, useInk, words } from './common'
 import { Button, Card, Failure, type Ink } from './ui'
+import { inputStyle } from '../FormControls'
 
 // pdf.js is large: it is read when a PDF is first shown, not with the dashboard.
 const PdfPages = lazy(() => import('./PdfPages').then(module => ({ default: module.PdfPages })))
@@ -154,7 +155,7 @@ function SignersDialog({ ink, t, open, available, chosen, close, save }: { ink: 
     setInvite({ name: '', email: '' })
     setError('')
   }
-  const input = { color: ink.text, borderWidth: 1, borderColor: ink.border, borderRadius: 8, padding: 12, fontSize: 15 }
+  const input = inputStyle(ink)
   return <Modal visible={open} animationType="slide" onRequestClose={close}>
     <ScrollView style={{ flex: 1, backgroundColor: ink.background }} contentContainerStyle={{ padding: 16, gap: 12 }}>
       <Text style={{ color: ink.text, fontSize: 20, fontWeight: '700' }}>{t('signers')}</Text>

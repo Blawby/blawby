@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useMemo, useRef, useState, useContext } from 'react'
 import { ActivityIndicator, Pressable, ScrollView, Text, useColorScheme, View } from 'react-native'
 import { catalogScreenDocumentSchema, type ActivationReview, type CatalogListEdit, type CatalogRow, type CatalogScreenAction, type CatalogScreenDocument, type DeleteCatalogSection } from '../../../../shared/catalog-screen'
 import type { DashboardHost, DashboardProps } from '../host'
@@ -30,6 +30,7 @@ import { Schedule } from './Schedule'
 import { Hours } from './Hours'
 import { Settings } from './Settings'
 import { Thread } from './Thread'
+import { SurfaceInset } from '../SaveBar'
 
 /** One server catalog document, the contract installed iOS decodes, rendered once for every family that uses it. */
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -266,15 +267,17 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
   </>
   // A calendar that a host fills with its own grid below takes the height of its controls; every other screen scrolls.
   const fit = Boolean(raw?.business_calendar?.operation)
+  // The pane's side padding is drawn inside the scroll, so a form's footer and the scroll bar reach the pane's edges.
+  const inset = useContext(SurfaceInset)
   // A conversation whose read failed stays on what it showed and says so, with the read to try again.
-  if (raw?.thread && ink) return <LinkOrigin.Provider value={host.apiBaseUrl}><View style={{ flex: 1, minHeight: 0, backgroundColor: ink.background }}>
+  if (raw?.thread && ink) return <LinkOrigin.Provider value={host.apiBaseUrl}><View style={{ flex: 1, minHeight: 0, paddingHorizontal: inset, paddingBottom: inset, backgroundColor: ink.background }}>
     {failure ? <Pressable accessibilityRole="button" onPress={() => void reload()} style={{ paddingHorizontal: 16, paddingVertical: 12 }}>
       <Text accessibilityRole="alert" style={{ color: ink.accent }}>{unreadable?.retry_label ? `${failure} · ${unreadable.retry_label}` : failure}</Text>
     </Pressable> : null}
     <Thread doc={raw} host={host} ink={ink} route={route} /></View></LinkOrigin.Provider>
   return <LinkOrigin.Provider value={host.apiBaseUrl}><MediaLibraryLabels.Provider value={doc?.media_library}><View style={{ flex: fit ? undefined : 1, minHeight: 0, backgroundColor: ink?.background }}>
-    {doc && ink ? fit ? <View style={{ gap: doc.presentation.gap, paddingVertical: 8 }}>{content(doc, ink)}</View>
-      : <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ flexGrow: 1, gap: doc.presentation.gap, paddingVertical: 8 }}>{content(doc, ink)}</ScrollView> : failure && unreadable ? <View style={{ padding: 16 }}><FailureCard failure={{ ...unreadable, message: failure, retry: () => void reload() }} ink={dashboardPresentation[scheme === 'dark' ? 'dark' : 'light']} origin={host.apiBaseUrl} /></View>
+    {doc && ink ? fit ? <View style={{ gap: doc.presentation.gap, paddingTop: 8, paddingHorizontal: inset, paddingBottom: inset }}>{content(doc, ink)}</View>
+      : <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ flexGrow: 1, gap: doc.presentation.gap, paddingTop: 8, paddingHorizontal: inset, paddingBottom: doc.save_label ? 0 : inset }}>{content(doc, ink)}</ScrollView> : failure && unreadable ? <View style={{ padding: 16, paddingHorizontal: inset || 16 }}><FailureCard failure={{ ...unreadable, message: failure, retry: () => void reload() }} ink={dashboardPresentation[scheme === 'dark' ? 'dark' : 'light']} origin={host.apiBaseUrl} /></View>
         : failure ? <Text accessibilityRole="alert" style={{ padding: 16 }}>{failure}</Text> : <ActivityIndicator />}
   </View></MediaLibraryLabels.Provider></LinkOrigin.Provider>
 }

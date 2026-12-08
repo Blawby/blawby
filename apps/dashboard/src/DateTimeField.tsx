@@ -1,7 +1,7 @@
 import React, { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native'
 import type { DashboardPresentation } from '../../../shared/dashboard-presentation'
-import { Popover } from './FormControls'
+import { Popover, fieldFrame } from './FormControls'
 import { CalendarDays, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Clock, X } from './Glyphs'
 
 type Ink = DashboardPresentation['light']
@@ -25,8 +25,14 @@ function formats() {
     weekday: new Intl.DateTimeFormat(undefined, { weekday: 'narrow', timeZone: 'UTC' }),
     day: new Intl.DateTimeFormat(undefined, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' }),
     time: new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit', timeZone: 'UTC' }),
+    numeric: new Intl.DateTimeFormat(undefined, { month: '2-digit', day: '2-digit', year: 'numeric', timeZone: 'UTC' }),
   }
 }
+/** An empty field's hint in the device's own order, as the browser's date and time inputs showed it: mm/dd/yyyy, --:-- --. */
+const blank = (format: Intl.DateTimeFormat) => format.formatToParts(new Date(Date.UTC(2000, 0, 1, 9))).map(part =>
+  part.type === 'month' ? 'mm' : part.type === 'day' ? 'dd' : part.type === 'year' ? 'yyyy' : part.type === 'literal' ? part.value : '--').join('')
+let hints: Record<'date' | 'time' | 'datetime', string> | undefined
+const hint = (kind: 'date' | 'time' | 'datetime') => (hints ??= { date: blank(format().numeric), time: blank(format().time), datetime: `${blank(format().numeric)}, ${blank(format().time)}` })[kind]
 let shared: ReturnType<typeof formats> | undefined
 const format = () => shared ??= formats()
 const clock = (time: string) => { const [h, m] = time.split(':').map(Number); return format().time.format(new Date(Date.UTC(1970, 0, 1, h, m))) }
@@ -68,11 +74,11 @@ export function DateTimeField({ kind, label, value, setValue, placeholder, disab
   const side = both && screen.width >= MONTH_WIDTH + TIMES_WIDTH + 64
   const width = kind === 'time' ? undefined : both ? side ? MONTH_WIDTH + TIMES_WIDTH + 16 : MONTH_WIDTH : MONTH_WIDTH
   return <View ref={anchor}>
-    <View style={{ flexDirection: 'row', alignItems: 'center', borderWidth: 1, borderRadius: 8, borderColor: open ? ink.text : ink.border, opacity: disabled ? 0.5 : 1 }}>
+    <View style={{ flexDirection: 'row', alignItems: 'center', ...fieldFrame(ink, open), opacity: disabled ? 0.5 : 1 }}>
       <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityValue={{ text: shown }} accessibilityState={{ disabled: Boolean(disabled), expanded: open }}
         disabled={disabled} onPress={() => open ? close() : setOpen(true)}
         style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48, paddingHorizontal: 12 }}>
-        <Text numberOfLines={1} style={{ flex: 1, fontSize: 16, color: shown ? ink.text : ink.secondary }}>{shown || placeholder || (value && !valid ? value : '')}</Text>
+        <Text numberOfLines={1} style={{ flex: 1, fontSize: 16, color: shown ? ink.text : ink.secondary }}>{shown || placeholder || (value && !valid ? value : hint(kind))}</Text>
         <Icon size={20} color={ink.text} />
       </Pressable>
       {optional && value && !disabled ? <Pressable accessibilityRole="button" accessibilityLabel={`${label} ×`} onPress={() => { setValue(''); close() }} hitSlop={8}

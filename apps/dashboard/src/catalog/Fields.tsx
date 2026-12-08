@@ -4,6 +4,7 @@ import type { CatalogField, CatalogScreenDocument } from '../../../../shared/cat
 import type { CountryCode } from '../../../../utils/phone'
 import type { DashboardHost } from '../host'
 import { message, type CatalogInk } from './ink'
+import { inputStyle } from '../FormControls'
 
 type Edit = NonNullable<CatalogField['edit']>
 const region = () => Intl.DateTimeFormat().resolvedOptions().locale.split('-')[1]?.toUpperCase() as CountryCode | undefined
@@ -27,7 +28,7 @@ function FieldEdit({ field, edit, host, ink, size, open, toggle, saved }: {
     try { await work() } catch (cause) { setFailure(message(cause)) } finally { setPending(false) }
   }
   const done = async () => { await host.account?.refreshSession(); await saved() }
-  const input = { color: ink.text, borderColor: ink.border, borderWidth: 1, borderRadius: 8, padding: 12 }
+  const input = inputStyle(ink)
   const button = (label: string, onPress: () => void, enabled = true) => <Pressable accessibilityRole="button" disabled={!enabled || pending} onPress={onPress}
     style={{ padding: 12, borderRadius: 8, backgroundColor: ink.text, opacity: enabled ? 1 : 0.4, alignSelf: 'flex-start' }}>
     {pending ? <ActivityIndicator /> : <Text style={{ color: ink.background }}>{label}</Text>}</Pressable>

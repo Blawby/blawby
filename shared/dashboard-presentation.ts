@@ -16,7 +16,7 @@ export const dashboardButton: z.infer<typeof dashboardButtonSchema> = {
   corner_radius: 8, min_height: 48, horizontal_padding: 16, label_size: 15,
 }
 
-const palette = z.object({ background: z.string(), card: z.string(), text: z.string(), secondary: z.string(), border: z.string(), muted: z.string(), card_border: z.string(), accent: z.string(), comparison_accent: z.string(), rating_accent: z.string() })
+const palette = z.object({ background: z.string(), card: z.string(), text: z.string(), secondary: z.string(), border: z.string(), muted: z.string(), card_border: z.string(), field_border: z.string(), accent: z.string(), comparison_accent: z.string(), rating_accent: z.string() })
 /** Native dashboard presentation is composed by the platform; iOS applies accessibility scaling. */
 export const dashboardPresentationSchema = z.object({
   gap: z.number(), minimum_card_width: z.number(), card_padding: z.number(), card_height: z.number(), corner_radius: z.number(),
@@ -31,8 +31,8 @@ export const dashboardPresentationSchema = z.object({
 export const dashboardPresentation = dashboardPresentationSchema.parse({
   gap: 12, minimum_card_width: 160, card_padding: 16, card_height: 184, corner_radius: 16,
   title_size: 17, body_size: 14, value_size: 16, shadow_radius: 16, shadow_opacity: 0.1, shadow_offset_y: 6, card_border_width: 1,
-  light: { background: '#FFFFFF', card: '#FFFFFF', text: '#1F2547', secondary: '#5B5E73', border: '#EBEBEB', muted: '#F7F7F7', card_border: '#FFFFFF', accent: '#EE4237', comparison_accent: '#4A5380', rating_accent: '#239595' },
-  dark: { background: '#0F1225', card: '#1F2547', text: '#EEF0F8', secondary: '#9CA4C6', border: '#2C3360', muted: '#141836', card_border: '#1F2547', accent: '#FF614F', comparison_accent: '#9CA4C6', rating_accent: '#5DCBCB' },
+  light: { background: '#FFFFFF', card: '#FFFFFF', text: '#1F2547', secondary: '#5B5E73', border: '#EBEBEB', muted: '#F7F7F7', card_border: '#FFFFFF', field_border: '#8E8E97', accent: '#EE4237', comparison_accent: '#4A5380', rating_accent: '#239595' },
+  dark: { background: '#0F1225', card: '#1F2547', text: '#EEF0F8', secondary: '#9CA4C6', border: '#2C3360', muted: '#141836', card_border: '#1F2547', field_border: '#64646E', accent: '#FF614F', comparison_accent: '#9CA4C6', rating_accent: '#5DCBCB' },
 })
 export type DashboardPresentation = z.infer<typeof dashboardPresentationSchema>
 

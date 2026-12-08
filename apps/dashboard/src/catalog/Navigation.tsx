@@ -2,6 +2,7 @@ import React from 'react'
 import { Pressable, Text, TextInput, View } from 'react-native'
 import type { CatalogField } from '../../../../shared/catalog-screen'
 import type { CatalogInk } from './ink'
+import { inputStyle } from '../FormControls'
 
 type Kind = 'page_id' | 'path' | 'url'
 interface Link { label?: string; target: Partial<Record<Kind, string>> }
@@ -90,7 +91,7 @@ export function NavigationControl({ field, value, setValue, disabled, ink }: { f
   const { pages, limits, labels } = field.navigation!
   const navigation = parse(value)
   const commit = (next: Navigation) => setValue(serialize(next))
-  const input = { color: ink.text, borderColor: ink.border, borderWidth: 1, borderRadius: 8, padding: 12 }
+  const input = inputStyle(ink)
   const blank = (): Link => ({ target: { page_id: '' } })
   const move = <T,>(list: T[], index: number, direction: -1 | 1) => { const to = index + direction; if (to < 0 || to >= list.length) return list; const next = [...list];[next[index], next[to]] = [next[to]!, next[index]!]; return next }
 

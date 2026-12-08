@@ -5,6 +5,7 @@ import { isFullDayOpeningPeriod, parseOpeningHours, TIME_PATTERN, toMinutes, toT
 import type { CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import type { DashboardHost } from '../host'
 import { message, type CatalogInk } from './ink'
+import { inputStyle } from '../FormControls'
 
 type Control = NonNullable<CatalogScreenDocument['location_hours']>
 interface Props { doc: CatalogScreenDocument; control: Control; host: DashboardHost; ink: CatalogInk; saved(): Promise<void>; close(): void }
@@ -26,7 +27,7 @@ export function Hours({ doc, control, host, ink, saved, close }: Props) {
   const invalid = Object.values(drafts).some(text => !TIME_PATTERN.test(text))
   const changed = control.kind === 'timezone' ? timezone !== control.timezone : JSON.stringify(hours) !== JSON.stringify(control.opening_hours) || closed !== (control.opening_hours !== null && !periods.length)
   const label = (key: string) => control.labels[key] ?? ''
-  const field = { color: ink.text, borderColor: ink.border, borderWidth: 1, borderRadius: 8, padding: 12 }
+  const field = inputStyle(ink)
 
   const edit = (change: (next: NonNullable<OpeningHours>) => void) => setHours(current => { const next = structuredClone(current ?? { periods: [] }); change(next); return next })
   const point = (day: number, time: string) => ({ day, hour: Math.floor(toMinutes(time) / 60), minute: toMinutes(time) % 60 })

@@ -5,9 +5,10 @@ import { dashboardFormSchema, type DashboardForm, type DashboardFormField } from
 import type { DashboardHost } from './host'
 import { newRequestId } from './requestId'
 import { DateTimeField } from './DateTimeField'
-import { SaveBar, TextStep } from './SaveBar'
+import { SaveBar, SurfaceInset, TextStep } from './SaveBar'
 import { Button } from './agreement/ui'
 import { dashboardPresentation } from '../../../shared/dashboard-presentation'
+import { inputStyle } from './FormControls'
 
 function visible(f: DashboardFormField, values: Record<string, string>) {
   return f.visible_when?.every(rule => (values[rule.field] ?? '').split(',').some(value => rule.values.includes(value))) ?? true
@@ -157,7 +158,7 @@ export function DocumentForm({ host, endpoint, close, colorScheme }: {
             : <TextInput accessibilityLabel={field.label} placeholder={field.placeholder}
             placeholderTextColor={ink?.secondary} value={values[field.key]} maxLength={field.max_length} editable={!busy && !savedId.current}
             multiline={field.kind === 'textarea'} onChangeText={text => setValues(v => ({ ...v, [field.key]: text }))}
-            style={{ color, borderColor: ink?.border, borderWidth: 1, borderRadius: 8, padding: 12 }} />}
+            style={[inputStyle(ink), { color }]} />}
         </View>)}
         {doc.form.delete && !savedId.current ? <>
           {confirming ? <Text style={{ color }}>{doc.form.delete.description}</Text> : null}
@@ -166,9 +167,9 @@ export function DocumentForm({ host, endpoint, close, colorScheme }: {
       </> : !failure && <ActivityIndicator />}
       {failure ? <Text accessibilityRole="alert" style={{ color }}>{failure}</Text> : null}
     </ScrollView>
-    <View style={{ paddingHorizontal: 24, backgroundColor: ink.background }}>
+    <View style={{ paddingHorizontal: 24, backgroundColor: ink.background }}><SurfaceInset.Provider value={24}>
       <SaveBar ink={ink} save={doc ? <Button testID="form-submit" ink={ink} primary busy={busy} label={doc.save_label} onPress={() => void save()} /> : null}>
         <TextStep ink={ink} disabled={busy} label={doc?.cancel_label ?? '×'} onPress={() => void cancel()} />
-      </SaveBar></View>
+      </SaveBar></SurfaceInset.Provider></View>
   </Modal>
 }

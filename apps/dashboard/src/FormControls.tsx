@@ -6,6 +6,11 @@ import { Check, ChevronDown, Minus, Plus } from './Glyphs'
 
 type Ink = DashboardPresentation['light']
 
+/** A field's frame: Vue's 1 px ring in the field colour, rounded 8, outlined in the text colour while its list is open. */
+export const fieldFrame = (ink: Ink, open = false) => ({ borderWidth: 1, borderRadius: 8, borderColor: open ? ink.text : ink.field_border })
+/** A text box in that frame: 44 high, the text at 16. */
+export const inputStyle = (ink: Ink) => ({ ...fieldFrame(ink), color: ink.text, fontSize: 16, minHeight: 44, paddingHorizontal: 12, paddingVertical: 10 })
+
 /** A number between its bounds: minus and plus either side of it, a step of one, and the number can also be typed. A blank number stays blank until a step is pressed. */
 export function NumberStepper({ label, value, setValue, min, max, placeholder, disabled, ink }: {
   label: string; value: string; setValue(next: string): void; min?: number; max?: number; placeholder?: string; disabled?: boolean; ink: Ink
@@ -16,7 +21,7 @@ export function NumberStepper({ label, value, setValue, min, max, placeholder, d
   const button = (by: number, off: boolean) => <Pressable accessibilityRole="button" accessibilityLabel={`${label} ${by > 0 ? '+' : '−'}`} disabled={disabled || off} onPress={() => step(by)}
     style={{ width: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center', opacity: disabled || off ? 0.3 : 1 }}>
     {by > 0 ? <Plus size={20} color={ink.text} /> : <Minus size={20} color={ink.text} />}</Pressable>
-  return <View style={{ flexDirection: 'row', alignItems: 'center', borderWidth: 1, borderRadius: 8, borderColor: ink.border, opacity: disabled ? 0.5 : 1 }}>
+  return <View style={{ flexDirection: 'row', alignItems: 'center', ...fieldFrame(ink), opacity: disabled ? 0.5 : 1 }}>
     {button(-1, known && min !== undefined && number <= min)}
     <TextInput accessibilityLabel={label} role="spinbutton" inputMode="numeric" editable={!disabled} value={value} placeholder={placeholder} placeholderTextColor={ink.secondary} onChangeText={setValue}
       style={{ flex: 1, minHeight: 48, textAlign: 'center', fontSize: 16, color: ink.text }} />
@@ -64,7 +69,7 @@ export function SelectField({ label, value, choices, setValue, placeholder, disa
   return <View ref={anchor}>
     <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityValue={{ text: chosen?.label ?? '' }} accessibilityState={{ disabled: Boolean(disabled), expanded: open }}
       disabled={disabled} onPress={() => setOpen(current => !current)}
-      style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48, paddingHorizontal: 12, borderWidth: 1, borderRadius: 8, borderColor: open ? ink.text : ink.border, opacity: disabled ? 0.5 : 1 }}>
+      style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44, paddingHorizontal: 12, ...fieldFrame(ink, open), opacity: disabled ? 0.5 : 1 }}>
       <Text numberOfLines={1} style={{ flex: 1, fontSize: 16, color: chosen ? ink.text : ink.secondary }}>{chosen?.label ?? placeholder ?? ''}</Text>
       <ChevronDown size={20} color={ink.text} />
     </Pressable>

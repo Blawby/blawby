@@ -16,7 +16,7 @@ import { RecordsControl, recordsValid, recordsValue } from './Records'
 import { DateTimeField } from '../DateTimeField'
 import { Check, Plus, Search } from '../Glyphs'
 import { SaveBar, TextStep } from '../SaveBar'
-import { FieldLabel, NumberStepper, SelectField } from '../FormControls'
+import { FieldLabel, NumberStepper, SelectField, inputStyle } from '../FormControls'
 import { Button } from '../agreement/ui'
 
 /** A dotted path into a request body: a numeric step is an array index. */
@@ -53,7 +53,7 @@ function Tags({ field, values, setValues, disabled, ink }: { field: CatalogField
     </View>
     <TextInput accessibilityLabel={field.label} placeholder={field.placeholder} editable={!disabled && (!field.max_items || values.length < field.max_items)} value={text}
       onChangeText={next => next.endsWith(',') ? commit(next) : setText(next)} onSubmitEditing={() => commit(text)} onBlur={() => commit(text)}
-      style={{ color: ink.text, borderColor: ink.border, borderWidth: 1, borderRadius: 8, padding: 12 }} />
+      style={inputStyle(ink)} />
   </View>
 }
 
@@ -404,7 +404,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
   /** A reader's edit to a field, which may blank the fields it makes stale. */
   const change = (field: CatalogField, next: string) => setDraft(current => ({ ...current, [field.key]: next, ...field.choices?.find(choice => choice.value === next)?.sets,
     ...(field.clears && current[field.key] !== next ? Object.fromEntries(field.clears.map(key => [key, ''])) : {}) }))
-  const input = { color: ink.text, borderColor: ink.border, borderWidth: 1, borderRadius: 8, padding: 12 }
+  const input = inputStyle(ink)
   // A form that is the whole screen keeps its footer at the foot of the pane, however few its fields.
   return <View style={{ gap: doc.presentation.gap, flexGrow: doc.save_label && !doc.rows.length ? 1 : 0 }}>
     {step && doc.steps ? <Text style={{ color: ink.secondary }}>{step.progress + (step.detail ? ` · ${step.detail}` : '')}</Text> : null}

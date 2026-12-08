@@ -5,6 +5,7 @@ import { catalogScreenDocumentSchema, type BusinessCalendarScreen, type CatalogR
 import type { DashboardHost } from '../host'
 import { message, type CatalogInk } from './ink'
 import { useLink } from './link'
+import { inputStyle } from '../FormControls'
 
 type Control = BusinessCalendarScreen
 type Filter = NonNullable<Control['location_filter']>
@@ -93,7 +94,7 @@ export function BusinessCalendarControls({ doc, host, ink, go, saved, selection,
     .filter((filter): filter is Filter => !!filter && filter.choices.length > (control.day && filter === control.location_filter ? 2 : 1))
   const searchRows = [...doc.rows.filter(row => row.group === 'booking-search'), ...extra]
   const append = appended === undefined ? doc.toolbar?.find(row => row.append) : appended
-  const input = { color: ink.text, borderColor: ink.border, borderWidth: 1, borderRadius: 8, padding: 10 }
+  const input = inputStyle(ink)
   function type(value: string) {
     const action = control!.search
     setText(value)

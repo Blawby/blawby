@@ -331,7 +331,7 @@ test('All Homes draws its first dates from the calendar document and returns to 
     expect((await staleWrite.json()).data.code).toBe('STAY_NIGHT_IN_PAST')
     expect(await readPastNight()).toEqual(beforeRejectedWrite)
 
-    const search = page.getByRole('textbox', { name: 'Search', exact: true })
+    const search = page.getByRole('searchbox', { name: 'Search', exact: true })
     await search.fill('June Park')
     const result = page.getByTestId('calendar-booking-result-' + june.booking_id)
     await expect(result).toContainText('June Park')

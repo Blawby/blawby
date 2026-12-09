@@ -2322,7 +2322,11 @@ test('a cart becomes a paid order with its conversation, stock and ship task bef
   await cookie('verified')
   const other = (await db.prepare("SELECT token FROM session WHERE userId = 'verified'").all<{ token: string }>()).results.map(row => row.token).filter(token => !signedIn.includes(token))
   assert.equal(other.length, 1)
+  // An administrator acting as the account is not one of its devices.
+  await db.prepare("INSERT INTO session (id, token, userId, expiresAt, impersonatedBy) VALUES ('impersonation', 'impersonation-token', 'verified', unixepoch() + 3600, 'host')").run()
   const fresh = await loginScreen()
+  assert.ok(!JSON.stringify(fresh).includes('impersonation-token'))
+  await db.prepare("DELETE FROM session WHERE id = 'impersonation'").run()
   // Every open session is a device; each but the reader's own carries its token to log it out.
   const devices = fresh.filter(row => row.group === 'devices')
   assert.equal(devices.length, signedIn.length + 1)

@@ -160,12 +160,13 @@ const CHANNEL_LABELS = { email: 'Email', whatsapp: 'WhatsApp', push: 'Push' } as
 
 /**
  * The account's sessions still open and the sign-in methods linked to it, as statements its page's batch carries: the rows Better Auth's
- * listSessions and listUserAccounts read. Like them, it answers only a session signed in within the last day.
+ * listSessions and listUserAccounts read. Like them, it answers only a session signed in within the last day, and an administrator's
+ * impersonation of the account is not one of its devices (the admin plugin drops it from listSessions).
  */
 function prepareLoginMethods(event: H3Event, account: string | BatchQuery) {
   const user = typeof account === 'string' ? { query: '?', params: [account] } : account
   const queries: BatchQuery[] = [
-    { query: `SELECT id, token, "userAgent", "ipAddress", "updatedAt" FROM session WHERE "userId" = ${user.query} AND "expiresAt" > unixepoch()`, params: user.params ?? [] },
+    { query: `SELECT id, token, "userAgent", "ipAddress", "updatedAt" FROM session WHERE "userId" = ${user.query} AND "expiresAt" > unixepoch() AND "impersonatedBy" IS NULL`, params: user.params ?? [] },
     { query: `SELECT id, "accountId", "providerId", "userId", scope, "createdAt", "updatedAt" FROM account WHERE "userId" = ${user.query}`, params: user.params ?? [] },
   ]
   return { queries, read(session: AccountSession, [sessionRows, accountRows]: D1Result[], timezone: string) {

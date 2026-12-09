@@ -108,7 +108,9 @@ function integrationsList(event: H3Event, slug: string, plan: string, connection
   if (!names[plan]) throw new HTTPError({ statusCode: 400, message: `Unknown plan: ${plan}`, data: { code: 'INVALID_PLAN', field: 'plan' } })
   const locale = applicationLocale(event)
   const base = `/dashboard/${encodeURIComponent(slug)}/integrations`
-  const rows = connections.filter(row => row.plan === null || plan === 'all' || row.plan === plan).map(({ plan: _plan, ...row }) => row)
+  // A connection opened from a plan's tab keeps the tab: the list beside it reads the plan from the open page's query.
+  const rows = connections.filter(row => row.plan === null || plan === 'all' || row.plan === plan)
+    .map(({ plan: _plan, ...row }) => plan === 'all' || !row.to ? row : { ...row, to: `${row.to}${row.to.includes('?') ? '&' : '?'}${new URLSearchParams({ plan })}` })
   return {
     title: platformText(locale, 'cms.connections'), presentation: dashboardPresentation, fields: [],
     intro: { rows: [{ id: 'about', label: platformText(locale, 'cms.connect_the_accounts_you_already_use_a_sync_keeps_both_sides_in') }] },

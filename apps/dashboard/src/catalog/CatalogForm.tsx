@@ -469,7 +469,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
       {/* The example a choice stands for, as a framed screenshot on a tinted band above the choices. */}
       {example ? <View style={{ alignItems: 'center', backgroundColor: ink.muted, paddingHorizontal: 32, paddingVertical: 24, marginBottom: 20 }}>
         <View style={{ width: '100%', maxWidth: 432, padding: 8, borderRadius: 16, backgroundColor: ink.card, shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 24, shadowOffset: { width: 0, height: 12 } }}>
-          <Image source={{ uri: example.image }} accessibilityIgnoresInvertColors style={{ width: '100%', aspectRatio: 3 / 2, borderRadius: 12 }} resizeMode="cover" />
+          <Image source={{ uri: new URL(example.image, host.apiBaseUrl).href }} accessibilityIgnoresInvertColors style={{ width: '100%', aspectRatio: 3 / 2, borderRadius: 12 }} resizeMode="cover" />
           <Text accessibilityLiveRegion="polite" numberOfLines={1} style={{ color: ink.text, fontSize: 14, fontWeight: '600', paddingHorizontal: 8, paddingVertical: 10 }}>{example.caption}</Text>
         </View>
       </View> : null}

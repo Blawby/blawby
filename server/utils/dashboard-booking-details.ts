@@ -184,7 +184,7 @@ export interface DashboardBookingDetails {
 }
 
 /** Whose booking: the business that hosts it, or the account that currently owns it. */
-type BookingScope = { organizationId: string; buyerUserId?: undefined } | { buyerUserId: string; organizationId?: undefined }
+type BookingScope = { organizationId: string; buyerUserId?: undefined } | { buyerUserId: string | BatchQuery; organizationId?: undefined }
 
 function bookingRowQuery(
   scope: BookingScope | { organizationId: { sql: string }; buyerUserId?: undefined },
@@ -220,7 +220,7 @@ function bookingRowQuery(
     LEFT JOIN member_scheduling ms ON ms.organization_id = record.organization_id AND ms.member_id = record.assigned_member_id
     LEFT JOIN member host_member ON host_member.organizationId = record.organization_id AND host_member.id = record.assigned_member_id
     LEFT JOIN user u ON u.id = host_member.userId
-    WHERE ${lookup === 'booking' ? 'record.id' : 'r.id'} = ${target.query} AND record.product_session_id IS NOT NULL AND r.kind = ? AND ${scope.buyerUserId ? `r.user_id = ? AND ${CURRENT_GUEST_SQL('r')}` : `r.organization_id = ${typeof scope.organizationId === 'object' ? scope.organizationId.sql : '?'}`}`, params: [...target.params, type, ...(typeof scope.organizationId === 'object' ? [] : [scope.buyerUserId ?? scope.organizationId])] }
+    WHERE ${lookup === 'booking' ? 'record.id' : 'r.id'} = ${target.query} AND record.product_session_id IS NOT NULL AND r.kind = ? AND ${scope.buyerUserId ? `r.user_id = ${bound(scope.buyerUserId).query} AND ${CURRENT_GUEST_SQL('r')}` : `r.organization_id = ${typeof scope.organizationId === 'object' ? scope.organizationId.sql : '?'}`}`, params: [...target.params, type, ...(typeof scope.organizationId === 'object' ? [] : scope.buyerUserId ? bound(scope.buyerUserId).params : [scope.organizationId])] }
 }
 
 async function loadBookingRow(db: DbClient, ...input: Parameters<typeof bookingRowQuery>) {
@@ -283,16 +283,16 @@ const BUYER_BOOKING_COLUMNS = ['organization_id', 'booking_id', 'conversation_id
  * display facts and agreement as one merged statement over that row. D1 plans a CTE again at each reference.
  * Ownership is the request's current buyer, and the payments are the ones this account made.
  */
-export function prepareBuyerBookingDetails(conversationId: string, viewer: { userId: string; verifiedEmail: string | null }, locale = 'en') {
-  const row = bookingRowQuery({ buyerUserId: viewer.userId }, 'booking', conversationId, 'conversation')
+export function prepareBuyerBookingDetails(conversationId: string, account: string | BatchQuery, locale = 'en') {
+  const row = bookingRowQuery({ buyerUserId: account }, 'booking', conversationId, 'conversation')
   const source = { query: `SELECT ${BUYER_BOOKING_COLUMNS.map(column => `json_extract(id, '$.${column}') AS ${column}`).join(', ')}, 1 AS can_read_payments FROM ${MERGED_SET}` }
   const scoped = (query: BatchQuery) => withCte('selected_booking', source, query)
-  const facts = bookingDetailFacts(source, false, viewer.userId)
+  const facts = bookingDetailFacts(source, false, account)
   const agreement = agreementQueries({ booking: { sql: '(SELECT booking_id FROM selected_booking)', params: [] }, organization: { sql: '(SELECT organization_id FROM selected_booking)', params: [] } }, true).map(scoped)
   const merged = mergeStatements({ query: `SELECT json_object(${BUYER_BOOKING_COLUMNS.map(column => `'${column}', ${column}`).join(', ')}) AS id FROM (${row.query})`, params: row.params }, [...facts, ...agreement])
   return {
     queries: [row, merged.query],
-    read(db: DbClient, env: CloudflareEnv, [primary, set]: D1Result[]) {
+    read(db: DbClient, env: CloudflareEnv, [primary, set]: D1Result[], viewer: { userId: string; verifiedEmail: string | null }) {
       const found = primary!.results[0] as BookingRow | undefined
       if (!found) throw new HTTPError({ statusCode: 404, message: 'Booking not found' })
       const parts = merged.read(set!)
@@ -331,7 +331,7 @@ export async function loadBuyerBookingDetails(
   return composeBookingDetails(db, row, type, { env, buyerUserId: userId, verifiedEmail: viewer.verifiedEmail, locale })
 }
 
-function bookingDetailFacts(source: BatchQuery, staff: boolean, buyerUserId?: string, photos?: BatchQuery) {
+function bookingDetailFacts(source: BatchQuery, staff: boolean, buyerUserId?: string | BatchQuery, photos?: BatchQuery) {
   const site = { sql: '(SELECT organization_id FROM selected_booking)' }
   const bookingId = '(SELECT booking_id FROM selected_booking)'
   const scope = (query: BatchQuery): BatchQuery => withCte('selected_booking', source, query)

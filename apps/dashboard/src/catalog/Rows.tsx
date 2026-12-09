@@ -56,7 +56,7 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
   const pressed = () => press(editing ? { ...row, action: undefined, external_url: undefined, to } : row)
   const href = to ?? (!editing ? row.external_url : undefined)
   const nav = href && !(row.action && !editing) ? link(href, pressed) : { role: 'button' as const, onPress: pressed }
-  return <Pressable testID={`catalog-${row.id}`} accessibilityLabel={row.action?.kind === 'request' && row.action.label === row.label ? row.label : [row.label, shown, ...(row.lines ?? [])].filter(Boolean).join(' ')}
+  return <Pressable testID={`catalog-${row.id}`} accessibilityLabel={row.action?.kind === 'request' && row.action.label === row.label ? row.label : [row.label, shown, ...(row.lines ?? []), row.note?.label].filter(Boolean).join(' ')}
     accessibilityHint={row.action?.kind === 'request' && row.action.label === row.label ? [shown, ...(row.lines ?? [])].filter(Boolean).join(' ') || undefined : undefined} aria-disabled={busy || waiting} aria-selected={active}
     disabled={busy || waiting || !((!editing && row.action) || to || (!editing && row.external_url) || copying || row.jump)} {...nav} {...(menu ? { role: 'menuitem' as const } : {})}
     style={card
@@ -95,9 +95,14 @@ function Avatar({ image, label, size, ink }: { image?: string | null; label: str
  * and with none the middle tile shows a picture mark.
  */
 function Fan({ photos, badge, narrow, ink }: { photos: string[]; badge?: string; narrow: boolean; ink: CatalogInk }) {
-  const side = narrow ? { width: 144, height: 112 } : { width: 176, height: 144 }
-  const middle = narrow ? { width: 160, height: 128 } : { width: 192, height: 160 }
-  const height = narrow ? 176 : 208
+  // Narrower than the fan's span, every tile shrinks by the same share so the fan stays inside the card.
+  const [width, setWidth] = useState(0)
+  const span = 2 * 1.15 * (narrow ? 144 : 176)
+  const k = width ? Math.min(1, width / span) : 1
+  const scaled = (w: number, h: number) => ({ width: w * k, height: h * k })
+  const side = narrow ? scaled(144, 112) : scaled(176, 144)
+  const middle = narrow ? scaled(160, 128) : scaled(192, 160)
+  const height = (narrow ? 176 : 208) * k
   const [left, centre, right] = photos.length >= 3 ? photos : [undefined, photos[0], photos[1]]
   const tilted = (uri: string | undefined, offset: number, rotate: string) => {
     const style = { position: 'absolute' as const, left: '50%' as const, top: (height - side.height) / 2, marginLeft: offset, ...side, borderRadius: 16, opacity: 0.9,
@@ -105,7 +110,7 @@ function Fan({ photos, badge, narrow, ink }: { photos: string[]; badge?: string;
     return uri ? <Image accessibilityIgnoresInvertColors source={{ uri }} resizeMode="cover" style={style} />
       : <View style={{ ...style, backgroundColor: ink.muted, borderWidth: 1, borderColor: ink.border }} />
   }
-  return <View aria-hidden style={{ height, marginVertical: 12 }}>
+  return <View aria-hidden onLayout={event => setWidth(event.nativeEvent.layout.width)} style={{ height, marginVertical: 12 }}>
     {tilted(left, -1.15 * side.width, '-6deg')}
     {tilted(right, 0.15 * side.width, '6deg')}
     <View style={{ position: 'absolute', left: '50%', top: (height - middle.height) / 2, marginLeft: -middle.width / 2, ...middle, borderRadius: 16, overflow: 'hidden',

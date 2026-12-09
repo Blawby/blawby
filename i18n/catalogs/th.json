@@ -6262,5 +6262,10 @@
   "forms.files_hint": "PDF หรือ Word ได้สูงสุด 3 ไฟล์ ไฟล์ละไม่เกิน 10 MB",
   "forms.choose_files": "เลือกไฟล์",
   "forms.remove_file": "ลบ {name}",
-  "forms.files_invalid": "แนบไฟล์ PDF หรือ Word ได้สูงสุด 3 ไฟล์ ไฟล์ละไม่เกิน 10 MB"
+  "forms.files_invalid": "แนบไฟล์ PDF หรือ Word ได้สูงสุด 3 ไฟล์ ไฟล์ละไม่เกิน 10 MB",
+  "cms.no_address": "ไม่มีที่อยู่",
+  "cms.no_location": "ไม่มีสถานที่",
+  "cms.closed_outside_value_1_s_hours": "ปิด: นอกเวลาทำการของ {value_1}",
+  "cms.no_session_on_this_day": "ไม่มีรอบในวันนี้",
+  "cms.count_booked_sessions": "รอบที่จองแล้ว {count} รอบ | รอบที่จองแล้ว {count} รอบ"
 }

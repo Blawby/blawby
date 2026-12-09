@@ -8,6 +8,7 @@ import { organizationEventQuery } from '~/server/utils/organization-events'
 import { publicResourceCacheInvalidationQuery, purgePublicResourceCacheNow } from '~/server/utils/public-resource-cache'
 import { bookingBatchWriteRefused, prepareScheduleDays, readSlots, scheduleSessions, slotCalendars, slotReadQueries, type BookableSession } from '~/server/utils/availability'
 import { stayGuestFirstName } from '~/shared/bookings'
+import { platformText } from '~/shared/platform-locales'
 import { MEMBER_NAME_SQL } from '~/shared/member-scheduling'
 import { closeDates, dateRuns, locationDayClosure, openDates, parseOpeningHours, parseSpecialHours, type LocationDayClosure } from '~/shared/reservation-hours'
 import { parsePostalAddress } from '~/utils/postal-address'
@@ -78,7 +79,10 @@ const dates = (from: string, to: string) => Array.from({ length: days(from, to) 
 /** The instants any local day of the window can start in, whatever the place's timezone. */
 const instants = (window: { from: string; to: string }) => ({ fromInstant: `${addLocalDays(window.from, -1)}T00:00:00.000Z`, toInstant: `${addLocalDays(window.to, 1)}T00:00:00.000Z` })
 
-const KIND_LABELS = { experience: 'Experience', service: 'Consultation' } as const
+const KIND_LABELS = { experience: 'cms_metadata.workspace.experience', service: 'cms_metadata.stay.consultation' } as const
+/** The calendar's words, in the reader's language. */
+type Words = (key: string, values?: Record<string, string | number>) => string
+const words = (locale: string): Words => (key, values) => platformText(locale, key, values)
 
 /**
  * The calendar's statements: its locations with tables, its experiences and
@@ -153,9 +157,9 @@ export function placesPresenceQuery(organization: BatchQuery, userId: string | {
 
 /** The places the reader may see, without their days: the calendar's own identity statements, so a page that draws both sends them once. */
 export function visiblePlaces(organization: BatchQuery, userId: string | { sql: string }) {
-  return { queries: placesIdentityQueries(organization, userId), read: ([locations, offerings]: Array<{ results: unknown[] }>): Place[] => [
-    ...(locations!.results as LocationRow[]).filter(row => row.assigned).map(placeOf),
-    ...(offerings!.results as OfferingRow[]).filter(row => row.assigned).map(placeOf)] }
+  return { queries: placesIdentityQueries(organization, userId), read: ([locations, offerings]: Array<{ results: unknown[] }>, locale: string): Place[] => [
+    ...(locations!.results as LocationRow[]).filter(row => row.assigned).map(row => placeOf(row, words(locale))),
+    ...(offerings!.results as OfferingRow[]).filter(row => row.assigned).map(row => placeOf(row, words(locale)))] }
 }
 
 /** One location's hours, and why each closed day of [from, to) is closed, from the rows `visiblePlaces` read. */
@@ -172,32 +176,32 @@ export function locationClosures([locations]: Array<{ results: unknown[] }>, id:
   return { hours, days }
 }
 
-function placeOf(row: LocationRow | OfferingRow): Place {
+function placeOf(row: LocationRow | OfferingRow, t: Words): Place {
   if ('title' in row) {
     const address = parsePostalAddress(row.address)
-    return { kind: 'location', id: row.id, name: row.title, detail: [address?.addressLines[0], address?.locality].filter(Boolean).join(', ') || 'No address', slug: row.slug, timezone: row.timezone, updated_at: row.updated_at, provider: null }
+    return { kind: 'location', id: row.id, name: row.title, detail: [address?.addressLines[0], address?.locality].filter(Boolean).join(', ') || t('cms.no_address'), slug: row.slug, timezone: row.timezone, updated_at: row.updated_at, provider: null }
   }
   const provider = row.scheduling_mode === 'provider' && row.assigned_member_id && row.provider_name ? { member_id: row.assigned_member_id, name: row.provider_name } : null
-  return { kind: 'offering', id: row.id, name: row.name, detail: `${KIND_LABELS[row.kind]} · ${provider?.name ?? row.locations ?? 'No location'}`, slug: null, timezone: row.timezone, updated_at: null, provider }
+  return { kind: 'offering', id: row.id, name: row.name, detail: `${t(KIND_LABELS[row.kind])} · ${provider?.name ?? row.locations ?? t('cms.no_location')}`, slug: null, timezone: row.timezone, updated_at: null, provider }
 }
 
-function locationDays(row: LocationRow, window: string[], reservations: Map<string, number>): PlaceDay[] {
+function locationDays(row: LocationRow, window: string[], reservations: Map<string, number>, t: Words): PlaceDay[] {
   const hours = parseOpeningHours(row.opening_hours ? JSON.parse(row.opening_hours) : null)
   const special = parseSpecialHours(row.special_hours ? JSON.parse(row.special_hours) : null)
   return window.map((date) => {
     const booked = reservations.get(date) ?? 0
     const closure = locationDayClosure(row, hours, special, date)
-    const held: PlaceHold | null = closure?.reason === 'inactive' ? { kind: 'inactive', text: `${row.title} is inactive` }
-      : booked ? { kind: 'booked', text: `${booked} ${booked === 1 ? 'reservation' : 'reservations'}` }
-        : closure?.reason === 'regular_hours' ? { kind: 'hours', text: `Closed: outside ${row.title}'s hours` } : null
+    const held: PlaceHold | null = closure?.reason === 'inactive' ? { kind: 'inactive', text: t('cms.value_1_is_inactive', { value_1: row.title }) }
+      : booked ? { kind: 'booked', text: t('cms_metadata.today.count_reservation_count_reservations', { count: booked }) }
+        : closure?.reason === 'regular_hours' ? { kind: 'hours', text: t('cms.closed_outside_value_1_s_hours', { value_1: row.title }) } : null
     return { date, closed: closure !== null && (closure.reason !== 'regular_hours' || held?.kind === 'hours'), held, booked, free: null, places_left: null }
   })
 }
 
-function offeringDays(row: OfferingRow, window: string[], sessions: Map<string, BookableSession[]>, onSale: Set<string | null>, now: string): PlaceDay[] {
+function offeringDays(row: OfferingRow, window: string[], sessions: Map<string, BookableSession[]>, onSale: Set<string | null>, now: string, t: Words): PlaceDay[] {
   // The provider whose hours are the schedule, as `placeOf` names it: a host who left leaves days with no session, not hours of nobody.
-  const provider = placeOf(row).provider
-  const hoursText = provider ? `Outside ${stayGuestFirstName(provider.name)}'s hours` : 'No session on this day'
+  const provider = placeOf(row, t).provider
+  const hoursText = provider ? t('cms.outside_value_1_s_hours', { value_1: stayGuestFirstName(provider.name) ?? provider.name }) : t('cms.no_session_on_this_day')
   return window.map((date) => {
     const onDay = sessions.get(date) ?? []
     const booked = onDay.filter(session => session.claimed > 0).length
@@ -205,7 +209,7 @@ function offeringDays(row: OfferingRow, window: string[], sessions: Map<string, 
     // What a guest can book that day, exactly as the booking page reads it.
     const open = onDay.filter(session => session.status === 'scheduled' && !session.is_full && session.starts_at > now && onSale.has(session.location_id))
     const held: PlaceHold | null = writable.length ? null
-      : booked ? { kind: 'booked', text: `${booked} booked ${booked === 1 ? 'session' : 'sessions'}` }
+      : booked ? { kind: 'booked', text: t('cms.count_booked_sessions', { count: booked }) }
         : { kind: provider ? 'hours' : 'unscheduled', text: hoursText }
     return {
       date, closed: writable.length > 0 && writable.every(session => session.status === 'cancelled'), held, booked,
@@ -227,8 +231,9 @@ function byLocalDate<T extends { starts_at: string; timezone: string }>(rows: T[
 }
 
 /** The calendar from its statements' results: the role decides which rows the reader sees, and Google is asked only for those. */
-export async function placesCalendarOf(principal: MemberAccessPrincipal, window: { from: string; to: string }, results: Array<{ results: unknown[] }>, only?: { kind: PlaceKind; id: string }): Promise<PlacesCalendar> {
+export async function placesCalendarOf(principal: MemberAccessPrincipal, locale: string, window: { from: string; to: string }, results: Array<{ results: unknown[] }>, only?: { kind: PlaceKind; id: string }): Promise<PlacesCalendar> {
   const [locationResult, offeringResult, ...slotResults] = results
+  const t = words(locale)
   const manage = await roleAllows({ ...principal, permissions: { operations: ['update'] } })
   const locations = (locationResult!.results as LocationRow[]).filter(row => row.assigned)
   const offerings = (offeringResult!.results as OfferingRow[]).filter(row => row.assigned)
@@ -252,17 +257,17 @@ export async function placesCalendarOf(principal: MemberAccessPrincipal, window:
   return {
     from: window.from, to: window.to, manage,
     places: [
-      ...locations.map(row => ({ place: placeOf(row), days: locationDays(row, span, reservations.get(row.id)!) })),
-      ...offerings.map((row, index) => ({ place: placeOf(row), days: offeringDays(row, span, sessions[index]!.days, sessions[index]!.onSale, now) })),
+      ...locations.map(row => ({ place: placeOf(row, t), days: locationDays(row, span, reservations.get(row.id)!, t) })),
+      ...offerings.map((row, index) => ({ place: placeOf(row, t), days: offeringDays(row, span, sessions[index]!.days, sessions[index]!.onSale, now, t) })),
     ],
   }
 }
 
 /** Every place the caller may see, with each day of [from, to), in one batch. */
-export async function readPlacesCalendar(db: DbClient, principal: MemberAccessPrincipal, input: { from: unknown; to: unknown }, only?: { kind: PlaceKind; id: string }): Promise<PlacesCalendar> {
+export async function readPlacesCalendar(db: DbClient, principal: MemberAccessPrincipal, locale: string, input: { from: unknown; to: unknown }, only?: { kind: PlaceKind; id: string }): Promise<PlacesCalendar> {
   const window = placesWindow(input)
   const results = await executeBatch(db, placesCalendarQueries({ query: '?', params: [principal.organizationId] }, principal.userId, window, only), { operation: 'Read places calendar' })
-  return placesCalendarOf(principal, window, results, only)
+  return placesCalendarOf(principal, locale, window, results, only)
 }
 
 /**
@@ -365,7 +370,7 @@ async function preparePlaceDates(db: D1Database, principal: MemberAccessPrincipa
  * sessions on those days are cancelled or restored; a session a guest holds
  * is never touched. Every place saves or none does.
  */
-export async function setPlacesDates(db: D1Database, principal: MemberAccessPrincipal, inputs: Array<{ kind: string; id: string; body: Record<string, unknown> }>): Promise<PlacesCalendar['places']> {
+export async function setPlacesDates(db: D1Database, principal: MemberAccessPrincipal, locale: string, inputs: Array<{ kind: string; id: string; body: Record<string, unknown> }>): Promise<PlacesCalendar['places']> {
   const prepared = await Promise.all(inputs.map(input => preparePlaceDates(db, principal, input)))
   // An offering's sessions are guarded by its location's hours as read: they run before the location's own write changes them.
   const statements = [...prepared.filter(place => place.kind === 'offering'), ...prepared.filter(place => place.kind === 'location')].flatMap(place => place.statements)
@@ -381,7 +386,7 @@ export async function setPlacesDates(db: D1Database, principal: MemberAccessPrin
   const failed = completed.find(result => result.status === 'rejected')
   if (failed) throw failed.reason
   return Promise.all(prepared.map(async ({ kind, id, from, to, closed, chosen }) => {
-    const calendar = await readPlacesCalendar(db, principal, { from, to }, { kind, id })
+    const calendar = await readPlacesCalendar(db, principal, locale, { from, to }, { kind, id })
     const entry = calendar.places[0]
     if (!entry) fail(404, 'Place not found')
     // The write's outcome, read back: a chosen day that could be written now reads the chosen state.
@@ -392,6 +397,6 @@ export async function setPlacesDates(db: D1Database, principal: MemberAccessPrin
 }
 
 /** One place's days: the same write as a selection of places. */
-export async function setPlaceDates(db: D1Database, principal: MemberAccessPrincipal, input: { kind: string; id: string; body: Record<string, unknown> }) {
-  return (await setPlacesDates(db, principal, [input]))[0]!
+export async function setPlaceDates(db: D1Database, principal: MemberAccessPrincipal, locale: string, input: { kind: string; id: string; body: Record<string, unknown> }) {
+  return (await setPlacesDates(db, principal, locale, [input]))[0]!
 }

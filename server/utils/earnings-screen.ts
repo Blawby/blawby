@@ -1,7 +1,7 @@
 import { HTTPError, type H3Event } from 'nitro'
 import { getQuery } from 'nitro/h3'
 import { applicationLocale } from '~/server/utils/localization'
-import { earningsChart, monthsChart } from '~/server/utils/earnings-chart'
+import { earningsChart, earningsSourceColor, monthsChart } from '~/server/utils/earnings-chart'
 import { paymentsHelp, stripeDashboardRow } from '~/server/utils/payments-screen'
 import { prepareDashboardBookingValue, prepareDashboardEarnings, prepareDashboardRefunds, prepareDashboardTransactions, prepareRefundAuthorization } from '~/server/utils/dashboard-earnings'
 import type { MemberPane } from '~/server/utils/dashboard-context'
@@ -26,7 +26,7 @@ const APPROVAL: Record<Approval['action'], [string, string]> = {
   reject_booking: ['cms.decline_the_booking_and_refund_value_1', 'cms.approve_decline_and_full_refund'],
   cancel_booking: ['cms.cancel_the_booking_and_refund_value_1', 'cms.approve_cancellation_and_full_refund'],
 }
-const SOURCES: Record<string, string> = { paid: 'cms.payments_received', airbnb: 'cms.airbnb_reservations', booking_com: 'cms.booking_com_reservations', vrbo: 'cms.vrbo_reservations' }
+const SOURCES: Record<string, string> = { paid: 'cms.payments_received', refunded_amount: 'cms.refunds', airbnb: 'cms.airbnb_reservations', booking_com: 'cms.booking_com_reservations', vrbo: 'cms.vrbo_reservations' }
 const CHANNELS: Record<string, string> = { airbnb: 'Airbnb', booking_com: 'Booking.com', vrbo: 'Vrbo' }
 
 const monthKey = (date: Date) => `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}`
@@ -107,8 +107,10 @@ async function readEarningsScreen(event: H3Event, slug: string, leaf: EarningsLe
     return Array.from({ length: 12 }, (_, index) => `${year}-${String(index + 1).padStart(2, '0')}`).map(month => ({ value: month, label: monthTitle(month, { month: 'long' }),
       ...route(years ? 'booking-value' : 'performance', { ...other, month, year: String(year) }) }))
   }
+  const sourceKey = (key: string) => key === 'captured_amount' ? 'paid' : key.replace(/^channel_/, '')
+  const sourceLabel = (row: EarningsPerformance['breakdown'][number]) => SOURCES[sourceKey(row.key)] ? t(SOURCES[sourceKey(row.key)]!) : row.label
   const performanceRows = (data: EarningsPerformance, month: string, group: string): CatalogRow[] => [
-    ...data.breakdown.filter(row => row.key !== 'net').map(row => ({ id: `breakdown-${row.key}`, group, label: SOURCES[row.key === 'captured_amount' ? 'paid' : row.key.replace(/^channel_/, '')] ? t(SOURCES[row.key === 'captured_amount' ? 'paid' : row.key.replace(/^channel_/, '')]!) : row.label, value: row.display })),
+    ...data.breakdown.filter(row => row.key !== 'net').map(row => ({ id: `breakdown-${row.key}`, group, label: sourceLabel(row), value: row.display })),
     ...data.breakdown.filter(row => row.key === 'net').map(row => ({ id: 'breakdown-net', group, label: row.label, value: row.display, status: 'success' as const })),
   ]
 
@@ -117,7 +119,9 @@ async function readEarningsScreen(event: H3Event, slug: string, leaf: EarningsLe
     const selected = performance.months.find(row => row.month === month)!
     return withHelp({ title: t('cms.earnings'),
       cards: [{ id: 'performance', label: t('cms.performance'), value: money(selected.total, performance.currency), summary: t('cms.total_for_value_1_value_2', { value_1: monthTitle(month, { month: 'long' }), value_2: performance.currency }),
-        card_style: 'report', chart: earningsChart(performance.months), lines: performance.breakdown.filter(row => row.key !== 'net').map(row => `${row.label}: ${row.display}`), ...route('performance') }],
+        // Vue's month surface: the chosen month's one bar, each source it holds named beside its amount, and a button to the year.
+        card_style: 'summary', chart: earningsChart([selected], 144), open_label: t('cms.view_all_details'), ...route('performance'),
+        columns: performance.breakdown.filter(row => row.key !== 'net').map(row => ({ label: sourceLabel(row), value: row.display, ...earningsSourceColor(sourceKey(row.key)) })) }],
       groups: [{ id: 'reports', label: t('cms.reports') }, { id: 'settings', label: t('cms.payout_settings') }],
       rows: [
         ...(performance.payouts_connected === false ? [{ id: 'connect', label: t('cms.connect_stripe_in_payments_payouts_to_receive_online_payments'), to: `/dashboard/${encodeURIComponent(slug)}/payments` }] : []),

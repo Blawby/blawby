@@ -26,7 +26,7 @@ import { oauthErrorMessage } from '../../../../shared/oauth-error'
 import { message, type CatalogInk } from './ink'
 import { CloseLabel, LinkOrigin } from './link'
 import { RowGroups } from './Rows'
-import { RowsFromState, useRowsFrom, withRowsFrom } from './RowsFrom'
+import { RowsFromState, useRowsFrom, useValuesFrom, withRowsFrom, withValuesFrom } from './RowsFrom'
 import { BulkEdit } from './BulkEdit'
 import { Schedule } from './Schedule'
 import { Hours } from './Hours'
@@ -79,7 +79,9 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
   const anchors = useRef(new Map<string, React.ComponentRef<typeof View>>())
   const threaded = useRef(false)
   const provided = useRowsFrom(host, raw)
-  const doc = useMemo(() => raw && calendarMain(withRowsFrom(raw, provided.result)), [raw, provided.result])
+  const stored = useValuesFrom(host, raw)
+  const valued = useMemo(() => raw && withValuesFrom(raw, stored), [raw, stored.result, stored.failure, stored.loading])
+  const doc = useMemo(() => valued && calendarMain(withRowsFrom(valued.document, provided.result)), [valued, provided.result])
   const selection = useDateSelection(route)
   const systemScheme = useColorScheme()
   const scheme = colorScheme ?? systemScheme
@@ -264,7 +266,7 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
       {doc.date_grid && <DateGrid grid={doc.date_grid} ink={ink} go={to => go(to)} activeDay={doc.business_calendar?.day} selection={selection} />}
       <EmptyState doc={doc} ink={ink} />
       {doc.notification_control && <DeviceNotifications control={doc.notification_control} host={host} ink={ink} />}
-      <CatalogForm doc={doc} host={host} ink={ink} saved={saved} go={go} announce={announce} retitle={setRetitled} unsaved={setUnsaved} />
+      <CatalogForm doc={doc} host={host} ink={ink} saved={saved} go={go} announce={announce} retitle={setRetitled} unsaved={setUnsaved} waiting={valued?.waiting} />
       {notice && doc.airbnb_notice ? <AirbnbNotice notice={doc.airbnb_notice} entries={notice.entries} host={host} ink={ink} done={() => { const next = notice.next; setNotice(undefined); next() }} /> : null}
       {doc.edit_label && doc.done_label ? <Pressable accessibilityRole="button" onPress={() => setEditing(!editing)} style={{ alignSelf: 'flex-start', padding: 12, borderRadius: 8, backgroundColor: ink.card }}>
         <Text style={{ color: ink.text }}>{editing ? doc.done_label : doc.edit_label}</Text></Pressable> : null}

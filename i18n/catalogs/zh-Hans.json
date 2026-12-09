@@ -3633,7 +3633,7 @@
   "cms.value_1_value_2_review": "{value_1}{value_2}检查",
   "cms.value_1_value_2_select_more_dates_individually_or_use_select_nights": "{value_1} {value_2}。可逐个选择更多日期，或使用“选择晚数”选择日期范围。",
   "cms.value_1_value_2_stars": "{value_1} · {value_2}星",
-  "cms.value_1_value_2_start_a_line_with_for_a_heading_signature": "{value_1} / {value_2}。行首使用 # 可创建标题。发送时会为每位签署人添加签名行。",
+  "cms.up_to_value_1_characters_start_a_line_with_for_a_heading_signature": "最多 {value_1} 个字符。行首使用 # 可创建标题。发送时会为每位签署人添加签名行。",
   "cms.value_1_values": "{value_1}的值",
   "cms.value_1_vs_value_2": "{value_1}与{value_2}",
   "cms.value_1_wants_to_access_your_blawby_account": "{value_1}想要访问您的 Blawby 账号。",

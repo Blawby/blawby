@@ -3633,7 +3633,7 @@
   "cms.value_1_value_2_review": "Revisar {value_1} {value_2}",
   "cms.value_1_value_2_select_more_dates_individually_or_use_select_nights": "{value_1} {value_2}. Selecciona más fechas de forma individual o usa Seleccionar noches para un intervalo.",
   "cms.value_1_value_2_stars": "{value_1} · {value_2} estrellas",
-  "cms.value_1_value_2_start_a_line_with_for_a_heading_signature": "{value_1} / {value_2}. Empieza una línea con # para crear un encabezado. Al enviar, se añaden líneas de firma para cada firmante.",
+  "cms.up_to_value_1_characters_start_a_line_with_for_a_heading_signature": "Hasta {value_1} caracteres. Empieza una línea con # para crear un encabezado. Al enviar, se añaden líneas de firma para cada firmante.",
   "cms.value_1_values": "Valores de {value_1}",
   "cms.value_1_vs_value_2": "{value_1} frente a {value_2}",
   "cms.value_1_wants_to_access_your_blawby_account": "{value_1} quiere acceder a tu cuenta de Blawby.",

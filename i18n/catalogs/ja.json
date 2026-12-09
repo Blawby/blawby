@@ -3663,7 +3663,7 @@
   "cms.value_1_value_2_review": "{value_1}{value_2}確認",
   "cms.value_1_value_2_select_more_dates_individually_or_use_select_nights": "{value_1}{value_2}。日付を個別に追加するか、「宿泊日を選択」で期間を指定してください。",
   "cms.value_1_value_2_stars": "{value_1}・星{value_2}",
-  "cms.value_1_value_2_start_a_line_with_for_a_heading_signature": "{value_1} / {value_2}。行頭に#を付けると見出しになります。送信時に各署名者の署名欄が追加されます。",
+  "cms.up_to_value_1_characters_start_a_line_with_for_a_heading_signature": "最大{value_1}文字。行頭に#を付けると見出しになります。送信時に各署名者の署名欄が追加されます。",
   "cms.value_1_values": "{value_1}の値",
   "cms.value_1_vs_value_2": "{value_1}と{value_2}",
   "cms.value_1_wants_to_access_your_blawby_account": "{value_1}がBlawbyアカウントへのアクセスを求めています。",

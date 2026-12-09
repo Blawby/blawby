@@ -21,7 +21,9 @@ export function agreementScreenPane(event: H3Event, slug: string, productId: str
     if (!hasAgreement(product.kind)) throw new HTTPError({ statusCode: 404, message: 'Only a booked offering has an agreement' })
     const locale = applicationLocale(event)
     const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
-    const template = await stored.read(env, rows[0]!)
+    // Only the template's own form shows its text; the other pages need whether it exists, not a read of the stored file.
+    const key = stored.key(rows[0]!)
+    const template = leaf === 'template' ? await stored.read(env, rows[0]!) : null
     const label = agreementLabel(product.kind, false, locale)
     const presentation = agreementTemplatePresentation(product.kind)
     const base = `/dashboard/${encodeURIComponent(slug)}/products/${encodeURIComponent(productId)}`
@@ -34,11 +36,11 @@ export function agreementScreenPane(event: H3Event, slug: string, productId: str
     })
 
     if (!leaf) {
-      const mode = template !== null ? 'template' : product.agreement ? 'pdf' : 'none'
+      const mode = key !== null ? 'template' : product.agreement ? 'pdf' : 'none'
       return { title: label, lead: presentation.agreement_template_intro, presentation: dashboardPresentation, fields: [], back_to: base,
         rows: [
           { id: 'pdf', label: t('upload_a_pdf'), summary: product.agreement ? product.agreement.file_name ?? label : t('the_same_document_for_every_booking'), to: `${index}/pdf`, document: link('agreement/pdf') },
-          { id: 'template', label: t('write_your_template'), summary: template !== null ? t('your_template') : t('your_own_wording_filled_in_from_each_booking_value_1', { value_1: product.kind === 'service' ? t('names_dates_fees') : '.' }), to: `${index}/template`, document: link('agreement/template') },
+          { id: 'template', label: t('write_your_template'), summary: key !== null ? t('your_template') : t('your_own_wording_filled_in_from_each_booking_value_1', { value_1: product.kind === 'service' ? t('names_dates_fees') : '.' }), to: `${index}/template`, document: link('agreement/template') },
           ...(mode === 'none' ? [] : [{ id: 'remove', label: t('remove_the_agreement'), summary: platformText(locale, 'cms_semantics.no_automatic_agreement'),
             action: { kind: 'request' as const, label: t('remove_the_agreement'), requests: [{ path, method: 'PUT' as const, body: { text: null, asset_id: null } }], confirm: { title: label, detail: t('bookings_already_made_keep_the_version_they_signed'), confirm_label: t('remove_the_agreement'), cancel_label: t('cancel') } } }])] }
     }

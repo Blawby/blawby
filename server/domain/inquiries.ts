@@ -4,7 +4,7 @@ import { acceptFormAnswers, readFormQuestions } from '~/server/domain/form-quest
 import { publishConversationEvent } from '~/server/cloudflare/guest-inbox-events'
 import { SUBMISSION_EVENT } from '~/server/domain/conversations'
 import { isLegalPracticeSite } from '~/utils/site-routing'
-import { execute, executeBatch, queryFirst, type DbClient } from '~/server/db'
+import { execute, executeBatch, queryAll, queryFirst, type DbClient } from '~/server/db'
 import { cleanString, cloudflareEnv } from '~/server/utils/api-response'
 import { notifyContactSubmitted, raiseSettledFailures } from '~/server/utils/notifications'
 import { DEFAULT_EMAIL_DAILY_LIMIT as EMAIL_DAILY_LIMIT, DEFAULT_IP_HOURLY_LIMIT as IP_HOURLY_LIMIT, getClientIp, hashClientIp, hashIdentifier, incrementHourlyRateLimit } from '~/server/utils/hourly-rate-limit'
@@ -194,7 +194,9 @@ export async function createInquiry(event: H3Event, input: { organizationId: str
         ...(idempotencyKey && fingerprint ? { submission: { idempotency_key: idempotencyKey, fingerprint, actor_user_id: operator?.userId ?? null, source: source || 'website', followups_completed: false } } : {}) },
       created_at: now }, undefined, { words: message, id: messageId }), ...messagePhotoPlacements(organization.id, messageId, documentIds, now)])
   } catch (error) {
-    await discardMessagePhotos(db, env, organization.id, documentIds, userId, error)
+    // Files the batch did place are the saved application's; only the others are removed.
+    const placed = documentIds.length ? new Set((await queryAll<{ asset_id: string }>(db, "SELECT asset_id FROM media_placements WHERE organization_id = ? AND owner_type = 'message' AND owner_id = ? AND slot = 'attachments'", [organization.id, messageId])).map(row => row.asset_id)) : new Set<string>()
+    await discardMessagePhotos(db, env, organization.id, documentIds.filter(assetId => !placed.has(assetId)), userId, error)
     // The same key committed by a concurrent attempt is that attempt's inquiry.
     const concurrent = await replay()
     if (concurrent) return concurrent

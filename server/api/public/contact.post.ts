@@ -14,7 +14,8 @@ export default defineHandler(async (event) => {
   const organizationId = event.context.organizationId as string | null | undefined
   if (!organizationId) return jsonResponse({ error: 'Unknown tenant' }, { status: 404 })
   const multipart = event.req.headers.get('content-type')?.startsWith('multipart/form-data') ?? false
-  if (multipart && Number(event.req.headers.get('content-length') ?? '0') > MAX_MESSAGE_DOCUMENTS * MAX_DOCUMENT_BYTES + 64 * 1024) {
+  const declared = Number(event.req.headers.get('content-length') ?? Number.NaN)
+  if (multipart && !(Number.isSafeInteger(declared) && declared <= MAX_MESSAGE_DOCUMENTS * MAX_DOCUMENT_BYTES + 64 * 1024)) {
     return jsonResponse({ error: 'Each file must be 10 MB or less.', code: 'FILE_TOO_LARGE', field: 'files' }, { status: 413 })
   }
   let body: ApiRecord

@@ -131,7 +131,9 @@ const contact = reactive({ name: '', email: '', phone: '', phoneCountry: undefin
 const answers = ref<FormAnswerDraft>({})
 const answerErrors = ref<Record<string, string>>({})
 const fieldErrors = reactive<Record<'name' | 'email' | 'phone' | 'message' | 'consent' | 'files', string | undefined>>({ name: undefined, email: undefined, phone: undefined, message: undefined, consent: undefined, files: undefined })
-const application = computed(() => Boolean(props.careerJobSlug) || contact.subject === 'careers')
+// The subject the form sends, and so whether it is a job application that may carry files.
+const subject = computed(() => props.careerJobSlug ? 'careers' : !questions.value.length && props.subjects?.length ? contact.subject : undefined)
+const application = computed(() => subject.value === 'careers')
 const submitting = ref(false)
 const submitError = ref('')
 const notice = ref('')
@@ -172,8 +174,8 @@ async function submit() {
   submitting.value = true
   const body = {
     name: contact.name, email: contact.email, phone: contact.phone || undefined, message: contact.message.trim(),
-    ...(!questions.value.length && props.subjects?.length ? { subject: contact.subject } : {}),
-    ...(props.careerJobSlug ? { subject: 'careers', career_job_slug: props.careerJobSlug } : {}),
+    ...(subject.value ? { subject: subject.value } : {}),
+    ...(props.careerJobSlug ? { career_job_slug: props.careerJobSlug } : {}),
     consent: consentRequired.value ? contact.consent : undefined,
     answers: formAnswersInput(questions.value, answers.value), questions_revision: questionsRevision.value,
     locale: locale.value, page_path: route.path,

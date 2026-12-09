@@ -61,7 +61,7 @@ function placeDatesDocument(event: H3Event, query: Record<string, unknown>, { sl
     else all.push({ from: day.date, to: day.date, reason: text })
     return all
   }, [])
-  const closed = closures && (runs.length ? runs.map(run => `${formatCalendarRange(run.from, run.to, locale)} · ${run.reason}`).join('\n') : hoursSummary(closures.hours))
+  const closed = closures && (runs.length ? runs.map(run => `${formatCalendarRange(run.from, run.to, locale)} · ${run.reason}`).join('\n') : hoursSummary(closures.hours, locale))
   const hours = place && { id: 'hours', ...closed ? { summary: closed } : {}, ...place.kind === 'location' ? { label: t('edit_hours'), to: `${org}/locations/${encodeURIComponent(place.slug!)}/hours` }
     : place.provider ? { label: t('bookable_times'), to: `${org}/team/${encodeURIComponent(place.provider.member_id)}/hours` }
       : { label: t('repeating_times'), to: `${org}/products/${encodeURIComponent(place.id)}/booking/schedule` } }

@@ -29,7 +29,6 @@ export default (): ExpoConfig => ({
   version: '2.0.0',
   userInterfaceStyle: 'automatic',
   icon: './assets/icon.png',
-  backgroundColor: '#1F2547',
   locales,
   ios: {
     bundleIdentifier: 'com.krabiclaw.app',

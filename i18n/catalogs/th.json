@@ -6079,5 +6079,10 @@
   "cms.you_have_value_1_tasks": "คุณมี {value_1} งาน",
   "cms.all_pages_ready": "ทุกหน้าพร้อมแล้ว",
   "cms.add_sections": "เพิ่มส่วน",
-  "cms.in_person": "ด้วยตนเอง"
+  "cms.in_person": "ด้วยตนเอง",
+  "forms.files": "เรซูเม่และไฟล์อื่น ๆ",
+  "forms.files_hint": "PDF หรือ Word ได้สูงสุด 3 ไฟล์ ไฟล์ละไม่เกิน 10 MB",
+  "forms.choose_files": "เลือกไฟล์",
+  "forms.remove_file": "ลบ {name}",
+  "forms.files_invalid": "แนบไฟล์ PDF หรือ Word ได้สูงสุด 3 ไฟล์ ไฟล์ละไม่เกิน 10 MB"
 }

@@ -6079,5 +6079,10 @@
   "cms.you_have_value_1_tasks": "タスクが{value_1}件あります",
   "cms.all_pages_ready": "すべてのページの準備ができています",
   "cms.add_sections": "セクションを追加",
-  "cms.in_person": "対面"
+  "cms.in_person": "対面",
+  "forms.files": "履歴書とその他のファイル",
+  "forms.files_hint": "PDF または Word、各 10 MB までのファイルを 3 つまで。",
+  "forms.choose_files": "ファイルを選択",
+  "forms.remove_file": "{name} を削除",
+  "forms.files_invalid": "10 MB 以下の PDF または Word ファイルを 3 つまで添付してください。"
 }

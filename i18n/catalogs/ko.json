@@ -6079,5 +6079,10 @@
   "cms.you_have_value_1_tasks": "할 일이 {value_1}개 있습니다",
   "cms.all_pages_ready": "모든 페이지가 준비되었습니다",
   "cms.add_sections": "섹션 추가",
-  "cms.in_person": "직접"
+  "cms.in_person": "직접",
+  "forms.files": "이력서 및 기타 파일",
+  "forms.files_hint": "PDF 또는 Word, 파일당 10MB, 최대 3개.",
+  "forms.choose_files": "파일 선택",
+  "forms.remove_file": "{name} 삭제",
+  "forms.files_invalid": "10MB 이하의 PDF 또는 Word 파일을 최대 3개까지 첨부하세요."
 }

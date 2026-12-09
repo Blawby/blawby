@@ -6079,5 +6079,10 @@
   "cms.you_have_value_1_tasks": "Tienes {value_1} tareas",
   "cms.all_pages_ready": "Todas las páginas listas",
   "cms.add_sections": "Añadir secciones",
-  "cms.in_person": "En persona"
+  "cms.in_person": "En persona",
+  "forms.files": "Currículum y otros archivos",
+  "forms.files_hint": "PDF o Word, hasta 3 archivos de 10 MB cada uno.",
+  "forms.choose_files": "Elegir archivos",
+  "forms.remove_file": "Quitar {name}",
+  "forms.files_invalid": "Adjunta hasta 3 archivos PDF o Word de 10 MB o menos."
 }

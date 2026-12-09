@@ -6079,5 +6079,10 @@
   "cms.you_have_value_1_tasks": "Bạn có {value_1} việc cần làm",
   "cms.all_pages_ready": "Tất cả trang đã sẵn sàng",
   "cms.add_sections": "Thêm mục",
-  "cms.in_person": "Trực tiếp"
+  "cms.in_person": "Trực tiếp",
+  "forms.files": "Sơ yếu lý lịch và tệp khác",
+  "forms.files_hint": "PDF hoặc Word, tối đa 3 tệp, mỗi tệp 10 MB.",
+  "forms.choose_files": "Chọn tệp",
+  "forms.remove_file": "Xóa {name}",
+  "forms.files_invalid": "Đính kèm tối đa 3 tệp PDF hoặc Word, mỗi tệp không quá 10 MB."
 }

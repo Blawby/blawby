@@ -6079,5 +6079,10 @@
   "cms.you_have_value_1_tasks": "你有 {value_1} 项任务",
   "cms.all_pages_ready": "所有页面已就绪",
   "cms.add_sections": "添加版块",
-  "cms.in_person": "当面"
+  "cms.in_person": "当面",
+  "forms.files": "简历和其他文件",
+  "forms.files_hint": "PDF 或 Word，最多 3 个文件，每个 10 MB。",
+  "forms.choose_files": "选择文件",
+  "forms.remove_file": "移除 {name}",
+  "forms.files_invalid": "最多附加 3 个 PDF 或 Word 文件，每个不超过 10 MB。"
 }

@@ -6079,5 +6079,10 @@
   "cms.you_have_value_1_tasks": "Du hast {value_1} Aufgaben",
   "cms.all_pages_ready": "Alle Seiten bereit",
   "cms.add_sections": "Abschnitte hinzufügen",
-  "cms.in_person": "Persönlich"
+  "cms.in_person": "Persönlich",
+  "forms.files": "Lebenslauf und weitere Dateien",
+  "forms.files_hint": "PDF oder Word, bis zu 3 Dateien mit je 10 MB.",
+  "forms.choose_files": "Dateien auswählen",
+  "forms.remove_file": "{name} entfernen",
+  "forms.files_invalid": "Hängen Sie bis zu 3 PDF- oder Word-Dateien mit höchstens 10 MB an."
 }

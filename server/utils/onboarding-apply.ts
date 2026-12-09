@@ -1,5 +1,4 @@
 import { HTTPError } from 'nitro'
-import { deleteAbandonedDraftTenant } from '~/server/utils/tenant-deletion'
 import { getSourceLocale } from '~/server/utils/organization-locales'
 // Writing an onboarding draft's answers onto its real tenant.
 //
@@ -62,30 +61,12 @@ export interface OnboardingDraftRow {
   timezone: string | null
 }
 
-/** A draft whose cleanup did not finish when it was abandoned is cleaned up with its pending site: before the owner's next save starts over, and on the released apps' active-draft read (deleted with them at cutover). */
-export async function discardAbandonedOnboardingDraft(env: CloudflareEnv, row: SavedOnboardingDraft, userId: string) {
-  if (!row.organization_id || !row.subdomain_candidate) throw new HTTPError({ statusCode: 409, statusMessage: 'Website draft cleanup has no recorded organization or address. Its native ownership must be verified.', data: { code: 'ONBOARDING_DRAFT_DISCARD_INCOMPLETE', draft_id: row.id } })
-  const outcome = await deleteAbandonedDraftTenant(env, {
-    draftId: row.id, updated_at: row.updated_at, organizationId: row.organization_id,
-    subdomain: row.subdomain_candidate, userId,
-  })
-  if ('refused' in outcome) throw new HTTPError({
-    statusCode: outcome.refused === 'not_owner' ? 403 : outcome.refused === 'delete_incomplete' ? 500 : 409,
-    statusMessage: outcome.refused === 'organization_is_live' ? 'This site is already live. Delete it from its dashboard instead.' : 'Website draft cleanup is incomplete. Retry discarding this draft.',
-    data: { code: 'ONBOARDING_DRAFT_DISCARD_INCOMPLETE', draft_id: row.id, organization_id: row.organization_id },
-  })
-}
-
 export async function saveOnboardingDraft(env: CloudflareEnv, db: D1Database, userId: string, input: OnboardingDraftInput) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw new HTTPError({ statusCode: 400, statusMessage: 'Website answers must be an object' })
   if (input.idempotency_key !== undefined && typeof input.idempotency_key !== 'string' || input.draft_id !== undefined && typeof input.draft_id !== 'string' || input.updated_at !== undefined && input.updated_at !== null && typeof input.updated_at !== 'string') throw new HTTPError({ statusCode: 400, statusMessage: 'Draft identity, revision and creation key must be text' })
   if (input.partial !== undefined && typeof input.partial !== 'boolean'
     || input.paused_step !== undefined && (!input.partial || !ONBOARDING_STEP_IDS.includes(input.paused_step))) {
     throw new HTTPError({ statusCode: 400, statusMessage: 'Invalid website setup progress', data: { code: 'INVALID_ONBOARDING_PROGRESS' } })
-  }
-  if (!input.draft_id && !input.idempotency_key) {
-    const abandoned = await readActiveOnboardingDraft(db, userId, true)
-    if (abandoned?.status === 'abandoned') await discardAbandonedOnboardingDraft(env, abandoned, userId)
   }
   const key = input.idempotency_key?.trim()
   const keyedId = key ? `mcp-website-${await creationRequestHash({ userId, key })}` : undefined

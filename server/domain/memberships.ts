@@ -168,6 +168,13 @@ async function readMemberships(env: CloudflareEnv, rows: MembershipPaymentRow[])
   }))
 }
 
+/** The signed-in member's memberships at every business, as Stripe has them now. */
+export async function buyerMemberships(db: DbClient, env: CloudflareEnv, userId: string): Promise<Array<Membership & { organization_name: string }>> {
+  const rows = (await executeBatch(db, [buyerMembershipsQuery(userId)]))[0]!.results as Array<MembershipPaymentRow & { organization_name: string }>
+  const names = new Map(rows.map(row => [row.subject_id, row.organization_name]))
+  return (await readMemberships(env, rows)).map(membership => ({ ...membership, organization_name: names.get(membership.id)! }))
+}
+
 function buyerMembershipsQuery(userId: string | BatchQuery): BatchQuery {
   const user = typeof userId === 'string' ? { query: '?', params: [userId] } : userId
   return { query: `SELECT ${PAYMENT_COLUMNS.split(', ').map(column => `p.${column}`).join(', ')}, o.name AS organization_name

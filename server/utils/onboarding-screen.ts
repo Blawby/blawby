@@ -16,6 +16,7 @@ import { activateOnboardingDraftAndRoute } from '~/server/utils/onboarding-activ
 import { saveOnboardingDraft } from '~/server/utils/onboarding-apply'
 import { onboardingAnswers, readOnboardingFlow, type OnboardingFlow } from '~/server/utils/onboarding-flow'
 import { parseStoredOnboardingDraftPayload, prepareActiveOnboardingDraft, type StoredOnboardingDraftPayload } from '~/server/utils/onboarding-drafts'
+import { deleteAbandonedDraftTenant } from '~/server/utils/tenant-deletion'
 
 type ActiveDraft = NonNullable<ReturnType<ReturnType<typeof prepareActiveOnboardingDraft>['read']>>
 type Answers = z.infer<typeof onboardingAnswers>
@@ -61,14 +62,34 @@ function draftAnswers(row: ActiveDraft, payload: StoredOnboardingDraftPayload): 
   })
 }
 
+/** A draft its owner abandoned is cleaned up with its pending site, on the released apps' active-draft read (deleted with them at cutover). */
+export async function discardAbandonedOnboardingDraft(env: CloudflareEnv, row: ActiveDraft, userId: string) {
+  if (!row.organization_id || !row.subdomain_candidate) throw new HTTPError({ statusCode: 409, statusMessage: 'Website draft cleanup has no recorded organization or address. Its native ownership must be verified.', data: { code: 'ONBOARDING_DRAFT_DISCARD_INCOMPLETE', draft_id: row.id } })
+  const outcome = await deleteAbandonedDraftTenant(env, {
+    draftId: row.id, updated_at: row.updated_at, organizationId: row.organization_id,
+    subdomain: row.subdomain_candidate, userId,
+  })
+  if ('refused' in outcome) throw new HTTPError({
+    statusCode: outcome.refused === 'not_owner' ? 403 : outcome.refused === 'delete_incomplete' ? 500 : 409,
+    statusMessage: outcome.refused === 'organization_is_live' ? 'This site is already live. Delete it from its dashboard instead.' : 'Website draft cleanup is incomplete. Retry discarding this draft.',
+    data: { code: 'ONBOARDING_DRAFT_DISCARD_INCOMPLETE', draft_id: row.id, organization_id: row.organization_id },
+  })
+}
+
 const STEP_PATH = '/api/dashboard/onboarding/step'
 const key = (name: string) => `answers.${name}`
 
 /** Website setup as one form in steps. The answers go under `answers`; the server checks each step before the next opens and saves the draft when the owner exits or finishes. */
 export async function readOnboardingScreen(env: CloudflareEnv, locale: string, userId: string, found: ActiveDraft | null, returnTo?: string): Promise<CatalogScreenDocument> {
   const t = (name: string, values?: Record<string, string | number>) => platformText(locale, `cms.${name}`, values)
-  // An abandoned draft's pending site is cleaned up by the next save, never by this read: the owner starts over.
-  const row = found?.status === 'abandoned' ? null : found
+  // A draft whose discard stopped part-way still holds its pending site: the owner retries the discard, which reports what failed; nothing else cleans it up.
+  if (found?.status === 'abandoned') {
+    const message = 'Website draft cleanup is incomplete. Retry discarding this draft.'
+    return { title: STEP_TEXT.type.title, presentation: dashboardPresentation, fields: [], groups: [{ id: 'draft', label: '' }],
+      rows: [{ id: 'discard-incomplete', label: message, group: 'draft', icon: 'i-lucide-circle-alert', status: 'error',
+        action: { kind: 'request', label: 'Retry discarding', requests: [{ path: '/api/dashboard/onboarding/drafts/active', method: 'DELETE' }] } }] }
+  }
+  const row = found
   const payload = row ? parseStoredOnboardingDraftPayload(row.payload_json) : null
   const answers = row && payload ? draftAnswers(row, payload) : emptyAnswers()
   const details = payload?.source.details

@@ -114,7 +114,8 @@ function financialPageQueries(table: 'payment_refunds' | 'payment_disputes', org
 export function prepareDashboardRefunds(after: { refunds?: string; disputes?: string }) {
   const scoped = (action: 'read' | 'disputes') => `CASE WHEN ${roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ payments: [action] }))} THEN ${BATCH_VIEWER.organization} END`
   const parts = [financialPageQueries('payment_refunds', scoped('read'), after.refunds), financialPageQueries('payment_disputes', scoped('disputes'), after.disputes)]
-  return { queries: parts.flat(), async read({ organization, userId, rows }: Pick<MemberResources, 'organization' | 'userId' | 'rows'>): Promise<[FinancialPage, FinancialPage]> {
+  return { queries: parts.flat(), async read({ db, env, organization, userId, rows }: Pick<MemberResources, 'db' | 'env' | 'organization' | 'userId' | 'rows'>): Promise<[FinancialPage, FinancialPage]> {
+    await assertOrganizationWideAccess(db, memberAccessPrincipal(organization, { env }))
     const principal = { organizationId: organization.id, userId, role: organization.role }
     await authorizePayments(principal, 'read')
     await authorizePayments(principal, 'disputes')
@@ -179,12 +180,14 @@ export async function readRefundAuthorization(event: H3Event, id: unknown) {
 }
 
 /**
- * A refund authorization the viewer was asked to approve: the amount, or, for the full remainder, what the payment's stored rows say Stripe still
- * holds. Stripe's charge and refund events keep the payment's captured and refunded amounts, so the remainder is read from them, not fetched.
+ * A refund authorization the viewer was asked to approve: the amount, or, for the full remainder, what Stripe still holds on the charge, read from
+ * stored rows: the captured amount less every refund Stripe has taken off it, pending ones included as its `amount_refunded` counts them. Each
+ * refund's row is written in the request that creates it, so the next approval cannot offer money already refunded.
  */
 export function prepareRefundAuthorization(id: string) {
- const approval = { query: `SELECT a.id,a.action,a.amount,a.note,a.payment_id,a.expires_at,p.currency,p.subject_type,p.subject_id,p.captured_amount-p.refunded_amount AS remaining FROM payment_authorizations a JOIN payments p ON p.id=a.payment_id WHERE a.id=? AND a.organization_id=${BATCH_VIEWER.organization} AND a.user_id=${BATCH_VIEWER.user} AND a.expires_at>? AND a.consumed_at IS NULL`, params: [id, new Date().toISOString()] }
- return { queries: [approval], async read({ organization, userId, rows }: Pick<MemberResources, 'organization' | 'userId' | 'rows'>) {
+ const approval = { query: `SELECT a.id,a.action,a.amount,a.note,a.payment_id,a.expires_at,p.currency,p.subject_type,p.subject_id,p.captured_amount-COALESCE((SELECT SUM(r.amount) FROM payment_refunds r WHERE r.payment_id=p.id AND r.status IN ('succeeded','pending','requires_action')),0) AS remaining FROM payment_authorizations a JOIN payments p ON p.id=a.payment_id WHERE a.id=? AND a.organization_id=${BATCH_VIEWER.organization} AND a.user_id=${BATCH_VIEWER.user} AND a.expires_at>? AND a.consumed_at IS NULL`, params: [id, new Date().toISOString()] }
+ return { queries: [approval], async read({ db, env, organization, userId, rows }: Pick<MemberResources, 'db' | 'env' | 'organization' | 'userId' | 'rows'>) {
+  await assertOrganizationWideAccess(db, memberAccessPrincipal(organization, { env }))
   await authorizePayments({ organizationId: organization.id, userId, role: organization.role }, 'refund')
   const found = rows[0]!.results[0] as { id: string; action: string; amount: number | null; note: string | null; payment_id: string; expires_at: string; currency: string; subject_type: string; subject_id: string | null; remaining: number } | undefined
   if (!found) throw new HTTPError({ statusCode: 404, statusMessage: 'Refund authorization is unavailable' })

@@ -7,7 +7,7 @@ import { executeBatch } from '~/server/db'
 import { getDraftMedia, parseStoredOnboardingDraftPayload, prepareActiveOnboardingDraft } from '~/server/utils/onboarding-drafts'
 import { createPreviewToken, PREVIEW_TOKEN_TTL_MS, previewSecretOf } from '~/server/utils/preview-token'
 import { defineHandler } from 'nitro'
-import { discardAbandonedOnboardingDraft } from '~/server/utils/onboarding-apply'
+import { discardAbandonedOnboardingDraft } from '~/server/utils/onboarding-screen'
 import { WEBSITE_ONBOARDING_RESUME_ACTION } from '~/shared/onboarding-flow'
 
 const noDraft = { success: true, draft: null, resume_action: null }

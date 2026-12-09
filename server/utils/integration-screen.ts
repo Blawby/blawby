@@ -25,7 +25,7 @@ import { platformText } from '~/shared/platform-locales'
 import { offer, offerActionLabel, offerDestination, offerPlanName, planUpgradeDestination } from '~/shared/offers'
 import { planIncluding } from '~/server/utils/dashboard-connections'
 import type { NewSalePlanId } from '~/shared/billing-model'
-import { BATCH_VIEWER, roleAllows } from '~/server/utils/member-access'
+import { BATCH_VIEWER, assertOrganizationWideAccess, memberAccessPrincipal, roleAllows } from '~/server/utils/member-access'
 import { prepareOrganizationPlan } from '~/server/utils/billing-access'
 import { catalogFilterLink, googleMapsScreenEndpoint, type CatalogRow, type CatalogRowsFrom, type CatalogScreenDocument } from '~/shared/catalog-screen'
 
@@ -121,6 +121,10 @@ async function planLock(locale: string, slug: string, organization: Omit<Paramet
   }
 }
 
+/** Connections are the whole workspace's: a member whose role reaches only their own work is answered as if the page were not there. */
+const assertWorkspaceWide = (event: H3Event, { db, env, organization }: Pick<MemberResources, 'db' | 'env' | 'organization'>) =>
+  assertOrganizationWideAccess(db, memberAccessPrincipal(organization, { env, event }))
+
 /** A connection leaf read as a pane: one of the providers whose choices the leaf reads. */
 export const integrationProvider = (key: string): key is IntegrationKey => key in PROVIDERS
 
@@ -165,6 +169,7 @@ const inboxChecked = (key: IntegrationKey, connection: { target_id?: string | nu
 export function integrationScreenPane(event: H3Event, slug: string, key: IntegrationKey, accountId: string | null, managed: boolean): MemberPane<CatalogScreenDocument> {
   const leaf = prepareIntegrationLeaf(key)
   return { slug, statements: leaf.statements, read: async resources => {
+    await assertWorkspaceWide(event, resources)
     const { spec, locale, t, definition, locked, connection, health, api, row, connect, business, session } = leaf.read(event, slug, resources)
     const base: CatalogScreenDocument = { title: definition.name, presentation: dashboardPresentation, fields: [], rows: [], intro: { title: definition.purpose, rows: [] },
       // Managed ads chooses its Google Ads account here and returns to billing.
@@ -207,6 +212,7 @@ const integrationRowsPath = (slug: string, key: IntegrationKey, accountId: strin
 export async function readIntegrationRows(event: H3Event, slug: string, key: IntegrationKey, accountId: string | null, managed: boolean): Promise<CatalogRowsFrom> {
   const leaf = prepareIntegrationLeaf(key)
   const resources = await readDashboardMemberResources(event, { slug }, leaf.statements)
+  await assertWorkspaceWide(event, resources)
   const { spec, locale, t, definition, locked, connection, api, row, connect, business } = leaf.read(event, slug, resources)
   if (locked) return { rows: [] }
   const { env, db, userId } = resources
@@ -255,7 +261,9 @@ export async function readIntegrationRows(event: H3Event, slug: string, key: Int
 export function googleMapsScreenPane(event: H3Event, slug: string, locationSlug: string | null, search: boolean): MemberPane<CatalogScreenDocument> {
   const plan = prepareOrganizationPlan({ sql: BATCH_VIEWER.organization })
   const summary = prepareConnectionSummary({ sql: BATCH_VIEWER.organization })
-  return { slug, statements: [plan.query, ...summary.queries], read: async ({ organization, rows }) => {
+  return { slug, statements: [plan.query, ...summary.queries], read: async resources => {
+    await assertWorkspaceWide(event, resources)
+    const { organization, rows } = resources
     const locale = applicationLocale(event)
     const t = (name: string, values: Record<string, string | number> = {}) => platformText(locale, `cms.${name}`, values)
     const definition = integrationDefinition('google-maps', locale)
@@ -328,6 +336,7 @@ function prepareVrboLeaf(event: H3Event, slug: string) {
 export function vrboScreenPane(event: H3Event, slug: string): MemberPane<CatalogScreenDocument> {
   const leaf = prepareVrboLeaf(event, slug)
   return { slug, statements: leaf.statements, read: async resources => {
+    await assertWorkspaceWide(event, resources)
     const { locale, t, entitled, mappings, home } = leaf.read(resources)
     const definition = integrationDefinition('vrbo', locale)
     const base = { title: definition.name, presentation: dashboardPresentation, fields: [] as CatalogScreenDocument['fields'], intro: { title: definition.purpose, rows: [] as CatalogRow[] } }
@@ -345,6 +354,7 @@ export function vrboScreenPane(event: H3Event, slug: string): MemberPane<Catalog
 export async function readVrboRows(event: H3Event, slug: string): Promise<CatalogRowsFrom> {
   const leaf = prepareVrboLeaf(event, slug)
   const resources = await readDashboardMemberResources(event, { slug }, leaf.statements)
+  await assertWorkspaceWide(event, resources)
   const { entitled, mappings, home } = leaf.read(resources)
   if (!entitled) return { rows: [] }
   const statuses = await vrboHomeStatuses(resources.env, mappings.filter(mapping => mapping.property_id !== null && mapping.rate_plan_id !== null))
@@ -367,7 +377,9 @@ const AIRBNB_LABELS = {
 export function airbnbScreenPane(event: H3Event, slug: string): MemberPane<CatalogScreenDocument> {
   const plan = prepareOrganizationPlan({ sql: BATCH_VIEWER.organization })
   const business = organizationFeaturesQuery({ sql: BATCH_VIEWER.organization })
-  return { slug, statements: [plan.query, business], read: async ({ organization, rows: batch }) => {
+  return { slug, statements: [plan.query, business], read: async resources => {
+    await assertWorkspaceWide(event, resources)
+    const { organization, rows: batch } = resources
     const locale = applicationLocale(event)
     const definition = integrationDefinition('airbnb', locale)
     const effective_plan = plan.read(batch[0]!, organization.id)

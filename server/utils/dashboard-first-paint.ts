@@ -175,7 +175,11 @@ export function prepareDashboardPanes(event: H3Event, slug: string, url: string)
   const deepest = resolveDashboardLevels(url).filter(level => level.screen !== 'form').at(-1)
   const last = panes.at(-1)
   const opens = desktopRequest(event) && deepest && last?.level.documentPath === deepest.documentPath && autoOpens(deepest, url) ? last.pane.opens : undefined
-  if (typeof opens === 'string') panes.push(...panesAt(opens).filter(opened => !panes.some(pane => pane.level.documentPath === opened.level.documentPath)))
+  const opener = panes.length - 1
+  const unread = (at: string) => panesAt(at).filter(opened => !panes.some(pane => pane.level.documentPath === opened.level.documentPath))
+  if (typeof opens === 'string') panes.push(...unread(opens))
+  // A row the screen's rows choose sits under the screen's own path, so the screens above it are this screen without the URL's query.
+  if (typeof opens === 'function' && deepest.path !== url) panes.push(...unread(deepest.path))
   const chosen: MemberPane[] = []
   for (let next = typeof opens === 'function' ? opens() : undefined; next; next = typeof next.opens === 'function' ? next.opens() : undefined) chosen.push(next)
   // The catalog list is read in the page's batch, by its own level's query, when it is on screen: an editor takes the frame, so beside one it is not.
@@ -202,7 +206,7 @@ export function prepareDashboardPanes(event: H3Event, slug: string, url: string)
         if (target && opened && opened.org === slug && opened.documentPath !== level.documentPath && opened.screen !== 'form') draw(opened, next[0]!, target, next.slice(1))
         return value
       })
-      drawn.forEach(({ level, read }, index) => draw(level, read, url, index === drawn.length - 1 ? following : []))
+      drawn.forEach(({ level, read }, index) => draw(level, read, url, index === opener ? following : []))
     },
   }
 }

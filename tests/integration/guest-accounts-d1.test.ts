@@ -3,6 +3,9 @@ import test from 'node:test'
 import { Miniflare } from 'miniflare'
 import { linkGuestIdentitiesByVerifiedEmail, prepareGuestIdentityLink } from '../../server/utils/guest-accounts.ts'
 import { executeBatch } from '../../server/db/index.ts'
+import { H3Event } from 'h3'
+import { dashboardSessionUserQuery } from '../../server/utils/auth.ts'
+import { prepareAccountBookingScreen } from '../../server/utils/account-booking-screen.ts'
 import { appendMessage } from '../../server/domain/conversations.ts'
 import { applySchema } from './support/schema.ts'
 
@@ -60,6 +63,53 @@ test('a verified account gathers the guest identities that used only its email, 
     // A second sign-in finds nothing left to move.
     await linkGuestIdentitiesByVerifiedEmail(db as never, { id: 'jane', email: 'jane@example.com', emailVerified: true, isAnonymous: false })
     assert.equal((await db.prepare("SELECT COUNT(*) n FROM conversations WHERE user_id='jane'").first<{ n: number }>())!.n, 3)
+  } finally {
+    await runtime.dispose()
+  }
+})
+
+test('a session that names nobody claims nothing and reads no reservation', { timeout: 120000 }, async () => {
+  const runtime = new Miniflare({ workers: [{ config: { name: 'guest-accounts-null-session', compatibilityDate: '2024-11-01', manifest: { mainModule: 'index.mjs', modules: { 'index.mjs': { type: 'esm', contents: 'export default { fetch() { return new Response("ok") } }' } } }, env: { DB: { type: 'd1' } } } }] })
+  try {
+    const db = await runtime.getD1Database('DB')
+    await applySchema(db)
+    await db.prepare("INSERT INTO organization(id,name,slug,subdomain,status,default_currency,timezone) VALUES('pottery','Pottery','pottery','pottery','active','USD','UTC')").run()
+    await db.prepare('INSERT INTO user(id,name,email,"emailVerified","isAnonymous") VALUES(\'jane\',\'Jane\',\'jane@example.com\',1,0)').run()
+    await db.prepare("INSERT INTO products(kind,id,organization_id,name,slug,created_by,updated_by) VALUES('stay','home','pottery','Garden house','garden-house','jane','jane')").run()
+    await db.prepare("INSERT INTO product_variants(id,organization_id,product_id,name,created_by,updated_by) VALUES('night','pottery','home','Night','jane','jane')").run()
+    // A guest booking nobody holds yet, made with the verified account's email.
+    await db.prepare(`INSERT INTO bookings(id,organization_id,user_id,product_id,product_variant_id,starts_at,ends_at,timezone,party_size,adults,children,infants,status,policy_json,total_minor,currency)
+      VALUES('stay','pottery',NULL,'home','night','2099-11-05','2099-11-08','UTC',2,2,0,0,'confirmed','{}',90000,'USD')`).run()
+    await db.prepare("INSERT INTO conversations(id,kind,organization_id,user_id,booking_id,payload_json,last_message_at,created_at) VALUES('stay-thread','booking','pottery',NULL,'stay',?,?,?)")
+      .bind(JSON.stringify({ guest: { name: 'Jane', email: 'Jane@Example.com', phone: null } }), NOW, NOW).run()
+    // Jane's session has lapsed; another token names no session at all.
+    await db.prepare("INSERT INTO session(id,token,userId,expiresAt) VALUES('lapsed','lapsed-token','jane',unixepoch()-60),('live','live-token','jane',unixepoch()+3600)").run()
+    const holders = async () => ({
+      conversations: (await db.prepare('SELECT id, user_id FROM conversations ORDER BY id').all()).results,
+      bookings: (await db.prepare('SELECT id, user_id FROM bookings ORDER BY id').all()).results,
+      participants: (await db.prepare('SELECT conversation_id, user_id, role FROM conversation_participants ORDER BY conversation_id, user_id').all()).results,
+    })
+    const nobody = { conversations: [{ id: 'stay-thread', user_id: null }], bookings: [{ id: 'stay', user_id: null }], participants: [] }
+    const event = new H3Event(Object.assign(new Request('https://account.proof.example/api/account/screen'), { runtime: { cloudflare: { env: { DB: db } } } }))
+    const jane = { id: 'jane', email: 'jane@example.com', emailVerified: true, isAnonymous: false }
+    const read = (token: string) => {
+      const plan = prepareAccountBookingScreen(event as never, dashboardSessionUserQuery(token), 'stay-thread')
+      return executeBatch(db as never, plan.queries).then(rows => ({ plan, rows }))
+    }
+
+    for (const token of ['unknown-token', 'lapsed-token']) {
+      const { plan, rows } = await read(token)
+      assert.deepEqual(await holders(), nobody, token)
+      // Even read as Jane, those rows hold no reservation of hers.
+      await assert.rejects(plan.read(jane, rows), (error: { statusCode?: number; status?: number }) => (error.statusCode ?? error.status) === 404, token)
+    }
+
+    // The same batch under Jane's live session claims the booking, so the two above prove a session that names nobody, not a claim that never runs.
+    await read('live-token')
+    assert.deepEqual(await holders(), {
+      conversations: [{ id: 'stay-thread', user_id: 'jane' }], bookings: [{ id: 'stay', user_id: 'jane' }],
+      participants: [{ conversation_id: 'stay-thread', user_id: 'jane', role: 'guest' }],
+    })
   } finally {
     await runtime.dispose()
   }

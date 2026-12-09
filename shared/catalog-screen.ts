@@ -157,6 +157,10 @@ const catalogRowSchema = z.object({
 })
 export type CatalogRow = z.infer<typeof catalogRowSchema>
 
+/** What a screen's `rows_from` request answers: provider rows, and the labels of the groups they join. */
+export const catalogRowsFromSchema = z.object({ rows: z.array(catalogRowSchema), group_labels: z.record(z.string(), z.string()).optional() })
+export type CatalogRowsFrom = z.infer<typeof catalogRowsFromSchema>
+
 const editLabels = { label: z.string(), cancel_label: z.string(), method: z.literal('POST') }
 const catalogFieldEditSchema = z.discriminatedUnion('kind', [
   z.object({ ...editLabels, kind: z.literal('upload_avatar'), path: z.literal('/api/user/avatar'),
@@ -497,6 +501,11 @@ const catalogScreenSchema = z.object({
   card_image_size: z.number().positive().optional(), image_size: z.number().positive().optional(), empty_image_size: z.number().positive().optional(),
   page_size: z.number().int().positive().optional(), more_label: z.string().optional(),
   issues: z.array(z.object({ group: z.string(), title: z.string(), detail: z.string() })).optional(),
+  /**
+   * Rows only a provider can answer, read after the screen paints from this one request: its rows replace the painted rows of the same id and the
+   * rest join their groups, with the group labels it names. `loading_label` is said while it reads; a failure is said with its reason and read again when tapped.
+   */
+  rows_from: z.object({ path: z.string().startsWith('/api/'), loading_label: z.string() }).optional(),
 })
 export type CatalogScreen = z.infer<typeof catalogScreenSchema>
 

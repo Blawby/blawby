@@ -3,7 +3,7 @@ import { getQuery } from 'nitro/h3'
 import { applicationLocale } from '~/server/utils/localization'
 import { earningsChart } from '~/server/utils/earnings-chart'
 import { paymentsHelp, stripeDashboardRow } from '~/server/utils/payments-screen'
-import { prepareDashboardBookingValue, prepareDashboardEarnings, readPaymentsView, readRefundAuthorization } from '~/server/utils/dashboard-earnings'
+import { prepareDashboardBookingValue, prepareDashboardEarnings, prepareDashboardRefunds, prepareDashboardTransactions, prepareRefundAuthorization } from '~/server/utils/dashboard-earnings'
 import type { MemberPane } from '~/server/utils/dashboard-context'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { earningsScreenEndpoint, type CatalogRow, type CatalogScreenDocument, type EarningsLeaf } from '~/shared/catalog-screen'
@@ -34,7 +34,7 @@ const query = (event: H3Event, key: string) => { const value = getQuery(event)[k
 
 /** Money in and refunds out, from the payments D1 holds, in the words and order of one server document per screen. Payouts are Stripe's, opened in its Express Dashboard. */
 /** The leaves whose numbers are stored statements alone, read in the screen's batch: the month's summary, the year's performance and booking value. */
-export function earningsScreenPane(event: H3Event, slug: string, leaf: EarningsLeaf): MemberPane<CatalogScreenDocument> | undefined {
+export function earningsScreenPane(event: H3Event, slug: string, leaf: EarningsLeaf): MemberPane<CatalogScreenDocument> {
   // One clock for the period the batch reads and the screen draws.
   const now = new Date()
   if (leaf === 'index' || leaf === 'performance') {
@@ -50,15 +50,47 @@ export function earningsScreenPane(event: H3Event, slug: string, leaf: EarningsL
     const plan = prepareDashboardBookingValue({ year: query(event, 'year') ?? now.getUTCFullYear() })
     return { slug, statements: plan.queries, read: async resources => { const report = await plan.read(resources); return readEarningsScreen(event, slug, leaf, async () => report, now) } }
   }
-  return undefined
+  if (leaf === 'refunds') {
+    const plan = prepareDashboardRefunds({ refunds: query(event, 'refunds_after'), disputes: query(event, 'disputes_after') })
+    return { slug, statements: plan.queries, read: async resources => { const pages = await plan.read(resources); return readEarningsScreen(event, slug, leaf, async () => pages, now) } }
+  }
+  if (leaf === 'refund-approval') {
+    const id = query(event, 'id')
+    if (!id) return refused(slug, new HTTPError({ statusCode: 400, message: platformText(applicationLocale(event), 'cms.refund_authorization_id_is_required') }))
+    const plan = prepareRefundAuthorization(id)
+    return { slug, statements: plan.queries, read: async resources => { const approval = await plan.read(resources); return readEarningsScreen(event, slug, leaf, async () => approval, now) } }
+  }
+  let period: ReturnType<typeof transactionsPeriod>
+  let plan: ReturnType<typeof prepareDashboardTransactions>
+  try {
+    period = transactionsPeriod(event, now)
+    plan = prepareDashboardTransactions(event, period.view)
+  } catch (error) { return refused(slug, error) }
+  return { slug, statements: plan.queries, read: async resources => { const page = await plan.read(resources); return readEarningsScreen(event, slug, leaf, async () => page, now) } }
 }
 
-/** `views` answers the screen's one view when its rows were read in the screen's batch; otherwise each view is read on its own. */
-export async function readEarningsScreen(event: H3Event, slug: string, leaf: EarningsLeaf, views?: () => Promise<unknown>, now = new Date()): Promise<CatalogScreenDocument> {
+/** A screen whose query is refused answers in its own pane, not in the page around it. */
+const refused = (slug: string, error: unknown): MemberPane<CatalogScreenDocument> => ({ slug, statements: [], read: async () => { throw error } })
+
+/** The period, place and kind the transactions screen shows, from its query: the last 12 months unless a month is chosen. */
+function transactionsPeriod(event: H3Event, now: Date) {
+  const locationId = query(event, 'location_id'), type = query(event, 'earnings_type'), after = query(event, 'after')
+  const months = Array.from({ length: 12 }, (_, offset) => new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - offset, 1)))
+  const from = query(event, 'from'), through = query(event, 'through')
+  const start = from ? new Date(`${from}T00:00:00.000Z`) : months.at(-1)!
+  const end = through ? new Date(`${through}T00:00:00.000Z`) : new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()))
+  if (!Number.isFinite(start.getTime()) || !Number.isFinite(end.getTime()) || start > end) throw new HTTPError({ statusCode: 400, message: platformText(applicationLocale(event), 'cms.choose_a_valid_period') })
+  end.setUTCDate(end.getUTCDate() + 1)
+  const view = Object.fromEntries(Object.entries({ view: 'transactions', from: start.toISOString(), to: end.toISOString(), location_id: locationId, earnings_type: type, after }).filter(entry => entry[1] !== undefined)) as Record<string, string>
+  return { locationId, type, months, from, through, view }
+}
+
+/** `views` answers the screen's one view, from the rows its pane read in the page's batch. */
+async function readEarningsScreen(event: H3Event, slug: string, leaf: EarningsLeaf, views: () => Promise<unknown>, now: Date): Promise<CatalogScreenDocument> {
   const locale = applicationLocale(event)
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, key, values)
   const money = (amount: number, currency: string) => paymentMoney(amount, currency.toUpperCase(), locale)
-  const view = <T>(params: Record<string, string | undefined>) => (views ? views() : readPaymentsView(event, Object.fromEntries(Object.entries(params).filter(entry => entry[1] !== undefined)))) as Promise<T>
+  const view = <T>() => views() as Promise<T>
   const base = `/dashboard/${encodeURIComponent(slug)}/earnings`
   const pathFor = (leaf: EarningsLeaf) => leaf === 'index' ? '' : leaf === 'refund-approval' ? '/refunds/approve' : `/${leaf}`
   const route = (leaf: EarningsLeaf, params: Record<string, string | undefined> = {}) => {
@@ -81,7 +113,7 @@ export async function readEarningsScreen(event: H3Event, slug: string, leaf: Ear
   ]
 
   if (leaf === 'index') {
-    const { performance, month } = await view<EarningsOverview>({ view: 'overview', month: query(event, 'month') })
+    const { performance, month } = await view<EarningsOverview>()
     const selected = performance.months.find(row => row.month === month)!
     return withHelp({ title: t('cms.earnings'),
       cards: [{ id: 'performance', label: t('cms.performance'), value: money(selected.total, performance.currency), summary: t('cms.total_for_value_1_value_2', { value_1: monthTitle(month, { month: 'long' }), value_2: performance.currency }),
@@ -101,7 +133,7 @@ export async function readEarningsScreen(event: H3Event, slug: string, leaf: Ear
   if (leaf === 'performance') {
     const month = query(event, 'month') ?? monthKey(now)
     const year = Number(month.slice(0, 4))
-    const data = await view<EarningsPerformance>({ view: 'performance', month, year: String(year), ...(year > 2000 ? { comparison: 'previous_year' } : {}) })
+    const data = await view<EarningsPerformance>()
     const selected = data.months.find(row => row.month === month)
     if (!selected) throw new HTTPError({ statusCode: 502, message: t('cms.earnings_are_missing_for_value_1', { value_1: month }), data: { code: 'EARNINGS_MONTH_MISSING', field: `months.${month}` } })
     const total = data.items.reduce((sum, item) => sum + item.paid, 0)
@@ -129,7 +161,7 @@ export async function readEarningsScreen(event: H3Event, slug: string, leaf: Ear
 
   if (leaf === 'booking-value') {
     const year = Number(query(event, 'year') ?? now.getUTCFullYear())
-    const data = await view<BookingValueReport>({ view: 'booking_value', year: String(year) })
+    const data = await view<BookingValueReport>()
     const current = monthKey(now)
     const future = query(event, 'future') === 'true'
     // The offerings listed are the chosen month's, this month of the year until another is chosen.
@@ -153,7 +185,8 @@ export async function readEarningsScreen(event: H3Event, slug: string, leaf: Ear
 
   if (leaf === 'refunds') {
     const refundsAfter = query(event, 'refunds_after'), disputesAfter = query(event, 'disputes_after')
-    const [refunds, disputes] = await Promise.all([view<{ rows: Refund[]; next_cursor: string | null }>({ view: 'refunds', after: refundsAfter }), view<{ rows: Refund[]; next_cursor: string | null }>({ view: 'disputes', after: disputesAfter })])
+    type Page = { rows: Refund[]; next_cursor: string | null }
+    const [refunds, disputes] = await view<[Page, Page]>()
     const entry = (row: Refund, group: string, words: Record<string, string>): CatalogRow => ({ id: row.id, group, label: money(row.amount, row.currency),
       summary: words[row.status] ? t(words[row.status]!) : row.status.replace(/_/g, ' '),
       // The record the payment paid for, from the subject the refund's own read carries: the booking, or the purchase itself.
@@ -168,23 +201,15 @@ export async function readEarningsScreen(event: H3Event, slug: string, leaf: Ear
   }
 
   if (leaf === 'refund-approval') {
-    const id = query(event, 'id')
-    if (!id) throw new HTTPError({ statusCode: 400, message: t('cms.refund_authorization_id_is_required') })
-    const approval = await readRefundAuthorization(event, id) as Approval
+    const approval = await view<Approval>()
     const [question, button] = APPROVAL[approval.action]
     return { title: t('cms.approve_refund'), presentation: dashboardPresentation, fields: [], lead: t(question, { value_1: money(approval.amount, approval.currency) }),
       rows: [...approval.note ? [{ id: 'note', label: `“${approval.note}”` }] : [], { id: 'balance', label: t('cms.the_refund_comes_from_your_stripe_balance_blawby_payments_fees_aren_t') }],
       save_label: t(button), commit: { kind: 'submit_request', path: `/api/dashboard/payments/refund?${new URLSearchParams({ org: slug })}`, method: 'POST', base: { action: 'approve', authorization_id: approval.id }, return_to: `${base}/refunds` } }
   }
 
-  const locationId = query(event, 'location_id'), type = query(event, 'earnings_type'), after = query(event, 'after')
-  const months = Array.from({ length: 12 }, (_, offset) => new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - offset, 1)))
-  const from = query(event, 'from'), through = query(event, 'through')
-  const start = from ? new Date(`${from}T00:00:00.000Z`) : months.at(-1)!
-  const end = through ? new Date(`${through}T00:00:00.000Z`) : new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()))
-  if (!Number.isFinite(start.getTime()) || !Number.isFinite(end.getTime()) || start > end) throw new HTTPError({ statusCode: 400, message: t('cms.choose_a_valid_period') })
-  end.setUTCDate(end.getUTCDate() + 1)
-  const data = await view<TransactionsScreen>({ view: 'transactions', from: start.toISOString(), to: end.toISOString(), location_id: locationId, earnings_type: type, after })
+  const { locationId, type, months, from, through } = transactionsPeriod(event, now)
+  const data = await view<TransactionsScreen>()
   const filters = { from, through, location_id: locationId, earnings_type: type }
   const when = (row: TransactionRow) => {
     if (!row.starts_at || !row.timezone) return row.title

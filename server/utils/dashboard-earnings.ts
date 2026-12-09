@@ -7,7 +7,7 @@ import { queryAll, queryFirst } from '~/server/db'
 import { dashboardOrgQueryParam, readDashboardMemberResources, getDashboardContext, type MemberResources } from '~/server/utils/dashboard-context'
 import { BATCH_VIEWER, assertOrganizationWideAccess, memberAccessPrincipal } from '~/server/utils/member-access'
 import { roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
-import { stripeConnectedAccountFromRow, stripeConnectedAccountQuery, paymentsStripe } from '~/server/utils/stripe-connect'
+import { stripeConnectedAccountFromRow, stripeConnectedAccountQuery } from '~/server/utils/stripe-connect'
 import type { EarningsOverview } from '~/shared/earnings-display'
 
 export async function readDashboardEarnings(event: H3Event, query: { year?: unknown; month?: unknown; comparison?: unknown }, orgSlug?: string) {
@@ -73,6 +73,12 @@ export function prepareDashboardBookingValue(query: { year?: unknown }) {
 export async function readDashboardTransactions(event: H3Event, query: Record<string, unknown>) {
   const slug = dashboardOrgQueryParam(event)
   if (!slug) throw new HTTPError({ statusCode: 400, message: 'Choose a workspace', data: { code: 'ORGANIZATION_REQUIRED', field: 'org' } })
+  const plan = prepareDashboardTransactions(event, query)
+  return plan.read(await readDashboardMemberResources(event, { slug }, plan.queries))
+}
+
+/** Transactions and the location filter as statements read under the viewer's membership, in a screen's batch or on their own. */
+export function prepareDashboardTransactions(event: H3Event, query: Record<string, unknown>) {
   for (const key of ['from', 'to', 'after', 'location_id'] as const) {
     if (query[key] !== undefined && (typeof query[key] !== 'string' || !query[key].trim())) throw new HTTPError({ statusCode: 400, message: `A valid ${key} is required`, data: { code: 'INVALID_QUERY', field: key } })
   }
@@ -85,11 +91,43 @@ export async function readDashboardTransactions(event: H3Event, query: Record<st
     limit, location_id: query.location_id as string | undefined, earnings_type: query.earnings_type as 'paid' | 'refunded' | undefined,
   })
   const locations = prepareDashboardLocationsResource({ sql: BATCH_VIEWER.organization })
-  const { db, env, rows, organization, userId } = await readDashboardMemberResources(event, { slug }, [...plan.queries, ...locations.queries])
-  await assertOrganizationWideAccess(db, memberAccessPrincipal(organization, { env, event }))
-  await authorizePayments({ organizationId: organization.id, userId, role: organization.role }, 'read')
-  return { ...plan.read(rows.slice(0, plan.queries.length), organization.id, organization.slug),
-    locations: locations.read(rows.slice(plan.queries.length), organization.id).locations }
+  return { queries: [...plan.queries, ...locations.queries], async read({ db, env, organization, userId, rows }: Pick<MemberResources, 'db' | 'env' | 'organization' | 'userId' | 'rows'>) {
+    await assertOrganizationWideAccess(db, memberAccessPrincipal(organization, { env, event }))
+    await authorizePayments({ organizationId: organization.id, userId, role: organization.role }, 'read')
+    return { ...plan.read(rows.slice(0, plan.queries.length), organization.id, organization.slug),
+      locations: locations.read(rows.slice(plan.queries.length), organization.id).locations }
+  } }
+}
+
+type FinancialPage = { rows: Array<{ id: string }>; next_cursor: string | null; source: string; refreshed_at: string }
+
+/** A page of a business's refunds or disputes, newest first; after a cursor, a statement first says the cursor is the business's. */
+function financialPageQueries(table: 'payment_refunds' | 'payment_disputes', organization: string, after: string | undefined) {
+  const page = `SELECT r.*,p.currency,p.subject_type,p.subject_id FROM ${table} r JOIN payments p ON p.id=r.payment_id WHERE p.organization_id=${organization}`
+  if (!after) return [{ query: `${page} ORDER BY r.updated_at DESC,r.id DESC LIMIT 101`, params: [] }]
+  const cursor = `(SELECT c.updated_at FROM ${table} c JOIN payments cp ON cp.id=c.payment_id WHERE cp.organization_id=${organization} AND c.id=?)`
+  return [{ query: `SELECT 1 AS found FROM ${table} c JOIN payments cp ON cp.id=c.payment_id WHERE cp.organization_id=${organization} AND c.id=?`, params: [after] },
+    { query: `${page} AND (r.updated_at<${cursor} OR (r.updated_at=${cursor} AND r.id<?)) ORDER BY r.updated_at DESC,r.id DESC LIMIT 101`, params: [after, after, after] }]
+}
+
+/** Refunds and disputes, a page of each, as statements read under the viewer's membership. */
+export function prepareDashboardRefunds(after: { refunds?: string; disputes?: string }) {
+  const scoped = (action: 'read' | 'disputes') => `CASE WHEN ${roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ payments: [action] }))} THEN ${BATCH_VIEWER.organization} END`
+  const parts = [financialPageQueries('payment_refunds', scoped('read'), after.refunds), financialPageQueries('payment_disputes', scoped('disputes'), after.disputes)]
+  return { queries: parts.flat(), async read({ db, env, organization, userId, rows }: Pick<MemberResources, 'db' | 'env' | 'organization' | 'userId' | 'rows'>): Promise<[FinancialPage, FinancialPage]> {
+    await assertOrganizationWideAccess(db, memberAccessPrincipal(organization, { env }))
+    const principal = { organizationId: organization.id, userId, role: organization.role }
+    await authorizePayments(principal, 'read')
+    await authorizePayments(principal, 'disputes')
+    let at = 0
+    const [refunds, disputes] = parts.map(part => {
+      const own = rows.slice(at, at += part.length)
+      if (part.length === 2 && !own[0]!.results.length) throw new HTTPError({ statusCode: 404, statusMessage: 'Financial page cursor not found' })
+      const page = own.at(-1)!.results as Array<{ id: string }>
+      return { rows: page.slice(0, 100), next_cursor: page.length > 100 ? page[99]!.id : null, source: 'Stripe authenticated projections', refreshed_at: new Date().toISOString() }
+    })
+    return [refunds!, disputes!]
+  } }
 }
 
 /** The Earnings and Payments reads behind `/api/dashboard/payments` and the screens that show them, by `view`. Returns a Response only for the CSV export. */
@@ -132,18 +170,28 @@ export async function readPaymentsView(event: H3Event, query: Record<string, unk
  return ({summary:await paymentSummary(db,principal,from,to),currency:organization.default_currency,...await listPayments(db,principal,{from,to,after})})
 }
 
-/** A refund authorization an owner is asked to approve: the amount, or what Stripe still holds on the charge when it is the full remainder. */
+/** A refund authorization an owner is asked to approve, on its own request. */
 export async function readRefundAuthorization(event: H3Event, id: unknown) {
- const {env,db,organization,userId}=await getDashboardContext(event,{})
- await authorizePayments({organizationId:organization.id,userId,role:organization.role},'refund')
+ const slug = dashboardOrgQueryParam(event)
+ if (!slug) throw new HTTPError({ statusCode: 400, message: 'Organization is required', data: { code: 'ORGANIZATION_REQUIRED', field: 'org' } })
  if(typeof id!=='string') throw new HTTPError({statusCode:400,statusMessage:'Authorization ID required'})
- const approval=await queryFirst<{id:string;action:string;amount:number|null;note:string|null;payment_id:string;expires_at:string;currency:string;subject_type:string;subject_id:string|null;stripe_account_id:string;stripe_charge_id:string|null;livemode:number}>(db,`SELECT a.id,a.action,a.amount,a.note,a.payment_id,a.expires_at,p.currency,p.subject_type,p.subject_id,p.stripe_account_id,p.stripe_charge_id,p.livemode FROM payment_authorizations a JOIN payments p ON p.id=a.payment_id WHERE a.id=? AND a.organization_id=? AND a.user_id=? AND a.expires_at>? AND a.consumed_at IS NULL`,[id,organization.id,userId,new Date().toISOString()])
- if(!approval) throw new HTTPError({statusCode:404,statusMessage:'Refund authorization is unavailable'})
- const {stripe_account_id,stripe_charge_id,livemode,...row}=approval
- if(row.amount!==null) return row
- // A full-remaining refund returns whatever Stripe still holds, read from the charge itself.
- if(!stripe_charge_id) throw new HTTPError({statusCode:409,statusMessage:'Payment has no captured provider object'})
- const charge=await paymentsStripe(env,Boolean(livemode)).charges.retrieve(stripe_charge_id,{},{stripeAccount:stripe_account_id})
- if(charge.currency.toUpperCase()!==row.currency) throw new Error('Stripe charge currency does not match the payment')
- return {...row,amount:charge.amount-charge.amount_refunded}
+ const plan = prepareRefundAuthorization(id)
+ return plan.read(await readDashboardMemberResources(event, { slug }, plan.queries))
+}
+
+/**
+ * A refund authorization the viewer was asked to approve: the amount, or, for the full remainder, what Stripe still holds on the charge, read from
+ * stored rows: the captured amount less every refund that has not failed or been canceled. Pending ones count, as Stripe's `amount_refunded` does,
+ * and so does one still being created: its row is written before Stripe is asked, so the next approval cannot offer money already refunded.
+ */
+export function prepareRefundAuthorization(id: string) {
+ const approval = { query: `SELECT a.id,a.action,a.amount,a.note,a.payment_id,a.expires_at,p.currency,p.subject_type,p.subject_id,p.captured_amount-COALESCE((SELECT SUM(r.amount) FROM payment_refunds r WHERE r.payment_id=p.id AND r.status NOT IN ('failed','canceled')),0) AS remaining FROM payment_authorizations a JOIN payments p ON p.id=a.payment_id WHERE a.id=? AND a.organization_id=${BATCH_VIEWER.organization} AND a.user_id=${BATCH_VIEWER.user} AND a.expires_at>? AND a.consumed_at IS NULL`, params: [id, new Date().toISOString()] }
+ return { queries: [approval], async read({ db, env, organization, userId, rows }: Pick<MemberResources, 'db' | 'env' | 'organization' | 'userId' | 'rows'>) {
+  await assertOrganizationWideAccess(db, memberAccessPrincipal(organization, { env }))
+  await authorizePayments({ organizationId: organization.id, userId, role: organization.role }, 'refund')
+  const found = rows[0]!.results[0] as { id: string; action: string; amount: number | null; note: string | null; payment_id: string; expires_at: string; currency: string; subject_type: string; subject_id: string | null; remaining: number } | undefined
+  if (!found) throw new HTTPError({ statusCode: 404, statusMessage: 'Refund authorization is unavailable' })
+  const { remaining, ...row } = found
+  return row.amount !== null ? row : { ...row, amount: remaining }
+ } }
 }

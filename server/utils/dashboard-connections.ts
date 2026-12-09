@@ -1,5 +1,5 @@
 import { readDashboardMemberResources, type MemberPane, type MemberResources } from '~/server/utils/dashboard-context'
-import { BATCH_VIEWER, assertOrganizationWideAccess, memberAccessPrincipal } from '~/server/utils/member-access'
+import { BATCH_VIEWER, assertOrganizationWideAccess, memberAccessPrincipal, roleAllows } from '~/server/utils/member-access'
 import { prepareOrganizationPlan } from '~/server/utils/billing-access'
 import { organizationFeaturesFromRow, organizationFeaturesQuery } from '~/server/utils/cms-capabilities'
 import { HTTPError, type H3Event } from 'nitro'

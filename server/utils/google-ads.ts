@@ -3,7 +3,6 @@ import { readIntegration, storeIntegration } from './organization-integrations'
 import { publishManagedAdSpendWake, requireRecordedManagedSpend } from '~/server/domain/payments/ad-spend'
 import { HTTPError } from 'nitro'
 import { isValidTimezone } from '~/utils/timezone'
-import { queryFirst } from '~/server/db'
 import { GOOGLE_ADS_CONVERSIONS, type GoogleAdsConversion } from '~/utils/organization-conversion-events'
 
 /**
@@ -129,13 +128,6 @@ export async function selectGoogleAdsCustomer(
     throw new HTTPError({ statusCode: 422, message: 'That is a Google Ads manager account. Choose one of the accounts it manages.' })
   }
   if (managedAds && account.currencyCode !== 'USD') throw new HTTPError({ statusCode: 422, message: 'Managed ads requires a Google Ads account billed in USD.' })
-  // The account measures the site's conversions through actions Blawby keeps in it; Zaraz fires them.
-  const site = await queryFirst<{ consultation: number }>(env.DB, 'SELECT consultation_settings_json IS NOT NULL AS consultation FROM organization WHERE id = ?', [organizationId])
-  if (!site) throw new Error(`Organization ${organizationId} not found`)
-  await createMissingGoogleAdsConversions(
-    { accessToken, developerToken: env.GOOGLE_ADS_DEVELOPER_TOKEN, customerId },
-    GOOGLE_ADS_CONVERSIONS.filter(conversion => conversion.sites === 'all' || (conversion.sites === 'consultation') === (site.consultation === 1)),
-  )
   const revision = await storeIntegration(env.DB, organizationId, 'google_ads', {
     account_id: accountId,
     target_id: customerId,
@@ -147,6 +139,15 @@ export async function selectGoogleAdsCustomer(
 }
 
 const conversionNameList = GOOGLE_ADS_CONVERSIONS.map(conversion => `'${conversion.name}'`).join(', ')
+
+/**
+ * The account's Blawby conversion actions, creating any its site needs that it does not have yet,
+ * then their tags. A consultation site counts the click to its booking page; other sites their own requests.
+ */
+export async function ensureGoogleAdsConversionTags(connection: GoogleAdsConnection, consultation: boolean): Promise<GoogleAdsConversionTag[]> {
+  await createMissingGoogleAdsConversions(connection, GOOGLE_ADS_CONVERSIONS.filter(conversion => conversion.sites === 'all' || (conversion.sites === 'consultation') === consultation))
+  return await readGoogleAdsConversionTags(connection)
+}
 
 /** Creates each of the given conversion actions the account does not already have, by name. */
 async function createMissingGoogleAdsConversions(connection: GoogleAdsConnection, conversions: readonly GoogleAdsConversion[]) {
@@ -175,7 +176,7 @@ export interface GoogleAdsConversionTag {
 }
 
 /** The conversion ID and event label of each enabled Blawby conversion action in the account, read from Google's own tag snippet. */
-export async function readGoogleAdsConversionTags(connection: GoogleAdsConnection): Promise<GoogleAdsConversionTag[]> {
+async function readGoogleAdsConversionTags(connection: GoogleAdsConnection): Promise<GoogleAdsConversionTag[]> {
   const rows = await searchGoogleAdsRows<{ conversionAction?: { name?: string; tagSnippets?: Array<{ eventSnippet?: string }> } }>(connection, `
     SELECT conversion_action.name, conversion_action.tag_snippets FROM conversion_action
     WHERE conversion_action.name IN (${conversionNameList}) AND conversion_action.status = 'ENABLED' AND conversion_action.type = 'WEBPAGE'

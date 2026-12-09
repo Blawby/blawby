@@ -134,7 +134,7 @@ export const BROWSER_INTERACTION_EVENT_NAMES = ORGANIZATION_CONVERSION_EVENT_NAM
 export const GOOGLE_ADS_CONVERSIONS = [
   { name: 'Blawby booking click', category: 'BOOK_APPOINTMENT', primary: true, sites: 'consultation', event: 'consultation_cta_click', stage: 'external_booking_handoff' },
   { name: 'Blawby schedule page visit', category: 'PAGE_VIEW', primary: false, sites: 'consultation', event: null, stage: null },
-  { name: 'Blawby booking request', category: 'BOOK_APPOINTMENT', primary: true, sites: 'other', event: 'booking_submit', stage: null },
+  { name: 'Blawby booking request', category: 'BOOK_APPOINTMENT', primary: true, sites: 'all', event: 'booking_submit', stage: null },
   { name: 'Blawby reservation request', category: 'BOOK_APPOINTMENT', primary: true, sites: 'other', event: 'reservation_submit', stage: null },
   { name: 'Blawby contact form', category: 'SUBMIT_LEAD_FORM', primary: true, sites: 'all', event: 'contact_submit', stage: null },
   { name: 'Blawby order click', category: 'OUTBOUND_CLICK', primary: true, sites: 'other', event: 'product_order_external_click', stage: null },

@@ -4,7 +4,7 @@ import { platformText } from '~/shared/platform-locales'
 import { bookingEditorPath } from '~/shared/messages-contract'
 import { applicationLocale } from '~/server/utils/localization'
 import { localizedCalendarPresentation, prepareCalendarCapabilities } from '~/server/utils/dashboard-context-service'
-import { prepareChannexStatus, storedChannexStatus } from '~/server/integrations/channex/channel-connection'
+import { ChannexConnection, prepareChannexStatus } from '~/server/integrations/channex/channel-connection'
 import { listingGrantSql } from '~/server/domain/listing-access'
 import { assignedOperationsRoles, roleMatchesSql, rolesAllowing, workspaceManagementRoles } from '~/utils/organization-access'
 import type { H3Event } from 'nitro'
@@ -356,7 +356,7 @@ function prepareHomesCalendar(event: H3Event, window: BookingWindow & { coverPho
   const capabilities = prepareCalendarCapabilities({ query: BATCH_VIEWER.organization, params: [] }, { sql: BATCH_VIEWER.user }, applicationLocale(event))
   const location = window.locationId ? calendarLocationQuery(window.locationId) : null
   const queries = [...plan.queries, ...(context?.queries ?? []), ...(connection?.queries ?? []), ...(location ? [location] : []), capabilities.query]
-  return { queries, capabilities, read: async (rows: MemberResources['rows'], { env, organization }: Pick<MemberResources, 'env' | 'organization' | 'userId'>) => {
+  return { queries, capabilities, read: async (rows: MemberResources['rows'], { env, organization, userId }: Pick<MemberResources, 'env' | 'organization' | 'userId'>) => {
     const access = await stayAccessFor(memberAccessPrincipal(organization, { env, event }))
     const calendar = plan.read(rows.slice(0, plan.queries.length), access.manage)
     if (location && !calendar.homes.length && !rows.at(-2)!.results.length) {
@@ -367,7 +367,7 @@ function prepareHomesCalendar(event: H3Event, window: BookingWindow & { coverPho
     }
     if (window.productId && !calendar.homes.length) throw new HTTPError({ statusCode: 404, message: 'That place to stay is not in this organization', data: { code: 'PRODUCT_NOT_FOUND' } })
     const airbnb = connection && access.manage && organization.vertical === 'lodging' && calendar.homes.length === 0
-      ? storedChannexStatus(connection.read(rows.slice(plan.queries.length + context!.queries.length, -1))) : null
+      ? await new ChannexConnection(env.DB, env, organization.id, userId).status(connection.read(rows.slice(plan.queries.length + context!.queries.length, -1))) : null
     const readable = new Set(calendar.records.filter(record => record.viewer_can_read_details).map(record => record.id))
     const homes = calendar.homes.map(({ home, nights, can_edit_nights }) => {
       const query = new URLSearchParams({ org: slug, unit: 'nights', product_id: home.product_id,

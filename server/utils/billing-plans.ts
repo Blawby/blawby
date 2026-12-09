@@ -5,7 +5,6 @@ import { getPlanEntitlements } from './billing-entitlements'
 import { assertStripeCatalogPrice, readStripeCatalog, selectMeteredPrices, selectStripeCatalogPrice } from './stripe-catalog'
 import {
   BETA_SPOTS,
-  BUSINESS_ADDITIONS,
   BETA_STARTED_AT,
   isNewSalePlan,
   isKnownRecurringPlan,
@@ -16,8 +15,6 @@ import {
   STARTER_PLAN_ID,
 } from '~/shared/billing-model'
 import { isRecord } from '~/server/utils/type-guards'
-import { offer } from '~/shared/offers'
-import { platformText } from '~/shared/platform-locales'
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -95,36 +92,6 @@ const STARTER_PLAN: Plan = {
 const PLAN_CTA: Record<string, { label: string; href: string }> = {
   [GROWTH_PLAN_ID]: { label: 'Get Growth', href: `/signup?plan=${GROWTH_PLAN_ID}&redirect=${encodeURIComponent(buildPostLoginUrl({ plan: GROWTH_PLAN_ID }))}` },
   [BUSINESS_PLAN_ID]: { label: 'Get Business', href: `/signup?plan=${BUSINESS_PLAN_ID}&redirect=${encodeURIComponent(buildPostLoginUrl({ plan: BUSINESS_PLAN_ID }))}` },
-}
-
-/** Each plan's name, as every screen says it. */
-export const PLAN_NAMES: Record<string, string> = { [STARTER_PLAN_ID]: 'cms.basic_plan_name', [GROWTH_PLAN_ID]: 'cms.growth_plan_name', [BUSINESS_PLAN_ID]: 'cms.business_plan_name', commerce: 'cms.commerce_plan_name', marketing: 'cms.marketing_plan_name' }
-/** What Business adds, by `BUSINESS_ADDITIONS` id: its name and, where it has one, its line under it. */
-export const PLAN_ADDITIONS: Record<string, [string, string | null]> = {
-  'payments': ['cms.online_payments_and_direct_stay_booking', null],
-  'google-ads': ['cms.google_ads_campaigns', 'cms.list_and_inspect_campaigns_create_search_campaigns_and_update_status_or_budgets'],
-  'calendar-sync': ['cms.google_calendar_sync', 'cms.busy_on_your_calendar_booked_out_on_your_website_new_bookings_show_up_on_your_calendar'],
-  'airbnb-sync': ['cms.airbnb_sync', 'cms.reservations_nightly_rates_and_open_dates_stay_in_step_with_airbnb'],
-}
-
-export function planName(locale: string, id: string) {
-  const key = PLAN_NAMES[id]
-  if (!key) throw new Error(`Plan ${id} has no name`)
-  return platformText(locale, key)
-}
-
-/** What a paid plan includes, as the plan choices list it. */
-export function planFeatures(locale: string, id: string) {
-  const t = (key: string, values: Record<string, string> = {}) => platformText(locale, key, values)
-  return id === GROWTH_PLAN_ID ? [offer('custom_domain', locale).name, t('cms.social_publishing'), t('cms.whatsapp_booking_alerts')]
-    : [t('cms.everything_in_value_1', { value_1: planName(locale, GROWTH_PLAN_ID) }), ...BUSINESS_ADDITIONS.map(row => row.id === 'payments' ? t('cms.payments_and_direct_stays') : t(PLAN_ADDITIONS[row.id]![0]))]
-}
-
-/** The plans this build sells, from its own catalog, for a screen read with no Stripe call. */
-export function catalogPlans(locale: string): Plan[] {
-  return [STARTER_PLAN, ...NEW_SALE_PAID_PLAN_IDS.map((id): Plan => ({ id, name: planName(locale, id), tagline: '', highlighted: false,
-    prices: [{ id: `${id}:month`, amount: PAID_PLAN_PRICES[id].monthly, currency: 'usd', interval: 'month' }], features: planFeatures(locale, id),
-    limits: publicPlanLimits(id), cta: PLAN_CTA[id]! }))]
 }
 
 // ── Helpers ──────────────────────────────────────────────────────────────────

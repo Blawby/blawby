@@ -1,5 +1,6 @@
 import { HTTPError, type H3Event } from 'nitro'
-import { applicationLocale } from '~/server/utils/localization'
+import { useRuntimeConfig } from 'nitro/runtime-config'
+import { cloudflareEnv } from '~/server/utils/api-response'
 import { readDashboardMemberResources, type MemberResources } from '~/server/utils/dashboard-context'
 import { organizationFeaturesFromRow, organizationFeaturesQuery } from '~/server/utils/cms-capabilities'
 import { BATCH_VIEWER, assertOrganizationWideAccess, assertRoleAllows, memberAccessPrincipal, roleAllows } from '~/server/utils/member-access'
@@ -10,12 +11,18 @@ import { integrationsQuery, integrationsFromRows } from '~/server/utils/organiza
 import type { OrganizationIntegration } from '~/shared/organization-settings'
 import { services as offers, billingServiceScreen, BUSINESS_PLAN_ID, isNewSalePlan } from '~/shared/billing-model'
 
-/** Plan and billing for one organization, as the native account screen reads it: one D1 batch and no Stripe call. */
+/** Plan and billing for one organization, as the dashboard and the native account screen read it: one D1 batch, then the Stripe subscription. */
 export async function readOrganizationBillingScreen(event: H3Event, organization: string | { slug: string }) {
+  const env = cloudflareEnv(event)
   const plan = prepareOrganizationBillingScreen({ sql: BATCH_VIEWER.organization })
   const read = await readDashboardMemberResources(event, organization, plan.queries)
   await assertRoleAllows({ ...read.organization, permissions: { billing: ['read'] } })
-  return { organization: read.organization, screen: await plan.read(read.rows, read.organization, applicationLocale(event)) }
+  try {
+    return { organization: read.organization, screen: await plan.read(read.rows, read.organization, env, useRuntimeConfig().app.buildId) }
+  } catch (cause) {
+    if (cause instanceof HTTPError) throw cause
+    throw new HTTPError({ statusCode: 502, message: 'Plan and billing could not be read', data: { code: 'BILLING_SCREEN_UNAVAILABLE', field: 'billing' }, cause })
+  }
 }
 
 /** Plan and billing as the dashboard document shows it: stored rows read in the screen's batch, no Stripe call. */
@@ -52,7 +59,7 @@ export async function readOrganizationServices(event: H3Event, slug: string, req
     const screen = view && requested && requirements ? billingServiceScreen(requested, requirements, {
       on: Boolean(services[requested]), can_update, org_slug: organization.slug, subscription_status: status.status,
     }) : null
-    const plan_review = screen?.next_action?.id === 'review_plan' ? await plan.read(billingRows, organization, applicationLocale(event)) : null
+    const plan_review = screen?.next_action?.id === 'review_plan' ? await plan.read(billingRows, organization, env, useRuntimeConfig().app.buildId) : null
     const changes = plan_review?.billing.actions.changes.filter(change => requested === 'managed_ads' ? change.plan === BUSINESS_PLAN_ID : isNewSalePlan(change.plan)) ?? []
     const scopedReview = plan_review && changes.length ? { ...plan_review, billing: { ...plan_review.billing, actions: { ...plan_review.billing.actions, changes } } } : null
     if (plan_review && !scopedReview && screen) screen.next_action = null

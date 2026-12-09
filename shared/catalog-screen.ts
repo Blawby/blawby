@@ -211,6 +211,8 @@ const catalogFieldSchema = z.object({
   display_value: z.string().optional(), empty_label: z.string().optional(), badge: catalogBadgeSchema.optional(),
   /** A choice field's map: what each choice would show guests, so the owner sees the pin or area before saving. */
   map_preview: z.object({ previews: z.record(z.string(), z.object({ embed_url: z.string().url().nullable(), title: z.string(), caption: z.string() })), empty: z.string() }).optional(),
+  /** A choice field's picture: the example each choice stands for, drawn above the choices, and `empty` while none is chosen. */
+  choice_preview: z.object({ previews: z.record(z.string(), z.object({ image: z.string(), caption: z.string() })), empty: z.object({ image: z.string(), caption: z.string() }) }).optional(),
   /** An options field's value is the body the product save takes: its options, the variants they multiply into and the stock counts changed, one request. */
   goods_options: z.object({
     currency: z.string(), minor_digits: z.number().int().min(0).max(4),

@@ -481,7 +481,15 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
     {step && doc.steps ? <Text style={{ color: ink.secondary }}>{step.progress + (step.detail ? ` · ${step.detail}` : '')}</Text> : null}
     {toggles.length ? <View>{toggles.map((field, index) => <ToggleRow key={field.key} label={field.label} hint={field.hint} last={index === toggles.length - 1} disabled={busy || field.disabled} problem={problemOf(field)}
       value={draft[field.key] === 'true'} setValue={on => setDraft(current => ({ ...current, [field.key]: String(on) }))} ink={ink} />)}</View> : null}
-    {fields.map(field => { const problem = problemOf(field); return <View key={field.key} style={{ gap: 4 }}>
+    {fields.map(field => { const problem = problemOf(field); const example = field.choice_preview && (field.choice_preview.previews[draft[field.key] ?? ''] ?? field.choice_preview.empty)
+      return <View key={field.key} style={{ gap: 4 }}>
+      {/* The example a choice stands for, as a framed screenshot on a tinted band above the choices. */}
+      {example ? <View style={{ alignItems: 'center', backgroundColor: ink.muted, paddingHorizontal: 32, paddingVertical: 24, marginBottom: 20 }}>
+        <View style={{ width: '100%', maxWidth: 432, padding: 8, borderRadius: 16, backgroundColor: ink.card, shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 24, shadowOffset: { width: 0, height: 12 } }}>
+          <Image source={{ uri: new URL(example.image, host.apiBaseUrl).href }} accessibilityIgnoresInvertColors style={{ width: '100%', aspectRatio: 3 / 2, borderRadius: 12 }} resizeMode="cover" />
+          <Text accessibilityLiveRegion="polite" numberOfLines={1} style={{ color: ink.text, fontSize: 14, fontWeight: '600', paddingHorizontal: 8, paddingVertical: 10 }}>{example.caption}</Text>
+        </View>
+      </View> : null}
       <FieldLabel label={field.label} required={!field.optional} hint={field.hint} ink={ink} />
       {field.max_length && field.remaining_label ? <Text style={{ color: ink.secondary, fontWeight: '600' }}>{field.max_length - (draft[field.key]?.length ?? 0)}/{field.max_length} {field.remaining_label}</Text> : null}
       {grouped(field, problem, field.kind === 'navigation' && field.navigation ? <NavigationControl field={field} value={draft[field.key] ?? field.value} setValue={next => setDraft(current => ({ ...current, [field.key]: next }))} disabled={busy || Boolean(field.disabled)} ink={ink} />

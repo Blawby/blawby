@@ -119,7 +119,7 @@ export function bookingScreenPane(event: H3Event, slug: string, productId: strin
     // An attorney books their own working hours, so choosing one is choosing those hours.
     const assignee = radio('assigned_member_id', copy.assigneeLabel, config?.assigned_member_id ?? '', memberChoices, legal ? { hint: t('each_consultation_is_booked_in_the_attorney_s_working_hours_and_every') } : {})
     if (!concern && !config) {
-      if (!manages) return { title: t('booking'), presentation: dashboardPresentation, fields: [], back_to: base, rows: [] }
+      if (!manages) return { title: platformText(locale, 'cms_metadata.registry.booking_948e03'), presentation: dashboardPresentation, fields: [], back_to: base, rows: [] }
       // Nothing is set up yet: the index is the form that sets it up.
       return form(legal ? t('consultation_calendar') : t('booking_calendar'), [
         assignee,
@@ -256,6 +256,6 @@ export function bookingScreenPane(event: H3Event, slug: string, productId: strin
     if (config && manages) items.push({ id: 'remove', label: legal ? t('consultation_calendar') : t('booking_calendar'), summary: '', value: t('remove'),
       action: { kind: 'request', label: t('remove'), requests: [{ path: bookingPath, method: 'DELETE' }],
         confirm: { title: legal ? t('consultation_calendar') : t('booking_calendar'), detail: t('set_up_times_for_value_1_to_book_removing_the_calendar_deletes', { value_1: guests }), confirm_label: t('remove'), cancel_label: t('cancel') } } })
-    return { title: t('booking'), presentation: dashboardPresentation, fields: [], back_to: base, rows: items }
+    return { title: platformText(locale, 'cms_metadata.registry.booking_948e03'), presentation: dashboardPresentation, fields: [], back_to: base, rows: items }
   } }
 }

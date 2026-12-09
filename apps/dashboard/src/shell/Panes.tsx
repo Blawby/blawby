@@ -254,6 +254,9 @@ function FormOverlay({ level, host, url, colorScheme, changed }: { level: Dashbo
  * The levels of a dashboard URL as panes: an index is the whole screen with nothing open, the left column once a child is, and it steps aside when a
  * grandchild owns both columns. Below the pane width a pair is one screen at a time, and a leaf is a sheet over its index.
  */
+/** The levels the last drawn address showed, across every shell this app has mounted. */
+let lastShown: readonly string[] = []
+
 export function Panes({ host, url, levels: every, bp, ink, labels, colorScheme, initialDocuments, held, covered, menuTo, openSearch }: {
   host: DashboardHost
   url: string
@@ -279,11 +282,11 @@ export function Panes({ host, url, levels: every, bp, ink, labels, colorScheme, 
   const forms = every.filter(level => level.screen === 'form')
   const { modes, inline, sheet: sheetLevel } = shownLevels(levels, bp.lg, bp.wide)
   const search = url.includes('?') ? url.slice(url.indexOf('?')) : ''
-  // The levels on screen at the previous address, kept per address so a pane's later renders still know where its row was opened from.
-  const shown = useRef<readonly string[]>([])
-  const arrival = useRef({ url, from: [] as readonly string[] })
-  if (arrival.current.url !== url) arrival.current = { url, from: shown.current }
-  shown.current = levels.map(level => level.path)
+  // The levels on screen at the previous address, kept per address so a pane's later renders still know where its row was opened from. The
+  // record is the module's, not this shell's: the apps push a new shell for each screen, and the screen under it is where the row was chosen.
+  const arrival = useRef<{ url: string; from: readonly string[] }>(undefined)
+  if (arrival.current?.url !== url) arrival.current = { url, from: lastShown }
+  lastShown = levels.map(level => level.path)
   // Back is the level's declared exit (the Menu, or a path under its scope) or the level above it; the query rides along, so a calendar is left for the same calendar.
   function upOf(at: number): string | null {
     const level = levels[at]!
@@ -302,7 +305,7 @@ export function Panes({ host, url, levels: every, bp, ink, labels, colorScheme, 
     const below = end - at
     const served = initialDocuments?.[level.documentPath]
     const earlier = served === undefined ? held(level.documentPath) : undefined
-    return <Pane key={keyOf(level)} level={level} fromList={at > 0 && arrival.current.from.includes(levels[at - 1]!.path)} mode={modes[at]!} leaf={isLeafLevel(levels, at)} sheet={sheet} away={away} first={first} last={last}
+    return <Pane key={keyOf(level)} level={level} fromList={at > 0 && arrival.current!.from.includes(levels[at - 1]!.path)} mode={modes[at]!} leaf={isLeafLevel(levels, at)} sheet={sheet} away={away} first={first} last={last}
       basis={sheet || last ? undefined : third && below === 2 ? '24.3%' : third && below === 1 ? '51.4%' : `${dashboardPaneSplit[level.pane ?? 'pair']}%`} up={upOf(at)} exit={exitOf(at)}
       held={at < end && isLeafLevel(levels, at + 1)} besideEditor={levels[at - 1]?.pane === 'editor'} head={heads[keyOf(level)]} bp={bp} host={host} url={url} ink={ink} labels={labels} colorScheme={colorScheme}
       initialDocument={served ?? earlier} revalidate={earlier !== undefined} titled={titled} changed={changed} openSearch={openSearch} />

@@ -40,7 +40,7 @@ export function DashboardShell({ host, url, levels, workspace, personal, covered
   const systemScheme = useColorScheme()
   const scheme = (colorScheme ?? systemScheme) === 'dark' ? 'dark' : 'light'
   const ink = (workspace?.presentation ?? dashboardPresentation)[scheme]
-  const link = useLink()
+  const link = useLink(host.apiBaseUrl)
   const web = Platform.OS === 'web'
   const [searchOpen, setSearchOpen] = useState(false)
   const [stopping, setStopping] = useState(false)

@@ -62,8 +62,8 @@ export interface OnboardingDraftRow {
   timezone: string | null
 }
 
-/** A draft whose cleanup did not finish when it was abandoned is cleaned up with its pending site before the owner's next save starts over. */
-async function discardAbandonedOnboardingDraft(env: CloudflareEnv, row: SavedOnboardingDraft, userId: string) {
+/** A draft whose cleanup did not finish when it was abandoned is cleaned up with its pending site: before the owner's next save starts over, and on the released apps' active-draft read (deleted with them at cutover). */
+export async function discardAbandonedOnboardingDraft(env: CloudflareEnv, row: SavedOnboardingDraft, userId: string) {
   if (!row.organization_id || !row.subdomain_candidate) throw new HTTPError({ statusCode: 409, statusMessage: 'Website draft cleanup has no recorded organization or address. Its native ownership must be verified.', data: { code: 'ONBOARDING_DRAFT_DISCARD_INCOMPLETE', draft_id: row.id } })
   const outcome = await deleteAbandonedDraftTenant(env, {
     draftId: row.id, updated_at: row.updated_at, organizationId: row.organization_id,

@@ -7,6 +7,7 @@ import { executeBatch } from '~/server/db'
 import { getDraftMedia, parseStoredOnboardingDraftPayload, prepareActiveOnboardingDraft } from '~/server/utils/onboarding-drafts'
 import { createPreviewToken, PREVIEW_TOKEN_TTL_MS, previewSecretOf } from '~/server/utils/preview-token'
 import { defineHandler } from 'nitro'
+import { discardAbandonedOnboardingDraft } from '~/server/utils/onboarding-apply'
 import { WEBSITE_ONBOARDING_RESUME_ACTION } from '~/shared/onboarding-flow'
 
 const noDraft = { success: true, draft: null, resume_action: null }
@@ -25,8 +26,11 @@ export default defineHandler(async (event) => {
   plan ??= prepareActiveOnboardingDraft(session.user.id, true)
   const row = plan.read((auth.results ?? await executeBatch(db, [plan.query]))[0]!)
 
-  // An abandoned draft's pending site is cleaned up by the next save, not by this read.
-  if (!row || row.status === 'abandoned') return jsonResponse(noDraft)
+  if (!row) return jsonResponse(noDraft)
+  if (row.status === 'abandoned') {
+    await discardAbandonedOnboardingDraft(env, row, session.user.id)
+    return jsonResponse(noDraft)
+  }
 
   const payload = parseStoredOnboardingDraftPayload(row.payload_json)
 

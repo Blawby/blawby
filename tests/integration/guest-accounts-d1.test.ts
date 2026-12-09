@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { Miniflare } from 'miniflare'
-import { linkGuestIdentitiesByVerifiedEmail } from '../../server/utils/guest-accounts.ts'
+import { linkGuestIdentitiesByVerifiedEmail, prepareGuestIdentityLink } from '../../server/utils/guest-accounts.ts'
+import { executeBatch } from '../../server/db/index.ts'
 import { appendMessage } from '../../server/domain/conversations.ts'
 import { applySchema } from './support/schema.ts'
 
@@ -37,8 +38,14 @@ test('a verified account gathers the guest identities that used only its email, 
     await appendMessage(db as never, { conversationId: 'pottery-question', authorKind: 'member', authorUserId: null, body: 'Hi Jane' })
     await db.prepare("INSERT INTO user_notification_preferences(user_id,category,email_enabled,whatsapp_enabled,push_enabled,updated_at) VALUES('guest-pottery','product_news',0,1,1,?)").bind(NOW).run()
 
-    await linkGuestIdentitiesByVerifiedEmail(db as never, { id: 'unverified', email: 'sam@example.com', emailVerified: false, isAnonymous: false })
-    await linkGuestIdentitiesByVerifiedEmail(db as never, { id: 'jane', email: 'Jane@Example.com', emailVerified: true, isAnonymous: false })
+    // The account page links in the session's own batch, the account as SQL: only a verified email of a named account counts.
+    const signInAs = async (id: string) => {
+      const link = prepareGuestIdentityLink({ query: '(SELECT id FROM user WHERE id = ?)', params: [id] })
+      await link.finish(db as never, id, await executeBatch(db as never, link.queries), [])
+    }
+    await signInAs('unverified')
+    await signInAs('guest-sam')
+    await signInAs('jane')
 
     const owners = Object.fromEntries((await db.prepare('SELECT id, user_id FROM conversations ORDER BY id').all<{ id: string; user_id: string }>()).results.map(row => [row.id, row.user_id]))
     assert.deepEqual(owners, {

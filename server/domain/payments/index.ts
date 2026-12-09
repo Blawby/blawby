@@ -111,7 +111,8 @@ export async function requirePayment(db: DbClient, organizationId: string, payme
 type RecordedRefund = { id: string; amount: number | null; status: string; note: string | null }
 
 /** The receipt fields shown for an authorized booking or standalone purchase. */
-export function paymentReceiptsQuery(organizationId: string | { sql: string }, scope: { bookingId: string | { sql: string } } | { paymentId: string | { sql: string } }, buyerUserId?: string) {
+export function paymentReceiptsQuery(organizationId: string | { sql: string }, scope: { bookingId: string | { sql: string } } | { paymentId: string | { sql: string } }, buyerUserId?: string | BatchQuery) {
+  const buyer = buyerUserId === undefined ? null : typeof buyerUserId === 'string' ? { query: '?', params: [buyerUserId] } : buyerUserId
   const booking = 'bookingId' in scope
   const id = booking ? scope.bookingId : scope.paymentId
   return { query: `
@@ -121,11 +122,11 @@ export function paymentReceiptsQuery(organizationId: string | { sql: string }, s
             FROM payment_refunds f WHERE f.payment_id = p.id) AS refunds_json
     FROM payments p WHERE p.organization_id = ${typeof organizationId === 'string' ? '?' : organizationId.sql}
       AND ${booking ? "p.subject_type = 'booking' AND p.subject_id" : 'p.id'} = ${typeof id === 'string' ? '?' : id.sql}
-      ${buyerUserId === undefined ? '' : 'AND p.buyer_user_id = ?'}
+      ${buyer ? `AND p.buyer_user_id = ${buyer.query}` : ''}
     ORDER BY p.created_at, p.id`, params: [
       ...(typeof organizationId === 'string' ? [organizationId] : []),
       ...(typeof id === 'string' ? [id] : []),
-      ...(buyerUserId === undefined ? [] : [buyerUserId]),
+      ...buyer?.params ?? [],
     ] }
 }
 

@@ -106,10 +106,17 @@ function Chart({ chart, ink, dark, go }: { chart: NonNullable<CatalogRow['chart'
   const link = useLink()
   const [width, setWidth] = useState(0)
   const full = chart.bars.some(bar => bar.label)
-  const column = (bar: NonNullable<CatalogRow['chart']>['bars'][number]) => <View style={{ flex: 1, width: '100%', justifyContent: 'flex-end' }}>
-    <View style={{ height: `${bar.height}%`, flexDirection: 'column-reverse', overflow: 'hidden', borderTopLeftRadius: full ? 6 : 2, borderTopRightRadius: full ? 6 : 2, opacity: bar.muted ? 0.3 : 1 }}>
-      {bar.segments.map((segment, part) => <View key={part} style={{ height: `${segment.height}%`, backgroundColor: dark ? segment.dark : segment.light }} />)}
+  // Zero sits at the chart's bottom unless a bar falls below it: what came in rises from the zero line, what went out hangs under it in the full accent.
+  const zero = chart.zero ?? 100
+  const column = (bar: NonNullable<CatalogRow['chart']>['bars'][number]) => <View style={{ flex: 1, width: '100%', opacity: bar.muted ? 0.3 : 1 }}>
+    <View style={{ height: `${zero}%`, justifyContent: 'flex-end', ...(full ? { borderBottomWidth: 1, borderBottomColor: ink.border } : {}) }}>
+      <View style={{ height: `${bar.height / zero * 100}%`, flexDirection: 'column-reverse', overflow: 'hidden', borderTopLeftRadius: full ? 6 : 2, borderTopRightRadius: full ? 6 : 2 }}>
+        {bar.segments.map((segment, part) => <View key={part} style={{ height: `${segment.height}%`, backgroundColor: dark ? segment.dark : segment.light }} />)}
+      </View>
     </View>
+    {zero < 100 ? <View style={{ height: `${100 - zero}%` }}>
+      {bar.below ? <View style={{ height: `${bar.below / (100 - zero) * 100}%`, borderBottomLeftRadius: full ? 6 : 2, borderBottomRightRadius: full ? 6 : 2, backgroundColor: ink.accent }} /> : null}
+    </View> : null}
   </View>
   if (!full) return <View accessibilityElementsHidden style={{ flexDirection: 'row', alignItems: 'flex-end', height: chart.height, gap: chart.gap }}>
     {chart.bars.map((bar, index) => <View key={index} style={{ flex: 1, height: '100%' }}>{column(bar)}</View>)}
@@ -128,7 +135,7 @@ function Chart({ chart, ink, dark, go }: { chart: NonNullable<CatalogRow['chart'
       {shown.map((bar, index) => {
         const nav = bar.to ? link(bar.to, () => go(bar.to!)) : {}
         return <Pressable key={index} accessibilityLabel={bar.spoken ?? bar.label} aria-pressed={Boolean(bar.selected)} disabled={!bar.to} {...nav} style={{ flex: 1, minWidth: 0, alignItems: 'center' }}>
-          <View style={{ flex: 1, width: '100%', borderBottomWidth: 1, borderBottomColor: ink.border, paddingHorizontal: 1 }}>{column(bar)}</View>
+          <View style={{ flex: 1, width: '100%', paddingHorizontal: 1 }}>{column(bar)}</View>
           <View style={{ height: LABEL, justifyContent: 'center' }}>
             <Text numberOfLines={1} style={bar.selected ? { color: ink.background, backgroundColor: ink.text, borderRadius: 999, overflow: 'hidden', paddingHorizontal: 4, paddingVertical: 1, fontSize: 11, ...fontStyle('Poppins', 600) }
               : { color: ink.secondary, fontSize: 11, ...fontStyle('Poppins', 400) }}>{bar.label}</Text>

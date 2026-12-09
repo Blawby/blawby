@@ -73,6 +73,10 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
   const [setup, setSetup] = useState<Extract<CatalogScreenAction, { kind: 'channex_setup' }>>()
   const [invitation, setInvitation] = useState<Extract<CatalogScreenAction, { kind: 'join_invitation' }>>()
   const latest = useRef(0)
+  // The scroll and the groups a shortcut row jumps to.
+  const scroller = useRef<React.ComponentRef<typeof ScrollView>>(null)
+  const scrolled = useRef<React.ComponentRef<typeof View>>(null)
+  const anchors = useRef(new Map<string, React.ComponentRef<typeof View>>())
   const threaded = useRef(false)
   const provided = useRowsFrom(host, raw)
   const doc = useMemo(() => raw && calendarMain(withRowsFrom(raw, provided.result)), [raw, provided.result])
@@ -174,7 +178,13 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
     const action = row.action
     return act(async () => {
       if (!action) {
-        if (row.external_url) await host.openRoute({ to: row.external_url, presentation: 'external' })
+        if (row.jump) {
+          // A shortcut scrolls to its section, as Vue's in-page links did.
+          const target = anchors.current.get(row.jump)
+          if (!target || !scrolled.current || !scroller.current) throw new Error(`The section ${row.jump} is not on this screen.`)
+          const into = scrolled.current, scroll = scroller.current
+          await new Promise<void>((resolve, reject) => target.measureLayout(into, (_x, y) => { scroll.scrollTo({ y, animated: true }); resolve() }, () => reject(new Error(`The section ${row.jump} could not be measured.`))))
+        } else if (row.external_url) await host.openRoute({ to: row.external_url, presentation: 'external' })
         else if (row.to) await host.openRoute({ to: row.to, presentation: 'page' })
         else if (row.copy_value && host.clipboard) await host.clipboard.write(row.copy_value)
       } else if (isConfirmation(action)) setConfirmation(action)
@@ -259,7 +269,8 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
       {doc.edit_label && doc.done_label ? <Pressable accessibilityRole="button" onPress={() => setEditing(!editing)} style={{ alignSelf: 'flex-start', padding: 12, borderRadius: 8, backgroundColor: ink.card }}>
         <Text style={{ color: ink.text }}>{editing ? doc.done_label : doc.edit_label}</Text></Pressable> : null}
       <RowsFromState state={provided} ink={ink} />
-      {!doc.selection && <RowGroups doc={doc} ink={ink} route={route} busy={busy} unsaved={unsaved} editing={editing} copies={Boolean(host.clipboard)} visible={visible} valueFor={row => row.device_value === 'appearance' ? (host.appearance ? row.device_value_labels?.[host.appearance.read()] : undefined) : undefined} press={press} />}
+      {!doc.selection && <RowGroups doc={doc} ink={ink} route={route} busy={busy} unsaved={unsaved} editing={editing} copies={Boolean(host.clipboard)} visible={visible} valueFor={row => row.device_value === 'appearance' ? (host.appearance ? row.device_value_labels?.[host.appearance.read()] : undefined) : undefined} press={press}
+        anchor={(id, view) => { if (view) anchors.current.set(id, view); else anchors.current.delete(id) }} />}
       {doc.groups?.filter(group => group.list).map(group => <EditableList key={group.id} doc={doc} group={group} host={host} ink={ink} go={to => go(to)} saved={saved}
         confirm={action => asking.confirm({ title: action.title, description: action.detail, confirmLabel: action.label, cancelLabel: action.cancel_label })} />)}
       {doc.primary_action && !editing ? <PrimaryAction doc={doc} ink={ink} go={go} /> : null}
@@ -304,7 +315,8 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
     <Thread doc={raw} host={host} ink={ink} route={route} /></View></LinkOrigin.Provider>
   return <LinkOrigin.Provider value={host.apiBaseUrl}><MediaLibraryLabels.Provider value={doc?.media_library}><View style={{ flex: fit ? undefined : 1, minHeight: 0, backgroundColor: ink?.background }}>
     {doc && ink ? fit ? <View style={{ gap: doc.presentation.gap, paddingHorizontal: inset, paddingBottom: inset }}>{content(doc, ink)}</View>
-      : <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ flexGrow: 1, gap: doc.presentation.gap, paddingHorizontal: inset, paddingBottom: doc.save_label ? 0 : doc.floating_action ? FLOATING_ROOM : inset }}>{content(doc, ink)}</ScrollView> : failure && unreadable ? <View style={{ padding: 16, paddingHorizontal: inset || 16 }}><FailureCard failure={{ ...unreadable, message: failure, retry: () => void reload() }} ink={dashboardPresentation[scheme === 'dark' ? 'dark' : 'light']} origin={host.apiBaseUrl} /></View>
+      : <ScrollView ref={scroller} keyboardShouldPersistTaps="handled" contentContainerStyle={{ flexGrow: 1, paddingHorizontal: inset, paddingBottom: doc.save_label ? 0 : doc.floating_action ? FLOATING_ROOM : inset }}>
+        <View ref={scrolled} style={{ flexGrow: 1, gap: doc.presentation.gap }}>{content(doc, ink)}</View></ScrollView> : failure && unreadable ? <View style={{ padding: 16, paddingHorizontal: inset || 16 }}><FailureCard failure={{ ...unreadable, message: failure, retry: () => void reload() }} ink={dashboardPresentation[scheme === 'dark' ? 'dark' : 'light']} origin={host.apiBaseUrl} /></View>
         : failure ? <Text accessibilityRole="alert" style={{ padding: 16 }}>{failure}</Text> : <ActivityIndicator />}
     {doc?.floating_action && ink && !editing ? <FloatingAction item={doc.floating_action} ink={ink} go={go} /> : null}
   </View></MediaLibraryLabels.Provider></LinkOrigin.Provider>

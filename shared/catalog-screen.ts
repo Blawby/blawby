@@ -105,9 +105,11 @@ const catalogChartSchema = z.object({
   height: z.number().positive(), gap: z.number().nonnegative(), label: z.string().optional(), ticks: z.array(z.string()).optional(),
   /** On a narrow screen a full chart shows five bars around the selected one, with buttons opening the bar before and after. */
   previous_label: z.string().optional(), next_label: z.string().optional(),
+  /** Where zero sits, as a percent of the height from the top, when a bar goes below it; each bar's `height` rises from there and its `below` falls from it. */
+  zero: chartPercent.optional(),
   bars: z.array(z.object({
     height: chartPercent, segments: z.array(z.object({ height: chartPercent, light: chartColor, dark: chartColor })),
-    label: z.string().optional(), spoken: z.string().optional(), selected: z.literal(true).optional(), muted: z.literal(true).optional(),
+    label: z.string().optional(), spoken: z.string().optional(), selected: z.literal(true).optional(), muted: z.literal(true).optional(), below: chartPercent.optional(),
     to: z.string().optional(), document: dashboardDocumentReferenceSchema.optional(),
   })),
 })
@@ -135,6 +137,10 @@ const catalogRowSchema = z.object({
   needs_saved: z.string().optional(),
   /** The label is a section heading of the screen (level 2), not a row that opens something. */
   heading: z.literal(true).optional(),
+  /** A heading's people as overlapping round pictures (a name's first letter without one), then how many more there are. */
+  avatars: z.array(z.object({ label: z.string(), image: z.string().nullable() })).optional(), avatars_more: z.object({ label: z.string(), spoken: z.string() }).optional(),
+  /** Pressing the row scrolls the screen to the group with this id. */
+  jump: z.string().optional(),
   search_text: z.string().optional(), lines: z.array(z.string()).optional(), value: z.string().optional(), value_detail: z.string().optional(),
   eyebrow: z.string().optional(), icon: z.string().optional(), symbol: z.string().optional(),
   optional_detail: z.boolean().optional(), image: z.string().nullable().optional(), image_fit: z.enum(['contain', 'cover']).optional(),

@@ -6,6 +6,7 @@ import { PAYMENT_TASK_KIND } from '~/server/domain/unpaid'
 import { publishChangedJobs } from '~/server/events'
 import { HTTPError } from 'nitro'
 import type { ProductKind } from '~/shared/product-details'
+import { OWNER_PICTURE_SLOT } from '~/shared/media-placement-contract'
 import { d1JsonStringSet, executeBatch, mergeStatements, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import { assertRoleAllows, BATCH_VIEWER, isOrganizationWideRole, locationMemberSql, membershipByIdQuery, organizationOwnerSql, roleAllows, withViewer, type MemberAccessPrincipal, type ViewerTerms } from '~/server/utils/member-access'
 import { creationDedupeKey, creationRecordOf, creationRecordQuery, creationRequestHash, organizationEventQuery, readCreationRecord } from '~/server/utils/organization-events'
@@ -575,19 +576,15 @@ interface Context {
 }
 
 /**
- * Everything the listed tasks' cards show, as statements a batch runs beside
- * the task read: `listed` is a query of task rows, so no statement waits on
- * another's result. `taskContext` reads their results in this order.
- */
-/**
- * The cards' context in three statements: the parts with named columns merged into one that selects the listed tasks once, then the products'
- * pictures and the closing reports. `read` returns each part's rows in the order taskContext takes them.
+ * Everything the listed tasks' cards show, as one statement a batch runs beside the task read: `listed` is a query of task rows, so it waits on no
+ * other statement's result. Each part, the products' pictures and the closing reports included, is a column of that statement; `read` returns
+ * each part's rows in the order taskContext takes them.
  */
 function taskContextQueries(organizationId: string | { sql: string }, listedTasks: { sql: string; params: unknown[] }, userId: string | { sql: string }) {
-  // The listed tasks are read through a subquery of the set, not MERGED_SET's reference to the outer row: a part that scans sessions would rebuild
-  // a correlated set for every row it reads (340,401 rows read for 2,112). A booking's one-row set reads faster correlated, so MERGED_SET stays.
-  // The bookings, stays and products the cards name are each read once into a set beside the tasks: D1 plans a subquery again wherever it appears,
-  // and the three nest, so the parts that name them planned the same unions over and over.
+  // The listed tasks are read through a subquery of the set, not a reference to the outer row: a part that scans sessions would rebuild a
+  // correlated set for every row it reads (340,401 rows read for 2,112). The bookings, stays and products the cards name are each read once into
+  // a set beside the tasks: D1 plans a subquery again wherever it appears, and the three nest, so the parts that name them planned the same unions
+  // over and over.
   const organization = typeof organizationId === 'string' ? { sql: '?', params: [organizationId] } : { ...organizationId, params: [] }
   const set = (name: string) => `(SELECT value FROM json_each((SELECT ids FROM ${name})))`
   const named = contextIdSets('context_listed', '(SELECT organization_id FROM context_scope)', set('booking_set'), set('stay_set'))
@@ -639,7 +636,8 @@ function taskContextParts(organizationId: string | { sql: string }, listed: { sq
   const org = '(SELECT organization_id FROM scope)'
   const subjects = (type: string) => `(SELECT subject_id FROM listed WHERE subject_type = '${type}')`
   const stays = "bookings s JOIN conversations r ON r.organization_id = s.organization_id AND r.booking_id = s.id AND r.kind = 'booking'"
-  const pictures = mediaPlacementsQuery({ organizationId, ownerType: 'product', owners: { sql: productIds } })
+  // Only the slot a card's picture comes from: a home's gallery is hundreds of rows the card never shows.
+  const pictures = mediaPlacementsQuery({ organizationId, ownerType: 'product', owners: { sql: productIds }, slot: OWNER_PICTURE_SLOT.product })
   const closure = `SELECT t.id AS task_id, m.id AS message_id, m.body FROM listed t
       JOIN messages m ON m.organization_id = t.organization_id AND m.dedupe_key = 'task-closed:' || t.id || ':' || t.version
       JOIN conversations c ON c.organization_id = m.organization_id AND c.id = m.conversation_id

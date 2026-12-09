@@ -1,7 +1,6 @@
 // The screens the dashboard draws, by the module that draws them (the browser's are loaded per screen: screens.web.ts).
 export { Screen } from './Screen'
 export { AllHomesScreen } from './calendar/AllHomesScreen'
-export { PlacesScreen } from './calendar/PlacesScreen'
 export { BusinessCalendarScreen } from './calendar/BusinessCalendarScreen'
 export { CatalogScreen, FormSheet } from './catalog/CatalogScreen'
 export { InsightsScreen } from './insights/InsightsScreen'

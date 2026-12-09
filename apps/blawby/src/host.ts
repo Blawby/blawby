@@ -95,18 +95,6 @@ export function createHost(context: { org: string | null; organizationId: string
       if (!action.to.startsWith('/dashboard/')) throw new Error('Invalid dashboard destination')
       open(action.to, action.replace)
     },
-    // The calendar's modes are the same calendar at another query; the homes list is the catalog's.
-    async selectCalendarMode(mode, date) {
-      if (mode === 'all_homes' || !context.org) return
-      const { location_id } = context.here.current.query
-      const org = encodeURIComponent(context.org)
-      if (mode === 'homes') {
-        open(`/dashboard/${org}/products?` + new URLSearchParams({ kind: 'stay', ...location_id && { location_id } }), false)
-        return
-      }
-      const view = mode === 'bookings' ? 'list' : mode === 'availability' ? 'month' : 'places'
-      open(`/dashboard/${org}/calendar?` + new URLSearchParams({ ...location_id && { location_id }, view, ...(view === 'places' ? { from: date } : { month: date.slice(0, 7) }) }), true)
-    },
     device: platform.device,
     subscribeDevice: platform.subscribeDevice,
     subscribeRefresh: platform.subscribeRefresh,

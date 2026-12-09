@@ -323,9 +323,13 @@ const businessCalendarSchema = z.object({
       labels: z.object({ blocked: z.string(), available: z.string() }).optional(),
       /** The places grid: its words, the routes that move its window and the form that edits a selection of days. */
       places: z.object({
-        labels: z.object({ previous: z.string(), next: z.string(), today: z.string(), blocked: z.string(), closed: z.string(), free: z.string(), booked: z.string(), edit: z.string(), cancel: z.string(),
-          loading: z.string(), empty: z.string(), retry: z.string(), load_error: z.string(), grid: z.string() }),
-        step: z.object({ previous: z.string(), next: z.string(), today: z.string() }),
+        labels: z.object({ previous: z.string(), next: z.string(), previous_month: z.string(), next_month: z.string(), today: z.string(), blocked: z.string(), closed: z.string(), free: z.string(),
+          booked: z.string(), edit: z.string(), cancel: z.string(), loading: z.string(), empty: z.string(), retry: z.string(), load_error: z.string(), grid: z.string(),
+          /** A selection's words: "{value_1} selected" rows, and its length in days. */
+          selected: z.string(), one_day: z.string(), days: z.string() }),
+        /** The reader's language, for the grid's dates. */
+        locale: z.string(),
+        step: z.object({ previous: z.string(), next: z.string(), previous_month: z.string(), next_month: z.string(), today: z.string() }),
         edit_to: z.string(), presentation: calendarPresentationSchema,
       }).optional() }),
   ]).optional(),
@@ -408,6 +412,8 @@ const catalogScreenSchema = z.object({
       save_label: z.string().optional(), cancel_label: z.string().optional(), confirm: confirmationSchema.optional() })) }).optional(),
   groups: z.array(z.object({
     id: z.string(), label: z.string(), pinned: z.boolean().optional(),
+    /** Where the heading leads, as a calendar list's day opens that day. */
+    to: z.string().optional(),
     /** Said under the heading while the group has no rows; a group without it is left out. */
     empty_label: z.string().optional(),
     list: z.object({ empty_title: z.string(), empty_illustration: z.string(), edit_label: z.string(), done_label: z.string(),

@@ -5,7 +5,7 @@ import {
 } from 'react-native'
 import type { ListRenderItem, NativeScrollEvent, NativeSyntheticEvent } from 'react-native'
 import type { DashboardHost } from '../host'
-import { ChevronDown, ChevronLeft, ChevronRight, List, Plus, Search, Settings, X } from '../Glyphs'
+import { ArrowUp, ChevronDown, ChevronLeft, ChevronRight, List, Plus, Search, Settings, TriangleAlert, X } from '../Glyphs'
 import { homeCalendarScopeSchema, type homeCalendarViewportSchema, type HomeCalendarWindow } from '../../../../shared/home-calendar-viewport'
 import type { CalendarCapabilities } from '../../../../shared/calendar-capabilities'
 import { addLocalDays } from '../../../../shared/calendar-date'
@@ -23,7 +23,9 @@ type Props = { host: DashboardHost; documentPath: string; initialDocument?: unkn
   /** The scope as the calendar's own document carries it: that document reads it again, so this screen does not. */
   scope?: unknown
   /** The calendar document's failed read, shown on the grid that hides it. */
-  failure?: { message: string; retry: () => void } }
+  failure?: { message: string; retry: () => void }
+  /** The calendar document's views, each the calendar at another route, with the one shown; a native host without that document switches its own modes. */
+  views?: { choices: { value: string; label: string; to?: string }[]; active?: string } }
 type RowPosition = { home: string; fraction: number; atEnd: boolean }
 type Position = { firstDay: string; dayFraction: number; row?: RowPosition }
 type GridPosition = { home: string; date: string }
@@ -43,13 +45,13 @@ export function AllHomesScreen(props: Props) {
 }
 
 /** The grid inside the calendar's document: each read of that document is a new scope and its first dates. */
-function CarriedAllHomes({ host, documentPath, colorScheme, route, scope, failure }: Props & { scope: unknown }) {
+function CarriedAllHomes({ host, documentPath, colorScheme, route, scope, failure, views }: Props & { scope: unknown }) {
   const calendar = useMemo(() => descriptor(scope), [scope])
   const [reads, setReads] = useState({ scope, revision: 0 })
   if (reads.scope !== scope) setReads({ scope, revision: reads.revision + 1 })
   const key = JSON.stringify([host.apiBaseUrl, calendar.session_id, calendar.value.organization_id, calendar.value.viewport.endpoint])
   return <Calendar key={JSON.stringify([key, documentPath])} scope={key} documentPath={documentPath} host={host} document={calendar.value} capabilities={calendar.capabilities}
-    first={calendar.first} revision={reads.revision} refreshing={false} scopeError={failure?.message} retryScope={failure?.retry} colorScheme={colorScheme} webRoute={Platform.OS === 'web' ? route : undefined} />
+    first={calendar.first} revision={reads.revision} refreshing={false} scopeError={failure?.message} retryScope={failure?.retry} colorScheme={colorScheme} webRoute={Platform.OS === 'web' ? route : undefined} views={views} />
 }
 
 function ReadAllHomes({ host, documentPath, initialDocument, colorScheme, route }: Props) {
@@ -151,11 +153,13 @@ const NightCell = memo(function NightCell({ row, bookings, date, label, today, a
   const minimum = night?.available && !night.closed && !night.closed_to_arrival && night.min_stay_arrival !== home.min_nights
     ? labels.minimum_nights.replace('{value_1}', String(night.min_stay_arrival)) : undefined
   const blockedLabel = blocked ? (night?.closed ? labels.blocked : labels.held) : undefined
+  // A night the channel has not confirmed, still queued for it or refused and needing review, carries Vue's mark in its corner.
+  const channel = night?.channel?.state === 'pending' || night?.channel?.state === 'needs_review' ? night.channel : undefined
   const value = night?.booking_id ? labels.held
     : !night ? '…' : price?.visible ?? blockedLabel ?? labels.no_price
   return <Pressable nativeID={nightId(home.product_id, date)} testID={nightId(home.product_id, date)}
     accessibilityRole="button" accessibilityLabel={[home.internal_name, label, minimum,
-      price?.spoken ?? value, price ? blockedLabel : undefined].filter(Boolean).join(', ')}
+      price?.spoken ?? value, price ? blockedLabel : undefined, channel?.detail].filter(Boolean).join(', ')}
     accessibilityState={{ selected: active, disabled: !night }}
     disabled={!night} onPress={() => press(row, date)}
     {...(Platform.OS === 'web' ? {
@@ -173,6 +177,9 @@ const NightCell = memo(function NightCell({ row, bookings, date, label, today, a
       style={[StyleSheet.absoluteFill, styles.blockedTint, { backgroundColor: colors.secondary }]} />}
     {!active && today && <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.todayTint, { backgroundColor: todayTintColor }]} />}
     <NightValue value={value} minimum={minimum} strike={!!blocked && price !== null} active={active} colors={colors} inset={departure ? cellWidth / 3 : 0} />
+    {channel ? <View pointerEvents="none" testID={`stay-homes-channel-${channel.state}`} style={styles.channelMark}>
+      {channel.state === 'pending' ? <ArrowUp size={12} color={active ? colors.background : colors.secondary} /> : <TriangleAlert size={12} color={active ? colors.background : colors.accent} />}
+    </View> : null}
   </Pressable>
 })
 
@@ -207,9 +214,9 @@ const HomeRow = memo(function HomeRow({ row, columns, bookings, bars, left, home
   </View>
 })
 
-function Calendar({ host, document, capabilities, scope, documentPath, first: firstDates, revision, refreshing, scopeError, retryScope, colorScheme, webRoute }: {
+function Calendar({ host, document, capabilities, scope, documentPath, first: firstDates, revision, refreshing, scopeError, retryScope, colorScheme, webRoute, views }: {
   host: DashboardHost; document: Document; capabilities: CalendarCapabilities; scope: string; first?: HomeCalendarWindow; revision: number; refreshing: boolean;
-  scopeError?: string; retryScope?: () => void; colorScheme?: Props['colorScheme']; webRoute?: string; documentPath: string
+  scopeError?: string; retryScope?: () => void; colorScheme?: Props['colorScheme']; webRoute?: string; documentPath: string; views?: Props['views']
 }) {
   const { viewport, presentation: p, labels, booking_search: bookingSearch } = document
   const systemScheme = useColorScheme()
@@ -586,7 +593,9 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
     ...capabilities.modes,
     ...(Platform.OS === 'android' && capabilities.has_places ? [{ id: 'places' as const, label: labels.places }] : []),
   ]
-  const hasViewPicker = Boolean(host.selectCalendarMode && (modes.length > 1 || document.add_stay_to))
+  // The calendar document's views are the routes Vue's view menu offered; without that document, a native host switches its own modes.
+  const routes = views?.choices.flatMap(choice => choice.to ? [{ ...choice, to: choice.to }] : [])
+  const hasViewPicker = routes ? routes.length > 1 : Boolean(host.selectCalendarMode && (modes.length > 1 || document.add_stay_to))
   const addStay = !refreshing && document.add_stay_to
   // The booking search stays mounted while the calendar's document is read again; its results are replaced when the new read lands.
   const searchingBookings = Boolean(searchQuery)
@@ -686,7 +695,9 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
                   </View>
                 })}
               </View>
-            </> : modes.map(mode => <Control key={mode.id} label={mode.label} colors={colors} size={controlSize} disabled={refreshing}
+            </> : routes ? routes.map(view => <Control key={view.value} label={view.label} colors={colors} size={controlSize} disabled={refreshing}
+              selected={view.value === views!.active} action={() => { dismissPicker(); void host.openRoute({ to: view.to, presentation: 'page', replace: true }) }} />)
+              : modes.map(mode => <Control key={mode.id} label={mode.label} colors={colors} size={controlSize} disabled={refreshing}
               selected={mode.id === 'all_homes'} action={() => { void pickMode(mode.id) }} />)}
             {!wide && addStay && (picker === 'view' || !hasViewPicker) && <Control label={labels.add_stay} colors={colors}
               size={controlSize} action={() => { dismissPicker(); void open(addStay) }} />}
@@ -783,6 +794,7 @@ const styles = StyleSheet.create({
   day: { alignItems: 'center', justifyContent: 'center', paddingHorizontal: 2, borderLeftWidth: StyleSheet.hairlineWidth },
   weekday: { fontSize: 11 },
   dayNumber: { fontSize: 14, fontWeight: '600', fontVariant: ['tabular-nums'] },
+  channelMark: { position: 'absolute', top: 4, right: 4 },
   todayTint: { opacity: 0.14 },
   pickerBackdrop: {
     flex: 1, alignItems: 'center', justifyContent: 'center', padding: 16,

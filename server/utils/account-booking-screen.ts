@@ -158,7 +158,7 @@ function accountBookingScreen(event: H3Event, activityId: string, { owned, guest
     }
     if (messages) add({ id: 'manage_guests', group: 'details', label: t('manage_value_1', { value_1: t('guests_21d1f8') }), icon: 'i-lucide-users-round', to: `${messages}?manage=guests` })
     const guests = stay.party_size ?? stay.adults + stay.children
-    const partyLabel = `${guests} ${guests === 1 ? 'guest' : 'guests'}`
+    const partyLabel = tx('cms_metadata.stay.value_guest_value_guests', { count: guests, value: guests })
     add({ id: 'party', group: 'party', label: partyLabel })
     add({ id: 'code', group: 'details', label: t('confirmation_code'), value: stay.channel_booking_id ?? stay.id.slice(0, 8).toUpperCase(), copy_value: stay.channel_booking_id ?? stay.id.slice(0, 8).toUpperCase() })
     if (policy) add({ id: 'policy', group: 'details', label: t('cancellation_policy'), value: policy.terms[0] ?? policy.summary, lines: policy.terms.slice(1) })

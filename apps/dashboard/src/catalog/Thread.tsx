@@ -75,7 +75,7 @@ const linkParts = (text: string) => text.split(/(https:\/\/[^\s]+)/u).filter(Boo
 
 export function Avatar({ name, image, ink, size = 32 }: { name: string; image: string | null; ink: CatalogInk; size?: number }) {
   return image ? <Image accessibilityLabel={name} source={{ uri: image }} style={{ width: size, height: size, borderRadius: size / 2 }} />
-    : <View accessibilityLabel={name} style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: ink.card, alignItems: 'center', justifyContent: 'center' }}>
+    : <View accessibilityLabel={name} style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: ink.muted, borderWidth: 2, borderColor: ink.background, alignItems: 'center', justifyContent: 'center' }}>
       <Text style={{ color: ink.text, fontWeight: '600' }}>{initialOf(name)}</Text></View>
 }
 
@@ -352,7 +352,7 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
   const scheduledTo = !data.personal && conversation.kind !== 'team' ? `/dashboard/${encodeURIComponent(data.org_slug!)}/messages/scheduled?${new URLSearchParams({ conversation_id: data.conversation_id })}` : null
   const text = { color: ink.text } as const
   const button = (label: string, onPress: () => void, disabled = false, testID?: string) => <Pressable accessibilityRole="button" accessibilityLabel={label} testID={testID} disabled={disabled} onPress={onPress}
-    style={{ padding: 10, borderRadius: 20, backgroundColor: ink.card, opacity: disabled ? 0.4 : 1 }}><Text style={text}>{label}</Text></Pressable>
+    style={{ paddingVertical: 10, paddingHorizontal: 16, borderRadius: 20, borderWidth: 1, borderColor: ink.border, backgroundColor: ink.card, opacity: disabled ? 0.4 : 1 }}><Text style={{ ...text, fontWeight: '600' }}>{label}</Text></Pressable>
 
   const renderRun = (row: Extract<Row, { type: 'run' }>) => {
     const first = row.runs[0]!
@@ -458,7 +458,7 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
         {(host.photos && channel !== 'team') || (!data.personal && guestThread) ? button('+', () => setAdding(!adding), sending) : null}
         <TextInput accessibilityLabel={conversation.kind === 'team' ? L('cms.message_your_team') : L('cms.default_write_a_message')} multiline value={draft} onChangeText={setDraft} editable={!sending}
           placeholder={sendAt ? L('cms.send_later') : conversation.kind === 'team' ? L('cms.message_your_team') : L('cms.default_write_a_message')} placeholderTextColor={ink.secondary}
-          style={{ flex: 1, minHeight: 44, maxHeight: 160, padding: 12, borderRadius: 22, backgroundColor: ink.card, color: ink.text }} />
+          style={{ flex: 1, minHeight: 44, maxHeight: 160, padding: 12, borderRadius: 22, borderWidth: 1, borderColor: ink.border, backgroundColor: ink.card, color: ink.text }} />
         {suggestionsOn ? button(L('cms.suggest_a_reply'), () => void suggest(), suggesting || sending) : null}
         {button(requestingChange && !changeSent ? L('booking.request_change') : conversation.kind === 'team' ? L('cms.default_send_message') : L('cms.send_reply'), () => void send(), sending || incompatible || Boolean(sendAt && photos.length) || (!draft.trim() && !photos.length))}
       </View>

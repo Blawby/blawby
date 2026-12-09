@@ -3,7 +3,7 @@ import { Image, Modal, Pressable, ScrollView, Text, TextInput, View } from 'reac
 import type { CatalogRow, CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import type { DashboardHost } from '../host'
 import { icons } from '../icons'
-import { ArrowLeft, ArrowRight, ChevronLeft, ChevronRight } from '../Glyphs'
+import { ArrowLeft, ArrowRight, ChevronLeft, ChevronRight, Images } from '../Glyphs'
 import { message, type CatalogInk } from './ink'
 import { useLink } from './link'
 import { fontStyle } from '../fonts'
@@ -69,28 +69,32 @@ export function SearchBox({ doc, ink, query, setQuery }: { doc: CatalogScreenDoc
 /** Image tiles, one per card, for a catalog that shows places or sites as a grid. */
 export function Tiles({ doc, ink, query, active, go }: { doc: CatalogScreenDocument; ink: CatalogInk; query: string; active?: string; go: Go }) {
   const link = useLink()
+  const [width, setWidth] = useState(0)
   const layout = doc.card_layout
   if (!layout) return null
   const needle = query.trim().toLocaleLowerCase()
   const cards = (doc.cards ?? []).filter(card => !needle || card.search_text?.toLocaleLowerCase().includes(needle))
   if (!cards.length) return doc.search && needle && doc.cards?.length ? <Text accessibilityRole="alert" style={{ color: ink.secondary }}>{doc.search.empty_label}</Text> : null
-  return <View testID="catalog-grid" style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 24 }}>
-    {cards.map(card => {
+  // Columns by the grid's own width, as Airbnb's listings: every tile the same size, the last row left as it falls.
+  const columns = width >= 1480 ? 5 : width >= 1100 ? 4 : width >= 720 ? 3 : 2
+  const size = (width - 24 * (columns - 1)) / columns
+  return <View testID="catalog-grid" onLayout={event => setWidth(event.nativeEvent.layout.width)} style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 24 }}>
+    {width ? cards.map(card => {
       if (!card.to) throw new Error('A catalog card has no destination')
       return <Pressable key={card.id} testID={`selector-item-${card.id}`} accessibilityLabel={[card.label, card.summary].filter(Boolean).join(' ')}
-        aria-selected={card.id === active} {...link(card.to, () => go(card.to!))} style={{ flexGrow: 1, flexBasis: 220, gap: 8 }}>
+        aria-selected={card.id === active} {...link(card.to, () => go(card.to!))} style={{ width: size, gap: 8 }}>
         {card.image ? <Image accessibilityIgnoresInvertColors source={{ uri: card.image }} resizeMode={card.image_fit ?? 'cover'}
-          style={{ width: '100%', aspectRatio: layout.image_ratio, borderRadius: 16, backgroundColor: ink.card }} />
-          : <View style={{ width: '100%', aspectRatio: layout.image_ratio, borderRadius: 16, backgroundColor: ink.card, alignItems: 'center', justifyContent: 'center', padding: 12, gap: 4 }}>
-            <Text style={{ color: ink.accent, fontWeight: '500', textAlign: 'center' }}>{layout.missing_image_label}</Text>
-            <Text style={{ color: ink.secondary, textAlign: 'center' }}>{layout.missing_image_hint}</Text>
+          style={{ width: '100%', aspectRatio: layout.image_ratio, borderRadius: 16, backgroundColor: ink.muted }} />
+          : <View style={{ width: '100%', aspectRatio: layout.image_ratio, borderRadius: 16, backgroundColor: ink.muted, alignItems: 'center', justifyContent: 'center', gap: 6 }}>
+            <Images size={28} color={ink.secondary} />
+            <Text style={{ color: ink.secondary, fontSize: 13 }}>{layout.missing_image_label}</Text>
           </View>}
         {card.eyebrow ? <Text style={{ color: ink.secondary, fontSize: doc.presentation.body_size }}>{card.eyebrow}</Text> : null}
-        <Text style={{ color: ink.text, fontWeight: '600', fontSize: doc.presentation.title_size }}>{card.label}</Text>
-        {card.summary ? <Text style={{ color: ink.secondary, fontSize: doc.presentation.body_size }}>{card.summary}</Text> : null}
+        <Text numberOfLines={2} style={{ color: ink.text, fontWeight: '600', fontSize: doc.presentation.title_size }}>{card.label}</Text>
+        {card.summary ? <Text numberOfLines={2} style={{ color: ink.secondary, fontSize: doc.presentation.body_size }}>{card.summary}</Text> : null}
         {card.badge ? <Text style={{ color: tones(ink)[card.badge.tone] }}>{card.badge.label}</Text> : null}
       </Pressable>
-    })}
+    }) : null}
   </View>
 }
 
@@ -182,13 +186,16 @@ export function Cards({ doc, ink, go }: { doc: CatalogScreenDocument; ink: Catal
         return card.to ? <Pressable key={card.id} testID={`dashboard-menu-${card.id}`} accessibilityLabel={[card.label, card.value, card.summary].filter(Boolean).join(' ')} {...nav} style={style}>{tile}</Pressable>
           : <View key={card.id} testID={`dashboard-menu-${card.id}`} style={style}>{tile}</View>
       }
-      const box = { flexGrow: 1, flexBasis: doc.presentation.minimum_card_width, minHeight: doc.presentation.card_height, padding: 16, gap: doc.presentation.gap,
-        borderRadius: doc.presentation.corner_radius, backgroundColor: ink.card }
+      // The card's edge is the document's shadow and border, as Vue's summary cards drew it.
+      const p = doc.presentation
+      const box = { flexGrow: 1, flexBasis: p.minimum_card_width, minHeight: p.card_height, padding: p.card_padding, gap: p.gap,
+        borderRadius: p.corner_radius, backgroundColor: ink.card, borderWidth: p.card_border_width, borderColor: ink.card_border,
+        boxShadow: [{ offsetX: 0, offsetY: p.shadow_offset_y, blurRadius: p.shadow_radius, color: `rgba(0,0,0,${p.shadow_opacity})` }] }
       const content = <>
         <Text style={{ color: ink.text, fontWeight: '600', fontSize: doc.presentation.title_size }}>{card.label}</Text>
         {card.summary ? <Text style={{ color: ink.secondary, fontSize: doc.presentation.body_size }}>{card.summary}</Text> : null}
-        <View style={{ marginTop: 'auto' }}>
-          {/* A card's total sits over its chart; without a total its photos, chart, picture or icon fill the bottom. */}
+        <View>
+          {/* A card's total sits under its summary and over its chart, as Vue's did; without a total its photos, chart, picture or icon follow the summary. */}
           {card.value ? <Text style={{ color: ink.text, fontWeight: '600', fontSize: doc.presentation.value_size }}>{card.value}</Text> : null}
           {card.chart ? <View style={{ marginTop: card.value ? 16 : 0 }}><Chart chart={card.chart} ink={ink} dark={ink.background === doc.presentation.dark.background} go={go} /></View>
             : card.value ? null : card.photos?.length && doc.card_image_size ? <View style={{ flexDirection: 'row' }}>

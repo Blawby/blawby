@@ -379,7 +379,7 @@ const catalogScreenSchema = z.object({
   gallery: z.object({ label: z.string(), urls: z.array(z.string()), previous_label: z.string(), next_label: z.string() }).optional(),
   /** What a reservation's travel itinerary prints; shown by a row whose action is `print_itinerary`. */
   itinerary: catalogItinerarySchema.optional(),
-  card_layout: z.object({ image_ratio: z.number().positive(), missing_image_label: z.string(), missing_image_hint: z.string() }).optional(),
+  card_layout: z.object({ image_ratio: z.number().positive(), missing_image_label: z.string() }).optional(),
   search: z.object({ label: z.string(), empty_label: z.string() }).optional(),
   /** The search palette opened over the dashboard: the business's records read from `results_path`, then this document's rows, filtered by what is typed. */
   palette: z.object({ title: z.string(), placeholder: z.string(), results_path: z.string().optional(), /** Other documents whose rows the palette also searches: the screens this Menu opens. */ documents: z.array(z.string().startsWith('/api/')).optional(), empty_label: z.string(), failure_label: z.string(), close_label: z.string(), groups: z.record(z.string(), z.string()), fallback_group: z.string() }).optional(),

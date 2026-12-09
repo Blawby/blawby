@@ -189,8 +189,11 @@ export function withCte(name: string, source: BatchQuery, statement: BatchQuery,
   }
 }
 
-/** The set a merged statement selected once, as a table of `id`s its parts read. */
-export const MERGED_SET = '(SELECT value AS id FROM json_each(merged_set.ids))'
+/**
+ * The set a merged statement selected once, as a table of `id`s its parts read. It reads the set by a subquery, not the outer row's column:
+ * a reference to `merged_set.ids` is correlated, so SQLite rebuilt the set for every row a part scanned (Tasks read 340,401 rows for 2,112).
+ */
+export const MERGED_SET = '(SELECT value AS id FROM json_each((SELECT ids FROM merged_set)))'
 
 /**
  * Statements that read one set of rows, as one statement that selects the set

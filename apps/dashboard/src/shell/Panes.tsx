@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Image, Modal, Platform, Pressable, Text, View } from 'react-native'
-import { isLeafLevel, shownLevels, type DashboardLevel } from '../../../../shared/dashboard-route'
+import { isLeafLevel, resolveDashboardRoute, shownLevels, type DashboardLevel } from '../../../../shared/dashboard-route'
 import { dashboardPaneSplit, type DashboardPresentation } from '../../../../shared/dashboard-presentation'
 import { Dashboard } from '../Dashboard'
 import type { CatalogHead, DashboardHost, ShellWorkspace } from '../host'
@@ -63,6 +63,8 @@ function ActionMenu({ ink, action, open, children }: { ink: Ink; action: Catalog
 
 interface PaneProps {
   level: DashboardLevel
+  /** The level above this one was on screen before this address: the row was opened from its list. */
+  fromList: boolean
   mode: Mode
   leaf: boolean
   /** Drawn as a sheet over its index. */
@@ -96,7 +98,7 @@ interface PaneProps {
 }
 
 /** One level of the chain: its header from the document it reads, and the screen itself. */
-function Pane({ level, mode, leaf, sheet, away, first, last, basis, up, exit, held, besideEditor, head, bp, host, url, ink, labels, colorScheme, initialDocument, revalidate, titled, changed, openSearch }: PaneProps) {
+function Pane({ level, fromList, mode, leaf, sheet, away, first, last, basis, up, exit, held, besideEditor, head, bp, host, url, ink, labels, colorScheme, initialDocument, revalidate, titled, changed, openSearch }: PaneProps) {
   const [failure, setFailure] = useState('')
   // A pane opens on the document it had when it opened, for the path it was read for; its screen reads from there.
   const [seed] = useState(() => ({ path: level.documentPath, document: initialDocument, revalidate }))
@@ -135,7 +137,10 @@ function Pane({ level, mode, leaf, sheet, away, first, last, basis, up, exit, he
   const query = new URLSearchParams(url.split('?')[1] ?? '')
   // A level in a mode its URL names (its translations, its preview) is that mode's screen; a filtered or searched list is the reader's own choice.
   const chosen = query.has('editMode') || level.screen === 'layout' && (query.has('settings') || query.has('search'))
-  const target = head && reported.current && !head.stale ? head.create_open ?? (bp.known && bp.lg && !chosen ? head.auto_open : undefined) : undefined
+  // A third pane opens by itself where three fit, or when its row was not opened from the list beside it (a booking followed from Calendar).
+  // Below three, a row opened from its list keeps the list beside it, so the third pane waits to be asked for.
+  const opensBeside = (to: string) => bp.wide || !fromList || resolveDashboardRoute(to)?.thirdPane !== true
+  const target = head && reported.current && !head.stale ? head.create_open ?? (bp.known && bp.lg && !chosen && head.auto_open && opensBeside(head.auto_open) ? head.auto_open : undefined) : undefined
   const been = useRef(false)
   if (mode !== 'index') been.current = true
   // A record being made opens its first step at every width; beside an empty pane an index opens the row its document names. Back still leaves the index.
@@ -249,6 +254,9 @@ function FormOverlay({ level, host, url, colorScheme, changed }: { level: Dashbo
  * The levels of a dashboard URL as panes: an index is the whole screen with nothing open, the left column once a child is, and it steps aside when a
  * grandchild owns both columns. Below the pane width a pair is one screen at a time, and a leaf is a sheet over its index.
  */
+/** The levels the last drawn address showed, across every shell this app has mounted. */
+let lastShown: readonly string[] = []
+
 export function Panes({ host, url, levels: every, bp, ink, labels, colorScheme, initialDocuments, held, covered, menuTo, openSearch }: {
   host: DashboardHost
   url: string
@@ -274,6 +282,12 @@ export function Panes({ host, url, levels: every, bp, ink, labels, colorScheme, 
   const forms = every.filter(level => level.screen === 'form')
   const { modes, inline, sheet: sheetLevel } = shownLevels(levels, bp.lg, bp.wide)
   const search = url.includes('?') ? url.slice(url.indexOf('?')) : ''
+  // The levels on screen at the previous address, kept per address so a pane's later renders still know where its row was opened from. The
+  // record is the module's, not this shell's: the apps push a new shell for each screen, and the screen under it is where the row was chosen.
+  // Only the shell on top writes it, so a covered screen drawing again (its focus changing) cannot overwrite where the reader is.
+  const arrival = useRef<{ url: string; from: readonly string[] }>(undefined)
+  if (arrival.current?.url !== url) arrival.current = { url, from: lastShown }
+  if (!covered) lastShown = levels.map(level => level.path)
   // Back is the level's declared exit (the Menu, or a path under its scope) or the level above it; the query rides along, so a calendar is left for the same calendar.
   function upOf(at: number): string | null {
     const level = levels[at]!
@@ -292,7 +306,7 @@ export function Panes({ host, url, levels: every, bp, ink, labels, colorScheme, 
     const below = end - at
     const served = initialDocuments?.[level.documentPath]
     const earlier = served === undefined ? held(level.documentPath) : undefined
-    return <Pane key={keyOf(level)} level={level} mode={modes[at]!} leaf={isLeafLevel(levels, at)} sheet={sheet} away={away} first={first} last={last}
+    return <Pane key={keyOf(level)} level={level} fromList={at > 0 && arrival.current!.from.includes(levels[at - 1]!.path)} mode={modes[at]!} leaf={isLeafLevel(levels, at)} sheet={sheet} away={away} first={first} last={last}
       basis={sheet || last ? undefined : third && below === 2 ? '24.3%' : third && below === 1 ? '51.4%' : `${dashboardPaneSplit[level.pane ?? 'pair']}%`} up={upOf(at)} exit={exitOf(at)}
       held={at < end && isLeafLevel(levels, at + 1)} besideEditor={levels[at - 1]?.pane === 'editor'} head={heads[keyOf(level)]} bp={bp} host={host} url={url} ink={ink} labels={labels} colorScheme={colorScheme}
       initialDocument={served ?? earlier} revalidate={earlier !== undefined} titled={titled} changed={changed} openSearch={openSearch} />

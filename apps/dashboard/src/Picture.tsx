@@ -14,9 +14,10 @@ export function Picture({ name, size, color }: { name?: string; size: number; co
   const [failure, setFailure] = useState('')
   useEffect(() => {
     if (!name || Shell || loaded) return
-    (loading ??= import('./pictures').then(module => pictures = module.pictures as Record<string, Glyph>)).then(setLoaded, (cause: unknown) => { loading = undefined; setFailure(message(cause)) })
+    setFailure('')
+    ;(loading ??= import('./pictures').then(module => pictures = module.pictures as Record<string, Glyph>)).then(setLoaded, (cause: unknown) => { loading = undefined; setFailure(message(cause)) })
   }, [name, Shell, loaded])
-  if (failure) return <Text accessibilityRole="alert" style={{ color, fontSize: 14 }}>{failure}</Text>
   const Icon = Shell ?? (name ? loaded?.[name] : undefined)
-  return Icon ? <Icon size={size} color={color} /> : null
+  if (Icon) return <Icon size={size} color={color} />
+  return failure ? <Text accessibilityRole="alert" style={{ color, fontSize: 14 }}>{failure}</Text> : null
 }

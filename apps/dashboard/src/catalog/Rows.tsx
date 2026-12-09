@@ -61,9 +61,9 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
       : { flexDirection: 'row', alignItems: 'center', gap: doc.presentation.gap, minHeight: 56, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: ink.border, backgroundColor: active ? ink.card : undefined }}>
     {doc.image_size || row.avatar ? row.avatar ? <Avatar image={row.image} label={row.label} size={doc.image_size ?? 40} ink={ink} />
       : row.image ? <Image accessibilityIgnoresInvertColors source={{ uri: row.image }} resizeMode={row.image_fit ?? 'cover'} style={{ width: doc.image_size ?? 40, height: doc.image_size ?? 40, borderRadius: 12 }} />
-        // A record without a picture keeps the picture's footprint: its icon on a muted tile, so rows with and without one line up.
-        : row.icon ? <View style={{ width: doc.image_size ?? 40, height: doc.image_size ?? 40, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: ink.muted }}>
-          <Picture name={row.icon} size={Math.round((doc.image_size ?? 40) * 7 / 12)} color={ink.text} /></View> : null
+        // A record without a picture keeps the picture's footprint: its icon, if any, on a muted tile, so rows with and without one line up.
+        : row.icon || row.image === null ? <View style={{ width: doc.image_size ?? 40, height: doc.image_size ?? 40, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: ink.muted }}>
+          {row.icon ? <Picture name={row.icon} size={Math.round((doc.image_size ?? 40) * 7 / 12)} color={ink.text} /> : null}</View> : null
       : row.icon && !card ? <Picture name={row.icon} size={22} color={ink.text} /> : null}
     {card ? <CardSummary row={row} ink={ink} shown={shown} /> : <View style={{ flex: 1, gap: 2 }}>
       <Text style={{ color: row.action?.kind === 'delete_account' || row.action?.kind === 'delete_workspace' ? ink.accent : ink.text, fontSize: doc.presentation.title_size, fontWeight: '500' }}>{row.label}</Text>

@@ -22,7 +22,8 @@ export type SplitBlockType = typeof SPLIT_BLOCK_TYPES[number]
 export function richTextLabels(locale: string) {
   const t = (key: string) => platformText(locale, `cms.${key}`)
   return { bold: t('bold'), italic: t('italic'), link: t('link'), link_url: t('link_address'), remove_link: t('remove_link'), apply: t('apply'), heading_2: t('heading_2'), heading_3: t('heading_3'),
-    quote: t('quote'), bulleted_list: t('bulleted_list'), numbered_list: t('numbered_list'), divider: t('divider'), insert: t('formatting') }
+    quote: t('quote'), bulleted_list: t('bulleted_list'), numbered_list: t('numbered_list'), divider: t('divider'), insert: t('formatting'),
+    unavailable: t('editor_unavailable'), split_failed: t('block_not_placed') }
 }
 
 export interface EditorBlock {

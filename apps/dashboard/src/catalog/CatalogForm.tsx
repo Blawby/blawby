@@ -23,6 +23,14 @@ import { fontStyle } from '../fonts'
 // TipTap is its own chunk: only a screen with a rich text field loads it.
 const RichText = lazy(() => import('./RichText.dom'))
 
+/** A rich text field whose editor could not load: the field says so in its place. */
+class EditorBoundary extends React.Component<{ children: React.ReactNode; failed(message: string): void }, { failed: boolean }> {
+  state = { failed: false }
+  static getDerivedStateFromError() { return { failed: true } }
+  componentDidCatch(cause: Error) { this.props.failed(cause.message) }
+  render() { return this.state.failed ? null : this.props.children }
+}
+
 /** A block put at a rich text field's cursor: the text before stays in the field, the text after follows the block. */
 type Split = { field: CatalogField; type: string; before: string; after: string }
 
@@ -258,6 +266,9 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
   const [baseline, setBaseline] = useState(doc)
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState('')
+  // Rich text fields kept as their Markdown source, and those whose editor failed to start, by key.
+  const [source, setSource] = useState<Set<string>>(new Set())
+  const [broken, setBroken] = useState<Record<string, string>>({})
   // What the server said of a field it refused, with the value it refused, shown until the reader changes that value.
   const [refused, setRefused] = useState<Record<string, { message: string; value: string }>>({})
   // The fields the reader has left or tried to save: each says why it cannot be saved from then on, edited or not.
@@ -312,12 +323,13 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
     if (field.kind === 'money') return Boolean(field.disabled) || !text.trim() && Boolean(field.optional) || minorAmount(text.trim(), field.minor_digits ?? 2, field.signed, field.min === 0) !== null
     return field.disabled || (field.optional || Boolean(text.trim())) && (!field.max_length || text.length <= field.max_length) && (field.kind !== 'url' || !text.trim() || httpsUrl(text.trim()))
   }
-  const valid = checkoutReady && doc.fields.filter(here).every(fieldValid)
+  const valid = checkoutReady && !Object.keys(broken).length && doc.fields.filter(here).every(fieldValid)
   const current = (field: CatalogField) => field.kind === 'tags' || field.kind === 'photos' ? JSON.stringify(lists[field.key] ?? []) : draft[field.key] ?? ''
   /** What a field says under it: the server's refusal of the value it still holds, or, once the reader has changed it, why it cannot be saved. */
   const fieldMessage = (field: CatalogField) => {
     // A set of options says what is wrong inside itself.
     if (field.kind === 'options') return undefined
+    if (broken[field.key]) return field.rich_text?.labels.unavailable
     const refusal = refused[field.key]
     if (refusal && refusal.value === current(field)) return refusal.message
     const base = baseline.fields.find(entry => entry.key === field.key)
@@ -350,18 +362,19 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
   }
   // A request-sending form is a step the reader answers as shown, so it needs no edit unless the document says it sends changes; leaving a guide sends what is filled in.
   const sends = commit.kind === 'submit_request' && doc.allow_unchanged !== false || commit.kind === 'start_checkout'
-  async function save(leaving = false, split?: Split) {
-    if (!commit || (!split && !sends && !dirty && !failure) || busy) return
+  /** Resolves true when the change was saved; a failure is said on the form and resolves false. */
+  async function save(leaving = false, split?: Split): Promise<boolean> {
+    if (!commit || (!split && !sends && !dirty && !failure) || busy) return false
     // A Save that cannot send says why under each field that stops it.
-    if (!valid && !leaving) { check(...doc.fields.filter(here).map(field => field.key)); return }
+    if (!valid && !leaving) { check(...doc.fields.filter(here).map(field => field.key)); return false }
     setBusy(true)
     setFailure('')
     try {
-      if (split && commit.kind !== 'submit_request') throw new Error('Only a form that sends its request can put a block at the cursor.')
+      if (split && commit.kind !== 'submit_request') throw new Error(split.field.rich_text!.labels.split_failed)
       if (commit.kind === 'start_checkout') {
-        if (!host.billing || !draft.plan) return
+        if (!host.billing || !draft.plan) return false
         await host.billing.startCheckout(draft.plan, commit.service)
-        return
+        return true
       }
       const sent = baseline.fields.filter(field => !field.disabled && !field.display_only && shown(field)).map(field => {
         if (field.kind === 'tags' || field.kind === 'photos') {
@@ -399,9 +412,9 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
         const insert = split?.field.rich_text?.split_insert
         const splitTo = split && insert?.choices.find(entry => entry.value === split.type)?.to
         if (split) {
-          if (!insert || !splitTo) throw new Error(`${split.type} cannot be put at the cursor.`)
+          if (!insert || !splitTo) throw new Error(split.field.rich_text!.labels.split_failed)
           const list = getPath(body, insert.list)
-          if (!Array.isArray(list)) throw new Error(`The request has no ${insert.list} to put a block in.`)
+          if (!Array.isArray(list)) throw new Error(split.field.rich_text!.labels.split_failed)
           if (split.after) {
             const rest = structuredClone(insert.rest)
             setPath(rest, insert.rest_key, split.after)
@@ -421,7 +434,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
           if (step.apply && typeof applied === 'string' && !draft[step.apply.field]) setDraft(current => ({ ...current, [step.apply!.field]: applied }))
           setVisited(current => [...current, step.id])
           setStepId(doc.steps![index]!.id)
-          return
+          return true
         }
         await saved()
         // A record this request created is named in the response; its screen's path says where with `{id}`.
@@ -433,7 +446,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
         const to = typeof named === 'string' ? named : (splitTo ?? commit.return_to)?.replace('{id}', typeof created === 'string' ? encodeURIComponent(created) : '{id}')
         if (to?.includes('{id}')) throw new Error('The server did not return the created record.')
         if (!announce(response, () => { if (to) go(to, true) }) && to) go(to, true)
-        return
+        return true
       }
       if (commit.kind === 'save_organization_settings') {
         const body: Record<string, unknown> = structuredClone(commit.base ?? {})
@@ -454,7 +467,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
         await saved()
         if (commit.return_to) go(commit.return_to, true)
         else if (doc.close_on_save) host.closed?.()
-        return
+        return true
       }
       const body: Record<string, unknown> = { ...commit.body }
       const details = Object.fromEntries(sent.filter(field => field.section === 'details').map(field => [field.key, field.value]))
@@ -477,11 +490,13 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
       const to = commit.return_path_template?.replace('{record_id}', record.id)
       if (to) go(to, true)
       else if (doc.close_on_save) host.closed?.()
+      return true
     } catch (cause) {
       const key = refusedField(cause)
       const field = key ? baseline.fields.find(entry => (entry.key === key || entry.submit?.key === key) && shown(entry)) : undefined
       if (field) setRefused(previous => ({ ...previous, [field.key]: { message: message(cause), value: current(field) } }))
       else setFailure(message(cause))
+      return false
     } finally { setBusy(false) }
   }
   /** A reader's edit to a field, which may blank the fields it makes stale. */
@@ -512,13 +527,15 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
       </View> : null}
       <FieldLabel label={field.label} required={!field.optional} hint={field.hint} ink={ink} />
       {field.max_length && field.remaining_label ? <Text style={{ color: ink.secondary, fontWeight: '600' }}>{field.max_length - (draft[field.key]?.length ?? 0)}/{field.max_length} {field.remaining_label}</Text> : null}
-      {grouped(field, problem, field.kind === 'rich_text' && field.rich_text ? <Suspense fallback={<ActivityIndicator style={{ minHeight: 170 }} />}>
-          <RichText label={field.label} invalid={Boolean(problem)} value={draft[field.key] ?? ''} placeholder={field.placeholder ?? ''} editable={!busy && !field.disabled} labels={field.rich_text.labels}
+      {grouped(field, problem, field.kind === 'rich_text' && field.rich_text && !source.has(field.key) ? broken[field.key] ? null : <EditorBoundary failed={cause => setBroken(current => ({ ...current, [field.key]: cause }))}>
+        <Suspense fallback={<ActivityIndicator style={{ minHeight: 170 }} />}>
+          <RichText label={field.label} invalid={Boolean(problem)} required={!field.optional} describedBy={problem?.id} value={draft[field.key] ?? ''} placeholder={field.placeholder ?? ''} editable={!busy && !field.disabled} labels={field.rich_text.labels}
             ink={{ text: ink.text, secondary: ink.secondary, border: ink.field_border, accent: ink.accent, muted: ink.muted, card: ink.card }}
             inserts={field.rich_text.split_insert?.choices.map(({ value, label, icon }) => ({ value, label, icon })) ?? []}
             onChange={async next => change(field, next)} onSplit={async (type, before, after) => save(false, { field, type, before, after })}
+            onSource={async () => setSource(current => new Set(current).add(field.key))} onFailure={async cause => setBroken(current => ({ ...current, [field.key]: cause }))}
             dom={{ matchContents: true, scrollEnabled: false }} />
-        </Suspense>
+        </Suspense></EditorBoundary>
         : field.kind === 'navigation' && field.navigation ? <NavigationControl field={field} value={draft[field.key] ?? field.value} setValue={next => setDraft(current => ({ ...current, [field.key]: next }))} disabled={busy || Boolean(field.disabled)} ink={ink} />
         : field.kind === 'palette' && field.palette ? <PaletteControl field={field} value={draft[field.key] ?? field.value} setValue={next => setDraft(current => ({ ...current, [field.key]: next }))} disabled={busy || Boolean(field.disabled)} ink={ink} reset={commit.kind === 'save_organization_settings' ? () => void resetPalette() : undefined} />
         : field.kind === 'records' && field.records ? <RecordsControl field={field} value={draft[field.key] ?? field.value} setValue={next => setDraft(current => ({ ...current, [field.key]: next }))} disabled={busy || Boolean(field.disabled)} ink={ink} />
@@ -564,7 +581,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
             </View> : null}
             <NumberStepper label={field.label} value={draft[field.key] ?? ''} setValue={next => change(field, next)} min={field.min} max={field.max} placeholder={field.placeholder} disabled={busy || Boolean(field.disabled)} problem={problem} ink={ink} />
           </View>
-          : <TextField accessibilityLabel={field.accessible_label ?? field.label} editable={!busy && !field.disabled} multiline={field.kind === 'textarea'} maxLength={field.max_length} placeholder={field.placeholder}
+          : <TextField accessibilityLabel={field.accessible_label ?? field.label} editable={!busy && !field.disabled} multiline={field.kind === 'textarea' || field.kind === 'rich_text'} maxLength={field.max_length} placeholder={field.placeholder}
             inputMode={field.kind === 'url' || field.kind === 'email' ? field.kind : field.kind === 'money' ? 'decimal' : 'text'} autoCapitalize={field.kind === 'url' || field.kind === 'email' ? 'none' : undefined} value={draft[field.key] ?? ''}
             onChangeText={next => change(field, next)} onBlur={() => check(field.key)} suffix={field.suffix} problem={problem} ink={ink} />)}
       {following(field)?.note ?? field.note ? <Text style={{ color: ink.secondary, fontSize: 14, lineHeight: 20 }}>{following(field)?.note ?? field.note}</Text> : null}
@@ -576,7 +593,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
       <Pressable accessibilityRole="button" disabled={busy} onPress={() => { setBusy(true); setFailure(''); finishSocialCards(commit.social_cards!.path, unfinishedRefresh).then(() => { setUnfinishedRefresh(''); return saved() }).catch(cause => setFailure(message(cause))).finally(() => setBusy(false)) }}
         style={{ alignSelf: 'flex-start', padding: 12, borderRadius: 8, borderWidth: 1, borderColor: ink.border }}><Text style={{ color: ink.text }}>{commit.social_cards.retry_label}</Text></Pressable>
     </View> : null}
-    {doc.save_label ? <SaveBar ink={ink} sticky save={<Button testID="catalog-save" ink={ink} primary commit disabled={!sends && !dirty && !failure} busy={busy} onPress={() => void save()}
+    {doc.save_label ? <SaveBar ink={ink} sticky save={<Button testID="catalog-save" ink={ink} primary commit disabled={!sends && !dirty && !failure || Boolean(Object.keys(broken).length)} busy={busy} onPress={() => void save()}
       label={chosen?.save_label ?? (finishing ? step?.finish?.label : step && !lastStep ? step.next_label : undefined) ?? doc.save_label} />}>
       {step && stepIndex > 0 && doc.back_step_label ? <TextStep testID="catalog-back" ink={ink} disabled={busy} label={doc.back_step_label} onPress={() => { setFailure(''); setStepId(visited.at(-1) ?? doc.steps![stepIndex - 1]!.id); setVisited(current => current.slice(0, -1)) }} /> : null}
       {commit.kind === 'submit_request' && commit.exit ? <TextStep testID="catalog-exit" ink={ink} disabled={busy} label={commit.exit.empty && !draft[commit.exit.empty.field] ? commit.exit.empty.label : commit.exit.label} onPress={() => void save(true)} /> : null}

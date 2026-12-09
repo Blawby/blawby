@@ -273,7 +273,8 @@ const catalogFieldSchema = z.object({
    */
   rich_text: z.object({
     labels: z.object({ bold: z.string(), italic: z.string(), link: z.string(), link_url: z.string(), remove_link: z.string(), apply: z.string(), heading_2: z.string(), heading_3: z.string(),
-      quote: z.string(), bulleted_list: z.string(), numbered_list: z.string(), divider: z.string(), insert: z.string() }),
+      quote: z.string(), bulleted_list: z.string(), numbered_list: z.string(), divider: z.string(), insert: z.string(),
+      unavailable: z.string(), split_failed: z.string() }),
     split_insert: z.object({ list: z.string(), index: z.number().int().min(0), rest: formBodySchema, rest_key: z.string(),
       choices: z.array(z.object({ value: z.string(), label: z.string(), icon: z.string(), to: z.string() })).min(1) }).optional(),
   }).optional(),

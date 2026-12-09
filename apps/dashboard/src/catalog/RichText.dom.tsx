@@ -13,7 +13,7 @@ import { Bold, Heading2, Heading3, Image as ImageIcon, Italic, Link, List, ListO
 
 export interface RichTextLabels {
   bold: string; italic: string; link: string; link_url: string; remove_link: string; apply: string
-  heading_2: string; heading_3: string; quote: string; bulleted_list: string; numbered_list: string; divider: string; insert: string
+  heading_2: string; heading_3: string; quote: string; bulleted_list: string; numbered_list: string; divider: string; insert: string; unavailable: string; split_failed: string
 }
 export interface RichTextInk { text: string; secondary: string; border: string; accent: string; muted: string; card: string }
 
@@ -25,8 +25,11 @@ const BLOCK_ICONS: Record<string, LucideIcon> = { 'i-lucide-image': ImageIcon, '
  * marks, images, mentions, a placeholder), stored as the same Markdown, so a value opened and saved untouched is the value it was. An Expo DOM component: the page on web and a
  * web view on iOS and Android run this one editor.
  */
-export default function RichText({ label, invalid, value, placeholder, editable, labels, ink, inserts, onChange, onSplit }: {
+export default function RichText({ label, invalid, required, describedBy, value, placeholder, editable, labels, ink, inserts, onChange, onSplit, onSource, onFailure }: {
   label: string
+  required: boolean
+  /** The id of the words said under the field: its error. */
+  describedBy?: string
   /** The field cannot be saved as it is: its error is said under it. */
   invalid: boolean
   value: string
@@ -36,25 +39,34 @@ export default function RichText({ label, invalid, value, placeholder, editable,
   ink: RichTextInk
   inserts: Array<{ value: string; label: string; icon: string }>
   onChange(markdown: string): Promise<void>
-  onSplit(block: string, before: string, after: string): Promise<void>
+  /** Resolves true once the block is saved and its form is opening; false when the save failed and the field still holds all its text. */
+  onSplit(block: string, before: string, after: string): Promise<boolean>
+  /** The stored Markdown holds what this editor cannot keep (a table, raw HTML, a heading below 3): it is edited as its source instead. */
+  onSource(): Promise<void>
+  /** The editor could not start: the field says so and cannot be saved. */
+  onFailure(message: string): Promise<void>
   dom?: DOMProps
 }) {
   const element = useRef<HTMLDivElement>(null)
   const [editor, setEditor] = useState<Editor | null>(null)
-  // The last Markdown this editor reported, so the value coming back as a prop is not set again over the writer's cursor.
-  const reported = useRef(value)
+  // The Markdown this editor reported that has not yet come back as the value. A value it reported is its own echo, however late it arrives, and is not set again over
+  // the writer's cursor; only a value it never reported is a change from outside.
+  const reported = useRef<string[]>([value])
   const [, redraw] = useState(0)
   const [linking, setLinking] = useState<string | null>(null)
   const latest = useRef({ onChange, onSplit })
   latest.current = { onChange, onSplit }
 
+  const attributes = () => ({ role: 'textbox', 'aria-multiline': 'true', 'aria-label': label, 'aria-invalid': String(invalid), 'aria-required': String(required),
+    ...describedBy ? { 'aria-describedby': describedBy } : {} })
   useEffect(() => {
-    const created = new Editor({
+    let created: Editor
+    try { created = new Editor({
       element: element.current!,
       content: value,
       contentType: 'markdown',
       editable,
-      editorProps: { attributes: { role: 'textbox', 'aria-multiline': 'true', 'aria-label': label } },
+      editorProps: { attributes: attributes() },
       extensions: [
         Markdown.configure({ markedOptions: { gfm: true } }),
         StarterKit.configure({ heading: { levels: [2, 3] }, trailingNode: false, code: false, horizontalRule: false, dropcursor: { color: ink.accent, width: 2 }, link: { openOnClick: false } }),
@@ -68,32 +80,52 @@ export default function RichText({ label, invalid, value, placeholder, editable,
       ],
       onUpdate: ({ editor: current, transaction, appendedTransactions }) => {
         if (!transaction.docChanged && !appendedTransactions.some(appended => appended.docChanged)) return
-        reported.current = current.getMarkdown()
-        void latest.current.onChange(reported.current)
+        const markdown = current.getMarkdown()
+        reported.current.push(markdown)
+        void latest.current.onChange(markdown)
       },
       onSelectionUpdate: () => redraw(count => count + 1),
       onTransaction: () => redraw(count => count + 1),
-    })
+    }) } catch (cause) {
+      void onFailure(cause instanceof Error ? cause.message : String(cause))
+      return
+    }
+    if (created.getMarkdown() !== value) { created.destroy(); void onSource(); return }
     setEditor(created)
     return () => created.destroy()
   }, [])
 
   useEffect(() => {
-    if (!editor || value === reported.current) return
-    reported.current = value
+    if (!editor) return
+    const echoed = reported.current.lastIndexOf(value)
+    if (echoed >= 0) { reported.current = reported.current.slice(echoed); return }
     editor.commands.setContent(value, { contentType: 'markdown', emitUpdate: false })
+    if (editor.getMarkdown() !== value) { void onSource(); return }
+    reported.current = [value]
   }, [editor, value])
   useEffect(() => { editor?.setEditable(editable) }, [editor, editable])
-  useEffect(() => { editor?.setOptions({ editorProps: { attributes: { role: 'textbox', 'aria-multiline': 'true', 'aria-label': label, 'aria-invalid': String(invalid) } } }) }, [editor, label, invalid])
+  useEffect(() => { editor?.setOptions({ editorProps: { attributes: attributes() } }) }, [editor, label, invalid, required, describedBy])
 
-  function split(block: string) {
-    if (!editor) return
-    const { state } = editor
-    const before = editor.markdown!.serialize(state.doc.cut(0, state.selection.from).toJSON())
-    const after = editor.markdown!.serialize(state.doc.cut(state.selection.from, state.doc.content.size).toJSON()).trim()
-    reported.current = before
+  /** The edge of the top-level block the cursor is in: its start when the cursor is at the block's start, otherwise its end. A list, quote or code block is never cut. */
+  const boundary = (() => {
+    if (!editor) return null
+    const { $from } = editor.state.selection
+    if ($from.depth === 0) return null
+    const start = $from.before(1)
+    const end = $from.after(1)
+    const edge = editor.state.doc.textBetween(start, $from.pos, '\n', '\ufffc') === '' ? start : end
+    // Nothing is offered where one side would be empty.
+    return edge > 0 && edge < editor.state.doc.content.size ? edge : null
+  })()
+  async function split(block: string) {
+    if (!editor || boundary === null) return
+    const { doc } = editor.state
+    const before = editor.markdown!.serialize(doc.cut(0, boundary).toJSON())
+    const after = editor.markdown!.serialize(doc.cut(boundary, doc.content.size).toJSON())
+    // The field keeps all its text until the save has succeeded.
+    if (!await latest.current.onSplit(block, before, after) || editor.isDestroyed) return
+    reported.current = [before]
     editor.chain().setMeta('addToHistory', false).setContent(before, { contentType: 'markdown', emitUpdate: false }).run()
-    void latest.current.onSplit(block, before, after)
   }
   function applyLink() {
     if (!editor || linking === null) return
@@ -103,10 +135,10 @@ export default function RichText({ label, invalid, value, placeholder, editable,
     setLinking(null)
   }
 
-  const button = (label: string, Icon: LucideIcon, active: boolean, run: () => void, text?: string) =>
-    <button key={label} type="button" aria-label={label} title={label} aria-pressed={active} disabled={!editable || !editor} onMouseDown={event => event.preventDefault()} onClick={run}
+  const button = (label: string, Icon: LucideIcon, active: boolean, run: () => void, text?: string, off = false) =>
+    <button key={label} type="button" aria-label={label} title={label} aria-pressed={active} disabled={!editable || !editor || off} onMouseDown={event => event.preventDefault()} onClick={run}
       style={{ display: 'inline-flex', alignItems: 'center', gap: 6, height: 32, minWidth: 32, justifyContent: 'center', padding: text ? '0 10px' : 0, border: 0, borderRadius: 6, cursor: 'pointer',
-        background: active ? ink.muted : 'transparent', color: ink.text, font: 'inherit', fontSize: 14 }}>
+        background: active ? ink.muted : 'transparent', color: ink.text, opacity: off ? 0.5 : 1, font: 'inherit', fontSize: 14 }}>
       <Icon size={16} strokeWidth={2} aria-hidden />{text}
     </button>
   const on = (name: string, attributes?: Record<string, unknown>) => Boolean(editor?.isActive(name, attributes))
@@ -143,7 +175,7 @@ export default function RichText({ label, invalid, value, placeholder, editable,
       {inserts.map(insert => {
         const Icon = BLOCK_ICONS[insert.icon]
         if (!Icon) throw new Error(`No icon for ${insert.icon}`)
-        return button(insert.label, Icon, false, () => split(insert.value), insert.label)
+        return button(insert.label, Icon, false, () => void split(insert.value), insert.label, boundary === null)
       })}
     </div> : null}
     {linking !== null ? <form onSubmit={event => { event.preventDefault(); applyLink() }} style={{ display: 'flex', gap: 8, padding: 8, borderBottom: `1px solid ${ink.border}` }}>

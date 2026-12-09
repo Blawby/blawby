@@ -73,7 +73,7 @@ export function blogScreenPane(event: H3Event, slug: string, leaf: 'blog' | 'art
     const order = siblings ? (siblings.read(rows.slice(offset + 1), resource).posts as unknown as ListedPost[]).filter(item => (item.collection ?? 'blog') === collection).map(item => item.id) : []
     const at = one('at') === null ? null : Number(one('at'))
     const savedCount = (post?.content_document?.blocks ?? []).length
-    if (at !== null && (!Number.isInteger(at) || at < 0 || at >= savedCount)) throw new HTTPError({ statusCode: 400, message: 'No block is at that place in the article' })
+    if (at !== null && (!Number.isInteger(at) || at < 0 || at >= savedCount)) throw new HTTPError({ statusCode: 400, message: platformText(applicationLocale(event), 'cms.no_block_at_place') })
     return articleDocument(event, slug, organization, postId, collectionParam, (one('add') ?? '').split(',').filter(type => type in NEW_BLOCKS), at, post, tree, collection, order)
   } }
 }

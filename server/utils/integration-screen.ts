@@ -13,6 +13,7 @@ import { metaInboxSubscribed } from '~/server/domain/guest-threads/meta-messages
 import { dashboardOrigin } from '~/server/utils/dashboard-notification-links'
 import { prepareVrboHomes, vrboEnabled, vrboHomeStatuses } from '~/server/integrations/channex/hosted-channel'
 import { applicationLocale } from '~/server/utils/localization'
+import { formatTimestamp } from '~/utils/timezone'
 import { getPlanEntitlements } from '~/server/utils/billing-entitlements'
 import { readDashboardMemberResources, type MemberPane, type MemberResources } from '~/server/utils/dashboard-context'
 import { organizationFeaturesFromRow, organizationFeaturesQuery } from '~/server/utils/cms-capabilities'
@@ -131,7 +132,7 @@ function prepareIntegrationLeaf(key: IntegrationKey) {
   const social = key === 'instagram' ? prepareSocialConnections(organization) : null
   return {
     statements: [plan.query, ...summary.queries, ...social?.queries ?? []],
-    read(event: H3Event, slug: string, { env, organization: business, rows }: MemberResources) {
+    read(event: H3Event, slug: string, { env, organization: business, session, rows }: MemberResources) {
       const spec = PROVIDERS[key]
       if (!spec) throw new HTTPError({ statusCode: 404, message: 'Integration not found' })
       const locale = applicationLocale(event)
@@ -144,7 +145,10 @@ function prepareIntegrationLeaf(key: IntegrationKey) {
       const t = (name: string, values: Record<string, string | number> = {}) => platformText(locale, `cms.${name}`, values)
       const api = `/api/organizations/${encodeURIComponent(business.id)}/integrations/${key}`
       const row = (id: string, label: string, extra: Partial<CatalogRow> = {}): CatalogRow => ({ id, label, group: 'main', icon: definition.logo, ...extra })
-      return { spec, locale, t, definition, locked, connection, health, api, row, business, here: `/dashboard/${encodeURIComponent(slug)}/integrations/${key}` }
+      const here = `/dashboard/${encodeURIComponent(slug)}/integrations/${key}`
+      const connect = (label: string): Partial<CatalogRow> => ({ icon: 'i-lucide-plug',
+        action: { kind: 'connect_integration', label, provider: spec.provider, scopes: [...INTEGRATION_SCOPES[key as keyof typeof INTEGRATION_SCOPES] ?? []], params: spec.params ?? {}, return_path: here } })
+      return { spec, locale, t, definition, locked, connection, health, api, row, connect, business, session, here }
     },
   }
 }
@@ -161,7 +165,7 @@ const inboxChecked = (key: IntegrationKey, connection: { target_id?: string | nu
 export function integrationScreenPane(event: H3Event, slug: string, key: IntegrationKey, accountId: string | null, managed: boolean): MemberPane<CatalogScreenDocument> {
   const leaf = prepareIntegrationLeaf(key)
   return { slug, statements: leaf.statements, read: async resources => {
-    const { spec, locale, t, definition, locked, connection, health, api, row, business, here } = leaf.read(event, slug, resources)
+    const { spec, locale, t, definition, locked, connection, health, api, row, connect, business, session } = leaf.read(event, slug, resources)
     const base: CatalogScreenDocument = { title: definition.name, presentation: dashboardPresentation, fields: [], rows: [], intro: { title: definition.purpose, rows: [] },
       // Managed ads chooses its Google Ads account here and returns to billing.
       ...managed ? { back_to: `/dashboard/${encodeURIComponent(slug)}/billing/managed-ads` } : {} }
@@ -171,11 +175,14 @@ export function integrationScreenPane(event: H3Event, slug: string, key: Integra
       const name = 'target_name' in connection ? connection.target_name : definition.name
       const through = 'connected_through' in connection && connection.connected_through ? connection.connected_through.email ?? connection.connected_through.name : null
       const failing = connection.status === 'error'
-      rows.push(row('connected', spec.target?.(name) ?? name, { summary: failing ? t('needs_attention') : t('active'), status: failing ? 'error' : 'success', ...through ? { lines: [t('account_value_1', { value_1: through })] } : {} }))
+      const state = failing ? t('needs_attention') : connection.status === 'disabled' ? t('not_active_yet') : t('active')
+      rows.push(row('connected', spec.target?.(name) ?? name, { status: failing ? 'error' : connection.status === 'disabled' ? 'neutral' : 'success',
+        summary: [through && t('linked_by_value_1', { value_1: through }), t('connected_value_1', { value_1: formatTimestamp(connection.connected_at, locale, business.timezone, { dateStyle: 'medium' }) }), state].filter(Boolean).join(' ') }))
       if (failing && connection.last_error) rows.push(row('last-error', connection.last_error, { icon: 'i-lucide-circle-alert', status: 'error' }))
-    } else if (!accountId) {
-      rows.push(row('connect', t('connect_value_1', { value_1: definition.provider_name }), { icon: 'i-lucide-plug',
-        action: { kind: 'connect_integration', label: t('connect_value_1', { value_1: definition.provider_name }), provider: spec.provider, scopes: [...INTEGRATION_SCOPES[key as keyof typeof INTEGRATION_SCOPES] ?? []], params: spec.params ?? {}, return_path: here } }))
+    } else if (accountId) {
+      rows.push(row('account', session.user.name || session.user.email, { image: session.user.image, summary: t('signed_in_just_now_choose_below_to_finish') }))
+    } else {
+      rows.push(row('connect', t('connect_value_1', { value_1: definition.provider_name }), { summary: `${definition.asks} ${t('you_can_disconnect_any_time')}`, ...connect(t('connect_value_1', { value_1: definition.provider_name })) }))
     }
     const problems = health?.channels.find(channel => channel.channel === 'instagram')?.problems ?? []
     if (connection && problems.length) rows.push(row('problems', problems.map(problem => problem.message).join(' '), { icon: 'i-lucide-circle-alert', status: 'error', group: 'choices' }))
@@ -188,7 +195,8 @@ export function integrationScreenPane(event: H3Event, slug: string, key: Integra
     const asks = Boolean(accountId) || Boolean(connection && spec.changeable(managed)) || inboxChecked(key, connection && 'target_id' in connection ? connection : null)
     return { ...base, groups: [{ id: 'main', label: '' }, { id: 'choices', label: '' }, { id: 'disconnect', label: '' }], rows,
       ...asks ? { rows_from: { path: integrationRowsPath(slug, key, accountId, managed), loading_label: t('loading') } } : {},
-      intro: { title: definition.purpose, rows: definition.gains.map((gain, index) => ({ id: `gain:${index}`, label: gain.title, summary: gain.text, icon: gain.icon })) } }
+      // What the connection gets the business is said only before anything is connected.
+      intro: { title: definition.purpose, rows: connection || accountId ? [] : definition.gains.map((gain, index) => ({ id: `gain:${index}`, label: gain.title, summary: gain.text, icon: gain.icon })) } }
   } }
 }
 
@@ -199,7 +207,7 @@ const integrationRowsPath = (slug: string, key: IntegrationKey, accountId: strin
 export async function readIntegrationRows(event: H3Event, slug: string, key: IntegrationKey, accountId: string | null, managed: boolean): Promise<CatalogRowsFrom> {
   const leaf = prepareIntegrationLeaf(key)
   const resources = await readDashboardMemberResources(event, { slug }, leaf.statements)
-  const { spec, locale, t, definition, locked, connection, api, row, business, here } = leaf.read(event, slug, resources)
+  const { spec, locale, t, definition, locked, connection, api, row, connect, business } = leaf.read(event, slug, resources)
   if (locked) return { rows: [] }
   const { env, db, userId } = resources
   const target = connection && 'target_id' in connection && connection.target_id && connection.target_name ? connection : null
@@ -229,8 +237,7 @@ export async function readIntegrationRows(event: H3Event, slug: string, key: Int
   const revision = connection && 'revision' in connection ? connection.revision : null
   const current = connection && 'target_id' in connection ? connection.target_id : null
   const rows: CatalogRow[] = []
-  if (inbox) rows.push(row('inbox', inbox, { icon: 'i-lucide-circle-alert', status: 'error', group: 'choices',
-    action: { kind: 'connect_integration', label: t('connect_value_1', { value_1: definition.provider_name }), provider: spec.provider, scopes: [...INTEGRATION_SCOPES[key as 'instagram' | 'facebook']], params: spec.params ?? {}, return_path: here } }))
+  if (inbox) rows.push(row('inbox', inbox, { ...connect(t('connect_value_1', { value_1: definition.provider_name })), icon: 'i-lucide-circle-alert', status: 'error', group: 'choices' }))
   if (failure) rows.push(row('failure', failure, { icon: 'i-lucide-circle-alert', status: 'error', group: 'choices' }))
   if (reading && !failure && !choices.length) rows.push(row('none', t('this_account_has_no_value_1_to_choose_from', { value_1: definition.items?.plural ?? '' }), { group: 'choices', icon: 'i-lucide-info' }))
   for (const choice of choices.filter(choice => signedIn || choice.id !== current)) {
@@ -239,6 +246,8 @@ export async function readIntegrationRows(event: H3Event, slug: string, key: Int
         account_id: reading!, ...spec.select(choice, managed), ...spec.revisioned && revision ? { revision } : {}, ...managed && revision ? { revision } : {},
       } }], label: managed ? t('use_this_account') : t('connect_this_value_1', { value_1: definition.items?.noun ?? '' }) } } })
   }
+  // An account with nothing it can choose signs in with another.
+  if (signedIn && !connection && !choices.some(choice => !choice.unavailable)) rows.push(row('another-account', t('use_another_account'), { group: 'choices', ...connect(t('use_another_account')) }))
   return { rows, group_labels: { choices: choices.length ? t('which_value_1_is_this_business', { value_1: definition.items?.noun ?? '' }) : '' } }
 }
 

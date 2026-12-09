@@ -12,6 +12,14 @@ export interface InboxPhoto {
   height: number | null
 }
 
+/** A document a message carries: a job applicant's résumé or cover letter. `url` is a private link that expires. */
+export interface InboxFile {
+  id: string
+  name: string
+  size: number | null
+  url: string
+}
+
 export const PLATFORM_MESSAGE_AUTHOR_KIND = 'blawby'
 export const PLATFORM_MESSAGE_AUTHOR_KINDS = [PLATFORM_MESSAGE_AUTHOR_KIND] as const
 export const PLATFORM_MESSAGE_AUTHOR_KINDS_SQL = PLATFORM_MESSAGE_AUTHOR_KINDS.map(value => `'${value}'`).join(', ')
@@ -75,6 +83,7 @@ export interface ConversationMessage {
   time: string | null
   body: string | null
   photos: InboxPhoto[]
+  files: InboxFile[]
   unshown_files: number
   receipt: string | null
   retryable: boolean

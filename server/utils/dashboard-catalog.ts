@@ -33,7 +33,7 @@ import { BATCH_VIEWER, assignedOfferingCondition, type OfferingReadScope, roleAl
 import { prepareCatalogOfferings, prepareCollectionList, PUBLIC_PRODUCT_SQL } from '~/server/utils/product-management'
 import { roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
 import { groupProductsByCollection } from '~/utils/product-presentation'
-import { formatProductPriceRange, summarizeProductPrices } from '~/utils/product-money'
+import { formatProductMoney, formatProductPriceRange, summarizeProductPrices } from '~/utils/product-money'
 import { isCurrencyCode } from '~/shared/currencies'
 import { PRODUCT_KINDS } from '~/shared/product-kinds'
 import { PRICING_NOTE_HANDLE, productKindLabels } from '~/shared/product-details'
@@ -126,6 +126,7 @@ export function catalogDocumentPane(event: H3Event, slug: string, query: Record<
     : query.view === 'purchase' && typeof query.booking === 'string' && typeof query.leaf === 'string'
       ? purchaseScreenPane(event, slug, query.booking, query.leaf, new URLSearchParams(Object.entries(query).flatMap(([key, value]) => typeof value === 'string' ? [[key, value]] : [])))
     : query.view === 'stay_new' ? stayNewPane(event, slug, query)
+    : query.view === 'team-conversation' ? teamConversationPane(event, slug, { ...typeof query.booking_id === 'string' ? { booking_id: query.booking_id } : {}, ...typeof query.location_id === 'string' ? { location_id: query.location_id } : {} })
     : query.view === 'booking_new' ? bookingNewPane(event, slug, query)
     : query.view === 'team' && TEAM_LEAVES.some(leaf => leaf === query.leaf) ? organizationTeamPane(event, slug, query.leaf as TeamLeaf, query)
     : query.view === 'locations' && typeof query.leaf === 'string' ? locationsScreenPane(event, slug, query.leaf, query)
@@ -475,9 +476,11 @@ async function readDashboardCatalog(event: H3Event, organizationSlug?: string, p
     if (listings) {
       document.cards = listings.homes.map(home => {
         const label = home.internal_name
-        const summary = [home.address?.address, home.address?.city, home.address?.country].filter(Boolean).join(', ')
+        const address = [home.address?.address, home.address?.city, home.address?.country].filter(Boolean).join(', ')
+        const price = home.base_price_minor === null ? platformText(applicationLocale(event), 'cms.no_price_set') : formatProductMoney({ unit_amount: home.base_price_minor, currency: home.currency }, applicationLocale(event))
+        const summary = [price, address].filter(Boolean).join(' · ')
         const status = !home.live ? 'Draft' : home.published ? 'Published' : home.channel?.status ?? 'Hidden'
-        return { id: home.product_id, label, summary, search_text: [label, home.name, summary].join(' '),
+        return { id: home.product_id, label, summary, search_text: [label, home.name, address].join(' '),
           image: home.photos[0]?.url ?? null, image_fit: 'cover', to: `${base}/${encodeURIComponent(home.product_id)}?kind=stay`, native: 'stay', query: { product_id: home.product_id },
           badge: { label: status, tone: home.live ? 'success' : 'neutral' } }
       })
@@ -533,6 +536,7 @@ async function readDashboardCatalog(event: H3Event, organizationSlug?: string, p
     }
     if (query.view === 'menu') {
       const scopeRows = location ? [location, ...(menu.some(section => section.location_id === null) ? [null] : [])] : [null, ...locations]
+      if (location && location.status !== 'active') document.lead = platformText(applicationLocale(event), 'cms.inactive_location')
       document.groups = []
       for (const place of scopeRows) {
         const scope = place?.id ?? null

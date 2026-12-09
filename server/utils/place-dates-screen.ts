@@ -6,6 +6,7 @@ import { applicationLocale } from '~/server/utils/localization'
 import { jsonResponse, readRequiredBody } from '~/server/utils/api-response'
 import { placesWindow, setPlacesDates, visiblePlaces, type Place, type PlaceKind } from '~/server/domain/places'
 import { addLocalDays, isValidCalendarDate } from '~/shared/calendar-date'
+import { formatCalendarRange } from '~/utils/timezone'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { platformText } from '~/shared/platform-locales'
 import type { CatalogField, CatalogScreenDocument } from '~/shared/catalog-screen'
@@ -44,7 +45,13 @@ function placeDatesDocument(event: H3Event, query: Record<string, unknown>, { sl
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
   const chosen = places.map(place => visible.find(entry => entry.kind === place.kind && entry.id === place.id)
     ?? (() => { throw new HTTPError({ statusCode: 404, message: 'A selected place is not available in this workspace calendar', data: { code: 'PLACE_NOT_FOUND' } }) })())
-  const route = `/dashboard/${encodeURIComponent(slug)}/calendar`
+  const org = `/dashboard/${encodeURIComponent(slug)}`
+  const route = `${org}/calendar`
+  // One place's hours are a link away, as they decide which of its days are open.
+  const place = chosen.length === 1 ? chosen[0]! : undefined
+  const hours = place && { id: 'hours', ...place.kind === 'location' ? { label: t('edit_hours'), to: `${org}/locations/${encodeURIComponent(place.slug!)}/hours` }
+    : place.provider ? { label: t('bookable_times'), to: `${org}/team/${encodeURIComponent(place.provider.member_id)}/hours` }
+      : { label: t('repeating_times'), to: `${org}/products/${encodeURIComponent(place.id)}/booking/schedule` } }
   const back = `${route}?${new URLSearchParams({ view: 'places', from })}`
   const last = addLocalDays(to, -1)
   const weekdays = typeof query.weekdays === 'string' && query.weekdays ? query.weekdays.split(',') : []
@@ -56,8 +63,9 @@ function placeDatesDocument(event: H3Event, query: Record<string, unknown>, { sl
       choices: WEEKDAYS.map((name, index) => ({ value: String(index), label: platformText(locale, `cms.${name}`) })) },
   ]
   return finishCatalogDocument(event, {
-    title: t('selected_nights'), presentation: dashboardPresentation, rows: [], fields,
-    lead: [from === last ? from : `${from} – ${last}`, chosen.map(entry => entry.name).join(', ')].join(' · '),
+    title: t('dates'), presentation: dashboardPresentation, fields,
+    rows: hours ? [hours] : [],
+    lead: [formatCalendarRange(from, last, locale), chosen.map(entry => entry.name).join(', ')].join(' · '),
     save_label: t('save'), cancel_label: t('cancel'), desktop_cancel: true, back_to: back,
     commit: { kind: 'submit_request', path: `${DATES_PATH}?${new URLSearchParams({ org: slug })}`, method: 'POST', return_to: back,
       base: { places: places.map(place => `${place.kind}:${place.id}`), from, to } },

@@ -149,14 +149,25 @@ async function photoScreen(event: H3Event, slug: string, productId: string, part
     const room = rooms.find(entry => entry.id === id)
     if (!room) throw new HTTPError({ statusCode: 404, message: 'Room not found' })
     const roomBase = `${index}/rooms/${encodeURIComponent(room.id)}`
-    if (parts[3] === 'add') { const add = await addFields(photosPath, { room_id: room.id }); return form(t('add_photos_to_value_1', { value_1: roomName(room) }), add.fields, add.path, 'POST', add.base, roomBase) }
+    if (parts[3] === 'add') {
+      const add = await addFields(photosPath, { room_id: room.id })
+      // The listing's other photos, each named by where it is now, move into this room in one request.
+      const listed = photos.filter(photo => !room.photo_ids.includes(photo.asset_id)).map((photo): CatalogRow => {
+        const owner = roomOf(photo.asset_id)
+        return { id: photo.asset_id, label: photoLabel(photo.asset_id), summary: owner ? roomName(owner) : t('additional_photos'), image: mediaStillUrl(photo), group: 'listing',
+          action: { kind: 'request', label: t('add_photos_to_value_1', { value_1: roomName(room) }), return_to: roomBase,
+            requests: [{ path: `${homeApi}/photos/move?org=${encodeURIComponent(slug)}`, method: 'PUT', body: { room_id: room.id, photos: [{ photo_id: photo.asset_id, expected_room_id: owner?.id ?? null }] } }] } }
+      })
+      return form(t('add_photos_to_value_1', { value_1: roomName(room) }), add.fields, add.path, 'POST', add.base, roomBase,
+        manage && listed.length ? { rows: listed, groups: [{ id: 'listing', label: t('listing_photos') }], image_size: 56 } : {})
+    }
     const mine = photos.filter(photo => room.photo_ids.includes(photo.asset_id))
     const labels = stayAmenities(locale)
     const accessibility = stayRoomAccessibilityDefinitions(locale)
     const detail = (id: string, label: string, summary: string, placeholder?: boolean): CatalogRow => ({ id, label, summary, ...(placeholder ? { placeholder: true } : {}), to: `${roomBase}/${id}`, document: link(`photo/rooms/${room.id}/${id}`) })
     return { title: roomName(room), presentation: dashboardPresentation, fields: [], back_to: index, row_style: 'grid', ...(mine.length ? {} : emptyPhotos), ...photoGrid(roomBase, mine, `photo/rooms/${room.id}/add`),
       rows: [...photoRows(mine),
-        detail('beds', t('sleeping_arrangements'), room.sleeping_arrangements === null ? t('add_details') : room.sleeping_arrangements.map(bed => `${bed.count} ${stayBedTypes(locale)[bed.type].label}`).join(', '), room.sleeping_arrangements === null),
+        detail('beds', t('sleeping_arrangements'), room.sleeping_arrangements === null ? t('add_details') : room.sleeping_arrangements.map(bed => `${bed.count} ${stayBedTypes(locale)[bed.type].label}`).join(', ') || t('no_beds_in_this_room'), room.sleeping_arrangements === null),
         ...(room.type === 'bedroom' ? [detail('privacy', t('privacy_info'), room.private_attached_bathroom === null ? t('add_details') : room.private_attached_bathroom ? t('private_attached_bathroom') : t('no_private_attached_bathroom'), room.private_attached_bathroom === null)] : []),
         detail('amenities', t('amenities'), room.amenities.length ? room.amenities.map(code => labels[code].label).join(', ') : t('add_amenities'), room.amenities.length === 0),
         ...(room.type === 'bedroom' ? [detail('accessibility', t('accessibility_features'), room.accessibility.some(feature => feature.available === true)

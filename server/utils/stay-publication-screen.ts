@@ -74,10 +74,12 @@ export function stayPublicationLeaf(event: H3Event, slug: string, productId: str
         if (!allowance.period_end) throw new Error(t('a_billed_home_has_no_billing_period'))
         return t('value_1_billed_on_your_next_invoice_on_value_2', { value_1: adds, value_2: day(allowance.period_end) })
       })()
-      return form(t('listing_status'), [{ key: 'published', label: t('listing_status'), kind: 'radio', value: published ? 'listed' : 'unlisted', choices: [
+      return { ...form(t('listing_status'), [{ key: 'published', label: t('listing_status'), kind: 'radio', value: published ? 'listed' : 'unlisted', choices: [
         { value: 'listed', label: t('listed'), description: t('your_listing_is_visible_on_your_website'), body: { published: true } },
         { value: 'unlisted', label: t('unlisted'), description: t('your_listing_is_hidden_from_your_website'), body: { published: false } }] }],
-      `/api/editor/organizations/${org}/products/${encodeURIComponent(productId)}/publication`, 'PUT', {}, billing)
+      `/api/editor/organizations/${org}/products/${encodeURIComponent(productId)}/publication`, 'PUT', {}, billing),
+      // Past what Basic includes, the plan is changed where the plan is.
+      ...(allowance.allowed ? {} : { footer_links: [{ label: t('plan_and_billing'), to: `/dashboard/${encodeURIComponent(slug)}/billing` }] }) }
     }
     throw new HTTPError({ statusCode: 404, message: 'Listing screen not found', data: { code: 'PRODUCT_SCREEN_NOT_FOUND', field: 'screen' } })
   } }

@@ -41,7 +41,7 @@ export async function readPlatformReportsScreen(event: H3Event, slug: string, st
   })
   return {
     title: t('platform_reports'), presentation: dashboardPresentation, fields: [],
-    intro: { rows: [{ id: 'about', label: t('what_members_reported_about_guests_and_teammates_and_the_guests_they_blocked') }] },
+    lead: t('what_members_reported_about_guests_and_teammates_and_the_guests_they_blocked'),
     groups: [{ id: 'status', label: '' }, { id: 'none', label: '' }, ...reports.map(report => ({ id: `report:${report.id}`, label: '' }))],
     rows: [...filter, ...reports.length ? rows : [{ id: 'none', label: t('no_value_1_reports', { value_1: statusLabels[current] }), group: 'none' }]],
   }

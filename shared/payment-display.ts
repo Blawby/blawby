@@ -2,6 +2,7 @@ import { platformText } from './platform-locales'
 import {isCurrencyCode} from './currencies'
 import {formatMinorAmount} from './prices'
 import type {CurrencyCode} from './currencies'
+import type { CatalogRow } from './catalog-screen'
 import type { StripeConnectStatus } from '~/server/utils/stripe-connect'
 
 export interface PaymentDisplay {
@@ -64,6 +65,22 @@ export function paymentDisplayLines(payment: PaymentDisplay, refunds: PaymentRef
     })
   }
   return lines
+}
+
+/** Where a payment opens in the dashboard: the booking it paid for, otherwise the purchase itself. */
+export function paymentTransactionPath(organizationSlug: string, paymentId: string, bookingId: string | null) {
+  const base = `/dashboard/${encodeURIComponent(organizationSlug)}/bookings`
+  return bookingId ? `${base}/${encodeURIComponent(bookingId)}` : `${base}/payment/${encodeURIComponent(paymentId)}`
+}
+
+/** A payment's rows on a booking or purchase screen: what was paid, refunded or is still refunding, then its receipt. `to` opens the payment from its first line; a screen with one payment names its rows without the payment's id (`own`). */
+export function paymentRows({ payment, refunds }: { payment: PaymentDisplay; refunds: PaymentRefundDisplay[] }, locale: string, { group = 'payments', to, own = false }: { group?: string; to?: string; own?: boolean } = {}): CatalogRow[] {
+  const id = (part: string) => own ? part : `${payment.id}-${part}`
+  return [
+    ...paymentDisplayLines(payment, refunds, locale).map((line, at) => ({ id: id(line.id), group, label: line.label, value: line.amount,
+      ...(line.detail ? { summary: line.detail } : {}), ...(to && at === 0 ? { to } : {}) })),
+    ...(payment.receipt_url ? [{ id: id('receipt'), group, label: paymentReceiptLabel(locale), icon: 'i-lucide-receipt', symbol: 'receipt', external_url: payment.receipt_url }] : []),
+  ]
 }
 
 /** Stripe's status, in the words the payout rows use. */

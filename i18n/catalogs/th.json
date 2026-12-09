@@ -1798,7 +1798,6 @@
   "cms.inquiry_form_lead": "จะถามหลังชื่อ อีเมล และโทรศัพท์ เมื่อมีคนส่งข้อความจากเว็บไซต์ของคุณ ข้อความที่ส่งไปแล้วจะยังคงคำตอบเดิม",
   "cms.visitors_can_t_send_a_message_without_answering": "ผู้เยี่ยมชมจะส่งข้อความไม่ได้หากไม่ตอบ",
   "cms.guests_can_t_book_without_answering": "แขกจะจองไม่ได้หากไม่ตอบ",
-  "cms.remove_category": "ลบหมวดหมู่",
   "cms.careers": "ร่วมงานกับเรา",
   "cms.add_a_job": "เพิ่มตำแหน่งงาน",
   "cms.edit_job": "แก้ไขตำแหน่งงาน",
@@ -6072,5 +6071,18 @@
   "legal.consent_necessary_always_on": "เปิดใช้เสมอ",
   "legal.consent_necessary_description": "ทำให้เว็บไซต์ทำงานได้และจดจำตัวเลือกนี้",
   "legal.edit_preferences": "แก้ไขการตั้งค่า",
-  "legal.save_preferences": "บันทึกการตั้งค่า"
+  "legal.save_preferences": "บันทึกการตั้งค่า",
+  "cms.no_homes_yet": "ยังไม่มีบ้านพัก",
+  "cms.no_places_yet": "ยังไม่มีสถานที่",
+  "cms.session": "รอบ",
+  "cms.you_have_1_task": "คุณมี 1 งาน",
+  "cms.you_have_value_1_tasks": "คุณมี {value_1} งาน",
+  "cms.all_pages_ready": "ทุกหน้าพร้อมแล้ว",
+  "cms.add_sections": "เพิ่มส่วน",
+  "cms.in_person": "ด้วยตนเอง",
+  "forms.files": "เรซูเม่และไฟล์อื่น ๆ",
+  "forms.files_hint": "PDF หรือ Word ได้สูงสุด 3 ไฟล์ ไฟล์ละไม่เกิน 10 MB",
+  "forms.choose_files": "เลือกไฟล์",
+  "forms.remove_file": "ลบ {name}",
+  "forms.files_invalid": "แนบไฟล์ PDF หรือ Word ได้สูงสุด 3 ไฟล์ ไฟล์ละไม่เกิน 10 MB"
 }

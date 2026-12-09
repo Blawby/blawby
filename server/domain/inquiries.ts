@@ -4,7 +4,7 @@ import { acceptFormAnswers, readFormQuestions } from '~/server/domain/form-quest
 import { publishConversationEvent } from '~/server/cloudflare/guest-inbox-events'
 import { SUBMISSION_EVENT } from '~/server/domain/conversations'
 import { isLegalPracticeSite } from '~/utils/site-routing'
-import { execute, executeBatch, queryFirst, type DbClient } from '~/server/db'
+import { execute, executeBatch, queryAll, queryFirst, type DbClient } from '~/server/db'
 import { cleanString, cloudflareEnv } from '~/server/utils/api-response'
 import { notifyContactSubmitted, raiseSettledFailures } from '~/server/utils/notifications'
 import { DEFAULT_EMAIL_DAILY_LIMIT as EMAIL_DAILY_LIMIT, DEFAULT_IP_HOURLY_LIMIT as IP_HOURLY_LIMIT, getClientIp, hashClientIp, hashIdentifier, incrementHourlyRateLimit } from '~/server/utils/hourly-rate-limit'
@@ -16,6 +16,7 @@ import { formAnswersFingerprint } from '~/shared/form-questions'
 import { toE164 } from '~/utils/phone'
 import { getPublishedCareerJob } from '~/server/domain/career-jobs'
 import { CAREER_JOB_SLUG_MAX_LENGTH } from '~/shared/career-jobs'
+import { discardMessagePhotos, MessagePhotoRejection, messagePhotoHashes, messagePhotoPlacements, uploadMessageDocuments, type MessagePhoto } from '~/server/domain/guest-threads/attachments'
 
 const VALID_SUBJECTS = ['general', 'press', 'partnerships', 'catering', 'careers']
 
@@ -40,12 +41,15 @@ async function notifyInquiry(env: CloudflareEnv, db: DbClient, organization: { i
   const thread = await getGuestRequest(db, threadId, organization.id, 'contact')
   if (!thread || thread.kind !== 'contact') throw new Error('Inquiry delivery requires its saved thread')
   // The guest's words are their first message.
-  const words = await queryFirst<{ body: string | null }>(db, `SELECT body FROM messages WHERE conversation_id = ? AND event_name = '${SUBMISSION_EVENT}'`, [threadId])
+  const words = await queryFirst<{ body: string | null; files: string | null }>(db, `SELECT m.body, (SELECT group_concat(ma.file_name, ', ') FROM media_placements mp
+      JOIN media_assets ma ON ma.id = mp.asset_id AND ma.organization_id = mp.organization_id
+      WHERE mp.organization_id = m.organization_id AND mp.owner_type = 'message' AND mp.owner_id = m.id AND mp.slot = 'attachments' AND mp.status = 'active' AND ma.kind = 'file') AS files
+    FROM messages m WHERE m.conversation_id = ? AND m.event_name = '${SUBMISSION_EVENT}'`, [threadId])
   if (!words) throw new Error(`Inquiry ${threadId} has no message of its own`)
   await notifyContactSubmitted(env, db, {
     organizationId: organization.id, locale: thread.payload.guest.locale, locationId: thread.location_id, organizationName: organization.name, vertical: organization.vertical,
     contactId: threadId, guestName: thread.payload.guest.name, email: thread.payload.guest.email, phone: thread.payload.guest.phone,
-    subject: thread.payload.subject, message: words.body ?? '', careerJobTitle: thread.payload.career_application?.title ?? null,
+    subject: thread.payload.subject, message: words.body ?? '', careerJobTitle: thread.payload.career_application?.title ?? null, attachedFiles: words.files,
     answers: thread.payload.answers, consentAcknowledged: thread.payload.consent_at !== null,
   })
   await execute(db, `UPDATE conversations SET payload_json = json_set(payload_json, '$.submission.followups_completed', json('true')) WHERE id = ? AND organization_id = ? AND json_type(payload_json, '$.submission') = 'object'`, [threadId, organization.id])
@@ -61,8 +65,8 @@ async function notifyInquiry(env: CloudflareEnv, db: DbClient, organization: { i
  * Without inquiry questions a message is what the visitor has to say. With
  * them, the answers are the substance and a message is optional.
  */
-export async function createInquiry(event: H3Event, input: { organizationId: string; body: Record<string, unknown>; operator?: InquiryOperator }): Promise<InquiryResult> {
-  const { organizationId, body, operator } = input
+export async function createInquiry(event: H3Event, input: { organizationId: string; body: Record<string, unknown>; operator?: InquiryOperator; files?: MessagePhoto[] }): Promise<InquiryResult> {
+  const { organizationId, body, operator, files = [] } = input
   const env = cloudflareEnv(event)
   const db = env.db
   if (!db) return result({ error: 'Database not available' }, 500)
@@ -104,6 +108,8 @@ export async function createInquiry(event: H3Event, input: { organizationId: str
   if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return result({ error: 'Please enter a valid email address.', code: 'EMAIL_INVALID', field: 'email' }, 400)
   if (enteredPhone && !phone) return result({ error: 'Please enter a valid phone number.', code: 'PHONE_INVALID', field: 'phone' }, 400)
   if (subject && !VALID_SUBJECTS.includes(subject)) return result({ error: 'Please choose a valid subject.', code: 'SUBJECT_INVALID', field: 'subject' }, 400)
+  // A résumé and cover letter come with a job application, and with nothing else.
+  if (files.length && subject !== 'careers') return result({ error: 'Files can only be attached to a job application.', code: 'FILES_NOT_ACCEPTED', field: 'files' }, 400)
 
   const organization = await queryFirst<{ id: string; name: string | null; vertical: string; theme_id: string | null }>(db, 'SELECT id, name, vertical, theme_id FROM organization WHERE id = ? AND status = ? LIMIT 1', [organizationId, 'active'])
   if (!organization) return result({ error: 'Organization not found' }, 404)
@@ -126,6 +132,7 @@ export async function createInquiry(event: H3Event, input: { organizationId: str
     name, email, phone, message, subject: subject || topic || null,
     ...(careerJobSlug ? { career_job_slug: careerJobSlug } : {}),
     answers: formAnswersFingerprint(body.answers), location: assignedLocationId, consent: consentAcknowledged, source: source || null,
+    ...(files.length ? { files: await messagePhotoHashes(files) } : {}),
   })) : null
   const id = idempotencyKey ? await hashIdentifier(JSON.stringify([operator ? 'inquiry' : 'website-inquiry', organizationId, idempotencyKey])) : crypto.randomUUID()
   const replay = async (): Promise<InquiryResult | null> => {
@@ -168,14 +175,28 @@ export async function createInquiry(event: H3Event, input: { organizationId: str
   // this message's guest snapshot and is never copied onto that user.
   const userId = operator ? null : (await ensureInteractionUser(event, env)).id
   const now = new Date().toISOString()
+  // The applicant's documents are stored first and placed on their message in the batch that writes it.
+  const messageId = crypto.randomUUID()
+  let documentIds: string[] = []
+  if (files.length) {
+    try {
+      documentIds = await uploadMessageDocuments(db, env, organization.id, files, userId ? { source: 'uploaded', userId } : { source: 'external', userId: null })
+    } catch (error) {
+      if (error instanceof MessagePhotoRejection) return result({ error: error.message, code: 'FILE_INVALID', field: 'files' }, 400)
+      throw error
+    }
+  }
   try {
-    await executeBatch(db, requestInsertQueries({ id, kind: 'contact', organization_id: organization.id, location_id: assignedLocationId,
+    await executeBatch(db, [...requestInsertQueries({ id, kind: 'contact', organization_id: organization.id, location_id: assignedLocationId,
       booking_id: null, user_id: userId, payload: { guest: { name, email, phone, locale: language.locale }, subject: subject || topic || null, consent_at: consentAcknowledged ? now : null, ip_hash: ipHash,
         source: source || null, route_context: routeContext || null, suggested_summary: suggestedSummary || null, agent_metadata: agentMetadata, answers,
         ...(careerApplication ? { career_application: careerApplication } : {}),
         ...(idempotencyKey && fingerprint ? { submission: { idempotency_key: idempotencyKey, fingerprint, actor_user_id: operator?.userId ?? null, source: source || 'website', followups_completed: false } } : {}) },
-      created_at: now }, undefined, { words: message }))
+      created_at: now }, undefined, { words: message, id: messageId }), ...messagePhotoPlacements(organization.id, messageId, documentIds, now)])
   } catch (error) {
+    // Files the batch did place are the saved application's; only the others are removed.
+    const placed = documentIds.length ? new Set((await queryAll<{ asset_id: string }>(db, "SELECT asset_id FROM media_placements WHERE organization_id = ? AND owner_type = 'message' AND owner_id = ? AND slot = 'attachments'", [organization.id, messageId])).map(row => row.asset_id)) : new Set<string>()
+    await discardMessagePhotos(db, env, organization.id, documentIds.filter(assetId => !placed.has(assetId)), userId, error)
     // The same key committed by a concurrent attempt is that attempt's inquiry.
     const concurrent = await replay()
     if (concurrent) return concurrent
@@ -191,11 +212,12 @@ export async function createInquiry(event: H3Event, input: { organizationId: str
       // A preview is the host looking at their own site, not a guest's conversion.
       : event.context.previewAuthorized === true ? Promise.resolve({ recorded: false, reason: 'preview' })
       : recordOrganizationConversionEvent(db, event.req, {
-        organizationId: organization.id, eventName: 'contact_submit', stage: 'submitted', surface: 'website',
+        // A job application is not a customer: it is measured apart, and never sent to an ad platform as a lead.
+        organizationId: organization.id, eventName: subject === 'careers' ? 'job_application_submit' : 'contact_submit', stage: 'submitted', surface: 'website',
         locationId: assignedLocationId, entityType: 'request', entityId: id,
         // The page the form sat on, and which form it was; a verified origin pageview's own page wins.
         pagePath: readPagePath(body.page_path),
-        metadata: { form: 'inquiry', questions_revision: typeof body.questions_revision === 'string' ? body.questions_revision : null, answered: answers.length },
+        metadata: { form: 'inquiry', ...(files.length ? { files: files.length } : {}), questions_revision: typeof body.questions_revision === 'string' ? body.questions_revision : null, answered: answers.length },
         originEventId: readPageEventId(body.page_event_id),
       }),
   ])

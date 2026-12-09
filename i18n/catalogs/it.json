@@ -1768,7 +1768,6 @@
   "cms.inquiry_form_lead": "Chieste dopo nome, email e telefono quando qualcuno invia un messaggio dal tuo sito. I messaggi già inviati conservano le loro risposte.",
   "cms.visitors_can_t_send_a_message_without_answering": "I visitatori non possono inviare un messaggio senza rispondere",
   "cms.guests_can_t_book_without_answering": "Gli ospiti non possono prenotare senza rispondere",
-  "cms.remove_category": "Rimuovi categoria",
   "cms.careers": "Lavora con noi",
   "cms.add_a_job": "Aggiungi un posto",
   "cms.edit_job": "Modifica posto",
@@ -6072,5 +6071,18 @@
   "legal.consent_necessary_always_on": "Sempre attivi",
   "legal.consent_necessary_description": "Mantiene il sito funzionante e ricorda questa scelta.",
   "legal.edit_preferences": "Modifica preferenze",
-  "legal.save_preferences": "Salva preferenze"
+  "legal.save_preferences": "Salva preferenze",
+  "cms.no_homes_yet": "Ancora nessun alloggio.",
+  "cms.no_places_yet": "Ancora nessun posto.",
+  "cms.session": "sessione",
+  "cms.you_have_1_task": "Hai 1 attività",
+  "cms.you_have_value_1_tasks": "Hai {value_1} attività",
+  "cms.all_pages_ready": "Tutte le pagine pronte",
+  "cms.add_sections": "Aggiungi sezioni",
+  "cms.in_person": "Di persona",
+  "forms.files": "Curriculum e altri file",
+  "forms.files_hint": "PDF o Word, fino a 3 file da 10 MB ciascuno.",
+  "forms.choose_files": "Scegli file",
+  "forms.remove_file": "Rimuovi {name}",
+  "forms.files_invalid": "Allega fino a 3 file PDF o Word da 10 MB o meno."
 }

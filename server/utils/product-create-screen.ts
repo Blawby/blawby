@@ -11,7 +11,8 @@ import { PRODUCT_LIMITS } from '~/shared/product-limits'
 import { presentationForProduct } from '~/utils/product-presentation'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { platformText } from '~/shared/platform-locales'
-import type { CatalogField, CatalogScreenDocument } from '~/shared/catalog-screen'
+import { locationsScreenEndpoint, type CatalogField, type CatalogScreenDocument } from '~/shared/catalog-screen'
+import { formatPostalAddress } from '~/utils/postal-address'
 
 /** The form that creates a product: its kind (unless the caller named one), the facts that kind cannot be created without, and an optional first photo. */
 export async function readProductCreateScreen(event: H3Event, slug: string, query: Record<string, unknown>): Promise<CatalogScreenDocument> {
@@ -32,12 +33,16 @@ export async function readProductCreateScreen(event: H3Event, slug: string, quer
   const noun = fixed === 'service' ? 'practice area' : fixed ? presentationForProduct({ kind: fixed }, organization.theme_id).itemLabel.toLowerCase() : t('product').toLowerCase()
   const upload = { path: `/api/editor/organizations/${org}/media/upload`, field: 'image' as const, accept: 'image' as const, max_bytes: 20 * 1024 * 1024, choose_label: t('add_a_photo'), replace_label: t('add_a_photo'), remove_label: t('remove_photo') }
   const places = shown('stay') ? locationPlan.read(rows.slice(members.queries.length), organization.id).locations.filter(place => place.status === 'active') : []
+  // A home created at one place edits that place's address from here, as the Locations screen does.
+  const home = places.length === 1 ? places[0]! : places.find(place => place.id === placeId)
   const text = (key: string, label: string, extra: Partial<CatalogField> = {}): CatalogField => ({ key, label, kind: 'text', value: '', trim: true, ...extra })
   const fields: CatalogField[] = [
     ...(fixed ? [] : [{ key: 'kind', label: t('type'), kind: 'radio', value: '', choices: PRODUCT_KINDS.map(value => ({ value, label: productKindLabels(locale)[value], icon: PRODUCT_KIND_ICONS[value],
       body: { kind: value, ...(value === 'service' ? { active: false } : {}) }, ...kindNames(value) })) } satisfies CatalogField]),
     ...(shown('stay') ? [
-      { key: 'stay.location_id', label: t('location'), kind: 'select', value: places.length === 1 ? places[0]!.id : placeId ?? '', placeholder: t('choose_a_location'), choices: places.map(place => ({ value: place.id, label: place.title })), ...when(['stay']) } satisfies CatalogField,
+      // The chosen place's address is the home's: it shows under the choice.
+      { key: 'stay.location_id', label: t('location'), kind: 'select', value: home?.id ?? placeId ?? '', placeholder: t('choose_a_location'), choices: places.map(place => ({ value: place.id, label: place.title })),
+        per_choice: { field: 'stay.location_id', values: Object.fromEntries(places.map(place => [place.id, { note: formatPostalAddress(place.address) || t('address_not_set') }])) }, ...when(['stay']) } satisfies CatalogField,
       text('stay.internal_name', t('internal_name'), { hint: t('a_short_name_for_your_team'), max_length: PRODUCT_LIMITS.name, ...when(['stay']) }),
     ] : []),
     { key: 'placement.image_asset_id', label: t('add_a_photo'), kind: 'upload', value: '', optional: true, empty_as_null: true, upload },
@@ -53,7 +58,10 @@ export async function readProductCreateScreen(event: H3Event, slug: string, quer
     ] : []),
   ]
   const base = `/dashboard/${encodeURIComponent(slug)}/products`
-  return { title: `New ${noun}`, presentation: dashboardPresentation, rows: [], fields, save_label: `${t('create')} ${noun}`, cancel_label: t('cancel'), desktop_cancel: true, back_to: base,
+  const address = home ? formatPostalAddress(home.address) : ''
+  const addressRows = fixed === 'stay' && home ? [{ id: 'address', label: address ? t('edit_address') : t('add_address'), summary: address || undefined,
+    to: `/dashboard/${encodeURIComponent(slug)}/locations/${encodeURIComponent(home.slug)}/address`, document: { kind: 'catalog_screen' as const, endpoint: locationsScreenEndpoint(slug, 'address', { location_slug: home.slug }) } }] : []
+  return { title: `New ${noun}`, presentation: dashboardPresentation, rows: addressRows, fields, save_label: `${t('create')} ${noun}`, cancel_label: t('cancel'), desktop_cancel: true, back_to: base,
     commit: { kind: 'submit_request', path: `/api/editor/organizations/${org}/products`, method: 'POST', idempotency_key: 'idempotency_key', return_to: `${base}/{id}${placeId ? `?location_id=${encodeURIComponent(placeId)}` : ''}`,
       base: { ...(fixed ? { kind: fixed, ...(fixed === 'service' ? { active: false } : {}) } : {}),
         placement: { location_id: placeId, ...(collectionId ? { collection_id: collectionId } : {}) },

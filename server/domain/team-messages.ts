@@ -82,7 +82,7 @@ export async function listTeamMembers(env: CloudflareEnv, access: MemberAccessPr
   return teamMembersFrom(await listOrganizationMembers(env.DB, access.organizationId))
 }
 
-/** The members `organizationMembersQuery` read, as the team lists them. */
+/** The workspace's members as a team conversation offers them: owners and admins first, then by name. */
 export function teamMembersFrom(members: OrganizationMemberRow[]): TeamMember[] {
   return members
     .map(member => ({ member_id: member.id, id: member.user.id, name: member.user.name, email: member.user.email, image: member.user.image ?? null, role: member.role }))

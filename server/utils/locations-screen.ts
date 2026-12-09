@@ -64,13 +64,15 @@ function locationListDocument(event: H3Event, slug: string, leaf: string, index:
       save_label: t('save'), commit: { kind: 'submit_request', path: `/api/dashboard/locations${org}`, method: 'POST', return_to: root } }
   }
   const lowered = index.title.toLowerCase()
-  return { title: index.title, presentation: dashboardPresentation, fields: [], groups: [{ id: 'main', label: '' }],
+  // Each location is a tile of its hero photo, named and addressed under it.
+  return { title: index.title, presentation: dashboardPresentation, fields: [], rows: [],
     empty_title: t('no_value_1_yet', { value_1: lowered }), empty_illustration: '/images/empty-states/locations.webp',
+    card_layout: { image_ratio: 20 / 19, missing_image_label: t('no_hero_photo'), missing_image_hint: t('add_one_under_this_location_s_media') },
     ...(index.can_create ? { header_actions: [{ id: 'add', label: t('add_value_1', { value_1: noun }), icon: 'i-lucide-plus', to: `${root}/new` }] } : {}),
-    rows: index.locations.map((location): CatalogRow => {
+    cards: index.locations.map((location): CatalogRow => {
       const lines = location.address?.addressLines?.filter(line => line.trim()) ?? []
       const place = `${root}/${encodeURIComponent(location.slug)}`
-      return { id: location.id, label: location.title, group: 'main', summary: lines.length ? lines.join(', ') : t('address_not_set'), image: location.picture_url ?? undefined,
+      return { id: location.id, label: location.title, summary: lines.length ? lines.join(', ') : t('address_not_set'), image: location.picture_url ?? undefined,
         ...(location.status === 'active' ? {} : { badge: { label: t('draft'), tone: 'neutral' as const } }),
         ...link(place, locationsScreenEndpoint(slug, 'overview', { location_slug: location.slug })) }
     }) }
@@ -131,14 +133,16 @@ function locationDocument(event: H3Event, slug: string, leaf: string, query: Rec
         { key: 'description', label: t('description'), kind: 'textarea', value: loc.description ?? '', trim: true, ...optional },
         text('price_level', t('price_level'), loc.price_level ?? null, optional)])
     case 'contact':
-      return form(t('contact'), [text('phone', t('phone'), loc.phone, { ...optional, placeholder: '+66812345678' }), { ...text('email', t('email'), loc.email, optional), kind: 'text' },
+      return form(t('contact'), [text('phone', t('phone'), loc.phone, { ...optional, kind: 'phone', placeholder: '+66812345678' }), text('email', t('email'), loc.email, optional),
         { ...text('website_url', t('website'), loc.website_url, optional), kind: 'url' }, { ...text('maps_url', t('google_maps'), loc.maps_url, optional), kind: 'url' },
         { ...text('google_review_url', t('google_review_link'), loc.google_review_url, optional), kind: 'url' }])
     case 'address': {
       const a = loc.address
+      const lines = a?.addressLines ?? []
       return form(t('address'), [
-        text('address.addressLines.0', t('street_address'), a?.addressLines[0] ?? ''),
-        text('address.addressLines.1', t('apt_suite_unit'), a?.addressLines[1] ?? '', { optional: true }),
+        // Every stored line, then one empty line to add another: an address has as many lines as it needs.
+        ...Array.from({ length: Math.max(2, lines.length) + 1 }, (_, at) => text(`address.addressLines.${at}`,
+          at === 0 ? t('street_address') : at === 1 ? t('apt_suite_unit') : t('address_line_value_1', { value_1: at + 1 }), lines[at] ?? '', at ? { optional: true } : {})),
         text('address.sublocality', t('neighbourhood'), a?.sublocality ?? '', { optional: true }),
         text('address.locality', t('city_or_town'), a?.locality ?? '', { optional: true }),
         text('address.administrativeArea', t('state_or_territory'), a?.administrativeArea ?? '', { optional: true }),
@@ -181,11 +185,13 @@ function locationDocument(event: H3Event, slug: string, leaf: string, query: Rec
       const kind = creating ? param === 'new-closure' ? 'closure' : 'hours' : entry!.kind
       const exceptionsBase = `${place}/hours/exceptions`
       const note = text('note', t('guest_message'), entry?.note ?? '', { kind: 'textarea', ...optional })
+      const today = localDateAt(new Date(), loc.timezone)
       const fields: CatalogField[] = kind === 'closure'
-        ? [{ key: 'starts_on', label: t('closed_from'), kind: 'date', value: entry?.kind === 'closure' ? entry.starts_on : '', today: localDateAt(new Date(), loc.timezone) },
-          { key: 'ends_on', label: t('last_closed_date'), hint: t('leave_empty_for_an_indefinite_closure'), kind: 'date', value: entry?.kind === 'closure' ? entry.ends_on ?? '' : '', today: localDateAt(new Date(), loc.timezone), ...optional }, note]
-        : [{ key: 'date', label: t('date'), kind: 'date', value: entry?.kind === 'hours' ? entry.date : '', today: localDateAt(new Date(), loc.timezone), hint: t('these_hours_replace_regular_hours_for_this_date_no_periods_means_closed') },
-          { key: 'periods', label: t('add_period'), kind: 'records', value: JSON.stringify(entry?.kind === 'hours' ? entry.periods.map(period => ({ open_time: period.open_time, close_time: period.close_time, close_day_offset: period.close_day_offset ? '1' : '' })) : []), optional: true,
+        ? [{ key: 'starts_on', label: t('closed_from'), kind: 'date', value: entry?.kind === 'closure' ? entry.starts_on : '', today },
+          { key: 'ends_on', label: t('last_closed_date'), hint: t('leave_empty_for_an_indefinite_closure'), kind: 'date', value: entry?.kind === 'closure' ? entry.ends_on ?? '' : '', today, ...optional }, note]
+        // New date hours start on today, open 09:00 to 17:00.
+        : [{ key: 'date', label: t('date'), kind: 'date', value: entry?.kind === 'hours' ? entry.date : today, today, hint: t('these_hours_replace_regular_hours_for_this_date_no_periods_means_closed') },
+          { key: 'periods', label: t('add_period'), kind: 'records', value: JSON.stringify(entry?.kind === 'hours' ? entry.periods.map(period => ({ open_time: period.open_time, close_time: period.close_time, close_day_offset: period.close_day_offset ? '1' : '' })) : [{ open_time: '09:00', close_time: '17:00', close_day_offset: '' }]), optional: true,
             records: { item_label: t('add_period'), remove_label: t('remove_period'), add_label: t('add_period'), columns: [
               { key: 'open_time', label: t('opens_at'), kind: 'time' }, { key: 'close_time', label: t('closes_at'), kind: 'time' }, { key: 'close_day_offset', label: t('closes_next_day'), kind: 'flag', optional: true }] } }, note]
       const target = `/api/dashboard/locations/${encodeURIComponent(loc.id)}/exceptions/${creating ? 'new' : param}${org}`

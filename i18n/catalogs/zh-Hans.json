@@ -1768,7 +1768,6 @@
   "cms.inquiry_form_lead": "在有人从您的网站发送消息时，于姓名、邮箱和电话之后询问。已发送的消息保留当时的回答。",
   "cms.visitors_can_t_send_a_message_without_answering": "访客必须回答才能发送消息",
   "cms.guests_can_t_book_without_answering": "住客必须回答才能预订",
-  "cms.remove_category": "删除分类",
   "cms.careers": "招聘",
   "cms.add_a_job": "添加职位",
   "cms.edit_job": "编辑职位",
@@ -6072,5 +6071,18 @@
   "legal.consent_necessary_always_on": "始终开启",
   "legal.consent_necessary_description": "保持网站正常运行并记住此选择。",
   "legal.edit_preferences": "编辑偏好设置",
-  "legal.save_preferences": "保存偏好设置"
+  "legal.save_preferences": "保存偏好设置",
+  "cms.no_homes_yet": "还没有房源。",
+  "cms.no_places_yet": "还没有地点。",
+  "cms.session": "场次",
+  "cms.you_have_1_task": "你有 1 项任务",
+  "cms.you_have_value_1_tasks": "你有 {value_1} 项任务",
+  "cms.all_pages_ready": "所有页面已就绪",
+  "cms.add_sections": "添加版块",
+  "cms.in_person": "当面",
+  "forms.files": "简历和其他文件",
+  "forms.files_hint": "PDF 或 Word，最多 3 个文件，每个 10 MB。",
+  "forms.choose_files": "选择文件",
+  "forms.remove_file": "移除 {name}",
+  "forms.files_invalid": "最多附加 3 个 PDF 或 Word 文件，每个不超过 10 MB。"
 }

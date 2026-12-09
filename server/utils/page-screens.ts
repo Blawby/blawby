@@ -60,20 +60,29 @@ function pagesScreenPane(event: H3Event, slug: string): MemberPane<CatalogScreen
     const pages = plan.read(rows, organization.id).pages.slice().sort((left, right) => Number(right.path === '/') - Number(left.path === '/'))
     const base = `/dashboard/${encodeURIComponent(slug)}/website/pages`
     const sections = (count: number) => count === 0 ? t('no_sections_yet') : count === 1 ? t('1_section') : t('value_1_sections', { value_1: count })
-    const tasks = pages.flatMap((page): CatalogRow[] => {
-      if (page.section_count === 0) return [{ id: `task-empty-${page.id}`, group: 'tasks', label: t('add_content_value_1', { value_1: page.title }), summary: t('this_page_is_empty_add_sections_so_visitors_learn_about_your_practice_and_offerings'),
-        ...(page.image_url ? { image: page.image_url } : {}), to: `${base}/${encodeURIComponent(page.id)}` }]
-      if (!page.image_url && ['/', '/about', '/services', '/contact'].includes(page.path)) return [{ id: `task-photo-${page.id}`, group: 'tasks', label: t('add_photo_value_1', { value_1: page.title }),
-        summary: t('pages_with_photos_build_client_trust_and_appear_in_search_result_previews'), to: `${base}/${encodeURIComponent(page.id)}` }]
-      return []
-    })
-    return { title: t('pages'), presentation: dashboardPresentation, fields: [], image_size: 56,
+    const tasks = pageTasks(pages, slug, locale)
+    return { title: t('pages'), lead: t('manage_pages_and_add_sections_guests_and_clients_will_only_see_content'), presentation: dashboardPresentation, fields: [], image_size: 56,
       groups: [...tasks.length ? [{ id: 'tasks', label: t('view_your_tasks_value_1', { value_1: tasks.length }) }] : [], { id: 'pages', label: '' }],
       empty_group: 'pages', empty_title: t('no_pages_yet'), empty_illustration: '/images/empty-states/pages.webp',
       header_actions: [{ id: 'add', label: t('add_a_page'), icon: 'i-lucide-plus', to: `${base}/new` }],
       rows: [...tasks, ...pages.map((page): CatalogRow => ({ id: page.id, group: 'pages', label: page.path === '/' ? t('home') : page.title, summary: sections(page.section_count),
         ...(page.image_url ? { image: page.image_url } : {}), to: `${base}/${encodeURIComponent(page.id)}` }))] }
   } }
+}
+
+type ListedPage = ReturnType<ReturnType<typeof prepareTenantPages>['read']>['pages'][number]
+
+/** What the site's pages still need, each opening its page: an empty page needs sections, and a main page without a photo needs one. */
+export function pageTasks(pages: ListedPage[], slug: string, locale: string): CatalogRow[] {
+  const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
+  const base = `/dashboard/${encodeURIComponent(slug)}/website/pages`
+  return pages.flatMap((page): CatalogRow[] => {
+    if (page.section_count === 0) return [{ id: `task-empty-${page.id}`, group: 'tasks', label: t('add_content_value_1', { value_1: page.title }), summary: t('this_page_is_empty_add_sections_so_visitors_learn_about_your_practice_and_offerings'),
+      value_detail: t('add_sections'), ...(page.image_url ? { image: page.image_url } : {}), to: `${base}/${encodeURIComponent(page.id)}` }]
+    if (!page.image_url && ['/', '/about', '/services', '/contact'].includes(page.path)) return [{ id: `task-photo-${page.id}`, group: 'tasks', label: t('add_photo_value_1', { value_1: page.title }),
+      summary: t('pages_with_photos_build_client_trust_and_appear_in_search_result_previews'), value_detail: t('add_photo'), to: `${base}/${encodeURIComponent(page.id)}` }]
+    return []
+  })
 }
 
 /** A page screen as a pane: its editor's statements, and the document `draw` makes from what they read. */
@@ -175,8 +184,9 @@ function pageDocument(event: H3Event, slug: string, editor: Editor): CatalogScre
       { key: 'title', label: t('title'), kind: 'text', value: page.title, trim: true },
       { key: 'summary', label: t('summary'), kind: 'textarea', value: page.summary ?? '', optional: true, trim: true },
     ],
-    groups: [{ id: 'sections', label: t('sections') }, { id: 'add', label: t('add_a_section') }, { id: 'view', label: '' }, { id: 'delete', label: '' }],
-    rows: [...sectionRows,
+    groups: [{ id: 'offering', label: '' }, { id: 'sections', label: t('sections') }, { id: 'add', label: t('add_a_section') }, { id: 'view', label: '' }, { id: 'delete', label: '' }],
+    rows: [...page.product_id ? [{ id: 'offering', group: 'offering', label: t('offering'), summary: t('the_product_this_page_shows'),
+      to: `/dashboard/${encodeURIComponent(slug)}/products/${encodeURIComponent(page.product_id)}` }] : [], ...sectionRows,
       ...addable.map((definition): CatalogRow => ({ id: `add-${definition.type}`, group: 'add', label: definition.label, summary: definition.description,
         to: `${sectionBase}/new?type=${definition.type}` })),
       ...preview ? [{ id: 'preview', group: 'view', label: t('preview'), to: previewRoute }] : [],
@@ -238,6 +248,7 @@ function sectionDocument(event: H3Event, slug: string, editor: Editor, blockId: 
   }
   const preview = creating ? null : previewOf(editor, page)
   return { title: definition.label, presentation: dashboardPresentation, back_to: base, fields,
+    ...block.type === 'divider' ? { lead: t('this_section_draws_a_line_between_the_sections_around_it_reorder_or') } : {},
     ...creating ? {} : { preview: catalogPreview(locale, t('value_1_preview', { value_1: page.title || t('page') }), preview, true) },
     groups: [...lists.map(([name, field]) => ({ id: name, label: field.label })), { id: 'view', label: '' }, { id: 'order', label: '' }],
     rows: [...recordRows, ...move(-1), ...move(1),

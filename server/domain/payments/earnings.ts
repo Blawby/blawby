@@ -8,7 +8,7 @@ import { ownerPicturesFromRows } from '~/server/notifications/hero'
 import { mediaPlacementsQuery } from '~/server/utils/media-asset-manager'
 import { paymentsStripe, type StripeConnectedAccount } from '~/server/utils/stripe-connect'
 import { currencyFractionDigits } from '~/shared/currencies'
-import { paymentMoney } from '~/shared/payment-display'
+import { paymentMoney, paymentTransactionPath } from '~/shared/payment-display'
 import { addLocalDays, isValidCalendarDate } from '~/utils/timezone'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import { authorizePayments, preparePaymentList, type PaymentListInput, type FinancialPrincipal, type Payment, type VisiblePayment } from './index'
@@ -303,10 +303,6 @@ export async function paymentPayoutDetail(db: DbClient, env: CloudflareEnv, prin
   }
 }
 
-function paymentTransactionPath(organizationSlug: string, paymentId: string, bookingId: string | null) {
-  const base = `/dashboard/${encodeURIComponent(organizationSlug)}/bookings`
-  return bookingId ? `${base}/${encodeURIComponent(bookingId)}` : `${base}/payment/${encodeURIComponent(paymentId)}`
-}
 
 /** Links from payout and refund detail only need the record the transaction paid. */
 export async function paymentTransactionDestination(db: DbClient, organizationId: string, organizationSlug: string, paymentId: string) {

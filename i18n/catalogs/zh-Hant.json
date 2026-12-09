@@ -1768,7 +1768,6 @@
   "cms.inquiry_form_lead": "在有人從您的網站傳送訊息時，於姓名、電子郵件和電話之後詢問。已傳送的訊息保留當時的回答。",
   "cms.visitors_can_t_send_a_message_without_answering": "訪客必須回答才能傳送訊息",
   "cms.guests_can_t_book_without_answering": "住客必須回答才能預訂",
-  "cms.remove_category": "刪除分類",
   "cms.careers": "招聘",
   "cms.add_a_job": "新增職缺",
   "cms.edit_job": "編輯職缺",
@@ -6072,5 +6071,18 @@
   "legal.consent_necessary_always_on": "一律開啟",
   "legal.consent_necessary_description": "維持網站正常運作並記住此選擇。",
   "legal.edit_preferences": "編輯偏好設定",
-  "legal.save_preferences": "儲存偏好設定"
+  "legal.save_preferences": "儲存偏好設定",
+  "cms.no_homes_yet": "還沒有房源。",
+  "cms.no_places_yet": "還沒有地點。",
+  "cms.session": "場次",
+  "cms.you_have_1_task": "你有 1 項任務",
+  "cms.you_have_value_1_tasks": "你有 {value_1} 項任務",
+  "cms.all_pages_ready": "所有頁面已就緒",
+  "cms.add_sections": "新增區塊",
+  "cms.in_person": "當面",
+  "forms.files": "履歷和其他檔案",
+  "forms.files_hint": "PDF 或 Word，最多 3 個檔案，每個 10 MB。",
+  "forms.choose_files": "選擇檔案",
+  "forms.remove_file": "移除 {name}",
+  "forms.files_invalid": "最多附加 3 個 PDF 或 Word 檔案，每個不超過 10 MB。"
 }

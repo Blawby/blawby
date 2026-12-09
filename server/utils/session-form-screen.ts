@@ -105,7 +105,8 @@ export function sessionScreenPane(event: H3Event, query: Record<string, unknown>
     if (timezone) ends.note = t('times_are_in_value_1', { value_1: zoneName(locale, timezone) })
     fields.push({ key: 'capacity', label: t(service ? 'client_limit' : 'guest_limit'), kind: 'number', value: String(saved ? saved.capacity ?? '' : product.default_capacity ?? ''),
       optional: true, empty_as_null: true, min: saved?.claimed ?? 0, hint: t('blank_means_no_limit') })
-    if (saved) fields.push({ key: 'status', label: t('status'), kind: 'radio', value: saved.status, disabled: hasGuests, choices: PRODUCT_SESSION_STATUSES.map(value => ({ value, label: t(value) })) })
+    if (saved) fields.push({ key: 'status', label: t('status'), kind: 'radio', value: saved.status, disabled: hasGuests, choices: PRODUCT_SESSION_STATUSES.map(value => ({ value, label: t(value) })),
+      ...hasGuests && { note: t('this_value_1_has_value_2_or_active_checkouts_manage_their_bookings', { value_1: t(service ? 'consultation' : 'session'), value_2: t(service ? 'clients_8f4d90' : 'guests_21d1f8') }) } })
     const savedPlace = saved?.location_id ? locations.find(entry => entry.id === saved.location_id) : undefined
     return finishCatalogDocument(event, {
       title: t(saved ? 'edit_availability' : 'add_availability'), presentation: dashboardPresentation, rows: [], fields,

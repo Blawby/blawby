@@ -6228,7 +6228,7 @@
   "cms.start_and_end_with_a_letter_or_number": "Beginnen und enden Sie mit einem Buchstaben oder einer Ziffer.",
   "cms.no_sessions_scheduled": "Keine Termine geplant",
   "cms.booked_by_guests": "Von Gästen gebucht",
-  "cms.outside_value_1_s_hours": "Außerhalb der Zeiten von {value_1}",
+  "cms.outside_value_1_s_hours": "{value_1} hat frei",
   "cms.basic_plan_name": "Basic",
   "cms.growth_plan_name": "Growth",
   "cms.commerce_plan_name": "Commerce",
@@ -6262,5 +6262,10 @@
   "forms.files_hint": "PDF oder Word, bis zu 3 Dateien mit je 10 MB.",
   "forms.choose_files": "Dateien auswählen",
   "forms.remove_file": "{name} entfernen",
-  "forms.files_invalid": "Hängen Sie bis zu 3 PDF- oder Word-Dateien mit höchstens 10 MB an."
+  "forms.files_invalid": "Hängen Sie bis zu 3 PDF- oder Word-Dateien mit höchstens 10 MB an.",
+  "cms.no_address": "Keine Adresse",
+  "cms.no_location": "Kein Standort",
+  "cms.closed_outside_value_1_s_hours": "Geschlossen: außerhalb der Öffnungszeiten von {value_1}",
+  "cms.no_session_on_this_day": "Kein Termin an diesem Tag",
+  "cms.count_booked_sessions": "{count} gebuchter Termin | {count} gebuchte Termine"
 }

@@ -6262,5 +6262,10 @@
   "forms.files_hint": "PDF 或 Word，最多 3 個檔案，每個 10 MB。",
   "forms.choose_files": "選擇檔案",
   "forms.remove_file": "移除 {name}",
-  "forms.files_invalid": "最多附加 3 個 PDF 或 Word 檔案，每個不超過 10 MB。"
+  "forms.files_invalid": "最多附加 3 個 PDF 或 Word 檔案，每個不超過 10 MB。",
+  "cms.no_address": "無地址",
+  "cms.no_location": "無地點",
+  "cms.closed_outside_value_1_s_hours": "已關閉：不在 {value_1} 的營業時間內",
+  "cms.no_session_on_this_day": "這一天沒有場次",
+  "cms.count_booked_sessions": "{count} 個已預訂場次 | {count} 個已預訂場次"
 }

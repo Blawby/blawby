@@ -74,6 +74,10 @@ export function prepareAccountBookingScreen(event: H3Event, account: string | Ba
   return { queries: plan.queries, read: async (user: SessionUser, results: D1Result[]) => accountBookingScreen(event, activityId, await plan.read(user, results)) }
 }
 
+/** A row of labelled columns, whose label reads them on one line. */
+const spoken = (row: Omit<CatalogRow, 'label'> & { columns: NonNullable<CatalogRow['columns']> }): CatalogRow =>
+  ({ ...row, label: row.columns.map(column => `${column.label}: ${column.value.split('\n').join(', ')}`).join(' · ') })
+
 function accountBookingScreen(event: H3Event, activityId: string, { owned, guestStay, record }: Owned): CatalogScreenDocument {
   const locale = applicationLocale(event)
   const t: Text = (key, values) => platformText(locale, `cms.${key}`, values)
@@ -96,7 +100,10 @@ function accountBookingScreen(event: H3Event, activityId: string, { owned, guest
     add({ id: 'help', group: 'support', label: t('visit_the_help_center'), icon: 'i-lucide-circle-help', to: '/help' })
     const hostName = rows.find(row => row.id === 'host')?.label
     labels.host = hostName ? t('hosted_by_value_1', { value_1: hostName }) : ''
-    return { title: t('reservation_b456e6'), presentation: dashboardPresentation, fields: [], rows, ...(itinerary ? { itinerary } : {}), ...(gallery.length ? { gallery: { label: t('photos'), urls: gallery } } : {}),
+    // The title says who hosts, as the host section's heading does.
+    const summary = rows.find(row => row.id === 'summary')
+    if (summary && labels.host) summary.summary = labels.host
+    return { title: t('reservation_b456e6'), presentation: dashboardPresentation, fields: [], rows, ...(itinerary ? { itinerary } : {}), ...(gallery.length ? { gallery: { label: t('photos'), urls: gallery, previous_label: t('previous_photo'), next_label: t('next_photo') } } : {}),
       groups: ['summary', 'changes', 'when', 'actions', 'party', 'details', 'agreement', 'getting_there', 'checking_in', 'rules', 'host', 'payments', 'support'].map(id => ({ id, label: labels[id] ?? '' })),
       back_to: ACCOUNT_ACTIVITY_PATH }
   }
@@ -117,8 +124,9 @@ function accountBookingScreen(event: H3Event, activityId: string, { owned, guest
       const label = tx(actions.includes('view_payment') ? 'payment.view_payment' : 'payment.continue_to_pay')
       add({ id: 'pay', group: 'summary', label, icon: 'i-lucide-credit-card', action: request(`/api/account/bookings/${encodeURIComponent(stay.id)}/pay`, {}, label, undefined, { open_response_url: 'pay_url' }) })
     }
-    add({ id: 'check_in', group: 'when', label: t('check_in'), value: day(stay.check_in_date), ...(home.check_in_time ? { value_detail: formatTime(home.check_in_time, locale) } : {}) })
-    add({ id: 'check_out', group: 'when', label: t('checkout'), value: day(stay.check_out_date), ...(home.check_out_time ? { value_detail: formatTime(home.check_out_time, locale) } : {}) })
+    const arrives = [day(stay.check_in_date), home.check_in_time ? formatTime(home.check_in_time, locale) : ''].filter(Boolean).join('\n')
+    const leaves = [day(stay.check_out_date), home.check_out_time ? formatTime(home.check_out_time, locale) : ''].filter(Boolean).join('\n')
+    add(spoken({ id: 'when', group: 'when', columns: [{ label: t('check_in'), value: arrives }, { label: t('checkout'), value: leaves }] }))
     if (actions.includes('request_change') && messages) add({ id: 'change', group: 'actions', label: t('change_reservation'), icon: 'i-lucide-pencil', to: `${messages}?intent=booking-change` })
     const policy = stay.cancellation_policy ? bookedPolicyTerms(stay.cancellation_policy, locale) : null
     if (actions.includes('contact_host_cancel') && messages) add({ id: 'cancel', group: 'actions', label: t('cancel_reservation'), icon: 'i-lucide-ban', to: messages })
@@ -195,8 +203,8 @@ function accountBookingScreen(event: H3Event, activityId: string, { owned, guest
       action: request(`/api/public/booking-changes/${encodeURIComponent(record.conversation_id)}/${encodeURIComponent(record.pending_change.message_id)}`, { decision }, t(decision)) })
     add({ id: 'pending-waiting', group: 'changes', label: t('your_booking_stays_unchanged_until_you_accept') })
   }
-  add({ id: 'date', group: 'when', label: t('date'), value: day(record.booking_date) })
-  if (record.booking_time) add({ id: 'time', group: 'when', label: t('time'), value: `${formatTime(record.booking_time, locale)}${record.booking_end_time ? ` – ${formatTime(record.booking_end_time, locale)}` : ''}` })
+  const time = record.booking_time ? `${formatTime(record.booking_time, locale)}${record.booking_end_time ? ` – ${formatTime(record.booking_end_time, locale)}` : ''}` : null
+  add(spoken({ id: 'when', group: 'when', columns: [{ label: t('date'), value: day(record.booking_date) }, ...(time ? [{ label: t('time'), value: time }] : [])] }))
   if (actions.includes('request_change') && messages) add({ id: 'change', group: 'actions', label: t('change_value_1', { value_1: noun }), icon: 'i-lucide-pencil', to: `${messages}?intent=booking-change` })
   if (actions.includes('retry_cancel') || actions.includes('cancel')) {
     const label = actions.includes('retry_cancel') ? t('retry_deposit_refund') : t('cancel_value_1', { value_1: noun })

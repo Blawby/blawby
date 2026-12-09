@@ -355,7 +355,8 @@ const catalogScreenSchema = z.object({
   toolbar: z.array(catalogRowSchema).optional(),
   intro: z.object({ title: z.string().optional(), rows: z.array(catalogRowSchema) }).optional(),
   /** Photos shown across the top, one to a page. */
-  gallery: z.object({ label: z.string(), urls: z.array(z.string()) }).optional(),
+  /** The photos the screen opens with, one to a page, with what its previous and next buttons are called. */
+  gallery: z.object({ label: z.string(), urls: z.array(z.string()), previous_label: z.string(), next_label: z.string() }).optional(),
   /** What a reservation's travel itinerary prints; shown by a row whose action is `print_itinerary`. */
   itinerary: catalogItinerarySchema.optional(),
   card_layout: z.object({ image_ratio: z.number().positive(), missing_image_label: z.string(), missing_image_hint: z.string() }).optional(),

@@ -1,9 +1,9 @@
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { Image, Modal, Pressable, ScrollView, Text, TextInput, View } from 'react-native'
 import type { CatalogRow, CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import type { DashboardHost } from '../host'
 import { icons } from '../icons'
-import { ChevronRight } from '../Glyphs'
+import { ArrowLeft, ArrowRight, ChevronRight } from '../Glyphs'
 import { message, type CatalogInk } from './ink'
 import { useLink } from './link'
 
@@ -11,14 +11,29 @@ type Go = (to: string, replace?: boolean) => void
 const iconFor = (name?: string) => name ? icons[name as keyof typeof icons] : undefined
 const tones = (ink: CatalogInk) => ({ success: ink.rating_accent, neutral: ink.secondary, warning: ink.comparison_accent, error: ink.accent })
 
-/** The photos a document opens with, swiped across one to a page. */
+/** The photos a document opens with, swiped across one to a page, with round previous and next buttons over them and a dot for each photo. */
 export function Gallery({ doc }: { doc: CatalogScreenDocument }) {
   const [width, setWidth] = useState(0)
-  if (!doc.gallery?.urls.length) return null
-  return <ScrollView accessibilityLabel={doc.gallery.label} horizontal pagingEnabled showsHorizontalScrollIndicator={false} onLayout={event => setWidth(event.nativeEvent.layout.width)}
-    style={{ borderRadius: doc.presentation.corner_radius }}>
-    {doc.gallery.urls.map(url => <Image key={url} accessibilityIgnoresInvertColors source={{ uri: url }} resizeMode="cover" style={{ width: width || 320, aspectRatio: 4 / 3 }} />)}
-  </ScrollView>
+  const [page, setPage] = useState(0)
+  const scroller = useRef<React.ComponentRef<typeof ScrollView>>(null)
+  const gallery = doc.gallery
+  if (!gallery?.urls.length) return null
+  const count = gallery.urls.length
+  const turn = (to: number) => { setPage(to); scroller.current?.scrollTo({ x: to * width, animated: true }) }
+  const arrow = (to: number, label: string, side: 'left' | 'right', Glyph: typeof ArrowLeft) => <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={() => turn(to)}
+    style={{ position: 'absolute', top: '50%', [side]: 16, marginTop: -16, width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(255,255,255,0.95)' }}>
+    <Glyph size={16} color="#1F2547" /></Pressable>
+  return <View style={{ borderRadius: doc.presentation.corner_radius, overflow: 'hidden' }}>
+    <ScrollView ref={scroller} accessibilityLabel={gallery.label} horizontal pagingEnabled showsHorizontalScrollIndicator={false} scrollEventThrottle={16}
+      onLayout={event => setWidth(event.nativeEvent.layout.width)} onScroll={event => { if (width) setPage(Math.round(event.nativeEvent.contentOffset.x / width)) }}>
+      {gallery.urls.map(url => <Image key={url} accessibilityIgnoresInvertColors source={{ uri: url }} resizeMode="cover" style={{ width: width || 320, aspectRatio: 4 / 3 }} />)}
+    </ScrollView>
+    {count > 1 && page > 0 ? arrow(page - 1, gallery.previous_label, 'left', ArrowLeft) : null}
+    {count > 1 && page < count - 1 ? arrow(page + 1, gallery.next_label, 'right', ArrowRight) : null}
+    {count > 1 ? <View aria-hidden style={{ position: 'absolute', bottom: 12, left: 0, right: 0, flexDirection: 'row', justifyContent: 'center', gap: 6 }}>
+      {gallery.urls.map((url, index) => <View key={url} style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: index === page ? '#FFFFFF' : 'rgba(255,255,255,0.6)' }} />)}
+    </View> : null}
+  </View>
 }
 
 /** Guided first-run choices above a catalog. */

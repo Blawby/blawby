@@ -264,8 +264,9 @@ function bookingLeafDocument(event: H3Event, slug: string, bookingId: string, le
 
   if (leaf === 'change' && change) {
     const { parts: [moves], slots } = change
-    // A visit that has ended is not moved, as its detail offers no change and the move refuses it.
-    if (!timed || timed.complete || !timed.booking_id || timed.version === null || !timed.product_id || !timed.available_actions.includes('edit') && !timed.available_actions.includes('move')) throw notFound('This booking cannot be changed')
+    // A visit that has ended is not moved, as its detail offers no change and the move refuses it: by its end time, so a request still pending
+    // after its visit is refused too (complete is only a confirmed visit's).
+    if (!timed || (timed.ends_at !== null && timed.ends_at <= new Date().toISOString()) || !timed.booking_id || timed.version === null || !timed.product_id || !timed.available_actions.includes('edit') && !timed.available_actions.includes('move')) throw notFound('This booking cannot be changed')
     // Moving a booking is for whoever may change it: an operations role, or the member its listing names for updates.
     if (!(moves!.results[0] as { may_move: number } | undefined)?.may_move) throw new HTTPError({ statusCode: 404, message: 'Conversation not found or access denied', data: { code: 'THREAD_NOT_FOUND', field: 'bookingId' } })
     const window = { from: timed.booking_date, to: addLocalDays(timed.booking_date, 30) }

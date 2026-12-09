@@ -87,7 +87,7 @@ export async function readOnboardingScreen(env: CloudflareEnv, locale: string, u
     const message = 'Website draft cleanup is incomplete. Retry discarding this draft.'
     return { title: STEP_TEXT.type.title, presentation: dashboardPresentation, fields: [], groups: [{ id: 'draft', label: '' }],
       rows: [{ id: 'discard-incomplete', label: message, group: 'draft', icon: 'i-lucide-circle-alert', status: 'error',
-        action: { kind: 'request', label: 'Retry discarding', requests: [{ path: '/api/dashboard/onboarding/drafts/active', method: 'DELETE' }] } }] }
+        action: { kind: 'request', label: 'Retry discarding', requests: [{ path: `/api/dashboard/onboarding/drafts/active?${new URLSearchParams({ draft: found.id, revision: found.updated_at })}`, method: 'DELETE' }] } }] }
   }
   const row = found
   const payload = row ? parseStoredOnboardingDraftPayload(row.payload_json) : null

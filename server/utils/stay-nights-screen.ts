@@ -119,7 +119,7 @@ async function stayNightsDocument(event: H3Event, { slug, ids, from, to, weekday
   } satisfies CatalogScreenDocument)
 
   if (concern === 'price') return form(t('nightly_price_for_selected_dates'), mode === 'set'
-    ? [{ key: 'price_minor', label: t('nightly_price_value_1', { value_1: currency }), kind: 'money', suffix: currency, minor_digits: currencyFractionDigits(currency), min: 0,
+    ? [{ key: 'price_minor', label: t('nightly_price'), kind: 'money', suffix: currency, minor_digits: currencyFractionDigits(currency), min: 0,
       value: typeof price === 'number' ? minorAmountToMajor(price, currency) : '', placeholder: price === undefined ? t('mixed_prices') : t('use_listing_price'), note: basePrice,
       hint: t('existing_bookings_keep_the_price_they_were_booked_at') }]
     : [{ key: 'price_change_percent', label: t('adjust_by_percentage'), kind: 'number', value: '', min: -NIGHT_PRICE_CHANGE_PERCENT, max: NIGHT_PRICE_CHANGE_PERCENT, placeholder: '0',

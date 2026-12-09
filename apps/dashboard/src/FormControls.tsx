@@ -56,6 +56,11 @@ export function TextField({ ink, style, multiline, rows = 3, problem, suffix, on
 }
 
 /** What a field says under it when its value cannot be saved, in the accent colour, under the id its control names: Vue's `UFormField` error. */
+/** A section's heading over its rows, Vue's `h2` `text-lg font-semibold text-highlighted`: Poppins 600 at 18/28 in the text colour. */
+export function SectionHeading({ label, ink, style }: { label: string; ink: Ink; style?: React.ComponentProps<typeof Text>['style'] }) {
+  return <Text accessibilityRole="header" aria-level={2} style={[{ color: ink.text, fontSize: 18, lineHeight: 28, ...fontStyle('Poppins', 600) }, style]}>{label}</Text>
+}
+
 export function FieldError({ problem, ink }: { problem?: Problem; ink: Ink }) {
   return problem ? <Text nativeID={problem.id} style={{ color: ink.accent, fontSize: 14, lineHeight: 20 }}>{problem.message}</Text> : null
 }

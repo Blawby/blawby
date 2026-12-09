@@ -23,6 +23,15 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
     <View style={{ flex: 1 }}>
       <Text accessibilityRole="header" aria-level={2} style={{ color: ink.text, fontSize: doc.presentation.title_size + 6, lineHeight: (doc.presentation.title_size + 6) * 1.3, ...fontStyle('Poppins', 600) }}>{row.label}</Text>
       {row.summary ? <Text style={{ color: ink.secondary, fontSize: doc.presentation.body_size, ...fontStyle('Poppins', 400) }}>{row.summary}</Text> : null}
+      {row.avatars?.length ? <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 16 }}>
+        {row.avatars.map((person, index) => <View key={person.label + index} accessibilityLabel={person.label} style={{ width: 40, height: 40, borderRadius: 20, marginLeft: index ? -8 : 0, borderWidth: 2, borderColor: ink.background,
+          alignItems: 'center', justifyContent: 'center', overflow: 'hidden', backgroundColor: ink.muted }}>
+          {person.image ? <Image accessibilityIgnoresInvertColors source={{ uri: person.image }} style={{ width: 36, height: 36 }} />
+            : <Text style={{ color: ink.text, ...fontStyle('Poppins', 600) }}>{person.label.slice(0, 1).toUpperCase()}</Text>}
+        </View>)}
+        {row.avatars_more ? <View accessibilityLabel={row.avatars_more.spoken} style={{ width: 32, height: 32, borderRadius: 16, marginLeft: -8, borderWidth: 2, borderColor: ink.background, alignItems: 'center', justifyContent: 'center', backgroundColor: ink.muted }}>
+          <Text style={{ color: ink.text, fontSize: 12, ...fontStyle('Poppins', 700) }}>{row.avatars_more.label}</Text></View> : null}
+      </View> : null}
     </View>
     {row.badge ? <Text style={{ color: tones(ink)[row.badge.tone], fontSize: doc.presentation.body_size }}>{row.badge.label}</Text> : null}
   </View>
@@ -47,7 +56,7 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
   const nav = href && !(row.action && !editing) ? link(href, pressed) : { role: 'button' as const, onPress: pressed }
   return <Pressable testID={`catalog-${row.id}`} accessibilityLabel={row.action?.kind === 'request' && row.action.label === row.label ? row.label : [row.label, shown, ...(row.lines ?? [])].filter(Boolean).join(' ')}
     accessibilityHint={row.action?.kind === 'request' && row.action.label === row.label ? [shown, ...(row.lines ?? [])].filter(Boolean).join(' ') || undefined : undefined} aria-disabled={busy || waiting} aria-selected={active}
-    disabled={busy || waiting || !((!editing && row.action) || to || (!editing && row.external_url) || copying)} {...nav} {...(menu ? { role: 'menuitem' as const } : {})}
+    disabled={busy || waiting || !((!editing && row.action) || to || (!editing && row.external_url) || copying || row.jump)} {...nav} {...(menu ? { role: 'menuitem' as const } : {})}
     style={card
       // An editor card: a status sits flat on the muted ground, every other card is raised, and the open one is ringed.
       ? { flexDirection: 'row', alignItems: 'center', gap: 16, padding: 20, marginBottom: 16, borderRadius: 12, borderWidth: 2, borderColor: active ? ink.secondary : 'transparent',
@@ -159,8 +168,10 @@ export function TileGrid({ rows, ink, press, picking }: { rows: CatalogRow[]; in
 }
 
 /** The rows of a document in its groups, in order; a group with no rows is not shown. */
-export function RowGroups({ doc, ink, valueFor, route, busy, editing, visible, press, unsaved, copies }: {
+export function RowGroups({ doc, ink, valueFor, route, busy, editing, visible, press, unsaved, copies, anchor }: {
   doc: CatalogScreenDocument; ink: CatalogInk; valueFor(row: CatalogRow): string | undefined; route?: string; busy: boolean; unsaved?: boolean; editing?: boolean; visible(row: CatalogRow): boolean; press(row: CatalogRow): void; copies?: boolean
+  /** Each shown group's view by its id, for a row that jumps to it. */
+  anchor?(id: string, view: React.ComponentRef<typeof View> | null): void
 }) {
   const groups = doc.groups?.filter(group => !group.list) ?? [{ id: undefined, label: undefined, empty_label: undefined }]
   const here = (route ?? '').split('?')[0]!
@@ -175,7 +186,7 @@ export function RowGroups({ doc, ink, valueFor, route, busy, editing, visible, p
       {group.label ? <SectionHeading label={group.label} ink={ink} style={{ paddingTop: 8, paddingBottom: 4 }} /> : null}
       <Text style={{ color: ink.secondary, paddingVertical: 8 }}>{group.empty_label}</Text></View>
     const tiles = doc.row_style === 'grid' ? rows.filter(row => row.image) : []
-    return rows.length ? <View key={group.id ?? 'screen'}>
+    return rows.length ? <View key={group.id ?? 'screen'} ref={group.id && anchor ? view => anchor(group.id!, view) : undefined}>
       {group.label ? <SectionHeading label={group.label} ink={ink} style={{ paddingTop: 8, paddingBottom: 4 }} /> : null}
       {tiles.length ? <TileGrid rows={tiles} ink={ink} press={row => { setAdding(false); press(row) }} /> : null}
       {rows.filter(row => !tiles.includes(row)).map(row => button(row))}

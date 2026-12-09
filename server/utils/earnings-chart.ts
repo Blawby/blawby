@@ -17,23 +17,31 @@ const tint = (accent: string, card: string, percent: number) => '#' + [1, 3, 5].
   return Math.round((amount * percent + background * (100 - percent)) / 100).toString(16).padStart(2, '0')
 }).join('')
 const positive = (period: Period) => (period.parts ?? []).filter(part => part.amount > 0)
-const total = (period: Period) => positive(period).reduce((sum, part) => sum + part.amount, 0)
+const above = (period: Period) => positive(period).reduce((sum, part) => sum + part.amount, 0)
+const below = (period: Period) => -(period.parts ?? []).filter(part => part.amount < 0).reduce((sum, part) => sum + part.amount, 0)
+const net = (period: Period) => (period.parts ?? []).reduce((sum, part) => sum + part.amount, 0)
 
-/** Each period's height against the best one, split into the sources it came from, each a step of the business's accent. */
-function bars(periods: Period[]): Chart['bars'] {
-  const maximum = Math.max(1, ...periods.map(total))
-  return periods.map(period => ({
-    height: Math.max(1, total(period) / maximum * 100),
+/**
+ * Each period against the chart's range, as Vue's: what came in rises from zero split into its sources, each a step of the business's accent, and what went out
+ * (refunds beyond the period's payments) falls below zero in the full accent. Zero sits at the bottom until a period goes below it.
+ */
+function bars(periods: Period[]): { top: number; bottom: number; drawn: Pick<Chart, 'bars' | 'zero'> } {
+  const top = Math.max(1, ...periods.map(above))
+  const bottom = -Math.max(0, ...periods.map(below))
+  const range = top - bottom
+  return { top, bottom, drawn: { ...(bottom < 0 ? { zero: top / range * 100 } : {}), bars: periods.map(period => ({
+    height: above(period) || !below(period) ? Math.max(1, above(period) / range * 100) : 0,
+    ...(below(period) ? { below: Math.max(1, below(period) / range * 100) } : {}),
     segments: positive(period).map(part => {
       const percent = earningsSourceTint(part.key) ?? 100
-      return { height: part.amount / total(period) * 100, light: tint(light.accent, light.card, percent), dark: tint(dark.accent, dark.card, percent) }
+      return { height: part.amount / above(period) * 100, light: tint(light.accent, light.card, percent), dark: tint(dark.accent, dark.card, percent) }
     }),
-  }))
+  })) } }
 }
 
 /** A year of earnings as a small picture beside a card's total. */
 export function earningsChart(months: EarningsMonth[], height = 40): Chart {
-  return { height, gap: 4, bars: bars(months.map(row => ({ month: row.month, parts: earningsParts(row) }))) }
+  return { height, gap: 4, ...bars(months.map(row => ({ month: row.month, parts: earningsParts(row) }))).drawn }
 }
 
 /**
@@ -44,14 +52,15 @@ export function monthsChart(periods: Period[], { locale, currency, selected, lab
   locale: string; currency: string; selected: string; label: string; hidden: string; previous_label: string; next_label: string; open(month: string): { to: string; document: DashboardDocumentReference }
 }): Chart {
   const current = new Date().toISOString().slice(0, 7)
-  const top = Math.max(1, ...periods.map(total))
+  const { top, bottom, drawn } = bars(periods)
+  const range = top - bottom
   const compact = (amount: number) => new Intl.NumberFormat(locale, { style: 'currency', currency, notation: 'compact', maximumFractionDigits: 0 })
-    .format(Number(minorAmountToMajor(Math.round(amount), currency as CurrencyCode)))
-  return { height: 224, gap: 8, label, previous_label, next_label, ticks: [top, top * 2 / 3, top / 3, 0].map(compact),
-    bars: bars(periods).map((bar, index) => {
+    .format(Math.sign(amount) * Number(minorAmountToMajor(Math.abs(Math.round(amount)), currency as CurrencyCode)))
+  return { height: 224, gap: 8, label, previous_label, next_label, ticks: [top, top - range / 3, top - range * 2 / 3, bottom].map(compact), ...(drawn.zero === undefined ? {} : { zero: drawn.zero }),
+    bars: drawn.bars.map((bar, index) => {
       const period = periods[index]!
       const name = formatCalendarDate(`${period.month}-01`, locale, { month: 'short' })
-      return { ...bar, label: name, spoken: `${name} ${period.parts === null ? hidden : paymentMoney(total(period), currency, locale)}`,
+      return { ...bar, label: name, spoken: `${name} ${period.parts === null ? hidden : paymentMoney(net(period), currency, locale)}`,
         ...(period.month === selected ? { selected: true as const } : {}), ...(period.month > current ? { muted: true as const } : {}), ...open(period.month) }
     }) }
 }

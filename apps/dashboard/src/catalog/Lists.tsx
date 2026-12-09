@@ -6,6 +6,7 @@ import { EmptyPanel } from './Chrome'
 import { ArrowDown, ArrowUp, ChevronRight } from '../Glyphs'
 import { message, type CatalogInk } from './ink'
 import { useLink } from './link'
+import { SectionHeading } from '../FormControls'
 
 type Group = NonNullable<CatalogScreenDocument['groups']>[number]
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -119,7 +120,7 @@ export function EditableList({ doc, group, host, ink, go, saved, confirm }: {
       <Text style={{ color: extra.solid ? ink.background : ink.text }}>{label}</Text></Pressable>
   return <View testID={`menu-scope-${group.id}`} style={{ gap: doc.presentation.gap }}>
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
-      <Text accessibilityRole="header" style={{ color: ink.text, fontWeight: '600', fontSize: doc.presentation.title_size }}>{group.label}</Text>
+      <SectionHeading label={group.label} ink={ink} />
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
         {extraLinks.map(row => <Pressable key={row.id} {...anchor(row.to, () => go(row.to!))}><Text style={{ color: ink.text, textDecorationLine: 'underline' }}>{row.label}</Text></Pressable>)}
         {editing && selected.length ? <>

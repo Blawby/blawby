@@ -1,6 +1,6 @@
 import React, { useState } from 'react'
 import { Image, Pressable, Text, View } from 'react-native'
-import { ToggleRow } from '../FormControls'
+import { SectionHeading, ToggleRow } from '../FormControls'
 import type { CatalogRow, CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import { icons } from '../icons'
 import { Check, ChevronRight, Ellipsis } from '../Glyphs'
@@ -160,11 +160,11 @@ export function RowGroups({ doc, ink, valueFor, route, busy, editing, visible, p
   return <>{groups.map(group => {
     const rows = doc.rows.filter(row => visible(row) && (!doc.groups || row.group === group.id) && !(doc.add_detail_label && row.optional_detail))
     if (!rows.length && group.empty_label) return <View key={group.id}>
-      <Text accessibilityRole="header" aria-level={2} style={{ color: ink.text, fontSize: doc.presentation.title_size, fontWeight: '600', paddingVertical: 8 }}>{group.label}</Text>
+      {group.label ? <SectionHeading label={group.label} ink={ink} style={{ paddingTop: 8, paddingBottom: 4 }} /> : null}
       <Text style={{ color: ink.secondary, paddingVertical: 8 }}>{group.empty_label}</Text></View>
     const tiles = doc.row_style === 'grid' ? rows.filter(row => row.image) : []
     return rows.length ? <View key={group.id ?? 'screen'}>
-      {group.label ? <Text accessibilityRole="header" aria-level={2} style={{ color: ink.text, fontSize: doc.presentation.title_size, fontWeight: '600', paddingVertical: 8 }}>{group.label}</Text> : null}
+      {group.label ? <SectionHeading label={group.label} ink={ink} style={{ paddingTop: 8, paddingBottom: 4 }} /> : null}
       {tiles.length ? <TileGrid rows={tiles} ink={ink} press={row => { setAdding(false); press(row) }} /> : null}
       {rows.filter(row => !tiles.includes(row)).map(row => button(row))}
     </View> : null

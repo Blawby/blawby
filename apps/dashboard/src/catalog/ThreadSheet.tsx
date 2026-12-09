@@ -5,6 +5,7 @@ import type { ConversationDetails, ConversationPage, ConversationParticipant } f
 import type { DashboardHost } from '../host'
 import { message, type CatalogInk } from './ink'
 import type { ThreadWords } from './Thread'
+import { SectionHeading } from '../FormControls'
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 const order = ['Host', 'Co-host', 'Booker', 'Guest', 'Team']
@@ -115,7 +116,7 @@ export function ThreadSheet({ manageFirst, data, page, host, ink, L, close, chan
     <Text style={{ color: danger ? ink.accent : ink.text, fontSize: 16 }}>{label}</Text></Pressable>
   const button = (label: string, onPress: () => void, primary = false, disabled = false) => <Pressable accessibilityRole="button" disabled={busy || disabled} onPress={onPress}
     style={{ padding: 12, borderRadius: 8, alignSelf: 'flex-start', backgroundColor: primary ? ink.text : ink.card, opacity: busy || disabled ? 0.5 : 1 }}><Text style={{ color: primary ? ink.background : ink.text }}>{label}</Text></Pressable>
-  const heading = (label: string) => <Text accessibilityRole="header" style={{ ...text, fontSize: 18, fontWeight: '600', marginTop: 24 }}>{label}</Text>
+  const heading = (label: string) => <SectionHeading label={label} ink={ink} style={{ marginTop: 24 }} />
   const partyLabel = (key: 'cms.content_1_manage_value_1') => L(key, { value_1: data.party_label })
   const can = details?.actions
   const photos = details ? allPhotos ? details.photos : details.photos.slice(0, 3) : []

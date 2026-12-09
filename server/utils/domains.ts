@@ -1,4 +1,5 @@
 import { instantDate } from '~/utils/timezone'
+import type { ZarazEnv } from '~/server/utils/zaraz-analytics'
 // Cloudflare for SaaS custom domain management.
 
 import { execute, executeBatch, queryAll, queryFirst, type BatchQuery } from '~/server/db'
@@ -466,7 +467,7 @@ export async function inspectDomainResolution(env: DomainEnv, hostname: string, 
 export const ZARAZ_SYNC_STATUS = 'Website analytics sync'
 
 async function persistCloudflareState(
-  env: DomainEnv,
+  env: ZarazEnv,
   db: D1Database,
   domainId: string,
   hostname: CloudflareCustomHostname,
@@ -635,7 +636,7 @@ async function persistCloudflareState(
 export type DomainActorType = 'owner' | 'admin' | 'system' | 'cloudflare'
 
 export async function createCustomDomainPair(
-  env: DomainEnv,
+  env: ZarazEnv,
   db: D1Database,
   opts: {
     organizationId: string
@@ -754,7 +755,7 @@ export async function createCustomDomainPair(
 }
 
 export async function syncDomainWithCloudflare(
-  env: DomainEnv,
+  env: ZarazEnv,
   db: D1Database,
   domain: DomainRecord,
   actorType: DomainActorType = 'cloudflare',
@@ -788,7 +789,7 @@ export async function syncDomainWithCloudflare(
 }
 
 export async function deleteCustomDomain(
-  env: DomainEnv,
+  env: ZarazEnv,
   db: D1Database,
   domainId: string,
   actorType: DomainActorType,
@@ -872,7 +873,7 @@ export async function deleteCustomDomain(
 // Best-effort per domain: one domain's Cloudflare failure (queued for
 // reconciliation retry by deleteCustomDomain) must not stop the rest.
 async function deleteCustomDomainsWhere(
-  env: DomainEnv,
+  env: ZarazEnv,
   db: D1Database,
   scope: { column: 'organization_id' | 'organization_id'; value: string },
 ): Promise<void> {
@@ -905,7 +906,7 @@ async function deleteCustomDomainsWhere(
 }
 
 export async function deleteOrganizationCustomDomains(
-  env: DomainEnv,
+  env: ZarazEnv,
   db: D1Database,
   organizationId: string
 ): Promise<void> {

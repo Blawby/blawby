@@ -306,7 +306,7 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
   }
   if (timed?.payments?.length === 0) add({ id: 'no_payments', group: 'payments', label: t('no_payments_recorded') })
   for (const entry of timed?.payments ?? []) {
-    rows.push(...paymentRows(entry, locale))
+    rows.push(...paymentRows(entry, locale, { to: `/dashboard/${org}/bookings/payment/${encodeURIComponent(entry.payment.id)}` }))
     if (entry.payment.captured_amount > entry.payment.refunded_amount) add({ id: `refund-${entry.payment.id}`, group: 'payments', label: t('send_a_refund'), icon: 'i-lucide-undo-2', ...link('refund', { payment: entry.payment.id }) })
   }
   if (timed?.balance && isCurrencyCode(timed.balance.currency)) {

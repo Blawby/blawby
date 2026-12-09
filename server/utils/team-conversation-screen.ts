@@ -1,10 +1,11 @@
 import { HTTPError, type H3Event } from 'nitro'
-import { listTeamMembers } from '~/server/domain/team-messages'
-import { getStay, stayAccessFor } from '~/server/domain/stays'
+import { teamMembersFrom } from '~/server/domain/team-messages'
+import { bookingDay } from '~/server/domain/requests'
+import { stayHomeMemberScope } from '~/server/domain/stays'
 import { readDashboardMemberResources } from '~/server/utils/dashboard-context'
 import { applicationLocale } from '~/server/utils/localization'
-import { BATCH_VIEWER, locationAccessSql, memberAccessPrincipal, roleAllows } from '~/server/utils/member-access'
-import { isOrganizationWideRole } from '~/utils/organization-access'
+import { BATCH_VIEWER, locationAccessSql, memberAccessPrincipal, organizationMembersFrom, organizationMembersQuery, roleAllows } from '~/server/utils/member-access'
+import { isOrganizationWideRole, roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
 import { formatCalendarRange } from '~/utils/timezone'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { platformText } from '~/shared/platform-locales'
@@ -16,17 +17,30 @@ import type { CatalogScreenDocument } from '~/shared/catalog-screen'
  * it has no name, because only a group the team starts by hand has one.
  */
 export async function readTeamConversationScreen(event: H3Event, slug: string, about: { booking_id?: string; location_id?: string } = {}): Promise<CatalogScreenDocument> {
-  const { env, organization, session, rows } = await readDashboardMemberResources(event, { slug }, about.location_id ? [{
-    query: `SELECT bl.title FROM business_locations bl WHERE bl.organization_id = ${BATCH_VIEWER.organization} AND bl.id = ? AND ${locationAccessSql(BATCH_VIEWER, 'bl')}`,
-    params: [about.location_id],
-  }] : [])
+  // The members, and the location or stay the conversation is about, in the page's one batch.
+  const { env, organization, session, rows } = await readDashboardMemberResources(event, { slug }, [
+    organizationMembersQuery({ query: BATCH_VIEWER.organization, params: [] }),
+    ...about.location_id ? [{
+      query: `SELECT bl.title FROM business_locations bl WHERE bl.organization_id = ${BATCH_VIEWER.organization} AND bl.id = ? AND ${locationAccessSql(BATCH_VIEWER, 'bl')}`,
+      params: [about.location_id],
+    }] : about.booking_id ? [{
+      query: `SELECT s.starts_at, s.ends_at, s.timezone FROM bookings s JOIN product_stay_configs c ON c.organization_id = s.organization_id AND c.product_id = s.product_id
+        WHERE s.organization_id = ${BATCH_VIEWER.organization} AND s.id = ? AND s.product_session_id IS NULL
+          AND (${roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ operations: ['update'] }))} OR ${stayHomeMemberScope('c', BATCH_VIEWER.member, BATCH_VIEWER.role!)})`,
+      params: [about.booking_id],
+    }] : [],
+  ])
   const access = memberAccessPrincipal(organization, { env, event })
-  const [members, canInvite, stay] = await Promise.all([listTeamMembers(env, access), roleAllows({ ...access, permissions: { members: ['invite'] } }),
-    about.booking_id ? stayAccessFor(access).then(stayAccess => getStay(env.DB, stayAccess, about.booking_id!)) : null])
+  const members = teamMembersFrom(organizationMembersFrom(rows[0]!))
+  const canInvite = await roleAllows({ ...access, permissions: { members: ['invite'] } })
+  const subjectRow = rows[1]?.results[0]
   const locale = applicationLocale(event)
   const t = (key: string, values?: Record<string, string>) => platformText(locale, `cms.${key}`, values)
-  const location = about.location_id ? rows[0]!.results[0] as { title: string } | undefined : undefined
+  const location = about.location_id ? subjectRow as { title: string } | undefined : undefined
   if (about.location_id && !location) throw new HTTPError({ statusCode: 404, message: 'That conversation location is not available in this workspace', data: { code: 'LOCATION_NOT_FOUND', field: 'location_id' } })
+  const booked = about.booking_id && !about.location_id ? subjectRow as { starts_at: string; ends_at: string; timezone: string } | undefined : undefined
+  if (about.booking_id && !about.location_id && !booked) throw new HTTPError({ statusCode: 404, message: 'That stay is not in this organization', data: { code: 'STAY_NOT_FOUND', field: 'booking_id' } })
+  const stay = booked ? { check_in_date: bookingDay(booked.starts_at, booked.timezone), check_out_date: bookingDay(booked.ends_at, booked.timezone) } : null
   const base = `/dashboard/${encodeURIComponent(organization.slug)}`
   const teammates = members.filter(member => member.id !== session.user.id)
   const subject = about.booking_id ? { booking_id: about.booking_id } : about.location_id ? { location_id: about.location_id } : null

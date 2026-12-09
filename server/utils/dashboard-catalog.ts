@@ -497,7 +497,7 @@ async function readDashboardCatalog(event: H3Event, organizationSlug?: string, p
       document.cards = listings.homes.map(home => {
         const label = home.internal_name
         const address = [home.address?.address, home.address?.city, home.address?.country].filter(Boolean).join(', ')
-        const price = home.base_price_minor === null ? 'No price set' : formatProductMoney({ unit_amount: home.base_price_minor, currency: home.currency }, applicationLocale(event))
+        const price = home.base_price_minor === null ? platformText(applicationLocale(event), 'cms.no_price_set') : formatProductMoney({ unit_amount: home.base_price_minor, currency: home.currency }, applicationLocale(event))
         const summary = [price, address].filter(Boolean).join(' · ')
         const status = !home.live ? 'Draft' : home.published ? 'Published' : home.channel?.status ?? 'Hidden'
         return { id: home.product_id, label, summary, search_text: [label, home.name, address].join(' '),
@@ -556,7 +556,7 @@ async function readDashboardCatalog(event: H3Event, organizationSlug?: string, p
     }
     if (query.view === 'menu') {
       const scopeRows = location ? [location, ...(menu.some(section => section.location_id === null) ? [null] : [])] : [null, ...locations]
-      if (location && location.status !== 'active') document.lead = 'Inactive location'
+      if (location && location.status !== 'active') document.lead = platformText(applicationLocale(event), 'cms.inactive_location')
       document.groups = []
       for (const place of scopeRows) {
         const scope = place?.id ?? null

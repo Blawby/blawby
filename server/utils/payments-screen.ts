@@ -1,5 +1,4 @@
 import { HTTPError, type H3Event } from 'nitro'
-import { getQuery } from 'nitro/h3'
 import { prepareConnect } from '~/server/utils/connect-payout'
 import { assertUnpaidReader, unpaidBookings, unpaidQuery, type UnpaidRow } from '~/server/domain/unpaid'
 import type { MemberPane, MemberResources } from '~/server/utils/dashboard-context'
@@ -71,7 +70,7 @@ async function paymentsScreen(event: H3Event, slug: string, leaf: PaymentsLeaf, 
         value: paymentMoney(row.owed_minor, row.currency, locale), to: bookingConversationOrRecordPath(slug, row.booking_id, row.conversation_id) })) }
   }
 
-  const { can_manage: canManage, account, countries, suggested_country } = await connect.read(resources, leaf === 'payout-method' && getQuery(event).stripe_connect === 'returned')
+  const { can_manage: canManage, account, countries, suggested_country } = await connect.read(resources)
 
   if (leaf === 'surcharge') {
     if (account?.status !== 'ready') throw new HTTPError({ statusCode: 404, message: 'Page not found' })

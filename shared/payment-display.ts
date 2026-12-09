@@ -73,11 +73,13 @@ export function paymentTransactionPath(organizationSlug: string, paymentId: stri
   return bookingId ? `${base}/${encodeURIComponent(bookingId)}` : `${base}/payment/${encodeURIComponent(paymentId)}`
 }
 
-/** A payment's rows on a booking or purchase screen: what was paid, refunded or is still refunding, then its receipt. */
-export function paymentRows({ payment, refunds }: { payment: PaymentDisplay; refunds: PaymentRefundDisplay[] }, locale: string): CatalogRow[] {
+/** A payment's rows on a booking or purchase screen: what was paid, refunded or is still refunding, then its receipt. `to` opens the payment from its first line; a screen with one payment names its rows without the payment's id (`own`). */
+export function paymentRows({ payment, refunds }: { payment: PaymentDisplay; refunds: PaymentRefundDisplay[] }, locale: string, { group = 'payments', to, own = false }: { group?: string; to?: string; own?: boolean } = {}): CatalogRow[] {
+  const id = (part: string) => own ? part : `${payment.id}-${part}`
   return [
-    ...paymentDisplayLines(payment, refunds, locale).map(line => ({ id: `${payment.id}-${line.id}`, group: 'payments', label: line.label, value: line.amount, ...(line.detail ? { summary: line.detail } : {}) })),
-    ...(payment.receipt_url ? [{ id: `${payment.id}-receipt`, group: 'payments', label: paymentReceiptLabel(locale), icon: 'i-lucide-receipt', external_url: payment.receipt_url }] : []),
+    ...paymentDisplayLines(payment, refunds, locale).map((line, at) => ({ id: id(line.id), group, label: line.label, value: line.amount,
+      ...(line.detail ? { summary: line.detail } : {}), ...(to && at === 0 ? { to } : {}) })),
+    ...(payment.receipt_url ? [{ id: id('receipt'), group, label: paymentReceiptLabel(locale), icon: 'i-lucide-receipt', symbol: 'receipt', external_url: payment.receipt_url }] : []),
   ]
 }
 

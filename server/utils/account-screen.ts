@@ -9,7 +9,7 @@ import { WEEKDAYS } from '~/shared/reservation-hours'
 import type { CatalogRow, CatalogScreen, CatalogScreenDocument } from '~/shared/catalog-screen'
 import { ACCOUNT_ACTIVITY_FILTERS, ACCOUNT_ACTIVITY_PATH, accountActivityPath, type AccountActivityFilter, type AccountActivityItem } from '~/shared/account-activity'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
-import { paymentReceiptLabel, paymentDisplayLines, paymentMoney, paymentStateLabel } from '~/shared/payment-display'
+import { paymentMoney, paymentRows, paymentStateLabel } from '~/shared/payment-display'
 import { pickupOrderStatus } from '~/shared/goods'
 import { platformText } from '~/shared/platform-locales'
 import { applicationLocale } from '~/server/utils/localization'
@@ -35,7 +35,7 @@ import { WEBSITE_ONBOARDING_CREATE_ACTION, WEBSITE_ONBOARDING_RESUME_ACTION } fr
 import { formatPhone } from '~/utils/phone'
 import { validatedInternalPath } from '~/shared/auth/return-target'
 import { isNewSalePlan } from '~/shared/billing-model'
-import { organizationRoleLabel } from '~/utils/organization-access'
+import { organizationRoleLabel, roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
 import { describeWorkspace, personalWorkspace } from '~/server/utils/workspace-description'
 import { finishCatalogDocument } from '~/server/utils/dashboard-catalog'
 
@@ -296,13 +296,7 @@ function accountPurchaseScreen(record: DashboardBookingDetails, locale: string):
     symbol: 'phone', external_url: `tel:${record.contact_phone}` })
   if (pickupStatus) rows.push({ id: 'pickup', group: 'purchase', label: platformText(locale, 'shop.pickup'),
     summary: `${record.location_title} · ${pickupStatus}` })
-  for (const line of paymentDisplayLines(payment, refunds, locale)) rows.push({
-    id: line.id, group: 'payment', label: line.label, summary: line.detail, value: line.amount,
-  })
-  if (payment.receipt_url) rows.push({
-    id: 'receipt', group: 'payment', label: paymentReceiptLabel(locale), icon: 'i-lucide-receipt', symbol: 'receipt',
-    external_url: payment.receipt_url,
-  })
+  rows.push(...paymentRows({ payment, refunds }, locale, { group: 'payment', own: true }))
   return {
     title: record.status, presentation: dashboardPresentation, fields: [], rows,
     image_size: 96, groups: [{ id: 'purchase', label: 'Purchase' }, { id: 'payment', label: platformText(locale, 'cms.payment_info') }],
@@ -459,15 +453,18 @@ function prepareAccountScreen(event: H3Event, env: ReturnType<typeof cloudflareE
     const member = typeof user === 'string' ? { query: '?', params: [user] } : user
     const published = `FROM products p JOIN product_publications pp ON pp.product_id = p.id AND pp.organization_id = p.organization_id AND pp.published = 1
       WHERE p.organization_id = o.id AND p.kind = 'dish' AND p.active = 1`
+    // Only a live restaurant's menu and payments are checked: no other business shows those issues.
+    const restaurant = `o.vertical = 'restaurant' AND o.onboarding_status = 'active'`
     const setup = { query: `SELECT o.id, o.onboarding_status,
-      (SELECT COUNT(*) ${published}) AS dishes,
-      (SELECT COUNT(*) ${published} AND NOT EXISTS (SELECT 1 FROM product_variants v JOIN prices pr ON pr.product_variant_id = v.id AND pr.organization_id = v.organization_id AND pr.active = 1
-        WHERE v.product_id = p.id AND v.organization_id = p.organization_id AND v.active = 1)) AS unpriced,
-      EXISTS (SELECT 1 FROM stripe_connected_accounts s WHERE s.organization_id = o.id AND s.status = 'ready') AS payments_ready
+      CASE WHEN ${restaurant} THEN (SELECT COUNT(*) ${published}) ELSE 0 END AS dishes,
+      CASE WHEN ${restaurant} THEN (SELECT COUNT(*) ${published} AND NOT EXISTS (SELECT 1 FROM product_variants v JOIN prices pr ON pr.product_variant_id = v.id AND pr.organization_id = v.organization_id AND pr.active = 1
+        WHERE v.product_id = p.id AND v.organization_id = p.organization_id AND v.active = 1)) ELSE 0 END AS unpriced,
+      CASE WHEN ${restaurant} AND ${roleMatchesSql('m.role', rolesAllowing({ payments: ['integration'] }))}
+        THEN NOT EXISTS (SELECT 1 FROM stripe_connected_accounts s WHERE s.organization_id = o.id AND s.status = 'ready') ELSE 0 END AS payments_missing
       FROM member m JOIN organization o ON o.id = m.organizationId WHERE m.userId = ${member.query}`, params: [...member.params ?? []] }
     return { queries: [...workspaces.queries, setup], async read(session: AccountSession, results: D1Result[]): Promise<CatalogScreenDocument> {
       const { organizations, website_setup_action } = await workspaces.read(results.slice(0, -1))
-      const states = new Map((results.at(-1)!.results as { id: string; onboarding_status: string; dishes: number; unpriced: number; payments_ready: number }[]).map(row => [row.id, row]))
+      const states = new Map((results.at(-1)!.results as { id: string; onboarding_status: string; dishes: number; unpriced: number; payments_missing: number }[]).map(row => [row.id, row]))
       const issues: CatalogRow[] = []
       for (const organization of organizations) {
         const state = states.get(organization.id)!
@@ -479,7 +476,7 @@ function prepareAccountScreen(event: H3Event, env: ReturnType<typeof cloudflareE
           const manages = organization.catalog_access === 'products'
           if (manages && !state.dishes) found('menu', text('setup_no_menu', { name }), menu)
           if (manages && state.unpriced) found('prices', text('setup_unpriced_dishes', { name, count: state.unpriced }), menu)
-          if (state.dishes && !state.payments_ready && await roleAllows({ organizationId: organization.id, role: organization.role, permissions: { payments: ['integration'] } })) {
+          if (state.dishes && state.payments_missing) {
             found('payments', text('setup_no_payments', { name }), `/dashboard/${encodeURIComponent(organization.slug)}/payments`)
           }
         }

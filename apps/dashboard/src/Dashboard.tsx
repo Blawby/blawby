@@ -1,6 +1,6 @@
 import React, { Suspense } from 'react'
 import type { DashboardProps } from './host'
-import { AgreementPrepareScreen, AgreementSignScreen, AllHomesScreen, BusinessCalendarScreen, CatalogScreen, FormSheet, InsightsScreen, PlacesScreen, PreviewScreen, Screen, SearchScreen } from './screens'
+import { AgreementPrepareScreen, AgreementSignScreen, AllHomesScreen, BusinessCalendarScreen, CatalogScreen, FormSheet, InsightsScreen, PreviewScreen, Screen, SearchScreen } from './screens'
 
 // A calendar's filters, search and month jumps change its document while the reader types, so they keep one screen mounted.
 const catalogKey = (documentPath: string) => documentPath.startsWith('/api/dashboard/bookings/calendar?') ? '/api/dashboard/bookings/calendar' : documentPath
@@ -12,7 +12,6 @@ export function Dashboard(props: DashboardProps) {
 
 function ScreenOf(props: DashboardProps) {
   if (props.screen === 'all_homes') return <AllHomesScreen {...props} />
-  if (props.screen === 'places') return <PlacesScreen host={props.host} documentPath={props.documentPath} colorScheme={props.colorScheme} />
   if (props.screen === 'business_calendar') return <BusinessCalendarScreen {...props} />
   if (props.screen === 'insights') return <InsightsScreen {...props} />
   if (props.screen === 'search') return <SearchScreen key={props.documentPath} {...props} />

@@ -252,14 +252,18 @@ async function presentBusinessCalendar(event: H3Event, { slug, day, params, requ
   if (homesScope && !homes) throw new Error('The homes grid was drawn without its scope in the calendar batch')
   const read = homesScope ? await homes!.read({ ...source, rows: [...source.rows.slice(pages + slotCount), rows[0]!] }) : undefined
   const scope = read?.all_homes === undefined ? undefined : read
+  // A month before or after the grid's first day, the day clamped to that month's length.
+  const monthFrom = (months: -1 | 1) => { const from = parseDate(anchor).add({ months }).toString(); return root({ from, date: undefined, month: from.slice(0, 7) }).to }
   const operation: BusinessCalendarScreen['operation'] = product?.kind === 'stay' || !day && (view === 'homes' || view === 'places')
     ? { kind: 'inventory', mode: view === 'places' ? 'places' : 'homes', endpoint: bookingOperation(view === 'places' ? 'places' : 'homes'),
         location_id: params.location_id, product_id: product?.id, ...(scope ? { scope } : {}),
         ...(view === 'places' ? { labels: { blocked: text('blocked'), available: text('available') }, places: {
-          labels: { previous: text('previous_week'), next: text('next_week'), today: text('today'), blocked: text('blocked'), closed: text('closed'), free: platformText(locale, 'cms.value_1_free', { value_1: '{value_1}' }),
+          labels: { previous: text('previous_week'), next: text('next_week'), previous_month: text('previous_month'), next_month: text('next_month'), today: text('today'), blocked: text('blocked'), closed: text('closed'), free: platformText(locale, 'cms.value_1_free', { value_1: '{value_1}' }),
             booked: platformText(locale, 'cms.value_1_booked', { value_1: '{value_1}' }), edit: text('edit_selected_nights'), cancel: text('cancel'), loading: text('loading_calendar'),
-            empty: params.q ? text('no_results_for_value_1', { value_1: params.q }) : text('no_places_yet'), retry: text('try_again'), load_error: text('the_calendar_could_not_be_loaded'), grid: text('places') },
-          step: { previous: root({ from: addLocalDays(anchor, -7), date: undefined, month: addLocalDays(anchor, -7).slice(0, 7) }).to, next: root({ from: addLocalDays(anchor, 7), date: undefined, month: addLocalDays(anchor, 7).slice(0, 7) }).to, today: root({ from: today, date: undefined, month: today.slice(0, 7) }).to },
+            empty: params.q ? text('no_results_for_value_1', { value_1: params.q }) : text('no_places_yet'), retry: text('try_again'), load_error: text('the_calendar_could_not_be_loaded'), grid: text('places'), selected: platformText(locale, 'cms.value_1_selected', { value_1: '{value_1}' }), one_day: text('1_day'), days: platformText(locale, 'cms.value_1_days', { value_1: '{value_1}' }) },
+          locale,
+          step: { previous: root({ from: addLocalDays(anchor, -7), date: undefined, month: addLocalDays(anchor, -7).slice(0, 7) }).to, next: root({ from: addLocalDays(anchor, 7), date: undefined, month: addLocalDays(anchor, 7).slice(0, 7) }).to,
+            previous_month: monthFrom(-1), next_month: monthFrom(1), today: root({ from: today, date: undefined, month: today.slice(0, 7) }).to },
           edit_to: `/dashboard/${encodeURIComponent(slug)}/calendar/dates`, presentation: localizedCalendarPresentation(locale) } } : {}) }
     : undefined
   const locationFilter: NonNullable<BusinessCalendarScreen['location_filter']> = {
@@ -329,7 +333,8 @@ async function presentBusinessCalendar(event: H3Event, { slug, day, params, requ
   const toolbar: CatalogRow[] = []
   screen.toolbar = toolbar
   const periodTitle = view === 'year' ? String(window.first.year) : formatCalendarDate(month + '-01', locale, { month: 'long', year: 'numeric' })
-  if ((!operation || (operation.kind === 'inventory' && operation.mode === 'places')) && view !== 'availability') {
+  // The places grid steps its own weeks and months under its dates, as Vue's did, so the document draws no second stepper over it.
+  if (!operation && view !== 'availability') {
     const step = (delta: -1 | 1) => day ? dateTo(addLocalDays(day, delta))
       : root({ month: window.first.add(view === 'year' ? { years: delta } : { months: delta }).toString().slice(0, 7), date: undefined, from: undefined })
     const unit = day ? 'day' : view === 'year' ? 'year' : 'month'
@@ -415,6 +420,8 @@ async function presentBusinessCalendar(event: H3Event, { slug, day, params, requ
         : item.blocked ? { badge: { label: text('blocked'), tone: 'warning' } } : {}),
     }
   }
+  // A month's entry is Vue's: an offering's session is its time, anything else its guest or title beside its time.
+  const monthEntry = (item: CalendarItem, entry: CatalogRow): CatalogRow => sessionItems.includes(item) ? { ...entry, label: entry.value ?? entry.label, value: undefined } : entry
   if ((payload || sessions) && !operation && !day && window.grids.length) {
     screen.date_grid = {
       title: periodTitle, weekdays: WEEKDAYS.map(weekday => text(weekday)),
@@ -425,7 +432,7 @@ async function presentBusinessCalendar(event: H3Event, { slug, day, params, requ
             const bookings = byDay.get(cell.key) ?? []
             const entries = bookings.filter(item => item.status !== 'cancelled').map(item => item.title)
             return { date: cell.key, label: String(cell.number), in_month: cell.inMonth, today: cell.key === today, unavailable: isClosed(cell.key),
-              entries, ...(view === 'month' ? { entry_rows: bookings.slice(0, 2).map(row) } : {}),
+              entries, ...(view === 'month' ? { entry_rows: bookings.slice(0, 2).map(item => monthEntry(item, row(item))) } : {}),
               ...(view === 'month' && bookings.length > 2 ? { overflow_label: text('value_1_more', { value_1: bookings.length - 2 }) } : {}),
               accessibility_label: [formatCalendarDate(cell.key, locale, dateLabel), ...entries, ...(isClosed(cell.key) ? [text('blocked')] : [])].join(', '), ...dateTo(cell.key) }
           }) }
@@ -435,7 +442,7 @@ async function presentBusinessCalendar(event: H3Event, { slug, day, params, requ
     screen.row_style = 'cards'
     const visible = [...byDay].filter(([key]) => day ? key === day : key.startsWith(month))
     for (const [key, values] of visible) {
-      groups.push({ id: key, label: formatCalendarDate(key, locale, dateLabel) })
+      groups.push({ id: key, label: formatCalendarDate(key, locale, dateLabel), ...(day ? {} : { to: dateTo(key).to }) })
       screen.rows.push(...values.map(row))
     }
     if (!screen.rows.length && !results) {

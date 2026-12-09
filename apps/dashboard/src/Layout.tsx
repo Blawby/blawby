@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { Image, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type LayoutChangeEvent, type TextStyle, type ViewStyle } from 'react-native'
+import { Image, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View, type LayoutChangeEvent, type TextStyle, type ViewStyle } from 'react-native'
 import { Toggle } from './FormControls'
 import { icons } from './icons'
 import type { DashboardLayoutAction, DashboardLayoutNode, DashboardLayoutStyle, DashboardLayout } from '../../../shared/dashboard-layout'
@@ -162,10 +162,13 @@ function ActionDisclosure({ node, frame, ink, action, children }: Pick<Props, 'n
   frame: ViewStyle; children: React.ReactNode
 }) {
   const [at, setAt] = useState<{ x: number; y: number; width: number; height: number }>()
+  const [height, setHeight] = useState(0)
+  const screen = useWindowDimensions()
   const trigger = useRef<React.ComponentRef<typeof Pressable>>(null)
   const options = node.options ?? []
   function dismiss() {
     setAt(undefined)
+    setHeight(0)
     trigger.current?.focus()
   }
   // A choice that opens a page is a link; one that opens a sheet or sends something stays a button.
@@ -177,8 +180,10 @@ function ActionDisclosure({ node, frame, ink, action, children }: Pick<Props, 'n
       onPress={() => trigger.current?.measureInWindow((x, y, width, height) => setAt({ x, y, width, height }))}>{children}</Pressable>
     {at ? <Modal transparent visible animationType="none" onRequestClose={dismiss}>
       <Pressable accessible={false} onPress={dismiss} style={StyleSheet.absoluteFill} />
-      <View style={{ position: 'absolute', top: at.y + at.height + 4, left: at.x, width: at.width }}>
-        <MenuPopover ink={ink} choices={choices} testID={node.id} top={0} choose={choice => { dismiss(); action(options[Number(choice.id)]!.action) }} />
+      {/* Below the button where the choices fit, else above it; drawn once its height is known, so it never shows where it will not stay. */}
+      <View style={{ position: 'absolute', left: at.x, width: at.width, opacity: height ? 1 : 0,
+        top: !height || at.y + at.height + 4 + height <= screen.height - 8 ? at.y + at.height + 4 : Math.max(8, at.y - 4 - height) }}>
+        <MenuPopover ink={ink} choices={choices} testID={node.id} top={0} onLayout={event => setHeight(event.nativeEvent.layout.height)} choose={choice => { dismiss(); action(options[Number(choice.id)]!.action) }} />
       </View>
     </Modal> : null}
   </>

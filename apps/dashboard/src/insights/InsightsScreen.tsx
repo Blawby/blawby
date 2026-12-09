@@ -113,6 +113,8 @@ function PageList({ index, current, colors, ...navigation }: { index: InsightsIn
 function Overview({ data, days, setDays, open, pageLink, colors }: { data: InsightsOverview; days: number; setDays(days: (typeof RANGES)[number]): void; colors: Colors } & Navigation) {
   const ink = data.presentation[colors === dashboardPresentation.dark ? 'dark' : 'light']
   const look = data.presentation
+  // Three headline numbers share a phone's width, so they step down to the section size there and stay on one line.
+  const narrow = useWindowDimensions().width < 480
   const [shown, setShown] = useState<'opportunities' | 'issues' | 'pages'>()
   const toggle = (part: NonNullable<typeof shown>) => setShown(current => current === part ? undefined : part)
   const label = (range: number) => range === 7 ? data.labels.last_7_days : range === 30 ? data.labels.last_30_days : data.labels.last_365_days
@@ -160,7 +162,7 @@ function Overview({ data, days, setDays, open, pageLink, colors }: { data: Insig
           <Text style={{ color: days === range ? ink.text : ink.secondary, fontSize: 14, fontWeight: days === range ? '600' : '400' }}>{label(range)}</Text>
         </Pressable>)}
       </View>
-      <View style={{ flexDirection: 'row', gap: 16 }}>{data.summary.map(metric => metricLink(metric, 24))}</View>
+      <View style={{ flexDirection: 'row', gap: 16 }}>{data.summary.map(metric => metricLink(metric, narrow ? 18 : 24))}</View>
     </View>
     {data.sections.map(section => <View key={section.id} style={card}>
       <Text accessibilityRole="header" style={[styles.sectionTitle, { color: ink.text, marginBottom: 8 }]}>{section.title}</Text>

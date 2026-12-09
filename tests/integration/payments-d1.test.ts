@@ -18,6 +18,8 @@ import { paymentPayoutExport, payoutFilters, preparePaymentPerformance, readStri
 import { projectStripeConnectedAccount, reserveStripeConnectedAccount, getStripeConnectedAccount } from '../../server/utils/stripe-connect.ts'
 import { H3Event } from 'h3'
 import { readInsightsPage } from '../../server/domain/insights.ts'
+import { monthsChart } from '../../server/utils/earnings-chart.ts'
+import { earningsParts } from '../../shared/earnings-display.ts'
 import { ingestStripeFeeReport, stripeFeeMinor, stripeFeeScaled } from '../../server/domain/payments/costs.ts'
 import { buyerActivities, buyerPaymentActivityPath, claimCheckoutReturn, tokenHash } from '../../server/domain/payments/buyer.ts'
 import { loadBuyerBookingDetails } from '../../server/utils/dashboard-booking-details.ts'
@@ -2635,5 +2637,30 @@ test('a cart becomes a paid order with its conversation, stock and ship task bef
      WHERE p.idempotency_key LIKE 'checkout:%:admission-%'`).first(), { orders: 54, payments: 54 })
    assert.equal(calls.length - providerCallsBefore, 54)
   })
+ } finally { await runtime.dispose() }
+})
+
+test('a month whose refunds exceed what it took falls below the earnings chart\'s zero line, spoken as its net', { timeout: 120_000 }, async () => {
+ const { db, runtime } = await boot()
+ try {
+  // Zero sits two thirds up a $300 to -$150 range. February took $300 by card; March took $100 by card and refunded $250 in cash on a booking.
+  await db.batch([
+   db.prepare("INSERT INTO products(kind,id,organization_id,name,slug,created_by,updated_by) VALUES('stay','home',?,'Garden flat','garden-flat','host','host')").bind(ORG),
+   db.prepare("INSERT INTO product_variants(id,organization_id,product_id,name,created_by,updated_by) VALUES('home-variant',?,'home','Night','host','host')").bind(ORG),
+   db.prepare(`INSERT INTO bookings(id,organization_id,user_id,product_id,product_variant_id,starts_at,ends_at,timezone,party_size,adults,children,infants,status,policy_json,total_minor,currency,channel,owner)
+     VALUES('stay',?,'guest','home','home-variant','2026-03-01','2026-03-05','UTC',1,1,0,0,'confirmed','{}',10000,'USD','direct','app')`).bind(ORG),
+   ...[['february', 30000, '2026-02-10T00:00:00.000Z'], ['march', 10000, '2026-03-02T00:00:00.000Z']].map(([id, amount, at]) => db.prepare(`INSERT INTO payments(id,organization_id,buyer_user_id,stripe_account_id,livemode,subject_type,subject_id,currency,amount,captured_amount,price_snapshot_json,created_at,updated_at)
+     VALUES(?,?,'guest','acct_seller',0,'booking','stay','USD',?,?,'{"title":"Garden flat"}',?,?)`).bind(id, ORG, amount, amount, at, at)),
+   db.prepare(`INSERT INTO offline_payments(id,organization_id,booking_id,amount_minor,currency,method,paid_on,purpose,idempotency_key,created_by)
+     VALUES('cash-refund',?,'stay',-25000,'USD','cash','2026-03-04','payment','cash-refund','host')`).bind(ORG),
+  ])
+  const performance = preparePaymentPerformance(ORG, 2026, '2026-03', true)
+  const report = performance.read(await executeBatch(db, performance.queries), ORG)
+  assert.deepEqual(report.months.filter(month => month.total).map(month => [month.month, month.paid, month.refunded, month.total]), [['2026-02', 30000, 0, 30000], ['2026-03', 10000, 25000, -15000]])
+  const chart = monthsChart(report.months.map(row => ({ month: row.month, parts: earningsParts(row) })), { locale: 'en-US', currency: 'USD', selected: '2026-03', label: 'Earnings by month', hidden: 'hidden',
+   previous_label: 'Previous', next_label: 'Next', open: month => ({ to: month, document: { kind: 'catalog_screen' as const, endpoint: `/api/${month}` } }) })
+    assert.equal(chart.zero, 66.66666666666666)
+  assert.deepEqual(chart.ticks, ['$300', '$150', '$0', '-$150'])
+  assert.deepEqual([chart.bars[1], chart.bars[2]].map(bar => ({ height: bar!.height, below: bar!.below, spoken: bar!.spoken })), [{ height: 66.66666666666666, below: undefined, spoken: 'Feb $300.00' }, { height: 0, below: 33.33333333333333, spoken: 'Mar -$150.00' }])
  } finally { await runtime.dispose() }
 })

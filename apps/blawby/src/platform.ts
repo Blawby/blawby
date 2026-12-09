@@ -14,7 +14,7 @@ import '@formatjs/intl-listformat/locale-data/vi.js'
 import '@formatjs/intl-listformat/locale-data/zh-Hans.js'
 import '@formatjs/intl-listformat/locale-data/zh-Hant.js'
 import { useState } from 'react'
-import { AppState, Linking, Share, useColorScheme } from 'react-native'
+import { AppState, Linking, Platform as System, Share, useColorScheme } from 'react-native'
 import { getIosPushNotificationServiceEnvironmentAsync } from 'expo-application'
 import * as Notifications from 'expo-notifications'
 import * as SecureStore from 'expo-secure-store'
@@ -59,6 +59,8 @@ async function snapshot(): Promise<DeviceSnapshot> {
 }
 
 async function register() {
+  // Android 13 and later asks for notification permission only once the app has a channel to post to.
+  if (System.OS === 'android') await Notifications.setNotificationChannelAsync('default', { name: 'Blawby', importance: Notifications.AndroidImportance.DEFAULT })
   const permission = await Notifications.requestPermissionsAsync()
   if (!permission.granted) return
   const token = await Notifications.getDevicePushTokenAsync()
@@ -88,7 +90,8 @@ async function hosted(url: string | null | undefined) {
   if (!url) throw new Error('Blawby returned no billing destination.')
   if (url.startsWith('blawby://')) return
   if (!url.startsWith('https://')) throw new Error('Blawby returned an invalid billing destination.')
-  await WebBrowser.openAuthSessionAsync(url, 'blawby://billing/return')
+  // Stripe returns to blawby://billing/{success,cancel,return}; Android ends the session only on an address that starts with this one.
+  await WebBrowser.openAuthSessionAsync(url, 'blawby://billing/')
 }
 
 /** The iOS and Android device: its pickers, push registration, share sheet and Stripe's hosted pages in an auth session. */

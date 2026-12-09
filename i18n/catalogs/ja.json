@@ -779,6 +779,8 @@
   "cms.choose_one_page_for_this_question_before_creating_it": "作成する前に、この質問を掲載するページを1つ選択してください。",
   "cms.choose_one_value_1": "{value_1}を1つ選択してください。",
   "cms.choose_photos_or_drag_them_here": "写真を選択するか、ここにドラッグ",
+  "cms.permission_photos": "ビジネスに追加する写真を選択します。",
+  "cms.permission_camera": "ビジネスに追加する写真を撮影します。",
   "cms.choose_photos_that_show_this_feature_they_will_appear_on_your_listing": "この設備が分かる写真を選択してください。保存するとリスティングに表示されます。",
   "cms.choose_property_type": "物件タイプを選択",
   "cms.choose_the_account_billed_in_usd_that_you_want_chris_to_manage": "Chrisに管理を依頼する、USDで請求されるアカウントを選択してください。",

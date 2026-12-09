@@ -4199,6 +4199,8 @@ export default {
     "uploading_photos": "Uploading photos…",
     "add_more_photos": "Add more photos",
     "choose_photos_or_drag_them_here": "Choose photos or drag them here",
+    "permission_photos": "Choose photos to add to your business.",
+    "permission_camera": "Take photos to add to your business.",
     "choose_image_files": "Choose image files.",
     "the_photo_could_not_be_uploaded_fd505f": "The photo could not be uploaded.",
     "could_not_upload_the_photo": "Could not upload the photo.",

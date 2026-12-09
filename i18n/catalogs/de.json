@@ -749,6 +749,8 @@
   "cms.choose_one_page_for_this_question_before_creating_it": "Wählen Sie vor dem Erstellen dieser Frage eine Seite aus.",
   "cms.choose_one_value_1": "Wähle eine Option für {value_1}.",
   "cms.choose_photos_or_drag_them_here": "Fotos auswählen oder hierher ziehen",
+  "cms.permission_photos": "Wählen Sie Fotos aus, um sie Ihrem Unternehmen hinzuzufügen.",
+  "cms.permission_camera": "Nehmen Sie Fotos auf, um sie Ihrem Unternehmen hinzuzufügen.",
   "cms.choose_photos_that_show_this_feature_they_will_appear_on_your_listing": "Wählen Sie Fotos aus, die dieses Merkmal zeigen. Sie erscheinen nach dem Speichern in Ihrem Inserat.",
   "cms.choose_property_type": "Unterkunftsart wählen",
   "cms.choose_the_account_billed_in_usd_that_you_want_chris_to_manage": "Wähle das in USD abgerechnete Konto, das Chris verwalten soll.",

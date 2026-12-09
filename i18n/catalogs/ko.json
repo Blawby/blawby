@@ -749,6 +749,8 @@
   "cms.choose_one_page_for_this_question_before_creating_it": "질문을 만들기 전에 이 질문에 해당하는 페이지 하나를 선택하세요.",
   "cms.choose_one_value_1": "{value_1} 하나를 선택하세요.",
   "cms.choose_photos_or_drag_them_here": "사진을 선택하거나 여기로 드래그하세요",
+  "cms.permission_photos": "비즈니스에 추가할 사진을 선택하세요.",
+  "cms.permission_camera": "비즈니스에 추가할 사진을 촬영하세요.",
   "cms.choose_photos_that_show_this_feature_they_will_appear_on_your_listing": "이 편의시설을 보여주는 사진을 선택하세요. 저장하면 숙소 목록에 표시됩니다.",
   "cms.choose_property_type": "숙소 유형 선택",
   "cms.choose_the_account_billed_in_usd_that_you_want_chris_to_manage": "Chris가 관리할 USD 청구 계정을 선택하세요.",

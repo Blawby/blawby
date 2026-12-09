@@ -779,6 +779,8 @@
   "cms.choose_one_page_for_this_question_before_creating_it": "เลือกหน้าเว็บหนึ่งหน้าสำหรับคำถามนี้ก่อนสร้าง",
   "cms.choose_one_value_1": "เลือก{value_1}หนึ่งรายการ",
   "cms.choose_photos_or_drag_them_here": "เลือกรูปภาพหรือลากมาที่นี่",
+  "cms.permission_photos": "เลือกรูปภาพเพื่อเพิ่มลงในธุรกิจของคุณ",
+  "cms.permission_camera": "ถ่ายรูปภาพเพื่อเพิ่มลงในธุรกิจของคุณ",
   "cms.choose_photos_that_show_this_feature_they_will_appear_on_your_listing": "เลือกรูปภาพที่แสดงสิ่งอำนวยความสะดวกนี้ รูปภาพจะแสดงในประกาศเมื่อบันทึก",
   "cms.choose_property_type": "เลือกประเภทที่พัก",
   "cms.choose_the_account_billed_in_usd_that_you_want_chris_to_manage": "เลือกบัญชีที่เรียกเก็บเป็น USD ที่ต้องการให้ Chris จัดการ",

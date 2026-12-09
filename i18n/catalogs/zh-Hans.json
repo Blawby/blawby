@@ -749,6 +749,8 @@
   "cms.choose_one_page_for_this_question_before_creating_it": "创建此问题前，请先为其选择一个页面。",
   "cms.choose_one_value_1": "请选择一个{value_1}。",
   "cms.choose_photos_or_drag_them_here": "选择照片或将其拖到此处",
+  "cms.permission_photos": "选择要添加到您企业的照片。",
+  "cms.permission_camera": "拍摄要添加到您企业的照片。",
   "cms.choose_photos_that_show_this_feature_they_will_appear_on_your_listing": "选择展示此设施的照片。保存后，这些照片将显示在您的房源中。",
   "cms.choose_property_type": "选择房源类型",
   "cms.choose_the_account_billed_in_usd_that_you_want_chris_to_manage": "请选择您希望 Chris 管理的、以 USD 计费的账号。",

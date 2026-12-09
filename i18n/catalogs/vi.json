@@ -779,6 +779,8 @@
   "cms.choose_one_page_for_this_question_before_creating_it": "Chọn một trang cho câu hỏi trước khi tạo.",
   "cms.choose_one_value_1": "Chọn một {value_1}.",
   "cms.choose_photos_or_drag_them_here": "Chọn ảnh hoặc kéo vào đây",
+  "cms.permission_photos": "Chọn ảnh để thêm vào doanh nghiệp của bạn.",
+  "cms.permission_camera": "Chụp ảnh để thêm vào doanh nghiệp của bạn.",
   "cms.choose_photos_that_show_this_feature_they_will_appear_on_your_listing": "Chọn ảnh thể hiện đặc điểm này. Ảnh xuất hiện trên tin cho thuê khi lưu.",
   "cms.choose_property_type": "Chọn loại chỗ ở",
   "cms.choose_the_account_billed_in_usd_that_you_want_chris_to_manage": "Chọn tài khoản tính phí bằng USD mà bạn muốn Chris quản lý.",

@@ -1,5 +1,5 @@
 {
   "extends": "expo/tsconfig.base",
-  "compilerOptions": { "strict": true, "allowImportingTsExtensions": true },
-  "include": ["app", "src", "../dashboard/src/agreement/pdfjs-worker.d.ts", ".expo/types/**/*.ts", "expo-env.d.ts"]
+  "compilerOptions": { "strict": true, "allowImportingTsExtensions": true, "types": ["expo/types", "node"] },
+  "include": ["app", "src", "app.config.ts", "../dashboard/src/agreement/pdfjs-worker.d.ts", ".expo/types/**/*.ts", "expo-env.d.ts"]
 }

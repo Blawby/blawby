@@ -1,31 +1,24 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Text, View, useColorScheme } from 'react-native'
-import { z } from 'zod'
+import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Text, View, useColorScheme, useWindowDimensions } from 'react-native'
 import type { DashboardHost } from '../host'
-import { ChevronLeft, ChevronRight } from '../Glyphs'
-import { calendarPresentationSchema } from '../../../../shared/dashboard-presentation'
+import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight } from '../Glyphs'
+import type { CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import { placesCalendarWindowSchema } from '../../../../shared/home-calendar-viewport'
 import { addLocalDays } from '../../../../shared/calendar-date'
 
-const labelsSchema = z.object({
-  previous: z.string(), next: z.string(), today: z.string(), blocked: z.string(), closed: z.string(), free: z.string(), booked: z.string(), edit: z.string(), cancel: z.string(),
-  loading: z.string(), empty: z.string(), retry: z.string(), load_error: z.string(), grid: z.string(),
-})
-// The Calendar document names the places window to read; its places block carries the grid's words, routes and look.
-const screenSchema = z.object({
-  business_calendar: z.object({ operation: z.object({ kind: z.literal('inventory'), mode: z.literal('places'), endpoint: z.string(), places: z.object({
-    labels: labelsSchema, step: z.object({ previous: z.string(), next: z.string(), today: z.string() }), edit_to: z.string(), presentation: calendarPresentationSchema,
-  }) }) }),
-})
+type Places = NonNullable<Extract<NonNullable<NonNullable<CatalogScreenDocument['business_calendar']>['operation']>, { kind: 'inventory' }>['places']>
 type Selected = { rows: string[]; start: string; end: string }
 type KeyEvent = Parameters<NonNullable<React.ComponentProps<typeof Pressable>['onKeyDown']>>[0]
 type Position = { row: string; date: string }
 const cellId = (row: string, date: string) => `place-${row}-${date}`
-type Props = { host: DashboardHost; documentPath: string; colorScheme?: 'light' | 'dark' }
+/** `endpoint` is the places window the calendar document names; `config` is that document's places block, so the grid reads only its window. */
+type Props = { host: DashboardHost; endpoint: string; config: Places; colorScheme?: 'light' | 'dark' }
 
-export function PlacesScreen({ host, documentPath, colorScheme }: Props) {
+export function PlacesScreen({ host, endpoint, config, colorScheme }: Props) {
   const scheme = useColorScheme()
-  const [state, setState] = useState<{ path: string; config: z.infer<typeof screenSchema>['business_calendar']['operation']; window: ReturnType<typeof placesCalendarWindowSchema.parse> } | { path: string; failure: string }>()
+  // The week and month steps share a phone's header with Today; the month jumps join them where there is room, as Vue's did.
+  const wide = useWindowDimensions().width >= 640
+  const [state, setState] = useState<{ path: string; window: ReturnType<typeof placesCalendarWindowSchema.parse> } | { path: string; failure: string }>()
   const [attempt, setAttempt] = useState(0)
   const [selected, select] = useState<Selected | null>(null)
   const [anchor, setAnchor] = useState<{ row: string; date: string } | null>(null)
@@ -39,23 +32,30 @@ export function PlacesScreen({ host, documentPath, colorScheme }: Props) {
     const controller = new AbortController()
     void (async () => {
       try {
-        const config = screenSchema.parse(await host.request(documentPath, 'GET', undefined, controller.signal)).business_calendar.operation
-        const window = placesCalendarWindowSchema.parse(await host.request(config.endpoint, 'GET', undefined, controller.signal))
-        if (!controller.signal.aborted) { select(null); setAnchor(null); keyAnchor.current = undefined; dragStart.current = null; setState({ path: documentPath, config, window }) }
-      } catch (cause) { if (!controller.signal.aborted) setState({ path: documentPath, failure: cause instanceof Error ? cause.message : String(cause) }) }
+        const window = placesCalendarWindowSchema.parse(await host.request(endpoint, 'GET', undefined, controller.signal))
+        if (!controller.signal.aborted) { select(null); setAnchor(null); keyAnchor.current = undefined; dragStart.current = null; setState({ path: endpoint, window }) }
+      } catch (cause) { if (!controller.signal.aborted) setState({ path: endpoint, failure: cause instanceof Error ? cause.message : String(cause) }) }
     })()
     return () => controller.abort()
-  }, [host, documentPath, attempt])
-  const current = state?.path === documentPath ? state : undefined
-  const config = current && 'config' in current ? current.config.places : undefined
-  const colors = config?.presentation.theme[(colorScheme ?? scheme) === 'dark' ? 'dark' : 'light']
+  }, [host, endpoint, attempt])
+  const current = state?.path === endpoint ? state : undefined
+  const colors = config.presentation.theme[(colorScheme ?? scheme) === 'dark' ? 'dark' : 'light']
+  const format = useMemo(() => {
+    const at = (options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(config.locale, { ...options, timeZone: 'UTC' })
+    const day = at({ month: 'short', day: 'numeric' }), year = at({ month: 'short', day: 'numeric', year: 'numeric' }), weekday = at({ weekday: 'short' }), month = at({ month: 'short' })
+    const date = (key: string) => new Date(`${key}T00:00:00Z`)
+    return { day: (key: string) => day.format(date(key)), year: (key: string) => year.format(date(key)), weekday: (key: string) => weekday.format(date(key)), month: (key: string) => month.format(date(key)) }
+  }, [config.locale])
   const dates = useMemo(() => current && 'window' in current ? Array.from({ length: Math.max(0, Math.round((Date.parse(current.window.to) - Date.parse(current.window.from)) / 86_400_000)) }, (_, index) => addLocalDays(current.window.from, index)) : [], [current])
-  if (!current || !config || !colors || !('window' in current)) {
+  if (!current || !('window' in current)) {
     return <View style={styles.notice}>{current && 'failure' in current
       ? <><Text accessibilityRole="alert">{current.failure}</Text><Pressable accessibilityRole="button" onPress={retry}><Text>↻</Text></Pressable></>
       : <ActivityIndicator />}</View>
   }
   const { labels, step, edit_to: editTo, presentation } = config
+  // Today in the business's time zone is the date its Today step opens on.
+  const today = new URL(step.today, 'https://blawby.invalid').searchParams.get('from')
+  const stepButton = (label: string, to: string, Glyph: typeof ChevronLeft) => <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={() => go(to)} style={styles.step}><Glyph size={20} color={colors.text} /></Pressable>
   const placeLink = (place: { kind: string; id: string }) => `${step.today.split('?')[0]}?${new URLSearchParams(place.kind === 'location' ? { location_id: place.id } : { product_id: place.id })}`
   const go = (to: string, replace = true) => void host.openRoute({ to, presentation: 'page', replace })
   const rows = current.window.places.map(entry => ({ id: `${entry.place.kind}:${entry.place.id}`, ...entry }))
@@ -103,6 +103,11 @@ export function PlacesScreen({ host, documentPath, colorScheme }: Props) {
     setAnchor({ row, date })
     select({ rows: [row], start: date, end: date })
   }
+  const selectionLabel = ({ rows: chosen, start, end }: Selected) => {
+    const count = Math.round((Date.parse(end) - Date.parse(start)) / 86_400_000) + 1
+    const scope = chosen.length === 1 ? rows.find(entry => entry.id === chosen[0])?.place.name ?? '' : labels.selected.replace('{value_1}', String(chosen.length))
+    return [start === end ? format.day(start) : `${format.day(start)} – ${format.day(end)}`, scope, count === 1 ? labels.one_day : labels.days.replace('{value_1}', String(count))].join(' · ')
+  }
   const inSelection = (row: string, date: string) => Boolean(selected?.rows.includes(row) && date >= selected.start && date <= selected.end)
   const cell = (row: (typeof rows)[number], day: (typeof row.days)[number]) => {
     const text = day.held?.kind === 'hours' || day.held?.kind === 'inactive' ? day.held.text || labels.closed : day.closed ? labels.blocked : day.free ? labels.free.replace('{value_1}', String(day.free)).replace(/^[\s·]+/, '') : ''
@@ -115,7 +120,7 @@ export function PlacesScreen({ host, documentPath, colorScheme }: Props) {
         onPointerCancel: () => { dragStart.current = null },
         onPointerEnter: ({ nativeEvent }: { nativeEvent: { pointerType: string; buttons: number } }) => { if (nativeEvent.pointerType === 'mouse' && nativeEvent.buttons === 1) drag('extend', row.id, day.date) },
       } : {})}
-      accessibilityLabel={`${row.place.name} · ${day.date} · ${day.held ? day.held.text : day.closed ? labels.blocked : text}`}
+      accessibilityLabel={`${row.place.name} · ${format.year(day.date)} · ${day.held ? day.held.text : day.closed ? labels.blocked : text}`}
       onPress={() => choose(row.id, day.date)}
       style={[styles.cell, { width: presentation.day_column_width, minHeight: presentation.row_height, borderColor: colors.border, backgroundColor: marked ? colors.accent : day.closed || day.held ? colors.card : colors.background }]}>
       <Text style={{ color: marked ? colors.background : day.closed || day.held ? colors.secondary : colors.text, fontSize: 12, textDecorationLine: day.closed && !day.held ? 'line-through' : 'none' }}>{text}</Text>
@@ -124,10 +129,12 @@ export function PlacesScreen({ host, documentPath, colorScheme }: Props) {
   }
   return <View style={[styles.screen, { backgroundColor: colors.background }]}>
     <View style={styles.header}>
-      <Text style={{ color: colors.text, fontWeight: '600', flex: 1 }}>{dates[0]} – {dates.at(-1)}</Text>
-      <Pressable accessibilityRole="button" accessibilityLabel={labels.previous} onPress={() => go(step.previous)}><ChevronLeft size={20} color={colors.text} /></Pressable>
-      <Pressable accessibilityRole="button" accessibilityLabel={labels.today} onPress={() => go(step.today)}><Text style={{ color: colors.text }}>{labels.today}</Text></Pressable>
-      <Pressable accessibilityRole="button" accessibilityLabel={labels.next} onPress={() => go(step.next)}><ChevronRight size={20} color={colors.text} /></Pressable>
+      <Text accessibilityRole="header" numberOfLines={1} style={{ color: colors.text, fontWeight: '600', fontSize: 16, flex: 1 }}>{format.day(dates[0]!)} – {wide ? format.year(dates.at(-1)!) : format.day(dates.at(-1)!)}</Text>
+      {wide ? stepButton(labels.previous_month, step.previous_month, ChevronsLeft) : null}
+      {stepButton(labels.previous, step.previous, ChevronLeft)}
+      <Pressable accessibilityRole="button" onPress={() => go(step.today)} style={[styles.step, { paddingHorizontal: 16 }]}><Text style={{ color: colors.text, fontWeight: '500' }}>{labels.today}</Text></Pressable>
+      {stepButton(labels.next, step.next, ChevronRight)}
+      {wide ? stepButton(labels.next_month, step.next_month, ChevronsRight) : null}
     </View>
     {rows.length === 0 ? <View style={styles.notice}><Text style={{ color: colors.secondary }}>{labels.empty}</Text></View> : <ScrollView testID="places-grid" accessibilityLabel={labels.grid} style={styles.grid}>
       <ScrollView horizontal>
@@ -135,7 +142,8 @@ export function PlacesScreen({ host, documentPath, colorScheme }: Props) {
           <View style={styles.row}>
             <View style={{ width: presentation.home_column_width, height: presentation.day_header_height }} />
             {dates.map(date => <View key={date} style={{ width: presentation.day_column_width, height: presentation.day_header_height, alignItems: 'center', justifyContent: 'center' }}>
-              <Text style={{ color: colors.secondary, fontSize: 12 }}>{date.slice(5)}</Text></View>)}
+              <Text style={{ color: colors.secondary, fontSize: 12 }}>{date.endsWith('-01') || date === dates[0] ? format.month(date) : format.weekday(date)}</Text>
+              <Text style={{ color: date === today ? colors.accent : colors.text, fontSize: 12, fontWeight: '600' }}>{Number(date.slice(-2))}</Text></View>)}
           </View>
           {rows.map(row => <View key={row.id} style={styles.row}>
             <Pressable accessibilityRole="link" accessibilityLabel={row.place.name} {...(Platform.OS === 'web' ? { href: placeLink(row.place), onKeyDown: (event: KeyEvent) => { if (event.nativeEvent.key === 'Enter') go(placeLink(row.place), false) } } : {})} style={[styles.name, { width: presentation.home_column_width, borderColor: colors.border, backgroundColor: colors.background }]}
@@ -149,7 +157,7 @@ export function PlacesScreen({ host, documentPath, colorScheme }: Props) {
       </ScrollView>
     </ScrollView>}
     {selected && <View style={[styles.toolbar, { borderColor: colors.border }]}>
-      <Text style={{ color: colors.text }}>{selected.start} – {selected.end}</Text>
+      <Text numberOfLines={1} style={{ color: colors.text, flex: 1 }}>{selectionLabel(selected)}</Text>
       <Pressable accessibilityRole="button" accessibilityLabel={labels.edit} onPress={() => go(`${editTo}?${new URLSearchParams({ places: selected.rows.join(','), from: selected.start, to: addLocalDays(selected.end, 1) })}`, false)}>
         <Text style={{ color: colors.accent }}>{labels.edit}</Text></Pressable>
       <Pressable accessibilityRole="button" accessibilityLabel={labels.cancel} onPress={() => { select(null); setAnchor(null); keyAnchor.current = undefined }}><Text style={{ color: colors.text }}>{labels.cancel}</Text></Pressable>
@@ -164,6 +172,7 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row' },
   name: { justifyContent: 'center', paddingHorizontal: 8, borderBottomWidth: StyleSheet.hairlineWidth, borderRightWidth: StyleSheet.hairlineWidth, position: 'sticky' as never, left: 0, zIndex: 1 },
   cell: { justifyContent: 'flex-end', paddingHorizontal: 6, paddingVertical: 4, borderBottomWidth: StyleSheet.hairlineWidth, borderRightWidth: StyleSheet.hairlineWidth },
+  step: { minWidth: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
   toolbar: { flexDirection: 'row', alignItems: 'center', gap: 16, paddingHorizontal: 8, paddingVertical: 8, borderTopWidth: StyleSheet.hairlineWidth },
   notice: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 },
 })

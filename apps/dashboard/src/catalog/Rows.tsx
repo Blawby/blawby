@@ -220,12 +220,16 @@ export function TileGrid({ rows, ink, press, picking }: { rows: CatalogRow[]; in
 }
 
 /** The rows of a document in its groups, in order; a group with no rows is not shown. */
-export function RowGroups({ doc, ink, valueFor, route, busy, editing, visible, press, unsaved, copies, anchor }: {
-  doc: CatalogScreenDocument; ink: CatalogInk; valueFor(row: CatalogRow): string | undefined; route?: string; busy: boolean; unsaved?: boolean; editing?: boolean; visible(row: CatalogRow): boolean; press(row: CatalogRow): void; copies?: boolean
+export function RowGroups({ doc, ink, valueFor, route, busy, editing, visible, press, unsaved, copies, anchor, go }: {
+  doc: CatalogScreenDocument; ink: CatalogInk; go(to: string): void; valueFor(row: CatalogRow): string | undefined; route?: string; busy: boolean; unsaved?: boolean; editing?: boolean; visible(row: CatalogRow): boolean; press(row: CatalogRow): void; copies?: boolean
   /** Each shown group's view by its id, for a row that jumps to it. */
   anchor?(id: string, view: React.ComponentRef<typeof View> | null): void
 }) {
-  const groups = doc.groups?.filter(group => !group.list) ?? [{ id: undefined, label: undefined, empty_label: undefined }]
+  const groups: { id?: string; label?: string; empty_label?: string; to?: string }[] = doc.groups?.filter(group => !group.list) ?? [{}]
+  const link = useLink()
+  const heading = (group: (typeof groups)[number]) => !group.label ? null : group.to
+    ? <Pressable {...link(group.to, () => go(group.to!))} style={{ alignSelf: 'flex-start' }}><SectionHeading label={group.label} ink={ink} style={{ paddingTop: 8, paddingBottom: 4 }} /></Pressable>
+    : <SectionHeading label={group.label} ink={ink} style={{ paddingTop: 8, paddingBottom: 4 }} />
   const here = (route ?? '').split('?')[0]!
   // Details the owner has not added yet wait under one heading until they do.
   const [adding, setAdding] = useState(false)
@@ -235,11 +239,11 @@ export function RowGroups({ doc, ink, valueFor, route, busy, editing, visible, p
   return <>{groups.map(group => {
     const rows = doc.rows.filter(row => visible(row) && (!doc.groups || row.group === group.id) && !(doc.add_detail_label && row.optional_detail))
     if (!rows.length && group.empty_label) return <View key={group.id}>
-      {group.label ? <SectionHeading label={group.label} ink={ink} style={{ paddingTop: 8, paddingBottom: 4 }} /> : null}
+      {heading(group)}
       <Text style={{ color: ink.secondary, paddingVertical: 8 }}>{group.empty_label}</Text></View>
     const tiles = doc.row_style === 'grid' ? rows.filter(row => row.image) : []
     return rows.length ? <View key={group.id ?? 'screen'} ref={group.id && anchor ? view => anchor(group.id!, view) : undefined}>
-      {group.label ? <SectionHeading label={group.label} ink={ink} style={{ paddingTop: 8, paddingBottom: 4 }} /> : null}
+      {heading(group)}
       {tiles.length ? <TileGrid rows={tiles} ink={ink} press={row => { setAdding(false); press(row) }} /> : null}
       {rows.filter(row => !tiles.includes(row)).map(row => button(row))}
     </View> : null

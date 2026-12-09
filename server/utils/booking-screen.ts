@@ -12,7 +12,7 @@ import { timezoneLabel } from '~/utils/timezone'
 import { NOTICE_OPTIONS, noticeSummary } from '~/shared/availability-settings'
 import { currencyFractionDigits, isCurrencyCode } from '~/shared/currencies'
 import { formatMinorAmount } from '~/shared/prices'
-import { offer, offerActionLabel, offerDestination, offerSummary } from '~/shared/offers'
+import { offer, offerDestination, offerRow } from '~/shared/offers'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { platformText } from '~/shared/platform-locales'
 import { listingScreenEndpoint, type CatalogField, type CatalogRow, type CatalogScreenDocument } from '~/shared/catalog-screen'
@@ -197,7 +197,7 @@ export function bookingScreenPane(event: H3Event, slug: string, productId: strin
       ], {
         lead: t('value_1_pay_before_their_booking_is_made_free_value_2_remain_bookable', { value_1: people, value_2: occurrences }),
         // Online payment comes with a plan: the plan that has it is one step away.
-        rows: entitled ? [] : [{ id: 'upgrade', label: offerActionLabel(payments, locale), summary: offerSummary(payments, locale), icon: 'i-lucide-lock', to: offerDestination(payments, dashboard) }],
+        rows: entitled ? [] : [offerRow(payments, locale, offerDestination(payments, dashboard))],
       })
     }
 

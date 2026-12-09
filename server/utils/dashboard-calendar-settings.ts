@@ -5,11 +5,11 @@ import type { CatalogRow, CatalogScreenDocument } from '~/shared/catalog-screen'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { INTEGRATION_SCOPES } from '~/shared/organization-settings'
 import { integrationDefinition } from '~/shared/integrations'
-import { offer, offerActionLabel, offerDestination } from '~/shared/offers'
+import { offer, offerDestination, offerRow } from '~/shared/offers'
 import { hoursSummary } from '~/shared/availability-settings'
 import { platformText } from '~/shared/platform-locales'
 import { parseOpeningHours } from '~/shared/reservation-hours'
-import { isValidCalendarDate } from '~/utils/timezone'
+import { formatCalendarDate, isValidCalendarDate } from '~/utils/timezone'
 import { getErrorMessage } from '~/utils/errors'
 import { rolesAllowing, roleMatchesSql } from '~/utils/organization-access'
 import { prepareOrganizationPlan } from './billing-access'
@@ -95,30 +95,34 @@ export function calendarSettingsPane(event: H3Event, path: string, requestedOrg?
     if (wide) {
       const api_path = `/api/organizations/${encodeURIComponent(organization.id)}/integrations/google-calendar`
       const google = '/availability/google-calendar'
-      const googleScreen = { ...screen('Google Calendar sync'), back_to: availability.to, lead: integrationDefinition('google-calendar').purpose }
+      const googleScreen = { ...screen(text('google_calendar_sync')), back_to: availability.to, lead: integrationDefinition('google-calendar').purpose }
       docs[google] = async () => { try {
         const account = calendarSettingsFromRows(rows.slice(locationQueries.length + 1))
         const entitled = getPlanEntitlements(plan.read(rows[locationQueries.length]!, organization.id)).calendar_sync === true
         const canManageBilling = await roleAllows({ ...organization, permissions: { billing: ['update'] } })
+        const unlocked = entitled || (account.calendar !== null && account.calendar.status !== 'disabled')
+        const sync = offer('calendar_sync', locale)
         return {
           ...googleScreen,
+          // What the sync brings, for a plan without it: the plan's owner gets the upgrade, anyone else the owner's name.
+          rows: !unlocked && canManageBilling ? [offerRow(sync, locale, offerDestination(sync, `/dashboard/${encodeURIComponent(slug)}`))] : [],
           organization_calendar: {
             ...account, entitled, api_path, scopes: [...INTEGRATION_SCOPES['google-calendar']],
             ...(account.calendar ? { calendar_link: `https://calendar.google.com/calendar/u/0/r?cid=${btoa(account.calendar.calendar_id).replace(/=+$/, '')}` } : {}),
             authorization_path: `/api/dashboard/connection-authorization?${new URLSearchParams({ org: slug })}`,
-            ...(canManageBilling ? { billing_to: offerDestination(offer('calendar_sync', locale), `/dashboard/${encodeURIComponent(slug)}`) } : {}),
-            labels: { retry: 'Retry', connect: 'Connect Google Calendar', disconnect: 'Disconnect Google Calendar',
-              disconnect_confirmation: 'Disconnect Google Calendar from this workspace?', cancel: text('cancel'), failure: text('google_calendar_could_not_be_updated'), billing: offerActionLabel(offer('calendar_sync', locale), locale),
-              ...(!entitled && !canManageBilling && (!account.calendar || account.calendar.status === 'disabled') ? { locked: platformText(locale, 'cms.an_owner_of_value_1_can_turn_this_on_from_plan_and', { value_1: organization.name }) } : {}),
-              checking: 'Check for conflicts', bookings: 'Add bookings to', disconnecting: 'Disconnecting…',
-              coverage: account.coverage ? `${account.coverage.checking} of ${account.coverage.members} team members checking their calendar` : 'Team members checking their calendar',
-              conflict_detail: 'Times someone is busy in Google Calendar can’t be booked with them. Only busy times are read, never what an event is. Each member turns this on under My account → Google Calendar sync.',
-              bookings_detail: 'Every booking appears here with the guest’s name. It updates when a booking moves and disappears when it’s cancelled.' },
+            labels: { retry: text('retry'), connect: text('connect_google_calendar'), disconnect: text('disconnect_google_calendar'),
+              disconnect_confirmation: text('disconnect_google_calendar_from_this_workspace'), cancel: text('cancel'), failure: text('google_calendar_could_not_be_updated'),
+              ...(!unlocked && !canManageBilling ? { locked: platformText(locale, 'cms.an_owner_of_value_1_can_turn_this_on_from_plan_and', { value_1: organization.name }) } : {}),
+              ...(account.calendar ? { connected: platformText(locale, 'cms.connected_on_value_1', { value_1: formatCalendarDate(account.calendar.created_at.slice(0, 10), locale) }) } : {}),
+              checking: text('check_for_conflicts'), bookings: text('add_bookings_to'), disconnecting: text('disconnecting'),
+              coverage: account.coverage ? platformText(locale, 'cms.value_1_of_value_2_team_members_checking_their_calendar', { value_1: account.coverage.checking, value_2: account.coverage.members }) : text('team_members_checking_their_calendar'),
+              conflict_detail: text('times_someone_is_busy_in_google_calendar_can_t_be_booked_with'),
+              bookings_detail: text('every_booking_appears_here_with_the_guest_s_name_it_updates_when') },
           },
         }
       } catch (cause) {
-        return { ...googleScreen, issues: [{ group: 'google-calendar', title: 'Google Calendar could not be loaded',
-          detail: getErrorMessage(cause, 'The calendar connection could not be read.') }] }
+        return { ...googleScreen, issues: [{ group: 'google-calendar', title: platformText(locale, 'cms.value_1_could_not_be_loaded', { value_1: text('google_calendar_sync') }),
+          detail: getErrorMessage(cause, text('the_calendar_could_not_be_loaded')) }] }
       } }
     }
     const build = docs[section]

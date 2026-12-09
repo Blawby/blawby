@@ -18,7 +18,7 @@ import { earningsYear, earningsYearQueries } from '~/server/domain/payments/earn
 import { BATCH_VIEWER, roleAllows } from '~/server/utils/member-access'
 import { roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
 import { paymentMoney } from '~/shared/payment-display'
-import { offerActionLabel, offerDestination, offerDialogTitle, offerPriceLine, offerSummary, planOffers } from '~/shared/offers'
+import { offerDestination, offerRow, offerSummary, planOffers } from '~/shared/offers'
 import { prepareOrganizationPlan } from '~/server/utils/billing-access'
 import { getPlanEntitlements } from '~/server/utils/billing-entitlements'
 import { platformText } from '~/shared/platform-locales'
@@ -153,14 +153,7 @@ export function prepareDashboardMenu(native = false, locale = 'en') {
         ...primary_action, summary: primary_action.detail, card_style: 'banner' as const, image: '/images/offers/create-listing.webp',
         image_fit: 'contain' as const, image_size: 64,
       }] : []),
-      ...(promo && offered ? [{
-        id: promo.id, label: promo.headline, summary: promo.summary, card_style: 'offer' as const, image: promo.illustration,
-        image_fit: 'contain' as const, image_size: 80,
-        dialog: {
-          title: offerDialogTitle(offered, locale), steps: offered.steps.map(step => ({ label: step.title, detail: step.text, icon: step.icon, symbol: step.symbol })),
-          action: { label: offerActionLabel(offered, locale), to: promo.to, native: 'billing' }, price_line: offerPriceLine(offered, locale),
-        },
-      }] : []),
+      ...(promo && offered ? [offerRow(offered, locale, promo.to)] : []),
     ],
     header_actions: [{ id: 'profile', label: platformText(locale, 'cms_metadata.account.personal_information'), summary: user.name, native: 'profile', avatar: true, image: user.image,
       image_size: 40, to: profileTo, icon: 'i-lucide-user', symbol: 'person.crop.circle', document: accountScreenReference(profileTo) }],

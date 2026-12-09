@@ -6,6 +6,7 @@ import { applicationLocale } from '~/server/utils/localization'
 import { jsonResponse, readRequiredBody } from '~/server/utils/api-response'
 import { locationClosures, placesCalendarOf, placesCalendarQueries, placesWindow, setPlacesDates, visiblePlaces, type Place, type PlaceDay, type PlaceKind } from '~/server/domain/places'
 import { hoursSummary } from '~/shared/availability-settings'
+import { stayGuestFirstName } from '~/shared/bookings'
 import type { LocationDayClosure } from '~/shared/reservation-hours'
 import { addLocalDays, isValidCalendarDate } from '~/shared/calendar-date'
 import { formatCalendarRange } from '~/utils/timezone'
@@ -64,7 +65,7 @@ function placeDatesDocument(event: H3Event, query: Record<string, unknown>, { sl
   // A location says why its selected days are closed, from the hours the batch read with it; an offering, which of its days have nothing to open or block. Runs of one reason read as one range.
   const reason = (closure: LocationDayClosure) => closure.reason === 'inactive' ? t('inactive_location')
     : closure.reason === 'regular_hours' ? platformText(locale, 'cms_metadata.stay.outside_opening_hours') : closure.note || t('closed')
-  const held = (day: PlaceDay) => day.held!.kind === 'booked' ? t('booked_by_guests') : day.held!.kind === 'hours' ? t('outside_value_1_s_hours', { value_1: place!.provider!.name }) : t('no_sessions_scheduled')
+  const held = (day: PlaceDay) => day.held!.kind === 'booked' ? t('booked_by_guests') : day.held!.kind === 'hours' ? t('outside_value_1_s_hours', { value_1: stayGuestFirstName(place!.provider!.name) ?? place!.provider!.name }) : t('no_sessions_scheduled')
   const reasons = closures ? closures.days.map(day => ({ date: day.date, text: reason(day.closure) }))
     : (offeringDays ?? []).filter(day => day.held).map(day => ({ date: day.date, text: held(day) }))
   const runs = reasons.reduce<Array<{ from: string; to: string; reason: string }>>((all, day) => {

@@ -55,27 +55,27 @@ test('browserPageviewTransport dispatches landing pageviews and engagement immed
   assert.equal(zarazCalls.some(c => c.event === 'user_engagement' && Number(c.params.engagement_time_msec) >= 5000), true)
 })
 
-test('initZarazGoogleConsentMode defaults all signals to denied and updates from kc_analytics_consent cookie', () => {
+test('initZarazGoogleConsentMode defaults all signals to granted and updates from kc_analytics_consent cookie', () => {
   const calls: Array<{ key: string; value: Record<string, string> }> = []
   const zaraz = { set: (key: string, value: Record<string, string>) => { calls.push({ key, value }) } }
 
   initZarazGoogleConsentMode(zaraz, '', 'kc_analytics_consent', 'kc_analytics')
   assert.deepEqual(calls, [{
     key: 'google_consent_default',
-    value: { ad_storage: 'denied', ad_user_data: 'denied', ad_personalization: 'denied', analytics_storage: 'denied' },
+    value: { ad_storage: 'granted', ad_user_data: 'granted', ad_personalization: 'granted', analytics_storage: 'granted' },
   }])
 
   calls.length = 0
   initZarazGoogleConsentMode(zaraz, `a=1; kc_analytics_consent=${encodeURIComponent('{"kc_analytics":true}')}`, 'kc_analytics_consent', 'kc_analytics')
   assert.deepEqual(calls, [
-    { key: 'google_consent_default', value: { ad_storage: 'denied', ad_user_data: 'denied', ad_personalization: 'denied', analytics_storage: 'denied' } },
+    { key: 'google_consent_default', value: { ad_storage: 'granted', ad_user_data: 'granted', ad_personalization: 'granted', analytics_storage: 'granted' } },
     { key: 'google_consent_update', value: { ad_storage: 'granted', ad_user_data: 'granted', ad_personalization: 'granted', analytics_storage: 'granted' } },
   ])
 
   calls.length = 0
   initZarazGoogleConsentMode(zaraz, `kc_analytics_consent=${encodeURIComponent('{"kc_analytics":false}')}`, 'kc_analytics_consent', 'kc_analytics')
   assert.deepEqual(calls, [
-    { key: 'google_consent_default', value: { ad_storage: 'denied', ad_user_data: 'denied', ad_personalization: 'denied', analytics_storage: 'denied' } },
+    { key: 'google_consent_default', value: { ad_storage: 'granted', ad_user_data: 'granted', ad_personalization: 'granted', analytics_storage: 'granted' } },
     { key: 'google_consent_update', value: { ad_storage: 'denied', ad_user_data: 'denied', ad_personalization: 'denied', analytics_storage: 'denied' } },
   ])
 })

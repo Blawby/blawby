@@ -27,7 +27,8 @@ export function initZarazGoogleConsentMode(
     const state: GoogleConsentSignal = granted ? 'granted' : 'denied'
     return { ad_storage: state, ad_user_data: state, ad_personalization: state, analytics_storage: state }
   }
-  zaraz.set('google_consent_default', payload(false))
+  // Granted until the visitor rejects on the notice; their stored answer replaces it below.
+  zaraz.set('google_consent_default', payload(true))
   const match = rawCookie.split('; ').find(part => part.startsWith(`${cookieName}=`))
   if (!match) return
   try {
@@ -35,5 +36,5 @@ export function initZarazGoogleConsentMode(
     if (parsed && typeof parsed === 'object') {
       zaraz.set('google_consent_update', payload(parsed[purposeId] === true))
     }
-  } catch { /* unreadable consent cookie leaves default denied state */ }
+  } catch { /* unreadable consent cookie leaves the default state */ }
 }

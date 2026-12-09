@@ -116,6 +116,96 @@ test('the seed has a workspace of every business type the server can send', asyn
   } finally { await api.dispose() }
 })
 
+/**
+ * A released build draws Today and All Homes with the dashboard it bundles, pinned in `ios/dashboard-revision`. Each pinned revision's own
+ * schemas decode what this server sends those screens: Today, every Today it opens, every form a Today dialog opens, and All Homes with its
+ * night window and booking search. A deployed server is read as the canary login, a local one as the seed's administrator.
+ */
+const BUNDLED_TODAY = ['/api/account/today?document=true&range=today', ...['today', 'upcoming'].map(range => `/api/dashboard/today?document=true&range=${range}`)]
+
+async function bundledRevisions() {
+  const revisions = new Map<string, string[]>()
+  for (const build of supportedBuilds()) {
+    const pin = `${await source(build.sha)}/ios/dashboard-revision`
+    if (!existsSync(pin)) continue
+    const revision = readFileSync(pin, 'utf8').trim()
+    revisions.set(revision, [...revisions.get(revision) ?? [], build.label])
+  }
+  return revisions
+}
+
+async function bundledSchemas(revision: string) {
+  const directory = resolve(`.wrangler/ios-contract/dashboard-source-${revision}`)
+  if (!existsSync(`${directory}/shared/today-screen.ts`)) await checkout(directory, dashboardRepository, revision)
+  const [today, form, viewport, capabilities] = await Promise.all(['today-screen', 'task-form', 'home-calendar-viewport', 'calendar-capabilities'].map(name => import(`${directory}/shared/${name}.ts`)))
+  return { today: today.todayScreenResponseSchema, form: form.taskFormSchema, viewport: viewport.homeCalendarViewportSchema, window: viewport.homeCalendarWindowSchema,
+    search: viewport.homeCalendarBookingSearchSchema, capabilities: capabilities.calendarCapabilitiesSchema } as Record<string, { safeParse(value: unknown): { success: boolean; error?: { issues: Array<{ path: PropertyKey[]; message: string }> } } }>
+}
+
+/** Each route action a Today document carries, as the bundled Today follows it: an agenda reads another Today, a dialog opens its form. */
+function documentsOpened(value: unknown, found: Array<{ schema: 'today' | 'form'; endpoint: string }> = []) {
+  if (Array.isArray(value)) value.forEach(item => documentsOpened(item, found))
+  else if (value && typeof value === 'object') {
+    const action = value as { kind?: unknown; presentation?: unknown; document?: { kind?: unknown; endpoint?: unknown } }
+    if (action.kind === 'route' && typeof action.document?.endpoint === 'string') {
+      if (action.document.kind === 'agenda') found.push({ schema: 'today', endpoint: action.document.endpoint })
+      else if (action.presentation === 'dialog') found.push({ schema: 'form', endpoint: action.document.endpoint })
+    }
+    Object.values(value).forEach(item => documentsOpened(item, found))
+  }
+  return found
+}
+
+test.describe('bundled dashboards', () => {
+  const deployed = Boolean(process.env.PLAYWRIGHT_PREVIEW_URL)
+  const login = deployed ? { email: process.env.CANARY_LOGIN_EMAIL!, password: process.env.CANARY_LOGIN_PASSWORD! } : { email: admin.email, password: E2E_PASSWORD }
+  test('every bundled dashboard decodes Today, the forms it opens and All Homes', async () => {
+    const api = await request.newContext({ baseURL: testBaseUrl(), extraHTTPHeaders: { origin: testBaseUrl() } })
+    try {
+      expect((await api.post('/api/auth/sign-in/email', { data: login })).status()).toBe(200)
+      const { organizations } = await (await api.get('/api/account/organizations?onboarding_status=active')).json() as { organizations: Array<{ slug: string }> }
+      const read = async (path: string) => {
+        const response = await api.get(path)
+        expect(response.status(), path).toBe(200)
+        return response.json() as Promise<unknown>
+      }
+      const rejected: string[] = []
+      const decoded = new Set<string>()
+      for (const [revision, labels] of await bundledRevisions()) {
+        const schemas = await bundledSchemas(revision)
+        const decode = async (schema: string, path: string, value?: unknown) => {
+          const parsed = schemas[schema]!.safeParse(value ?? await read(path))
+          decoded.add(schema)
+          if (!parsed.success) rejected.push(`iOS ${labels.join(', ')} · ${schema} ${path}: ${parsed.error!.issues.slice(0, 4).map(issue => `${issue.path.join('.')} ${issue.message}`).join('; ')}`)
+          return parsed.success
+        }
+        const todays = [BUNDLED_TODAY[0]!, ...organizations.flatMap(({ slug }) => BUNDLED_TODAY.slice(1).map(path => `${path}&org=${encodeURIComponent(slug)}`))]
+        for (const path of todays) {
+          const document = await read(path)
+          if (!await decode('today', path, document)) continue
+          for (const opened of documentsOpened(document)) await decode(opened.schema, opened.endpoint)
+        }
+        for (const { slug } of organizations) {
+          const path = `/api/dashboard/bookings/calendar?view=scope&org=${encodeURIComponent(slug)}`
+          const scope = await read(path) as { all_homes?: { viewport?: { endpoint: string; anchor: string }; booking_search?: { endpoint: string } }; calendar?: unknown }
+          if (!scope.all_homes) continue
+          const shown = await decode('viewport', path, scope.all_homes)
+          await decode('capabilities', path, scope.calendar)
+          if (!shown) continue
+          const { endpoint, anchor } = scope.all_homes.viewport!
+          const to = new Date(Date.parse(`${anchor}T00:00:00Z`) + 14 * 86_400_000).toISOString().slice(0, 10)
+          await decode('window', `${endpoint}&from=${anchor}&to=${to}`)
+          const [searchPath, query] = scope.all_homes.booking_search!.endpoint.split('?')
+          await decode('search', `${searchPath}?${new URLSearchParams({ ...Object.fromEntries(new URLSearchParams(query)), q: 'a' })}`)
+        }
+      }
+      expect(rejected).toEqual([])
+      // Every kind of document was read: a workspace with homes and a Today with an Add task dialog are in the data read.
+      expect([...decoded].sort()).toEqual(['capabilities', 'form', 'search', 'today', 'viewport', 'window'])
+    } finally { await api.dispose() }
+  })
+})
+
 for (const build of supportedBuilds()) {
   test(`iOS ${build.label} reads every screen of every workspace`, async () => {
     const directory = await source(build.sha)

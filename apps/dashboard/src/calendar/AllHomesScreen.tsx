@@ -595,6 +595,14 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
   ]
   // The calendar document's views are the routes Vue's view menu offered; without that document, a native host switches its own modes.
   const routes = views?.choices.flatMap(choice => choice.to ? [{ ...choice, to: choice.to }] : [])
+  // A view opens at the month the grid has scrolled to, keeping the document's other choices; the places grid starts on its first day.
+  const atVisibleMonth = (to: string) => {
+    const [path, query = ''] = to.split('?')
+    const search = new URLSearchParams(query)
+    search.set('month', firstDay.slice(0, 7))
+    if (search.has('from')) search.set('from', firstDay)
+    return `${path}?${search.toString()}`
+  }
   const hasViewPicker = routes ? routes.length > 1 : Boolean(host.selectCalendarMode && (modes.length > 1 || document.add_stay_to))
   const addStay = !refreshing && document.add_stay_to
   // The booking search stays mounted while the calendar's document is read again; its results are replaced when the new read lands.
@@ -696,7 +704,7 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
                 })}
               </View>
             </> : routes ? routes.map(view => <Control key={view.value} label={view.label} colors={colors} size={controlSize} disabled={refreshing}
-              selected={view.value === views!.active} action={() => { dismissPicker(); void host.openRoute({ to: view.to, presentation: 'page', replace: true }) }} />)
+              selected={view.value === views!.active} action={() => { dismissPicker(); void host.openRoute({ to: atVisibleMonth(view.to), presentation: 'page', replace: true }) }} />)
               : modes.map(mode => <Control key={mode.id} label={mode.label} colors={colors} size={controlSize} disabled={refreshing}
               selected={mode.id === 'all_homes'} action={() => { void pickMode(mode.id) }} />)}
             {!wide && addStay && (picker === 'view' || !hasViewPicker) && <Control label={labels.add_stay} colors={colors}

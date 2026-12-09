@@ -252,6 +252,8 @@ async function presentBusinessCalendar(event: H3Event, { slug, day, params, requ
   if (homesScope && !homes) throw new Error('The homes grid was drawn without its scope in the calendar batch')
   const read = homesScope ? await homes!.read({ ...source, rows: [...source.rows.slice(pages + slotCount), rows[0]!] }) : undefined
   const scope = read?.all_homes === undefined ? undefined : read
+  // A month before or after the grid's first day, the day clamped to that month's length.
+  const monthFrom = (months: -1 | 1) => { const from = parseDate(anchor).add({ months }).toString(); return root({ from, date: undefined, month: from.slice(0, 7) }).to }
   const operation: BusinessCalendarScreen['operation'] = product?.kind === 'stay' || !day && (view === 'homes' || view === 'places')
     ? { kind: 'inventory', mode: view === 'places' ? 'places' : 'homes', endpoint: bookingOperation(view === 'places' ? 'places' : 'homes'),
         location_id: params.location_id, product_id: product?.id, ...(scope ? { scope } : {}),
@@ -261,7 +263,7 @@ async function presentBusinessCalendar(event: H3Event, { slug, day, params, requ
             empty: params.q ? text('no_results_for_value_1', { value_1: params.q }) : text('no_places_yet'), retry: text('try_again'), load_error: text('the_calendar_could_not_be_loaded'), grid: text('places'), selected: platformText(locale, 'cms.value_1_selected', { value_1: '{value_1}' }), one_day: text('1_day'), days: platformText(locale, 'cms.value_1_days', { value_1: '{value_1}' }) },
           locale,
           step: { previous: root({ from: addLocalDays(anchor, -7), date: undefined, month: addLocalDays(anchor, -7).slice(0, 7) }).to, next: root({ from: addLocalDays(anchor, 7), date: undefined, month: addLocalDays(anchor, 7).slice(0, 7) }).to,
-            previous_month: root({ from: addLocalDays(anchor, -30), date: undefined, month: addLocalDays(anchor, -30).slice(0, 7) }).to, next_month: root({ from: addLocalDays(anchor, 30), date: undefined, month: addLocalDays(anchor, 30).slice(0, 7) }).to, today: root({ from: today, date: undefined, month: today.slice(0, 7) }).to },
+            previous_month: monthFrom(-1), next_month: monthFrom(1), today: root({ from: today, date: undefined, month: today.slice(0, 7) }).to },
           edit_to: `/dashboard/${encodeURIComponent(slug)}/calendar/dates`, presentation: localizedCalendarPresentation(locale) } } : {}) }
     : undefined
   const locationFilter: NonNullable<BusinessCalendarScreen['location_filter']> = {

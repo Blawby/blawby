@@ -251,7 +251,6 @@ export const PRODUCT_SCREENS: readonly ProductScreen[] = [
   { path: 'kind', id: 'product-kind', field: true },
   { path: 'location', id: 'product-location', index: true },
   { path: 'location/:field', id: 'product-location-description' },
-  { path: 'location/address', id: 'location-address' },
   { path: 'location/sharing', id: 'location-sharing' },
   { path: 'locations', id: 'product-locations', field: true, index: true },
   { path: 'locations/:location_id', id: 'product-location', field: true },

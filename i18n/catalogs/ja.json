@@ -1238,6 +1238,7 @@
   "cms.every_field_with_content_has_been_translated": "内容のあるすべての項目が翻訳されました。",
   "cms.every_month": "毎月",
   "cms.every_place_to_stay_at_value_1_uses_this_address": "{value_1}のすべての宿泊施設がこの住所を使用します。",
+  "cms.every_place_to_stay_at_value_1_uses_this_setting": "{value_1}のすべての宿泊施設がこの設定を使用します。",
   "cms.every_value_1": "{value_1}ごと",
   "cms.every_value_1_3045b4": " {value_1}ごと",
   "cms.everyone": "全員",

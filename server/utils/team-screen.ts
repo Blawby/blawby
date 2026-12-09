@@ -80,7 +80,7 @@ export function teamScreenPane(event: H3Event, slug: string, productId: string, 
     }
     if (leaf === 'cleaning' && cleaning) {
       const order = cleaning.cleaner_ids
-      if (!id) return { title: t('cleaning'), presentation: dashboardPresentation, fields: [], back_to: index, lead: t('each_clean_goes_to_the_first_can_t_do_it_hands_it', { value_1: cleaning.host.name }),
+      if (!id) return { title: t('cleaning'), presentation: dashboardPresentation, fields: [], back_to: index, lead: t(order.length ? 'each_clean_goes_to_the_first_can_t_do_it_hands_it' : 'cleans_go_to_value_1_give_a_member_with_the_cleaner_role', { value_1: cleaning.host.name }),
         ...(order.length ? {} : { empty_title: t('no_cleaner_on_this_home_s_team_yet'), empty_illustration: '/images/empty-states/team.webp' }),
         rows: [...order.map((memberId, position): CatalogRow => ({ id: memberId, label: nameOf(memberId), summary: String(position + 1), to: `${index}/cleaning/${encodeURIComponent(memberId)}`, document: document(`team/cleaning/${memberId}`) })),
           ...(order.length ? [{ id: 'offer', label: t('offer_each_clean_to_all_cleaners'), summary: t('the_first_to_accept_takes_it'), value: cleaning.offer_cleans_to_all ? t('on') : t('off_ca7981'), to: `${index}/cleaning/offer`, document: document('team/cleaning/offer') }] : [])] }

@@ -1238,6 +1238,7 @@
   "cms.every_field_with_content_has_been_translated": "Mọi trường có nội dung đều đã được dịch.",
   "cms.every_month": "Mỗi tháng",
   "cms.every_place_to_stay_at_value_1_uses_this_address": "Mọi chỗ ở tại {value_1} dùng địa chỉ này.",
+  "cms.every_place_to_stay_at_value_1_uses_this_setting": "Mọi chỗ ở tại {value_1} dùng cài đặt này.",
   "cms.every_value_1": "Mỗi {value_1}",
   "cms.every_value_1_3045b4": " mỗi {value_1}",
   "cms.everyone": "Mọi người",

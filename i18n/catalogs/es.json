@@ -1208,6 +1208,7 @@
   "cms.every_field_with_content_has_been_translated": "Se han traducido todos los campos con contenido.",
   "cms.every_month": "Cada mes",
   "cms.every_place_to_stay_at_value_1_uses_this_address": "Todos los alojamientos de {value_1} usan esta dirección.",
+  "cms.every_place_to_stay_at_value_1_uses_this_setting": "Todos los alojamientos de {value_1} usan esta configuración.",
   "cms.every_value_1": "Cada {value_1}",
   "cms.every_value_1_3045b4": " cada {value_1}",
   "cms.everyone": "Todos",

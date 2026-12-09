@@ -5769,6 +5769,7 @@ export default {
     "a_short_name_for_your_team_used_in_your_calendar_reservations_and": "A short name for your team, used in your calendar, reservations and messages.",
     "choose_what_customers_are_buying_each_type_has_its_own_useful_details": "Choose what customers are buying. Each type has its own useful details.",
     "every_place_to_stay_at_value_1_uses_this_address": "Every place to stay at {value_1} uses this address.",
+    "every_place_to_stay_at_value_1_uses_this_setting": "Every place to stay at {value_1} uses this setting.",
     "choose_whether_this_offering_is_visible_and_available_at_this_office_edit": "Choose whether this offering is visible and available at this office. Edit the office’s address and hours in Offices.",
     "choose_whether_this_location_shows_it_and_takes_orders_or_bookings_for": "Choose whether this location shows it and takes orders or bookings for it. The location’s own address and hours stay as they are.",
     "each_combination_is_a_variant_with_its_own_photo_price_sku_and": "Each combination is a variant with its own photo, price, SKU and stock.",

@@ -116,11 +116,11 @@ type GridKeyEvent = Parameters<NonNullable<React.ComponentProps<typeof Pressable
 const nightId = (id: string, date: string) => 'night-' + id + '-' + date
 const homeKey = (row: CalendarRow) => row.home.product_id
 
-function NightValue({ value, minimum, strike, active, colors }: {
-  value: string; minimum?: string; strike: boolean; active: boolean; colors: Colors
+function NightValue({ value, minimum, strike, active, colors, inset }: {
+  value: string; minimum?: string; strike: boolean; active: boolean; colors: Colors; inset: number
 }) {
   const textColor = active ? colors.background : colors.secondary
-  return <View style={styles.nightValue}>
+  return <View style={[styles.nightValue, { paddingLeft: inset }]}>
     {minimum && <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}
       style={[styles.nightAmount, styles.nightMinimum, { color: active ? colors.background : colors.text }]}>{minimum}</Text>}
     <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}
@@ -130,9 +130,14 @@ function NightValue({ value, minimum, strike, active, colors }: {
 
 type NightProps = Pick<RowProps, 'row' | 'bookings' | 'cellWidth' | 'rowHeight' | 'colors' | 'labels' | 'press' | 'drag' | 'keyDown'> & {
   date: string; label: string; today: boolean; active: boolean
+  /** A stay leaves this morning: its bar takes the cell's first third, so the night's value sits in the rest. */
+  departure: boolean
 }
 // A date entering the viewport mounts its own cells; the other dates' cells keep their props and skip rendering.
-const NightCell = memo(function NightCell({ row, bookings, date, label, today, active, cellWidth, rowHeight, colors, labels, press, drag, keyDown }: NightProps) {
+/** The home column on a phone: its 32-point photo and the row's padding either side. */
+const PHOTO_COLUMN = 56
+
+const NightCell = memo(function NightCell({ row, bookings, date, label, today, active, departure, cellWidth, rowHeight, colors, labels, press, drag, keyDown }: NightProps) {
   const { home, nights } = row
   const night = nights.get(date)
   const booking = night?.booking_id ? bookings.get(night.booking_id) : undefined
@@ -167,7 +172,7 @@ const NightCell = memo(function NightCell({ row, bookings, date, label, today, a
     {!active && blocked && <View pointerEvents="none"
       style={[StyleSheet.absoluteFill, styles.blockedTint, { backgroundColor: colors.secondary }]} />}
     {!active && today && <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.todayTint, { backgroundColor: todayTintColor }]} />}
-    <NightValue value={value} minimum={minimum} strike={!!blocked && price !== null} active={active} colors={colors} />
+    <NightValue value={value} minimum={minimum} strike={!!blocked && price !== null} active={active} colors={colors} inset={departure ? cellWidth / 3 : 0} />
   </Pressable>
 })
 
@@ -177,6 +182,7 @@ const HomeRow = memo(function HomeRow({ row, columns, bookings, bars, left, home
   const homeMinimum = labels.minimum_nights.replace('{value_1}', String(home.min_nights))
   const cells = columns.map(column => <NightCell key={column.date} row={row} bookings={bookings} date={column.date} label={column.label}
     today={column.today} active={selected !== null && column.date >= selected.start && column.date <= selected.end}
+    departure={Boolean(bars?.some(bar => bar.endsHere && bar.stay.check_out_date === column.date))}
     cellWidth={cellWidth} rowHeight={rowHeight} colors={colors} labels={labels} press={press} drag={drag} keyDown={keyDown} />)
   return <View style={{ height: rowHeight, width: trackWidth, borderBottomColor: colors.border, borderBottomWidth: StyleSheet.hairlineWidth }}>
     <View style={[styles.cells, { left }]}>{cells}{bars?.map(bar => <ReservationBar key={bar.stay.booking_id}
@@ -189,12 +195,13 @@ const HomeRow = memo(function HomeRow({ row, columns, bookings, bars, left, home
       <Pressable style={styles.home} accessibilityRole="button" accessibilityLabel={home.internal_name}
         accessibilityHint={homeMinimum} accessibilityState={{ selected: picked }} onPress={() => press(row)}>
         <View style={[styles.cover, { backgroundColor: colors.border }]}>
-          {home.photos[0] && <Image source={{ uri: home.photos[0].url }} resizeMethod="resize" accessible={false} style={styles.coverImage} />}
+          {home.photos[0] ? <Image source={{ uri: home.photos[0].url }} resizeMethod="resize" accessible={false} style={styles.coverImage} />
+            : <Text style={[styles.coverInitial, { color: colors.text }]}>{home.internal_name.slice(0, 1).toUpperCase()}</Text>}
         </View>
-        <View style={styles.homeText}>
+        {homeWidth > PHOTO_COLUMN && <View style={styles.homeText}>
           <Text numberOfLines={1} style={[styles.homeName, { color: picked ? colors.accent : colors.text }]}>{home.internal_name}</Text>
           <Text numberOfLines={1} style={[styles.homeMinimum, { color: colors.secondary }]}>{homeMinimum}</Text>
-        </View>
+        </View>}
       </Pressable>
     </Animated.View>
   </View>
@@ -288,7 +295,8 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
   const fontScale = useWindowDimensions().fontScale
   const wide = layout.width >= 720 * Math.max(1, fontScale)
   const cellWidth = Math.ceil(p.day_column_width * Math.max(1, fontScale))
-  const homeWidth = Math.min(p.home_column_width, Math.floor(layout.width * 0.48))
+  // A phone shows each home as its photo, as Airbnb's multi-calendar does, so five or six days fit beside it; the name stays its spoken label.
+  const homeWidth = wide ? Math.min(p.home_column_width, Math.floor(layout.width * 0.48)) : PHOTO_COLUMN
   const bodyWidth = layout.width - homeWidth
   const rowHeight = Math.ceil(p.row_height * Math.max(1, fontScale))
   const dayCount = Math.max(1, Math.ceil(bodyWidth / cellWidth))
@@ -647,6 +655,8 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
           </View>
         </View>
       }
+      {/* A phone has no room beside the month for these, so they take the line under it. */}
+      {!wide && !(showSearch || search.length > 0) && <View style={styles.compactDates}>{dateControls}</View>}
     </View>
     {picker && <Modal visible transparent animationType="fade" presentationStyle="overFullScreen"
       accessibilityLabel={picker === 'month' ? labels.month : labels.view} onRequestClose={dismissPicker}>
@@ -761,6 +771,7 @@ const styles = StyleSheet.create({
   headerActions: { flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center', flexShrink: 0 },
   compactActions: { gap: 20 },
   dateControls: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
+  compactDates: { flexDirection: 'row', marginTop: 4 },
   control: { paddingHorizontal: 8, alignItems: 'center', justifyContent: 'center' },
   iconControl: { paddingHorizontal: 0 },
   controlLabel: { fontSize: 14, fontWeight: '500' },
@@ -786,7 +797,8 @@ const styles = StyleSheet.create({
   cells: { position: 'absolute', top: 0, bottom: 0, flexDirection: 'row', alignItems: 'center' },
   pinned: { position: 'absolute', zIndex: 1, top: 0, bottom: 0, left: 0 },
   home: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: 16, paddingRight: 8 },
-  cover: { width: 32, height: 32, borderRadius: 6, overflow: 'hidden' },
+  cover: { width: 32, height: 32, borderRadius: 6, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
+  coverInitial: { fontSize: 14, fontWeight: '600' },
   coverImage: { width: '100%', height: '100%' },
   homeText: { flex: 1, minWidth: 0 },
   homeName: { fontSize: 15, fontWeight: '600' },

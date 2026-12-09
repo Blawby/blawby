@@ -104,7 +104,7 @@ const code = (expected: string) => (error: unknown) => (error as { data?: { code
 test('the places calendar reads each location, experience and consultation with every day held, booked or free', { timeout: 120_000 }, async () => {
   const { runtime, db, env, owner, staff } = await boot()
   try {
-    const calendar = await readPlacesCalendar(db, owner, { from: FROM, to: TO })
+    const calendar = await readPlacesCalendar(db, owner, 'en', { from: FROM, to: TO })
     assert.equal(calendar.manage, true)
     // The combined calendar reuses this plan: include_cancelled must keep the
     // cancelled table booking already present in the canonical booked records.
@@ -136,10 +136,15 @@ test('the places calendar reads each location, experience and consultation with 
     // Dana's consultations: two slots a weekday, Tuesday's first one requested; the weekend is outside her hours.
     assert.deepEqual(state(family!.days), ['08:open::0:2', '09:open::1:1', '10:open::0:2', '11:open::0:2', '12:open::0:2', '13:open:hours:0:0', '14:open:hours:0:0'])
     assert.equal(family!.days[5]!.held!.text, "Outside Dana's hours")
+    assert.equal(pizza!.days[2]!.held!.text, '1 booked session')
+    // The grid's words are the reader's language.
+    const german = (await readPlacesCalendar(db, owner, 'de', { from: FROM, to: TO })).places
+    assert.deepEqual([german[0]!.days[0]!.held!.text, german[0]!.days[1]!.held!.text, german[2]!.place.detail, german[2]!.days[5]!.held!.text, german[3]!.days[5]!.held!.text],
+      ['Geschlossen: außerhalb der Öffnungszeiten von Brooklyn', '2 Reservierungen', 'Beratung · Dana Brooks, Esq.', 'Dana hat frei', 'Kein Termin an diesem Tag'])
     assert.equal(family!.place.timezone, ZONE)
     // A provider-scheduled experience whose host leaves: a departure clears the assignment and keeps provider scheduling, so its days have no session, not hours of nobody.
     await db.batch([db.prepare("UPDATE products SET kind = 'experience' WHERE id = 'family'"), db.prepare("UPDATE product_booking_configs SET assigned_member_id = NULL WHERE product_id = 'family'")])
-    const unassigned = (await readPlacesCalendar(db, owner, { from: FROM, to: TO }, { kind: 'offering', id: 'family' })).places[0]!
+    const unassigned = (await readPlacesCalendar(db, owner, 'en', { from: FROM, to: TO }, { kind: 'offering', id: 'family' })).places[0]!
     assert.equal(unassigned.place.provider, null)
     assert.deepEqual(unassigned.days.map(day => day.held?.kind ?? null), unassigned.days.map(day => day.held && 'unscheduled'))
     assert.equal(unassigned.days[5]!.held!.text, 'No session on this day')
@@ -154,7 +159,7 @@ test('the places calendar reads each location, experience and consultation with 
     }
     const placesLeft = async () => {
       const guest = (await readPublicProductAvailability(db, ORG, 'class', env, { location_id: 'brooklyn', from: FROM, to: TO })).sessions as Array<{ starts_at: string; timezone: string; remaining: number | null; is_full: boolean }>
-      const host = (await readPlacesCalendar(db, owner, { from: FROM, to: TO }, { kind: 'offering', id: 'class' })).places[0]!.days
+      const host = (await readPlacesCalendar(db, owner, 'en', { from: FROM, to: TO }, { kind: 'offering', id: 'class' })).places[0]!.days
       const guestPlacesLeft = (date: string) => guest.filter(session => !session.is_full && localDateAt(new Date(session.starts_at), session.timezone) === date).reduce((sum, session) => sum + session.remaining!, 0)
       assert.deepEqual(host.map(day => day.places_left), host.map(day => guestPlacesLeft(day.date)))
       return host.map(day => day.places_left)
@@ -165,25 +170,25 @@ test('the places calendar reads each location, experience and consultation with 
     assert.deepEqual(await placesLeft(), [0, 4, 0, 4, 4, 0, 0])
 
     // A member sees only what they are assigned, and cannot manage.
-    const assigned = await readPlacesCalendar(db, staff, { from: FROM, to: TO })
+    const assigned = await readPlacesCalendar(db, staff, 'en', { from: FROM, to: TO })
     assert.deepEqual(assigned.places, [])
     assert.equal(assigned.manage, false)
     // Handling Williamsburg's tables is what puts Williamsburg on the member's calendar.
     await db.prepare('UPDATE product_booking_configs SET assigned_member_id = ? WHERE product_id = ?').bind(`m-${STAFF}`, 'williamsburg-tables').run()
-    assert.deepEqual((await readPlacesCalendar(db, staff, { from: FROM, to: TO })).places.map(entry => entry.place.id), ['williamsburg'])
+    assert.deepEqual((await readPlacesCalendar(db, staff, 'en', { from: FROM, to: TO })).places.map(entry => entry.place.id), ['williamsburg'])
     // Hosting the class held at Brooklyn is handling a product offered there, which reaches Brooklyn too.
     await db.prepare('UPDATE product_booking_configs SET assigned_member_id = ? WHERE product_id = ?').bind(`m-${STAFF}`, 'class').run()
-    assert.deepEqual((await readPlacesCalendar(db, staff, { from: FROM, to: TO })).places.map(entry => entry.place.id), ['brooklyn', 'williamsburg', 'class'])
+    assert.deepEqual((await readPlacesCalendar(db, staff, 'en', { from: FROM, to: TO })).places.map(entry => entry.place.id), ['brooklyn', 'williamsburg', 'class'])
 
-    for (const input of [{ from: 'soon', to: TO }, { from: TO, to: FROM }]) await assert.rejects(readPlacesCalendar(db, owner, input), code('INVALID_PLACE_DATES'))
+    for (const input of [{ from: 'soon', to: TO }, { from: TO, to: FROM }]) await assert.rejects(readPlacesCalendar(db, owner, 'en', input), code('INVALID_PLACE_DATES'))
 
     // Blocking a place's days from a stale read changes nothing; blocking an offering's week keeps its booked session.
     const read = (await db.prepare('SELECT updated_at FROM business_locations WHERE id = ?').bind('brooklyn').first<{ updated_at: string }>())!.updated_at
-    await setPlaceDates(db, owner, { kind: 'location', id: 'brooklyn', body: { from: FROM, to: TO, closed: true, weekdays: [3], updated_at: read } })
+    await setPlaceDates(db, owner, 'en', { kind: 'location', id: 'brooklyn', body: { from: FROM, to: TO, closed: true, weekdays: [3], updated_at: read } })
     const closures = await db.prepare('SELECT special_hours FROM business_locations WHERE id = ?').bind('brooklyn').first('special_hours')
-    await assert.rejects(setPlaceDates(db, owner, { kind: 'location', id: 'brooklyn', body: { from: FROM, to: TO, closed: false, updated_at: read } }), (error: unknown) => (error as { statusCode?: number }).statusCode === 409 || (error as { status?: number }).status === 409)
+    await assert.rejects(setPlaceDates(db, owner, 'en', { kind: 'location', id: 'brooklyn', body: { from: FROM, to: TO, closed: false, updated_at: read } }), (error: unknown) => (error as { statusCode?: number }).statusCode === 409 || (error as { status?: number }).status === 409)
     assert.equal(await db.prepare('SELECT special_hours FROM business_locations WHERE id = ?').bind('brooklyn').first('special_hours'), closures)
-    await setPlaceDates(db, owner, { kind: 'offering', id: 'class', body: { from: FROM, to: TO, closed: true } })
+    await setPlaceDates(db, owner, 'en', { kind: 'offering', id: 'class', body: { from: FROM, to: TO, closed: true } })
     assert.deepEqual((await db.prepare("SELECT id, status FROM product_sessions WHERE product_id = 'class' ORDER BY starts_at").all<{ id: string; status: string }>()).results,
       [{ id: 'class-0', status: 'cancelled' }, { id: 'class-1', status: 'cancelled' }, { id: 'class-2', status: 'scheduled' }, { id: 'class-3', status: 'cancelled' }, { id: 'class-4', status: 'cancelled' }])
 
@@ -195,7 +200,7 @@ test('the places calendar reads each location, experience and consultation with 
       const value = Reflect.get(target, property)
       return typeof value === 'function' ? value.bind(target) : value
     } })
-    await assert.rejects(setPlacesDates(racing, owner, [
+    await assert.rejects(setPlacesDates(racing, owner, 'en', [
       { kind: 'location', id: 'williamsburg', body: { from: FROM, to: TO, closed: true, weekdays: [1] } },
       { kind: 'offering', id: 'class', body: { from: FROM, to: TO, closed: true } },
     ]), (error: unknown) => (error as { statusCode?: number }).statusCode === 409 && /PLACE_VERSION_CONFLICT/.test((error as Error).message))

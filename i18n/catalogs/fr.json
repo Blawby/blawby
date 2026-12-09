@@ -6260,5 +6260,10 @@
   "forms.files_hint": "PDF ou Word, jusqu’à 3 fichiers de 10 Mo chacun.",
   "forms.choose_files": "Choisir des fichiers",
   "forms.remove_file": "Retirer {name}",
-  "forms.files_invalid": "Joignez jusqu’à 3 fichiers PDF ou Word de 10 Mo maximum."
+  "forms.files_invalid": "Joignez jusqu’à 3 fichiers PDF ou Word de 10 Mo maximum.",
+  "cms.no_address": "Aucune adresse",
+  "cms.no_location": "Aucun lieu",
+  "cms.closed_outside_value_1_s_hours": "Fermé : en dehors des horaires de {value_1}",
+  "cms.no_session_on_this_day": "Aucune séance ce jour-là",
+  "cms.count_booked_sessions": "{count} séance réservée | {count} séances réservées"
 }

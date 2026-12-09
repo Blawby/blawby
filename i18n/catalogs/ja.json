@@ -6260,5 +6260,10 @@
   "forms.files_hint": "PDF または Word、各 10 MB までのファイルを 3 つまで。",
   "forms.choose_files": "ファイルを選択",
   "forms.remove_file": "{name} を削除",
-  "forms.files_invalid": "10 MB 以下の PDF または Word ファイルを 3 つまで添付してください。"
+  "forms.files_invalid": "10 MB 以下の PDF または Word ファイルを 3 つまで添付してください。",
+  "cms.no_address": "住所なし",
+  "cms.no_location": "場所なし",
+  "cms.closed_outside_value_1_s_hours": "休業：{value_1}の営業時間外",
+  "cms.no_session_on_this_day": "この日のセッションはありません",
+  "cms.count_booked_sessions": "予約済みセッション{count}件 | 予約済みセッション{count}件"
 }

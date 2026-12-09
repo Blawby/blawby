@@ -6,7 +6,6 @@ import { applicationLocale } from '~/server/utils/localization'
 import { jsonResponse, readRequiredBody } from '~/server/utils/api-response'
 import { locationClosures, placesCalendarOf, placesCalendarQueries, placesWindow, setPlacesDates, visiblePlaces, type Place, type PlaceDay, type PlaceKind } from '~/server/domain/places'
 import { hoursSummary } from '~/shared/availability-settings'
-import { stayGuestFirstName } from '~/shared/bookings'
 import type { LocationDayClosure } from '~/shared/reservation-hours'
 import { addLocalDays, isValidCalendarDate } from '~/shared/calendar-date'
 import { formatCalendarRange } from '~/utils/timezone'
@@ -44,12 +43,12 @@ export function placeDatesPane(event: H3Event, slug: string, query: Record<strin
   if (offering) {
     const window = { from: chosen.from, to: chosen.to }
     return { slug, statements: placesCalendarQueries(organization, { sql: BATCH_VIEWER.user }, window, offering), read: async ({ rows, organization: member, env }) => {
-      const calendar = await placesCalendarOf(memberAccessPrincipal(member, { env, event }), window, rows, offering)
+      const calendar = await placesCalendarOf(memberAccessPrincipal(member, { env, event }), applicationLocale(event), window, rows, offering)
       return placeDatesDocument(event, query, chosen, calendar.places.map(entry => entry.place), rows, calendar.places[0]!.days)
     } }
   }
   const places = visiblePlaces(organization, { sql: BATCH_VIEWER.user })
-  return { slug, statements: places.queries, read: async ({ rows }) => placeDatesDocument(event, query, chosen, places.read(rows), rows) }
+  return { slug, statements: places.queries, read: async ({ rows }) => placeDatesDocument(event, query, chosen, places.read(rows, applicationLocale(event)), rows) }
 }
 
 function placeDatesDocument(event: H3Event, query: Record<string, unknown>, { slug, places, from, to }: ReturnType<typeof selection>, visible: Place[], rows: Parameters<typeof locationClosures>[0], offeringDays?: PlaceDay[]): CatalogScreenDocument {
@@ -65,7 +64,7 @@ function placeDatesDocument(event: H3Event, query: Record<string, unknown>, { sl
   // A location says why its selected days are closed, from the hours the batch read with it; an offering, which of its days have nothing to open or block. Runs of one reason read as one range.
   const reason = (closure: LocationDayClosure) => closure.reason === 'inactive' ? t('inactive_location')
     : closure.reason === 'regular_hours' ? platformText(locale, 'cms_metadata.stay.outside_opening_hours') : closure.note || t('closed')
-  const held = (day: PlaceDay) => day.held!.kind === 'booked' ? t('booked_by_guests') : day.held!.kind === 'hours' ? t('outside_value_1_s_hours', { value_1: stayGuestFirstName(place!.provider!.name) ?? place!.provider!.name }) : t('no_sessions_scheduled')
+  const held = (day: PlaceDay) => day.held!.kind === 'booked' ? t('booked_by_guests') : day.held!.kind === 'hours' ? day.held!.text : t('no_sessions_scheduled')
   const reasons = closures ? closures.days.map(day => ({ date: day.date, text: reason(day.closure) }))
     : (offeringDays ?? []).filter(day => day.held).map(day => ({ date: day.date, text: held(day) }))
   const runs = reasons.reduce<Array<{ from: string; to: string; reason: string }>>((all, day) => {
@@ -105,6 +104,6 @@ export async function writePlaceDates(event: H3Event) {
   const { env, db, organization } = await readDashboardMemberResources(event)
   const principal = memberAccessPrincipal(organization, { env, event })
   const weekdays = Array.isArray(body.weekdays) && body.weekdays.length ? body.weekdays.map(Number) : undefined
-  await setPlacesDates(db, principal, places.map(place => ({ ...place, body: { from, to, closed: body.closed, ...(weekdays ? { weekdays } : {}) } })))
+  await setPlacesDates(db, principal, applicationLocale(event), places.map(place => ({ ...place, body: { from, to, closed: body.closed, ...(weekdays ? { weekdays } : {}) } })))
   return jsonResponse({ places: places.map(place => `${place.kind}:${place.id}`) })
 }

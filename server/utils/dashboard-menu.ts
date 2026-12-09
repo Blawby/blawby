@@ -11,7 +11,7 @@ import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import type { BatchQuery } from '~/server/db'
 import { locationIndexTitle } from '~/utils/workspace-description'
 import { PLATFORM_THEME_IDS } from '~/utils/site-routing'
-import { readDashboardMemberResources, type DashboardOrganizationRow } from '~/server/utils/dashboard-context'
+import { readMemberPane, type DashboardOrganizationRow, type MemberPane, type MemberResources } from '~/server/utils/dashboard-context'
 import { applicationLocale } from '~/server/utils/localization'
 import { prepareInsightsIndex, insightsReader, insightsReviewEligibility } from '~/server/domain/insights'
 import { earningsYear, earningsYearQueries } from '~/server/domain/payments/earnings'
@@ -48,11 +48,17 @@ export function searchPalette(locale: string, organizationSlug?: string, documen
 }
 
 /** A business's Menu for its reader; `native` adds the rows only the app shows. */
-export async function readDashboardMenu(event: H3Event, slug: string, native: boolean) {
+/** The workspace menu as a pane: the dashboard page's batch carries its statements. */
+export function dashboardMenuPane(event: H3Event, slug: string, native: boolean) {
   const plan = prepareDashboardMenu(native, applicationLocale(event))
-  const { organization, userId, rows, env, session } = await readDashboardMemberResources(event, { slug }, plan.queries)
-  if (!env.NUXT_PUBLIC_HELP_URL) throw new HTTPError({ statusCode: 500, message: 'The help link is not configured', data: { code: 'INVALID_MENU_CONTEXT', field: 'NUXT_PUBLIC_HELP_URL' } })
-  return plan.read(organization, userId, rows, { help_url: env.NUXT_PUBLIC_HELP_URL, impersonated: Boolean((session.session as { impersonatedBy?: string }).impersonatedBy) })
+  return { slug, statements: plan.queries, read: async ({ organization, userId, rows, env, session }: MemberResources) => {
+    if (!env.NUXT_PUBLIC_HELP_URL) throw new HTTPError({ statusCode: 500, message: 'The help link is not configured', data: { code: 'INVALID_MENU_CONTEXT', field: 'NUXT_PUBLIC_HELP_URL' } })
+    return plan.read(organization, userId, rows, { help_url: env.NUXT_PUBLIC_HELP_URL, impersonated: Boolean((session.session as { impersonatedBy?: string }).impersonatedBy) })
+  } } satisfies MemberPane
+}
+
+export function readDashboardMenu(event: H3Event, slug: string, native: boolean) {
+  return readMemberPane(event, dashboardMenuPane(event, slug, native))
 }
 
 export function prepareDashboardMenu(native = false, locale = 'en') {

@@ -335,7 +335,7 @@ async function dashboardPlacesCalendar(event: H3Event, window: BookingWindow, or
   ])
   const principal = memberAccessPrincipal(organization, { env, event })
   await stayAccessFor(principal)
-  const calendar = await placesCalendarOf(principal, days, places.slice(0, -1), only)
+  const calendar = await placesCalendarOf(principal, applicationLocale(event), days, places.slice(0, -1), only)
   return { calendar: capabilities.read(places.at(-1)!), from: window.from, to: window.to, bookings: timedBookings(records!.results as BookedRecordInRange[], window), homes: [],
     places: calendar.places.filter(({ place }) => matchesSearch(q, [place.name, place.detail])), manage: calendar.manage }
 }

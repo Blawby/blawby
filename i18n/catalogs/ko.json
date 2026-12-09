@@ -6260,5 +6260,10 @@
   "forms.files_hint": "PDF 또는 Word, 파일당 10MB, 최대 3개.",
   "forms.choose_files": "파일 선택",
   "forms.remove_file": "{name} 삭제",
-  "forms.files_invalid": "10MB 이하의 PDF 또는 Word 파일을 최대 3개까지 첨부하세요."
+  "forms.files_invalid": "10MB 이하의 PDF 또는 Word 파일을 최대 3개까지 첨부하세요.",
+  "cms.no_address": "주소 없음",
+  "cms.no_location": "장소 없음",
+  "cms.closed_outside_value_1_s_hours": "휴무: {value_1} 영업시간 외",
+  "cms.no_session_on_this_day": "이 날에는 세션이 없습니다",
+  "cms.count_booked_sessions": "예약된 세션 {count}개 | 예약된 세션 {count}개"
 }

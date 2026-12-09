@@ -136,6 +136,7 @@ const SPECIAL_FLAGS: Readonly<Record<string, LevelFlags | Omit<LevelFlags, 'id'>
   calendar: { id: 'org-calendar', index: true, tab: 'calendar' },
   'calendar/:day': { id: 'calendar-day', index: true, column: 'leaf' },
   'calendar/nights': { id: 'stay-nights', index: false, frame: true },
+  'calendar/nights/:concern': { id: 'stay-night-setting', index: false, frame: true },
   'calendar/dates': { id: 'place-dates', index: false, frame: true },
   'calendar/sessions/:product_session_id': { id: 'calendar-session', index: false },
   'calendar/settings': { id: 'calendar-settings', index: true, frame: true },
@@ -171,7 +172,9 @@ const SPECIAL = ([
   }],
   // A day is a date; `calendar/sessions` is the prefix of a session's form, not a day.
   ['calendar/:day', (context, slug) => /^\d{4}-\d{2}-\d{2}$/.test(context.params.day!) ? catalog(businessCalendarLink(slug, context.query, context.params.day).document.endpoint, slug) : undefined],
-  ['calendar/nights', (context, slug) => catalog('/api/dashboard/stay-homes/nights?' + new URLSearchParams({ org: slug, ...Object.fromEntries(['product_ids', 'from', 'to', 'weekdays'].flatMap(key => context.query[key] ? [[key, context.query[key]!]] : [])) }), slug)],
+  ['calendar/nights', (context, slug) => catalog(stayNightsEndpoint(slug, context.query), slug)],
+  // A setting of the selected nights: its price, minimum, the rest of its settings and those it opens.
+  ['calendar/nights/:concern', (context, slug) => catalog(stayNightsEndpoint(slug, { ...context.query, concern: context.params.concern }), slug)],
   ['calendar/dates', (context, slug) => catalog('/api/dashboard/places/dates?' + new URLSearchParams({ org: slug, ...Object.fromEntries(['places', 'from', 'to', 'weekdays'].flatMap(key => context.query[key] ? [[key, context.query[key]!]] : [])) }), slug)],
   ['calendar/sessions/:product_session_id', (context, slug) => catalog('/api/dashboard/sessions/form?' + new URLSearchParams({
     org: slug, ...context.params.product_session_id === 'new' ? {} : { session_id: context.params.product_session_id! },
@@ -194,6 +197,11 @@ const SPECIAL = ([
   ['website/inquiry-form/:question_id', (context, slug) => catalog(contentScreenEndpoint(slug, 'question', { owner: 'inquiry', question_id: context.params.question_id }), slug), ],
 ] satisfies Array<[string, Special]>).map(([path, special]) => matcher<Entry>(path, { special, flags: SPECIAL_FLAGS[path]! }))
 
+
+/** The selected nights' document: the homes, dates and weekdays chosen, and the setting open, if one is. */
+function stayNightsEndpoint(slug: string, query: Record<string, string | undefined>) {
+  return '/api/dashboard/stay-homes/nights?' + new URLSearchParams({ org: slug, ...Object.fromEntries(['product_ids', 'from', 'to', 'weekdays', 'concern', 'mode'].flatMap(key => query[key] ? [[key, query[key]!]] : [])) })
+}
 
 const organization = [...DASHBOARD_SCREENS.filter(screen => screen.scope !== 'account').map(screen => matcher<Entry>(screen.path, { screen })), ...SPECIAL]
 

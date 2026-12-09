@@ -6260,5 +6260,10 @@
   "forms.files_hint": "PDF o Word, fino a 3 file da 10 MB ciascuno.",
   "forms.choose_files": "Scegli file",
   "forms.remove_file": "Rimuovi {name}",
-  "forms.files_invalid": "Allega fino a 3 file PDF o Word da 10 MB o meno."
+  "forms.files_invalid": "Allega fino a 3 file PDF o Word da 10 MB o meno.",
+  "cms.no_address": "Nessun indirizzo",
+  "cms.no_location": "Nessuna sede",
+  "cms.closed_outside_value_1_s_hours": "Chiuso: fuori dall'orario di {value_1}",
+  "cms.no_session_on_this_day": "Nessuna sessione in questo giorno",
+  "cms.count_booked_sessions": "{count} sessione prenotata | {count} sessioni prenotate"
 }

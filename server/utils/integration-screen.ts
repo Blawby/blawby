@@ -8,16 +8,15 @@ import { listGoogleAdsAccounts } from '~/server/utils/google-ads'
 import { listMetaAdAccounts } from '~/server/utils/meta-ads'
 import { listChannels } from '~/server/utils/youtube'
 import { organizationPublicUrl } from '~/server/utils/domains'
-import { getSocialConnections } from '~/server/utils/social-publication'
+import { prepareSocialConnections, presentSocialConnections } from '~/server/utils/social-publication'
 import { metaInboxSubscribed } from '~/server/domain/guest-threads/meta-messages'
 import { dashboardOrigin } from '~/server/utils/dashboard-notification-links'
-import { hasOrganizationEntitlement } from '~/server/utils/billing'
-import { vrboEnabled, vrboHomes } from '~/server/integrations/channex/hosted-channel'
+import { prepareVrboHomes, vrboEnabled, vrboHomeStatuses } from '~/server/integrations/channex/hosted-channel'
 import { applicationLocale } from '~/server/utils/localization'
 import { getPlanEntitlements } from '~/server/utils/billing-entitlements'
-import { getDashboardContext } from '~/server/utils/dashboard-context'
+import { getDashboardContext, readDashboardMemberResources, type MemberPane, type MemberResources } from '~/server/utils/dashboard-context'
 import { readDashboardWorkspaceAccess } from '~/server/utils/dashboard-context-service'
-import { loadConnectionSummary } from '~/server/utils/organization-settings'
+import { loadConnectionSummary, prepareConnectionSummary } from '~/server/utils/organization-settings'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { integrationDefinition, type IntegrationKey } from '~/shared/integrations'
 import { INTEGRATION_SCOPES } from '~/shared/organization-settings'
@@ -25,8 +24,9 @@ import { platformText } from '~/shared/platform-locales'
 import { offer, offerActionLabel, offerDestination, offerPlanName, planUpgradeDestination } from '~/shared/offers'
 import { planIncluding } from '~/server/utils/dashboard-connections'
 import type { NewSalePlanId } from '~/shared/billing-model'
-import { roleAllows } from '~/server/utils/member-access'
-import { catalogFilterLink, googleMapsScreenEndpoint, type CatalogRow, type CatalogScreenDocument } from '~/shared/catalog-screen'
+import { BATCH_VIEWER, roleAllows } from '~/server/utils/member-access'
+import { prepareOrganizationPlan } from '~/server/utils/billing-access'
+import { catalogFilterLink, googleMapsScreenEndpoint, type CatalogRow, type CatalogRowsFrom, type CatalogScreenDocument } from '~/shared/catalog-screen'
 
 const GOOGLE = { access_type: 'offline', prompt: 'consent select_account' }
 interface Choice { id: string; title: string; subtitle?: string | null; image?: string | null; unavailable?: string | null; name?: string }
@@ -120,33 +120,94 @@ async function planLock(locale: string, slug: string, organization: Omit<Paramet
   }
 }
 
+/** A connection leaf read as a pane: one of the providers whose choices the leaf reads. */
+export const integrationProvider = (key: string): key is IntegrationKey => key in PROVIDERS
+
 export const documentedIntegration = (key: string): key is IntegrationKey => key in PROVIDERS || key === 'google-maps' || key === 'vrbo' || key === 'airbnb'
 
-/** One connection leaf: connect, then choose the item, then disconnect, all through the endpoints the provider's connection already has. */
-export async function readIntegrationScreen(event: H3Event, slug: string, key: IntegrationKey, accountId: string | null, managed: boolean): Promise<CatalogScreenDocument> {
-  const spec = PROVIDERS[key]
-  if (!spec) throw new HTTPError({ statusCode: 404, message: 'Integration not found' })
-  const locale = applicationLocale(event)
-  const t = (name: string, values: Record<string, string | number> = {}) => platformText(locale, `cms.${name}`, values)
-  const context = await getDashboardContext(event, { organizationSlug: slug })
-  const { env, db, organization, userId } = context
-  const definition = integrationDefinition(key, locale)
-  const { effective_plan } = await readDashboardWorkspaceAccess(event, context)
-  const locked = Boolean(definition.entitlement && getPlanEntitlements(effective_plan)[definition.entitlement] !== true)
-  const summary = await loadConnectionSummary(db, organization.id)
-  const connection = summary[key.replaceAll('-', '_') as 'facebook'] ?? null
-  const api = `/api/organizations/${encodeURIComponent(organization.id)}/integrations/${key}`
-  const base: CatalogScreenDocument = { title: definition.name, presentation: dashboardPresentation, fields: [], rows: [], intro: { title: definition.purpose, rows: [] },
-    // Managed ads chooses its Google Ads account here and returns to billing.
-    ...managed ? { back_to: `/dashboard/${encodeURIComponent(slug)}/billing/managed-ads` } : {} }
-  const row = (id: string, label: string, extra: Partial<CatalogRow> = {}): CatalogRow => ({ id, label, group: 'main', icon: definition.logo, ...extra })
-  if (locked) { const lock = await planLock(locale, slug, organization, definition.name, definition.entitlement!); return { ...base, intro: lock.intro, rows: lock.upgrade } }
+/** The rows one connection leaf reads in the page's batch: the plan that may lock it, the connections, and Instagram's stored publishing health. */
+function prepareIntegrationLeaf(key: IntegrationKey) {
+  const organization = { sql: BATCH_VIEWER.organization }
+  const plan = prepareOrganizationPlan(organization)
+  const summary = prepareConnectionSummary(organization)
+  const social = key === 'instagram' ? prepareSocialConnections(organization) : null
+  return {
+    statements: [plan.query, ...summary.queries, ...social?.queries ?? []],
+    read(event: H3Event, slug: string, { env, organization: business, rows }: MemberResources) {
+      const spec = PROVIDERS[key]
+      if (!spec) throw new HTTPError({ statusCode: 404, message: 'Integration not found' })
+      const locale = applicationLocale(event)
+      const definition = integrationDefinition(key, locale)
+      const locked = Boolean(definition.entitlement && getPlanEntitlements(plan.read(rows[0]!, business.id))[definition.entitlement] !== true)
+      const connections = summary.read(rows.slice(1, 1 + summary.queries.length))
+      const connection = connections[key.replaceAll('-', '_') as 'facebook'] ?? null
+      const socialRows = social ? rows.slice(1 + summary.queries.length) : null
+      const health = social && socialRows ? presentSocialConnections(business.id, { dashboardBase: dashboardOrigin(env, { orgSlug: business.slug, locationSlug: null }) }, social.read(socialRows, business.id)) : null
+      const t = (name: string, values: Record<string, string | number> = {}) => platformText(locale, `cms.${name}`, values)
+      const api = `/api/organizations/${encodeURIComponent(business.id)}/integrations/${key}`
+      const row = (id: string, label: string, extra: Partial<CatalogRow> = {}): CatalogRow => ({ id, label, group: 'main', icon: definition.logo, ...extra })
+      return { spec, locale, t, definition, locked, connection, health, api, row, business, here: `/dashboard/${encodeURIComponent(slug)}/integrations/${key}` }
+    },
+  }
+}
 
-  const here = `/dashboard/${encodeURIComponent(slug)}/integrations/${key}`
-  // Comments and messages reach Messages only once Meta sends them: read from Meta here, on this screen alone.
-  const inbox = connection && (key === 'instagram' || key === 'facebook') && 'target_id' in connection && connection.target_id && connection.target_name
-    ? await readLinkedAccount(env, connection.account_id)
-      .then(account => metaInboxSubscribed(env, key, { account_id: connection.account_id, target_id: connection.target_id!, target_name: connection.target_name! }, account?.scope ?? null))
+// Comments and messages reach Messages only once Meta sends them; whether Meta does is asked of Meta, after the leaf paints.
+const inboxChecked = (key: IntegrationKey, connection: { target_id?: string | null; target_name?: string | null } | null) =>
+  Boolean(connection && (key === 'instagram' || key === 'facebook') && connection.target_id && connection.target_name)
+
+/**
+ * One connection leaf: connect, then choose the item, then disconnect, all through the endpoints the provider's connection already has. It paints
+ * from the stored connection; what only the provider can answer (the account's choices, whether Meta delivers its inbox) is read after it from
+ * the one request `rows_from` names.
+ */
+export function integrationScreenPane(event: H3Event, slug: string, key: IntegrationKey, accountId: string | null, managed: boolean): MemberPane<CatalogScreenDocument> {
+  const leaf = prepareIntegrationLeaf(key)
+  return { slug, statements: leaf.statements, read: async resources => {
+    const { spec, locale, t, definition, locked, connection, health, api, row, business, here } = leaf.read(event, slug, resources)
+    const base: CatalogScreenDocument = { title: definition.name, presentation: dashboardPresentation, fields: [], rows: [], intro: { title: definition.purpose, rows: [] },
+      // Managed ads chooses its Google Ads account here and returns to billing.
+      ...managed ? { back_to: `/dashboard/${encodeURIComponent(slug)}/billing/managed-ads` } : {} }
+    if (locked) { const lock = await planLock(locale, slug, business, definition.name, definition.entitlement!); return { ...base, intro: lock.intro, rows: lock.upgrade } }
+    const rows: CatalogRow[] = []
+    if (connection) {
+      const name = 'target_name' in connection ? connection.target_name : definition.name
+      const through = 'connected_through' in connection && connection.connected_through ? connection.connected_through.email ?? connection.connected_through.name : null
+      const failing = connection.status === 'error'
+      rows.push(row('connected', spec.target?.(name) ?? name, { summary: failing ? t('needs_attention') : t('active'), status: failing ? 'error' : 'success', ...through ? { lines: [t('account_value_1', { value_1: through })] } : {} }))
+      if (failing && connection.last_error) rows.push(row('last-error', connection.last_error, { icon: 'i-lucide-circle-alert', status: 'error' }))
+    } else if (!accountId) {
+      rows.push(row('connect', t('connect_value_1', { value_1: definition.provider_name }), { icon: 'i-lucide-plug',
+        action: { kind: 'connect_integration', label: t('connect_value_1', { value_1: definition.provider_name }), provider: spec.provider, scopes: [...INTEGRATION_SCOPES[key as keyof typeof INTEGRATION_SCOPES] ?? []], params: spec.params ?? {}, return_path: here } }))
+    }
+    const problems = health?.channels.find(channel => channel.channel === 'instagram')?.problems ?? []
+    if (connection && problems.length) rows.push(row('problems', problems.map(problem => problem.message).join(' '), { icon: 'i-lucide-circle-alert', status: 'error', group: 'choices' }))
+    if (connection) {
+      const revision = 'revision' in connection ? connection.revision : null
+      rows.push(row('disconnect', t('disconnect_value_1', { value_1: definition.provider_name }), { icon: 'i-lucide-unplug', group: 'disconnect',
+        action: { kind: 'request', requests: [{ path: `${api}/disconnect`, method: 'POST', body: spec.revisioned && revision ? { revision } : {} }], label: t('disconnect_value_1', { value_1: definition.provider_name }),
+          confirm: { title: t('disconnect_value_1', { value_1: definition.provider_name }), detail: definition.asks, confirm_label: t('disconnect_value_1', { value_1: definition.provider_name }), cancel_label: t('cancel') } } }))
+    }
+    const asks = Boolean(accountId) || Boolean(connection && spec.changeable(managed)) || inboxChecked(key, connection && 'target_id' in connection ? connection : null)
+    return { ...base, groups: [{ id: 'main', label: '' }, { id: 'choices', label: '' }, { id: 'disconnect', label: '' }], rows,
+      ...asks ? { rows_from: { path: integrationRowsPath(slug, key, accountId, managed), loading_label: t('loading') } } : {},
+      intro: { title: definition.purpose, rows: definition.gains.map((gain, index) => ({ id: `gain:${index}`, label: gain.title, summary: gain.text, icon: gain.icon })) } }
+  } }
+}
+
+const integrationRowsPath = (slug: string, key: IntegrationKey, accountId: string | null, managed: boolean) => '/api/dashboard/integrations/rows?'
+  + new URLSearchParams({ org: slug, provider: key, ...accountId ? { account_id: accountId } : {}, ...managed ? { service: 'managed-ads' } : {} })
+
+/** The leaf's rows only the provider answers: whether Meta delivers the inbox, and what the account can choose or why the provider refused. */
+export async function readIntegrationRows(event: H3Event, slug: string, key: IntegrationKey, accountId: string | null, managed: boolean): Promise<CatalogRowsFrom> {
+  const leaf = prepareIntegrationLeaf(key)
+  const resources = await readDashboardMemberResources(event, { slug }, leaf.statements)
+  const { spec, locale, t, definition, locked, connection, api, row, business, here } = leaf.read(event, slug, resources)
+  if (locked) return { rows: [] }
+  const { env, db, userId } = resources
+  const target = connection && 'target_id' in connection && connection.target_id && connection.target_name ? connection : null
+  const inbox = target && inboxChecked(key, target)
+    ? await readLinkedAccount(env, target.account_id)
+      .then(account => metaInboxSubscribed(env, key as 'instagram' | 'facebook', { account_id: target.account_id, target_id: target.target_id!, target_name: target.target_name! }, account?.scope ?? null))
       .then(subscribed => subscribed ? null : t('comments_and_messages_do_not_reach_messages_yet'), (error: unknown) => {
         if (error instanceof HTTPError || !(error instanceof Error)) throw error
         return t('blawby_could_not_check_comments_and_messages_value_1', { value_1: error.message })
@@ -154,14 +215,13 @@ export async function readIntegrationScreen(event: H3Event, slug: string, key: I
     : null
   // Signing in again from that row offers the connected account or Page again, and choosing it subscribes it.
   const signedIn = accountId && (!connection || inbox) ? accountId : null
-  const changeable = Boolean(connection && spec.changeable(managed))
-  const reading = signedIn ?? (changeable ? connection?.account_id ?? null : null)
+  const reading = signedIn ?? (connection && spec.changeable(managed) ? connection.account_id ?? null : null)
   let choices: Choice[] = []
   let failure: string | null = null
   if (reading) {
     // The provider's answer is the row: what the account can choose, or why the provider refused.
     try {
-      choices = await spec.read({ env, db, userId, organizationId: organization.id, currentAccountId: connection?.account_id ?? null, event }, reading, managed, locale)
+      choices = await spec.read({ env, db, userId, organizationId: business.id, currentAccountId: connection?.account_id ?? null, event }, reading, managed, locale)
       if (!choices.length && spec.empty) failure = spec.empty
     } catch (error) {
       if (error instanceof HTTPError || !(error instanceof Error)) throw error
@@ -169,42 +229,19 @@ export async function readIntegrationScreen(event: H3Event, slug: string, key: I
     }
   }
   const revision = connection && 'revision' in connection ? connection.revision : null
-  const request = (path: string, body: Record<string, string>) => ({ kind: 'request' as const, requests: [{ path, method: 'POST' as const, body }] })
   const current = connection && 'target_id' in connection ? connection.target_id : null
-
   const rows: CatalogRow[] = []
-  if (connection) {
-    const name = 'target_name' in connection ? connection.target_name : definition.name
-    const through = 'connected_through' in connection && connection.connected_through ? connection.connected_through.email ?? connection.connected_through.name : null
-    const failing = connection.status === 'error'
-    rows.push(row('connected', spec.target?.(name) ?? name, { summary: failing ? t('needs_attention') : t('active'), status: failing ? 'error' : 'success', ...through ? { lines: [t('account_value_1', { value_1: through })] } : {} }))
-    if (failing && connection.last_error) rows.push(row('last-error', connection.last_error, { icon: 'i-lucide-circle-alert', status: 'error' }))
-  } else if (!signedIn) {
-    rows.push(row('connect', t('connect_value_1', { value_1: definition.provider_name }), { icon: 'i-lucide-plug',
-      action: { kind: 'connect_integration', label: t('connect_value_1', { value_1: definition.provider_name }), provider: spec.provider, scopes: [...INTEGRATION_SCOPES[key as keyof typeof INTEGRATION_SCOPES] ?? []], params: spec.params ?? {}, return_path: here } }))
-  }
-  if (connection && key === 'instagram') {
-    const health = await getSocialConnections(env, organization.id, { dashboardBase: dashboardOrigin(env, { orgSlug: organization.slug, locationSlug: null }) })
-    const problems = health.channels.find(channel => channel.channel === 'instagram')?.problems ?? []
-    if (problems.length) rows.push(row('problems', problems.map(problem => problem.message).join(' '), { icon: 'i-lucide-circle-alert', status: 'error', group: 'choices' }))
-  }
   if (inbox) rows.push(row('inbox', inbox, { icon: 'i-lucide-circle-alert', status: 'error', group: 'choices',
     action: { kind: 'connect_integration', label: t('connect_value_1', { value_1: definition.provider_name }), provider: spec.provider, scopes: [...INTEGRATION_SCOPES[key as 'instagram' | 'facebook']], params: spec.params ?? {}, return_path: here } }))
   if (failure) rows.push(row('failure', failure, { icon: 'i-lucide-circle-alert', status: 'error', group: 'choices' }))
   if (reading && !failure && !choices.length) rows.push(row('none', t('this_account_has_no_value_1_to_choose_from', { value_1: definition.items?.plural ?? '' }), { group: 'choices', icon: 'i-lucide-info' }))
   for (const choice of choices.filter(choice => signedIn || choice.id !== current)) {
     rows.push({ id: `choice:${choice.id}`, label: choice.title, summary: choice.unavailable ?? choice.subtitle ?? undefined, image: choice.image, group: 'choices',
-      ...choice.unavailable ? {} : { action: { ...request(`${api}/${spec.selectPath ?? 'select'}`, {
+      ...choice.unavailable ? {} : { action: { kind: 'request', requests: [{ path: `${api}/${spec.selectPath ?? 'select'}`, method: 'POST', body: {
         account_id: reading!, ...spec.select(choice, managed), ...spec.revisioned && revision ? { revision } : {}, ...managed && revision ? { revision } : {},
-      }), label: managed ? t('use_this_account') : t('connect_this_value_1', { value_1: definition.items?.noun ?? '' }) } } })
+      } }], label: managed ? t('use_this_account') : t('connect_this_value_1', { value_1: definition.items?.noun ?? '' }) } } })
   }
-  if (connection) {
-    rows.push(row('disconnect', t('disconnect_value_1', { value_1: definition.provider_name }), { icon: 'i-lucide-unplug', group: 'disconnect',
-      action: { ...request(`${api}/disconnect`, spec.revisioned && revision ? { revision } : {}), label: t('disconnect_value_1', { value_1: definition.provider_name }),
-        confirm: { title: t('disconnect_value_1', { value_1: definition.provider_name }), detail: definition.asks, confirm_label: t('disconnect_value_1', { value_1: definition.provider_name }), cancel_label: t('cancel') } } }))
-  }
-  return { ...base, groups: [{ id: 'main', label: '' }, { id: 'choices', label: choices.length ? t('which_value_1_is_this_business', { value_1: definition.items?.noun ?? '' }) : '' }, { id: 'disconnect', label: '' }], rows,
-    intro: { title: definition.purpose, rows: definition.gains.map((gain, index) => ({ id: `gain:${index}`, label: gain.title, summary: gain.text, icon: gain.icon })) } }
+  return { rows, group_labels: { choices: choices.length ? t('which_value_1_is_this_business', { value_1: definition.items?.noun ?? '' }) : '' } }
 }
 
 /** Google Maps is per location: a list of locations, each a leaf that connects, re-imports or changes its one place. */
@@ -253,26 +290,57 @@ export async function readGoogleMapsScreen(event: H3Event, slug: string, locatio
   ] }
 }
 
-/** Vrbo: each home is authorised on its own in Channex's page, with no account of ours. */
-export async function readVrboScreen(event: H3Event, slug: string): Promise<CatalogScreenDocument> {
-  const locale = applicationLocale(event)
-  const t = (name: string, values: Record<string, string | number> = {}) => platformText(locale, `cms.${name}`, values)
-  const { env, db, organization } = await getDashboardContext(event, { organizationSlug: slug })
-  const definition = integrationDefinition('vrbo', locale)
-  const api = `/api/organizations/${encodeURIComponent(organization.id)}/integrations/vrbo`
-  if (!vrboEnabled(env)) throw new HTTPError({ statusCode: 404, message: 'Vrbo setup is unavailable', data: { code: 'VRBO_UNAVAILABLE' } })
-  const entitled = await hasOrganizationEntitlement(env, organization.id, 'channel_sync')
-  const data = { entitled, homes: entitled ? await vrboHomes(db, env, organization.id) : [] }
-  const base = { title: definition.name, presentation: dashboardPresentation, fields: [] as CatalogScreenDocument['fields'], intro: { title: definition.purpose, rows: [] as CatalogRow[] } }
-  if (!data.entitled) { const lock = await planLock(locale, slug, organization, definition.name, definition.entitlement!); return { ...base, intro: lock.intro, rows: lock.upgrade } }
-  const done = t('done_with_channex')
-  return { ...base, rows: data.homes.map((home): CatalogRow => {
-    const label = platformText(locale, home.status === 'not_connected' ? 'cms_semantics.connect_vrbo' : 'cms_semantics.manage_in_channex')
-    return { id: home.product_id, label: home.name, image: home.image, summary: home.status === 'needs_review' ? t('needs_attention') : home.status === 'connected' ? t('active') : t('not_connected'),
-      status: home.status === 'connected' ? 'success' : home.status === 'needs_review' ? 'error' : 'neutral',
-      action: { kind: 'channex_setup', label, product_id: home.product_id, start_path: `${api}/start`, complete_path: `${api}/complete`, done_label: done, preparing: t('could_not_open_channex_setup') } }
-  }), ...data.homes.length ? {} : { empty_title: t('add_a_home_in_catalog_then_return_here_to_connect_it_to'),
-    primary_action: { id: 'catalog', label: t('catalog'), icon: 'i-lucide-package', ...catalogFilterLink(slug, 'stay') } } }
+/** The Vrbo leaf's batch: the plan that may lock it and the homes with their Channex mappings. */
+function prepareVrboLeaf(event: H3Event, slug: string) {
+  const plan = prepareOrganizationPlan({ sql: BATCH_VIEWER.organization })
+  const homes = prepareVrboHomes({ sql: BATCH_VIEWER.organization })
+  return {
+    statements: [plan.query, ...homes.queries],
+    read({ env, organization, rows }: MemberResources) {
+      if (!vrboEnabled(env)) throw new HTTPError({ statusCode: 404, message: 'Vrbo setup is unavailable', data: { code: 'VRBO_UNAVAILABLE' } })
+      const locale = applicationLocale(event)
+      const entitled = getPlanEntitlements(plan.read(rows[0]!, organization.id)).channel_sync === true
+      const t = (name: string, values: Record<string, string | number> = {}) => platformText(locale, `cms.${name}`, values)
+      const api = `/api/organizations/${encodeURIComponent(organization.id)}/integrations/vrbo`
+      const home = (mapping: { product_id: string; name: string; image: string | null }, status: 'connected' | 'needs_review' | 'not_connected'): CatalogRow => ({
+        id: mapping.product_id, label: mapping.name, image: mapping.image,
+        summary: status === 'needs_review' ? t('needs_attention') : status === 'connected' ? t('active') : t('not_connected'),
+        status: status === 'connected' ? 'success' : status === 'needs_review' ? 'error' : 'neutral',
+        action: { kind: 'channex_setup', label: platformText(locale, status === 'not_connected' ? 'cms_semantics.connect_vrbo' : 'cms_semantics.manage_in_channex'), product_id: mapping.product_id,
+          start_path: `${api}/start`, complete_path: `${api}/complete`, done_label: t('done_with_channex'), preparing: t('could_not_open_channex_setup') } })
+      return { locale, t, entitled, mappings: entitled ? homes.read(rows.slice(1)) : [], home, slug }
+    },
+  }
+}
+
+/**
+ * Vrbo: each home is authorised on its own in Channex's page, with no account of ours. A home never set up paints as it is; whether a set-up
+ * home's Vrbo channel sells it only Channex knows, so those rows are read after the screen paints.
+ */
+export function vrboScreenPane(event: H3Event, slug: string): MemberPane<CatalogScreenDocument> {
+  const leaf = prepareVrboLeaf(event, slug)
+  return { slug, statements: leaf.statements, read: async resources => {
+    const { locale, t, entitled, mappings, home } = leaf.read(resources)
+    const definition = integrationDefinition('vrbo', locale)
+    const base = { title: definition.name, presentation: dashboardPresentation, fields: [] as CatalogScreenDocument['fields'], intro: { title: definition.purpose, rows: [] as CatalogRow[] } }
+    if (!entitled) { const lock = await planLock(locale, slug, resources.organization, definition.name, definition.entitlement!); return { ...base, intro: lock.intro, rows: lock.upgrade } }
+    const asks = mappings.some(mapping => mapping.property_id !== null && mapping.rate_plan_id !== null)
+    return { ...base, rows: mappings.map((mapping): CatalogRow => mapping.property_id === null || mapping.rate_plan_id === null ? home(mapping, 'not_connected')
+      : { id: mapping.product_id, label: mapping.name, image: mapping.image }),
+    ...asks ? { rows_from: { path: '/api/dashboard/integrations/rows?' + new URLSearchParams({ org: slug, provider: 'vrbo' }), loading_label: t('loading') } } : {},
+    ...mappings.length ? {} : { empty_title: t('add_a_home_in_catalog_then_return_here_to_connect_it_to'),
+      primary_action: { id: 'catalog', label: t('catalog'), icon: 'i-lucide-package', ...catalogFilterLink(slug, 'stay') } } }
+  } }
+}
+
+/** Each set-up home's Vrbo state, from Channex. */
+export async function readVrboRows(event: H3Event, slug: string): Promise<CatalogRowsFrom> {
+  const leaf = prepareVrboLeaf(event, slug)
+  const resources = await readDashboardMemberResources(event, { slug }, leaf.statements)
+  const { entitled, mappings, home } = leaf.read(resources)
+  if (!entitled) return { rows: [] }
+  const statuses = await vrboHomeStatuses(resources.env, mappings.filter(mapping => mapping.property_id !== null && mapping.rate_plan_id !== null))
+  return { rows: statuses.map(status => home(status, status.status)) }
 }
 
 const AIRBNB_LABELS = {

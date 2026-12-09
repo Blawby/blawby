@@ -9,7 +9,7 @@ import { shippingScreenPane, SHIPPING_LEAVES } from '~/server/utils/shipping-scr
 import { locationsScreenPane } from '~/server/utils/locations-screen'
 import { contentScreenPane } from '~/server/utils/content-screens'
 import { PAYMENTS_LEAVES, paymentsScreenPane, type PaymentsLeaf } from '~/server/utils/payments-screen'
-import { documentedIntegration, integrationProvider, integrationScreenPane, readAirbnbScreen, readGoogleMapsScreen, vrboScreenPane } from '~/server/utils/integration-screen'
+import { airbnbScreenPane, googleMapsScreenPane, integrationProvider, integrationScreenPane, vrboScreenPane } from '~/server/utils/integration-screen'
 import { readTeamConversationScreen } from '~/server/utils/team-conversation-screen'
 import { readPlatformReportsScreen } from '~/server/utils/platform-reports-screen'
 import { readPlatformAccountsScreen } from '~/server/utils/platform-accounts-screen'
@@ -133,7 +133,9 @@ export function catalogDocumentPane(event: H3Event, slug: string, query: Record<
     : query.view === 'earnings' && EARNINGS_LEAVES.some(leaf => leaf === query.leaf) ? earningsScreenPane(event, slug, query.leaf as EarningsLeaf)
     : query.view === 'shipping' && SHIPPING_LEAVES.some(leaf => leaf === query.leaf) ? shippingScreenPane(event, slug, query.leaf as ShippingLeaf)
     : query.view === 'tasks' ? tasksScreenPane(event, slug, query)
+    : query.view === 'integration' && query.provider === 'airbnb' ? airbnbScreenPane(event, slug)
     : query.view === 'integration' && query.provider === 'vrbo' ? vrboScreenPane(event, slug)
+    : query.view === 'integration' && query.provider === 'google-maps' ? googleMapsScreenPane(event, slug, typeof query.location === 'string' ? query.location : null, query.search === 'true')
     : query.view === 'integration' && typeof query.provider === 'string' && integrationProvider(query.provider)
       ? integrationScreenPane(event, slug, query.provider, typeof query.account_id === 'string' ? query.account_id : null, query.service === 'managed-ads')
     : query.view === 'integrations' ? integrationsListPane(event, slug, typeof query.plan === 'string' ? query.plan : 'all')
@@ -201,12 +203,7 @@ async function readDashboardCatalog(event: H3Event, organizationSlug?: string, p
   if (query.view === 'shipping') throw new HTTPError({ statusCode: 404, message: 'Page not found' })
   if (query.view === 'content' || query.view === 'locations') throw new HTTPError({ statusCode: 404, message: 'Page not found' })
   if (query.view === 'payments') throw new HTTPError({ statusCode: 404, message: 'Page not found' })
-  if (query.view === 'integration') {
-    if (typeof query.provider !== 'string' || !documentedIntegration(query.provider)) throw new HTTPError({ statusCode: 404, message: 'Integration not found' })
-    if (query.provider === 'google-maps') return { document: await readGoogleMapsScreen(event, slug, typeof query.location === 'string' ? query.location : null, query.search === 'true') }
-    if (query.provider === 'airbnb') return { document: await readAirbnbScreen(event, slug) }
-    throw new HTTPError({ statusCode: 404, message: 'Integration not found' })
-  }
+  if (query.view === 'integration') throw new HTTPError({ statusCode: 404, message: 'Integration not found' })
   if (query.view === 'platform-accounts') {
     const offset = Number(query.offset ?? 0)
     if (!Number.isInteger(offset) || offset < 0) throw new HTTPError({ statusCode: 400, message: 'Choose a valid page of accounts' })

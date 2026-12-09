@@ -14,9 +14,9 @@ import { dashboardOrigin } from '~/server/utils/dashboard-notification-links'
 import { prepareVrboHomes, vrboEnabled, vrboHomeStatuses } from '~/server/integrations/channex/hosted-channel'
 import { applicationLocale } from '~/server/utils/localization'
 import { getPlanEntitlements } from '~/server/utils/billing-entitlements'
-import { getDashboardContext, readDashboardMemberResources, type MemberPane, type MemberResources } from '~/server/utils/dashboard-context'
-import { readDashboardWorkspaceAccess } from '~/server/utils/dashboard-context-service'
-import { loadConnectionSummary, prepareConnectionSummary } from '~/server/utils/organization-settings'
+import { readDashboardMemberResources, type MemberPane, type MemberResources } from '~/server/utils/dashboard-context'
+import { organizationFeaturesFromRow, organizationFeaturesQuery } from '~/server/utils/cms-capabilities'
+import { prepareConnectionSummary } from '~/server/utils/organization-settings'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { integrationDefinition, type IntegrationKey } from '~/shared/integrations'
 import { INTEGRATION_SCOPES } from '~/shared/organization-settings'
@@ -122,8 +122,6 @@ async function planLock(locale: string, slug: string, organization: Omit<Paramet
 
 /** A connection leaf read as a pane: one of the providers whose choices the leaf reads. */
 export const integrationProvider = (key: string): key is IntegrationKey => key in PROVIDERS
-
-export const documentedIntegration = (key: string): key is IntegrationKey => key in PROVIDERS || key === 'google-maps' || key === 'vrbo' || key === 'airbnb'
 
 /** The rows one connection leaf reads in the page's batch: the plan that may lock it, the connections, and Instagram's stored publishing health. */
 function prepareIntegrationLeaf(key: IntegrationKey) {
@@ -245,49 +243,50 @@ export async function readIntegrationRows(event: H3Event, slug: string, key: Int
 }
 
 /** Google Maps is per location: a list of locations, each a leaf that connects, re-imports or changes its one place. */
-export async function readGoogleMapsScreen(event: H3Event, slug: string, locationSlug: string | null, search: boolean): Promise<CatalogScreenDocument> {
-  const locale = applicationLocale(event)
-  const t = (name: string, values: Record<string, string | number> = {}) => platformText(locale, `cms.${name}`, values)
-  const context = await getDashboardContext(event, { organizationSlug: slug })
-  const { db, organization } = context
-  const definition = integrationDefinition('google-maps', locale)
-  const { effective_plan } = await readDashboardWorkspaceAccess(event, context)
-  const locked = Boolean(definition.entitlement && getPlanEntitlements(effective_plan)[definition.entitlement] !== true)
-  const locations = (await loadConnectionSummary(db, organization.id)).google_maps
-  const base = `/dashboard/${encodeURIComponent(slug)}/integrations/google-maps`
-  const shell = { presentation: dashboardPresentation, fields: [] as CatalogScreenDocument['fields'] }
-  const facts = (place: typeof locations[number]) => [
-    place.rating === null ? platformText(locale, 'cms_metadata.menu.no_ratings') : `★ ${place.rating} · ${t('value_1_reviews', { value_1: place.review_count ?? 0 })}`, place.address].filter(Boolean).join(' · ')
-  const lock = locked ? await planLock(locale, slug, organization, definition.name, definition.entitlement!) : null
-  if (!locationSlug) {
-    const shown = locations.filter(place => !locked || place.google_place_id)
-    return { ...shell, title: definition.name, ...lock ? { intro: lock.intro } : {}, rows: [...lock?.upgrade ?? [], ...shown.map(place => ({
-      id: place.slug, label: place.title, image: place.image, icon: 'i-lucide-map-pin', to: `${base}/${place.slug}`,
-      document: { kind: 'catalog_screen' as const, endpoint: googleMapsScreenEndpoint(slug, place.slug) },
-      summary: place.google_place_id ? facts(place) : t('not_connected'), status: place.google_place_id ? 'success' as const : 'neutral' as const }))],
-      ...locations.length ? {} : { empty_title: t('add_a_location_first_then_connect_it_to_its_google_maps_place') } }
-  }
-  const place = locations.find(candidate => candidate.slug === locationSlug)
-  if (!place) throw new HTTPError({ statusCode: 404, message: t('location_not_found') })
-  const sync = '/api/integrations/google-places/sync'
-  const mine = { organization_id: organization.id, location_id: place.id }
-  if (!locked && (search || !place.google_place_id)) {
-    return { ...shell, title: place.title, back_to: base, rows: [], place_search: { ...mine, autocomplete_path: '/api/dashboard/google-places/autocomplete', sync_path: sync,
-      label: t('find_this_location_on_google_maps'), description: t('picking_it_connects_it_and_imports_its_address_phone_opening_hours_timezone'), connecting_label: t('connecting_to_google_maps'),
-      failure: t('google_maps_import_failed'), initial: place.title } }
-  }
-  const detail = [place.phone, place.website_url, place.last_synced_at ? t('updated_value_1', { value_1: place.last_synced_at.slice(0, 10) }) : t('not_updated_from_google_yet')].filter((line): line is string => Boolean(line))
-  return { ...shell, title: place.title, back_to: base, ...lock ? { intro: lock.intro } : {}, groups: [{ id: 'place', label: '' }, { id: 'actions', label: '' }], rows: [
-    ...lock?.upgrade.map(row => ({ ...row, group: 'actions' })) ?? [],
-    { id: 'place', group: 'place', label: place.title, summary: facts(place), image: place.image, icon: 'i-lucide-map-pin', lines: detail, status: 'success' },
-    ...locked ? [] : [
-      { id: 'reimport', group: 'actions', label: t('re_import_details_from_google_maps'), icon: 'i-lucide-refresh-cw', action: { kind: 'request' as const, label: t('re_import_details_from_google_maps'),
-        requests: [{ path: sync, method: 'POST' as const, body: mine }],
-        confirm: { title: t('re_import_details_from_google_maps_72a07f'), detail: `${place.title}: ${t('address_phone_website_opening_hours_and_timezone')}`, confirm_label: t('replace_with_google_maps_details'), cancel_label: t('cancel') } } },
-      { id: 'different', group: 'actions', label: t('connect_a_different_place'), icon: 'i-lucide-search', to: `${base}/${place.slug}?search=true`,
-        document: { kind: 'catalog_screen' as const, endpoint: googleMapsScreenEndpoint(slug, place.slug, true) } },
-    ],
-  ] }
+export function googleMapsScreenPane(event: H3Event, slug: string, locationSlug: string | null, search: boolean): MemberPane<CatalogScreenDocument> {
+  const plan = prepareOrganizationPlan({ sql: BATCH_VIEWER.organization })
+  const summary = prepareConnectionSummary({ sql: BATCH_VIEWER.organization })
+  return { slug, statements: [plan.query, ...summary.queries], read: async ({ organization, rows }) => {
+    const locale = applicationLocale(event)
+    const t = (name: string, values: Record<string, string | number> = {}) => platformText(locale, `cms.${name}`, values)
+    const definition = integrationDefinition('google-maps', locale)
+    const locked = Boolean(definition.entitlement && getPlanEntitlements(plan.read(rows[0]!, organization.id))[definition.entitlement] !== true)
+    const locations = summary.read(rows.slice(1)).google_maps
+    const base = `/dashboard/${encodeURIComponent(slug)}/integrations/google-maps`
+    const shell = { presentation: dashboardPresentation, fields: [] as CatalogScreenDocument['fields'] }
+    const facts = (place: typeof locations[number]) => [
+      place.rating === null ? platformText(locale, 'cms_metadata.menu.no_ratings') : `★ ${place.rating} · ${t('value_1_reviews', { value_1: place.review_count ?? 0 })}`, place.address].filter(Boolean).join(' · ')
+    const lock = locked ? await planLock(locale, slug, organization, definition.name, definition.entitlement!) : null
+    if (!locationSlug) {
+      const shown = locations.filter(place => !locked || place.google_place_id)
+      return { ...shell, title: definition.name, ...lock ? { intro: lock.intro } : {}, rows: [...lock?.upgrade ?? [], ...shown.map(place => ({
+        id: place.slug, label: place.title, image: place.image, icon: 'i-lucide-map-pin', to: `${base}/${place.slug}`,
+        document: { kind: 'catalog_screen' as const, endpoint: googleMapsScreenEndpoint(slug, place.slug) },
+        summary: place.google_place_id ? facts(place) : t('not_connected'), status: place.google_place_id ? 'success' as const : 'neutral' as const }))],
+        ...locations.length ? {} : { empty_title: t('add_a_location_first_then_connect_it_to_its_google_maps_place') } }
+    }
+    const place = locations.find(candidate => candidate.slug === locationSlug)
+    if (!place) throw new HTTPError({ statusCode: 404, message: t('location_not_found') })
+    const sync = '/api/integrations/google-places/sync'
+    const mine = { organization_id: organization.id, location_id: place.id }
+    if (!locked && (search || !place.google_place_id)) {
+      return { ...shell, title: place.title, back_to: base, rows: [], place_search: { ...mine, autocomplete_path: '/api/dashboard/google-places/autocomplete', sync_path: sync,
+        label: t('find_this_location_on_google_maps'), description: t('picking_it_connects_it_and_imports_its_address_phone_opening_hours_timezone'), connecting_label: t('connecting_to_google_maps'),
+        failure: t('google_maps_import_failed'), initial: place.title } }
+    }
+    const detail = [place.phone, place.website_url, place.last_synced_at ? t('updated_value_1', { value_1: place.last_synced_at.slice(0, 10) }) : t('not_updated_from_google_yet')].filter((line): line is string => Boolean(line))
+    return { ...shell, title: place.title, back_to: base, ...lock ? { intro: lock.intro } : {}, groups: [{ id: 'place', label: '' }, { id: 'actions', label: '' }], rows: [
+      ...lock?.upgrade.map(row => ({ ...row, group: 'actions' })) ?? [],
+      { id: 'place', group: 'place', label: place.title, summary: facts(place), image: place.image, icon: 'i-lucide-map-pin', lines: detail, status: 'success' },
+      ...locked ? [] : [
+        { id: 'reimport', group: 'actions', label: t('re_import_details_from_google_maps'), icon: 'i-lucide-refresh-cw', action: { kind: 'request' as const, label: t('re_import_details_from_google_maps'),
+          requests: [{ path: sync, method: 'POST' as const, body: mine }],
+          confirm: { title: t('re_import_details_from_google_maps_72a07f'), detail: `${place.title}: ${t('address_phone_website_opening_hours_and_timezone')}`, confirm_label: t('replace_with_google_maps_details'), cancel_label: t('cancel') } } },
+        { id: 'different', group: 'actions', label: t('connect_a_different_place'), icon: 'i-lucide-search', to: `${base}/${place.slug}?search=true`,
+          document: { kind: 'catalog_screen' as const, endpoint: googleMapsScreenEndpoint(slug, place.slug, true) } },
+      ],
+    ] }
+  } }
 }
 
 /** The Vrbo leaf's batch: the plan that may lock it and the homes with their Channex mappings. */
@@ -356,29 +355,32 @@ const AIRBNB_LABELS = {
 } as const
 
 /** Airbnb sync: the checklist reads and writes through the connection's own endpoints; the document names them and says every word. */
-export async function readAirbnbScreen(event: H3Event, slug: string): Promise<CatalogScreenDocument> {
-  const locale = applicationLocale(event)
-  const context = await getDashboardContext(event, { organizationSlug: slug })
-  const { organization } = context
-  const definition = integrationDefinition('airbnb', locale)
-  const { effective_plan, features } = await readDashboardWorkspaceAccess(event, context)
-  // Counts and names reach the client as markers it replaces, since they change while the screen is open.
-  const labels = Object.fromEntries(Object.entries(AIRBNB_LABELS).map(([name, key]) => [name, platformText(locale, key, { value_1: '§1§', value_2: '§2§', items: '§1§' })]))
-  const canManage = await roleAllows({ ...organization, permissions: { integrations: ['update'] } })
-  const canBill = await roleAllows({ ...organization, permissions: { billing: ['update'] } })
-  const entitled = getPlanEntitlements(effective_plan).channel_sync === true
-  Object.assign(labels, {
-    airbnb_declined: platformText(locale, 'cms.could_not_start_the_airbnb_connection'), billing: offerActionLabel(offer('airbnb_sync', locale), locale),
-    locked: platformText(locale, 'cms.an_owner_of_value_1_can_turn_this_on_from_plan_and', { value_1: organization.name }),
-    stopping: platformText(locale, 'cms.stopping_sync'), preparing: platformText(locale, 'cms.preparing_your_home'), unfinished: platformText(locale, 'cms.setup_didn_t_finish_it_finishes_when_you_apply'),
-  })
-  const migrates = features.includes('stays') && await roleAllows({ ...organization, permissions: { operations: ['update'] } })
-  const rows: CatalogRow[] = [
-    { id: 'homes', label: platformText(locale, 'cms.manage_value_1', { value_1: platformText(locale, 'cms.homes_cd6688') }), icon: 'i-lucide-house', ...catalogFilterLink(slug, 'stay') },
-    ...migrates ? [{ id: 'hostaway-migration', label: platformText(locale, 'cms.migrate_from_hostaway'), icon: 'i-lucide-arrow-right-left', to: `/dashboard/${encodeURIComponent(slug)}/integrations/hostaway-migration` }] : [],
-  ]
-  return { title: platformText(locale, 'cms.airbnb_sync'), lead: definition.purpose, presentation: dashboardPresentation, fields: [], rows,
-    airbnb_sync: { api_path: `/api/organizations/${encodeURIComponent(organization.id)}/integrations/airbnb`, entitled, can_manage: canManage,
-      products_to: `/dashboard/${encodeURIComponent(slug)}/products`, ...canBill ? { billing_to: offerDestination(offer('airbnb_sync', locale), `/dashboard/${encodeURIComponent(slug)}`), quote_path: `/api/organizations/${encodeURIComponent(organization.id)}/billing/homes` } : {},
-      noun: definition.items?.noun ?? '', plural: definition.items?.plural ?? '', labels } }
+export function airbnbScreenPane(event: H3Event, slug: string): MemberPane<CatalogScreenDocument> {
+  const plan = prepareOrganizationPlan({ sql: BATCH_VIEWER.organization })
+  const business = organizationFeaturesQuery({ sql: BATCH_VIEWER.organization })
+  return { slug, statements: [plan.query, business], read: async ({ organization, rows: batch }) => {
+    const locale = applicationLocale(event)
+    const definition = integrationDefinition('airbnb', locale)
+    const effective_plan = plan.read(batch[0]!, organization.id)
+    const features = organizationFeaturesFromRow(batch[1]!.results[0] as Parameters<typeof organizationFeaturesFromRow>[0])
+    // Counts and names reach the client as markers it replaces, since they change while the screen is open.
+    const labels = Object.fromEntries(Object.entries(AIRBNB_LABELS).map(([name, key]) => [name, platformText(locale, key, { value_1: '§1§', value_2: '§2§', items: '§1§' })]))
+    const canManage = await roleAllows({ ...organization, permissions: { integrations: ['update'] } })
+    const canBill = await roleAllows({ ...organization, permissions: { billing: ['update'] } })
+    const entitled = getPlanEntitlements(effective_plan).channel_sync === true
+    Object.assign(labels, {
+      airbnb_declined: platformText(locale, 'cms.could_not_start_the_airbnb_connection'), billing: offerActionLabel(offer('airbnb_sync', locale), locale),
+      locked: platformText(locale, 'cms.an_owner_of_value_1_can_turn_this_on_from_plan_and', { value_1: organization.name }),
+      stopping: platformText(locale, 'cms.stopping_sync'), preparing: platformText(locale, 'cms.preparing_your_home'), unfinished: platformText(locale, 'cms.setup_didn_t_finish_it_finishes_when_you_apply'),
+    })
+    const migrates = features.includes('stays') && await roleAllows({ ...organization, permissions: { operations: ['update'] } })
+    const rows: CatalogRow[] = [
+      { id: 'homes', label: platformText(locale, 'cms.manage_value_1', { value_1: platformText(locale, 'cms.homes_cd6688') }), icon: 'i-lucide-house', ...catalogFilterLink(slug, 'stay') },
+      ...migrates ? [{ id: 'hostaway-migration', label: platformText(locale, 'cms.migrate_from_hostaway'), icon: 'i-lucide-arrow-right-left', to: `/dashboard/${encodeURIComponent(slug)}/integrations/hostaway-migration` }] : [],
+    ]
+    return { title: platformText(locale, 'cms.airbnb_sync'), lead: definition.purpose, presentation: dashboardPresentation, fields: [], rows,
+      airbnb_sync: { api_path: `/api/organizations/${encodeURIComponent(organization.id)}/integrations/airbnb`, entitled, can_manage: canManage,
+        products_to: `/dashboard/${encodeURIComponent(slug)}/products`, ...canBill ? { billing_to: offerDestination(offer('airbnb_sync', locale), `/dashboard/${encodeURIComponent(slug)}`), quote_path: `/api/organizations/${encodeURIComponent(organization.id)}/billing/homes` } : {},
+        noun: definition.items?.noun ?? '', plural: definition.items?.plural ?? '', labels } }
+  } }
 }

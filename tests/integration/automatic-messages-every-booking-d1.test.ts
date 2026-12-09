@@ -128,7 +128,7 @@ test('consultations, classes and table bookings are sent their automatic message
     }
     const form = await read(`/new?org=${law.organizationId}&view=form`) as { fields: Array<{ key: string; choices: Array<{ value: string; label: string }> }> }
     const choices = (key: string) => form.fields.find(field => field.key === key)!.choices
-    assert.deepEqual(choices('product_ids').map(({ value, label }) => ({ value, label })), [{ value: consultation, label: 'Initial consultation' }])
+    assert.deepEqual(choices('schedule.product_ids').map(({ value, label }) => ({ value, label })), [{ value: consultation, label: 'Initial consultation' }])
     assert.deepEqual(choices('trigger').map(trigger => trigger.label), ['5 minutes after a new consultation', 'Consultation start', 'Consultation end'])
     assert.deepEqual(choices('timing').find(offset => offset.value === 'h:-2'), { value: 'h:-2', label: '2 hours before', body: { 'schedule.offset_hours': -2 } })
     for (const [org, productId, template, label] of [

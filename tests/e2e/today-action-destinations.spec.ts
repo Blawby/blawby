@@ -36,10 +36,14 @@ test('a new article saves its composed body as a draft, then publishes and retri
     expect((await page.goto(blogCreatePath(orgSlug)))?.status()).toBe(200)
     const save = page.getByRole('button', { name: 'Save draft', exact: true })
     await expect(page.getByRole('button', { name: 'Publish', exact: true })).toHaveCount(0)
-    await expect(save).toBeDisabled()
+    // Save says what is missing rather than sending an article without its title and text.
+    await save.click()
+    await expect(page.getByText('This field is required', { exact: true }).first()).toBeVisible()
     await page.getByRole('link', { name: /^Add Image/ }).click()
     await expect(page.getByRole('button', { name: 'Add photos', exact: true })).toBeVisible()
-    await expect(save).toBeDisabled()
+    // Save says what is missing rather than sending an article without its title and text.
+    await save.click()
+    await expect(page.getByText('This field is required', { exact: true }).first()).toBeVisible()
     expect((await page.goto(blogCreatePath(orgSlug)))?.status()).toBe(200)
     const titleField = page.getByLabel('Title', { exact: true })
     const bodyField = page.getByLabel('Text 1', { exact: true })
@@ -47,7 +51,9 @@ test('a new article saves its composed body as a draft, then publishes and retri
     await titleField.fill(title)
     await category.click()
     await page.getByRole('option', { name: 'Kitchen', exact: true }).click()
-    await expect(save).toBeDisabled()
+    // Save says what is missing rather than sending an article without its title and text.
+    await save.click()
+    await expect(page.getByText('This field is required', { exact: true }).first()).toBeVisible()
     await bodyField.fill(body)
     await expect(page.getByRole('link', { name: 'Manage categories', exact: true })).toHaveAttribute('href', new RegExp(`/dashboard/${orgSlug}/website/blog/categories\\?collection=blog$`))
     await expect(titleField).toHaveValue(title)

@@ -12,7 +12,8 @@ import { applicationLocale } from './localization'
 import { readDashboardMemberResources } from './dashboard-context'
 import { assertRoleAllows, BATCH_VIEWER, roleAllows } from './member-access'
 import { taskCollectionPath, taskFormReference, taskFormReturnPath } from '~/shared/task-form'
-import { dashboardFormSchema, type DashboardForm, type DashboardFormField } from '~/shared/dashboard-form'
+import type { CatalogField, CatalogScreenDocument } from '~/shared/catalog-screen'
+import { finishCatalogDocument } from './dashboard-catalog'
 import type { DashboardLayoutNode } from '~/shared/dashboard-layout'
 
 interface ClaimListing { listing_id: string; label: string }
@@ -24,7 +25,16 @@ interface TaskReport {
   photos: number
 }
 
-export async function readTaskForm(event: H3Event, organizationId: string, range: 'today' | 'upcoming', sourceMessageId?: string): Promise<DashboardForm> {
+/**
+ * The request released iOS 1.9.4–1.9.5 send from the Add task form their bundled dashboard draws from this document (`taskFormSchema`, read at
+ * `document.endpoint` of Today's Add task dialog). The dashboard reads the rest of the document; this is only theirs.
+ */
+interface ReleasedTaskRequest {
+  path: string; method: 'POST'; return_to: string; record_key: 'task'; readback_path_template: string
+  body: Record<string, never>; idempotency_key: 'idempotency_key'; error: string
+}
+
+export async function readTaskForm(event: H3Event, organizationId: string, range: 'today' | 'upcoming', sourceMessageId?: string): Promise<CatalogScreenDocument & { form?: ReleasedTaskRequest }> {
   const locale = applicationLocale(event)
   const text = (key: string, values: Record<string, string | number> = {}) => platformText(locale, `cms.${key}`, values)
   const create = roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ task: ['create'] }))
@@ -61,13 +71,13 @@ export async function readTaskForm(event: H3Event, organizationId: string, range
   const matchingPlaces = report && (report.product_id || report.location_id)
     ? availablePlaces.filter(place => place.product_id === report.product_id && (!report.location_id || place.location_id === report.location_id)) : []
   const initialPlace = matchingPlaces.length === 1 ? placeKey(matchingPlaces[0]!) : ''
-  const notes: DashboardFormField = { key: 'notes', kind: 'textarea', label: text('instructions'), value: '', optional: true,
+  const notes: CatalogField = { key: 'notes', kind: 'textarea', label: text('instructions'), value: '', optional: true,
     trim: true, empty_as_null: true, max_length: report ? JOB_NOTES_MAX : TASK_NOTES_MAX, submit: { key: 'notes', format: 'text' } }
-  const fields: DashboardFormField[] = [
+  const fields: CatalogField[] = [
     { key: 'title', kind: 'text', label: text('what_needs_doing'), placeholder: text('describe_the_task'), value: '', optional: false, max_length: 200,
       trim: true, submit: { key: 'title', format: 'text' } },
     ...(!report ? [{ key: 'repair', kind: 'toggle', label: text('this_task_is_a_repair'), value: 'false', optional: true,
-      choices: [{ value: 'false', label: text('no'), body: { kind: 'custom' } }, { value: 'true', label: text('yes'), body: { kind: 'maintenance' } }] } as DashboardFormField] : []),
+      choices: [{ value: 'false', label: text('no'), body: { kind: 'custom' } }, { value: 'true', label: text('yes'), body: { kind: 'maintenance' } }] } as CatalogField] : []),
     { key: 'place', kind: 'select', label: text('where'), value: initialPlace, optional: false, visible_when: repair,
       placeholder: text('choose_a_listing_or_location'),
       choices: availablePlaces.map(place => ({ value: placeKey(place), label: place.label, body: { product_id: place.product_id, location_id: place.location_id } })) },
@@ -99,17 +109,16 @@ export async function readTaskForm(event: H3Event, organizationId: string, range
       value_1: report.photos === 1 ? text('photo_go') : text('value_1_photos_go', { value_1: report.photos }),
     }) : text('goes'),
   }) : null
-  return dashboardFormSchema.parse({
-    title: report ? text('new_maintenance_job') : text('add_a_task'), fields, presentation: dashboardPresentation,
-    rows: reportSummary ? [{ id: 'task-create-report', label: reportSummary }] : [],
-    save_label: report ? text('create') : text('add'), cancel_label: text('cancel'), required_label: text('this_field_is_required'),
-    form: {
-      path, method: 'POST', return_to: returnTo, record_key: 'task', readback_path_template: path + '/{record_id}',
-      body: report ? { kind: 'maintenance', source_message_id: sourceMessageId! } : {},
-      idempotency_key: 'idempotency_key', ...(report ? { success: text('maintenance_job_created') } : {}),
-      error: report ? text('the_maintenance_job_could_not_be_created') : text('the_task_could_not_be_added'),
-    },
-  })
+  return {
+    ...finishCatalogDocument(event, {
+      title: report ? text('new_maintenance_job') : text('add_a_task'), fields, presentation: dashboardPresentation,
+      rows: reportSummary ? [{ id: 'task-create-report', label: reportSummary }] : [],
+      save_label: report ? text('create') : text('add'), cancel_label: text('cancel'),
+      commit: { kind: 'submit_request', path, method: 'POST', base: report ? { kind: 'maintenance', source_message_id: sourceMessageId! } : {}, idempotency_key: 'idempotency_key', return_to: returnTo },
+    }),
+    ...(report ? {} : { form: { path, method: 'POST', return_to: returnTo, record_key: 'task', readback_path_template: path + '/{record_id}', body: {},
+      idempotency_key: 'idempotency_key', error: text('the_task_could_not_be_added') } }),
+  }
 }
 
 export function taskReportAction(organizationId: string, slug: string, conversationId: string, messageId: string, locale = 'en'): NonNullable<DashboardLayoutNode['options']>[number] {

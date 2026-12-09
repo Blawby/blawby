@@ -22,7 +22,7 @@ export function BulkEdit({ doc, bulk, host, ink, close, saved, announce }: { doc
   const [asking, setAsking] = useState<BulkAction>()
   const [choice, setChoice] = useState('')
   const [busy, setBusy] = useState(false)
-  // One send at a time: a second tap before the first re-render finds the lock taken, as DocumentForm's does.
+  // One send at a time: a second tap before the first re-render finds the lock taken.
   const locked = useRef(false)
   const [failure, setFailure] = useState('')
   const confirming = useConfirm(ink)

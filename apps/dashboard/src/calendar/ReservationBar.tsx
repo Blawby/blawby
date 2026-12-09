@@ -57,11 +57,12 @@ export function ReservationBar({ bar, height, offset, start, cellWidth, home, re
     style={[styles.bar, { left, width: right - left, height: height - 8, backgroundColor: channel ? STAY_CHANNEL_COLORS[channel] : neutral,
       borderTopLeftRadius: startsHere ? 16 : 0, borderBottomLeftRadius: startsHere ? 16 : 0,
       borderTopRightRadius: endsHere ? 16 : 0, borderBottomRightRadius: endsHere ? 16 : 0 }]}>
-    <Animated.View pointerEvents="none" style={[styles.caption, inset && { transform: [{ translateX: inset }] }]}>
+    {/* A stay that left on the first visible morning is only its last third of a day: too narrow for a name. */}
+    {right - left >= cellWidth / 2 ? <Animated.View pointerEvents="none" style={[styles.caption, inset && { transform: [{ translateX: inset }] }]}>
       {channel === 'booking_com' ? <Text style={styles.initial}>B.</Text>
         : channel ? <Image accessible={false} source={marks[channel]} resizeMode="contain" style={styles.logo} /> : null}
       <Text numberOfLines={1} style={[styles.name, { color: foreground }]}>{name} · {stay.guest_count_label}</Text>
-    </Animated.View>
+    </Animated.View> : null}
     {!!stay.owed_minor && <View pointerEvents="none" style={styles.overdue} />}
   </Pressable>
 }

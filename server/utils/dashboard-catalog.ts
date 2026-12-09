@@ -465,7 +465,7 @@ async function readDashboardCatalog(event: H3Event, organizationSlug?: string, p
     document.intro = { rows: [{ ...addHome, label: resume.label, summary: resume.detail, to: resume.to }] }
   }
   if (!isMenu) {
-    document.card_layout = { image_ratio: 20 / 19, missing_image_label: t('no_photo_a13be0'), missing_image_hint: t('add_one_in_this_item_s_photo_editor') }
+    document.card_layout = { image_ratio: 20 / 19, missing_image_label: t('no_photo_a13be0') }
     const images: Record<string, string> = { stay: 'homes', service: 'practice-areas', menu: 'menu', dish: 'menu', table: 'menu', experience: 'calendar', class: 'calendar', membership: 'memberships' }
     document.empty_title = t(listings ? 'no_listings_yet' : kinds.find(entry => entry.value === kind)?.empty ?? 'no_offerings_yet')
     document.empty_illustration = `/images/empty-states/${images[listings ? 'stay' : kind] ?? 'collections'}.webp`

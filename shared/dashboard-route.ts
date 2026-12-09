@@ -144,7 +144,7 @@ const SPECIAL_FLAGS: Readonly<Record<string, LevelFlags | Omit<LevelFlags, 'id'>
   'calendar/settings/availability/google-calendar': { id: 'google-calendar', index: false },
   'calendar/settings/availability/hours': { id: 'calendar-settings-hours', index: true },
   'calendar/settings/availability/hours/:concern': { id: 'calendar-location-hours', index: false },
-  products: { id: 'catalog', index: true, tab: 'catalog' },
+  products: { id: 'catalog', index: true, tab: 'catalog', column: 'frame' },
   'products/menu': { id: 'catalog-menu', index: true },
   'products/menu/:collection_id': { index: true },
   'products/menu/:collection_id/:field': { index: false },

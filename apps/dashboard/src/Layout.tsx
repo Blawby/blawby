@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { Image, Platform, Pressable, Text, TextInput, View, type LayoutChangeEvent, type TextStyle, type ViewStyle } from 'react-native'
+import { Image, Platform, Pressable, ScrollView, Text, TextInput, View, type LayoutChangeEvent, type TextStyle, type ViewStyle } from 'react-native'
 import { Toggle } from './FormControls'
 import { icons } from './icons'
 import type { DashboardLayoutAction, DashboardLayoutNode, DashboardLayoutStyle, DashboardLayout } from '../../../shared/dashboard-layout'
@@ -126,6 +126,9 @@ export function Layout(props: Props) {
     return nested ? <View role="listitem" style={frame}>{pressable}</View> : pressable
   }
   if (node.kind === 'text') return <Text {...aria} style={[frame, label]}>{node.binding === 'device_detail' ? detail : node.binding === 'device_error' ? device?.error : node.text}</Text>
+  // On the web the scrollbar stays, so a mouse without a sideways wheel can still reach what overflows; a touch screen swipes.
+  if (s.scroll_x) return <ScrollView {...aria} horizontal showsHorizontalScrollIndicator={Platform.OS === 'web'} style={{ flexGrow: 0, width: frame.width, maxWidth: frame.maxWidth }}
+    contentContainerStyle={[frame, { flexDirection: 'row', width: undefined }]}>{children}</ScrollView>
   return <View {...aria} style={layout}>{children}</View>
 }
 

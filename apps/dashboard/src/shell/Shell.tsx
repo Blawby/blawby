@@ -1,18 +1,17 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
-import { ActivityIndicator, Image, Modal, Platform, Pressable, Text, useColorScheme, View } from 'react-native'
+import { ActivityIndicator, Image, Platform, Pressable, Text, useColorScheme, View } from 'react-native'
 import { dashboardPresentation } from '../../../../shared/dashboard-presentation'
 import { resolveDashboardLevels, type DashboardLevel } from '../../../../shared/dashboard-route'
 import { Dashboard } from '../Dashboard'
 import { preloadScreen } from '../screens'
 import { FailureCard } from '../FailureCard'
 import type { DashboardHost, ShellProps } from '../host'
-import { CircleAlert, Menu, Search, X } from '../Glyphs'
+import { CircleAlert, Menu, X } from '../Glyphs'
 import { fontStyle } from '../fonts'
 import { CloseLabel, LinkOrigin, useLink } from '../catalog/link'
 import { WorkspaceTabs } from '../WorkspaceTabs'
 import { data, useBreakpoints } from './breakpoints'
 import { Panes, type Ink } from './Panes'
-import { Backdrop } from '../Backdrop'
 import { createDocuments } from './documents'
 
 /** How long a tab's document read ahead stays current enough not to read again on the next hover or press. */
@@ -41,9 +40,8 @@ export function DashboardShell({ host, url, levels, workspace, personal, covered
   const systemScheme = useColorScheme()
   const scheme = (colorScheme ?? systemScheme) === 'dark' ? 'dark' : 'light'
   const ink = (workspace?.presentation ?? dashboardPresentation)[scheme]
-  const link = useLink()
+  const link = useLink(host.apiBaseUrl)
   const web = Platform.OS === 'web'
-  const [menuOpen, setMenuOpen] = useState(false)
   const [searchOpen, setSearchOpen] = useState(false)
   const [stopping, setStopping] = useState(false)
   const [stopError, setStopError] = useState('')
@@ -61,7 +59,7 @@ export function DashboardShell({ host, url, levels, workspace, personal, covered
   const active = levels.at(-1)?.tab
   const menu = tabs.find(section => section.id === 'menu')
   // Each tab's document, read ahead after the first paint, again when the reader leaves a tab (the one left is then read too), and when the reader points at the tab, so opening it draws its content at once.
-  const tabDocuments = useMemo(() => new Map(tabs.filter(section => section.id !== 'menu')
+  const tabDocuments = useMemo(() => new Map(tabs
     .map(section => [section.to, resolveDashboardLevels(section.to).at(-1)] as const)
     .filter((entry): entry is readonly [string, DashboardLevel] => Boolean(entry[1]))), [tabs])
   // A tab's screen draws once, hidden, after its document is read ahead, so the first click on it pays no first-use cost: the browser's style rules,
@@ -114,7 +112,6 @@ export function DashboardShell({ host, url, levels, workspace, personal, covered
   // Search reads the Menu of the workspace the reader is in; account screens are the personal one, even inside a business's shell.
   const searchDocument = chrome && (personal || path.startsWith('/dashboard/account') || !menu) ? chrome.account_menu : menu?.document.endpoint
   const searchHost = useMemo<DashboardHost>(() => ({ ...host, closed: () => setSearchOpen(false) }), [host])
-  const menuHost = useMemo<DashboardHost>(() => ({ ...host, titled: undefined, loaded: undefined, closed: undefined }), [host])
   const blocked = Boolean(failure)
   useEffect(() => {
     if (!web) return
@@ -126,17 +123,6 @@ export function DashboardShell({ host, url, levels, workspace, personal, covered
     window.addEventListener('keydown', toggle)
     return () => window.removeEventListener('keydown', toggle)
   }, [web, blocked])
-  // A Menu row is a link, so choosing one moves the page under the Menu: it closes on the move. An inbox that opens its first thread, or a thread its reservation, has not left.
-  const previous = useRef(path)
-  useEffect(() => {
-    const before = previous.current
-    previous.current = path
-    if (before === path) return
-    const thread = /^(.*\/messages)\/([^/]+)/.exec(path)
-    if (thread && before === thread[1]) return
-    if (thread && /^(.*\/messages)\/([^/]+)/.exec(before)?.[2] === thread[2] && before.split('/').length === thread[1]!.split('/').length + 1 && path.startsWith(`${before}/reservation`)) return
-    setMenuOpen(false)
-  }, [path])
 
   if (failure) return <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 24, backgroundColor: ink.background }}>
     <FailureCard failure={failure} ink={ink} origin={host.apiBaseUrl} testID="dashboard-context-error" />
@@ -172,7 +158,8 @@ export function DashboardShell({ host, url, levels, workspace, personal, covered
     <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 12 }}>
       {chrome && account ? <Pressable testID="dashboard-account-link" accessibilityLabel={chrome.account_label.replace('{name}', account.name)} {...link(chrome.account_to, () => go(chrome.account_to))}>
         <Avatar name={account.name} image={account.image} size={40} ink={ink} /></Pressable> : null}
-      {menu ? <Pressable testID="dashboard-top-nav-menu-button" accessibilityRole="button" accessibilityLabel={menu.label} aria-current={active === 'menu' ? 'page' : undefined} onPress={() => setMenuOpen(true)}
+      {/* The Menu is a page, as Vue's was and as the bottom bar's Menu is: its link shows it beside nothing, read ahead like every tab. */}
+      {menu ? <Pressable testID="dashboard-top-nav-menu-button" {...link(menu.to, () => go(menu.to))} onHoverIn={() => intent(menu.to)} onPressIn={() => intent(menu.to)} accessibilityLabel={menu.label} aria-current={active === 'menu' ? 'page' : undefined}
         style={{ width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: active === 'menu' ? `${ink.accent}1A` : ink.card }}>
         <Menu size={20} color={active === 'menu' ? ink.accent : ink.text} /></Pressable> : null}
     </View>
@@ -219,23 +206,6 @@ export function DashboardShell({ host, url, levels, workspace, personal, covered
       </View>
     </View> : null}
 
-    {menuOpen && menu && chrome ? <Modal visible transparent animationType="fade" presentationStyle="overFullScreen" accessibilityLabel={menu.label} onRequestClose={() => setMenuOpen(false)}>
-      <LinkOrigin.Provider value={host.apiBaseUrl}>
-        <Backdrop onPress={() => setMenuOpen(false)} color="rgba(16,21,39,0.46)" />
-        <View accessibilityViewIsModal testID="dashboard-menu" tabIndex={-1} {...data({ shell: 'sheet' })} style={{ position: 'absolute', top: 0, bottom: 0, right: 0, width: '100%', maxWidth: 448, backgroundColor: ink.background, borderLeftWidth: 1, borderLeftColor: ink.border }}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 64, paddingHorizontal: gutter, borderBottomWidth: 1, borderBottomColor: ink.border }}>
-            <Text accessibilityRole="header" style={{ flex: 1, color: ink.text, fontSize: 16, ...fontStyle('Jost', 600) }}>{menu.label}</Text>
-            {personal ? null : <Pressable testID="dashboard-search" accessibilityRole="button" accessibilityLabel={chrome.search_label} onPress={() => { setMenuOpen(false); setSearchOpen(true) }}
-              style={{ width: 32, height: 32, alignItems: 'center', justifyContent: 'center' }}><Search size={20} color={ink.text} /></Pressable>}
-            <Pressable accessibilityRole="button" accessibilityLabel={chrome.close_label} onPress={() => setMenuOpen(false)} style={{ width: 32, height: 32, alignItems: 'center', justifyContent: 'center' }}><X size={20} color={ink.text} /></Pressable>
-          </View>
-          <View style={{ flex: 1, minHeight: 0, padding: gutter }}>
-            <Dashboard key={menu.document.endpoint} screen="catalog" documentPath={menu.document.endpoint} host={menuHost} route={url} colorScheme={scheme}
-              unreadable={{ title: chrome.load_failure_label.replace('{name}', menu.label), image: chrome.load_failure_image, retry_label: chrome.retry_label }} />
-          </View>
-        </View>
-      </LinkOrigin.Provider>
-    </Modal> : null}
 
     {searchOpen && searchDocument ? <Dashboard screen="search" documentPath={searchDocument} host={searchHost} route={url} colorScheme={scheme} /> : null}
     {/* Laid out at the page's size but invisible and out of reach, so a screen that sizes itself to its frame draws all of itself. */}

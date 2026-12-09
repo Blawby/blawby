@@ -17,7 +17,7 @@ import { listingScreenEndpoint, type CatalogField, type CatalogRow, type Catalog
 type StayHomeRead = ReturnType<ReturnType<typeof prepareStayHomeCore>['read']>
 type ListingRead = Awaited<ReturnType<ReturnType<typeof prepareDashboardProductRead>['read']>>
 
-const STAY_HOME_LEAVES = new Set(['location/address', 'location/pin', 'location/sharing', 'wifi', 'house-manual', 'directions', 'check-in-method', 'check-in-method/instructions', 'check-in-method/method'])
+const STAY_HOME_LEAVES = new Set(['location/pin', 'location/sharing', 'wifi', 'house-manual', 'directions', 'check-in-method', 'check-in-method/instructions', 'check-in-method/method'])
 
 /** A home's arrival and location leaves, read from the home's settings statement and saved through the stay home operation. */
 export function stayHomeScreenPane(event: H3Event, slug: string, productId: string, screen: string): MemberPane<CatalogScreenDocument> | null {
@@ -74,13 +74,6 @@ function stayHomeScreen(event: H3Event, slug: string, productId: string, screen:
     { checkout_instructions: existing === -1 ? [...instructions, { task }] : instructions })
   }
   switch (screen) {
-    case 'location/address': {
-      const address = home.address
-      const field = (key: 'address' | 'city' | 'state' | 'zip_code', label: string, required: boolean): CatalogField =>
-        ({ key: `address.${key}`, label, kind: 'text', value: address?.[key] ?? '', ...(required ? {} : { optional: true, empty_as_null: true }) })
-      return form(t('address'), `${base}/location`, [field('address', t('street_address'), true), field('city', t('city_or_town'), true), field('state', t('state_or_territory'), false), field('zip_code', t('postal_code'), false),
-        { key: 'address.country', label: t('country'), kind: 'text', value: address?.country ?? '', max_length: 2, trim: true, placeholder: 'US' }])
-    }
     case 'location/pin': {
       const saved = home.latitude !== null && home.longitude !== null ? JSON.stringify({ latitude: home.latitude, longitude: home.longitude }) : ''
       return form(t('saved_location_pin'), `${base}/location`, [{ key: 'pin', label: t('saved_location_pin'), kind: 'pin', value: saved, pin: { target: '', interactive: true, style_url: MAP_STYLE,
@@ -99,7 +92,8 @@ function stayHomeScreen(event: H3Event, slug: string, productId: string, screen:
       return form(t('location_sharing'), `${base}/location`, [{ key: 'stay_map_sharing', label: t('location_sharing'), kind: 'radio', value: home.stay_map_sharing,
         map_preview: { previews: { general: preview('general'), specific: preview('specific') }, empty: t('add_an_address_or_map_pin_to_preview_the_location_guests_will') }, choices: [
         { value: 'general', label: t('show_general_location') },
-        { value: 'specific', label: t('show_specific_location'), description: t('show_a_precise_pin_on_your_public_map_your_street_address_stays') }] }])
+        { value: 'specific', label: t('show_specific_location'), description: t('show_a_precise_pin_on_your_public_map_your_street_address_stays') }] }],
+        { lead: platformText(locale, 'cms.every_place_to_stay_at_value_1_uses_this_setting', { value_1: place.title }) })
     }
     case 'wifi':
       return form(t('wifi_details'), base, [text('wifi_network', t('wifi_network'), 'text'), text('wifi_password', t('wifi_password'), 'text')])

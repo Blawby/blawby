@@ -4,7 +4,7 @@ import { applicationLocale } from '~/server/utils/localization'
 import { formatPostalAddress } from '~/utils/postal-address'
 import { isStayAmenity, type StayAmenity, parseStayMapSharing, stayCancellationPolicies, stayListingTypes, stayLongTermCancellationPolicies, stayPropertySizeUnits, stayPropertyTypeGroups, stayPropertyTypes, stayAmenities, stayAmenityGroups, STAY_ALARM_AMENITIES, STAY_ALARM_DETAIL_KEYS, stayAmenityAvailability } from '~/shared/stay-listing'
 import { formatTime, timezoneLabel } from '~/utils/timezone'
-import { productDetailFields, STAY_DESCRIPTION_DETAIL_KEYS, STAY_LOCATION_DETAIL_KEYS, STAY_QUIET_HOUR_TIMES, stayHouseRuleToggles } from '~/shared/product-details'
+import { productDetailFields, STAY_DESCRIPTION_DETAIL_KEYS, STAY_LOCATION_DETAIL_KEYS, STAY_QUIET_HOUR_TIMES, stayHouseRuleLines, stayHouseRuleToggles } from '~/shared/product-details'
 import type { DashboardProductRead, ProductReadLeaf } from '~/server/utils/dashboard-editor-resources'
 import { stayArrivalSummary } from '~/shared/stay-arrival'
 import { MAX_STAY_NIGHTS, STAY_GAP_NIGHTS, STAY_LAST_MINUTE, STAY_LISTING_SETTING_LABELS, STAY_TURNOVER_DAYS } from '~/shared/bookings'
@@ -48,10 +48,13 @@ function productLeaf(event: H3Event, slug: string, productId: string, screen: st
   const link = (id: string, label: string, summary: string, to: string): CatalogRow =>
     ({ id, label, summary, to, document: { kind: 'catalog_screen', endpoint: listingScreenEndpoint(slug, productId, to.slice(base.length + 1)) } })
   const photos = uniqueMediaAssets([...(product.image ? [product.image] : []), ...product.gallery]).filter(photo => photo.kind === 'image')
-  const accessibilityFields = (answer: { available: boolean | null; photo_ids: string[] }, label: string, among?: string[]): CatalogField[] => [
-    { key: 'accessibility.available', label, kind: 'radio', value: answer.available === null ? '' : answer.available ? 'yes' : 'no', choices: [
-      { value: 'yes', label: t('yes'), body: { available: true } }, { value: 'no', label: t('no'), body: { available: false, photo_ids: [] } }] },
+  // A feature is yes with its photos, no, or not specified; its definition says what it means and how to photograph it.
+  const accessibilityFields = (answer: { available: boolean | null; photo_ids: string[] }, definition: { label: string; guidelines: readonly string[] }, among?: string[]): CatalogField[] => [
+    { key: 'accessibility.available', label: definition.label, kind: 'radio', value: answer.available === null ? 'unset' : answer.available ? 'yes' : 'no', choices: [
+      { value: 'yes', label: t('yes'), body: { available: true } }, { value: 'no', label: t('no'), body: { available: false, photo_ids: [] } },
+      { value: 'unset', label: t('this_feature_hasn_t_been_specified'), body: { available: null, photo_ids: [] } }] },
     { key: 'accessibility.photo_ids', label: t('photos'), kind: 'tags', value: '', values: answer.photo_ids, visible_when: [{ field: 'accessibility.available', values: ['yes'] }],
+      hint: definition.guidelines.join('\n'),
       choices: photos.filter(photo => !among || among.includes(photo.asset_id)).map((photo, index) => ({ value: photo.asset_id, label: photo.alt_text || `${t('photo_55c64d')} ${index + 1}`, image: mediaStillUrl(photo) })) }]
   if (screen.startsWith('amenities/') && screen !== 'amenities/unavailable' && screen !== 'amenities/add') {
     const code = screen.slice('amenities/'.length)
@@ -79,9 +82,13 @@ function productLeaf(event: H3Event, slug: string, productId: string, screen: st
       return roomForm(t('sleeping_arrangements'), types.map(([type, bed], index) => number(`sleeping_arrangements.${index}.count`, bed.label, room.sleeping_arrangements?.find(entry => entry.type === type)?.count ?? 0, 0, MAX_STAY_BEDS_PER_TYPE)),
         { sleeping_arrangements: types.map(([type]) => ({ type })) }, {
           // Clearing returns the room to unanswered, which the form's zero counts cannot say.
-          ...(room.sleeping_arrangements !== null ? { rows: [{ id: 'clear', label: t('clear_details'), value: t('clear_details'), action: { kind: 'request' as const, label: t('clear_details'),
+          rows: [
+            { ...link('rooms', t('edit_listing_bed_count'), stay.beds === null ? t('not_set') : String(stay.beds), `${base}/rooms`), icon: 'i-lucide-bed-double' },
+            ...room.sleeping_arrangements === null ? [{ id: 'none', label: t('no_beds_in_this_room'), summary: t('sleeping_arrangements_aren_t_specified'), action: { kind: 'request' as const, label: t('no_beds_in_this_room'),
+              requests: [{ path: `/api/dashboard/stay-homes/${encodeURIComponent(productId)}/rooms/${encodeURIComponent(room.id)}?org=${encodeURIComponent(slug)}`, method: 'PATCH' as const, body: { expected_details_version: room.details_version, sleeping_arrangements: [] } }],
+              return_to: roomBase } }] : [{ id: 'clear', label: t('clear_details'), value: t('clear_details'), action: { kind: 'request' as const, label: t('clear_details'),
             requests: [{ path: `/api/dashboard/stay-homes/${encodeURIComponent(productId)}/rooms/${encodeURIComponent(room.id)}?org=${encodeURIComponent(slug)}`, method: 'PATCH' as const, body: { expected_details_version: room.details_version, sleeping_arrangements: null } }],
-            return_to: roomBase } }] } : {}),
+            return_to: roomBase } }]],
           lead: stay.beds === null ? t('choose_the_type_of_beds_in_this_room_set_the_listing_s_total_bed_count_before_adding_beds')
           : t('choose_the_type_of_beds_in_this_room_value_1_of_the_listing_s_value_2_beds_are_available_to_assign_here', { value_1: available, value_2: stay.beds }) })
     }
@@ -94,7 +101,8 @@ function productLeaf(event: H3Event, slug: string, productId: string, screen: st
     if (leaf === 'amenities') {
       const amenities = stayAmenities(locale)
       return roomForm(t('add_amenities'), [{ key: 'amenities', label: t('amenities'), kind: 'tags', value: '', values: [...room.amenities], optional: true, placeholder: t('search_amenities'),
-        choices: stay.amenities.map(code => ({ value: code, label: amenities[code].label, icon: amenities[code].icon })) }], {}, { lead: t('let_guests_know_which_amenities_are_in_this_room_or_space') })
+        choices: Object.values(stayAmenityGroups(locale)).flatMap(group => group.amenities.map(code => ({ value: code, label: amenities[code].label, icon: amenities[code].icon, group: group.label }))) }],
+        {}, { lead: t('let_guests_know_which_amenities_are_in_this_room_or_space') })
     }
     if (leaf === 'accessibility') {
       if (room.type !== 'bedroom') throw new HTTPError({ statusCode: 404, message: 'Bedroom not found' })
@@ -104,7 +112,8 @@ function productLeaf(event: H3Event, slug: string, productId: string, screen: st
         to: `${roomBase}/accessibility/${answer.feature}`, document: { kind: 'catalog_screen' as const, endpoint: listingScreenEndpoint(slug, productId, `photo/rooms/${room.id}/accessibility/${answer.feature}`) } })) }
       const answer = isStayRoomAccessibilityFeature(feature) ? room.accessibility.find(entry => entry.feature === feature) : undefined
       if (!answer) throw new HTTPError({ statusCode: 404, message: 'Accessibility feature not found' })
-      return { ...roomForm(definitions[answer.feature].label, accessibilityFields(answer, definitions[answer.feature].label, room.photo_ids), { accessibility: { feature: answer.feature } }), commit: { kind: 'submit_request', path: `/api/dashboard/stay-homes/${encodeURIComponent(productId)}/rooms/${encodeURIComponent(room.id)}?org=${encodeURIComponent(slug)}`, method: 'PATCH',
+      return { ...roomForm(definitions[answer.feature].label, accessibilityFields(answer, definitions[answer.feature], room.photo_ids), { accessibility: { feature: answer.feature } },
+        { lead: definitions[answer.feature].description }), commit: { kind: 'submit_request', path: `/api/dashboard/stay-homes/${encodeURIComponent(productId)}/rooms/${encodeURIComponent(room.id)}?org=${encodeURIComponent(slug)}`, method: 'PATCH',
         base: { expected_details_version: room.details_version, accessibility: { feature: answer.feature } }, return_to: `${roomBase}/accessibility` } }
     }
     throw new HTTPError({ statusCode: 404, message: 'Room screen not found' })
@@ -118,8 +127,8 @@ function productLeaf(event: H3Event, slug: string, productId: string, screen: st
       answer.available === null ? t('add_details') : answer.available === false ? t('not_available') : `${answer.photo_ids.length} ${answer.photo_ids.length === 1 ? t('photo_55c64d') : t('photos')}`, `${base}/accessibility/${answer.feature}`)) }
     const answer = isStayHomeAccessibilityFeature(feature) ? answers.find(entry => entry.feature === feature) : undefined
     if (!answer) throw new HTTPError({ statusCode: 404, message: 'Accessibility feature not found' })
-    return { title: definitions[answer.feature].label, presentation: dashboardPresentation, rows: [], save_label: t('save'), cancel_label: t('cancel'), desktop_cancel: true,
-      fields: accessibilityFields(answer, definitions[answer.feature].label),
+    return { title: definitions[answer.feature].label, lead: definitions[answer.feature].description, presentation: dashboardPresentation, rows: [], save_label: t('save'), cancel_label: t('cancel'), desktop_cancel: true,
+      fields: accessibilityFields(answer, definitions[answer.feature]),
       commit: { kind: 'submit_request', path: `/api/dashboard/stay-homes/${encodeURIComponent(productId)}/accessibility?org=${encodeURIComponent(slug)}`, method: 'PATCH',
         base: { updated_at: product.updated_at, accessibility: { feature: answer.feature } }, return_to: `${base}/accessibility` } }
   }
@@ -135,7 +144,9 @@ function productLeaf(event: H3Event, slug: string, productId: string, screen: st
     case 'arrival-time': case 'house-rules/arrival-time':
       return form(t('check_in_checkout'), screen === 'arrival-time' ? base : `${base}/house-rules`, [
         { key: 'stay.check_in_time', label: `${t('check_in_window')} · ${t('start_time')}`, kind: 'time', value: stay.check_in_time ?? '', optional: true, empty_as_null: true },
-        { key: 'stay.check_in_end_time', label: `${t('check_in_window')} · ${t('end_time')}`, kind: 'time', value: stay.check_in_end_time ?? '', optional: true, empty_as_null: true },
+        // Airbnb's end of check-in is Flexible or a whole hour; a saved time between hours stays a choice.
+        { key: 'stay.check_in_end_time', label: `${t('check_in_window')} · ${t('end_time')}`, kind: 'select', value: stay.check_in_end_time ?? '', optional: true, empty_as_null: true,
+          choices: [{ value: '', label: t('flexible') }, ...[...new Set([...STAY_QUIET_HOUR_TIMES, ...stay.check_in_end_time ? [stay.check_in_end_time] : []])].sort().map(value => ({ value, label: formatTime(value, locale) }))] },
         { key: 'stay.check_out_time', label: `${t('checkout')} · ${t('time')}`, kind: 'time', value: stay.check_out_time ?? '', optional: true, empty_as_null: true }])
     case 'house-rules': {
       const rules = Object.entries(stayHouseRuleToggles(locale))
@@ -149,7 +160,9 @@ function productLeaf(event: H3Event, slug: string, productId: string, screen: st
           choices: STAY_QUIET_HOUR_TIMES.map(value => ({ value, label: value })) })) : []]
       })
       fields.push(number('stay.max_guests', t('number_of_guests'), stay.max_guests, 1, 99))
-      return form(t('house_rules'), base, fields, { details_mode: 'merge' }, { rows: [
+      const { house_rules: _additional, ...toggles } = product.details
+      const saved = stayHouseRuleLines(toggles, value => formatTime(value, locale), locale)
+      return form(t('house_rules'), base, fields, { details_mode: 'merge' }, { ...saved.length ? { lead: saved.join('\n') } : {}, rows: [
         link('arrival-time', t('check_in_checkout'), stayArrivalSummary(stay, value => formatTime(value, locale), { check_in: t('check_in'), checkout: t('checkout'), not_set: t('not_set') }), `${base}/house-rules/arrival-time`),
         link('additional-rules', t('additional_rules'), typeof product.details.house_rules === 'string' ? product.details.house_rules : t('add_details'), `${base}/house-rules/additional-rules`)] })
     }
@@ -180,7 +193,10 @@ function productLeaf(event: H3Event, slug: string, productId: string, screen: st
       if (!place) throw new Error(t('the_listing_s_saved_location_could_not_be_found'))
       const names = (group: keyof ReturnType<typeof stayAmenityGroups>) => stay.amenities.filter(code => (stayAmenityGroups(locale)[group].amenities as readonly string[]).includes(code)).map(code => stayAmenities(locale)[code].label).join(', ')
       return { title: t('location'), presentation: dashboardPresentation, fields: [], back_to: base, lead: platformText(locale, 'cms.every_place_to_stay_at_value_1_uses_this_address', { value_1: place.title }), rows: [
-        link('address', t('address'), formatPostalAddress(place.address) || t('add_address'), `${base}/location/address`),
+        // The address is the location's, edited in the location's one address editor with every line it keeps.
+        { id: 'address', label: t('address'), summary: formatPostalAddress(place.address) || t('add_address'),
+          to: `/dashboard/${encodeURIComponent(slug)}/locations/${encodeURIComponent(place.slug)}/address`,
+          document: { kind: 'catalog_screen', endpoint: locationsScreenEndpoint(slug, 'address', { location_slug: place.slug }) } },
         link('sharing', t('location_sharing'), parseStayMapSharing(place.stay_map_sharing) === 'specific' ? t('show_specific_location') : t('show_general_location'), `${base}/location/sharing`),
         link('pin', t('saved_location_pin'), place.latitude !== null && place.longitude !== null ? `${place.latitude}, ${place.longitude}` : t('no_map_pin_set'), `${base}/location/pin`),
         // The home's time zone is its location's, edited where the location keeps it.

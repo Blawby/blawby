@@ -61,7 +61,8 @@ function locationListDocument(event: H3Event, slug: string, leaf: string, index:
         { key: 'timezone', label: t('timezone'), kind: 'select', value: '', placeholder: t('choose_the_time_zone'),
           choices: TIMEZONE_OPTIONS.map(value => ({ value, label: timezoneLabel(value) })) },
       ],
-      save_label: t('save'), commit: { kind: 'submit_request', path: `/api/dashboard/locations${org}`, method: 'POST', return_to: root } }
+      // A new location is named, then its hours are set: the save opens the hours of the location it made.
+      save_label: t('save'), commit: { kind: 'submit_request', path: `/api/dashboard/locations${org}`, method: 'POST', return_to: `${root}/{id}/hours`, id_key: 'location.slug' } }
   }
   const lowered = index.title.toLowerCase()
   // Each location is a tile of its hero photo, named and addressed under it.

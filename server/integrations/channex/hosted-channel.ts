@@ -1,8 +1,8 @@
 import { HTTPError } from 'nitro'
-import { queryAll, type DbClient } from '~/server/db'
+import { executeBatch, type DbClient } from '~/server/db'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import { ChannexConnection } from './channel-connection'
-import { requireStays } from '~/server/utils/cms-capabilities'
+import { organizationFeaturesFromRow, organizationFeaturesQuery } from '~/server/utils/cms-capabilities'
 import { channexRequest, mapsActiveRate, propertyChannels, VRBO_CHANNEL, type ChannexEnv } from './client'
 import { object, string } from './data'
 
@@ -10,7 +10,7 @@ export function vrboEnabled(env: { CHANNEX_VRBO_ENABLED?: string }): boolean {
   return env.CHANNEX_VRBO_ENABLED === 'true'
 }
 
-interface HomeMapping {
+export interface HomeMapping {
   product_id: string
   property_id: string | null
   rate_plan_id: string | null
@@ -19,9 +19,11 @@ interface HomeMapping {
   image: string | null
 }
 
-export async function vrboHomes(db: DbClient, env: ChannexEnv, organizationId: string) {
-  await requireStays(db, organizationId)
-  const homes = await queryAll<HomeMapping>(db, `SELECT p.id AS product_id, p.name, m.property_id, m.rate_plan_id,
+/** The organization's homes and their Channex mappings, for a caller's batch; `organization` is SQL naming the business. */
+export function prepareVrboHomes(organization: { sql: string; params?: unknown[] }) {
+  const params = organization.params ?? []
+  return {
+    queries: [organizationFeaturesQuery(organization.params?.length ? String(organization.params[0]) : { sql: organization.sql }), { query: `SELECT p.id AS product_id, p.name, m.property_id, m.rate_plan_id,
       (SELECT COALESCE(NULLIF(ma.thumbnail_url, ''), ma.public_url) FROM media_placements mp
         JOIN media_assets ma ON ma.organization_id = mp.organization_id AND ma.id = mp.asset_id AND ma.status = 'active' AND ma.kind = 'image'
         WHERE mp.organization_id = p.organization_id AND mp.owner_type = 'product' AND mp.owner_id = p.id AND mp.slot IN ('image', 'gallery') AND mp.status = 'active'
@@ -30,7 +32,18 @@ export async function vrboHomes(db: DbClient, env: ChannexEnv, organizationId: s
     JOIN products p ON p.organization_id = h.organization_id AND p.id = h.product_id
     LEFT JOIN product_channel_mappings m ON m.organization_id = h.organization_id AND m.product_id = h.product_id
       AND m.provider = 'channex' AND m.import_stage IN ('draft', 'complete')
-    WHERE h.organization_id = ? ORDER BY p.name, p.id`, [organizationId])
+    WHERE h.organization_id = ${organization.sql} ORDER BY p.name, p.id`, params }],
+    read([features, homes]: D1Result[]): HomeMapping[] {
+      if (!organizationFeaturesFromRow(features!.results[0] as Parameters<typeof organizationFeaturesFromRow>[0]).includes('stays')) {
+        throw new HTTPError({ statusCode: 422, message: 'This business has no places to stay', data: { code: 'STAYS_REQUIRED' } })
+      }
+      return homes!.results as unknown as HomeMapping[]
+    },
+  }
+}
+
+/** Each home's Vrbo state, which only Channex knows: whether its property's Vrbo channel sells the home's rate. */
+export async function vrboHomeStatuses(env: ChannexEnv, homes: readonly HomeMapping[]) {
   return await Promise.all(homes.map(async (home) => {
     if (home.property_id === null || home.rate_plan_id === null) {
       return { product_id: home.product_id, name: home.name, image: home.image, status: 'not_connected' as const }
@@ -38,9 +51,14 @@ export async function vrboHomes(db: DbClient, env: ChannexEnv, organizationId: s
     const ratePlanId = home.rate_plan_id
     const links = await propertyChannels(env, home.property_id, VRBO_CHANNEL)
     const connected = links.some(channel => mapsActiveRate(channel, ratePlanId))
-    const status = connected ? 'connected' : links.length ? 'needs_review' : 'not_connected'
+    const status = connected ? 'connected' as const : links.length ? 'needs_review' as const : 'not_connected' as const
     return { product_id: home.product_id, name: home.name, image: home.image, status }
   }))
+}
+
+export async function vrboHomes(db: DbClient, env: ChannexEnv, organizationId: string) {
+  const plan = prepareVrboHomes({ sql: '?', params: [organizationId] })
+  return await vrboHomeStatuses(env, plan.read(await executeBatch(db, plan.queries, { operation: 'Read Vrbo homes' })))
 }
 
 export async function startVrboSetup(db: DbClient, env: CloudflareEnv, organizationId: string, productId: string, actorId: string, username: string): Promise<{ url: string } | { preparing: true }> {

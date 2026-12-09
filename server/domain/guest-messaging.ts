@@ -1,7 +1,8 @@
 import { HTTPError } from 'nitro'
 import { executeBatch, queryAll, queryAllPages, queryFirst, type DbClient } from '~/server/db'
 import { d1JsonStringSet } from '~/server/db/d1-limits'
-import type { MemberAccessPrincipal } from '~/server/utils/member-access'
+import { BATCH_VIEWER, type MemberAccessPrincipal } from '~/server/utils/member-access'
+import { roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
 import { assertConversationAccess, type ConversationRow } from '~/server/domain/conversations'
 import { organizationEventQuery } from '~/server/utils/organization-events'
 import { BOOKING_RECORDS_SQL, bookedRecordWindow, type BookedRecord } from '~/server/domain/requests'
@@ -335,6 +336,24 @@ export async function listScheduledGuestMessages(db: DbClient, principal: Member
   [access.organizationId, ...visible.params, ...(conversationId === null ? [] : [conversationId]), ...(productId === null ? [] : [productId]), query.limit + 1, query.offset])
   const page = messageListPage(rows.map(scheduledGuestMessage), query)
   return { messages: page.items, pagination: page.pagination }
+}
+
+/**
+ * The outbox as a screen's batch reads it, under the viewer's membership: every automatic message for a member who manages operations,
+ * and each member's own send-later replies. A conversation named is checked by the caller.
+ */
+export function prepareScheduledGuestMessages(query: MessageListQuery, conversationId: string | null, productId: string | null) {
+  const manages = roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ operations: ['update'] }))
+  return {
+    statement: { query: `${SCHEDULED_MESSAGE_VIEW_SQL}
+    WHERE m.organization_id = ${BATCH_VIEWER.organization} AND m.task_id IS NULL AND ((m.author_user_id IS NULL AND ${manages}) OR m.author_user_id = ${BATCH_VIEWER.user})
+      ${conversationId === null ? '' : `AND ${SCHEDULED_MESSAGE_CONVERSATION_SQL} = ?`} ${productId === null ? '' : 'AND m.product_id = ?'}
+    ORDER BY m.created_at DESC, m.id DESC LIMIT ? OFFSET ?`, params: [...(conversationId === null ? [] : [conversationId]), ...(productId === null ? [] : [productId]), query.limit + 1, query.offset] },
+    read(result: D1Result) {
+      const page = messageListPage((result.results as unknown as ScheduledGuestMessageRow[]).map(scheduledGuestMessage), query)
+      return { messages: page.items, pagination: page.pagination }
+    },
+  }
 }
 
 /** Cancel one pending outbox message: an automatic one by a manager, a send-later reply by its author only. */

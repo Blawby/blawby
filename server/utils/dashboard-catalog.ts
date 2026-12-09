@@ -3,13 +3,13 @@ import { platformText } from '~/shared/platform-locales'
 import { integrationsListPane } from '~/server/utils/dashboard-connections'
 import { readHostawayScreen } from '~/server/utils/hostaway-screen'
 import { BILLING_LEAVES, billingScreenPane } from '~/server/utils/billing-screen'
-import { EARNINGS_LEAVES, earningsScreenPane, readEarningsScreen } from '~/server/utils/earnings-screen'
+import { EARNINGS_LEAVES, earningsScreenPane } from '~/server/utils/earnings-screen'
 import { organizationTeamPane, TEAM_LEAVES } from '~/server/utils/organization-team-screen'
 import { shippingScreenPane, SHIPPING_LEAVES } from '~/server/utils/shipping-screen'
 import { locationsScreenPane } from '~/server/utils/locations-screen'
 import { contentScreenPane } from '~/server/utils/content-screens'
 import { PAYMENTS_LEAVES, paymentsScreenPane, type PaymentsLeaf } from '~/server/utils/payments-screen'
-import { documentedIntegration, readAirbnbScreen, readGoogleMapsScreen, readIntegrationScreen, readVrboScreen } from '~/server/utils/integration-screen'
+import { airbnbScreenPane, googleMapsScreenPane, integrationProvider, integrationScreenPane, vrboScreenPane } from '~/server/utils/integration-screen'
 import { teamConversationPane } from '~/server/utils/team-conversation-screen'
 import { readPlatformReportsScreen } from '~/server/utils/platform-reports-screen'
 import { readPlatformAccountsScreen } from '~/server/utils/platform-accounts-screen'
@@ -29,9 +29,6 @@ import type { BatchQuery } from '~/server/db'
 import { HTTPError, type H3Event } from 'nitro'
 import { getQuery } from 'nitro/h3'
 import { dashboardOrgQueryParam, readDashboardMemberResources, prepareDashboardLocations, readMemberPane, type DashboardOrganizationRow, type MemberPane } from '~/server/utils/dashboard-context'
-import { calendarSettingsPane } from '~/server/utils/dashboard-calendar-settings'
-import { readCalendarDocument } from '~/server/utils/business-calendar'
-import { CALENDAR_SETTINGS_ENDPOINT } from '~/shared/calendar-settings'
 import { BATCH_VIEWER, assignedOfferingCondition, type OfferingReadScope, roleAllows, assertRoleAllows, isOrganizationWideRole } from '~/server/utils/member-access'
 import { prepareCatalogOfferings, prepareCollectionList, PUBLIC_PRODUCT_SQL } from '~/server/utils/product-management'
 import { roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
@@ -137,26 +134,19 @@ export function catalogDocumentPane(event: H3Event, slug: string, query: Record<
     : query.view === 'earnings' && EARNINGS_LEAVES.some(leaf => leaf === query.leaf) ? earningsScreenPane(event, slug, query.leaf as EarningsLeaf)
     : query.view === 'shipping' && SHIPPING_LEAVES.some(leaf => leaf === query.leaf) ? shippingScreenPane(event, slug, query.leaf as ShippingLeaf)
     : query.view === 'tasks' ? tasksScreenPane(event, slug, query)
+    : query.view === 'team-conversation' ? teamConversationPane(event, slug, { ...typeof query.booking_id === 'string' ? { booking_id: query.booking_id } : {}, ...typeof query.location_id === 'string' ? { location_id: query.location_id } : {} })
+    : query.view === 'integration' && query.provider === 'airbnb' ? airbnbScreenPane(event, slug)
+    : query.view === 'integration' && query.provider === 'vrbo' ? vrboScreenPane(event, slug)
+    : query.view === 'integration' && query.provider === 'google-maps' ? googleMapsScreenPane(event, slug, typeof query.location === 'string' ? query.location : null, query.search === 'true')
+    : query.view === 'integration' && typeof query.provider === 'string' && integrationProvider(query.provider)
+      ? integrationScreenPane(event, slug, query.provider, typeof query.account_id === 'string' ? query.account_id : null, query.service === 'managed-ads')
     : query.view === 'integrations' ? integrationsListPane(event, slug, typeof query.plan === 'string' ? query.plan : 'all')
     : query.view === 'billing' && BILLING_LEAVES.some(leaf => leaf === query.leaf) ? billingScreenPane(event, slug, query.leaf as BillingLeaf)
     : query.view === 'listing' && typeof query.product_id === 'string' && typeof query.screen === 'string' ? productScreenPane(event, slug, query.product_id, query.screen, listingLocation(query)) : undefined
   if (!pane) return undefined
   const done = finished(event, pane)
-  return query.view === 'integrations' ? { ...done, opens: () => openedConnectionPane(event, slug) } : done
-}
-
-/**
- * The connection Connections opens beside it, its first row: Google Calendar's settings are read in the page's batch, as the first row is for most
- * businesses; any other connection is read on its own.
- */
-function openedConnectionPane(event: H3Event, slug: string): MemberPane<unknown> {
-  const calendar = calendarSettingsPane(event, `/dashboard/${encodeURIComponent(slug)}/integrations/google-calendar`)
-  return { slug, statements: calendar.statements, read: async (resources, at) => {
-    const target = new URL(at!, 'https://dashboard.local')
-    if (target.pathname === CALENDAR_SETTINGS_ENDPOINT) return target.searchParams.get('path') === `/dashboard/${encodeURIComponent(slug)}/integrations/google-calendar`
-      ? calendar.read(resources, at) : readCalendarDocument(event, Object.fromEntries(target.searchParams))
-    return (await readDashboardCatalogDocument(event, slug, Object.fromEntries(target.searchParams))).document
-  } }
+  // Connections opens its first row, Google Calendar sync: first in the registry, behind no feature, so every business's list starts with it.
+  return query.view === 'integrations' ? { ...done, opens: `/dashboard/${encodeURIComponent(slug)}/integrations/google-calendar` } : done
 }
 
 /** The place an offering's editor is scoped to, named by its listing address; none is the whole business. */
@@ -211,21 +201,11 @@ async function readDashboardCatalog(event: H3Event, organizationSlug?: string, p
   if (query.view === 'agreement') { if (typeof query.booking !== 'string' || typeof query.mode !== 'string') throw new HTTPError({ statusCode: 400, message: 'Choose an agreement screen' }); return { document: await readMemberPane(event, bookingAgreementPane(event, slug, query.booking, query.mode, query.intent)) } }
   if (query.view === 'hostaway-migration') return { document: await readHostawayScreen(event, slug) }
   if (query.view === 'billing') throw new HTTPError({ statusCode: 404, message: 'Page not found' })
-  if (query.view === 'earnings') {
-    const leaf = EARNINGS_LEAVES.find(entry => entry === query.leaf)
-    if (!leaf) throw new HTTPError({ statusCode: 404, message: 'Page not found' })
-    return { document: await readEarningsScreen(event, slug, leaf) }
-  }
+  if (query.view === 'earnings') throw new HTTPError({ statusCode: 404, message: 'Page not found' })
   if (query.view === 'shipping') throw new HTTPError({ statusCode: 404, message: 'Page not found' })
   if (query.view === 'content' || query.view === 'locations') throw new HTTPError({ statusCode: 404, message: 'Page not found' })
   if (query.view === 'payments') throw new HTTPError({ statusCode: 404, message: 'Page not found' })
-  if (query.view === 'integration') {
-    if (typeof query.provider !== 'string' || !documentedIntegration(query.provider)) throw new HTTPError({ statusCode: 404, message: 'Integration not found' })
-    if (query.provider === 'google-maps') return { document: await readGoogleMapsScreen(event, slug, typeof query.location === 'string' ? query.location : null, query.search === 'true') }
-    if (query.provider === 'airbnb') return { document: await readAirbnbScreen(event, slug) }
-    if (query.provider === 'vrbo') return { document: await readVrboScreen(event, slug) }
-    return { document: await readIntegrationScreen(event, slug, query.provider, typeof query.account_id === 'string' ? query.account_id : null, query.service === 'managed-ads') }
-  }
+  if (query.view === 'integration') throw new HTTPError({ statusCode: 404, message: 'Integration not found' })
   if (query.view === 'platform-accounts') {
     const offset = Number(query.offset ?? 0)
     if (!Number.isInteger(offset) || offset < 0) throw new HTTPError({ statusCode: 400, message: 'Choose a valid page of accounts' })

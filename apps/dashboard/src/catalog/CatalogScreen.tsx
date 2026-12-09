@@ -310,7 +310,7 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
 /**
  * A form opened over the screen that asked for it: the catalog document at `endpoint` in a page sheet under its title. A save closes it toward the
  * route the form returns to, as saved; its Cancel and the sheet's dismissal close it toward the same route unsaved. Until the form has loaded,
- * and if it never does, the sheet keeps the platform's close.
+ * and if it never does, the sheet keeps the platform's close. While a save is being sent the sheet cannot be dismissed, and a sheet closes once.
  */
 export function FormSheet({ host, endpoint, colorScheme, close }: { host: DashboardHost; endpoint: string; colorScheme?: 'light' | 'dark'; close(to?: string, saved?: boolean): Promise<void> }) {
   const [title, setTitle] = useState<string>()
@@ -320,14 +320,27 @@ export function FormSheet({ host, endpoint, colorScheme, close }: { host: Dashbo
   const closeLabel = useContext(CloseLabel)
   const systemScheme = useColorScheme()
   const ink = dashboardPresentation[(colorScheme ?? systemScheme) === 'dark' ? 'dark' : 'light']
-  const shut = useCallback((to?: string, saved?: boolean) => close(to, saved).catch((cause: unknown) => setFailure(message(cause))), [close])
+  // The writes in flight, and whether the sheet has closed: a save that lands after its sheet closed must not close the screen opened since.
+  const sending = useRef(0)
+  const closed = useRef(false)
+  const shut = useCallback((to?: string, saved?: boolean) => {
+    if (closed.current) return Promise.resolve()
+    closed.current = true
+    return close(to, saved).catch((cause: unknown) => { closed.current = false; setFailure(message(cause)) })
+  }, [close])
+  const dismiss = useCallback(() => { if (!sending.current) void shut(returnTo.current) }, [shut])
   const read = useCallback((doc: CatalogScreenDocument) => { returnTo.current = doc.commit?.kind === 'submit_request' ? doc.commit.return_to : undefined; setLoaded(true) }, [])
-  const sheet = useMemo<DashboardHost>(() => ({ ...host, titled: head => setTitle(head.title), closed: () => void shut(returnTo.current),
-    openRoute: action => action.presentation === 'external' ? host.openRoute(action) : shut(action.to, true) }), [host, shut])
-  return <PageSheet label={title} background={ink.background} close={() => void shut(returnTo.current)}>
+  const sheet = useMemo<DashboardHost>(() => ({ ...host, titled: head => setTitle(head.title), closed: dismiss,
+    request: async (path, method, body, signal) => {
+      if (!method || method === 'GET') return host.request(path, method, body, signal)
+      sending.current++
+      try { return await host.request(path, method, body, signal) } finally { sending.current-- }
+    },
+    openRoute: action => action.presentation === 'external' ? host.openRoute(action) : shut(action.to, true) }), [host, shut, dismiss])
+  return <PageSheet label={title} background={ink.background} close={dismiss}>
     {title ? <Text accessibilityRole="header" style={{ color: ink.text, fontSize: 24, fontWeight: '600', paddingHorizontal: 24, paddingTop: 24, paddingBottom: 16 }}>{title}</Text> : null}
     {failure ? <Text accessibilityRole="alert" style={{ color: ink.accent, paddingHorizontal: 24 }}>{failure}</Text> : null}
     <SurfaceInset.Provider value={24}><CatalogScreen host={sheet} endpoint={endpoint} colorScheme={colorScheme} read={read} headless /></SurfaceInset.Provider>
-    {!loaded && closeLabel ? <View style={{ paddingHorizontal: 24 }}><SaveBar ink={ink} save={null}><TextStep ink={ink} label={closeLabel} onPress={() => void shut()} /></SaveBar></View> : null}
+    {!loaded && closeLabel ? <View style={{ paddingHorizontal: 24 }}><SaveBar ink={ink} save={null}><TextStep ink={ink} label={closeLabel} onPress={() => { if (!sending.current) void shut() }} /></SaveBar></View> : null}
   </PageSheet>
 }

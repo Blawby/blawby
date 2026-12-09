@@ -901,7 +901,8 @@ test.describe('dashboard pane hierarchy', () => {
       await expect(page).toHaveURL(`${services}/products/new`)
       // The name and introduction are written together before the one commit.
       await expect(page.locator('#dashboard-panel-product').getByRole('heading', { name: 'New practice area', level: 1, exact: true })).toBeVisible()
-      await expect(kind.getByRole('button', { name: 'Create practice area', exact: true })).toBeDisabled()
+      await kind.getByRole('button', { name: 'Create practice area', exact: true }).click()
+      await expect(kind.getByText('This field is required', { exact: true }).first()).toBeVisible()
       const name = `E2E Service ${Date.now().toString(36)}`
       const description = 'An authored legal practice introduction supplied during creation.'
       await page.getByRole('textbox', { name: 'Name' }).fill(name)
@@ -967,7 +968,8 @@ test.describe('dashboard pane hierarchy', () => {
       await expect(consultationSetup.getByRole('heading', { name: 'Consultation calendar', exact: true })).toBeVisible()
       await expect(consultationSetup.getByRole('radio').first()).toBeVisible()
       await expect(consultationSetup.getByRole('radio', { checked: true })).toHaveCount(0)
-      await expect(consultationSetup.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+      await consultationSetup.getByRole('button', { name: 'Save', exact: true }).click()
+      await expect(consultationSetup.getByText('This field is required', { exact: true }).first()).toBeVisible()
 
       const officesRead = await page.request.get('/api/dashboard/locations', { params: { org: 'harbor-legal-aid', organization: 'true', status: 'all' } })
       expect(officesRead.status(), await officesRead.text()).toBe(200)

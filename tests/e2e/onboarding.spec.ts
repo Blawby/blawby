@@ -94,7 +94,9 @@ test('a new owner builds a draft and creates a site through the routed flow', as
 
   await expect(step(1)).toBeVisible()
   await expect(page.getByRole('button', { name: 'Exit', exact: true })).toBeEnabled()
-  await expect(page.getByRole('button', { name: 'Continue', exact: true })).toBeDisabled()
+  await page.getByRole('button', { name: 'Continue', exact: true }).click()
+  await expect(page.getByRole('radiogroup')).toHaveAttribute('aria-invalid', 'true')
+  await expect(step(1)).toBeVisible()
   await expect(page.getByRole('radio', { checked: true })).toHaveCount(0)
   await choice('Restaurant, café or bar').click()
   await expect(choice('Restaurant, café or bar')).toHaveAttribute('aria-checked', 'true')
@@ -151,7 +153,9 @@ test('a new owner builds a draft and creates a site through the routed flow', as
 
   // A country is required, while the street and city can stay empty.
   const next = page.getByRole('button', { name: 'Next', exact: true })
-  await expect(next).toBeDisabled()
+  await next.click()
+  await expect(select('Country')).toHaveAttribute('aria-invalid', 'true')
+  await expect(step(3)).toBeVisible()
   await pick('Country', 'Thailand')
   await expect(select('Country')).toHaveText('Thailand')
   await page.getByRole('textbox', { name: 'City or town' }).fill('Ao Nang')
@@ -162,7 +166,9 @@ test('a new owner builds a draft and creates a site through the routed flow', as
   await page.getByRole('textbox', { name: 'City or town' }).clear()
   await pick('Country', 'United States')
   await advance('Next', 4)
-  await expect(next).toBeDisabled()
+  await next.click()
+  await expect(select('Time zone')).toHaveAttribute('aria-invalid', 'true')
+  await expect(step(4)).toBeVisible()
   await pick('Time zone', /Los Angeles/)
   await advance('Next', 5)
   await advance('Back', 4)

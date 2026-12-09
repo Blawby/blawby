@@ -254,6 +254,9 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
   const [failure, setFailure] = useState('')
   // What the server said of a field it refused, with the value it refused, shown until the reader changes that value.
   const [refused, setRefused] = useState<Record<string, { message: string; value: string }>>({})
+  // The fields the reader has left or tried to save: each says why it cannot be saved from then on, edited or not.
+  const [checked, setChecked] = useState<ReadonlySet<string>>(new Set())
+  const check = (...keys: string[]) => setChecked(current => keys.every(key => current.has(key)) ? current : new Set([...current, ...keys]))
   const formId = useId()
   const [unfinishedRefresh, setUnfinishedRefresh] = useState('')
   const previous = useRef(doc)
@@ -277,6 +280,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
     setDraft(initial(doc))
     pin(doc)
     setLists(initialLists(doc))
+    setChecked(new Set())
   }, [doc])
   if (!commit) return null
   // A rule on a list of choices holds while any of its chosen values is one the rule names.
@@ -312,13 +316,13 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
     if (refusal && refusal.value === current(field)) return refusal.message
     const base = baseline.fields.find(entry => entry.key === field.key)
     const edited = field.kind === 'tags' || field.kind === 'photos' ? current(field) !== JSON.stringify(base?.values ?? []) : current(field) !== base?.value
-    if (!edited || fieldValid(field)) return undefined
+    if (!edited && !checked.has(field.key) || fieldValid(field)) return undefined
     const empty = field.kind === 'tags' || field.kind === 'photos' ? !(lists[field.key] ?? []).length : !(draft[field.key] ?? '').trim()
     // The server finishes every catalog document with these words, and refuses to send one that lacks them.
     return empty && !field.optional ? doc.required_label : field.invalid_label
   }
   const problemOf = (field: CatalogField): Problem | undefined => { const words = fieldMessage(field); return words ? { id: `${formId}-${field.key}-error`, message: words } : undefined }
-  const reset = () => { setBaseline(doc); setDraft(initial(doc)); pin(doc); setLists(initialLists(doc)); setFailure(''); setRefused({}) }
+  const reset = () => { setBaseline(doc); setDraft(initial(doc)); pin(doc); setLists(initialLists(doc)); setFailure(''); setRefused({}); setChecked(new Set()) }
   /** A saved name leaves the social cards to regenerate; they are run to their end, and a failure keeps the retry in view. */
   async function finishSocialCards(path: string, refreshId: string) {
     let next: unknown
@@ -341,7 +345,9 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
   // A request-sending form is a step the reader answers as shown, so it needs no edit unless the document says it sends changes; leaving a guide sends what is filled in.
   const sends = commit.kind === 'submit_request' && doc.allow_unchanged !== false || commit.kind === 'start_checkout'
   async function save(leaving = false) {
-    if (!commit || (!sends && !dirty && !failure) || (!valid && !leaving) || busy) return
+    if (!commit || (!sends && !dirty && !failure) || busy) return
+    // A Save that cannot send says why under each field that stops it.
+    if (!valid && !leaving) { check(...doc.fields.filter(here).map(field => field.key)); return }
     setBusy(true)
     setFailure('')
     try {
@@ -517,7 +523,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
           : field.kind === 'number' ? <NumberStepper label={field.label} value={draft[field.key] ?? ''} setValue={next => change(field, next)} min={field.min} max={field.max} placeholder={field.placeholder} disabled={busy || Boolean(field.disabled)} problem={problem} ink={ink} />
           : <TextField accessibilityLabel={field.accessible_label ?? field.label} editable={!busy && !field.disabled} multiline={field.kind === 'textarea'} maxLength={field.max_length} placeholder={field.placeholder}
             inputMode={field.kind === 'url' || field.kind === 'email' ? field.kind : field.kind === 'money' ? 'decimal' : 'text'} autoCapitalize={field.kind === 'url' || field.kind === 'email' ? 'none' : undefined} value={draft[field.key] ?? ''}
-            onChangeText={next => change(field, next)} suffix={field.suffix} problem={problem} ink={ink} />)}
+            onChangeText={next => change(field, next)} onBlur={() => check(field.key)} suffix={field.suffix} problem={problem} ink={ink} />)}
       {following(field)?.note ?? field.note ? <Text style={{ color: ink.secondary, fontSize: 14, lineHeight: 20 }}>{following(field)?.note ?? field.note}</Text> : null}
       <FieldError problem={problem} ink={ink} />
     </View> })}
@@ -527,7 +533,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
       <Pressable accessibilityRole="button" disabled={busy} onPress={() => { setBusy(true); setFailure(''); finishSocialCards(commit.social_cards!.path, unfinishedRefresh).then(() => { setUnfinishedRefresh(''); return saved() }).catch(cause => setFailure(message(cause))).finally(() => setBusy(false)) }}
         style={{ alignSelf: 'flex-start', padding: 12, borderRadius: 8, borderWidth: 1, borderColor: ink.border }}><Text style={{ color: ink.text }}>{commit.social_cards.retry_label}</Text></Pressable>
     </View> : null}
-    {doc.save_label ? <SaveBar ink={ink} sticky save={<Button testID="catalog-save" ink={ink} primary commit disabled={(!sends && !dirty && !failure) || !valid} busy={busy} onPress={() => void save()}
+    {doc.save_label ? <SaveBar ink={ink} sticky save={<Button testID="catalog-save" ink={ink} primary commit disabled={!sends && !dirty && !failure} busy={busy} onPress={() => void save()}
       label={chosen?.save_label ?? (finishing ? step?.finish?.label : step && !lastStep ? step.next_label : undefined) ?? doc.save_label} />}>
       {step && stepIndex > 0 && doc.back_step_label ? <TextStep testID="catalog-back" ink={ink} disabled={busy} label={doc.back_step_label} onPress={() => { setFailure(''); setStepId(visited.at(-1) ?? doc.steps![stepIndex - 1]!.id); setVisited(current => current.slice(0, -1)) }} /> : null}
       {commit.kind === 'submit_request' && commit.exit ? <TextStep testID="catalog-exit" ink={ink} disabled={busy} label={commit.exit.empty && !draft[commit.exit.empty.field] ? commit.exit.empty.label : commit.exit.label} onPress={() => void save(true)} /> : null}

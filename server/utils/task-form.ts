@@ -104,7 +104,7 @@ export async function readTaskForm(event: H3Event, organizationId: string, range
     rows: reportSummary ? [{ id: 'task-create-report', label: reportSummary }] : [],
     save_label: report ? text('create') : text('add'), cancel_label: text('cancel'), required_label: text('this_field_is_required'),
     form: {
-      path, method: 'POST', return_to: returnTo, record: { key: 'task', readback_path_template: path + '/{record_id}' },
+      path, method: 'POST', return_to: returnTo, record_key: 'task', readback_path_template: path + '/{record_id}',
       body: report ? { kind: 'maintenance', source_message_id: sourceMessageId! } : {},
       idempotency_key: 'idempotency_key', ...(report ? { success: text('maintenance_job_created') } : {}),
       error: report ? text('the_maintenance_job_could_not_be_created') : text('the_task_could_not_be_added'),

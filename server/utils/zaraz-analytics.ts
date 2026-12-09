@@ -4,7 +4,7 @@ import type { DomainEnv } from '~/server/utils/domains'
 import { NATIVE_PAGEVIEW_ZARAZ_EVENT, ZARAZ_ANALYTICS_PURPOSE_ID, ZARAZ_CONSENT_COOKIE_NAME } from '~/utils/zaraz-consent'
 import english from '~/i18n/locales/en'
 import { linkedAccountAccessToken, type CloudflareEnv } from '~/server/utils/auth'
-import { readGoogleAdsConversionTags, type GoogleAdsConversionTag } from '~/server/utils/google-ads'
+import { ensureGoogleAdsConversionTags, type GoogleAdsConversionTag } from '~/server/utils/google-ads'
 import { CONVERSION_EVENT_CATALOG, GOOGLE_ADS_CONVERSIONS } from '~/utils/organization-conversion-events'
 
 const ZARAZ_ANALYTICS_PURPOSE = {
@@ -654,11 +654,21 @@ function configureGoogleAds(config: ZarazConfig, tenants: ZarazGoogleAdsTenant[]
   const actions: Record<string, ZarazAction> = {}
   for (const tenant of [...tenants].sort((a, b) => a.organizationId.localeCompare(b.organizationId))) {
     if (!tenant.hostnames.length || !tenant.tags.length) continue
-    const hostRule = { id: 'kc-ads-hostname', match: '{{ system.page.url.hostname }}', op: 'MATCH_REGEX', value: tenantPageLocationRegex(tenant.hostnames) }
-    if (hostRule.value.length > 128) throw new Error(`Zaraz cannot hold the Google Ads hostname rule for ${tenant.organizationId}: its hostnames exceed 128 characters`)
+    // A rule holds at most 128 characters, so a site's hostnames are split across as many triggers as they need; any one fires the action.
+    const hostGroups: string[][] = []
+    for (const hostname of tenant.hostnames) {
+      const group = hostGroups.at(-1)
+      if (group && tenantPageLocationRegex([...group, hostname]).length <= 128) group.push(hostname)
+      else hostGroups.push([hostname])
+    }
+    if (hostGroups.some(group => tenantPageLocationRegex(group).length > 128)) throw new Error(`Zaraz cannot hold a Google Ads hostname rule for ${tenant.organizationId}: one hostname exceeds 128 characters`)
     const prefix = `${GOOGLE_ADS_TRIGGER_PREFIX}${tenant.organizationId}`
-    config.triggers[`${prefix}-landing`] = { name: `Google Ads landing (${tenant.organizationId})`, loadRules: [{ id: 'kc-ads-pageview', match: '{{ client.__zarazTrack }}', op: 'EQUALS', value: 'Pageview' }, hostRule], excludeRules: [] }
-    actions[`${prefix}-landing`] = { actionType: 'pageview', enabled: true, firingTriggers: [`${prefix}-landing`], blockingTriggers: [], data: {} }
+    const fireOn = (key: string, name: string, rules: ZarazTrigger['loadRules']) => hostGroups.map((group, index) => {
+      const trigger = index ? `${key}-${index}` : key
+      config.triggers[trigger] = { name, loadRules: [...rules, { id: 'kc-ads-hostname', match: '{{ system.page.url.hostname }}', op: 'MATCH_REGEX', value: tenantPageLocationRegex(group) }], excludeRules: [] }
+      return trigger
+    })
+    actions[`${prefix}-landing`] = { actionType: 'pageview', enabled: true, firingTriggers: fireOn(`${prefix}-landing`, `Google Ads landing (${tenant.organizationId})`, [{ id: 'kc-ads-pageview', match: '{{ client.__zarazTrack }}', op: 'EQUALS', value: 'Pageview' }]), blockingTriggers: [], data: {} }
     for (const tag of tenant.tags) {
       const conversion = GOOGLE_ADS_CONVERSIONS.find(candidate => candidate.name === tag.name)!
       const slug = tag.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')
@@ -673,8 +683,7 @@ function configureGoogleAds(config: ZarazConfig, tenants: ZarazGoogleAdsTenant[]
           { id: 'kc-ads-path', match: '{{ system.page.url.pathname }}', op: 'MATCH_REGEX', value: `^(/[a-z]{2}(-[A-Za-z]+)?)?${escapeRegex(tenant.schedulePath.replace(/\/$/, ''))}/?$` },
         ]
       }
-      config.triggers[`${prefix}-${slug}`] = { name: `${tag.name} (${tenant.organizationId})`, loadRules: [...rules, hostRule], excludeRules: [] }
-      actions[`${prefix}-${slug}`] = { actionType: 'conversion', enabled: true, firingTriggers: [`${prefix}-${slug}`], blockingTriggers: [], data: { conversionId: tag.conversionId, label: tag.label } }
+      actions[`${prefix}-${slug}`] = { actionType: 'conversion', enabled: true, firingTriggers: fireOn(`${prefix}-${slug}`, `${tag.name} (${tenant.organizationId})`, rules), blockingTriggers: [], data: { conversionId: tag.conversionId, label: tag.label } }
     }
   }
   const first = Object.values(actions).find(action => action.actionType === 'conversion')
@@ -781,8 +790,8 @@ export async function reconcileZarazAnalytics(
   }
 
   // A site whose Google Ads is connected has its conversions sent through the account's own tags.
-  const adsRows = await queryAll<{ organization_id: string; account_id: string; target_id: string; schedule_path: string | null; domain: string }>(db, `
-    SELECT o.id AS organization_id, ads.account_id, ads.target_id,
+  const adsRows = await queryAll<{ organization_id: string; account_id: string; target_id: string; consultation: number; schedule_path: string | null; domain: string }>(db, `
+    SELECT o.id AS organization_id, ads.account_id, ads.target_id, o.consultation_settings_json IS NOT NULL AS consultation,
            o.consultation_settings_json ->> '$.schedule_path' AS schedule_path, domain.domain
       FROM organization o
       JOIN organization_integrations ads ON ads.organization_id = o.id AND ads.provider = 'google_ads'
@@ -790,18 +799,25 @@ export async function reconcileZarazAnalytics(
      WHERE o.status = 'active' AND o.onboarding_status = 'active' AND domain.status = 'active'
      ORDER BY o.id, domain.domain
   `)
-  const adsByOrganization = new Map<string, { accountId: string; customerId: string; schedulePath: string | null; hostnames: string[] }>()
+  const adsByOrganization = new Map<string, { accountId: string; customerId: string; consultation: boolean; schedulePath: string | null; hostnames: string[] }>()
   for (const row of adsRows) {
     const entry = adsByOrganization.get(row.organization_id)
-      ?? { accountId: row.account_id, customerId: row.target_id, schedulePath: row.schedule_path, hostnames: [] }
+      ?? { accountId: row.account_id, customerId: row.target_id, consultation: row.consultation === 1, schedulePath: row.schedule_path, hostnames: [] }
     entry.hostnames.push(row.domain.toLowerCase())
     adsByOrganization.set(row.organization_id, entry)
   }
-  const googleAds: ZarazGoogleAdsTenant[] = await Promise.all([...adsByOrganization].map(async ([organizationId, ads]) => {
+  // Each account gets the actions its site needs, whenever it was connected. One account Google refuses
+  // loses only its own conversions: the others are still configured, and the refusal fails the sync after.
+  const adsReads = await Promise.allSettled([...adsByOrganization].map(async ([organizationId, ads]) => {
     const { accessToken } = await linkedAccountAccessToken(env, ads.accountId)
-    const tags = await readGoogleAdsConversionTags({ accessToken, developerToken: env.GOOGLE_ADS_DEVELOPER_TOKEN, customerId: ads.customerId })
+    const tags = await ensureGoogleAdsConversionTags({ accessToken, developerToken: env.GOOGLE_ADS_DEVELOPER_TOKEN, customerId: ads.customerId }, ads.consultation)
     return { organizationId, hostnames: [...new Set(ads.hostnames)].sort(), schedulePath: ads.schedulePath, tags }
   }))
+  const googleAds: ZarazGoogleAdsTenant[] = adsReads.flatMap(read => read.status === 'fulfilled' ? [read.value] : [])
+  const adsFailures = [...adsByOrganization.keys()].flatMap((organizationId, index) => {
+    const read = adsReads[index]!
+    return read.status === 'rejected' ? [new Error(`Google Ads conversions for ${organizationId} could not be read`, { cause: read.reason })] : []
+  })
 
   const platformUrl = new URL(env.NUXT_PUBLIC_PLATFORM_DOMAIN ?? '')
   if (platformUrl.protocol !== 'https:') throw new Error('Zaraz requires an HTTPS platform origin')
@@ -883,5 +899,6 @@ export async function reconcileZarazAnalytics(
       await releaseLock(db, zone.id, generation)
     }
   }
+  if (adsFailures.length) throw new AggregateError(adsFailures, `Zaraz is configured without the Google Ads conversions of ${adsFailures.length} site(s)`)
   return result
 }

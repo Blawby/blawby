@@ -373,8 +373,8 @@ test('All Homes opens two homes\' selected nights as a summary whose price, mini
     const after = await edited()
     for (const id of ids) expect(after[id]).toEqual({ price_minor: price * 10 ** digits, min_stay_arrival: 3, source: 'host' })
 
-    await summary.getByRole('button', { name: 'Custom settings' }).click()
-    await setting.getByRole('button', { name: 'Reset all night settings' }).click()
+    await summary.getByTestId('catalog-custom').click()
+    await setting.getByTestId('catalog-reset').click()
     await page.getByRole('dialog').getByRole('button', { name: 'Reset all night settings', exact: true }).click()
     await expect.poll(async () => JSON.stringify(await edited())).toBe(JSON.stringify(Object.fromEntries(before.map(entry => [entry.id, { price_minor: before.find(other => other.id === entry.id)!.night.price_minor, min_stay_arrival: entry.night.min_stay_arrival, source: entry.night.source }]))))
   } finally {

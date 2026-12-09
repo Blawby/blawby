@@ -173,8 +173,8 @@ async function stayNightsDocument(event: H3Event, { slug, ids, from, to, weekday
   return finishCatalogDocument(event, {
     ...page, title: t('selected_nights'), fields: [], back_to: route,
     cards: [
-      { id: 'night-price', label: t('nightly_price'), value: priceLabel, ...(prices && editable ? { to: screen('price') } : {}) },
-      { id: 'night-minimum', label: t('minimum_nights'), value: minimumLabel, summary: defaultMinimum, ...(editable ? { to: screen('minimum') } : {}) },
+      { id: 'night-price', label: t('nightly_price'), value: priceLabel, card_style: 'tile' as const, ...(prices && editable ? { to: screen('price') } : {}) },
+      { id: 'night-minimum', label: t('minimum_nights'), value: minimumLabel, summary: defaultMinimum, card_style: 'tile' as const, ...(editable ? { to: screen('minimum') } : {}) },
     ],
     rows: [
       ...availability,

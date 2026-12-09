@@ -8,6 +8,7 @@ import { servicesFromRows } from '~/server/utils/organization-services'
 import { billingScreenEndpoint, type BillingLeaf, type CatalogRow, type CatalogScreenDocument, type CatalogScreenAction } from '~/shared/catalog-screen'
 import { BASIC_HOMES, BUSINESS_ADDITIONS, BUSINESS_PLAN_ID, GROWTH_PLAN_ID, PAID_PLAN_PRICES, SERVICE_PRICES, STARTER_PLAN_ID, billingPlanActions, billingServiceScreen, formatPlanPrice, formatPlanRecurring, isNewSalePlan, services as servicesRegistry } from '~/shared/billing-model'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
+import { PLAN_ADDITIONS, planFeatures, planName as catalogPlanName } from '~/server/utils/billing-plans'
 import { offer, offers } from '~/shared/offers'
 import { platformText } from '~/shared/platform-locales'
 import { classifyStripePlanChange } from '~/shared/stripe-ga4'
@@ -15,13 +16,6 @@ import { formatTimestamp } from '~/utils/timezone'
 
 export const BILLING_LEAVES: readonly BillingLeaf[] = ['index', 'upgrade', 'change', 'strategy', 'managed-ads']
 
-const PLAN_NAMES: Record<string, string> = { [STARTER_PLAN_ID]: 'cms.basic_plan_name', [GROWTH_PLAN_ID]: 'cms.growth_plan_name', [BUSINESS_PLAN_ID]: 'cms.business_plan_name', commerce: 'cms.commerce_plan_name', marketing: 'cms.marketing_plan_name' }
-const ADDITIONS: Record<string, [string, string | null]> = {
-  'payments': ['cms.online_payments_and_direct_stay_booking', null],
-  'google-ads': ['cms.google_ads_campaigns', 'cms.list_and_inspect_campaigns_create_search_campaigns_and_update_status_or_budgets'],
-  'calendar-sync': ['cms.google_calendar_sync', 'cms.busy_on_your_calendar_booked_out_on_your_website_new_bookings_show_up_on_your_calendar'],
-  'airbnb-sync': ['cms.airbnb_sync', 'cms.reservations_nightly_rates_and_open_dates_stay_in_step_with_airbnb'],
-}
 const REQUIREMENTS: Record<string, string> = {
   google_ads: 'cms.google_ads_connected', business_plan: 'cms.business_subscription', paid_plan: 'cms.active_paid_subscription',
 }
@@ -57,14 +51,14 @@ function billingScreen(event: H3Event, slug: string, leaf: BillingLeaf, document
     const to = `${base}${path ? `/${path}` : ''}${search.size ? `?${search}` : ''}`
     return { to, document: { kind: 'catalog_screen' as const, endpoint: billingScreenEndpoint(slug, (path || 'index') as BillingLeaf, params) } }
   }
-  const nameOf = (id: string) => { const key = PLAN_NAMES[id]; if (!key) throw new Error(`Plan ${id} has no name`); return t(key) }
+  const nameOf = (id: string) => catalogPlanName(locale, id)
   const date = (value: string) => formatTimestamp(value, locale, 'UTC', { dateStyle: 'medium' })
   const monthly = (cents: number) => formatPlanRecurring(cents, 'USD')
   const checkout = (plan: string, label: string, service?: 'managed-ads' | 'strategy'): CatalogScreenAction => ({ kind: 'start_checkout', label, plan, ...(service ? { service } : {}) })
   const onStarter = billing.plan === STARTER_PLAN_ID && !billing.stripeSubscriptionId
   const owners = !canUpdate ? [{ id: 'owner', group: 'notice', label: [t('cms.only_the_organization_owner_can_manage_billing'), owner ? t('cms.contact_value_1_to_change_or_cancel_your_plan', { value_1: owner }) : ''].filter(Boolean).join(' ') }] : []
   // What Business adds, each led by its offer's picture.
-  const additionRows = (group: string): CatalogRow[] => BUSINESS_ADDITIONS.map(row => ({ id: row.id, group, label: t(ADDITIONS[row.id]![0]), summary: ADDITIONS[row.id]![1] ? t(ADDITIONS[row.id]![1]!) : row.summary,
+  const additionRows = (group: string): CatalogRow[] => BUSINESS_ADDITIONS.map(row => ({ id: row.id, group, label: t(PLAN_ADDITIONS[row.id]![0]), summary: PLAN_ADDITIONS[row.id]![1] ? t(PLAN_ADDITIONS[row.id]![1]!) : row.summary,
     image: offers(locale).find(item => item.id === row.id.replace('-', '_'))?.illustration, image_fit: 'contain' as const }))
   const stripeNote = t('cms.stripe_shows_the_total_before_you_pay')
 
@@ -83,8 +77,7 @@ function billingScreen(event: H3Event, slug: string, leaf: BillingLeaf, document
     if (!actions.changes.some(change => change.timing === 'immediate')) throw new HTTPError({ statusCode: 404, message: t('cms.there_is_no_upgrade_for_this_plan') })
     const notice = canUpdate ? [] : [{ id: 'owners', group: 'notice', label: t('cms.owners_change_the_plan') }]
     if (onStarter && service !== 'managed-ads') {
-      const features = (id: string) => id === GROWTH_PLAN_ID ? [offer('custom_domain', locale).name, t('cms.social_publishing'), t('cms.whatsapp_booking_alerts')]
-        : [t('cms.everything_in_value_1', { value_1: nameOf(GROWTH_PLAN_ID) }), ...BUSINESS_ADDITIONS.map(row => row.id === 'payments' ? t('cms.payments_and_direct_stays') : t(ADDITIONS[row.id]![0]))]
+      const features = (id: string) => planFeatures(locale, id)
       const plans = [GROWTH_PLAN_ID, BUSINESS_PLAN_ID]
       return { title: t('cms.choose_a_plan'), lead: stripeNote, presentation: dashboardPresentation, ...(service ? { back_to: `${base}/${service}` } : {}),
         fields: [{ key: 'plan', label: t('cms.plans'), kind: 'radio', value: query.plan === BUSINESS_PLAN_ID ? BUSINESS_PLAN_ID : GROWTH_PLAN_ID, disabled: !canUpdate,

@@ -1,7 +1,7 @@
 import { prepareServices, type ServiceAgreement } from '~/server/utils/organization-services'
 import { strategyFromAgreement } from '~/server/utils/strategy-service'
-import { listCustomerCards } from '~/server/utils/billing-customer'
-import { getCachedPlans } from '~/server/utils/billing-plans'
+import type { PaymentMethodRow } from '~/server/utils/billing-customer'
+import { catalogPlans } from '~/server/utils/billing-plans'
 import type Stripe from 'stripe'
 import { HTTPError } from 'nitro';
 import { executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
@@ -10,7 +10,7 @@ import { hasPermission } from 'better-auth/plugins'
 import { organizationAdapter } from '~/server/utils/member-access'
 import { getPlanEntitlements, type EntitlementsMap } from '~/server/utils/billing-entitlements'
 import { entitlingSubscription, getOrganizationEntitlements, planFromSubscriptions, prepareOrganizationSubscriptionTerms, readOrganizationSubscriptions, type OrganizationSubscriptionTerms } from '~/server/utils/billing-access'
-import { BASIC_HOMES, BILLING_METER_KEYS, isKnownRecurringPlan, billingPlanActions, services as offers, type BillingMeterKey } from '~/shared/billing-model'
+import { BASIC_HOMES, BILLING_METER_KEYS, BUSINESS_PLAN_ID, GROWTH_PLAN_ID, HOME_PRICE, isKnownRecurringPlan, isNewSalePlan, billingPlanActions, services as offers, type BillingMeterKey } from '~/shared/billing-model'
 import { isCurrencyCode, type CurrencyCode } from '~/shared/currencies'
 import { createStripeClient } from '~/server/utils/stripe-client'
 import { stripeMeterContract, reportStripeMeterUsage } from '~/server/utils/stripe-meter-usage'
@@ -38,23 +38,28 @@ export function prepareOrganizationBillingScreen(organization: string | { sql: s
       return { status, homes, agreements: rows[plan.queries.length]!.results as ServiceAgreement[],
         owner_name: owners.map(owner => owner.name || owner.email).join(', '), can_update: await hasBillingUpdatePermission(organization.id, organization.role) }
     },
-    async read(rows: D1Result[], organization: { id: string; name: string; role: string }, env: CloudflareEnv, buildId: string, subscription?: Stripe.Subscription | null) {
+    /**
+     * The native plan screen: the stored subscription, priced by this build's catalog, with no Stripe call. Cards, invoices and the exact
+     * charge are Stripe's portal, which the screen links to; `payment_methods` is empty.
+     */
+    async read(rows: D1Result[], organization: { id: string; name: string; role: string }, locale: string) {
       const status = plan.read(rows.slice(0, plan.queries.length), organization.id)
-      const stripe = getStripe(env, env.DB)
-      const native = subscription !== undefined ? subscription : status.stripeSubscriptionId
-        ? await stripe.subscriptions.retrieve(status.stripeSubscriptionId, { expand: ['items.data.price.product', 'items.data.price.tiers'] }) : null
       const serviceRows = rows[plan.queries.length]!.results as ServiceAgreement[]
       const owners = rows[plan.queries.length + 1]!.results as Array<{ name: string; email: string }>
       if (!owners.length) throw new Error('This organization has no owner')
-      const [subscription_price, scheduled_plan, plans, payment_methods, homes] = await Promise.all([
-        getOrganizationSubscriptionPrice(env, status, native ?? undefined), status.stripeScheduleId ? scheduledPlanChange(env, status.stripeScheduleId) : null,
-        getCachedPlans(env, buildId), status.stripeCustomerId ? listCustomerCards(stripe, status.stripeCustomerId) : [],
-        plan.homes.read(rows.slice(1, plan.queries.length), env, organization.id, 0, native ?? undefined),
-      ])
+      const plans = catalogPlans(locale)
+      const sold = isNewSalePlan(status.plan) ? plans.find(entry => entry.id === status.plan) : undefined
+      const trialEnd = status.trialEnd && Date.parse(status.trialEnd) > Date.now() ? status.trialEnd : null
+      // What Stripe does when the trial ends without a card is not stored; as the dashboard's plan screen says, a subscription set to cancel ends with the trial.
+      const subscription_price: OrganizationBillingStatus['subscription_price'] = status.stripeSubscriptionId && sold ? { name: sold.name, amount: sold.prices[0]!.amount, currency: 'USD', interval: 'month',
+        meters: [...BILLING_METER_KEYS], trial: trialEnd ? { end: trialEnd, missing_payment_method: status.cancelAtPeriodEnd ? 'cancel' : 'create_invoice' } : null } : undefined
+      // The one schedule Blawby makes: Business moves to Growth when its period ends.
+      const scheduled_plan = status.stripeScheduleId && status.plan === BUSINESS_PLAN_ID && status.periodEnd ? { plan: GROWTH_PLAN_ID, at: status.periodEnd } : null
       return { success: true, user_role: organization.role, organization_name: organization.name, owner_name: owners.map(owner => owner.name || owner.email).join(', '),
         billing: { ...status, subscription_price, scheduled_plan, organization_id: organization.id,
           can_update: await hasBillingUpdatePermission(organization.id, organization.role), actions: billingPlanActions(status) },
-        plans, homes, payment_methods, services: { ...services.read(serviceRows), strategy: strategyFromAgreement(serviceRows.find(row => row.service as string === 'strategy')) }, offers: offers(),
+        plans, homes: plan.homes.catalog(rows.slice(1, plan.queries.length), organization.id, 0), payment_methods: [] as PaymentMethodRow[],
+        services: { ...services.read(serviceRows), strategy: strategyFromAgreement(serviceRows.find(row => row.service as string === 'strategy')) }, offers: offers(),
       }
     },
   }
@@ -402,6 +407,13 @@ export function prepareHomesQuote(organizationId: string | { sql: string }) {
     if (!usage) throw new Error('Billing usage could not be read')
     const allowance = homeAllowanceFrom(resolvedId, usage.used, subscriptions.read(subscriptionRows!), adding)
     return await priceHomesQuote(env, allowance, usage.drafts, adding, native)
+  }, catalog([usageRows, subscriptionRows]: D1Result[], resolvedId: string, adding: number): HomesQuote {
+    // The stored subscription priced by this build's catalog, for a screen read with no Stripe call: Stripe's portal shows what it bills.
+    const usage = usageRows!.results[0] as { used: number; drafts: number } | undefined
+    if (!usage) throw new Error('Billing usage could not be read')
+    const allowance = homeAllowanceFrom(resolvedId, usage.used, subscriptions.read(subscriptionRows!), adding)
+    const trialEnd = allowance.subscription?.trialEnd && allowance.subscription.trialEnd.getTime() > Date.now() ? allowance.subscription.trialEnd.toISOString() : null
+    return homesQuoteFrom(allowance, usage.drafts, adding, { included: allowance.subscription ? 0 : BASIC_HOMES, additional: HOME_PRICE }, trialEnd)
   }, stored([usageRows, subscriptionRows]: D1Result[], resolvedId: string, adding: number) {
     // What the stored subscription says alone, for a screen's document, with no Stripe call.
     const usage = usageRows!.results[0] as { used: number } | undefined
@@ -438,6 +450,11 @@ async function priceHomesQuote(env: CloudflareEnv, { plan, used, subscription, a
     if (homes.length !== 1) throw new Error(`Stripe catalog has ${homes.length} published homes prices; exactly one is required`)
     terms = { included: BASIC_HOMES, additional: homePriceMinor(homes[0]!) }
   }
+  return homesQuoteFrom({ plan, used, subscription, allowed }, drafts, adding, terms, trialEnd)
+}
+
+function homesQuoteFrom({ plan, used, subscription, allowed }: Pick<ReturnType<typeof homeAllowanceFrom<OrganizationSubscriptionTerms>>, 'plan' | 'used' | 'subscription' | 'allowed'>, drafts: number, adding: number,
+  terms: { included: number; additional: number }, trialEnd: string | null): HomesQuote {
   const added = additionalHomes(terms.included, used, adding)
   return {
     plan,

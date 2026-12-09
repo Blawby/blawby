@@ -284,9 +284,10 @@ export function Panes({ host, url, levels: every, bp, ink, labels, colorScheme, 
   const search = url.includes('?') ? url.slice(url.indexOf('?')) : ''
   // The levels on screen at the previous address, kept per address so a pane's later renders still know where its row was opened from. The
   // record is the module's, not this shell's: the apps push a new shell for each screen, and the screen under it is where the row was chosen.
+  // Only the shell on top writes it, so a covered screen drawing again (its focus changing) cannot overwrite where the reader is.
   const arrival = useRef<{ url: string; from: readonly string[] }>(undefined)
   if (arrival.current?.url !== url) arrival.current = { url, from: lastShown }
-  lastShown = levels.map(level => level.path)
+  if (!covered) lastShown = levels.map(level => level.path)
   // Back is the level's declared exit (the Menu, or a path under its scope) or the level above it; the query rides along, so a calendar is left for the same calendar.
   function upOf(at: number): string | null {
     const level = levels[at]!

@@ -76,7 +76,7 @@ async function paymentsScreen(event: H3Event, slug: string, leaf: PaymentsLeaf, 
     if (account?.status !== 'ready') throw new HTTPError({ statusCode: 404, message: 'Page not found' })
     const rate = account.surcharge_basis_points
     return { title: t('cms.card_surcharge'), lead: t('cms.pass_credit_card_fees_on_to_the_buyer_the_surcharge_is_shown_before_they_pay'), presentation: dashboardPresentation,
-      fields: [{ key: 'basis_points', label: t('cms.surcharge_rate'), hint: t('cms.percent_of_the_amount_up_to_stripe_s_cap_for_the_card'), kind: 'money', minor_digits: 2, value: rate === null ? '' : String(rate / 100), disabled: !canManage }],
+      fields: [{ key: 'basis_points', label: t('cms.surcharge_rate'), hint: t('cms.percent_of_the_amount_up_to_stripe_s_cap_for_the_card'), kind: 'money', suffix: '%', invalid_label: t('cms.enter_a_valid_percentage'), minor_digits: 2, value: rate === null ? '' : String(rate / 100), disabled: !canManage }],
       rows: rate === null || !canManage ? [] : [{ id: 'off', label: t('cms.surcharging_is_on_at_value_1', { value_1: rate / 100 }),
         action: { kind: 'request', label: t('cms.turn_off'), requests: [{ path: `/api/dashboard/connect/surcharge${org}`, method: 'POST', body: { basis_points: null } }] } }],
       ...(canManage ? { save_label: rate === null ? t('cms.turn_on_surcharge') : t('cms.save_rate'),

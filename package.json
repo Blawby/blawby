@@ -30,7 +30,7 @@
     "mcp:catalog": "node --experimental-strip-types scripts/check-mcp-tool-catalog.mjs",
     "mcp:catalog:write": "node --experimental-strip-types scripts/check-mcp-tool-catalog.mjs --write",
     "chatgpt:submission": "node --experimental-strip-types scripts/generate-chatgpt-app-submission.mjs",
-    "quality": "yarn workspace @blawby/dashboard typecheck && yarn lint:email-previews && yarn lint:notification-parity && yarn typecheck && yarn lint",
+    "quality": "yarn workspace @blawby/dashboard typecheck && yarn workspace @blawby/app typecheck && yarn lint:email-previews && yarn lint:notification-parity && yarn typecheck && yarn lint",
     "test": "yarn test:unit && yarn test:d1 && yarn test:e2e",
     "test:unit": "node --experimental-strip-types --import ./tests/unit/support/register-aliases.mjs --test tests/unit/**/*.test.ts",
     "test:unit:file": "node --experimental-strip-types --import ./tests/unit/support/register-aliases.mjs --test",

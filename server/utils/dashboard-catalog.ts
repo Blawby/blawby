@@ -1,4 +1,4 @@
-import { translationControl } from '~/server/utils/localization'
+import { applicationLocale, translationControl } from '~/server/utils/localization'
 import { platformText } from '~/shared/platform-locales'
 import { integrationsListPane } from '~/server/utils/dashboard-connections'
 import { readHostawayScreen } from '~/server/utils/hostaway-screen'
@@ -42,7 +42,7 @@ import { PRODUCT_KINDS } from '~/shared/product-kinds'
 import { PRICING_NOTE_HANDLE, productKindLabels } from '~/shared/product-details'
 import { PRODUCT_LIMITS } from '~/shared/product-limits'
 import { mediaStillUrl } from '~/shared/media-placement-contract'
-import { CATALOG_NON_PRODUCT_SEGMENTS, catalogFilterLink, catalogMenuLink, listingScreenEndpoint, type CatalogListEdit, type CatalogRow, type DeleteCatalogSection, type CatalogScreen, type CatalogScreenDocument, type TeamLeaf, type BillingLeaf, type EarningsLeaf, type ShippingLeaf } from '~/shared/catalog-screen'
+import { CATALOG_NON_PRODUCT_SEGMENTS, catalogFilterLink, catalogMenuLink, listingScreenEndpoint, type CatalogListEdit, type CatalogRow, type DeleteCatalogSection, type CatalogScreen, type CatalogScreenDocument, type CheckedKind, type TeamLeaf, type BillingLeaf, type EarningsLeaf, type ShippingLeaf, isCheckedKind } from '~/shared/catalog-screen'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import type { Product } from '~/server/types/products'
 import { oncePerRequest } from '~/server/utils/request-scope'
@@ -76,13 +76,6 @@ export function readDashboardCatalogDocument(event: H3Event, slug: string, query
 
 /** Resolve signed native deep links through the same projectors used for explicit editor links, finished as every catalog document is. */
 export async function readDashboardCatalogPath(event: H3Event, path: string, query: Record<string, unknown>) {
-  const document = await projectDashboardCatalogPath(event, path, query)
-  // A path can name an agreement's own document, which has no media library.
-  if (document && 'rows' in document) finishCatalogDocument(event, document)
-  return document
-}
-
-async function projectDashboardCatalogPath(event: H3Event, path: string, query: Record<string, unknown>) {
   if (!path.startsWith('/dashboard/')) throw new HTTPError({ statusCode: 404, statusMessage: 'Catalog document path not found' })
   const url = new URL(path, event.url.origin)
   const target = /^\/dashboard\/([a-zA-Z0-9_-]+)\/products\/([a-zA-Z0-9_-]+)(?:\/([a-zA-Z0-9_/-]+))?$/.exec(url.pathname)
@@ -116,7 +109,7 @@ async function projectDashboardCatalogPath(event: H3Event, path: string, query: 
   if (CATALOG_NON_PRODUCT_SEGMENTS.some(reserved => reserved === record)) {
     throw new HTTPError({ statusCode: 404, statusMessage: 'Catalog document path not found' })
   }
-  return readProductScreen(event, { slug: slug! }, record!, field ?? (url.searchParams.get('guide') === 'arrival' ? 'arrival' : 'index'), location[0] ?? null)
+  return finishCatalogDocument(event, await readProductScreen(event, { slug: slug! }, record!, field ?? (url.searchParams.get('guide') === 'arrival' ? 'arrival' : 'index'), location[0] ?? null))
 }
 
 export async function loadDashboardCatalog(event: H3Event, organizationSlug?: string, preloaded?: CatalogData, query: Record<string, unknown> = getQuery(event)) {
@@ -182,10 +175,26 @@ const finished = (event: H3Event, pane: MemberPane<CatalogScreenDocument>): Memb
     ...typeof opens === 'function' ? { opens: () => finished(event, opens() as MemberPane<CatalogScreenDocument>) } : {} }
 }
 
-/** The words every catalog document's media library uses, in the reader's language. */
+/**
+ * The words every catalog document's media library and fields use, in the reader's language: what a field says under it when its value cannot be
+ * saved. A screen that uses a kind for another unit (a weight or a rate kept as a fixed decimal) names its own words, which are kept.
+ */
 export function finishCatalogDocument(event: H3Event, document: CatalogScreenDocument) {
   const locale = applicationLocale(event)
   document.media_library = { label: platformText(locale, 'cms.browse_your_media_library'), empty: platformText(locale, 'cms.no_photos_yet_upload_your_first_photo'), failed: platformText(locale, 'cms.failed_to_load_media_library'), close: platformText(locale, 'cms.close') }
+  document.required_label = platformText(locale, 'cms.this_field_is_required')
+  const invalid = {
+    money: platformText(locale, 'cms.enter_a_valid_amount'), url: platformText(locale, 'cms.enter_a_valid_link'), number: platformText(locale, 'cms.enter_a_valid_number'),
+    time: platformText(locale, 'cms.enter_a_valid_time'), datetime: platformText(locale, 'cms.enter_a_valid_time'), records: platformText(locale, 'cms.complete_every_row'),
+    navigation: platformText(locale, 'cms.give_every_menu_item_a_link'), palette: platformText(locale, 'cms.enter_every_colour_as_hex'),
+  } satisfies Record<CheckedKind, string>
+  for (const field of document.fields) {
+    if (isCheckedKind(field.kind)) field.invalid_label ??= invalid[field.kind]
+    if (field.suffix) field.accessible_label ??= platformText(locale, 'cms.label_with_unit_value_1_value_2', { value_1: field.label, value_2: field.suffix })
+  }
+  // A field that could stop Save without saying why is a screen built wrong: the request fails naming it, rather than sending a Save left off in silence.
+  const unexplained = document.fields.find(field => !field.disabled && (!field.optional && !document.required_label || isCheckedKind(field.kind) && !field.invalid_label))
+  if (unexplained) throw new HTTPError({ statusCode: 500, message: `The ${unexplained.kind} field ${unexplained.key} cannot be saved and does not say why` })
   return document
 }
 

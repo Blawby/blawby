@@ -71,7 +71,7 @@ function bookingLeafDocument(event: H3Event, slug: string, bookingId: string, le
       { key: 'infants', label: t('infants'), kind: 'number', value: String(night.infants), min: 0, max: 99 },
       // The arrival a host recorded, blank while the guest arrives at the home's check-in time.
       { key: 'arrival_time', label: t('arrival_time'), kind: 'time', value: recordedArrival === (read.home?.check_in_time ?? null) ? '' : recordedArrival, optional: true, empty_as_null: true },
-      { key: 'total_minor', label: t('stay_total_value_1', { value_1: currency }), kind: 'money', value: minorAmountToMajor(night.total_minor, currency), minor_digits: currencyFractionDigits(currency) },
+      { key: 'total_minor', label: t('stay_total'), kind: 'money', suffix: currency, value: minorAmountToMajor(night.total_minor, currency), minor_digits: currencyFractionDigits(currency) },
     ], { kind: 'submit_request', path: `${path}/move?org=${org}`, method: 'POST', base: { version: night.version }, return_to: back })
   }
 
@@ -126,7 +126,7 @@ function bookingLeafDocument(event: H3Event, slug: string, bookingId: string, le
     const labels = stayPaymentMethodLabels(locale)
     return form(t('record_a_payment'), [
       ...(months ? [{ key: 'period_start', label: t('for'), kind: 'select' as const, value: first?.period_start ?? 'whole-stay', choices: months }] : []),
-      { key: 'amount_minor', label: t('amount_value_1', { value_1: currency }), kind: 'money', value: first ? minorAmountToMajor(open(first), currency) : '', signed: true, minor_digits: currencyFractionDigits(currency), hint: t('negative_for_a_refund') },
+      { key: 'amount_minor', label: t('amount'), kind: 'money', suffix: currency, value: first ? minorAmountToMajor(open(first), currency) : '', signed: true, minor_digits: currencyFractionDigits(currency), hint: t('negative_for_a_refund') },
       { key: 'method', label: t('method'), kind: 'select', value: 'cash', choices: STAY_PAYMENT_METHODS.map(value => ({ value, label: labels[value] })) },
       { key: 'paid_on', label: t('date'), kind: 'date', value: localDateAt(new Date(), timezone), today: localDateAt(new Date(), timezone) },
       { key: 'reference', label: t('reference'), kind: 'text', value: '', trim: true, optional: true, omit_empty: true },
@@ -205,7 +205,7 @@ function bookingLeafDocument(event: H3Event, slug: string, bookingId: string, le
         ] }
     }
     if (leaf === 'deposit-required') {
-      return form(t('amount_you_ask_for'), [{ key: 'deposit_minor', label: t('amount_value_1', { value_1: currency }), kind: 'money', value: deposit.required_minor === null ? '' : minorAmountToMajor(deposit.required_minor, currency), optional: true,
+      return form(t('amount_you_ask_for'), [{ key: 'deposit_minor', label: t('amount'), kind: 'money', suffix: currency, value: deposit.required_minor === null ? '' : minorAmountToMajor(deposit.required_minor, currency), optional: true,
         minor_digits: currencyFractionDigits(currency), hint: platformText(locale, 'cms_semantics.no_deposit') }],
       { kind: 'submit_request', path: `${path}/deposit?org=${org}`, method: 'PUT', return_to: index }, { title: label, back_to: index })
     }
@@ -215,7 +215,7 @@ function bookingLeafDocument(event: H3Event, slug: string, bookingId: string, le
     // Received opens with what is still owed; returned with what is held.
     const suggested = kindOfEntry === 'received' ? Math.max((deposit.required_minor ?? 0) - deposit.held_minor - deposit.returned_minor - deposit.withheld_minor, 0) : kindOfEntry === 'returned' ? deposit.held_minor : 0
     const kept = kindOfEntry === 'withheld'
-    const fields: CatalogField[] = [{ key: 'amount_minor', label: t('amount_value_1', { value_1: currency }), kind: 'money', value: suggested > 0 ? minorAmountToMajor(suggested, currency) : '', minor_digits: currencyFractionDigits(currency),
+    const fields: CatalogField[] = [{ key: 'amount_minor', label: t('amount'), kind: 'money', suffix: currency, value: suggested > 0 ? minorAmountToMajor(suggested, currency) : '', minor_digits: currencyFractionDigits(currency),
       ...(kindOfEntry === 'received' ? {} : { hint: t('value_1_held', { value_1: money(deposit.held_minor) }) }) }]
     if (!kept) fields.push({ key: 'method', label: t('how'), kind: 'select', value: 'bank_transfer', choices: STAY_PAYMENT_METHODS.map(value => ({ value, label: methods[value] })) })
     fields.push({ key: 'paid_on', label: t('date'), kind: 'date', value: localDateAt(new Date(), timezone), today: localDateAt(new Date(), timezone) })
@@ -321,8 +321,8 @@ function stayNewDocument(locale: string, t: Text, slug: string, query: Record<st
   const homeDay = { today: localDateAt(now, chosen.timezone), ...(supplied ? {} : { per_choice: { field: 'product_id', values: Object.fromEntries(homes.map(home => [home.product_id, { today: localDateAt(now, home.timezone) }])) } }) }
   // A home's price is in its own currency, so each currency in use gets its own total and payment amount, shown for its homes.
   const currencies = [...new Set(homes.map(home => home.currency))]
-  const priced = (key: string, label: (currency: string) => string, extra: Partial<CatalogField> = {}) => currencies.map((currency): CatalogField => ({
-    key, label: label(currency), kind: 'money', value: '', minor_digits: currencyFractionDigits(currency),
+  const priced = (key: string, label: string, extra: Partial<CatalogField> = {}) => currencies.map((currency): CatalogField => ({
+    key, label, kind: 'money', suffix: currency, value: '', minor_digits: currencyFractionDigits(currency),
     visible_when: [{ field: 'product_id', values: homes.filter(home => home.currency === currency).map(home => home.product_id) }, ...(extra.visible_when ?? [])], ...extra.optional ? { optional: true } : {},
   }))
   return {
@@ -339,10 +339,10 @@ function stayNewDocument(locale: string, t: Text, slug: string, query: Record<st
       { key: 'adults', label: t('adults'), kind: 'number', value: '1', min: 1, max: 99 },
       { key: 'children', label: t('children'), kind: 'number', value: '0', min: 0, max: 99 },
       { key: 'infants', label: t('infants'), kind: 'number', value: '0', min: 0, max: 99 },
-      ...priced('total_minor', currency => t('stay_total_value_1', { value_1: currency })),
+      ...priced('total_minor', t('stay_total')),
       { key: 'private_notes', label: t('private_note'), kind: 'textarea', value: '', max_length: 2000, optional: true, trim: true, empty_as_null: true, hint: t('only_your_team_sees_this') },
       { key: 'record_payment', label: t('record_a_payment_already_received'), kind: 'toggle', value: 'false', display_only: true },
-      ...priced('payment.amount_minor', currency => t('amount_received_value_1', { value_1: currency }), { visible_when: [paid] }),
+      ...priced('payment.amount_minor', t('amount_received'), { visible_when: [paid] }),
       { key: 'payment.method', label: t('method'), kind: 'select', value: 'cash', choices: STAY_PAYMENT_METHODS.map(value => ({ value, label: labels[value] })), visible_when: [paid] },
       { key: 'payment.paid_on', label: t('date_received'), kind: 'date', value: localDateAt(new Date(), chosen.timezone), ...homeDay, visible_when: [paid] },
       { key: 'payment.reference', label: t('reference'), kind: 'text', value: '', trim: true, optional: true, omit_empty: true, max_length: 200, visible_when: [paid] },
@@ -362,7 +362,7 @@ export function refundScreen(locale: string, slug: string, back: string, payment
   return { title: t('send_a_refund'), presentation: dashboardPresentation, rows: [], save_label: t('review_refund'), cancel_label: t('cancel'), back_to: back,
     lead: t('up_to_value_1_can_be_refunded_it_comes_from_your_stripe', { value_1: paymentMoney(payment.captured_amount - payment.refunded_amount, payment.currency, locale) }),
     fields: [
-      { key: 'amount', label: t('amount_value_1', { value_1: payment.currency }), kind: 'money', value: '', minor_digits: currencyFractionDigits(payment.currency as CurrencyCode) },
+      { key: 'amount', label: t('amount'), kind: 'money', suffix: payment.currency, value: '', minor_digits: currencyFractionDigits(payment.currency as CurrencyCode) },
       { key: 'note', label: t('reason'), kind: 'textarea', value: '', max_length: 500, trim: true, placeholder: t('tell_them_why_you_re_sending_this_refund'), hint: (guestFirst => guestFirst ? t('value_1_will_see_this', { value_1: guestFirst }) : t('they_will_see_this'))(stayGuestFirstName(guestName)) },
     ],
     commit: { kind: 'submit_request', path: `/api/dashboard/payments/refund?org=${org}`, method: 'POST', base: { action: 'prepare', payment_id: payment.id }, id_key: 'authorization_id',

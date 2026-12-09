@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useEffect, useState } from 'react'
+import { OutlineButton } from '../FormControls'
 import { ActivityIndicator, Image, Modal, Pressable, ScrollView, Text, View } from 'react-native'
 import type { CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import type { DashboardHost } from '../host'
@@ -33,8 +34,7 @@ export function LibraryButton({ host, uploadPath, accept, disabled, ink, pick }:
   if (!labels || !listPath || accept !== 'image') return null
   const close = () => setOpen(false)
   return <>
-    <Pressable accessibilityRole="button" disabled={disabled} onPress={() => setOpen(true)}
-      style={{ padding: 12, borderRadius: 8, borderWidth: 1, borderColor: ink.border, alignSelf: 'flex-start', opacity: disabled ? 0.4 : 1 }}><Text style={{ color: ink.text }}>{labels.label}</Text></Pressable>
+    <OutlineButton label={labels.label} disabled={disabled} onPress={() => setOpen(true)} ink={ink} />
     {open ? <Modal visible transparent animationType="fade" presentationStyle="overFullScreen" accessibilityLabel={labels.label} onRequestClose={close}>
       <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
         <Backdrop onPress={close} color="rgba(16,21,39,0.46)" />

@@ -122,7 +122,7 @@ export function bookingScreenPane(event: H3Event, slug: string, productId: strin
     if (concern === 'guest-terms') return form(legal ? t('client_requirements') : t('guest_requirements'), [
       number('minimum_guest_age', t('minimum_age'), config!.minimum_guest_age, 0, { optional: true, hint: t('leave_empty_for_all_ages') }),
       toggle('accessibility_contact_required', t('ask_value_1_who_need_access_support_to_contact_you_first', { value_1: guests }), config!.accessibility_contact_required),
-      { key: 'deposit_minor', label: `${legal ? t('retainer_in_trust') : t('refundable_deposit')} (${currency})`, kind: 'money', value: major(config!.deposit_minor), optional: true, minor_digits: digits, hint: t('each_new_booking_asks_for_it_leave_empty_for_none') },
+      { key: 'deposit_minor', label: legal ? t('retainer_in_trust') : t('refundable_deposit'), kind: 'money', suffix: currency, value: major(config!.deposit_minor), optional: true, minor_digits: digits, hint: t('each_new_booking_asks_for_it_leave_empty_for_none') },
     ], { lead: t('shown_to_value_1_before_they_book_and_kept_with_each_booking', { value_1: guests }) })
     if (concern === 'location') return form(t('meeting_format'), [toggle('held_online', t('held_online'), config!.held_online, { disabled: config!.scheduling_mode !== 'provider' && !config!.held_online })])
     if (concern === 'payment') {
@@ -137,7 +137,7 @@ export function bookingScreenPane(event: H3Event, slug: string, productId: strin
         radio('upfront', t('what_value_1_pay_when_they_book', { value_1: people.toLowerCase() }), config!.prepayment_minor === null ? 'full' : 'deposit', [
           { value: 'full', label: t('the_full_price'), body: { prepayment_minor: null, prepayment_basis: null, prepayment_refundable: null } },
           { value: 'deposit', label: t('a_deposit'), description: t('the_rest_is_paid_to_you_at_the_value_1', { value_1: occurrence }), body: {} }], { visible_when: shown }),
-        { key: 'prepayment_minor', label: t('deposit_value_1', { value_1: currency }), kind: 'money', value: major(config!.prepayment_minor), minor_digits: digits, visible_when: [...shown, ...deposit] },
+        { key: 'prepayment_minor', label: t('deposit_amount'), kind: 'money', suffix: currency, value: major(config!.prepayment_minor), minor_digits: digits, visible_when: [...shown, ...deposit] },
         { ...basis('prepayment_basis', t('the_deposit_is_paid')), value: config!.prepayment_basis ?? 'per_booking', visible_when: [...shown, ...deposit] },
         radio('prepayment_refundability', t('non_refundable_deposit'), config!.prepayment_refundable ? 'refundable' : 'non_refundable', [
           { value: 'refundable', label: t('refundable_deposit'), body: { prepayment_refundable: true } },

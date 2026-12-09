@@ -3,6 +3,8 @@ import { Platform } from 'react-native'
 
 /** The origin this screen's links resolve against, so a web link can be a real anchor. */
 export const LinkOrigin = createContext('')
+/** The shell's word for closing, which a form shows on its Cancel until its own document names it. */
+export const CloseLabel = createContext<string | undefined>(undefined)
 
 /** A navigating control: on web a real anchor (new tab, middle-click and Enter work); a plain click still goes through the host. */
 export function useLink() {

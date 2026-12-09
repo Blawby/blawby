@@ -14,6 +14,7 @@ import { currencyFractionDigits } from '~/shared/currencies'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { platformText } from '~/shared/platform-locales'
 import type { CatalogField, CatalogScreenDocument } from '~/shared/catalog-screen'
+import { finishCatalogDocument } from '~/server/utils/dashboard-catalog'
 
 const NIGHTS_PATH = '/api/dashboard/stay-homes/nights'
 const weekdayOf = (date: string) => new Date(`${date}T00:00:00Z`).getUTCDay()
@@ -56,8 +57,8 @@ async function stayNightsDocument(event: H3Event, { slug, ids, from, to, weekday
   }
   const chosen = calendar.homes.flatMap(row => row.nights.map(dashboardCalendarNight).filter(night => !weekdays || weekdays.includes(weekdayOf(night.date))).map(night => ({ home: row.home, night })))
   const free = chosen.filter(entry => !entry.night.booking_id)
-  const currencies = new Set(calendar.homes.map(row => row.home.currency))
-  const currency = currencies.size === 1 ? [...currencies][0]! : null
+  // Every home is priced in its business's one currency.
+  const currency = calendar.homes[0]!.home.currency
   const prices = access.manage && !access.operationalOnly
   const only = (pick: (night: (typeof free)[number]['night']) => string) => new Set(free.map(entry => pick(entry.night))).size === 1 ? pick(free[0]!.night) : t('mixed')
   const route = `/dashboard/${encodeURIComponent(slug)}/calendar`
@@ -70,8 +71,8 @@ async function stayNightsDocument(event: H3Event, { slug, ids, from, to, weekday
     ...(prices ? [
       keep('price_mode', t('nightly_price'), [['set', t('set_price'), {}], ['percent', t('adjust_by_percentage'), {}], ['listing', t('use_listing_price'), { price_minor: null }]],
         { hint: t('existing_bookings_keep_the_price_they_were_booked_at') }),
-      ...(currency ? [{ key: 'price_minor', label: t('set_price'), kind: 'money' as const, value: '', optional: true, omit_empty: true as const, minor_digits: currencyFractionDigits(currency), min: 0,
-        hint: only(night => night.price_minor === null ? t('no_price_set') : String(night.price_minor)), visible_when: [{ field: 'price_mode', values: ['set'] }] }] : []),
+      { key: 'price_minor', label: t('set_price'), kind: 'money' as const, suffix: currency, value: '', optional: true, omit_empty: true as const, minor_digits: currencyFractionDigits(currency), min: 0,
+        hint: only(night => night.price_minor === null ? t('no_price_set') : String(night.price_minor)), visible_when: [{ field: 'price_mode', values: ['set'] }] },
       { key: 'price_change_percent', label: t('price_change'), kind: 'number' as const, value: '', optional: true, omit_empty: true as const, min: -NIGHT_PRICE_CHANGE_PERCENT, max: NIGHT_PRICE_CHANGE_PERCENT,
         visible_when: [{ field: 'price_mode', values: ['percent'] }] },
     ] : []),
@@ -89,7 +90,7 @@ async function stayNightsDocument(event: H3Event, { slug, ids, from, to, weekday
   // `to` is the exclusive end: the last night is the day before it.
   const last = new Date(Date.parse(`${to}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10)
   const dateRange = last === from ? from : `${from} – ${last}`
-  return {
+  return finishCatalogDocument(event, {
     title: t('selected_nights'), presentation: dashboardPresentation, fields,
     rows: [],
     lead: [dateRange, `${ids.length} ${t(ids.length === 1 ? 'home_4ea140' : 'homes_cd6688')}`, `${free.length} ${t(free.length === 1 ? 'night' : 'nights')}`,
@@ -98,7 +99,7 @@ async function stayNightsDocument(event: H3Event, { slug, ids, from, to, weekday
     save_label: t('save'), cancel_label: t('cancel'), desktop_cancel: true, back_to: route,
     commit: { kind: 'submit_request', path: `${NIGHTS_PATH}?${new URLSearchParams({ org: slug })}`, method: 'POST', return_to: route,
       base: { product_ids: ids, from, to, booked: Object.fromEntries(calendar.homes.map(row => [row.home.product_id, row.nights.map(dashboardCalendarNight).filter(night => night.booking_id).map(night => night.date)])) } },
-  } satisfies CatalogScreenDocument
+  } satisfies CatalogScreenDocument)
 }
 
 /** One write for the selection: every home's nights commit together, or none do. */

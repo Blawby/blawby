@@ -129,7 +129,7 @@ function productLeaf(event: H3Event, slug: string, productId: string, screen: st
       if (!isCurrencyCode(currency)) throw new Error('Unsupported organization currency')
       const digits = currencyFractionDigits(currency)
       const major = stay.deposit_minor === null || stay.deposit_minor === undefined ? '' : (stay.deposit_minor / 10 ** digits).toFixed(digits)
-      return form(t('security_deposit'), base, [{ key: 'stay.deposit_minor', label: platformText(locale, 'cms.amount_value_1', { value_1: currency }), kind: 'money', value: major, optional: true, minor_digits: digits, hint: t('leave_empty_for_none') }], {},
+      return form(t('security_deposit'), base, [{ key: 'stay.deposit_minor', label: platformText(locale, 'cms.amount'), kind: 'money', suffix: currency, value: major, optional: true, minor_digits: digits, hint: t('leave_empty_for_none') }], {},
         { lead: t('the_refundable_deposit_each_new_stay_asks_for_you_receive_keep_part') })
     }
     case 'arrival-time': case 'house-rules/arrival-time':

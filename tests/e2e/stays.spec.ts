@@ -175,6 +175,7 @@ test('a host lists, pauses and unlists a priced place to stay', async ({ page, b
   // price makes this home publishable without changing the earlier unpriced proof.
   await page.goto(`/dashboard/${slug}/products/${productId}/price`)
   const nightlyPrice = page.locator('#dashboard-panel-product-price')
+  // The home's currency is part of the field's name, so a reader hears it as a sighted owner sees it after the value.
   await nightlyPrice.getByRole('textbox', { name: 'Per night (THB)', exact: true }).fill('150')
   const priceSaved = page.waitForResponse(response => response.request().method() === 'PATCH' && new URL(response.url()).pathname === `/api/dashboard/stay-homes/${productId}`)
   await nightlyPrice.getByRole('button', { name: 'Save', exact: true }).click()

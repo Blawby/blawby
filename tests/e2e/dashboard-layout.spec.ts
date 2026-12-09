@@ -401,7 +401,8 @@ test('All Homes edits a night at two homes through one form and one write', asyn
     const form = page.locator('#dashboard-panel-stay-nights')
     await expect(form.getByRole('heading', { name: 'Selected nights', exact: true })).toBeVisible()
     await form.getByRole('radio', { name: 'Set price', exact: true }).click()
-    await form.getByRole('textbox', { name: 'Set price', exact: true }).fill(String(price))
+    // The homes' currency is part of the price field's name.
+    await form.getByRole('textbox', { name: 'Set price (THB)', exact: true }).fill(String(price))
     await form.getByRole('spinbutton', { name: 'Minimum nights on arrival', exact: true }).fill('3')
     const saved = page.waitForResponse(response => new URL(response.url()).pathname === '/api/dashboard/stay-homes/nights' && response.request().method() === 'POST')
     await form.getByRole('button', { name: 'Save', exact: true }).click()

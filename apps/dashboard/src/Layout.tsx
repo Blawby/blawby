@@ -47,9 +47,16 @@ function textStyle(s: DashboardLayoutStyle, ink: Ink): TextStyle {
     textAlign: s.text_align === 'start' ? 'auto' : s.text_align === 'end' ? 'right' : s.text_align,
   }
 }
+/** The tab the arrow keys last chose, until it has drawn selected and taken the focus. */
+let keyedTab: string | undefined
 export function Layout(props: Props) {
   const { node, styles, ink, device, deviceStates, busy } = props
   const [width, setWidth] = useState(0)
+  const tab = useRef<React.ComponentRef<typeof Pressable>>(null)
+  // The tab the arrow keys chose draws again with the new document; it takes the focus once it has.
+  useEffect(() => {
+    if (node.role === 'tab' && node.selected && keyedTab === node.id) { keyedTab = undefined; tab.current?.focus() }
+  }, [node.role, node.selected, node.id])
   const s = node.style ? styles[node.style] : {}
   if (!s) throw new Error('Missing dashboard style ' + node.style)
   const frame = nativeStyle(s, ink)
@@ -124,7 +131,7 @@ export function Layout(props: Props) {
     const nested = link && node.role === 'listitem'
     // Only the chosen tab is in the Tab order; the arrow keys move between tabs, as Vue's range toggle.
     const roving = node.role === 'tab' && Platform.OS === 'web' ? { tabIndex: node.selected ? 0 : -1 } as object : undefined
-    const pressable = <Pressable {...(nested ? { testID: node.id, accessibilityLabel: node.accessibility_label } : aria)} {...anchor} {...roving} role={nested ? 'link' : node.role ?? (link ? 'link' : 'button')} disabled={busy}
+    const pressable = <Pressable ref={roving ? tab : undefined} {...(nested ? { testID: node.id, accessibilityLabel: node.accessibility_label } : aria)} {...anchor} {...roving} role={nested ? 'link' : node.role ?? (link ? 'link' : 'button')} disabled={busy}
       style={nested ? { flexDirection: layout[1].flexDirection, alignSelf: 'stretch', alignItems: frame.alignItems, justifyContent: frame.justifyContent, gap: frame.gap } : layout} onPress={event => { if (anchor) (event as { preventDefault?(): void }).preventDefault?.(); void props.action(action) }}>{children}</Pressable>
     return nested ? <View role="listitem" style={frame}>{pressable}</View> : pressable
   }
@@ -139,9 +146,9 @@ export function Layout(props: Props) {
     if (to === undefined || !tabs.length) return
     event.preventDefault()
     const next = (to + tabs.length) % tabs.length
-    const list = event.currentTarget as unknown as HTMLElement
-    list.querySelectorAll<HTMLElement>('[role="tab"]')[next]?.focus()
-    if (next !== at) props.action(tabs[next]!.action!)
+    if (next === at) return
+    keyedTab = tabs[next]!.id
+    props.action(tabs[next]!.action!)
   }}>{children}</View>
   return <View {...aria} style={layout}>{children}</View>
 }
@@ -165,7 +172,7 @@ function ActionDisclosure({ node, frame, ink, action, children }: Pick<Props, 'n
     to: option.action.kind === 'route' && option.action.presentation === 'page' ? option.action.to : undefined }))
   return <>
     <Pressable ref={trigger} testID={node.id} accessibilityLabel={node.accessibility_label} role="button" aria-haspopup="menu"
-      accessibilityState={{ expanded: Boolean(at) }} style={frame}
+      aria-expanded={Boolean(at)} style={frame}
       onPress={() => trigger.current?.measureInWindow((x, y, width, height) => setAt({ x, y, width, height }))}>{children}</Pressable>
     {at ? <Modal transparent visible animationType="none" onRequestClose={dismiss}>
       <Pressable accessible={false} onPress={dismiss} style={StyleSheet.absoluteFill} />

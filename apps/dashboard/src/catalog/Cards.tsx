@@ -81,7 +81,7 @@ export function Tiles({ doc, ink, query, active, go }: { doc: CatalogScreenDocum
   return <View testID="catalog-grid" onLayout={event => setWidth(event.nativeEvent.layout.width)} style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 24 }}>
     {width ? cards.map(card => {
       if (!card.to) throw new Error('A catalog card has no destination')
-      return <Pressable key={card.id} testID={`selector-item-${card.id}`} accessibilityLabel={[card.label, card.image ? undefined : layout.missing_image_label, card.summary].filter(Boolean).join(' ')}
+      return <Pressable key={card.id} testID={`selector-item-${card.id}`} accessibilityLabel={[card.label, card.summary].filter(Boolean).join(' ')}
         aria-selected={card.id === active} {...link(card.to, () => go(card.to!))} style={{ width: size, gap: 8 }}>
         {card.image ? <Image accessibilityIgnoresInvertColors source={{ uri: card.image }} resizeMode={card.image_fit ?? 'cover'}
           style={{ width: '100%', aspectRatio: layout.image_ratio, borderRadius: 16, backgroundColor: ink.muted }} />

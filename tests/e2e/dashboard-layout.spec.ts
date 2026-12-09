@@ -788,7 +788,7 @@ test.describe('dashboard pane hierarchy', () => {
     await page.setViewportSize(PHONE)
     await open(page, `/dashboard/${restaurant.slug}/messages/automatic/new`)
     const form = page.getByRole('dialog', { name: 'Automatic message', exact: true })
-    await expect(form.getByText('Tables and experiences', { exact: true })).toBeVisible()
+    await expect(form.getByRole('group', { name: 'Tables and experiences', exact: true })).toBeVisible()
     // The shown choice is the one whose stored value the form document holds, read through the document's own endpoint.
     const formDocument = await page.request.get('/api/dashboard/message-templates/new', { params: { org: restaurant.slug, view: 'form' } })
     expect(formDocument.status()).toBe(200)

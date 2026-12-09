@@ -35,24 +35,26 @@ const query = (event: H3Event, key: string) => { const value = getQuery(event)[k
 /** Money in and refunds out, from the payments D1 holds, in the words and order of one server document per screen. Payouts are Stripe's, opened in its Express Dashboard. */
 /** The leaves whose numbers are stored statements alone, read in the screen's batch: the month's summary, the year's performance and booking value. */
 export function earningsScreenPane(event: H3Event, slug: string, leaf: EarningsLeaf): MemberPane<CatalogScreenDocument> | undefined {
+  // One clock for the period the batch reads and the screen draws.
+  const now = new Date()
   if (leaf === 'index' || leaf === 'performance') {
-    const month = query(event, 'month') ?? monthKey(new Date())
+    const month = query(event, 'month') ?? monthKey(now)
     const year = Number(month.slice(0, 4))
     const plan = leaf === 'index' ? prepareDashboardEarnings({ month }) : prepareDashboardEarnings({ month, year: String(year), ...(year > 2000 ? { comparison: 'previous_year' } : {}) })
     return { slug, statements: plan.queries, read: async resources => {
       const performance = await plan.read(resources)
-      return readEarningsScreen(event, slug, leaf, async () => leaf === 'index' ? { presentation: dashboardPresentation, month, performance, payouts: null } satisfies EarningsOverview : performance)
+      return readEarningsScreen(event, slug, leaf, async () => leaf === 'index' ? { presentation: dashboardPresentation, month, performance, payouts: null } satisfies EarningsOverview : performance, now)
     } }
   }
   if (leaf === 'booking-value') {
-    const plan = prepareDashboardBookingValue({ year: query(event, 'year') ?? new Date().getUTCFullYear() })
-    return { slug, statements: plan.queries, read: async resources => { const report = await plan.read(resources); return readEarningsScreen(event, slug, leaf, async () => report) } }
+    const plan = prepareDashboardBookingValue({ year: query(event, 'year') ?? now.getUTCFullYear() })
+    return { slug, statements: plan.queries, read: async resources => { const report = await plan.read(resources); return readEarningsScreen(event, slug, leaf, async () => report, now) } }
   }
   return undefined
 }
 
 /** `views` answers the screen's one view when its rows were read in the screen's batch; otherwise each view is read on its own. */
-export async function readEarningsScreen(event: H3Event, slug: string, leaf: EarningsLeaf, views?: () => Promise<unknown>): Promise<CatalogScreenDocument> {
+export async function readEarningsScreen(event: H3Event, slug: string, leaf: EarningsLeaf, views?: () => Promise<unknown>, now = new Date()): Promise<CatalogScreenDocument> {
   const locale = applicationLocale(event)
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, key, values)
   const money = (amount: number, currency: string) => paymentMoney(amount, currency.toUpperCase(), locale)
@@ -97,7 +99,7 @@ export async function readEarningsScreen(event: H3Event, slug: string, leaf: Ear
   }
 
   if (leaf === 'performance') {
-    const month = query(event, 'month') ?? monthKey(new Date())
+    const month = query(event, 'month') ?? monthKey(now)
     const year = Number(month.slice(0, 4))
     const data = await view<EarningsPerformance>({ view: 'performance', month, year: String(year), ...(year > 2000 ? { comparison: 'previous_year' } : {}) })
     const selected = data.months.find(row => row.month === month)
@@ -111,7 +113,7 @@ export async function readEarningsScreen(event: H3Event, slug: string, leaf: Ear
         ...(data.comparison ? [{ id: 'comparison', label: t('cms.earnings_comparison') }] : []), ...(data.channel_reservations.length ? [{ id: 'channels', label: t('cms.channel_reservations') }] : [])],
       rows: [
         ...(year > 2000 ? [{ id: 'year-back', group: 'months', label: String(year - 1), ...route('performance', { month: `${year - 1}-${month.slice(5)}`, year: String(year - 1) }) }] : []),
-        ...(year < new Date().getUTCFullYear() ? [{ id: 'year-next', group: 'months', label: String(year + 1), ...route('performance', { month: `${year + 1}-${month.slice(5)}`, year: String(year + 1) }) }] : []),
+        ...(year < now.getUTCFullYear() ? [{ id: 'year-next', group: 'months', label: String(year + 1), ...route('performance', { month: `${year + 1}-${month.slice(5)}`, year: String(year + 1) }) }] : []),
         ...data.months.map(row => ({ id: `month-${row.month}`, group: 'months', label: monthTitle(row.month, { month: 'long' }), value: money(row.total, data.currency), ...route('performance', { month: row.month, year: String(year) }) })),
         ...performanceRows(data, month, 'month'),
         { id: 'paid-breakdown', group: 'month', label: t('cms.paid_breakdown'), ...route('transactions', { from: `${month}-01`, through: new Date(Date.UTC(year, Number(month.slice(5)), 0)).toISOString().slice(0, 10) }) },
@@ -126,9 +128,9 @@ export async function readEarningsScreen(event: H3Event, slug: string, leaf: Ear
   }
 
   if (leaf === 'booking-value') {
-    const year = Number(query(event, 'year') ?? new Date().getUTCFullYear())
+    const year = Number(query(event, 'year') ?? now.getUTCFullYear())
     const data = await view<BookingValueReport>({ view: 'booking_value', year: String(year) })
-    const current = monthKey(new Date())
+    const current = monthKey(now)
     const future = query(event, 'future') === 'true'
     const visible = (row: { month: string }) => future || row.month <= current
     return withHelp({ title: data.title, lead: data.note,
@@ -170,7 +172,6 @@ export async function readEarningsScreen(event: H3Event, slug: string, leaf: Ear
   }
 
   const locationId = query(event, 'location_id'), type = query(event, 'earnings_type'), after = query(event, 'after')
-  const now = new Date()
   const months = Array.from({ length: 12 }, (_, offset) => new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - offset, 1)))
   const from = query(event, 'from'), through = query(event, 'through')
   const start = from ? new Date(`${from}T00:00:00.000Z`) : months.at(-1)!

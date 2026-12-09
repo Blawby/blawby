@@ -59,12 +59,17 @@ export function prepareCatalogDocumentContext(event: H3Event, slug: string, data
   event.context.dashboardCatalogData = { slug, data }
 }
 
+/** The request as the document it reads names it: its query is the document's, not the page's. */
+function documentEvent(event: H3Event, query: Record<string, unknown>): H3Event {
+  const url = new URL(event.url)
+  url.search = new URLSearchParams(Object.entries(query).flatMap(([name, value]) => (Array.isArray(value) ? value : [value]).map(item => [name, String(item)] as [string, string]))).toString()
+  return Object.create(event, { url: { value: url } })
+}
+
 /** The readers of a document take its values from the request's query, so a document read for a page is read as the request that document names. */
 export function readDashboardCatalogDocument(event: H3Event, slug: string, query: Record<string, unknown> = getQuery(event)) {
   const context = event.context.dashboardCatalogData as { slug: string; data: CatalogData } | undefined
-  const url = new URL(event.url)
-  url.search = new URLSearchParams(Object.entries(query).flatMap(([name, value]) => (Array.isArray(value) ? value : [value]).map(item => [name, String(item)] as [string, string]))).toString()
-  const read: H3Event = Object.create(event, { url: { value: url } })
+  const read = documentEvent(event, query)
   return oncePerRequest(event, `dashboard-catalog-document:${slug}:${JSON.stringify(query)}`, () =>
     loadDashboardCatalog(read, slug, context?.slug === slug ? context.data : undefined, query))
 }
@@ -123,6 +128,8 @@ export async function loadDashboardCatalog(event: H3Event, organizationSlug?: st
 
 /** A catalog document read as a pane, when its screen is one: the dashboard page's batch carries its statements. */
 export function catalogDocumentPane(event: H3Event, slug: string, query: Record<string, unknown>): MemberPane<CatalogScreenDocument> | undefined {
+  // A pane's screen reads its values as the document names them, on first paint as when the browser reads it.
+  event = documentEvent(event, query)
   const pane = query.view === 'website' && typeof query.screen === 'string' ? websiteScreenPane(event, slug, query.screen)
     : query.view === 'content' && typeof query.leaf === 'string' ? contentScreenPane(event, slug, query.leaf, query)
     : query.view === 'booking' && typeof query.booking === 'string' && typeof query.leaf === 'string' ? query.leaf === 'detail' ? bookingDetailPane(event, slug, query.booking) : bookingLeafPane(event, slug, query.booking, query.leaf)

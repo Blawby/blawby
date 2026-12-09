@@ -39,6 +39,11 @@ const isRecord = (value: unknown): value is Record<string, unknown> => typeof va
 const sameJson = (a: unknown, b: unknown) => JSON.stringify(a, (_, v: unknown) => isRecord(v) ? Object.fromEntries(Object.entries(v).sort(([x], [y]) => x.localeCompare(y))) : v).toLowerCase()
   === JSON.stringify(b, (_, v: unknown) => isRecord(v) ? Object.fromEntries(Object.entries(v).sort(([x], [y]) => x.localeCompare(y))) : v).toLowerCase()
 const httpsUrl = (text: string) => { try { return new URL(text).protocol === 'https:' } catch { return false } }
+/** The last moment of a `YYYY-MM-DD` day where the reader's device is, as an instant. */
+function endOfLocalDay(day: string) {
+  const [year, month, date] = day.split('-').map(Number) as [number, number, number]
+  return new Date(year, month - 1, date, 23, 59, 59, 999).toISOString()
+}
 
 /**
  * Free words, Vue's `UInputTags` at `lg`: the chosen words sit inside the field as small chips, each with its own remove mark, and the text box
@@ -87,11 +92,12 @@ function ChoicePicker({ field, values, setValues, disabled, ink }: { field: Cata
   const needle = query.trim().toLocaleLowerCase()
   const shown = (field.choices ?? []).filter(choice => !needle || choice.label.toLocaleLowerCase().includes(needle))
   const groups = [...new Set(shown.map(choice => choice.group ?? ''))]
+  // A list long enough to search names what is searched for; a short one is read at a glance.
   return <View>
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 48, paddingHorizontal: 16, borderColor: ink.border, borderWidth: 1, borderRadius: 999, marginBottom: 16 }}>
+    {field.placeholder ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 48, paddingHorizontal: 16, borderColor: ink.border, borderWidth: 1, borderRadius: 999, marginBottom: 16 }}>
       <Search size={20} color={ink.secondary} />
-      <TextInput accessibilityLabel={field.placeholder ?? field.label} placeholder={field.placeholder} placeholderTextColor={ink.secondary} value={query} onChangeText={setQuery} style={{ flex: 1, color: ink.text, fontSize: 16, paddingVertical: 12 }} />
-    </View>
+      <TextInput accessibilityLabel={field.placeholder} placeholder={field.placeholder} placeholderTextColor={ink.secondary} value={query} onChangeText={setQuery} style={{ flex: 1, color: ink.text, fontSize: 16, paddingVertical: 12 }} />
+    </View> : null}
     {!!failure && <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure}</Text>}
     {groups.map(group => <View key={group}>
       {group ? <Text accessibilityRole="header" aria-level={3} style={{ color: ink.secondary, fontSize: 14, fontWeight: '600', paddingTop: 16 }}>{group}</Text> : null}
@@ -103,7 +109,10 @@ function ChoicePicker({ field, values, setValues, disabled, ink }: { field: Cata
           style={{ flexDirection: 'row', alignItems: 'center', gap: 20, paddingVertical: 20, opacity: disabled ? 0.5 : 1 }}>
           {Icon ? <Icon size={28} color={ink.text} /> : null}
           {choice.image ? <Image source={{ uri: choice.image }} accessibilityIgnoresInvertColors style={{ width: 64, height: 48, borderRadius: 6 }} /> : null}
-          <Text style={{ flex: 1, color: ink.text, fontSize: 16 }}>{choice.label}</Text>
+          <View style={{ flex: 1, gap: 2 }}>
+            <Text style={{ color: ink.text, fontSize: 16 }}>{choice.label}</Text>
+            {choice.description ? <Text style={{ color: ink.secondary, fontSize: 14 }}>{choice.description}</Text> : null}
+          </View>
           <View style={{ width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: on ? ink.text : ink.border, backgroundColor: on ? ink.text : undefined }}>
             {on ? <Check size={16} color={ink.background} /> : <Plus size={16} color={ink.text} />}</View>
         </Pressable>
@@ -270,7 +279,8 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
     setLists(initialLists(doc))
   }, [doc])
   if (!commit) return null
-  const shown = (field: CatalogField) => field.visible_when?.every(rule => rule.values.includes(draft[rule.field] ?? '')) ?? true
+  // A rule on a list of choices holds while any of its chosen values is one the rule names.
+  const shown = (field: CatalogField) => field.visible_when?.every(rule => (lists[rule.field] ?? [draft[rule.field] ?? '']).some(value => rule.values.includes(value))) ?? true
   // A form in steps shows only the fields of the step the reader is on.
   const here = (field: CatalogField) => shown(field) && (!step || step.fields.includes(field.key))
   const toggles = doc.fields.filter(field => field.kind === 'toggle' && here(field))
@@ -353,6 +363,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
         if (field.kind === 'palette' || field.kind === 'options') return { key: field.key, section: field.section, value: JSON.parse(text) as unknown }
         const cleaned = field.trim ? text.trim() : text
         const value = cleaned && field.kind === 'url' ? new URL(cleaned).toString() : cleaned
+        if (field.submit?.format === 'local_end_of_day') return { key: field.key, section: field.section, value: value ? endOfLocalDay(value) : null }
         return { key: field.key, section: field.section, value: field.kind === 'toggle' ? value === 'true' : field.kind === 'number' ? (value ? Number(value) : null) : field.kind === 'money' ? (value.trim() ? minorAmount(value.trim(), field.minor_digits ?? 2, field.signed, field.min === 0) : null) : !value && field.empty_as_null ? null : value }
       }).filter(entry => !(baseline.fields.find(field => field.key === entry.key)?.omit_empty && (entry.value === '' || entry.value === null)))
       if (commit.kind === 'submit_request') {
@@ -364,7 +375,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
           if (kind?.kind === 'options') Object.assign(body, field.value)
           else if (kind?.kind === 'pin') { for (const [axis, degrees] of Object.entries(field.value as Record<string, unknown>)) setPath(body, kind.pin!.target ? `${kind.pin!.target}.${axis}` : axis, degrees) }
           else if (kind?.entry?.into) { const into = getPath(body, kind.entry.into); setPath(body, kind.entry.into, [...Array.isArray(into) ? into : [], ...field.value as unknown[]]) }
-          else if (!optioned.has(field.key)) setPath(body, field.key, field.value)
+          else if (!optioned.has(field.key)) setPath(body, kind?.submit?.key ?? field.key, field.value)
         }
         // A chosen option's own body lands beside its field: a redirect's type sets its status code or its behavior.
         for (const field of baseline.fields.filter(entry => optioned.has(entry.key) && !entry.disabled && shown(entry))) {
@@ -505,7 +516,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
             placeholder={field.placeholder} disabled={busy || Boolean(field.disabled)} optional={field.optional} problem={problem} dateFrom={field.date_from ? draft[field.date_from] : undefined} ink={ink} />
           : field.kind === 'number' ? <NumberStepper label={field.label} value={draft[field.key] ?? ''} setValue={next => change(field, next)} min={field.min} max={field.max} placeholder={field.placeholder} disabled={busy || Boolean(field.disabled)} problem={problem} ink={ink} />
           : <TextField accessibilityLabel={field.accessible_label ?? field.label} editable={!busy && !field.disabled} multiline={field.kind === 'textarea'} maxLength={field.max_length} placeholder={field.placeholder}
-            inputMode={field.kind === 'url' ? 'url' : field.kind === 'money' ? 'decimal' : 'text'} autoCapitalize={field.kind === 'url' ? 'none' : undefined} value={draft[field.key] ?? ''}
+            inputMode={field.kind === 'url' || field.kind === 'email' ? field.kind : field.kind === 'money' ? 'decimal' : 'text'} autoCapitalize={field.kind === 'url' || field.kind === 'email' ? 'none' : undefined} value={draft[field.key] ?? ''}
             onChangeText={next => change(field, next)} suffix={field.suffix} problem={problem} ink={ink} />)}
       {following(field)?.note ?? field.note ? <Text style={{ color: ink.secondary, fontSize: 14, lineHeight: 20 }}>{following(field)?.note ?? field.note}</Text> : null}
       <FieldError problem={problem} ink={ink} />

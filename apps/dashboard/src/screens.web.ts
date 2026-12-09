@@ -7,7 +7,7 @@ const loaders = {
   all_homes: () => import('./calendar/AllHomesScreen').then(module => module.AllHomesScreen),
   places: () => import('./calendar/PlacesScreen').then(module => module.PlacesScreen),
   business_calendar: () => import('./calendar/BusinessCalendarScreen').then(module => module.BusinessCalendarScreen),
-  form: () => import('./DocumentForm').then(module => module.DocumentForm),
+  form: () => import('./catalog/CatalogScreen').then(module => module.FormSheet),
   catalog: () => import('./catalog/CatalogScreen').then(module => module.CatalogScreen),
   insights: () => import('./insights/InsightsScreen').then(module => module.InsightsScreen),
   agreement_prepare: () => import('./agreement/PrepareScreen').then(module => module.AgreementPrepareScreen),
@@ -43,7 +43,7 @@ export const Screen = screen(loaders.today)
 export const AllHomesScreen = screen(loaders.all_homes)
 export const PlacesScreen = screen(loaders.places)
 export const BusinessCalendarScreen = screen(loaders.business_calendar)
-export const DocumentForm = screen(loaders.form)
+export const FormSheet = screen(loaders.form)
 export const CatalogScreen = screen(loaders.catalog)
 export const InsightsScreen = screen(loaders.insights)
 export const AgreementPrepareScreen = screen(loaders.agreement_prepare)

@@ -32,6 +32,7 @@ import { Hours } from './Hours'
 import { Settings } from './Settings'
 import { Thread } from './Thread'
 import { SurfaceInset } from '../SaveBar'
+import { PageSheet } from '../FormControls'
 
 /** One server catalog document, the contract installed iOS decodes, rendered once for every family that uses it. */
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -304,4 +305,23 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
         : failure ? <Text accessibilityRole="alert" style={{ padding: 16 }}>{failure}</Text> : <ActivityIndicator />}
     {doc?.floating_action && ink && !editing ? <FloatingAction item={doc.floating_action} ink={ink} go={go} /> : null}
   </View></MediaLibraryLabels.Provider></LinkOrigin.Provider>
+}
+
+/**
+ * A form opened over the screen that asked for it: the catalog document at `endpoint` in a page sheet under its title. Its Cancel and the
+ * sheet's dismissal close it; a save closes it toward the route the form returns to, as saved.
+ */
+export function FormSheet({ host, endpoint, colorScheme, close }: { host: DashboardHost; endpoint: string; colorScheme?: 'light' | 'dark'; close(to?: string, saved?: boolean): Promise<void> }) {
+  const [title, setTitle] = useState<string>()
+  const [failure, setFailure] = useState('')
+  const systemScheme = useColorScheme()
+  const ink = dashboardPresentation[(colorScheme ?? systemScheme) === 'dark' ? 'dark' : 'light']
+  const shut = useCallback((to?: string, saved?: boolean) => close(to, saved).catch((cause: unknown) => setFailure(message(cause))), [close])
+  const sheet = useMemo<DashboardHost>(() => ({ ...host, titled: head => setTitle(head.title), closed: () => void shut(),
+    openRoute: action => action.presentation === 'external' ? host.openRoute(action) : shut(action.to, true) }), [host, shut])
+  return <PageSheet label={title} background={ink.background} close={() => void shut()}>
+    {title ? <Text accessibilityRole="header" style={{ color: ink.text, fontSize: 24, fontWeight: '600', paddingHorizontal: 24, paddingTop: 24, paddingBottom: 16 }}>{title}</Text> : null}
+    {failure ? <Text accessibilityRole="alert" style={{ color: ink.accent, paddingHorizontal: 24 }}>{failure}</Text> : null}
+    <SurfaceInset.Provider value={24}><CatalogScreen host={sheet} endpoint={endpoint} colorScheme={colorScheme} headless /></SurfaceInset.Provider>
+  </PageSheet>
 }

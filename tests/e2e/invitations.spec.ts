@@ -33,12 +33,9 @@ test('the email link returns through normal sign-in and only the invited account
     await team.getByLabel('Email address').fill(invitee.email)
     // Nothing is chosen for the owner: a role is required.
     await expect(team.getByRole('checkbox', { name: /^General Staff/ })).not.toBeChecked()
-    // Sending with an email and no role marks the Role group invalid and describes it with the server's required message, keeps the form open and creates nothing.
-    await team.getByRole('button', { name: 'Send invite', exact: true }).click()
-    const role = team.getByRole('group', { name: 'Role', exact: true })
-    await expect(role).toHaveAttribute('aria-invalid', 'true')
-    await expect(role).toHaveAccessibleDescription('This field is required')
-    await expect(team.getByLabel('Email address')).toHaveAttribute('aria-invalid', 'false')
+    // With an email and no role the invite cannot be sent: the form stays open and creates nothing.
+    const send = team.getByRole('button', { name: 'Send invite', exact: true })
+    await expect(send).toBeDisabled()
     await expect(team.getByRole('dialog', { name: 'Invite a team member', exact: true })).toBeVisible()
     const unsent = await request.get('/api/auth/organization/list-invitations', { params: { organizationId: restaurant.organizationId } })
     expect(unsent.status()).toBe(200)
@@ -46,9 +43,8 @@ test('the email link returns through normal sign-in and only the invited account
     await expect(team.getByRole('checkbox', { name: /^Restaurant Manager/ })).toBeVisible()
     await expect(team.getByRole('checkbox', { name: /^Cleaner/ })).toHaveCount(0)
     await team.getByRole('checkbox', { name: /^Kitchen/ }).click()
-    // Choosing a role answers the Role field, so it is valid again and its message goes.
-    await expect(role).toHaveAttribute('aria-invalid', 'false')
-    await expect(role).toHaveAccessibleDescription('')
+    // Choosing a role answers the Role field, so the invite can be sent.
+    await expect(send).toBeEnabled()
     // A member can hold several roles; Better Auth stores them together.
     await team.getByRole('checkbox', { name: /^Host/ }).click()
     const table = Object.values(restaurant.products).find(product => product.kind === 'table')

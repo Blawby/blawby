@@ -1,7 +1,7 @@
 import { HTTPError, type H3Event } from 'nitro'
 import type { DashboardLayout, DashboardLayoutNode as Node, DashboardLayoutAction as Action, LayoutScreen } from '~/shared/dashboard-layout'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
-import type { DashboardForm, DashboardFormField } from '~/shared/dashboard-form'
+import type { CatalogField, CatalogScreenDocument } from '~/shared/catalog-screen'
 import { platformText } from '~/shared/platform-locales'
 import { applicationLocale } from '~/server/utils/localization'
 import { automaticMessageReader, automaticMessagesLink, scheduledMessagesLink, inboxScreenFilters, inboxScreenLink, type InboxScreenQuery } from '~/shared/inbox-screen'
@@ -17,6 +17,7 @@ import { getAuthSession, dashboardSessionUserQuery, type DashboardAuthRead } fro
 import { type BatchQuery, executeBatch, withCte } from '~/server/db'
 import { BATCH_VIEWER, memberAccessPrincipal, roleAllows, withViewer } from '~/server/utils/member-access'
 import { readDashboardMemberResources, readMemberPane, type MemberPane } from '~/server/utils/dashboard-context'
+import { finishCatalogDocument } from '~/server/utils/dashboard-catalog'
 import { guestThreadListPage, parseGuestThreadListQuery } from '~/server/utils/dashboard-guest-threads'
 import { organizationFeaturesFromRow, organizationFeaturesQuery } from '~/server/utils/cms-capabilities'
 import { getVerticalCopy } from '~/utils/vertical-copy'
@@ -347,7 +348,7 @@ export async function readMessageTemplateScreen(event: H3Event, slug: string, te
 }
 
 /** Creating or editing an automatic message is one form; its offerings, moments and timing come from the workspace. */
-export async function readMessageTemplateForm(event: H3Event, slug: string, templateId: string, productId?: string): Promise<DashboardForm> {
+export async function readMessageTemplateForm(event: H3Event, slug: string, templateId: string, productId?: string): Promise<CatalogScreenDocument> {
   const locale = applicationLocale(event)
   const text = (key: string) => platformText(locale, 'cms.' + key)
   const creating = templateId === 'new'
@@ -368,34 +369,34 @@ export async function readMessageTemplateForm(event: H3Event, slug: string, temp
     ...choices.days.filter(offset => offset.value >= 0).map(offset => ({ value: 'd:' + offset.value, label: offset.label, body: { 'schedule.offset_days': offset.value } })),
   ]
   const dayValues = timings.filter(timing => timing.value.startsWith('d:')).map(timing => timing.value)
-  const field = (key: string, label: string, kind: DashboardFormField['kind'], value: string, extra: Partial<DashboardFormField> = {}): DashboardFormField => ({ key, label, value, kind, optional: false, ...extra })
+  const field = (key: string, label: string, kind: CatalogField['kind'], value: string, extra: Partial<CatalogField> = {}): CatalogField => ({ key, label, value, kind, optional: false, ...extra })
   const path = '/api/dashboard/message-templates' + (creating ? '' : '/' + encodeURIComponent(templateId)) + '?org=' + encodeURIComponent(slug)
-  return {
-    title: creating ? text('automatic_message') : template!.title, presentation: dashboardPresentation, rows: [],
-    save_label: creating ? text('create') : text('save'), cancel_label: text('cancel'), required_label: text('this_field_is_required'),
+  const returnTo = automaticMessagesLink(slug, productId).to
+  const remove = text('delete_automatic_message')
+  return finishCatalogDocument(event, {
+    title: creating ? text('automatic_message') : template!.title, presentation: dashboardPresentation,
+    save_label: creating ? text('create') : text('save'), cancel_label: text('cancel'),
     fields: [
-      field('title', text('name'), 'text', template?.title ?? '', { trim: true, max_length: 100, submit: { key: 'title', format: 'text' } }),
-      field('body', text('message'), 'textarea', template?.body ?? '', { trim: true, max_length: 5000, submit: { key: 'body', format: 'text' } }),
+      field('title', text('name'), 'text', template?.title ?? '', { trim: true, max_length: 100 }),
+      field('body', text('message'), 'textarea', template?.body ?? '', { trim: true, max_length: 5000 }),
       field('trigger', text('when_to_send'), 'select', schedule.trigger, {
         choices: choices.triggers.map(trigger => ({ value: trigger.id, label: trigger.label,
           body: { 'schedule.trigger': trigger.id, ...(trigger.id === 'booking_received' ? { 'schedule.delay_minutes': 5 } : {}) } })),
       }),
-      field('product_ids', choices.scope, 'checkboxes', schedule.product_ids.join(','), {
+      field('schedule.product_ids', choices.scope, 'tags', '', {
+        values: [...schedule.product_ids],
         choices: offerings.map(offering => ({ value: offering.id, label: offering.name, ...(offering.timezone ? { description: offering.timezone } : {}) })),
-        submit: { key: 'schedule.product_ids', format: 'list' },
       }),
       field('timing', text('timing'), 'select', 'offset_hours' in schedule ? 'h:' + schedule.offset_hours : 'offset_days' in schedule ? 'd:' + schedule.offset_days : '', {
         choices: timings, visible_when: [{ field: 'trigger', values: moment }],
       }),
-      field('local_time', text('local_time'), 'time', 'local_time' in schedule ? schedule.local_time : '09:00', {
-        submit: { key: 'schedule.local_time', format: 'text' },
+      field('schedule.local_time', text('local_time'), 'time', 'local_time' in schedule ? schedule.local_time : '09:00', {
         visible_when: [{ field: 'trigger', values: moment }, { field: 'timing', values: dayValues }],
       }),
     ],
-    form: {
-      path, method: creating ? 'POST' : 'PUT', return_to: automaticMessagesLink(slug, productId).to, body: creating ? {} : { version: template!.version },
-      error: text('the_automatic_message_could_not_be_saved'),
-      ...(template ? { delete: { label: text('delete_automatic_message'), description: text('its_pending_messages_are_cancelled_messages_already_sent_stay_in_each_conversation'), path, body: { version: template.version } } } : {}),
-    },
-  }
+    rows: template ? [{ id: 'delete', label: remove, status: 'error',
+      action: { kind: 'request', label: remove, return_to: returnTo, requests: [{ path, method: 'DELETE', body: { version: template.version } }],
+        confirm: { title: remove, detail: text('its_pending_messages_are_cancelled_messages_already_sent_stay_in_each_conversation'), confirm_label: remove, cancel_label: text('cancel') } } }] : [],
+    commit: { kind: 'submit_request', path, method: creating ? 'POST' : 'PUT', base: creating ? {} : { version: template!.version }, return_to: returnTo },
+  })
 }

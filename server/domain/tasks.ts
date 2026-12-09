@@ -6,7 +6,7 @@ import { PAYMENT_TASK_KIND } from '~/server/domain/unpaid'
 import { publishChangedJobs } from '~/server/events'
 import { HTTPError } from 'nitro'
 import type { ProductKind } from '~/shared/product-details'
-import { d1JsonStringSet, executeBatch, mergeStatements, MERGED_SET, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
+import { d1JsonStringSet, executeBatch, mergeStatements, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import { assertRoleAllows, BATCH_VIEWER, isOrganizationWideRole, locationMemberSql, membershipByIdQuery, organizationOwnerSql, roleAllows, withViewer, type MemberAccessPrincipal, type ViewerTerms } from '~/server/utils/member-access'
 import { creationDedupeKey, creationRecordOf, creationRecordQuery, creationRequestHash, organizationEventQuery, readCreationRecord } from '~/server/utils/organization-events'
 import { publishBusinessInvalidation, publishConversationEvent } from '~/server/cloudflare/guest-inbox-events'
@@ -584,7 +584,9 @@ interface Context {
  * pictures and the closing reports. `read` returns each part's rows in the order taskContext takes them.
  */
 function taskContextQueries(organizationId: string | { sql: string }, listedTasks: { sql: string; params: unknown[] }, userId: string | { sql: string }) {
-  const parts = taskContextParts(organizationId, { sql: `SELECT t.* FROM tasks t WHERE t.id IN ${MERGED_SET}`, params: [] }, userId)
+  // The listed tasks are read through a subquery of the set, not MERGED_SET's reference to the outer row: a part that scans sessions would rebuild
+  // a correlated set for every row it reads (340,401 rows read for 2,112). A booking's one-row set reads faster correlated, so MERGED_SET stays.
+  const parts = taskContextParts(organizationId, { sql: 'SELECT t.* FROM tasks t WHERE t.id IN (SELECT value FROM json_each((SELECT ids FROM merged_set)))', params: [] }, userId)
   const own = taskContextParts(organizationId, listedTasks, userId)
   const separate = [9, 10]
   const merged = mergeStatements({ query: `SELECT id FROM (${listedTasks.sql})`, params: listedTasks.params }, parts.filter((_, index) => !separate.includes(index)))

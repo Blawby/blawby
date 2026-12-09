@@ -197,8 +197,10 @@ export function bookingScreenPane(event: H3Event, slug: string, productId: strin
         number('payment_min_party_size', t('only_for_parties_of_at_least'), config!.payment_min_party_size, 1, { optional: true, hint: t('leave_empty_to_take_payment_from_every_party'), visible_when: shown }),
       ], {
         lead: t('value_1_pay_before_their_booking_is_made_free_value_2_remain_bookable', { value_1: people, value_2: occurrences }),
-        // Online payment comes with a plan: the plan that has it is one step away.
-        rows: entitled ? [] : [offerRow(payments, locale, offerDestination(payments, dashboard))],
+        // Online payment comes with a plan, as Google Calendar sync does: whoever manages billing sees the offer, anyone else who to ask.
+        rows: entitled || config!.online_payment_required ? [] : await roleAllows({ ...organization, permissions: { billing: ['update'] } })
+          ? [offerRow(payments, locale, offerDestination(payments, dashboard))]
+          : [{ id: 'locked', label: platformText(locale, 'cms.an_owner_of_value_1_can_turn_this_on_from_plan_and', { value_1: organization.name }) }],
       })
     }
 

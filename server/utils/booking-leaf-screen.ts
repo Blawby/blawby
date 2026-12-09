@@ -9,7 +9,7 @@ import { isValidCalendarDate } from '~/shared/calendar-date'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { bookingPane, bookingScreenBase, type BookingDraw } from '~/server/utils/booking-detail-screen'
 import type { MemberPane } from '~/server/utils/dashboard-context'
-import { STAY_PAYMENT_METHODS, isChannelManagedStay, stayGuestFirstName, stayPaymentMethodLabels } from '~/shared/bookings'
+import { BOOKING_HORIZON_DAYS, STAY_PAYMENT_METHODS, isChannelManagedStay, stayGuestFirstName, stayPaymentMethodLabels } from '~/shared/bookings'
 import { isCurrencyCode, currencyFractionDigits, type CurrencyCode } from '~/shared/currencies'
 import { formatMinorAmount, minorAmountToMajor } from '~/shared/prices'
 import { resolveBookingPresentation } from '~/utils/booking-presentation'
@@ -18,7 +18,7 @@ import { paymentMoney } from '~/shared/payment-display'
 import { bookingScreenEndpoint, type CatalogField, type CatalogRow, type CatalogScreenDocument } from '~/shared/catalog-screen'
 import { agreementStatusLine } from '~/shared/agreements'
 import { DEPOSIT_ENTRY_KINDS, depositLabel, type DepositEntryKind } from '~/shared/deposits'
-import { addLocalDays, dateTimeFormat, formatCalendarDate, formatCalendarRange, formatTimestamp, localDateAt } from '~/utils/timezone'
+import { addLocalDays, dateTimeFormat, formatCalendarDate, formatCalendarRange, formatTimestamp, localDateAt, localNow } from '~/utils/timezone'
 import { isBookingDay } from '~/server/domain/requests'
 import { BATCH_VIEWER, bookingListingScopeSql, memberAccessPrincipal } from '~/server/utils/member-access'
 import { bookableSessions, slotCalendars, slotReadQueries } from '~/server/utils/availability'
@@ -37,7 +37,7 @@ const notFound = (message: string) => new HTTPError({ statusCode: 404, message }
 export function bookingLeafPane(event: H3Event, slug: string, bookingId: string, leaf: string): MemberPane<CatalogScreenDocument> {
   // The days a change offers are thirty from the booking's own day, or from a later day the address names (`from`), never before today;
   // local midnight anywhere falls within two days of an instant in UTC.
-  const later = changeWindowStart(getQuery(event).from)
+  const later = leaf === 'change' ? changeWindowStart(getQuery(event).from) : null
   const starts = `max((SELECT starts_at FROM bookings WHERE organization_id = ${BATCH_VIEWER.organization} AND id = ?), ?)`
   const change = leaf === 'change' ? bookingChangeSlotRead({ query: BATCH_VIEWER.organization, params: [] }, bookingId, {
     from: { query: `strftime('%Y-%m-%dT00:00:00.000Z', max(${starts}, ?), '-2 days')`, params: [bookingId, later ?? '', new Date().toISOString()] },
@@ -47,10 +47,15 @@ export function bookingLeafPane(event: H3Event, slug: string, bookingId: string,
   return bookingPane(event, slug, bookingId, ({ read, query, rows }) => bookingLeafDocument(event, slug, bookingId, leaf, read, query, change ? change.read(rows[0]!) : null), change ? [change.query] : [])
 }
 
-/** A later window's first day, from the change form's address, as an instant at UTC midnight. */
+/** A later window's first day, from the change form's address, as an instant at UTC midnight: a day within the booking horizon, or refused. */
 function changeWindowStart(from: unknown) {
-  return isValidCalendarDate(from) ? `${from}T00:00:00.000Z` : null
+  if (from === undefined) return null
+  // Any timezone's today is within a day of UTC's, so a day past this is past the horizon everywhere; the document checks the booking's own.
+  if (!isValidCalendarDate(from) || from > addLocalDays(new Date().toISOString().slice(0, 10), BOOKING_HORIZON_DAYS + 1)) throw refuseWindow()
+  return `${from}T00:00:00.000Z`
 }
+
+const refuseWindow = () => new HTTPError({ statusCode: 400, message: `Choose a day within ${BOOKING_HORIZON_DAYS} days of today`, data: { code: 'CHANGE_WINDOW_OUT_OF_RANGE', field: 'from' } })
 
 function bookingLeafDocument(event: H3Event, slug: string, bookingId: string, leaf: string, read: BookingDraw['read'], query: URLSearchParams, change: { parts: D1Result[]; slots: BookingChangeSlots } | null): CatalogScreenDocument {
   const locale = applicationLocale(event)
@@ -277,10 +282,12 @@ function bookingLeafDocument(event: H3Event, slug: string, bookingId: string, le
     if (!timed || (timed.ends_at !== null && timed.ends_at <= new Date().toISOString()) || !timed.booking_id || timed.version === null || !timed.product_id || !timed.available_actions.includes('move')) throw notFound('This booking cannot be changed')
     // Moving a booking is for whoever may change it: an operations role, or the member its listing names for updates.
     if (!(moves!.results[0] as { may_move: number } | undefined)?.may_move) throw new HTTPError({ statusCode: 404, message: 'Conversation not found or access denied', data: { code: 'THREAD_NOT_FOUND', field: 'bookingId' } })
-    // Thirty days at a time: Later times opens the next thirty, Earlier times the thirty before, not before the booking's own day.
+    // Thirty days at a time from the booking's own day to the booking horizon: Later times opens the next thirty, Earlier times the thirty before.
+    const horizon = addLocalDays(localNow(timed.timezone).date, BOOKING_HORIZON_DAYS)
     const requested = query.get('from')
-    const from = isValidCalendarDate(requested) && requested > timed.booking_date ? requested : timed.booking_date
-    const window = { from, to: addLocalDays(from, 30) }
+    if (requested !== null && (requested < timed.booking_date || requested >= horizon)) throw refuseWindow()
+    const from = requested ?? timed.booking_date
+    const window = { from, to: addLocalDays(from, 30) < horizon ? addLocalDays(from, 30) : horizon }
     const changeAt = (day: string) => `${bookingEditorPath(slug, bookingId)}/change?${new URLSearchParams({ from: day, ...query.get('back') ? { back: query.get('back')! } : {} })}`
     const earlier = addLocalDays(from, -30) > timed.booking_date ? addLocalDays(from, -30) : timed.booking_date
     const booked = { product_id: timed.product_id, location_id: timed.location_id, timezone: timed.timezone, location_title: timed.location_title, product_session_id: timed.product_session_id, party_size: timed.party_size }
@@ -304,7 +311,8 @@ function bookingLeafDocument(event: H3Event, slug: string, bookingId: string, le
     ], { kind: 'submit_request', path: `${path}/move?org=${org}`, method: 'POST', base: { apply, version: timed.version }, idempotency_key: 'idempotency_key', return_to: back },
     { rows: [
       ...from > timed.booking_date ? [{ id: 'earlier', label: t('earlier_times'), summary: formatCalendarRange(earlier, addLocalDays(from, -1), locale), icon: 'i-lucide-chevron-left', to: changeAt(earlier) }] : [],
-      { id: 'later', label: t('later_times'), summary: formatCalendarRange(window.to, addLocalDays(window.to, 29), locale), icon: 'i-lucide-chevron-right', to: changeAt(window.to) }],
+      ...window.to < horizon ? [{ id: 'later', label: t('later_times'), icon: 'i-lucide-chevron-right', to: changeAt(window.to),
+        summary: formatCalendarRange(window.to, addLocalDays(window.to, 30) < horizon ? addLocalDays(window.to, 29) : addLocalDays(horizon, -1), locale) }] : []],
       save_label: t(apply ? 'move' : 'send_request'), allow_unchanged: false, intro: { title: t('value_1_details', { value_1: noun.replace(/^./u, letter => letter.toUpperCase()) }), rows: [{ id: 'booked', label: timed.name, image: timed.resource_photo_urls[0] ?? timed.locations.find(location => location.id === timed.location_id)?.image_url ?? null }] },
       lead: [apply ? '' : (guestFirst => guestFirst ? t('nothing_changes_until_value_1_accepts', { value_1: guestFirst }) : t('nothing_changes_until_they_accept'))(stayGuestFirstName(timed.guest_name)), cancellation].filter(Boolean).join(' ') })
   }

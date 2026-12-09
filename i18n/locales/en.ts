@@ -6412,7 +6412,12 @@ export default {
     "start_and_end_with_a_letter_or_number": "Start and end with a letter or number.",
     "no_sessions_scheduled": "No sessions scheduled",
     "booked_by_guests": "Booked by guests",
-    "outside_value_1_s_hours": "Outside {value_1}'s hours"
+    "outside_value_1_s_hours": "Outside {value_1}'s hours",
+    "no_address": "No address",
+    "no_location": "No location",
+    "closed_outside_value_1_s_hours": "Closed: outside {value_1}'s hours",
+    "no_session_on_this_day": "No session on this day",
+    "count_booked_sessions": "{count} booked session | {count} booked sessions"
   },
   "cms_semantics": {
     "open_page": "Open",

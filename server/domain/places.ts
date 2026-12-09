@@ -195,9 +195,9 @@ function locationDays(row: LocationRow, window: string[], reservations: Map<stri
 }
 
 function offeringDays(row: OfferingRow, window: string[], sessions: Map<string, BookableSession[]>, onSale: Set<string | null>, now: string): PlaceDay[] {
-  const provider = row.scheduling_mode === 'provider'
-  const first = stayGuestFirstName(row.provider_name)
-  const hoursText = provider ? `Outside ${first ? `${first}'s` : 'the provider\'s'} hours` : 'No session on this day'
+  // The provider whose hours are the schedule, as `placeOf` names it: a host who left leaves days with no session, not hours of nobody.
+  const provider = placeOf(row).provider
+  const hoursText = provider ? `Outside ${stayGuestFirstName(provider.name)}'s hours` : 'No session on this day'
   return window.map((date) => {
     const onDay = sessions.get(date) ?? []
     const booked = onDay.filter(session => session.claimed > 0).length

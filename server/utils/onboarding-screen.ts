@@ -7,6 +7,7 @@ import { currencyChoices } from '~/shared/currencies'
 import { lodgingBookingChoices } from '~/shared/lodging-booking'
 import { ONBOARDING_STEP_IDS, WEBSITE_ONBOARDING_EXIT_PATH, type OnboardingStepId } from '~/shared/onboarding-flow'
 import { PLATFORM_LOCALES, platformText } from '~/shared/platform-locales'
+import { applicationLocale } from '~/server/utils/localization'
 import { TIMEZONE_OPTIONS, timezoneLabel } from '~/utils/timezone'
 import { listPhoneCountries } from '~/utils/phone'
 import { ALL_VERTICALS, type OrganizationVertical } from '~/utils/vertical-copy'
@@ -21,23 +22,24 @@ import { deleteAbandonedDraftTenant } from '~/server/utils/tenant-deletion'
 type ActiveDraft = NonNullable<ReturnType<ReturnType<typeof prepareActiveOnboardingDraft>['read']>>
 type Answers = z.infer<typeof onboardingAnswers>
 
-const STEP_TEXT: Record<OnboardingStepId, { title: string; detail?: string }> = {
-  type: { title: 'What kind of business do you run?' },
-  business: { title: 'What’s your business called?' },
-  location: { title: 'Where is your business based?' },
-  timezone: { title: 'What time zone do you use?' },
-  language: { title: 'What language is your website in?' },
-  currency: { title: 'What currency do you price in?' },
-  booking: { title: 'Pick your booking settings', detail: 'You can change this anytime.' },
+const STEP_TITLES: Record<OnboardingStepId, string> = {
+  type: 'what_kind_of_business_do_you_run', business: 'what_s_your_business_called', location: 'where_is_your_business_based', timezone: 'what_time_zone_do_you_use',
+  language: 'what_language_is_your_website_in', currency: 'what_currency_do_you_price_in', booking: 'pick_your_booking_settings',
 }
 
-const BUSINESS_TYPES: Record<OrganizationVertical, { label: string; description?: string; icon: string }> = {
-  restaurant: { label: 'Restaurant, café or bar', icon: 'i-lucide-utensils' },
-  experience: { label: 'Experience or activity', icon: 'i-lucide-ticket' },
-  service: { label: 'Law firm or legal practice', icon: 'i-lucide-briefcase' },
-  lodging: { label: 'Lodging or vacation rentals', icon: 'i-lucide-house' },
-  agency: { label: 'Agency', description: 'Agencies, studios, consultants and creators: a website, blog, case studies and video, with a contact form.', icon: 'i-lucide-pen-tool' },
+/** A website on Blawby: a business's own, by its name, or a neutral one in the catalog's words. */
+type Example = { image: string } & ({ name: string } | { text: string })
+
+/** Each business type, and the website on Blawby it stands for, drawn above the choices as Vue's setup did. */
+const BUSINESS_TYPES: Record<OrganizationVertical, { label: string; description?: string; icon: string; example: Example }> = {
+  restaurant: { label: 'restaurant_cafe_or_bar', icon: 'i-lucide-utensils', example: { name: 'Kikuzuki', image: '/images/products/kikuzuki.png' } },
+  experience: { label: 'experience_or_activity', icon: 'i-lucide-ticket', example: { name: 'Pottery House Krabi', image: '/images/products/pottery-house-website.webp' } },
+  service: { label: 'law_firm_or_legal_practice', icon: 'i-lucide-briefcase', example: { name: 'North Carolina Legal Services', image: '/images/products/ncls.jpg' } },
+  lodging: { label: 'lodging_or_vacation_rentals', icon: 'i-lucide-house', example: { name: 'Saltleaf Stays', image: '/images/products/saltleaf-stays-website.webp' } },
+  agency: { label: 'agency', description: 'agencies_studios_consultants_and_creators_a_website_blog_case_studies_and_video_with_a_contact_form', icon: 'i-lucide-pen-tool',
+    example: { text: 'your_agency_website', image: '/images/website/onboarding-neutral.webp' } },
 }
+const NEUTRAL_EXAMPLE: Example = { text: 'your_business_website', image: '/images/website/onboarding-neutral.webp' }
 
 const emptyAnswers = (): Answers => onboardingAnswers.parse({ vertical: null, source: null, placeId: null, name: '', sourceLocale: null, country: '', timezone: '', currency: null })
 
@@ -82,12 +84,13 @@ const key = (name: string) => `answers.${name}`
 /** Website setup as one form in steps. The answers go under `answers`; the server checks each step before the next opens and saves the draft when the owner exits or finishes. */
 export async function readOnboardingScreen(env: CloudflareEnv, locale: string, userId: string, found: ActiveDraft | null, returnTo?: string): Promise<CatalogScreenDocument> {
   const t = (name: string, values?: Record<string, string | number>) => platformText(locale, `cms.${name}`, values)
+  const caption = (example: Example) => ({ image: example.image, caption: 'name' in example ? example.name : t(example.text) })
   // A draft whose discard stopped part-way still holds its pending site: the owner retries the discard, which reports what failed; nothing else cleans it up.
   if (found?.status === 'abandoned') {
-    const message = 'Website draft cleanup is incomplete. Retry discarding this draft.'
-    return { title: STEP_TEXT.type.title, presentation: dashboardPresentation, fields: [], groups: [{ id: 'draft', label: '' }],
+    const message = t('website_draft_cleanup_is_incomplete_retry_discarding_this_draft')
+    return { title: t(STEP_TITLES.type), presentation: dashboardPresentation, fields: [], groups: [{ id: 'draft', label: '' }],
       rows: [{ id: 'discard-incomplete', label: message, group: 'draft', icon: 'i-lucide-circle-alert', status: 'error',
-        action: { kind: 'request', label: 'Retry discarding', requests: [{ path: `/api/dashboard/onboarding/drafts/active?${new URLSearchParams({ draft: found.id, revision: found.updated_at })}`, method: 'DELETE' }] } }] }
+        action: { kind: 'request', label: t('retry_discarding'), requests: [{ path: `/api/dashboard/onboarding/drafts/active?${new URLSearchParams({ draft: found.id, revision: found.updated_at })}`, method: 'DELETE' }] } }] }
   }
   const row = found
   const payload = row ? parseStoredOnboardingDraftPayload(row.payload_json) : null
@@ -98,31 +101,32 @@ export async function readOnboardingScreen(env: CloudflareEnv, locale: string, u
   const text = (name: string, label: string, value: string | null | undefined, extra: Partial<CatalogField> = {}): CatalogField => ({ key: key(name), label, kind: 'text', value: value ?? '', trim: true, optional: true, ...extra })
   const zone = answers.timezone || flow.proposedTimezone || ''
   const fields: CatalogField[] = [
-    { key: key('vertical'), label: STEP_TEXT.type.title, kind: 'radio', value: answers.vertical ?? '',
-      choices: ALL_VERTICALS.map(value => ({ value, ...BUSINESS_TYPES[value] })) },
-    text('name', 'Business name', answers.name, { optional: false }),
-    { key: key('place_query'), label: 'Import from Google Maps', kind: 'place', value: '', optional: true, placeholder: 'Search for your business',
+    { key: key('vertical'), label: t(STEP_TITLES.type), kind: 'radio', value: answers.vertical ?? '',
+      choices: ALL_VERTICALS.map(value => ({ value, label: t(BUSINESS_TYPES[value].label), icon: BUSINESS_TYPES[value].icon, ...BUSINESS_TYPES[value].description ? { description: t(BUSINESS_TYPES[value].description!) } : {} })),
+      choice_preview: { previews: Object.fromEntries(ALL_VERTICALS.map(value => [value, caption(BUSINESS_TYPES[value].example)])), empty: caption(NEUTRAL_EXAMPLE) } },
+    text('name', t('business_name'), answers.name, { optional: false }),
+    { key: key('place_query'), label: t('import_from_google_maps'), kind: 'place', value: '', optional: true, placeholder: t('search_for_your_business'),
       place: { autocomplete_path: '/api/dashboard/google-places/autocomplete', details_path: '/api/dashboard/google-places/details', min_length: 3, attribution: 'Google Maps',
         empty_label: t('no_matching_places_on_google_maps'), no_address_label: t('this_result_has_no_street_address_choose_another_result_or_enter_it'),
         search_failed_label: t('google_maps_search_failed_try_again'), details_failed_label: t('could_not_load_that_place_from_google_maps_try_again'),
         targets: { name: key('name'), place_id: key('place_id'), address: key('street_address'), address_line_2: key('address_line_2'), city: key('city'),
           state: key('region'), zip_code: key('postal_code'), country: key('country'), timezone: key('timezone') } } },
-    text('place_id', 'Google Maps place', answers.placeId),
-    text('subdomain', 'Website address', answers.savedSubdomain ?? answers.subdomain, { disabled: locked,
-      hint: `Use letters A–Z, numbers, or hyphens.${flow.includedDomain ? ` .${flow.includedDomain}` : ''}`, max_length: 63 }),
-    { key: key('country'), label: 'Country', kind: 'select', value: answers.country, clears: [key('timezone'), key('currency')],
+    text('place_id', t('google_maps_place'), answers.placeId),
+    text('subdomain', t('website_address'), answers.savedSubdomain ?? answers.subdomain, { disabled: locked,
+      hint: `${t('use_letters_a_z_numbers_or_hyphens')}${flow.includedDomain ? ` .${flow.includedDomain}` : ''}`, max_length: 63 }),
+    { key: key('country'), label: t('country'), kind: 'select', value: answers.country, clears: [key('timezone'), key('currency')],
       choices: listPhoneCountries().map(({ code, name }) => ({ value: code, label: name })) },
-    text('street_address', 'Street address', details?.street_address),
-    text('address_line_2', 'Unit, floor, or neighborhood', details?.address_line_2),
-    text('city', 'City or town', details?.city),
-    text('region', 'Province or region', details?.region),
-    text('postal_code', 'Postal code', details?.postal_code),
-    { key: key('timezone'), label: 'Time zone', kind: 'select', value: zone,
+    text('street_address', t('street_address'), details?.street_address),
+    text('address_line_2', t('unit_floor_or_neighborhood'), details?.address_line_2),
+    text('city', t('city_or_town'), details?.city),
+    text('region', t('province_or_region'), details?.region),
+    text('postal_code', t('postal_code'), details?.postal_code),
+    { key: key('timezone'), label: t('time_zone'), kind: 'select', value: zone,
       choices: [...new Set([zone, ...TIMEZONE_OPTIONS])].filter(Boolean).map(value => ({ value, label: timezoneLabel(value) })) },
-    { key: key('source_locale'), label: 'Website language', kind: 'radio', value: answers.sourceLocale ?? '', disabled: locked,
+    { key: key('source_locale'), label: t('website_language'), kind: 'radio', value: answers.sourceLocale ?? '', disabled: locked,
       choices: PLATFORM_LOCALES.map(({ locale: value, label }) => ({ value, label, icon: 'i-lucide-languages' })) },
-    { key: key('currency'), label: 'Pricing currency', kind: 'select', value: answers.currency ?? flow.proposedCurrency ?? '', choices: currencyChoices() },
-    { key: key('confirmation_mode'), label: STEP_TEXT.booking.title, kind: 'radio', value: answers.confirmationMode ?? '',
+    { key: key('currency'), label: t('pricing_currency'), kind: 'select', value: answers.currency ?? flow.proposedCurrency ?? '', choices: currencyChoices() },
+    { key: key('confirmation_mode'), label: t(STEP_TITLES.booking), kind: 'radio', value: answers.confirmationMode ?? '',
       choices: lodgingBookingChoices(locale).map(({ value, label, description, icon }) => ({ value, label, description, icon })) },
   ]
   const stepFields: Record<OnboardingStepId, string[]> = {
@@ -130,18 +134,18 @@ export async function readOnboardingScreen(env: CloudflareEnv, locale: string, u
     timezone: ['timezone'], language: ['source_locale'], currency: ['currency'], booking: ['confirmation_mode'],
   }
   const steps = ONBOARDING_STEP_IDS.map((id, index): NonNullable<CatalogScreenDocument['steps']>[number] => ({
-    id, ...STEP_TEXT[id], progress: t('step_value_1_of_value_2', { value_1: index + 1, value_2: ONBOARDING_STEP_IDS.length }),
-    next_label: id === 'type' ? 'Continue' : id === 'booking' ? 'Finish' : 'Next', fields: stepFields[id].map(key),
+    id, title: t(STEP_TITLES[id]), ...id === 'booking' ? { detail: t('you_can_change_this_anytime') } : {}, progress: t('step_value_1_of_value_2', { value_1: index + 1, value_2: ONBOARDING_STEP_IDS.length }),
+    next_label: t(id === 'type' ? 'continue' : id === 'booking' ? 'finish' : 'next'), fields: stepFields[id].map(key),
     ...(id === 'location' ? { apply: { response_key: 'proposed_currency', field: key('currency') } } : {}),
-    ...(id === 'currency' ? { finish: { label: 'Finish', when: [{ field: key('vertical'), values: ALL_VERTICALS.filter(vertical => vertical !== 'lodging') }] } } : {}),
+    ...(id === 'currency' ? { finish: { label: t('finish'), when: [{ field: key('vertical'), values: ALL_VERTICALS.filter(vertical => vertical !== 'lodging') }] } } : {}),
   }))
   return {
-    title: STEP_TEXT[flow.resumeStep].title, presentation: dashboardPresentation, rows: [], fields, steps, active_step: flow.resumeStep,
-    save_label: 'Finish', back_step_label: 'Back',
+    title: t(STEP_TITLES[flow.resumeStep]), presentation: dashboardPresentation, rows: [], fields, steps, active_step: flow.resumeStep,
+    save_label: t('finish'), back_step_label: t('back'),
     commit: { kind: 'submit_request', path: STEP_PATH, method: 'POST', step_key: 'step', next_key: 'next', return_key: 'to', created_organization_key: 'organization_id',
       next_failed_label: t('the_server_did_not_return_a_setup_destination'),
       base: { ...(row ? { draft_id: row.id, revision: row.updated_at } : {}), ...(returnTo ? { return_to: returnTo } : {}) },
-      exit: { label: 'Save & exit', base: { action: 'exit' }, empty: { field: key('vertical'), label: 'Exit' } } },
+      exit: { label: t('save_and_exit'), base: { action: 'exit' }, empty: { field: key('vertical'), label: t('exit') } } },
   }
 }
 
@@ -188,14 +192,16 @@ export async function submitOnboardingStep(event: H3Event, env: CloudflareEnv, d
   const current = flow.steps.find(entry => entry.id === step)
   const finishing = !exiting && current?.action === 'commit'
 
+  const t = (name: string) => platformText(applicationLocale(event), `cms.${name}`)
   if (!exiting) {
-    if (current ? !current.canAdvance : step !== 'timezone') invalid(flow.subdomainError ?? 'Answer this question to continue.')
+    if (current ? !current.canAdvance : step !== 'timezone') invalid(t(flow.subdomainError === 'taken' ? 'that_website_address_is_taken_choose_another'
+      : flow.subdomainError === 'invalid' ? 'start_and_end_with_a_letter_or_number' : 'answer_this_question_to_continue'))
     if (!finishing) {
       const following = ONBOARDING_STEP_IDS.slice(ONBOARDING_STEP_IDS.indexOf(step) + 1).find(id => flow.steps.some(entry => entry.id === id))
-      if (!following) invalid('There is no step after this one.')
+      if (!following) invalid(t('there_is_no_step_after_this_one'))
       return { next: following, proposed_currency: flow.proposedCurrency }
     }
-    if (!flow.canFinish) invalid('Finish the earlier questions first.')
+    if (!flow.canFinish) invalid(t('finish_the_earlier_questions_first'))
   }
 
   const complete = flow.canFinish && (!exiting || current?.action === 'commit')

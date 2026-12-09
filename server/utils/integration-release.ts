@@ -59,10 +59,10 @@ export async function releaseIntegration(
   const released = await deleteIntegration(env.DB, organizationId, PROVIDER[product], expected)
   if (expected && !released) throw new HTTPError({ statusCode: 409, message: 'The connection changed. Reload it before disconnecting.' })
 
-  // Zaraz serves the measurement id of connected sites, so losing Analytics
-  // has to withdraw the tag rather than keep collecting for a tenant who
-  // disconnected. The disconnect has not taken effect until it has.
-  if (product === 'google-analytics' && released) await reconcileZarazAnalytics(env, env.DB)
+  // Zaraz serves the measurement id and conversion tags of connected sites, so
+  // losing Analytics or Google Ads has to withdraw the tag rather than keep
+  // sending for a tenant who disconnected. The disconnect has not taken effect until it has.
+  if ((product === 'google-analytics' || product === 'google-ads') && released) await reconcileZarazAnalytics(env, env.DB)
   if (ads && released) await publishManagedAdSpendWake(env, organizationId)
 
   return { product, released }

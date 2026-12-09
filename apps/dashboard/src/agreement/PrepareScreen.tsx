@@ -5,7 +5,7 @@ import type { DashboardProps, PickedPdf } from '../host'
 import { bytesFromBase64 } from './pdf'
 import { leave, message, useAgreementScreen, useInk, words } from './common'
 import { Button, Card, Failure, type Ink } from './ui'
-import { TextField } from '../FormControls'
+import { Checkbox, TextField } from '../FormControls'
 
 // pdf.js is large: it is read when a PDF is first shown, not with the dashboard.
 const PdfPages = lazy(() => import('./PdfPages').then(module => ({ default: module.PdfPages })))
@@ -155,18 +155,12 @@ function SignersDialog({ ink, t, open, available, chosen, close, save }: { ink: 
     setInvite({ name: '', email: '' })
     setError('')
   }
-  return <Modal visible={open} animationType="slide" onRequestClose={close}>
+  return <Modal visible={open} animationType="slide" presentationStyle="pageSheet" onRequestClose={close}>
     <ScrollView style={{ flex: 1, backgroundColor: ink.background }} contentContainerStyle={{ padding: 16, gap: 12 }}>
       <Text style={{ color: ink.text, fontSize: 20, fontWeight: '700' }}>{t('signers')}</Text>
       <Text style={{ color: ink.secondary, fontSize: 14 }}>{t('each_guest_is_emailed_a_link_to_sign_you_sign_last')}</Text>
-      {entries.map(entry => <Pressable key={entry.key} accessibilityRole="checkbox" accessibilityState={{ checked: entry.on }} onPress={() => setEntries(entries.map(other => other === entry ? { ...entry, on: !entry.on } : other))}
-        style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 8 }}>
-        <View style={{ width: 22, height: 22, borderRadius: 4, borderWidth: 2, borderColor: ink.text, backgroundColor: entry.on ? ink.text : 'transparent' }} />
-        <View style={{ flex: 1 }}>
-          <Text style={{ color: ink.text, fontSize: 15 }}>{entry.role === 'host' ? t('value_1_you', { value_1: entry.name }) : entry.name}</Text>
-          {entry.key.startsWith('email:') ? <Text style={{ color: ink.secondary, fontSize: 13 }}>{entry.key.slice(6)}</Text> : null}
-        </View>
-      </Pressable>)}
+      {entries.map(entry => <Checkbox key={entry.key} ink={ink} checked={entry.on} label={entry.role === 'host' ? t('value_1_you', { value_1: entry.name }) : entry.name}
+        description={entry.key.startsWith('email:') ? entry.key.slice(6) : undefined} setChecked={on => setEntries(entries.map(other => other === entry ? { ...entry, on } : other))} />)}
       <Text style={{ color: ink.text, fontSize: 15, fontWeight: '600', marginTop: 8 }}>{t('someone_else_by_email')}</Text>
       <TextField testID="invite-name" value={invite.name} onChangeText={name => setInvite({ ...invite, name })} placeholder={t('full_name')} placeholderTextColor={ink.secondary} autoComplete="off" ink={ink} />
       <TextField testID="invite-email" value={invite.email} onChangeText={email => setInvite({ ...invite, email })} placeholder={t('email')} placeholderTextColor={ink.secondary} keyboardType="email-address" autoCapitalize="none" autoComplete="off" ink={ink} />
@@ -205,7 +199,7 @@ function Workspace({ ink, t, screen, file, signers, fields, setFields, next, sen
   const control = (label: string, onPress: () => void, disabled: boolean, glyph: string) => <Pressable accessibilityRole="button" accessibilityLabel={label} disabled={disabled} onPress={onPress}
     style={{ width: 44, height: 44, borderRadius: 22, borderWidth: 1, borderColor: ink.border, alignItems: 'center', justifyContent: 'center', opacity: disabled ? 0.35 : 1, backgroundColor: ink.card }}>
     <Text style={{ color: ink.text, fontSize: 20 }}>{glyph}</Text></Pressable>
-  return <Modal visible animationType="slide" onRequestClose={close}>
+  return <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={close}>
     <View testID="fullscreen-field-workspace" style={{ flex: 1, backgroundColor: ink.background }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: 16, borderBottomWidth: 1, borderBottomColor: ink.border }}>
         <Text numberOfLines={1} style={{ flex: 1, color: ink.text, fontSize: 17, fontWeight: '700' }}>{screen.title}</Text>

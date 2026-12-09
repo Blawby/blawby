@@ -196,6 +196,8 @@ const catalogFieldSchema = z.object({
   playback_url: z.string().nullable().optional(), hint: z.string().optional(), timezone: z.string().optional(),
   /** A line under the control: the zone its times are in. */
   note: z.string().optional(),
+  /** A number's common values as chips above it, each setting the number; an empty value clears it. */
+  presets: z.array(z.object({ label: z.string(), value: z.string() })).optional(),
   /** The words under the control when its value cannot be saved: a money amount it cannot read, a link that is not https. */
   invalid_label: z.string().optional(),
   /** The unit after the value, inside the field: a money field's currency, or kg, cm or %. */

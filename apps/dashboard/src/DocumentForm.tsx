@@ -1,5 +1,5 @@
 import React, { useContext, useId, useLayoutEffect, useState, useRef } from 'react'
-import { ActivityIndicator, Modal, Pressable, ScrollView, Text, View, useColorScheme } from 'react-native'
+import { ActivityIndicator, Pressable, ScrollView, Text, View, useColorScheme } from 'react-native'
 import { dashboardFormSchema, type DashboardForm, type DashboardFormField } from '../../../shared/dashboard-form'
 import { refusedField, type DashboardHost } from './host'
 import { CloseLabel } from './catalog/link'
@@ -8,7 +8,7 @@ import { DateTimeField, dateKind } from './DateTimeField'
 import { SaveBar, SurfaceInset, TextStep } from './SaveBar'
 import { Button } from './agreement/ui'
 import { dashboardPresentation } from '../../../shared/dashboard-presentation'
-import { Checkbox, FieldError, SelectField, TextField, Toggle, problemProps } from './FormControls'
+import { Checkbox, FieldError, PageSheet, SelectField, TextField, Toggle, problemProps } from './FormControls'
 
 function visible(f: DashboardFormField, values: Record<string, string>) {
   return f.visible_when?.every(rule => (values[rule.field] ?? '').split(',').some(value => rule.values.includes(value))) ?? true
@@ -148,7 +148,7 @@ export function DocumentForm({ host, endpoint, close, colorScheme }: {
     catch (cause) { setFailure(cause instanceof Error ? cause.message : String(cause)) }
     finally { locked.current = false; setBusy(false) }
   }
-  return <Modal visible accessibilityLabel={doc?.title} animationType="slide" presentationStyle="pageSheet" onRequestClose={cancel}>
+  return <PageSheet label={doc?.title} background={ink?.background} close={cancel}>
     <ScrollView keyboardShouldPersistTaps="handled" style={{ backgroundColor: ink?.background }} contentContainerStyle={{ padding: 24, gap: 16 }}>
       {doc ? <><Text accessibilityRole="header" style={{ color, fontSize: 24, fontWeight: '600' }}>{doc.title}</Text>
         {doc.rows.map(row => <Text key={row.id} style={{ color }}>{row.label}</Text>)}
@@ -186,5 +186,5 @@ export function DocumentForm({ host, endpoint, close, colorScheme }: {
       <SaveBar ink={ink} save={doc ? <Button testID="form-submit" ink={ink} primary commit busy={busy} label={doc.save_label} onPress={() => void save()} /> : null}>
         {doc?.cancel_label ?? closeLabel ? <TextStep ink={ink} disabled={busy} label={doc?.cancel_label ?? closeLabel!} onPress={() => void cancel()} /> : null}
       </SaveBar></SurfaceInset.Provider></View>
-  </Modal>
+  </PageSheet>
 }

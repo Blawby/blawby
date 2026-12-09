@@ -1,5 +1,6 @@
 import React, { useLayoutEffect, useRef, useState } from 'react'
 import { Modal, Platform, Pressable, ScrollView, Text, TextInput, View, useWindowDimensions } from 'react-native'
+import { SafeAreaView } from 'react-native-safe-area-context'
 import type { DashboardPresentation } from '../../../shared/dashboard-presentation'
 import { fontStyle } from './fonts'
 import { Check, ChevronDown, Minus, Plus, Search, X } from './Glyphs'
@@ -136,7 +137,7 @@ export function SelectField({ label, value, choices, setValue, placeholder, disa
     </Pressable>
     <Popover anchor={anchor} open={open && !disabled} close={close} ink={ink}>
       {searchLabel ? <SearchField label={searchLabel} value={query} setValue={setQuery} autoFocus ink={ink} /> : null}
-      <ScrollView role={"listbox" as "list"} accessibilityLabel={label} style={{ maxHeight: 288 }}>
+      <ScrollView role={"listbox" as "list"} accessibilityLabel={label} style={{ maxHeight: 288 }} keyboardShouldPersistTaps="handled">
         {shown.map(choice => <Pressable key={choice.value} role="option" accessibilityLabel={choice.label} aria-selected={choice.value === value}
           onPress={() => { setValue(choice.value); close() }} {...spacePresses(() => { setValue(choice.value); close() })} style={({ hovered }: { hovered?: boolean }) => ({ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 44, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 8, backgroundColor: hovered ? ink.muted : undefined })}>
           <View style={{ flex: 1 }}>
@@ -253,4 +254,16 @@ export function FieldLabel({ label, required, hint, ink }: { label: string; requ
     <Text style={{ color: ink.text, fontSize: 16, lineHeight: 24, ...fontStyle('Poppins', 500) }}>{label}{required ? <Text style={{ color: ink.accent }}>&#8201;*</Text> : null}</Text>
     {hint ? <Text style={{ color: ink.secondary, fontSize: 14, lineHeight: 20 }}>{hint}</Text> : null}
   </View>
+}
+
+/**
+ * The full-screen dialog: a page sheet on iOS. Android draws every window edge to edge, so the sheet keeps its content clear of the status and
+ * navigation bars itself.
+ */
+export function PageSheet({ visible = true, label, background, close, children }: {
+  visible?: boolean; label?: string; background?: string; close: () => void; children: React.ReactNode
+}) {
+  return <Modal visible={visible} accessibilityLabel={label} animationType="slide" presentationStyle="pageSheet" onRequestClose={close}>
+    <SafeAreaView edges={['top', 'bottom']} style={{ flex: 1, backgroundColor: background }}>{children}</SafeAreaView>
+  </Modal>
 }

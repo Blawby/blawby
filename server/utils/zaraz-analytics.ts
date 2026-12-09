@@ -668,7 +668,8 @@ function configureGoogleAds(config: ZarazConfig, tenants: ZarazGoogleAdsTenant[]
       config.triggers[trigger] = { name, loadRules: [...rules, { id: 'kc-ads-hostname', match: '{{ system.page.url.hostname }}', op: 'MATCH_REGEX', value: tenantPageLocationRegex(group) }], excludeRules: [] }
       return trigger
     })
-    actions[`${prefix}-landing`] = { actionType: 'pageview', enabled: true, firingTriggers: fireOn(`${prefix}-landing`, `Google Ads landing (${tenant.organizationId})`, [{ id: 'kc-ads-pageview', match: '{{ client.__zarazTrack }}', op: 'EQUALS', value: 'Pageview' }]), blockingTriggers: [], data: {} }
+    // Blawby's native pageview is the page load Zaraz sees on a tenant site, as for GA4; Zaraz's automatic one is not used.
+    actions[`${prefix}-landing`] = { actionType: 'pageview', enabled: true, firingTriggers: fireOn(`${prefix}-landing`, `Google Ads landing (${tenant.organizationId})`, [{ ...nativePageviewRule }]), blockingTriggers: [], data: {} }
     for (const tag of tenant.tags) {
       const conversion = GOOGLE_ADS_CONVERSIONS.find(candidate => candidate.name === tag.name)!
       const slug = tag.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')

@@ -140,7 +140,7 @@ test('the places calendar reads each location, experience and consultation with 
     // The grid's words are the reader's language.
     const german = (await readPlacesCalendar(db, owner, 'de', { from: FROM, to: TO })).places
     assert.deepEqual([german[0]!.days[0]!.held!.text, german[0]!.days[1]!.held!.text, german[2]!.place.detail, german[2]!.days[5]!.held!.text, german[3]!.days[5]!.held!.text],
-      ['Geschlossen: außerhalb der Öffnungszeiten von Brooklyn', '2 Reservierungen', 'Beratung · Dana Brooks, Esq.', 'Außerhalb der Zeiten von Dana', 'Kein Termin an diesem Tag'])
+      ['Geschlossen: außerhalb der Öffnungszeiten von Brooklyn', '2 Reservierungen', 'Beratung · Dana Brooks, Esq.', 'Dana hat frei', 'Kein Termin an diesem Tag'])
     assert.equal(family!.place.timezone, ZONE)
     // A provider-scheduled experience whose host leaves: a departure clears the assignment and keeps provider scheduling, so its days have no session, not hours of nobody.
     await db.batch([db.prepare("UPDATE products SET kind = 'experience' WHERE id = 'family'"), db.prepare("UPDATE product_booking_configs SET assigned_member_id = NULL WHERE product_id = 'family'")])

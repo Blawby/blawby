@@ -6228,7 +6228,7 @@
   "cms.start_and_end_with_a_letter_or_number": "Beginnen und enden Sie mit einem Buchstaben oder einer Ziffer.",
   "cms.no_sessions_scheduled": "Keine Termine geplant",
   "cms.booked_by_guests": "Von Gästen gebucht",
-  "cms.outside_value_1_s_hours": "Außerhalb der Zeiten von {value_1}",
+  "cms.outside_value_1_s_hours": "{value_1} hat frei",
   "cms.basic_plan_name": "Basic",
   "cms.growth_plan_name": "Growth",
   "cms.commerce_plan_name": "Commerce",

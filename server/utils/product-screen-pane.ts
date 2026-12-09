@@ -22,7 +22,7 @@ import type { CatalogScreenDocument } from '~/shared/catalog-screen'
  * dashboard page's batch carries them, and the screen's own address reads them in one batch with the membership.
  */
 export function productScreenPane(event: H3Event, slug: string, productId: string, screen: string, locationId: string | null = null): MemberPane<CatalogScreenDocument> | undefined {
-  const listing = bookingScreenPane(event, slug, productId, screen) ?? teamScreenPane(event, slug, productId, screen) ?? agreementScreenPane(event, slug, productId, screen)
+  const listing = bookingScreenPane(event, slug, productId, screen, locationId) ?? teamScreenPane(event, slug, productId, screen) ?? agreementScreenPane(event, slug, productId, screen)
     ?? optionsScreenPane(event, slug, productId, screen) ?? turnoverScreenPane(event, slug, productId, screen) ?? stayHomeScreenPane(event, slug, productId, screen)
     ?? offeringScreenPane(event, slug, productId, screen) ?? stayIndexScreenPane(event, slug, productId, screen, locationId)
   const leaf = listing ? null : productLeaf(event, slug, productId, screen)

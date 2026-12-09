@@ -43,6 +43,7 @@ const ANSWERED: Record<string, [owner: number, member: number]> = {
   '/api/dashboard/members/invitations?org=org-a': [200, 403],
   '/api/dashboard/scheduled-guest-messages?path=%2Fdashboard%2Forg-a%2Fmessages%2Fscheduled': [200, 200],
   '/api/dashboard/bookings/calendar?org=org-a&view=settings&path=%2Fdashboard%2Forg-a%2Fcalendar%2Fsettings': [200, 200],
+  '/api/dashboard/bookings/calendar?org=org-a&view=settings&path=%2Fdashboard%2Forg-a%2Fintegrations%2Fgoogle-calendar': [200, 404],
 }
 
 // What the owner sees on each page: its title, and a line it shows or its empty state where it has one.
@@ -66,6 +67,7 @@ const SHOWN: Record<string, [title: string, line?: string]> = {
   '/api/dashboard/members/invitations?org=org-a': ['Invite a team member'],
   '/api/dashboard/scheduled-guest-messages?path=%2Fdashboard%2Forg-a%2Fmessages%2Fscheduled': ['Sent and upcoming'],
   '/api/dashboard/bookings/calendar?org=org-a&view=settings&path=%2Fdashboard%2Forg-a%2Fcalendar%2Fsettings': ['Settings', 'Availability'],
+  '/api/dashboard/bookings/calendar?org=org-a&view=settings&path=%2Fdashboard%2Forg-a%2Fintegrations%2Fgoogle-calendar': ['Google Calendar sync', 'Never get double-booked'],
 }
 
 test('a member whose role reaches only their own work is refused the workspace-wide pages the owner reads', async () => {
@@ -131,6 +133,21 @@ test('a member whose role reaches only their own work is refused the workspace-w
       assert.equal(page.title, title, path)
       if (line) assert.ok(page.empty_title === line || page.rows?.some(row => row.label === line), `${path} shows ${line}`)
     }
+    // A workspace without the plan shows its owner what Google Calendar sync brings, the plan it comes with at that plan's price, and the upgrade.
+    assert.deepEqual((shown['/api/dashboard/bookings/calendar?org=org-a&view=settings&path=%2Fdashboard%2Forg-a%2Fintegrations%2Fgoogle-calendar']!.rows as unknown[])[0], {
+      id: 'calendar_sync', label: 'Never get double-booked', summary: 'Google Calendar sync comes with Business.', card_style: 'offer',
+      image: '/images/empty-states/calendar.webp', image_fit: 'contain', image_size: 80,
+      dialog: {
+        title: 'How Google Calendar sync works',
+        steps: [
+          { label: 'Connect your calendar', detail: 'Each team member connects Google once. Only busy times are read, never what an event is.', icon: 'i-lucide-calendar', symbol: 'calendar' },
+          { label: 'Busy means booked out', detail: 'Clients only see times when the right person is actually free.', icon: 'i-lucide-circle-check', symbol: 'checkmark.circle' },
+          { label: 'Bookings land on your calendar', detail: 'Every new booking appears in Google. Move it there and it moves here, and your client is told.', icon: 'i-lucide-refresh-cw', symbol: 'arrow.clockwise' },
+        ],
+        action: { label: 'Upgrade to Business', to: '/dashboard/org-a/billing/upgrade?plan=business', native: 'billing' },
+        price_line: 'Business is $149 per month. Change or cancel from Plan and billing.',
+      },
+    })
     // The invitation form asks for the email and the role.
     const invite = shown['/api/dashboard/members/invitations?org=org-a']!.fields as Array<{ key: string; kind: string }>
     assert.deepEqual(invite.map(field => [field.key, field.kind]), [['email', 'email'], ['role', 'checkboxes']])

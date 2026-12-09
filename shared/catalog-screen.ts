@@ -424,8 +424,8 @@ const catalogScreenSchema = z.object({
   organization_calendar: z.object({
     api_path: z.string(), authorization_path: z.string(), scopes: z.array(z.string()), entitled: z.boolean(),
     labels: z.object({ retry: z.string(), connect: z.string(), disconnect: z.string(), disconnect_confirmation: z.string(), cancel: z.string(),
-      billing: z.string(), locked: z.string().optional(), checking: z.string(), bookings: z.string(), disconnecting: z.string(), coverage: z.string(),
-      conflict_detail: z.string(), bookings_detail: z.string(), failure: z.string().optional() }), billing_to: z.string().optional(), calendar_link: z.string().optional(),
+      locked: z.string().optional(), connected: z.string().optional(), checking: z.string(), bookings: z.string(), disconnecting: z.string(), coverage: z.string(),
+      conflict_detail: z.string(), bookings_detail: z.string(), failure: z.string().optional() }), calendar_link: z.string().optional(),
     calendar: z.object({ account_id: z.string(), calendar_id: z.string(), calendar_name: z.string(),
       created_at: z.string(), revision: z.string(), updated_at: z.string(),
       status: z.enum(['active', 'disabled', 'error']), last_error: z.string().nullable() }).passthrough().nullable(),
@@ -570,9 +570,9 @@ export function listingScreenEndpoint(slug: string, productId: string, screen: s
   return '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'listing', product_id: productId, screen, ...(locationId ? { location_id: locationId } : {}) })
 }
 
-/** A small form of one reservation: its dates, guest, private note, a payment recorded or a refund sent. */
+/** A small form of one reservation: its dates, guest, private note, a payment recorded or a refund sent; a change form's window starts at `from`. */
 export function bookingScreenEndpoint(slug: string, bookingId: string, leaf: string, query: Record<string, unknown> = {}) {
-  const scope: Record<string, string> = Object.fromEntries(['payment', 'back'].flatMap(key => typeof query[key] === 'string' ? [[key, query[key] as string]] : []))
+  const scope: Record<string, string> = Object.fromEntries(['payment', 'back', 'from'].flatMap(key => typeof query[key] === 'string' ? [[key, query[key] as string]] : []))
   return '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'booking', booking: bookingId, leaf, ...scope })
 }
 

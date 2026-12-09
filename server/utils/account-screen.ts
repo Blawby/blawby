@@ -129,7 +129,7 @@ export function accountAvailabilityScreen(
     // Your own account photo is yours to use; another member's photo comes from the workspace's media library.
     }, { lead, ...organization.own ? { account_photo: true } : { media_upload_path: `/api/editor/organizations/${encodeURIComponent(context.organization_id)}/media/upload` } }), image_size: 64 }
     if (concern === 'published' && context.can_manage) return control(profileLabels.published, 'published', { input: profileLabels.published }, {
-      lead: 'Publish this name, photo and bio on the offerings you host. A public name is required.',
+      lead: platformText(locale, 'cms.publish_this_name_photo_and_bio_on_the_offerings_you_host'),
     })
   }
   if (section === 'google-calendar') return control('Google Calendar sync', 'google_calendar', {

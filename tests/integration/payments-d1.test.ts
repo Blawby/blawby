@@ -2310,6 +2310,31 @@ test('a cart becomes a paid order with its conversation, stock and ship task bef
    { runtime: { name: 'cloudflare', cloudflare: { env: routeEnv } } },
   )
   const request = (...args: Parameters<typeof workerRequest>) => app.request(workerRequest(...args))
+  // Login & security lists the account's open sessions, each with the token that logs it out, only to a session signed in within the day.
+  const loginScreen = async () => {
+   const read = workerRequest('/api/account/screen?' + new URLSearchParams({ path: '/dashboard/account/profile/login' }), accountCookie)
+   read.headers.set('x-blawby-timezone', 'UTC')
+   const response = await app.request(read)
+   assert.equal(response.status, 200, await response.clone().text())
+   return (await response.json() as { rows: { id: string; group?: string; action?: { kind: string; token?: string } }[] }).rows
+  }
+  const signedIn = (await db.prepare("SELECT token FROM session WHERE userId = 'verified'").all<{ token: string }>()).results.map(row => row.token)
+  await cookie('verified')
+  const other = (await db.prepare("SELECT token FROM session WHERE userId = 'verified'").all<{ token: string }>()).results.map(row => row.token).filter(token => !signedIn.includes(token))
+  assert.equal(other.length, 1)
+  const fresh = await loginScreen()
+  // Every open session is a device; each but the reader's own carries its token to log it out.
+  const devices = fresh.filter(row => row.group === 'devices')
+  assert.equal(devices.length, signedIn.length + 1)
+  assert.deepEqual(devices.filter(row => row.action).map(row => [row.action!.kind, signedIn.includes(row.action!.token!) || row.action!.token === other[0]]),
+   Array.from({ length: signedIn.length }, () => ['revoke_login_session', true]))
+  assert.ok(devices.some(row => row.action?.token === other[0]))
+  await db.prepare("UPDATE session SET createdAt = unixepoch() - 86400 WHERE userId = 'verified' AND token <> ?").bind(other[0]).run()
+  const stale = await loginScreen()
+  assert.deepEqual(stale.filter(row => row.group === 'devices').map(row => row.id), ['sign-in-again'])
+  assert.ok(!JSON.stringify(stale).includes(other[0]!))
+  await db.prepare("DELETE FROM session WHERE token = ?").bind(other[0]).run()
+  await db.prepare("UPDATE session SET createdAt = unixepoch() WHERE userId = 'verified'").run()
   const returnOrderPayment = async (checkout: typeof handoff) => {
    const response = await request(`/api/public/payments/${checkout.payment_id}/return`, buyerCookie, { claim: checkout.purchase_claim })
    assert.equal(response.status, 200, await response.clone().text())

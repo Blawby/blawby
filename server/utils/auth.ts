@@ -421,6 +421,9 @@ export interface DashboardAuthRead {
 }
 
 /** Membership statements can join the same live session before Better Auth decodes it. */
+/** How long after sign-in a session may list the account's devices and sign-in methods: Better Auth's default, stated so the account's own read applies it too. */
+export const SESSION_FRESH_AGE_SECONDS = 60 * 60 * 24
+
 export function dashboardSessionUserQuery(token: string): BatchQuery {
   return { query: '(SELECT "userId" FROM session WHERE token = ? AND "expiresAt" >= unixepoch())', params: [token] }
 }
@@ -716,6 +719,7 @@ function buildAuth(env: CloudflareEnv) {
     // instead of the database. Documented trade: "revoked sessions may remain
     // active on other devices until the cookie cache expires (maxAge)."
     session: {
+      freshAge: SESSION_FRESH_AGE_SECONDS,
       cookieCache: {
         enabled: true,
         maxAge: 5 * 60, // Cache duration in seconds

@@ -36,6 +36,6 @@ export default defineHandler(async event => {
   }
   const timezone = query.timezone
   if (typeof timezone !== 'string' || !isValidTimezone(timezone)) throw new HTTPError({ statusCode: 400, message: 'Choose a valid timezone', data: { code: 'INVALID_TIMEZONE', field: 'timezone' } })
-  const login = await readLoginMethods(event, session.session.token, timezone, view === 'account-login')
+  const login = await readLoginMethods(event, session, timezone)
   return jsonResponse(view === 'account-login' ? login : login.devices, { headers: privateHeaders })
 })

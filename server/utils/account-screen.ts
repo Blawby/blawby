@@ -1,4 +1,3 @@
-import { isAPIError } from 'better-auth/api'
 import { HTTPError, type H3Event } from 'nitro'
 import { ACCOUNT_AVATAR_MAX_BYTES, ACCOUNT_PHONE_OTP_LENGTH, AVAILABILITY_PROFILE_CONCERNS, ACCOUNT_LOGIN_PATH, ACCOUNT_MENU_PATH, ACCOUNT_NOTIFICATIONS_PATH, ACCOUNT_SETTINGS_DESTINATION, ACCOUNT_WORKSPACE_PICKER, getThemeOptions, accountAvailabilityPath, accountRows, accountScreenReference, accountSignOutRow, accountWorkspaceDeletionPath, describeDevice, paymentAmountLabel, paymentHeadline, paymentWhenLabel, paymentYearLabel, type AccountScreenView } from '~/shared/account-screen'
 import { scopedAvailabilityReturn } from '~/shared/calendar-settings'
@@ -14,10 +13,10 @@ import { pickupOrderStatus } from '~/shared/goods'
 import { platformText } from '~/shared/platform-locales'
 import { applicationLocale } from '~/server/utils/localization'
 import { cloudflareEnv } from '~/server/utils/api-response'
-import { createAuth } from '~/server/utils/auth'
+import { SESSION_FRESH_AGE_SECONDS } from '~/server/utils/auth'
 import type { AccountPane, AccountSession } from '~/server/utils/dashboard-context'
 import { addLocalDays, formatCalendarDate, formatTimestamp, isValidCalendarDate, isValidTimezone, localDateAt, localDateTimeToInstant, timezoneLabel, TIMEZONE_OPTIONS } from '~/utils/timezone'
-import type { BatchQuery } from '~/server/db'
+import { executeBatch, type BatchQuery } from '~/server/db'
 import { prepareNotificationBounce, prepareNotificationCategoryLabels, prepareNotificationPreferences } from '~/server/domain/notification-preferences'
 import { prepareBuyerActivities, prepareBuyerPayments } from '~/server/domain/payments/buyer'
 import { describeNotificationSetting, isMandatoryEmailCategory, isNotificationCategory, NOTIFICATION_CATEGORIES, NOTIFICATION_CATEGORY_ICONS } from '~/shared/notification-categories'
@@ -159,19 +158,30 @@ const PAYMENT_ART = '/images/empty-states/payments.webp'
 const CHANNEL_LABELS = { email: 'Email', whatsapp: 'WhatsApp', push: 'Push' } as const
 
 
-/** The installed Better Auth adapter owns the session and linked account reads. */
-export async function readLoginMethods(event: H3Event, current: string, timezone: string, includeProviders: boolean) {
-  const locale = applicationLocale(event)
-  const auth = createAuth(cloudflareEnv(event))
-  try {
-    const [sessions, linked_accounts] = await Promise.all([
-      auth.api.listSessions({ headers: event.req.headers }),
-      includeProviders ? auth.api.listUserAccounts({ headers: event.req.headers }) : null,
-    ])
+/**
+ * The account's sessions still open and the sign-in methods linked to it, as statements its page's batch carries: the rows Better Auth's
+ * listSessions and listUserAccounts read. Like them, it answers only a session signed in within the last day.
+ */
+function prepareLoginMethods(event: H3Event, account: string | BatchQuery) {
+  const user = typeof account === 'string' ? { query: '?', params: [account] } : account
+  const queries: BatchQuery[] = [
+    { query: `SELECT id, token, "userAgent", "ipAddress", "updatedAt" FROM session WHERE "userId" = ${user.query} AND "expiresAt" > unixepoch()`, params: user.params ?? [] },
+    { query: `SELECT id, "accountId", "providerId", "userId", scope, "createdAt", "updatedAt" FROM account WHERE "userId" = ${user.query}`, params: user.params ?? [] },
+  ]
+  return { queries, read(session: AccountSession, [sessionRows, accountRows]: D1Result[], timezone: string) {
+    if (Date.now() - new Date(session.session.createdAt).getTime() >= SESSION_FRESH_AGE_SECONDS * 1000) {
+      throw new HTTPError({ statusCode: 403, message: 'Sign in again to view your sign-in methods and device history.', data: { code: 'SESSION_NOT_FRESH' } })
+    }
+    const locale = applicationLocale(event)
+    const current = session.session.token
+    const instant = (seconds: number) => new Date(seconds * 1000)
+    const sessions = sessionRows!.results as { id: string; token: string; userAgent: string | null; ipAddress: string | null; updatedAt: number }[]
+    const linked_accounts = (accountRows!.results as { id: string; accountId: string; providerId: string; userId: string; scope: string | null; createdAt: number; updatedAt: number }[])
+      .map(({ scope, createdAt, updatedAt, ...linked }) => ({ ...linked, createdAt: instant(createdAt), updatedAt: instant(updatedAt), scopes: scope?.split(',') ?? [] }))
     const devices: CatalogScreen = {
       title: 'Device history', fields: [],
-      rows: sessions.map(item => ({ ...item, current: item.token === current }))
-        .sort((a, b) => Number(b.current) - Number(a.current) || new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime())
+      rows: sessions.map(item => ({ ...item, updatedAt: instant(item.updatedAt), current: item.token === current }))
+        .sort((a, b) => Number(b.current) - Number(a.current) || b.updatedAt.getTime() - a.updatedAt.getTime())
         .map(item => {
           const time = formatTimestamp(item.updatedAt, locale, timezone)
           return { id: item.id, label: describeDevice(item.userAgent, locale),
@@ -181,17 +191,21 @@ export async function readLoginMethods(event: H3Event, current: string, timezone
         }),
     }
     return { linked_accounts, devices }
-  } catch (error) {
-    if (!isAPIError(error)) throw error
-    throw new HTTPError({
-      statusCode: error.statusCode,
-      message: error.body?.code === 'SESSION_NOT_FRESH' ? 'Sign in again to view your sign-in methods and device history.' : error.message,
-      data: error.body, cause: error,
-    })
-  }
+  } }
 }
 
-async function readLoginScreen(event: H3Event, session: AccountSession): Promise<CatalogScreenDocument> {
+/** The account's devices and sign-in methods read on their own, for the installed apps' view. */
+export async function readLoginMethods(event: H3Event, session: AccountSession, timezone: string) {
+  const plan = prepareLoginMethods(event, session.user.id)
+  return plan.read(session, await executeBatch(cloudflareEnv(event).DB, plan.queries, { operation: 'Read the account sign-in methods' }), timezone)
+}
+
+function prepareLoginScreen(event: H3Event, account: string | BatchQuery) {
+  const methods = prepareLoginMethods(event, account)
+  return { queries: methods.queries, read: async (session: AccountSession, results: D1Result[]) => readLoginScreen(event, session, results, methods) }
+}
+
+function readLoginScreen(event: H3Event, session: AccountSession, results: D1Result[], plan: ReturnType<typeof prepareLoginMethods>): CatalogScreenDocument {
   const timezone = event.req.headers.get('x-blawby-timezone') ?? 'UTC'
   if (!isValidTimezone(timezone)) throw new HTTPError({ statusCode: 400, message: 'Choose a valid timezone', data: { code: 'INVALID_TIMEZONE', field: 'timezone' } })
   const { email, emailVerified } = session.user
@@ -203,9 +217,9 @@ async function readLoginScreen(event: H3Event, session: AccountSession): Promise
       action: { kind: 'request_password_reset', label: 'Update', to: '/forgot-password', email, notice: 'Check your email for a password reset link.' } },
   ]
   const screen = { title: 'Login & security', presentation: dashboardPresentation, rows, fields: [], groups }
-  let methods: Awaited<ReturnType<typeof readLoginMethods>>
+  let methods: ReturnType<typeof plan.read>
   try {
-    methods = await readLoginMethods(event, session.session.token, timezone, true)
+    methods = plan.read(session, results, timezone)
   } catch (error) {
     if (!(error instanceof HTTPError) || error.data?.code !== 'SESSION_NOT_FRESH') throw error
     const label = 'Sign in again'
@@ -559,7 +573,7 @@ function prepareAccountScreen(event: H3Event, env: ReturnType<typeof cloudflareE
       }] }
     } }
   }
-  if (view === 'account-login') return { queries: [], read: (session: AccountSession) => readLoginScreen(event, session) }
+  if (view === 'account-login') return prepareLoginScreen(event, user)
   if (view === 'account-personal') return { queries: [], async read(session: AccountSession): Promise<CatalogScreenDocument> {
     const user = session.user as typeof session.user & { phoneNumber?: string | null; phoneNumberVerified?: boolean }
     const phone = user.phoneNumber ?? ''

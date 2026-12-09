@@ -33,8 +33,9 @@ test('the email link returns through normal sign-in and only the invited account
     await team.getByLabel('Email address').fill(invitee.email)
     // Nothing is chosen for the owner: a role is required.
     await expect(team.getByRole('checkbox', { name: /^General Staff/ })).not.toBeChecked()
-    // Sending with an email and no role marks the Role group invalid and describes it with the server's required message, keeps the form open and creates nothing.
-    await team.getByRole('button', { name: 'Send invite', exact: true }).click()
+    // Sending with an email and no role marks the Role group invalid and describes it with the required message, keeps the form open and creates nothing.
+    const send = team.getByRole('button', { name: 'Send invite', exact: true })
+    await send.click()
     const role = team.getByRole('group', { name: 'Role', exact: true })
     await expect(role).toHaveAttribute('aria-invalid', 'true')
     await expect(role).toHaveAccessibleDescription('This field is required')

@@ -19,6 +19,10 @@ import type { BusinessToday, TodayItem } from '../../shared/dashboard-today.ts'
 import type { OpportunityView } from '../../server/domain/opportunities.ts'
 import todayRoute from '../../server/api/dashboard/today.get.ts'
 import bookingsRoute from '../../server/api/dashboard/bookings/index.get.ts'
+import taskFormRoute from '../../server/api/organizations/[organization_id]/tasks/form.get.ts'
+import { execFileSync } from 'node:child_process'
+import { existsSync, mkdirSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { applySchema } from './support/schema.ts'
 
 // Today's cards are the business's own bookings, read from the stored booked
@@ -75,6 +79,7 @@ async function boot() {
   const app = new H3()
   app.get('/api/dashboard/today', todayRoute)
   app.get('/api/dashboard/bookings', bookingsRoute)
+  app.get('/api/organizations/:organization_id/tasks/form', taskFormRoute)
   const today = async (org: Org, range: 'today' | 'upcoming', native = false): Promise<Today> => {
     const headers = new Headers({ origin: 'https://proof.example' })
     if (native) headers.set('authorization', `Bearer ${token}`)
@@ -106,6 +111,23 @@ async function offering(db: D1Database, env: CloudflareEnv, org: Org, input: { k
   return { product, session: session!, startsAt }
 }
 
+/**
+ * The schema iOS 1.9.4–1.9.5 read Today's Add task form with: their bundled dashboard's own `shared/task-form.ts` (684181c5d, the same file in
+ * 89054f82f and 22254108f), fetched from the public repository as the released-builds contract reads it.
+ */
+async function releasedTaskFormSchema(): Promise<{ safeParse(value: unknown): { error?: { issues: unknown[] } } }> {
+  const revision = '684181c5d53d88270f84082b0a2e4607c5f05d01'
+  const directory = resolve(`.wrangler/ios-contract/dashboard-source-${revision}`)
+  if (!existsSync(`${directory}/shared/task-form.ts`)) {
+    mkdirSync(directory, { recursive: true })
+    const git = (...args: string[]) => execFileSync('git', args, { cwd: directory, stdio: 'pipe' })
+    git('init', '--quiet')
+    git('fetch', '--quiet', '--depth', '1', '--filter=blob:none', 'https://github.com/Blawby/blawby.git', revision)
+    git('checkout', '--quiet', 'FETCH_HEAD', '--', 'shared/task-form.ts', 'shared/dashboard-presentation.ts')
+  }
+  return (await import(`${directory}/shared/task-form.ts`)).taskFormSchema
+}
+
 const operator = (key: string) => ({ userId: OWNER, idempotencyKey: key, source: 'operator', externalReference: null, guestAcknowledgement: false })
 
 test('Today shows every booking type as one card for its own business, with the welcome as its action only where it applies', { timeout: 180_000 }, async () => {
@@ -124,6 +146,11 @@ test('Today shows every booking type as one card for its own business, with the 
     assert.deepEqual(nativeUpcoming.tasks, [])
     assert.deepEqual(nativeUpcoming.opportunities?.map(step => step.title), ['Set up payments', 'Add your first dish', 'Add photos of “bistro office”'])
     assert.equal((await today('bistro', 'today')).website?.address, nativeToday.website.address)
+    // Today's Add task form decodes in the released apps' own schema.
+    const taskForm = await app.request(Object.assign(new Request('https://proof.example/api/organizations/bistro/tasks/form?range=today', { headers: { origin: 'https://proof.example', authorization: `Bearer ${token}` } }),
+      { runtime: { name: 'cloudflare', cloudflare: { env } } }))
+    assert.equal(taskForm.status, 200, await taskForm.clone().text())
+    assert.deepEqual((await releasedTaskFormSchema()).safeParse(await taskForm.json()).error?.issues ?? [], [])
 
     const localToday = localDateAt(new Date(), ZONE)
     const inTwoDays = addLocalDays(localToday, 2), inThreeDays = addLocalDays(localToday, 3)

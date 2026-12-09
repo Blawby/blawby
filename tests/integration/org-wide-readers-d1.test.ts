@@ -150,7 +150,7 @@ test('a member whose role reaches only their own work is refused the workspace-w
     })
     // The invitation form asks for the email and the role.
     const invite = shown['/api/dashboard/members/invitations?org=org-a']!.fields as Array<{ key: string; kind: string }>
-    assert.deepEqual(invite.map(field => [field.key, field.kind]), [['email', 'email'], ['role', 'checkboxes']])
+    assert.deepEqual(invite.map(field => [field.key, field.kind]), [['email', 'email'], ['role', 'tags']])
     // The released apps decode the approval's keys as they were; the rest of the charge is what no refund that is under way or done took back.
     const approval = await app.request(Object.assign(new Request(`${BASE}/api/dashboard/payments/authorization?org=org-a&id=auth-1`, { headers: owner }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
     assert.deepEqual(await approval.json(), { id: 'auth-1', action: 'refund', amount: 4500, note: null, payment_id: 'pay-1', expires_at: '2999-01-01T00:00:00.000Z', currency: 'USD', subject_type: 'booking', subject_id: null })

@@ -1,11 +1,12 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react'
+import React, { Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { ActivityIndicator, AppState, Platform, Pressable, ScrollView, Text, useColorScheme, View } from 'react-native'
 import { todayScreenResponseSchema, type TodayScreenResponse } from '../../../shared/today-screen'
 import { appendLayoutPage, layoutDocumentSchema, matchesExpectedFields, nextLayoutPage, type DashboardLayoutAction, type DashboardLayoutNode, type LayoutDocument } from '../../../shared/dashboard-layout'
 import type { DashboardProps, DeviceCommand, DeviceSnapshot, RouteAction } from './host'
 import { Layout } from './Layout'
 import { DocumentSheet } from './DocumentSheet'
-import { DocumentForm } from './DocumentForm'
+// A form's code is the catalog's, which the browser downloads when a form first opens.
+import { FormSheet } from './screens'
 import { PageSheet } from './FormControls'
 
 type ScreenDocument = TodayScreenResponse | LayoutDocument
@@ -211,7 +212,7 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
       <Screen key={dialog.document.endpoint} host={host} screen="layout" documentPath={dialog.document.endpoint} colorScheme={colorScheme}
         dismiss={() => void act(() => closeDialog(dialog.return_to))} />
     </PageSheet>}
-    {dialog?.document && dialog.document.kind !== 'layout' && <DocumentForm key={dialog.document.endpoint} host={host} colorScheme={colorScheme} endpoint={dialog.document.endpoint}
-      close={(returnTo, saved) => closeDialog(returnTo ?? dialog.return_to, saved)} />}
+    {dialog?.document && dialog.document.kind !== 'layout' && <Suspense fallback={null}><FormSheet key={dialog.document.endpoint} host={host} colorScheme={colorScheme} endpoint={dialog.document.endpoint}
+      close={(returnTo, saved) => closeDialog(returnTo ?? dialog.return_to, saved)} /></Suspense>}
   </View>
 }

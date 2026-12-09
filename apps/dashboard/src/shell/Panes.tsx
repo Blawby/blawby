@@ -203,6 +203,9 @@ function Pane({ level, mode, leaf, sheet, away, first, last, basis, up, exit, he
           <Text {...titleProps} numberOfLines={1} style={[heading, { fontSize: record ? 20 : 16, textAlign: record ? 'left' : 'center' }]}>{head?.title ?? ''}</Text>
         </View>
         {actions(false)}
+        {/* A record closes back to the list it was opened from, as Vue's record panes did. */}
+        {record && backTo && labels ? <Round ink={ink} label={labels.close_label} testID="dashboard-record-close" to={backTo}
+          onPress={() => void host.openRoute({ to: backTo, presentation: 'page' }).catch(report)}><X size={20} color={ink.text} /></Round> : null}
       </View>
         // A tab root opens on its large title with its actions on the same row.
         : <View style={{ zIndex: 1, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 12, rowGap: 16, paddingHorizontal: gutter, paddingTop: gutter, paddingBottom: 8 }}>

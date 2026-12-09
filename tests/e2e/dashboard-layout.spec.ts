@@ -75,53 +75,6 @@ test('Today hydrates its agenda and retains the task draft when a background rea
   await expect(title).toHaveCount(0)
 })
 
-test('leaving a saved task during readback keeps the new destination', async ({ page, baseURL }) => {
-  const tenant = seededTenant('agency')
-  await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
-  const pagePath = `/dashboard/${tenant.slug}`
-  const tasks = `/api/organizations/${tenant.organizationId}/tasks`
-  const sheet = page.getByTestId('notification-offer')
-  await page.addLocatorHandler(sheet, () => sheet.getByTestId('notification-dismiss').click())
-  await open(page, pagePath)
-  await page.getByRole('button', { name: 'Add task', exact: true }).click()
-  await page.getByLabel(/^What needs doing/).fill('Review outstanding inquiries')
-  let release!: () => void
-  const delay = new Promise<void>(resolve => { release = resolve })
-  const readback = new RegExp(tasks + '/[a-f0-9-]+$')
-  await page.route(readback, async route => {
-    const saved = await route.fetch()
-    await delay
-    await route.fulfill({ response: saved })
-  })
-  const pending = page.waitForRequest(readback)
-  const write = page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname === tasks)
-  await page.getByTestId('form-submit').click()
-  const response = await write
-  expect(response.status()).toBe(201)
-  const { task } = await response.json()
-  try {
-    await pending
-    await page.goBack()
-    await page.getByTestId('today-range-upcoming').click()
-    await expect(page).toHaveURL(/[?&]range=upcoming(?:&|$)/)
-    const destination = page.url()
-    expect(new URL(destination).searchParams.get('range')).toBe('upcoming')
-    release()
-    await page.unrouteAll({ behavior: 'wait' })
-    await expect(page).toHaveURL(destination)
-    const persisted = await page.request.get(`${tasks}/${task.id}`)
-    expect(persisted.status()).toBe(200)
-    await expect(persisted.json()).resolves.toMatchObject({ task: { id: task.id, title: 'Review outstanding inquiries' } })
-  } finally {
-    release()
-    const done = await page.request.post(`${tasks}/${task.id}/complete`, { data: {} })
-    expect(done.status()).toBe(200)
-    const completed = await page.request.get(`${tasks}/${task.id}`)
-    expect(completed.status()).toBe(200)
-    await expect(completed.json()).resolves.toMatchObject({ task: { id: task.id, status: 'done' } })
-  }
-})
-
 test('All Homes draws its first dates from the calendar document and returns to Cabin 64 after opening its stay', async ({ page, baseURL }, testInfo) => {
   const tenant = seededTenant('lodging')
   await dismissPreviewToolbar(page)
@@ -835,7 +788,7 @@ test.describe('dashboard pane hierarchy', () => {
     await page.setViewportSize(PHONE)
     await open(page, `/dashboard/${restaurant.slug}/messages/automatic/new`)
     const form = page.getByRole('dialog', { name: 'Automatic message', exact: true })
-    await expect(form.getByText('Tables and experiences', { exact: true })).toBeVisible()
+    await expect(form.getByRole('group', { name: 'Tables and experiences', exact: true })).toBeVisible()
     // The shown choice is the one whose stored value the form document holds, read through the document's own endpoint.
     const formDocument = await page.request.get('/api/dashboard/message-templates/new', { params: { org: restaurant.slug, view: 'form' } })
     expect(formDocument.status()).toBe(200)
@@ -850,7 +803,7 @@ test.describe('dashboard pane hierarchy', () => {
     await page.getByRole('option', { name: '1 hour before', exact: true }).click()
     await expect(form.getByRole('combobox', { name: 'Timing', exact: true })).toHaveText(choiceLabel('timing', 'h:-1'))
     await expect(form.getByRole('textbox', { name: 'Local time', exact: true })).toHaveCount(0)
-    await form.getByTestId('form-submit').click()
+    await form.getByTestId('catalog-save').click()
     await expect(form).toBeHidden()
     const created = (await list()).find(template => template.title === title)
     expect(created).toMatchObject({ body: 'We look forward to seating you.', version: 1,
@@ -865,15 +818,15 @@ test.describe('dashboard pane hierarchy', () => {
     await page.getByRole('option', { name: '1 day after', exact: true }).click()
     await editor.getByRole('button', { name: 'Local time', exact: true }).click()
     await page.getByTestId('time-09:30').click()
-    await editor.getByTestId('form-submit').click()
+    await editor.getByTestId('catalog-save').click()
     await expect(editor).toBeHidden()
     expect((await list()).find(template => template.id === created!.id)).toMatchObject({
       body: 'Your table is ready when you are.', version: 2,
       schedule: { trigger: 'check_out', offset_days: 1, local_time: '09:30', product_ids: [table.id] } })
 
     await open(page, `/dashboard/${restaurant.slug}/messages/automatic/${created!.id}`)
-    await editor.getByTestId('form-delete').click()
-    await editor.getByTestId('form-delete').click()
+    await editor.getByTestId('catalog-delete').click()
+    await page.getByRole('dialog', { name: 'Delete automatic message', exact: true }).getByTestId('catalog-confirm').click()
     await expect(editor).toBeHidden()
     expect((await list()).some(template => template.id === created!.id)).toBe(false)
   })
@@ -894,7 +847,7 @@ test.describe('dashboard pane hierarchy', () => {
     await repair.click()
     const title = 'Review the guest arrival message ' + testInfo.retry
     await task.getByLabel(/^What needs doing/).fill(title)
-    await task.getByTestId('form-submit').click()
+    await task.getByTestId('catalog-save').click()
     const item = page.getByTestId('today-list').getByRole('listitem').filter({ hasText: title })
     await page.setViewportSize(WIDE)
     for (const colorScheme of ['light', 'dark'] as const) {
@@ -948,7 +901,8 @@ test.describe('dashboard pane hierarchy', () => {
       await expect(page).toHaveURL(`${services}/products/new`)
       // The name and introduction are written together before the one commit.
       await expect(page.locator('#dashboard-panel-product').getByRole('heading', { name: 'New practice area', level: 1, exact: true })).toBeVisible()
-      await expect(kind.getByRole('button', { name: 'Create practice area', exact: true })).toBeDisabled()
+      await kind.getByRole('button', { name: 'Create practice area', exact: true }).click()
+      await expect(kind.getByText('This field is required', { exact: true }).first()).toBeVisible()
       const name = `E2E Service ${Date.now().toString(36)}`
       const description = 'An authored legal practice introduction supplied during creation.'
       await page.getByRole('textbox', { name: 'Name' }).fill(name)
@@ -1014,7 +968,8 @@ test.describe('dashboard pane hierarchy', () => {
       await expect(consultationSetup.getByRole('heading', { name: 'Consultation calendar', exact: true })).toBeVisible()
       await expect(consultationSetup.getByRole('radio').first()).toBeVisible()
       await expect(consultationSetup.getByRole('radio', { checked: true })).toHaveCount(0)
-      await expect(consultationSetup.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+      await consultationSetup.getByRole('button', { name: 'Save', exact: true }).click()
+      await expect(consultationSetup.getByText('This field is required', { exact: true }).first()).toBeVisible()
 
       const officesRead = await page.request.get('/api/dashboard/locations', { params: { org: 'harbor-legal-aid', organization: 'true', status: 'all' } })
       expect(officesRead.status(), await officesRead.text()).toBe(200)

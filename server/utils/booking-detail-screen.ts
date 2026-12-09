@@ -330,7 +330,7 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
   const photos = place?.photo_urls ?? (turnover?.image_url ? [turnover.image_url] : timed?.resource_photo_urls ?? [])
   return { title: t('reservation_b456e6'), presentation: dashboardPresentation, fields: [], rows,
     ...(itinerary ? { itinerary } : {}),
-    ...(photos.length ? { gallery: { label: t('photos'), urls: photos } } : {}),
+    ...(photos.length ? { gallery: { label: t('photos'), urls: photos, previous_label: t('previous_photo'), next_label: t('next_photo') } } : {}),
     ...(issues.length ? { issues } : {}),
     groups: ['summary', 'changes', 'when', 'actions', 'party', 'details', 'agreement', 'getting_there', 'checking_in', 'rules', 'host', 'payments', 'policy', 'support'].map(id => ({ id, label: labels[id] ?? '' })),
     back_to: `/dashboard/${org}` }

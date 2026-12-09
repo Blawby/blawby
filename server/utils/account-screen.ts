@@ -163,10 +163,17 @@ const CHANNEL_LABELS = { email: 'Email', whatsapp: 'WhatsApp', push: 'Push' } as
  * listSessions and listUserAccounts read. Like them, it answers only a session signed in within the last day, and an administrator's
  * impersonation of the account is not one of its devices (the admin plugin drops it from listSessions).
  */
+/**
+ * The most devices the page lists: Better Auth's listSessions returns at most 100 too. Those are the most recently active, so the reader's own
+ * session, signed in within the day, is among them.
+ */
+const LOGIN_DEVICE_LIMIT = 100
+
 function prepareLoginMethods(event: H3Event, account: string | BatchQuery) {
   const user = typeof account === 'string' ? { query: '?', params: [account] } : account
   const queries: BatchQuery[] = [
-    { query: `SELECT id, token, "userAgent", "ipAddress", "updatedAt" FROM session WHERE "userId" = ${user.query} AND "expiresAt" > unixepoch() AND "impersonatedBy" IS NULL`, params: user.params ?? [] },
+    { query: `SELECT id, token, "userAgent", "ipAddress", "updatedAt" FROM session WHERE "userId" = ${user.query} AND "expiresAt" > unixepoch() AND "impersonatedBy" IS NULL
+      ORDER BY "updatedAt" DESC, id LIMIT ${LOGIN_DEVICE_LIMIT}`, params: user.params ?? [] },
     { query: `SELECT id, "accountId", "providerId", "userId", scope, "createdAt", "updatedAt" FROM account WHERE "userId" = ${user.query}`, params: user.params ?? [] },
   ]
   return { queries, read(session: AccountSession, [sessionRows, accountRows]: D1Result[], timezone: string) {

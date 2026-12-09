@@ -30,6 +30,7 @@ import { groupMediaPlacements } from '~/server/utils/media-asset-manager'
 import { mediaStillUrl } from '~/shared/media-placement-contract'
 import { productPhotosFromPlacements } from '~/server/utils/media-placement'
 import { addLocalDays, isValidCalendarDate, isValidTimezone, localDateAt } from '~/utils/timezone'
+import { matchesSearch } from '~/shared/search'
 
 const BUSINESS_CALENDAR_ENDPOINT = '/api/dashboard/bookings/calendar'
 
@@ -322,7 +323,7 @@ export async function dashboardBookingSearch(event: H3Event, query: { q?: unknow
  * read by the organization's slug, and every other statement names the
  * organization through that slug.
  */
-async function dashboardPlacesCalendar(event: H3Event, window: BookingWindow, orgSlug?: string, locationId?: string) {
+async function dashboardPlacesCalendar(event: H3Event, window: BookingWindow, orgSlug?: string, locationId?: string, q = '') {
   const slug = orgSlug ?? dashboardOrgQueryParam(event)
   if (!slug) throw new HTTPError({ statusCode: 400, message: 'Organization is required', data: { code: 'ORGANIZATION_REQUIRED', field: 'org' } })
   const capabilities = prepareCalendarCapabilities({ query: BATCH_VIEWER.organization, params: [] }, { sql: BATCH_VIEWER.user }, applicationLocale(event))
@@ -335,7 +336,8 @@ async function dashboardPlacesCalendar(event: H3Event, window: BookingWindow, or
   const principal = memberAccessPrincipal(organization, { env, event })
   await stayAccessFor(principal)
   const calendar = await placesCalendarOf(principal, days, places.slice(0, -1), only)
-  return { calendar: capabilities.read(places.at(-1)!), from: window.from, to: window.to, bookings: timedBookings(records!.results as BookedRecordInRange[], window), homes: [], places: calendar.places, manage: calendar.manage }
+  return { calendar: capabilities.read(places.at(-1)!), from: window.from, to: window.to, bookings: timedBookings(records!.results as BookedRecordInRange[], window), homes: [],
+    places: calendar.places.filter(({ place }) => matchesSearch(q, [place.name, place.detail])), manage: calendar.manage }
 }
 
 /** The calendar's records, optional full home context and Better Auth session share one batch. */
@@ -426,7 +428,7 @@ function calendarPriceLabels(homes: HomeCalendarWindow['homes'], locale: string)
   return labels
 }
 
-export async function dashboardBookingCalendar(event: H3Event, query: BookingListQuery & { view?: unknown; include_homes?: unknown; place_kind?: unknown }, orgSlug?: string) {
+export async function dashboardBookingCalendar(event: H3Event, query: BookingListQuery & { view?: unknown; include_homes?: unknown; place_kind?: unknown; q?: unknown }, orgSlug?: string) {
   if (orgSlug && query.org !== undefined && query.org !== orgSlug) throw new HTTPError({ statusCode: 400, message: 'Choose one calendar workspace' })
   const window = bookingListWindow(query)
   if (window.to > addLocalDays(window.from, STAY_CALENDAR_DAYS)) {
@@ -436,7 +438,8 @@ export async function dashboardBookingCalendar(event: H3Event, query: BookingLis
   if (query.place_kind !== undefined && (query.place_kind !== 'location' || window.unit !== 'slot' || !window.locationId || window.productId)) {
     throw new HTTPError({ statusCode: 422, message: 'Choose a calendar location', data: { code: 'INVALID_BOOKING_FILTER', field: 'place_kind' } })
   }
-  if (window.unit === 'slot') return dashboardPlacesCalendar(event, window, orgSlug, query.place_kind === 'location' ? window.locationId : undefined)
+  if (query.q !== undefined && (typeof query.q !== 'string' || window.unit !== 'slot')) throw new HTTPError({ statusCode: 422, message: 'Search places by one text', data: { code: 'INVALID_SEARCH', field: 'q' } })
+  if (window.unit === 'slot') return dashboardPlacesCalendar(event, window, orgSlug, query.place_kind === 'location' ? window.locationId : undefined, query.q)
   return dashboardHomesCalendar(event, { ...window, coverPhotoOnly: query.view === 'all_homes' }, orgSlug, query.include_homes === 'true')
 }
 
@@ -528,7 +531,7 @@ export function prepareCalendarPlacePresence(event: H3Event, query: CalendarScop
         previous: text('previous_day'), next: text('next_day'), today: text('today'), retry: text('try_again'),
         available: text('available'), blocked: text('blocked'), held: text('reserved'), edit_selection: text('edit_selected_nights'),
         cancel: text('cancel'), loading: text('loading_calendar'), load_error: text('the_calendar_could_not_be_loaded'),
-        empty: text('nothing_scheduled'), no_price: text('no_price'), select_nights: text('select_nights'),
+        empty: text('no_homes_yet'), no_price: text('no_price'), select_nights: text('select_nights'),
         search_homes: text('search_homes'), add_stay: text('add_stay'), close: text('close'),
         minimum_nights: platformText(locale, 'cms.min_value_1', { value_1: '{value_1}' }),
         month: text('month'), previous_year: text('previous_year'), next_year: text('next_year'), view: text('view'), places: text('places'),

@@ -21,7 +21,7 @@ export async function readPlatformAccountsScreen(event: H3Event, slug: string, o
     // A link from the onboarding email names one account and the business it opens.
     userId ? auth.api.listUsers({ headers, query: { filterField: 'id', filterValue: userId, filterOperator: 'eq', limit: 1 } }) : null,
   ])
-  const t = (key: string) => platformText(applicationLocale(event), `cms.${key}`)
+  const t = (key: string, values?: Record<string, string | number>) => platformText(applicationLocale(event), `cms.${key}`, values)
   const base = `/dashboard/${encodeURIComponent(organization.slug)}/platform-accounts`
   const focused = target?.users[0]
   if (userId && !focused) throw new HTTPError({ statusCode: 404, message: t('this_account_no_longer_exists') })
@@ -37,11 +37,12 @@ export async function readPlatformAccountsScreen(event: H3Event, slug: string, o
   const targetOrganization = typeof event.url.searchParams.get('organization') === 'string' ? event.url.searchParams.get('organization') ?? undefined : undefined
   return {
     title: t('platform_accounts'), presentation: dashboardPresentation, fields: [],
-    intro: { rows: [{ id: 'about', label: t('every_account_on_the_platform_impersonating_opens_that_person_s_dashboard_exactly') }] },
+    lead: t('every_account_on_the_platform_impersonating_opens_that_person_s_dashboard_exactly'),
     groups: [{ id: 'focused', label: '' }, { id: 'accounts', label: '' }, { id: 'pages', label: '' }],
     rows: [
       ...focused ? [person(focused, 'focused', targetOrganization)] : [],
       ...page.users.map(user => person(user, 'accounts')),
+      ...page.total > PLATFORM_ACCOUNTS_PAGE_SIZE ? [{ id: 'showing', group: 'pages', label: t('showing_value_1_value_2_of_value_3', { value_1: offset + 1, value_2: offset + page.users.length, value_3: page.total }) }] : [],
       ...offset > 0 ? [page_link('previous', t('previous'), Math.max(0, offset - PLATFORM_ACCOUNTS_PAGE_SIZE))] : [],
       ...offset + page.users.length < page.total ? [page_link('next', t('next'), offset + PLATFORM_ACCOUNTS_PAGE_SIZE)] : [],
     ],

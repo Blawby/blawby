@@ -45,7 +45,7 @@ export function organizationTeamPane(event: H3Event, slug: string, leaf: TeamLea
   const settings = leaf === 'member' ? prepareMemberSchedulingSettings({ sql: BATCH_VIEWER.organization }, memberId) : undefined
   return { slug, statements: [...team.queries, ...settings ? [settings.query] : []], read: async ({ env, organization, userId, rows }) => {
     const data = await team.read(env, organization, userId, rows)
-    return leaf === 'index' ? teamIndexDocument(locale, slug, organization, data)
+    return leaf === 'index' ? teamIndexDocument(locale, slug, data)
       : teamDocument(locale, slug, leaf, query, organization, userId, data, settings ? settings.read(rows[team.queries.length]!) : undefined)
   } }
 }
@@ -74,8 +74,11 @@ async function teamDocument(locale: string, slug: string, leaf: TeamLeaf, query:
         confirm: { title: t('remove_value_1_bfc45b', { value_1: name }), detail: t('they_lose_access_to_this_workspace_and_its_team_conversations'), confirm_label: t('remove_member'), cancel_label: t('cancel') },
         requests: [{ path: `${AUTH}/remove-member`, method: 'POST' as const, body: { memberIdOrEmail: memberId, organizationId: organization.id } }] } }] : [],
     ]
-    return { ...index, title: name, back_to: base, auto_open: undefined, groups: [...(index.groups ?? []).filter(group => group.id !== 'connect'), { id: 'access', label: '' }],
-      rows: [...(index.rows ?? []).filter(row => row.group !== 'connect'), ...access] }
+    // Your own Google Calendar sync lives in your account's availability; another member's is theirs to connect.
+    const own = member.userId === userId
+    const connect = (row: CatalogRow): CatalogRow => ({ ...row, to: `${accountAvailabilityPath(organization.id)}/google-calendar`, document: undefined })
+    return { ...index, title: name, back_to: base, auto_open: undefined, groups: [...(index.groups ?? []).filter(group => own || group.id !== 'connect'), { id: 'access', label: '' }],
+      rows: [...(index.rows ?? []).flatMap(row => row.group !== 'connect' ? [row] : own ? [connect(row)] : []), ...access] }
   }
 
   if (leaf === 'role') {
@@ -102,14 +105,14 @@ async function teamDocument(locale: string, slug: string, leaf: TeamLeaf, query:
 }
 
 /** The list: members, then the invitations still open. */
-function teamIndexDocument(locale: string, slug: string, organization: DashboardOrganizationRow, data: TeamData): CatalogScreenDocument {
+function teamIndexDocument(locale: string, slug: string, data: TeamData): CatalogScreenDocument {
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
   const base = `/dashboard/${encodeURIComponent(slug)}/team`
   const link = (to: string, endpoint: string) => ({ to, document: { kind: 'catalog_screen' as const, endpoint } })
   const members = data.members.map((member): CatalogRow => ({
     id: member.id, group: 'members', label: (member.user.name || member.user.email) + (member.isCurrentUser ? ` ${t('you')}` : ''), summary: member.user.email,
     image: member.user.image, avatar: true, badge: { label: organizationRoleLabel(member.role, locale), tone: 'neutral' },
-    ...member.isCurrentUser ? { to: accountAvailabilityPath(organization.id) } : link(`${base}/${encodeURIComponent(member.id)}`, teamScreenEndpoint(slug, 'member', { member_id: member.id })),
+    ...link(`${base}/${encodeURIComponent(member.id)}`, teamScreenEndpoint(slug, 'member', { member_id: member.id })),
   }))
   const invitations = data.invitations.map((invitation): CatalogRow => ({
     id: invitation.id, group: 'invitations', label: invitation.email, status: invitation.delivery.failed ? 'error' : 'neutral',

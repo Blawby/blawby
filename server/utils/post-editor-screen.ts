@@ -1,6 +1,7 @@
 import { HTTPError, type H3Event } from 'nitro'
 import { dashboardOrigin } from '~/server/utils/dashboard-notification-links'
 import { dashboardLocationQuery, prepareOrganizationLocations, type DashboardOrganizationRow, type MemberPane } from '~/server/utils/dashboard-context'
+import { catalogPreview } from '~/server/utils/dashboard-editor-resources'
 import { applicationLocale, translationControl } from '~/server/utils/localization'
 import { BATCH_VIEWER } from '~/server/utils/member-access'
 import { preparePost } from '~/server/utils/post-management'
@@ -94,12 +95,14 @@ function postEditorDocument(event: H3Event, slug: string, organization: Dashboar
 
   return { title: post ? t('post') : t('new_post'), presentation: dashboardPresentation, fields,
     groups: [{ id: 'publish', label: t('publish_to') }],
-    rows: [...destinations, ...view ? [{ id: 'view', group: 'publish', label: post!.status === 'published' ? t('view') : t('preview'), external_url: view }] : []],
+    rows: [...destinations,
+      ...view ? [{ id: 'preview', group: 'publish', label: t('preview'), to: `${list}/${encodeURIComponent(post!.id)}?${new URLSearchParams({ ...queryLocationId ? { location_id: queryLocationId } : {}, editMode: 'preview', previewViewport: 'desktop' })}` }] : [],
+      ...post?.canonical_url ? [{ id: 'view', group: 'publish', label: t('view'), external_url: post.canonical_url }] : []],
     save_label: post?.status === 'published' ? t('save_changes') : t('save_draft'),
     commit: post
       ? { kind: 'submit_request', path: `${api}/${encodeURIComponent(post.id)}`, method: 'PATCH', base: { updated_at: post.updated_at } }
       : { kind: 'submit_request', path: api, method: 'POST', idempotency_key: 'idempotency_key', id_key: 'post.id', return_to: `${list}/{id}${tail}` },
-    ...(post ? { localization: { ...translationControl(locale, slug), organization_id: organization.id, resource_type: 'content_document' as const, resource_id: post.id, resource_label: post.title ?? post.id,
+    ...(post ? { preview: catalogPreview(locale, t('value_1_preview', { value_1: post.title || t('post') }), view, true), localization: { ...translationControl(locale, slug), organization_id: organization.id, resource_type: 'content_document' as const, resource_id: post.id, resource_label: post.title ?? post.id,
       settings_path: `/dashboard/${encodeURIComponent(slug)}/website/preferences/localization`,
       fields: [{ key: 'title', label: t('title'), source: post.title }, { key: 'summary', label: t('caption'), source: post.body, multiline: true, rows: 6 },
         ...post.call_to_action ? [{ key: 'metadata.call_to_action.label', label: t('link_button_label'), source: post.call_to_action.label }] : []] } } : {}) }

@@ -795,7 +795,7 @@ test.describe('dashboard pane hierarchy', () => {
     const tenant = seededTenant('restaurant')
     await page.setViewportSize(PHONE)
     await open(page, `/dashboard/${tenant.slug}/website`)
-    await page.getByTestId('dashboard-menu-website-posts-featured-card').click()
+    await page.getByTestId('catalog-website-posts-featured-card').click()
     await expect(page).toHaveURL(`/dashboard/${tenant.slug}/website/posts`)
     const posts = page.locator('#dashboard-panel-organization-posts')
     await expect(posts.getByRole('heading', { name: 'No posts yet', exact: true })).toBeVisible()

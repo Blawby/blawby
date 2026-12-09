@@ -15,7 +15,7 @@ import { platformText } from '~/shared/platform-locales'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { pickupOrderStatus, shippingAddressLines } from '~/shared/goods'
 import { formatMinorAmount } from '~/shared/prices'
-import { paymentDisplayLines, paymentReceiptLabel, paymentStateLabel } from '~/shared/payment-display'
+import { paymentRows, paymentStateLabel } from '~/shared/payment-display'
 import { purchaseScreenEndpoint, type CatalogField, type CatalogRow, type CatalogScreenDocument } from '~/shared/catalog-screen'
 import { workspaceOperationsReadPermission, workspaceOperationsUpdatePermission } from '~/utils/organization-access'
 import { formatCalendarDate, formatTimestamp } from '~/utils/timezone'
@@ -138,6 +138,7 @@ function purchaseDocument(event: H3Event, slug: string, paymentId: string, leaf:
     for (const line of order.lines) add({ id: `line-${line.id}`, group: 'order', label: `${line.title}${line.variant_title ? ` · ${line.variant_title}` : ''} × ${line.quantity}`,
       value: money(line.unit_amount * line.quantity), ...(line.made_to_order_quantity ? { summary: t('value_1_made_to_order', { value_1: line.made_to_order_quantity }) } : {}) })
     if (order.delivery_method === 'shipping') add({ id: 'shipping', group: 'order', label: t('shipping_value_1', { value_1: order.shipping_rate_name ?? '' }), value: money(order.shipping_amount) })
+    add({ id: 'total', group: 'order', label: t('total'), value: money(order.subtotal_amount + order.shipping_amount) })
     if (order.payment?.refunded_amount) add({ id: 'refunded', group: 'order', label: t('refunded'), value: `−${money(order.payment.refunded_amount)}` })
     const details = order.shipping_details
     if (details) add({ id: 'ship-to', group: 'order', label: t('ship_to'), lines: [...shippingAddressLines(details), details.phone].filter((line): line is string => Boolean(line)) })
@@ -153,8 +154,7 @@ function purchaseDocument(event: H3Event, slug: string, paymentId: string, leaf:
   }
 
   for (const entry of purchase.payments ?? []) {
-    for (const line of paymentDisplayLines(entry.payment, entry.refunds, locale)) add({ id: `${entry.payment.id}-${line.id}`, group: 'payments', label: line.label, value: line.amount, ...(line.detail ? { summary: line.detail } : {}) })
-    if (entry.payment.receipt_url) add({ id: `${entry.payment.id}-receipt`, group: 'payments', label: paymentReceiptLabel(locale), icon: 'i-lucide-receipt', external_url: entry.payment.receipt_url })
+    rows.push(...paymentRows(entry, locale))
     if (entry.payment.captured_amount > entry.payment.refunded_amount) add({ id: `${entry.payment.id}-refund`, group: 'payments', label: t('send_a_refund'), icon: 'i-lucide-undo-2', ...link('refund', { payment: entry.payment.id }) })
   }
 

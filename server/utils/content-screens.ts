@@ -25,6 +25,7 @@ import { reviewCategories, REVIEW_SUBJECTS } from '~/shared/review-questions'
 import { platformText } from '~/shared/platform-locales'
 import { formatTimestamp } from '~/utils/timezone'
 import type { QaRow } from '~/utils/organization-qa'
+import type { OwnerReviewCollectionMethod } from '~/shared/organization-reviews'
 
 const GENERAL = 'general'
 
@@ -91,7 +92,7 @@ function qaPane(event: H3Event, slug: string, leaf: ContentLeaf, query: Record<s
         header_actions: [{ id: 'add', label: t('add_a_question'), icon: 'i-lucide-plus', ...link(`${base}/new${tail}`, 'qa-record', { qa_id: 'new' }) }],
         rows: read.qa.map((row): CatalogRow => ({ id: row.id, group: 'main', label: row.question, summary: row.answer || t('no_answer_yet'),
           badge: { label: row.status === 'published' ? t('published') : t('draft'), tone: row.status === 'published' ? 'success' : 'neutral' },
-          ...(row.upvote_count ? { value: t('value_1_upvotes', { value_1: row.upvote_count }) } : {}),
+          lines: [row.source === 'import' ? t('from_google') : '', row.upvote_count ? t('value_1_upvotes', { value_1: row.upvote_count }) : ''].filter(Boolean),
           ...link(`${base}/${encodeURIComponent(row.id)}${tail}`, 'qa-record', { qa_id: row.id }) })) }
     }
 
@@ -126,6 +127,7 @@ function qaPane(event: H3Event, slug: string, leaf: ContentLeaf, query: Record<s
 type ReviewRow = {
   id: string; author_name: string; rating: number; title: string | null; content: string | null; private_feedback: string | null
   status: 'pending' | 'approved' | 'rejected' | 'private'; created_at: string; category_ratings?: Array<{ category: string; rating: number }>
+  collection_method: OwnerReviewCollectionMethod | null
 }
 
 /** What guests wrote about the business: a list, and one record whose only decision is publish or draft. */
@@ -141,13 +143,15 @@ function reviewsPane(event: H3Event, slug: string, leaf: ContentLeaf, query: Rec
     const tail = locationId ? `?${new URLSearchParams({ location_id: locationId })}` : ''
     const statusLabel = (status: ReviewRow['status']) => t(status === 'approved' ? 'published' : status === 'rejected' ? 'draft' : status)
     const tone = (status: ReviewRow['status']) => status === 'approved' ? 'success' as const : status === 'pending' ? 'warning' as const : 'neutral' as const
+    const stars = (row: ReviewRow) => t('value_1_stars', { value_1: row.rating })
 
     if (leaf === 'reviews') {
       return { title: t('reviews'), presentation: dashboardPresentation, fields: [], groups: [{ id: 'main', label: '' }],
         empty_title: t('no_reviews_yet'), empty_illustration: '/images/empty-states/reviews.webp',
         rows: reviews.map((row): CatalogRow => ({ id: row.id, group: 'main', label: row.author_name,
           summary: [row.title, row.content ?? (row.private_feedback ? t('private_feedback') : t('rating_only'))].filter(Boolean).join(' · '),
-          badge: { label: statusLabel(row.status), tone: tone(row.status) }, value: t('value_1_stars', { value_1: row.rating }),
+          badge: { label: statusLabel(row.status), tone: tone(row.status) },
+          lines: [[stars(row), row.collection_method && row.collection_method !== 'migration' ? t(row.collection_method) : ''].filter(Boolean).join(' · ')],
           to: `${base}/${encodeURIComponent(row.id)}${tail}`,
           document: { kind: 'catalog_screen', endpoint: contentScreenEndpoint(slug, 'review', { ...(locationId ? { location_id: locationId } : {}), review_id: row.id }) } })) }
     }
@@ -164,7 +168,7 @@ function reviewsPane(event: H3Event, slug: string, leaf: ContentLeaf, query: Rec
     const group = (row: CatalogRow): CatalogRow => ({ ...row, group: 'main' })
     const publishable = review.status !== 'private'
     return { title: t('review_from_value_1', { value_1: review.author_name }), presentation: dashboardPresentation, back_to: `${base}${tail}`,
-      lead: t('value_1_stars', { value_1: review.rating }), groups: [{ id: 'main', label: '' }],
+      lead: `${stars(review)} · ${formatTimestamp(review.created_at, locale, organization.timezone, { dateStyle: 'medium' })}`, groups: [{ id: 'main', label: '' }],
       fields: publishable ? [{ key: 'status', label: t('status'), hint: t('a_published_review_appears_on_your_site_a_draft_review_is_hidden'), kind: 'radio', value: review.status === 'pending' ? '' : review.status,
         choices: [{ value: 'approved', label: t('published'), description: t('shown_on_your_site') }, { value: 'rejected', label: t('draft'), description: t('hidden_from_your_site') }] }] : [],
       ...(publishable ? { save_label: t('save'), commit: { kind: 'submit_request' as const, path: `/api/editor/organizations/${encodeURIComponent(organization.id)}/reviews/${encodeURIComponent(review.id)}`, method: 'PATCH' as const, return_to: `${base}${tail}` } } : {}),
@@ -227,7 +231,7 @@ function careersPane(event: H3Event, slug: string, leaf: ContentLeaf, query: Rec
       commit: { kind: 'submit_request', path: creating ? `${api}${org}` : `${api}/${encodeURIComponent(id)}${org}`, method: creating ? 'POST' : 'PATCH', ...(job ? { base: { updated_at: job.updated_at } } : {}), return_to: base },
       rows: job ? [{ id: 'state', label: t('status'), summary: statusLabel(job.status) },
         ...(job.slug ? [status(job.status === 'published' ? 'closed' : 'published')] : []),
-        ...(job.status === 'published' ? [{ id: 'view', label: t('view_public_listing'), external_url: `${new URL(event.req.url).origin}${careerJobPath(job.slug)}` }] : [])] : [] }
+        ...(job.status === 'published' && organization.public_url ? [{ id: 'view', label: t('view_public_listing'), external_url: new URL(careerJobPath(job.slug), organization.public_url).href }] : [])] : [] }
   } }
 }
 
@@ -290,8 +294,9 @@ function categoriesPane(event: H3Event, slug: string, leaf: ContentLeaf, query: 
       ],
       save_label: creating ? t('create') : t('save'),
       commit: { kind: 'submit_request', path: creating ? api : `${api}/${encodeURIComponent(categoryId)}`, method: creating ? 'POST' : 'PATCH', ...(creating ? { base: { collection } } : {}), return_to: list },
-      rows: category ? [...move(-1), ...move(1), { id: 'remove', label: t('remove_category'), action: { kind: 'request' as const, label: t('remove_category'), return_to: list,
-        requests: [{ path: `${api}/${encodeURIComponent(categoryId)}`, method: 'DELETE' as const }] } }] : [],
+      rows: category ? [...move(-1), ...move(1), { id: 'remove', label: t('delete_category'), action: { kind: 'request' as const, label: t('delete_category'), return_to: list,
+        requests: [{ path: `${api}/${encodeURIComponent(categoryId)}`, method: 'DELETE' as const }],
+        confirm: { title: t('delete_value_1', { value_1: category.name }), detail: t('articles_must_be_moved_out_of_a_category_before_it_can_be'), confirm_label: t('delete_category'), cancel_label: t('keep_category') } } }] : [],
       ...(category ? { localization: { ...translationControl(locale, slug), organization_id: organization.id, resource_type: 'article_category' as const, resource_id: category.id, resource_label: category.name,
         settings_path: `/dashboard/${encodeURIComponent(slug)}/website/preferences/localization`,
         fields: [{ key: 'name', label: t('name'), source: category.name }, { key: 'description', label: t('description'), source: category.description, multiline: true }] } } : {}) }

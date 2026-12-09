@@ -15,7 +15,7 @@ import { bookedPolicyTerms } from '~/shared/stay-cancellation'
 import { isCurrencyCode } from '~/shared/currencies'
 import { formatMinorAmount } from '~/shared/prices'
 import { formatFormAnswer } from '~/shared/form-questions'
-import { paymentDisplayLines, paymentReceiptLabel, paymentStateLabel } from '~/shared/payment-display'
+import { paymentRows, paymentStateLabel } from '~/shared/payment-display'
 import { stayPaymentMethodLabels, type StayPaymentMethod } from '~/shared/bookings'
 import { formatPostalAddress } from '~/utils/postal-address'
 import { resolveBookingPresentation } from '~/utils/booking-presentation'
@@ -221,8 +221,7 @@ export async function readAccountBookingScreen(event: H3Event, user: SessionUser
   }
   for (const entry of record.payments ?? []) {
     add({ id: entry.payment.id, group: 'payments', label: paymentStateLabel(entry.payment, locale), icon: 'i-lucide-receipt-text' })
-    for (const line of paymentDisplayLines(entry.payment, entry.refunds, locale)) add({ id: `${entry.payment.id}-${line.id}`, group: 'payments', label: line.label, summary: line.detail, value: line.amount })
-    if (entry.payment.receipt_url) add({ id: `${entry.payment.id}-receipt`, group: 'payments', label: paymentReceiptLabel(locale), icon: 'i-lucide-receipt', external_url: entry.payment.receipt_url })
+    rows.push(...paymentRows(entry, locale))
   }
   return finish(record.resource_photo_urls, record.vertical === 'service' ? null : timedItinerary(record, owned.booking_id.slice(0, 8).toUpperCase()))
 }

@@ -9,7 +9,7 @@ import { WEEKDAYS } from '~/shared/reservation-hours'
 import type { CatalogRow, CatalogScreen, CatalogScreenDocument } from '~/shared/catalog-screen'
 import { ACCOUNT_ACTIVITY_FILTERS, ACCOUNT_ACTIVITY_PATH, accountActivityPath, type AccountActivityFilter, type AccountActivityItem } from '~/shared/account-activity'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
-import { paymentReceiptLabel, paymentDisplayLines, paymentMoney, paymentStateLabel } from '~/shared/payment-display'
+import { paymentMoney, paymentRows, paymentStateLabel } from '~/shared/payment-display'
 import { pickupOrderStatus } from '~/shared/goods'
 import { platformText } from '~/shared/platform-locales'
 import { applicationLocale } from '~/server/utils/localization'
@@ -35,7 +35,7 @@ import { WEBSITE_ONBOARDING_CREATE_ACTION, WEBSITE_ONBOARDING_RESUME_ACTION } fr
 import { formatPhone } from '~/utils/phone'
 import { validatedInternalPath } from '~/shared/auth/return-target'
 import { isNewSalePlan } from '~/shared/billing-model'
-import { organizationRoleLabel } from '~/utils/organization-access'
+import { organizationRoleLabel, roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
 import { describeWorkspace, personalWorkspace } from '~/server/utils/workspace-description'
 import { finishCatalogDocument } from '~/server/utils/dashboard-catalog'
 
@@ -296,13 +296,7 @@ function accountPurchaseScreen(record: DashboardBookingDetails, locale: string):
     symbol: 'phone', external_url: `tel:${record.contact_phone}` })
   if (pickupStatus) rows.push({ id: 'pickup', group: 'purchase', label: platformText(locale, 'shop.pickup'),
     summary: `${record.location_title} · ${pickupStatus}` })
-  for (const line of paymentDisplayLines(payment, refunds, locale)) rows.push({
-    id: line.id, group: 'payment', label: line.label, summary: line.detail, value: line.amount,
-  })
-  if (payment.receipt_url) rows.push({
-    id: 'receipt', group: 'payment', label: paymentReceiptLabel(locale), icon: 'i-lucide-receipt', symbol: 'receipt',
-    external_url: payment.receipt_url,
-  })
+  rows.push(...paymentRows({ payment, refunds }, locale, { group: 'payment', own: true }))
   return {
     title: record.status, presentation: dashboardPresentation, fields: [], rows,
     image_size: 96, groups: [{ id: 'purchase', label: 'Purchase' }, { id: 'payment', label: platformText(locale, 'cms.payment_info') }],
@@ -455,9 +449,39 @@ function prepareAccountScreen(event: H3Event, env: ReturnType<typeof cloudflareE
   }
   if (view === 'account-organizations') {
     const workspaces = prepareAccountWorkspaces(event, user, { activeOnly: false, actions: true })
-    return { queries: workspaces.queries, async read(session: AccountSession, results: D1Result[]): Promise<CatalogScreenDocument> {
-      const { organizations, website_setup_action } = await workspaces.read(results)
-      const rows: CatalogRow[] = organizations.map((organization): CatalogRow => {
+    // What each business still needs set up, derived from the records its editors write, in the same batch as the list.
+    const member = typeof user === 'string' ? { query: '?', params: [user] } : user
+    const published = `FROM products p JOIN product_publications pp ON pp.product_id = p.id AND pp.organization_id = p.organization_id AND pp.published = 1
+      WHERE p.organization_id = o.id AND p.kind = 'dish' AND p.active = 1`
+    // Only a live restaurant's menu and payments are checked: no other business shows those issues.
+    const restaurant = `o.vertical = 'restaurant' AND o.onboarding_status = 'active'`
+    const setup = { query: `SELECT o.id, o.onboarding_status,
+      CASE WHEN ${restaurant} THEN (SELECT COUNT(*) ${published}) ELSE 0 END AS dishes,
+      CASE WHEN ${restaurant} THEN (SELECT COUNT(*) ${published} AND NOT EXISTS (SELECT 1 FROM product_variants v JOIN prices pr ON pr.product_variant_id = v.id AND pr.organization_id = v.organization_id AND pr.active = 1
+        WHERE v.product_id = p.id AND v.organization_id = p.organization_id AND v.active = 1)) ELSE 0 END AS unpriced,
+      CASE WHEN ${restaurant} AND ${roleMatchesSql('m.role', rolesAllowing({ payments: ['integration'] }))}
+        THEN NOT EXISTS (SELECT 1 FROM stripe_connected_accounts s WHERE s.organization_id = o.id AND s.status = 'ready') ELSE 0 END AS payments_missing
+      FROM member m JOIN organization o ON o.id = m.organizationId WHERE m.userId = ${member.query}`, params: [...member.params ?? []] }
+    return { queries: [...workspaces.queries, setup], async read(session: AccountSession, results: D1Result[]): Promise<CatalogScreenDocument> {
+      const { organizations, website_setup_action } = await workspaces.read(results.slice(0, -1))
+      const states = new Map((results.at(-1)!.results as { id: string; onboarding_status: string; dishes: number; unpriced: number; payments_missing: number }[]).map(row => [row.id, row]))
+      const issues: CatalogRow[] = []
+      for (const organization of organizations) {
+        const state = states.get(organization.id)!
+        const name = organization.name
+        const menu = `/dashboard/${encodeURIComponent(organization.slug)}/products?kind=dish`
+        const found = (kind: string, label: string, to: string) => issues.push({ id: `setup:${organization.id}:${kind}`, group: 'setup', label, to })
+        if (state.onboarding_status !== 'active') found('website', text('setup_website', { name }), WEBSITE_ONBOARDING_RESUME_ACTION.to)
+        else if (organization.vertical === 'restaurant') {
+          const manages = organization.catalog_access === 'products'
+          if (manages && !state.dishes) found('menu', text('setup_no_menu', { name }), menu)
+          if (manages && state.unpriced) found('prices', text('setup_unpriced_dishes', { name, count: state.unpriced }), menu)
+          if (state.dishes && state.payments_missing) {
+            found('payments', text('setup_no_payments', { name }), `/dashboard/${encodeURIComponent(organization.slug)}/payments`)
+          }
+        }
+      }
+      const rows: CatalogRow[] = [...issues, ...organizations.map((organization): CatalogRow => {
         const to = organization.workspace.sections[0]!.to
         const removeTo = accountWorkspaceDeletionPath(organization.id)
         const removeDocument = accountScreenReference(removeTo)
@@ -470,7 +494,7 @@ function prepareAccountScreen(event: H3Event, env: ReturnType<typeof cloudflareE
           }),
           ...(organization.can_delete && removeDocument ? { remove: { label: text('delete_organization'), to: removeTo, document: removeDocument } } : {}),
         }
-      })
+      })]
       const workspace = personalWorkspace(locale)
       const personal = workspace.sections[0]!
       rows.push(
@@ -482,7 +506,7 @@ function prepareAccountScreen(event: H3Event, env: ReturnType<typeof cloudflareE
       )
       return {
         title: platformText(locale, 'cms_metadata.account.organizations'), presentation: dashboardPresentation, fields: [], rows,
-        groups: [{ id: 'organizations', label: 'Your organizations' }, { id: 'other', label: text('more_options') }],
+        groups: [{ id: 'setup', label: text('setup_needed') }, { id: 'organizations', label: 'Your organizations' }, { id: 'other', label: text('more_options') }],
         empty_group: 'organizations', empty_title: text('no_organizations_yet'), empty_illustration: '/images/empty-states/homes.webp',
         image_size: 48, empty_image_size: 112,
         ...(rows.some(row => row.remove) ? { edit_label: text('edit'), done_label: text('done') } : {}),

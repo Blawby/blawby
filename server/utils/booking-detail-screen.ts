@@ -20,12 +20,16 @@ import { bookedPolicyTerms } from '~/shared/stay-cancellation'
 import { formatFormAnswer } from '~/shared/form-questions'
 import { isCurrencyCode } from '~/shared/currencies'
 import { formatMinorAmount } from '~/shared/prices'
-import { paymentStateLabel } from '~/shared/payment-display'
+import { paymentRows } from '~/shared/payment-display'
+import { cloudflareEnv } from '~/server/utils/api-response'
+import { tenantOrganizationOrigin } from '~/utils/tenant-organization-origin'
+import { STAY_PRESENTATION } from '~/utils/product-presentation'
+import { isBookingDay } from '~/server/domain/requests'
 import { formatPostalAddress } from '~/utils/postal-address'
 import { resolveBookingPresentation } from '~/utils/booking-presentation'
-import { formatCalendarDate, formatTime, formatTimestamp, localDateAt } from '~/utils/timezone'
+import { dateTimeFormat, formatCalendarDate, formatTime, formatTimestamp, localDateAt } from '~/utils/timezone'
 import { getVerticalCopy } from '~/utils/vertical-copy'
-import { bookingScreenEndpoint, type CatalogItinerary, type CatalogRow, type CatalogScreenDocument } from '~/shared/catalog-screen'
+import { bookingScreenEndpoint, purchaseScreenEndpoint, type CatalogItinerary, type CatalogRow, type CatalogScreenDocument } from '~/shared/catalog-screen'
 
 type Text = (key: string, values?: Record<string, string | number>) => string
 
@@ -98,11 +102,13 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
   const org = encodeURIComponent(slug)
   const path = `/api/dashboard/bookings/${encodeURIComponent(bookingId)}`
   const base = bookingScreenBase(event, slug, bookingId, back)
-  const link = (leaf: string, query: Record<string, unknown> = {}): Pick<CatalogRow, 'to' | 'document'> =>
-    ({ to: `${base}/${leaf.replace(/^(deposit|agreement)-/, '$1/')}`, document: { kind: 'catalog_screen', endpoint: bookingScreenEndpoint(slug, bookingId, leaf, query) } })
+  const link = (leaf: string, query: Record<string, string> = {}): Pick<CatalogRow, 'to' | 'document'> =>
+    ({ to: `${base}/${leaf.replace(/^(deposit|agreement)-/, '$1/')}${Object.keys(query).length ? `?${new URLSearchParams(query)}` : ''}`, document: { kind: 'catalog_screen', endpoint: bookingScreenEndpoint(slug, bookingId, leaf, query) } })
   const day = (date: string) => formatCalendarDate(date, locale, { weekday: 'short', month: 'short', day: 'numeric' })
   const record = read.booking
   const managedRead = 'home' in read && read.manage ? read : null
+  // Someone who turns the home over reads its name, times, check-in and photo from the turnover read of it.
+  const turnover = 'home' in read && !read.manage ? read.home : null
   const managed = managedRead?.booking ?? null
   const stay = managed ?? ('home' in read ? read.booking : null)
   const timed = record.unit === 'slot' ? record : null
@@ -126,16 +132,24 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
     ...(managed && action === 'reject' ? { confirm: { title: label, detail: t('this_cannot_be_undone'), confirm_label: label, cancel_label: t('cancel') } } : {}) })
   const rows: CatalogRow[] = []
   const add = (row: CatalogRow) => { rows.push(row) }
-  const title = stay ? (place?.name ?? "") : timed?.product_kind === 'table' ? timed.location_title : timed?.name ?? ''
+  const home = place ?? turnover
+  const title = stay ? home?.name ?? '' : timed?.product_kind === 'table' ? timed.location_title : timed?.name ?? ''
 
   // The status the guest and the team read first.
   const pending = (managed?.status ?? timed?.status) === 'pending'
   const statusLabel = managed ? managed.request_status === 'awaiting_payment' ? tx('stay.awaiting_payment') : managed.request_status === 'awaiting_approval' ? tx('stay.awaiting_approval') : managed.status === 'cancelled' ? t('cancelled') : pending ? t('awaiting_review') : null
     : timed ? timed.status === 'cancelled' ? t('cancelled') : pending ? t('awaiting_review') : null : null
   add({ id: 'summary', group: 'summary', heading: true, label: title, ...(statusLabel ? { badge: { label: statusLabel, tone: pending ? 'warning' : 'neutral' } } : {}) })
-  const readiness = managed?.readiness ?? null
+  const readiness = stay?.readiness ?? null
   if (readiness) add({ id: 'readiness', group: 'summary', label: readiness.label, icon: readiness.state === 'ready' ? 'i-lucide-sparkles' : 'i-lucide-brush-cleaning',
     status: readiness.state === 'ready' ? readiness.shortage ? 'neutral' : 'success' : readiness.urgent ? 'error' : 'neutral' })
+  const channel = managed ? managed.channel === 'direct' ? t('you_08b041') : STAY_CHANNEL_LABELS[managed.channel] : ''
+  const issues = [
+    // A channel stay overlapping another is the host's to resolve; it never resolves itself.
+    ...(managed?.overbooked ? [{ group: 'summary', title: t('overbooked'), detail: t('value_1_confirmed_this_stay_on_nights_another_stay_holds_cancel_this', { value_1: channel, value_2: channel }) }] : []),
+    // A stay made here always names its guest, so one without is missing data.
+    ...(managed?.owner === 'app' && !managed.guest_name ? [{ group: 'party', title: t('guest_name_missing'), detail: t('this_reservation_requires_a_guest_name') }] : []),
+  ]
   const partySize = managed?.party_size ?? timed?.party_size ?? stayParty
   const host = place?.host ?? timed?.host
   if (host) add({ id: 'host', group: 'host', label: host.name, avatar: true, image: host.photo_url })
@@ -147,10 +161,12 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
     add({ id: 'decline', group: 'summary', label: tx('stay.decline_request'), icon: 'i-lucide-x', action: decide('reject', tx('stay.decline_request')) })
   }
   for (const change of managed ? managed.pending_changes : []) {
-    const terms = (label: string, side: typeof change.before) => ({ id: `${change.id}-${label}`, group: 'changes', label, lines: [side.dates, `${side.guests}`, side.total] })
-    add({ id: `${change.id}-lead`, group: 'changes', label: change.requested_by === 'guest' ? tx('booking.change_requested_by_guest', { guest: managed?.guest_name ?? '', channel: 'Airbnb' }) : tx('booking.change_host_waiting', { channel: 'Airbnb' }) })
+    const terms = (label: string, side: typeof change.before) => ({ id: `${change.id}-${label}`, group: 'changes', label,
+      lines: [side.dates, `${tx('stay.guests')} · ${side.guests}`, `${tx('booking.change_total')} · ${side.total}`] })
+    if (change.requested_by === 'guest') add({ id: `${change.id}-lead`, group: 'changes', label: tx('booking.change_requested_by_guest', { guest: managed?.guest_name ?? '', channel: 'Airbnb' }) })
     add(terms(tx('booking.change_before'), change.before))
     add(terms(tx('booking.change_proposed'), change.after))
+    add({ id: `${change.id}-waiting`, group: 'changes', label: tx(change.requested_by === 'guest' ? 'booking.change_guest_waiting' : 'booking.change_host_waiting', { channel: 'Airbnb' }) })
     if (change.requested_by === 'guest') {
       for (const decision of ['accept', 'decline'] as const) add({ id: `${change.id}-${decision}`, group: 'changes', label: tx(`booking.change_${decision}`), icon: decision === 'accept' ? 'i-lucide-check' : 'i-lucide-x',
         action: { kind: 'request', label: tx(`booking.change_${decision}`), requests: requests({ path: `${path}/${decision}_change?org=${org}`, body: { message_id: change.id } }) } })
@@ -165,8 +181,11 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
 
   // When it happens.
   if (stay) {
-    add({ id: 'check_in', group: 'when', label: t('check_in'), value: day(stay.check_in_date), value_detail: place?.check_in_time ? formatTime(place.check_in_time, locale) : undefined })
-    add({ id: 'check_out', group: 'when', label: t('checkout'), value: day(stay.check_out_date), value_detail: place?.check_out_time ? formatTime(place.check_out_time, locale) : undefined })
+    add({ id: 'check_in', group: 'when', label: t('check_in'), value: day(stay.check_in_date), value_detail: home?.check_in_time ? formatTime(home.check_in_time, locale) : undefined })
+    add({ id: 'check_out', group: 'when', label: t('checkout'), value: day(stay.check_out_date), value_detail: home?.check_out_time ? formatTime(home.check_out_time, locale) : undefined })
+    // When the guest said they arrive, where that differs from the home's check-in clock.
+    const arrival = isBookingDay(stay.starts_at) ? null : dateTimeFormat('en-GB', { timeZone: stay.timezone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(stay.starts_at))
+    if (arrival && arrival !== home?.check_in_time) add({ id: 'arrival', group: 'when', label: t('arriving_value_1', { value_1: formatTime(arrival, locale) }) })
   } else if (timed) {
     add({ id: 'date', group: 'when', label: t('date'), value: day(timed.booking_date) })
     add({ id: 'time', group: 'when', label: t('time'), value: timed.booking_time ? `${formatTime(timed.booking_time, locale)}${timed.booking_end_time ? ` – ${formatTime(timed.booking_end_time, locale)}` : ''}` : '' })
@@ -181,7 +200,7 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
     action: { kind: 'request', label: t('release_remaining_nights'), requests: requests({ path: `${path}/early-checkout?org=${org}`, body: { version, actual_check_out_date: localDateAt(new Date(), managed.timezone) } }),
       confirm: { title: t('has_the_guest_checked_out'), detail: t('the_calendar_releases_the_remaining_nights_starting_today_the_airbnb_reservation_keeps'), confirm_label: t('release_remaining_nights'), cancel_label: t('keep_nights_blocked') } } })
   if (timed && !timed.complete) {
-    if (actions.includes('edit') || actions.includes('move') || timed.status === 'pending' || timed.status === 'confirmed') add({ id: 'change', group: 'actions', label: t('change_value_1', { value_1: noun }), icon: 'i-lucide-pencil', ...link('change') })
+    if (actions.includes('move')) add({ id: 'change', group: 'actions', label: t('change_value_1', { value_1: noun }), icon: 'i-lucide-pencil', ...link('change') })
     if (timed.status === 'pending') {
       add({ id: 'confirm', group: 'actions', label: t('confirm_value_1', { value_1: noun }), icon: 'i-lucide-calendar-check', action: decide('confirm', t('confirm_value_1', { value_1: noun })) })
       add({ id: 'reject', group: 'actions', label: t('decline_value_1', { value_1: noun }), icon: 'i-lucide-calendar-x', action: decide('reject', t('decline_value_1', { value_1: noun })) })
@@ -196,7 +215,8 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
   if (canMessage && (timed || managed?.channel === 'direct')) add({ id: 'manage_guests', group: 'details', label: t('manage_value_1', { value_1: timed ? copy?.guestsLabelPlural ?? t('guests_21d1f8') : t('guests_21d1f8') }), icon: 'i-lucide-users-round', to: `/dashboard/${org}/messages/${encodeURIComponent(conversation)}?manage=${timed && timed.vertical === 'service' ? 'clients' : 'guests'}` })
   // Someone who turns the home over messages the people who run the workspace about this stay.
   if (stay && !managedRead) add({ id: 'message_team', group: 'details', label: t('message_your_team'), icon: 'i-lucide-messages-square', to: `/dashboard/${org}/messages/new?${new URLSearchParams({ booking_id: bookingId })}` })
-  if (canMessage) add({ id: 'message', group: 'details', label: t('message_value_1', { value_1: copy?.guestLabel ?? t('guest_84983c') }), icon: 'i-lucide-message-circle', to: `/dashboard/${org}/messages/${encodeURIComponent(conversation)}` })
+  // Beside its own conversation, the reservation does not offer to open it.
+  if (canMessage && !base.startsWith(`/dashboard/${org}/messages/${encodeURIComponent(conversation)}/`)) add({ id: 'message', group: 'details', label: t('message_value_1', { value_1: copy?.guestLabel ?? t('guest_84983c') }), icon: 'i-lucide-message-circle', to: `/dashboard/${org}/messages/${encodeURIComponent(conversation)}` })
   const phone = timed?.guest_phone ?? managed?.guest_phone
   if (phone) add({ id: 'call', group: 'details', label: t('call_value_1', { value_1: copy?.guestLabel ?? t('guest_84983c') }), icon: 'i-lucide-phone', external_url: `tel:${phone}` })
   const code = managed?.channel_booking_id ?? bookingId.slice(0, 8).toUpperCase()
@@ -213,7 +233,12 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
   if (managed && !(managed.status === 'pending' && managed.respond_by) || timed && timed.version !== null) add({ id: 'note', group: 'details', label: t('private_note'), icon: 'i-lucide-sticky-note', ...(noted ? { value: noted } : {}), ...link('private-note') })
   if (timed?.notes) add({ id: 'requests', group: 'details', label: t('requests'), value: timed.notes })
   for (const answer of (timed?.answers ?? managed?.answers ?? [])) add({ id: `answer-${answer.question_id}`, group: 'details', label: answer.label, value: formatFormAnswer(answer, { yes: t('yes'), no: t('no') }) })
-  if (timed?.review_invitation) add({ id: 'review', group: 'details', label: t('review_invitation'), value: timed.review_invitation.state })
+  const review = timed?.review_invitation
+  if (review) {
+    const at = formatTimestamp(review.at, locale, 'UTC', { dateStyle: 'medium' })
+    add({ id: 'review', group: 'details', label: t('review_invitation'),
+      value: review.state === 'sent' ? t('sent_value_1', { value_1: at }) : `${t({ submitted: 'answered', revoked: 'withdrawn', expired: 'expired' }[review.state])} ${at}` })
+  }
 
   // The document and the deposit.
   const agreement = 'agreement' in record ? record.agreement : undefined
@@ -237,20 +262,28 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
   if (address) add({ id: 'address', group: 'getting_there', label: address, icon: 'i-lucide-copy', copy_value: address, value: t('copy_address') })
   if (mapsUrl) add({ id: 'directions_link', group: 'getting_there', label: t('get_directions'), icon: 'i-lucide-map-pin', external_url: mapsUrl })
   if (guide?.directions) add({ id: 'directions', group: 'getting_there', label: t('directions_from_your_host'), value: guide.directions })
-  if (guide?.check_in_method) add({ id: 'method', group: 'checking_in', label: t('check_in_method'), value: stayCheckInMethods(locale)[guide.check_in_method].label })
-  if (guide?.check_in_instructions) add({ id: 'instructions', group: 'checking_in', label: t('how_to_get_inside'), value: guide.check_in_instructions })
+  const method = guide?.check_in_method ?? turnover?.check_in_method
+  const instructions = guide?.check_in_instructions ?? turnover?.check_in_instructions
+  if (method) add({ id: 'method', group: 'checking_in', label: t('check_in_method'), value: stayCheckInMethods(locale)[method].label })
+  if (instructions) add({ id: 'instructions', group: 'checking_in', label: t('how_to_get_inside'), value: instructions })
   if (guide?.wifi_network || guide?.wifi_password) add({ id: 'wifi', group: 'checking_in', label: t('wi_fi'), lines: [guide.wifi_network, guide.wifi_password].filter((line): line is string => Boolean(line)) })
   if (guide?.house_manual) add({ id: 'manual', group: 'rules', label: t('house_manual'), value: guide.house_manual })
   if (place?.house_rules.length) add({ id: 'rules', group: 'rules', label: t('house_rules'), lines: place.house_rules })
   if (place?.safety.length) add({ id: 'safety', group: 'rules', label: t('safety_and_property'), lines: place.safety })
-  for (const coHost of place?.co_hosts ?? []) add({ id: `co-${coHost.name}`, group: 'host', label: t('co_host'), value: coHost.name, ...(coHost.bio ? { lines: [coHost.bio] } : {}) })
+  if (place?.listing) {
+    const env = cloudflareEnv(event)
+    const origin = tenantOrganizationOrigin({ platformDomain: env.NUXT_PUBLIC_PLATFORM_DOMAIN ?? '', freeOrganizationDomain: env.NUXT_PUBLIC_FREE_ORGANIZATION_DOMAIN ?? '',
+      subdomain: place.listing.subdomain, canonicalDomain: place.listing.canonical_domain })
+    if (!origin) throw new Error('The listing has no configured site address')
+    add({ id: 'listing', group: 'rules', label: t('show_listing'), icon: 'i-lucide-store', external_url: new URL(STAY_PRESENTATION.productPath('', place.listing.slug), origin).href })
+  }
+  for (const coHost of place?.co_hosts ?? []) add({ id: `co-${coHost.name}`, group: 'host', label: t('co_host'), value: coHost.name, avatar: true, image: coHost.photo_url, ...(coHost.bio ? { lines: [coHost.bio] } : {}) })
   if (host?.bio) add({ id: 'host_bio', group: 'host', label: t('about_your_host'), value: host.bio })
 
   // The money.
   if (managed && isCurrencyCode(managed.currency)) {
     const labels = stayPaymentMethodLabels(locale)
     const channelManaged = isChannelManagedStay(managed)
-    const channel = managed.channel === 'direct' ? t('you_08b041') : STAY_CHANNEL_LABELS[managed.channel]
     add({ id: 'total', group: 'payments', label: t('total'), value: money(managed.total_minor), ...(channelManaged || !managed.payment_status ? {} : { badge: { label: managed.payment_status === 'unpaid' ? t('unpaid') : managed.payment_status === 'partial' ? t('partly_paid') : t('paid'), tone: managed.payment_status === 'unpaid' ? 'error' : managed.payment_status === 'partial' ? 'warning' : 'success' } }) })
     if (channelManaged) add({ id: 'channel', group: 'payments', label: t('payments_changes_and_cancellations_are_managed_on_value_1', { value_1: channel }), ...(managed.channel_booking_url ? { external_url: managed.channel_booking_url } : {}) })
     else {
@@ -265,13 +298,15 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
           confirm: { title: t('delete_payment_of_value_1', { value_1: money(payment.amount_minor) }), detail: t('this_cannot_be_undone'), confirm_label: t('delete_payment_of_value_1', { value_1: money(payment.amount_minor) }), cancel_label: t('cancel') } } })
       for (const online of managed.online_payments) {
         add({ id: online.payment_id, group: 'payments', label: t('value_1_paid_online_content_1', { value_1: money(online.captured_minor - online.refunded_minor), content_1: formatTimestamp(online.created_at, locale, 'UTC', { dateStyle: 'medium' }) }), icon: 'i-lucide-receipt-text', to: `/dashboard/${org}/bookings/payment/${encodeURIComponent(online.payment_id)}` })
-        if (online.captured_minor > online.refunded_minor) add({ id: `refund-${online.payment_id}`, group: 'payments', label: t('send_a_refund'), icon: 'i-lucide-undo-2', ...link('refund', { payment: online.payment_id }), to: `/dashboard/${org}/bookings/payment/${encodeURIComponent(online.payment_id)}/refund?payment=${encodeURIComponent(online.payment_id)}` })
+        if (online.captured_minor > online.refunded_minor) add({ id: `refund-${online.payment_id}`, group: 'payments', label: t('send_a_refund'), icon: 'i-lucide-undo-2',
+          to: `/dashboard/${org}/bookings/payment/${encodeURIComponent(online.payment_id)}/refund`, document: { kind: 'catalog_screen', endpoint: purchaseScreenEndpoint(slug, online.payment_id, 'refund') } })
       }
       if (!managed.request_status) add({ id: 'record_payment', group: 'payments', label: t('record_a_payment'), icon: 'i-lucide-receipt-text', ...link('payment') })
     }
   }
+  if (timed?.payments?.length === 0) add({ id: 'no_payments', group: 'payments', label: t('no_payments_recorded') })
   for (const entry of timed?.payments ?? []) {
-    add({ id: entry.payment.id, group: 'payments', label: paymentStateLabel(entry.payment, locale), icon: 'i-lucide-receipt-text', to: `/dashboard/${org}/bookings/payment/${encodeURIComponent(entry.payment.id)}` })
+    rows.push(...paymentRows(entry, locale, { to: `/dashboard/${org}/bookings/payment/${encodeURIComponent(entry.payment.id)}` }))
     if (entry.payment.captured_amount > entry.payment.refunded_amount) add({ id: `refund-${entry.payment.id}`, group: 'payments', label: t('send_a_refund'), icon: 'i-lucide-undo-2', ...link('refund', { payment: entry.payment.id }) })
   }
   if (timed?.balance && isCurrencyCode(timed.balance.currency)) {
@@ -292,9 +327,11 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
 
   const labels: Record<string, string> = { changes: tx('booking.change_review'), when: '', actions: '', details: t('reservation_details'), agreement: agreement?.label ?? (deposit ? depositLabel(kind, locale) : ''), getting_there: t('getting_there'),
     checking_in: t('checking_in'), rules: t('rules_and_instructions'), host: host ? t('hosted_by_value_1', { value_1: host.name }) : '', party: t('who_s_coming'), payments: t('payment_info'), policy: timed?.policy?.heading ?? '', support: t('get_support_anytime') }
+  const photos = place?.photo_urls ?? (turnover?.image_url ? [turnover.image_url] : timed?.resource_photo_urls ?? [])
   return { title: t('reservation_b456e6'), presentation: dashboardPresentation, fields: [], rows,
     ...(itinerary ? { itinerary } : {}),
-    ...(place?.photo_urls.length || timed?.resource_photo_urls.length ? { gallery: { label: t('photos'), urls: place?.photo_urls ?? timed?.resource_photo_urls ?? [] } } : {}),
+    ...(photos.length ? { gallery: { label: t('photos'), urls: photos } } : {}),
+    ...(issues.length ? { issues } : {}),
     groups: ['summary', 'changes', 'when', 'actions', 'party', 'details', 'agreement', 'getting_there', 'checking_in', 'rules', 'host', 'payments', 'policy', 'support'].map(id => ({ id, label: labels[id] ?? '' })),
     back_to: `/dashboard/${org}` }
 }

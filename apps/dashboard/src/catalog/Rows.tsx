@@ -20,6 +20,7 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
   // Blawby's own pictures (towels, crib…) live in the choice-icon chunk, fetched when a row names one.
   const blawby = Boolean(row.icon?.startsWith('i-blawby-'))
   const [choices, iconFailure] = useChoiceIcons(blawby)
+  const [open, setOpen] = useState(false)
   const card = doc.row_style === 'cards'
   // A heading row is the record's bold title, with the line under it that names who it belongs to.
   if (row.heading) return <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, paddingVertical: 8 }}>
@@ -57,14 +58,17 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
   const pressed = () => press(editing ? { ...row, action: undefined, external_url: undefined, to } : row)
   const href = to ?? (!editing ? row.external_url : undefined)
   const nav = href && !(row.action && !editing) ? link(href, pressed) : { role: 'button' as const, onPress: pressed }
-  return <Pressable testID={`catalog-${row.id}`} accessibilityLabel={row.action?.kind === 'request' && row.action.label === row.label ? row.label : [row.label, shown, ...(row.lines ?? [])].filter(Boolean).join(' ')}
+  // A row's own ••• holds what is done to it, as removing a member or resending an invitation; the row itself still opens.
+  const overflow = Boolean(row.menu?.length && row.menu_label && !menu && !editing && !card)
+  const line = { borderBottomWidth: 1, borderBottomColor: ink.border }
+  const body = <Pressable testID={`catalog-${row.id}`} accessibilityLabel={row.action?.kind === 'request' && row.action.label === row.label ? row.label : [row.label, shown, ...(row.lines ?? [])].filter(Boolean).join(' ')}
     accessibilityHint={row.action?.kind === 'request' && row.action.label === row.label ? [shown, ...(row.lines ?? [])].filter(Boolean).join(' ') || undefined : undefined} aria-disabled={busy || waiting} aria-selected={active}
     disabled={busy || waiting || !((!editing && row.action) || to || (!editing && row.external_url) || copying || row.jump)} {...nav} {...(menu ? { role: 'menuitem' as const } : {})}
     style={card
       // An editor card: a status sits flat on the muted ground, every other card is raised, and the open one is ringed.
       ? { flexDirection: 'row', alignItems: 'center', gap: 16, padding: 20, marginBottom: 16, borderRadius: 12, borderWidth: 2, borderColor: active ? ink.secondary : 'transparent',
         backgroundColor: row.status ? ink.muted : ink.card, ...(row.status ? {} : { shadowColor: '#000', shadowOpacity: 0.08, shadowRadius: 24, shadowOffset: { width: 0, height: 8 }, elevation: 3 }) }
-      : { flexDirection: 'row', alignItems: 'center', gap: doc.presentation.gap, minHeight: 56, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: ink.border, backgroundColor: active ? ink.card : undefined }}>
+      : { flexDirection: 'row', alignItems: 'center', gap: doc.presentation.gap, minHeight: 56, paddingVertical: 12, ...overflow ? { flex: 1 } : line, backgroundColor: active ? ink.card : undefined }}>
     {doc.image_size || row.avatar ? row.image ? <Image accessibilityIgnoresInvertColors source={{ uri: row.image }} resizeMode={row.image_fit ?? 'cover'}
       style={{ width: doc.image_size ?? 40, height: doc.image_size ?? 40, borderRadius: row.avatar ? (doc.image_size ?? 40) / 2 : 12 }} />
       : Icon ? <View style={{ width: doc.image_size ?? 40, height: doc.image_size ?? 40, alignItems: 'center', justifyContent: 'center' }}><Icon size={22} color={ink.text} /></View>
@@ -81,6 +85,17 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
     {row.badge ? <Text style={{ color: tones(ink)[row.badge.tone], fontSize: doc.presentation.body_size }}>{row.badge.label}</Text> : null}
     {opens && !card && <ChevronRight size={20} color={ink.secondary} />}
   </Pressable>
+  if (!overflow) return body
+  return <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, zIndex: open ? 2 : 0, ...line }}>
+    {body}
+    <View>
+      <Pressable testID={`catalog-${row.id}-menu`} accessibilityRole="button" accessibilityLabel={row.menu_label} aria-expanded={open} disabled={busy} onPress={() => setOpen(current => !current)}
+        style={{ width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' }}>
+        <Ellipsis size={20} color={ink.text} /></Pressable>
+      {open ? <MenuPopover ink={ink} choices={row.menu!} testID={`catalog-${row.id}-menu`} top={40}
+        choose={choice => { setOpen(false); if (choice.action) press({ ...row, action: choice.action }); else if (choice.to) press({ ...row, to: choice.to, action: undefined }) }} /> : null}
+    </View>
+  </View>
 }
 
 const PHOTO = { width: 144, height: 176 }

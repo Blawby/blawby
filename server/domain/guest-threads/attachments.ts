@@ -4,6 +4,7 @@ import { buildMediaPlacementInsertQuery, deleteMediaAsset } from '~/server/utils
 import { MAX_IMAGE_BYTES, RESOLVED_MEDIA_IMAGE_TYPES, sniffMediaMimeType } from '~/server/utils/media-mime'
 import { uploadResolvedMediaToAssetStore, type UploadResolvedMediaInput } from '~/server/utils/media-upload'
 import { mediaLinks, type MediaLinkEnv as PhotoLinkEnv } from '~/server/utils/private-media'
+import type { InboxFile } from '~/shared/messages-contract'
 import type { GuestThreadEntryAttachmentViewModel } from './types'
 
 /*
@@ -209,9 +210,79 @@ export function messagePhotoRowsSql(scope: string, from = '', columns = '', orde
       JOIN media_assets ma ON ma.id = mp.asset_id AND ma.organization_id = mp.organization_id
       ${from}
      WHERE ${scope} AND mp.slot = 'attachments' AND mp.status = 'active'
-       AND ma.status = 'active'
+       AND ma.status = 'active' AND ma.kind <> 'file'
      ORDER BY ${order}
   `
+}
+
+/** The documents a message carries beside its photos: a job applicant's résumé and cover letter. */
+export function messageFileRowsSql(scope: string) {
+  return `
+    SELECT mp.owner_id, ma.id, ma.kind, ma.provider, ma.cloudflare_image_id, ma.public_url, ma.thumbnail_url, ma.file_name, ma.file_size
+      FROM media_placements mp
+      JOIN media_assets ma ON ma.id = mp.asset_id AND ma.organization_id = mp.organization_id
+     WHERE ${scope} AND mp.slot = 'attachments' AND mp.status = 'active'
+       AND ma.status = 'active' AND ma.kind = 'file'
+     ORDER BY mp.owner_id, mp.sort_order
+  `
+}
+
+export interface MessageFileRow extends Pick<MessagePhotoRow, 'owner_id' | 'id' | 'kind' | 'provider' | 'cloudflare_image_id' | 'public_url' | 'thumbnail_url'> {
+  file_name: string | null
+  file_size: number | null
+}
+
+/** Each message's documents, linked for a reader the caller already let into its conversation. */
+export async function groupMessageFiles(env: PhotoLinkEnv, rows: MessageFileRow[]): Promise<Map<string, InboxFile[]>> {
+  const files = new Map<string, InboxFile[]>()
+  const linked = await Promise.all(rows.map(row => mediaLinks(env, row, MESSAGE_PHOTOS)))
+  rows.forEach((row, index) => {
+    const list = files.get(row.owner_id) ?? []
+    list.push({ id: row.id, name: row.file_name ?? 'file', size: row.file_size, url: linked[index]!.url })
+    files.set(row.owner_id, list)
+  })
+  return files
+}
+
+/** A résumé, cover letter or portfolio: PDF or Word, as the bytes say, not the name. */
+const MESSAGE_DOCUMENT_TYPES = new Set(['application/pdf', 'application/msword', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'])
+export const MAX_MESSAGE_DOCUMENTS = 3
+const MAX_MESSAGE_DOCUMENT_BYTES = 10 * 1024 * 1024
+
+/**
+ * Stores a message's documents privately and returns their asset ids, in order.
+ * As with photos, the caller places them in the batch that writes the message
+ * and hands them to `discardMessagePhotos` if that batch fails.
+ */
+export async function uploadMessageDocuments(
+  db: DbClient,
+  env: UploadResolvedMediaInput['env'],
+  organizationId: string,
+  documents: MessagePhoto[],
+  uploader: Uploader,
+): Promise<string[]> {
+  if (documents.length > MAX_MESSAGE_DOCUMENTS) throw new MessagePhotoRejection(`Attach at most ${MAX_MESSAGE_DOCUMENTS} files.`)
+  const checked = documents.map((document) => {
+    if (document.bytes.byteLength > MAX_MESSAGE_DOCUMENT_BYTES) throw new MessagePhotoRejection(`${document.filename} is larger than 10 MB.`)
+    const contentType = sniffMediaMimeType(document.bytes)
+    if (!MESSAGE_DOCUMENT_TYPES.has(contentType)) throw new MessagePhotoRejection(`${document.filename} is not a PDF or Word document.`)
+    return { ...document, contentType }
+  })
+  const assetIds: string[] = []
+  try {
+    for (const document of checked) {
+      const uploaded = await uploadResolvedMediaToAssetStore({
+        db, env, organizationId, ...uploader,
+        buffer: document.bytes, contentType: document.contentType, filename: document.filename,
+        kind: 'file', fileSize: document.bytes.byteLength, placement: MESSAGE_PHOTOS,
+      })
+      assetIds.push(uploaded.assetId)
+    }
+  } catch (error) {
+    await discardMessagePhotos(db, env, organizationId, assetIds, uploader.userId, error)
+    throw error
+  }
+  return assetIds
 }
 
 export function messagePhotosQuery(messageIds: string[]): BatchQuery {

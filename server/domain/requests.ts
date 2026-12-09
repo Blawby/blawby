@@ -347,14 +347,14 @@ export async function getThreadOperationalRecord(db: DbClient, requestId: string
  * what ties them together. The messages are written only where the
  * conversation was.
  */
-export function requestInsertQueries(request: Omit<GuestRequest, 'blocked_at' | 'last_message_at'>, claimedBy?: BatchQuery, first?: { opening: string; note: string | null } | { words: string }): BatchQuery[] {
+export function requestInsertQueries(request: Omit<GuestRequest, 'blocked_at' | 'last_message_at'>, claimedBy?: BatchQuery, first?: { opening: string; note: string | null } | { words: string; id?: string }): BatchQuery[] {
   const provenance = request.kind === 'booking' && 'provenance' in request.payload ? request.payload.provenance : undefined
   const values = [request.id, request.kind, request.organization_id, request.location_id, request.booking_id, request.user_id,
     JSON.stringify(request.payload), request.created_at, request.created_at]
   const insert = `INSERT INTO conversations (id, kind, organization_id, location_id, booking_id, user_id, payload_json, last_message_at, created_at)`
   const written = { sql: 'c.created_at = ?', params: [request.created_at] }
   const messages: BatchQuery[] = !first ? [] : 'words' in first
-    ? messageQueries({ conversationId: request.id, authorKind: 'guest', authorUserId: request.user_id, channel: 'web', body: first.words || null,
+    ? messageQueries({ id: first.id, conversationId: request.id, authorKind: 'guest', authorUserId: request.user_id, channel: 'web', body: first.words || null,
         eventName: SUBMISSION_EVENT, dedupeKey: `conversation:${request.id}:submission`, occurredAt: request.created_at, guard: written }).queries
     : openingMessageQueries({ conversationId: request.id, body: first.opening, note: first.note, guestUserId: request.user_id,
         openedByUserId: provenance?.actor_user_id ?? request.user_id, at: request.created_at })

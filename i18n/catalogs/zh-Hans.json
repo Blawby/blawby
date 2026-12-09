@@ -6010,8 +6010,6 @@
   "vertical.thank_you": "谢谢您，{name}！",
   "vertical.time": "时间",
   "vertical.what_guests_say": "顾客怎么说。",
-  "cms.setup_could_not_be_loaded": "无法加载设置流程。",
-  "cms.setup_progress": "设置进度",
   "cms.setup_needed": "需要设置",
   "cms.setup_website": "{name}：网站设置尚未完成",
   "cms.setup_no_menu": "{name}：没有已发布的菜单",
@@ -6025,5 +6023,10 @@
   "cms.insights_unattributed": "未归因",
   "cms.insights_currency": "币种",
   "cms.insights_orders_by_the_day_they_were_paid_net_collected_is_captured_minus_refunds_not_profit_or_payout": "按付款日期统计的订单。净收款为已收款减去退款，不是利润或打款金额。",
-  "cms.insights_orders_are_purchases_not_bookings_a_click_to_order_is_not_a_paid_purchase": "订单是购买，不是预订。点击下单不等于已付款的购买。"
+  "cms.insights_orders_are_purchases_not_bookings_a_click_to_order_is_not_a_paid_purchase": "订单是购买，不是预订。点击下单不等于已付款的购买。",
+  "forms.files": "简历和其他文件",
+  "forms.files_hint": "PDF 或 Word，最多 3 个文件，每个 10 MB。",
+  "forms.choose_files": "选择文件",
+  "forms.remove_file": "移除 {name}",
+  "forms.files_invalid": "最多附加 3 个 PDF 或 Word 文件，每个不超过 10 MB。"
 }

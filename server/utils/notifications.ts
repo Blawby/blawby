@@ -107,6 +107,8 @@ interface OrganizationContext {
 interface ContactNotificationInput extends OrganizationContext {
   productTitle?: string | null
   careerJobTitle?: string | null
+  /** The documents a job applicant attached, by name: they are read in the conversation, never sent by email. */
+  attachedFiles?: string | null
   locationId?: string | null
   contactId: string
   guestName: string
@@ -978,7 +980,7 @@ export async function notifyContactSubmitted(
   const threadContext = await getOpeningThreadContext(db, opts.contactId)
   // An inquiry's answers are part of what the guest said: they travel with the message on every channel.
   const answerLines = (words: { yes: string; no: string }) => (opts.answers ?? []).map(answer => `${answer.label}: ${formatFormAnswer(answer, words)}`)
-  const ownerText = [opts.careerJobTitle ? `Position: ${opts.careerJobTitle}` : '', opts.message, ...answerLines({ yes: 'Yes', no: 'No' }), opts.phone ? `Phone: ${opts.phone}` : ''].filter(Boolean).join('\n')
+  const ownerText = [opts.careerJobTitle ? `Position: ${opts.careerJobTitle}` : '', opts.message, opts.attachedFiles ? `Attached: ${opts.attachedFiles} (open the conversation to read them)` : '', ...answerLines({ yes: 'Yes', no: 'No' }), opts.phone ? `Phone: ${opts.phone}` : ''].filter(Boolean).join('\n')
   const payload = {
     contact_id: opts.contactId,
     guest_name: opts.guestName,

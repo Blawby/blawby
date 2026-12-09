@@ -35,6 +35,15 @@ const MP4_BRANDS = new Set([
   "msnv",
 ])
 
+function containsAscii(data: Uint8Array, text: string): boolean {
+  const needle = Array.from(text, char => char.charCodeAt(0));
+  outer: for (let at = 0; at <= data.byteLength - needle.length; at++) {
+    for (let index = 0; index < needle.length; index++) if (data[at + index] !== needle[index]) continue outer;
+    return true;
+  }
+  return false;
+}
+
 export function sniffMediaMimeType(data: Uint8Array): string {
   if (
     data.byteLength >= 8 &&
@@ -57,6 +66,15 @@ export function sniffMediaMimeType(data: Uint8Array): string {
 
   if (data.byteLength >= 5 && data[0] === 0x25 && data[1] === 0x50 && data[2] === 0x44 && data[3] === 0x46 && data[4] === 0x2d) {
     return "application/pdf";
+  }
+
+  // A Word document: OOXML is a zip holding word/document.xml; the older .doc is an OLE file with a WordDocument stream.
+  if (data.byteLength >= 4 && data[0] === 0x50 && data[1] === 0x4b && data[2] === 0x03 && data[3] === 0x04 && containsAscii(data, "word/document.xml")) {
+    return "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+  }
+  if (data.byteLength >= 8 && data[0] === 0xd0 && data[1] === 0xcf && data[2] === 0x11 && data[3] === 0xe0 && data[4] === 0xa1 && data[5] === 0xb1 && data[6] === 0x1a && data[7] === 0xe1
+    && containsAscii(data, "W\0o\0r\0d\0D\0o\0c\0u\0m\0e\0n\0t\0")) {
+    return "application/msword";
   }
 
   if (data.byteLength >= 4 && data[0] === 0x1a && data[1] === 0x45 && data[2] === 0xdf && data[3] === 0xa3) {

@@ -8,6 +8,7 @@ import type { NotificationSheet } from '../../../shared/today-screen'
 import type { DashboardHost, DeviceSnapshot, DeviceCommand } from './host'
 import { fontStyle } from './fonts'
 import { WebsitePreview } from './WebsitePreview'
+import { MenuPopover } from './MenuPopover'
 
 type Ink = DashboardPresentation['light'] & { error: string }
 interface Props {
@@ -121,7 +122,9 @@ export function Layout(props: Props) {
     // A listitem that opens a route keeps its list role on the item and carries the link inside it, so a screen reader announces both;
     // the item draws the box and the link inside it lays out the item's children.
     const nested = link && node.role === 'listitem'
-    const pressable = <Pressable {...(nested ? { testID: node.id, accessibilityLabel: node.accessibility_label } : aria)} {...anchor} role={nested ? 'link' : node.role ?? (link ? 'link' : 'button')} disabled={busy}
+    // Only the chosen tab is in the Tab order; the arrow keys move between tabs, as Vue's range toggle.
+    const roving = node.role === 'tab' && Platform.OS === 'web' ? { tabIndex: node.selected ? 0 : -1 } as object : undefined
+    const pressable = <Pressable {...(nested ? { testID: node.id, accessibilityLabel: node.accessibility_label } : aria)} {...anchor} {...roving} role={nested ? 'link' : node.role ?? (link ? 'link' : 'button')} disabled={busy}
       style={nested ? { flexDirection: layout[1].flexDirection, alignSelf: 'stretch', alignItems: frame.alignItems, justifyContent: frame.justifyContent, gap: frame.gap } : layout} onPress={event => { if (anchor) (event as { preventDefault?(): void }).preventDefault?.(); void props.action(action) }}>{children}</Pressable>
     return nested ? <View role="listitem" style={frame}>{pressable}</View> : pressable
   }
@@ -129,19 +132,35 @@ export function Layout(props: Props) {
   // On the web the scrollbar stays, so a mouse without a sideways wheel can still reach what overflows; a touch screen swipes.
   if (s.scroll_x) return <ScrollView {...aria} horizontal showsHorizontalScrollIndicator={Platform.OS === 'web'} style={{ flexGrow: 0, width: frame.width, maxWidth: frame.maxWidth }}
     contentContainerStyle={[frame, { flexDirection: 'row', width: undefined }]}>{children}</ScrollView>
+  if (node.role === 'tablist' && Platform.OS === 'web') return <View {...aria} style={layout} onKeyDown={(event: Parameters<NonNullable<React.ComponentProps<typeof View>['onKeyDown']>>[0]) => {
+    const tabs = (node.children ?? []).filter(child => child.role === 'tab' && child.action)
+    const at = tabs.findIndex(tab => tab.selected)
+    const to = ({ ArrowRight: at + 1, ArrowDown: at + 1, ArrowLeft: at - 1, ArrowUp: at - 1, Home: 0, End: tabs.length - 1 } as Record<string, number>)[event.nativeEvent.key]
+    if (to === undefined || !tabs.length) return
+    event.preventDefault()
+    const next = (to + tabs.length) % tabs.length
+    const list = event.currentTarget as unknown as HTMLElement
+    list.querySelectorAll<HTMLElement>('[role="tab"]')[next]?.focus()
+    if (next !== at) props.action(tabs[next]!.action!)
+  }}>{children}</View>
   return <View {...aria} style={layout}>{children}</View>
 }
 
+/** A button that opens its choices under its end, as Vue's dropdown: each with its icon, in the shared menu. */
 function ActionDisclosure({ node, frame, ink, action, children }: Pick<Props, 'node' | 'ink' | 'action'> & {
   frame: ViewStyle; children: React.ReactNode
 }) {
   const [expanded, setExpanded] = useState(false)
   const trigger = useRef<React.ComponentRef<typeof Pressable>>(null)
+  const options = node.options ?? []
   function dismiss() {
     setExpanded(false)
     trigger.current?.focus()
   }
-  return <View style={{ alignItems: 'flex-end' }} onAccessibilityEscape={dismiss} {...(Platform.OS === 'web' && {
+  // A choice that opens a page is a link; one that opens a sheet or sends something stays a button.
+  const choices = options.map((option, index) => ({ id: String(index), label: option.label, icon: option.icon,
+    to: option.action.kind === 'route' && option.action.presentation === 'page' ? option.action.to : undefined }))
+  return <View style={{ alignItems: 'flex-end', zIndex: 2 }} onAccessibilityEscape={dismiss} {...(Platform.OS === 'web' && {
     onKeyDown(event: Parameters<NonNullable<React.ComponentProps<typeof Pressable>['onKeyDown']>>[0]) {
       if (expanded && event.nativeEvent.key === 'Escape') {
         event.preventDefault()
@@ -150,11 +169,10 @@ function ActionDisclosure({ node, frame, ink, action, children }: Pick<Props, 'n
       }
     },
   })}>
-    <Pressable ref={trigger} testID={node.id} accessibilityLabel={node.accessibility_label} role="button"
+    <Pressable ref={trigger} testID={node.id} accessibilityLabel={node.accessibility_label} role="button" aria-haspopup="menu"
       accessibilityState={{ expanded }} style={frame} onPress={() => setExpanded(value => !value)}>{children}</Pressable>
-    {expanded && node.options?.map(option => <Pressable key={option.label} role="button"
-      onPress={() => { dismiss(); action(option.action) }} style={{ padding: 10, backgroundColor: ink.card }}>
-      <Text style={{ color: ink.text }}>{option.label}</Text></Pressable>)}
+    {expanded ? <MenuPopover ink={ink} choices={choices} testID={node.id} top={Number(frame.height ?? frame.minHeight ?? 40) + 4}
+      choose={choice => { dismiss(); action(options[Number(choice.id)]!.action) }} /> : null}
   </View>
 }
 

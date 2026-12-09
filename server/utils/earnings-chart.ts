@@ -27,11 +27,14 @@ const net = (period: Period) => (period.parts ?? []).reduce((sum, part) => sum +
  */
 function bars(periods: Period[]): { top: number; bottom: number; drawn: Pick<Chart, 'bars' | 'zero'> } {
   const top = Math.max(1, ...periods.map(above))
-  const bottom = -Math.max(0, ...periods.map(below))
+  // Zero less the largest outflow, so a chart with none ends at 0 and not -0.
+  const bottom = 0 - Math.max(0, ...periods.map(below))
   const range = top - bottom
-  return { top, bottom, drawn: { ...(bottom < 0 ? { zero: top / range * 100 } : {}), bars: periods.map(period => ({
-    height: above(period) || !below(period) ? Math.max(1, above(period) / range * 100) : 0,
-    ...(below(period) ? { below: Math.max(1, below(period) / range * 100) } : {}),
+  // Each side's share of the chart; a bar's one-percent floor never reaches past its own side.
+  const upper = top / range * 100
+  return { top, bottom, drawn: { ...(bottom < 0 ? { zero: upper } : {}), bars: periods.map(period => ({
+    height: above(period) || !below(period) ? Math.min(upper, Math.max(1, above(period) / range * 100)) : 0,
+    ...(below(period) ? { below: Math.min(100 - upper, Math.max(1, below(period) / range * 100)) } : {}),
     segments: positive(period).map(part => {
       const percent = earningsSourceTint(part.key) ?? 100
       return { height: part.amount / above(period) * 100, light: tint(light.accent, light.card, percent), dark: tint(dark.accent, dark.card, percent) }

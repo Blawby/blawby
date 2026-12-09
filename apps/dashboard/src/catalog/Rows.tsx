@@ -80,12 +80,14 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
   </Pressable>
 }
 
-/** A person's round picture, or their name's first letter when they have none or it cannot be loaded, as Vue's `UAvatar`. */
+/** A person's round picture over their name's first letter, as Vue's `UAvatar`: the letter shows while the picture loads, and in its place if it cannot. */
 function Avatar({ image, label, size, ink }: { image?: string | null; label: string; size: number; ink: CatalogInk }) {
   const [failed, setFailed] = useState<string>()
-  return image && failed !== image ? <Image accessibilityIgnoresInvertColors source={{ uri: image }} onError={() => setFailed(image)} resizeMode="cover" style={{ width: size, height: size, borderRadius: size / 2 }} />
-    : <View style={{ width: size, height: size, borderRadius: size / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: ink.muted }}>
-      <Text style={{ color: ink.text, ...fontStyle('Poppins', 600) }}>{label.slice(0, 1).toUpperCase()}</Text></View>
+  return <View style={{ width: size, height: size, borderRadius: size / 2, overflow: 'hidden', alignItems: 'center', justifyContent: 'center', backgroundColor: ink.muted }}>
+    <Text style={{ color: ink.text, ...fontStyle('Poppins', 600) }}>{label.slice(0, 1).toUpperCase()}</Text>
+    {image && failed !== image ? <Image accessibilityIgnoresInvertColors source={{ uri: image }} onError={() => setFailed(image)} resizeMode="cover"
+      style={{ position: 'absolute', top: 0, left: 0, width: size, height: size }} /> : null}
+  </View>
 }
 
 /**

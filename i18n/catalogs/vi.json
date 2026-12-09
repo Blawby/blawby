@@ -6072,5 +6072,10 @@
   "legal.consent_necessary_always_on": "Luôn bật",
   "legal.consent_necessary_description": "Giúp trang web hoạt động và ghi nhớ lựa chọn này.",
   "legal.edit_preferences": "Chỉnh sửa tùy chọn",
-  "legal.save_preferences": "Lưu tùy chọn"
+  "legal.save_preferences": "Lưu tùy chọn",
+  "forms.files": "Sơ yếu lý lịch và tệp khác",
+  "forms.files_hint": "PDF hoặc Word, tối đa 3 tệp, mỗi tệp 10 MB.",
+  "forms.choose_files": "Chọn tệp",
+  "forms.remove_file": "Xóa {name}",
+  "forms.files_invalid": "Đính kèm tối đa 3 tệp PDF hoặc Word, mỗi tệp không quá 10 MB."
 }

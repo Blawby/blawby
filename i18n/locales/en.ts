@@ -135,7 +135,12 @@ export default {
     "default_title": "Send a message",
     "legal_consent": "I understand that submitting this form does not create an attorney-client relationship and agree to be contacted about this message.",
     "book_instead": "Prefer a scheduled visit?",
-    "book_time": "Book a time"
+    "book_time": "Book a time",
+    "files": "Résumé and other files",
+    "files_hint": "PDF or Word, up to 3 files of 10 MB each.",
+    "choose_files": "Choose files",
+    "remove_file": "Remove {name}",
+    "files_invalid": "Attach up to 3 PDF or Word files of 10 MB or less."
   },
   "payment": {
     "title": "Confirm and pay",

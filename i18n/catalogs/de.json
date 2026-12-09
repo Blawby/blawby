@@ -6072,5 +6072,10 @@
   "legal.consent_necessary_always_on": "Immer aktiv",
   "legal.consent_necessary_description": "Hält die Website funktionsfähig und speichert diese Auswahl.",
   "legal.edit_preferences": "Einstellungen bearbeiten",
-  "legal.save_preferences": "Einstellungen speichern"
+  "legal.save_preferences": "Einstellungen speichern",
+  "forms.files": "Lebenslauf und weitere Dateien",
+  "forms.files_hint": "PDF oder Word, bis zu 3 Dateien mit je 10 MB.",
+  "forms.choose_files": "Dateien auswählen",
+  "forms.remove_file": "{name} entfernen",
+  "forms.files_invalid": "Hängen Sie bis zu 3 PDF- oder Word-Dateien mit höchstens 10 MB an."
 }

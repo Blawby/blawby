@@ -6072,5 +6072,10 @@
   "legal.consent_necessary_always_on": "Toujours actifs",
   "legal.consent_necessary_description": "Assure le fonctionnement du site et mémorise ce choix.",
   "legal.edit_preferences": "Modifier les préférences",
-  "legal.save_preferences": "Enregistrer les préférences"
+  "legal.save_preferences": "Enregistrer les préférences",
+  "forms.files": "CV et autres fichiers",
+  "forms.files_hint": "PDF ou Word, jusqu’à 3 fichiers de 10 Mo chacun.",
+  "forms.choose_files": "Choisir des fichiers",
+  "forms.remove_file": "Retirer {name}",
+  "forms.files_invalid": "Joignez jusqu’à 3 fichiers PDF ou Word de 10 Mo maximum."
 }

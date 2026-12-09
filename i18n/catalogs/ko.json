@@ -6072,5 +6072,10 @@
   "legal.consent_necessary_always_on": "항상 사용",
   "legal.consent_necessary_description": "사이트가 작동하도록 하고 이 선택을 기억합니다.",
   "legal.edit_preferences": "환경설정 편집",
-  "legal.save_preferences": "환경설정 저장"
+  "legal.save_preferences": "환경설정 저장",
+  "forms.files": "이력서 및 기타 파일",
+  "forms.files_hint": "PDF 또는 Word, 파일당 10MB, 최대 3개.",
+  "forms.choose_files": "파일 선택",
+  "forms.remove_file": "{name} 삭제",
+  "forms.files_invalid": "10MB 이하의 PDF 또는 Word 파일을 최대 3개까지 첨부하세요."
 }

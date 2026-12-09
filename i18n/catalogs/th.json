@@ -6072,5 +6072,10 @@
   "legal.consent_necessary_always_on": "เปิดใช้เสมอ",
   "legal.consent_necessary_description": "ทำให้เว็บไซต์ทำงานได้และจดจำตัวเลือกนี้",
   "legal.edit_preferences": "แก้ไขการตั้งค่า",
-  "legal.save_preferences": "บันทึกการตั้งค่า"
+  "legal.save_preferences": "บันทึกการตั้งค่า",
+  "forms.files": "เรซูเม่และไฟล์อื่น ๆ",
+  "forms.files_hint": "PDF หรือ Word ได้สูงสุด 3 ไฟล์ ไฟล์ละไม่เกิน 10 MB",
+  "forms.choose_files": "เลือกไฟล์",
+  "forms.remove_file": "ลบ {name}",
+  "forms.files_invalid": "แนบไฟล์ PDF หรือ Word ได้สูงสุด 3 ไฟล์ ไฟล์ละไม่เกิน 10 MB"
 }

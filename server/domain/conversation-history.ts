@@ -30,7 +30,7 @@ import type { ChecklistPhoto } from '~/shared/turnover-checklist'
 type TranscriptViewer = { conversationId: string; userId: string; organizationId?: string; locale?: string }
 /** The reader and conversation as values, or as the SQL that reads them in the batch the page's statements ride in. */
 type BatchedViewer = { conversationId: string | BatchQuery; userId: string | BatchQuery; organizationId?: string; locale?: string }
-type MessageContext = Pick<ConversationHistory, 'photos' | 'deliveriesByMessage'>
+type MessageContext = Pick<ConversationHistory, 'photos' | 'deliveriesByMessage'> & Partial<Pick<ConversationHistory, 'files'>>
 type HistoryContext = { order_id: string | null; order_number: number | null; vertical: string | null; product_kind: ProductKind | null; organization_name: string; organization_slug: string; timezone: string; record_title: string | null; session: string | null; session_guests: string | null; place_product_id: string | null; place_location_id: string | null; booking_type: 'booking' | 'stay' | null; booking_assigned: number; support: number; airbnb: number; social: 'instagram' | 'facebook' | null; roster: string | null; jobs: string | null; review: number | null; reservation: string | null }
 
 type ConversationJob = { task_id: string; version: number; message_id: string | null; respond: 0 | 1 }
@@ -81,7 +81,7 @@ function presentMessage(message: Pick<MessageRow, 'id' | 'sequence' | 'event_nam
   const deliveries = input.viewerRole === 'member' ? context.deliveriesByMessage.get(message.id) : undefined
   const projected = conversationMessage({
     id: message.id, sequence: message.sequence, authorUserId: input.authorUserId, authorKind: message.author_kind, side: input.side, author: input.author,
-    automatic: input.automatic, sentAt: input.sentAt, body: input.body, attachments: context.photos.get(message.id) ?? [],
+    automatic: input.automatic, sentAt: input.sentAt, body: input.body, attachments: context.photos.get(message.id) ?? [], files: context.files?.get(message.id) ?? [],
     deliveries: input.showAlerts ? deliveries?.filter(delivery => delivery.purpose === 'owner_alert') : deliveries ? conversationReplyDeliveries(deliveries) : undefined,
     unshownFiles: input.unshownFiles,
   })
@@ -161,7 +161,7 @@ function presentEntries(
     const body = message.event_name === SUBMISSION_EVENT && contactAnswers.length
       ? [entryText(message.body), ...contactAnswers].filter(Boolean).join('\n\n') || null
       : message.body
-    if (!entryText(body) && !photos && !unshownFiles) continue
+    if (!entryText(body) && !photos && !history.files.get(message.id)?.length && !unshownFiles) continue
     const sentAt = mirrored && typeof payload.provider_inserted_at === 'string' ? providerInstant(payload.provider_inserted_at) : message.occurred_at
     const projected = presentMessage(message, history, { author, viewerRole: role, guestName, authorUserId, side, sentAt, body,
       automatic, showAlerts: conversation.kind === 'team', unshownFiles }, locale)

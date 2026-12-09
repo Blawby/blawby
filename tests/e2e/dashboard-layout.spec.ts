@@ -320,7 +320,7 @@ test('All Homes draws its first dates from the calendar document and returns to 
   }
 })
 
-test('All Homes edits a night at two homes through one form and one write', async ({ page, baseURL }, testInfo) => {
+test('All Homes opens two homes\' selected nights as a summary whose price, minimum and reset screens each write both homes in one request', async ({ page, baseURL }, testInfo) => {
   const tenant = seededTenant('lodging')
   const release = await acquireTenantMutationLock(testInfo, tenant.organizationId)
   try {
@@ -351,24 +351,31 @@ test('All Homes edits a night at two homes through one form and one write', asyn
     await start.press('Shift+ArrowDown')
     await page.getByRole('button', { name: 'Edit selected nights', exact: true }).click()
     await expect(page).toHaveURL(url => url.pathname === `/dashboard/${tenant.slug}/calendar/nights` && url.searchParams.get('product_ids') === JSON.stringify(ids) && url.searchParams.get('from') === night.date)
-    const form = page.locator('#dashboard-panel-stay-nights')
-    await expect(form.getByRole('heading', { name: 'Selected nights', exact: true })).toBeVisible()
-    await form.getByRole('radio', { name: 'Set price', exact: true }).click()
+    const summary = page.locator('#dashboard-panel-stay-nights')
+    await expect(summary.getByRole('heading', { name: 'Selected nights', exact: true })).toBeVisible()
+    // The price tile opens its own screen; a save writes both homes and returns to the summary.
+    await summary.getByTestId('dashboard-menu-night-price').click()
+    const setting = page.locator('#dashboard-panel-stay-night-setting')
+    await expect(setting.getByRole('heading', { name: 'Nightly price for selected dates', exact: true })).toBeVisible()
     // The homes' currency is part of the price field's name.
-    await form.getByRole('textbox', { name: 'Set price (THB)', exact: true }).fill(String(price))
-    await form.getByRole('spinbutton', { name: 'Minimum nights on arrival', exact: true }).fill('3')
+    await setting.getByRole('textbox', { name: 'Nightly price (THB)', exact: true }).fill(String(price))
     const saved = page.waitForResponse(response => new URL(response.url()).pathname === '/api/dashboard/stay-homes/nights' && response.request().method() === 'POST')
-    await form.getByRole('button', { name: 'Save', exact: true }).click()
+    await setting.getByRole('button', { name: 'Save', exact: true }).click()
     expect((await saved).status()).toBe(200)
-    await expect(page).toHaveURL(url => url.pathname === `/dashboard/${tenant.slug}/calendar`)
+    await expect(page).toHaveURL(url => url.pathname === `/dashboard/${tenant.slug}/calendar/nights`)
+    await summary.getByTestId('dashboard-menu-night-minimum').click()
+    await setting.getByRole('radio', { name: '3 nights', exact: true }).click()
+    const minimum = page.waitForResponse(response => new URL(response.url()).pathname === '/api/dashboard/stay-homes/nights' && response.request().method() === 'POST')
+    await setting.getByRole('button', { name: 'Save', exact: true }).click()
+    expect((await minimum).status()).toBe(200)
+    await expect(summary.getByTestId('dashboard-menu-night-minimum')).toContainText('3 nights')
     // Read back through the nights route the iOS app reads, for both homes.
     const after = await edited()
     for (const id of ids) expect(after[id]).toEqual({ price_minor: price * 10 ** digits, min_stay_arrival: 3, source: 'host' })
 
-    await open(page, `/dashboard/${tenant.slug}/calendar/nights?${new URLSearchParams({ product_ids: JSON.stringify(ids), ...window })}`)
-    const reset = page.locator('#dashboard-panel-stay-nights')
-    await reset.getByRole('radio', { name: /^Reset nights\?/ }).click()
-    await reset.getByRole('button', { name: 'Save', exact: true }).click()
+    await summary.getByTestId('catalog-custom').click()
+    await setting.getByTestId('catalog-reset').click()
+    await page.getByRole('dialog').getByRole('button', { name: 'Reset all night settings', exact: true }).click()
     await expect.poll(async () => JSON.stringify(await edited())).toBe(JSON.stringify(Object.fromEntries(before.map(entry => [entry.id, { price_minor: before.find(other => other.id === entry.id)!.night.price_minor, min_stay_arrival: entry.night.min_stay_arrival, source: entry.night.source }]))))
   } finally {
     // The fixture's nights return to what they were before the journey.

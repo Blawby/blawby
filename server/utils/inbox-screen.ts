@@ -110,7 +110,7 @@ const p = dashboardPresentation
 const styles: DashboardLayout['styles'] = {
     headerLine: { fill_width: true, gap: p.gap, align: 'center', padding_x: p.card_padding, padding_y: p.gap },
     header: { fill_width: true, gap: p.gap, align: 'start', padding_x: p.card_padding, padding_y: p.gap }, line: { fill_width: true, gap: p.gap, align: 'center' },
-    grow: { grow: true, gap: 2 }, controls: { fill_width: true, align: 'center', wrap: true, gap: p.gap / 2 },
+    grow: { grow: true, gap: 2 }, controls: { fill_width: true, align: 'center', wrap: true, gap: p.gap / 2 }, filters: { fill_width: true, align: 'center', scroll_x: true, gap: p.gap / 2 },
     heading: { grow: true, foreground: 'text', font_family: 'Jost', font_weight: 700, font_size: 26, line_height: 32 },
     text: { foreground: 'text', font_family: 'Poppins', font_weight: 400, font_size: p.body_size, line_height: 21 },
     bold: { foreground: 'text', font_family: 'Poppins', font_weight: 600, font_size: p.body_size, line_height: 21 },
@@ -170,7 +170,7 @@ function inboxScreen(scope: Scope | null, values: InboxScreenQuery, page: InboxL
   if (scope) {
     const kinds = [{ label: 'All', value: undefined }, { label: scope.vertical === 'service' ? 'Clients' : 'Guests', value: 'guests' },
       ...(scope.hosts_stays ? [{ label: 'Airbnb Support', value: 'support' }] : []), { label: 'Team', value: 'team' }]
-    header.push(group('row', 'inbox-filters', 'controls', [
+    header.push(group('row', 'inbox-filters', 'filters', [
       ...kinds.map(({value, label: name}) => ({ ...label('inbox-filter-' + (value ?? 'all'), name, value === values.kind ? 'selected' : 'action'), selected: value === values.kind, action: target({kind:value}) })),
       { ...label('inbox-unread', 'Unread', values.unread === '1' ? 'selected' : 'action'), selected: values.unread === '1', action: target({unread: values.unread === '1' ? undefined : '1'}) },
     ]))

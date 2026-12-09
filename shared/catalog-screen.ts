@@ -145,7 +145,8 @@ const catalogRowSchema = z.object({
   eyebrow: z.string().optional(), icon: z.string().optional(), symbol: z.string().optional(),
   optional_detail: z.boolean().optional(), image: z.string().nullable().optional(), image_fit: z.enum(['contain', 'cover']).optional(),
   external_url: z.string().nullable().optional(), copy_value: z.string().optional(), to: z.string().optional(),
-  card_style: z.enum(['report', 'banner', 'offer']).optional(), image_size: z.number().positive().optional(),
+  /** `tile`: a compact muted card, its label over its value in large type, as a setting's current value that opens its screen. */
+  card_style: z.enum(['report', 'banner', 'offer', 'tile']).optional(), image_size: z.number().positive().optional(),
   chart: catalogChartSchema.optional(), dialog: catalogDialogSchema.optional(),
   avatar: z.literal(true).optional(), photos: z.array(z.string()).optional(),
   remove: z.object({ label: z.string(), to: z.string(), document: dashboardDocumentReferenceSchema }).optional(), badge: catalogBadgeSchema.optional(), authorization: z.string().optional(), group: z.string().optional(), plan: z.string().nullable().optional(),
@@ -202,6 +203,8 @@ const catalogFieldSchema = z.object({
   playback_url: z.string().nullable().optional(), hint: z.string().optional(), timezone: z.string().optional(),
   /** A line under the control: the zone its times are in. */
   note: z.string().optional(),
+  /** A number's common values as chips above it, each setting the number; an empty value clears it. */
+  presets: z.array(z.object({ label: z.string(), value: z.string() })).optional(),
   /** The words under the control when its value cannot be saved: a money amount it cannot read, a link that is not https. */
   invalid_label: z.string().optional(),
   /** The unit after the value, inside the field: a money field's currency, or kg, cm or %. */

@@ -172,13 +172,26 @@ export function Cards({ doc, ink, go }: { doc: CatalogScreenDocument; ink: Catal
         </View>
         <ChevronRight size={20} color={ink.secondary} />
       </Pressable>
-      const box = { flexGrow: 1, flexBasis: doc.presentation.minimum_card_width, minHeight: doc.presentation.card_height, padding: 16, gap: doc.presentation.gap,
-        borderRadius: doc.presentation.corner_radius, backgroundColor: ink.card }
+      if (card.card_style === 'tile') {
+        const tile = <>
+          <Text style={{ color: ink.secondary, fontSize: 14, lineHeight: 20, ...fontStyle('Poppins', 400) }}>{card.label}</Text>
+          {card.value ? <Text style={{ color: ink.text, fontSize: 22, lineHeight: 30, ...fontStyle('Poppins', 600) }}>{card.value}</Text> : null}
+          {card.summary ? <Text style={{ color: ink.secondary, fontSize: 12, lineHeight: 16, ...fontStyle('Poppins', 400) }}>{card.summary}</Text> : null}
+        </>
+        const style = { flexGrow: 1, flexBasis: 140, gap: 4, padding: 16, borderRadius: 12, backgroundColor: ink.muted }
+        return card.to ? <Pressable key={card.id} testID={`dashboard-menu-${card.id}`} accessibilityLabel={[card.label, card.value, card.summary].filter(Boolean).join(' ')} {...nav} style={style}>{tile}</Pressable>
+          : <View key={card.id} testID={`dashboard-menu-${card.id}`} style={style}>{tile}</View>
+      }
+      // The card's edge is the document's shadow and border, as Vue's summary cards drew it.
+      const p = doc.presentation
+      const box = { flexGrow: 1, flexBasis: p.minimum_card_width, minHeight: p.card_height, padding: p.card_padding, gap: p.gap,
+        borderRadius: p.corner_radius, backgroundColor: ink.card, borderWidth: p.card_border_width, borderColor: ink.card_border,
+        boxShadow: [{ offsetX: 0, offsetY: p.shadow_offset_y, blurRadius: p.shadow_radius, color: `rgba(0,0,0,${p.shadow_opacity})` }] }
       const content = <>
         <Text style={{ color: ink.text, fontWeight: '600', fontSize: doc.presentation.title_size }}>{card.label}</Text>
         {card.summary ? <Text style={{ color: ink.secondary, fontSize: doc.presentation.body_size }}>{card.summary}</Text> : null}
-        <View style={{ marginTop: 'auto' }}>
-          {/* A card's total sits over its chart; without a total its photos, chart, picture or icon fill the bottom. */}
+        <View>
+          {/* A card's total sits under its summary and over its chart, as Vue's did; without a total its photos, chart, picture or icon follow the summary. */}
           {card.value ? <Text style={{ color: ink.text, fontWeight: '600', fontSize: doc.presentation.value_size }}>{card.value}</Text> : null}
           {card.chart ? <View style={{ marginTop: card.value ? 16 : 0 }}><Chart chart={card.chart} ink={ink} dark={ink.background === doc.presentation.dark.background} go={go} /></View>
             : card.value ? null : card.photos?.length && doc.card_image_size ? <View style={{ flexDirection: 'row' }}>

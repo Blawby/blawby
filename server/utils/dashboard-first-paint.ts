@@ -11,7 +11,7 @@ import { calendarSettingsPane } from '~/server/utils/dashboard-calendar-settings
 import { accountCalendarPane } from '~/server/utils/account-calendar'
 import { accountTodayPane } from '~/server/utils/dashboard-agenda'
 import { readInvitationScreen } from '~/server/utils/invitation-screen'
-import { readDashboardMenu } from '~/server/utils/dashboard-menu'
+import { dashboardMenuPane } from '~/server/utils/dashboard-menu'
 import { catalogDocumentPane, readDashboardCatalogDocument } from '~/server/utils/dashboard-catalog'
 import { getDashboardContext, readAccountPane, readDashboardAccount, readDashboardSession, readMemberPane, type AccountPane, type AccountSession, type MemberPane, type MemberResources } from '~/server/utils/dashboard-context'
 import { loadDashboardContext } from '~/server/utils/dashboard-context-service'
@@ -89,7 +89,6 @@ export async function readDashboardAnswer(event: H3Event): Promise<DashboardAnsw
     if (target.pathname === '/api/account/invitation' && query.id) return readInvitationScreen(event, query.id)
     if (conversation) return readThreadScreen(event, decodeURIComponent(conversation[1]!), new URLSearchParams(query))
     if (level.org === null) return undefined
-    if (target.pathname === '/api/dashboard/menu' && query.view === 'screen') return (await readDashboardMenu(event, level.org, query.native === '1')).screen
     if (target.pathname === '/api/dashboard/today') return readDashboardTodayDocument(event, level.org)
     if (target.pathname === '/api/dashboard/catalog') return (await readDashboardCatalogDocument(event, level.org, query)).document
     if (target.pathname === '/api/dashboard/bookings/calendar') return readCalendarDocument(event, query)
@@ -147,6 +146,10 @@ function memberPaneOf(event: H3Event, level: DashboardLevel): MemberPane | undef
   if (conversation) return threadScreenPane(event, level.org, decodeURIComponent(conversation[1]!), target.searchParams)
   if (target.pathname === '/api/dashboard/bookings/calendar' && query.view === 'screen') return businessCalendarPane(event, query.path, query.org)
   if (target.pathname === '/api/dashboard/bookings/calendar' && query.view === 'settings' && query.path) return calendarSettingsPane(event, query.path, query.org)
+  if (target.pathname === '/api/dashboard/menu' && query.view === 'screen') {
+    const menu = dashboardMenuPane(event, level.org, query.native === '1')
+    return { ...menu, read: async resources => (await menu.read(resources)).screen }
+  }
   if (target.pathname === '/api/dashboard/catalog') return catalogDocumentPane(event, level.org, query)
   if (target.pathname === '/api/dashboard/stay-homes/nights') return stayNightsPane(event, level.org, query)
   if (target.pathname === '/api/dashboard/places/dates') return placeDatesPane(event, level.org, query)

@@ -39,17 +39,20 @@ export const useValuesFrom = (host: DashboardHost, document: CatalogScreenDocume
 
 /**
  * The document with its stored values: once answered, each named field holds its stored value. Until then the named fields are off and say the loading
- * label; a failure is said in them. `waiting` keeps Save off until the values have arrived.
+ * label; a failure is said in them with a way to read again. `waiting` keeps Save off until the values have arrived.
  */
-export function withValuesFrom(document: CatalogScreenDocument, state: ReturnType<typeof useValuesFrom>): { document: CatalogScreenDocument; waiting?: { fields: string[]; failure?: string } } {
+export function withValuesFrom(document: CatalogScreenDocument, state: ReturnType<typeof useValuesFrom>): { document: CatalogScreenDocument; waiting?: ValuesWaiting } {
   const request = document.values_from
   if (!request) return { document }
   const named = (key: string) => request.fields.includes(key)
   const answered = state.result
   if (answered) return { document: { ...document, fields: document.fields.map(field => named(field.key) ? { ...field, value: answered[field.key] ?? '' } : field) } }
   return { document: { ...document, fields: document.fields.map(field => named(field.key) ? { ...field, disabled: true, ...state.loading ? { placeholder: request.loading_label } : {} } : field) },
-    waiting: { fields: request.fields, failure: state.failure } }
+    waiting: { fields: request.fields, failure: state.failure, retry_label: request.retry_label, retry: state.retry } }
 }
+
+/** Fields still waiting for their stored values: Save stays off, and a failed read says why and can be read again. */
+export type ValuesWaiting = { fields: string[]; failure?: string; retry_label: string; retry(): void }
 
 /** The document with its provider rows: one of the same id replaces the painted row, the rest join their groups. */
 export function withRowsFrom(document: CatalogScreenDocument, result: CatalogRowsFrom | undefined): CatalogScreenDocument {

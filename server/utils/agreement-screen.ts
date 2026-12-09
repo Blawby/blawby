@@ -49,7 +49,7 @@ export function agreementScreenPane(event: H3Event, slug: string, productId: str
     if (leaf === 'template') return { ...form(t('write_your_template'), [{ key: 'text', label: t('write_your_template'), kind: 'textarea', value: '', max_length: MAX_AGREEMENT_TEMPLATE_LENGTH,
       placeholder: t('write_your_wording_here_choose_a_field_above_to_fill_it_in'),
       hint: `${presentation.agreement_template_fields.map(field => `{{${field.key}}} ${field.label}`).join(' · ')}\n${t('up_to_value_1_characters_start_a_line_with_for_a_heading_signature', { value_1: MAX_AGREEMENT_TEMPLATE_LENGTH.toLocaleString(locale) })}` }], presentation.agreement_template_intro),
-      values_from: { path, loading_label: t('loading'), fields: ['text'] } }
+      values_from: { path, loading_label: t('loading'), retry_label: t('try_again'), fields: ['text'] } }
     throw new HTTPError({ statusCode: 404, message: 'Agreement screen not found' })
   } }
 }

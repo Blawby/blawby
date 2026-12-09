@@ -80,7 +80,7 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
   const threaded = useRef(false)
   const provided = useRowsFrom(host, raw)
   const stored = useValuesFrom(host, raw)
-  const valued = useMemo(() => raw && withValuesFrom(raw, stored), [raw, stored.result, stored.failure, stored.loading])
+  const valued = useMemo(() => raw && withValuesFrom(raw, stored), [raw, stored.result, stored.failure, stored.loading, stored.retry])
   const doc = useMemo(() => valued && calendarMain(withRowsFrom(valued.document, provided.result)), [valued, provided.result])
   const selection = useDateSelection(route)
   const systemScheme = useColorScheme()

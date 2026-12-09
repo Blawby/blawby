@@ -533,9 +533,10 @@ const catalogScreenSchema = z.object({
   rows_from: z.object({ path: z.string().startsWith('/api/'), loading_label: z.string() }).optional(),
   /**
    * Stored values read after the screen paints from this one request, keyed by field: the named fields and Save stay off, saying `loading_label`, until it
-   * answers, and a failure is said in those fields with Save still off. It is for a value that lives in a file, so the screen's own read stays one D1 batch.
+   * answers. A failure is said in those fields with Save still off and `retry_label` reads again. It is for a value that lives in a file, so the screen's own
+   * read stays one D1 batch.
    */
-  values_from: z.object({ path: z.string().startsWith('/api/'), loading_label: z.string(), fields: z.array(z.string()).min(1) }).optional(),
+  values_from: z.object({ path: z.string().startsWith('/api/'), loading_label: z.string(), retry_label: z.string(), fields: z.array(z.string()).min(1) }).optional(),
 })
 export type CatalogScreen = z.infer<typeof catalogScreenSchema>
 

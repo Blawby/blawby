@@ -197,15 +197,15 @@ export const MERGED_SET = '(SELECT value AS id FROM json_each(merged_set.ids))'
  * once. D1 plans a CTE's definition again at every reference, so the set is
  * read once into a JSON array and each part, a column of the one row, reads
  * MERGED_SET. Each part's rows come back as a JSON array and read back as that
- * part's result.
+ * part's result. `derived` are further CTEs after merged_set (`name AS ...`), for sets the parts read that are made from the first.
  */
-export function mergeStatements(set: BatchQuery, parts: BatchQuery[]) {
+export function mergeStatements(set: BatchQuery, parts: BatchQuery[], derived: BatchQuery[] = []) {
   const columns = parts.map((part, index) => `(SELECT json_group_array(json_object(${selectedColumnNames(part.query)
     .map(name => `'${name}', "${name}"`).join(', ')})) FROM (${part.query})) AS part_${index}`)
   return {
     query: {
-      query: `WITH merged_set AS MATERIALIZED (SELECT json_group_array(id) AS ids FROM (${set.query})) SELECT ${columns.join(', ')} FROM merged_set`,
-      params: [...set.params ?? [], ...parts.flatMap(part => part.params ?? [])],
+      query: `WITH merged_set AS MATERIALIZED (SELECT json_group_array(id) AS ids FROM (${set.query}))${derived.map(cte => `, ${cte.query}`).join('')} SELECT ${columns.join(', ')} FROM merged_set`,
+      params: [...set.params ?? [], ...derived.flatMap(cte => cte.params ?? []), ...parts.flatMap(part => part.params ?? [])],
     },
     read(result: D1Result): D1Result[] {
       const row = result.results[0] as Record<string, string>

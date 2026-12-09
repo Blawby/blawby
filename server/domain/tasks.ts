@@ -6,6 +6,7 @@ import { PAYMENT_TASK_KIND } from '~/server/domain/unpaid'
 import { publishChangedJobs } from '~/server/events'
 import { HTTPError } from 'nitro'
 import type { ProductKind } from '~/shared/product-details'
+import { OWNER_PICTURE_SLOT } from '~/shared/media-placement-contract'
 import { d1JsonStringSet, executeBatch, mergeStatements, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import { assertRoleAllows, BATCH_VIEWER, isOrganizationWideRole, locationMemberSql, membershipByIdQuery, organizationOwnerSql, roleAllows, withViewer, type MemberAccessPrincipal, type ViewerTerms } from '~/server/utils/member-access'
 import { creationDedupeKey, creationRecordOf, creationRecordQuery, creationRequestHash, organizationEventQuery, readCreationRecord } from '~/server/utils/organization-events'
@@ -575,52 +576,68 @@ interface Context {
 }
 
 /**
- * Everything the listed tasks' cards show, as statements a batch runs beside
- * the task read: `listed` is a query of task rows, so no statement waits on
- * another's result. `taskContext` reads their results in this order.
- */
-/**
- * The cards' context in three statements: the parts with named columns merged into one that selects the listed tasks once, then the products'
- * pictures and the closing reports. `read` returns each part's rows in the order taskContext takes them.
+ * Everything the listed tasks' cards show, as one statement a batch runs beside the task read: `listed` is a query of task rows, so it waits on no
+ * other statement's result. Each part, the products' pictures and the closing reports included, is a column of that statement; `read` returns
+ * each part's rows in the order taskContext takes them.
  */
 function taskContextQueries(organizationId: string | { sql: string }, listedTasks: { sql: string; params: unknown[] }, userId: string | { sql: string }) {
-  // The listed tasks are read through a subquery of the set, not MERGED_SET's reference to the outer row: a part that scans sessions would rebuild
-  // a correlated set for every row it reads (340,401 rows read for 2,112). A booking's one-row set reads faster correlated, so MERGED_SET stays.
-  const parts = taskContextParts(organizationId, { sql: 'SELECT t.* FROM tasks t WHERE t.id IN (SELECT value FROM json_each((SELECT ids FROM merged_set)))', params: [] }, userId)
-  const own = taskContextParts(organizationId, listedTasks, userId)
-  const separate = [9, 10]
-  const merged = mergeStatements({ query: `SELECT id FROM (${listedTasks.sql})`, params: listedTasks.params }, parts.filter((_, index) => !separate.includes(index)))
-  return {
-    queries: [merged.query, ...separate.map(index => own[index]!)],
-    read([combined, ...rest]: D1Result[]): D1Result[] {
-      const results = merged.read(combined!)
-      return own.map((_, index) => separate.includes(index) ? rest[separate.indexOf(index)]! : results.shift()!)
-    },
-  }
+  // The listed tasks are read through a subquery of the set, not a reference to the outer row: a part that scans sessions would rebuild a
+  // correlated set for every row it reads (340,401 rows read for 2,112). The bookings, stays and products the cards name are each read once into
+  // a set beside the tasks: D1 plans a subquery again wherever it appears, and the three nest, so the parts that name them planned the same unions
+  // over and over.
+  const organization = typeof organizationId === 'string' ? { sql: '?', params: [organizationId] } : { ...organizationId, params: [] }
+  const set = (name: string) => `(SELECT value FROM json_each((SELECT ids FROM ${name})))`
+  const named = contextIdSets('context_listed', '(SELECT organization_id FROM context_scope)', set('booking_set'), set('stay_set'))
+  const sets: BatchQuery[] = [
+    { query: 'context_listed AS (SELECT t.* FROM tasks t WHERE t.id IN (SELECT value FROM json_each((SELECT ids FROM merged_set))))' },
+    { query: `context_scope(organization_id) AS (SELECT ${organization.sql})`, params: organization.params },
+    { query: `booking_ids(id) AS ${named.bookings}, booking_set AS MATERIALIZED (SELECT json_group_array(id) AS ids FROM booking_ids)` },
+    { query: `stay_ids(id) AS ${named.stays}, stay_set AS MATERIALIZED (SELECT json_group_array(id) AS ids FROM stay_ids)` },
+    { query: `product_ids(id) AS (${named.products}), product_set AS MATERIALIZED (SELECT json_group_array(id) AS ids FROM product_ids)` },
+  ]
+  const parts = taskContextParts(organizationId, { sql: 'SELECT * FROM context_listed', params: [] }, userId,
+    { bookings: set('booking_set'), stays: set('stay_set'), products: `SELECT value FROM json_each((SELECT ids FROM product_set))` })
+  const merged = mergeStatements({ query: `SELECT id FROM (${listedTasks.sql})`, params: listedTasks.params }, parts, sets)
+  return { queries: [merged.query], read: ([combined]: D1Result[]): D1Result[] => merged.read(combined!) }
 }
 
-function taskContextParts(organizationId: string | { sql: string }, listed: { sql: string; params: unknown[] }, userId: string | { sql: string }): BatchQuery[] {
+/**
+ * The bookings, stays and products the listed tasks name, each as SQL a part reads with IN; a set already read stands in for its union. Each
+ * lookup starts from the listed tasks (CROSS JOIN keeps that order) and reads its table by key: filtered by business alone, D1 walked every
+ * stay, scheduled message or order line the business has.
+ */
+function contextIdSets(listed: string, org: string, bookingSet: string, staySet: string) {
+  // The bookings the cards show: a booking task's own, a failed message's, a private consultation's.
+  const bookings = `(SELECT subject_id FROM ${listed} WHERE subject_type = 'booking' AND kind <> 'turnover'
+    UNION SELECT m.booking_id FROM ${listed} task CROSS JOIN scheduled_guest_messages m ON m.id = task.subject_id AND m.organization_id = task.organization_id
+      WHERE task.subject_type = 'scheduled_guest_message'
+    UNION SELECT ${consultationBookingSql('candidate.id', 'candidate.organization_id')} FROM ${listed} task
+      CROSS JOIN product_sessions candidate ON candidate.organization_id = task.organization_id AND candidate.id = task.subject_id WHERE task.subject_type = 'product_session')`
+  const stays = `(SELECT subject_id FROM ${listed} WHERE kind = 'turnover'
+    UNION SELECT * FROM ${bookingSet}
+    UNION SELECT incoming.id FROM ${listed} task
+      CROSS JOIN bookings outgoing ON outgoing.organization_id = task.organization_id AND outgoing.id = task.subject_id
+      JOIN bookings incoming ON incoming.organization_id = outgoing.organization_id AND incoming.product_id = outgoing.product_id
+        AND incoming.product_session_id IS NULL AND incoming.status = 'confirmed' AND incoming.starts_at >= date(outgoing.ends_at, '-1 day')
+      WHERE task.kind = 'turnover')`
+  const products = `SELECT product_id FROM ${listed} WHERE product_id IS NOT NULL
+    UNION SELECT stay.product_id FROM ${staySet} id CROSS JOIN bookings stay ON stay.organization_id = ${org} AND stay.id = id.value WHERE stay.product_session_id IS NULL
+    UNION SELECT line.product_id FROM ${listed} task CROSS JOIN order_lines line ON line.order_id = task.subject_id AND line.sort_order = 0 AND line.organization_id = task.organization_id
+      WHERE task.subject_type = 'order'`
+  return { bookings, stays, products }
+}
+
+function taskContextParts(organizationId: string | { sql: string }, listed: { sql: string; params: unknown[] }, userId: string | { sql: string },
+  { bookings: bookingIds, stays: stayIds, products: productIds }: { bookings: string; stays: string; products: string }): BatchQuery[] {
   const organization = typeof organizationId === 'string' ? { sql: '?', params: [organizationId] } : { ...organizationId, params: [] }
   const user = typeof userId === 'string' ? { sql: '?', params: [userId] } : { ...userId, params: [] }
   const prefix = `WITH listed AS (${listed.sql}), scope(organization_id, user_id) AS (SELECT ${organization.sql}, ${user.sql})`
   const query = (select: string): BatchQuery => ({ query: `${prefix} ${select}`, params: [...listed.params, ...organization.params, ...user.params] })
   const org = '(SELECT organization_id FROM scope)'
   const subjects = (type: string) => `(SELECT subject_id FROM listed WHERE subject_type = '${type}')`
-  // The bookings the cards show: a booking task's own, a failed message's, a private consultation's.
-  const bookingIds = `(SELECT subject_id FROM listed WHERE subject_type = 'booking' AND kind <> 'turnover'
-    UNION SELECT m.booking_id FROM scheduled_guest_messages m WHERE m.organization_id = ${org} AND m.id IN ${subjects('scheduled_guest_message')}
-    UNION SELECT ${consultationBookingSql('candidate.id', 'candidate.organization_id')} FROM product_sessions candidate WHERE candidate.organization_id = ${org} AND candidate.id IN ${subjects('product_session')})`
-  const stayIds = `(SELECT subject_id FROM listed WHERE kind = 'turnover'
-    UNION SELECT * FROM ${bookingIds}
-    UNION SELECT incoming.id FROM listed task
-      JOIN bookings outgoing ON outgoing.organization_id = task.organization_id AND outgoing.id = task.subject_id
-      JOIN bookings incoming ON incoming.organization_id = outgoing.organization_id AND incoming.product_id = outgoing.product_id
-        AND incoming.product_session_id IS NULL AND incoming.status = 'confirmed' AND incoming.starts_at >= date(outgoing.ends_at, '-1 day')
-      WHERE task.kind = 'turnover')`
-  const productIds = `SELECT product_id FROM listed WHERE product_id IS NOT NULL UNION SELECT product_id FROM bookings WHERE organization_id = ${org} AND product_session_id IS NULL AND id IN ${stayIds}
-    UNION SELECT product_id FROM order_lines WHERE organization_id = ${org} AND sort_order = 0 AND order_id IN ${subjects('order')}`
   const stays = "bookings s JOIN conversations r ON r.organization_id = s.organization_id AND r.booking_id = s.id AND r.kind = 'booking'"
-  const pictures = mediaPlacementsQuery({ organizationId, ownerType: 'product', owners: { sql: productIds } })
+  // Only the slot a card's picture comes from: a home's gallery is hundreds of rows the card never shows.
+  const pictures = mediaPlacementsQuery({ organizationId, ownerType: 'product', owners: { sql: productIds }, slot: OWNER_PICTURE_SLOT.product })
   const closure = `SELECT t.id AS task_id, m.id AS message_id, m.body FROM listed t
       JOIN messages m ON m.organization_id = t.organization_id AND m.dedupe_key = 'task-closed:' || t.id || ':' || t.version
       JOIN conversations c ON c.organization_id = m.organization_id AND c.id = m.conversation_id
@@ -634,7 +651,8 @@ function taskContextParts(organizationId: string | { sql: string }, listed: { sq
     query(`SELECT id, title FROM business_locations WHERE organization_id = ${org} AND id IN (SELECT location_id FROM listed WHERE kind <> 'turnover')`),
     query(`SELECT m.id, m.template_title, m.status, CASE WHEN m.error_code = 'GUEST_UNREACHABLE' THEN m.reason END AS unreachable_reason,
       (SELECT c.id FROM conversations c WHERE c.organization_id = m.organization_id AND c.booking_id = m.booking_id AND c.kind = 'booking') AS conversation_id, m.booking_id
-      FROM scheduled_guest_messages m WHERE m.organization_id = ${org} AND m.id IN ${subjects('scheduled_guest_message')}`),
+      FROM listed task CROSS JOIN scheduled_guest_messages m ON m.id = task.subject_id AND m.organization_id = task.organization_id
+      WHERE task.subject_type = 'scheduled_guest_message'`),
     query(`SELECT candidate.id, ${consultationBookingSql('candidate.id', 'candidate.organization_id')} AS booking_id FROM product_sessions candidate
       WHERE candidate.organization_id = ${org} AND candidate.id IN ${subjects('product_session')}`),
     query(`SELECT br.id, br.starts_at, br.ends_at, br.timezone, br.product_kind, br.unit, br.conversation_id FROM ${BOOKING_RECORDS_SQL} br
@@ -647,7 +665,9 @@ function taskContextParts(organizationId: string | { sql: string }, listed: { sq
       WHERE p.organization_id = ${org} AND p.id IN (${productIds})`),
     { query: `${prefix} ${pictures.query}`, params: [...listed.params, ...organization.params, ...user.params, ...pictures.params!] },
     { query: `${prefix}, closure AS (${closure})
-      SELECT closure.*, photos.* FROM closure LEFT JOIN (${outcomePhotos}) photos ON photos.owner_id = closure.message_id
+      SELECT closure.task_id, closure.message_id, closure.body, photos.owner_id, photos.id, photos.kind, photos.provider, photos.cloudflare_image_id,
+        photos.public_url, photos.thumbnail_url, photos.alt_text, photos.width, photos.height, photos.sort_order
+      FROM closure LEFT JOIN (${outcomePhotos}) photos ON photos.owner_id = closure.message_id
       ORDER BY closure.task_id, photos.sort_order`, params: [...listed.params, ...organization.params, ...user.params] },
     query(`SELECT m.id, m.body, m.conversation_id, json_extract(c.payload_json, '$.guest.name') AS guest_name, json_extract(c.payload_json, '$.participant.title') AS participant
       FROM messages m JOIN conversations c ON c.organization_id = m.organization_id AND c.id = m.conversation_id
@@ -656,8 +676,9 @@ function taskContextParts(organizationId: string | { sql: string }, listed: { sq
         json_extract(c.payload_json, '$.guest.name') AS guest_name,
         (SELECT group_concat(l.title || CASE WHEN l.variant_title IS NULL THEN '' ELSE ' (' || l.variant_title || ')' END || ' × ' || l.quantity, ', ') FROM order_lines l WHERE l.organization_id = o.organization_id AND l.order_id = o.id) AS items,
         (SELECT l.product_id FROM order_lines l WHERE l.organization_id = o.organization_id AND l.order_id = o.id AND l.sort_order = 0) AS first_product_id
-      FROM orders o LEFT JOIN conversations c ON c.organization_id = o.organization_id AND c.id = o.conversation_id
-      WHERE o.organization_id = ${org} AND o.id IN ${subjects('order')}`),
+      FROM listed task CROSS JOIN orders o ON o.id = task.subject_id AND o.organization_id = task.organization_id
+        LEFT JOIN conversations c ON c.organization_id = o.organization_id AND c.id = o.conversation_id
+      WHERE task.subject_type = 'order'`),
     // Each clean's Can't do it lines, by their keys (tasks.ts declineTask).
     query(`SELECT json_extract(m.payload_json, '$.task_id') AS task_id, json_extract(m.payload_json, '$.name') AS name, json_extract(m.payload_json, '$.reason') AS reason
       FROM listed t JOIN messages m ON m.organization_id = t.organization_id AND m.dedupe_key >= 'task-response:' || t.id || ':' AND m.dedupe_key < 'task-response:' || t.id || ';'

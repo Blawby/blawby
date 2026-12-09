@@ -4,7 +4,7 @@ import { readDashboardMemberResources, type MemberPane } from '~/server/utils/da
 import { BATCH_VIEWER, memberAccessPrincipal } from '~/server/utils/member-access'
 import { applicationLocale } from '~/server/utils/localization'
 import { jsonResponse, readRequiredBody } from '~/server/utils/api-response'
-import { placesCalendarOf, placesCalendarQueries, placesWindow, setPlacesDates, visiblePlaces, type Place, type PlaceDay, type PlaceKind } from '~/server/domain/places'
+import { placesWindow, setPlacesDates, visiblePlaces, type Place, type PlaceKind } from '~/server/domain/places'
 import { addLocalDays, isValidCalendarDate } from '~/shared/calendar-date'
 import { formatCalendarRange } from '~/utils/timezone'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
@@ -35,24 +35,21 @@ export function placeDatesPane(event: H3Event, slug: string, query: Record<strin
   } catch (error) {
     return { slug, statements: [], read: () => Promise.reject(error) }
   }
-  // Several places are named; one place's days come with it, so a selection its hours close says why and links to them.
-  const organization = { query: BATCH_VIEWER.organization, params: [] }, user = { sql: BATCH_VIEWER.user }
-  const only = chosen.places.length === 1 ? chosen.places[0] : undefined
-  const places = visiblePlaces(organization, user)
-  return { slug, statements: only ? placesCalendarQueries(organization, user, chosen, only) : places.queries, read: async ({ env, organization: workspace, rows }) =>
-    placeDatesDocument(event, query, chosen, only ? (await placesCalendarOf(memberAccessPrincipal(workspace, { env, event }), chosen, rows, only)).places : places.read(rows).map(place => ({ place }))) }
+  // The form names the selected places; their days are the calendar grid's.
+  const places = visiblePlaces({ query: BATCH_VIEWER.organization, params: [] }, { sql: BATCH_VIEWER.user })
+  return { slug, statements: places.queries, read: async ({ rows }) => placeDatesDocument(event, query, chosen, places.read(rows)) }
 }
 
-function placeDatesDocument(event: H3Event, query: Record<string, unknown>, { slug, places, from, to }: ReturnType<typeof selection>, visible: Array<{ place: Place; days?: PlaceDay[] }>): CatalogScreenDocument {
+function placeDatesDocument(event: H3Event, query: Record<string, unknown>, { slug, places, from, to }: ReturnType<typeof selection>, visible: Place[]): CatalogScreenDocument {
   const locale = applicationLocale(event)
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
-  const chosen = places.map(place => visible.find(entry => entry.place.kind === place.kind && entry.place.id === place.id)
+  const chosen = places.map(place => visible.find(entry => entry.kind === place.kind && entry.id === place.id)
     ?? (() => { throw new HTTPError({ statusCode: 404, message: 'A selected place is not available in this workspace calendar', data: { code: 'PLACE_NOT_FOUND' } }) })())
   const org = `/dashboard/${encodeURIComponent(slug)}`
   const route = `${org}/calendar`
-  const held = chosen[0]!.days?.find(day => day.held && day.held.kind !== 'booked')?.held
-  const place = chosen[0]!.place
-  const hours = held && { id: 'hours', summary: held.text, ...place.kind === 'location' ? { label: t('edit_hours'), to: `${org}/locations/${encodeURIComponent(place.slug!)}/hours` }
+  // One place's hours are a link away, as they decide which of its days are open.
+  const place = chosen.length === 1 ? chosen[0]! : undefined
+  const hours = place && { id: 'hours', ...place.kind === 'location' ? { label: t('edit_hours'), to: `${org}/locations/${encodeURIComponent(place.slug!)}/hours` }
     : place.provider ? { label: t('bookable_times'), to: `${org}/team/${encodeURIComponent(place.provider.member_id)}/hours` }
       : { label: t('repeating_times'), to: `${org}/products/${encodeURIComponent(place.id)}/booking/schedule` } }
   const back = `${route}?${new URLSearchParams({ view: 'places', from })}`
@@ -68,7 +65,7 @@ function placeDatesDocument(event: H3Event, query: Record<string, unknown>, { sl
   return finishCatalogDocument(event, {
     title: t('dates'), presentation: dashboardPresentation, fields,
     rows: hours ? [hours] : [],
-    lead: [formatCalendarRange(from, last, locale), chosen.map(entry => entry.place.name).join(', ')].join(' · '),
+    lead: [formatCalendarRange(from, last, locale), chosen.map(entry => entry.name).join(', ')].join(' · '),
     save_label: t('save'), cancel_label: t('cancel'), desktop_cancel: true, back_to: back,
     commit: { kind: 'submit_request', path: `${DATES_PATH}?${new URLSearchParams({ org: slug })}`, method: 'POST', return_to: back,
       base: { places: places.map(place => `${place.kind}:${place.id}`), from, to } },

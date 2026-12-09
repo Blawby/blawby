@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict'
-import { existsSync } from 'node:fs'
 import test from 'node:test'
 import { Miniflare } from 'miniflare'
 import { H3 } from 'nitro/h3'
@@ -10,6 +9,7 @@ import authorizationRoute from '../../server/api/dashboard/payments/authorizatio
 import invitationsRoute from '../../server/api/dashboard/members/invitations.get.ts'
 import scheduledRoute from '../../server/api/dashboard/scheduled-guest-messages/index.get.ts'
 import calendarRoute from '../../server/api/dashboard/bookings/calendar.get.ts'
+import integrationRowsRoute from '../../server/api/dashboard/integrations/rows.get.ts'
 import { applySchema } from './support/schema.ts'
 
 const BASE = 'https://proof.example'
@@ -75,8 +75,7 @@ test('a member whose role reaches only their own work is refused the workspace-w
     app.get('/api/dashboard/members/invitations', invitationsRoute)
     app.get('/api/dashboard/scheduled-guest-messages', scheduledRoute)
     app.get('/api/dashboard/bookings/calendar', calendarRoute)
-    const rows = new URL('../../server/api/dashboard/integrations/rows.get.ts', import.meta.url)
-    if (existsSync(rows)) app.get('/api/dashboard/integrations/rows', (await import(rows.href)).default)
+    app.get('/api/dashboard/integrations/rows', integrationRowsRoute)
     const bearer = async (email: string) => {
       const signIn = await createAuth(env).api.signInEmail({ body: { email, password: PASSWORD }, asResponse: true })
       assert.equal(signIn.status, 200)
@@ -87,7 +86,6 @@ test('a member whose role reaches only their own work is refused the workspace-w
       (await app.request(Object.assign(new Request(BASE + path, { headers }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))).status
     const answered: Record<string, [number, number]> = {}
     for (const path of Object.keys(ANSWERED)) answered[path] = [await status(path, owner), await status(path, staff)]
-    if (process.env.PRINT_STATUSES) console.log(JSON.stringify(answered, null, 1))
     assert.deepEqual(answered, ANSWERED)
     // The released apps decode the approval's keys as they were; the rest of the charge is what neither a succeeded nor a pending refund took back.
     const approval = await app.request(Object.assign(new Request(`${BASE}/api/dashboard/payments/authorization?org=org-a&id=auth-1`, { headers: owner }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))

@@ -686,7 +686,6 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
                   </View>
                 })}
               </View>
-              {dateControls}
             </> : modes.map(mode => <Control key={mode.id} label={mode.label} colors={colors} size={controlSize} disabled={refreshing}
               selected={mode.id === 'all_homes'} action={() => { void pickMode(mode.id) }} />)}
             {!wide && addStay && (picker === 'view' || !hasViewPicker) && <Control label={labels.add_stay} colors={colors}

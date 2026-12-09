@@ -45,6 +45,29 @@ const ANSWERED: Record<string, [owner: number, member: number]> = {
   '/api/dashboard/bookings/calendar?org=org-a&view=settings&path=%2Fdashboard%2Forg-a%2Fcalendar%2Fsettings': [200, 200],
 }
 
+// What the owner sees on each page: its title, and a line it shows or its empty state where it has one.
+const SHOWN: Record<string, [title: string, line?: string]> = {
+  [catalog('view=integration&provider=facebook')]: ['Facebook', 'Upgrade to Growth'],
+  [catalog('view=integration&provider=google-ads')]: ['Google Ads', 'Connect Google Ads'],
+  [catalog('view=integration&provider=google-maps')]: ['Google Maps sync', 'Add a location first, then connect it to its Google Maps place.'],
+  [catalog('view=integration&provider=airbnb')]: ['Airbnb sync', 'Manage homes'],
+  [catalog('view=integration&provider=vrbo')]: ['Vrbo sync', 'Upgrade to Business'],
+  [catalog('view=integrations&plan=all')]: ['Connections', 'Airbnb sync'],
+  [catalog('view=earnings&leaf=index')]: ['Earnings', 'Confirmed booking value'],
+  // The canceled, creating and failed refunds of the payment below.
+  [catalog('view=earnings&leaf=refunds')]: ['Refunds and disputes', '$5.00'],
+  [catalog('view=earnings&leaf=transactions')]: ['Transactions', 'No transactions in this period.'],
+  [catalog('view=earnings&leaf=refund-approval&id=auth-1')]: ['Approve refund'],
+  [catalog('view=billing&leaf=index')]: ['Plan and billing', 'Basic'],
+  [catalog('view=payments&leaf=index')]: ['Payments', 'Accept online payments'],
+  [catalog('view=shipping&leaf=index')]: ['Shipping and pickup', 'No shipping zones yet'],
+  [catalog('view=tasks')]: ['Tasks', 'No tasks here.'],
+  [catalog('view=team-conversation')]: ['Message your team'],
+  '/api/dashboard/members/invitations?org=org-a': ['Invite a team member'],
+  '/api/dashboard/scheduled-guest-messages?path=%2Fdashboard%2Forg-a%2Fmessages%2Fscheduled': ['Sent and upcoming'],
+  '/api/dashboard/bookings/calendar?org=org-a&view=settings&path=%2Fdashboard%2Forg-a%2Fcalendar%2Fsettings': ['Settings', 'Availability'],
+}
+
 test('a member whose role reaches only their own work is refused the workspace-wide pages the owner reads', async () => {
   const runtime = new Miniflare({ workers: [{ config: {
     name: 'org-wide-proof', compatibilityDate: '2024-11-01',
@@ -96,17 +119,17 @@ test('a member whose role reaches only their own work is refused the workspace-w
       if (asOwner.status === 200) shown[path] = asOwner.body
     }
     assert.deepEqual(answered, ANSWERED)
-    // What the owner is answered is the page itself, not an empty shell.
+    // What the owner is answered is the page itself: its title and a line it shows, or its empty state.
     for (const [path, body] of Object.entries(shown)) {
       // A provider's rows for a workspace that has not connected it are none; the list itself is the answer.
       if (path.includes('/integrations/rows')) { assert.deepEqual(body, { rows: [] }, path); continue }
       // The approval's body is checked whole below.
       if (path.includes('/payments/authorization')) continue
       // The scheduled messages screen comes inside its session.
-      const page = (body.screen ?? body) as Record<string, unknown>
-      const content = [page.rows, page.fields, page.sections, page.groups].filter(Array.isArray).reduce((total, list) => total + list.length, 0)
-      // A list with nothing in it says so (Tasks has no tasks here); a laid-out screen draws its layout (no scheduled messages here).
-      assert.ok(content > 0 || typeof page.empty_title === 'string' || (typeof page.layout === 'object' && page.layout !== null), `${path} answered no page`)
+      const page = (body.screen ?? body) as { title?: string; empty_title?: string; rows?: Array<{ label?: string }> }
+      const [title, line] = SHOWN[path]!
+      assert.equal(page.title, title, path)
+      if (line) assert.ok(page.empty_title === line || page.rows?.some(row => row.label === line), `${path} shows ${line}`)
     }
     // The invitation form asks for the email and the role.
     const invite = shown['/api/dashboard/members/invitations?org=org-a']!.fields as Array<{ key: string; kind: string }>

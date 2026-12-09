@@ -168,7 +168,7 @@ export function prepareDashboardOffering(organizationId: string | { sql: string 
       { key: 'order_url', label: 'Website address', kind: 'url', value: product.order_url ?? '', optional: true, trim: true,
         empty_as_null: true, hint: 'Optional', placeholder: 'https://…', max_length: PRODUCT_LIMITS.orderUrl },
     ], 'Customers continue to this website to order or book. Adding a link replaces the booking action on your website.')
-    if (manages) field_documents.kind = form('Type', [{ key: 'kind', label: 'Type', kind: 'radio', value: product.kind,
+    if (manages) field_documents.kind = form(platformText(locale, 'cms.type'), [{ key: 'kind', label: platformText(locale, 'cms.type'), kind: 'radio', value: product.kind,
       choices: editableProductKinds(product.kind).map(value => ({ value, label: productKindLabels(locale)[value], icon: PRODUCT_KIND_ICONS[value] })),
     }], platformText(locale, 'cms.choose_what_customers_are_buying_each_type_has_its_own_useful_details'))
     const canPublish = wide && manages
@@ -306,7 +306,7 @@ export function prepareDashboardOffering(organizationId: string | { sql: string 
       ...(!service || booking || product.locations.length ? [leaf('locations', placeLabel, [...locationsUsed.map(entry => entry.title), ...(booking?.held_online ? ['Online'] : [])].join(', '))] : []),
       { ...leaf('publication', 'Website visibility', published ? 'Published' : 'Hidden'), status: published ? 'success' : 'neutral' },
       leaf('order-url', orderUrlLabel, product.order_url ?? undefined),
-      ...(manages ? [leaf('kind', 'Type', productKindLabels(locale)[product.kind])] : []),
+      ...(manages ? [leaf('kind', platformText(locale, 'cms.type'), productKindLabels(locale)[product.kind])] : []),
       ...(['table', 'service', 'experience'].includes(product.kind) && organization.role.split(',').some(role => role.trim() === 'owner')
         ? [leaf('team', platformText(locale, 'cms.listing_access'))] : []),
     ] }

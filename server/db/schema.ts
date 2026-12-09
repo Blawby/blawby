@@ -938,7 +938,7 @@ export const product_booking_configs = sqliteTable("product_booking_configs", {
 	// Its writer refuses a bookable product without one.
 	assigned_member_id: text(),
 	// How long before a session's start booking, changing and cancelling close
-	// (shared/availability-settings.ts NOTICE_OPTIONS). NULL is no notice.
+	// (shared/availability-settings.ts NOTICE_MINUTES). NULL is no notice.
 	advance_notice_minutes: integer(),
 	// The tenant's own questions asked with each booking (shared/form-questions.ts):
 	// a JSON array validated by its one writer. Question-only edits leave sessions alone.

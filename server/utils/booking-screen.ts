@@ -9,7 +9,7 @@ import { prepareOrganizationPlan } from '~/server/utils/billing-access'
 import { getPlanEntitlements } from '~/server/utils/billing-entitlements'
 import { getVerticalCopy } from '~/utils/vertical-copy'
 import { timezoneLabel } from '~/utils/timezone'
-import { NOTICE_OPTIONS, noticeSummary } from '~/shared/availability-settings'
+import { noticeOptions, noticeSummary } from '~/shared/availability-settings'
 import { currencyFractionDigits, isCurrencyCode } from '~/shared/currencies'
 import { formatMinorAmount } from '~/shared/prices'
 import { offer, offerDestination, offerRow } from '~/shared/offers'
@@ -144,8 +144,9 @@ export function bookingScreenPane(event: H3Event, slug: string, productId: strin
     }
     if (concern === 'notice') {
       const saved = config!.advance_notice_minutes ?? 0
-      const choices: NonNullable<CatalogField['choices']> = NOTICE_OPTIONS.map(option => ({ value: String(option.value), label: option.label, ...('description' in option ? { description: option.description } : {}), body: { advance_notice_minutes: option.value } }))
-      if (!NOTICE_OPTIONS.some(option => option.value === saved)) choices.push({ value: String(saved), label: noticeSummary(saved), body: { advance_notice_minutes: saved } })
+      const options = noticeOptions(locale)
+      const choices: NonNullable<CatalogField['choices']> = options.map(({ value, ...option }) => ({ ...option, value: String(value), body: { advance_notice_minutes: value } }))
+      if (!options.some(option => option.value === saved)) choices.push({ value: String(saved), label: noticeSummary(saved, locale), body: { advance_notice_minutes: saved } })
       return form(t('advance_notice'), [radio('notice_choice', '', String(saved), choices)], { lead: t('how_much_notice_do_you_need_before_a_value_1_value_2', { value_1: occurrence, value_2: people }) })
     }
     if (concern === 'confirmation') return form(t('confirmation'), [radio('confirmation_mode', '', config!.confirmation_mode, [
@@ -234,7 +235,7 @@ export function bookingScreenPane(event: H3Event, slug: string, productId: strin
         ...(manages ? [row('assignment', copy.assigneeLabel, !config.assigned_member_id ? t('unassigned') : !host ? t('assigned_member_not_found_in_this_business')
           : `${host.name}${(experience || legal) && host.scheduling?.public_approved !== 1 ? t('profile_not_published') : ''}`)] : []),
         row('confirmation', t('confirmation'), config.confirmation_mode === 'instant' ? t('confirm_automatically') : t('review_each_request')),
-        row('notice', t('advance_notice'), noticeSummary(config.advance_notice_minutes)),
+        row('notice', t('advance_notice'), noticeSummary(config.advance_notice_minutes, locale)),
       )
       const hostBooked = experience || legal ? config.scheduling_mode === 'provider' : config.held_online
       if (hostBooked) items.push({ id: 'hours', label: t('bookable_times'), icon: 'i-lucide-clock', summary: t('the_value_1_s_working_hours', { value_1: copy.assigneeNoun }), to: hostHours(config.assigned_member_id) })

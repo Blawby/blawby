@@ -377,14 +377,14 @@ async function readDashboardCatalog(event: H3Event, organizationSlug?: string, p
           id: native, native, label, summary, query: { section_id: section.id },
         })
         screen.rows.unshift(
-          edit('section-name', 'Name', section.name),
-          { ...edit('section-description', 'Description', section.description?.trim() || t('not_added')), placeholder: !section.description?.trim() },
-          { ...edit('section-photo', 'Photo', section.image ? t('section_photo') : t('no_photo_a13be0')), placeholder: !section.image, image: mediaStillUrl(section.image) },
-          edit('section-membership', 'Choose dishes'),
-          edit('section-move', 'Move a dish'),
+          edit('section-name', t('name'), section.name),
+          { ...edit('section-description', t('description'), section.description?.trim() || t('not_added')), placeholder: !section.description?.trim() },
+          { ...edit('section-photo', t('photo'), section.image ? t('section_photo') : t('no_photo_a13be0')), placeholder: !section.image, image: mediaStillUrl(section.image) },
+          edit('section-membership', t('choose_dishes')),
+          edit('section-move', t('move_a_dish')),
           ...(can_create ? [createOffering(section.id)] : []),
-          edit('section-items', 'Order items'),
-          edit('delete-section', 'Delete section'),
+          edit('section-items', t('order_items')),
+          edit('delete-section', t('delete_section')),
         )
       }
     } else {

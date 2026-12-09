@@ -1180,6 +1180,7 @@
   "cms.enter_a_valid_number": "請輸入有效的數字",
   "cms.enter_a_valid_measurement": "請輸入有效的尺寸",
   "cms.enter_a_valid_percentage": "請輸入有效的百分比",
+  "cms.label_with_unit_value_1_value_2": "{value_1}（{value_2}）",
   "cms.enter_a_valid_time": "請輸入有效的時間",
   "cms.complete_every_row": "請填寫完整每一列或將其刪除",
   "cms.give_every_menu_item_a_link": "請為每個選單項目設定名稱和連結",

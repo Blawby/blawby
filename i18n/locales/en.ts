@@ -4482,6 +4482,7 @@ export default {
     "enter_a_valid_number": "Enter a valid number",
     "enter_a_valid_measurement": "Enter a valid measurement",
     "enter_a_valid_percentage": "Enter a valid percentage",
+    "label_with_unit_value_1_value_2": "{value_1} ({value_2})",
     "enter_a_valid_time": "Enter a valid time",
     "complete_every_row": "Complete every row or remove it",
     "give_every_menu_item_a_link": "Give every menu item a name and a link",

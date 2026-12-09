@@ -46,7 +46,7 @@ export function TextField({ ink, style, multiline, rows = 3, problem, suffix, on
   suffix?: string }) {
   const [focused, setFocused] = useState(false)
   const frame = [problem && { borderColor: ink.accent }, focused && focusRing(ink), props.editable === false && { opacity: 0.5 }]
-  const input = <TextInput {...props} {...problemProps(problem, props.accessibilityHint)} accessibilityLabel={suffix && props.accessibilityLabel ? `${props.accessibilityLabel} (${suffix})` : props.accessibilityLabel} multiline={multiline} placeholderTextColor={props.placeholderTextColor ?? ink.secondary}
+  const input = <TextInput {...props} {...problemProps(problem, props.accessibilityHint)} multiline={multiline} placeholderTextColor={props.placeholderTextColor ?? ink.secondary}
     onFocus={event => { setFocused(true); onFocus?.(event) }} onBlur={event => { setFocused(false); onBlur?.(event) }}
     style={suffix ? [inputStyle(ink), { flex: 1, borderWidth: 0, paddingRight: 0, minHeight: 42 }, Platform.OS === 'web' && { outlineColor: 'transparent' }, style]
       : [inputStyle(ink), multiline && { minHeight: rows * 20 + 24, textAlignVertical: 'top' }, ...frame, style]} />
@@ -186,15 +186,16 @@ export function Toggle({ label, value, setValue, disabled, problem, ink, testID 
  * One setting answered by a switch on the right, Vue's `SettingRow`: the 16 px label and a 14 px line under it, 24 px above and below, and a rule
  * between rows but not after the last. Pressing the label flips the switch too.
  */
-export function ToggleRow({ label, hint, value, setValue, disabled, last, ink, testID }: {
-  label: string; hint?: string; value: boolean; setValue(next: boolean): void; disabled?: boolean; last?: boolean; ink: Ink; testID?: string
+export function ToggleRow({ label, hint, value, setValue, disabled, last, problem, ink, testID }: {
+  label: string; hint?: string; value: boolean; setValue(next: boolean): void; disabled?: boolean; last?: boolean; problem?: Problem; ink: Ink; testID?: string
 }) {
   return <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 16, paddingVertical: 24, ...!last && { borderBottomWidth: 1, borderBottomColor: ink.border } }}>
     <Pressable accessible={false} disabled={disabled} onPress={() => setValue(!value)} style={{ flex: 1, minWidth: 0 }}>
       <Text style={{ color: ink.text, fontSize: 16, lineHeight: 24 }}>{label}</Text>
       {hint ? <Text style={{ marginTop: 4, color: ink.secondary, fontSize: 14, lineHeight: 20 }}>{hint}</Text> : null}
+      {problem ? <View style={{ marginTop: 4 }}><FieldError problem={problem} ink={ink} /></View> : null}
     </Pressable>
-    <View style={{ marginTop: 1 }}><Toggle testID={testID} label={label} value={value} setValue={setValue} disabled={disabled} ink={ink} /></View>
+    <View style={{ marginTop: 1 }}><Toggle testID={testID} label={label} value={value} setValue={setValue} disabled={disabled} problem={problem} ink={ink} /></View>
   </View>
 }
 

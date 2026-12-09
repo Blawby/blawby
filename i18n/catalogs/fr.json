@@ -1180,6 +1180,7 @@
   "cms.enter_a_valid_number": "Saisissez un nombre valide",
   "cms.enter_a_valid_measurement": "Saisissez une mesure valide",
   "cms.enter_a_valid_percentage": "Saisissez un pourcentage valide",
+  "cms.label_with_unit_value_1_value_2": "{value_1} ({value_2})",
   "cms.enter_a_valid_time": "Saisissez une heure valide",
   "cms.complete_every_row": "Complétez chaque ligne ou supprimez-la",
   "cms.give_every_menu_item_a_link": "Donnez à chaque élément du menu un nom et un lien",

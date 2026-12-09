@@ -68,13 +68,6 @@ export function readDashboardCatalogDocument(event: H3Event, slug: string, query
 
 /** Resolve signed native deep links through the same projectors used for explicit editor links, finished as every catalog document is. */
 export async function readDashboardCatalogPath(event: H3Event, path: string, query: Record<string, unknown>) {
-  const document = await projectDashboardCatalogPath(event, path, query)
-  // A path can name an agreement's own document, which has no media library.
-  if (document && 'rows' in document) finishCatalogDocument(event, document)
-  return document
-}
-
-async function projectDashboardCatalogPath(event: H3Event, path: string, query: Record<string, unknown>) {
   if (!path.startsWith('/dashboard/')) throw new HTTPError({ statusCode: 404, statusMessage: 'Catalog document path not found' })
   const url = new URL(path, event.url.origin)
   const target = /^\/dashboard\/([a-zA-Z0-9_-]+)\/products\/([a-zA-Z0-9_-]+)(?:\/([a-zA-Z0-9_/-]+))?$/.exec(url.pathname)
@@ -108,7 +101,7 @@ async function projectDashboardCatalogPath(event: H3Event, path: string, query: 
   if (CATALOG_NON_PRODUCT_SEGMENTS.some(reserved => reserved === record)) {
     throw new HTTPError({ statusCode: 404, statusMessage: 'Catalog document path not found' })
   }
-  return readProductScreen(event, { slug: slug! }, record!, field ?? (url.searchParams.get('guide') === 'arrival' ? 'arrival' : 'index'), location[0] ?? null)
+  return finishCatalogDocument(event, await readProductScreen(event, { slug: slug! }, record!, field ?? (url.searchParams.get('guide') === 'arrival' ? 'arrival' : 'index'), location[0] ?? null))
 }
 
 export async function loadDashboardCatalog(event: H3Event, organizationSlug?: string, preloaded?: CatalogData, query: Record<string, unknown> = getQuery(event)) {
@@ -163,7 +156,13 @@ export function finishCatalogDocument(event: H3Event, document: CatalogScreenDoc
     time: platformText(locale, 'cms.enter_a_valid_time'), datetime: platformText(locale, 'cms.enter_a_valid_time'), records: platformText(locale, 'cms.complete_every_row'),
     navigation: platformText(locale, 'cms.give_every_menu_item_a_link'), palette: platformText(locale, 'cms.enter_every_colour_as_hex'),
   } satisfies Record<CheckedKind, string>
-  for (const field of document.fields) if (isCheckedKind(field.kind)) field.invalid_label ??= invalid[field.kind]
+  for (const field of document.fields) {
+    if (isCheckedKind(field.kind)) field.invalid_label ??= invalid[field.kind]
+    if (field.suffix) field.accessible_label ??= platformText(locale, 'cms.label_with_unit_value_1_value_2', { value_1: field.label, value_2: field.suffix })
+  }
+  // A field that could stop Save without saying why is a screen built wrong: the request fails naming it, rather than sending a Save left off in silence.
+  const unexplained = document.fields.find(field => !field.disabled && (!field.optional && !document.required_label || isCheckedKind(field.kind) && !field.invalid_label))
+  if (unexplained) throw new HTTPError({ statusCode: 500, message: `The ${unexplained.kind} field ${unexplained.key} cannot be saved and does not say why` })
   return document
 }
 

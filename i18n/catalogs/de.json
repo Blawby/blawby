@@ -1180,6 +1180,7 @@
   "cms.enter_a_valid_number": "Geben Sie eine gültige Zahl ein",
   "cms.enter_a_valid_measurement": "Geben Sie ein gültiges Maß ein",
   "cms.enter_a_valid_percentage": "Geben Sie einen gültigen Prozentsatz ein",
+  "cms.label_with_unit_value_1_value_2": "{value_1} ({value_2})",
   "cms.enter_a_valid_time": "Geben Sie eine gültige Uhrzeit ein",
   "cms.complete_every_row": "Füllen Sie jede Zeile aus oder entfernen Sie sie",
   "cms.give_every_menu_item_a_link": "Geben Sie jedem Menüpunkt einen Namen und einen Link",

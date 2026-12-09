@@ -1210,6 +1210,7 @@
   "cms.enter_a_valid_number": "ระบุตัวเลขที่ถูกต้อง",
   "cms.enter_a_valid_measurement": "ระบุขนาดที่ถูกต้อง",
   "cms.enter_a_valid_percentage": "ระบุเปอร์เซ็นต์ที่ถูกต้อง",
+  "cms.label_with_unit_value_1_value_2": "{value_1} ({value_2})",
   "cms.enter_a_valid_time": "ระบุเวลาที่ถูกต้อง",
   "cms.complete_every_row": "กรอกทุกแถวให้ครบหรือลบออก",
   "cms.give_every_menu_item_a_link": "ตั้งชื่อและลิงก์ให้ทุกรายการในเมนู",

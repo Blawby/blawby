@@ -1210,6 +1210,7 @@
   "cms.enter_a_valid_number": "有効な数値を入力してください",
   "cms.enter_a_valid_measurement": "有効な寸法を入力してください",
   "cms.enter_a_valid_percentage": "有効なパーセンテージを入力してください",
+  "cms.label_with_unit_value_1_value_2": "{value_1}（{value_2}）",
   "cms.enter_a_valid_time": "有効な時刻を入力してください",
   "cms.complete_every_row": "すべての行を入力するか削除してください",
   "cms.give_every_menu_item_a_link": "すべてのメニュー項目に名前とリンクを設定してください",

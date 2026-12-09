@@ -1180,6 +1180,7 @@
   "cms.enter_a_valid_number": "Introduce un número válido",
   "cms.enter_a_valid_measurement": "Introduce una medida válida",
   "cms.enter_a_valid_percentage": "Introduce un porcentaje válido",
+  "cms.label_with_unit_value_1_value_2": "{value_1} ({value_2})",
   "cms.enter_a_valid_time": "Introduce una hora válida",
   "cms.complete_every_row": "Completa cada fila o elimínala",
   "cms.give_every_menu_item_a_link": "Pon a cada elemento del menú un nombre y un enlace",

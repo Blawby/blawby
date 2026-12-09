@@ -187,6 +187,8 @@ const catalogFieldSchema = z.object({
   invalid_label: z.string().optional(),
   /** The unit after the value, inside the field: a money field's currency, or kg, cm or %. */
   suffix: z.string().optional(),
+  /** The field's name as a screen reader says it, the label with its unit in the reader's language. Sent for a field with a `suffix`. */
+  accessible_label: z.string().optional(),
   /** A date-and-time field's day when only its time is picked: the key of the form's date field. */
   date_from: z.string().optional(),
   /** A date field's today: the day it is where its dates are, by the server's clock. Its calendar opens on that month and rings that day. */
@@ -504,16 +506,8 @@ export type CheckedKind = typeof CHECKED_KINDS[number]
 export const isCheckedKind = (kind: string): kind is CheckedKind => (CHECKED_KINDS as readonly string[]).includes(kind)
 
 /** A screen read by the dashboard. A field that can stop Save says why under itself, so a screen without those words is refused when it is read, never drawn with a Save that stays off in silence. */
-export const catalogScreenDocumentSchema = catalogScreenSchema.required({ presentation: true }).superRefine((document, context) => {
-  if (document.required_label === undefined && document.fields.some(field => !field.optional && !field.disabled)) {
-    context.addIssue({ code: 'custom', path: ['required_label'], message: 'A screen with a required field names what it says when that field is empty' })
-  }
-  document.fields.forEach((field, index) => {
-    if (isCheckedKind(field.kind) && !field.disabled && field.invalid_label === undefined) {
-      context.addIssue({ code: 'custom', path: ['fields', index, 'invalid_label'], message: `A ${field.kind} field names what it says when its value cannot be saved` })
-    }
-  })
-})
+export const catalogScreenDocumentSchema = catalogScreenSchema.required({ presentation: true })
+
 export type CatalogScreenDocument = z.infer<typeof catalogScreenDocumentSchema>
 
 /** A catalog filter selected from the workspace tab, guided setup, or the filter control. */

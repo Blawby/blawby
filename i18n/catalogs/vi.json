@@ -1210,6 +1210,7 @@
   "cms.enter_a_valid_number": "Nhập số hợp lệ",
   "cms.enter_a_valid_measurement": "Nhập số đo hợp lệ",
   "cms.enter_a_valid_percentage": "Nhập tỷ lệ phần trăm hợp lệ",
+  "cms.label_with_unit_value_1_value_2": "{value_1} ({value_2})",
   "cms.enter_a_valid_time": "Nhập thời gian hợp lệ",
   "cms.complete_every_row": "Hoàn thành mọi hàng hoặc xóa hàng đó",
   "cms.give_every_menu_item_a_link": "Đặt tên và liên kết cho mọi mục menu",

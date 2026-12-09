@@ -1180,6 +1180,7 @@
   "cms.enter_a_valid_number": "올바른 숫자를 입력하세요",
   "cms.enter_a_valid_measurement": "올바른 치수를 입력하세요",
   "cms.enter_a_valid_percentage": "올바른 백분율을 입력하세요",
+  "cms.label_with_unit_value_1_value_2": "{value_1} ({value_2})",
   "cms.enter_a_valid_time": "올바른 시간을 입력하세요",
   "cms.complete_every_row": "모든 행을 완성하거나 삭제하세요",
   "cms.give_every_menu_item_a_link": "모든 메뉴 항목에 이름과 링크를 지정하세요",

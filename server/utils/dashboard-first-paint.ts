@@ -179,7 +179,7 @@ export function prepareDashboardPanes(event: H3Event, slug: string, url: string)
   const unread = (at: string) => panesAt(at).filter(opened => !panes.some(pane => pane.level.documentPath === opened.level.documentPath))
   if (typeof opens === 'string') panes.push(...unread(opens))
   // A row the screen's rows choose sits under the screen's own path, so the screens above it are this screen without the URL's query.
-  if (typeof opens === 'function' && deepest.path !== url) panes.push(...unread(deepest.path))
+  if (typeof opens === 'function' && deepest && deepest.path !== url) panes.push(...unread(deepest.path))
   const chosen: MemberPane[] = []
   for (let next = typeof opens === 'function' ? opens() : undefined; next; next = typeof next.opens === 'function' ? next.opens() : undefined) chosen.push(next)
   // The catalog list is read in the page's batch, by its own level's query, when it is on screen: an editor takes the frame, so beside one it is not.

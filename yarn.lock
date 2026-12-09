@@ -1299,6 +1299,7 @@ __metadata:
     react: "npm:19.3.0"
     react-dom: "npm:19.3.0"
     react-native: "npm:0.88.1"
+    react-native-safe-area-context: "npm:~5.11.1"
     react-native-svg: "npm:15.16.0"
     react-native-web: "npm:~0.21.4"
     react-native-webview: "npm:14.0.1"

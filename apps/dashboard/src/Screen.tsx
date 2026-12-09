@@ -1,11 +1,12 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
-import { ActivityIndicator, AppState, Modal, Platform, Pressable, ScrollView, Text, useColorScheme, View } from 'react-native'
+import { ActivityIndicator, AppState, Platform, Pressable, ScrollView, Text, useColorScheme, View } from 'react-native'
 import { todayScreenResponseSchema, type TodayScreenResponse } from '../../../shared/today-screen'
 import { appendLayoutPage, layoutDocumentSchema, matchesExpectedFields, nextLayoutPage, type DashboardLayoutAction, type DashboardLayoutNode, type LayoutDocument } from '../../../shared/dashboard-layout'
 import type { DashboardProps, DeviceCommand, DeviceSnapshot, RouteAction } from './host'
 import { Layout } from './Layout'
 import { DocumentSheet } from './DocumentSheet'
 import { DocumentForm } from './DocumentForm'
+import { PageSheet } from './FormControls'
 
 type ScreenDocument = TodayScreenResponse | LayoutDocument
 const parse = (screen: DashboardProps['screen'], value: unknown): ScreenDocument =>
@@ -206,11 +207,10 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
       {renderNode(sheet.content)}
       {alerts}
     </DocumentSheet>}
-    {dialog?.document?.kind === 'layout' && <Modal visible animationType="slide" presentationStyle="pageSheet"
-      onRequestClose={() => void act(() => closeDialog(dialog.return_to))}>
+    {dialog?.document?.kind === 'layout' && <PageSheet background={ink?.background} close={() => void act(() => closeDialog(dialog.return_to))}>
       <Screen key={dialog.document.endpoint} host={host} screen="layout" documentPath={dialog.document.endpoint} colorScheme={colorScheme}
         dismiss={() => void act(() => closeDialog(dialog.return_to))} />
-    </Modal>}
+    </PageSheet>}
     {dialog?.document && dialog.document.kind !== 'layout' && <DocumentForm key={dialog.document.endpoint} host={host} colorScheme={colorScheme} endpoint={dialog.document.endpoint}
       close={(returnTo, saved) => closeDialog(returnTo ?? dialog.return_to, saved)} />}
   </View>

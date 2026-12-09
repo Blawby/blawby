@@ -1,11 +1,11 @@
 import React, { Suspense, lazy, useCallback, useMemo, useRef, useState } from 'react'
-import { ActivityIndicator, Modal, PanResponder, Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native'
+import { ActivityIndicator, PanResponder, Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native'
 import type { AgreementPlacedField, AgreementScreen } from '../../../../shared/booking-agreement-screen'
 import type { DashboardProps, PickedPdf } from '../host'
 import { bytesFromBase64 } from './pdf'
 import { leave, message, useAgreementScreen, useInk, words } from './common'
 import { Button, Card, Failure, type Ink } from './ui'
-import { Checkbox, TextField } from '../FormControls'
+import { Checkbox, PageSheet, TextField } from '../FormControls'
 
 // pdf.js is large: it is read when a PDF is first shown, not with the dashboard.
 const PdfPages = lazy(() => import('./PdfPages').then(module => ({ default: module.PdfPages })))
@@ -155,7 +155,7 @@ function SignersDialog({ ink, t, open, available, chosen, close, save }: { ink: 
     setInvite({ name: '', email: '' })
     setError('')
   }
-  return <Modal visible={open} animationType="slide" presentationStyle="pageSheet" onRequestClose={close}>
+  return <PageSheet visible={open} background={ink.background} close={close}>
     <ScrollView style={{ flex: 1, backgroundColor: ink.background }} contentContainerStyle={{ padding: 16, gap: 12 }}>
       <Text style={{ color: ink.text, fontSize: 20, fontWeight: '700' }}>{t('signers')}</Text>
       <Text style={{ color: ink.secondary, fontSize: 14 }}>{t('each_guest_is_emailed_a_link_to_sign_you_sign_last')}</Text>
@@ -168,7 +168,7 @@ function SignersDialog({ ink, t, open, available, chosen, close, save }: { ink: 
       {error ? <Failure ink={ink} message={error} /> : null}
       <Button ink={ink} primary label={t('done')} disabled={!entries.some(entry => entry.on && entry.role === 'guest')} onPress={() => save(entries.filter(entry => entry.on).map(({ key, name, role }) => ({ key, name, role })))} />
     </ScrollView>
-  </Modal>
+  </PageSheet>
 }
 
 /** Mark where everyone signs: the PDF's page with each signer's signature and date as fields to drag into place. */
@@ -199,7 +199,7 @@ function Workspace({ ink, t, screen, file, signers, fields, setFields, next, sen
   const control = (label: string, onPress: () => void, disabled: boolean, glyph: string) => <Pressable accessibilityRole="button" accessibilityLabel={label} disabled={disabled} onPress={onPress}
     style={{ width: 44, height: 44, borderRadius: 22, borderWidth: 1, borderColor: ink.border, alignItems: 'center', justifyContent: 'center', opacity: disabled ? 0.35 : 1, backgroundColor: ink.card }}>
     <Text style={{ color: ink.text, fontSize: 20 }}>{glyph}</Text></Pressable>
-  return <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={close}>
+  return <PageSheet background={ink.background} close={close}>
     <View testID="fullscreen-field-workspace" style={{ flex: 1, backgroundColor: ink.background }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: 16, borderBottomWidth: 1, borderBottomColor: ink.border }}>
         <Text numberOfLines={1} style={{ flex: 1, color: ink.text, fontSize: 17, fontWeight: '700' }}>{screen.title}</Text>
@@ -235,7 +235,7 @@ function Workspace({ ink, t, screen, file, signers, fields, setFields, next, sen
         </View>
       </View>
     </View>
-  </Modal>
+  </PageSheet>
 }
 
 /** One placed field, dragged by its body within the page it sits on, removed by its ×. */

@@ -9,6 +9,8 @@ import { dashboardPresentation } from '~/shared/dashboard-presentation'
 export default defineHandler(event => {
   const locale = applicationLocale(event)
   const text = (key: string) => platformText(locale, `cms.${key}`)
+  // The app draws each `{content_n}` slot as a link, so the sentence keeps its slots.
+  const sentence = (key: string, slots: string[]) => platformText(locale, `cms.${key}`, Object.fromEntries(slots.map(slot => [slot, `{${slot}}`])))
   const link = (path: string) => new URL(path, getRequestURL(event).origin).href
   return jsonResponse({
     locale,
@@ -27,12 +29,12 @@ export default defineHandler(event => {
     sign_up: text('sign_up'),
     sign_up_failed: text('sign_up_failed_please_try_again'),
     verify_email: text('verify_your_email_before_signing_in'),
-    no_account: text('don_t_have_an_account_content_1'),
-    have_account: text('already_have_an_account_content_1'),
+    no_account: sentence('don_t_have_an_account_content_1', ['content_1']),
+    have_account: sentence('already_have_an_account_content_1', ['content_1']),
     forgot_password: { label: text('forgot_password'), url: link('/forgot-password') },
     support: { label: text('get_help'), url: link('/help') },
     terms: {
-      notice: text('by_continuing_you_agree_to_our_content_1_and_content_2'),
+      notice: sentence('by_continuing_you_agree_to_our_content_1_and_content_2', ['content_1', 'content_2']),
       terms: { label: text('terms_of_service'), url: link('/policies/terms') },
       privacy: { label: text('privacy_policy'), url: link('/policies/privacy') },
     },

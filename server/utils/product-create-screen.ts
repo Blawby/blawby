@@ -1,5 +1,5 @@
 import type { H3Event } from 'nitro'
-import { prepareOrganizationLocations, readDashboardMemberResources } from '~/server/utils/dashboard-context'
+import { prepareOrganizationLocations, type MemberPane, type MemberResources } from '~/server/utils/dashboard-context'
 import { BATCH_VIEWER } from '~/server/utils/member-access'
 import { applicationLocale } from '~/server/utils/localization'
 import { prepareMemberSchedulingList } from '~/server/domain/member-scheduling'
@@ -15,13 +15,18 @@ import { locationsScreenEndpoint, type CatalogField, type CatalogScreenDocument 
 import { formatPostalAddress } from '~/utils/postal-address'
 
 /** The form that creates a product: its kind (unless the caller named one), the facts that kind cannot be created without, and an optional first photo. */
-export async function readProductCreateScreen(event: H3Event, slug: string, query: Record<string, unknown>): Promise<CatalogScreenDocument> {
+/** The new-product form as a pane: the dashboard page's batch carries its team and places. */
+export function productCreatePane(event: H3Event, slug: string, query: Record<string, unknown>): MemberPane<CatalogScreenDocument> {
+  const members = prepareMemberSchedulingList({ sql: BATCH_VIEWER.organization }, BATCH_VIEWER)
+  const locationPlan = prepareOrganizationLocations(BATCH_VIEWER)
+  return { slug, statements: [...members.queries, ...locationPlan.queries], read: async ({ organization, rows }) => productCreateDocument(event, slug, query, organization, rows, members, locationPlan) }
+}
+
+function productCreateDocument(event: H3Event, slug: string, query: Record<string, unknown>, organization: MemberResources['organization'], rows: MemberResources['rows'],
+  members: ReturnType<typeof prepareMemberSchedulingList>, locationPlan: ReturnType<typeof prepareOrganizationLocations>): CatalogScreenDocument {
   const locale = applicationLocale(event)
   const t = (key: string) => platformText(locale, `cms.${key}`)
   const fixed = PRODUCT_KINDS.find(kind => kind === query.kind) ?? null
-  const members = prepareMemberSchedulingList({ sql: BATCH_VIEWER.organization }, BATCH_VIEWER)
-  const locationPlan = prepareOrganizationLocations(BATCH_VIEWER)
-  const { organization, rows } = await readDashboardMemberResources(event, { slug }, [...members.queries, ...locationPlan.queries])
   const people = members.read(rows.slice(0, members.queries.length)).members
   const placeId = typeof query.location_id === 'string' && query.location_id !== 'online' ? query.location_id : null
   const collectionId = typeof query.collection_id === 'string' ? query.collection_id : null

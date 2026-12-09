@@ -6,7 +6,7 @@ import { PAYMENT_TASK_KIND } from '~/server/domain/unpaid'
 import { publishChangedJobs } from '~/server/events'
 import { HTTPError } from 'nitro'
 import type { ProductKind } from '~/shared/product-details'
-import { d1JsonStringSet, executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
+import { d1JsonStringSet, executeBatch, mergeStatements, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import { assertRoleAllows, BATCH_VIEWER, isOrganizationWideRole, locationMemberSql, membershipByIdQuery, organizationOwnerSql, roleAllows, withViewer, type MemberAccessPrincipal, type ViewerTerms } from '~/server/utils/member-access'
 import { creationDedupeKey, creationRecordOf, creationRecordQuery, creationRequestHash, organizationEventQuery, readCreationRecord } from '~/server/utils/organization-events'
 import { publishBusinessInvalidation, publishConversationEvent } from '~/server/cloudflare/guest-inbox-events'
@@ -579,7 +579,27 @@ interface Context {
  * the task read: `listed` is a query of task rows, so no statement waits on
  * another's result. `taskContext` reads their results in this order.
  */
-function taskContextQueries(organizationId: string | { sql: string }, listed: { sql: string; params: unknown[] }, userId: string | { sql: string }): BatchQuery[] {
+/**
+ * The cards' context in three statements: the parts with named columns merged into one that selects the listed tasks once, then the products'
+ * pictures and the closing reports. `read` returns each part's rows in the order taskContext takes them.
+ */
+function taskContextQueries(organizationId: string | { sql: string }, listedTasks: { sql: string; params: unknown[] }, userId: string | { sql: string }) {
+  // The listed tasks are read through a subquery of the set, not MERGED_SET's reference to the outer row: a part that scans sessions would rebuild
+  // a correlated set for every row it reads (340,401 rows read for 2,112). A booking's one-row set reads faster correlated, so MERGED_SET stays.
+  const parts = taskContextParts(organizationId, { sql: 'SELECT t.* FROM tasks t WHERE t.id IN (SELECT value FROM json_each((SELECT ids FROM merged_set)))', params: [] }, userId)
+  const own = taskContextParts(organizationId, listedTasks, userId)
+  const separate = [9, 10]
+  const merged = mergeStatements({ query: `SELECT id FROM (${listedTasks.sql})`, params: listedTasks.params }, parts.filter((_, index) => !separate.includes(index)))
+  return {
+    queries: [merged.query, ...separate.map(index => own[index]!)],
+    read([combined, ...rest]: D1Result[]): D1Result[] {
+      const results = merged.read(combined!)
+      return own.map((_, index) => separate.includes(index) ? rest[separate.indexOf(index)]! : results.shift()!)
+    },
+  }
+}
+
+function taskContextParts(organizationId: string | { sql: string }, listed: { sql: string; params: unknown[] }, userId: string | { sql: string }): BatchQuery[] {
   const organization = typeof organizationId === 'string' ? { sql: '?', params: [organizationId] } : { ...organizationId, params: [] }
   const user = typeof userId === 'string' ? { sql: '?', params: [userId] } : { ...userId, params: [] }
   const prefix = `WITH listed AS (${listed.sql}), scope(organization_id, user_id) AS (SELECT ${organization.sql}, ${user.sql})`
@@ -712,7 +732,8 @@ const namedTasks = (organizationId: string, rows: TaskRow[]) => ({ sql: 'SELECT 
 /** The context of tasks already read, in one batch. */
 async function loadContext(db: DbClient, viewer: TaskViewer, rows: TaskRow[]): Promise<Context> {
   const organizationId = viewer.principal.organizationId
-  return await taskContext(viewer.principal.env, organizationId, rows, await executeBatch(db, taskContextQueries(organizationId, namedTasks(organizationId, rows), viewer.principal.userId)))
+  const context = taskContextQueries(organizationId, namedTasks(organizationId, rows), viewer.principal.userId)
+  return await taskContext(viewer.principal.env, organizationId, rows, context.read(await executeBatch(db, context.queries)))
 }
 
 const initialOf = (name: string) => name.trim().charAt(0).toUpperCase()
@@ -1042,17 +1063,19 @@ export function prepareTaskList(query: TaskListQuery, now = new Date()) {
     WHERE t.organization_id = ${organization} AND ${taskScopeSql('t', () => ({ ...BATCH_VIEWER, organizationWide: roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ task: ['assign'] })) }))} AND ${statusSql}${filters.map(sql => ` AND ${sql}`).join('')}`, params: [...statusParams, ...params] }
   const queries = [
     { query: `${listed.sql} ORDER BY COALESCE(t.starts_at, t.due_at, t.created_at), t.id`, params: listed.params },
-    ...taskContextQueries({ sql: organization }, listed, { sql: BATCH_VIEWER.user }),
   ]
-  return { queries, read: (rows: D1Result[], viewer: TaskViewer) => presentTaskList(rows, viewer, query, now) }
+  const context = taskContextQueries({ sql: organization }, listed, { sql: BATCH_VIEWER.user })
+  return { queries: [...queries, ...context.queries], read: ([read, ...rows]: D1Result[], viewer: TaskViewer) => presentTaskList([read!, ...context.read(rows)], viewer, query, now) }
 }
 
 /** One task in a screen's authorization and data batch, scoped as the list is. */
 export function prepareTask(taskId: string, now = new Date()) {
   const listed = { sql: `SELECT t.* FROM tasks t WHERE t.organization_id = ${BATCH_VIEWER.organization} AND t.id = ?
     AND ${taskScopeSql('t', () => ({ ...BATCH_VIEWER, organizationWide: roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ task: ['assign'] })) }))}`, params: [taskId] }
-  const queries = [{ query: listed.sql, params: listed.params }, ...taskContextQueries({ sql: BATCH_VIEWER.organization }, listed, { sql: BATCH_VIEWER.user })]
-  return { queries, read: async ([read, ...related]: D1Result[], viewer: TaskViewer): Promise<TaskView> => {
+  const context = taskContextQueries({ sql: BATCH_VIEWER.organization }, listed, { sql: BATCH_VIEWER.user })
+  const queries = [{ query: listed.sql, params: listed.params }, ...context.queries]
+  return { queries, read: async ([read, ...rows]: D1Result[], viewer: TaskViewer): Promise<TaskView> => {
+    const related = context.read(rows)
     const row = read!.results[0] as TaskRow | undefined
     if (!row) fail(404, 'TASK_NOT_FOUND', 'Task not found')
     return present(row, viewer, await taskContext(viewer.principal.env, viewer.principal.organizationId, [row], related), now)

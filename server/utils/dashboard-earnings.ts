@@ -4,7 +4,7 @@ import { preparePaymentTransactions, preparePaymentPerformance, prepareBookingVa
 import { prepareDashboardLocationsResource } from '~/server/utils/dashboard-locations-resource'
 import { authorizePayments, listPayments, paymentSummary, readPaymentDetails } from '~/server/domain/payments'
 import { queryAll, queryFirst } from '~/server/db'
-import { dashboardOrgQueryParam, readDashboardMemberResources, getDashboardContext } from '~/server/utils/dashboard-context'
+import { dashboardOrgQueryParam, readDashboardMemberResources, getDashboardContext, type MemberResources } from '~/server/utils/dashboard-context'
 import { BATCH_VIEWER, assertOrganizationWideAccess, memberAccessPrincipal } from '~/server/utils/member-access'
 import { roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
 import { stripeConnectedAccountFromRow, stripeConnectedAccountQuery, paymentsStripe } from '~/server/utils/stripe-connect'
@@ -13,6 +13,12 @@ import type { EarningsOverview } from '~/shared/earnings-display'
 export async function readDashboardEarnings(event: H3Event, query: { year?: unknown; month?: unknown; comparison?: unknown }, orgSlug?: string) {
   const slug = orgSlug ?? dashboardOrgQueryParam(event)
   if (!slug) throw new HTTPError({ statusCode: 400, message: 'Organization is required', data: { code: 'ORGANIZATION_REQUIRED', field: 'org' } })
+  const plan = prepareDashboardEarnings(query)
+  return plan.read(await readDashboardMemberResources(event, { slug }, plan.queries))
+}
+
+/** A year's earnings by month and one month's detail, as statements read under the viewer's membership. */
+export function prepareDashboardEarnings(query: { year?: unknown; month?: unknown; comparison?: unknown }) {
   if (query.comparison !== undefined && query.comparison !== 'previous_year') throw new HTTPError({ statusCode: 400, message: 'comparison must be previous_year', data: { code: 'INVALID_EARNINGS_PERIOD', field: 'comparison' } })
   const comparison = query.comparison === 'previous_year'
   const now = new Date()
@@ -21,9 +27,10 @@ export async function readDashboardEarnings(event: H3Event, query: { year?: unkn
   const readsPayments = roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ payments: ['read'] }))
   const readsPayouts = roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ payments: ['payouts'] }))
   const plan = preparePaymentPerformance({ sql: `CASE WHEN ${readsPayments} THEN ${BATCH_VIEWER.organization} END` }, year, month, { sql: readsPayouts }, comparison && Number(month.slice(0, 4)) > 2000)
-  const { organization, userId, rows } = await readDashboardMemberResources(event, { slug }, plan.queries)
-  await authorizePayments({ organizationId: organization.id, userId, role: organization.role }, 'read')
-  return plan.read(rows, organization.id)
+  return { queries: plan.queries, async read({ organization, userId, rows }: Pick<MemberResources, 'organization' | 'userId' | 'rows'>) {
+    await authorizePayments({ organizationId: organization.id, userId, role: organization.role }, 'read')
+    return plan.read(rows, organization.id)
+  } }
 }
 
 /** The Earnings landing page: the month's summary. Payouts are Stripe's, shown in its Express Dashboard; released iPhone builds (through 1.9.4) still decode the `payouts` key. */
@@ -47,12 +54,19 @@ export async function readDashboardPayoutAccount(event: H3Event) {
 export async function readDashboardBookingValue(event: H3Event, query: { year?: unknown }, orgSlug?: string) {
   const slug = orgSlug ?? dashboardOrgQueryParam(event)
   if (!slug) throw new HTTPError({ statusCode: 400, message: 'Organization is required', data: { code: 'ORGANIZATION_REQUIRED', field: 'org' } })
+  const plan = prepareDashboardBookingValue(query)
+  return plan.read(await readDashboardMemberResources(event, { slug }, plan.queries))
+}
+
+/** A year's booking value, as statements read under the viewer's membership. */
+export function prepareDashboardBookingValue(query: { year?: unknown }) {
   const year = Number(query.year ?? new Date().getUTCFullYear())
   const allowed = roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ payments: ['read'] }))
   const plan = prepareBookingValueReport({ sql: `CASE WHEN ${allowed} THEN ${BATCH_VIEWER.organization} END` }, year)
-  const {organization,userId,rows} = await readDashboardMemberResources(event,{slug},plan.queries)
-  await authorizePayments({organizationId:organization.id,userId,role:organization.role},'read')
-  return plan.read(rows,organization.id,organization.vertical)
+  return { queries: plan.queries, async read({ organization, userId, rows }: Pick<MemberResources, 'organization' | 'userId' | 'rows'>) {
+    await authorizePayments({ organizationId: organization.id, userId, role: organization.role }, 'read')
+    return plan.read(rows, organization.id, organization.vertical)
+  } }
 }
 
 /** Transactions, their pictures and the visible location filter are one authorized screen read. */

@@ -1,8 +1,9 @@
 import { HTTPError, type H3Event } from 'nitro'
 import { getQuery } from 'nitro/h3'
-import { readShippingSettings } from '~/server/domain/goods'
+import { shippingSettingsFrom, shippingSettingsQueries } from '~/server/domain/goods'
 import { applicationLocale } from '~/server/utils/localization'
-import { requireRequestedOrganizationWideAccess } from '~/server/utils/location-access'
+import type { MemberPane, MemberResources } from '~/server/utils/dashboard-context'
+import { BATCH_VIEWER, assertOrganizationWideAccess, memberAccessPrincipal } from '~/server/utils/member-access'
 import { currencyFractionDigits } from '~/shared/currencies'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { shippingScreenEndpoint, type CatalogField, type CatalogRow, type CatalogScreenDocument, type ShippingLeaf } from '~/shared/catalog-screen'
@@ -12,11 +13,15 @@ import { formatMinorAmount, minorAmountToMajor } from '~/shared/prices'
 export const SHIPPING_LEAVES: readonly ShippingLeaf[] = ['index', 'pickup', 'zone']
 
 /** Where the business ships and where buyers collect: the zones each location ships to with their rates, and local pickup, read in one batch. */
-export async function readShippingScreen(event: H3Event, slug: string, leaf: ShippingLeaf): Promise<CatalogScreenDocument> {
+export function shippingScreenPane(event: H3Event, slug: string, leaf: ShippingLeaf): MemberPane<CatalogScreenDocument> {
+  return { slug, statements: shippingSettingsQueries({ sql: BATCH_VIEWER.organization }), read: resources => shippingScreen(event, slug, leaf, resources) }
+}
+
+async function shippingScreen(event: H3Event, slug: string, leaf: ShippingLeaf, { db, env, organization, rows }: MemberResources): Promise<CatalogScreenDocument> {
   const locale = applicationLocale(event)
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, key, values)
-  const { db, organization } = await requireRequestedOrganizationWideAccess(event)
-  const settings = await readShippingSettings(db, organization.id)
+  await assertOrganizationWideAccess(db, memberAccessPrincipal(organization, { env, event }))
+  const settings = shippingSettingsFrom(rows)
   const base = `/dashboard/${encodeURIComponent(slug)}/shipping`
   const link = (path: string, leaf: ShippingLeaf, params: Record<string, string> = {}) => ({
     to: `${base}${path}${Object.keys(params).length ? `?${new URLSearchParams(params)}` : ''}`,

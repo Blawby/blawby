@@ -1,6 +1,6 @@
 import { HTTPError, type H3Event } from 'nitro'
 import { isJobTask, JOB_NOTES_MAX, maintenanceAssignees, parseTaskListQuery, prepareTask, prepareTaskList, TASK_NOTES_MAX, taskAssignees, taskAssigneesQuery, taskViewer } from '~/server/domain/tasks'
-import { readDashboardMemberResources } from '~/server/utils/dashboard-context'
+import type { MemberPane, MemberResources } from '~/server/utils/dashboard-context'
 import { guestConversationPath } from '~/server/utils/dashboard-links'
 import { applicationLocale } from '~/server/utils/localization'
 import { BATCH_VIEWER, memberAccessPrincipal } from '~/server/utils/member-access'
@@ -17,22 +17,29 @@ type TaskLeaf = typeof LEAVES[number]
 
 const endpoint = (slug: string, query: Record<string, string>) => '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'tasks', ...query })
 
-/** The workspace's tasks: the list Today draws as cards, one task, and the forms that close, skip, decline or edit it, over the tasks API. */
-export async function readTasksScreen(event: H3Event, slug: string, query: Record<string, unknown>): Promise<CatalogScreenDocument> {
+/** The workspace's tasks: the list Today draws as cards, one task, and the forms that close, skip, decline or edit it, over the tasks API; one batch each. */
+export function tasksScreenPane(event: H3Event, slug: string, query: Record<string, unknown>): MemberPane<CatalogScreenDocument> {
   const leaf = typeof query.leaf === 'string' ? query.leaf : 'index'
-  if (leaf === 'index') return readTaskList(event, slug, query)
+  if (leaf === 'index') {
+    const list = parseTaskListQuery(query)
+    const plan = prepareTaskList(list)
+    return { slug, statements: plan.queries, read: async ({ env, organization, rows }) =>
+      taskList(event, slug, list, (await plan.read(rows, await taskViewer(memberAccessPrincipal(organization, { env, event })))).sections) }
+  }
   if (!(LEAVES as readonly string[]).includes(leaf)) throw new HTTPError({ statusCode: 404, message: 'Task screen not found' })
   if (typeof query.task_id !== 'string' || !query.task_id) throw new HTTPError({ statusCode: 400, message: 'Choose a task' })
-  return readTask(event, slug, query.task_id, leaf as TaskLeaf)
+  const plan = prepareTask(query.task_id)
+  // Only someone who can assign work reads who it can go to.
+  const assigners = { sql: `CASE WHEN ${roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ task: ['assign'] }))} THEN ${BATCH_VIEWER.organization} END` }
+  return { slug, statements: [...plan.queries, ...leaf === 'edit' ? [taskAssigneesQuery(assigners)] : []], read: async resources => {
+    const task = await plan.read(resources.rows.slice(0, plan.queries.length), await taskViewer(memberAccessPrincipal(resources.organization, { env: resources.env, event })))
+    return readTask(event, slug, task, leaf as TaskLeaf, resources, resources.rows[plan.queries.length]?.results ?? [])
+  } }
 }
 
-async function readTaskList(event: H3Event, slug: string, query: Record<string, unknown>): Promise<CatalogScreenDocument> {
+function taskList(event: H3Event, slug: string, list: ReturnType<typeof parseTaskListQuery>, sections: Awaited<ReturnType<ReturnType<typeof prepareTaskList>['read']>>['sections']): CatalogScreenDocument {
   const locale = applicationLocale(event)
   const t: Text = (key, values) => platformText(locale, `cms.${key}`, values)
-  const list = parseTaskListQuery(query)
-  const plan = prepareTaskList(list)
-  const { env, organization, rows } = await readDashboardMemberResources(event, { slug }, plan.queries)
-  const { sections } = await plan.read(rows, await taskViewer(memberAccessPrincipal(organization, { env, event })))
   const base = `/dashboard/${encodeURIComponent(slug)}/tasks`
   const filter = (value: string, label: string, params: Record<string, string>) => {
     const search = new URLSearchParams(params)
@@ -53,14 +60,9 @@ async function readTaskList(event: H3Event, slug: string, query: Record<string, 
   }
 }
 
-async function readTask(event: H3Event, slug: string, taskId: string, leaf: TaskLeaf): Promise<CatalogScreenDocument> {
+async function readTask(event: H3Event, slug: string, task: Awaited<ReturnType<ReturnType<typeof prepareTask>['read']>>, leaf: TaskLeaf, { organization, userId }: MemberResources, members: unknown[]): Promise<CatalogScreenDocument> {
   const locale = applicationLocale(event)
   const t: Text = (key, values) => platformText(locale, `cms.${key}`, values)
-  const plan = prepareTask(taskId)
-  // Only someone who can assign work reads who it can go to.
-  const assigners = { sql: `CASE WHEN ${roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ task: ['assign'] }))} THEN ${BATCH_VIEWER.organization} END` }
-  const { env, organization, rows, userId } = await readDashboardMemberResources(event, { slug }, [...plan.queries, ...leaf === 'edit' ? [taskAssigneesQuery(assigners)] : []])
-  const task = await plan.read(rows.slice(0, plan.queries.length), await taskViewer(memberAccessPrincipal(organization, { env, event })))
   const api = `${taskCollectionPath(organization.id)}/${encodeURIComponent(task.id)}`
   const here = `/dashboard/${encodeURIComponent(slug)}/tasks/${encodeURIComponent(task.id)}`
   const unavailable = () => new HTTPError({ statusCode: 404, message: 'This task cannot be changed that way' })
@@ -91,7 +93,6 @@ async function readTask(event: H3Event, slug: string, taskId: string, leaf: Task
     if (task.can.edit && (task.kind === 'custom' || task.kind === 'maintenance')) fields.push({ key: 'title', label: t('what_needs_doing'), kind: 'text', value: task.title, trim: true, max_length: 200 })
     if (task.can.edit) fields.push({ key: 'notes', label: t('instructions'), kind: 'textarea', value: task.notes ?? '', trim: true, optional: true, empty_as_null: true, max_length: isJobTask(task) ? JOB_NOTES_MAX : TASK_NOTES_MAX })
     if (task.can.assign) {
-      const members = rows[plan.queries.length]!.results
       const people = task.kind === 'maintenance' ? maintenanceAssignees(members, userId, locale) : taskAssignees(members, userId, locale)
       // A job or a consultation's preparation is always someone's.
       const required = isJobTask(task) || task.kind === 'consultation_prep'

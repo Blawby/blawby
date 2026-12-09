@@ -97,13 +97,13 @@ export function DocumentForm({ host, endpoint, close, colorScheme }: {
       const { form } = doc
       if (!savedId.current) {
         const saved = await host.request(form.path, form.method, formBody(doc, values, identifier))
-        savedId.current = form.record ? recordId(saved, form.record.key) : 'saved'
+        savedId.current = form.record_key ? recordId(saved, form.record_key) : 'saved'
       }
       if (signal.aborted) return
-      if (form.record) {
-        const read = await host.request(form.record.readback_path_template.replace('{record_id}', encodeURIComponent(savedId.current)), 'GET', undefined, signal)
+      if (form.record_key && form.readback_path_template) {
+        const read = await host.request(form.readback_path_template.replace('{record_id}', encodeURIComponent(savedId.current)), 'GET', undefined, signal)
         if (signal.aborted) return
-        if (recordId(read, form.record.key) !== savedId.current) throw new Error(form.error)
+        if (recordId(read, form.record_key) !== savedId.current) throw new Error(form.error)
       }
       await close(form.return_to, true)
     } catch (cause) {

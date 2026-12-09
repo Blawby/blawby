@@ -1,11 +1,11 @@
 import { platformText } from '~/shared/platform-locales'
 import { MEMBER_NAME_SQL, RESERVATION_HOST_SQL, type PublicProvider } from '~/shared/member-scheduling'
 import type { CloudflareEnv } from '~/server/utils/auth'
-import { bookingDay, getGuestRequest, timedBookingActions } from '~/server/domain/requests'
-import { CURRENT_GUEST_SQL, GUEST_NOTE_EVENT, type MessageRow } from '~/server/domain/conversations'
+import { bookingDay, timedBookingActions } from '~/server/domain/requests'
+import { CURRENT_GUEST_SQL, GUEST_NOTE_EVENT } from '~/server/domain/conversations'
 import type { H3Event } from 'nitro'
 import { HTTPError } from 'nitro'
-import { bound, executeBatch, mergeStatements, MERGED_SET, queryFirst, schema, tableColumnsSql, withCte, type BatchQuery, type DbClient } from '~/server/db'
+import { bound, executeBatch, mergeStatements, MERGED_SET, queryFirst, withCte, type BatchQuery, type DbClient } from '~/server/db'
 import { agreementQueries, bookingAgreementFromRows } from '~/server/domain/agreements'
 import { readDashboardMemberResources, type MemberResources } from '~/server/utils/dashboard-context'
 import { assertAssignedBookingAccess, memberAccessPrincipal } from '~/server/utils/member-access'
@@ -19,7 +19,7 @@ import { addLocalDays, isValidCalendarDate, localDateAt, localDateTimeToInstant,
 import { bookableSessions, slotCalendars, slotReadQueries } from '~/server/utils/availability'
 import { formatPostalAddress, parsePostalAddress } from '~/utils/postal-address'
 import { calculateMapUrl, coordinatesFailure } from '~/utils/location-map'
-import { pendingBookingChangeView } from '~/server/domain/guest-threads/booking-changes'
+import { pendingBookingChangeFrom, pendingBookingChangeQueries } from '~/server/domain/guest-threads/booking-changes'
 import { isBookingComplete, type BookingStatus, type StayChannel } from '~/shared/bookings'
 import { paymentReceiptsFromRows, paymentReceiptsQuery } from '~/server/domain/payments'
 import { formAnswerSnapshotsSchema, type FormAnswerSnapshot } from '~/shared/form-questions'
@@ -242,18 +242,15 @@ function localTimeOf(row: Pick<BookingRow, 'starts_at' | 'timezone'>): string {
   return `${String(parts.hour).padStart(2, '0')}:${String(parts.minute).padStart(2, '0')}`
 }
 
-/** The latest proposal on the thread with no acceptance or decline answering it. */
-async function pendingBookingChange(db: DbClient, threadId: string, row: MessageRow | undefined, locale: string): Promise<DashboardBookingDetails['pending_change']> {
-  if (!row) return null
-  const thread = await getGuestRequest(db, threadId)
-  if (!thread) throw new Error('The booking change conversation could not be read')
-  const proposal = await pendingBookingChangeView(db, thread, row, locale)
+/** The latest proposal on the thread while nothing has answered, withdrawn or outdated it: what it would change, from the detail's batch. */
+function pendingBookingChange(rows: D1Result[], locale: string): DashboardBookingDetails['pending_change'] {
+  const proposal = pendingBookingChangeFrom(rows, locale)
   if (!proposal) return null
   const terms = ({ when_label, party_size, assigned_member_name }: Omit<BookingChangeTerms, 'location_title'>, location_title: string): BookingChangeTerms => ({
     when_label, party_size, assigned_member_name, location_title,
   })
   return {
-    message_id: row.id,
+    message_id: proposal.message_id,
     before: terms(proposal.before, proposal.original_location_title),
     after: terms(proposal.after, proposal.location_title),
   }
@@ -337,10 +334,7 @@ export async function loadBuyerBookingDetails(
 function bookingDetailFacts(source: BatchQuery, staff: boolean, buyerUserId?: string, photos?: BatchQuery) {
   const site = { sql: '(SELECT organization_id FROM selected_booking)' }
   const bookingId = '(SELECT booking_id FROM selected_booking)'
-  const scope = (query: BatchQuery): BatchQuery => ({
-    query: `WITH selected_booking AS (${source.query}) ${query.query}`,
-    params: [...source.params ?? [], ...query.params ?? []],
-  })
+  const scope = (query: BatchQuery): BatchQuery => withCte('selected_booking', source, query)
   // A table may move to the business's tables at any of its locations.
   const places = `SELECT DISTINCT l.id, l.title
     FROM business_locations l JOIN selected_booking selection ON l.organization_id = selection.organization_id
@@ -359,7 +353,7 @@ function bookingDetailFacts(source: BatchQuery, staff: boolean, buyerUserId?: st
     scope(mediaPlacementsQuery({ organizationId: site, ownerType: 'business_location', includeOrganizationFallback: true,
       owners: { sql: `SELECT id FROM (${places})` } })),
     photos ?? scope(bookedResourcePhotosQuery('selected_booking')),
-    ...[{ query: `SELECT ${tableColumnsSql(schema.messages, 'messages')} FROM messages WHERE conversation_id=(SELECT conversation_id FROM selected_booking) AND event_name='booking_change.requested' ORDER BY sequence DESC LIMIT 1` },
+    ...[...pendingBookingChangeQueries('(SELECT conversation_id FROM selected_booking)'),
     { query: `SELECT first_sent_at, submitted_at, revoked_at, expires_at FROM review_requests WHERE booking_id = ${bookingId} AND ? = 1 ORDER BY created_at DESC LIMIT 1`,
       params: [Number(staff)] },
     paymentReceiptsQuery({ sql: '(SELECT organization_id FROM selected_booking WHERE can_read_payments = 1)' }, { bookingId: { sql: bookingId } }, buyerUserId),
@@ -396,7 +390,7 @@ async function composeBookingDetails(
       query: 'SELECT ? AS organization_id, ? AS booking_id, ? AS conversation_id, ? AS product_kind, ? AS product_id, ? AS location_id, 1 AS can_read_payments',
       params: [row.organization_id, row.booking_id, row.conversation_id, row.product_kind, row.product_id, row.location_id],
     }, false, reader.buyerUserId), ...agreement], { operation: 'Read reservation locations, media and display facts' })
-  const [places, placeMedia, photos, proposal, review, receipt] = read
+  const [places, placeMedia, photos, proposal, changeFacts, review, receipt] = read
   const agreementRows = agreementFacts ?? (agreement.length ? read.slice(-agreement.length) : null)
   const visibleLocations = places!.results as { id: string; title: string }[]
   const locationPictures = ownerPicturesFromRows(row.organization_id, 'business_location', visibleLocations.map(location => location.id), placeMedia!.results)
@@ -405,10 +399,8 @@ async function composeBookingDetails(
   const policyLocale = reader.locale ?? 'en'
   const now = new Date().toISOString()
   const complete = isBookingComplete({ status: row.status as BookingStatus, ends_at: row.ends_at }, now)
-  const [payments, pendingChange] = await Promise.all([
-    receipt ? paymentReceiptsFromRows(receipt.results) : null,
-    pendingBookingChange(db, row.conversation_id, proposal!.results[0] as MessageRow | undefined, policyLocale),
-  ])
+  const payments = receipt ? await paymentReceiptsFromRows(receipt.results) : null
+  const pendingChange = pendingBookingChange([proposal!, changeFacts!], policyLocale)
   const guestCanRetryCancellation = Boolean(reader.buyerUserId && row.status === 'cancelled' && row.cancellation_used_at
     && await canRetryGuestVisitRefund(db, { organizationId: row.organization_id, bookingId: row.booking_id, requestId: row.conversation_id, buyerUserId: reader.buyerUserId }))
   const guestCanCancel = ['pending', 'confirmed'].includes(row.status) && row.ends_at > now && !complete && !row.cancellation_used_at && (policy.advance_notice_minutes === null || outsideNotice(row.starts_at, policy.advance_notice_minutes, Date.parse(now)))

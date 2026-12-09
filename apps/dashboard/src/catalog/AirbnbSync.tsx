@@ -4,6 +4,7 @@ import type { CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import { DETAIL_FIELD_TITLES, importStageTitle, isInterruptedStage, type DetailField, type ImportStage } from '../../../../shared/airbnb-import'
 import type { DashboardHost } from '../host'
 import { message, type CatalogInk } from './ink'
+import { SectionHeading } from '../FormControls'
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 
@@ -189,7 +190,7 @@ export function AirbnbSync({ doc, host, ink, route, saved, confirm }: { doc: Cat
 
   const button = (label: string, onPress: () => void, primary = false, disabled = false) => <Pressable key={label} accessibilityRole="button" disabled={busy || disabled} onPress={onPress}
     style={{ padding: 12, borderRadius: 8, alignSelf: 'flex-start', opacity: busy || disabled ? 0.5 : 1, backgroundColor: primary ? ink.text : ink.card }}><Text style={{ color: primary ? ink.background : ink.text }}>{label}</Text></Pressable>
-  const heading = (value: string) => <Text accessibilityRole="header" style={{ color: ink.text, fontWeight: '600', fontSize: 18 }}>{value}</Text>
+  const heading = (value: string) => <SectionHeading label={value} ink={ink} />
 
   if (!workspace) return failure ? <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure}</Text> : <ActivityIndicator />
   if (!control.entitled && workspace.connection.status === 'not_connected') return <View style={{ gap: 8, padding: 16, borderRadius: 12, backgroundColor: ink.card }}>

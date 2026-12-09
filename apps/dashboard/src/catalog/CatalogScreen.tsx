@@ -24,14 +24,14 @@ import { DeviceNotifications } from './DeviceNotifications'
 import { FieldEdits } from './Fields'
 import { oauthErrorMessage } from '../../../../shared/oauth-error'
 import { message, type CatalogInk } from './ink'
-import { LinkOrigin } from './link'
+import { CloseLabel, LinkOrigin } from './link'
 import { RowGroups } from './Rows'
 import { BulkEdit } from './BulkEdit'
 import { Schedule } from './Schedule'
 import { Hours } from './Hours'
 import { Settings } from './Settings'
 import { Thread } from './Thread'
-import { SurfaceInset } from '../SaveBar'
+import { SaveBar, SurfaceInset, TextStep } from '../SaveBar'
 import { PageSheet } from '../FormControls'
 
 /** One server catalog document, the contract installed iOS decodes, rendered once for every family that uses it. */
@@ -308,20 +308,26 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
 }
 
 /**
- * A form opened over the screen that asked for it: the catalog document at `endpoint` in a page sheet under its title. Its Cancel and the
- * sheet's dismissal close it; a save closes it toward the route the form returns to, as saved.
+ * A form opened over the screen that asked for it: the catalog document at `endpoint` in a page sheet under its title. A save closes it toward the
+ * route the form returns to, as saved; its Cancel and the sheet's dismissal close it toward the same route unsaved. Until the form has loaded,
+ * and if it never does, the sheet keeps the platform's close.
  */
 export function FormSheet({ host, endpoint, colorScheme, close }: { host: DashboardHost; endpoint: string; colorScheme?: 'light' | 'dark'; close(to?: string, saved?: boolean): Promise<void> }) {
   const [title, setTitle] = useState<string>()
+  const [loaded, setLoaded] = useState(false)
   const [failure, setFailure] = useState('')
+  const returnTo = useRef<string | undefined>(undefined)
+  const closeLabel = useContext(CloseLabel)
   const systemScheme = useColorScheme()
   const ink = dashboardPresentation[(colorScheme ?? systemScheme) === 'dark' ? 'dark' : 'light']
   const shut = useCallback((to?: string, saved?: boolean) => close(to, saved).catch((cause: unknown) => setFailure(message(cause))), [close])
-  const sheet = useMemo<DashboardHost>(() => ({ ...host, titled: head => setTitle(head.title), closed: () => void shut(),
+  const read = useCallback((doc: CatalogScreenDocument) => { returnTo.current = doc.commit?.kind === 'submit_request' ? doc.commit.return_to : undefined; setLoaded(true) }, [])
+  const sheet = useMemo<DashboardHost>(() => ({ ...host, titled: head => setTitle(head.title), closed: () => void shut(returnTo.current),
     openRoute: action => action.presentation === 'external' ? host.openRoute(action) : shut(action.to, true) }), [host, shut])
-  return <PageSheet label={title} background={ink.background} close={() => void shut()}>
+  return <PageSheet label={title} background={ink.background} close={() => void shut(returnTo.current)}>
     {title ? <Text accessibilityRole="header" style={{ color: ink.text, fontSize: 24, fontWeight: '600', paddingHorizontal: 24, paddingTop: 24, paddingBottom: 16 }}>{title}</Text> : null}
     {failure ? <Text accessibilityRole="alert" style={{ color: ink.accent, paddingHorizontal: 24 }}>{failure}</Text> : null}
-    <SurfaceInset.Provider value={24}><CatalogScreen host={sheet} endpoint={endpoint} colorScheme={colorScheme} headless /></SurfaceInset.Provider>
+    <SurfaceInset.Provider value={24}><CatalogScreen host={sheet} endpoint={endpoint} colorScheme={colorScheme} read={read} headless /></SurfaceInset.Provider>
+    {!loaded && closeLabel ? <View style={{ paddingHorizontal: 24 }}><SaveBar ink={ink} save={null}><TextStep ink={ink} label={closeLabel} onPress={() => void shut()} /></SaveBar></View> : null}
   </PageSheet>
 }

@@ -176,6 +176,10 @@ export type CatalogRow = z.infer<typeof catalogRowSchema>
 export const catalogRowsFromSchema = z.object({ rows: z.array(catalogRowSchema), group_labels: z.record(z.string(), z.string()).optional() })
 export type CatalogRowsFrom = z.infer<typeof catalogRowsFromSchema>
 
+/** What a screen's `values_from` request answers: a stored value for each field it names, null when nothing is stored. */
+export const catalogValuesFromSchema = z.record(z.string(), z.string().nullable())
+export type CatalogValuesFrom = z.infer<typeof catalogValuesFromSchema>
+
 const editLabels = { label: z.string(), cancel_label: z.string(), method: z.literal('POST') }
 const catalogFieldEditSchema = z.discriminatedUnion('kind', [
   z.object({ ...editLabels, kind: z.literal('upload_avatar'), path: z.literal('/api/user/avatar'),
@@ -527,6 +531,12 @@ const catalogScreenSchema = z.object({
    * rest join their groups, with the group labels it names. `loading_label` is said while it reads; a failure is said with its reason and read again when tapped.
    */
   rows_from: z.object({ path: z.string().startsWith('/api/'), loading_label: z.string() }).optional(),
+  /**
+   * Stored values read after the screen paints from this one request, keyed by field: the named fields and Save stay off, saying `loading_label`, until it
+   * answers. A failure is said in those fields with Save still off and `retry_label` reads again. It is for a value that lives in a file, so the screen's own
+   * read stays one D1 batch.
+   */
+  values_from: z.object({ path: z.string().startsWith('/api/'), loading_label: z.string(), retry_label: z.string(), fields: z.array(z.string()).min(1) }).optional(),
 })
 export type CatalogScreen = z.infer<typeof catalogScreenSchema>
 

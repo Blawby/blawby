@@ -137,6 +137,13 @@ test('the places calendar reads each location, experience and consultation with 
     assert.deepEqual(state(family!.days), ['08:open::0:2', '09:open::1:1', '10:open::0:2', '11:open::0:2', '12:open::0:2', '13:open:hours:0:0', '14:open:hours:0:0'])
     assert.equal(family!.days[5]!.held!.text, "Outside Dana's hours")
     assert.equal(family!.place.timezone, ZONE)
+    // A provider-scheduled experience whose host leaves: a departure clears the assignment and keeps provider scheduling, so its days have no session, not hours of nobody.
+    await db.batch([db.prepare("UPDATE products SET kind = 'experience' WHERE id = 'family'"), db.prepare("UPDATE product_booking_configs SET assigned_member_id = NULL WHERE product_id = 'family'")])
+    const unassigned = (await readPlacesCalendar(db, owner, { from: FROM, to: TO }, { kind: 'offering', id: 'family' })).places[0]!
+    assert.equal(unassigned.place.provider, null)
+    assert.deepEqual(unassigned.days.map(day => day.held?.kind ?? null), unassigned.days.map(day => day.held && 'unscheduled'))
+    assert.equal(unassigned.days[5]!.held!.text, 'No session on this day')
+    await db.batch([db.prepare("UPDATE products SET kind = 'service' WHERE id = 'family'"), db.prepare("UPDATE product_booking_configs SET assigned_member_id = ? WHERE product_id = 'family'").bind(`m-${OWNER}`)])
 
     // The host Calendar and the booking page read the same places left: Wednesday's booking takes three, and on
     // Thursday both an active and an expired checkout leave the session's places free.

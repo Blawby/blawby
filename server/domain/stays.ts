@@ -2567,7 +2567,7 @@ export interface StayCancellationQuote { policy: StayBookedPolicy; paid_minor: n
 type BoundTerm = { sql: string; params: unknown[] }
 const boundTerm = (value: string | BoundTerm): BoundTerm => typeof value === 'string' ? { sql: '?', params: [value] } : value
 
-function prepareOwnedPaidStay(organizationId: string | BoundTerm, stayId: string | BoundTerm, buyerUserId: string) {
+function prepareOwnedPaidStay(organizationId: string | BoundTerm, stayId: string | BoundTerm, buyerUserId: string | BoundTerm) {
   const organization = boundTerm(organizationId)
   const owned = ownedDirectStayQuery(organization, boundTerm(stayId), buyerUserId)
   const queries: BatchQuery[] = [
@@ -2612,10 +2612,11 @@ function guestStayRefundShares(payments: Payment[], refundMinor: number): { paym
   return shares
 }
 
-function ownedDirectStayQuery(organization: BoundTerm, stay: BoundTerm, buyerUserId: string) {
+function ownedDirectStayQuery(organization: BoundTerm, stay: BoundTerm, buyerUserId: string | BoundTerm) {
+  const buyer = boundTerm(buyerUserId)
   return { query: `SELECT ${STAY_COLUMNS} FROM ${STAY_FROM}
-     WHERE s.organization_id=${organization.sql} AND s.id=${stay.sql} AND s.user_id=? AND r.user_id=s.user_id AND ${CURRENT_GUEST_SQL('r')}
-       AND s.owner='app' AND s.channel='direct' AND s.product_session_id IS NULL`, params: [...organization.params, ...stay.params, buyerUserId] }
+     WHERE s.organization_id=${organization.sql} AND s.id=${stay.sql} AND s.user_id=${buyer.sql} AND r.user_id=s.user_id AND ${CURRENT_GUEST_SQL('r')}
+       AND s.owner='app' AND s.channel='direct' AND s.product_session_id IS NULL`, params: [...organization.params, ...stay.params, ...buyer.params] }
 }
 
 async function ownedDirectStay(db: DbClient, organizationId: string, stayId: string, buyerUserId: string): Promise<Stay> {
@@ -2745,29 +2746,31 @@ export interface GuestStay {
  * The account's stay by its activity ID, its conversation's: the stay, its home and host, its payments and
  * agreement as one snapshot, in statements a caller can put in its own round trip.
  */
-export function prepareGuestStay(viewer: { userId: string; verifiedEmail: string | null }, activityId: string) {
+/** The account's stay by its activity ID, as statements. The account is an id, or the session's user as SQL; `read` takes the viewer the session names. */
+export function prepareGuestStay(account: string | BatchQuery, activityId: string) {
   const now = new Date()
-  const buyerUserId = viewer.userId
+  const buyer = typeof account === 'string' ? { sql: '?', params: [account] } : { sql: account.query, params: account.params ?? [] }
   // The conversation's current guest is the account, as ownedBuyerRequest holds it, in every statement.
   const ownership = `FROM conversations r JOIN bookings s ON s.id = r.booking_id AND s.organization_id = r.organization_id
-     WHERE r.id = ? AND r.kind = 'booking' AND s.user_id = ? AND r.user_id = s.user_id AND ${CURRENT_GUEST_SQL('r')} AND s.owner = 'app' AND s.product_session_id IS NULL`
-  const guestStay = { query: `SELECT s.id, s.organization_id, s.product_id ${ownership}`, params: [activityId, buyerUserId] }
+     WHERE r.id = ? AND r.kind = 'booking' AND s.user_id = ${buyer.sql} AND r.user_id = s.user_id AND ${CURRENT_GUEST_SQL('r')} AND s.owner = 'app' AND s.product_session_id IS NULL`
+  const guestStay = { query: `SELECT s.id, s.organization_id, s.product_id ${ownership}`, params: [activityId, ...buyer.params] }
   const organization = '(SELECT organization_id FROM guest_stay)'
   const stayId = '(SELECT id FROM guest_stay)'
   const home = prepareStayReservationHome({ organizationId: { sql: organization }, productId: { sql: '(SELECT product_id FROM guest_stay)' } })
-  const paid = prepareOwnedPaidStay({ sql: organization, params: [] }, { sql: stayId, params: [] }, buyerUserId)
+  const paid = prepareOwnedPaidStay({ sql: organization, params: [] }, { sql: stayId, params: [] }, buyer)
   const agreement = agreementQueries({ booking: { sql: stayId, params: [] }, organization: { sql: organization, params: [] } }, true)
   const queries: BatchQuery[] = [{
     query: `SELECT s.id, r.id AS conversation_id, s.organization_id, s.product_id,
            EXISTS (SELECT 1 FROM payments WHERE organization_id = s.organization_id AND subject_type = 'booking' AND subject_id = s.id AND captured_amount > 0) AS paid_online,
            CASE WHEN s.status='pending' AND ${stayRequestRespondBySql('s')} IS NOT NULL THEN NOT (${noStayRequestPaymentInFlightSql('r.id')}) ELSE 0 END AS payment_processing
       ${ownership}`,
-    params: [now.toISOString(), activityId, buyerUserId],
+    params: [now.toISOString(), activityId, ...buyer.params],
   }, ...[stayDetailSelection({ query: organization }, { query: stayId }, true), ...home.queries, ...paid.queries, ...agreement]
     .map(query => withCte('guest_stay', guestStay, query))]
   return { queries, read }
 
-  async function read(env: CloudflareEnv, [ownedRows, detailRows, ...rows]: Awaited<ReturnType<typeof executeBatch>>): Promise<GuestStay> {
+  async function read(env: CloudflareEnv, [ownedRows, detailRows, ...rows]: Awaited<ReturnType<typeof executeBatch>>, viewer: { userId: string; verifiedEmail: string | null }): Promise<GuestStay> {
+    const buyerUserId = viewer.userId
     const homeRows = rows.slice(0, home.queries.length)
     const paidRows = rows.slice(home.queries.length, home.queries.length + paid.queries.length)
     const agreementRows = rows.slice(home.queries.length + paid.queries.length)
@@ -2798,8 +2801,8 @@ export function prepareGuestStay(viewer: { userId: string; verifiedEmail: string
 
 /** The account's stay by its activity ID, in its own round trip. */
 export async function readGuestStay(env: CloudflareEnv, viewer: { userId: string; verifiedEmail: string | null }, activityId: string): Promise<GuestStay> {
-  const plan = prepareGuestStay(viewer, activityId)
-  return plan.read(env, await executeBatch(env.DB, plan.queries, { operation: 'Read the guest stay' }))
+  const plan = prepareGuestStay(viewer.userId, activityId)
+  return plan.read(env, await executeBatch(env.DB, plan.queries, { operation: 'Read the guest stay' }), viewer)
 }
 
 /**

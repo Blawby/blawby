@@ -52,7 +52,7 @@ test('Today hydrates its agenda and retains the task draft when a background rea
   page.off('request', watchInitialRead)
   const add = page.getByTestId('today-add')
   await add.click()
-  const option = page.getByRole('button', { name: 'Add task', exact: true })
+  const option = page.getByRole('menuitem', { name: 'Add task', exact: true })
   await option.focus()
   await option.press('Escape')
   await expect(option).toHaveCount(0)

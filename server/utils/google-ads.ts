@@ -164,7 +164,7 @@ async function createMissingGoogleAdsConversions(connection: GoogleAdsConnection
         primaryForGoal: conversion.primary, countingType: 'ONE_PER_CLICK',
       },
     },
-  })), 'Google Ads conversion action creation failed', { sources: missing.map(conversion => conversion.name) })
+  })), 'Google Ads conversion action creation failed')
 }
 
 export interface GoogleAdsConversionTag {

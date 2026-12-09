@@ -80,6 +80,8 @@ export const CONVERSION_EVENT_CATALOG = {
   // A tap on one of the business's own phone numbers, whichever page and component drew the link.
   phone_click: interaction({ origin: 'public', stages: ['external_handoff'], entityType: null, ga4: { name: 'phone_click' }, ga4Sender: 'browser', funnel: 'intent' }),
   contact_submit: { kind: 'conversion', producer: 'server', origin: 'public', stages: ['submitted'], entityType: 'request', valueBasis: null, conversionType: 'contact', ga4: { name: 'generate_lead' }, ga4Sender: 'browser', outcome: true, funnel: 'submitted' },
+  // A job application through the careers form: recorded and sent to GA4, never a lead, a funnel step or an ad conversion.
+  job_application_submit: { kind: 'conversion', producer: 'server', origin: 'public', stages: ['submitted'], entityType: 'request', valueBasis: null, conversionType: null, ga4: { name: 'job_application_submit' }, ga4Sender: 'browser', outcome: false },
   reservation_submit: { kind: 'conversion', producer: 'server', origin: 'public', stages: ['submitted'], entityType: 'request', valueBasis: null, conversionType: 'reservation', ga4: { name: 'reservation_submit' }, ga4Sender: 'browser', outcome: true, funnel: 'submitted' },
   booking_submit: { kind: 'conversion', producer: 'server', origin: 'public', stages: ['submitted'], entityType: 'request', valueBasis: 'quoted', conversionType: 'booking', ga4: { name: 'booking_submit' }, ga4Sender: 'browser', outcome: true, funnel: 'submitted' },
   sign_up: { kind: 'conversion', producer: 'server', origin: 'authenticated', stages: ['completed'], entityType: 'user', valueBasis: null, conversionType: null, ga4: { name: 'sign_up' }, ga4Sender: 'measurement_protocol', outcome: true },

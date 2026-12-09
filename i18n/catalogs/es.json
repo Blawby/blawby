@@ -6060,5 +6060,10 @@
   "legal.consent_necessary_always_on": "Siempre activas",
   "legal.consent_necessary_description": "Mantiene el sitio funcionando y recuerda esta elección.",
   "legal.edit_preferences": "Editar preferencias",
-  "legal.save_preferences": "Guardar preferencias"
+  "legal.save_preferences": "Guardar preferencias",
+  "forms.files": "Currículum y otros archivos",
+  "forms.files_hint": "PDF o Word, hasta 3 archivos de 10 MB cada uno.",
+  "forms.choose_files": "Elegir archivos",
+  "forms.remove_file": "Quitar {name}",
+  "forms.files_invalid": "Adjunta hasta 3 archivos PDF o Word de 10 MB o menos."
 }

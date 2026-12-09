@@ -112,7 +112,7 @@ export function useOrganizationConversionTracking() {
    * native event, and carries that event's id; a submission whose measurement failed has no native
    * fact to mirror, so GA receives nothing. The committed submission is successful either way.
    */
-  function mirrorSubmission(eventName: 'contact_submit' | 'reservation_submit' | 'booking_submit', measurement: SubmissionMeasurement, locationId?: string | null, value?: ConversionValue | null) {
+  function mirrorSubmission(eventName: 'contact_submit' | 'job_application_submit' | 'reservation_submit' | 'booking_submit', measurement: SubmissionMeasurement, locationId?: string | null, value?: ConversionValue | null) {
     if (measurement?.status !== 'recorded' || !measurement.event_id) return
     mirrorConversion({ event_name: eventName, stage: 'submitted', location_id: locationId }, measurement.event_id, value)
   }

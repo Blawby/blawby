@@ -9,7 +9,8 @@ import metaWebhook from '../../server/api/integrations/meta/webhook.post.ts'
 import readConversationRoute from '../../server/api/messages/[conversation_id].get.ts'
 import sendMessageRoute from '../../server/api/messages/[conversation_id].post.ts'
 import disconnectFacebookRoute from '../../server/api/organizations/[organization_id]/integrations/facebook/disconnect.post.ts'
-import { integrationScreenPane, readIntegrationRows } from '../../server/utils/integration-screen.ts'
+import { integrationScreenPane } from '../../server/utils/integration-screen.ts'
+import integrationRowsRoute from '../../server/api/dashboard/integrations/rows.get.ts'
 import { readMemberPane } from '../../server/utils/dashboard-context.ts'
 import { defineHandler } from 'nitro'
 import selectFacebookRoute from '../../server/api/organizations/[organization_id]/integrations/facebook/select.post.ts'
@@ -121,7 +122,7 @@ test('a signed Instagram webhook lands in Messages, a redelivery completes it on
     app.post('/api/integrations/meta/deauthorize', deauthorizeRoute)
     // The Facebook integration screen's document, as the dashboard catalog serves it.
     app.get('/integration/facebook', defineHandler(event => readMemberPane(event, integrationScreenPane(event, 'org-a', 'facebook', null, false))))
-    app.get('/integration/facebook/rows', defineHandler(event => readIntegrationRows(event, 'org-a', 'facebook', null, false)))
+    app.get('/api/dashboard/integrations/rows', integrationRowsRoute)
     const request = (path: string, init: RequestInit) => app.request(Object.assign(new Request(BASE + path, init), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
     const deliver = async (payload: unknown, signature?: string) => {
       const body = JSON.stringify(payload)
@@ -266,8 +267,8 @@ test('a signed Instagram webhook lands in Messages, a redelivery completes it on
       const response = await request('/integration/facebook', { headers: bearer })
       assert.equal(response.status, 200)
       const document = (await response.json()) as { rows: Array<{ id: string; label: string }>; rows_from?: { path: string } }
-      assert.ok(document.rows_from)
-      const provided = await request('/integration/facebook/rows', { headers: bearer })
+      assert.equal(document.rows_from?.path, '/api/dashboard/integrations/rows?org=org-a&provider=facebook')
+      const provided = await request(document.rows_from.path, { headers: bearer })
       assert.equal(provided.status, 200)
       const rows = [...document.rows, ...((await provided.json()) as { rows: Array<{ id: string; label: string }> }).rows]
       return { connected: rows.find(row => row.id === 'connected')?.label, inbox: rows.find(row => row.id === 'inbox')?.label ?? null }

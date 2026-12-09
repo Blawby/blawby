@@ -1,13 +1,13 @@
 import { HTTPError, type H3Event } from 'nitro'
 import { getQuery } from 'nitro/h3'
 import { applicationLocale } from '~/server/utils/localization'
-import { earningsChart } from '~/server/utils/earnings-chart'
+import { earningsChart, monthsChart } from '~/server/utils/earnings-chart'
 import { paymentsHelp, stripeDashboardRow } from '~/server/utils/payments-screen'
 import { prepareDashboardBookingValue, prepareDashboardEarnings, prepareDashboardRefunds, prepareDashboardTransactions, prepareRefundAuthorization } from '~/server/utils/dashboard-earnings'
 import type { MemberPane } from '~/server/utils/dashboard-context'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { earningsScreenEndpoint, type CatalogRow, type CatalogScreenDocument, type EarningsLeaf } from '~/shared/catalog-screen'
-import type { BookingValueReport, EarningsOverview, EarningsPerformance, TransactionRow, TransactionsScreen } from '~/shared/earnings-display'
+import { earningsParts, type BookingValueReport, type EarningsOverview, type EarningsPerformance, type TransactionRow, type TransactionsScreen } from '~/shared/earnings-display'
 import { paymentMoney, paymentStateLabel, paymentTransactionPath } from '~/shared/payment-display'
 import { minorAmountToMajor } from '~/shared/prices'
 import type { CurrencyCode } from '~/shared/currencies'
@@ -140,7 +140,9 @@ async function readEarningsScreen(event: H3Event, slug: string, leaf: EarningsLe
     const share = (paid: number) => `${total ? Math.round((paid / total) * 1000) / 10 : 0}%`
     return withHelp({ title: t('cms.performance'), lead: t('cms.monthly_view_value_1', { value_1: year }),
       filters: periodFilters(month, false), filter_label: t('cms.month'), active_filter: month,
-      cards: [{ id: 'year', label: t('cms.summary'), value: money(selected.total, data.currency), summary: t('cms.total_for_value_1_value_2', { value_1: monthTitle(month, { month: 'long' }), value_2: data.currency }), card_style: 'report', chart: earningsChart(data.months) }],
+      cards: [{ id: 'year', label: t('cms.summary'), value: money(selected.total, data.currency), summary: t('cms.total_for_value_1_value_2', { value_1: monthTitle(month, { month: 'long' }), value_2: data.currency }), card_style: 'report',
+        chart: monthsChart(data.months.map(row => ({ month: row.month, parts: earningsParts(row) })), { locale, currency: data.currency, selected: month, label: t('cms.earnings_by_month'), hidden: t('cms.future_value_hidden'), previous_label: t('cms.previous_month'), next_label: t('cms.next_month'),
+          open: next => route('performance', { month: next, year: String(year) }) }) }],
       groups: [{ id: 'months', label: t('cms.summary') }, { id: 'month', label: monthTitle(month) }, { id: 'stats', label: t('cms.performance_stats') },
         { id: 'items', label: t('cms.direct_payments_by_offering'), empty_label: t('cms.nothing_was_earned_in_value_1', { value_1: monthTitle(month) }) },
         ...(data.comparison ? [{ id: 'comparison', label: t('cms.earnings_comparison') }] : []), ...(data.channel_reservations.length ? [{ id: 'channels', label: t('cms.channel_reservations') }] : [])],
@@ -168,6 +170,12 @@ async function readEarningsScreen(event: H3Event, slug: string, leaf: EarningsLe
     const month = query(event, 'month') ?? `${year}-${current.slice(5)}`
     const visible = (row: { month: string }) => future || row.month <= current
     return withHelp({ title: data.title, lead: data.note,
+      // Each currency's year as Vue's chart: a month still to come shows only once future bookings are asked for.
+      cards: data.reports.map(report => ({ id: `chart-${report.currency}`, label: `${data.title} · ${report.currency}`, card_style: 'report' as const,
+        value: money(report.months.find(row => row.month === month)?.total_minor ?? 0, report.currency), summary: monthTitle(month),
+        chart: monthsChart(report.months.map(row => ({ month: row.month, parts: visible(row) ? [{ key: 'paid', amount: row.total_minor }] : null })),
+          { locale, currency: report.currency, selected: month, label: t('cms.earnings_by_month'), hidden: t('cms.future_value_hidden'), previous_label: t('cms.previous_month'), next_label: t('cms.next_month'),
+            open: next => route('booking-value', { year: String(year), month: next, future: future ? 'true' : undefined }) }) })),
       filters: [{ value: 'past', label: data.title, ...route('booking-value', { year: String(year), month }) }, { value: 'future', label: data.future_label, ...route('booking-value', { year: String(year), month, future: 'true' }) }],
       filter_label: data.title, active_filter: future ? 'future' : 'past',
       groups: [{ id: 'years', label: t('cms.year') }, ...data.reports.map(report => ({ id: report.currency, label: `${data.title} · ${report.currency}` }))],

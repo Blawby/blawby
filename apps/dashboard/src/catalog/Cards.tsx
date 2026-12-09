@@ -3,9 +3,10 @@ import { Image, Modal, Pressable, ScrollView, Text, TextInput, View } from 'reac
 import type { CatalogRow, CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import type { DashboardHost } from '../host'
 import { icons } from '../icons'
-import { ChevronRight } from '../Glyphs'
+import { ChevronLeft, ChevronRight } from '../Glyphs'
 import { message, type CatalogInk } from './ink'
 import { useLink } from './link'
+import { fontStyle } from '../fonts'
 
 type Go = (to: string, replace?: boolean) => void
 const iconFor = (name?: string) => name ? icons[name as keyof typeof icons] : undefined
@@ -78,11 +79,51 @@ export function Tiles({ doc, ink, query, active, go }: { doc: CatalogScreenDocum
   </View>
 }
 
-function Chart({ chart }: { chart: NonNullable<CatalogRow['chart']> }) {
-  return <View accessibilityElementsHidden style={{ flexDirection: 'row', alignItems: 'flex-end', height: chart.height, gap: chart.gap }}>
-    {chart.bars.map((bar, index) => <View key={index} style={{ flex: 1, height: `${bar.height}%`, flexDirection: 'column-reverse', overflow: 'hidden', borderTopLeftRadius: 2, borderTopRightRadius: 2 }}>
-      {bar.segments.map((segment, part) => <View key={part} style={{ height: `${segment.height}%`, backgroundColor: segment.light }} />)}
-    </View>)}
+/**
+ * A card's bars. A small chart is a picture beside the card's total; a full one, as Vue's earnings chart, labels each bar under it on a baseline, fills the chosen bar's
+ * label, fades periods still to come, writes its axis down the right edge and opens a bar's period when pressed.
+ */
+function Chart({ chart, ink, dark, go }: { chart: NonNullable<CatalogRow['chart']>; ink: CatalogInk; dark: boolean; go: Go }) {
+  const link = useLink()
+  const [width, setWidth] = useState(0)
+  const full = chart.bars.some(bar => bar.label)
+  const column = (bar: NonNullable<CatalogRow['chart']>['bars'][number]) => <View style={{ flex: 1, width: '100%', justifyContent: 'flex-end' }}>
+    <View style={{ height: `${bar.height}%`, flexDirection: 'column-reverse', overflow: 'hidden', borderTopLeftRadius: full ? 6 : 2, borderTopRightRadius: full ? 6 : 2, opacity: bar.muted ? 0.3 : 1 }}>
+      {bar.segments.map((segment, part) => <View key={part} style={{ height: `${segment.height}%`, backgroundColor: dark ? segment.dark : segment.light }} />)}
+    </View>
+  </View>
+  if (!full) return <View accessibilityElementsHidden style={{ flexDirection: 'row', alignItems: 'flex-end', height: chart.height, gap: chart.gap }}>
+    {chart.bars.map((bar, index) => <View key={index} style={{ flex: 1, height: '100%' }}>{column(bar)}</View>)}
+  </View>
+  const LABEL = 32
+  // Too narrow for every bar's label, the chart shows five around the selected bar, as Vue's did below 640 px, and steps to the bar before or after it.
+  const chosen = Math.max(0, chart.bars.findIndex(bar => bar.selected))
+  const narrow = width > 0 && width < chart.bars.length * 40 && chart.bars.length > 5
+  const first = narrow ? Math.max(0, Math.min(chart.bars.length - 5, chosen - 3)) : 0
+  const shown = narrow ? chart.bars.slice(first, first + 5) : chart.bars
+  const step = (bar: NonNullable<CatalogRow['chart']>['bars'][number] | undefined, label: string | undefined, Glyph: typeof ChevronLeft) =>
+    <Pressable accessibilityRole="button" accessibilityLabel={label} disabled={!bar?.to} {...(bar?.to ? link(bar.to, () => go(bar.to!)) : {})} style={{ padding: 8, opacity: bar?.to ? 1 : 0.3 }}>
+      <Glyph size={20} color={ink.text} /></Pressable>
+  return <View onLayout={event => setWidth(event.nativeEvent.layout.width)}><View style={{ flexDirection: 'row', gap: 12 }}>
+    <View role="group" aria-label={chart.label} style={{ flex: 1, flexDirection: 'row', height: chart.height, gap: chart.gap }}>
+      {shown.map((bar, index) => {
+        const nav = bar.to ? link(bar.to, () => go(bar.to!)) : {}
+        return <Pressable key={index} accessibilityLabel={bar.spoken ?? bar.label} aria-pressed={Boolean(bar.selected)} disabled={!bar.to} {...nav} style={{ flex: 1, minWidth: 0, alignItems: 'center' }}>
+          <View style={{ flex: 1, width: '100%', borderBottomWidth: 1, borderBottomColor: ink.border, paddingHorizontal: 1 }}>{column(bar)}</View>
+          <View style={{ height: LABEL, justifyContent: 'center' }}>
+            <Text numberOfLines={1} style={bar.selected ? { color: ink.background, backgroundColor: ink.text, borderRadius: 999, overflow: 'hidden', paddingHorizontal: 4, paddingVertical: 1, fontSize: 11, ...fontStyle('Poppins', 600) }
+              : { color: ink.secondary, fontSize: 11, ...fontStyle('Poppins', 400) }}>{bar.label}</Text>
+          </View>
+        </Pressable>
+      })}
+    </View>
+    {chart.ticks ? <View aria-hidden style={{ height: chart.height - LABEL, justifyContent: 'space-between', alignItems: 'flex-end', marginTop: -6, marginBottom: LABEL - 6 }}>
+      {chart.ticks.map((tick, index) => <Text key={index} style={{ color: ink.secondary, fontSize: 12, ...fontStyle('Poppins', 400) }}>{tick}</Text>)}
+    </View> : null}
+  </View>
+    {narrow ? <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+      {step(chart.bars[chosen - 1], chart.previous_label, ChevronLeft)}{step(chart.bars[chosen + 1], chart.next_label, ChevronRight)}
+    </View> : null}
   </View>
 }
 
@@ -109,25 +150,29 @@ export function Cards({ doc, ink, go }: { doc: CatalogScreenDocument; ink: Catal
         </View>
         <ChevronRight size={20} color={ink.secondary} />
       </Pressable>
-      return <Pressable key={card.id} testID={`dashboard-menu-${card.id}`} accessibilityLabel={card.label} disabled={!card.to} {...nav}
-        style={{ flexGrow: 1, flexBasis: doc.presentation.minimum_card_width, minHeight: doc.presentation.card_height, padding: 16, gap: doc.presentation.gap,
-          borderRadius: doc.presentation.corner_radius, backgroundColor: ink.card }}>
+      const box = { flexGrow: 1, flexBasis: doc.presentation.minimum_card_width, minHeight: doc.presentation.card_height, padding: 16, gap: doc.presentation.gap,
+        borderRadius: doc.presentation.corner_radius, backgroundColor: ink.card }
+      const content = <>
         <Text style={{ color: ink.text, fontWeight: '600', fontSize: doc.presentation.title_size }}>{card.label}</Text>
         {card.summary ? <Text style={{ color: ink.secondary, fontSize: doc.presentation.body_size }}>{card.summary}</Text> : null}
         <View style={{ marginTop: 'auto' }}>
-          {card.value ? <Text style={{ color: ink.text, fontWeight: '600', fontSize: doc.presentation.value_size }}>{card.value}</Text>
-            : card.photos?.length && doc.card_image_size ? <View style={{ flexDirection: 'row' }}>
+          {/* A card's total sits over its chart; without a total its photos, chart, picture or icon fill the bottom. */}
+          {card.value ? <Text style={{ color: ink.text, fontWeight: '600', fontSize: doc.presentation.value_size }}>{card.value}</Text> : null}
+          {card.chart ? <View style={{ marginTop: card.value ? 16 : 0 }}><Chart chart={card.chart} ink={ink} dark={ink.background === doc.presentation.dark.background} go={go} /></View>
+            : card.value ? null : card.photos?.length && doc.card_image_size ? <View style={{ flexDirection: 'row' }}>
               {card.photos.slice(0, 3).map((photo, index) => <Image key={photo + index} accessibilityIgnoresInvertColors source={{ uri: photo }}
                 style={{ width: doc.card_image_size, height: doc.card_image_size, borderRadius: 12, marginLeft: index ? -12 : 0, borderWidth: 2, borderColor: ink.card }} />)}
               {card.photos.length > 3 ? <View style={{ width: doc.card_image_size, height: doc.card_image_size, borderRadius: 12, marginLeft: -12, alignItems: 'center', justifyContent: 'center', backgroundColor: ink.background }}>
                 <Text style={{ color: ink.text, fontWeight: '600' }}>+{card.photos.length - 3}</Text></View> : null}
             </View>
-              : card.chart ? <Chart chart={card.chart} />
-                : card.image && doc.card_image_size ? <Image accessibilityIgnoresInvertColors source={{ uri: card.image }} resizeMode={card.image_fit === 'contain' ? 'contain' : 'cover'}
+              : card.image && doc.card_image_size ? <Image accessibilityIgnoresInvertColors source={{ uri: card.image }} resizeMode={card.image_fit === 'contain' ? 'contain' : 'cover'}
                   style={{ width: doc.card_image_size, height: doc.card_image_size }} />
                   : Icon ? <Icon size={28} color={ink.secondary} /> : null}
         </View>
-      </Pressable>
+      </>
+      // A card that opens nothing is not a button, so a chart's own bars inside it stay pressable.
+      return card.to || card.dialog ? <Pressable key={card.id} testID={`dashboard-menu-${card.id}`} accessibilityLabel={card.label} {...nav} style={box}>{content}</Pressable>
+        : <View key={card.id} testID={`dashboard-menu-${card.id}`} style={box}>{content}</View>
     })}
     <Modal visible={Boolean(dialog)} transparent animationType="fade" onRequestClose={() => setOpened(undefined)}>
       {dialog && shown ? <Pressable accessibilityLabel={dialog.title} onPress={() => setOpened(undefined)} style={{ flex: 1, justifyContent: 'center', padding: 16, backgroundColor: 'rgba(0,0,0,0.4)' }}>

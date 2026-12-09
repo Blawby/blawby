@@ -97,10 +97,18 @@ export type CatalogScreenAction = z.infer<typeof catalogScreenActionSchema>
 
 const chartColor = z.string().regex(/^#[0-9a-f]{6}$/i)
 const chartPercent = z.number().min(0).max(100)
+/**
+ * Bars by period, each split into its sources. A full chart names what it shows (`label`), writes its axis down the right edge (`ticks`, top first) and labels each bar;
+ * a bar with `to` opens that period, `selected` is the one shown, and `muted` is one still to come.
+ */
 const catalogChartSchema = z.object({
-  height: z.number().positive(), gap: z.number().nonnegative(),
+  height: z.number().positive(), gap: z.number().nonnegative(), label: z.string().optional(), ticks: z.array(z.string()).optional(),
+  /** On a narrow screen a full chart shows five bars around the selected one, with buttons opening the bar before and after. */
+  previous_label: z.string().optional(), next_label: z.string().optional(),
   bars: z.array(z.object({
     height: chartPercent, segments: z.array(z.object({ height: chartPercent, light: chartColor, dark: chartColor })),
+    label: z.string().optional(), spoken: z.string().optional(), selected: z.literal(true).optional(), muted: z.literal(true).optional(),
+    to: z.string().optional(), document: dashboardDocumentReferenceSchema.optional(),
   })),
 })
 const catalogDialogSchema = z.object({

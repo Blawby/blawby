@@ -17,6 +17,9 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
   row: CatalogRow; doc: CatalogScreenDocument; ink: CatalogInk; value?: string; active: boolean; busy: boolean; editing?: boolean; press(row: CatalogRow): void; menu?: boolean; unsaved?: boolean; copies?: boolean
 }) {
   const link = useLink()
+  // Blawby's own pictures (towels, crib…) live in the choice-icon chunk, fetched when a row names one.
+  const blawby = Boolean(row.icon?.startsWith('i-blawby-'))
+  const [choices, iconFailure] = useChoiceIcons(blawby)
   const card = doc.row_style === 'cards'
   // A heading row is the record's bold title, with the line under it that names who it belongs to.
   if (row.heading) return <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, paddingVertical: 8 }}>
@@ -44,7 +47,7 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
       </View> })}
   </View>
   if (row.checked !== undefined) return <ToggleRow label={row.label} value={row.checked} setValue={() => press(row)} disabled={busy} ink={ink} />
-  const Icon = row.icon ? icons[row.icon as keyof typeof icons] : undefined
+  const Icon = !row.icon ? undefined : blawby ? choices?.[row.icon as keyof NonNullable<typeof choices>] : icons[row.icon as keyof typeof icons]
   const to = editing ? row.remove?.to : row.to
   const opens = Boolean(to && !row.action || !editing && row.external_url)
   // A row with a value to copy copies it when it opens nothing else, on a device that has a clipboard.
@@ -71,6 +74,7 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
     {card ? <CardSummary row={row} ink={ink} shown={shown} /> : <View style={{ flex: 1, gap: 2 }}>
       <Text style={{ color: row.action?.kind === 'delete_account' || row.action?.kind === 'delete_workspace' ? ink.accent : ink.text, fontSize: doc.presentation.title_size, fontWeight: '500' }}>{row.label}</Text>
       {shown ? <Text style={{ color: ink.secondary, fontSize: doc.presentation.body_size }}>{shown}</Text> : null}
+      {iconFailure ? <Text accessibilityRole="alert" style={{ color: ink.accent, fontSize: 14 }}>{iconFailure}</Text> : null}
       {row.lines?.map(line => <Text key={line} style={{ color: ink.secondary, fontSize: doc.presentation.body_size }}>{line}</Text>)}
     </View>}
     {row.value_detail ? <Text style={{ color: ink.secondary }}>{row.value_detail}</Text> : null}

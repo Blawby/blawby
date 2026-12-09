@@ -210,6 +210,29 @@ export function prepareChannexStatus(organization: string | { sql: string }) {
   } }
 }
 
+/**
+ * The Airbnb connection as its stored rows say, for a screen read: each account's status, and its listings as the rate plans its imported
+ * listings are mapped to. A channel exchanges nothing until a listing is imported and mapped, so a channel with mapped plans is the active one.
+ * Channex itself is asked only by the Airbnb screen's own status request, which verifies the channel.
+ */
+export function storedChannexStatus(context: ReturnType<ReturnType<typeof prepareChannexStatus>['read']>) {
+  const connections = context.connections.map(row => {
+    const listing_count = row.channel_id ? context.mappings.filter(mapping => mapping.channel_id === row.channel_id && mapping.rate_plan_id).length : 0
+    return { status: row.status, connected_at: row.connected_at, listing_count, channel_active: row.status === 'connected' && listing_count > 0,
+      disconnect_error: row.disconnect_error, channel_id: row.channel_id }
+  })
+  const connected = connections.filter(account => account.status === 'connected')
+  const current = connected[0] ?? connections.find(account => account.status === 'disconnecting' || account.status === 'authorizing')
+  const shown = { status: 'not_connected' as ConnectionRow['status'], connected_at: null as string | null, disconnect_error: null as string | null, ...current }
+  return {
+    ...shown,
+    channel_id: current?.channel_id ?? null,
+    listing_count: connected.reduce((count, account) => count + account.listing_count, 0),
+    channel_active: connected.some(account => account.channel_active),
+    connections,
+  }
+}
+
 export class ChannexConnection {
   private readonly db: DbClient
   private readonly env: CloudflareEnv & ChannexEnv

@@ -194,8 +194,10 @@ function Pane({ level, fromList, mode, leaf, sheet, away, first, last, basis, up
   const titleProps = { ref: title, role: 'heading' as const, 'aria-level': 1, tabIndex: -1 as const }
   const back = backTo && labels && (first || !bp.lg) ? <Round ink={ink} label={labels.back_label} testID="dashboard-navbar-back" to={backTo}
     onPress={() => void host.openRoute({ to: backTo, presentation: 'page' }).catch(report)}><ArrowLeft size={20} color={ink.text} /></Round> : null
+  // A large title stands over its capped column, not against the pane's edge. The column's own gutter is inside it for a catalog and outside it otherwise.
+  const columnTitle = maxWidth ? { width: '100%' as const, maxWidth: level.screen === 'catalog' ? maxWidth : maxWidth + 2 * gutter, alignSelf: 'center' as const } : null
   const header = ownsHeader ? <Text {...titleProps} style={hidden}>{head?.title ?? ''}</Text>
-    : leaf ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: gutter, paddingTop: gutter, paddingBottom: 8 }}>
+    : leaf ? <View style={[{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: gutter, paddingTop: gutter, paddingBottom: 8 }, columnTitle]}>
       {sheet && labels && exit ? <Round ink={ink} label={labels.close_label} testID="dashboard-navbar-close" to={exit} onPress={() => void host.dismiss(exit).catch(report)}><X size={20} color={ink.text} /></Round> : null}
       <Text {...titleProps} style={[heading, sheet ? { flex: 1, textAlign: 'center', fontSize: 16 } : { flex: 1, fontSize: 32, lineHeight: 40 }]}>{head?.title ?? ''}</Text>
       {translate ?? (sheet ? <View style={{ width: 40 }} /> : null)}
@@ -213,7 +215,7 @@ function Pane({ level, fromList, mode, leaf, sheet, away, first, last, basis, up
           onPress={() => void host.openRoute({ to: backTo, presentation: 'page' }).catch(report)}><X size={20} color={ink.text} /></Round> : null}
       </View>
         // A tab root opens on its large title with its actions on the same row.
-        : <View style={{ zIndex: 1, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 12, rowGap: 16, paddingHorizontal: gutter, paddingTop: gutter, paddingBottom: 8 }}>
+        : <View style={[{ zIndex: 1, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 12, rowGap: 16, paddingHorizontal: gutter, paddingTop: gutter, paddingBottom: 8 }, columnTitle]}>
           <View style={{ flex: 1, minWidth: 0 }}>
             <Text {...titleProps} style={[heading, { fontSize: large, lineHeight: bp.lg ? 40 : 32 }]}>{head?.title ?? ''}</Text>
           </View>
@@ -228,7 +230,8 @@ function Pane({ level, fromList, mode, leaf, sheet, away, first, last, basis, up
     {away ? null : header}
     {/* A catalog draws the pane's side and bottom padding inside its own scroll (SurfaceInset), so its form footer spans the pane. */}
     <View style={{ flex: 1, minHeight: 0, ...inside ? { paddingTop: padding } : { padding } }}>
-      <View style={[{ flex: 1, minHeight: 0, width: '100%' }, maxWidth ? { maxWidth, ...record && { alignSelf: 'center' as const } } : null]}>
+      {/* A capped column sits in the middle of its pane, under its centred title, as Airbnb's account pages do. */}
+      <View style={[{ flex: 1, minHeight: 0, width: '100%' }, maxWidth ? { maxWidth, alignSelf: 'center' as const } : null]}>
         {/* The level's one muted sentence under its header, as Vue's photo tour says how it is managed, 32 px above the content. */}
         {!ownsHeader && head?.lead ? <Text style={{ color: ink.secondary, fontSize: 16, lineHeight: 24, marginBottom: 32, paddingHorizontal: inside ? padding : 0, ...fontStyle('Poppins', 400) }}>{head.lead}</Text> : null}
         {failure ? <Text accessibilityRole="alert" style={{ color: ink.accent, paddingBottom: 12, paddingHorizontal: inside ? padding : 0 }}>{failure}</Text> : null}

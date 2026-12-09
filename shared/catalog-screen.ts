@@ -570,9 +570,9 @@ export function listingScreenEndpoint(slug: string, productId: string, screen: s
   return '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'listing', product_id: productId, screen, ...(locationId ? { location_id: locationId } : {}) })
 }
 
-/** A small form of one reservation: its dates, guest, private note, a payment recorded or a refund sent. */
+/** A small form of one reservation: its dates, guest, private note, a payment recorded or a refund sent; a change form's window starts at `from`. */
 export function bookingScreenEndpoint(slug: string, bookingId: string, leaf: string, query: Record<string, unknown> = {}) {
-  const scope: Record<string, string> = Object.fromEntries(['payment', 'back'].flatMap(key => typeof query[key] === 'string' ? [[key, query[key] as string]] : []))
+  const scope: Record<string, string> = Object.fromEntries(['payment', 'back', 'from'].flatMap(key => typeof query[key] === 'string' ? [[key, query[key] as string]] : []))
   return '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'booking', booking: bookingId, leaf, ...scope })
 }
 

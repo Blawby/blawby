@@ -3,6 +3,7 @@ import { readIntegration, storeIntegration } from './organization-integrations'
 import { publishManagedAdSpendWake, requireRecordedManagedSpend } from '~/server/domain/payments/ad-spend'
 import { HTTPError } from 'nitro'
 import { isValidTimezone } from '~/utils/timezone'
+import { GOOGLE_ADS_CONVERSIONS, type GoogleAdsConversion } from '~/utils/organization-conversion-events'
 
 /**
  * Google Ads as a product of its own, over a Better Auth linked Google
@@ -132,8 +133,63 @@ export async function selectGoogleAdsCustomer(
     target_id: customerId,
     target_name: customerName,
   }, { revision: current?.revision ?? null })
+  await (await import('~/server/utils/zaraz-analytics')).reconcileZarazAnalytics(env, env.DB)
   await publishManagedAdSpendWake(env, organizationId)
   return revision
+}
+
+const conversionNameList = GOOGLE_ADS_CONVERSIONS.map(conversion => `'${conversion.name}'`).join(', ')
+
+/**
+ * The account's Blawby conversion actions, creating any its site needs that it does not have yet,
+ * then their tags. A consultation site counts the click to its booking page; other sites their own requests.
+ */
+export async function ensureGoogleAdsConversionTags(connection: GoogleAdsConnection, consultation: boolean): Promise<GoogleAdsConversionTag[]> {
+  await createMissingGoogleAdsConversions(connection, GOOGLE_ADS_CONVERSIONS.filter(conversion => conversion.sites === 'all' || (conversion.sites === 'consultation') === consultation))
+  return await readGoogleAdsConversionTags(connection)
+}
+
+/** Creates each of the given conversion actions the account does not already have, by name. */
+async function createMissingGoogleAdsConversions(connection: GoogleAdsConnection, conversions: readonly GoogleAdsConversion[]) {
+  const rows = await searchGoogleAdsRows<{ conversionAction?: { name?: string } }>(connection, `
+    SELECT conversion_action.name FROM conversion_action
+    WHERE conversion_action.name IN (${conversionNameList}) AND conversion_action.status != 'REMOVED'
+  `, 'Google Ads conversion actions failed')
+  const existing = new Set(rows.map(row => row.conversionAction?.name))
+  const missing = conversions.filter(conversion => !existing.has(conversion.name))
+  if (!missing.length) return
+  await mutateGoogleAds(connection, missing.map(conversion => ({
+    conversionActionOperation: {
+      create: {
+        name: conversion.name, type: 'WEBPAGE', category: conversion.category, status: 'ENABLED',
+        primaryForGoal: conversion.primary, countingType: 'ONE_PER_CLICK',
+      },
+    },
+  })), 'Google Ads conversion action creation failed')
+}
+
+export interface GoogleAdsConversionTag {
+  name: GoogleAdsConversion['name']
+  /** The account's conversion ID, the number in `AW-<id>`. */
+  conversionId: string
+  label: string
+}
+
+/** The conversion ID and event label of each enabled Blawby conversion action in the account, read from Google's own tag snippet. */
+async function readGoogleAdsConversionTags(connection: GoogleAdsConnection): Promise<GoogleAdsConversionTag[]> {
+  const rows = await searchGoogleAdsRows<{ conversionAction?: { name?: string; tagSnippets?: Array<{ eventSnippet?: string }> } }>(connection, `
+    SELECT conversion_action.name, conversion_action.tag_snippets FROM conversion_action
+    WHERE conversion_action.name IN (${conversionNameList}) AND conversion_action.status = 'ENABLED' AND conversion_action.type = 'WEBPAGE'
+  `, 'Google Ads conversion tags failed')
+  return rows.map(({ conversionAction }) => {
+    const name = GOOGLE_ADS_CONVERSIONS.find(conversion => conversion.name === conversionAction?.name)?.name
+    if (!name) throw new Error('Google Ads returned a conversion action that was not asked for')
+    const sendTo = (conversionAction?.tagSnippets ?? [])
+      .map(snippet => snippet.eventSnippet?.match(/'send_to':\s*'AW-(\d+)\/([\w-]+)'/))
+      .find(match => match)
+    if (!sendTo) throw new Error(`Google Ads returned no event snippet for the conversion action "${name}"`)
+    return { name, conversionId: sendTo[1]!, label: sendTo[2]! }
+  })
 }
 
 function googleAdsHeaders(accessToken: string, developerToken?: string): Record<string, string> {

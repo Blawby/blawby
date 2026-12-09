@@ -125,6 +125,24 @@ export const BROWSER_INTERACTION_EVENT_NAMES = ORGANIZATION_CONVERSION_EVENT_NAM
   name => CONVERSION_EVENT_CATALOG[name].producer === 'browser',
 )
 
+/**
+ * The Google Ads conversion actions Blawby keeps in a business's connected Google Ads account. Each is
+ * fired by Zaraz on the business's own hostnames, from the browser event it names (with that stage), or
+ * from a view of the business's consultation schedule page. `sites`: which businesses have it, those that
+ * take consultation requests, the others, or all.
+ */
+export const GOOGLE_ADS_CONVERSIONS = [
+  { name: 'Blawby booking click', category: 'BOOK_APPOINTMENT', primary: true, sites: 'consultation', event: 'consultation_cta_click', stage: 'external_booking_handoff' },
+  { name: 'Blawby schedule page visit', category: 'PAGE_VIEW', primary: false, sites: 'consultation', event: null, stage: null },
+  { name: 'Blawby booking request', category: 'BOOK_APPOINTMENT', primary: true, sites: 'all', event: 'booking_submit', stage: null },
+  { name: 'Blawby reservation request', category: 'BOOK_APPOINTMENT', primary: true, sites: 'other', event: 'reservation_submit', stage: null },
+  { name: 'Blawby contact form', category: 'SUBMIT_LEAD_FORM', primary: true, sites: 'all', event: 'contact_submit', stage: null },
+  { name: 'Blawby order click', category: 'OUTBOUND_CLICK', primary: true, sites: 'other', event: 'product_order_external_click', stage: null },
+  { name: 'Blawby phone click', category: 'CONTACT', primary: true, sites: 'all', event: 'phone_click', stage: null },
+] as const satisfies ReadonlyArray<{ name: string; category: string; primary: boolean; sites: 'all' | 'consultation' | 'other'; event: OrganizationConversionEventName | null; stage: ConversionStage | null }>
+
+export type GoogleAdsConversion = typeof GOOGLE_ADS_CONVERSIONS[number]
+
 export interface ConversionItem {
   item_id: string
   item_name: string

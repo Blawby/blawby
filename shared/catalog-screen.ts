@@ -505,7 +505,7 @@ export const CHECKED_KINDS = ['money', 'url', 'number', 'time', 'datetime', 'rec
 export type CheckedKind = typeof CHECKED_KINDS[number]
 export const isCheckedKind = (kind: string): kind is CheckedKind => (CHECKED_KINDS as readonly string[]).includes(kind)
 
-/** A screen read by the dashboard. A field that can stop Save says why under itself, so a screen without those words is refused when it is read, never drawn with a Save that stays off in silence. */
+/** A screen read by the dashboard, with its presentation. The server finishes it with the words each field shows when it cannot be saved, and refuses to send one without them. */
 export const catalogScreenDocumentSchema = catalogScreenSchema.required({ presentation: true })
 
 export type CatalogScreenDocument = z.infer<typeof catalogScreenDocumentSchema>

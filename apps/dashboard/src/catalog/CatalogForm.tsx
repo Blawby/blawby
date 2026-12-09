@@ -1,4 +1,4 @@
-import React, { useEffect, useId, useRef, useState } from 'react'
+import React, { Suspense, lazy, useEffect, useId, useRef, useState } from 'react'
 import { newRequestId } from '../requestId'
 import { ActivityIndicator, Image, Platform, Pressable, Text, TextInput, View } from 'react-native'
 import type { CatalogField, CatalogScreenDocument } from '../../../../shared/catalog-screen'
@@ -19,6 +19,12 @@ import { SaveBar, TextStep } from '../SaveBar'
 import { FieldError, FieldLabel, NumberStepper, OutlineButton, type Problem, SelectField, TextField, ToggleRow, fieldFrame, focusRing, problemProps } from '../FormControls'
 import { Button } from '../agreement/ui'
 import { fontStyle } from '../fonts'
+
+// TipTap is its own chunk: only a screen with a rich text field loads it.
+const RichText = lazy(() => import('./RichText.dom'))
+
+/** A block put at a rich text field's cursor: the text before stays in the field, the text after follows the block. */
+type Split = { field: CatalogField; type: string; before: string; after: string }
 
 /** A dotted path into a request body: a numeric step is an array index. */
 function setPath(target: Record<string, unknown>, path: string, value: unknown) {
@@ -158,7 +164,7 @@ function UploadControl({ field, value, setValue, host, disabled, ink }: { field:
 const HEX = /^#[0-9a-f]{6}$/i
 
 /** A control made of several parts carries its field's problem on the group that holds them, as Vue's `UFormField` does on a fieldset. */
-const COMPOSITE = new Set<CatalogField['kind']>(['navigation', 'palette', 'records', 'options', 'upload', 'pin', 'place', 'photos', 'tags'])
+const COMPOSITE = new Set<CatalogField['kind']>(['navigation', 'palette', 'records', 'options', 'upload', 'pin', 'place', 'photos', 'tags', 'rich_text'])
 const grouped = (field: CatalogField, problem: Problem | undefined, control: React.ReactNode) =>
   COMPOSITE.has(field.kind) ? <View role="group" accessibilityLabel={field.label} {...problemProps(problem)}>{control}</View> : control
 /** A typed major amount as whole minor units, or null when it is not a positive amount (zero too when `zero`) with at most `digits` decimals. */
@@ -344,13 +350,14 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
   }
   // A request-sending form is a step the reader answers as shown, so it needs no edit unless the document says it sends changes; leaving a guide sends what is filled in.
   const sends = commit.kind === 'submit_request' && doc.allow_unchanged !== false || commit.kind === 'start_checkout'
-  async function save(leaving = false) {
-    if (!commit || (!sends && !dirty && !failure) || busy) return
+  async function save(leaving = false, split?: Split) {
+    if (!commit || (!split && !sends && !dirty && !failure) || busy) return
     // A Save that cannot send says why under each field that stops it.
     if (!valid && !leaving) { check(...doc.fields.filter(here).map(field => field.key)); return }
     setBusy(true)
     setFailure('')
     try {
+      if (split && commit.kind !== 'submit_request') throw new Error('Only a form that sends its request can put a block at the cursor.')
       if (commit.kind === 'start_checkout') {
         if (!host.billing || !draft.plan) return
         await host.billing.startCheckout(draft.plan, commit.service)
@@ -362,7 +369,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
           const entry = field.entry
           return { key: field.key, section: field.section, value: !entries.length && field.empty_as_null ? null : entry ? entries.map((id, index) => ({ [entry.key]: id, ...(index === 0 ? entry.first : entry.rest) })) : entries }
         }
-        const text = draft[field.key] ?? ''
+        const text = split?.field.key === field.key ? split.before : draft[field.key] ?? ''
         if (field.kind === 'navigation') return { key: field.key, section: field.section, value: navigationValue(text) as unknown }
         if (field.kind === 'pin') return { key: field.key, section: field.section, value: text ? JSON.parse(text) as unknown : null }
         if (field.kind === 'records') return { key: field.key, section: field.section, value: recordsValue(field, text) as unknown }
@@ -388,6 +395,19 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
           const parent = field.key.split('.').slice(0, -1).join('.')
           for (const [key, value] of Object.entries(field.choices?.find(choice => choice.value === draft[field.key])?.body ?? {})) setPath(body, parent ? `${parent}.${key}` : key, value)
         }
+        // A block put at the cursor: the text after it is saved as the next block, and the chosen block's form opens between the two.
+        const insert = split?.field.rich_text?.split_insert
+        const splitTo = split && insert?.choices.find(entry => entry.value === split.type)?.to
+        if (split) {
+          if (!insert || !splitTo) throw new Error(`${split.type} cannot be put at the cursor.`)
+          const list = getPath(body, insert.list)
+          if (!Array.isArray(list)) throw new Error(`The request has no ${insert.list} to put a block in.`)
+          if (split.after) {
+            const rest = structuredClone(insert.rest)
+            setPath(rest, insert.rest_key, split.after)
+            setPath(body, insert.list, [...list.slice(0, insert.index + 1), rest, ...list.slice(insert.index + 1)])
+          }
+        }
         if (commit.idempotency_key) body[commit.idempotency_key] = requestId
         if (commit.step_key && step) body[commit.step_key] = step.id
         if (leaving && commit.exit) Object.assign(body, commit.exit.base)
@@ -410,7 +430,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
         const createdOrganization = commit.created_organization_key && isRecord(response) ? response[commit.created_organization_key] : undefined
         if (typeof createdOrganization === 'string') host.organizationCreated?.(createdOrganization)
         if (commit.return_key && typeof named !== 'string') throw new Error(commit.next_failed_label ?? commit.path)
-        const to = typeof named === 'string' ? named : commit.return_to?.replace('{id}', typeof created === 'string' ? encodeURIComponent(created) : '{id}')
+        const to = typeof named === 'string' ? named : (splitTo ?? commit.return_to)?.replace('{id}', typeof created === 'string' ? encodeURIComponent(created) : '{id}')
         if (to?.includes('{id}')) throw new Error('The server did not return the created record.')
         if (!announce(response, () => { if (to) go(to, true) }) && to) go(to, true)
         return
@@ -492,7 +512,14 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
       </View> : null}
       <FieldLabel label={field.label} required={!field.optional} hint={field.hint} ink={ink} />
       {field.max_length && field.remaining_label ? <Text style={{ color: ink.secondary, fontWeight: '600' }}>{field.max_length - (draft[field.key]?.length ?? 0)}/{field.max_length} {field.remaining_label}</Text> : null}
-      {grouped(field, problem, field.kind === 'navigation' && field.navigation ? <NavigationControl field={field} value={draft[field.key] ?? field.value} setValue={next => setDraft(current => ({ ...current, [field.key]: next }))} disabled={busy || Boolean(field.disabled)} ink={ink} />
+      {grouped(field, problem, field.kind === 'rich_text' && field.rich_text ? <Suspense fallback={<ActivityIndicator style={{ minHeight: 170 }} />}>
+          <RichText label={field.label} value={draft[field.key] ?? ''} placeholder={field.placeholder ?? ''} editable={!busy && !field.disabled} labels={field.rich_text.labels}
+            ink={{ text: ink.text, secondary: ink.secondary, border: ink.field_border, accent: ink.accent, muted: ink.muted, card: ink.card }}
+            inserts={field.rich_text.split_insert?.choices.map(({ value, label, icon }) => ({ value, label, icon })) ?? []}
+            onChange={async next => change(field, next)} onSplit={async (type, before, after) => save(false, { field, type, before, after })}
+            dom={{ matchContents: true, scrollEnabled: false }} />
+        </Suspense>
+        : field.kind === 'navigation' && field.navigation ? <NavigationControl field={field} value={draft[field.key] ?? field.value} setValue={next => setDraft(current => ({ ...current, [field.key]: next }))} disabled={busy || Boolean(field.disabled)} ink={ink} />
         : field.kind === 'palette' && field.palette ? <PaletteControl field={field} value={draft[field.key] ?? field.value} setValue={next => setDraft(current => ({ ...current, [field.key]: next }))} disabled={busy || Boolean(field.disabled)} ink={ink} reset={commit.kind === 'save_organization_settings' ? () => void resetPalette() : undefined} />
         : field.kind === 'records' && field.records ? <RecordsControl field={field} value={draft[field.key] ?? field.value} setValue={next => setDraft(current => ({ ...current, [field.key]: next }))} disabled={busy || Boolean(field.disabled)} ink={ink} />
         : field.kind === 'options' && field.goods_options ? <OptionsControl field={field} setValue={next => setDraft(current => ({ ...current, [field.key]: next }))} disabled={busy || Boolean(field.disabled)} ink={ink} />

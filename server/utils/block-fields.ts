@@ -10,6 +10,19 @@ export interface BlockFieldOptions {
   references?: BlockReferences
   /** A list of records is edited a record at a time on its own screen, so it is not a field here. */
   recordScreens?: boolean
+  /** Where a text block sits in the request's `list`: the text after the cursor moves to `rest`, saved after it, and the block chosen there is made on the screen `to` names. */
+  split?: { list: string; index: number; to(type: SplitBlockType): string; rest: Record<string, unknown> }
+}
+
+/** The blocks a writer can put at the cursor of a text block, as the Vue editor offered them. */
+export const SPLIT_BLOCK_TYPES = ['image', 'faq', 'how_to', 'subscribe'] as const
+export type SplitBlockType = typeof SPLIT_BLOCK_TYPES[number]
+
+/** The words of a rich text field's controls. */
+export function richTextLabels(locale: string) {
+  const t = (key: string) => platformText(locale, `cms.${key}`)
+  return { bold: t('bold'), italic: t('italic'), link: t('link'), link_url: t('link_address'), remove_link: t('remove_link'), apply: t('apply'), heading_2: t('heading_2'), heading_3: t('heading_3'),
+    quote: t('quote'), bulleted_list: t('bulleted_list'), numbered_list: t('numbered_list'), divider: t('divider'), insert: t('formatting') }
 }
 
 export interface EditorBlock {
@@ -52,8 +65,19 @@ export function blockFields(locale: string, block: EditorBlock, prefix: string, 
         display_urls: Object.fromEntries(media.flatMap(item => { const url = item.thumbnail_url ?? item.public_url; return url ? [[item.asset_id, url]] : [] })), ...(hint ? { hint } : {}) }]
     }
     if (field.store === 'level') return [{ key: `${prefix}.level`, label: label(field), kind: 'number', value: String(block.level ?? field.default ?? ''), min: 1, max: 6 }]
-    if (field.kind === 'text' || field.kind === 'markdown') {
-      return [{ key: key(name), label: label(field), kind: field.multiline || field.kind === 'markdown' ? 'textarea' : 'text', value: String(block.data[name] ?? ''), optional, trim: true, ...(hint ? { hint } : {}), ...visible }]
+    // A text block the writer set to Markdown source is edited as its source.
+    if (field.kind === 'markdown' && block.data.editor_mode === 'source') {
+      return [{ key: key(name), label: label(field), kind: 'textarea', value: String(block.data[name] ?? ''), optional, placeholder: t('start_writing_in_markdown'), ...(hint ? { hint } : {}), ...visible }]
+    }
+    if (field.kind === 'markdown') {
+      const split = options.split && block.type === 'markdown' ? options.split : undefined
+      const registry = tenantPageBlockRegistry(locale)
+      return [{ key: key(name), label: label(field), kind: 'rich_text', value: String(block.data[name] ?? ''), optional, placeholder: t('start_writing_in_markdown'), ...(hint ? { hint } : {}), ...visible,
+        rich_text: { labels: richTextLabels(locale), ...split ? { split_insert: { list: split.list, index: split.index, rest: split.rest, rest_key: `data.${name}`,
+          choices: SPLIT_BLOCK_TYPES.map(type => ({ value: type, label: registry[type].label, icon: registry[type].icon, to: split.to(type) })) } } : {} } }]
+    }
+    if (field.kind === 'text') {
+      return [{ key: key(name), label: label(field), kind: field.multiline ? 'textarea' : 'text', value: String(block.data[name] ?? ''), optional, trim: true, ...(hint ? { hint } : {}), ...visible }]
     }
     if (field.kind === 'url') return [{ key: key(name), label: label(field), kind: 'url', value: String(block.data[name] ?? ''), optional, trim: true, ...omitWhenUnset(block.data[name]), ...(hint ? { hint } : {}), ...visible }]
     if (field.kind === 'enum') {

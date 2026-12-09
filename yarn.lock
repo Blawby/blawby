@@ -7479,7 +7479,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@tiptap/extension-image@npm:^3.31.3":
+"@tiptap/extension-image@npm:3.31.3, @tiptap/extension-image@npm:^3.31.3":
   version: 3.31.3
   resolution: "@tiptap/extension-image@npm:3.31.3"
   peerDependencies:
@@ -7537,7 +7537,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@tiptap/extension-mention@npm:^3.31.3":
+"@tiptap/extension-mention@npm:3.31.3, @tiptap/extension-mention@npm:^3.31.3":
   version: 3.31.3
   resolution: "@tiptap/extension-mention@npm:3.31.3"
   peerDependencies:
@@ -7576,7 +7576,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@tiptap/extension-placeholder@npm:^3.31.3":
+"@tiptap/extension-placeholder@npm:3.31.3, @tiptap/extension-placeholder@npm:^3.31.3":
   version: 3.31.3
   resolution: "@tiptap/extension-placeholder@npm:3.31.3"
   peerDependencies:
@@ -7622,7 +7622,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@tiptap/markdown@npm:^3.31.3":
+"@tiptap/markdown@npm:3.31.3, @tiptap/markdown@npm:^3.31.3":
   version: 3.31.3
   resolution: "@tiptap/markdown@npm:3.31.3"
   dependencies:
@@ -7655,7 +7655,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@tiptap/starter-kit@npm:^3.31.3":
+"@tiptap/starter-kit@npm:3.31.3, @tiptap/starter-kit@npm:^3.31.3":
   version: 3.31.3
   resolution: "@tiptap/starter-kit@npm:3.31.3"
   dependencies:
@@ -16262,6 +16262,15 @@ __metadata:
     "@resvg/resvg-wasm": "npm:^2.6.2"
     "@stripe/stripe-js": "npm:^9.17.0"
     "@tailwindcss/typography": "npm:^0.5.20"
+    "@tiptap/core": "npm:3.31.3"
+    "@tiptap/extension-code": "npm:3.31.3"
+    "@tiptap/extension-horizontal-rule": "npm:3.31.3"
+    "@tiptap/extension-image": "npm:3.31.3"
+    "@tiptap/extension-mention": "npm:3.31.3"
+    "@tiptap/extension-placeholder": "npm:3.31.3"
+    "@tiptap/markdown": "npm:3.31.3"
+    "@tiptap/pm": "npm:3.31.3"
+    "@tiptap/starter-kit": "npm:3.31.3"
     "@types/html-to-text": "npm:9.0.4"
     "@types/node": "npm:^25.9.9"
     "@types/react": "npm:^19.3.0"

@@ -57,7 +57,7 @@ test('a new article saves its composed body as a draft, then publishes and retri
     await bodyField.fill(body)
     await expect(page.getByRole('link', { name: 'Manage categories', exact: true })).toHaveAttribute('href', new RegExp(`/dashboard/${orgSlug}/website/blog/categories\\?collection=blog$`))
     await expect(titleField).toHaveValue(title)
-    await expect(bodyField).toHaveValue(body)
+    await expect(bodyField).toHaveText(body)
     await expect(category).toHaveText('Kitchen')
     expect(creates).toEqual([])
     const created = page.waitForResponse(response => new URL(response.url()).pathname === `${editor}/blog/posts` && response.request().method() === 'POST')

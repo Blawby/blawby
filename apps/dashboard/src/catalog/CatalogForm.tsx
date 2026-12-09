@@ -164,7 +164,7 @@ function UploadControl({ field, value, setValue, host, disabled, ink }: { field:
 const HEX = /^#[0-9a-f]{6}$/i
 
 /** A control made of several parts carries its field's problem on the group that holds them, as Vue's `UFormField` does on a fieldset. */
-const COMPOSITE = new Set<CatalogField['kind']>(['navigation', 'palette', 'records', 'options', 'upload', 'pin', 'place', 'photos', 'tags', 'rich_text'])
+const COMPOSITE = new Set<CatalogField['kind']>(['navigation', 'palette', 'records', 'options', 'upload', 'pin', 'place', 'photos', 'tags'])
 const grouped = (field: CatalogField, problem: Problem | undefined, control: React.ReactNode) =>
   COMPOSITE.has(field.kind) ? <View role="group" accessibilityLabel={field.label} {...problemProps(problem)}>{control}</View> : control
 /** A typed major amount as whole minor units, or null when it is not a positive amount (zero too when `zero`) with at most `digits` decimals. */
@@ -513,7 +513,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
       <FieldLabel label={field.label} required={!field.optional} hint={field.hint} ink={ink} />
       {field.max_length && field.remaining_label ? <Text style={{ color: ink.secondary, fontWeight: '600' }}>{field.max_length - (draft[field.key]?.length ?? 0)}/{field.max_length} {field.remaining_label}</Text> : null}
       {grouped(field, problem, field.kind === 'rich_text' && field.rich_text ? <Suspense fallback={<ActivityIndicator style={{ minHeight: 170 }} />}>
-          <RichText label={field.label} value={draft[field.key] ?? ''} placeholder={field.placeholder ?? ''} editable={!busy && !field.disabled} labels={field.rich_text.labels}
+          <RichText label={field.label} invalid={Boolean(problem)} value={draft[field.key] ?? ''} placeholder={field.placeholder ?? ''} editable={!busy && !field.disabled} labels={field.rich_text.labels}
             ink={{ text: ink.text, secondary: ink.secondary, border: ink.field_border, accent: ink.accent, muted: ink.muted, card: ink.card }}
             inserts={field.rich_text.split_insert?.choices.map(({ value, label, icon }) => ({ value, label, icon })) ?? []}
             onChange={async next => change(field, next)} onSplit={async (type, before, after) => save(false, { field, type, before, after })}

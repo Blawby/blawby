@@ -25,8 +25,10 @@ const BLOCK_ICONS: Record<string, LucideIcon> = { 'i-lucide-image': ImageIcon, '
  * marks, images, mentions, a placeholder), stored as the same Markdown, so a value opened and saved untouched is the value it was. An Expo DOM component: the page on web and a
  * web view on iOS and Android run this one editor.
  */
-export default function RichText({ label, value, placeholder, editable, labels, ink, inserts, onChange, onSplit }: {
+export default function RichText({ label, invalid, value, placeholder, editable, labels, ink, inserts, onChange, onSplit }: {
   label: string
+  /** The field cannot be saved as it is: its error is said under it. */
+  invalid: boolean
   value: string
   placeholder: string
   editable: boolean
@@ -82,6 +84,7 @@ export default function RichText({ label, value, placeholder, editable, labels, 
     editor.commands.setContent(value, { contentType: 'markdown', emitUpdate: false })
   }, [editor, value])
   useEffect(() => { editor?.setEditable(editable) }, [editor, editable])
+  useEffect(() => { editor?.setOptions({ editorProps: { attributes: { role: 'textbox', 'aria-multiline': 'true', 'aria-label': label, 'aria-invalid': String(invalid) } } }) }, [editor, label, invalid])
 
   function split(block: string) {
     if (!editor) return
@@ -109,7 +112,7 @@ export default function RichText({ label, value, placeholder, editable, labels, 
   const on = (name: string, attributes?: Record<string, unknown>) => Boolean(editor?.isActive(name, attributes))
   const chain = () => editor!.chain().focus()
 
-  return <div style={{ border: `1px solid ${ink.border}`, borderRadius: 8, background: ink.card, color: ink.text, fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif' }}>
+  return <div style={{ border: `1px solid ${invalid ? ink.accent : ink.border}`, borderRadius: 8, background: ink.card, color: ink.text, fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif' }}>
     <style>{`
       .rich-text .ProseMirror { outline: none; min-height: 128px; padding: 12px 16px; font-size: 16px; line-height: 1.75; word-wrap: break-word; }
       .rich-text .ProseMirror > * + * { margin-top: 0.75em; }

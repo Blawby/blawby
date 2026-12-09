@@ -7,6 +7,7 @@ import { createProduct } from '../../server/utils/product-management.ts'
 import { createTables } from './support/table-product.ts'
 import { listStayHomes, updateStayHome, type StayAccess } from '../../server/domain/stays.ts'
 import { createAuth, type CloudflareEnv } from '../../server/utils/auth.ts'
+import { getOrganizationMembersData } from '../../server/utils/dashboard-members.ts'
 import { applySchema } from './support/schema.ts'
 
 // Whoever leaves a business — removed by an owner, leaving on their own, or
@@ -120,6 +121,16 @@ test('every way a member leaves clears their homes and tables and publishes acce
     assert.equal(await db.prepare("SELECT COUNT(*) AS n FROM user WHERE id = 'deleter'").first('n'), 0)
 
     assert.equal(await db.prepare("SELECT COUNT(*) AS n FROM activity_entries WHERE organization_id = ? AND event_name = 'member.access_scope_revoked'").bind(ORG).first('n'), 6)
+
+    // The last owner is offered their own roles; Better Auth saves another role beside owner and refuses one without it.
+    const ownRow = async () => (await getOrganizationMembersData(env, { id: ORG, role: 'owner', vertical: 'lodging' }, 'owner')).members.find(member => member.isCurrentUser)!
+    assert.ok((await ownRow()).roleChoices.some(choice => choice.value === 'owner'))
+    const kept = await post('/organization/update-member-role', tokens.owner!, { organizationId: ORG, memberId: 'm-owner', role: ['owner', 'maintenance'] })
+    assert.equal(kept.status, 200, await kept.clone().text())
+    assert.equal((await ownRow()).role, 'owner,maintenance')
+    const dropped = await post('/organization/update-member-role', tokens.owner!, { organizationId: ORG, memberId: 'm-owner', role: ['maintenance'] })
+    assert.equal(dropped.status, 400, await dropped.clone().text())
+    assert.equal((await ownRow()).role, 'owner,maintenance')
   } finally {
     await runtime.dispose()
   }

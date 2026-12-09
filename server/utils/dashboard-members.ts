@@ -83,7 +83,6 @@ async function organizationMembersData(env: CloudflareEnv, organization: { id: s
   const inviteRoles = canInvite ? roleChoices.filter(({ value }) => !organizationRoleDefinitions()[value].vertical) : []
   const canViewInvitations = canInvite || canCancel
   const invitationRows = canViewInvitations ? pendingRows : []
-  const onlyOwner = memberRows.filter(member => hasCreatorRole(member.role)).length === 1
   const roleOrder = new Map([['owner', 0], ['admin', 1]])
   const members = memberRows.sort((left, right) => (roleOrder.get(left.role) ?? 99) - (roleOrder.get(right.role) ?? 99) || left.user.name.localeCompare(right.user.name))
     .map(member => {
@@ -95,7 +94,8 @@ async function organizationMembersData(env: CloudflareEnv, organization: { id: s
         user: { name: member.user.name, email: member.user.email, image: member.user.image ?? null },
         role: member.role,
         roleLabel: organizationRoleLabel(member.role),
-        roleChoices: canUpdate && (!owner || canGrantOwner) && !(owner && onlyOwner && member.userId === userId) ? roleChoices : [],
+        // Your own roles too: Better Auth refuses the one change it forbids, a last owner dropping the owner role.
+        roleChoices: canUpdate && (!owner || canGrantOwner) ? roleChoices : [],
         canRemove: canRemove && !owner && member.userId !== userId,
       }
     })

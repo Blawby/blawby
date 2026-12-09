@@ -26,7 +26,7 @@ export interface OnboardingFlow {
   proposedTimezone: string | null
   proposedCurrency: CurrencyCode | null
   includedDomain?: string
-  subdomainError?: string
+  subdomainError?: 'taken' | 'invalid'
 }
 
 export const onboardingAnswers = z.object({
@@ -83,9 +83,7 @@ export function onboardingFlow(answers: z.infer<typeof onboardingAnswers>, optio
     proposedTimezone,
     proposedCurrency,
     includedDomain: options.includedDomain,
-    subdomainError: options.subdomainTaken
-      ? 'That website address is taken. Choose another.'
-      : answers.subdomain?.trim() && !validSubdomain ? 'Start and end with a letter or number.' : undefined,
+    subdomainError: options.subdomainTaken ? 'taken' : answers.subdomain?.trim() && !validSubdomain ? 'invalid' : undefined,
   }
 }
 

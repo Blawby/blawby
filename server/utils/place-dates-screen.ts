@@ -4,7 +4,7 @@ import { readDashboardMemberResources, type MemberPane } from '~/server/utils/da
 import { BATCH_VIEWER, memberAccessPrincipal } from '~/server/utils/member-access'
 import { applicationLocale } from '~/server/utils/localization'
 import { jsonResponse, readRequiredBody } from '~/server/utils/api-response'
-import { locationClosures, placesWindow, setPlacesDates, visiblePlaces, type Place, type PlaceKind } from '~/server/domain/places'
+import { locationClosures, placesCalendarOf, placesCalendarQueries, placesWindow, setPlacesDates, visiblePlaces, type Place, type PlaceDay, type PlaceKind } from '~/server/domain/places'
 import { hoursSummary } from '~/shared/availability-settings'
 import type { LocationDayClosure } from '~/shared/reservation-hours'
 import { addLocalDays, isValidCalendarDate } from '~/shared/calendar-date'
@@ -37,12 +37,21 @@ export function placeDatesPane(event: H3Event, slug: string, query: Record<strin
   } catch (error) {
     return { slug, statements: [], read: () => Promise.reject(error) }
   }
-  // The form names the selected places; their days are the calendar grid's.
-  const places = visiblePlaces({ query: BATCH_VIEWER.organization, params: [] }, { sql: BATCH_VIEWER.user })
+  // The form names the selected places; their days are the calendar grid's. One offering's days are read as the grid reads them, so the form can say why a day can't change.
+  const organization = { query: BATCH_VIEWER.organization, params: [] }
+  const offering = chosen.places.length === 1 && chosen.places[0]!.kind === 'offering' ? chosen.places[0]! : null
+  if (offering) {
+    const window = { from: chosen.from, to: chosen.to }
+    return { slug, statements: placesCalendarQueries(organization, { sql: BATCH_VIEWER.user }, window, offering), read: async ({ rows, organization: member, env }) => {
+      const calendar = await placesCalendarOf(memberAccessPrincipal(member, { env, event }), window, rows, offering)
+      return placeDatesDocument(event, query, chosen, calendar.places.map(entry => entry.place), rows, calendar.places[0]!.days)
+    } }
+  }
+  const places = visiblePlaces(organization, { sql: BATCH_VIEWER.user })
   return { slug, statements: places.queries, read: async ({ rows }) => placeDatesDocument(event, query, chosen, places.read(rows), rows) }
 }
 
-function placeDatesDocument(event: H3Event, query: Record<string, unknown>, { slug, places, from, to }: ReturnType<typeof selection>, visible: Place[], rows: Parameters<typeof locationClosures>[0]): CatalogScreenDocument {
+function placeDatesDocument(event: H3Event, query: Record<string, unknown>, { slug, places, from, to }: ReturnType<typeof selection>, visible: Place[], rows: Parameters<typeof locationClosures>[0], offeringDays?: PlaceDay[]): CatalogScreenDocument {
   const locale = applicationLocale(event)
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
   const chosen = places.map(place => visible.find(entry => entry.kind === place.kind && entry.id === place.id)
@@ -52,16 +61,19 @@ function placeDatesDocument(event: H3Event, query: Record<string, unknown>, { sl
   // One place's hours decide which of its days are open: a link to them, and for a location why the selected days are closed.
   const place = chosen.length === 1 ? chosen[0]! : undefined
   const closures = place?.kind === 'location' ? locationClosures(rows, place.id, { from, to }) : null
-  // A location says why its selected days are closed, from the hours the batch read with it; runs of one reason read as one range.
+  // A location says why its selected days are closed, from the hours the batch read with it; an offering, which of its days have nothing to open or block. Runs of one reason read as one range.
   const reason = (closure: LocationDayClosure) => closure.reason === 'inactive' ? t('inactive_location')
     : closure.reason === 'regular_hours' ? platformText(locale, 'cms_metadata.stay.outside_opening_hours') : closure.note || t('closed')
-  const runs = (closures?.days ?? []).reduce<Array<{ from: string; to: string; reason: string }>>((all, day) => {
-    const last = all.at(-1), text = reason(day.closure)
+  const held = (day: PlaceDay) => day.held!.kind === 'booked' ? t('booked_by_guests') : day.held!.kind === 'hours' ? t('outside_value_1_s_hours', { value_1: place!.provider!.name }) : t('no_sessions_scheduled')
+  const reasons = closures ? closures.days.map(day => ({ date: day.date, text: reason(day.closure) }))
+    : (offeringDays ?? []).filter(day => day.held).map(day => ({ date: day.date, text: held(day) }))
+  const runs = reasons.reduce<Array<{ from: string; to: string; reason: string }>>((all, day) => {
+    const last = all.at(-1), text = day.text
     if (last && last.reason === text && addLocalDays(last.to, 1) === day.date) last.to = day.date
     else all.push({ from: day.date, to: day.date, reason: text })
     return all
   }, [])
-  const closed = closures && (runs.length ? runs.map(run => `${formatCalendarRange(run.from, run.to, locale)} · ${run.reason}`).join('\n') : hoursSummary(closures.hours, locale))
+  const closed = runs.length ? runs.map(run => `${formatCalendarRange(run.from, run.to, locale)} · ${run.reason}`).join('\n') : closures && hoursSummary(closures.hours, locale)
   const hours = place && { id: 'hours', ...closed ? { summary: closed } : {}, ...place.kind === 'location' ? { label: t('edit_hours'), to: `${org}/locations/${encodeURIComponent(place.slug!)}/hours` }
     : place.provider ? { label: t('bookable_times'), to: `${org}/team/${encodeURIComponent(place.provider.member_id)}/hours` }
       : { label: t('repeating_times'), to: `${org}/products/${encodeURIComponent(place.id)}/booking/schedule` } }

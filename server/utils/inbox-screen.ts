@@ -121,6 +121,7 @@ const styles: DashboardLayout['styles'] = {
     list: { fill_width: true, align: 'stretch' }, thread: { grow: true, min_height: 68, padding_y: 8, gap: p.gap, align: 'center' },
     photo: { width: 56, height: 56, radius: 12, image_fit: 'cover' },
     avatar: { width: 56, height: 56, radius: 28, align: 'center', justify: 'center', background: 'card', border_width: 1, border_color: 'border', text_align: 'center', foreground: 'text', font_family: 'Jost', font_size: 18, font_weight: 600, line_height: 24 },
+    unread: { width: 8, height: 8, radius: 4, background: 'accent' }, read: { width: 8, height: 8 },
     empty: { width: 112, height: 112, image_fit: 'contain' }, center: { fill_width: true, align: 'center', gap: p.gap }, icon: { width: 22, height: 22, foreground: 'text' },
   }
 function messagingSettings(slug: string, vertical: string | null, manage: boolean): LayoutScreen {
@@ -190,7 +191,9 @@ function inboxScreen(scope: Scope | null, values: InboxScreenQuery, page: InboxL
       const channel = { airbnb: 'Airbnb', instagram: 'Instagram', facebook: 'Facebook', direct: 'Direct' }[thread.channel]
       summary.push(label('inbox-channel:' + id, channel, 'detail'))
     }
+    // Airbnb's unread dot before the row; a read row keeps its place.
     const content: Node = { ...group('row', 'inbox-open:' + id, 'thread', [
+      group('column', 'inbox-unread:' + id, thread.unread ? 'unread' : 'read', []),
       portrait,
       group('column', 'inbox-summary:' + id, 'grow', summary),
     ]), accessibility_label: thread.unread ? thread.title + ', unread' : thread.title, action: open }

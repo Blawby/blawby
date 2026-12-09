@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { Image, Platform, Pressable, ScrollView, Text, TextInput, View, type LayoutChangeEvent, type TextStyle, type ViewStyle } from 'react-native'
+import { Image, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type LayoutChangeEvent, type TextStyle, type ViewStyle } from 'react-native'
 import { Toggle } from './FormControls'
 import { icons } from './icons'
 import type { DashboardLayoutAction, DashboardLayoutNode, DashboardLayoutStyle, DashboardLayout } from '../../../shared/dashboard-layout'
@@ -146,34 +146,34 @@ export function Layout(props: Props) {
   return <View {...aria} style={layout}>{children}</View>
 }
 
-/** A button that opens its choices under its end, as Vue's dropdown: each with its icon, in the shared menu. */
+/**
+ * A button that opens its choices under its end, as Vue's dropdown: each with its icon, in the shared menu. The menu floats in its own layer, over
+ * whatever the document draws after the button, and a press outside it, Escape or the device's back closes it.
+ */
 function ActionDisclosure({ node, frame, ink, action, children }: Pick<Props, 'node' | 'ink' | 'action'> & {
   frame: ViewStyle; children: React.ReactNode
 }) {
-  const [expanded, setExpanded] = useState(false)
+  const [at, setAt] = useState<{ x: number; y: number; width: number; height: number }>()
   const trigger = useRef<React.ComponentRef<typeof Pressable>>(null)
   const options = node.options ?? []
   function dismiss() {
-    setExpanded(false)
+    setAt(undefined)
     trigger.current?.focus()
   }
   // A choice that opens a page is a link; one that opens a sheet or sends something stays a button.
   const choices = options.map((option, index) => ({ id: String(index), label: option.label, icon: option.icon,
     to: option.action.kind === 'route' && option.action.presentation === 'page' ? option.action.to : undefined }))
-  return <View style={{ alignItems: 'flex-end', zIndex: 2 }} onAccessibilityEscape={dismiss} {...(Platform.OS === 'web' && {
-    onKeyDown(event: Parameters<NonNullable<React.ComponentProps<typeof Pressable>['onKeyDown']>>[0]) {
-      if (expanded && event.nativeEvent.key === 'Escape') {
-        event.preventDefault()
-        event.stopPropagation()
-        dismiss()
-      }
-    },
-  })}>
+  return <>
     <Pressable ref={trigger} testID={node.id} accessibilityLabel={node.accessibility_label} role="button" aria-haspopup="menu"
-      accessibilityState={{ expanded }} style={frame} onPress={() => setExpanded(value => !value)}>{children}</Pressable>
-    {expanded ? <MenuPopover ink={ink} choices={choices} testID={node.id} top={Number(frame.height ?? frame.minHeight ?? 40) + 4}
-      choose={choice => { dismiss(); action(options[Number(choice.id)]!.action) }} /> : null}
-  </View>
+      accessibilityState={{ expanded: Boolean(at) }} style={frame}
+      onPress={() => trigger.current?.measureInWindow((x, y, width, height) => setAt({ x, y, width, height }))}>{children}</Pressable>
+    {at ? <Modal transparent visible animationType="none" onRequestClose={dismiss}>
+      <Pressable accessible={false} onPress={dismiss} style={StyleSheet.absoluteFill} />
+      <View style={{ position: 'absolute', top: at.y + at.height + 4, left: at.x, width: at.width }}>
+        <MenuPopover ink={ink} choices={choices} testID={node.id} top={0} choose={choice => { dismiss(); action(options[Number(choice.id)]!.action) }} />
+      </View>
+    </Modal> : null}
+  </>
 }
 
 /** A search field that replaces the screen's route with its query as the reader types. */

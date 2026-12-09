@@ -18,9 +18,21 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
 }) {
   const link = useLink()
   const card = doc.row_style === 'cards'
+  // A heading row is the record's bold title, with the line under it that names who it belongs to.
   if (row.heading) return <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, paddingVertical: 8 }}>
-    <Text accessibilityRole="header" aria-level={2} style={{ flex: 1, color: ink.text, fontSize: doc.presentation.title_size + 4, fontWeight: '600' }}>{row.label}</Text>
+    <View style={{ flex: 1 }}>
+      <Text accessibilityRole="header" aria-level={2} style={{ color: ink.text, fontSize: doc.presentation.title_size + 6, lineHeight: (doc.presentation.title_size + 6) * 1.3, ...fontStyle('Poppins', 600) }}>{row.label}</Text>
+      {row.summary ? <Text style={{ color: ink.secondary, fontSize: doc.presentation.body_size, ...fontStyle('Poppins', 400) }}>{row.summary}</Text> : null}
+    </View>
     {row.badge ? <Text style={{ color: tones(ink)[row.badge.tone], fontSize: doc.presentation.body_size }}>{row.badge.label}</Text> : null}
+  </View>
+  // Labelled values side by side on a muted card, as check-in beside checkout: the last column sits against the right edge.
+  if (row.columns?.length && !card) return <View accessible accessibilityLabel={row.label} style={{ flexDirection: 'row', padding: 16, marginVertical: 8, borderRadius: 12, backgroundColor: ink.muted }}>
+    {row.columns.map((column, index) => { const last = index === row.columns!.length - 1 && index > 0
+      return <View key={column.label} style={{ flex: 1, alignItems: last ? 'flex-end' : 'flex-start', ...(index < row.columns!.length - 1 ? { borderRightWidth: 1, borderRightColor: ink.border, paddingRight: 16, marginRight: 16 } : {}) }}>
+        <Text style={{ color: ink.text, fontSize: doc.presentation.title_size, ...fontStyle('Poppins', 600) }}>{column.label}</Text>
+        <Text style={{ color: ink.secondary, fontSize: doc.presentation.body_size, lineHeight: doc.presentation.body_size * 1.5, textAlign: last ? 'right' : 'left', marginTop: 4, ...fontStyle('Poppins', 400) }}>{column.value}</Text>
+      </View> })}
   </View>
   if (row.checked !== undefined) return <ToggleRow label={row.label} value={row.checked} setValue={() => press(row)} disabled={busy} ink={ink} />
   const Icon = row.icon ? icons[row.icon as keyof typeof icons] : undefined

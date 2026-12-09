@@ -3,12 +3,12 @@ import { getQuery } from 'nitro/h3'
 import { applicationLocale } from '~/server/utils/localization'
 import { earningsChart } from '~/server/utils/earnings-chart'
 import { paymentsHelp, stripeDashboardRow } from '~/server/utils/payments-screen'
-import { prepareDashboardBookingValue, prepareDashboardEarnings, readPaymentsView, readRefundAuthorization } from '~/server/utils/dashboard-earnings'
+import { prepareDashboardBookingValue, prepareDashboardEarnings, prepareDashboardRefunds, prepareDashboardTransactions, prepareRefundAuthorization } from '~/server/utils/dashboard-earnings'
 import type { MemberPane } from '~/server/utils/dashboard-context'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { earningsScreenEndpoint, type CatalogRow, type CatalogScreenDocument, type EarningsLeaf } from '~/shared/catalog-screen'
 import type { BookingValueReport, EarningsOverview, EarningsPerformance, TransactionRow, TransactionsScreen } from '~/shared/earnings-display'
-import { paymentMoney, paymentStateLabel } from '~/shared/payment-display'
+import { paymentMoney, paymentStateLabel, paymentTransactionPath } from '~/shared/payment-display'
 import { minorAmountToMajor } from '~/shared/prices'
 import type { CurrencyCode } from '~/shared/currencies'
 import { platformText } from '~/shared/platform-locales'
@@ -16,7 +16,7 @@ import { formatCalendarDate, formatTimestamp } from '~/utils/timezone'
 
 export const EARNINGS_LEAVES: readonly EarningsLeaf[] = ['index', 'performance', 'booking-value', 'refunds', 'refund-approval', 'transactions']
 
-type Refund = { id: string; payment_id: string; amount: number; currency: string; status: string }
+type Refund = { id: string; payment_id: string; amount: number; currency: string; status: string; subject_type: string; subject_id: string | null }
 type Approval = { id: string; action: 'refund' | 'reject_booking' | 'cancel_booking'; amount: number; note: string | null; currency: string; payment_id: string }
 
 const REFUND_STATUS: Record<string, string> = { succeeded: 'cms.refunded', pending: 'cms.on_its_way', queued: 'cms.requested', creating: 'cms.requested', requires_action: 'cms.needs_attention', failed: 'cms.failed', canceled: 'cms.cancelled' }
@@ -34,7 +34,7 @@ const query = (event: H3Event, key: string) => { const value = getQuery(event)[k
 
 /** Money in and refunds out, from the payments D1 holds, in the words and order of one server document per screen. Payouts are Stripe's, opened in its Express Dashboard. */
 /** The leaves whose numbers are stored statements alone, read in the screen's batch: the month's summary, the year's performance and booking value. */
-export function earningsScreenPane(event: H3Event, slug: string, leaf: EarningsLeaf): MemberPane<CatalogScreenDocument> | undefined {
+export function earningsScreenPane(event: H3Event, slug: string, leaf: EarningsLeaf): MemberPane<CatalogScreenDocument> {
   // One clock for the period the batch reads and the screen draws.
   const now = new Date()
   if (leaf === 'index' || leaf === 'performance') {
@@ -50,15 +50,47 @@ export function earningsScreenPane(event: H3Event, slug: string, leaf: EarningsL
     const plan = prepareDashboardBookingValue({ year: query(event, 'year') ?? now.getUTCFullYear() })
     return { slug, statements: plan.queries, read: async resources => { const report = await plan.read(resources); return readEarningsScreen(event, slug, leaf, async () => report, now) } }
   }
-  return undefined
+  if (leaf === 'refunds') {
+    const plan = prepareDashboardRefunds({ refunds: query(event, 'refunds_after'), disputes: query(event, 'disputes_after') })
+    return { slug, statements: plan.queries, read: async resources => { const pages = await plan.read(resources); return readEarningsScreen(event, slug, leaf, async () => pages, now) } }
+  }
+  if (leaf === 'refund-approval') {
+    const id = query(event, 'id')
+    if (!id) return refused(slug, new HTTPError({ statusCode: 400, message: platformText(applicationLocale(event), 'cms.refund_authorization_id_is_required') }))
+    const plan = prepareRefundAuthorization(id)
+    return { slug, statements: plan.queries, read: async resources => { const approval = await plan.read(resources); return readEarningsScreen(event, slug, leaf, async () => approval, now) } }
+  }
+  let period: ReturnType<typeof transactionsPeriod>
+  let plan: ReturnType<typeof prepareDashboardTransactions>
+  try {
+    period = transactionsPeriod(event, now)
+    plan = prepareDashboardTransactions(event, period.view)
+  } catch (error) { return refused(slug, error) }
+  return { slug, statements: plan.queries, read: async resources => { const page = await plan.read(resources); return readEarningsScreen(event, slug, leaf, async () => page, now) } }
 }
 
-/** `views` answers the screen's one view when its rows were read in the screen's batch; otherwise each view is read on its own. */
-export async function readEarningsScreen(event: H3Event, slug: string, leaf: EarningsLeaf, views?: () => Promise<unknown>, now = new Date()): Promise<CatalogScreenDocument> {
+/** A screen whose query is refused answers in its own pane, not in the page around it. */
+const refused = (slug: string, error: unknown): MemberPane<CatalogScreenDocument> => ({ slug, statements: [], read: async () => { throw error } })
+
+/** The period, place and kind the transactions screen shows, from its query: the last 12 months unless a month is chosen. */
+function transactionsPeriod(event: H3Event, now: Date) {
+  const locationId = query(event, 'location_id'), type = query(event, 'earnings_type'), after = query(event, 'after')
+  const months = Array.from({ length: 12 }, (_, offset) => new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - offset, 1)))
+  const from = query(event, 'from'), through = query(event, 'through')
+  const start = from ? new Date(`${from}T00:00:00.000Z`) : months.at(-1)!
+  const end = through ? new Date(`${through}T00:00:00.000Z`) : new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()))
+  if (!Number.isFinite(start.getTime()) || !Number.isFinite(end.getTime()) || start > end) throw new HTTPError({ statusCode: 400, message: platformText(applicationLocale(event), 'cms.choose_a_valid_period') })
+  end.setUTCDate(end.getUTCDate() + 1)
+  const view = Object.fromEntries(Object.entries({ view: 'transactions', from: start.toISOString(), to: end.toISOString(), location_id: locationId, earnings_type: type, after }).filter(entry => entry[1] !== undefined)) as Record<string, string>
+  return { locationId, type, months, from, through, view }
+}
+
+/** `views` answers the screen's one view, from the rows its pane read in the page's batch. */
+async function readEarningsScreen(event: H3Event, slug: string, leaf: EarningsLeaf, views: () => Promise<unknown>, now: Date): Promise<CatalogScreenDocument> {
   const locale = applicationLocale(event)
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, key, values)
   const money = (amount: number, currency: string) => paymentMoney(amount, currency.toUpperCase(), locale)
-  const view = <T>(params: Record<string, string | undefined>) => (views ? views() : readPaymentsView(event, Object.fromEntries(Object.entries(params).filter(entry => entry[1] !== undefined)))) as Promise<T>
+  const view = <T>() => views() as Promise<T>
   const base = `/dashboard/${encodeURIComponent(slug)}/earnings`
   const pathFor = (leaf: EarningsLeaf) => leaf === 'index' ? '' : leaf === 'refund-approval' ? '/refunds/approve' : `/${leaf}`
   const route = (leaf: EarningsLeaf, params: Record<string, string | undefined> = {}) => {
@@ -81,7 +113,7 @@ export async function readEarningsScreen(event: H3Event, slug: string, leaf: Ear
   ]
 
   if (leaf === 'index') {
-    const { performance, month } = await view<EarningsOverview>({ view: 'overview', month: query(event, 'month') })
+    const { performance, month } = await view<EarningsOverview>()
     const selected = performance.months.find(row => row.month === month)!
     return withHelp({ title: t('cms.earnings'),
       cards: [{ id: 'performance', label: t('cms.performance'), value: money(selected.total, performance.currency), summary: t('cms.total_for_value_1_value_2', { value_1: monthTitle(month, { month: 'long' }), value_2: performance.currency }),
@@ -101,15 +133,16 @@ export async function readEarningsScreen(event: H3Event, slug: string, leaf: Ear
   if (leaf === 'performance') {
     const month = query(event, 'month') ?? monthKey(now)
     const year = Number(month.slice(0, 4))
-    const data = await view<EarningsPerformance>({ view: 'performance', month, year: String(year), ...(year > 2000 ? { comparison: 'previous_year' } : {}) })
+    const data = await view<EarningsPerformance>()
     const selected = data.months.find(row => row.month === month)
     if (!selected) throw new HTTPError({ statusCode: 502, message: t('cms.earnings_are_missing_for_value_1', { value_1: month }), data: { code: 'EARNINGS_MONTH_MISSING', field: `months.${month}` } })
     const total = data.items.reduce((sum, item) => sum + item.paid, 0)
     const share = (paid: number) => `${total ? Math.round((paid / total) * 1000) / 10 : 0}%`
     return withHelp({ title: t('cms.performance'), lead: t('cms.monthly_view_value_1', { value_1: year }),
-      filters: periodFilters(month, false), active_filter: month,
+      filters: periodFilters(month, false), filter_label: t('cms.month'), active_filter: month,
       cards: [{ id: 'year', label: t('cms.summary'), value: money(selected.total, data.currency), summary: t('cms.total_for_value_1_value_2', { value_1: monthTitle(month, { month: 'long' }), value_2: data.currency }), card_style: 'report', chart: earningsChart(data.months) }],
-      groups: [{ id: 'months', label: t('cms.summary') }, { id: 'month', label: monthTitle(month) }, { id: 'stats', label: t('cms.performance_stats') }, { id: 'items', label: t('cms.direct_payments_by_offering') },
+      groups: [{ id: 'months', label: t('cms.summary') }, { id: 'month', label: monthTitle(month) }, { id: 'stats', label: t('cms.performance_stats') },
+        { id: 'items', label: t('cms.direct_payments_by_offering'), empty_label: t('cms.nothing_was_earned_in_value_1', { value_1: monthTitle(month) }) },
         ...(data.comparison ? [{ id: 'comparison', label: t('cms.earnings_comparison') }] : []), ...(data.channel_reservations.length ? [{ id: 'channels', label: t('cms.channel_reservations') }] : [])],
       rows: [
         ...(year > 2000 ? [{ id: 'year-back', group: 'months', label: String(year - 1), ...route('performance', { month: `${year - 1}-${month.slice(5)}`, year: String(year - 1) }) }] : []),
@@ -119,7 +152,6 @@ export async function readEarningsScreen(event: H3Event, slug: string, leaf: Ear
         { id: 'paid-breakdown', group: 'month', label: t('cms.paid_breakdown'), ...route('transactions', { from: `${month}-01`, through: new Date(Date.UTC(year, Number(month.slice(5)), 0)).toISOString().slice(0, 10) }) },
         ...data.statistics.map(row => ({ id: `stat-${row.key}`, group: 'stats', label: row.label, value: row.display })),
         ...data.items.map(item => ({ id: `item-${item.title}`, group: 'items', label: item.title, image: item.image_url, value: money(item.paid, data.currency), summary: share(item.paid) })),
-        ...(data.items.length ? [] : [{ id: 'items-empty', group: 'items', label: t('cms.nothing_was_earned_in_value_1', { value_1: monthTitle(month) }) }]),
         ...(data.comparison ? data.months.map((row, index) => ({ id: `compare-${row.month}`, group: 'comparison', label: monthTitle(row.month, { month: 'long' }),
           lines: [`${year}: ${money(row.total, data.currency)}`, `${data.comparison!.year}: ${money(data.comparison!.months[index]!.total, data.comparison!.currency)}`] })) : []),
         ...data.channel_reservations.map(row => ({ id: `channel-${row.channel}-${row.currency}`, group: 'channels', label: CHANNELS[row.channel] ?? row.channel, value: money(row.amount, row.currency),
@@ -129,56 +161,55 @@ export async function readEarningsScreen(event: H3Event, slug: string, leaf: Ear
 
   if (leaf === 'booking-value') {
     const year = Number(query(event, 'year') ?? now.getUTCFullYear())
-    const data = await view<BookingValueReport>({ view: 'booking_value', year: String(year) })
+    const data = await view<BookingValueReport>()
     const current = monthKey(now)
     const future = query(event, 'future') === 'true'
+    // The offerings listed are the chosen month's, this month of the year until another is chosen.
+    const month = query(event, 'month') ?? `${year}-${current.slice(5)}`
     const visible = (row: { month: string }) => future || row.month <= current
     return withHelp({ title: data.title, lead: data.note,
-      filters: [{ value: 'past', label: data.title, ...route('booking-value', { year: String(year) }) }, { value: 'future', label: data.future_label, ...route('booking-value', { year: String(year), future: 'true' }) }], active_filter: future ? 'future' : 'past',
+      filters: [{ value: 'past', label: data.title, ...route('booking-value', { year: String(year), month }) }, { value: 'future', label: data.future_label, ...route('booking-value', { year: String(year), month, future: 'true' }) }],
+      filter_label: data.title, active_filter: future ? 'future' : 'past',
       groups: [{ id: 'years', label: t('cms.year') }, ...data.reports.map(report => ({ id: report.currency, label: `${data.title} · ${report.currency}` }))],
       rows: [
         { id: 'year-back', group: 'years', label: String(year - 1), ...route('booking-value', { year: String(year - 1), future: future ? 'true' : undefined }) },
         { id: 'year-next', group: 'years', label: String(year + 1), ...route('booking-value', { year: String(year + 1), future: future ? 'true' : undefined }) },
         ...(data.unpriced_bookings ? [{ id: 'unpriced', group: 'years', label: data.unpriced_label, value: String(data.unpriced_bookings) }] : []),
         ...data.reports.flatMap(report => [
-          ...report.months.filter(visible).map(row => ({ id: `${report.currency}-${row.month}`, group: report.currency, label: monthTitle(row.month, { month: 'long' }), value: money(row.total_minor, report.currency), summary: `${row.bookings} ${data.bookings_label}` })),
-          ...report.items.filter(visible).map(item => ({ id: `${report.currency}-${item.product_id}-${item.month}`, group: report.currency, label: item.title, image: item.image_url, eyebrow: monthTitle(item.month), value: money(item.total_minor, report.currency) })) ]),
+          ...report.months.filter(visible).map(row => ({ id: `${report.currency}-${row.month}`, group: report.currency, label: monthTitle(row.month, { month: 'long' }), value: money(row.total_minor, report.currency), summary: `${row.bookings} ${data.bookings_label}`,
+            ...route('booking-value', { year: String(year), month: row.month, future: future ? 'true' : undefined }), ...(row.month === month ? { status: 'success' as const } : {}) })),
+          ...report.items.filter(item => item.month === month && visible(item)).map(item => ({ id: `${report.currency}-${item.product_id}-${item.month}`, group: report.currency, label: item.title, image: item.image_url, eyebrow: monthTitle(item.month), value: money(item.total_minor, report.currency) })) ]),
         ...(data.reports.length ? [] : [{ id: 'empty', label: data.empty_label }]),
       ] })
   }
 
   if (leaf === 'refunds') {
     const refundsAfter = query(event, 'refunds_after'), disputesAfter = query(event, 'disputes_after')
-    const [refunds, disputes] = await Promise.all([view<{ rows: Refund[]; next_cursor: string | null }>({ view: 'refunds', after: refundsAfter }), view<{ rows: Refund[]; next_cursor: string | null }>({ view: 'disputes', after: disputesAfter })])
+    type Page = { rows: Refund[]; next_cursor: string | null }
+    const [refunds, disputes] = await view<[Page, Page]>()
     const entry = (row: Refund, group: string, words: Record<string, string>): CatalogRow => ({ id: row.id, group, label: money(row.amount, row.currency),
-      summary: words[row.status] ? t(words[row.status]!) : row.status.replace(/_/g, ' '), to: `${base}/transactions/${encodeURIComponent(row.payment_id)}` })
-    return withHelp({ title: t('cms.refunds_and_disputes'), groups: [{ id: 'refunds', label: t('cms.refunds') }, { id: 'disputes', label: t('cms.disputes') }],
+      summary: words[row.status] ? t(words[row.status]!) : row.status.replace(/_/g, ' '),
+      // The record the payment paid for, from the subject the refund's own read carries: the booking, or the purchase itself.
+      to: paymentTransactionPath(slug, row.payment_id, row.subject_type === 'booking' ? row.subject_id : null) })
+    return withHelp({ title: t('cms.refunds_and_disputes'), groups: [{ id: 'refunds', label: t('cms.refunds'), empty_label: t('cms.no_refunds_yet') }, { id: 'disputes', label: t('cms.disputes'), empty_label: t('cms.no_disputes') }],
       rows: [
-        ...refunds.rows.map(row => entry(row, 'refunds', REFUND_STATUS)), ...(refunds.rows.length ? [] : [{ id: 'no-refunds', group: 'refunds', label: t('cms.no_refunds_yet') }]),
+        ...refunds.rows.map(row => entry(row, 'refunds', REFUND_STATUS)),
         ...(refunds.next_cursor ? [{ id: 'refunds-more', group: 'refunds', label: t('cms.show_more'), ...route('refunds', { refunds_after: refunds.next_cursor, disputes_after: disputesAfter }) }] : []),
-        ...disputes.rows.map(row => entry(row, 'disputes', DISPUTE_STATUS)), ...(disputes.rows.length ? [] : [{ id: 'no-disputes', group: 'disputes', label: t('cms.no_disputes') }]),
+        ...disputes.rows.map(row => entry(row, 'disputes', DISPUTE_STATUS)),
         ...(disputes.next_cursor ? [{ id: 'disputes-more', group: 'disputes', label: t('cms.show_more'), ...route('refunds', { refunds_after: refundsAfter, disputes_after: disputes.next_cursor }) }] : []),
       ] })
   }
 
   if (leaf === 'refund-approval') {
-    const id = query(event, 'id')
-    if (!id) throw new HTTPError({ statusCode: 400, message: t('cms.refund_authorization_id_is_required') })
-    const approval = await readRefundAuthorization(event, id) as Approval
+    const approval = await view<Approval>()
     const [question, button] = APPROVAL[approval.action]
     return { title: t('cms.approve_refund'), presentation: dashboardPresentation, fields: [], lead: t(question, { value_1: money(approval.amount, approval.currency) }),
       rows: [...approval.note ? [{ id: 'note', label: `“${approval.note}”` }] : [], { id: 'balance', label: t('cms.the_refund_comes_from_your_stripe_balance_blawby_payments_fees_aren_t') }],
       save_label: t(button), commit: { kind: 'submit_request', path: `/api/dashboard/payments/refund?${new URLSearchParams({ org: slug })}`, method: 'POST', base: { action: 'approve', authorization_id: approval.id }, return_to: `${base}/refunds` } }
   }
 
-  const locationId = query(event, 'location_id'), type = query(event, 'earnings_type'), after = query(event, 'after')
-  const months = Array.from({ length: 12 }, (_, offset) => new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - offset, 1)))
-  const from = query(event, 'from'), through = query(event, 'through')
-  const start = from ? new Date(`${from}T00:00:00.000Z`) : months.at(-1)!
-  const end = through ? new Date(`${through}T00:00:00.000Z`) : new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()))
-  if (!Number.isFinite(start.getTime()) || !Number.isFinite(end.getTime()) || start > end) throw new HTTPError({ statusCode: 400, message: t('cms.choose_a_valid_period') })
-  end.setUTCDate(end.getUTCDate() + 1)
-  const data = await view<TransactionsScreen>({ view: 'transactions', from: start.toISOString(), to: end.toISOString(), location_id: locationId, earnings_type: type, after })
+  const { locationId, type, months, from, through } = transactionsPeriod(event, now)
+  const data = await view<TransactionsScreen>()
   const filters = { from, through, location_id: locationId, earnings_type: type }
   const when = (row: TransactionRow) => {
     if (!row.starts_at || !row.timezone) return row.title
@@ -197,7 +228,9 @@ export async function readEarningsScreen(event: H3Event, slug: string, leaf: Ear
     filters: [
       { value: 'all', label: t('cms.last_12_months'), ...route('transactions', { ...filters, from: undefined, through: undefined }) },
       ...months.map(month => ({ value: `${monthKey(month)}-01`, label: formatCalendarDate(month.toISOString().slice(0, 10), locale, { month: 'long', year: 'numeric' }),
-        ...route('transactions', { ...filters, from: `${monthKey(month)}-01`, through: new Date(Date.UTC(month.getUTCFullYear(), month.getUTCMonth() + 1, 0)).toISOString().slice(0, 10) }) }))], active_filter: from ?? 'all',
+        ...route('transactions', { ...filters, from: `${monthKey(month)}-01`, through: new Date(Date.UTC(month.getUTCFullYear(), month.getUTCMonth() + 1, 0)).toISOString().slice(0, 10) }) }))],
+    filter_label: t('cms.dates'), active_filter: from ?? 'all',
+    empty_group: 'transactions', empty_title: t('cms.no_transactions_in_this_period'), empty_illustration: '/images/empty-states/payments.webp',
     groups: [{ id: 'locations', label: t('cms.all_locations') }, { id: 'types', label: t('cms.all_earnings_types') }, { id: 'transactions', label: t('cms.transactions') }, { id: 'total', label: t('cms.export_csv') }],
     rows: [
       ...(data.locations.length > 1 ? [{ id: 'all-locations', group: 'locations', label: t('cms.all_locations'), ...route('transactions', { ...filters, location_id: undefined }), ...(locationId ? {} : { status: 'success' as const }) },
@@ -206,7 +239,6 @@ export async function readEarningsScreen(event: H3Event, slug: string, leaf: Ear
       ...data.payments.map(row => ({ id: row.id, group: 'transactions', image: row.image_url, label: `${paymentStateLabel(row, locale)} ${formatTimestamp(row.created_at, locale, 'UTC', { month: 'short', day: 'numeric' })}`,
         lines: [row.buyer_name ?? '', when(row)].filter(Boolean), value: money(row.captured_amount - row.refunded_amount, row.currency),
         value_detail: row.refunded_amount > 0 ? t('cms.refunded_value_1', { value_1: money(row.refunded_amount, row.currency) }) : row.currency, to: row.to })),
-      ...(data.payments.length ? [] : [{ id: 'none', group: 'transactions', label: t('cms.no_transactions_in_this_period') }]),
       ...(data.next_cursor ? [{ id: 'more', group: 'total', label: t('cms.show_more'), ...route('transactions', { ...filters, after: data.next_cursor }) }] : []),
       ...[...totals].map(([currency, amount]) => ({ id: `total-${currency}`, group: 'total', label: currency, value: money(amount, currency) })),
       ...(data.payments.length ? [{ id: 'export', group: 'total', label: t('cms.export_csv'), action: { kind: 'download' as const, label: t('cms.export_csv'), filename: `transactions-${slug}-${from ?? 'last-12-months'}.csv`, text: csv(data.payments) } }] : []),

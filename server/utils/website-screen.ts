@@ -20,7 +20,8 @@ import { ORIGINAL_LOGO_PRESENTATION } from '~/shared/media-placement-contract'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { platformText } from '~/shared/platform-locales'
 import { websiteScreenEndpoint, type CatalogField, type CatalogRow, type CatalogScreenDocument } from '~/shared/catalog-screen'
-import { dateTimeFormat } from '~/utils/timezone'
+import { dateTimeFormat, formatTimestamp } from '~/utils/timezone'
+import { pageTasks } from '~/server/utils/page-screens'
 
 
 /**
@@ -46,7 +47,7 @@ export function websiteScreenPane(event: H3Event, slug: string, screen: string):
     const languages = languagePlan?.read(rows.slice(plan.queries.length), settings.id, slug)
     const extraRows = rows.slice(plan.queries.length)
     const locale = applicationLocale(event)
-    const t = (key: string) => platformText(locale, `cms.${key}`)
+    const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
     const settingsPath = `/api/dashboard/settings?org=${encodeURIComponent(slug)}`
     const settingsCommit = { kind: 'save_organization_settings', path: settingsPath, method: 'PATCH' } as const
       const form = (title: string, to: string, fields: CatalogField[], extra: Partial<CatalogScreenDocument> = {}): CatalogScreenDocument => ({
@@ -73,39 +74,46 @@ export function websiteScreenPane(event: H3Event, slug: string, screen: string):
 
     const link = (id: string, label: string, to: string, summary?: string | null, icon?: string, group?: string): CatalogRow =>
       ({ id, label, summary: summary || undefined, icon, group, to, document: { kind: 'catalog_screen', endpoint: websiteScreenEndpoint(slug, to.slice(website.length + 1).split('?')[0]!) } })
-    const brandHeader = (to: string): CatalogRow => {
-      const logo = settings.media.find(item => item.slot === 'logo')
-      const rating = settings.average_rating && settings.average_rating > 0 ? Number(settings.average_rating).toFixed(2).replace(/\.?0+$/, '') : '—'
-      const years = Math.max(1, new Date().getFullYear() - new Date(settings.created_at ?? Date.now()).getFullYear())
-      return { id: 'logo', label: settings.name ?? '', summary: websiteSettingsDisplay(settings, locale).vertical_label, image: logo?.public_url ?? undefined, avatar: true, to,
-        lines: [`${settings.reviews_count ?? 0} ${t('reviews')}`, `${rating} ${t('rating')}`, `${years} ${t('years_active')}`] }
-    }
+    const brandHeader = (to: string): CatalogRow => ({ id: 'logo', label: settings.name ?? '', summary: websiteSettingsDisplay(settings, locale).vertical_label,
+      image: settings.media.find(item => item.slot === 'logo')?.public_url ?? undefined, avatar: true, to })
     if (screen === 'index') {
       const display = websiteSettingsDisplay(settings, locale)
       const published = settings.status === 'active'
-      const site = resource as unknown as { pages: Array<{ image_url?: string | null }>; articles: Array<{ cover?: { thumbnail_url: string | null; public_url: string | null } | null }>
-        content_editors: Array<{ id: string; label: string; summary: string; to: string }> }
+      const site = resource as Awaited<ReturnType<ReturnType<typeof prepareWebsiteSettings>['read']>>
       const content = (id: string) => site.content_editors.find(editor => editor.id === id)
       const photos = [...new Set(site.pages.map(page => page.image_url).filter((url): url is string => Boolean(url)))].slice(0, 3)
-      const card = (id: string, editor: { label: string; summary: string; to: string } | undefined, extra: Partial<NonNullable<CatalogScreenDocument['cards']>[number]> = {}) => editor ? [{ id, label: editor.label, summary: editor.summary, to: editor.to, ...extra }] : []
+      const tasks = pageTasks(site.pages, slug, locale).length
+      const day = (iso: string) => formatTimestamp(iso, locale, settings.timezone, { month: 'short', day: 'numeric' })
+      // An editor's first three records, each its title, whether it is live, when and where it is filed, then how many more there are.
+      const recent = (id: string, items: Array<{ title?: unknown; status?: unknown; published_at?: unknown; total: number; category?: { name: string } | null }>): CatalogRow[] => {
+        const editor = content(id)
+        return editor ? [{ id: `website-${id}-featured-card`, label: editor.label, summary: editor.summary, to: editor.to, group: 'content',
+          features: items.map(item => ({ label: [item.title, t(item.status === 'draft' ? 'draft' : 'published'), typeof item.published_at === 'string' ? day(item.published_at) : '', item.category?.name].filter(Boolean).join(' · ') })),
+          ...(items[0] && items[0].total > 3 ? { more_label: t('value_1_more', { value_1: items[0].total - 3 }) } : {}) }] : []
+      }
+      const pages = content('pages')
+      const rating = settings.average_rating && settings.average_rating > 0 ? `${Number(settings.average_rating).toFixed(2).replace(/\.?0+$/, '')}★` : '—'
+      const years = Math.max(1, new Date().getFullYear() - new Date(settings.created_at ?? Date.now()).getFullYear())
       const toggleTo = published ? 'inactive' : 'active'
-      return { title: t('website'), presentation: dashboardPresentation, fields: [], card_image_size: 72, auto_open: opens,
+      return { title: t('website'), presentation: dashboardPresentation, fields: [], row_style: 'cards', auto_open: opens,
         header_actions: [{ id: 'preferences', label: t('website_preferences'), icon: 'i-lucide-settings', to: preferences }],
         groups: [{ id: 'status', label: '' }, { id: 'content', label: '' }, { id: 'brand', label: t('about_the_business') }],
-        cards: [
-          ...card('website-pages-featured-card', content('pages'), { photos }),
-          ...card('website-blog-featured-card', content('blog'), { photos: site.articles.map(article => article.cover?.thumbnail_url || article.cover?.public_url).filter((url): url is string => Boolean(url)).slice(0, 3) }),
-          ...card('website-posts-featured-card', content('posts')),
-          { id: 'website-booking-card', label: display.booking_title, summary: display.booking_summary, to: `${website}/booking` },
-        ],
         rows: [
-          { id: 'website-status-banner', label: display.status_label, group: 'status',
+          { id: 'website-status-banner', label: display.status_label, group: 'status', status: published ? 'success' : settings.status === 'suspended' ? 'error' : 'neutral',
             summary: t(published ? 'anyone_can_visit_the_website_and_search_engines_can_list_it' : settings.status === 'suspended' ? 'blawby_has_suspended_this_website_contact_support_to_restore_it' : 'your_website_is_in_draft_mode_and_not_visible_to_the_public'),
             ...settings.status === 'suspended' ? {} : { action: { kind: 'request' as const, label: t(published ? 'switch_to_draft' : 'make_public'), requests: [{ path: settingsPath, method: 'PATCH' as const, body: { status: toggleTo } }],
               confirm: { title: t(published ? 'take_your_website_offline' : 'ready_to_publish_your_website'), detail: t(published ? 'only_members_with_dashboard_access_or_a_preview_link_will_be_able' : 'anyone_can_visit_your_website_once_it_s_public'), confirm_label: t(published ? 'switch_to_draft' : 'make_public'), cancel_label: t('cancel') } } } },
+          ...pages ? [{ id: 'website-pages-featured-card', label: pages.label, summary: `${site.pages.length} ${t(site.pages.length === 1 ? 'page_366031' : 'pages_bfa062')}`, photos, to: pages.to, group: 'content' },
+            { id: 'pages-task-button', label: tasks === 1 ? t('you_have_1_task') : tasks ? t('you_have_value_1_tasks', { value_1: tasks }) : t('all_pages_ready'), status: tasks ? 'neutral' as const : 'success' as const, to: pages.to, group: 'content' }] : [],
+          ...recent('blog', site.articles),
+          ...recent('posts', site.posts),
+          { id: 'website-booking-card', label: display.booking_title, summary: display.booking_summary, to: `${website}/booking`, group: 'content' },
           ...site.content_editors.filter(editor => !['pages', 'blog', 'posts'].includes(editor.id)).map(editor => ({ id: editor.id, label: editor.label, summary: editor.summary, to: editor.to, group: 'content',
             ...editor.id === 'newsletter' ? { icon: 'i-lucide-mail-plus' } : {} })),
           { ...brandHeader(brand), id: 'website-brand-featured-card', group: 'brand' },
+          // Reviews and the rating open the reviews; the years beside them are the business's own.
+          { id: 'website-brand-reviews', label: t('view_rating_and_reviews'), group: 'brand', to: `${website}/reviews`, columns: [
+            { label: String(settings.reviews_count ?? 0), value: t('reviews') }, { label: rating, value: t('rating') }, { label: String(years), value: t(years === 1 ? 'year_active' : 'years_active') }] },
         ] }
     }
     if (screen === 'booking') {
@@ -280,7 +288,7 @@ export function websiteScreenPane(event: H3Event, slug: string, screen: string):
       case 'brand/announcement/visibility': return form(t('show_announcement'), announcementPath, [
         field('announcement.enabled', t('show_announcement'), String(announcement.enabled), 'toggle', { hint: t('an_alert_shown_to_visitors_on_your_website') }),
         field('announcement.format', t('display_format'), announcementBase.announcement.format, 'radio', { visible_when: [{ field: 'announcement.enabled', values: ['true'] }],
-          choices: [{ value: 'banner', label: t('top_banner') }, { value: 'modal', label: t('popup_modal') }] }),
+          choices: [{ value: 'banner', label: t('top_banner'), description: t('a_bar_across_the_top_of_your_website') }, { value: 'modal', label: t('popup_modal'), description: t('a_centered_dialog_over_page_content') }] }),
         field('announcement.dismissible', t('stay_closed_once_a_visitor_closes_it'), String(announcement.dismissible), 'toggle', { visible_when: [{ field: 'announcement.enabled', values: ['true'] }] }),
       ], { commit: { ...settingsCommit, base: announcementBase, return_to: announcementPath } })
       case 'brand/announcement/headline': return form(t('headline'), announcementPath, [text('announcement.headline', t('headline'), announcement.headline, { max_length: 120 })], { commit: { ...settingsCommit, base: announcementBase, return_to: announcementPath } })
@@ -292,7 +300,8 @@ export function websiteScreenPane(event: H3Event, slug: string, screen: string):
       case 'preferences/status': {
         const suspended = settings.status === 'suspended'
         return form(t('status'), `${website}/preferences`, [field('status', t('website_status'), settings.status, 'radio', { disabled: suspended,
-          choices: [{ value: 'active', label: t('published') }, { value: 'inactive', label: t('draft') }] })],
+          choices: [{ value: 'active', label: t('published'), description: t('anyone_can_visit_the_website_and_search_engines_can_list_it') },
+            { value: 'inactive', label: t('draft'), description: t('only_people_with_a_preview_link_can_see_it_search_engines_cannot') }] })],
         suspended ? { lead: t('blawby_has_suspended_this_website_contact_support_to_restore_it') } : {})
       }
       case 'preferences/currency': {

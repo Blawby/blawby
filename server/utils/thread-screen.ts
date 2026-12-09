@@ -9,7 +9,7 @@ import { applicationLocale } from '~/server/utils/localization'
 import type { CatalogScreenDocument } from '~/shared/catalog-screen'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { platformLocale } from '~/shared/platform-locales'
-import { THREAD_LABEL_KEYS } from '~/shared/thread-labels'
+import { THREAD_LABEL_KEYS, threadLabel } from '~/shared/thread-labels'
 import { accountReservationPath, guestConversationPath, type ConversationPage } from '~/shared/messages-contract'
 import { getVerticalCopy } from '~/utils/vertical-copy'
 
@@ -46,11 +46,14 @@ function threadDocument(locale: string, query: URLSearchParams, page: Conversati
   }))
   const personal = query.get('scope') === 'account'
   const { id: conversationId, vertical, organization_slug: slug, booking_id: bookingId } = page.conversation
+  const party = getVerticalCopy(vertical, locale)
+  // A report is about the one person who sent it: the sentence carries the singular, where blocking and managing name the plural list.
+  labels['cms.tell_blawby_what_this_value_1_sent'] = threadLabel(labels, 'cms.tell_blawby_what_this_value_1_sent', { value_1: party.guestLabel })
   // The booking's reservation opens beside its conversation, unless the guest came to ask for a change.
   const reservation = bookingId && !(personal && query.get('intent') === 'booking-change')
     ? personal ? accountReservationPath(conversationId) : `${guestConversationPath(slug, conversationId)}/reservation/${encodeURIComponent(bookingId)}` : undefined
   return {
     title: page.conversation.title, rows: [], fields: [], presentation: dashboardPresentation, ...(reservation ? { auto_open: reservation } : {}),
-    thread: { conversation_id: conversationId, api_path: `/api/messages/${encodeURIComponent(conversationId)}`, personal, org_slug: personal ? null : slug, viewer_user_id: viewerUserId, party: vertical === 'service' ? 'clients' : 'guests', party_label: getVerticalCopy(vertical, locale).guestsLabelPlural, locale, labels, page },
+    thread: { conversation_id: conversationId, api_path: `/api/messages/${encodeURIComponent(conversationId)}`, personal, org_slug: personal ? null : slug, viewer_user_id: viewerUserId, party: vertical === 'service' ? 'clients' : 'guests', party_label: party.guestsLabelPlural, locale, labels, page },
   }
 }

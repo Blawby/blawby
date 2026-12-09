@@ -1,10 +1,10 @@
 import { HTTPError, type H3Event } from 'nitro'
-import { platformOrigin } from '~/server/utils/dashboard-notification-links'
 import { articleCategoriesQuery, readArticleCategories } from '~/server/utils/content/article-categories'
 import { blogPostCategoriesQuery, prepareBlogList, prepareBlogPost } from '~/server/utils/content/publishing'
 import { blockFields, blockMediaSlots, requestBlock, type EditorBlock } from '~/server/utils/block-fields'
-import type { DashboardOrganizationRow, MemberPane, MemberResources } from '~/server/utils/dashboard-context'
-import { applicationLocale } from '~/server/utils/localization'
+import type { DashboardOrganizationRow, MemberPane } from '~/server/utils/dashboard-context'
+import { catalogPreview } from '~/server/utils/dashboard-editor-resources'
+import { applicationLocale, translationControl } from '~/server/utils/localization'
 import { isOrganizationWideRole } from '~/server/utils/member-access'
 import { mcpPageWindow } from '~/server/utils/mcp-pagination'
 import { websiteEditorOrganization } from '~/server/utils/tenant-pages-api'
@@ -71,7 +71,7 @@ export function blogScreenPane(event: H3Event, slug: string, leaf: 'blog' | 'art
     const tree = readArticleCategories(rows[offset]!.results)
     const collection = (post?.collection as ArticleCollection | null | undefined) ?? collectionParam ?? 'blog'
     const order = siblings ? (siblings.read(rows.slice(offset + 1), resource).posts as unknown as ListedPost[]).filter(item => (item.collection ?? 'blog') === collection).map(item => item.id) : []
-    return articleDocument(event, slug, env, organization, postId, collectionParam, (one('add') ?? '').split(',').filter(type => type in NEW_BLOCKS), post, tree, collection, order)
+    return articleDocument(event, slug, organization, postId, collectionParam, (one('add') ?? '').split(',').filter(type => type in NEW_BLOCKS), post, tree, collection, order)
   } }
 }
 
@@ -111,7 +111,7 @@ function blogListDocument(event: H3Event, slug: string, organization: DashboardO
 }
 
 /** One article: its title, its blocks with the ones the owner is adding, its filing, and where it is published. */
-function articleDocument(event: H3Event, slug: string, env: MemberResources['env'], organization: DashboardOrganizationRow, postId: string, collectionParam: ArticleCollection | null, added: string[],
+function articleDocument(event: H3Event, slug: string, organization: DashboardOrganizationRow, postId: string, collectionParam: ArticleCollection | null, added: string[],
   post: Post | null, tree: ReturnType<typeof readArticleCategories>, collection: ArticleCollection, order: string[]): CatalogScreenDocument {
   const locale = applicationLocale(event)
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
@@ -179,7 +179,8 @@ function articleDocument(event: H3Event, slug: string, env: MemberResources['env
   const publishRows: CatalogRow[] = post ? [
     ...post.status === 'published' ? [] : [{ id: 'publish', group: 'publish', label: t('publish'), summary: t('saving_here_publishes_the_article_now_nothing_is_published_later_on_its'), needs_saved: t('save_your_changes_before_publishing'),
       action: { kind: 'request' as const, label: t('publish'), requests: [{ path: `${api}/${encodeURIComponent(postId)}/publish`, method: 'POST' as const, body: { updated_at: post.updated_at } }] } }],
-    ...view ? [{ id: 'view', group: 'publish', label: publicUrl ? t('view') : t('preview'), external_url: view }] : [],
+    ...view ? [{ id: 'preview', group: 'publish', label: t('preview'), to: tail({ editMode: 'preview', previewViewport: 'desktop' }) }] : [],
+    ...publicUrl ? [{ id: 'view', group: 'publish', label: t('view'), external_url: publicUrl }] : [],
     ...reorder(-1), ...reorder(1),
     { id: 'delete', group: 'publish', label: t('delete_article'), status: 'error' as const,
       action: { kind: 'request' as const, label: t('delete_article'), return_to: base, requests: [{ path: `${api}/${encodeURIComponent(postId)}`, method: 'DELETE' as const }],
@@ -189,10 +190,15 @@ function articleDocument(event: H3Event, slug: string, env: MemberResources['env
   return { title: post ? t('article') : t('new_article'), presentation: dashboardPresentation, fields,
     groups: [{ id: 'blocks', label: '' }, { id: 'add', label: t('add_a_block') }, { id: 'tools', label: '' }, { id: 'publish', label: t('publish') }],
     rows: [...blocks.flatMap((_, index) => blockRows(index)), ...addRows,
-      { id: 'manage-categories', group: 'tools', label: t('manage_categories'), icon: 'i-lucide-folder', external_url: new URL(`${base}/categories?${new URLSearchParams({ collection })}`, platformOrigin(env)).href },
+      { id: 'manage-categories', group: 'tools', label: t('manage_categories'), icon: 'i-lucide-folder', to: `${base}/categories?${new URLSearchParams({ collection })}`,
+        document: { kind: 'catalog_screen', endpoint: contentScreenEndpoint(slug, 'categories', { collection }) } },
       ...publishRows],
     save_label: post ? t('save') : t('save_draft'),
     commit: post
       ? { kind: 'submit_request', path: `${api}/${encodeURIComponent(postId)}`, method: 'PATCH', base: { updated_at: post.updated_at, collection, content_blocks: blocks.map(own) } }
-      : { kind: 'submit_request', path: `${api}/posts`, method: 'POST', idempotency_key: 'idempotency_key', id_key: 'id', return_to: `${base}/{id}`, base: { collection, content_blocks: blocks.map(own) } } }
+      : { kind: 'submit_request', path: `${api}/posts`, method: 'POST', idempotency_key: 'idempotency_key', id_key: 'id', return_to: `${base}/{id}`, base: { collection, content_blocks: blocks.map(own) } },
+    ...post ? { preview: catalogPreview(locale, t('value_1_preview', { value_1: post.title || t('article') }), view, true),
+      localization: { ...translationControl(locale, slug), organization_id: organization.id, resource_type: 'content_document' as const, resource_id: post.id, resource_label: post.title || t('article'),
+        settings_path: `/dashboard/${encodeURIComponent(slug)}/website/preferences/localization`,
+        fields: [{ key: 'title', label: t('title'), source: post.title }, { key: 'summary', label: t('excerpt'), source: post.excerpt ?? null, multiline: true, rows: 4 }] } } : {} }
 }

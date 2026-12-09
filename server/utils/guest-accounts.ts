@@ -39,25 +39,33 @@ export function anonymousLinkQueries(from: string, to: string, now: string): Bat
   ]
 }
 
-function claimUnownedBookingsQueries(userId: string, email: string, now: string): BatchQuery[] {
+/** The account as SQL: an id, or a term a batch reads it by (the session's user). Its email is the verified one of a named account, or none. */
+type AccountTerm = { user: BatchQuery; email: BatchQuery }
+
+function accountTerm(user: string | BatchQuery, email?: string): AccountTerm {
+  if (typeof user === 'string') return { user: { query: '?', params: [user] }, email: { query: '?', params: [email ?? null] } }
+  return { user, email: { query: `(SELECT email FROM user WHERE id = ${user.query} AND "emailVerified" = 1 AND "isAnonymous" IS NOT 1)`, params: user.params ?? [] } }
+}
+
+function claimUnownedBookingsQueries({ user, email }: AccountTerm, now: string): BatchQuery[] {
   const scope = {
-    query: `c.kind = 'booking' AND c.user_id IS NULL AND lower(c.payload_json ->> '$.guest.email') = lower(?)
+    query: `c.kind = 'booking' AND c.user_id IS NULL AND lower(c.payload_json ->> '$.guest.email') = lower(${email.query})
       AND EXISTS (SELECT 1 FROM bookings b WHERE b.organization_id = c.organization_id AND b.id = c.booking_id
-        AND b.owner = 'app' AND (b.user_id IS NULL OR b.user_id = ?))`,
-    params: [email, userId],
+        AND b.owner = 'app' AND (b.user_id IS NULL OR b.user_id = ${user.query}))`,
+    params: [...email.params ?? [], ...user.params ?? []],
   }
   const claim = (table: string, column: string, key: string, from: 'id' | 'booking_id', qualifier = ''): BatchQuery => ({
-    query: `UPDATE ${table} SET ${column} = ? WHERE ${column} IS NULL ${qualifier}
+    query: `UPDATE ${table} SET ${column} = ${user.query} WHERE ${column} IS NULL ${qualifier}
       AND (${key}, organization_id) IN (SELECT c.${from}, c.organization_id FROM conversations c WHERE ${scope.query})`,
-    params: [userId, ...scope.params],
+    params: [...user.params ?? [], ...scope.params],
   })
   return [
-    ...transferBookingGuestSeat(scope, userId, now),
+    ...transferBookingGuestSeat(scope, user, now),
     claim('messages', 'author_user_id', 'conversation_id', 'id', "AND author_kind = 'guest'"),
     claim('review_requests', 'user_id', 'booking_id', 'booking_id'),
     claim('reviews', 'user_id', 'booking_id', 'booking_id', "AND source = 'direct'"),
     claim('bookings', 'user_id', 'id', 'booking_id'),
-    { query: `UPDATE conversations AS c SET user_id = ? WHERE ${scope.query}`, params: [userId, ...scope.params] },
+    { query: `UPDATE conversations AS c SET user_id = ${user.query} WHERE ${scope.query}`, params: [...user.params ?? [], ...scope.params] },
   ]
 }
 
@@ -74,15 +82,30 @@ function claimUnownedBookingsQueries(userId: string, email: string, now: string)
 /** Links the account's guest identities and bookings, then reads `after` in the same round trip, again only when an identity moved. */
 export async function linkGuestIdentitiesByVerifiedEmail(db: DbClient, user: { id: string; email: string; emailVerified: boolean; isAnonymous?: boolean | null }, after: BatchQuery[] = []): Promise<D1Result[]> {
   if (!user.emailVerified || user.isAnonymous) return after.length ? await executeBatch(db, after, { operation: 'read after guest link' }) : []
+  const link = prepareGuestIdentityLink(user.id, user.email)
+  const rows = await executeBatch(db, [...link.queries, ...after], { operation: 'verified-email-booking-claim' })
+  return await link.finish(db, user.id, rows.slice(0, link.queries.length), after) ?? rows.slice(link.queries.length)
+}
+
+/**
+ * The verified-email link as statements a batch carries ahead of its reads: the anonymous identities to join, then the claims. The account is an id
+ * with its verified email, or the session's user as SQL, whose email counts only when verified. `finish` joins each identity found and reads `after`
+ * again only when one moved (null: the batch's own reads stand).
+ */
+export function prepareGuestIdentityLink(user: string | BatchQuery, email?: string) {
+  const term = accountTerm(user, email)
   const now = new Date().toISOString()
   const identities: BatchQuery = { query: `
     SELECT DISTINCT r.user_id FROM conversations r JOIN user u ON u.id = r.user_id AND u."isAnonymous" = 1
-    WHERE lower(r.payload_json ->> '$.guest.email') = lower(?)
-      AND NOT EXISTS (SELECT 1 FROM conversations other WHERE other.user_id = r.user_id AND lower(other.payload_json ->> '$.guest.email') IS NOT lower(?))`,
-  params: [user.email, user.email] }
-  const claim = claimUnownedBookingsQueries(user.id, user.email, now)
-  const [found, ...rows] = await executeBatch(db, [identities, ...claim, ...after], { operation: 'verified-email-booking-claim' })
-  const anonymous = found!.results as { user_id: string }[]
-  for (const { user_id: from } of anonymous) await executeBatch(db, anonymousLinkQueries(from, user.id, now), { operation: 'verified-email-guest-link' })
-  return anonymous.length && after.length ? await executeBatch(db, after, { operation: 'read after guest link' }) : rows.slice(claim.length)
+    WHERE lower(r.payload_json ->> '$.guest.email') = lower(${term.email.query})
+      AND NOT EXISTS (SELECT 1 FROM conversations other WHERE other.user_id = r.user_id AND lower(other.payload_json ->> '$.guest.email') IS NOT lower(${term.email.query}))`,
+  params: [...term.email.params ?? [], ...term.email.params ?? []] }
+  return {
+    queries: [identities, ...claimUnownedBookingsQueries(term, now)],
+    async finish(db: DbClient, userId: string, [found]: D1Result[], after: BatchQuery[]): Promise<D1Result[] | null> {
+      const anonymous = found!.results as { user_id: string }[]
+      for (const { user_id: from } of anonymous) await executeBatch(db, anonymousLinkQueries(from, userId, now), { operation: 'verified-email-guest-link' })
+      return anonymous.length && after.length ? await executeBatch(db, after, { operation: 'read after guest link' }) : null
+    },
+  }
 }

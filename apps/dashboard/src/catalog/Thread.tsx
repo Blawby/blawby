@@ -195,7 +195,7 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
   const pending: ConversationMessage | null = sending && attempt.current ? {
     type: 'message', id: `pending:${attempt.current.key}`, sequence: Number.MAX_SAFE_INTEGER, side: data.personal ? 'guest' : 'business', author: L('cms.you_08b041'), author_user_id: data.viewer_user_id,
     author_kind: data.personal ? 'guest' : 'member', automatic: false, job: false, deliveries: [], sent_at: new Date().toISOString(), time: L('cms_metadata.messages.sending'), body: attempt.current.body || null,
-    photos: attempt.current.photos.map((photo, at) => ({ id: `${attempt.current!.key}:${at}`, url: photo.preview, thumbnail_url: photo.preview, width: null, height: null })), unshown_files: 0, receipt: null, retryable: false,
+    photos: attempt.current.photos.map((photo, at) => ({ id: `${attempt.current!.key}:${at}`, url: photo.preview, thumbnail_url: photo.preview, width: null, height: null })), files: [], unshown_files: 0, receipt: null, retryable: false,
   } : null
   const rows = useMemo(() => buildRows(page, older, before, reservationTo, data.viewer_user_id, pending), [page, older, before, reservationTo, data.viewer_user_id, pending?.id])
   const newest = page.entries.findLast(entry => entry.type !== 'day')
@@ -381,6 +381,11 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
         {entry.body && !entry.checklist ? <View style={{ paddingHorizontal: 14, paddingVertical: 10, borderRadius: 18, backgroundColor: row.mine ? ink.text : ink.card, opacity: entry.id.startsWith('pending:') ? 0.6 : 1 }}>
           <Text selectable style={{ color: row.mine ? ink.background : ink.text }}>{linkParts(entry.body).map((part, index) => part.link
             ? <Text key={index} accessibilityRole="link" style={{ textDecorationLine: 'underline' }} onPress={() => void host.openRoute({ to: part.text, presentation: 'external' })}>{part.text}</Text> : part.text)}</Text></View> : null}
+        {entry.files.map(file => <Pressable key={file.id} testID="conversation-file" accessibilityRole="link" accessibilityLabel={file.name} onPress={() => void host.openRoute({ to: file.url, presentation: 'external' })}
+          style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 14, paddingVertical: 10, borderRadius: 18, borderWidth: 1, borderColor: ink.border, backgroundColor: ink.background }}>
+          <Text style={{ ...text, fontWeight: '600', flexShrink: 1 }} numberOfLines={1}>{file.name}</Text>
+          {file.size !== null ? <Text style={{ color: ink.secondary, fontSize: 12 }}>{file.size < 1048576 ? `${Math.max(1, Math.round(file.size / 1024))} KB` : `${(file.size / 1048576).toFixed(1)} MB`}</Text> : null}
+        </Pressable>)}
         {entry.unshown_files ? <Text style={{ color: ink.secondary, fontSize: 12 }}>{entry.unshown_files === 1 ? L('cms.sent_a_file_that_can_t_be_shown_here') : L('cms.sent_value_1_files_that_can_t_be_shown_here', { value_1: entry.unshown_files })}</Text> : null}
         {(() => {
           // The message's ⋯ menu: the server's actions for it (a maintenance job from a guest's message) and, in a team thread, Report.

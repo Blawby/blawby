@@ -2,7 +2,7 @@ import { PLATFORM_MESSAGE_AUTHOR_KIND, isPlatformMessageAuthor } from '~/shared/
 import { HTTPError } from 'nitro'
 import { d1JsonStringSet, executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import { announceContentReport, assertSameReport, contentReportId, contentReportInsert, reportReason, type ContentReport, type ContentReportEnv } from '~/server/domain/content-reports'
-import { assertAssignedBookingAccess, assertLocationAccess, listOrganizationMembers, roleAllows, type MemberAccessPrincipal } from '~/server/utils/member-access'
+import { assertAssignedBookingAccess, assertLocationAccess, listOrganizationMembers, roleAllows, type MemberAccessPrincipal, type OrganizationMemberRow } from '~/server/utils/member-access'
 import { creationRequestHash, isUniqueDedupeConflict, organizationEventQuery, readCreationRecord } from '~/server/utils/organization-events'
 import { publishConversationEvent, publishDashboardInvalidation, type GuestInboxPublicationEnv } from '~/server/cloudflare/guest-inbox-events'
 import { notifyTeamMessage } from '~/server/utils/notifications'
@@ -79,7 +79,11 @@ async function canManageGroups(access: Pick<MemberAccessPrincipal, 'organization
 
 /** Every current member of the organization, owners and admins first. */
 export async function listTeamMembers(env: CloudflareEnv, access: MemberAccessPrincipal): Promise<TeamMember[]> {
-  const members = await listOrganizationMembers(env.DB, access.organizationId)
+  return teamMembersFrom(await listOrganizationMembers(env.DB, access.organizationId))
+}
+
+/** The workspace's members as a team conversation offers them: owners and admins first, then by name. */
+export function teamMembersFrom(members: OrganizationMemberRow[]): TeamMember[] {
   return members
     .map(member => ({ member_id: member.id, id: member.user.id, name: member.user.name, email: member.user.email, image: member.user.image ?? null, role: member.role }))
     .sort((left, right) => (ROLE_ORDER.get(left.role) ?? 99) - (ROLE_ORDER.get(right.role) ?? 99) || left.name.localeCompare(right.name))

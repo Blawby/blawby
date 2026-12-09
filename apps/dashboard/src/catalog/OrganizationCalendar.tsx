@@ -43,13 +43,11 @@ export function OrganizationCalendar({ doc, host, ink, route, saved, confirm }: 
   const connect = () => run(() => host.account!.connectIntegration('google', data.scopes, { access_type: 'offline', prompt: 'consent select_account' }, path))
   const through = data.connected_through
   return <View style={{ gap: 16 }}>
-    {!data.entitled && !connected ? <View style={{ gap: 8, padding: 16, borderRadius: 12, backgroundColor: ink.card }}>
-      {labels.locked ? <Text style={{ color: ink.secondary }}>{labels.locked}</Text> : null}
-      {data.billing_to ? <Pressable accessibilityRole="button" onPress={() => void host.openRoute({ to: data.billing_to!, presentation: 'page' })}><Text style={{ color: ink.accent, textDecorationLine: 'underline' }}>{labels.billing}</Text></Pressable> : null}
-    </View> : connected ? <>
+    {!data.entitled && !connected ? labels.locked ? <Text style={{ color: ink.secondary }}>{labels.locked}</Text> : null : connected ? <>
       <View style={{ gap: 4 }}>
         <Text style={{ color: ink.text, fontWeight: '600' }}>{through?.name || through?.email || calendar!.calendar_name}</Text>
         {through?.email ? <Text style={{ color: ink.secondary }}>{through.email}</Text> : null}
+        {labels.connected ? <Text style={{ color: ink.secondary }}>{labels.connected}</Text> : null}
         {calendar!.last_error ? <Text accessibilityRole="alert" style={{ color: ink.accent }}>{calendar!.last_error}</Text> : null}
       </View>
       <View style={{ gap: 4 }}><Text accessibilityRole="header" style={{ color: ink.text, fontWeight: '600' }}>{labels.checking}</Text>

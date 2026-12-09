@@ -12,9 +12,10 @@ export async function ownedBuyerRequest(db:DbClient,userId:string,id:string,look
  return plan.read((await executeBatch(db,[plan.query]))[0]!)
 }
 /** The buyer's own booking by its conversation or booking ID; CURRENT_GUEST_SQL holds it to the conversation's own guest. */
-export function prepareOwnedBuyerRequest(userId:string,id:string,lookup:'conversation'|'booking'='conversation') {
+export function prepareOwnedBuyerRequest(userId:string|BatchQuery,id:string,lookup:'conversation'|'booking'='conversation') {
+ const user=typeof userId==='string'?{query:'?',params:[userId]}:userId
  return {query:{query:`SELECT r.organization_id,b.id booking_id,r.id conversation_id,CASE WHEN b.product_session_id IS NULL THEN 'nights' ELSE 'slot' END unit FROM conversations r JOIN bookings b ON b.id=r.booking_id AND b.organization_id=r.organization_id
-  WHERE ${lookup==='booking'?'b.id':'r.id'}=? AND r.user_id=? AND r.kind='booking' AND ${CURRENT_GUEST_SQL('r')}`,params:[id,userId]},
+  WHERE ${lookup==='booking'?'b.id':'r.id'}=? AND r.user_id=${user.query} AND r.kind='booking' AND ${CURRENT_GUEST_SQL('r')}`,params:[id,...user.params??[]]},
  read(result:D1Result){
   const owned=result.results[0] as {organization_id:string;booking_id:string;conversation_id:string;unit:'slot'|'nights'}|undefined
   if(!owned)throw new HTTPError({statusCode:404,statusMessage:'Owned booking not found'})

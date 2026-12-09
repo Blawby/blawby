@@ -2,6 +2,7 @@ import { memoize } from './memoize'
 import { platformText } from '~/shared/platform-locales'
 import { BUSINESS_PLAN_ID, GROWTH_PLAN_ID, PAID_PLAN_PRICES, services, type NewSalePlanId } from './billing-model'
 import { formatMinorAmount } from './prices'
+import type { CatalogRow } from './catalog-screen'
 
 /**
  * What Blawby offers a business that does not have it yet: a plan
@@ -143,6 +144,17 @@ export const offerDialogTitle = (item: Offer, locale = 'en') => platformText(loc
 export function offerActionLabel(item: Offer, locale = 'en') {
   return 'plan' in item.unlock ? platformText(locale, 'cms.upgrade_to_value_1', { value_1: offerPlanName(item.unlock.plan) })
     : platformText(locale, 'cms.see_value_1', { value_1: item.name.toLocaleLowerCase(locale) })
+}
+
+/** An offer as a dashboard card: what it is, what you get in its dialog, and the step that unlocks it. */
+export function offerRow(item: Offer, locale: string, to: string): CatalogRow {
+  return {
+    id: item.id, label: item.headline, summary: offerSummary(item, locale), card_style: 'offer', image: item.illustration, image_fit: 'contain', image_size: 80,
+    dialog: {
+      title: offerDialogTitle(item, locale), steps: item.steps.map(step => ({ label: step.title, detail: step.text, icon: step.icon, symbol: step.symbol })),
+      action: { label: offerActionLabel(item, locale), to, native: 'billing' }, price_line: offerPriceLine(item, locale),
+    },
+  }
 }
 
 export function offerPriceLine(item: Offer, locale = 'en') {

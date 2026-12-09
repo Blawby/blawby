@@ -4,7 +4,7 @@ import { finishCatalogDocument } from './dashboard-catalog'
 import { applicationLocale } from '~/server/utils/localization'
 import { platformText } from '~/shared/platform-locales'
 import { HTTPError, type H3Event } from 'nitro'
-import { staffAccessWritesEnabled, staffListings } from '~/server/domain/listing-access'
+import { staffAccessWritesEnabled } from '~/server/domain/listing-access'
 import { createAuth, organizationOptions, type CloudflareEnv } from '~/server/utils/auth'
 import { organizationMembersFrom, organizationMembersQuery, roleAllows } from '~/server/utils/member-access'
 import { executeBatch, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
@@ -123,7 +123,8 @@ async function organizationMembersData(env: CloudflareEnv, organization: { id: s
   return { members, invitations, inviteRoles, canViewInvitations }
 }
 
-export async function readStaffInviteForm(event: H3Event, env: CloudflareEnv, db: DbClient, organization: { id: string; slug: string; role: string; vertical: string | null }): Promise<CatalogScreenDocument> {
+/** The staff invitation form; `staffListings` are the rows `staffListingsQuery` read in the request's batch. */
+export async function readStaffInviteForm(event: H3Event, env: CloudflareEnv, organization: { id: string; slug: string; role: string; vertical: string | null }, staffListings: Array<{ listing_id: string; label: string }>): Promise<CatalogScreenDocument> {
   const locale = applicationLocale(event)
   const text = (key: string) => platformText(locale, key)
   const canInvite = await roleAllows({ organizationId: organization.id, role: organization.role, permissions: { invitation: ['create'] } })
@@ -133,7 +134,7 @@ export async function readStaffInviteForm(event: H3Event, env: CloudflareEnv, db
   const roles = rolesForVertical(organization.vertical)
     .filter(role => enabled || !definitions[role].vertical)
     .filter(role => role !== 'owner' || organization.role.split(',').some(value => value.trim() === 'owner'))
-  const listings = enabled ? await staffListings(db, organization) : []
+  const listings = enabled ? staffListings : []
   const access = listingAccessDefinitions(locale)
   const withAccess = roles.filter(role => definitions[role].access.length)
   const levels = [...new Set(withAccess.flatMap(role => definitions[role].access))]

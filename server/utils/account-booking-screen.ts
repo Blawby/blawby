@@ -1,7 +1,8 @@
 import type { H3Event } from 'nitro'
 import { cloudflareEnv } from '~/server/utils/api-response'
 import { applicationLocale } from '~/server/utils/localization'
-import { linkGuestIdentitiesByVerifiedEmail } from '~/server/utils/guest-accounts'
+import { prepareGuestIdentityLink } from '~/server/utils/guest-accounts'
+import { executeBatch, type BatchQuery } from '~/server/db'
 import { prepareOwnedBuyerRequest } from '~/server/domain/payments/buyer'
 import { prepareGuestStay } from '~/server/domain/stays'
 import { prepareBuyerBookingDetails } from '~/server/utils/dashboard-booking-details'
@@ -15,7 +16,7 @@ import { bookedPolicyTerms } from '~/shared/stay-cancellation'
 import { isCurrencyCode } from '~/shared/currencies'
 import { formatMinorAmount } from '~/shared/prices'
 import { formatFormAnswer } from '~/shared/form-questions'
-import { paymentDisplayLines, paymentReceiptLabel, paymentStateLabel } from '~/shared/payment-display'
+import { paymentRows, paymentStateLabel } from '~/shared/payment-display'
 import { stayPaymentMethodLabels, type StayPaymentMethod } from '~/shared/bookings'
 import { formatPostalAddress } from '~/utils/postal-address'
 import { resolveBookingPresentation } from '~/utils/booking-presentation'
@@ -26,27 +27,39 @@ import { agreementSignScreen } from '~/server/utils/booking-agreement-screen'
 import type { CatalogItinerary, CatalogRow, CatalogScreenDocument } from '~/shared/catalog-screen'
 
 type Text = (key: string, values?: Record<string, string | number>) => string
-type SessionUser = Parameters<typeof linkGuestIdentitiesByVerifiedEmail>[1]
+type SessionUser = { id: string; email: string; emailVerified: boolean; isAnonymous?: boolean | null }
+type Owned = Awaited<ReturnType<ReturnType<typeof prepareOwned>['read']>>
 
-/** The account's own reservation by its activity ID: a stay as the guest reads it, or a timed booking as its buyer reads it. */
-async function readOwned(event: H3Event, user: SessionUser, activityId: string) {
-  const env = cloudflareEnv(event)
-  // A tenant's browser can create an anonymous request after the guest signed in here.
-  const plan = prepareOwnedBuyerRequest(user.id, activityId, 'conversation')
-  const viewer = { userId: user.id, verifiedEmail: user.emailVerified ? user.email : null }
-  // A timed booking's row, facts and agreement, and a stay's snapshot, ride in the same round trip as the request.
-  const booking = prepareBuyerBookingDetails(activityId, viewer, applicationLocale(event))
-  const stay = prepareGuestStay(viewer, activityId)
-  const [request, ...rows] = await linkGuestIdentitiesByVerifiedEmail(env.DB, user, [plan.query, ...booking.queries, ...stay.queries])
-  const owned = plan.read(request!)
-  return owned.unit === 'nights'
-    ? { owned, guestStay: await stay.read(env, rows.slice(booking.queries.length)), record: null }
-    : { owned, guestStay: null, record: await booking.read(env.DB, env, rows.slice(0, booking.queries.length)) }
+/**
+ * The account's own reservation by its activity ID, as statements: a stay as the guest reads it, or a timed booking as its buyer reads it. The
+ * account is the session's user as SQL, so the reservation rides in the session's own batch. A tenant's browser can create an anonymous request
+ * after the guest signed in here, so the verified-email link goes first; `read` takes the user the session named.
+ */
+function prepareOwned(event: H3Event, account: string | BatchQuery, activityId: string) {
+  const user = typeof account === 'string' ? { query: '?', params: [account] } : account
+  const link = prepareGuestIdentityLink(user)
+  const plan = prepareOwnedBuyerRequest(user, activityId, 'conversation')
+  const booking = prepareBuyerBookingDetails(activityId, user, applicationLocale(event))
+  const stay = prepareGuestStay(user, activityId)
+  const reads = [plan.query, ...booking.queries, ...stay.queries]
+  return {
+    queries: [...link.queries, ...reads],
+    async read(sessionUser: SessionUser, results: D1Result[]) {
+      const env = cloudflareEnv(event)
+      const [request, ...rows] = await link.finish(env.DB, sessionUser.id, results.slice(0, link.queries.length), reads) ?? results.slice(link.queries.length)
+      const viewer = { userId: sessionUser.id, verifiedEmail: sessionUser.emailVerified ? sessionUser.email : null }
+      const owned = plan.read(request!)
+      return owned.unit === 'nights'
+        ? { owned, guestStay: await stay.read(env, rows.slice(booking.queries.length), viewer), record: null }
+        : { owned, guestStay: null, record: await booking.read(env.DB, env, rows.slice(0, booking.queries.length), viewer) }
+    },
+  }
 }
 
 /** The signing screen for the agreement the account was asked to sign. */
 export async function readAccountAgreementSign(event: H3Event, user: SessionUser, activityId: string) {
-  const { owned, guestStay, record } = await readOwned(event, user, activityId)
+  const plan = prepareOwned(event, user.id, activityId)
+  const { owned, guestStay, record } = await plan.read(user, await executeBatch(cloudflareEnv(event).DB, plan.queries, { operation: 'Read the owned reservation' }))
   const agreement = guestStay ? guestStay.stay.agreement : record && 'agreement' in record ? record.agreement : null
   return agreementSignScreen(applicationLocale(event), { agreement, conversation: owned.conversation_id, back: `${ACCOUNT_ACTIVITY_PATH}/booking/${encodeURIComponent(activityId)}`,
     label: agreement?.label ?? agreementLabel(guestStay ? 'stay' : record?.product_kind ?? 'stay', false, applicationLocale(event)) })
@@ -56,11 +69,15 @@ export async function readAccountAgreementSign(event: H3Event, user: SessionUser
  * One reservation as the account that booked it reads it: a stay or a timed booking, with its own cancel, its own payment and no team controls.
  * The same read the app decodes, composed into a catalog document; every action is a row that sends the request its own endpoint takes.
  */
-export async function readAccountBookingScreen(event: H3Event, user: SessionUser, activityId: string): Promise<CatalogScreenDocument> {
+export function prepareAccountBookingScreen(event: H3Event, account: string | BatchQuery, activityId: string) {
+  const plan = prepareOwned(event, account, activityId)
+  return { queries: plan.queries, read: async (user: SessionUser, results: D1Result[]) => accountBookingScreen(event, activityId, await plan.read(user, results)) }
+}
+
+function accountBookingScreen(event: H3Event, activityId: string, { owned, guestStay, record }: Owned): CatalogScreenDocument {
   const locale = applicationLocale(event)
   const t: Text = (key, values) => platformText(locale, `cms.${key}`, values)
   const tx: Text = (key, values) => platformText(locale, key, values)
-  const { owned, guestStay, record } = await readOwned(event, user, activityId)
   const base = `${ACCOUNT_ACTIVITY_PATH}/booking/${encodeURIComponent(activityId)}`
   const messages = owned.conversation_id ? `/dashboard/account/messages/${encodeURIComponent(owned.conversation_id)}` : null
   const day = (date: string) => formatCalendarDate(date, locale, { weekday: 'short', month: 'short', day: 'numeric' })
@@ -221,8 +238,7 @@ export async function readAccountBookingScreen(event: H3Event, user: SessionUser
   }
   for (const entry of record.payments ?? []) {
     add({ id: entry.payment.id, group: 'payments', label: paymentStateLabel(entry.payment, locale), icon: 'i-lucide-receipt-text' })
-    for (const line of paymentDisplayLines(entry.payment, entry.refunds, locale)) add({ id: `${entry.payment.id}-${line.id}`, group: 'payments', label: line.label, summary: line.detail, value: line.amount })
-    if (entry.payment.receipt_url) add({ id: `${entry.payment.id}-receipt`, group: 'payments', label: paymentReceiptLabel(locale), icon: 'i-lucide-receipt', external_url: entry.payment.receipt_url })
+    rows.push(...paymentRows(entry, locale))
   }
   return finish(record.resource_photo_urls, record.vertical === 'service' ? null : timedItinerary(record, owned.booking_id.slice(0, 8).toUpperCase()))
 }

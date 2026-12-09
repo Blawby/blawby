@@ -11,6 +11,7 @@ import { PRODUCT_SESSION_STATUSES, type ProductSessionStatus } from '~/shared/bo
 import type { CatalogField, CatalogScreenDocument } from '~/shared/catalog-screen'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { platformText } from '~/shared/platform-locales'
+import { getVerticalCopy } from '~/utils/vertical-copy'
 import { isValidCalendarDate, localDateAt, localDateTimeToInstant, localNow } from '~/utils/timezone'
 
 const SESSION_PATH = '/api/dashboard/sessions/form'
@@ -70,6 +71,17 @@ export function sessionScreenPane(event: H3Event, query: Record<string, unknown>
     const hasGuests = (saved?.claimed ?? 0) > 0
     const back = businessCalendarLink(slug, { product_id: product.id, month: query.month, view: query.view, location_id: query.location_id }).to
     const placeLabel = t(service ? 'office_5cc3f8' : 'location_e6eaea')
+    // The address names a place, or online: a place the offering is not at, or a saved time elsewhere, is refused rather than shown as another place's form.
+    const scopeId = typeof query.location_id === 'string' && query.location_id ? query.location_id : null
+    const refuse = (statusCode: number, message: string): never => { throw new HTTPError({ statusCode, message }) }
+    if (scopeId && scopeId !== 'online' && !locations.some(entry => entry.id === scopeId)) refuse(404, t('this_offering_is_not_assigned_to_the_value_1_in_this_address', { value_1: placeLabel }))
+    const savedPlace = saved?.location_id ? locations.find(entry => entry.id === saved.location_id) ?? refuse(404, t('this_scheduled_time_s_saved_value_1_could_not_be_loaded', { value_1: placeLabel })) : undefined
+    if (saved && scopeId && (scopeId === 'online' ? saved.location_id !== null : saved.location_id !== scopeId)) {
+      refuse(404, t('this_value_1_does_not_belong_to_the_value_2_in_this', { value_1: t(service ? 'consultation' : 'session'), value_2: placeLabel }))
+    }
+    // An online time is not added here: it follows the assignee's working hours.
+    if (!saved && scopeId === 'online') return finishCatalogDocument(event, { title: t('add_availability'), presentation: dashboardPresentation, rows: [], fields: [], back_to: back,
+      lead: t('online_times_follow_the_value_1_s_working_hours', { value_1: getVerticalCopy(service ? 'service' : 'experience', locale).assigneeNoun }) })
     const fields: CatalogField[] = []
     let timezone: string
     if (saved) {
@@ -105,11 +117,11 @@ export function sessionScreenPane(event: H3Event, query: Record<string, unknown>
     if (timezone) ends.note = t('times_are_in_value_1', { value_1: zoneName(locale, timezone) })
     fields.push({ key: 'capacity', label: t(service ? 'client_limit' : 'guest_limit'), kind: 'number', value: String(saved ? saved.capacity ?? '' : product.default_capacity ?? ''),
       optional: true, empty_as_null: true, min: saved?.claimed ?? 0, hint: t('blank_means_no_limit') })
-    if (saved) fields.push({ key: 'status', label: t('status'), kind: 'radio', value: saved.status, disabled: hasGuests, choices: PRODUCT_SESSION_STATUSES.map(value => ({ value, label: t(value) })) })
-    const savedPlace = saved?.location_id ? locations.find(entry => entry.id === saved.location_id) : undefined
+    if (saved) fields.push({ key: 'status', label: t('status'), kind: 'radio', value: saved.status, disabled: hasGuests, choices: PRODUCT_SESSION_STATUSES.map(value => ({ value, label: t(value) })),
+      ...hasGuests && { note: t('this_value_1_has_value_2_or_active_checkouts_manage_their_bookings', { value_1: t(service ? 'consultation' : 'session'), value_2: t(service ? 'clients_8f4d90' : 'guests_21d1f8') }) } })
     return finishCatalogDocument(event, {
       title: t(saved ? 'edit_availability' : 'add_availability'), presentation: dashboardPresentation, rows: [], fields,
-      lead: saved ? [savedPlace?.title ?? t('online'), sessionBlocked(saved) ? t('blocked') : undefined].filter(Boolean).join(' · ')
+      lead: saved ? [savedPlace ? savedPlace.title : t('online'), sessionBlocked(saved) ? t('blocked') : undefined].filter(Boolean).join(' · ')
         : t(service ? 'choose_the_office_for_this_consultation' : 'choose_where_this_experience_takes_place'),
       save_label: t(saved ? 'save' : 'add_to_calendar'), cancel_label: t('cancel'), desktop_cancel: true, back_to: back,
       commit: { kind: 'submit_request', path: `${SESSION_PATH}?${new URLSearchParams({ org: slug })}`, method: 'POST', return_key: 'to', idempotency_key: 'idempotency_key',

@@ -7,6 +7,7 @@ import { dashboardButton, dashboardPresentation } from '~/shared/dashboard-prese
 import { agendaScreenSchema, TODAY_REFRESH_INTERVAL_SECONDS, type AgendaScreen, type NotificationSheet } from '~/shared/today-screen'
 import { todayIllustration } from '~/utils/today-illustration'
 import { isOfferingSetupPath } from '~/shared/offering-setup'
+import { cfImageVariant } from '~/utils/cf-image'
 import type { DashboardLayout, DashboardLayoutAction, DashboardLayoutNode, DashboardLayoutStyle } from '~/shared/dashboard-layout'
 
 type Node = DashboardLayoutNode
@@ -68,7 +69,7 @@ export function businessTodayScreen(
   const title: Node = { ...text('today-title', data.title, 'heading'), role: 'heading' }
   const content: Node[] = []
   if (site) {
-    content.push(group('column', 'today-website', 'site', [
+    content.push(title, group('column', 'today-website', 'site', [
       { id: 'site-preview', kind: 'preview', url: site.preview_url, accessibility_label: site.preview_label, style: 'preview',
         ...(site.action.type === 'publish' ? { action: { kind: 'route', to: site.preview_url, presentation: 'external' } } : {}) },
       text('site-status', site.status_label, 'detail'),
@@ -171,8 +172,9 @@ function agendaCard(card: TodayItem): DashboardLayoutNode {
       expect: { task: { id: taskId, status: 'done' } } }
   }
   if (card.when) children.push(text('when:' + card.id, card.when, 'body_text'))
+  // A photo is requested at twice the widest 4:3 column, not as its stored original.
   children.push({ id: 'image:' + card.id, kind: 'image',
-    url: card.image_url ?? todayIllustration[card.icon], style: card.image_url ? 'graphic' : 'art' })
+    url: cfImageVariant(card.image_url, { width: 760, height: 570, fit: 'cover' }) ?? todayIllustration[card.icon], style: card.image_url ? 'graphic' : 'art' })
   children.push(text('title:' + card.id, card.headline, 'title'))
   if (card.line) children.push(text('line:' + card.id, card.line, 'caption'))
   if (navigate && update) children.splice(0, children.length, {
@@ -204,7 +206,7 @@ export function personalTodayScreen(range: 'today' | 'upcoming', locale: string,
   const rows = cards.map((card, index): Node => {
     const conversation = items[index]?.conversation_id
     if (!conversation) throw new Error('A booked visit is missing its conversation')
-    const visual = card.image_url ?? todayIllustration[card.image_icon === 'i-lucide-house' ? 'i-lucide-house' : 'i-lucide-calendar-check']
+    const visual = cfImageVariant(card.image_url, { width: 160, height: 160, fit: 'cover' }) ?? todayIllustration[card.image_icon === 'i-lucide-house' ? 'i-lucide-house' : 'i-lucide-calendar-check']
     const labels = [
       text('when:' + card.id, card.eyebrow, 'detail'),
       text('title:' + card.id, card.headline, 'action_title'),

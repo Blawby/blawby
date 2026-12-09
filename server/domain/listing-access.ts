@@ -28,11 +28,11 @@ export function assertStaffRoles(vertical: string | null, role: string): Organiz
   return allowed
 }
 
-export function staffListingsQuery(organizationSql: string, verticalSql: string, params: unknown[] = []): BatchQuery {
+export function staffListingsQuery(organizationSql: string, verticalSql: string): BatchQuery {
   return { query: `SELECT p.id AS listing_id, COALESCE(NULLIF(s.internal_name, ''), p.name) AS label
     FROM products p LEFT JOIN product_stay_configs s ON s.organization_id = p.organization_id AND s.product_id = p.id
     WHERE p.organization_id = ${organizationSql} AND p.kind = json_extract('${JSON.stringify(listingKinds)}', '$.' || ${verticalSql})
-    ORDER BY lower(label), p.id`, params }
+    ORDER BY lower(label), p.id`, params: [] }
 }
 
 export function listingAccessGrantsQuery(organization: string | { sql: string }, listingId: string): BatchQuery {
@@ -43,11 +43,6 @@ export function listingAccessGrantsQuery(organization: string | { sql: string },
 
 export function listingAccessGrantsFromRows(rows: unknown[]) {
   return rows as Array<{ member_id: string; access: StoredListingAccess }>
-}
-
-export async function staffListings(db: DbClient, organization: { id: string; vertical: string | null }) {
-  const query = staffListingsQuery('?', '?', [organization.id, organization.vertical])
-  return queryAll<{ listing_id: string; label: string }>(db, query.query, query.params)
 }
 
 export async function validateInvitationGrants(db: DbClient, organization: { id: string; vertical: string | null }, roles: OrganizationRole[], stored: unknown) {

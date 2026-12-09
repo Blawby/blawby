@@ -1,8 +1,8 @@
 import { readDashboardMemberResources, type MemberPane, type MemberResources } from '~/server/utils/dashboard-context'
-import { BATCH_VIEWER, assertOrganizationWideAccess, memberAccessPrincipal } from '~/server/utils/member-access'
+import { BATCH_VIEWER, assertOrganizationWideAccess, memberAccessPrincipal, roleAllows } from '~/server/utils/member-access'
 import { prepareOrganizationPlan } from '~/server/utils/billing-access'
 import { organizationFeaturesFromRow, organizationFeaturesQuery } from '~/server/utils/cms-capabilities'
-import type { H3Event } from 'nitro'
+import { HTTPError, type H3Event } from 'nitro'
 import { BUSINESS_PLAN_ID, GROWTH_PLAN_ID, STARTER_PLAN_ID } from '~/shared/billing-model'
 import { getPlanEntitlements } from '~/server/utils/billing-entitlements'
 import { vrboEnabled } from '~/server/integrations/channex/hosted-channel'
@@ -18,7 +18,9 @@ const planLabel = (plan: string) => plan === STARTER_PLAN_ID ? 'Free' : plan.cha
 /** The lowest plan that includes a capability: the one a locked screen offers. */
 export const planIncluding = (entitlement: string) => plans.find(plan => getPlanEntitlements(plan)[entitlement] === true) ?? BUSINESS_PLAN_ID
 export const connectionGroups = [{ id: 'sync', label: 'Sync' }, { id: 'connection', label: 'Connections' }]
-export const connectionFilters = [{ value: 'all', label: 'All' }, ...plans.map(plan => ({ value: plan, label: planLabel(plan) }))]
+const PLAN_NAMES: Record<'all' | typeof plans[number], string> = { all: 'cms.all', [STARTER_PLAN_ID]: 'cms.free_price', [GROWTH_PLAN_ID]: 'cms.growth_plan_name', [BUSINESS_PLAN_ID]: 'cms.business_plan_name' }
+/** The plan tabs over the Connections list, in the viewer's language; the released Android app filters its own list with them. */
+const planFilters = (locale: string) => Object.entries(PLAN_NAMES).map(([value, name]) => ({ value, label: platformText(locale, name) }))
 
 type Summary = ReturnType<ReturnType<typeof prepareConnectionSummary>['read']>
 type ConnectionRow = CatalogRow & { group: 'sync' | 'connection'; plan: typeof plans[number] | null }
@@ -78,7 +80,7 @@ export async function connectionRows(
 
 export async function readDashboardConnections(event: H3Event, orgSlug?: string) {
   const plan = prepareDashboardConnections()
-  return plan.read(await readDashboardMemberResources(event, { slug: orgSlug ?? null }, plan.queries))
+  return { ...await plan.read(await readDashboardMemberResources(event, { slug: orgSlug ?? null }, plan.queries)), connectionFilters: planFilters(applicationLocale(event)) }
 }
 
 /** The connections, the plan that unlocks each and the modules that show them, as statements read under the viewer's membership. */
@@ -92,7 +94,7 @@ function prepareDashboardConnections() {
       const integrations = summary.read(resources.rows.slice(0, summary.queries.length))
       const connections = await connectionRows(resources, integrations, { effective_plan: plan.read(subscription!, resources.organization.id),
         features: organizationFeaturesFromRow(featureRows!.results[0] as Parameters<typeof organizationFeaturesFromRow>[0]) })
-      return { success: true as const, settings: { integrations }, connectionFilters, connectionGroups, connections }
+      return { success: true as const, settings: { integrations }, connectionGroups, connections }
     } }
 }
 
@@ -103,13 +105,18 @@ export function integrationsListPane(event: H3Event, slug: string, plan: string)
 }
 
 function integrationsList(event: H3Event, slug: string, plan: string, connections: ConnectionRow[]): CatalogScreenDocument {
+  if (!Object.hasOwn(PLAN_NAMES, plan)) throw new HTTPError({ statusCode: 400, message: `Unknown plan: ${plan}`, data: { code: 'INVALID_PLAN', field: 'plan' } })
   const locale = applicationLocale(event)
-  const rows = connections.filter(row => row.plan === null || plan === 'all' || row.plan === plan).map(({ plan: _plan, ...row }) => row)
+  const base = `/dashboard/${encodeURIComponent(slug)}/integrations`
+  // A connection opened from a plan's tab keeps the tab: the list beside it reads the plan from the open page's query.
+  const rows = connections.filter(row => row.plan === null || plan === 'all' || row.plan === plan)
+    .map(({ plan: _plan, ...row }) => plan === 'all' || !row.to ? row : { ...row, to: `${row.to}${row.to.includes('?') ? '&' : '?'}${new URLSearchParams({ plan })}` })
   return {
     title: platformText(locale, 'cms.connections'), presentation: dashboardPresentation, fields: [],
     intro: { rows: [{ id: 'about', label: platformText(locale, 'cms.connect_the_accounts_you_already_use_a_sync_keeps_both_sides_in') }] },
     groups: connectionGroups, rows, auto_open: rows[0]?.to,
-    filters: connectionFilters.map(filter => ({ ...filter, document: { kind: 'catalog_screen' as const, endpoint: integrationsListEndpoint(slug, filter.value) } })),
-    active_filter: plan,
+    filter_label: platformText(locale, 'cms.plans'), active_filter: plan,
+    filters: planFilters(locale).map(({ value, label }) => ({ value, label, to: value === 'all' ? base : `${base}?${new URLSearchParams({ plan: value })}`,
+      document: { kind: 'catalog_screen' as const, endpoint: integrationsListEndpoint(slug, value) } })),
   }
 }

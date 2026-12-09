@@ -3,14 +3,14 @@ import { platformText } from '~/shared/platform-locales'
 import { integrationsListPane } from '~/server/utils/dashboard-connections'
 import { readHostawayScreen } from '~/server/utils/hostaway-screen'
 import { BILLING_LEAVES, billingScreenPane } from '~/server/utils/billing-screen'
-import { EARNINGS_LEAVES, earningsScreenPane, readEarningsScreen } from '~/server/utils/earnings-screen'
+import { EARNINGS_LEAVES, earningsScreenPane } from '~/server/utils/earnings-screen'
 import { organizationTeamPane, TEAM_LEAVES } from '~/server/utils/organization-team-screen'
 import { shippingScreenPane, SHIPPING_LEAVES } from '~/server/utils/shipping-screen'
 import { locationsScreenPane } from '~/server/utils/locations-screen'
 import { contentScreenPane } from '~/server/utils/content-screens'
 import { PAYMENTS_LEAVES, paymentsScreenPane, type PaymentsLeaf } from '~/server/utils/payments-screen'
-import { documentedIntegration, readAirbnbScreen, readGoogleMapsScreen, readIntegrationScreen, readVrboScreen } from '~/server/utils/integration-screen'
-import { readTeamConversationScreen } from '~/server/utils/team-conversation-screen'
+import { airbnbScreenPane, googleMapsScreenPane, integrationProvider, integrationScreenPane, vrboScreenPane } from '~/server/utils/integration-screen'
+import { teamConversationPane } from '~/server/utils/team-conversation-screen'
 import { readPlatformReportsScreen } from '~/server/utils/platform-reports-screen'
 import { readPlatformAccountsScreen } from '~/server/utils/platform-accounts-screen'
 import { websiteScreenPane } from '~/server/utils/website-screen'
@@ -29,14 +29,11 @@ import type { BatchQuery } from '~/server/db'
 import { HTTPError, type H3Event } from 'nitro'
 import { getQuery } from 'nitro/h3'
 import { dashboardOrgQueryParam, readDashboardMemberResources, prepareDashboardLocations, readMemberPane, type DashboardOrganizationRow, type MemberPane } from '~/server/utils/dashboard-context'
-import { calendarSettingsPane } from '~/server/utils/dashboard-calendar-settings'
-import { readCalendarDocument } from '~/server/utils/business-calendar'
-import { CALENDAR_SETTINGS_ENDPOINT } from '~/shared/calendar-settings'
 import { BATCH_VIEWER, assignedOfferingCondition, type OfferingReadScope, roleAllows, assertRoleAllows, isOrganizationWideRole } from '~/server/utils/member-access'
 import { prepareCatalogOfferings, prepareCollectionList, PUBLIC_PRODUCT_SQL } from '~/server/utils/product-management'
 import { roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
 import { groupProductsByCollection } from '~/utils/product-presentation'
-import { formatProductPriceRange, summarizeProductPrices } from '~/utils/product-money'
+import { formatProductMoney, formatProductPriceRange, summarizeProductPrices } from '~/utils/product-money'
 import { isCurrencyCode } from '~/shared/currencies'
 import { PRODUCT_KINDS } from '~/shared/product-kinds'
 import { PRICING_NOTE_HANDLE, productKindLabels } from '~/shared/product-details'
@@ -48,9 +45,9 @@ import type { Product } from '~/server/types/products'
 import { oncePerRequest } from '~/server/utils/request-scope'
 
 const kinds = [
-  { value: 'menu', label: 'Menu' }, { value: 'experience', label: 'Experiences' },
-  { value: 'service', label: 'Services' }, { value: 'stay', label: 'Places to stay' },
-  { value: 'table', label: 'Tables' }, { value: 'item', label: 'Products' },
+  { value: 'menu', label: 'menu', empty: 'no_menu_yet' }, { value: 'experience', label: 'experiences', empty: 'no_experiences_yet' },
+  { value: 'service', label: 'services', empty: 'no_services_yet' }, { value: 'stay', label: 'places_to_stay', empty: 'no_places_to_stay_yet' },
+  { value: 'table', label: 'insights_tables', empty: 'no_tables_yet' }, { value: 'item', label: 'products', empty: 'no_products_yet' },
 ]
 
 type CatalogData = ReturnType<ReturnType<typeof prepareDashboardCatalog>['read']>
@@ -129,6 +126,7 @@ export function catalogDocumentPane(event: H3Event, slug: string, query: Record<
     : query.view === 'purchase' && typeof query.booking === 'string' && typeof query.leaf === 'string'
       ? purchaseScreenPane(event, slug, query.booking, query.leaf, new URLSearchParams(Object.entries(query).flatMap(([key, value]) => typeof value === 'string' ? [[key, value]] : [])))
     : query.view === 'stay_new' ? stayNewPane(event, slug, query)
+    : query.view === 'team-conversation' ? teamConversationPane(event, slug, { ...typeof query.booking_id === 'string' ? { booking_id: query.booking_id } : {}, ...typeof query.location_id === 'string' ? { location_id: query.location_id } : {} })
     : query.view === 'booking_new' ? bookingNewPane(event, slug, query)
     : query.view === 'team' && TEAM_LEAVES.some(leaf => leaf === query.leaf) ? organizationTeamPane(event, slug, query.leaf as TeamLeaf, query)
     : query.view === 'locations' && typeof query.leaf === 'string' ? locationsScreenPane(event, slug, query.leaf, query)
@@ -136,26 +134,19 @@ export function catalogDocumentPane(event: H3Event, slug: string, query: Record<
     : query.view === 'earnings' && EARNINGS_LEAVES.some(leaf => leaf === query.leaf) ? earningsScreenPane(event, slug, query.leaf as EarningsLeaf)
     : query.view === 'shipping' && SHIPPING_LEAVES.some(leaf => leaf === query.leaf) ? shippingScreenPane(event, slug, query.leaf as ShippingLeaf)
     : query.view === 'tasks' ? tasksScreenPane(event, slug, query)
+    : query.view === 'team-conversation' ? teamConversationPane(event, slug, { ...typeof query.booking_id === 'string' ? { booking_id: query.booking_id } : {}, ...typeof query.location_id === 'string' ? { location_id: query.location_id } : {} })
+    : query.view === 'integration' && query.provider === 'airbnb' ? airbnbScreenPane(event, slug)
+    : query.view === 'integration' && query.provider === 'vrbo' ? vrboScreenPane(event, slug)
+    : query.view === 'integration' && query.provider === 'google-maps' ? googleMapsScreenPane(event, slug, typeof query.location === 'string' ? query.location : null, query.search === 'true')
+    : query.view === 'integration' && typeof query.provider === 'string' && integrationProvider(query.provider)
+      ? integrationScreenPane(event, slug, query.provider, typeof query.account_id === 'string' ? query.account_id : null, query.service === 'managed-ads')
     : query.view === 'integrations' ? integrationsListPane(event, slug, typeof query.plan === 'string' ? query.plan : 'all')
     : query.view === 'billing' && BILLING_LEAVES.some(leaf => leaf === query.leaf) ? billingScreenPane(event, slug, query.leaf as BillingLeaf)
     : query.view === 'listing' && typeof query.product_id === 'string' && typeof query.screen === 'string' ? productScreenPane(event, slug, query.product_id, query.screen, listingLocation(query)) : undefined
   if (!pane) return undefined
   const done = finished(event, pane)
-  return query.view === 'integrations' ? { ...done, opens: () => openedConnectionPane(event, slug) } : done
-}
-
-/**
- * The connection Connections opens beside it, its first row: Google Calendar's settings are read in the page's batch, as the first row is for most
- * businesses; any other connection is read on its own.
- */
-function openedConnectionPane(event: H3Event, slug: string): MemberPane<unknown> {
-  const calendar = calendarSettingsPane(event, `/dashboard/${encodeURIComponent(slug)}/integrations/google-calendar`)
-  return { slug, statements: calendar.statements, read: async (resources, at) => {
-    const target = new URL(at!, 'https://dashboard.local')
-    if (target.pathname === CALENDAR_SETTINGS_ENDPOINT) return target.searchParams.get('path') === `/dashboard/${encodeURIComponent(slug)}/integrations/google-calendar`
-      ? calendar.read(resources, at) : readCalendarDocument(event, Object.fromEntries(target.searchParams))
-    return (await readDashboardCatalogDocument(event, slug, Object.fromEntries(target.searchParams))).document
-  } }
+  // Connections opens its first row, Google Calendar sync: first in the registry, behind no feature, so every business's list starts with it.
+  return query.view === 'integrations' ? { ...done, opens: `/dashboard/${encodeURIComponent(slug)}/integrations/google-calendar` } : done
 }
 
 /** The place an offering's editor is scoped to, named by its listing address; none is the whole business. */
@@ -201,6 +192,8 @@ export function finishCatalogDocument(event: H3Event, document: CatalogScreenDoc
 async function readDashboardCatalog(event: H3Event, organizationSlug?: string, preloaded?: CatalogData, query: Record<string, unknown> = getQuery(event)) {
   const slug = organizationSlug ?? dashboardOrgQueryParam(event)
   if (!slug) throw new HTTPError({ statusCode: 400, message: 'Organization context is required', data: { code: 'ORGANIZATION_REQUIRED', field: 'org' } })
+  const locale = applicationLocale(event)
+  const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
   // A document that is a pane reads as the page's batch reads it: its statements under the viewer's membership, in one round trip.
   const pane = catalogDocumentPane(event, slug, query)
   if (pane) return { document: await readMemberPane(event, pane) }
@@ -210,28 +203,17 @@ async function readDashboardCatalog(event: H3Event, organizationSlug?: string, p
   if (query.view === 'agreement') { if (typeof query.booking !== 'string' || typeof query.mode !== 'string') throw new HTTPError({ statusCode: 400, message: 'Choose an agreement screen' }); return { document: await readMemberPane(event, bookingAgreementPane(event, slug, query.booking, query.mode, query.intent)) } }
   if (query.view === 'hostaway-migration') return { document: await readHostawayScreen(event, slug) }
   if (query.view === 'billing') throw new HTTPError({ statusCode: 404, message: 'Page not found' })
-  if (query.view === 'earnings') {
-    const leaf = EARNINGS_LEAVES.find(entry => entry === query.leaf)
-    if (!leaf) throw new HTTPError({ statusCode: 404, message: 'Page not found' })
-    return { document: await readEarningsScreen(event, slug, leaf) }
-  }
+  if (query.view === 'earnings') throw new HTTPError({ statusCode: 404, message: 'Page not found' })
   if (query.view === 'shipping') throw new HTTPError({ statusCode: 404, message: 'Page not found' })
   if (query.view === 'content' || query.view === 'locations') throw new HTTPError({ statusCode: 404, message: 'Page not found' })
   if (query.view === 'payments') throw new HTTPError({ statusCode: 404, message: 'Page not found' })
-  if (query.view === 'integration') {
-    if (typeof query.provider !== 'string' || !documentedIntegration(query.provider)) throw new HTTPError({ statusCode: 404, message: 'Integration not found' })
-    if (query.provider === 'google-maps') return { document: await readGoogleMapsScreen(event, slug, typeof query.location === 'string' ? query.location : null, query.search === 'true') }
-    if (query.provider === 'airbnb') return { document: await readAirbnbScreen(event, slug) }
-    if (query.provider === 'vrbo') return { document: await readVrboScreen(event, slug) }
-    return { document: await readIntegrationScreen(event, slug, query.provider, typeof query.account_id === 'string' ? query.account_id : null, query.service === 'managed-ads') }
-  }
+  if (query.view === 'integration') throw new HTTPError({ statusCode: 404, message: 'Integration not found' })
   if (query.view === 'platform-accounts') {
     const offset = Number(query.offset ?? 0)
     if (!Number.isInteger(offset) || offset < 0) throw new HTTPError({ statusCode: 400, message: 'Choose a valid page of accounts' })
     return { document: await readPlatformAccountsScreen(event, slug, offset, typeof query.user === 'string' ? query.user : null) }
   }
   if (query.view === 'team') throw new HTTPError({ statusCode: 404, message: 'Page not found' })
-  if (query.view === 'team-conversation') return { document: await readTeamConversationScreen(event, slug, { ...typeof query.booking_id === 'string' ? { booking_id: query.booking_id } : {}, ...typeof query.location_id === 'string' ? { location_id: query.location_id } : {} }) }
   if (query.view === 'platform-reports') return { document: await readPlatformReportsScreen(event, slug, typeof query.status === 'string' ? query.status : 'open') }
   if (query.view === 'stay_setup') return { document: await readStayHomeSetupScreen(event) }
   if (query.view === 'offering_setup') return { document: await readOfferingSetupScreen(event, query) }
@@ -254,7 +236,7 @@ async function readDashboardCatalog(event: H3Event, organizationSlug?: string, p
   }
   if (await roleAllows({ ...organization, permissions: { menu: ['read'] } })) {
     if (query.location_id !== undefined && !data.kitchenLocations.some(row => row.location_id === query.location_id)) throw new HTTPError({ statusCode: 404, message: 'Location not found', data: { code: 'LOCATION_NOT_FOUND', field: 'location_id' } })
-    const screen: CatalogScreen = { title: 'Menu', fields: [], empty_title: 'No dishes',
+    const screen: CatalogScreen = { title: t('menu'), fields: [], empty_title: t('no_dishes'),
       rows: data.kitchenDishes.map(dish => ({ id: dish.id, label: dish.name, summary: dish.description || undefined })) }
     const document: CatalogScreenDocument = { ...screen, presentation: dashboardPresentation, empty_illustration: '/images/empty-states/menu.webp', empty_image_size: 112 }
     return { ...screen, screen, document, filters: [], kind: 'menu', can_create: false, has_stays: false, settings: null, layout: 'catalog', listing_context: null }
@@ -280,7 +262,7 @@ async function readDashboardCatalog(event: H3Event, organizationSlug?: string, p
   const offers = (value: string) => value === 'menu'
     ? menu.length > 0 || scopedProducts.some(product => product.kind === 'dish')
     : scopedProducts.some(product => product.kind === value)
-  const filters = [{ value: 'all', label: 'All' }, ...kinds.filter(item => item.value === kind || offers(item.value))]
+  const filters = [{ value: 'all', label: t('all') }, ...kinds.filter(item => item.value === kind || offers(item.value)).map(item => ({ value: item.value, label: t(item.label) }))]
   const base = `/dashboard/${encodeURIComponent(organization.slug)}/products`
   const currency = organization.default_currency
   if (!isCurrencyCode(currency)) throw new Error('Unsupported organization currency')
@@ -295,15 +277,15 @@ async function readDashboardCatalog(event: H3Event, organizationSlug?: string, p
     const note = product.details[PRICING_NOTE_HANDLE]
     return {
       id: product.id, label: internalName ?? product.stay?.internal_name ?? product.name,
-      summary: [price ?? (typeof note === 'string' && note.trim() ? note : 'No price set'), product.booking?.held_online ? 'Online' : null, ...bindings,
-        ...(!bindings.length && !product.booking?.held_online ? ['No locations set'] : [])].filter(Boolean).join(' · '),
+      summary: [price ?? (typeof note === 'string' && note.trim() ? note : t('no_price_set')), product.booking?.held_online ? t('online') : null, ...bindings,
+        ...(!bindings.length && !product.booking?.held_online ? [t('no_locations_set')] : [])].filter(Boolean).join(' · '),
       to: `${base}/${product.id}${locationId ? `?location_id=${encodeURIComponent(locationId)}&kind=${product.kind}` : ''}`,
       native: product.kind === 'stay' ? 'stay' : 'offering',
       query: { product_id: product.id, ...(locationId ? { location_id: locationId } : {}) },
       ...(product.kind === 'stay' ? {} : { document: { kind: 'catalog_screen' as const, endpoint: listingScreenEndpoint(organization.slug, product.id, 'index', locationId) } }),
     }
   }
-  const screen: CatalogScreen = { title: location ? `${location.title} catalog` : 'Catalog', fields: [], rows: [], empty_title: 'No offerings' }
+  const screen: CatalogScreen = { title: location ? t('value_1_catalog', { value_1: location.title }) : t('catalog'), fields: [], rows: [], empty_title: t('no_offerings') }
   const wide = isOrganizationWideRole(organization.role)
   const sectionId = typeof query.section_id === 'string' ? query.section_id : undefined
   const collectionNoun = query.section_kind === 'collection' ? 'collection' : 'section'
@@ -325,28 +307,28 @@ async function readDashboardCatalog(event: H3Event, organizationSlug?: string, p
     if (field !== undefined && field !== 'name' && field !== 'description' && field !== 'photo' || newSection && field !== undefined && field !== 'name') {
       throw new HTTPError({ statusCode: 404, message: 'Section field not found' })
     }
-    const title = field === 'name' ? 'Name' : field === 'description' ? 'Description' : field === 'photo' ? 'Photo' : `New ${collectionNoun}`
+    const title = t(field === 'name' ? 'name' : field === 'description' ? 'description' : field === 'photo' ? 'photo' : dishSection ? 'new_section' : 'new_collection')
     const screen: CatalogScreen = { title, rows: [], fields: [] }
     const document: CatalogScreenDocument = { ...screen, presentation: dashboardPresentation }
     if (field === undefined) {
       const name = sectionLink('new', 'name')
-      document.rows = [{ id: 'name', label: 'Name', summary: 'Not named yet', placeholder: true, ...name }]
+      document.rows = [{ id: 'name', label: t('name'), summary: t('not_named_yet'), placeholder: true, ...name }]
       document.create_open = name.to
     } else if (field === 'photo' && authoredSection) {
-      document.fields = [{ key: 'asset_id', label: collectionNoun === 'section' ? 'Section photo' : 'Collection photo', kind: 'upload', value: authoredSection.image?.asset_id ?? '', display_url: authoredSection.image?.public_url ?? null,
+      document.fields = [{ key: 'asset_id', label: t(dishSection ? 'section_photo' : 'collection_photo'), kind: 'upload', value: authoredSection.image?.asset_id ?? '', display_url: authoredSection.image?.public_url ?? null,
         optional: true, empty_as_null: true, upload: { path: `/api/editor/organizations/${encodeURIComponent(organization.id)}/media/upload`, field: 'image', accept: 'image', max_bytes: 20 * 1024 * 1024,
-          choose_label: authoredSection.image ? 'Change photo' : 'Choose photo', replace_label: 'Change photo', remove_label: 'Remove photo' } }]
-      document.save_label = 'Save'
+          choose_label: t(authoredSection.image ? 'change_photo' : 'choose_photo'), replace_label: t('change_photo'), remove_label: t('remove_photo') } }]
+      document.save_label = t('save')
       document.commit = { kind: 'submit_request', path: `/api/editor/organizations/${encodeURIComponent(organization.id)}/media/placements${queryScope}`, method: 'PUT',
         base: { placement: { owner_type: 'collection', owner_id: authoredSection.id, slot: 'image' } }, return_to: sectionLink(authoredSection.id).to }
     } else if (field === 'name' || field === 'description') {
       document.fields = [{
         key: field, label: title, kind: field === 'name' ? 'text' : 'textarea',
         value: authoredSection?.[field] ?? '', max_length: field === 'name' ? PRODUCT_LIMITS.collectionName : PRODUCT_LIMITS.collectionDescription,
-        trim: true, ...(field === 'description' ? { optional: true, empty_as_null: true } : {}), remaining_label: 'available',
+        trim: true, ...(field === 'description' ? { optional: true, empty_as_null: true } : {}), remaining_label: t('available'),
       }]
-      document.save_label = newSection ? 'Create' : 'Save'
-      document.cancel_label = 'Cancel'
+      document.save_label = t(newSection ? 'create' : 'save')
+      document.cancel_label = t('cancel')
       document.close_on_save = !newSection
       const created = sectionLink('new')
       const return_path_template = created.to.replace(/\/menu\/new(?=\?|$)/, '/menu/{record_id}')
@@ -357,7 +339,7 @@ async function readDashboardCatalog(event: H3Event, organizationSlug?: string, p
         ...(authoredSection ? { record_id: authoredSection.id } : { body: { location_id: sectionLocation }, return_path_template, return_document_template }),
       }
       if (authoredSection && field === 'name') document.localization = {
-        ...translationControl(applicationLocale(event), slug),
+        ...translationControl(locale, slug),
         organization_id: organization.id, resource_type: 'collection', resource_id: authoredSection.id, resource_label: authoredSection.name,
         fields: [{ key: 'name', label: title, source: authoredSection.name }], settings_path: `/dashboard/${encodeURIComponent(slug)}/website/preferences/localization`,
       }
@@ -370,9 +352,9 @@ async function readDashboardCatalog(event: H3Event, organizationSlug?: string, p
     const selectedKind = sectionId !== undefined || kind === 'menu' ? 'dish' : kind
     const kinds = PRODUCT_KINDS.filter(value => selectedKind === 'all' ? value !== 'stay' : value === selectedKind)
     return {
-      id: 'create-offering', native: 'create-offering', label: sectionId ? 'Create a dish' : 'Add offering',
+      id: 'create-offering', native: 'create-offering', label: t(sectionId ? 'create_a_dish' : 'add_offering'),
       query: { ...(location ? { location_id: location.id } : {}), ...(sectionId ? { section_id: sectionId } : {}) },
-      kind_options: kinds.map(value => ({ value, label: productKindLabels()[value] })),
+      kind_options: kinds.map(value => ({ value, label: productKindLabels(locale)[value] })),
     }
   }
   if (query.view === 'menu' || query.view === 'section') {
@@ -382,8 +364,8 @@ async function readDashboardCatalog(event: H3Event, organizationSlug?: string, p
     const dishes = products.filter(product => product.kind === 'dish' && (locationId
       ? product.at_location
       : !product.has_location || product.collection_ids.some(id => sectionIds.has(id))))
-    screen.title = location ? `${location.title} menu` : 'Menu'
-    screen.empty_title = 'No dishes'
+    screen.title = location ? t('value_1_menu', { value_1: location.title }) : t('menu')
+    screen.empty_title = t('no_dishes')
     if (query.view === 'section') {
       const section = authoredSection!
       screen.title = section.name
@@ -395,23 +377,23 @@ async function readDashboardCatalog(event: H3Event, organizationSlug?: string, p
           id: native, native, label, summary, query: { section_id: section.id },
         })
         screen.rows.unshift(
-          edit('section-name', 'Name', section.name),
-          edit('section-description', 'Description', section.description ?? undefined),
-          { ...edit('section-photo', 'Photo'), image: mediaStillUrl(section.image) },
-          edit('section-membership', 'Choose dishes'),
-          edit('section-move', 'Move a dish'),
+          edit('section-name', t('name'), section.name),
+          { ...edit('section-description', t('description'), section.description?.trim() || t('not_added')), placeholder: !section.description?.trim() },
+          { ...edit('section-photo', t('photo'), section.image ? t('section_photo') : t('no_photo_a13be0')), placeholder: !section.image, image: mediaStillUrl(section.image) },
+          edit('section-membership', t('choose_dishes')),
+          edit('section-move', t('move_a_dish')),
           ...(can_create ? [createOffering(section.id)] : []),
-          edit('section-items', 'Order items'),
-          edit('delete-section', 'Delete section'),
+          edit('section-items', t('order_items')),
+          edit('delete-section', t('delete_section')),
         )
       }
     } else {
       const unsectionedIds = new Set(dishes.filter(dish => !dish.collection_ids.some(id => sectionIds.has(id))).map(dish => dish.id))
       const unsectioned = offerings.filter(entry => unsectionedIds.has(entry.product.id)).map(entry => entry.product)
       screen.rows = [
-        ...(wide && can_create ? [{ id: 'add-section', native: 'add-section', label: 'Add section', query: locationId ? { location_id: locationId } : {} }] : []),
+        ...(wide && can_create ? [{ id: 'add-section', native: 'add-section', label: t('add_section'), query: locationId ? { location_id: locationId } : {} }] : []),
         ...(wide && sections.filter(section => section.location_id === (locationId ?? null)).length > 1
-          ? [{ id: 'menu-order', native: 'menu-order', label: 'Reorder sections', query: locationId ? { location_id: locationId } : {} }] : []),
+          ? [{ id: 'menu-order', native: 'menu-order', label: t('reorder_sections'), query: locationId ? { location_id: locationId } : {} }] : []),
         ...sections.map(section => ({
           id: section.id, label: section.name, image: mediaStillUrl(section.image), native: 'section',
           query: { section_id: section.id, ...(section.location_id ? { location_id: section.location_id } : {}) },
@@ -428,9 +410,9 @@ async function readDashboardCatalog(event: H3Event, organizationSlug?: string, p
       screen.rows.push(...menuLocations.map((place): CatalogRow => {
         const count = menu.filter(section => section.location_id === null || section.location_id === place?.id).length
         return {
-          id: place ? `menu-${place.id}` : 'menu', label: place?.title ?? (locations.length ? 'Shared menu' : 'Menu'),
-          eyebrow: place && place.status !== 'active' ? `Menu (${place.status})` : 'Menu',
-          summary: `${count} ${count === 1 ? 'section' : 'sections'}`, image: place?.picture_url ?? null,
+          id: place ? `menu-${place.id}` : 'menu', label: place?.title ?? t(locations.length ? 'shared_menu' : 'menu'),
+          eyebrow: place && place.status !== 'active' ? t('menu_value_1', { value_1: place.status }) : t('menu'),
+          summary: count === 1 ? t('1_section') : t('value_1_sections', { value_1: count }), image: place?.picture_url ?? null,
           to: `${base}/menu${place ? `?location_id=${encodeURIComponent(place.id)}` : ''}`,
           native: 'menu', query: place ? { location_id: place.id } : {},
         }
@@ -450,22 +432,22 @@ async function readDashboardCatalog(event: H3Event, organizationSlug?: string, p
   const ships = products.some(product => product.kind === 'item')
   const pickup = products.some(product => product.kind === 'dish')
   const settings = wide && (ships || pickup) ? {
-    label: ships ? 'Shipping and pickup' : 'Local pickup',
+    label: t(ships ? 'shipping_and_pickup' : 'local_pickup'),
     to: `/dashboard/${encodeURIComponent(organization.slug)}/shipping${ships ? '' : '/pickup'}`,
   } : null
   const dashboard = `/dashboard/${encodeURIComponent(organization.slug)}`
   const listings = layout === 'listings' ? listing_context : null
   const document: CatalogScreenDocument = {
     title: screen.title, presentation: dashboardPresentation, rows: [], fields: [], toolbar: [],
-    ...(!isMenu ? { filters: filters.map(filter => ({ ...filter, ...catalogFilterLink(slug, filter.value) })), active_filter: kind, filter_label: 'Kind' } : {}),
+    ...(!isMenu ? { filters: filters.map(filter => ({ ...filter, ...catalogFilterLink(slug, filter.value) })), active_filter: kind, filter_label: t('kind') } : {}),
     image_size: 48, card_image_size: 72,
   }
   const newOffering = createOffering()
   const newKind = kind === 'menu' ? 'dish' : kind
   const newQuery = new URLSearchParams()
   if (newKind !== 'all') newQuery.set('kind', newKind)
-  const add = { ...newOffering, id: 'add', label: 'Add', icon: 'i-lucide-plus', symbol: 'plus', to: base + '/new' + (newQuery.size ? '?' + newQuery : '') }
-  const addHome: CatalogRow = { id: 'add-home', label: 'Add home', native: 'add-home', icon: 'i-lucide-house-plus', symbol: 'house', to: base + '/new?kind=stay&setup=guided' }
+  const add = { ...newOffering, id: 'add', label: t('add'), icon: 'i-lucide-plus', symbol: 'plus', to: base + '/new' + (newQuery.size ? '?' + newQuery : '') }
+  const addHome: CatalogRow = { id: 'add-home', label: t('add_home'), native: 'add-home', icon: 'i-lucide-house-plus', symbol: 'house', to: base + '/new?kind=stay&setup=guided' }
   if (can_create && !isMenu) {
     if (listings?.manage) document.toolbar!.push(addHome)
     if (kind !== 'stay' || !listings?.manage) document.toolbar!.push(add)
@@ -483,10 +465,9 @@ async function readDashboardCatalog(event: H3Event, organizationSlug?: string, p
     document.intro = { rows: [{ ...addHome, label: resume.label, summary: resume.detail, to: resume.to }] }
   }
   if (!isMenu) {
-    document.card_layout = { image_ratio: 20 / 19, missing_image_label: 'No photo', missing_image_hint: 'Add one in this item’s photo editor.' }
+    document.card_layout = { image_ratio: 20 / 19, missing_image_label: t('no_photo_a13be0'), missing_image_hint: t('add_one_in_this_item_s_photo_editor') }
     const images: Record<string, string> = { stay: 'homes', service: 'practice-areas', menu: 'menu', dish: 'menu', table: 'menu', experience: 'calendar', class: 'calendar', membership: 'memberships' }
-    const filterLabel = filters.find(filter => filter.value === kind)?.label
-    document.empty_title = listings ? 'No listings yet' : kind === 'all' ? 'No offerings yet' : `No ${filterLabel?.toLowerCase() ?? 'offerings'} yet`
+    document.empty_title = t(listings ? 'no_listings_yet' : kinds.find(entry => entry.value === kind)?.empty ?? 'no_offerings_yet')
     document.empty_illustration = `/images/empty-states/${images[listings ? 'stay' : kind] ?? 'collections'}.webp`
     document.empty_image_size = 112
     document.cards = screen.rows.filter(row => row.to).map(row => {
@@ -496,16 +477,18 @@ async function readDashboardCatalog(event: H3Event, organizationSlug?: string, p
     if (listings) {
       document.cards = listings.homes.map(home => {
         const label = home.internal_name
-        const summary = [home.address?.address, home.address?.city, home.address?.country].filter(Boolean).join(', ')
-        const status = !home.live ? 'Draft' : home.published ? 'Published' : home.channel?.status ?? 'Hidden'
-        return { id: home.product_id, label, summary, search_text: [label, home.name, summary].join(' '),
+        const address = [home.address?.address, home.address?.city, home.address?.country].filter(Boolean).join(', ')
+        const price = home.base_price_minor === null ? t('no_price_set') : formatProductMoney({ unit_amount: home.base_price_minor, currency: home.currency }, locale)
+        const summary = [price, address].filter(Boolean).join(' · ')
+        const status = !home.live ? t('draft') : home.published ? t('published') : home.channel?.status ?? t('hidden')
+        return { id: home.product_id, label, summary, search_text: [label, home.name, address].join(' '),
           image: home.photos[0]?.url ?? null, image_fit: 'cover', to: `${base}/${encodeURIComponent(home.product_id)}?kind=stay`, native: 'stay', query: { product_id: home.product_id },
           badge: { label: status, tone: home.live ? 'success' : 'neutral' } }
       })
-      if (document.cards.length > 1) document.search = { label: 'Search listings', empty_label: 'No listings match your search.' }
+      if (document.cards.length > 1) document.search = { label: t('search_listings'), empty_label: t('no_listings_match_your_search') }
       const drafts = listings.homes.filter(home => !home.live)
       if (listings.manage && drafts.length > 1) {
-        const label = `Turn on ${drafts.length} drafts`
+        const label = t('turn_on_value_1_drafts', { value_1: drafts.length })
         document.toolbar!.push({ id: 'activate-drafts', label, action: { kind: 'review_home_activation', label,
           quote_path: `/api/organizations/${encodeURIComponent(organization.id)}/billing/homes?adding=${drafts.length}&view=activation`,
           submit_path: '/api/dashboard/stay-homes/activate?' + new URLSearchParams({ org: slug }), billing_to: dashboard + '/billing', airbnb_to: dashboard + '/integrations/airbnb',
@@ -521,24 +504,24 @@ async function readDashboardCatalog(event: H3Event, organizationSlug?: string, p
     const sectionList = (id: string) => collectionMembers.get(id)!
     const sectionRows = (rows: CatalogRow[], group: string) => rows.map(row => ({ ...row, group }))
     const groupList = (id: string, label: string, empty_title: string, actions: Partial<NonNullable<NonNullable<CatalogScreenDocument['groups']>[number]['list']>> = {}) => ({
-      id, label, list: { empty_title, empty_illustration: '/images/empty-states/menu.webp', edit_label: 'Edit', done_label: 'Done', ...actions },
+      id, label, list: { empty_title, empty_illustration: '/images/empty-states/menu.webp', edit_label: t('edit'), done_label: t('done'), ...actions },
     })
     const listAction = (id: string, mode: CatalogListEdit['mode'], resource: CatalogListEdit['resource'], label: string,
       path: string, expected_ids: string[], choices: CatalogListEdit['choices'], overrides: Partial<CatalogListEdit> = {}): CatalogRow => ({
       id, label, native: id, action: {
-        kind: 'catalog_list_edit', mode, resource, label, title: label, save_label: mode === 'move' ? 'Move' : mode === 'add' ? 'Add' : 'Save',
-        cancel_label: 'Cancel', path, expected_ids, choices,
+        kind: 'catalog_list_edit', mode, resource, label, title: label, save_label: t(mode === 'move' ? 'move' : mode === 'add' ? 'add' : 'save'),
+        cancel_label: t('cancel'), path, expected_ids, choices,
         ...(resource === 'items' && typeof query.section_id === 'string' ? { collection_id: query.section_id } : {}), labels: {
-          select: 'Select items to move them', select_target: 'Choose a section', search: 'Search dishes',
-          empty: 'Nothing to choose', up: 'Move up', down: 'Move down', use_current: 'Use current items',
+          select: t('select_items_to_move_them'), select_target: t('choose_a_section'), search: t('search_dishes'),
+          empty: t('nothing_to_choose'), up: t('move_up'), down: t('move_down'), use_current: t('use_current_items'),
         }, ...overrides,
       },
     })
     const sectionDelete = (section: typeof collections[number], destination?: ReturnType<typeof catalogMenuLink>): DeleteCatalogSection => {
       const count = sectionList(section.id).length
-      return { kind: 'delete_catalog_section', label: `Delete ${collectionNoun}`, title: `Delete ${section.name}`,
-        detail: count ? `Its ${count === 1 ? 'item stays' : `${count} items stay`} in your catalog.` : `The ${collectionNoun} is empty.`,
-        cancel_label: `Keep ${collectionNoun}`, path: `${editorPath}/${encodeURIComponent(section.id)}${queryScope}`, collection_id: section.id,
+      return { kind: 'delete_catalog_section', label: t(dishSection ? 'delete_section' : 'delete_collection'), title: t('delete_value_1', { value_1: section.name }),
+        detail: count === 1 ? t('its_item_stays_in_your_catalog') : count ? t('its_value_1_items_stay_in_your_catalog', { value_1: count }) : t(dishSection ? 'the_section_is_empty' : 'the_collection_is_empty'),
+        cancel_label: t(dishSection ? 'keep_section' : 'keep_collection'), path: `${editorPath}/${encodeURIComponent(section.id)}${queryScope}`, collection_id: section.id,
         ...(destination ? { return_to: destination.to, return_document: destination.document } : {}),
       }
     }
@@ -549,42 +532,43 @@ async function readDashboardCatalog(event: H3Event, organizationSlug?: string, p
       const row = item(entry.product, inScope)
       const listed = entry.product.publications.some(publication => publication.organization_id === organization.id && publication.published)
       const unavailable = !entry.product.active && (entry.product.kind !== 'service' || entry.product.booking)
-      return { ...row, summary: [unavailable ? 'Unavailable' : null, listed ? 'Listed' : 'Not listed', row.summary].filter(Boolean).join(' · '),
+      return { ...row, summary: [unavailable ? t('unavailable') : null, listed ? t('listed') : t('unlisted'), row.summary].filter(Boolean).join(' · '),
         image: mediaStillUrl(entry.image), image_fit: 'cover' }
     }
     if (query.view === 'menu') {
       const scopeRows = location ? [location, ...(menu.some(section => section.location_id === null) ? [null] : [])] : [null, ...locations]
+      if (location && location.status !== 'active') document.lead = t('inactive_location')
       document.groups = []
       for (const place of scopeRows) {
         const scope = place?.id ?? null
         const id = scope ?? 'shared'
-        const label = place ? (place.status === 'active' ? place.title : `${place.title} (Inactive)`) : 'Shared by every location'
+        const label = place ? (place.status === 'active' ? place.title : t('value_1_inactive', { value_1: place.title })) : t('shared_by_every_location')
         const all = collections.filter(section => section.location_id === scope)
         const sections = menu.filter(section => section.location_id === scope)
         const canEdit = wide && scope === (location?.id ?? null)
         const rows = sections.map(section => ({
           id: section.id, label: section.name, native: 'section', group: id, image: mediaStillUrl(section.image), image_fit: 'cover' as const,
-          summary: [`${sectionList(section.id).length} ${sectionList(section.id).length === 1 ? 'item' : 'items'}`,
-            section.image ? null : 'No section photo', section.description].filter(Boolean).join(' · '),
+          summary: [sectionList(section.id).length === 1 ? t('1_item') : t('value_1_items', { value_1: sectionList(section.id).length }),
+            section.image ? null : t('no_section_photo_eee59b'), section.description].filter(Boolean).join(' · '),
           query: { section_id: section.id, ...(scope ? { location_id: scope } : {}) },
           ...catalogMenuLink(slug, location?.id ?? scope, section.id), ...(canEdit ? { remove_action: sectionDelete(section) } : {}),
         }))
         const orderId = `menu-order-${id}`
         const addId = `add-section-${id}`
-        document.groups.push(groupList(id, label, 'No sections yet', {
+        document.groups.push(groupList(id, label, t('no_sections_yet'), {
           ...(canEdit && can_create ? { add_id: addId } : {}), ...(canEdit && rows.length > 1 ? { order_id: orderId } : {}),
         }))
         document.rows.push(...rows)
-        if (canEdit && rows.length > 1) document.rows.push(...sectionRows([listAction(orderId, 'order', 'sections', 'Reorder sections',
+        if (canEdit && rows.length > 1) document.rows.push(...sectionRows([listAction(orderId, 'order', 'sections', t('reorder_sections'),
           editorPath + '/order' + queryScope, all.map(section => section.id), rows, { location_id: scope })], id))
-        if (canEdit && can_create) document.rows.push({ id: addId, label: 'Add section', native: 'add-section', group: id,
+        if (canEdit && can_create) document.rows.push({ id: addId, label: t('add_section'), native: 'add-section', group: id,
           ...catalogMenuLink(slug, scope, 'new'), query: scope ? { location_id: scope } : {} })
-        if (!canEdit && wide) document.rows.push({ id: `edit-menu-${id}`, label: 'Edit this menu', group: id, native: 'menu',
+        if (!canEdit && wide) document.rows.push({ id: `edit-menu-${id}`, label: t('edit_this_menu'), group: id, native: 'menu',
           query: scope ? { location_id: scope } : {}, ...catalogMenuLink(slug, scope) })
       }
       const dishes = screen.rows.filter(row => row.native === 'offering')
       if (dishes.length) {
-        document.groups.push({ id: 'unsectioned', label: 'Not in a section' })
+        document.groups.push({ id: 'unsectioned', label: t('not_in_a_section') })
         document.rows.push(...sectionRows(dishes, 'unsectioned'))
       }
     } else {
@@ -595,18 +579,17 @@ async function readDashboardCatalog(event: H3Event, organizationSlug?: string, p
       const rows = expected.map(sectionItem)
       const itemPath = `${editorPath}/${encodeURIComponent(source.id)}/products${queryScope}`
       const pickTarget = (dishSection ? menu : scopedCollections).filter(section => section.id !== source.id).map(section => ({
-        id: section.id, label: section.name, summary: section.location_id ? locations.find(place => place.id === section.location_id)?.title : 'Shared by every location',
+        id: section.id, label: section.name, summary: section.location_id ? locations.find(place => place.id === section.location_id)?.title : t('shared_by_every_location'),
         expected_ids: sectionList(section.id),
       }))
       const choices = offerings.filter(entry => (!dishSection || entry.product.kind === 'dish') && !expected.includes(entry.product.id)).map(entry => sectionItem(entry.product.id))
       const { native, kind_options } = dishSection ? createOffering(source.id) : createOffering()
       const creationQuery = { ...(dishSection ? { kind: 'dish' } : {}), collection_id: source.id, ...(source.location_id ? { location_id: source.location_id } : {}) }
-      const itemNoun = dishSection ? 'dish' : 'item'
-      const add = listAction('choose-items', 'add', 'items', dishSection ? 'Add dishes' : 'Add items', itemPath, expected, choices, {
-        ...(can_create ? { create: { label: `Create a new ${itemNoun}`, native, query: creationQuery, kind_options, to: base + '/new?' + new URLSearchParams(creationQuery) } } : {}),
-        labels: { search: dishSection ? 'Search dishes' : 'Search items', empty: `Every existing ${itemNoun} is already in this ${collectionNoun}.`, use_current: 'Use current items' },
+      const add = listAction('choose-items', 'add', 'items', t(dishSection ? 'add_dishes' : 'add_items'), itemPath, expected, choices, {
+        ...(can_create ? { create: { label: t(dishSection ? 'create_a_new_dish' : 'create_a_new_item'), native, query: creationQuery, kind_options, to: base + '/new?' + new URLSearchParams(creationQuery) } } : {}),
+        labels: { search: t(dishSection ? 'search_dishes' : 'search_items'), empty: t(dishSection ? 'every_existing_dish_is_already_in_this_section' : 'every_existing_item_is_already_in_this_collection'), use_current: t('use_current_items') },
       })
-      document.groups = [{ id: 'details', label: dishSection ? 'Section details' : 'Collection details' }, groupList('items', 'Items', `No items in this ${collectionNoun} yet`, canEdit ? {
+      document.groups = [{ id: 'details', label: t(dishSection ? 'section_details' : 'collection_details') }, groupList('items', t('items'), t(dishSection ? 'no_items_in_this_section_yet' : 'no_items_in_this_collection_yet'), canEdit ? {
         add_id: 'choose-items', order_id: 'section-items', move_id: 'section-move', remove_id: 'section-remove',
       } : {})]
       const details: CatalogRow[] = screen.rows.filter(row => ['section-name', 'section-description', 'section-photo'].includes(row.native ?? '')).map(row => ({
@@ -619,11 +602,11 @@ async function readDashboardCatalog(event: H3Event, organizationSlug?: string, p
       document.rows = [...sectionRows(details, 'details'), ...sectionRows(rows, 'items')]
       if (canEdit) document.rows.push(...sectionRows([
         add,
-        listAction('section-items', 'order', 'items', 'Order items', itemPath, expected, rows),
-        listAction('section-move', 'move', 'items', 'Move', itemPath, expected, rows, { title: 'Move item', targets: pickTarget }),
-        listAction('section-remove', 'remove', 'items', `Remove from ${collectionNoun}`, itemPath, expected, rows, { title: 'Remove from section' }),
+        listAction('section-items', 'order', 'items', t('order_items'), itemPath, expected, rows),
+        listAction('section-move', 'move', 'items', t('move'), itemPath, expected, rows, { title: t('move_item'), targets: pickTarget }),
+        listAction('section-remove', 'remove', 'items', t(dishSection ? 'remove_from_section' : 'remove_from_collection'), itemPath, expected, rows, { title: t('remove_from_section') }),
       ], 'items'))
-      if (!canEdit && wide) document.rows.push({ id: 'edit-shared-section', label: `Edit this ${collectionNoun}`, group: 'details',
+      if (!canEdit && wide) document.rows.push({ id: 'edit-shared-section', label: t(dishSection ? 'edit_this_section' : 'edit_this_collection'), group: 'details',
         ...sectionLink(source.id) })
     }
   }

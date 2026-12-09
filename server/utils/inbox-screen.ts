@@ -8,7 +8,8 @@ import { automaticMessageReader, automaticMessagesLink, scheduledMessagesLink, i
 import type { InboxListPage } from '~/server/domain/guest-threads/types'
 import { messageTemplate, messageTemplateQuery, messageOfferingsQuery, prepareMessageTemplates, readMessageOfferings, requireMessageTemplate, type MessageTemplateRow, type MessageOfferingRow } from '~/server/domain/guest-messaging'
 import { parseMessageListQuery } from '~/server/domain/guest-message-schedule'
-import { listScheduledGuestMessages } from '~/server/domain/guest-messaging'
+import { prepareScheduledGuestMessages } from '~/server/domain/guest-messaging'
+import { assertConversationAccess } from '~/server/domain/conversations'
 import { messageScheduleLabel, scheduleChoices } from '~/utils/message-schedule-presentation'
 import { stayAccessFor } from '~/server/domain/stays'
 import { prepareInboxRead } from '~/server/domain/guest-threads/repository'
@@ -283,10 +284,12 @@ export async function readScheduledMessagesScreen(event: H3Event, path: unknown)
   if (productId !== null && (!productId.trim() || productId.trim() !== productId)) throw bad('Choose one product')
   const page = parseMessageListQuery({ limit: '25', offset: url.searchParams.get('offset') ?? '0' })
   const locale = applicationLocale(event)
-  const { db, env, organization, session, userId } = await readDashboardMemberResources(event, { slug })
+  const list = prepareScheduledGuestMessages(page, conversationId, productId)
+  const { db, env, organization, session, userId, rows } = await readDashboardMemberResources(event, { slug }, [list.statement])
   const principal = memberAccessPrincipal(organization, { env, event })
   const access = await stayAccessFor(principal)
-  const { messages, pagination } = await listScheduledGuestMessages(db, principal, page, conversationId, productId)
+  if (conversationId !== null) await assertConversationAccess(db, principal, conversationId, true)
+  const { messages, pagination } = list.read(rows[0]!)
   const base = inboxScreenLink(slug).to
   const scope = new URLSearchParams()
   if (conversationId) scope.set('conversation_id', conversationId)

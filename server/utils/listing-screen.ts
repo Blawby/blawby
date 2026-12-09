@@ -53,7 +53,7 @@ function productLeaf(event: H3Event, slug: string, productId: string, screen: st
       { value: 'yes', label: t('yes'), body: { available: true } }, { value: 'no', label: t('no'), body: { available: false, photo_ids: [] } }] },
     { key: 'accessibility.photo_ids', label: t('photos'), kind: 'tags', value: '', values: answer.photo_ids, visible_when: [{ field: 'accessibility.available', values: ['yes'] }],
       choices: photos.filter(photo => !among || among.includes(photo.asset_id)).map((photo, index) => ({ value: photo.asset_id, label: photo.alt_text || `${t('photo_55c64d')} ${index + 1}`, image: mediaStillUrl(photo) })) }]
-  if (screen.startsWith('amenities/') && screen !== 'amenities/unavailable') {
+  if (screen.startsWith('amenities/') && screen !== 'amenities/unavailable' && screen !== 'amenities/add') {
     const code = screen.slice('amenities/'.length)
     if (!isStayAmenity(code)) throw new HTTPError({ statusCode: 404, message: 'Listing screen not found', data: { code: 'PRODUCT_SCREEN_NOT_FOUND', field: 'screen' } })
     const amenity = stayAmenities(locale)[code], answer = stayAmenityAvailability(stay.amenity_answers, code)
@@ -187,20 +187,29 @@ function productLeaf(event: H3Event, slug: string, productId: string, screen: st
         { id: 'timezone', label: t('timezone'), summary: place.timezone ? timezoneLabel(place.timezone) : t('select_time_zone'),
           to: `/dashboard/${encodeURIComponent(slug)}/locations/${encodeURIComponent(place.slug)}/hours/timezone`,
           document: { kind: 'catalog_screen', endpoint: locationsScreenEndpoint(slug, 'hours/timezone', { location_slug: place.slug }) } },
-        { id: 'features', label: t('location_features'), summary: names('location') || t('add_details'), to: `${base}/amenities`, document: { kind: 'catalog_screen', endpoint: listingScreenEndpoint(slug, productId, 'amenities') } },
+        link('features', t('location_features'), names('location') || t('add_details'), `${base}/amenities/add`),
         ...productDetailFields('stay', locale).filter(field => STAY_LOCATION_DETAIL_KEYS.some(key => key === field.key)).map(field => {
           const saved = product.details[field.key]
           return link(field.key, field.name, typeof saved === 'string' ? saved : t('add_details'), `${base}/location/${field.key}`)
         }),
-        { id: 'scenic-views', label: t('scenic_views'), summary: names('scenic_views') || t('add_details'), to: `${base}/amenities`, document: { kind: 'catalog_screen', endpoint: listingScreenEndpoint(slug, productId, 'amenities') } },
+        link('scenic-views', t('scenic_views'), names('scenic_views') || t('add_details'), `${base}/amenities/add`),
       ] }
     }
     case 'amenities': {
+      // The amenities chosen so far, then adding more in the picker and the ones the home lacks.
+      const amenities = stayAmenities(locale)
+      const missing = stay.amenity_answers.filter(answer => !answer.available).map(answer => amenities[answer.code].label).join(', ')
+      const chosen = stay.amenities.map(code => ({ code, ...amenities[code] })).sort((left, right) => left.label.localeCompare(right.label))
+      return { title: t('amenities'), lead: t('you_ve_added_these_to_your_listing_so_far'), presentation: dashboardPresentation, fields: [], back_to: base,
+        groups: [{ id: 'chosen', label: '' }, { id: 'more', label: '' }], empty_group: 'chosen', empty_title: t('no_amenities_added_yet'), empty_illustration: '/images/empty-states/homes.webp', rows: [
+          ...chosen.map((amenity): CatalogRow => ({ id: amenity.code, label: amenity.label, icon: amenity.icon, symbol: amenity.symbol, group: 'chosen', ...'description' in amenity ? { summary: amenity.description } : {} })),
+          { ...link('add', t('add_amenity'), '', `${base}/amenities/add`), icon: 'i-lucide-plus', group: 'more' },
+          { ...link('unavailable', t('not_available'), missing || t('none'), `${base}/amenities/unavailable`), group: 'more' }] }
+    }
+    case 'amenities/add': {
       const amenities = stayAmenities(locale)
       const choices = Object.values(stayAmenityGroups(locale)).flatMap(group => group.amenities.map(code => ({ value: code, label: amenities[code].label, icon: amenities[code].icon, group: group.label })))
-      const missing = stay.amenity_answers.filter(answer => !answer.available).map(answer => amenities[answer.code].label).join(', ')
-      return form(t('amenities'), base, [{ key: 'stay.amenities', label: t('amenities'), kind: 'tags', value: '', values: [...stay.amenities], choices, placeholder: t('search_amenities') }], {},
-        { lead: t('you_ve_added_these_to_your_listing_so_far'), rows: [link('unavailable', t('not_available'), missing || t('none'), `${base}/amenities/unavailable`)] })
+      return form(t('add_amenities'), `${base}/amenities`, [{ key: 'stay.amenities', label: t('amenities'), kind: 'tags', value: '', values: [...stay.amenities], choices, placeholder: t('search_amenities') }])
     }
     case 'amenities/unavailable': {
       const amenities = stayAmenities(locale)
@@ -295,6 +304,6 @@ function productLeaf(event: H3Event, slug: string, productId: string, screen: st
   const field = fields.find(entry => entry.key === section)
   if (!field) throw new HTTPError({ statusCode: 404, message: 'Listing screen not found', data: { code: 'PRODUCT_SCREEN_NOT_FOUND', field: 'screen' } })
   const value = product.details[field.key]
-  return form(field.name, base, [{ key: `details.${field.key}`, label: field.name, kind: 'textarea', value: typeof value === 'string' ? value : '', optional: true, empty_as_null: true, max_length: PRODUCT_LIMITS.description }], { details_mode: 'merge' })
+  return form(field.name, base, [{ key: `details.${field.key}`, label: field.name, kind: 'textarea', value: typeof value === 'string' ? value : '', optional: true, empty_as_null: true, max_length: PRODUCT_LIMITS.description, remaining_label: t('available') }], { details_mode: 'merge' })
 }
 

@@ -2,6 +2,7 @@ import { platformText } from './platform-locales'
 import {isCurrencyCode} from './currencies'
 import {formatMinorAmount} from './prices'
 import type {CurrencyCode} from './currencies'
+import type { CatalogRow } from './catalog-screen'
 import type { StripeConnectStatus } from '~/server/utils/stripe-connect'
 
 export interface PaymentDisplay {
@@ -64,6 +65,20 @@ export function paymentDisplayLines(payment: PaymentDisplay, refunds: PaymentRef
     })
   }
   return lines
+}
+
+/** Where a payment opens in the dashboard: the booking it paid for, otherwise the purchase itself. */
+export function paymentTransactionPath(organizationSlug: string, paymentId: string, bookingId: string | null) {
+  const base = `/dashboard/${encodeURIComponent(organizationSlug)}/bookings`
+  return bookingId ? `${base}/${encodeURIComponent(bookingId)}` : `${base}/payment/${encodeURIComponent(paymentId)}`
+}
+
+/** A payment's rows on a booking or purchase screen: what was paid, refunded or is still refunding, then its receipt. */
+export function paymentRows({ payment, refunds }: { payment: PaymentDisplay; refunds: PaymentRefundDisplay[] }, locale: string): CatalogRow[] {
+  return [
+    ...paymentDisplayLines(payment, refunds, locale).map(line => ({ id: `${payment.id}-${line.id}`, group: 'payments', label: line.label, value: line.amount, ...(line.detail ? { summary: line.detail } : {}) })),
+    ...(payment.receipt_url ? [{ id: `${payment.id}-receipt`, group: 'payments', label: paymentReceiptLabel(locale), icon: 'i-lucide-receipt', external_url: payment.receipt_url }] : []),
+  ]
 }
 
 /** Stripe's status, in the words the payout rows use. */

@@ -1768,7 +1768,6 @@
   "cms.inquiry_form_lead": "누군가 웹사이트에서 메시지를 보낼 때 이름, 이메일, 전화번호 다음에 묻습니다. 이미 보낸 메시지는 답변이 그대로 유지됩니다.",
   "cms.visitors_can_t_send_a_message_without_answering": "답변하지 않으면 방문자가 메시지를 보낼 수 없습니다",
   "cms.guests_can_t_book_without_answering": "답변하지 않으면 게스트가 예약할 수 없습니다",
-  "cms.remove_category": "카테고리 삭제",
   "cms.careers": "채용",
   "cms.add_a_job": "채용 공고 추가",
   "cms.edit_job": "채용 공고 편집",
@@ -6072,5 +6071,13 @@
   "legal.consent_necessary_always_on": "항상 사용",
   "legal.consent_necessary_description": "사이트가 작동하도록 하고 이 선택을 기억합니다.",
   "legal.edit_preferences": "환경설정 편집",
-  "legal.save_preferences": "환경설정 저장"
+  "legal.save_preferences": "환경설정 저장",
+  "cms.no_homes_yet": "아직 숙소가 없습니다.",
+  "cms.no_places_yet": "아직 장소가 없습니다.",
+  "cms.session": "세션",
+  "cms.you_have_1_task": "할 일이 1개 있습니다",
+  "cms.you_have_value_1_tasks": "할 일이 {value_1}개 있습니다",
+  "cms.all_pages_ready": "모든 페이지가 준비되었습니다",
+  "cms.add_sections": "섹션 추가",
+  "cms.in_person": "직접"
 }

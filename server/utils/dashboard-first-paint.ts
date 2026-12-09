@@ -9,7 +9,6 @@ import { accountScreenPane } from '~/server/utils/account-screen'
 import { businessCalendarPane, readCalendarDocument } from '~/server/utils/business-calendar'
 import { accountCalendarPane } from '~/server/utils/account-calendar'
 import { accountTodayPane } from '~/server/utils/dashboard-agenda'
-import { organizationListPane } from '~/server/utils/organization-list-screen'
 import { readInvitationScreen } from '~/server/utils/invitation-screen'
 import { readDashboardMenu } from '~/server/utils/dashboard-menu'
 import { catalogDocumentPane, readDashboardCatalogDocument } from '~/server/utils/dashboard-catalog'
@@ -218,7 +217,6 @@ function accountPaneOf(event: H3Event, level: DashboardLevel): AccountPane | und
   }
   if (target.pathname === '/api/account/agenda' && query.path !== undefined) return accountCalendarPane(event, query.path)
   if (target.pathname === '/api/account/today') return accountTodayPane(applicationLocale(event), query.range === 'upcoming' ? 'upcoming' : 'today', query.document === 'true')
-  if (target.pathname === '/api/account/organization-list') return organizationListPane(event)
   return undefined
 }
 

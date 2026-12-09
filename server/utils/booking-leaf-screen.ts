@@ -103,7 +103,7 @@ function bookingLeafDocument(event: H3Event, slug: string, bookingId: string, le
     const noted = timed ?? night
     if (!editable || !noted || noted.version === null) throw notFound('This reservation has no private note editor')
     return form(t('private_note'), [
-      { key: 'private_notes', label: t('private_note'), kind: 'textarea', value: ('private_notes' in noted ? noted.private_notes : null) ?? '', placeholder: t('add_a_note_for_your_team'), max_length: 2000, optional: true, trim: true },
+      { key: 'private_notes', label: t('private_note'), kind: 'textarea', value: ('private_notes' in noted ? noted.private_notes : null) ?? '', placeholder: t('add_a_note_for_your_team'), max_length: 2000, remaining_label: t('available'), optional: true, trim: true },
     ], { kind: 'submit_request', path: `${path}?org=${org}`, method: 'PATCH', base: { version: noted.version }, return_to: back }, { lead: t('only_your_team_can_see_this_note') })
   }
 
@@ -264,7 +264,7 @@ function bookingLeafDocument(event: H3Event, slug: string, bookingId: string, le
 
   if (leaf === 'change' && change) {
     const { parts: [moves], slots } = change
-    if (!timed || !timed.booking_id || timed.version === null || !timed.product_id || !timed.available_actions.includes('edit') && !timed.available_actions.includes('move')) throw notFound('This booking cannot be changed')
+    if (!timed || !timed.booking_id || timed.version === null || !timed.product_id || !timed.available_actions.includes('move')) throw notFound('This booking cannot be changed')
     // Moving a booking is for whoever may change it: an operations role, or the member its listing names for updates.
     if (!(moves!.results[0] as { may_move: number } | undefined)?.may_move) throw new HTTPError({ statusCode: 404, message: 'Conversation not found or access denied', data: { code: 'THREAD_NOT_FOUND', field: 'bookingId' } })
     const window = { from: timed.booking_date, to: addLocalDays(timed.booking_date, 30) }
@@ -287,7 +287,7 @@ function bookingLeafDocument(event: H3Event, slug: string, bookingId: string, le
       { key: 'product_session_id', label: t('time'), kind: 'radio', value: timed.product_session_id ?? '', choices, empty_label: t('no_open_times_on_this_day') },
       { key: 'party_size', label: getVerticalCopy(timed.vertical, locale).guestsLabelPlural.replace(/^./u, letter => letter.toUpperCase()), kind: 'number', value: String(timed.party_size ?? 1), min: 1, max: 99 },
     ], { kind: 'submit_request', path: `${path}/move?org=${org}`, method: 'POST', base: { apply, version: timed.version }, idempotency_key: 'idempotency_key', return_to: back },
-    { save_label: t(apply ? 'move' : 'send_request'), allow_unchanged: false, intro: { title: t('value_1_details', { value_1: noun.replace(/^./u, letter => letter.toUpperCase()) }), rows: [{ id: 'booked', label: timed.name }] },
+    { save_label: t(apply ? 'move' : 'send_request'), allow_unchanged: false, intro: { title: t('value_1_details', { value_1: noun.replace(/^./u, letter => letter.toUpperCase()) }), rows: [{ id: 'booked', label: timed.name, image: timed.resource_photo_urls[0] ?? null }] },
       lead: [apply ? '' : (guestFirst => guestFirst ? t('nothing_changes_until_value_1_accepts', { value_1: guestFirst }) : t('nothing_changes_until_they_accept'))(stayGuestFirstName(timed.guest_name)), cancellation].filter(Boolean).join(' ') })
   }
 
@@ -321,8 +321,14 @@ function stayNewDocument(locale: string, t: Text, slug: string, query: Record<st
   // A home's price is in its own currency, so each currency in use gets its own total and payment amount, shown for its homes.
   const currencies = [...new Set(homes.map(home => home.currency))]
   const priced = (key: string, label: string, extra: Partial<CatalogField> = {}) => currencies.map((currency): CatalogField => ({
-    key, label, kind: 'money', suffix: currency, value: '', minor_digits: currencyFractionDigits(currency),
-    visible_when: [{ field: 'product_id', values: homes.filter(home => home.currency === currency).map(home => home.product_id) }, ...(extra.visible_when ?? [])], ...extra.optional ? { optional: true } : {},
+    key, label, kind: 'money', suffix: currency, value: '', minor_digits: currencyFractionDigits(currency), ...extra,
+    visible_when: [{ field: 'product_id', values: homes.filter(home => home.currency === currency).map(home => home.product_id) }, ...(extra.visible_when ?? [])],
+  }))
+  // A party counts against the chosen home's beds, so each capacity in use gets its own counts, shown for its homes.
+  const capacities = [...new Set(homes.map(home => home.max_guests))]
+  const counted = (key: string, label: string, value: string, min: number, sleeps = false) => capacities.map((max): CatalogField => ({
+    key, label, kind: 'number', value, min, max, ...(sleeps ? { hint: t('sleeps_up_to_value_1_guests_excluding_infants', { value_1: max }) } : {}),
+    visible_when: [{ field: 'product_id', values: homes.filter(home => home.max_guests === max).map(home => home.product_id) }],
   }))
   return {
     title: t('new_stay'), presentation: dashboardPresentation, rows: [], save_label: t('create_stay'), cancel_label: t('cancel'),
@@ -335,20 +341,19 @@ function stayNewDocument(locale: string, t: Text, slug: string, query: Record<st
       { key: 'guest_name', label: t('name'), kind: 'text', value: '', trim: true, max_length: 200 },
       { key: 'guest_email', label: t('email'), kind: 'text', value: '', trim: true, optional: true, empty_as_null: true, max_length: 254, hint: t('optional') },
       { key: 'guest_phone', label: t('phone'), kind: 'phone', value: '', trim: true, optional: true, empty_as_null: true, max_length: 40 },
-      { key: 'adults', label: t('adults'), kind: 'number', value: '1', min: 1, max: 99 },
-      { key: 'children', label: t('children'), kind: 'number', value: '0', min: 0, max: 99 },
+      ...counted('adults', t('adults'), '1', 1),
+      ...counted('children', t('children'), '0', 0, true),
       { key: 'infants', label: t('infants'), kind: 'number', value: '0', min: 0, max: 99 },
       ...priced('total_minor', t('stay_total')),
       { key: 'private_notes', label: t('private_note'), kind: 'textarea', value: '', max_length: 2000, optional: true, trim: true, empty_as_null: true, hint: t('only_your_team_sees_this') },
       { key: 'record_payment', label: t('record_a_payment_already_received'), kind: 'toggle', value: 'false', display_only: true },
-      ...priced('payment.amount_minor', t('amount_received'), { visible_when: [paid] }),
+      ...priced('payment.amount_minor', t('amount_received'), { visible_when: [paid], hint: t('record_money_you_received_outside_blawby_this_does_not_charge_your_guest') }),
       { key: 'payment.method', label: t('method'), kind: 'select', value: 'cash', choices: STAY_PAYMENT_METHODS.map(value => ({ value, label: labels[value] })), visible_when: [paid] },
       { key: 'payment.paid_on', label: t('date_received'), kind: 'date', value: localDateAt(new Date(), chosen.timezone), ...homeDay, visible_when: [paid] },
       { key: 'payment.reference', label: t('reference'), kind: 'text', value: '', trim: true, optional: true, omit_empty: true, max_length: 200, visible_when: [paid] },
     ],
     commit: { kind: 'submit_request', path: `/api/dashboard/bookings?org=${encodeURIComponent(slug)}`, method: 'POST', idempotency_key: 'idempotency_key', id_key: 'booking.booking_id',
       return_to: `/dashboard/${encodeURIComponent(slug)}/bookings/{id}` },
-    lead: t('sleeps_up_to_value_1_guests_excluding_infants', { value_1: Math.max(...homes.map(home => home.max_guests)) }),
     back_to: `/dashboard/${encodeURIComponent(slug)}`,
   }
 }
@@ -423,7 +428,7 @@ export function bookingNewPane(event: H3Event, slug: string, query: Record<strin
       { key: 'guest_acknowledgement', label: t('send_the_value_1_a_confirmation_email', { value_1: words.counterpartyNoun }), kind: 'toggle', value: 'true' },
     ],
     commit: { kind: 'submit_request', path: `/api/dashboard/bookings?org=${org}`, method: 'POST', base: { product_id: productId }, idempotency_key: 'idempotency_key', id_key: 'booking.booking_id',
-      return_to: `/dashboard/${org}/bookings/booking/{id}` },
+      return_to: `/dashboard/${org}/bookings/{id}` },
   }
   } }
 }

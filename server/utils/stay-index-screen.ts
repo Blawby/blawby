@@ -6,7 +6,7 @@ import { applicationLocale, translationControl } from '~/server/utils/localizati
 import { prepareStayHomeCore, stayAccessFor } from '~/server/domain/stays'
 import { PRICING_NOTE_HANDLE, type ProductDetailKey, productDetailFields, isStayFocusedDetail, stayHouseRuleLines } from '~/shared/product-details'
 import { stayAlarmLines, staySafetyLines } from '~/shared/stay-safety'
-import { stayAmenities, stayCancellationPolicies, stayCheckInMethods, stayCheckoutTasks, stayListingTypes, stayPropertyTypeGroups, stayPropertyTypes } from '~/shared/stay-listing'
+import { stayAmenities, stayCancellationPolicies, stayLongTermCancellationPolicies, stayCheckInMethods, stayCheckoutTasks, stayListingTypes, stayPropertyTypeGroups, stayPropertyTypes } from '~/shared/stay-listing'
 import { stayHomeAccessibilityDefinitions } from '~/shared/stay-accessibility'
 import { stayArrivalSummary } from '~/shared/stay-arrival'
 import { automaticMessagesLink } from '~/shared/inbox-screen'
@@ -111,7 +111,7 @@ async function stayIndexScreen(event: H3Event, slug: string, productId: string, 
   const attributes = productDetailFields('stay', locale).filter(definition => ![PRICING_NOTE_HANDLE, 'tagline'].includes(definition.key) && !isStayFocusedDetail(definition.key))
   const given = (key: ProductDetailKey) => { const value = product.details[key]; return Array.isArray(value) ? value.length > 0 : typeof value === 'string' ? Boolean(value.trim()) : typeof value === 'boolean' }
   const shown = (key: ProductDetailKey) => { const value = product.details[key]; return Array.isArray(value) ? value.join(', ') : typeof value === 'string' ? value : value === true ? t('on') : value === false ? t('off_ca7981') : t('not_provided') }
-  const order = ['publication', 'photo', 'internal-name', 'name', 'property-type', 'rooms', 'price', 'availability', 'guests', 'description', 'amenities', 'accessibility', 'location', 'house-rules', 'guest-safety', 'cancellation', 'security-deposit', 'agreement', 'team', 'questions', 'featured', 'collections']
+  const order = ['publication', 'photo', 'internal-name', 'name', 'property-type', 'rooms', 'price', 'availability', 'guests', 'description', 'page', 'amenities', 'accessibility', 'location', 'house-rules', 'guest-safety', 'cancellation', 'security-deposit', 'agreement', 'team', 'questions', 'featured', 'collections']
   const rank = (id: string) => { const at = order.indexOf(id); return at === -1 ? order.length : at }
   const rows = [
     { ...row('publication', draft ? t('complete_steps_to_publish') : published ? t('listed') : t('unlisted'),
@@ -121,13 +121,17 @@ async function stayIndexScreen(event: H3Event, slug: string, productId: string, 
     row('internal-name', t('internal_name'), stay.internal_name ?? ''),
     { ...row('name', t('listing_title'), product.name || t('not_named_yet'), { placeholder: !product.name, ...(product.name ? { summary_style: 'title' as const } : {}) }), document: field('name') },
     row('description', t('description'), product.description || t('nothing_written_yet'), { placeholder: !product.description }),
+    ...(product.page ? [{ id: 'page', label: t('page_content'), summary: product.page.title,
+      ...(canPreview ? { to: `/dashboard/${encodeURIComponent(slug)}/website/pages/${encodeURIComponent(product.page.id)}`, native: 'page', query: { page_id: product.page.id } } : {}) }] : []),
     row('price', t('nightly_price'), nightly || (typeof pricingNote === 'string' && pricingNote.trim() ? pricingNote : t('no_price_set')), { placeholder: !nightly && !(typeof pricingNote === 'string' && pricingNote.trim()), to: `${base}/price`, document: listing('price') }),
     row('property-type', t('property_type'), typeLabel || t('choose_property_type'), { placeholder: !typeLabel }),
     row('rooms', t('rooms_and_beds'), rooms || t('none_set'), { placeholder: stay.bedrooms === null && stay.beds === null && stay.bathrooms === null }),
     { ...row('amenities', t('amenities'), amenityLines.length ? count(amenityLines.length, t('amenity'), t('amenities_514362')) : t('no_amenities_selected'), { placeholder: !amenityLines.length }),
       features: amenityLines.slice(0, 3).map(({ label, icon }) => ({ label, icon })), ...(amenityLines.length > 3 ? { more_label: t('value_1_more', { value_1: amenityLines.length - 3 }) } : {}) },
     row('accessibility', t('accessibility_features'), answered.map(answer => `${stayHomeAccessibilityDefinitions(locale)[answer.feature].label}${answer.available === false ? ': Not available' : ''}`).join(', ') || t('add_details'), { placeholder: !answered.length }),
-    row('cancellation', t('cancellation_policy'), stay.cancellation_policy ? stayCancellationPolicies(locale)[stay.cancellation_policy].label : t('no_policy_set'), { placeholder: !stay.cancellation_policy }),
+    row('cancellation', t('cancellation_policy'), [stay.cancellation_policy ? stayCancellationPolicies(locale)[stay.cancellation_policy].label + t('for_short_term_stays') : t('no_policy_set'),
+      ...stay.long_term_cancellation_policy ? [t('value_1_for_long_term_stays', { value_1: stayLongTermCancellationPolicies(locale)[stay.long_term_cancellation_policy].label })] : []].join('\n'),
+    { placeholder: !stay.cancellation_policy && !stay.long_term_cancellation_policy }),
     { ...row('agreement', agreementLabel('stay', false, locale), product.agreement_template ? t('your_template') : product.agreement?.file_name ?? platformText(locale, 'cms_semantics.no_agreement'), { placeholder: !product.agreement && !product.agreement_template }) },
     row('availability', t('availability'), t('value_1_value_2_minimum', { value_1: stay.min_nights, value_2: stay.min_nights === 1 ? t('night') : t('nights') })),
     row('guests', t('number_of_guests'), `${stay.max_guests} ${stay.max_guests === 1 ? t('guest_84983c') : t('guests_21d1f8')}`),

@@ -1,4 +1,5 @@
 import { HTTPError, type H3Event } from 'nitro'
+import { getQuery } from 'nitro/h3'
 import { readConnect } from '~/server/utils/connect-payout'
 import { readUnpaid } from '~/server/domain/unpaid'
 import { getDashboardContext } from '~/server/utils/dashboard-context'
@@ -57,7 +58,7 @@ export async function readPaymentsScreen(event: H3Event, slug: string, leaf: Pay
         value: paymentMoney(row.owed_minor, row.currency, locale), to: bookingConversationOrRecordPath(slug, row.booking_id, row.conversation_id) })) }
   }
 
-  const { organization, db, can_manage: canManage, account, countries, suggested_country } = await readConnect(event, slug)
+  const { organization, db, can_manage: canManage, account, countries, suggested_country } = await readConnect(event, slug, leaf === 'payout-method' && getQuery(event).stripe_connect === 'returned')
 
   if (leaf === 'surcharge') {
     if (account?.status !== 'ready') throw new HTTPError({ statusCode: 404, message: 'Page not found' })

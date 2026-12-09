@@ -11,6 +11,10 @@ import { parseCalendarEditorHomeIds } from '~/shared/home-calendar-viewport'
 import { isValidCalendarDate } from '~/shared/calendar-date'
 import { MAX_STAY_NIGHTS, NIGHT_PRICE_CHANGE_PERCENT, STAY_CALENDAR_DAYS } from '~/shared/bookings'
 import { currencyFractionDigits } from '~/shared/currencies'
+import { formatMinorAmount } from '~/shared/prices'
+import { businessCalendarLink } from '~/shared/business-calendar'
+import { bookingEditorPath } from '~/shared/messages-contract'
+import { formatCalendarRange } from '~/utils/timezone'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { platformText } from '~/shared/platform-locales'
 import type { CatalogField, CatalogScreenDocument } from '~/shared/catalog-screen'
@@ -62,6 +66,15 @@ async function stayNightsDocument(event: H3Event, { slug, ids, from, to, weekday
   const prices = access.manage && !access.operationalOnly
   const only = (pick: (night: (typeof free)[number]['night']) => string) => new Set(free.map(entry => pick(entry.night))).size === 1 ? pick(free[0]!.night) : t('mixed')
   const route = `/dashboard/${encodeURIComponent(slug)}/calendar`
+  const one = ids.length === 1 ? calendar.homes[0]!.home : undefined
+  const editor = one && access.manage ? `/dashboard/${encodeURIComponent(slug)}/products/${encodeURIComponent(one.product_id)}` : undefined
+  const minimums = new Set(calendar.homes.map(row => row.home.min_nights))
+  const minimum = minimums.size === 1 ? calendar.homes[0]!.home.min_nights : undefined
+  const basePrice = one ? t('default_nightly_price_value_1', { value_1: one.base_price_minor === null ? t('not_set') : formatMinorAmount(one.base_price_minor, currency, locale) })
+    : t('default_nightly_prices_are_set_per_home')
+  // What Airbnb has not taken of the free nights: refused and waiting for review, or not sent yet.
+  const channel = [...new Set(free.flatMap(({ night }) => night.channel?.state === 'needs_review' && night.channel.detail ? [night.channel.detail]
+    : night.channel?.state === 'pending' ? [platformText(locale, 'cms_metadata.stay.not_on_the_channel_yet_detail', { detail: night.channel.detail ?? platformText(locale, 'cms_metadata.stay.waiting_to_be_sent') })] : []))]
   const keep = (key: string, label: string, choices: Array<[string, string, Record<string, unknown>]>, extra: Partial<CatalogField> = {}): CatalogField => ({
     key, label, kind: 'radio', value: 'keep', ...extra,
     choices: [{ value: 'keep', label: t('keep_each_night_s_setting'), body: {} }, ...choices.map(([value, text, body]) => ({ value, label: text, body }))],
@@ -72,12 +85,13 @@ async function stayNightsDocument(event: H3Event, { slug, ids, from, to, weekday
       keep('price_mode', t('nightly_price'), [['set', t('set_price'), {}], ['percent', t('adjust_by_percentage'), {}], ['listing', t('use_listing_price'), { price_minor: null }]],
         { hint: t('existing_bookings_keep_the_price_they_were_booked_at') }),
       { key: 'price_minor', label: t('set_price'), kind: 'money' as const, suffix: currency, value: '', optional: true, omit_empty: true as const, minor_digits: currencyFractionDigits(currency), min: 0,
-        hint: only(night => night.price_minor === null ? t('no_price_set') : String(night.price_minor)), visible_when: [{ field: 'price_mode', values: ['set'] }] },
+        hint: only(night => night.price_minor === null ? t('no_price_set') : String(night.price_minor)), note: basePrice, visible_when: [{ field: 'price_mode', values: ['set'] }] },
       { key: 'price_change_percent', label: t('price_change'), kind: 'number' as const, value: '', optional: true, omit_empty: true as const, min: -NIGHT_PRICE_CHANGE_PERCENT, max: NIGHT_PRICE_CHANGE_PERCENT,
         visible_when: [{ field: 'price_mode', values: ['percent'] }] },
     ] : []),
     { key: 'min_stay_arrival', label: t('minimum_nights_on_arrival'), kind: 'number', value: '', optional: true, omit_empty: true as const, min: 1, max: MAX_STAY_NIGHTS,
-      hint: only(night => String(night.min_stay_arrival)) },
+      hint: only(night => String(night.min_stay_arrival)),
+      note: minimum === undefined ? t('home_defaults_differ_by_home') : t('home_default_value_1_value_2', { value_1: minimum, value_2: t(minimum === 1 ? 'night' : 'nights') }) },
     { key: 'max_stay', label: t('maximum_nights'), kind: 'number', value: '', optional: true, omit_empty: true as const, min: 1, max: MAX_STAY_NIGHTS,
       hint: only(night => night.max_stay === null ? t('not_set') : String(night.max_stay)) },
     { key: 'weekdays', label: t('apply_to_weekdays'), kind: 'tags', value: '', values: weekdays?.map(String) ?? [], optional: true, empty_as_null: true as const,
@@ -89,11 +103,16 @@ async function stayNightsDocument(event: H3Event, { slug, ids, from, to, weekday
   const days = weekdays ?? WEEKDAYS.map((_, index) => index)
   // `to` is the exclusive end: the last night is the day before it.
   const last = new Date(Date.parse(`${to}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10)
-  const dateRange = last === from ? from : `${from} – ${last}`
   return finishCatalogDocument(event, {
     title: t('selected_nights'), presentation: dashboardPresentation, fields,
-    rows: [],
-    lead: [dateRange, `${ids.length} ${t(ids.length === 1 ? 'home_4ea140' : 'homes_cd6688')}`, `${free.length} ${t(free.length === 1 ? 'night' : 'nights')}`,
+    ...(channel.length ? { issues: [{ group: 'channel', title: t('airbnb'), detail: channel.join(' ') }] } : {}),
+    rows: [
+      ...[...new Set(chosen.flatMap(entry => entry.night.booking_id ? [entry.night.booking_id] : []))].map(id => ({ id: `stay:${id}`, label: t('view_stay'), to: bookingEditorPath(slug, id) })),
+      ...(one ? [{ id: 'calendar', label: t('open_calendar'), to: businessCalendarLink(slug, { product_id: one.product_id, month: from.slice(0, 7), date: from }).to }] : []),
+      ...(editor ? [{ id: 'internal-name', label: t('edit_internal_name'), to: `${editor}/internal-name` }] : []),
+      ...(editor && prices ? [{ id: 'price', label: t('edit_default_price'), summary: basePrice, to: `${editor}/price` }] : []),
+    ],
+    lead: [formatCalendarRange(from, last, locale), one ? one.internal_name : `${ids.length} ${t('homes_cd6688')}`, `${free.length} ${t(free.length === 1 ? 'night' : 'nights')}`,
       ...(chosen.length > free.length ? [platformText(locale, 'cms_metadata.stay.count_booked_night_is_left_out_count_booked_nights_are_left_out', { count: chosen.length - free.length })] : []),
       ...(weekdays ? [days.map(day => platformText(locale, `cms.${WEEKDAYS[day]}`)).join(', ')] : [])].join(' · '),
     save_label: t('save'), cancel_label: t('cancel'), desktop_cancel: true, back_to: route,

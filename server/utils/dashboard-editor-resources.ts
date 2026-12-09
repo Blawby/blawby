@@ -379,6 +379,7 @@ function prepareDashboardProductMetadata(organizationId: { sql: string }, produc
           previewUrl = url.toString()
         }
       }
+      const unplacedDish = product.kind === 'dish' && locationId === null && canPreview
       return { success: true as const, product: hydrated!,
         ...(template ? { agreement_template_text: await template.read(env, rows.at(-1)!),
           ...agreementTemplatePresentation(product.kind),
@@ -389,8 +390,11 @@ function prepareDashboardProductMetadata(organizationId: { sql: string }, produc
         ...(editor ? { collections: product.stay ? details!.collections : [], preview_token: previewToken, locations: details!.locations, assigned_member_name: details!.assigned_member_name, pricing: details!.pricing, kind_options: details!.kind_options, field_documents: details!.field_documents } : {}),
         public_url: publicUrl, public_urls: publicUrls, preview_url: previewUrl, host_profile_published: hostProfilePublished,
         offering: details?.offering ? { ...details.offering,
-          preview: catalogPreview(context.locale ?? 'en', product.kind === 'service' ? platformText(context.locale ?? 'en', 'cms.legal_services_preview') : platformText(context.locale ?? 'en', 'cms.value_1_preview', { value_1: presentationForProduct(product, organization.theme_id).itemLabel }), previewUrl ?? null, canPreview),
-          ...(previewUrl ? { floating_action: { id: 'view', label: platformText(context.locale ?? 'en', 'cms.view'), icon: 'i-lucide-eye', to: `/dashboard/${encodeURIComponent(organization.slug)}/products/${encodeURIComponent(productId)}?editMode=preview&previewViewport=desktop` } } : {}) } : null }
+          preview: { ...catalogPreview(context.locale ?? 'en', product.kind === 'service' ? platformText(context.locale ?? 'en', 'cms.legal_services_preview') : platformText(context.locale ?? 'en', 'cms.value_1_preview', { value_1: presentationForProduct(product, organization.theme_id).itemLabel }), previewUrl ?? null, canPreview),
+            // A dish is previewed on one location's menu: opened from the Catalog it names none, so its View says to choose one, or that it has none.
+            ...(unplacedDish ? { error: product.locations.length ? platformText(context.locale ?? 'en', 'cms.choose_a_location_to_preview')
+              : `${platformText(context.locale ?? 'en', 'cms.this_dish_has_no_locations')}\n${platformText(context.locale ?? 'en', 'cms.add_the_dish_to_a_location_to_preview_its_menu_page')}` } : {}) },
+          ...(previewUrl || unplacedDish ? { floating_action: { id: 'view', label: platformText(context.locale ?? 'en', 'cms.view'), icon: 'i-lucide-eye', to: `/dashboard/${encodeURIComponent(organization.slug)}/products/${encodeURIComponent(productId)}?editMode=preview&previewViewport=desktop` } } : {}) } : null }
     },
   }
 }

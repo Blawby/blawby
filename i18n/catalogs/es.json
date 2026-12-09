@@ -1768,7 +1768,6 @@
   "cms.inquiry_form_lead": "Se pregunta después del nombre, el correo y el teléfono cuando alguien envía un mensaje desde tu sitio web. Los mensajes ya enviados conservan sus respuestas.",
   "cms.visitors_can_t_send_a_message_without_answering": "Los visitantes no pueden enviar un mensaje sin responder",
   "cms.guests_can_t_book_without_answering": "Los huéspedes no pueden reservar sin responder",
-  "cms.remove_category": "Eliminar categoría",
   "cms.careers": "Empleo",
   "cms.add_a_job": "Añadir un puesto",
   "cms.edit_job": "Editar puesto",
@@ -6072,5 +6071,13 @@
   "legal.consent_necessary_always_on": "Siempre activas",
   "legal.consent_necessary_description": "Mantiene el sitio funcionando y recuerda esta elección.",
   "legal.edit_preferences": "Editar preferencias",
-  "legal.save_preferences": "Guardar preferencias"
+  "legal.save_preferences": "Guardar preferencias",
+  "cms.no_homes_yet": "Aún no hay alojamientos.",
+  "cms.no_places_yet": "Aún no hay lugares.",
+  "cms.session": "sesión",
+  "cms.you_have_1_task": "Tienes 1 tarea",
+  "cms.you_have_value_1_tasks": "Tienes {value_1} tareas",
+  "cms.all_pages_ready": "Todas las páginas listas",
+  "cms.add_sections": "Añadir secciones",
+  "cms.in_person": "En persona"
 }

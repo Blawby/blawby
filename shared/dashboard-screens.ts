@@ -54,7 +54,7 @@ const member = (path: string, section: string, extra: Partial<DashboardScreen> =
  */
 const BOOKING_LEAVES: ReadonlyArray<[path: string, leaf: string, extra?: Partial<DashboardScreen>]> = [
   ['agreement', 'agreement', { index: true }], ['agreement/prepare', 'prepare', { component: 'agreement' }], ['agreement/sign', 'sign', { component: 'agreement' }],
-  ['change', 'change'], ['dates', 'dates'], ['deposit', 'deposit', { index: true }],
+  ['cancel', 'cancel'], ['change', 'change'], ['dates', 'dates'], ['deposit', 'deposit', { index: true }],
   ['deposit/:kind', 'deposit-entry-:kind', { validate: { param: 'kind', values: ['received', 'returned', 'withheld'] } }], ['deposit/required', 'deposit-required'],
   ['fulfil', 'fulfil'], ['guest', 'guest'], ['payment', 'payment'], ['private-note', 'private-note'], ['refund', 'refund'],
 ]
@@ -93,7 +93,7 @@ export const DASHBOARD_SCREENS: readonly DashboardScreen[] = [
   { path: 'bookings/stay/new', id: 'new-stay', view: 'stay_new', take: ['?product_id', '?check_in_date', '?check_out_date'], meta: { tab: 'today', back: '' } },
   { path: 'bookings/new', id: 'new-booking', view: 'booking_new', take: ['?product_id'], meta: { tab: 'calendar' } },
 
-  { path: 'integrations', id: 'organization-integrations', view: 'integrations', with: { plan: 'all' }, index: true, name: 'cms.connections', title: 'cms.connections_blawby_dashboard', blank: true, meta: { tab: 'menu', back: 'menu' } },
+  { path: 'integrations', id: 'organization-integrations', view: 'integrations', take: ['?plan'], index: true, name: 'cms.connections', title: 'cms.connections_blawby_dashboard', blank: true, meta: { tab: 'menu', back: 'menu' } },
   { path: 'integrations/airbnb', id: 'integration-airbnb', view: 'integration', with: { provider: 'airbnb' } },
   { path: 'integrations/google-calendar', id: 'google-calendar', endpoint: '/api/dashboard/bookings/calendar', with: { view: 'settings' }, take: ['path=@path'] },
   { path: 'integrations/hostaway-migration', id: 'integration-hostaway-migration', view: 'hostaway-migration' },
@@ -122,7 +122,7 @@ export const DASHBOARD_SCREENS: readonly DashboardScreen[] = [
   { path: 'messages/new', id: 'new-team-conversation', view: 'team-conversation', take: ['?booking_id', '?location_id'], meta: { tab: 'messages' } },
 
   { path: 'payments', id: 'organization-payments', view: 'payments', leaf: 'index', index: true, name: 'cms.payments', title: 'cms.payments_blawby', blank: true, meta: { tab: 'menu', back: 'earnings' } },
-  { path: 'payments/payout-method', id: 'organization-payout-method', view: 'payments', leaf: 'payout-method' },
+  { path: 'payments/payout-method', id: 'organization-payout-method', view: 'payments', leaf: 'payout-method', take: ['?stripe_connect'] },
   { path: 'payments/surcharge', id: 'organization-surcharge', view: 'payments', leaf: 'surcharge' },
   { path: 'payments/unpaid', id: 'organization-unpaid', view: 'payments', leaf: 'unpaid' },
 
@@ -151,7 +151,7 @@ export const DASHBOARD_SCREENS: readonly DashboardScreen[] = [
   ...['button', 'description', 'headline', 'image', 'visibility'].map(field => website(`brand/announcement/${field}`, `organization-announcement-${field}`)),
   ...['color', 'contact', 'description', 'favicon', 'font', 'logo', 'name', 'navigation', 'sharing-image'].map(field => website(`brand/${field}`, `organization-${field}`)),
   content('blog', 'organization-blog', 'blog', { index: true, blank: true, take: ['?filter', '?cursor'] }),
-  content('blog/:post_id', 'blog-article', 'article', { take: ['post_id', '?collection', '?add'] }),
+  content('blog/:post_id', 'blog-article', 'article', { preview: true, take: ['post_id', '?collection', '?add'] }),
   content('blog/categories', 'organization-blog-categories', 'categories', { index: true, take: ['?collection'] }),
   content('blog/categories/:category_id', 'organization-blog-category', 'category', { take: ['category_id', '?collection'] }),
   content('careers', 'organization-careers', 'careers', { index: true }),
@@ -163,7 +163,7 @@ export const DASHBOARD_SCREENS: readonly DashboardScreen[] = [
   content('pages/:page_id/sections/:block_id', 'organization-page-section', 'section', { index: true, preview: true, take: ['page_id', 'block_id', '?type'] }),
   content('pages/:page_id/sections/:block_id/:collection/:record_index', 'organization-page-record', 'record', { take: ['page_id', 'block_id', 'collection', 'record_index'] }),
   content('posts', 'organization-posts', 'posts', { index: true, take: ['?location_id', '?status', '?cursor'] }),
-  content('posts/:post_id', 'post-editor', 'post', { take: ['post_id', '?location_id'] }),
+  content('posts/:post_id', 'post-editor', 'post', { preview: true, take: ['post_id', '?location_id'] }),
   website('preferences', 'organization-preferences', { index: true, blank: true }),
   website('preferences/currency', 'organization-currency'),
   website('preferences/domains', 'organization-domains', { index: true }),
@@ -185,7 +185,7 @@ export const DASHBOARD_SCREENS: readonly DashboardScreen[] = [
   account('calendar', 'account-calendar', { index: true, column: 'record', blank: true, endpoint: '/api/account/agenda', take: ['path=@fullpath'], meta: { tab: 'calendar' } }),
   account('calendar/:day', 'account-calendar-day', { index: true, column: 'leaf', endpoint: '/api/account/agenda', take: ['path=@fullpath'] }),
   account('profile', 'account-profile', { index: true, title: 'Account settings | Blawby Dashboard', blank: true, meta: { tab: 'menu', back: 'menu' } }),
-  account('profile/organizations', 'account-organizations', { component: 'layout', endpoint: '/api/account/organization-list' }),
+  account('profile/organizations', 'account-organizations'),
   account('profile/appearance', 'account-appearance'),
   account('profile/calendar', 'availability-organizations', { index: true }),
   account('profile/calendar/:organization_id', 'member-availability', { index: true, blank: true, under: 'profile' }),

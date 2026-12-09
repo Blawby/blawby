@@ -14,6 +14,7 @@ import { dashboardOrigin } from '~/server/utils/dashboard-notification-links'
 import { hasOrganizationEntitlement } from '~/server/utils/billing'
 import { vrboEnabled, vrboHomes } from '~/server/integrations/channex/hosted-channel'
 import { applicationLocale } from '~/server/utils/localization'
+import { formatTimestamp } from '~/utils/timezone'
 import { getPlanEntitlements } from '~/server/utils/billing-entitlements'
 import { getDashboardContext } from '~/server/utils/dashboard-context'
 import { readDashboardWorkspaceAccess } from '~/server/utils/dashboard-context-service'
@@ -129,7 +130,7 @@ export async function readIntegrationScreen(event: H3Event, slug: string, key: I
   const locale = applicationLocale(event)
   const t = (name: string, values: Record<string, string | number> = {}) => platformText(locale, `cms.${name}`, values)
   const context = await getDashboardContext(event, { organizationSlug: slug })
-  const { env, db, organization, userId } = context
+  const { env, db, organization, userId, session } = context
   const definition = integrationDefinition(key, locale)
   const { effective_plan } = await readDashboardWorkspaceAccess(event, context)
   const locked = Boolean(definition.entitlement && getPlanEntitlements(effective_plan)[definition.entitlement] !== true)
@@ -172,24 +173,28 @@ export async function readIntegrationScreen(event: H3Event, slug: string, key: I
   const request = (path: string, body: Record<string, string>) => ({ kind: 'request' as const, requests: [{ path, method: 'POST' as const, body }] })
   const current = connection && 'target_id' in connection ? connection.target_id : null
 
+  const connect = (label: string): Partial<CatalogRow> => ({ icon: 'i-lucide-plug',
+    action: { kind: 'connect_integration', label, provider: spec.provider, scopes: [...INTEGRATION_SCOPES[key as keyof typeof INTEGRATION_SCOPES] ?? []], params: spec.params ?? {}, return_path: here } })
   const rows: CatalogRow[] = []
   if (connection) {
     const name = 'target_name' in connection ? connection.target_name : definition.name
     const through = 'connected_through' in connection && connection.connected_through ? connection.connected_through.email ?? connection.connected_through.name : null
     const failing = connection.status === 'error'
-    rows.push(row('connected', spec.target?.(name) ?? name, { summary: failing ? t('needs_attention') : t('active'), status: failing ? 'error' : 'success', ...through ? { lines: [t('account_value_1', { value_1: through })] } : {} }))
+    const state = failing ? t('needs_attention') : connection.status === 'disabled' ? t('not_active_yet') : t('active')
+    rows.push(row('connected', spec.target?.(name) ?? name, { status: failing ? 'error' : connection.status === 'disabled' ? 'neutral' : 'success',
+      summary: [through && t('linked_by_value_1', { value_1: through }), t('connected_value_1', { value_1: formatTimestamp(connection.connected_at, locale, organization.timezone, { dateStyle: 'medium' }) }), state].filter(Boolean).join(' ') }))
     if (failing && connection.last_error) rows.push(row('last-error', connection.last_error, { icon: 'i-lucide-circle-alert', status: 'error' }))
-  } else if (!signedIn) {
-    rows.push(row('connect', t('connect_value_1', { value_1: definition.provider_name }), { icon: 'i-lucide-plug',
-      action: { kind: 'connect_integration', label: t('connect_value_1', { value_1: definition.provider_name }), provider: spec.provider, scopes: [...INTEGRATION_SCOPES[key as keyof typeof INTEGRATION_SCOPES] ?? []], params: spec.params ?? {}, return_path: here } }))
+  } else if (signedIn) {
+    rows.push(row('account', session.user.name || session.user.email, { image: session.user.image, summary: t('signed_in_just_now_choose_below_to_finish') }))
+  } else {
+    rows.push(row('connect', t('connect_value_1', { value_1: definition.provider_name }), { summary: `${definition.asks} ${t('you_can_disconnect_any_time')}`, ...connect(t('connect_value_1', { value_1: definition.provider_name })) }))
   }
   if (connection && key === 'instagram') {
     const health = await getSocialConnections(env, organization.id, { dashboardBase: dashboardOrigin(env, { orgSlug: organization.slug, locationSlug: null }) })
     const problems = health.channels.find(channel => channel.channel === 'instagram')?.problems ?? []
     if (problems.length) rows.push(row('problems', problems.map(problem => problem.message).join(' '), { icon: 'i-lucide-circle-alert', status: 'error', group: 'choices' }))
   }
-  if (inbox) rows.push(row('inbox', inbox, { icon: 'i-lucide-circle-alert', status: 'error', group: 'choices',
-    action: { kind: 'connect_integration', label: t('connect_value_1', { value_1: definition.provider_name }), provider: spec.provider, scopes: [...INTEGRATION_SCOPES[key as 'instagram' | 'facebook']], params: spec.params ?? {}, return_path: here } }))
+  if (inbox) rows.push(row('inbox', inbox, { ...connect(t('connect_value_1', { value_1: definition.provider_name })), icon: 'i-lucide-circle-alert', status: 'error', group: 'choices' }))
   if (failure) rows.push(row('failure', failure, { icon: 'i-lucide-circle-alert', status: 'error', group: 'choices' }))
   if (reading && !failure && !choices.length) rows.push(row('none', t('this_account_has_no_value_1_to_choose_from', { value_1: definition.items?.plural ?? '' }), { group: 'choices', icon: 'i-lucide-info' }))
   for (const choice of choices.filter(choice => signedIn || choice.id !== current)) {
@@ -198,13 +203,16 @@ export async function readIntegrationScreen(event: H3Event, slug: string, key: I
         account_id: reading!, ...spec.select(choice, managed), ...spec.revisioned && revision ? { revision } : {}, ...managed && revision ? { revision } : {},
       }), label: managed ? t('use_this_account') : t('connect_this_value_1', { value_1: definition.items?.noun ?? '' }) } } })
   }
+  // An account with nothing it can choose signs in with another.
+  if (signedIn && !connection && !choices.some(choice => !choice.unavailable)) rows.push(row('another-account', t('use_another_account'), { group: 'choices', ...connect(t('use_another_account')) }))
   if (connection) {
     rows.push(row('disconnect', t('disconnect_value_1', { value_1: definition.provider_name }), { icon: 'i-lucide-unplug', group: 'disconnect',
       action: { ...request(`${api}/disconnect`, spec.revisioned && revision ? { revision } : {}), label: t('disconnect_value_1', { value_1: definition.provider_name }),
         confirm: { title: t('disconnect_value_1', { value_1: definition.provider_name }), detail: definition.asks, confirm_label: t('disconnect_value_1', { value_1: definition.provider_name }), cancel_label: t('cancel') } } }))
   }
   return { ...base, groups: [{ id: 'main', label: '' }, { id: 'choices', label: choices.length ? t('which_value_1_is_this_business', { value_1: definition.items?.noun ?? '' }) : '' }, { id: 'disconnect', label: '' }], rows,
-    intro: { title: definition.purpose, rows: definition.gains.map((gain, index) => ({ id: `gain:${index}`, label: gain.title, summary: gain.text, icon: gain.icon })) } }
+    // What the connection gets the business is said only before anything is connected.
+    intro: { title: definition.purpose, rows: connection || signedIn ? [] : definition.gains.map((gain, index) => ({ id: `gain:${index}`, label: gain.title, summary: gain.text, icon: gain.icon })) } }
 }
 
 /** Google Maps is per location: a list of locations, each a leaf that connects, re-imports or changes its one place. */

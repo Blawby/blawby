@@ -1798,7 +1798,6 @@
   "cms.inquiry_form_lead": "Được hỏi sau tên, email và điện thoại khi ai đó gửi tin nhắn từ website của bạn. Tin nhắn đã gửi vẫn giữ câu trả lời đã có.",
   "cms.visitors_can_t_send_a_message_without_answering": "Khách truy cập không thể gửi tin nhắn nếu không trả lời",
   "cms.guests_can_t_book_without_answering": "Khách không thể đặt chỗ nếu không trả lời",
-  "cms.remove_category": "Xóa danh mục",
   "cms.careers": "Tuyển dụng",
   "cms.add_a_job": "Thêm vị trí",
   "cms.edit_job": "Sửa vị trí",
@@ -6072,5 +6071,13 @@
   "legal.consent_necessary_always_on": "Luôn bật",
   "legal.consent_necessary_description": "Giúp trang web hoạt động và ghi nhớ lựa chọn này.",
   "legal.edit_preferences": "Chỉnh sửa tùy chọn",
-  "legal.save_preferences": "Lưu tùy chọn"
+  "legal.save_preferences": "Lưu tùy chọn",
+  "cms.no_homes_yet": "Chưa có nhà cho thuê nào.",
+  "cms.no_places_yet": "Chưa có địa điểm nào.",
+  "cms.session": "buổi",
+  "cms.you_have_1_task": "Bạn có 1 việc cần làm",
+  "cms.you_have_value_1_tasks": "Bạn có {value_1} việc cần làm",
+  "cms.all_pages_ready": "Tất cả trang đã sẵn sàng",
+  "cms.add_sections": "Thêm mục",
+  "cms.in_person": "Trực tiếp"
 }

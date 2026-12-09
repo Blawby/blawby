@@ -455,9 +455,36 @@ function prepareAccountScreen(event: H3Event, env: ReturnType<typeof cloudflareE
   }
   if (view === 'account-organizations') {
     const workspaces = prepareAccountWorkspaces(event, user, { activeOnly: false, actions: true })
-    return { queries: workspaces.queries, async read(session: AccountSession, results: D1Result[]): Promise<CatalogScreenDocument> {
-      const { organizations, website_setup_action } = await workspaces.read(results)
-      const rows: CatalogRow[] = organizations.map((organization): CatalogRow => {
+    // What each business still needs set up, derived from the records its editors write, in the same batch as the list.
+    const member = typeof user === 'string' ? { query: '?', params: [user] } : user
+    const published = `FROM products p JOIN product_publications pp ON pp.product_id = p.id AND pp.organization_id = p.organization_id AND pp.published = 1
+      WHERE p.organization_id = o.id AND p.kind = 'dish' AND p.active = 1`
+    const setup = { query: `SELECT o.id, o.onboarding_status,
+      (SELECT COUNT(*) ${published}) AS dishes,
+      (SELECT COUNT(*) ${published} AND NOT EXISTS (SELECT 1 FROM product_variants v JOIN prices pr ON pr.product_variant_id = v.id AND pr.organization_id = v.organization_id AND pr.active = 1
+        WHERE v.product_id = p.id AND v.organization_id = p.organization_id AND v.active = 1)) AS unpriced,
+      EXISTS (SELECT 1 FROM stripe_connected_accounts s WHERE s.organization_id = o.id AND s.status = 'ready') AS payments_ready
+      FROM member m JOIN organization o ON o.id = m.organizationId WHERE m.userId = ${member.query}`, params: [...member.params ?? []] }
+    return { queries: [...workspaces.queries, setup], async read(session: AccountSession, results: D1Result[]): Promise<CatalogScreenDocument> {
+      const { organizations, website_setup_action } = await workspaces.read(results.slice(0, -1))
+      const states = new Map((results.at(-1)!.results as { id: string; onboarding_status: string; dishes: number; unpriced: number; payments_ready: number }[]).map(row => [row.id, row]))
+      const issues: CatalogRow[] = []
+      for (const organization of organizations) {
+        const state = states.get(organization.id)!
+        const name = organization.name
+        const menu = `/dashboard/${encodeURIComponent(organization.slug)}/products?kind=dish`
+        const found = (kind: string, label: string, to: string) => issues.push({ id: `setup:${organization.id}:${kind}`, group: 'setup', label, to })
+        if (state.onboarding_status !== 'active') found('website', text('setup_website', { name }), WEBSITE_ONBOARDING_RESUME_ACTION.to)
+        else if (organization.vertical === 'restaurant') {
+          const manages = organization.catalog_access === 'products'
+          if (manages && !state.dishes) found('menu', text('setup_no_menu', { name }), menu)
+          if (manages && state.unpriced) found('prices', text('setup_unpriced_dishes', { name, count: state.unpriced }), menu)
+          if (state.dishes && !state.payments_ready && await roleAllows({ organizationId: organization.id, role: organization.role, permissions: { payments: ['integration'] } })) {
+            found('payments', text('setup_no_payments', { name }), `/dashboard/${encodeURIComponent(organization.slug)}/payments`)
+          }
+        }
+      }
+      const rows: CatalogRow[] = [...issues, ...organizations.map((organization): CatalogRow => {
         const to = organization.workspace.sections[0]!.to
         const removeTo = accountWorkspaceDeletionPath(organization.id)
         const removeDocument = accountScreenReference(removeTo)
@@ -470,7 +497,7 @@ function prepareAccountScreen(event: H3Event, env: ReturnType<typeof cloudflareE
           }),
           ...(organization.can_delete && removeDocument ? { remove: { label: text('delete_organization'), to: removeTo, document: removeDocument } } : {}),
         }
-      })
+      })]
       const workspace = personalWorkspace(locale)
       const personal = workspace.sections[0]!
       rows.push(
@@ -482,7 +509,7 @@ function prepareAccountScreen(event: H3Event, env: ReturnType<typeof cloudflareE
       )
       return {
         title: platformText(locale, 'cms_metadata.account.organizations'), presentation: dashboardPresentation, fields: [], rows,
-        groups: [{ id: 'organizations', label: 'Your organizations' }, { id: 'other', label: text('more_options') }],
+        groups: [{ id: 'setup', label: text('setup_needed') }, { id: 'organizations', label: 'Your organizations' }, { id: 'other', label: text('more_options') }],
         empty_group: 'organizations', empty_title: text('no_organizations_yet'), empty_illustration: '/images/empty-states/homes.webp',
         image_size: 48, empty_image_size: 112,
         ...(rows.some(row => row.remove) ? { edit_label: text('edit'), done_label: text('done') } : {}),

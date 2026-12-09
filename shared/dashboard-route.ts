@@ -164,10 +164,10 @@ const SPECIAL = ([
     ? layout(automaticMessageReader(slug, context.params.template_id!, context.query.product_id).document.endpoint, slug)
     : { screen: 'form', org: slug, documentPath: automaticMessageFormReference(slug, context.params.template_id!, context.query.product_id).endpoint }],
   ['messages/:conversation_id', (context, slug) => catalog(`/api/messages/${encodeURIComponent(context.params.conversation_id!)}/screen?` + new URLSearchParams({ org: slug, ...context.query.intent ? { intent: context.query.intent } : {} }), slug)],
-  // A calendar with a day open beside it is that day's month.
+  // A calendar with a day open beside it is that day's month, with the day as its date.
   ['calendar', (context, slug) => {
-    const day = /\/calendar\/(\d{4}-\d{2})-\d{2}$/.exec(context.open ?? '')
-    return { ...catalog(businessCalendarLink(slug, { ...context.query, ...day && { month: day[1] } }).document.endpoint, slug), screen: 'business_calendar' }
+    const day = /\/calendar\/((\d{4}-\d{2})-\d{2})$/.exec(context.open ?? '')
+    return { ...catalog(businessCalendarLink(slug, { ...context.query, ...day && { month: day[2], date: day[1] } }).document.endpoint, slug), screen: 'business_calendar' }
   }],
   // A day is a date; `calendar/sessions` is the prefix of a session's form, not a day.
   ['calendar/:day', (context, slug) => /^\d{4}-\d{2}-\d{2}$/.test(context.params.day!) ? catalog(businessCalendarLink(slug, context.query, context.params.day).document.endpoint, slug) : undefined],

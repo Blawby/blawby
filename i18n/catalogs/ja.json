@@ -1798,7 +1798,6 @@
   "cms.inquiry_form_lead": "サイトからメッセージを送る人に、名前・メール・電話番号の後でたずねます。送信済みのメッセージは回答がそのまま残ります。",
   "cms.visitors_can_t_send_a_message_without_answering": "回答しないと訪問者はメッセージを送信できません",
   "cms.guests_can_t_book_without_answering": "回答しないとゲストは予約できません",
-  "cms.remove_category": "カテゴリを削除",
   "cms.careers": "採用情報",
   "cms.add_a_job": "求人を追加",
   "cms.edit_job": "求人を編集",
@@ -6072,5 +6071,13 @@
   "legal.consent_necessary_always_on": "常に有効",
   "legal.consent_necessary_description": "サイトを動作させ、この選択を記憶します。",
   "legal.edit_preferences": "設定を編集",
-  "legal.save_preferences": "設定を保存"
+  "legal.save_preferences": "設定を保存",
+  "cms.no_homes_yet": "宿泊施設はまだありません。",
+  "cms.no_places_yet": "場所はまだありません。",
+  "cms.session": "セッション",
+  "cms.you_have_1_task": "タスクが1件あります",
+  "cms.you_have_value_1_tasks": "タスクが{value_1}件あります",
+  "cms.all_pages_ready": "すべてのページの準備ができています",
+  "cms.add_sections": "セクションを追加",
+  "cms.in_person": "対面"
 }

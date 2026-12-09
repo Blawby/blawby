@@ -8,11 +8,12 @@ import { ownerPaymentMessage, guestPaymentMessage, subscriptionPlanMessage, type
 import { notifyFinancialNotification, notifyOwner } from '~/server/utils/notifications'
 import { appendMessage } from '~/server/domain/conversations'
 import { publishConversationEvent } from '~/server/cloudflare/guest-inbox-events'
-import { dashboardOrigin } from '~/server/utils/dashboard-notification-links'
+import { dashboardOrigin, platformOrigin } from '~/server/utils/dashboard-notification-links'
 import { readOrganizationSubscriptions } from '~/server/utils/billing-access'
 import type { StripePlanLoader } from '~/server/utils/better-auth-stripe'
 import { approvedStayBooking, type Payment } from './index'
 import { buyerPaymentActivityPath } from './buyer'
+import { paymentTransactionPath } from '~/shared/payment-display'
 
 export interface PaymentFinancialEvent {
   kind: GuestPaymentNotificationKind | 'dispute_needs_response' | 'dispute_won' | 'dispute_lost' | 'dispute_closed'
@@ -102,7 +103,7 @@ export async function notifyPaymentFinancialEvent(db: DbClient, stripe: Stripe, 
   const order = payment.subject_type === 'order' && organization ? await queryFirst<{ conversation_id: string | null }>(db, 'SELECT conversation_id FROM orders WHERE organization_id=? AND id=?', [payment.organization_id, payment.subject_id]) : null
   const threadId = hold?.conversation_id ?? booking?.conversation_id ?? order?.conversation_id ?? null
   if (booking && booking.conversation_id !== threadId) throw new Error('Booking payment notification conversation does not match its booking')
-  const deepLink = organization ? `${dashboardOrigin(env, { orgSlug: organization.slug, locationSlug: null })}${booking && payment.subject_id ? `/bookings/${encodeURIComponent(payment.subject_id)}` : `/earnings/transactions/${encodeURIComponent(payment.id)}`}` : null
+  const deepLink = organization ? `${platformOrigin(env)}${paymentTransactionPath(organization.slug, payment.id, booking ? payment.subject_id : null)}` : null
   // A purchase refunded because its capacity had gone is refunded without being asked, so the buyer is told why.
   const refundedForCapacity = (input.kind === 'refund_pending' || input.kind === 'refund_succeeded') && await queryFirst(db, "SELECT 1 FROM payment_refunds WHERE payment_id=? AND stripe_refund_id=? AND idempotency_key LIKE 'unfulfillable:%'", [payment.id, input.nativeId])
   const refundReason = !refundedForCapacity ? null : `What you paid for was taken before your payment completed, so your ${payment.subject_type === 'order' ? 'order' : 'booking'} could not be made and your payment ${input.kind === 'refund_pending' ? 'will be' : 'has been'} refunded in full.`

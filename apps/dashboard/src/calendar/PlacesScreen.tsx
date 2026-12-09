@@ -129,7 +129,7 @@ export function PlacesScreen({ host, endpoint, config, colorScheme }: Props) {
   }
   return <View style={[styles.screen, { backgroundColor: colors.background }]}>
     <View style={styles.header}>
-      <Text accessibilityRole="header" numberOfLines={1} style={{ color: colors.text, fontWeight: '600', fontSize: 16, flex: 1 }}>{format.day(dates[0]!)} – {format.year(dates.at(-1)!)}</Text>
+      <Text accessibilityRole="header" numberOfLines={1} style={{ color: colors.text, fontWeight: '600', fontSize: 16, flex: 1 }}>{format.day(dates[0]!)} – {wide ? format.year(dates.at(-1)!) : format.day(dates.at(-1)!)}</Text>
       {wide ? stepButton(labels.previous_month, step.previous_month, ChevronsLeft) : null}
       {stepButton(labels.previous, step.previous, ChevronLeft)}
       <Pressable accessibilityRole="button" onPress={() => go(step.today)} style={[styles.step, { paddingHorizontal: 16 }]}><Text style={{ color: colors.text, fontWeight: '500' }}>{labels.today}</Text></Pressable>

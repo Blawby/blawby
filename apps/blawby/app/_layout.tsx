@@ -1,5 +1,5 @@
 import React, { useEffect } from 'react'
-import { ActivityIndicator, Platform, Text } from 'react-native'
+import { ActivityIndicator, Platform, StatusBar, Text, useColorScheme } from 'react-native'
 import { Slot, Stack } from 'expo-router'
 import { buildLoginUrl } from '../../../shared/auth/return-target'
 import { authClient } from '../src/auth'
@@ -11,6 +11,7 @@ const web = Platform.OS === 'web'
 export default function Layout() {
   const session = authClient.useSession()
   const [fontsReady, fontError] = useDashboardFonts()
+  const dark = useColorScheme() === 'dark'
   const signedIn = Boolean(session.data)
   // The browser signs in on Blawby's own sign-in page, which returns to the address it was sent from.
   const signedOut = web && !session.isPending && !session.error && !signedIn
@@ -23,7 +24,8 @@ export default function Layout() {
   // The browser keeps its own history and its reader is signed in by now. Its one dashboard screen follows the address, keeping what it has read
   // and drawn; the router beneath records each visit in the browser's history.
   if (web) return <><DashboardScreen /><Slot /></>
-  return <Stack screenOptions={{ headerShown: false }}>
+  // Android draws the app under a transparent status bar whose icons are white unless asked otherwise; a sheet copies the app's choice.
+  return <><StatusBar barStyle={dark ? 'light-content' : 'dark-content'} /><Stack screenOptions={{ headerShown: false }}>
     <Stack.Protected guard={signedIn}>
       <Stack.Screen name="index" />
       <Stack.Screen name="dashboard/[...path]" />
@@ -31,5 +33,5 @@ export default function Layout() {
     <Stack.Protected guard={!signedIn}>
       <Stack.Screen name="sign-in" />
     </Stack.Protected>
-  </Stack>
+  </Stack></>
 }

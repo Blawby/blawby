@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react'
-import { Modal, Pressable, Text, useColorScheme, useWindowDimensions, View } from 'react-native'
+import { Pressable, Text, useColorScheme, useWindowDimensions, View } from 'react-native'
+import { PageSheet } from './FormControls'
 import { catalogScreenDocumentSchema, type CatalogScreenDocument } from '../../../shared/catalog-screen'
 import type { DashboardProps } from './host'
 import { X } from './Glyphs'
@@ -41,7 +42,7 @@ export function PreviewScreen({ host, documentPath, colorScheme, route }: Dashbo
   const close = () => { void go({ editMode: undefined, previewViewport: undefined }).catch(cause => setFailure(message(cause))) }
   const error = failure || preview?.error || (preview && !viewport ? preview.labels.choose_device : '')
   const text = { color: ink?.text }
-  return <Modal visible animationType="none" accessibilityLabel={preview?.title} onRequestClose={close}>
+  return <PageSheet label={preview?.title} background={ink?.background} close={close}>
     <View accessibilityViewIsModal style={{ flex: 1, backgroundColor: ink?.background }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, padding: 12, borderBottomColor: ink?.border, borderBottomWidth: 1 }}>
         <Pressable accessibilityRole="button" accessibilityLabel={preview?.labels.close} onPress={close} style={{ height: 40, width: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: ink?.card }}>
@@ -61,5 +62,5 @@ export function PreviewScreen({ host, documentPath, colorScheme, route }: Dashbo
             maxWidth={viewport === 'mobile' ? MOBILE_WIDTH : undefined} /> : null}
       </View>
     </View>
-  </Modal>
+  </PageSheet>
 }

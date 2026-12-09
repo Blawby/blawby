@@ -1243,6 +1243,9 @@ __metadata:
     "@blawby/dashboard": "workspace:*"
     "@expo-google-fonts/jost": "npm:^0.4.0"
     "@expo-google-fonts/poppins": "npm:^0.4.0"
+    "@formatjs/intl-getcanonicallocales": "npm:^3.3.0"
+    "@formatjs/intl-listformat": "npm:^9.0.1"
+    "@formatjs/intl-locale": "npm:^5.4.2"
     "@types/react": "npm:^19.2.0"
     better-auth: "npm:1.7.15"
     expo: "npm:58.0.22"
@@ -1297,6 +1300,7 @@ __metadata:
     react: "npm:19.3.0"
     react-dom: "npm:19.3.0"
     react-native: "npm:0.88.1"
+    react-native-safe-area-context: "npm:~5.11.1"
     react-native-svg: "npm:15.16.0"
     react-native-web: "npm:~0.21.4"
     react-native-webview: "npm:14.0.1"
@@ -3689,6 +3693,13 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@formatjs/fast-memoize@npm:3.1.7":
+  version: 3.1.7
+  resolution: "@formatjs/fast-memoize@npm:3.1.7"
+  checksum: 10c0/dee801f82eda1f6fdc166b0c907e8750c15e409e20b2006c215d9247fe0db720d84d53fcb2fb7559cec21a24932b69dda326c81ee2885aad2cde31bc25449fd0
+  languageName: node
+  linkType: hard
+
 "@formatjs/icu-messageformat-parser@npm:2.11.4":
   version: 2.11.4
   resolution: "@formatjs/icu-messageformat-parser@npm:2.11.4"
@@ -3710,12 +3721,56 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@formatjs/intl-getcanonicallocales@npm:3.3.1, @formatjs/intl-getcanonicallocales@npm:^3.3.0":
+  version: 3.3.1
+  resolution: "@formatjs/intl-getcanonicallocales@npm:3.3.1"
+  checksum: 10c0/e764cf712107bde387c23290c18cc610519323cca106d198d928542f252bcf41f7ac15396deb9185581e69aa4944bca0b51b1bd5d6e7ecc48c31a8f54b7148ce
+  languageName: node
+  linkType: hard
+
+"@formatjs/intl-listformat@npm:^9.0.1":
+  version: 9.0.2
+  resolution: "@formatjs/intl-listformat@npm:9.0.2"
+  dependencies:
+    "@formatjs/intl-localematcher": "npm:0.10.1"
+  checksum: 10c0/d07cf6e317159b8b099cf98ae7f363674cefd9e5d3fa9aade0ebc8ab169b679317def9c39c9ef430db96de6369d6c451931e9f92a1d71fae09f0f1f1a23af45a
+  languageName: node
+  linkType: hard
+
+"@formatjs/intl-locale@npm:^5.4.2":
+  version: 5.4.3
+  resolution: "@formatjs/intl-locale@npm:5.4.3"
+  dependencies:
+    "@formatjs/intl-getcanonicallocales": "npm:3.3.1"
+    "@formatjs/intl-supportedvaluesof": "npm:3.0.1"
+  checksum: 10c0/74a4c14e93851364ad3d663a0c637f811e1126c2d22b09e969f9943d633f2bb5427d9ba2a6bda5d97b5d67e931da0b1a9fe2f45e1eb037f8ac16197a6d0d43f3
+  languageName: node
+  linkType: hard
+
+"@formatjs/intl-localematcher@npm:0.10.1":
+  version: 0.10.1
+  resolution: "@formatjs/intl-localematcher@npm:0.10.1"
+  dependencies:
+    "@formatjs/fast-memoize": "npm:3.1.7"
+  checksum: 10c0/1c0a944a30cbb8285ad795ac9d88f6d3811bcd93cbce085c92656e19a3a6723c62ad70701685709a988d92db8e88dc8bcd99c6ae8fb79ee778e7284cd49a4554
+  languageName: node
+  linkType: hard
+
 "@formatjs/intl-localematcher@npm:0.6.2":
   version: 0.6.2
   resolution: "@formatjs/intl-localematcher@npm:0.6.2"
   dependencies:
     tslib: "npm:^2.8.0"
   checksum: 10c0/22a17a4c67160b6c9f52667914acfb7b79cd6d80630d4ac6d4599ce447cb89d2a64f7d58fa35c3145ddb37fef893f0a45b9a55e663a4eb1f2ae8b10a89fac235
+  languageName: node
+  linkType: hard
+
+"@formatjs/intl-supportedvaluesof@npm:3.0.1":
+  version: 3.0.1
+  resolution: "@formatjs/intl-supportedvaluesof@npm:3.0.1"
+  dependencies:
+    "@formatjs/fast-memoize": "npm:3.1.7"
+  checksum: 10c0/8407c773754bbab98ab998eaef7ae181b37e3d8d3c8c0a8b8a98aadef1048c1629d7d26c9a4d5ec5a3b41a8354d5c89416f148092e190ad89ef5c8262a69d9c2
   languageName: node
   linkType: hard
 

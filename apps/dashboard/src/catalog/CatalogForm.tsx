@@ -5,6 +5,7 @@ import type { CatalogField, CatalogScreenDocument } from '../../../../shared/cat
 import { refusedField, type DashboardHost } from '../host'
 import { paletteContrast, type SitePalette } from '../../../../shared/site-palette'
 import { message, type CatalogInk } from './ink'
+import { Picture } from '../Picture'
 import { WebsitePreview } from '../WebsitePreview'
 import { OptionsControl } from './Options'
 import { NavigationControl, navigationValid, navigationValue } from './Navigation'
@@ -74,22 +75,9 @@ function Tags({ field, values, setValues, disabled, ink }: { field: CatalogField
   </View>
 }
 
-
-/** The registries' choice pictures, a chunk of their own fetched the first time a picker shows one. */
-let choiceIcons: typeof import('../choiceIcons').choiceIcons | undefined
-export function useChoiceIcons(wanted: boolean): [typeof choiceIcons, string] {
-  const [icons, setIcons] = useState(choiceIcons)
-  const [failure, setFailure] = useState('')
-  useEffect(() => {
-    if (wanted && !icons) import('../choiceIcons').then(module => { choiceIcons = module.choiceIcons; setIcons(choiceIcons) }, (cause: unknown) => setFailure(message(cause)))
-  }, [wanted, icons])
-  return [icons, failure]
-}
-
 /** A tags field that names its choices is picked from them: a searchable list in its groups, each choice with its picture and a round add or chosen mark. */
 function ChoicePicker({ field, values, setValues, disabled, ink }: { field: CatalogField; values: string[]; setValues(next: string[]): void; disabled: boolean; ink: CatalogInk }) {
   const [query, setQuery] = useState('')
-  const [icons, failure] = useChoiceIcons(Boolean(field.choices?.some(choice => choice.icon)))
   const needle = query.trim().toLocaleLowerCase()
   const shown = (field.choices ?? []).filter(choice => !needle || choice.label.toLocaleLowerCase().includes(needle))
   const groups = [...new Set(shown.map(choice => choice.group ?? ''))]
@@ -99,16 +87,14 @@ function ChoicePicker({ field, values, setValues, disabled, ink }: { field: Cata
       <Search size={20} color={ink.secondary} />
       <TextInput accessibilityLabel={field.placeholder} placeholder={field.placeholder} placeholderTextColor={ink.secondary} value={query} onChangeText={setQuery} style={{ flex: 1, color: ink.text, fontSize: 16, paddingVertical: 12 }} />
     </View> : null}
-    {!!failure && <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure}</Text>}
     {groups.map(group => <View key={group}>
       {group ? <Text accessibilityRole="header" aria-level={3} style={{ color: ink.secondary, fontSize: 14, fontWeight: '600', paddingTop: 16 }}>{group}</Text> : null}
       {shown.filter(choice => (choice.group ?? '') === group).map(choice => {
         const on = values.includes(choice.value)
-        const Icon = choice.icon ? icons?.[choice.icon as keyof typeof icons] : undefined
         return <Pressable key={choice.value} role="checkbox" accessibilityLabel={choice.label} aria-checked={on} disabled={disabled}
           onPress={() => setValues(on ? values.filter(value => value !== choice.value) : [...values, choice.value])}
           style={{ flexDirection: 'row', alignItems: 'center', gap: 20, paddingVertical: 20, opacity: disabled ? 0.5 : 1 }}>
-          {Icon ? <Icon size={28} color={ink.text} /> : null}
+          {choice.icon ? <Picture name={choice.icon} size={28} color={ink.text} /> : null}
           {choice.image ? <Image source={{ uri: choice.image }} accessibilityIgnoresInvertColors style={{ width: 64, height: 48, borderRadius: 6 }} /> : null}
           <View style={{ flex: 1, gap: 2 }}>
             <Text style={{ color: ink.text, fontSize: 16 }}>{choice.label}</Text>

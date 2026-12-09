@@ -6,7 +6,7 @@ import { Dashboard } from '../Dashboard'
 import type { CatalogHead, DashboardHost, ShellWorkspace } from '../host'
 import type { CatalogRow } from '../../../../shared/catalog-screen'
 import { ArrowLeft, Languages, Search, X } from '../Glyphs'
-import { icons } from '../icons'
+import { Picture } from '../Picture'
 import { fontStyle } from '../fonts'
 import { LinkOrigin, useLink } from '../catalog/link'
 import { MenuPopover } from '../MenuPopover'
@@ -178,16 +178,15 @@ function Pane({ level, fromList, mode, leaf, sheet, away, first, last, basis, up
     {head?.palette && labels ? <Round ink={ink} label={head.palette.title} testID="dashboard-search" onPress={openSearch}><Search size={20} color={ink.text} /></Round> : null}
     {translate}
     {(head?.header_actions ?? []).map(action => {
-      const Icon = action.icon ? icons[action.icon as keyof typeof icons] : undefined
       const off = opened(action.to)
-      if (action.menu) return <ActionMenu key={action.id} ink={ink} action={action} open={open}>{Icon ? <Icon size={20} color={ink.text} /> : null}</ActionMenu>
+      if (action.menu) return <ActionMenu key={action.id} ink={ink} action={action} open={open}>{action.icon ? <Picture name={action.icon} size={20} color={ink.text} /> : null}</ActionMenu>
       if (!action.to) return null
       if (action.avatar) return bp.md ? null : <Round key={action.id} ink={ink} label={action.label} to={action.to} onPress={() => open(action.to!)}>
         {action.image ? <Image accessibilityIgnoresInvertColors source={{ uri: action.image }} style={{ width: action.image_size ?? 32, height: action.image_size ?? 32, borderRadius: (action.image_size ?? 32) / 2 }} />
           : <Text style={{ color: ink.text, fontWeight: '600' }}>{(action.summary ?? action.label).slice(0, 1).toUpperCase()}</Text>}</Round>
       if (pill) return <Pill key={action.id} ink={ink} label={action.label} testID={`dashboard-action-${action.id}`} to={action.to} disabled={off} onPress={() => open(action.to!)}>
-        {Icon ? <Icon size={20} color={ink.background} /> : null}</Pill>
-      if (Icon) return <Round key={action.id} ink={ink} label={action.label} testID={`dashboard-action-${action.id}`} to={action.to} disabled={off} onPress={() => open(action.to!)}><Icon size={20} color={ink.text} /></Round>
+        {action.icon ? <Picture name={action.icon} size={20} color={ink.background} /> : null}</Pill>
+      if (action.icon) return <Round key={action.id} ink={ink} label={action.label} testID={`dashboard-action-${action.id}`} to={action.to} disabled={off} onPress={() => open(action.to!)}><Picture name={action.icon} size={20} color={ink.text} /></Round>
       return <Label key={action.id} ink={ink} label={action.label} testID={`dashboard-action-${action.id}`} to={action.to} disabled={off} onPress={() => open(action.to!)} />
     })}
   </View>

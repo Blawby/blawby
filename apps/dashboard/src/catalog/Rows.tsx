@@ -2,13 +2,12 @@ import React, { useState } from 'react'
 import { Image, Pressable, Text, useWindowDimensions, View } from 'react-native'
 import { SectionHeading, ToggleRow } from '../FormControls'
 import type { CatalogRow, CatalogScreenDocument } from '../../../../shared/catalog-screen'
-import { icons } from '../icons'
 import { Check, ChevronRight, Ellipsis, ImageIcon } from '../Glyphs'
 import { MenuPopover } from '../MenuPopover'
 import type { CatalogInk } from './ink'
 import { useLink } from './link'
 import { fontStyle } from '../fonts'
-import { useChoiceIcons } from './CatalogForm'
+import { Picture } from '../Picture'
 
 export const tones = (ink: CatalogInk) => ({ success: ink.rating_accent, neutral: ink.secondary, warning: ink.comparison_accent, error: ink.accent })
 
@@ -17,9 +16,6 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
   row: CatalogRow; doc: CatalogScreenDocument; ink: CatalogInk; value?: string; active: boolean; busy: boolean; editing?: boolean; press(row: CatalogRow): void; menu?: boolean; unsaved?: boolean; copies?: boolean
 }) {
   const link = useLink()
-  // Blawby's own pictures (towels, crib…) live in the choice-icon chunk, fetched when a row names one.
-  const blawby = Boolean(row.icon?.startsWith('i-blawby-'))
-  const [choices, iconFailure] = useChoiceIcons(blawby)
   const card = doc.row_style === 'cards'
   // A heading row is the record's bold title, with the line under it that names who it belongs to.
   if (row.heading) return <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, paddingVertical: 8 }}>
@@ -35,7 +31,7 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
           <Text style={{ color: ink.text, fontSize: 12, ...fontStyle('Poppins', 700) }}>{row.avatars_more.label}</Text></View> : null}
       </View> : null}
     </View>
-    {row.badge ? <Text style={{ color: tones(ink)[row.badge.tone], fontSize: doc.presentation.body_size }}>{row.badge.label}</Text> : null}
+    {row.badge ? <Badge badge={row.badge} ink={ink} /> : null}
   </View>
   // Labelled values side by side on a muted card, as check-in beside checkout: the last column sits against the right edge.
   if (row.columns?.length && !card) return <View accessible accessibilityLabel={row.label} style={{ flexDirection: 'row', padding: 16, marginVertical: 8, borderRadius: 12, backgroundColor: ink.muted }}>
@@ -46,7 +42,6 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
       </View> })}
   </View>
   if (row.checked !== undefined) return <ToggleRow label={row.label} value={row.checked} setValue={() => press(row)} disabled={busy} ink={ink} />
-  const Icon = !row.icon ? undefined : blawby ? choices?.[row.icon as keyof NonNullable<typeof choices>] : icons[row.icon as keyof typeof icons]
   const to = editing ? row.remove?.to : row.to
   const opens = Boolean(to && !row.action || !editing && row.external_url)
   // A row with a value to copy copies it when it opens nothing else, on a device that has a clipboard.
@@ -66,18 +61,26 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
       : { flexDirection: 'row', alignItems: 'center', gap: doc.presentation.gap, minHeight: 56, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: ink.border, backgroundColor: active ? ink.card : undefined }}>
     {doc.image_size || row.avatar ? row.avatar ? <Avatar image={row.image} label={row.label} size={doc.image_size ?? 40} ink={ink} />
       : row.image ? <Image accessibilityIgnoresInvertColors source={{ uri: row.image }} resizeMode={row.image_fit ?? 'cover'} style={{ width: doc.image_size ?? 40, height: doc.image_size ?? 40, borderRadius: 12 }} />
-        : Icon ? <View style={{ width: doc.image_size ?? 40, height: doc.image_size ?? 40, alignItems: 'center', justifyContent: 'center' }}><Icon size={22} color={ink.text} /></View> : null
-      : Icon && !card ? <Icon size={22} color={ink.text} /> : null}
+        // A record without a picture keeps the picture's footprint: its icon on a muted tile, so rows with and without one line up.
+        : row.icon ? <View style={{ width: doc.image_size ?? 40, height: doc.image_size ?? 40, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: ink.muted }}>
+          <Picture name={row.icon} size={Math.round((doc.image_size ?? 40) * 7 / 12)} color={ink.text} /></View> : null
+      : row.icon && !card ? <Picture name={row.icon} size={22} color={ink.text} /> : null}
     {card ? <CardSummary row={row} ink={ink} shown={shown} /> : <View style={{ flex: 1, gap: 2 }}>
       <Text style={{ color: row.action?.kind === 'delete_account' || row.action?.kind === 'delete_workspace' ? ink.accent : ink.text, fontSize: doc.presentation.title_size, fontWeight: '500' }}>{row.label}</Text>
       {shown ? <Text style={{ color: ink.secondary, fontSize: doc.presentation.body_size }}>{shown}</Text> : null}
-      {iconFailure ? <Text accessibilityRole="alert" style={{ color: ink.accent, fontSize: 14 }}>{iconFailure}</Text> : null}
       {row.lines?.map(line => <Text key={line} style={{ color: ink.secondary, fontSize: doc.presentation.body_size }}>{line}</Text>)}
     </View>}
     {row.value_detail ? <Text style={{ color: ink.secondary }}>{row.value_detail}</Text> : null}
-    {row.badge ? <Text style={{ color: tones(ink)[row.badge.tone], fontSize: doc.presentation.body_size }}>{row.badge.label}</Text> : null}
+    {row.badge ? <Badge badge={row.badge} ink={ink} /> : null}
     {opens && !card && <ChevronRight size={20} color={ink.secondary} />}
   </Pressable>
+}
+
+/** A status as Vue's soft badge: its tone's words on a pill tinted with the same tone. */
+function Badge({ badge, ink }: { badge: NonNullable<CatalogRow['badge']>; ink: CatalogInk }) {
+  const tone = tones(ink)[badge.tone]
+  return <View style={{ alignSelf: 'center', paddingHorizontal: 8, paddingVertical: 2, borderRadius: 6, backgroundColor: `${tone}1A` }}>
+    <Text style={{ color: tone, fontSize: 12, lineHeight: 16, ...fontStyle('Poppins', 500) }}>{badge.label}</Text></View>
 }
 
 /** A person's round picture over their name's first letter, as Vue's `UAvatar`: the letter shows while the picture loads, and in its place if it cannot. */
@@ -126,7 +129,6 @@ function Fan({ photos, badge, narrow, ink }: { photos: string[]; badge?: string;
 /** An editor card's content, in Vue's type: its label with any status dot, then its photos, its labelled columns, its features with their pictures, its lines, its title or its summary. */
 function CardSummary({ row, ink, shown }: { row: CatalogRow; ink: CatalogInk; shown?: string }) {
   const previews = Boolean(row.features?.some(feature => feature.summary !== undefined))
-  const [choiceIcons, failure] = useChoiceIcons(!previews && Boolean(row.features?.some(feature => feature.icon)))
   const narrow = useWindowDimensions().width < 640
   const body = { color: ink.secondary, fontSize: 16, lineHeight: 24, ...fontStyle('Poppins', 400) }
   return <View style={{ flex: 1 }}>
@@ -148,11 +150,10 @@ function CardSummary({ row, ink, shown }: { row: CatalogRow; ink: CatalogInk; sh
       </View>
       : row.features?.length ? <View style={{ marginTop: previews ? 16 : 4, gap: previews ? 12 : 0 }}>
         {row.features.map((feature, index) => { if (previews) {
-          const Glyph = feature.icon ? icons[feature.icon as keyof typeof icons] : undefined
           return <View key={index} style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
             <View style={{ width: 48, height: 48, borderRadius: 12, overflow: 'hidden', alignItems: 'center', justifyContent: 'center', backgroundColor: ink.muted }}>
               {feature.image ? <Image accessibilityIgnoresInvertColors source={{ uri: feature.image }} resizeMode="cover" style={{ width: 48, height: 48 }} />
-                : Glyph ? <Glyph size={20} color={ink.secondary} /> : null}
+                : <Picture name={feature.icon} size={20} color={ink.secondary} />}
             </View>
             <View style={{ flex: 1, minWidth: 0 }}>
               <Text numberOfLines={1} style={{ color: ink.text, fontSize: 14, lineHeight: 20, ...fontStyle('Poppins', 500) }}>{feature.label}</Text>
@@ -160,13 +161,11 @@ function CardSummary({ row, ink, shown }: { row: CatalogRow; ink: CatalogInk; sh
             </View>
           </View>
         }
-          const Icon = feature.icon && choiceIcons ? choiceIcons[feature.icon as keyof typeof choiceIcons] : undefined
           return <View key={feature.label} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 32 }}>
-            {feature.icon ? <View style={{ width: 24, height: 24 }}>{Icon ? <Icon size={24} color={ink.text} /> : null}</View> : null}
+            {feature.icon ? <View style={{ width: 24, height: 24 }}><Picture name={feature.icon} size={24} color={ink.text} /></View> : null}
             <Text numberOfLines={1} style={{ flex: 1, color: ink.text, fontSize: 14, lineHeight: 20, ...fontStyle('Poppins', 400) }}>{feature.label}</Text>
           </View> })}
         {row.more_label ? <Text style={{ color: ink.secondary, fontSize: 14, lineHeight: 20, paddingTop: 12, ...fontStyle('Poppins', 400) }}>{row.more_label}</Text> : null}
-        {failure ? <Text accessibilityRole="alert" style={{ color: ink.accent, fontSize: 14 }}>{failure}</Text> : null}
       </View>
       : row.lines?.length ? <View style={{ marginTop: 4, gap: 8 }}>{row.lines.map(line => <Text key={line} numberOfLines={1} style={body}>{line}</Text>)}</View>
         : shown ? <Text numberOfLines={2} style={row.summary_style === 'title' ? { color: ink.text, fontSize: 20, lineHeight: 27.5, marginTop: 4, ...fontStyle('Poppins', 500) }

@@ -9,6 +9,8 @@ export const dashboardLayoutStyleSchema = z.object({
   gap: length.optional(), padding_x: length.optional(), padding_y: length.optional(),
   align: alignment.optional(), justify: z.enum(['start', 'center', 'end', 'between']).optional(),
   fill_width: z.boolean().optional(), grow: z.boolean().optional(), wrap: z.boolean().optional(),
+  /** A row wider than its place scrolls sideways, as Airbnb's filter chips do, rather than wrapping. */
+  scroll_x: z.boolean().optional(),
   width: length.optional(), height: length.optional(), min_height: length.optional(), max_width: length.optional(),
   radius: length.optional(), border_width: length.optional(), border_color: ink.optional(),
   background: ink.optional(), foreground: ink.optional(),

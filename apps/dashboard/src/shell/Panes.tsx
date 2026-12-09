@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Image, Modal, Platform, Pressable, Text, View } from 'react-native'
-import { isLeafLevel, shownLevels, type DashboardLevel } from '../../../../shared/dashboard-route'
+import { isLeafLevel, resolveDashboardRoute, shownLevels, type DashboardLevel } from '../../../../shared/dashboard-route'
 import { dashboardPaneSplit, type DashboardPresentation } from '../../../../shared/dashboard-presentation'
 import { Dashboard } from '../Dashboard'
 import type { CatalogHead, DashboardHost, ShellWorkspace } from '../host'
@@ -135,7 +135,9 @@ function Pane({ level, mode, leaf, sheet, away, first, last, basis, up, exit, he
   const query = new URLSearchParams(url.split('?')[1] ?? '')
   // A level in a mode its URL names (its translations, its preview) is that mode's screen; a filtered or searched list is the reader's own choice.
   const chosen = query.has('editMode') || level.screen === 'layout' && (query.has('settings') || query.has('search'))
-  const target = head && reported.current && !head.stale ? head.create_open ?? (bp.known && bp.lg && !chosen ? head.auto_open : undefined) : undefined
+  // A third pane opens by itself only where three fit: below that, it would push the list out from beside the open row, so it waits to be asked for.
+  const opensBeside = (to: string) => bp.wide || resolveDashboardRoute(to)?.thirdPane !== true
+  const target = head && reported.current && !head.stale ? head.create_open ?? (bp.known && bp.lg && !chosen && head.auto_open && opensBeside(head.auto_open) ? head.auto_open : undefined) : undefined
   const been = useRef(false)
   if (mode !== 'index') been.current = true
   // A record being made opens its first step at every width; beside an empty pane an index opens the row its document names. Back still leaves the index.

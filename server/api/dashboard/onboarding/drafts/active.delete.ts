@@ -10,6 +10,7 @@
 // a completed discard.
 
 import { defineHandler, HTTPError } from 'nitro'
+import { getQuery } from 'nitro/h3'
 
 import { cloudflareEnv, jsonResponse } from '~/server/utils/api-response'
 import { getAuthSession } from '~/server/utils/auth'
@@ -29,6 +30,11 @@ export default defineHandler(async (event) => {
 
   const draft = await readActiveOnboardingDraft(db, session.user.id, true)
   if (!draft) return jsonResponse({ success: true, deleted: false })
+  // A retry names the draft it was shown, so a draft saved since in another window is not the one discarded.
+  const shown = getQuery(event)
+  if (typeof shown.draft === 'string' && (shown.draft !== draft.id || shown.revision !== draft.updated_at)) {
+    return jsonResponse({ error: 'Website draft changed or is already live. Reload before discarding.', code: 'ONBOARDING_DRAFT_CHANGED', draft_id: draft.id }, { status: 409 })
+  }
 
   const subdomain = draft.subdomain_candidate
   const organizationId = draft.organization_id

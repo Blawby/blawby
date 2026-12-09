@@ -146,7 +146,8 @@ const catalogRowSchema = z.object({
   optional_detail: z.boolean().optional(), image: z.string().nullable().optional(), image_fit: z.enum(['contain', 'cover']).optional(),
   external_url: z.string().nullable().optional(), copy_value: z.string().optional(), to: z.string().optional(),
   /** `tile`: a compact muted card, its label over its value in large type, as a setting's current value that opens its screen. */
-  card_style: z.enum(['report', 'banner', 'offer', 'tile']).optional(), image_size: z.number().positive().optional(),
+  /** `summary`: Vue's month surface: the label, the total in large type and its period centred over the chart, its columns as a legend, then its `open_label` button. */
+  card_style: z.enum(['report', 'summary', 'banner', 'offer', 'tile']).optional(), image_size: z.number().positive().optional(),
   chart: catalogChartSchema.optional(), dialog: catalogDialogSchema.optional(),
   avatar: z.literal(true).optional(), photos: z.array(z.string()).optional(),
   remove: z.object({ label: z.string(), to: z.string(), document: dashboardDocumentReferenceSchema }).optional(), badge: catalogBadgeSchema.optional(), authorization: z.string().optional(), group: z.string().optional(), plan: z.string().nullable().optional(),
@@ -157,9 +158,15 @@ const catalogRowSchema = z.object({
   /** The summary is the record's own title, shown at title size. */
   summary_style: z.literal('title').optional(),
   /** The summary as labelled values side by side, such as check-in beside checkout. */
-  columns: z.array(z.object({ label: z.string(), value: z.string() })).optional(),
+  /** On a `summary` card, each is a legend line led by a dot in its part's colour (none for a value the chart doesn't draw). */
+  columns: z.array(z.object({ label: z.string(), value: z.string(), light: chartColor.optional(), dark: chartColor.optional() })).optional(),
+  /** A full-width button at the card's foot opening its `to`, in place of the whole card being a link. */
+  open_label: z.string().optional(),
   /** The first few of a record's chosen features, each with its picture, then a line naming how many more there are. */
-  features: z.array(z.object({ label: z.string(), icon: z.string().optional() })).optional(), more_label: z.string().optional(),
+  /** A feature with a summary is a record's preview, as Vue's recent articles: its picture, or its icon (a Nuxt UI class) on a muted tile, beside its title over its summary. */
+  features: z.array(z.object({ label: z.string(), icon: z.string().optional(), summary: z.string().optional(), image: z.string().nullable().optional() })).optional(), more_label: z.string().optional(),
+  /** A line under a card's pictures, led by a dot in its status colour, as Vue's note of the pages' tasks. */
+  note: z.object({ label: z.string(), status: z.enum(['success', 'neutral']) }).optional(),
   /** Choices the action opens in place of going anywhere itself, such as adding photos or a room, or a photo's moves in its grid. Each goes somewhere or makes its request; one that cannot apply is drawn off. */
   menu: z.array(z.object({ id: z.string(), label: z.string(), icon: z.string().optional(), to: z.string().optional(), document: dashboardDocumentReferenceSchema.optional(),
     action: catalogScreenActionSchema.optional(), disabled: z.literal(true).optional() })).optional(),

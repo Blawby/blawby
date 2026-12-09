@@ -199,7 +199,7 @@ function Pane({ level, fromList, mode, leaf, sheet, away, first, last, basis, up
   const header = ownsHeader ? <Text {...titleProps} style={hidden}>{head?.title ?? ''}</Text>
     : leaf ? <View style={[{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: gutter, paddingTop: gutter, paddingBottom: 8 }, columnTitle]}>
       {sheet && labels && exit ? <Round ink={ink} label={labels.close_label} testID="dashboard-navbar-close" to={exit} onPress={() => void host.dismiss(exit).catch(report)}><X size={20} color={ink.text} /></Round> : null}
-      <Text {...titleProps} style={[heading, sheet ? { flex: 1, textAlign: 'center', fontSize: 16 } : { flex: 1, fontSize: 32, lineHeight: 40 }]}>{head?.title ?? ''}</Text>
+      <Text {...titleProps} style={[heading, { flex: 1, textAlign: 'center', fontSize: 16 }]}>{head?.title ?? ''}</Text>
       {translate ?? (sheet ? <View style={{ width: 40 }} /> : null)}
     </View>
       // A pushed level centres its compact title between Back and its actions on one row; a record beside its parent starts the row with its title. A header stacks over

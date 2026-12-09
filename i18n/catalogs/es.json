@@ -1469,6 +1469,7 @@
   "cms.in_this_conversation": "En esta conversación",
   "cms.in_value_1": " en {value_1}",
   "cms.inactive_location": "Ubicación inactiva",
+  "cms.no_locations_set": "Sin ubicaciones",
   "cms.include_value_1": "Incluir {value_1}",
   "cms.includes_a_value_1_card_surcharge": "Incluye un recargo por tarjeta de {value_1}",
   "cms.includes_contacts_who_unsubscribed": "Incluye a los contactos que cancelaron su suscripción.",

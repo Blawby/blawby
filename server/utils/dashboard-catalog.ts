@@ -280,10 +280,12 @@ async function readDashboardCatalog(event: H3Event, organizationSlug?: string, p
   const offers = (value: string) => value === 'menu'
     ? menu.length > 0 || scopedProducts.some(product => product.kind === 'dish')
     : scopedProducts.some(product => product.kind === value)
-  const filters = [{ value: 'all', label: 'All' }, ...kinds.filter(item => item.value === kind || offers(item.value))]
+  const filters = [{ value: 'all', label: platformText(applicationLocale(event), 'cms.all') }, ...kinds.filter(item => item.value === kind || offers(item.value))]
   const base = `/dashboard/${encodeURIComponent(organization.slug)}/products`
   const currency = organization.default_currency
   if (!isCurrencyCode(currency)) throw new Error('Unsupported organization currency')
+  const locale = applicationLocale(event)
+  const t = (key: string) => platformText(locale, `cms.${key}`)
   const item = (product: Product, locationId?: string, internalName?: string | null): CatalogRow => {
     const bindings = product.locations.map(binding => {
       const place = locations.find(row => row.id === binding.location_id)
@@ -295,8 +297,8 @@ async function readDashboardCatalog(event: H3Event, organizationSlug?: string, p
     const note = product.details[PRICING_NOTE_HANDLE]
     return {
       id: product.id, label: internalName ?? product.stay?.internal_name ?? product.name,
-      summary: [price ?? (typeof note === 'string' && note.trim() ? note : 'No price set'), product.booking?.held_online ? 'Online' : null, ...bindings,
-        ...(!bindings.length && !product.booking?.held_online ? ['No locations set'] : [])].filter(Boolean).join(' · '),
+      summary: [price ?? (typeof note === 'string' && note.trim() ? note : t('no_price_set')), product.booking?.held_online ? t('online') : null, ...bindings,
+        ...(!bindings.length && !product.booking?.held_online ? [t('no_locations_set')] : [])].filter(Boolean).join(' · '),
       to: `${base}/${product.id}${locationId ? `?location_id=${encodeURIComponent(locationId)}&kind=${product.kind}` : ''}`,
       native: product.kind === 'stay' ? 'stay' : 'offering',
       query: { product_id: product.id, ...(locationId ? { location_id: locationId } : {}) },
@@ -497,7 +499,7 @@ async function readDashboardCatalog(event: H3Event, organizationSlug?: string, p
       document.cards = listings.homes.map(home => {
         const label = home.internal_name
         const address = [home.address?.address, home.address?.city, home.address?.country].filter(Boolean).join(', ')
-        const price = home.base_price_minor === null ? platformText(applicationLocale(event), 'cms.no_price_set') : formatProductMoney({ unit_amount: home.base_price_minor, currency: home.currency }, applicationLocale(event))
+        const price = home.base_price_minor === null ? t('no_price_set') : formatProductMoney({ unit_amount: home.base_price_minor, currency: home.currency }, locale)
         const summary = [price, address].filter(Boolean).join(' · ')
         const status = !home.live ? 'Draft' : home.published ? 'Published' : home.channel?.status ?? 'Hidden'
         return { id: home.product_id, label, summary, search_text: [label, home.name, address].join(' '),
@@ -551,12 +553,12 @@ async function readDashboardCatalog(event: H3Event, organizationSlug?: string, p
       const row = item(entry.product, inScope)
       const listed = entry.product.publications.some(publication => publication.organization_id === organization.id && publication.published)
       const unavailable = !entry.product.active && (entry.product.kind !== 'service' || entry.product.booking)
-      return { ...row, summary: [unavailable ? 'Unavailable' : null, listed ? 'Listed' : 'Not listed', row.summary].filter(Boolean).join(' · '),
+      return { ...row, summary: [unavailable ? t('unavailable') : null, listed ? t('listed') : t('unlisted'), row.summary].filter(Boolean).join(' · '),
         image: mediaStillUrl(entry.image), image_fit: 'cover' }
     }
     if (query.view === 'menu') {
       const scopeRows = location ? [location, ...(menu.some(section => section.location_id === null) ? [null] : [])] : [null, ...locations]
-      if (location && location.status !== 'active') document.lead = platformText(applicationLocale(event), 'cms.inactive_location')
+      if (location && location.status !== 'active') document.lead = t('inactive_location')
       document.groups = []
       for (const place of scopeRows) {
         const scope = place?.id ?? null

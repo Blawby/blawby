@@ -1469,6 +1469,7 @@
   "cms.in_this_conversation": "In questa conversazione",
   "cms.in_value_1": " in {value_1}",
   "cms.inactive_location": "Sede inattiva",
+  "cms.no_locations_set": "Nessuna sede impostata",
   "cms.include_value_1": "Includi {value_1}",
   "cms.includes_a_value_1_card_surcharge": "Include un supplemento carta di {value_1}",
   "cms.includes_contacts_who_unsubscribed": "Include i contatti che si sono disiscritti.",

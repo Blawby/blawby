@@ -1499,6 +1499,7 @@
   "cms.in_this_conversation": "この会話の参加者",
   "cms.in_value_1": "（{value_1}）",
   "cms.inactive_location": "無効な拠点",
+  "cms.no_locations_set": "場所が未設定",
   "cms.include_value_1": "{value_1}を含める",
   "cms.includes_a_value_1_card_surcharge": "{value_1}のカード追加手数料を含む",
   "cms.includes_contacts_who_unsubscribed": "登録を解除した連絡先も含まれます。",

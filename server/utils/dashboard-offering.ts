@@ -255,12 +255,13 @@ export function prepareDashboardOffering(organizationId: string | { sql: string 
     })) }
     // With no location chosen the offering is priced as Catalog lists it: across its own and every location's prices.
     const unscoped = [null, ...locations.map(place => place.id)].map(location_id => ({ currency, location_id }))
+    const noPrice = platformText(locale, 'cms.no_price_set')
     const prices = product.variants.map(variant => {
       const price = location ? chosenPrice(variant) : null
       const amount = (location ? price && formatProductMoney(price) : formatProductPriceRange(summarizeProductPrices([variant], unscoped, true)))
-        || text(detail('pricing_note')) || 'No price set'
+        || text(detail('pricing_note')) || noPrice
       return product.variants.length === 1 ? amount : `${variant.name}: ${amount}`
-    }).join('\n') || 'No price set'
+    }).join('\n') || noPrice
     const photo = leaf('photo', 'Media', product.gallery.length || product.image ? 'View media' : 'Add media', { readonly: !wide })
     photo.image = mediaStillUrl(product.image)
     const localizable = productDetailFields(product.kind).filter(definition => definition.localizable).map(definition => {
@@ -280,7 +281,7 @@ export function prepareDashboardOffering(organizationId: string | { sql: string 
         to: product.page ? `/dashboard/${organization.slug}/website/pages/${product.page.id}` : `${web}/page`,
         ...(product.page ? { native: 'page', query: { page_id: product.page.id } } : { native: 'create-page', query: params }),
       } : {}) }] : []),
-      { ...leaf('price', priceLabel, prices), optional_detail: service && !booking && prices === 'No price set' },
+      { ...leaf('price', priceLabel, prices), optional_detail: service && !booking && prices === noPrice },
       // A membership's members, read from Stripe on their own screen; the iPhone app opens a screen it does not draw on the web dashboard.
       ...(isMembershipProduct(product) ? [leaf('members', 'Members', 'Who has joined, and their payments')] : []),
       ...(item ? [

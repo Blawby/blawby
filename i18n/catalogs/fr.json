@@ -1469,6 +1469,7 @@
   "cms.in_this_conversation": "Dans cette conversation",
   "cms.in_value_1": " dans {value_1}",
   "cms.inactive_location": "Lieu inactif",
+  "cms.no_locations_set": "Aucun emplacement défini",
   "cms.include_value_1": "Inclure {value_1}",
   "cms.includes_a_value_1_card_surcharge": "Inclut un supplément pour carte de {value_1}",
   "cms.includes_contacts_who_unsubscribed": "Inclut les contacts qui se sont désabonnés.",

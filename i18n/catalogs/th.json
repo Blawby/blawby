@@ -1499,6 +1499,7 @@
   "cms.in_this_conversation": "ในการสนทนานี้",
   "cms.in_value_1": " ใน {value_1}",
   "cms.inactive_location": "สาขาที่ปิดใช้งาน",
+  "cms.no_locations_set": "ยังไม่ได้ตั้งสถานที่",
   "cms.include_value_1": "รวม {value_1}",
   "cms.includes_a_value_1_card_surcharge": "รวมค่าธรรมเนียมเพิ่มเติมสำหรับบัตร {value_1}",
   "cms.includes_contacts_who_unsubscribed": "รวมผู้ติดต่อที่ยกเลิกรับข่าวสารแล้ว",

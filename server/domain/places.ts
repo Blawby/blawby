@@ -9,7 +9,7 @@ import { publicResourceCacheInvalidationQuery, purgePublicResourceCacheNow } fro
 import { bookingBatchWriteRefused, prepareScheduleDays, readSlots, scheduleSessions, slotCalendars, slotReadQueries, type BookableSession } from '~/server/utils/availability'
 import { stayGuestFirstName } from '~/shared/bookings'
 import { MEMBER_NAME_SQL } from '~/shared/member-scheduling'
-import { closeDates, dateRuns, locationDayClosure, openDates, parseOpeningHours, parseSpecialHours } from '~/shared/reservation-hours'
+import { closeDates, dateRuns, locationDayClosure, openDates, parseOpeningHours, parseSpecialHours, type LocationDayClosure } from '~/shared/reservation-hours'
 import { parsePostalAddress } from '~/utils/postal-address'
 import { addLocalDays, isValidCalendarDate, localDateAt } from '~/utils/timezone'
 
@@ -156,6 +156,20 @@ export function visiblePlaces(organization: BatchQuery, userId: string | { sql: 
   return { queries: placesIdentityQueries(organization, userId), read: ([locations, offerings]: Array<{ results: unknown[] }>): Place[] => [
     ...(locations!.results as LocationRow[]).filter(row => row.assigned).map(placeOf),
     ...(offerings!.results as OfferingRow[]).filter(row => row.assigned).map(placeOf)] }
+}
+
+/** One location's hours, and why each closed day of [from, to) is closed, from the rows `visiblePlaces` read. */
+export function locationClosures([locations]: Array<{ results: unknown[] }>, id: string, window: { from: string; to: string }) {
+  const row = (locations!.results as LocationRow[]).find(entry => entry.id === id)
+  if (!row) throw new Error('The location was not read with the places')
+  const hours = parseOpeningHours(row.opening_hours ? JSON.parse(row.opening_hours) : null)
+  const special = parseSpecialHours(row.special_hours ? JSON.parse(row.special_hours) : null)
+  const days: Array<{ date: string; closure: LocationDayClosure }> = []
+  for (let date = window.from; date < window.to; date = addLocalDays(date, 1)) {
+    const closure = locationDayClosure(row, hours, special, date)
+    if (closure) days.push({ date, closure })
+  }
+  return { hours, days }
 }
 
 function placeOf(row: LocationRow | OfferingRow): Place {

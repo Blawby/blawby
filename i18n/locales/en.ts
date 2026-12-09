@@ -3420,6 +3420,7 @@ export default {
     "failed_to_update_the_photo": "Failed to update the photo",
     "value_1_menu": "{value_1} menu",
     "inactive_location": "Inactive location",
+    "no_locations_set": "No locations set",
     "menu_could_not_be_loaded": "Menu could not be loaded",
     "edit_this_menu": "Edit this menu",
     "not_in_a_section": "Not in a section",

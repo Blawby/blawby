@@ -1469,6 +1469,7 @@
   "cms.in_this_conversation": "此对话中的内容",
   "cms.in_value_1": "，位于{value_1}",
   "cms.inactive_location": "未启用的地点",
+  "cms.no_locations_set": "未设置地点",
   "cms.include_value_1": "包含{value_1}",
   "cms.includes_a_value_1_card_surcharge": "包含{value_1}的银行卡附加费",
   "cms.includes_contacts_who_unsubscribed": "包含已退订的联系人。",

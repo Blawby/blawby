@@ -1,5 +1,6 @@
 import React, { useRef, useState } from 'react'
 import { ActivityIndicator, Image, Modal, Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native'
+import { PageSheet } from '../FormControls'
 import type { CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import type { DashboardHost } from '../host'
 import { icons } from '../icons'
@@ -56,7 +57,7 @@ export function BulkEdit({ doc, bulk, host, ink, close, saved, announce }: { doc
   // Vue's header buttons: Move a 36 px button with a 20 px icon, Remove and Close its small 28 px button with a 16 px icon.
   const square = (small: boolean) => ({ width: small ? 28 : 36, height: small ? 28 : 36, borderRadius: 6, alignItems: 'center' as const, justifyContent: 'center' as const })
   const Close = icons['i-lucide-x']
-  return <Modal visible animationType="fade" onRequestClose={() => { if (!busy) void leave() }}>
+  return <PageSheet background={ink.background} close={() => { if (!busy) void leave() }}>
     <View testID="catalog-bulk-edit" style={{ flex: 1, backgroundColor: ink.background }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 12, paddingHorizontal: gutter, borderBottomWidth: 1, borderColor: ink.border }}>
         {selected.length ? <>
@@ -111,5 +112,5 @@ export function BulkEdit({ doc, bulk, host, ink, close, saved, announce }: { doc
       </View>
     </Modal> : null}
     {confirming.dialog}
-  </Modal>
+  </PageSheet>
 }

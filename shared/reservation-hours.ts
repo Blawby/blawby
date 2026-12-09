@@ -41,7 +41,7 @@ const weekMinute = (p: WeekPoint) => p.day * DAY + p.hour * 60 + p.minute
 export const toMinutes = (time: string): number => Number(time.slice(0, 2)) * 60 + Number(time.slice(3))
 export const toTimeString = (minute: number): string => `${String(Math.floor(((minute % DAY) + DAY) % DAY / 60)).padStart(2, '0')}:${String(((minute % 60) + 60) % 60).padStart(2, '0')}`
 function rejectOverlap(intervals: HoursInterval[]): void {
-  const sorted = intervals.toSorted((a, b) => a.start - b.start)
+  const sorted = [...intervals].sort((a, b) => a.start - b.start)
   if (sorted.some((p, i) => i > 0 && p.start < sorted[i - 1]!.end)) throw new Error('Hours periods must not overlap')
 }
 export function parseOpeningHours(value: unknown): OpeningHours {
@@ -213,7 +213,7 @@ export function getDateIntervals(hours: OpeningHours, special: SpecialHours, dat
     if (!hours && !previous) return null
   }
   const merged: HoursInterval[] = []
-  for (const period of periods.toSorted((a, b) => a.start - b.start)) {
+  for (const period of [...periods].sort((a, b) => a.start - b.start)) {
     const end = nextReplacesSpill ? Math.min(DAY, period.end) : period.end
     const previous = merged.at(-1)
     if (previous && previous.end >= period.start) previous.end = Math.max(previous.end, end)

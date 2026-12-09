@@ -60,7 +60,8 @@ import { executeMcpToolCall } from '../../server/utils/mcp-tools/index.ts'
 import { mcpFinancialApprovalErrorResult } from '../../server/utils/mcp-financial-handoff.ts'
 import { handlePaymentsTools } from '../../server/utils/mcp-tools/payments.ts'
 import { NOT_HANDLED } from '../../server/utils/mcp-tools/execution.ts'
-import { resolveOrganizationMembership } from '../../server/utils/member-access.ts'
+import { joinedMemberPrincipal, resolveOrganizationMembership } from '../../server/utils/member-access.ts'
+import { getTask, taskViewer } from '../../server/domain/tasks.ts'
 import { getRequestDataMetrics, instrumentD1 } from '../../server/utils/request-metrics.ts'
 import { openPaymentReturnDocument, paymentReturnDocumentGuard, sealPaymentReturnDocument } from '../../server/utils/payment-return-document.ts'
 import type { McpOrganizationContext } from '../../server/utils/mcp-auth.ts'
@@ -2191,6 +2192,16 @@ test('a cart becomes a paid order with its conversation, stock and ship task bef
   assert.deepEqual((await db.prepare('SELECT product_variant_id, available FROM inventory_levels ORDER BY product_variant_id').all()).results, [{ product_variant_id: 'celadon', available: -1 }, { product_variant_id: 'ruby', available: 0 }])
   assert.equal(await db.prepare("SELECT kind FROM conversations WHERE id = ?").bind(paid!.conversation_id).first('kind'), 'contact')
   assert.equal(await db.prepare("SELECT count(*) n FROM tasks WHERE kind = 'order_fulfillment' AND subject_type = 'order' AND subject_id = ? AND status = 'open' AND due_at IS NOT NULL").bind(paid!.id).first('n'), 1)
+  // The ship task's card, read through the Tasks pane's merged context: the order's lines, and its first line's product (found, so the card has a
+  // photo face; that product has no picture here).
+  const shipTask = await db.prepare("SELECT id FROM tasks WHERE subject_id = ?").bind(paid!.id).first<{ id: string }>()
+  // Read as the business's owner, who sees every task; the membership is gone again before the alerts below count owners.
+  await db.prepare("INSERT INTO member(id,organizationId,userId,role) VALUES('card-owner',?,'verified','owner')").bind(ORG).run()
+  const ownerView = await taskViewer(joinedMemberPrincipal({ organizationId: ORG, memberId: 'card-owner', userId: 'verified', role: 'owner' }, { env }))
+  const shipCard = await getTask(db, ownerView, shipTask!.id)
+  await db.prepare("DELETE FROM member WHERE id = 'card-owner'").run()
+  assert.deepEqual([shipCard.title, shipCard.detail, shipCard.face, shipCard.image_url, shipCard.status_line],
+   ['Ship order #1001 to Somchai', 'Chess set (Ruby reds) × 1, Chess set (Celadon) × 1', 'photo', null, 'Ship to LA · Studio'])
   // Settled as quoted (Ruby reds from stock, Celadon made to order): the quoted date, and the task due at the end of that day.
   assert.equal(paid?.ship_by, quote.ship_by)
   assert.equal(await db.prepare("SELECT due_at FROM tasks WHERE subject_id = ?").bind(paid!.id).first('due_at'), new Date(`${quote.ship_by}T23:59:00+07:00`).toISOString())

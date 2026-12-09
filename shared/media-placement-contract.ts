@@ -193,7 +193,7 @@ export function mediaPlaybackUrl(media: MediaPresentation | null | undefined): s
  * Where an owner keeps its own picture: one slot per owner type. An
  * organization has none of its own — its picture is its `social_share`.
  */
-const OWNER_PICTURE_SLOT: Partial<Record<MediaPlacementOwnerType, string>> = {
+export const OWNER_PICTURE_SLOT: Partial<Record<MediaPlacementOwnerType, string>> = {
   business_location: 'hero',
   product: 'image',
   content_document: 'cover',

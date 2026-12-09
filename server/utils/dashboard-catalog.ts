@@ -20,7 +20,7 @@ import { purchaseScreenPane } from '~/server/utils/purchase-screen'
 import { bookingAgreementPane } from '~/server/utils/booking-agreement-screen'
 import { bookingDetailPane } from '~/server/utils/booking-detail-screen'
 import { productScreenPane, readProductScreen } from '~/server/utils/product-screen-pane'
-import { readProductCreateScreen } from '~/server/utils/product-create-screen'
+import { productCreatePane } from '~/server/utils/product-create-screen'
 import { readStayHomeSetupScreen } from '~/server/utils/stay-setup-screen'
 import { readOfferingSetupScreen } from '~/server/utils/offering-setup-screen'
 import { prepareDashboardStayHomes } from '~/server/utils/dashboard-stay-homes'
@@ -126,6 +126,7 @@ export function catalogDocumentPane(event: H3Event, slug: string, query: Record<
     : query.view === 'purchase' && typeof query.booking === 'string' && typeof query.leaf === 'string'
       ? purchaseScreenPane(event, slug, query.booking, query.leaf, new URLSearchParams(Object.entries(query).flatMap(([key, value]) => typeof value === 'string' ? [[key, value]] : [])))
     : query.view === 'stay_new' ? stayNewPane(event, slug, query)
+    : query.view === 'product_create' ? productCreatePane(event, slug, query)
     : query.view === 'team-conversation' ? teamConversationPane(event, slug, { ...typeof query.booking_id === 'string' ? { booking_id: query.booking_id } : {}, ...typeof query.location_id === 'string' ? { location_id: query.location_id } : {} })
     : query.view === 'booking_new' ? bookingNewPane(event, slug, query)
     : query.view === 'team' && TEAM_LEAVES.some(leaf => leaf === query.leaf) ? organizationTeamPane(event, slug, query.leaf as TeamLeaf, query)
@@ -217,7 +218,6 @@ async function readDashboardCatalog(event: H3Event, organizationSlug?: string, p
   if (query.view === 'platform-reports') return { document: await readPlatformReportsScreen(event, slug, typeof query.status === 'string' ? query.status : 'open') }
   if (query.view === 'stay_setup') return { document: await readStayHomeSetupScreen(event) }
   if (query.view === 'offering_setup') return { document: await readOfferingSetupScreen(event, query) }
-  if (query.view === 'product_create') return { document: await readProductCreateScreen(event, slug, query) }
   if (query.view === 'listing') {
     if (typeof query.screen !== 'string' || typeof query.product_id !== 'string') throw new HTTPError({ statusCode: 400, message: 'Choose a listing screen' })
     throw new HTTPError({ statusCode: 404, message: 'Listing screen not found', data: { code: 'PRODUCT_SCREEN_NOT_FOUND', field: 'screen' } })

@@ -3,7 +3,7 @@ import { platformText } from '~/shared/platform-locales'
 import { integrationsListPane } from '~/server/utils/dashboard-connections'
 import { readHostawayScreen } from '~/server/utils/hostaway-screen'
 import { BILLING_LEAVES, billingScreenPane } from '~/server/utils/billing-screen'
-import { EARNINGS_LEAVES, earningsScreenPane, readEarningsScreen } from '~/server/utils/earnings-screen'
+import { EARNINGS_LEAVES, earningsScreenPane } from '~/server/utils/earnings-screen'
 import { organizationTeamPane, TEAM_LEAVES } from '~/server/utils/organization-team-screen'
 import { shippingScreenPane, SHIPPING_LEAVES } from '~/server/utils/shipping-screen'
 import { locationsScreenPane } from '~/server/utils/locations-screen'
@@ -29,9 +29,6 @@ import type { BatchQuery } from '~/server/db'
 import { HTTPError, type H3Event } from 'nitro'
 import { getQuery } from 'nitro/h3'
 import { dashboardOrgQueryParam, readDashboardMemberResources, prepareDashboardLocations, readMemberPane, type DashboardOrganizationRow, type MemberPane } from '~/server/utils/dashboard-context'
-import { calendarSettingsPane } from '~/server/utils/dashboard-calendar-settings'
-import { readCalendarDocument } from '~/server/utils/business-calendar'
-import { CALENDAR_SETTINGS_ENDPOINT } from '~/shared/calendar-settings'
 import { BATCH_VIEWER, assignedOfferingCondition, type OfferingReadScope, roleAllows, assertRoleAllows, isOrganizationWideRole } from '~/server/utils/member-access'
 import { prepareCatalogOfferings, prepareCollectionList, PUBLIC_PRODUCT_SQL } from '~/server/utils/product-management'
 import { roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
@@ -141,21 +138,8 @@ export function catalogDocumentPane(event: H3Event, slug: string, query: Record<
     : query.view === 'listing' && typeof query.product_id === 'string' && typeof query.screen === 'string' ? productScreenPane(event, slug, query.product_id, query.screen, listingLocation(query)) : undefined
   if (!pane) return undefined
   const done = finished(event, pane)
-  return query.view === 'integrations' ? { ...done, opens: () => openedConnectionPane(event, slug) } : done
-}
-
-/**
- * The connection Connections opens beside it, its first row: Google Calendar's settings are read in the page's batch, as the first row is for most
- * businesses; any other connection is read on its own.
- */
-function openedConnectionPane(event: H3Event, slug: string): MemberPane<unknown> {
-  const calendar = calendarSettingsPane(event, `/dashboard/${encodeURIComponent(slug)}/integrations/google-calendar`)
-  return { slug, statements: calendar.statements, read: async (resources, at) => {
-    const target = new URL(at!, 'https://dashboard.local')
-    if (target.pathname === CALENDAR_SETTINGS_ENDPOINT) return target.searchParams.get('path') === `/dashboard/${encodeURIComponent(slug)}/integrations/google-calendar`
-      ? calendar.read(resources, at) : readCalendarDocument(event, Object.fromEntries(target.searchParams))
-    return (await readDashboardCatalogDocument(event, slug, Object.fromEntries(target.searchParams))).document
-  } }
+  // Connections opens its first row, Google Calendar sync: first in the registry, behind no feature, so every business's list starts with it.
+  return query.view === 'integrations' ? { ...done, opens: `/dashboard/${encodeURIComponent(slug)}/integrations/google-calendar` } : done
 }
 
 /** The place an offering's editor is scoped to, named by its listing address; none is the whole business. */
@@ -210,11 +194,7 @@ async function readDashboardCatalog(event: H3Event, organizationSlug?: string, p
   if (query.view === 'agreement') { if (typeof query.booking !== 'string' || typeof query.mode !== 'string') throw new HTTPError({ statusCode: 400, message: 'Choose an agreement screen' }); return { document: await readMemberPane(event, bookingAgreementPane(event, slug, query.booking, query.mode, query.intent)) } }
   if (query.view === 'hostaway-migration') return { document: await readHostawayScreen(event, slug) }
   if (query.view === 'billing') throw new HTTPError({ statusCode: 404, message: 'Page not found' })
-  if (query.view === 'earnings') {
-    const leaf = EARNINGS_LEAVES.find(entry => entry === query.leaf)
-    if (!leaf) throw new HTTPError({ statusCode: 404, message: 'Page not found' })
-    return { document: await readEarningsScreen(event, slug, leaf) }
-  }
+  if (query.view === 'earnings') throw new HTTPError({ statusCode: 404, message: 'Page not found' })
   if (query.view === 'shipping') throw new HTTPError({ statusCode: 404, message: 'Page not found' })
   if (query.view === 'content' || query.view === 'locations') throw new HTTPError({ statusCode: 404, message: 'Page not found' })
   if (query.view === 'payments') throw new HTTPError({ statusCode: 404, message: 'Page not found' })

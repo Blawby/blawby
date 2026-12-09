@@ -44,9 +44,9 @@ export function PreviewScreen({ host, documentPath, colorScheme, route }: Dashbo
   return <Modal visible animationType="none" accessibilityLabel={preview?.title} onRequestClose={close}>
     <View accessibilityViewIsModal style={{ flex: 1, backgroundColor: ink?.background }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, padding: 12, borderBottomColor: ink?.border, borderBottomWidth: 1 }}>
-        {preview ? <Pressable accessibilityRole="button" accessibilityLabel={preview.labels.close} onPress={close} style={{ height: 40, width: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: ink?.card }}>
+        <Pressable accessibilityRole="button" accessibilityLabel={preview?.labels.close} onPress={close} style={{ height: 40, width: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: ink?.card }}>
           <X size={20} color={ink?.text} />
-        </Pressable> : <View style={{ width: 40 }} />}
+        </Pressable>
         <Text accessibilityRole="header" numberOfLines={1} style={{ ...text, fontSize: 16, fontWeight: '600', flexShrink: 1 }}>{preview?.title}</Text>
         {preview && width >= 1024 ? <View accessibilityRole="tablist" accessibilityLabel={preview.labels.device} style={{ flexDirection: 'row', gap: 4 }}>
           {VIEWPORTS.map(value => <Pressable key={value} accessibilityRole="tab" accessibilityState={{ selected: viewport === value }} onPress={() => void go({ previewViewport: value }).catch(cause => setFailure(message(cause)))}

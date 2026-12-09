@@ -1,7 +1,8 @@
 import React, { useRef, type ReactNode } from 'react'
-import { Modal, Platform, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native'
+import { Modal, Platform, Pressable, ScrollView, View, useWindowDimensions } from 'react-native'
 import { X } from './Glyphs'
 import type { NotificationSheet } from '../../../shared/today-screen'
+import { Backdrop } from './Backdrop'
 
 export function DocumentSheet({ sheet, background, foreground, busy, dismiss, children }: {
   sheet: NotificationSheet
@@ -19,8 +20,7 @@ export function DocumentSheet({ sheet, background, foreground, busy, dismiss, ch
     accessibilityLabel={sheet.accessibility_label} onRequestClose={dismiss}
     onShow={() => { if (Platform.OS === 'web') closeButton.current?.focus() }}>
     <View style={{ flex: 1, alignItems: 'center', justifyContent: compact ? 'flex-end' : 'center' }}>
-      <Pressable accessible={false} focusable={false} tabIndex={-1} disabled={busy} onPress={dismiss}
-        style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(16,21,39,0.46)' }]} />
+      <Backdrop disabled={busy} onPress={dismiss} color="rgba(16,21,39,0.46)" />
       <View testID={sheet.id} accessibilityViewIsModal onAccessibilityEscape={dismiss} style={{
         backgroundColor: background, width: compact ? '100%' : sheet.max_width, maxWidth: '100%', maxHeight: '92%',
         borderTopLeftRadius: radius, borderTopRightRadius: radius,

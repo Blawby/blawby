@@ -2,6 +2,7 @@ import React, { useState } from 'react'
 import { ActivityIndicator, Image, Modal, Pressable, ScrollView, Text, TextInput, View } from 'react-native'
 import type { CatalogListEdit, CatalogScreenDocument, DeleteCatalogSection } from '../../../../shared/catalog-screen'
 import type { DashboardHost } from '../host'
+import { EmptyPanel } from './Chrome'
 import { ArrowDown, ArrowUp, ChevronRight } from '../Glyphs'
 import { message, type CatalogInk } from './ink'
 import { useLink } from './link'
@@ -156,10 +157,7 @@ export function EditableList({ doc, group, host, ink, go, saved, confirm }: {
             <ArrowDown size={18} color={ink.text} /></Pressable>
         </View> : null}
       </View>
-    }) : <View testID="list-editor-empty" style={{ alignItems: 'center', gap: 8, padding: 24 }}>
-      <Image accessibilityIgnoresInvertColors source={{ uri: list.empty_illustration }} resizeMode="contain" style={{ width: doc.empty_image_size ?? 112, height: doc.empty_image_size ?? 112 }} />
-      <Text accessibilityRole="header" style={{ color: ink.text, fontWeight: '600' }}>{list.empty_title}</Text>
-    </View>}
+    }) : <EmptyPanel testID="list-editor-empty" title={list.empty_title} illustration={list.empty_illustration} size={doc.empty_image_size} ink={ink} />}
     {!!failure && !active && <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure}</Text>}
     {!!failure && !active && order?.labels.use_current ? button(order.labels.use_current, () => void refresh()) : null}
     <Modal visible={Boolean(active)} transparent animationType="fade" onRequestClose={() => { if (!busy) setActive(undefined) }}>

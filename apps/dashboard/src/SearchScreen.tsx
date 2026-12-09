@@ -3,6 +3,7 @@ import { ActivityIndicator, Modal, Pressable, ScrollView, Text, TextInput, useCo
 import { catalogScreenDocumentSchema, type CatalogScreenDocument } from '../../../shared/catalog-screen'
 import type { DashboardProps } from './host'
 import { Search, X } from './Glyphs'
+import { Backdrop } from './Backdrop'
 
 interface Result { id: string; title: string; snippet?: string; path: string; type: string }
 interface Entry { id: string; label: string; detail?: string; to: string }
@@ -66,7 +67,7 @@ export function SearchScreen({ host, documentPath, colorScheme }: DashboardProps
   }
   return <Modal visible transparent animationType="fade" presentationStyle="overFullScreen" accessibilityLabel={palette?.title} onRequestClose={close}>
     <View style={{ flex: 1, alignItems: 'center', justifyContent: 'flex-start', paddingTop: 72 }}>
-      <Pressable accessible={false} focusable={false} tabIndex={-1} onPress={close} style={{ position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, backgroundColor: 'rgba(16,21,39,0.46)' }} />
+      <Backdrop onPress={close} color="rgba(16,21,39,0.46)" />
       {ink && palette ? <View accessibilityViewIsModal testID="dashboard-search-palette" style={{ backgroundColor: ink.background, width: 640, maxWidth: '96%', maxHeight: '80%', borderRadius: 12, overflow: 'hidden', borderColor: ink.border, borderWidth: 1 }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, padding: 12, borderBottomColor: ink.border, borderBottomWidth: 1 }}>
           <Search size={18} color={ink.secondary} />

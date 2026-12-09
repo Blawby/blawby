@@ -3,6 +3,7 @@ import { ActivityIndicator, Image, Modal, Pressable, ScrollView, Text, View } fr
 import type { CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import type { DashboardHost } from '../host'
 import { message, type CatalogInk } from './ink'
+import { Backdrop } from '../Backdrop'
 
 /** The words of the media library, from the document the control sits in. */
 export const MediaLibraryLabels = createContext<CatalogScreenDocument['media_library']>(undefined)
@@ -36,7 +37,7 @@ export function LibraryButton({ host, uploadPath, accept, disabled, ink, pick }:
       style={{ padding: 12, borderRadius: 8, borderWidth: 1, borderColor: ink.border, alignSelf: 'flex-start', opacity: disabled ? 0.4 : 1 }}><Text style={{ color: ink.text }}>{labels.label}</Text></Pressable>
     {open ? <Modal visible transparent animationType="fade" presentationStyle="overFullScreen" accessibilityLabel={labels.label} onRequestClose={close}>
       <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
-        <Pressable accessible={false} focusable={false} tabIndex={-1} onPress={close} style={{ position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, backgroundColor: 'rgba(16,21,39,0.46)' }} />
+        <Backdrop onPress={close} color="rgba(16,21,39,0.46)" />
         <View accessibilityViewIsModal testID="media-library" style={{ backgroundColor: ink.background, width: 640, maxWidth: '96%', maxHeight: '88%', borderRadius: 12, overflow: 'hidden' }}>
           <ScrollView contentContainerStyle={{ padding: 16, gap: 12 }}>
             <Text accessibilityRole="header" style={{ color: ink.text, fontSize: 18, fontWeight: '600' }}>{labels.label}</Text>

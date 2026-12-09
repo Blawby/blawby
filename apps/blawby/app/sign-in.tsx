@@ -4,14 +4,15 @@ import { SafeAreaView } from 'react-native-safe-area-context'
 import * as AppleAuthentication from 'expo-apple-authentication'
 import { authClient } from '../src/auth'
 import type { DashboardPresentation } from '../../../shared/dashboard-presentation'
-import { api } from '../src/host'
+import { api } from '../src/api'
 
 interface SignInScreen {
   presentation: DashboardPresentation
-  title: string; email: string; email_placeholder: string; password: string
+  title: string; name: string; email: string; email_placeholder: string; password: string
   sign_in_with_email: string; sign_in_with_google: string; sign_in_with_apple: string; or: string; failed: string
   create_account: string; sign_up: string; sign_up_failed: string; verify_email: string; no_account: string; have_account: string
   forgot_password: Linked
+  support: Linked
   terms: { notice: string; terms: Linked; privacy: Linked }
 }
 interface Linked { label: string; url: string }
@@ -31,6 +32,7 @@ export default function SignIn() {
   const [busy, setBusy] = useState(false)
   const [signUp, setSignUp] = useState(false)
   const [notice, setNotice] = useState('')
+  const [name, setName] = useState('')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   function load() {
@@ -64,7 +66,7 @@ export default function SignIn() {
 
   /** Better Auth's email sign-up; the account signs in once its email is verified. */
   async function register() {
-    const result = await authClient.signUp.email({ email: email.trim(), password, name: email.trim().split('@')[0]! })
+    const result = await authClient.signUp.email({ email: email.trim(), password, name: name.trim() })
     if (!result.error && !result.data?.token) setNotice(screen!.verify_email)
     return result
   }
@@ -83,6 +85,10 @@ export default function SignIn() {
       <Text style={styles.buttonText}>{screen.sign_in_with_apple}</Text>
     </Pressable>}
     <Text style={[styles.or, ink]}>{screen.or}</Text>
+    {signUp && <View style={styles.field}>
+      <Text style={ink}>{screen.name}</Text>
+      <TextInput style={[styles.input, ink]} value={name} onChangeText={setName} autoComplete="name" textContentType="name" editable={!busy} />
+    </View>}
     <View style={styles.field}>
       <Text style={ink}>{screen.email}</Text>
       <TextInput style={[styles.input, ink]} value={email} onChangeText={setEmail} placeholder={screen.email_placeholder}
@@ -106,6 +112,9 @@ export default function SignIn() {
       content_1: <Text accessibilityRole="link" style={{ textDecorationLine: 'underline' }} onPress={() => void Linking.openURL(screen.terms.terms.url)}>{screen.terms.terms.label}</Text>,
       content_2: <Text accessibilityRole="link" style={{ textDecorationLine: 'underline' }} onPress={() => void Linking.openURL(screen.terms.privacy.url)}>{screen.terms.privacy.label}</Text>,
     }} />
+    <Pressable accessibilityRole="link" onPress={() => void Linking.openURL(screen.support.url)}>
+      <Text style={[styles.link, { color: theme.accent }]}>{screen.support.label}</Text>
+    </Pressable>
     {!!notice && <Text accessibilityRole="alert" style={[styles.or, ink]}>{notice}</Text>}
     {!!error && <Text accessibilityRole="alert" style={[styles.error, { color: theme.accent }]}>{error}</Text>}
   </SafeAreaView>

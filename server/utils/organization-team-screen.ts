@@ -1,11 +1,10 @@
 import { HTTPError, type H3Event } from 'nitro'
-import { getQuery } from 'nitro/h3'
-import { requireSchedulingAccess, readMemberSchedulingSettings } from '~/server/domain/member-scheduling'
-import { getDashboardMemberContext } from '~/server/utils/dashboard-context'
-import { getOrganizationMembersData } from '~/server/utils/dashboard-members'
-import { accountAvailabilityScreen } from '~/server/utils/account-screen'
+import { prepareMemberSchedulingSettings } from '~/server/domain/member-scheduling'
+import type { DashboardOrganizationRow, MemberPane } from '~/server/utils/dashboard-context'
+import { prepareOrganizationMembersData } from '~/server/utils/dashboard-members'
+import { accountAvailabilityScreen, availabilityOpens } from '~/server/utils/account-screen'
 import { applicationLocale } from '~/server/utils/localization'
-import { roleAllows } from '~/server/utils/member-access'
+import { assertRoleAllows, BATCH_VIEWER, roleAllows } from '~/server/utils/member-access'
 import { accountAvailabilityPath } from '~/shared/account-screen'
 import { teamScreenEndpoint, type CatalogRow, type CatalogScreenDocument, type TeamLeaf } from '~/shared/catalog-screen'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
@@ -17,41 +16,57 @@ export const TEAM_LEAVES: readonly TeamLeaf[] = ['index', 'member', 'role', 'inv
 
 const AUTH = '/api/auth/organization'
 
-/** The team: its members and pending invitations, one member's profile, availability and access, and one invitation, each a document. */
-export async function readOrganizationTeamScreen(event: H3Event, slug: string, leaf: TeamLeaf): Promise<CatalogScreenDocument> {
-  if (leaf === 'index') return readTeamIndex(event, slug)
+/**
+ * The team as panes of the business's page: its members and pending invitations, one member's profile, availability and access, and one
+ * invitation, each a document read in the page's batch. `query` is the document's own.
+ */
+export function organizationTeamPane(event: H3Event, slug: string, leaf: TeamLeaf, query: Record<string, unknown>): MemberPane<CatalogScreenDocument> {
   const locale = applicationLocale(event)
+  const memberId = String(query.member_id ?? '')
+  if (leaf === 'member' && typeof query.section === 'string') {
+    const settings = prepareMemberSchedulingSettings({ sql: BATCH_VIEWER.organization }, memberId)
+    const concern = typeof query.concern === 'string' ? query.concern : undefined
+    const opened = availabilityOpens(query.section, concern)
+    // The row it opens beside it on a wide screen is planned in the same batch.
+    return { slug, ...opened ? { opens: `/dashboard/${encodeURIComponent(slug)}/team/${encodeURIComponent(memberId)}${opened}` } : {},
+      statements: [{ query: `SELECT id, userId FROM member WHERE id = ? AND organizationId = ${BATCH_VIEWER.organization}`, params: [memberId] }, settings.query],
+      read: async ({ organization, userId, rows: [target, saved] }) => {
+        const member = target!.results[0] as { id: string; userId: string } | undefined
+        if (!member) throw new HTTPError({ statusCode: 404, message: 'Member not found' })
+        const canManage = await roleAllows({ organizationId: organization.id, role: organization.role, permissions: { members: ['update'] } })
+        await assertRoleAllows({ organizationId: organization.id, role: organization.role, permissions: member.userId === userId ? { scheduling: ['own'] } : { members: ['update'] } })
+        const path = `/dashboard/${encodeURIComponent(slug)}/team/${encodeURIComponent(memberId)}`
+        return accountAvailabilityScreen(path, { organization_id: organization.id, member_id: memberId, can_manage: canManage, calendar_sync: false, scheduling: settings.read(saved!) },
+          { slug, name: organization.name, canManageBilling: false, own: memberId === organization.memberId }, locale, query.section as string, concern, undefined,
+          full => { const [section, concern] = full.slice(path.length + 1).split('/'); return { kind: 'catalog_screen', endpoint: teamScreenEndpoint(slug, 'member', { member_id: memberId, section, concern }) } })
+      } }
+  }
+  const team = prepareOrganizationMembersData({ query: BATCH_VIEWER.organization, params: [] })
+  const settings = leaf === 'member' ? prepareMemberSchedulingSettings({ sql: BATCH_VIEWER.organization }, memberId) : undefined
+  return { slug, statements: [...team.queries, ...settings ? [settings.query] : []], read: async ({ env, organization, userId, rows }) => {
+    const data = await team.read(env, organization, userId, rows)
+    return leaf === 'index' ? teamIndexDocument(locale, slug, organization, data)
+      : teamDocument(locale, slug, leaf, query, organization, userId, data, settings ? settings.read(rows[team.queries.length]!) : undefined)
+  } }
+}
+
+type TeamData = Awaited<ReturnType<ReturnType<typeof prepareOrganizationMembersData>['read']>>
+
+async function teamDocument(locale: string, slug: string, leaf: TeamLeaf, query: Record<string, unknown>, organization: DashboardOrganizationRow, userId: string, data: TeamData,
+  schedule: ReturnType<ReturnType<typeof prepareMemberSchedulingSettings>['read']> | undefined): Promise<CatalogScreenDocument> {
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
-  const query = getQuery(event)
-  const { env, db, organization, userId } = await getDashboardMemberContext(event, { organizationSlug: slug })
   const base = `/dashboard/${encodeURIComponent(slug)}/team`
   const link = (to: string, endpoint: string) => ({ to, document: { kind: 'catalog_screen' as const, endpoint } })
-
-  if (leaf === 'member' && typeof query.section === 'string') {
-    const memberId = String(query.member_id ?? '')
-    await requireSchedulingAccess({ env, organizationId: organization.id, userId }, memberId)
-    const path = `${base}/${encodeURIComponent(memberId)}`
-    const [schedule, canManage] = await Promise.all([
-      readMemberSchedulingSettings(db, organization.id, memberId),
-      roleAllows({ organizationId: organization.id, role: organization.role, permissions: { members: ['update'] } }),
-    ])
-    return accountAvailabilityScreen(path, { organization_id: organization.id, member_id: memberId, can_manage: canManage, calendar_sync: false, scheduling: schedule },
-      { slug, name: organization.name, canManageBilling: false }, locale, query.section, typeof query.concern === 'string' ? query.concern : undefined, undefined,
-      full => { const [section, concern] = full.slice(path.length + 1).split('/'); return { kind: 'catalog_screen', endpoint: teamScreenEndpoint(slug, 'member', { member_id: memberId, section, concern }) } })
-  }
-
-  const data = await getOrganizationMembersData(env, organization, userId)
 
   if (leaf === 'member') {
     const memberId = String(query.member_id ?? '')
     const member = data.members.find(row => row.id === memberId)
     if (!member) throw new HTTPError({ statusCode: 404, message: 'Member not found' })
-    await requireSchedulingAccess({ env, organizationId: organization.id, userId }, memberId)
+    await assertRoleAllows({ organizationId: organization.id, role: organization.role, permissions: member.userId === userId ? { scheduling: ['own'] } : { members: ['update'] } })
     const path = `${base}/${encodeURIComponent(memberId)}`
-    const schedule = await readMemberSchedulingSettings(db, organization.id, memberId)
     const name = member.user.name || member.user.email
-    const index = accountAvailabilityScreen(path, { organization_id: organization.id, member_id: memberId, can_manage: member.roleChoices.length > 0, calendar_sync: false, scheduling: schedule },
-      { slug, name: organization.name, canManageBilling: false }, locale, undefined, undefined, undefined,
+    const index = accountAvailabilityScreen(path, { organization_id: organization.id, member_id: memberId, can_manage: member.roleChoices.length > 0, calendar_sync: false, scheduling: schedule! },
+      { slug, name: organization.name, canManageBilling: false, own: memberId === organization.memberId }, locale, undefined, undefined, undefined,
       full => { const [section, concern] = full.slice(path.length + 1).split('/'); return { kind: 'catalog_screen', endpoint: teamScreenEndpoint(slug, 'member', { member_id: memberId, section, concern }) } })
     const access: CatalogRow[] = [
       ...member.roleChoices.length ? [{ id: 'role', group: 'access', label: t('role_for_value_1', { value_1: name }), summary: organizationRoleLabel(member.role, locale), ...link(`${path}/role`, teamScreenEndpoint(slug, 'role', { member_id: memberId })) }] : [],
@@ -87,11 +102,8 @@ export async function readOrganizationTeamScreen(event: H3Event, slug: string, l
 }
 
 /** The list: members, then the invitations still open. */
-export async function readTeamIndex(event: H3Event, slug: string): Promise<CatalogScreenDocument> {
-  const locale = applicationLocale(event)
+function teamIndexDocument(locale: string, slug: string, organization: DashboardOrganizationRow, data: TeamData): CatalogScreenDocument {
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
-  const { env, organization, userId } = await getDashboardMemberContext(event, { organizationSlug: slug })
-  const data = await getOrganizationMembersData(env, organization, userId)
   const base = `/dashboard/${encodeURIComponent(slug)}/team`
   const link = (to: string, endpoint: string) => ({ to, document: { kind: 'catalog_screen' as const, endpoint } })
   const members = data.members.map((member): CatalogRow => ({
@@ -105,7 +117,7 @@ export async function readTeamIndex(event: H3Event, slug: string): Promise<Catal
     ...invitation.canResend || invitation.canCancel ? link(`${base}/invitations/${encodeURIComponent(invitation.id)}`, teamScreenEndpoint(slug, 'invitation', { invitation_id: invitation.id })) : {},
   }))
   return { title: t('team'), presentation: dashboardPresentation, fields: [], empty_title: t('no_members_found_for_this_organization'), empty_illustration: '/images/empty-states/team.webp', empty_image_size: 112,
-    ...data.inviteRoles.length ? { header_action: { id: 'invite', label: t('invite_a_team_member'), icon: 'i-lucide-user-plus', to: `${base}/invite` } } : {},
+    ...data.inviteRoles.length ? { header_actions: [{ id: 'invite', label: t('invite_a_team_member'), icon: 'i-lucide-user-plus', to: `${base}/invite` }] } : {},
     groups: [{ id: 'members', label: t('members') }, ...data.canViewInvitations ? [{ id: 'invitations', label: t('pending_invitations'), empty_label: t('no_pending_invitations') }] : []],
     rows: [...members, ...invitations] }
 }

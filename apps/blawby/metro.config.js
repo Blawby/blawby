@@ -1,0 +1,17 @@
+const { getDefaultConfig } = require('expo/metro-config')
+
+const config = getDefaultConfig(__dirname)
+
+// zod re-exports all of its locales as `z.locales`, and its own modules import that barrel as a namespace, so Metro keeps every one. Nothing reads
+// `z.locales`; zod's schemas take English from `locales/en.js` directly, which this leaves alone.
+config.resolver.resolveRequest = (context, moduleName, platform) =>
+  moduleName === '../locales/index.js' && /[\\/]zod[\\/]v4[\\/]/.test(context.originModulePath)
+    ? { type: 'empty' }
+    : context.resolveRequest(context, moduleName, platform)
+
+// The app's one stylesheet, MapLibre's, is a file the map links when it first draws (apps/dashboard/src/catalog/Pin.web.tsx). As source, Expo would put it
+// in every page's head, blocking the first paint of screens that have no map.
+config.resolver.sourceExts = config.resolver.sourceExts.filter(ext => ext !== 'css')
+config.resolver.assetExts.push('css')
+
+module.exports = config

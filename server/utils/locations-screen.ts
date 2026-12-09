@@ -1,11 +1,10 @@
 import { HTTPError, type H3Event } from 'nitro'
-import { getQuery } from 'nitro/h3'
 import type { MediaAsset } from '~/server/utils/media-asset-manager'
 import { BATCH_VIEWER } from '~/server/utils/member-access'
-import { prepareOrganizationLocations, readDashboardMemberResources, readOrganizationLocationIndex } from '~/server/utils/dashboard-context'
+import { prepareOrganizationLocations, readOrganizationLocationIndex, type DashboardOrganizationRow, type MemberPane } from '~/server/utils/dashboard-context'
 import { prepareDashboardLocationOverview } from '~/server/utils/dashboard-editor-resources'
 import { locationHoursScreens } from '~/server/utils/location-hours-screen'
-import { applicationLocale } from '~/server/utils/localization'
+import { applicationLocale, translationControl } from '~/server/utils/localization'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { locationsScreenEndpoint, type CatalogField, type CatalogRow, type CatalogScreenDocument, type LocationLeaf } from '~/shared/catalog-screen'
 import { platformText } from '~/shared/platform-locales'
@@ -14,50 +13,75 @@ import { parseSpecialHours } from '~/shared/reservation-hours'
 import { exceptionLabel, exceptionSummary, type SpecialHoursEntry } from '~/lib/components/workspace/location/hours'
 import { listPhoneCountries } from '~/utils/phone'
 import { isLegalPractice } from '~/utils/site-routing'
-import { TIMEZONE_OPTIONS, timezoneLabel } from '~/utils/timezone'
+import { TIMEZONE_OPTIONS, localDateAt, timezoneLabel } from '~/utils/timezone'
 
-/** The locations a business has and the one-record screens of each, read in one batch per screen. */
-export async function readLocationsScreen(event: H3Event, slug: string, leaf: string): Promise<CatalogScreenDocument> {
+/**
+ * The locations a business has and the one-record screens of each, as panes of the business's page: the list, or one location's record, read in the
+ * page's batch. `query` is the document's own: its location and exception.
+ */
+export function locationsScreenPane(event: H3Event, slug: string, leaf: string, query: Record<string, unknown>): MemberPane<CatalogScreenDocument> {
+  if (leaf === 'index' || leaf === 'new') {
+    const plan = prepareOrganizationLocations(BATCH_VIEWER, true)
+    return { slug, statements: plan.queries, read: async ({ rows, organization }) => locationListDocument(event, slug, leaf, await readOrganizationLocationIndex(organization, plan.read(rows, organization.id).locations), organization) }
+  }
+  const locationSlug = query.location_slug
+  // A screen that names no location is refused by its own read, not by the page around it.
+  if (typeof locationSlug !== 'string' || !locationSlug) return { slug, statements: [], read: () => { throw new HTTPError({ statusCode: 400, message: 'Choose a location' }) } }
+  const plan = prepareDashboardLocationOverview({ slug: locationSlug }, leaf === 'photos')
+  const place = `/dashboard/${encodeURIComponent(slug)}/locations/${encodeURIComponent(locationSlug)}`
+  return { slug, statements: plan.queries, read: async ({ rows, organization }) => locationDocument(event, slug, leaf, query, plan.read(rows, organization), organization),
+    // A wide screen opens the record's first row beside it, which depends on what the business shows (media first, when it has media), and hours
+    // open their timezone; both are read in this batch.
+    ...leaf === 'overview' ? { opens: () => openedLocationRow(event, slug, locationSlug) } : leaf === 'hours' ? { opens: `${place}/hours/timezone` } : {} }
+}
+
+/** The row a location's record opens beside it, drawn at the level the record's auto_open names: its leaf is that level's own. */
+function openedLocationRow(event: H3Event, slug: string, locationSlug: string): MemberPane<CatalogScreenDocument> {
+  const plan = prepareDashboardLocationOverview({ slug: locationSlug }, true)
+  return { slug, statements: plan.queries, read: async ({ rows, organization }, at) => {
+    const query = Object.fromEntries(new URL(at!, 'https://dashboard.local').searchParams)
+    return locationDocument(event, slug, String(query.leaf), query, plan.read(rows, organization), organization)
+  } }
+}
+
+type LocationIndex = Awaited<ReturnType<typeof readOrganizationLocationIndex<ReturnType<ReturnType<typeof prepareOrganizationLocations>['read']>['locations'][number]>>>
+
+function locationListDocument(event: H3Event, slug: string, leaf: string, index: LocationIndex, organization: DashboardOrganizationRow): CatalogScreenDocument {
   const locale = applicationLocale(event)
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
-  const query = getQuery(event)
   const org = `?${new URLSearchParams({ org: slug })}`
   const root = `/dashboard/${encodeURIComponent(slug)}/locations`
   const link = (to: string, endpoint: string) => ({ to, document: { kind: 'catalog_screen' as const, endpoint } })
-
-  if (leaf === 'index' || leaf === 'new') {
-    const plan = prepareOrganizationLocations(BATCH_VIEWER, true)
-    const { rows, organization } = await readDashboardMemberResources(event, { slug }, plan.queries)
-    const index = await readOrganizationLocationIndex(organization, plan.read(rows, organization.id).locations)
-    const noun = isLegalPractice(organization.vertical) ? t('office_5cc3f8') : t('location_e6eaea')
-    if (leaf === 'new') {
-      if (!index.can_create) throw new HTTPError({ statusCode: 403, message: 'Only the owner can add a location' })
-      return { title: t('add_value_1', { value_1: noun }), presentation: dashboardPresentation, back_to: root, rows: [],
-        fields: [
-          { key: 'title', label: t('name'), kind: 'text', value: '', trim: true },
-          { key: 'timezone', label: t('timezone'), kind: 'select', value: '', placeholder: t('choose_the_time_zone'),
-            choices: TIMEZONE_OPTIONS.map(value => ({ value, label: timezoneLabel(value) })) },
-        ],
-        save_label: t('save'), commit: { kind: 'submit_request', path: `/api/dashboard/locations${org}`, method: 'POST', return_to: root } }
-    }
-    const lowered = index.title.toLowerCase()
-    return { title: index.title, presentation: dashboardPresentation, fields: [], groups: [{ id: 'main', label: '' }],
-      empty_title: t('no_value_1_yet', { value_1: lowered }), empty_illustration: '/images/empty-states/locations.webp',
-      ...(index.can_create ? { header_action: { id: 'add', label: t('add_value_1', { value_1: noun }), icon: 'i-lucide-plus', to: `${root}/new` } } : {}),
-      rows: index.locations.map((location): CatalogRow => {
-        const lines = location.address?.addressLines?.filter(line => line.trim()) ?? []
-        const place = `${root}/${encodeURIComponent(location.slug)}`
-        return { id: location.id, label: location.title, group: 'main', summary: lines.length ? lines.join(', ') : t('address_not_set'), image: location.picture_url ?? undefined,
-          ...(location.status === 'active' ? {} : { badge: { label: t('draft'), tone: 'neutral' as const } }),
-          ...link(place, locationsScreenEndpoint(slug, 'overview', { location_slug: location.slug })) }
-      }) }
+  const noun = isLegalPractice(organization.vertical) ? t('office_5cc3f8') : t('location_e6eaea')
+  if (leaf === 'new') {
+    if (!index.can_create) throw new HTTPError({ statusCode: 403, message: 'Only the owner can add a location' })
+    return { title: t('add_value_1', { value_1: noun }), presentation: dashboardPresentation, back_to: root, rows: [],
+      fields: [
+        { key: 'title', label: t('name'), kind: 'text', value: '', trim: true },
+        { key: 'timezone', label: t('timezone'), kind: 'select', value: '', placeholder: t('choose_the_time_zone'),
+          choices: TIMEZONE_OPTIONS.map(value => ({ value, label: timezoneLabel(value) })) },
+      ],
+      save_label: t('save'), commit: { kind: 'submit_request', path: `/api/dashboard/locations${org}`, method: 'POST', return_to: root } }
   }
+  const lowered = index.title.toLowerCase()
+  return { title: index.title, presentation: dashboardPresentation, fields: [], groups: [{ id: 'main', label: '' }],
+    empty_title: t('no_value_1_yet', { value_1: lowered }), empty_illustration: '/images/empty-states/locations.webp',
+    ...(index.can_create ? { header_actions: [{ id: 'add', label: t('add_value_1', { value_1: noun }), icon: 'i-lucide-plus', to: `${root}/new` }] } : {}),
+    rows: index.locations.map((location): CatalogRow => {
+      const lines = location.address?.addressLines?.filter(line => line.trim()) ?? []
+      const place = `${root}/${encodeURIComponent(location.slug)}`
+      return { id: location.id, label: location.title, group: 'main', summary: lines.length ? lines.join(', ') : t('address_not_set'), image: location.picture_url ?? undefined,
+        ...(location.status === 'active' ? {} : { badge: { label: t('draft'), tone: 'neutral' as const } }),
+        ...link(place, locationsScreenEndpoint(slug, 'overview', { location_slug: location.slug })) }
+    }) }
+}
 
-  const locationSlug = query.location_slug
-  if (typeof locationSlug !== 'string' || !locationSlug) throw new HTTPError({ statusCode: 400, message: 'Choose a location' })
-  const plan = prepareDashboardLocationOverview({ slug: locationSlug }, leaf === 'photos')
-  const { rows, organization } = await readDashboardMemberResources(event, { slug }, plan.queries)
-  const overview = plan.read(rows, organization)
+function locationDocument(event: H3Event, slug: string, leaf: string, query: Record<string, unknown>, overview: ReturnType<ReturnType<typeof prepareDashboardLocationOverview>['read']>, organization: DashboardOrganizationRow): CatalogScreenDocument {
+  const locale = applicationLocale(event)
+  const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
+  const org = `?${new URLSearchParams({ org: slug })}`
+  const root = `/dashboard/${encodeURIComponent(slug)}/locations`
+  const link = (to: string, endpoint: string) => ({ to, document: { kind: 'catalog_screen' as const, endpoint } })
   const loc = overview.location.location
   const place = `${root}/${encodeURIComponent(loc.slug)}`
   const endpoint = (target: LocationLeaf, params: Record<string, string> = {}) => locationsScreenEndpoint(slug, target, { location_slug: loc.slug, ...params })
@@ -78,12 +102,12 @@ export async function readLocationsScreen(event: H3Event, slug: string, leaf: st
         const owned = row.to === `${place}/${row.id}` && (['photos', 'name', 'description', 'hours', 'address', 'contact'] as string[]).includes(row.id)
         return [{ ...row, group: 'main', ...(owned ? to(`/${row.id}`, leafId) : {}) }]
       })
-      return screen(loc.title, { rows: items, groups: [{ id: 'main', label: '' }], auto_open: items[0]?.to, back_to: root, header_action: gear })
+      return screen(loc.title, { rows: items, groups: [{ id: 'main', label: '' }], auto_open: items[0]?.to, back_to: root, header_actions: [gear] })
     }
     case 'settings': {
       return screen(t('settings'), { groups: [{ id: 'main', label: '' }],
         rows: [{ id: 'status', group: 'main', label: t('status'), summary: loc.status === 'active' ? t('published') : t('draft'), ...to('/settings/status', 'status') }],
-        localization: { organization_id: organization.id, resource_type: 'business_location', resource_id: loc.id, resource_label: 'location', row_trigger: true,
+        localization: { ...translationControl(locale, slug), organization_id: organization.id, resource_type: 'business_location', resource_id: loc.id, resource_label: 'location', row_trigger: true,
           settings_path: `/dashboard/${encodeURIComponent(slug)}/website/preferences/localization`,
           fields: [
             { key: 'title', label: t('name'), source: loc.title },
@@ -107,7 +131,9 @@ export async function readLocationsScreen(event: H3Event, slug: string, leaf: st
         { key: 'description', label: t('description'), kind: 'textarea', value: loc.description ?? '', trim: true, ...optional },
         text('price_level', t('price_level'), loc.price_level ?? null, optional)])
     case 'contact':
-      return form(t('contact'), [text('phone', t('phone'), loc.phone, { ...optional, placeholder: '+66812345678' }), { ...text('email', t('email'), loc.email, optional), kind: 'text' }])
+      return form(t('contact'), [text('phone', t('phone'), loc.phone, { ...optional, placeholder: '+66812345678' }), { ...text('email', t('email'), loc.email, optional), kind: 'text' },
+        { ...text('website_url', t('website'), loc.website_url, optional), kind: 'url' }, { ...text('maps_url', t('google_maps'), loc.maps_url, optional), kind: 'url' },
+        { ...text('google_review_url', t('google_review_link'), loc.google_review_url, optional), kind: 'url' }])
     case 'address': {
       const a = loc.address
       return form(t('address'), [
@@ -156,9 +182,9 @@ export async function readLocationsScreen(event: H3Event, slug: string, leaf: st
       const exceptionsBase = `${place}/hours/exceptions`
       const note = text('note', t('guest_message'), entry?.note ?? '', { kind: 'textarea', ...optional })
       const fields: CatalogField[] = kind === 'closure'
-        ? [{ key: 'starts_on', label: t('closed_from'), kind: 'date', placeholder: 'YYYY-MM-DD', value: entry?.kind === 'closure' ? entry.starts_on : '' },
-          { key: 'ends_on', label: t('last_closed_date'), hint: t('leave_empty_for_an_indefinite_closure'), kind: 'date', placeholder: 'YYYY-MM-DD', value: entry?.kind === 'closure' ? entry.ends_on ?? '' : '', ...optional }, note]
-        : [{ key: 'date', label: t('date'), kind: 'date', placeholder: 'YYYY-MM-DD', value: entry?.kind === 'hours' ? entry.date : '', hint: t('these_hours_replace_regular_hours_for_this_date_no_periods_means_closed') },
+        ? [{ key: 'starts_on', label: t('closed_from'), kind: 'date', value: entry?.kind === 'closure' ? entry.starts_on : '', today: localDateAt(new Date(), loc.timezone) },
+          { key: 'ends_on', label: t('last_closed_date'), hint: t('leave_empty_for_an_indefinite_closure'), kind: 'date', value: entry?.kind === 'closure' ? entry.ends_on ?? '' : '', today: localDateAt(new Date(), loc.timezone), ...optional }, note]
+        : [{ key: 'date', label: t('date'), kind: 'date', value: entry?.kind === 'hours' ? entry.date : '', today: localDateAt(new Date(), loc.timezone), hint: t('these_hours_replace_regular_hours_for_this_date_no_periods_means_closed') },
           { key: 'periods', label: t('add_period'), kind: 'records', value: JSON.stringify(entry?.kind === 'hours' ? entry.periods.map(period => ({ open_time: period.open_time, close_time: period.close_time, close_day_offset: period.close_day_offset ? '1' : '' })) : []), optional: true,
             records: { item_label: t('add_period'), remove_label: t('remove_period'), add_label: t('add_period'), columns: [
               { key: 'open_time', label: t('opens_at'), kind: 'time' }, { key: 'close_time', label: t('closes_at'), kind: 'time' }, { key: 'close_day_offset', label: t('closes_next_day'), kind: 'flag', optional: true }] } }, note]
@@ -170,7 +196,7 @@ export async function readLocationsScreen(event: H3Event, slug: string, leaf: st
     default: {
       if (leaf.startsWith('hours/')) {
         const hours = locationHoursScreens({ locale, slug, loc, link: suffix => to(`/hours${suffix}`, `hours${suffix}`), back_to: `${place}/hours`, index_back_to: place })
-        const found = hours.leaves[`/${leaf.slice('hours/'.length)}`]
+        const found = hours.leaf(`/${leaf.slice('hours/'.length)}`)
         if (found) return found
       }
       throw new HTTPError({ statusCode: 404, message: 'Page not found' })

@@ -115,7 +115,7 @@ export function preparePaymentPerformance(
   },
   {
     query: `SELECT o.default_currency, o.vertical, CASE WHEN ${payoutGuard} THEN EXISTS (
-      SELECT 1 FROM stripe_connected_accounts s WHERE s.organization_id = o.id AND s.stripe_account_id IS NOT NULL
+      SELECT 1 FROM stripe_connected_accounts s WHERE s.organization_id = o.id AND s.status = 'ready'
     ) END AS payouts_connected FROM organization o WHERE o.id = ${org}`, params: orgParams
   },
   imagesFor('product', `SELECT ${paymentProductSql} ${period} AND ${paymentProductSql} IS NOT NULL`),
@@ -237,15 +237,15 @@ export async function paymentPayouts(env: CloudflareEnv, principal: FinancialPri
   return readStripePayouts(env, principal.organizationId, account, after, filters)
 }
 
-export async function readStripePayouts(env: CloudflareEnv, organizationId: string, account: StripeConnectedAccount | null, after?: string, filters: Stripe.PayoutListParams = {}, includeBalance = true) {
-  if (!account?.stripe_account_id) return { organization_id: organizationId, configured: false, ...(includeBalance ? { balance: null } : {}), payouts: [], next_cursor: null, source: 'Stripe account not connected', refreshed_at: null }
+export async function readStripePayouts(env: CloudflareEnv, organizationId: string, account: StripeConnectedAccount | null, after?: string, filters: Stripe.PayoutListParams = {}) {
+  if (!account?.stripe_account_id) return { organization_id: organizationId, configured: false, balance: null, payouts: [], next_cursor: null, source: 'Stripe account not connected', refreshed_at: null }
   const stripe = paymentsStripe(env, account.livemode), options = { stripeAccount: account.stripe_account_id }
   const selection = payoutSelection(filters)
-  const [balance, payouts] = await Promise.all([includeBalance ? stripe.balance.retrieve({}, options) : undefined, stripe.payouts.list({ ...selection.query, limit: 50, ...(after ? { starting_after: after } : {}) }, options)])
-  if ((includeBalance && (!balance || balance.livemode !== account.livemode)) || payouts.data.some(row => row.livemode !== account.livemode)) throw new Error('Stripe payout mode does not match connected account')
+  const [balance, payouts] = await Promise.all([stripe.balance.retrieve({}, options), stripe.payouts.list({ ...selection.query, limit: 50, ...(after ? { starting_after: after } : {}) }, options)])
+  if (balance.livemode !== account.livemode || payouts.data.some(row => row.livemode !== account.livemode)) throw new Error('Stripe payout mode does not match connected account')
   const nextCursor = payouts.has_more ? payouts.data.at(-1)?.id : null
   if (nextCursor === undefined || nextCursor === '') throw new Error('Stripe payout list is missing its next cursor')
-  return { organization_id: organizationId, configured: true, ...(includeBalance ? { balance } : {}), payouts: payouts.data.filter(selection.matches), next_cursor: nextCursor, source: 'Stripe', refreshed_at: new Date().toISOString() }
+  return { organization_id: organizationId, configured: true, balance, payouts: payouts.data.filter(selection.matches), next_cursor: nextCursor, source: 'Stripe', refreshed_at: new Date().toISOString() }
 }
 
 /**
@@ -303,11 +303,6 @@ export async function paymentPayoutDetail(db: DbClient, env: CloudflareEnv, prin
   }
 }
 
-/** Something to read a payout's status in. */
-export function payoutStatusLabel(status: string): string {
-  return status === 'paid' ? 'Sent' : status === 'failed' ? 'Failed' : status === 'canceled' ? 'Cancelled' : status === 'in_transit' ? 'On its way' : 'Expected'
-}
-
 function paymentTransactionPath(organizationSlug: string, paymentId: string, bookingId: string | null) {
   const base = `/dashboard/${encodeURIComponent(organizationSlug)}/bookings`
   return bookingId ? `${base}/${encodeURIComponent(bookingId)}` : `${base}/payment/${encodeURIComponent(paymentId)}`
@@ -315,10 +310,20 @@ function paymentTransactionPath(organizationSlug: string, paymentId: string, boo
 
 /** Links from payout and refund detail only need the record the transaction paid. */
 export async function paymentTransactionDestination(db: DbClient, organizationId: string, organizationSlug: string, paymentId: string) {
-  const row = await queryFirst<{ booking_id: string | null }>(db, `SELECT b.id AS booking_id FROM payments p
-    ${paymentBookingJoin} WHERE p.organization_id = ? AND p.id = ?`, [organizationId, paymentId])
+  const plan = paymentDestinationQuery(organizationId, paymentId)
+  return paymentDestinationFrom(await queryFirst(db, plan.query, plan.params), organizationSlug, paymentId)
+}
+
+/** The booking a payment paid for, if it paid for one; `organization` is the business's id, or SQL naming it for a caller's batch. */
+export function paymentDestinationQuery(organization: string | { sql: string }, paymentId: string): BatchQuery {
+  return { query: `SELECT b.id AS booking_id FROM payments p ${paymentBookingJoin} WHERE p.organization_id = ${typeof organization === 'string' ? '?' : organization.sql} AND p.id = ?`,
+    params: [...(typeof organization === 'string' ? [organization] : []), paymentId] }
+}
+
+/** Where a payment's record is: the booking it paid for, or the purchase itself. */
+export function paymentDestinationFrom(row: unknown, organizationSlug: string, paymentId: string) {
   if (!row) throw new HTTPError({ statusCode: 404, statusMessage: 'Payment not found' })
-  return { to: paymentTransactionPath(organizationSlug, paymentId, row.booking_id) }
+  return { to: paymentTransactionPath(organizationSlug, paymentId, (row as { booking_id: string | null }).booking_id) }
 }
 
 /** The month's transactions as Airbnb's list reads them: the picture, the buyer, and the record each opens. */

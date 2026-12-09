@@ -16,7 +16,7 @@ export function prepareAccountWorkspaces(event: H3Event, user: string | BatchQue
   const locale = applicationLocale(event)
   const member = typeof user === 'string' ? { query: '?', params: [user] } : user
   const draft = options.actions ? prepareActiveOnboardingDraft(user) : undefined
-  const calendar = prepareCalendarCapabilities({ query: 'o.id', params: [] }, { sql: 'm.userId' })
+  const calendar = prepareCalendarCapabilities({ query: 'o.id', params: [] }, { sql: 'm.userId' }, locale)
   const predicate = `m.userId=${member.query} AND (? = 0 OR o.onboarding_status = ?)`
   const params = [...member.params ?? [], Number(options.activeOnly), 'active']
   return {

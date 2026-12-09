@@ -31,9 +31,9 @@ export async function seedLegal(createTenant: CreateTenant): Promise<SeedTenant>
         slug: 'staff-attorney',
         title: 'Staff Attorney',
         summary: 'Join our legal team.',
-        location: 'Raleigh, NC',
+        applicant_country: 'United States',
         employment_type: 'full_time',
-        workplace_type: 'hybrid',
+        workplace_type: 'remote',
         description: 'Represent clients and support the legal team.',
       },
     })

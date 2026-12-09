@@ -293,3 +293,8 @@ export function getBusinessSchemaTypes(vertical: string | null | undefined): str
   if (v === "agency") return ["Organization"]
   return ["LocalBusiness"]
 }
+
+/** Google Review Snippets reject Organization as a parent node; LocalBusiness subtypes are valid. */
+export function supportsReviewSnippetParent(vertical: string | null | undefined): boolean {
+  return normalizeVertical(vertical) !== "agency"
+}

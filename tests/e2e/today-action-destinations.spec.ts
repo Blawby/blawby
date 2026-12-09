@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { dismissPreviewToolbar, openTenantPage, waitForNuxtHydration } from './helpers'
+import { dismissPreviewToolbar, openTenantPage } from './helpers'
 import { seededSiteHeaders, seededSiteURL } from './test-env'
 import { seededTenant } from './seed/manifest'
 import { loginAs } from './helpers/auth'
@@ -34,7 +34,6 @@ test('a new article saves its composed body as a draft, then publishes and retri
     const kitchen = (await categoriesRead.json() as { categories: Array<{ id: string; name: string }> }).categories.filter(category => category.name === 'Kitchen')
     expect(kitchen, 'The demo has its existing Kitchen category').toHaveLength(1)
     expect((await page.goto(blogCreatePath(orgSlug)))?.status()).toBe(200)
-    await waitForNuxtHydration(page)
     const save = page.getByRole('button', { name: 'Save draft', exact: true })
     await expect(page.getByRole('button', { name: 'Publish', exact: true })).toHaveCount(0)
     await expect(save).toBeDisabled()
@@ -42,18 +41,18 @@ test('a new article saves its composed body as a draft, then publishes and retri
     await expect(page.getByRole('button', { name: 'Add photos', exact: true })).toBeVisible()
     await expect(save).toBeDisabled()
     expect((await page.goto(blogCreatePath(orgSlug)))?.status()).toBe(200)
-    await waitForNuxtHydration(page)
     const titleField = page.getByLabel('Title', { exact: true })
     const bodyField = page.getByLabel('Text 1', { exact: true })
-    const kitchenChoice = page.getByRole('radiogroup', { name: 'Category', exact: true }).getByRole('radio', { name: 'Kitchen', exact: true })
+    const category = page.getByRole('combobox', { name: 'Category', exact: true })
     await titleField.fill(title)
-    await kitchenChoice.check()
+    await category.click()
+    await page.getByRole('option', { name: 'Kitchen', exact: true }).click()
     await expect(save).toBeDisabled()
     await bodyField.fill(body)
     await expect(page.getByRole('link', { name: 'Manage categories', exact: true })).toHaveAttribute('href', new RegExp(`/dashboard/${orgSlug}/website/blog/categories\\?collection=blog$`))
     await expect(titleField).toHaveValue(title)
     await expect(bodyField).toHaveValue(body)
-    await expect(kitchenChoice).toBeChecked()
+    await expect(category).toHaveText('Kitchen')
     expect(creates).toEqual([])
     const created = page.waitForResponse(response => new URL(response.url()).pathname === `${editor}/blog/posts` && response.request().method() === 'POST')
     await save.click()

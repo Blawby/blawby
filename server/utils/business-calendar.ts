@@ -1,10 +1,11 @@
 import { parseDate } from '@internationalized/date'
+import type { BatchQuery } from '~/server/db'
 import { HTTPError, type H3Event } from 'nitro'
 import { calendarMonthCells } from '~/shared/account-calendar'
 import { BUSINESS_CALENDAR_ENDPOINT, BUSINESS_CALENDAR_QUERY, businessCalendarLink } from '~/shared/business-calendar'
 import { calendarSettingsLink } from '~/shared/calendar-settings'
 import type { BusinessCalendarScreen, CatalogRow, CatalogScreenDocument } from '~/shared/catalog-screen'
-import { calendarPresentation, dashboardPresentation } from '~/shared/dashboard-presentation'
+import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { bookingEditorPath } from '~/shared/messages-contract'
 import { platformText } from '~/shared/platform-locales'
 import { closureOnDate, datedHours, getDateIntervals, parseOpeningHours, parseSpecialHours, WEEKDAYS } from '~/shared/reservation-hours'
@@ -15,13 +16,15 @@ import { stayAccessFor, stayHomeMemberScope } from '~/server/domain/stays'
 import { rolesAllowing, roleMatchesSql } from '~/utils/organization-access'
 import { addLocalDays, formatCalendarDate, formatTimestamp, isValidCalendarDate, isValidTimezone, localDateAt } from '~/utils/timezone'
 import { getVerticalCopy } from '~/utils/vertical-copy'
+import { resolveBookingPresentation } from '~/utils/booking-presentation'
 import { AGENDA_KINDS, agendaStaff, prepareAgenda, type AgendaItem } from './dashboard-agenda'
-import { prepareDashboardBookingSearch } from './dashboard-bookings'
-import { readDashboardMemberResources } from './dashboard-context'
-import { prepareCalendarCapabilities } from './dashboard-context-service'
+import { prepareCalendarPlacePresence, prepareDashboardBookingSearch } from './dashboard-bookings'
+import { readDashboardCalendarSettings } from './dashboard-calendar-settings'
+import { readMemberPane, type MemberPane, type MemberResources } from './dashboard-context'
+import { localizedCalendarPresentation, prepareCalendarCapabilities } from './dashboard-context-service'
 import { applicationLocale } from './localization'
 import { assignedOfferingCondition, BATCH_VIEWER, locationAccessSql, memberAccessPrincipal, roleAllows } from './member-access'
-import { listScheduleSessions } from './availability'
+import { scheduleSessions, sessionBlocked, slotCalendars, slotReadQueries } from './availability'
 import { prepareEditorCatalog } from './product-management'
 
 type View = BusinessCalendarScreen['view']
@@ -100,9 +103,19 @@ function productPlacement(productId: string) {
   ]
 }
 
-type CalendarItem = Pick<AgendaItem, 'id' | 'day_key' | 'title' | 'subtitle' | 'location_title' | 'starts_at' | 'timezone' | 'to' | 'guest_image_url' | 'resource_image_url' | 'kind' | 'status' | 'name'>
+type CalendarItem = Pick<AgendaItem, 'id' | 'day_key' | 'title' | 'subtitle' | 'location_title' | 'starts_at' | 'timezone' | 'to' | 'guest_image_url' | 'resource_image_url' | 'kind' | 'status' | 'name'> & { blocked?: boolean }
 
-export async function readBusinessCalendar(event: H3Event, path: unknown, requestedOrg?: unknown): Promise<CatalogScreenDocument> {
+/** The calendar endpoint's documents by its query: a settings screen, or the calendar screen. Undefined for a query that reads dates, not a document. */
+export async function readCalendarDocument(event: H3Event, query: Record<string, unknown>): Promise<CatalogScreenDocument | undefined> {
+  if (query.view === 'settings' || typeof query.path === 'string' && query.path.includes('/calendar/settings')) {
+    if (typeof query.path !== 'string') throw new HTTPError({ statusCode: 400, message: 'A calendar settings path is required' })
+    return (await readDashboardCalendarSettings(event, query.path, query.org)).document
+  }
+  return query.view === 'screen' ? readMemberPane(event, businessCalendarPane(event, query.path, query.org)) : undefined
+}
+
+/** The calendar screen's statements, read under the viewer's membership, and what reading them needs. */
+function prepareBusinessCalendar(event: H3Event, path: unknown, requestedOrg?: unknown) {
   const { slug, day, params, view: requestedView, kinds } = readRoute(path, requestedOrg)
   const locale = applicationLocale(event)
   const text = (key: string, values: Record<string, string | number> = {}) => platformText(locale, `cms.${key}`, values)
@@ -120,22 +133,49 @@ export async function readBusinessCalendar(event: H3Event, path: unknown, reques
   const agenda = !params.product_id && (day || params.location_id || !['availability', 'homes', 'places'].includes(requestedView ?? '')) ? prepareAgenda({ organizationId: organizationScope }, {
     from: day ?? first, to: day ?? last, organizationSlug: slug, locationId: params.location_id, assignedMemberId: params.assigned_member_id, kinds,
   }, null, {}) : null
-  const calendar = prepareCalendarCapabilities({ query: member.organization, params: [] }, { sql: member.user })
+  const calendar = prepareCalendarCapabilities({ query: member.organization, params: [] }, { sql: member.user }, locale)
   const operations = !day && requestedView === 'availability' && !params.product_id ? prepareEditorCatalog({
     organizationId: organizationScope, assignedUserId: { user: member.user, unrestricted: roleMatchesSql(member.role!, rolesAllowing({ products: ['read'] })) },
     locationId: params.location_id,
   }) : null
-  const search = !params.product_id && requestedView !== 'availability' && params.q ? prepareDashboardBookingSearch({ q: params.q, offset: params.offset }) : null
+  // The homes grid searches bookings from its own document; the calendar's copy would draw a second, hidden set of results.
+  const search = !params.product_id && requestedView !== 'availability' && requestedView !== 'homes' && params.q ? prepareDashboardBookingSearch({ q: params.q, offset: params.offset }) : null
   const people = !params.product_id && !day && requestedView === 'list' ? prepareMemberSchedulingList(organizationScope, member) : null
-  const source = await readDashboardMemberResources(event, { slug }, [
+  // Whether the page draws the homes grid is known once the batch has read the capabilities and the offering, so the grid's scope and
+  // first window ride in the same batch whenever the page may draw it.
+  const homes = params.product_id || !day && (requestedView === undefined || requestedView === 'homes') ? prepareCalendarPlacePresence(event, {
+    org: slug, product_id: params.product_id, from: params.from ?? params.date, location_id: params.location_id,
+  }, slug) : null
+  // An offering's scheduled times over every window the page may draw; a stay's calendar is its homes grid instead.
+  const slots = params.product_id ? {
+    organization: { query: member.organization, params: [] }, scope: 'editor' as const, now: now.toISOString(),
+    products: { query: `SELECT id FROM products WHERE organization_id = ${member.organization} AND id = ? AND kind <> 'stay'`, params: [params.product_id] },
+    fromInstant: addLocalDays(first, -1) + 'T00:00:00.000Z', toInstant: addLocalDays(last, 2) + 'T00:00:00.000Z',
+  } : null
+  const slotStatements = slots ? slotReadQueries(slots) : []
+  const page: BatchQuery[] = [
     calendar.query,
     { query: `SELECT l.id, l.title, l.status, l.updated_at, l.opening_hours, l.special_hours, ${locationAccessSql(member, 'l')} AS can_edit_hours
       FROM business_locations l WHERE l.organization_id = ${member.organization} AND ${calendarLocationAccessSql('l', member.user)}
       ORDER BY l.title, l.id` },
     ...(params.product_id ? [productScope(params.product_id), ...productPlacement(params.product_id)] : []),
     ...(agenda?.queries ?? []), ...(people?.queries ?? []), ...(search ? [search.query] : []), ...(operations?.queries ?? []),
-  ])
-  const { rows, env, organization } = source
+  ]
+  return { slug, day, params, requestedView, kinds, locale, text, now, agenda, calendar, operations, search, people, homes, slots, pages: page.length, slotCount: slotStatements.length,
+    // The grid's last statement is the calendar's capabilities, which the page reads first; the batch reads them once.
+    statements: [...page, ...slotStatements, ...(homes?.statements.slice(0, -1) ?? [])] }
+}
+
+/** The calendar screen as a pane: the dashboard page's batch carries its statements. */
+export function businessCalendarPane(event: H3Event, path: unknown, requestedOrg?: unknown): MemberPane<CatalogScreenDocument> {
+  const prepared = prepareBusinessCalendar(event, path, requestedOrg)
+  return { slug: prepared.slug, statements: prepared.statements, read: source => presentBusinessCalendar(event, prepared, source) }
+}
+
+async function presentBusinessCalendar(event: H3Event, { slug, day, params, requestedView, kinds, locale, text, now, agenda, calendar, operations, search, people, homes, slots, pages, slotCount }: ReturnType<typeof prepareBusinessCalendar>,
+  source: MemberResources): Promise<CatalogScreenDocument> {
+  const { env, organization } = source
+  const rows = source.rows.slice(0, pages)
   if (!isValidTimezone(organization.timezone)) throw new HTTPError({ statusCode: 409, message: 'The workspace calendar requires a valid timezone' })
   const principal = memberAccessPrincipal(organization, { env, event })
   const capabilities = calendar.read(rows[0]!)
@@ -159,12 +199,18 @@ export async function readBusinessCalendar(event: H3Event, path: unknown, reques
     cursor += count
     return range
   }
+  // The times the window draws, from the slots the batch read over every window the page may draw.
+  const offeringSessions = (productId: string) => {
+    const offering = slotCalendars(slots!, source.rows.slice(pages, pages + slotCount)).get(productId)
+    if (!offering) throw new HTTPError({ statusCode: 404, statusMessage: 'This product does not take bookings' })
+    const from = addLocalDays(window.from, -1) + 'T00:00:00.000Z', to = addLocalDays(window.to, 2) + 'T00:00:00.000Z'
+    return scheduleSessions(offering, offering.places(), { now: slots!.now }).filter(session => session.starts_at >= from && session.starts_at < to)
+  }
   const payload = agenda ? await agenda.read(take(agenda.queries.length), Boolean(staff)) : null
-  const sessions = product && product.kind !== 'stay'
-    ? await listScheduleSessions(source.db, { env, organizationId: organization.id, productId: product.id,
-      fromInstant: addLocalDays(window.from, -1) + 'T00:00:00.000Z', toInstant: addLocalDays(window.to, 2) + 'T00:00:00.000Z' }) : null
+  const sessions = product && product.kind !== 'stay' ? offeringSessions(product.id) : null
   const team = people ? people.read(take(people.queries.length)).members : []
-  const results = search ? search.read(rows[cursor++]!, { manage: (await stayAccessFor(principal)).manage, slug, locale }) : null
+  const found = search ? search.read(rows[cursor++]!, { manage: (await stayAccessFor(principal)).manage, slug, locale }) : null
+  const results = view === 'homes' ? null : found
   const offeringChoices = operations?.read(rows.slice(cursor)).products ?? []
   const calendarLocations = (rows[1]!.results as CalendarLocation[]).filter(row => !placement || placement.locations.has(row.id))
   const availableLocations = [...new Map<string, { id: string; title: string; image_url: string | null }>([
@@ -200,15 +246,20 @@ export async function readBusinessCalendar(event: H3Event, path: unknown, reques
     if (mode === 'places' && params.product_id) query.set('product_id', params.product_id)
     return BUSINESS_CALENDAR_ENDPOINT + '?' + query
   }
+  const homesScope = product?.kind === 'stay' || !day && view === 'homes' ? bookingOperation('homes') : undefined
+  // The grid's scope and first dates are part of this document, so the calendar is drawn from the one read.
+  if (homesScope && !homes) throw new Error('The homes grid was drawn without its scope in the calendar batch')
+  const read = homesScope ? await homes!.read({ ...source, rows: [...source.rows.slice(pages + slotCount), rows[0]!] }) : undefined
+  const scope = read?.all_homes === undefined ? undefined : read
   const operation: BusinessCalendarScreen['operation'] = product?.kind === 'stay' || !day && (view === 'homes' || view === 'places')
     ? { kind: 'inventory', mode: view === 'places' ? 'places' : 'homes', endpoint: bookingOperation(view === 'places' ? 'places' : 'homes'),
-        location_id: params.location_id, product_id: product?.id,
+        location_id: params.location_id, product_id: product?.id, ...(scope ? { scope } : {}),
         ...(view === 'places' ? { labels: { blocked: text('blocked'), available: text('available') }, places: {
           labels: { previous: text('previous_week'), next: text('next_week'), today: text('today'), blocked: text('blocked'), closed: text('closed'), free: platformText(locale, 'cms.value_1_free', { value_1: '{value_1}' }),
             booked: platformText(locale, 'cms.value_1_booked', { value_1: '{value_1}' }), edit: text('edit_selected_nights'), cancel: text('cancel'), loading: text('loading_calendar'),
             empty: text('nothing_scheduled'), retry: text('try_again'), load_error: text('the_calendar_could_not_be_loaded'), grid: text('places') },
           step: { previous: root({ from: addLocalDays(anchor, -7), date: undefined, month: addLocalDays(anchor, -7).slice(0, 7) }).to, next: root({ from: addLocalDays(anchor, 7), date: undefined, month: addLocalDays(anchor, 7).slice(0, 7) }).to, today: root({ from: today, date: undefined, month: today.slice(0, 7) }).to },
-          edit_to: `/dashboard/${encodeURIComponent(slug)}/calendar/dates`, presentation: calendarPresentation } } : {}) }
+          edit_to: `/dashboard/${encodeURIComponent(slug)}/calendar/dates`, presentation: localizedCalendarPresentation(locale) } } : {}) }
     : undefined
   const locationFilter: NonNullable<BusinessCalendarScreen['location_filter']> = {
     label: text(organization.vertical === 'service' ? 'office' : 'location'), value: selected,
@@ -231,7 +282,7 @@ export async function readBusinessCalendar(event: H3Event, path: unknown, reques
     return [{ id: session.id, day_key: dayKey, title: product!.name, name: null,
       subtitle: text('value_1_reserved_value_2', { value_1: `${session.claimed}`, value_2: session.capacity === null ? '' : ` · ${session.capacity}` }),
       location_title: session.location_id ? place?.title ?? null : text('online'), starts_at: session.starts_at, timezone: session.timezone, guest_image_url: null, resource_image_url: null,
-      kind: 'booking', status: session.status,
+      kind: 'booking', status: session.status, blocked: sessionBlocked(session),
       to: `/dashboard/${encodeURIComponent(slug)}/calendar/sessions/${encodeURIComponent(session.id)}?${new URLSearchParams({
         product_id: product!.id, ...(params.location_id ? { location_id: params.location_id } : {}), date: dayKey, month: dayKey.slice(0, 7), view })}` }]
   })
@@ -258,7 +309,7 @@ export async function readBusinessCalendar(event: H3Event, path: unknown, reques
     ...(view === 'list' && (params.kinds || params.assigned_member_id || params.location_id) ? {
       clear_filters: { label: text('clear'), ...to({ kinds: undefined, assigned_member_id: undefined, location_id: undefined }) },
     } : {}),
-    ...(!day && view !== 'availability' ? { search: { label: text('search_bookings'), empty_label: text('no_results_for_value_1', { value_1: params.q ?? '' }),
+    ...(!day && view !== 'availability' && view !== 'homes' ? { search: { label: text('search_bookings'), empty_label: text('no_results_for_value_1', { value_1: params.q ?? '' }),
       value: params.q ?? '', input_key: 'q', path_parameter: 'path', ...root({ q: undefined, offset: undefined }) } } : {}),
   }
 
@@ -266,7 +317,7 @@ export async function readBusinessCalendar(event: H3Event, path: unknown, reques
   const screen: CatalogScreenDocument = {
     title, rows: [], fields: [], presentation: dashboardPresentation, image_size: 60, business_calendar: control,
     ...(day ? { back_to: root({ month, q: undefined, offset: undefined }).to, back_label: text('back') }
-      : product ? { back_to: businessCalendarLink(slug).to, back_label: text('calendar') } : {}),
+      : product ? { back_to: businessCalendarLink(slug).to, back_label: text('calendar'), back_style: 'button' as const } : {}),
     ...(!day ? { filter_label: text('view'), active_filter: view, filters: viewChoices.map(value => ({
       value, label: text(views[value][0]), ...root({ view: value, q: undefined, offset: undefined }),
     })) } : {}),
@@ -284,14 +335,19 @@ export async function readBusinessCalendar(event: H3Event, path: unknown, reques
       { id: 'next', label: text(`next_${unit}`), icon: 'i-lucide-chevron-right', symbol: 'chevron.right', replace: true, ...step(1) },
     )
   }
-  if (canCreate) toolbar.push({ id: 'add-availability', label: text('add_availability'), icon: 'i-lucide-plus', symbol: 'plus',
-    to: `/dashboard/${encodeURIComponent(slug)}/calendar/sessions/new?${new URLSearchParams({ product_id: product!.id, ...(location ? { location_id: location.id } : {}), ...(day ? { date: day } : {}), month, view })}` })
+  // The offering's one primary action stands beside its title. It carries the location only when the owner filtered by one, so the form asks which place, as Vue's did.
+  if (canCreate) screen.header_actions = [{ id: 'add-availability', label: text('add_availability'), icon: 'i-lucide-plus', symbol: 'plus',
+    to: `/dashboard/${encodeURIComponent(slug)}/calendar/sessions/new?${new URLSearchParams({ product_id: product!.id, ...(params.location_id && location ? { location_id: location.id } : {}), ...(day ? { date: day } : {}), month, view })}` }]
   else if (providerHours) toolbar.push({ id: 'bookable-times', label: text('bookable_times'), icon: 'i-lucide-clock', symbol: 'clock',
     to: placement?.config?.assigned_member_id ? `/dashboard/${encodeURIComponent(slug)}/team/${encodeURIComponent(placement.config.assigned_member_id)}/hours` : `/dashboard/${encodeURIComponent(slug)}/team` })
   if (product && location && product.kind !== 'stay') toolbar.push({ id: 'schedule-settings', label: text('schedule_settings'), icon: 'i-lucide-settings', symbol: 'gear',
     to: `/dashboard/${encodeURIComponent(slug)}/products/${encodeURIComponent(product.id)}/booking/schedule?${new URLSearchParams({ location_id: location.id })}` })
   if (!product && capabilities.can_create_stay && !day) toolbar.push({ id: 'add-stay', label: text('add_stay'), icon: 'i-lucide-plus', symbol: 'plus',
     to: `/dashboard/${encodeURIComponent(slug)}/bookings/stay/new`, native: 'create_stay' })
+  // A business takes timed bookings itself too: the offering, an open time and the guest.
+  if (!product && !day && capabilities.modes.some(mode => mode.id === 'availability')) toolbar.push({ id: 'add-booking', icon: 'i-lucide-calendar-plus', symbol: 'calendar.badge.plus',
+    label: text('add_value_1', { value_1: resolveBookingPresentation(organization.vertical === 'service' ? 'service' : 'experience', organization.vertical, locale).noun }),
+    to: `/dashboard/${encodeURIComponent(slug)}/bookings/new`, document: { kind: 'catalog_screen', endpoint: '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'booking_new' }) } })
   if (!product && !day) toolbar.push({ id: 'settings', label: text('settings'), icon: 'i-lucide-settings', symbol: 'gear',
     ...calendarSettingsLink(slug, { ...params, view, month, settings_location_id: location?.id }) })
   if (operation?.kind === 'inventory') screen.empty_title = text('nothing_scheduled')
@@ -352,7 +408,8 @@ export async function readBusinessCalendar(event: H3Event, path: unknown, reques
     return { id: item.id, group: item.day_key, label: item.title, summary: [item.subtitle, item.location_title].filter(Boolean).join(' · '), value: time,
       to: item.to ?? undefined, image: item.guest_image_url ?? item.resource_image_url, image_fit: 'cover', ...(item.guest_image_url ? { avatar: true as const } : {}),
       icon: item.kind === 'stay' ? 'i-lucide-house' : item.kind === 'post' ? 'i-lucide-newspaper' : 'i-lucide-ticket',
-      status: item.status === 'cancelled' ? 'neutral' : undefined, ...(item.status === 'cancelled' ? { badge: { label: text('cancelled'), tone: 'neutral' } } : {}),
+      status: item.status === 'cancelled' ? 'neutral' : undefined, ...(item.status === 'cancelled' ? { badge: { label: text('cancelled'), tone: 'neutral' } }
+        : item.blocked ? { badge: { label: text('blocked'), tone: 'warning' } } : {}),
     }
   }
   if ((payload || sessions) && !operation && !day && window.grids.length) {

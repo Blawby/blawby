@@ -223,7 +223,9 @@ export const conversation_guest_invites = sqliteTable("conversation_guest_invite
 // messages, and events (event_name: a cancellation, a change, a
 // payment, a review), which names the person who caused it in author_user_id
 // when one did. Unread counts every message from someone else.
-// channel: where it was written or relayed (web, email, whatsapp, airbnb).
+// channel: where it was written or relayed (web, email, whatsapp, airbnb,
+//   instagram, facebook). Facebook is the Page's Messenger conversation and its
+//   comments; a comment carries payload.comment.
 // dedupe_key: a replay of the same message (an inbound id, a sender's
 //   idempotency key) returns it; a different message under the key is refused.
 // Photos are media_placements (owner_type 'message', slot 'attachments').
@@ -235,7 +237,7 @@ export const messages = sqliteTable("messages", {
 	sequence: integer().notNull(),
 	author_kind: text({ enum: ["guest", "member", ...PLATFORM_MESSAGE_AUTHOR_KINDS] }).notNull(),
 	author_user_id: text().references((): AnySQLiteColumn => user.id, { onDelete: "set null" }),
-	channel: text({ enum: ["web", "email", "whatsapp", "airbnb"] }),
+	channel: text({ enum: ["web", "email", "whatsapp", "airbnb", "instagram", "facebook"] }),
 	body: text(),
 	event_name: text(),
 	payload_json: text().default("{}").notNull(),
@@ -300,7 +302,7 @@ export const guest_thread_deliveries = sqliteTable("guest_thread_deliveries", {
 	index("guest_thread_deliveries_message_status_idx").on(table.message_id, table.status),
 	index("guest_thread_deliveries_activity_idx").on(table.activity_entry_id),
 	index("guest_thread_deliveries_task_idx").on(table.task_id),
-	check("guest_thread_deliveries_provider_check", sql`(channel = 'email' AND provider IN ('resend', 'log_only')) OR (channel = 'whatsapp' AND provider IN ('meta', 'log_only')) OR (channel = 'airbnb' AND provider = 'channex') OR (channel = 'push' AND provider IN ('apns', 'web_push', 'fcm'))`),
+	check("guest_thread_deliveries_provider_check", sql`(channel = 'email' AND provider IN ('resend', 'log_only')) OR (channel = 'whatsapp' AND provider IN ('meta', 'log_only')) OR (channel = 'airbnb' AND provider = 'channex') OR (channel IN ('instagram', 'facebook') AND provider = 'meta') OR (channel = 'push' AND provider IN ('apns', 'web_push', 'fcm'))`),
 ]);
 
 export const invitation = sqliteTable("invitation", {
@@ -1226,11 +1228,6 @@ export const bookings = sqliteTable("bookings", {
 	provider_updated_at: text(),
 	overbooked: integer({ mode: "boolean" }).default(false).notNull(),
 	booked_product_id: text(),
-	// The Airbnb listing a channel reservation was sold through (the listing
-	// whose rate plan its revision names); null for other channels and for
-	// reservations landed before it was recorded. A listing given its own home
-	// again takes its future reservations with it.
-	channel_listing_id: text(),
 	// How a guest who booked on the website arrived: the attribution channel
 	// (utils/analytics-attribution.ts ATTRIBUTION_CHANNELS) of the visit the
 	// booking was made from, or of the checkout it was paid through. NULL for a
@@ -1677,24 +1674,16 @@ export const product_airbnb_listings = sqliteTable("product_airbnb_listings", {
 	organization_id: text().notNull(),
 	product_id: text().notNull(),
 	channel_id: text().notNull(),
-	// NULL maps the listing to the home's standard rate. An independent rate is on the same room.
-	rate_plan_id: text(),
 	import_stage: text().$type<'property' | 'content' | 'draft' | 'mapping' | 'activate' | 'reservations' | 'messages' | 'complete'>().notNull(),
 	import_content: text(),
 	import_written: text(),
 	enabled: integer({ mode: "boolean" }).default(false).notNull(),
-	// A listing with its own rate plan sells at the home's price changed by this:
-	// 'percent' (whole percent) or 'amount' (minor units), signed; both null is
-	// the home's price. Sent as the rate plan's Channex derived option.
-	price_adjustment_type: text().$type<'percent' | 'amount'>(),
-	price_adjustment: integer(),
 	created_at: text().default(sql`(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`).notNull(),
 	updated_at: text().default(sql`(strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))`).notNull(),
 }, (table) => [
 	foreignKey({ columns: [table.organization_id, table.product_id], foreignColumns: [product_stay_configs.organization_id, product_stay_configs.product_id], name: "product_airbnb_listings_home_scope_fk" }).onDelete("cascade"),
 	index("product_airbnb_listings_home_idx").on(table.organization_id, table.product_id),
 	index("product_airbnb_listings_channel_idx").on(table.channel_id),
-	uniqueIndex("product_airbnb_listings_rate_plan_unique").on(table.rate_plan_id).where(sql`rate_plan_id IS NOT NULL`),
 	check("product_airbnb_listings_stage_check", sql`import_stage IN ('property', 'content', 'draft', 'mapping', 'activate', 'reservations', 'messages', 'complete')`),
 	check("product_airbnb_listings_enabled_check", sql`enabled IN (0, 1) AND (enabled = 0 OR import_stage IN ('mapping', 'activate', 'reservations', 'messages', 'complete'))`),
 	check("product_airbnb_listings_content_check", sql`import_content IS NULL OR (json_valid(import_content) AND json_type(import_content) = 'object')`),
@@ -1715,8 +1704,6 @@ export const airbnb_sync_jobs = sqliteTable("airbnb_sync_jobs", {
 	action: text({ enum: ["sync", "stop"] }).notNull(),
 	// The listing fields the host supplied for a sync, as JSON { field: value }: what Airbnb leaves out and the organization does not fill.
 	details: text(),
-	// A sync that gives a listing sharing a home its own home again.
-	own_home: integer({ mode: "boolean" }).default(false).notNull(),
 	state: text({ enum: ["pending", "done", "failed"] }).default("pending").notNull(),
 	requested_by: text().references(() => user.id, { onDelete: "set null" }),
 	last_error_code: text(),
@@ -1962,13 +1949,18 @@ export const oauthAccessToken = sqliteTable("oauthAccessToken", {
 });
 
 // The provider address of one guest conversation.
-// A channel inquiry has no stay yet; external_booking_id records a later provider
+// `channex`: an Airbnb conversation about one home (product_id). A channel
+// inquiry has no stay yet; external_booking_id records a later provider
 // association without inventing an operational booking or guest contact.
+// `instagram` / `facebook`: one person's comments and direct messages to the
+// organization's connected Instagram account or Facebook Page. external_thread_id
+// is `<account id>:<the person's Instagram-scoped or Page-scoped id>`; there is
+// no home or booking.
 export const channel_threads = sqliteTable("channel_threads", {
-	provider: text().$type<'channex'>().notNull(),
+	provider: text().$type<'channex' | 'instagram' | 'facebook'>().notNull(),
 	external_thread_id: text().notNull(),
 	organization_id: text().notNull(),
-	product_id: text().notNull(),
+	product_id: text(),
 	conversation_id: text().notNull(),
 	external_booking_id: text(),
 	provider_updated_at: text().notNull(),
@@ -1987,7 +1979,7 @@ export const channel_threads = sqliteTable("channel_threads", {
 	uniqueIndex("channel_threads_booking_unique").on(table.provider, table.external_booking_id).where(sql`external_booking_id IS NOT NULL`),
 	index("channel_threads_org_idx").on(table.organization_id),
 	index("channel_threads_org_product_idx").on(table.organization_id, table.product_id),
-	check("channel_threads_provider_check", sql`provider = 'channex'`),
+	check("channel_threads_provider_check", sql`provider IN ('channex', 'instagram', 'facebook') AND (provider = 'channex') = (product_id IS NOT NULL) AND (provider = 'channex' OR external_booking_id IS NULL)`),
 	check("channel_threads_instants_check", sql`strftime('%Y-%m-%dT%H:%M:%fZ', created_at, '+0 days') IS created_at AND strftime('%Y-%m-%dT%H:%M:%fZ', updated_at, '+0 days') IS updated_at`),
 ]);
 
@@ -2720,18 +2712,19 @@ export const content_documents = sqliteTable("content_documents", {
 	index("content_documents_resource_idx").on(table.resource_type, table.resource_id),
 	index("content_documents_org_locale_resource_idx").on(table.organization_id, table.locale, table.resource_type),
 	uniqueIndex("content_documents_root_locale_unique").on(table.root_id, table.locale).where(sql`row_role = 'representation'`),
-	uniqueIndex("content_documents_route_unique").on(table.organization_id, table.locale, table.path).where(sql`row_role IN ('root','representation') AND path IS NOT NULL`),
-	uniqueIndex("content_documents_slug_unique").on(table.organization_id, table.kind, table.locale, table.slug).where(sql`row_role IN ('root','representation') AND slug IS NOT NULL`),
+	// A document's address is its source document's: a translation is reached at the same path or slug in its locale.
+	uniqueIndex("content_documents_route_unique").on(table.organization_id, table.path).where(sql`row_role = 'root' AND path IS NOT NULL`),
+	uniqueIndex("content_documents_slug_unique").on(table.organization_id, table.kind, table.slug).where(sql`row_role = 'root' AND slug IS NOT NULL`),
 	index("content_documents_org_kind_status_idx").on(table.organization_id, table.kind, table.row_role, table.status, table.sort_order),
 	index("content_documents_location_kind_status_idx").on(table.location_id, table.kind, table.row_role, table.status, table.sort_order),
 	check("content_documents_metadata_check", sql`json_valid(metadata_json) AND json_type(metadata_json) IS 'object'`),
-	check("content_documents_role_check", sql`(row_role = 'root' AND root_id IS NULL AND root_role IS NULL AND locale IS NOT NULL) OR (row_role = 'representation' AND ((kind = 'resource' AND root_id IS NULL AND root_role IS NULL) OR (kind <> 'resource' AND root_id IS NOT NULL AND root_id <> id AND root_role = 'root')) AND locale IS NOT NULL AND product_id IS NULL AND location_id IS NULL AND scope_path IS NULL AND status IS NULL AND visibility IS NULL AND source IS NULL AND author_id IS NULL AND published_at IS NULL AND first_published_at IS NULL)`),
+	check("content_documents_role_check", sql`(row_role = 'root' AND root_id IS NULL AND root_role IS NULL AND locale IS NOT NULL) OR (row_role = 'representation' AND ((kind = 'resource' AND root_id IS NULL AND root_role IS NULL) OR (kind <> 'resource' AND root_id IS NOT NULL AND root_id <> id AND root_role = 'root')) AND locale IS NOT NULL AND slug IS NULL AND path IS NULL AND product_id IS NULL AND location_id IS NULL AND scope_path IS NULL AND status IS NULL AND visibility IS NULL AND source IS NULL AND author_id IS NULL AND published_at IS NULL AND first_published_at IS NULL)`),
 	check("content_documents_resource_check", sql`(kind = 'resource' AND row_role = 'representation' AND resource_type IS NOT NULL AND resource_id IS NOT NULL
 	  AND created_by IS NOT NULL AND updated_by IS NOT NULL AND title IS NULL AND slug IS NULL AND summary IS NULL
 	  AND (path IS NULL OR (path LIKE '/' || locale || '/%' AND path NOT LIKE '%?%' AND path NOT LIKE '%#%' AND path NOT LIKE '%//%')))
 	  OR (kind <> 'resource' AND resource_type IS NULL AND resource_id IS NULL)`),
 	check("content_documents_path_check", sql`path IS NULL OR (path LIKE '/%' AND path NOT LIKE '//%')`),
-	check("content_documents_page_copy_check", sql`kind <> 'page' OR (path IS NOT NULL AND title IS NOT NULL)`),
+	check("content_documents_page_copy_check", sql`kind <> 'page' OR (title IS NOT NULL AND (row_role <> 'root' OR path IS NOT NULL))`),
 	check("content_documents_qa_scope_check", sql`kind <> 'qa' OR row_role <> 'root' OR ((location_id IS NULL OR scope_path IS NULL) AND (scope_path IS NULL OR scope_path LIKE '/%'))`),
 	// 'listed' and 'unlisted' say whether the document appears in its index, not
 	// whether it is published (that is `status`): an unlisted document is just
@@ -3336,13 +3329,48 @@ export const member_scheduling = sqliteTable("member_scheduling", {
  public_photo_url: text(),
  public_bio: text(),
  public_approved: integer({ mode: "boolean" }).default(false).notNull(),
- calendar_account_id: text(),
- calendar_ids_json: text().default("[]").notNull(),
  updated_at: text().notNull(),
  updated_by: text().notNull(),
 }, t => [index("member_scheduling_org_idx").on(t.organization_id),
  foreignKey({ columns: [t.member_id, t.organization_id], foreignColumns: [member.id, member.organizationId] }).onDelete("cascade"),
  check("member_scheduling_hours_check", sql`(${t.timezone} IS NULL AND ${t.weekly_json} IS NULL AND ${t.time_off_json} IS NULL) OR (${t.timezone} IS NOT NULL AND ${t.weekly_json} IS NOT NULL AND ${t.time_off_json} IS NOT NULL)`),
+]);
+
+// The calendars a member selected for busy times, through one linked Google
+// account, and Google's push on each: the watch channel and the position in its
+// change list. Its busy times are member_busy_times. A calendar the business
+// wake has not watched yet has no channel. Deselecting, unlinking the Google
+// account or leaving the business deletes the row and its busy times.
+export const member_busy_calendars = sqliteTable("member_busy_calendars", {
+ member_id: text().notNull(),
+ organization_id: text().notNull(),
+ calendar_id: text().notNull(),
+ account_id: text().notNull().references(() => account.id, { onDelete: "cascade" }),
+ channel_id: text().unique(),
+ // Google echoes it on every notification; one without it is not Google's.
+ channel_token: text(),
+ resource_id: text(),
+ channel_expires_at: text(),
+ sync_token: text(),
+ pulled_at: text(),
+}, t => [primaryKey({ columns: [t.member_id, t.calendar_id] }),
+ index("member_busy_calendars_org_idx").on(t.organization_id, t.channel_expires_at),
+ foreignKey({ columns: [t.member_id, t.organization_id], foreignColumns: [member.id, member.organizationId] }).onDelete("cascade"),
+ check("member_busy_calendars_channel_check", sql`(${t.channel_id} IS NULL AND ${t.channel_token} IS NULL AND ${t.resource_id} IS NULL AND ${t.channel_expires_at} IS NULL AND ${t.sync_token} IS NULL AND ${t.pulled_at} IS NULL)
+  OR (${t.channel_id} IS NOT NULL AND ${t.channel_token} IS NOT NULL AND ${t.resource_id} IS NOT NULL AND ${t.channel_expires_at} IS NOT NULL AND ${t.sync_token} IS NOT NULL AND ${t.pulled_at} IS NOT NULL)`),
+]);
+
+// The busy events on a member's selected calendars: what slot reads and the
+// booking guard check a provider's times against, in their own batch.
+export const member_busy_times = sqliteTable("member_busy_times", {
+ member_id: text().notNull(),
+ calendar_id: text().notNull(),
+ event_id: text().notNull(),
+ starts_at: text().notNull(),
+ ends_at: text().notNull(),
+}, t => [primaryKey({ columns: [t.member_id, t.calendar_id, t.event_id] }),
+ index("member_busy_times_span_idx").on(t.member_id, t.starts_at, t.ends_at),
+ foreignKey({ columns: [t.member_id, t.calendar_id], foreignColumns: [member_busy_calendars.member_id, member_busy_calendars.calendar_id] }).onDelete("cascade"),
 ]);
 
 // A tenant's job opening has its own publication lifecycle; it is not a page
@@ -3354,6 +3382,7 @@ export const career_jobs = sqliteTable("career_jobs", {
 	title: text().notNull(),
 	summary: text(),
 	location: text(),
+	applicant_country: text(),
 	employment_type: text().notNull(),
 	workplace_type: text().notNull(),
 	description: text().notNull(),

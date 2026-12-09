@@ -1,8 +1,10 @@
 import { randomUUID } from 'node:crypto'
 import { getQuery } from 'nitro/h3'
-import type { H3Event } from 'nitro'
+import { HTTPError, type H3Event } from 'nitro'
 import { applicationLocale } from '~/server/utils/localization'
-import { dashboardBookingDetails } from '~/server/utils/dashboard-bookings'
+import type { BatchQuery } from '~/server/db'
+import type { MemberPane } from '~/server/utils/dashboard-context'
+import { dashboardBookingDetailsFrom, prepareDashboardBookingRead } from '~/server/utils/dashboard-bookings'
 import { platformText } from '~/shared/platform-locales'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { bookingEditorPath } from '~/shared/messages-contract'
@@ -52,19 +54,50 @@ export function timedItinerary(record: DashboardBookingDetails, code: string): C
  * composed into a catalog document; every action is a row that sends the request its own endpoint takes.
  */
 /** The page that rendered a screen, when it is one of this business's dashboard pages (the conversation's reservation panel, say); else the booking's own page. */
-export function bookingScreenBase(event: H3Event, slug: string, bookingId: string) {
-  const requested = getQuery(event).back
+export function bookingScreenBase(event: H3Event, slug: string, bookingId: string, requested: unknown = getQuery(event).back) {
   return typeof requested === 'string' && requested.startsWith(`/dashboard/${encodeURIComponent(slug)}/`) && !requested.includes('..') ? requested : bookingEditorPath(slug, bookingId)
 }
 
-export async function readBookingDetailScreen(event: H3Event, slug: string, bookingId: string): Promise<CatalogScreenDocument> {
+/** What a screen of a reservation draws from: the staff read of the booking, its id, the query of the document path it is drawn at and its own rows. */
+export interface BookingDraw { read: Awaited<ReturnType<typeof dashboardBookingDetailsFrom>>; bookingId: string; query: URLSearchParams; rows: D1Result[] }
+
+/**
+ * A screen of one reservation as a pane of the business's page: the booking is an id, or the SQL that reads it in the page's batch, and `statements`
+ * are the screen's own reads beside it. The detail and a leaf open together share the booking's statements, so the page's batch reads them once
+ * and both draw from one staff read of those rows.
+ */
+export function bookingPane<T>(event: H3Event, slug: string, booking: string | BatchQuery, draw: (screen: BookingDraw) => T | Promise<T>, statements: BatchQuery[] = []): MemberPane<T> {
+  const plan = prepareDashboardBookingRead(booking)
+  return { slug, statements: [...plan.queries, ...statements], read: async ({ rows, ...member }, at) => {
+    const own = rows.slice(0, plan.queries.length)
+    let read = staffReads.get(own[0]!)
+    if (!read) {
+      const results = plan.read(own)
+      const bookingId = (results[0]!.results[0] as { booking_id: string } | undefined)?.booking_id
+      if (!bookingId) throw new HTTPError({ statusCode: 404, message: 'Booking not found' })
+      read = dashboardBookingDetailsFrom(event, member, bookingId, plan, results).then(details => ({ bookingId, details }))
+      staffReads.set(own[0]!, read)
+    }
+    const { bookingId, details } = await read
+    // Drawn at a page's document path, the screen reads that path's query, as the catalog read of that path does.
+    const query = at === undefined ? new URLSearchParams(Object.entries(getQuery(event)).flatMap(([key, value]) => typeof value === 'string' ? [[key, value]] : []))
+      : new URL(at, 'https://dashboard.local').searchParams
+    return draw({ read: details, bookingId, query, rows: rows.slice(plan.queries.length) })
+  } }
+}
+const staffReads = new WeakMap<D1Result, Promise<{ bookingId: string; details: BookingDraw['read'] }>>()
+
+/** A reservation's detail as a pane; it goes back to the page its document path names. */
+export const bookingDetailPane = (event: H3Event, slug: string, booking: string | BatchQuery): MemberPane<CatalogScreenDocument> =>
+  bookingPane(event, slug, booking, ({ read, bookingId, query }) => bookingDetailDocument(event, slug, bookingId, read as DashboardBooking, query.get('back') ?? undefined))
+
+function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, read: DashboardBooking, back: unknown = getQuery(event).back): CatalogScreenDocument {
   const locale = applicationLocale(event)
   const t: Text = (key, values) => platformText(locale, `cms.${key}`, values)
   const tx: Text = (key, values) => platformText(locale, key, values)
-  const read = await dashboardBookingDetails(event, { orgSlug: slug, bookingId }) as DashboardBooking
   const org = encodeURIComponent(slug)
   const path = `/api/dashboard/bookings/${encodeURIComponent(bookingId)}`
-  const base = bookingScreenBase(event, slug, bookingId)
+  const base = bookingScreenBase(event, slug, bookingId, back)
   const link = (leaf: string, query: Record<string, unknown> = {}): Pick<CatalogRow, 'to' | 'document'> =>
     ({ to: `${base}/${leaf.replace(/^(deposit|agreement)-/, '$1/')}`, document: { kind: 'catalog_screen', endpoint: bookingScreenEndpoint(slug, bookingId, leaf, query) } })
   const day = (date: string) => formatCalendarDate(date, locale, { weekday: 'short', month: 'short', day: 'numeric' })
@@ -161,6 +194,8 @@ export async function readBookingDetailScreen(event: H3Event, slug: string, book
   const conversation = managed?.conversation_id ?? timed?.conversation_id
   const canMessage = conversation && (!managed || managedRead?.can_message_guest)
   if (canMessage && (timed || managed?.channel === 'direct')) add({ id: 'manage_guests', group: 'details', label: t('manage_value_1', { value_1: timed ? copy?.guestsLabelPlural ?? t('guests_21d1f8') : t('guests_21d1f8') }), icon: 'i-lucide-users-round', to: `/dashboard/${org}/messages/${encodeURIComponent(conversation)}?manage=${timed && timed.vertical === 'service' ? 'clients' : 'guests'}` })
+  // Someone who turns the home over messages the people who run the workspace about this stay.
+  if (stay && !managedRead) add({ id: 'message_team', group: 'details', label: t('message_your_team'), icon: 'i-lucide-messages-square', to: `/dashboard/${org}/messages/new?${new URLSearchParams({ booking_id: bookingId })}` })
   if (canMessage) add({ id: 'message', group: 'details', label: t('message_value_1', { value_1: copy?.guestLabel ?? t('guest_84983c') }), icon: 'i-lucide-message-circle', to: `/dashboard/${org}/messages/${encodeURIComponent(conversation)}` })
   const phone = timed?.guest_phone ?? managed?.guest_phone
   if (phone) add({ id: 'call', group: 'details', label: t('call_value_1', { value_1: copy?.guestLabel ?? t('guest_84983c') }), icon: 'i-lucide-phone', external_url: `tel:${phone}` })
@@ -169,6 +204,8 @@ export async function readBookingDetailScreen(event: H3Event, slug: string, book
     : timed && timed.vertical !== 'service' ? timedItinerary(timed, code) : null
   if (itinerary) add({ id: 'itinerary', group: 'actions', label: t('get_a_pdf_for_visa_purposes'), icon: 'i-lucide-file-text', action: { kind: 'print_itinerary', label: t('get_a_pdf_for_visa_purposes') } })
   add({ id: 'code', group: 'details', label: t('confirmation_code'), value: code, copy_value: code })
+  const added = managed?.created_at ?? timed?.created_at
+  if (added) add({ id: 'added', group: 'details', label: t('added'), value: formatTimestamp(added, locale, 'UTC', { dateStyle: 'full' }) })
   const policyText = managed?.cancellation_policy ? `${bookedPolicyTerms(managed.cancellation_policy, locale).label} · ${bookedPolicyTerms(managed.cancellation_policy, locale).summary}` : timed?.policy?.items.find(item => item.id === 'cancellation')?.text
   if (policyText) add({ id: 'policy', group: 'details', label: t('cancellation_policy'), value: policyText })
   if (managed?.cancellation_reason) add({ id: 'cancellation_reason', group: 'details', label: t('cancellation_reason'), value: managed.cancellation_reason })
@@ -249,13 +286,15 @@ export async function readBookingDetailScreen(event: H3Event, slug: string, book
         confirm: { title: t('delete_payment_of_value_1', { value_1: money(receipt.amount_minor) }), detail: t('this_cannot_be_undone'), confirm_label: t('delete_payment_of_value_1', { value_1: money(receipt.amount_minor) }), cancel_label: t('cancel') } } })
     if (timed.status === 'confirmed') add({ id: 'record_payment', group: 'payments', label: t('record_a_payment'), icon: 'i-lucide-receipt-text', ...link('payment') })
   }
+  // Every term the booking was made under, not only its cancellation line.
+  for (const item of timed?.policy?.items ?? []) add({ id: `policy-${item.id}`, group: 'policy', label: item.text })
   add({ id: 'help', group: 'support', label: t('visit_the_help_center'), icon: 'i-lucide-circle-help', to: '/help' })
 
   const labels: Record<string, string> = { changes: tx('booking.change_review'), when: '', actions: '', details: t('reservation_details'), agreement: agreement?.label ?? (deposit ? depositLabel(kind, locale) : ''), getting_there: t('getting_there'),
-    checking_in: t('checking_in'), rules: t('rules_and_instructions'), host: host ? t('hosted_by_value_1', { value_1: host.name }) : '', party: t('who_s_coming'), payments: t('payment_info'), support: t('get_support_anytime') }
+    checking_in: t('checking_in'), rules: t('rules_and_instructions'), host: host ? t('hosted_by_value_1', { value_1: host.name }) : '', party: t('who_s_coming'), payments: t('payment_info'), policy: timed?.policy?.heading ?? '', support: t('get_support_anytime') }
   return { title: t('reservation_b456e6'), presentation: dashboardPresentation, fields: [], rows,
     ...(itinerary ? { itinerary } : {}),
     ...(place?.photo_urls.length || timed?.resource_photo_urls.length ? { gallery: { label: t('photos'), urls: place?.photo_urls ?? timed?.resource_photo_urls ?? [] } } : {}),
-    groups: ['summary', 'changes', 'when', 'actions', 'party', 'details', 'agreement', 'getting_there', 'checking_in', 'rules', 'host', 'payments', 'support'].map(id => ({ id, label: labels[id] ?? '' })),
+    groups: ['summary', 'changes', 'when', 'actions', 'party', 'details', 'agreement', 'getting_there', 'checking_in', 'rules', 'host', 'payments', 'policy', 'support'].map(id => ({ id, label: labels[id] ?? '' })),
     back_to: `/dashboard/${org}` }
 }

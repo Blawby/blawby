@@ -25,6 +25,7 @@ export async function enqueueOutstandingWork(env: CloudflareEnv): Promise<void> 
       UNION ALL SELECT DISTINCT organization_id, 'checkout'
       FROM bookings WHERE status = 'pending' AND product_session_id IS NULL
         AND owner = 'app' AND channel = 'direct' AND json_type(policy_json, '$.stay_request.respond_by') = 'text'
+      UNION ALL SELECT DISTINCT organization_id, 'busy_calendars' FROM member_busy_calendars
       UNION ALL SELECT DISTINCT organization_id, 'channex_ari'
       FROM product_channel_mappings WHERE provider = 'channex' AND enabled = 1
       UNION ALL SELECT organization_id, 'ad_spend' FROM (
@@ -38,7 +39,7 @@ export async function enqueueOutstandingWork(env: CloudflareEnv): Promise<void> 
     ), projections AS MATERIALIZED (
       SELECT DISTINCT organization_id, 'site' AS kind
       FROM public_resource_cache_invalidations
-      WHERE status IN ('pending', 'failed') OR (status='processing' AND reason LIKE ?)
+      WHERE reason LIKE ? AND status IN ('pending', 'processing')
       UNION ALL SELECT organization_id, 'calendar'
       FROM organization_integrations WHERE provider='google_calendar' AND status <> 'setting_up'
       UNION ALL SELECT DISTINCT organization_id, 'calendar_cleanup'
@@ -72,14 +73,14 @@ export async function runDueBusinessWork(env: CloudflareEnv, organizationId: str
   if (kind === 'reviews') return sendDueReviewInvitations(env, organizationId, now)
   if (organizationId !== RETENTION_HUB) throw new Error('Analytics retention requires the platform hub')
 
-  // One retention alarm serves site receipts, Stripe attribution, and all MCP calls.
+  // One retention alarm serves old site revisions, Stripe attribution, and all MCP calls.
   const instant = new Date(now)
   await cleanupMcpToolCallEvents(env.DB, instant)
   await expireStripeGa4Intents(env.DB, instant)
   const cacheCutoff = new Date(now - CACHE_INVALIDATION_TERMINAL_RETENTION_DAYS * 86_400_000).toISOString()
   const socialCardReason = `${SOCIAL_CARD_REFRESH_PREFIX}%`
   await execute(env.DB, `DELETE FROM public_resource_cache_invalidations
-    WHERE status IN ('processed', 'failed') AND reason NOT LIKE ? AND created_at <= ? AND processed_at <= ?`, [socialCardReason, cacheCutoff, cacheCutoff])
+    WHERE reason NOT LIKE ? AND created_at <= ?`, [socialCardReason, cacheCutoff])
   const row = await queryFirst<{ next: string | null }>(env.DB, `
     SELECT MIN(expires) AS next FROM (
       SELECT strftime('%Y-%m-%dT%H:%M:%fZ', MIN(created_at), '+${MCP_AUDIT_RETENTION_DAYS} days') AS expires
@@ -93,8 +94,8 @@ export async function runDueBusinessWork(env: CloudflareEnv, organizationId: str
       SELECT strftime('%Y-%m-%dT%H:%M:%fZ', MIN(consumed_at), '+${STRIPE_GA4_CONSUMED_RETENTION_DAYS} days')
       FROM stripe_ga4_subscription_intents WHERE status = 'consumed'
       UNION ALL
-      SELECT strftime('%Y-%m-%dT%H:%M:%fZ', MIN(processed_at), '+${CACHE_INVALIDATION_TERMINAL_RETENTION_DAYS} days')
-      FROM public_resource_cache_invalidations WHERE status IN ('processed', 'failed') AND reason NOT LIKE ?
+      SELECT strftime('%Y-%m-%dT%H:%M:%fZ', MIN(created_at), '+${CACHE_INVALIDATION_TERMINAL_RETENTION_DAYS} days')
+      FROM public_resource_cache_invalidations WHERE reason NOT LIKE ?
     )`, [socialCardReason])
   return { next: row?.next == null ? null : retentionWakeAt(Date.parse(row.next)) }
 }

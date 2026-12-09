@@ -1,4 +1,4 @@
-import { HTTPError } from 'nitro'
+import { HTTPError, type H3Event } from 'nitro'
 import { ACCOUNT_SETTINGS_DESTINATION, ACCOUNT_WORKSPACE_PICKER, accountScreenReference, accountSignOutRow } from '~/shared/account-screen'
 import { canOpenPlatformAccounts, canOpenPlatformReports, hasPlatformAdminPermission } from '~/utils/platform-admin-access'
 import { organizationFeaturesQuery, organizationFeaturesFromRow } from '~/server/utils/cms-capabilities'
@@ -10,7 +10,9 @@ import { earningsChart } from '~/server/utils/earnings-chart'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import type { BatchQuery } from '~/server/db'
 import { locationIndexTitle } from '~/utils/workspace-description'
-import type { DashboardOrganizationRow } from '~/server/utils/dashboard-context'
+import { PLATFORM_THEME_IDS } from '~/utils/site-routing'
+import { readDashboardMemberResources, type DashboardOrganizationRow } from '~/server/utils/dashboard-context'
+import { applicationLocale } from '~/server/utils/localization'
 import { prepareInsightsIndex, insightsReader, insightsReviewEligibility } from '~/server/domain/insights'
 import { earningsYear, earningsYearQueries } from '~/server/domain/payments/earnings'
 import { BATCH_VIEWER, roleAllows } from '~/server/utils/member-access'
@@ -45,6 +47,14 @@ export function searchPalette(locale: string, organizationSlug?: string, documen
   }
 }
 
+/** A business's Menu for its reader; `native` adds the rows only the app shows. */
+export async function readDashboardMenu(event: H3Event, slug: string, native: boolean) {
+  const plan = prepareDashboardMenu(native, applicationLocale(event))
+  const { organization, userId, rows, env, session } = await readDashboardMemberResources(event, { slug }, plan.queries)
+  if (!env.NUXT_PUBLIC_HELP_URL) throw new HTTPError({ statusCode: 500, message: 'The help link is not configured', data: { code: 'INVALID_MENU_CONTEXT', field: 'NUXT_PUBLIC_HELP_URL' } })
+  return plan.read(organization, userId, rows, { help_url: env.NUXT_PUBLIC_HELP_URL, impersonated: Boolean((session.session as { impersonatedBy?: string }).impersonatedBy) })
+}
+
 export function prepareDashboardMenu(native = false, locale = 'en') {
   const text = (key: string, values: Record<string, string | number> = {}) => platformText(locale, `cms_metadata.menu.${key}`, values)
   const month = new Date().toISOString().slice(0, 7), year = Number(month.slice(0, 4))
@@ -57,7 +67,10 @@ export function prepareDashboardMenu(native = false, locale = 'en') {
     query: `SELECT COUNT(*) AS count, ROUND(AVG(r.rating), 2) AS rating FROM reviews r WHERE r.organization_id = CASE WHEN ${readsAnalytics} THEN ${BATCH_VIEWER.organization} END AND ${insightsReviewEligibility}`, params: [],
   }, mediaPlacementsQuery({ organizationId: { sql: `CASE WHEN ${readsAnalytics} THEN ${BATCH_VIEWER.organization} END` }, ownerType: 'product', includeOrganizationFallback: false,
     owners: { sql: `SELECT p.id FROM products p WHERE p.organization_id = ${BATCH_VIEWER.organization} AND p.active = 1 AND EXISTS (SELECT 1 FROM media_placements m WHERE m.organization_id = p.organization_id AND m.owner_type = 'product' AND m.owner_id = p.id AND m.status = 'active' AND m.slot IN ('image', 'gallery')) ORDER BY p.created_at, p.id LIMIT 3` },
-  }), { query: `SELECT role, name, image FROM user WHERE id = ${BATCH_VIEWER.user}`, params: [] }, organizationFeaturesQuery({ sql: BATCH_VIEWER.organization }), billing.query]
+  }), { query: `SELECT role, name, image FROM user WHERE id = ${BATCH_VIEWER.user}`, params: [] }, organizationFeaturesQuery({ sql: BATCH_VIEWER.organization }),
+  // Support access lists accounts in Blawby's own workspace, which the platform administrator belongs to.
+  { query: `SELECT o.slug FROM organization o JOIN member m ON m.organizationId = o.id WHERE m.userId = ${BATCH_VIEWER.user} AND o.theme_id IN (${PLATFORM_THEME_IDS.map(() => '?').join(', ')}) ORDER BY o.slug LIMIT 1`, params: [...PLATFORM_THEME_IDS] },
+  billing.query]
   return { queries, async read(organization: DashboardOrganizationRow, userId: string, rows: D1Result[], options: { help_url: string; impersonated: boolean }) {
   const principal = { organizationId: organization.id, role: organization.role }
   const earningsAllowed = await roleAllows({ ...principal, permissions: { payments: ['read'] } })
@@ -106,8 +119,10 @@ export function prepareDashboardMenu(native = false, locale = 'en') {
   const help: CatalogRow = { id: 'help', label: text('help'), icon: 'i-lucide-circle-help', symbol: 'questionmark.circle', native: 'help', external_url: options.help_url }
   const payments = await roleAllows({ ...principal, permissions: { payments: ['integration'] } })
     ? destination('payments', text('payments'), 'i-lucide-credit-card', 'creditcard', 'payments') : null
-  const support = hasPlatformAdminPermission(user.role, { user: ['impersonate'] }) && !options.impersonated
-    ? { id: 'support-access', label: text('support_access'), icon: 'i-lucide-shield', symbol: 'person.badge.key', native: 'support-access' } : null
+  // On Blawby's own workspace the Platform accounts row is already there.
+  const platformSlug = (rows[6 + insights.queries.length]!.results[0] as { slug: string } | undefined)?.slug
+  const support = platformSlug && !canOpenPlatformAccounts(organization, user.role) && hasPlatformAdminPermission(user.role, { user: ['list', 'impersonate'] }) && !options.impersonated
+    ? { id: 'support-access', label: text('support_access'), icon: 'i-lucide-shield', symbol: 'person.badge.key', native: 'support-access', to: `/dashboard/${encodeURIComponent(platformSlug)}/platform-accounts` } : null
   const personal: CatalogRow = { id: 'switch-personal', label: text('switch_personal'), icon: 'i-lucide-repeat-2', symbol: 'arrow.left.arrow.right',
     native: 'switch-personal', action: { kind: 'switch_workspace', label: text('switch_personal'), organization_id: null, to: '/dashboard/account' } }
   const navigation = [
@@ -147,8 +162,8 @@ export function prepareDashboardMenu(native = false, locale = 'en') {
         },
       }] : []),
     ],
-    header_action: { id: 'profile', label: platformText(locale, 'cms_metadata.account.personal_information'), summary: user.name, native: 'profile', avatar: true, image: user.image,
-      image_size: 40, to: profileTo, icon: 'i-lucide-user', symbol: 'person.crop.circle', document: accountScreenReference(profileTo) },
+    header_actions: [{ id: 'profile', label: platformText(locale, 'cms_metadata.account.personal_information'), summary: user.name, native: 'profile', avatar: true, image: user.image,
+      image_size: 40, to: profileTo, icon: 'i-lucide-user', symbol: 'person.crop.circle', document: accountScreenReference(profileTo) }],
     footer_links: [{ label: platformText(locale, 'cms.terms_of_service'), to: '/policies/terms' }, { label: platformText(locale, 'cms.privacy_policy'), to: '/policies/privacy' }],
     install_prompt: menuInstallPrompt(locale),
     palette: searchPalette(locale, organization.slug),

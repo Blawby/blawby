@@ -57,7 +57,7 @@ interface EventLink {
   request_id: string | null; booking_revision: string; synced_revision: string | null
   state: string; updated_at: string
 }
-class CalendarError extends Error {
+export class CalendarError extends Error {
   readonly status: number
   constructor(status: number) {
     super(`Google Calendar returned ${status}. Check the account grant and calendar writer access.`)
@@ -67,7 +67,7 @@ class CalendarError extends Error {
 const BASE = 'https://www.googleapis.com/calendar/v3'
 const BOOKING_CALENDAR_NAME = 'Blawby'
 const bookingCalendarMarker = (organizationId: string) => `Blawby bookings for organization ${organizationId}`
-async function google<T>(token: string, path: string, init?: RequestInit): Promise<T> {
+export async function google<T>(token: string, path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`${BASE}${path}`, {
     ...init,
     headers: { Authorization: `Bearer ${token}`, 'content-type': 'application/json', ...init?.headers },
@@ -407,7 +407,7 @@ export async function storeCalendarSelection(db: DbClient, organizationId: strin
     AND ((? IS NULL AND NOT EXISTS(SELECT 1 FROM organization_integrations i WHERE i.organization_id=o.id AND i.provider='google_calendar'))
       OR EXISTS(SELECT 1 FROM organization_integrations i WHERE i.organization_id=o.id AND i.provider='google_calendar' AND i.revision=?))
     AND NOT EXISTS(SELECT 1 FROM google_calendar_event_links WHERE organization_id=o.id AND state<>'deleted')
-    AND NOT EXISTS(SELECT 1 FROM member_scheduling ms,json_each(ms.calendar_ids_json) calendar WHERE ms.organization_id=o.id AND ms.calendar_account_id IS NOT NULL AND calendar.value=?)
+    AND NOT EXISTS(SELECT 1 FROM member_busy_calendars busy WHERE busy.organization_id=o.id AND busy.calendar_id=?)
     ON CONFLICT(organization_id,provider) DO UPDATE SET account_id=excluded.account_id,target_id=excluded.target_id,target_name=excluded.target_name,
     status=excluded.status,last_error=NULL,
     revision=excluded.revision,created_at=excluded.created_at,updated_at=excluded.updated_at`,

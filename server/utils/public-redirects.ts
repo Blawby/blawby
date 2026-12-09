@@ -20,8 +20,9 @@ export function publicTenantRedirectQuery(organization: string | { sql: string }
   SELECT d.to_path AS toPath, d.status_code AS statusCode, d.behavior
     FROM route r JOIN organization_redirects d ON d.organization_id = r.organization_id AND d.locale = r.locale AND d.from_path = r.path
    WHERE NOT EXISTS (
-     SELECT 1 FROM content_documents p WHERE p.kind = 'page' AND p.row_role IN ('root','representation')
-       AND p.organization_id = r.organization_id AND p.locale = r.locale AND p.path = r.page_path
+     SELECT 1 FROM content_documents p JOIN content_documents root ON root.id = COALESCE(p.root_id, p.id) AND root.row_role = 'root'
+      WHERE p.kind = 'page' AND p.row_role IN ('root','representation')
+       AND p.organization_id = r.organization_id AND p.locale = r.locale AND root.path = r.page_path
    )
    LIMIT 1`, params: [...(typeof organization === 'string' ? [organization] : []), path, path.split('/')[1] ?? ''] }
 }

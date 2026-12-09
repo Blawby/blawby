@@ -1,5 +1,5 @@
 import { prepareServices, type ServiceAgreement } from '~/server/utils/organization-services'
-import { strategyFromSubscription } from '~/server/utils/strategy-service'
+import { strategyFromAgreement } from '~/server/utils/strategy-service'
 import { listCustomerCards } from '~/server/utils/billing-customer'
 import { getCachedPlans } from '~/server/utils/billing-plans'
 import type Stripe from 'stripe'
@@ -29,6 +29,15 @@ export function prepareOrganizationBillingScreen(organization: string | { sql: s
   return { queries,
     status: (rows: D1Result[], organizationId: string) => plan.read(rows.slice(0, plan.queries.length), organizationId),
     services: (rows: D1Result[]) => rows[plan.queries.length]!.results as ServiceAgreement[],
+    /** What the dashboard document shows: stored rows only, no provider call. */
+    async stored(rows: D1Result[], organization: { id: string; role: string }) {
+      const status = plan.read(rows.slice(0, plan.queries.length), organization.id)
+      const homes = rows[1]!.results[0] as { used: number; drafts: number }
+      const owners = rows[plan.queries.length + 1]!.results as Array<{ name: string; email: string }>
+      if (!owners.length) throw new Error('This organization has no owner')
+      return { status, homes, agreements: rows[plan.queries.length]!.results as ServiceAgreement[],
+        owner_name: owners.map(owner => owner.name || owner.email).join(', '), can_update: await hasBillingUpdatePermission(organization.id, organization.role) }
+    },
     async read(rows: D1Result[], organization: { id: string; name: string; role: string }, env: CloudflareEnv, buildId: string, subscription?: Stripe.Subscription | null) {
       const status = plan.read(rows.slice(0, plan.queries.length), organization.id)
       const stripe = getStripe(env, env.DB)
@@ -44,8 +53,8 @@ export function prepareOrganizationBillingScreen(organization: string | { sql: s
       ])
       return { success: true, user_role: organization.role, organization_name: organization.name, owner_name: owners.map(owner => owner.name || owner.email).join(', '),
         billing: { ...status, subscription_price, scheduled_plan, organization_id: organization.id,
-          can_update: await hasBillingUpdatePermission(organization.id, organization.role), actions: billingPlanActions(status, scheduled_plan) },
-        plans, homes, payment_methods, services: { ...services.read(serviceRows), strategy: strategyFromSubscription(native, serviceRows.some(row => row.service as string === 'strategy')) }, offers: offers(),
+          can_update: await hasBillingUpdatePermission(organization.id, organization.role), actions: billingPlanActions(status) },
+        plans, homes, payment_methods, services: { ...services.read(serviceRows), strategy: strategyFromAgreement(serviceRows.find(row => row.service as string === 'strategy')) }, offers: offers(),
       }
     },
   }
@@ -65,6 +74,8 @@ export interface OrganizationBillingStatus {
   cancelAtPeriodEnd?: boolean
   /** Better Auth's subscription schedule for a plan change at the end of the period. */
   stripeScheduleId?: string
+  /** Better Auth's copy of the trial end while the subscription is in one. */
+  trialEnd?: string
   billingInterval?: 'month'
   /** The plan item's own charge, and the metered prices the subscription carries: an earlier contract may lack one added since. */
   subscription_price?: { name: string; amount: number; currency: CurrencyCode; interval: 'month'; meters: BillingMeterKey[]; trial: SubscriptionTrial | null }
@@ -120,7 +131,7 @@ export function prepareOrganizationBillingStatus(organizationId: string | { sql:
     if (subscription?.stripeCustomerId && subscription.stripeCustomerId !== customerId) throw new Error('Subscription customer does not match its organization')
     return { plan, stripeCustomerId: customerId, stripeSubscriptionId: subscription?.stripeSubscriptionId ?? undefined,
       status: subscription?.status, periodEnd: subscription?.periodEnd?.toISOString(), cancelAtPeriodEnd: subscription?.cancelAtPeriodEnd,
-      stripeScheduleId: subscription?.stripeScheduleId ?? undefined, billingInterval: billingInterval(subscription?.billingInterval ?? undefined),
+      stripeScheduleId: subscription?.stripeScheduleId ?? undefined, trialEnd: subscription?.status === 'trialing' ? subscription.trialEnd?.toISOString() : undefined, billingInterval: billingInterval(subscription?.billingInterval ?? undefined),
       usage: { plan, homes: usage.used }, entitlements: getPlanEntitlements(plan) }
   } }
 }
@@ -391,6 +402,14 @@ export function prepareHomesQuote(organizationId: string | { sql: string }) {
     if (!usage) throw new Error('Billing usage could not be read')
     const allowance = homeAllowanceFrom(resolvedId, usage.used, subscriptions.read(subscriptionRows!), adding)
     return await priceHomesQuote(env, allowance, usage.drafts, adding, native)
+  }, stored([usageRows, subscriptionRows]: D1Result[], resolvedId: string, adding: number) {
+    // What the stored subscription says alone, for a screen's document, with no Stripe call.
+    const usage = usageRows!.results[0] as { used: number } | undefined
+    if (!usage) throw new Error('Billing usage could not be read')
+    const { used, subscription, allowed } = homeAllowanceFrom(resolvedId, usage.used, subscriptions.read(subscriptionRows!), adding)
+    const included = subscription ? 0 : BASIC_HOMES
+    return { used, included, allowed, additional_homes: additionalHomes(included, used, adding),
+      period_end: subscription?.periodEnd?.toISOString() ?? null, trial_end: subscription?.trialEnd && subscription.trialEnd.getTime() > Date.now() ? subscription.trialEnd.toISOString() : null }
   } }
 }
 
@@ -438,7 +457,7 @@ async function priceHomesQuote(env: CloudflareEnv, { plan, used, subscription, a
  */
 export async function requireHomeCapacity(env: CloudflareEnv, db: DbClient, organizationId: string, productId: string): Promise<void> {
   const live = await queryFirst<{ live: number }>(db, `SELECT ${liveHomeSql('p')} AS live FROM products p WHERE p.organization_id = ? AND p.id = ?`, [organizationId, productId])
-  if (!live) throw new HTTPError({ statusCode: 404, statusMessage: 'Home not found', data: { code: 'HOME_NOT_FOUND' } })
+  if (!live) throw new HTTPError({ statusCode: 404, statusMessage: 'Home not found', data: { code: 'PRODUCT_NOT_FOUND' } })
   if (live.live) return
   const { used, allowed } = await homeAllowance(env, db, organizationId, 1)
   if (!allowed) throw capacityRefusalError(homeLimit(used))

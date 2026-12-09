@@ -26,7 +26,7 @@ function findDialog(node: DashboardLayoutNode, route: string, origin: string): R
   }
 }
 /** One server layout document: Today, the Inbox and the screens they open, with its dialogs, actions and paging. */
-export function Screen({ host, screen: kind, documentPath, route, initialDocument, colorScheme, dismiss }: DashboardProps & { dismiss?(): void }) {
+export function Screen({ host, screen: kind, documentPath, route, initialDocument, revalidate, colorScheme, dismiss }: DashboardProps & { dismiss?(): void }) {
   const [path, setPath] = useState(documentPath)
   const [document, setDocument] = useState<ScreenDocument | undefined>(() =>
     initialDocument === undefined ? undefined : parse(kind, initialDocument))
@@ -39,7 +39,7 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
   const [busy, setBusy] = useState(false)
   const lock = useRef(false)
   const latest = useRef(0)
-  const seededScope = useRef(initialDocument === undefined ? undefined : { host, path })
+  const seededScope = useRef(initialDocument === undefined || revalidate ? undefined : { host, path })
   const shownHost = useRef(host)
   const painted = useRef(false)
   const deviceRevision = useRef(0)
@@ -128,9 +128,9 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
   function perform(action: DashboardLayoutAction) {
     return act(async () => {
       if (action.kind === 'route') {
-        if (action.document?.kind === 'agenda') {
-          if (Platform.OS === 'web') await host.openRoute(action)
-          else setPath(action.document.endpoint)
+        // The apps draw another view of this agenda (Today, Upcoming) in its own pane; an agenda at another address is another screen.
+        if (action.document?.kind === 'agenda' && Platform.OS !== 'web' && route && new URL(action.to, host.apiBaseUrl).pathname === new URL(route, host.apiBaseUrl).pathname) {
+          setPath(action.document.endpoint)
         } else if (action.document && action.presentation === 'dialog') {
           if (Platform.OS === 'web') await host.openRoute(action)
           else setNativeDialogRoute(action.to)

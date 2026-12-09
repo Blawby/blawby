@@ -61,8 +61,9 @@ Wrangler skips `.env` when `.dev.vars` exists.
 
 The standalone Expo app (`apps/blawby`) needs `EXPO_PUBLIC_API_BASE_URL` (the
 API it signs in to; EAS sets it per profile in `apps/blawby/eas.json`) on the
-Metro command, for example
-`EXPO_PUBLIC_API_BASE_URL=https://staging.blawby.com npx expo start --dev-client`.
+command that builds and serves it, for example
+`EXPO_PUBLIC_API_BASE_URL=https://staging.blawby.com npx expo run:ios` (or
+`run:android`) from `apps/blawby`.
 Its screens resolve routes with `shared/`, and Metro can keep serving an old copy
 after you edit it: restart Metro with `--clear`.
 

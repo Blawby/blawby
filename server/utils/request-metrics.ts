@@ -1,6 +1,6 @@
 import type { H3Event } from 'nitro';
 import type { HTTPEvent } from 'nitro/h3';
-import {  getResponseHeader, setHeader } from 'nitro/h3';
+import { getEventContext, getResponseHeader, setHeader } from 'nitro/h3';
 import { errorChainForTelemetry } from '~/shared/error-telemetry'
 
 export interface RequestDataMetrics {
@@ -11,6 +11,8 @@ export interface RequestDataMetrics {
   singleStatementRoundTrips: number
   rowsRead: number
   rowsWritten: number
+  /** The events the request announced; its response names them (`x-announced-events`). */
+  announced: string[]
   d1DurationMs: number
   d1SqlDurationMs: number
   d1MetaCount: number
@@ -19,15 +21,17 @@ export interface RequestDataMetrics {
   phases: Record<string, number>
   transcript?: { finishDispatch?: () => void; firstAppD1Ms?: number }
   resources: Map<string, number>
-  externalCalls: Partial<Record<'google_calendar_free_busy' | 'better_auth_google_refresh' | 'stripe', number>>
+  externalCalls: Partial<Record<'better_auth_google_refresh' | 'stripe', number>>
   finalized: boolean
   // A telemetry write that failed. It never replaces the operation's own
   // outcome; the request's [data-request] record reports it.
   telemetryErrors: string[]
 }
 
-const metricsByEvent = new WeakMap<object, RequestDataMetrics>()
-const databaseByEvent = new WeakMap<object, D1Database>()
+// Keyed by the request's context, which every event of one request shares: the Nuxt renderer reads the page's documents through an event of its own.
+const metricsByRequest = new WeakMap<object, RequestDataMetrics>()
+const databaseByRequest = new WeakMap<object, D1Database>()
+const requestOf = (event: HTTPEvent) => getEventContext(event) as object
 const databaseTargets = new WeakMap<D1Database, { primary: D1Database; metrics: RequestDataMetrics }>()
 const statementTargets = new WeakMap<object, { target: object; query: string }>()
 const SLOW_D1_QUERY_MS = 1000
@@ -44,7 +48,7 @@ type D1MetaSummary = {
 }
 
 export function getRequestDataMetrics(event: HTTPEvent): RequestDataMetrics {
-  let metrics = metricsByEvent.get(event)
+  let metrics = metricsByRequest.get(requestOf(event))
   if (!metrics) {
     metrics = {
       requestId: (event.req.headers.get('x-request-id')) || crypto.randomUUID(),
@@ -53,6 +57,7 @@ export function getRequestDataMetrics(event: HTTPEvent): RequestDataMetrics {
       singleStatementRoundTrips: 0,
       rowsRead: 0,
       rowsWritten: 0,
+      announced: [],
       d1DurationMs: 0,
       d1SqlDurationMs: 0,
       d1MetaCount: 0,
@@ -64,7 +69,7 @@ export function getRequestDataMetrics(event: HTTPEvent): RequestDataMetrics {
       finalized: false,
       telemetryErrors: [],
     }
-    metricsByEvent.set(event, metrics)
+    metricsByRequest.set(requestOf(event), metrics)
   }
   return metrics
 }
@@ -110,18 +115,18 @@ export function beginTranscriptMetrics(event: HTTPEvent) {
 }
 
 export function isTracingTranscript(event: H3Event) {
-  return metricsByEvent.get(event)?.transcript !== undefined
+  return metricsByRequest.get(requestOf(event))?.transcript !== undefined
 }
 
 export function markTranscriptMiddlewareComplete(event: H3Event) {
-  const transcript = metricsByEvent.get(event)?.transcript
+  const transcript = metricsByRequest.get(requestOf(event))?.transcript
   if (!transcript?.finishDispatch) return
   transcript.finishDispatch()
   transcript.finishDispatch = startTranscriptPhase(event, 'route_dispatch')
 }
 
 export function markTranscriptHandlerEntry(event: HTTPEvent) {
-  const transcript = metricsByEvent.get(event)?.transcript
+  const transcript = metricsByRequest.get(requestOf(event))?.transcript
   transcript?.finishDispatch?.()
   if (transcript) delete transcript.finishDispatch
 }
@@ -262,7 +267,7 @@ function wrapStatement(statement: object, metrics: RequestDataMetrics, event: H3
 // raw binding handed back by unwrapInstrumentedD1 to code that must not share the
 // session, such as Better Auth's adapter.
 export function instrumentD1(event: H3Event, database: D1Database | D1DatabaseSession, primary: D1Database): D1Database {
-  const existing = databaseByEvent.get(event)
+  const existing = databaseByRequest.get(requestOf(event))
   if (existing) return existing
   const metrics = getRequestDataMetrics(event)
   const proxy = new Proxy(database as D1Database, {
@@ -318,7 +323,7 @@ export function instrumentD1(event: H3Event, database: D1Database | D1DatabaseSe
       return typeof value === 'function' ? value.bind(target) : value
     },
   }) as D1Database
-  databaseByEvent.set(event, proxy)
+  databaseByRequest.set(requestOf(event), proxy)
   databaseTargets.set(proxy, { primary, metrics })
   return proxy
 }
@@ -384,7 +389,7 @@ function serverTiming(metrics: RequestDataMetrics, totalDuration: number) {
 }
 
 export async function flushRequestMetrics(event: HTTPEvent, response: Response) {
-  const metrics = metricsByEvent.get(event)
+  const metrics = metricsByRequest.get(requestOf(event))
   if (!metrics) return
   markTranscriptHandlerEntry(event)
 

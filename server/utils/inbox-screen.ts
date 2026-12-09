@@ -14,12 +14,15 @@ import { stayAccessFor } from '~/server/domain/stays'
 import { prepareInboxRead } from '~/server/domain/guest-threads/repository'
 import { cloudflareEnv } from '~/server/utils/api-response'
 import { getAuthSession, dashboardSessionUserQuery, type DashboardAuthRead } from '~/server/utils/auth'
-import { type BatchQuery, executeBatch } from '~/server/db'
+import { type BatchQuery, executeBatch, withCte } from '~/server/db'
 import { BATCH_VIEWER, memberAccessPrincipal, roleAllows, withViewer } from '~/server/utils/member-access'
-import { getDashboardMemberContext, readDashboardMemberResources } from '~/server/utils/dashboard-context'
+import { readDashboardMemberResources, readMemberPane, type MemberPane } from '~/server/utils/dashboard-context'
 import { guestThreadListPage, parseGuestThreadListQuery } from '~/server/utils/dashboard-guest-threads'
 import { organizationFeaturesFromRow, organizationFeaturesQuery } from '~/server/utils/cms-capabilities'
 import { getVerticalCopy } from '~/utils/vertical-copy'
+import { threadScreenPane } from '~/server/utils/thread-screen'
+import { dateTimeFormat } from '~/utils/timezone'
+import { requestNow } from '~/server/utils/request-scope'
 
 const bad = (reason: string) => new HTTPError({ statusCode: 400, statusMessage: reason })
 type Scope = { slug: string; vertical: string | null; hosts_stays: boolean }
@@ -28,7 +31,29 @@ const link = (to: string, native: string, presentation: Link['presentation'] = '
 const label = (id: string, text: string, style = 'text'): Node => ({ id, kind: 'text', text, style })
 const group = (kind: 'row' | 'column', id: string, style: string, children: Node[]): Node => ({ kind, id, style, children })
 
-export async function readInboxScreen(event: H3Event, filters: Record<string, unknown>) {
+type InboxDocument = { screen: LayoutScreen; has_unread?: boolean; session_id: string }
+
+export async function readInboxScreen(event: H3Event, filters: Record<string, unknown>): Promise<InboxDocument> {
+  const request = inboxRequest(event, filters)
+  if (request.pane) return readMemberPane(event, request.pane)
+  // A person's own inbox across the businesses they write to.
+  const env = cloudflareEnv(event)
+  const plan = prepareInboxRead(null, request.options, { sql: BATCH_VIEWER.user }, requestNow(event))
+  const queries = (user: BatchQuery) => plan.queries.map(statement => withViewer({query: `SELECT (${user.query}) AS user_id`, params: user.params}, statement))
+  const auth: DashboardAuthRead = { queries: token => queries(dashboardSessionUserQuery(token)) }
+  const session = await getAuthSession(event, env, { document: auth })
+  if (!session || session.user.isAnonymous) throw new HTTPError({ statusCode: 401, statusMessage: 'Sign in to view your conversations' })
+  const inbox = plan.read(auth.results ?? await executeBatch(env.DB, queries({ query: '?', params: [session.user.id] }), { operation: 'Read personal inbox' }), session.user.id)
+  const page = guestThreadListPage(inbox, request.parsed)
+  return { screen: inboxScreen(null, request.values, page), has_unread: page.has_unread, session_id: session.session.id }
+}
+
+/** A workspace's inbox, or its messaging settings, as a pane: the dashboard page's batch carries its statements. */
+export function inboxScreenPane(event: H3Event, filters: Record<string, unknown>): MemberPane<InboxDocument> | undefined {
+  return inboxRequest(event, filters).pane
+}
+
+function inboxRequest(event: H3Event, filters: Record<string, unknown>) {
   if ('path' in filters) {
     if (typeof filters.path !== 'string' || Object.keys(filters).some(key => key !== 'view' && key !== 'path')) throw bad('Invalid inbox link')
     const url = new URL(filters.path, 'https://blawby.invalid')
@@ -49,9 +74,11 @@ export async function readInboxScreen(event: H3Event, filters: Record<string, un
   const parsed = parseGuestThreadListQuery(params)
   if (settings !== undefined) {
     if (settings !== '1' || typeof org !== 'string') throw bad('Messaging settings require a workspace')
-    const { organization, session } = await readDashboardMemberResources(event, { slug: org })
-    const manage = await roleAllows({ organizationId: organization.id, role: organization.role, permissions: { operations: ['update'] } })
-    return { screen: messagingSettings(organization.slug, organization.vertical, manage), session_id: session.session.id }
+    const pane: MemberPane<InboxDocument> = { slug: org, statements: [], read: async ({ organization, session }) => {
+      const manage = await roleAllows({ organizationId: organization.id, role: organization.role, permissions: { operations: ['update'] } })
+      return { screen: messagingSettings(organization.slug, organization.vertical, manage), session_id: session.session.id }
+    } }
+    return { pane }
   }
   if (org === undefined && (parsed.locationId || parsed.kind || parsed.mailbox === 'blocked')) throw bad('That filter requires a workspace')
   const values = Object.fromEntries(Object.entries({ ...params, search }).filter(([,value]) => value !== undefined)) as InboxScreenQuery
@@ -60,31 +87,21 @@ export async function readInboxScreen(event: H3Event, filters: Record<string, un
   if (!parsed.kind) delete values.kind
   if (parsed.q) values.q = parsed.q
   const options = { ...parsed, limit: (parsed.limit ?? 100) + 1, mailbox: parsed.q ? null : (parsed.mailbox ?? 'current' as const) }
-  let scope: Scope | null = null
-  let sessionId: string
-  let inbox: ReturnType<ReturnType<typeof prepareInboxRead>['read']>
-  if (typeof org === 'string') {
-    const plan = prepareInboxRead({ sql: BATCH_VIEWER.organization }, options, { sql: BATCH_VIEWER.user })
-    const { rows, userId, organization, session } = await readDashboardMemberResources(event, { slug: org }, [
-      ...plan.queries, organizationFeaturesQuery({ sql: BATCH_VIEWER.organization }),
-    ])
-    const features = organizationFeaturesFromRow(rows[plan.queries.length]!.results[0] as Parameters<typeof organizationFeaturesFromRow>[0])
-    scope = { slug: organization.slug, vertical: organization.vertical, hosts_stays: features.includes('stays') }
-    sessionId = session.session.id
-    inbox = plan.read(rows, userId)
-  } else {
-    const env = cloudflareEnv(event)
-    const plan = prepareInboxRead(null, options, { sql: BATCH_VIEWER.user })
-    const queries = (user: BatchQuery) => plan.queries.map(statement => withViewer({query: `SELECT (${user.query}) AS user_id`, params: user.params}, statement))
-    const auth: DashboardAuthRead = { queries: token => queries(dashboardSessionUserQuery(token)) }
-    const session = await getAuthSession(event, env, { document: auth, forwardCookies: true })
-    if (!session || session.user.isAnonymous) throw new HTTPError({ statusCode: 401, statusMessage: 'Sign in to view your conversations' })
-    sessionId = session.session.id
-    inbox = plan.read(auth.results ?? await executeBatch(env.DB, queries({ query: '?', params: [session.user.id] }), { operation: 'Read personal inbox' }), session.user.id)
-  }
-  const page = guestThreadListPage(inbox, parsed)
-  const screen = inboxScreen(scope, values, page)
-  return { screen, has_unread: page.has_unread, session_id: sessionId }
+  if (typeof org !== 'string') return { pane: undefined, parsed, values, options }
+  const plan = prepareInboxRead({ sql: BATCH_VIEWER.organization }, options, { sql: BATCH_VIEWER.user }, requestNow(event))
+  const pane: MemberPane<InboxDocument> = { slug: org, statements: [...plan.queries, organizationFeaturesQuery({ sql: BATCH_VIEWER.organization })],
+    read: async ({ rows, userId, organization, session }) => {
+      const features = organizationFeaturesFromRow(rows[plan.queries.length]!.results[0] as Parameters<typeof organizationFeaturesFromRow>[0])
+      const page = guestThreadListPage(plan.read(rows, userId), parsed)
+      return { screen: inboxScreen({ slug: organization.slug, vertical: organization.vertical, hosts_stays: features.includes('stays') }, values, page), has_unread: page.has_unread, session_id: session.session.id }
+    },
+    // The first conversation opens beside the list, and what it opens beside it: each reads the list's first row, as the CTE `opened`, in the
+    // list's batch.
+    opens: () => fromOpened(threadScreenPane(event, org, { query: '(SELECT id FROM opened)' }, new URLSearchParams({ org }))) }
+  const fromOpened = ({ opens, ...chosen }: MemberPane): MemberPane => ({ ...chosen,
+    statements: chosen.statements.map(statement => statement.query.includes('FROM opened') ? withCte('opened', plan.first, statement) : statement),
+    opens: typeof opens === 'function' ? () => fromOpened(opens()) : opens })
+  return { pane }
 }
 
 const p = dashboardPresentation
@@ -169,7 +186,7 @@ function inboxScreen(scope: Scope | null, values: InboxScreenQuery, page: InboxL
       ? { kind: 'image', id: 'inbox-photo:' + id, url: thread.image_url, accessibility_label: thread.home ?? thread.title, style: 'photo' }
       : label('inbox-initial:' + id, thread.kind === 'support' ? 'Airbnb' : thread.avatar_initial, 'avatar')
     if (thread.kind !== 'team' && !thread.image_url) {
-      const channel = thread.channel === 'airbnb' ? 'Airbnb' : 'Direct'
+      const channel = { airbnb: 'Airbnb', instagram: 'Instagram', facebook: 'Facebook', direct: 'Direct' }[thread.channel]
       summary.push(label('inbox-channel:' + id, channel, 'detail'))
     }
     const content: Node = { ...group('row', 'inbox-open:' + id, 'thread', [
@@ -265,7 +282,7 @@ export async function readScheduledMessagesScreen(event: H3Event, path: unknown)
   if (productId !== null && (!productId.trim() || productId.trim() !== productId)) throw bad('Choose one product')
   const page = parseMessageListQuery({ limit: '25', offset: url.searchParams.get('offset') ?? '0' })
   const locale = applicationLocale(event)
-  const { db, env, organization, session, userId } = await getDashboardMemberContext(event, { organizationSlug: slug })
+  const { db, env, organization, session, userId } = await readDashboardMemberResources(event, { slug })
   const principal = memberAccessPrincipal(organization, { env, event })
   const access = await stayAccessFor(principal)
   const { messages, pagination } = await listScheduledGuestMessages(db, principal, page, conversationId, productId)
@@ -273,7 +290,7 @@ export async function readScheduledMessagesScreen(event: H3Event, path: unknown)
   const scope = new URLSearchParams()
   if (conversationId) scope.set('conversation_id', conversationId)
   if (productId) scope.set('product_id', productId)
-  const at = (value: string, timezone: string | null) => new Intl.DateTimeFormat(locale, { ...(timezone ? { timeZone: timezone } : {}), dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value))
+  const at = (value: string, timezone: string | null) => dateTimeFormat(locale, { ...(timezone ? { timeZone: timezone } : {}), dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value))
   const items = messages.map(message => {
     const id = message.id
     const failing = message.status === 'failed' || message.status === 'needs_review'
@@ -370,8 +387,8 @@ export async function readMessageTemplateForm(event: H3Event, slug: string, temp
       field('timing', text('timing'), 'select', 'offset_hours' in schedule ? 'h:' + schedule.offset_hours : 'offset_days' in schedule ? 'd:' + schedule.offset_days : '', {
         choices: timings, visible_when: [{ field: 'trigger', values: moment }],
       }),
-      field('local_time', text('local_time'), 'text', 'local_time' in schedule ? schedule.local_time : '09:00', {
-        placeholder: 'HH:MM', max_length: 5, trim: true, submit: { key: 'schedule.local_time', format: 'text' },
+      field('local_time', text('local_time'), 'time', 'local_time' in schedule ? schedule.local_time : '09:00', {
+        submit: { key: 'schedule.local_time', format: 'text' },
         visible_when: [{ field: 'trigger', values: moment }, { field: 'timing', values: dayValues }],
       }),
     ],

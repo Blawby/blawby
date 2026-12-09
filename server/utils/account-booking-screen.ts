@@ -2,9 +2,9 @@ import type { H3Event } from 'nitro'
 import { cloudflareEnv } from '~/server/utils/api-response'
 import { applicationLocale } from '~/server/utils/localization'
 import { linkGuestIdentitiesByVerifiedEmail } from '~/server/utils/guest-accounts'
-import { ownedBuyerRequest } from '~/server/domain/payments/buyer'
-import { readGuestStay } from '~/server/domain/stays'
-import { loadBuyerBookingDetails } from '~/server/utils/dashboard-booking-details'
+import { prepareOwnedBuyerRequest } from '~/server/domain/payments/buyer'
+import { prepareGuestStay } from '~/server/domain/stays'
+import { prepareBuyerBookingDetails } from '~/server/utils/dashboard-booking-details'
 import { platformText } from '~/shared/platform-locales'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { ACCOUNT_ACTIVITY_PATH } from '~/shared/account-activity'
@@ -32,12 +32,16 @@ type SessionUser = Parameters<typeof linkGuestIdentitiesByVerifiedEmail>[1]
 async function readOwned(event: H3Event, user: SessionUser, activityId: string) {
   const env = cloudflareEnv(event)
   // A tenant's browser can create an anonymous request after the guest signed in here.
-  await linkGuestIdentitiesByVerifiedEmail(env.DB, user)
-  const owned = await ownedBuyerRequest(env.DB, user.id, activityId, 'conversation')
+  const plan = prepareOwnedBuyerRequest(user.id, activityId, 'conversation')
   const viewer = { userId: user.id, verifiedEmail: user.emailVerified ? user.email : null }
+  // A timed booking's row, facts and agreement, and a stay's snapshot, ride in the same round trip as the request.
+  const booking = prepareBuyerBookingDetails(activityId, viewer, applicationLocale(event))
+  const stay = prepareGuestStay(viewer, activityId)
+  const [request, ...rows] = await linkGuestIdentitiesByVerifiedEmail(env.DB, user, [plan.query, ...booking.queries, ...stay.queries])
+  const owned = plan.read(request!)
   return owned.unit === 'nights'
-    ? { owned, guestStay: await readGuestStay(env, viewer, owned.conversation_id), record: null }
-    : { owned, guestStay: null, record: await loadBuyerBookingDetails(env.DB, env, viewer, 'booking', owned.booking_id, 'booking', applicationLocale(event)) }
+    ? { owned, guestStay: await stay.read(env, rows.slice(booking.queries.length)), record: null }
+    : { owned, guestStay: null, record: await booking.read(env.DB, env, rows.slice(0, booking.queries.length)) }
 }
 
 /** The signing screen for the agreement the account was asked to sign. */

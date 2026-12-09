@@ -21,11 +21,18 @@ import type { CloudflareEnv } from '~/server/utils/auth'
 
 const DISCORD_API = 'https://discord.com/api/v10'
 
+/**
+ * The scopes Discord records on the linked account's token. `bot` is not one of
+ * them (it adds the bot to a server), so only `guilds` is checked; the bot's
+ * presence is read from Discord by listConnectableGuilds.
+ */
+export const DISCORD_GRANTED_SCOPES = ['guilds']
+
 /** View Channel, Send Messages, Embed Links, Attach Files and Read Message History: what the bot is added with. */
 export const DISCORD_BOT_PERMISSIONS = 1024 + 2048 + 16384 + 32768 + 65536
 
 /** Text and announcement channels: where a post is an ordinary message. */
-const MESSAGE_CHANNEL_TYPES = new Set([0, 5])
+export const MESSAGE_CHANNEL_TYPES = new Set([0, 5])
 
 export type DiscordFailure = 'rejected' | 'authorization' | 'rate_limited' | 'transport'
 
@@ -118,7 +125,7 @@ export function readMessageChannel(env: CloudflareEnv, channelId: string): Promi
 }
 
 export interface DiscordAttachment { id: string; filename: string; description?: string | null; content_type?: string | null; size: number; url: string }
-export interface DiscordMessage { id: string; channel_id: string; author: { id: string }; content: string; timestamp: string; attachments: DiscordAttachment[] }
+export interface DiscordMessage { id: string; channel_id: string; author: { id: string; username: string; global_name?: string | null }; content: string; timestamp: string; attachments: DiscordAttachment[] }
 
 export interface DiscordFile { name: string; type: string; bytes: ArrayBuffer; description: string | null }
 
@@ -126,11 +133,12 @@ export interface DiscordFile { name: string; type: string; bytes: ArrayBuffer; d
  * Create Message as the bot. `nonce` with `enforce_nonce` makes Discord return
  * the message it already created for that nonce instead of a second one.
  */
-export function createMessage(env: CloudflareEnv, channelId: string, input: { content: string; files: DiscordFile[]; nonce: string }): Promise<DiscordMessage> {
+export function createMessage(env: CloudflareEnv, channelId: string, input: { content: string; files: DiscordFile[]; nonce: string; replyTo?: string }): Promise<DiscordMessage> {
   const payload = {
     content: input.content,
     nonce: input.nonce,
     enforce_nonce: true,
+    ...(input.replyTo ? { message_reference: { message_id: input.replyTo, fail_if_not_exists: true } } : {}),
     attachments: input.files.map((file, index) => ({ id: index, filename: file.name, ...(file.description ? { description: file.description } : {}) })),
   }
   let body: BodyInit

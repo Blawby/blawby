@@ -13,11 +13,14 @@ import {
   createGoogleAdsSearchCampaign,
   updateGoogleAdsAdGroup,
   updateGoogleAdsCampaign,
+  duplicateGoogleAdsSearchCampaign,
+  assignGoogleAdsBudget,
   updateGoogleAdsConversionAction,
   updateGoogleAdsKeywords,
   updateGoogleAdsResponsiveSearchAd,
   upsertGoogleAdsCampaignSitelinks,
   getGoogleAdsPerformanceSummary,
+  type CreateSearchCampaignInput,
 } from '../../server/utils/google-ads.ts'
 
 test('listGoogleAdsAccounts queries accessible customers and retrieves descriptive names', async (t) => {
@@ -132,6 +135,7 @@ test('creating a search campaign submits its budget, targeting and copy atomical
     assert.equal(campaign.name, 'New Blog Post Campaign')
     assert.equal(campaign.status, 'PAUSED')
     assert.equal(campaign.advertisingChannelType, 'SEARCH')
+    assert.deepEqual(campaign.targetSpend, {})
     assert.equal(campaign.containsEuPoliticalAdvertising, 'DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING')
     assert.deepEqual(campaign.networkSettings, { targetGoogleSearch: true, targetSearchNetwork: false, targetContentNetwork: false, targetPartnerSearchNetwork: false })
     assert.equal(campaign.campaignBudget, budget.resourceName)
@@ -187,12 +191,110 @@ test('creating a search campaign submits its budget, targeting and copy atomical
   })
 })
 
-test('creating a search campaign reports a provider rejection instead of returning a campaign receipt', async (t) => {
+for (const [scenario, declaration, expectedValue] of [
+  ['omits an unanswered declaration', {}, undefined],
+  ['preserves an explicit positive declaration', { containsEuPoliticalAdvertising: true }, 'CONTAINS_EU_POLITICAL_ADVERTISING'],
+] as const) {
+  test(`creating an enabled, location-targeted campaign ${scenario}`, async (t) => {
+    const customer = 'customers/3317427925'
+    const providerFetch = t.mock.method(globalThis, 'fetch', async (input, init) => {
+      assert.equal(String(input), `https://googleads.googleapis.com/v26/${customer}/googleAds:mutate`)
+      const { mutateOperations, partialFailure } = JSON.parse(String(init?.body))
+      assert.notEqual(partialFailure, true)
+      const campaign = mutateOperations[1].campaignOperation.create
+      assert.equal(campaign.status, 'ENABLED')
+      assert.equal(Object.hasOwn(campaign, 'containsEuPoliticalAdvertising'), expectedValue !== undefined)
+      assert.equal(campaign.containsEuPoliticalAdvertising, expectedValue)
+      assert.deepEqual(mutateOperations[3].campaignCriterionOperation.create, {
+        campaign: campaign.resourceName,
+        location: { geoTargetConstant: 'geoTargetConstants/21160' },
+      })
+      assert.ok(mutateOperations[4].adGroupAdOperation.create)
+      return Response.json({ mutateOperationResponses: [
+        { campaignBudgetResult: { resourceName: `${customer}/campaignBudgets/1` } },
+        { campaignResult: { resourceName: `${customer}/campaigns/2` } },
+        { adGroupResult: { resourceName: `${customer}/adGroups/3` } },
+        { campaignCriterionResult: { resourceName: `${customer}/campaignCriteria/2~21160` } },
+        { adGroupAdResult: { resourceName: `${customer}/adGroupAds/3~4` } },
+      ] })
+    })
+
+    const result = await createGoogleAdsSearchCampaign('token', 'developer', '3317427925', {
+      name: 'North Carolina search', dailyBudgetAmountMicros: 1000000, status: 'ENABLED',
+      locationIds: ['21160'], targetUrl: 'https://example.com/guide', keywords: [],
+      headlines: ['Read the guide', 'North Carolina guide', 'View the steps'],
+      descriptions: ['Read the complete guide.', 'See the steps for North Carolina.'],
+      ...declaration,
+    })
+    assert.equal(providerFetch.mock.callCount(), 1)
+    assert.equal(result.status, 'ENABLED')
+    assert.equal(result.adResourceName, `${customer}/adGroupAds/3~4`)
+  })
+}
+
+test('each Search campaign bidding strategy serializes exactly one Google bidding field', async (t) => {
+  const campaignInput: CreateSearchCampaignInput = {
+    name: 'Guides', dailyBudgetAmountMicros: 1_000_000, targetUrl: 'https://example.com/guides',
+    keywords: [], headlines: ['Guide One', 'Guide Two', 'Guide Three'],
+    descriptions: ['Explore the guides.', 'Read the guide.'],
+  }
+  const strategies = [
+    [{ type: 'MAXIMIZE_CLICKS' }, { targetSpend: {} }],
+    [{ type: 'MAXIMIZE_CONVERSIONS' }, { maximizeConversions: {} }],
+    [{
+      type: 'TARGET_IMPRESSION_SHARE', location: 'TOP_OF_PAGE',
+      location_fraction_micros: 750_000, cpc_bid_ceiling_micros: 4_000_000,
+    }, { targetImpressionShare: { location: 'TOP_OF_PAGE', locationFractionMicros: '750000', cpcBidCeilingMicros: '4000000' } }],
+  ] as const
+  const submitted: Array<Record<string, unknown>> = []
+  t.mock.method(globalThis, 'fetch', async (_url, init) => {
+    const { mutateOperations } = JSON.parse(String(init?.body))
+    const campaign = mutateOperations[1].campaignOperation.create
+    submitted.push(Object.fromEntries(Object.entries(campaign).filter(([key]) =>
+      ['targetSpend', 'maximizeConversions', 'targetImpressionShare'].includes(key))))
+    const prefix = 'customers/123'
+    return Response.json({ mutateOperationResponses: [
+      { campaignBudgetResult: { resourceName: prefix + '/campaignBudgets/1' } },
+      { campaignResult: { resourceName: prefix + '/campaigns/2' } },
+      { adGroupResult: { resourceName: prefix + '/adGroups/3' } },
+      { adGroupAdResult: { resourceName: prefix + '/adGroupAds/3~4' } },
+    ] })
+  })
+  for (const [bidding] of strategies) {
+    await createGoogleAdsSearchCampaign('token', 'dev', '123', { ...campaignInput, bidding })
+  }
+  assert.deepEqual(submitted, strategies.map(([, expected]) => expected))
+})
+
+test('invalid bidding fields are rejected before any Google Ads write', async (t) => {
+  const provider = t.mock.method(globalThis, 'fetch', async () => { throw new Error('unexpected fetch') })
+  const share = {
+    type: 'TARGET_IMPRESSION_SHARE', location: 'ANYWHERE_ON_PAGE',
+    location_fraction_micros: 1_000_000, cpc_bid_ceiling_micros: 1,
+  }
+  for (const invalid of [
+    null, { type: 'UNKNOWN' }, { type: 'MAXIMIZE_CONVERSIONS', target_cpa_micros: 1 },
+    { ...share, location: 'UNKNOWN' }, { ...share, location_fraction_micros: 1_000_001 },
+    { ...share, cpc_bid_ceiling_micros: 0 }, { type: 'TARGET_IMPRESSION_SHARE' },
+  ]) {
+    await assert.rejects(createGoogleAdsSearchCampaign('token', 'dev', '123', {
+      name: 'Guides', dailyBudgetAmountMicros: 1_000_000, targetUrl: 'https://example.com/guides',
+      keywords: [], headlines: ['Guide One', 'Guide Two', 'Guide Three'],
+      descriptions: ['Explore the guides.', 'Read the guide.'],
+      bidding: invalid as CreateSearchCampaignInput['bidding'],
+    }), /bidding|strategy|impression share|location_fraction_micros|cpc_bid_ceiling_micros|only accepts/i)
+  }
+  assert.equal(provider.mock.callCount(), 0)
+})
+
+test('creating a search campaign reports Google’s missing-declaration error when no declaration is supplied', async (t) => {
   t.mock.method(globalThis, 'fetch', async (input, init) => {
     const url = new URL(String(input))
     assert.equal(url.origin, 'https://googleads.googleapis.com')
     assert.match(url.pathname, /^\/v\d+\/customers\/3317427925\/googleAds:mutate$/)
     assert.equal(init?.method, 'POST')
+    const { mutateOperations } = JSON.parse(String(init?.body))
+    assert.equal(Object.hasOwn(mutateOperations[1].campaignOperation.create, 'containsEuPoliticalAdvertising'), false)
     return Response.json({ error: { code: 400, message: 'Request contains an invalid argument.', details: [{ errors: [{ errorCode: { fieldError: 'REQUIRED' }, message: 'The required field was not present.', location: { fieldPathElements: [{ fieldName: 'mutate_operations', index: 1 }, { fieldName: 'campaign_operation' }, { fieldName: 'create' }, { fieldName: 'contains_eu_political_advertising' }] } }] }] } }, { status: 400 })
   })
 
@@ -203,7 +305,6 @@ test('creating a search campaign reports a provider rejection instead of returni
     keywords: [{ text: 'krabi tours', matchType: 'PHRASE' }],
     headlines: ['Discover Krabi', 'Authentic Tours', 'Book Online Now'],
     descriptions: ['Explore breathtaking islands with local experts.', 'Personalized tours with guaranteed quality.'],
-    containsEuPoliticalAdvertising: false,
   }), { message: 'Google Ads campaign creation failed: REQUIRED: The required field was not present. (mutate_operations[1].campaign_operation.create.contains_eu_political_advertising)' })
 })
 
@@ -235,7 +336,7 @@ test('campaign updates reject incomplete input and another campaign’s budget b
     return Response.json({ results: [{ campaignBudget: { id: '999' } }] })
   })
   await assert.rejects(updateGoogleAdsCampaign('token', 'dev', '3317427925', { campaignId: '222', status: 'ENABLED', dailyBudgetAmountMicros: 20000000 }), /must be supplied together/u)
-  await assert.rejects(updateGoogleAdsCampaign('token', 'dev', '3317427925', { campaignId: '222' }), /Supply a status or daily budget/u)
+  await assert.rejects(updateGoogleAdsCampaign('token', 'dev', '3317427925', { campaignId: '222' }), /Supply a status, daily budget or bidding strategy/u)
   await assert.rejects(updateGoogleAdsCampaign('token', 'dev', '3317427925', { campaignId: '222', status: 'ENABLED', budgetId: '888', dailyBudgetAmountMicros: 20000000 }), /does not belong to campaign 222/u)
 })
 
@@ -265,7 +366,7 @@ test('getGoogleAdsPerformanceSummary reads the customer by day and totals it wit
   ])
 })
 
-const testConn = { accessToken: 'test-token', developerToken: 'dev-tok', customerId: '649-529-3607' }
+const testConn = { accessToken: 'test-token', developerToken: 'dev-tok', customerId: '123-456-7890' }
 
 test('listGoogleAdsAds, listGoogleAdsKeywords and listGoogleAdsSitelinks map GAQL resources', async (t) => {
   t.mock.method(globalThis, 'fetch', async (_input, init) => {
@@ -275,7 +376,7 @@ test('listGoogleAdsAds, listGoogleAdsKeywords and listGoogleAdsSitelinks map GAQ
         campaign: { id: '11', name: 'IEP Campaign' },
         adGroup: { id: '22', name: 'IEP vs 504' },
         adGroupAd: {
-          resourceName: 'customers/6495293607/adGroupAds/22~33', status: 'ENABLED', adStrength: 'EXCELLENT',
+          resourceName: 'customers/1234567890/adGroupAds/22~33', status: 'ENABLED', adStrength: 'EXCELLENT',
           policySummary: { approvalStatus: 'APPROVED', reviewStatus: 'REVIEWED', policyTopicEntries: [] },
           ad: { id: '33', finalUrls: ['https://www.northcarolinalegalservices.org/blog/iep-vs-504'], responsiveSearchAd: {
             headlines: [{ text: 'IEP vs 504 Plan' }], descriptions: [{ text: 'Compare IEP and 504 protections.' }], path1: 'IEP', path2: '504-Plan',
@@ -288,7 +389,7 @@ test('listGoogleAdsAds, listGoogleAdsKeywords and listGoogleAdsSitelinks map GAQ
       assert.equal(query.includes('metrics.'), false, 'ad_group_criterion GAQL rejects metrics fields')
       return Response.json({ results: [{
         campaign: { id: '11', name: 'IEP Campaign' }, adGroup: { id: '22', name: 'IEP vs 504' },
-        adGroupCriterion: { criterionId: '44', resourceName: 'customers/6495293607/adGroupCriteria/22~44', status: 'ENABLED', negative: false, keyword: { text: 'iep vs 504', matchType: 'EXACT' } },
+        adGroupCriterion: { criterionId: '44', resourceName: 'customers/1234567890/adGroupCriteria/22~44', status: 'ENABLED', negative: false, keyword: { text: 'iep vs 504', matchType: 'EXACT' } },
       }] })
     }
     if (query.includes('FROM keyword_view')) {
@@ -300,17 +401,17 @@ test('listGoogleAdsAds, listGoogleAdsKeywords and listGoogleAdsSitelinks map GAQ
     if (query.includes('FROM campaign_criterion')) {
       return Response.json({ results: [{
         campaign: { id: '11', name: 'IEP Campaign' },
-        campaignCriterion: { criterionId: '55', resourceName: 'customers/6495293607/campaignCriteria/11~55', status: 'ENABLED', negative: true, keyword: { text: 'free lawyer', matchType: 'PHRASE' } },
+        campaignCriterion: { criterionId: '55', resourceName: 'customers/1234567890/campaignCriteria/11~55', status: 'ENABLED', negative: true, keyword: { text: 'free lawyer', matchType: 'PHRASE' } },
       }] })
     }
     if (query.includes('FROM asset')) {
       return Response.json({ results: [{
-        asset: { id: '66', resourceName: 'customers/6495293607/assets/66', finalUrls: ['https://www.northcarolinalegalservices.org/schedule'], sitelinkAsset: { linkText: 'Schedule Consultation', description1: 'Speak with an attorney', description2: 'Confidential review' } },
+        asset: { id: '66', resourceName: 'customers/1234567890/assets/66', finalUrls: ['https://www.northcarolinalegalservices.org/schedule'], sitelinkAsset: { linkText: 'Schedule Consultation', description1: 'Speak with an attorney', description2: 'Confidential review' } },
       }] })
     }
     return Response.json({ results: [{
       campaign: { id: '11', name: 'IEP Campaign' }, asset: { id: '66' },
-      campaignAsset: { resourceName: 'customers/6495293607/campaignAssets/11~66~SITELINK', status: 'ENABLED' },
+      campaignAsset: { resourceName: 'customers/1234567890/campaignAssets/11~66~SITELINK', status: 'ENABLED' },
     }] })
   })
 
@@ -332,19 +433,19 @@ test('listGoogleAdsAds, listGoogleAdsKeywords and listGoogleAdsSitelinks map GAQ
 test('Google Ads ad-group, keyword, RSA, sitelink and conversion mutations build valid v25 operations', async (t) => {
   const sentBodies: Array<{ mutateOperations: Array<Record<string, unknown>> }> = []
   t.mock.method(globalThis, 'fetch', async (input, init) => {
-    assert.match(String(input), /\/customers\/6495293607\/googleAds:mutate$/)
+    assert.match(String(input), /\/customers\/1234567890\/googleAds:mutate$/)
     const body = JSON.parse(String(init?.body)) as { mutateOperations: Array<Record<string, unknown>> }
     sentBodies.push(body)
     return Response.json({
       mutateOperationResponses: body.mutateOperations.map((op, i) => {
-        if (op.adGroupOperation) return { adGroupResult: { resourceName: 'customers/6495293607/adGroups/901' } }
-        if (op.adGroupCriterionOperation) return { adGroupCriterionResult: { resourceName: `customers/6495293607/adGroupCriteria/901~${i}` } }
-        if (op.campaignCriterionOperation) return { campaignCriterionResult: { resourceName: `customers/6495293607/campaignCriteria/11~${i}` } }
-        if (op.adGroupAdOperation) return { adGroupAdResult: { resourceName: 'customers/6495293607/adGroupAds/901~701' } }
-        if (op.adOperation) return { adResult: { resourceName: 'customers/6495293607/ads/701' } }
-        if (op.assetOperation) return { assetResult: { resourceName: 'customers/6495293607/assets/801' } }
-        if (op.campaignAssetOperation) return { campaignAssetResult: { resourceName: 'customers/6495293607/campaignAssets/11~801~SITELINK' } }
-        return { conversionActionResult: { resourceName: 'customers/6495293607/conversionActions/501' } }
+        if (op.adGroupOperation) return { adGroupResult: { resourceName: 'customers/1234567890/adGroups/901' } }
+        if (op.adGroupCriterionOperation) return { adGroupCriterionResult: { resourceName: `customers/1234567890/adGroupCriteria/901~${i}` } }
+        if (op.campaignCriterionOperation) return { campaignCriterionResult: { resourceName: `customers/1234567890/campaignCriteria/11~${i}` } }
+        if (op.adGroupAdOperation) return { adGroupAdResult: { resourceName: 'customers/1234567890/adGroupAds/901~701' } }
+        if (op.adOperation) return { adResult: { resourceName: 'customers/1234567890/ads/701' } }
+        if (op.assetOperation) return { assetResult: { resourceName: 'customers/1234567890/assets/801' } }
+        if (op.campaignAssetOperation) return { campaignAssetResult: { resourceName: 'customers/1234567890/campaignAssets/11~801~SITELINK' } }
+        return { conversionActionResult: { resourceName: 'customers/1234567890/conversionActions/501' } }
       }),
     })
   })
@@ -374,6 +475,189 @@ test('Google Ads ad-group, keyword, RSA, sitelink and conversion mutations build
 
   assert.equal(sentBodies.length, 8)
   await assert.rejects(addGoogleAdsKeywords(testConn, { campaignId: '11', keywords: [{ text: 'positive', negative: false }] }), /must set negative: true/)
-  await assert.rejects(upsertGoogleAdsCampaignSitelinks(testConn, { campaignId: '11', detachResourceNames: ['customers/6495293607/campaignAssets/99~1~SITELINK'] }), /must belong to campaign 11/)
+  await assert.rejects(upsertGoogleAdsCampaignSitelinks(testConn, { campaignId: '11', detachResourceNames: ['customers/1234567890/campaignAssets/99~1~SITELINK'] }), /must belong to campaign 11/)
 })
 
+
+/** Google's JSON as the tests read it: any path into an object or array. */
+type Json = { [key: string]: Json } & Json[]
+type Mutation = { mutateOperations: Json[]; validateOnly?: boolean }
+
+/** A Google Ads account that answers GAQL by resource and records every mutate. */
+function fakeGoogleAds(t: { mock: { method: typeof import('node:test').mock.method } }, rows: Record<string, unknown[]>, mutate: (body: Mutation) => Response) {
+  const mutations: Mutation[] = []
+  t.mock.method(globalThis, 'fetch', async (input: string, init: RequestInit) => {
+    const body = JSON.parse(String(init.body))
+    if (String(input).endsWith('/googleAds:mutate')) {
+      mutations.push(body)
+      return mutate(body)
+    }
+    const resource = /FROM (\w+)/u.exec(body.query)![1]!
+    const results = rows[resource] ?? []
+    // The first page of a two-row result carries a page token, as Google pages large results.
+    if (results.length > 1 && !body.pageToken) return Response.json({ results: results.slice(0, 1), nextPageToken: 'page-2' })
+    return Response.json({ results: body.pageToken ? results.slice(1) : results })
+  })
+  return mutations
+}
+
+const C = 'customers/1234567890'
+const adsConn = { accessToken: 'test-token', developerToken: 'dev-tok', customerId: '1234567890' }
+const sourceRows = {
+  campaign: [{
+    campaign: {
+      resourceName: `${C}/campaigns/100`, name: 'Consultations', status: 'ENABLED', advertisingChannelType: 'SEARCH', experimentType: 'BASE',
+      biddingStrategyType: 'TARGET_SPEND', biddingStrategy: `${C}/biddingStrategies/77`,
+      networkSettings: { targetGoogleSearch: true, targetSearchNetwork: true, targetContentNetwork: false, targetPartnerSearchNetwork: false },
+      geoTargetTypeSetting: { positiveGeoTargetType: 'PRESENCE', negativeGeoTargetType: 'PRESENCE' },
+      dynamicSearchAdsSetting: { domainName: 'legal-aid.example', languageCode: 'en' }, finalUrlSuffix: 'src=ads',
+      containsEuPoliticalAdvertising: 'DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING',
+    },
+    campaignBudget: { resourceName: `${C}/campaignBudgets/55`, amountMicros: '20000000', deliveryMethod: 'STANDARD', explicitlyShared: true },
+  }],
+  campaign_criterion: [
+    { campaignCriterion: { resourceName: `${C}/campaignCriteria/100~2840`, type: 'LOCATION', status: 'ENABLED', negative: false, location: { geoTargetConstant: 'geoTargetConstants/2840' } } },
+    { campaignCriterion: { resourceName: `${C}/campaignCriteria/100~1014221`, type: 'LOCATION', status: 'ENABLED', negative: true, location: { geoTargetConstant: 'geoTargetConstants/1014221' } } },
+    { campaignCriterion: { resourceName: `${C}/campaignCriteria/100~9`, type: 'KEYWORD', status: 'ENABLED', negative: true, keyword: { text: 'free', matchType: 'BROAD' } } },
+    { campaignCriterion: { resourceName: `${C}/campaignCriteria/100~11`, type: 'LOCATION_GROUP', status: 'ENABLED', negative: false } },
+  ],
+  campaign_shared_set: [{ campaignSharedSet: { resourceName: `${C}/campaignSharedSets/100~31`, sharedSet: `${C}/sharedSets/31` } }],
+  campaign_asset: [
+    { campaignAsset: { resourceName: `${C}/campaignAssets/100~41~SITELINK`, asset: `${C}/assets/41`, fieldType: 'SITELINK', status: 'ENABLED', source: 'ADVERTISER' } },
+    { campaignAsset: { resourceName: `${C}/campaignAssets/100~42~CALLOUT`, asset: `${C}/assets/42`, fieldType: 'CALLOUT', status: 'ENABLED', source: 'AUTOMATICALLY_CREATED' } },
+  ],
+  ad_group: [
+    { adGroup: { resourceName: `${C}/adGroups/200`, name: 'Eviction', status: 'ENABLED', type: 'SEARCH_STANDARD', cpcBidMicros: '1500000' } },
+    { adGroup: { resourceName: `${C}/adGroups/201`, name: 'Dynamic', status: 'PAUSED', type: 'SEARCH_DYNAMIC_ADS' } },
+  ],
+  ad_group_criterion: [
+    { adGroup: { resourceName: `${C}/adGroups/200` }, adGroupCriterion: { resourceName: `${C}/adGroupCriteria/200~1`, type: 'KEYWORD', status: 'ENABLED', negative: false, keyword: { text: 'eviction lawyer', matchType: 'EXACT' } } },
+    { adGroup: { resourceName: `${C}/adGroups/200` }, adGroupCriterion: { resourceName: `${C}/adGroupCriteria/200~2`, type: 'KEYWORD', status: 'PAUSED', negative: false, keyword: { text: 'tenant rights', matchType: 'PHRASE' } } },
+    { adGroup: { resourceName: `${C}/adGroups/201` }, adGroupCriterion: { resourceName: `${C}/adGroupCriteria/201~3`, type: 'WEBPAGE', status: 'ENABLED', negative: false, webpage: { criterionName: 'Housing', conditions: [{ operand: 'URL', operator: 'CONTAINS', argument: '/housing' }] } } },
+  ],
+  ad_group_bid_modifier: [],
+  ad_group_ad: [
+    { adGroup: { resourceName: `${C}/adGroups/200` }, adGroupAd: { resourceName: `${C}/adGroupAds/200~9`, status: 'PAUSED', ad: { type: 'RESPONSIVE_SEARCH_AD', finalUrls: ['https://legal-aid.example/eviction'], responsiveSearchAd: { headlines: [{ text: 'Eviction Help', pinnedField: 'HEADLINE_1', assetPerformanceLabel: 'BEST' }, { text: 'Free Consultation' }, { text: 'Call Today' }], descriptions: [{ text: 'Talk with an attorney.' }, { text: 'Request a consultation.' }], path1: 'eviction' } } } },
+    { adGroup: { resourceName: `${C}/adGroups/201` }, adGroupAd: { resourceName: `${C}/adGroupAds/201~10`, status: 'ENABLED', ad: { type: 'EXPANDED_DYNAMIC_SEARCH_AD', expandedDynamicSearchAd: { description: 'Housing help.', description2: 'Free for eligible clients.' } } } },
+    { adGroup: { resourceName: `${C}/adGroups/200` }, adGroupAd: { resourceName: `${C}/adGroupAds/200~11`, status: 'ENABLED', ad: { type: 'EXPANDED_TEXT_AD' } } },
+  ],
+  ad_group_asset: [],
+  conversion_goal_campaign_config: [{ conversionGoalCampaignConfig: { resourceName: `${C}/conversionGoalCampaignConfigs/100`, goalConfigLevel: 'CAMPAIGN' } }],
+}
+
+test('a campaign copy keeps every level’s status, its exclusions, dynamic targets and shared lists, in one atomic mutate', async (t) => {
+  const mutations = fakeGoogleAds(t, sourceRows, ({ mutateOperations }) => Response.json({
+    mutateOperationResponses: mutateOperations.map((operation, index) => {
+      const [kind] = Object.keys(operation) as [string]
+      return { [kind.replace(/Operation$/u, 'Result')]: { resourceName: `${C}/created/${index}` } }
+    }),
+  }))
+  const copied = await duplicateGoogleAdsSearchCampaign(adsConn, { sourceCampaignId: '100', name: 'Consultations copy' })
+  assert.equal(mutations.length, 1)
+  const operations = mutations[0]!.mutateOperations
+  const created = (kind: string) => operations.filter(operation => operation[kind]).map(operation => operation[kind].create)
+
+  // The shared budget and portfolio strategy are kept; no budget is created.
+  assert.deepEqual(created('campaignBudgetOperation'), [])
+  const [campaign] = created('campaignOperation')
+  assert.equal(campaign.status, 'ENABLED')
+  assert.equal(campaign.campaignBudget, `${C}/campaignBudgets/55`)
+  assert.equal(campaign.biddingStrategy, `${C}/biddingStrategies/77`)
+  assert.equal(campaign.targetSpend, undefined)
+  assert.deepEqual(campaign.dynamicSearchAdsSetting, { domainName: 'legal-aid.example', languageCode: 'en' })
+  assert.equal(campaign.containsEuPoliticalAdvertising, 'DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING')
+
+  assert.deepEqual(created('campaignCriterionOperation'), [
+    { status: 'ENABLED', negative: false, location: { geoTargetConstant: 'geoTargetConstants/2840' }, campaign: campaign.resourceName },
+    { status: 'ENABLED', negative: true, location: { geoTargetConstant: 'geoTargetConstants/1014221' }, campaign: campaign.resourceName },
+    { status: 'ENABLED', negative: true, keyword: { text: 'free', matchType: 'BROAD' }, campaign: campaign.resourceName },
+  ])
+  assert.deepEqual(created('campaignSharedSetOperation'), [{ campaign: campaign.resourceName, sharedSet: `${C}/sharedSets/31` }])
+  assert.deepEqual(created('campaignAssetOperation'), [{ asset: `${C}/assets/41`, fieldType: 'SITELINK', status: 'ENABLED', campaign: campaign.resourceName }])
+
+  const [eviction, dynamic] = created('adGroupOperation')
+  assert.deepEqual([eviction.status, dynamic.status], ['ENABLED', 'PAUSED'])
+  assert.deepEqual(created('adGroupCriterionOperation').map(criterion => [criterion.adGroup, criterion.status, criterion.keyword ?? criterion.webpage]), [
+    [eviction.resourceName, 'ENABLED', { text: 'eviction lawyer', matchType: 'EXACT' }],
+    [eviction.resourceName, 'PAUSED', { text: 'tenant rights', matchType: 'PHRASE' }],
+    [dynamic.resourceName, 'ENABLED', { criterionName: 'Housing', conditions: [{ operand: 'URL', operator: 'CONTAINS', argument: '/housing' }] }],
+  ])
+  const ads = created('adGroupAdOperation')
+  assert.deepEqual(ads.map(ad => [ad.adGroup, ad.status]), [[eviction.resourceName, 'PAUSED'], [dynamic.resourceName, 'ENABLED']])
+  assert.deepEqual(ads[0].ad.responsiveSearchAd.headlines[0], { text: 'Eviction Help', pinnedField: 'HEADLINE_1' })
+  assert.deepEqual(ads[1].ad.expandedDynamicSearchAd, { description: 'Housing help.', description2: 'Free for eligible clients.' })
+
+  const campaignIndex = operations.findIndex(operation => operation.campaignOperation)
+  assert.equal(copied.campaignId, String(campaignIndex))
+  assert.deepEqual(copied.copies.find(copy => copy.resource_type === 'ad_group_ad' && copy.source === `${C}/adGroupAds/200~9`)?.copy, `${C}/created/${operations.findIndex(operation => operation.adGroupAdOperation)}`)
+  assert.deepEqual(copied.skipped.map(item => [item.resource_type, item.source]), [
+    ['campaign_criterion', `${C}/campaignCriteria/100~11`],
+    ['campaign_asset', `${C}/campaignAssets/100~42~CALLOUT`],
+    ['ad_group_ad', `${C}/adGroupAds/200~11`],
+    ['conversion_goal_campaign_config', `${C}/conversionGoalCampaignConfigs/100`],
+  ])
+})
+
+test('a refused copy names the source resource and Google’s error, and the retry sends the whole copy again', async (t) => {
+  const standardSource = { ...sourceRows, campaign: [{ ...sourceRows.campaign[0], campaign: { ...sourceRows.campaign[0]!.campaign, biddingStrategy: undefined }, campaignBudget: { ...sourceRows.campaign[0]!.campaignBudget, explicitlyShared: false } }] }
+  let attempt = 0
+  const mutations = fakeGoogleAds(t, standardSource, ({ mutateOperations }) => {
+    attempt += 1
+    if (attempt === 1) {
+      const index = mutateOperations.findIndex(operation => operation.adGroupCriterionOperation?.create.webpage)
+      return Response.json({ error: { code: 400, details: [{ errors: [{ errorCode: { criterionError: 'INVALID_WEBPAGE_CONDITION' }, message: 'The webpage condition is invalid.', location: { fieldPathElements: [{ fieldName: 'mutate_operations', index }, { fieldName: 'ad_group_criterion_operation' }] } }] }] } }, { status: 400 })
+    }
+    return Response.json({ mutateOperationResponses: mutateOperations.map((operation, index) => ({ [Object.keys(operation)[0]!.replace(/Operation$/u, 'Result')]: { resourceName: `${C}/created/${index}` } })) })
+  })
+  await assert.rejects(duplicateGoogleAdsSearchCampaign(adsConn, { sourceCampaignId: '100', name: 'Copy' }),
+    new RegExp(`INVALID_WEBPAGE_CONDITION: The webpage condition is invalid\\. \\(mutate_operations\\[\\d+\\] from ad_group_criterion ${C}/adGroupCriteria/201~3\\.ad_group_criterion_operation\\)`, 'u'))
+  const copied = await duplicateGoogleAdsSearchCampaign(adsConn, { sourceCampaignId: '100', name: 'Copy' })
+  // Google applied nothing from the refused request, so the retry is the same complete copy.
+  assert.equal(mutations[1]!.mutateOperations.length, mutations[0]!.mutateOperations.length)
+  assert.ok(copied.campaignId)
+  // A non-shared budget becomes the copy’s own budget with the source amount; standard bidding is copied.
+  const budget = mutations[1]!.mutateOperations[0]!.campaignBudgetOperation.create
+  assert.deepEqual([budget.amountMicros, budget.explicitlyShared], ['20000000', false])
+  assert.deepEqual(mutations[1]!.mutateOperations[1]!.campaignOperation.create.targetSpend, {})
+})
+
+test('validate_only sends the copy for Google to check and creates nothing', async (t) => {
+  const mutations = fakeGoogleAds(t, sourceRows, () => Response.json({}))
+  const checked = await duplicateGoogleAdsSearchCampaign(adsConn, { sourceCampaignId: '100', name: 'Copy', status: 'PAUSED', validateOnly: true })
+  assert.equal(mutations[0]!.validateOnly, true)
+  assert.equal(mutations[0]!.mutateOperations.find(operation => operation.campaignOperation)!.campaignOperation.create.status, 'PAUSED')
+  assert.equal(checked.campaignId, null)
+  assert.ok(checked.copies.every(copy => copy.copy === null))
+})
+
+test('standard bidding replaces a portfolio strategy in place and names a shared budget Google refuses it with', async (t) => {
+  let refuse = false
+  const mutations = fakeGoogleAds(t, { campaign: [{ campaignBudget: { id: '55', explicitlyShared: true, referenceCount: '3' } }] }, () => refuse
+    ? Response.json({ error: { code: 400, details: [{ errors: [{ errorCode: { campaignError: 'NOT_COMPATIBLE_WITH_BIDDING_STRATEGY_TYPE' }, message: 'Not compatible.' }] }] } }, { status: 400 })
+    : Response.json({ mutateOperationResponses: [{ campaignResult: { resourceName: `${C}/campaigns/100` } }] }))
+  await updateGoogleAdsCampaign('token', 'dev', '1234567890', { campaignId: '100', bidding: { type: 'TARGET_IMPRESSION_SHARE', location: 'TOP_OF_PAGE', location_fraction_micros: 700000, cpc_bid_ceiling_micros: 3000000 } })
+  assert.deepEqual(mutations[0]!.mutateOperations, [{ campaignOperation: {
+    update: { resourceName: `${C}/campaigns/100`, targetImpressionShare: { location: 'TOP_OF_PAGE', locationFractionMicros: '700000', cpcBidCeilingMicros: '3000000' } },
+    updateMask: 'targetImpressionShare.location,targetImpressionShare.locationFractionMicros,targetImpressionShare.cpcBidCeilingMicros',
+  } }])
+  await updateGoogleAdsCampaign('token', 'dev', '1234567890', { campaignId: '100', status: 'PAUSED', bidding: { type: 'MAXIMIZE_CONVERSIONS' } })
+  assert.deepEqual(mutations[1]!.mutateOperations[0]!.campaignOperation.updateMask, 'status,maximizeConversions.targetCpaMicros')
+  refuse = true
+  await assert.rejects(updateGoogleAdsCampaign('token', 'dev', '1234567890', { campaignId: '100', bidding: { type: 'MAXIMIZE_CLICKS' } }),
+    /NOT_COMPATIBLE_WITH_BIDDING_STRATEGY_TYPE: Not compatible\. Campaign 100 uses shared budget 55 with 3 campaigns; assign it another budget/u)
+})
+
+test('a shared-budget move changes only the named campaigns’ budget, in one atomic mutate', async (t) => {
+  const mutations = fakeGoogleAds(t, {}, ({ mutateOperations }) => Response.json({ mutateOperationResponses: mutateOperations.map((operation, index) => operation.campaignBudgetOperation
+    ? { campaignBudgetResult: { resourceName: `${C}/campaignBudgets/900` } }
+    : { campaignResult: { resourceName: `${C}/campaigns/${index}` } }) }))
+  const created = await assignGoogleAdsBudget(adsConn, { campaignIds: ['100', '101'], name: 'Housing shared', dailyBudgetAmountMicros: 50000000 })
+  assert.equal(created.budgetId, '900')
+  assert.deepEqual(mutations[0]!.mutateOperations, [
+    { campaignBudgetOperation: { create: { resourceName: `${C}/campaignBudgets/-1`, name: 'Housing shared', amountMicros: '50000000', deliveryMethod: 'STANDARD', explicitlyShared: true } } },
+    { campaignOperation: { update: { resourceName: `${C}/campaigns/100`, campaignBudget: `${C}/campaignBudgets/-1` }, updateMask: 'campaignBudget' } },
+    { campaignOperation: { update: { resourceName: `${C}/campaigns/101`, campaignBudget: `${C}/campaignBudgets/-1` }, updateMask: 'campaignBudget' } },
+  ])
+  await assignGoogleAdsBudget(adsConn, { campaignIds: ['102'], budgetId: '55' })
+  assert.deepEqual(mutations[1]!.mutateOperations, [{ campaignOperation: { update: { resourceName: `${C}/campaigns/102`, campaignBudget: `${C}/campaignBudgets/55` }, updateMask: 'campaignBudget' } }])
+})

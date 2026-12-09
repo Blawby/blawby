@@ -1,7 +1,17 @@
+import { Asset } from 'expo-asset'
 import React, { useEffect, useRef, useState } from 'react'
 import { Text, View } from 'react-native'
 import { message } from './ink'
 import { findTown, startingView, writePin, type PinProps } from './pinShared'
+
+// MapLibre GL JS draws its canvas and controls with its own stylesheet, a Metro asset (apps/blawby/metro.config.js) the page links with the first map.
+let stylesheet: Promise<void> | undefined
+const linkStylesheet = () => stylesheet ??= new Promise((resolve, reject) => {
+  const link = Object.assign(document.createElement('link'), { rel: 'stylesheet', href: Asset.fromModule(require('maplibre-gl/dist/maplibre-gl.css')).uri })
+  link.onload = () => resolve()
+  link.onerror = () => reject(new Error('The map\'s stylesheet did not load.'))
+  document.head.append(link)
+})
 
 /** The place a home sits: the map moves under a fixed marker, and where it stops is the pin. */
 export function PinControl({ field, value, setValue, draft, ink }: PinProps) {
@@ -17,7 +27,7 @@ export function PinControl({ field, value, setValue, draft, ink }: PinProps) {
     let live = true
     void (async () => {
       try {
-        const { default: maplibregl } = await import('maplibre-gl')
+        const [{ default: maplibregl }] = await Promise.all([import('maplibre-gl'), linkStylesheet()])
         if (!live || !container.current) return
         const instance = new maplibregl.Map({ container: container.current, style: config.style_url, center: start.pin ? [start.pin.longitude, start.pin.latitude] : [0, 20],
           zoom: start.pin ? start.approximate ? 12 : 16 : 2, interactive: config.interactive, scrollZoom: false, dragRotate: false, touchPitch: false, maxPitch: 0 })

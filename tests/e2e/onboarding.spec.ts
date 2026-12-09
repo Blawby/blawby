@@ -83,6 +83,12 @@ test('a new owner builds a draft and creates a site through the routed flow', as
     await expect(step(next)).toBeVisible()
   }
   const choice = (name: string | RegExp) => page.getByRole('radio', { name, exact: typeof name === 'string' })
+  // A select field shows its chosen label and opens its list of options.
+  const select = (name: string) => page.getByRole('combobox', { name, exact: true })
+  const pick = async (name: string, option: string | RegExp) => {
+    await select(name).click()
+    await page.getByRole('option', { name: option, exact: typeof option === 'string' }).click()
+  }
 
   await page.goto('/dashboard/onboarding')
 
@@ -146,27 +152,27 @@ test('a new owner builds a draft and creates a site through the routed flow', as
   // A country is required, while the street and city can stay empty.
   const next = page.getByRole('button', { name: 'Next', exact: true })
   await expect(next).toBeDisabled()
-  await choice('Thailand').click()
-  await expect(choice('Thailand')).toHaveAttribute('aria-checked', 'true')
+  await pick('Country', 'Thailand')
+  await expect(select('Country')).toHaveText('Thailand')
   await page.getByRole('textbox', { name: 'City or town' }).fill('Ao Nang')
   await exitSetup()
   await continueSetup(3)
-  await expect(choice('Thailand')).toHaveAttribute('aria-checked', 'true')
+  await expect(select('Country')).toHaveText('Thailand')
   await expect(page.getByRole('textbox', { name: 'City or town' })).toHaveValue('Ao Nang')
   await page.getByRole('textbox', { name: 'City or town' }).clear()
-  await choice('United States').click()
+  await pick('Country', 'United States')
   await advance('Next', 4)
   await expect(next).toBeDisabled()
-  await choice(/Los Angeles/).click()
+  await pick('Time zone', /Los Angeles/)
   await advance('Next', 5)
   await advance('Back', 4)
-  await expect(choice(/Los Angeles/)).toHaveAttribute('aria-checked', 'true')
+  await expect(select('Time zone')).toHaveText(/Los Angeles/)
   await advance('Next', 5)
   await choice('English').click()
   await advance('Next', 6)
-  await expect(choice('US Dollar (USD)')).toHaveAttribute('aria-checked', 'true')
-  await choice('Thai Baht (THB)').click()
-  await expect(choice('Thai Baht (THB)')).toHaveAttribute('aria-checked', 'true')
+  await expect(select('Pricing currency')).toHaveText('US Dollar (USD)')
+  await pick('Pricing currency', 'Thai Baht (THB)')
+  await expect(select('Pricing currency')).toHaveText('Thai Baht (THB)')
   await expect(page.locator('iframe[title="Site preview"]')).toHaveCount(0)
 
   await exitSetup()
@@ -256,7 +262,8 @@ test('a new owner builds a draft and creates a site through the routed flow', as
   await page.goto(`/dashboard/${created!.slug}/website/preferences/domains`)
   await expect(page.getByRole('link', { name: 'View plans' })).toHaveAttribute('href', /\/billing\/upgrade\?plan=growth$/)
   await expect(page.getByRole('button', { name: 'Connect domain' })).toHaveCount(0)
-  await expect(page.getByText('Private', { exact: true })).toBeVisible()
+  // The included address is private until the site is published; the website's own status beside it says so too.
+  await expect(page.getByTestId('catalog-included-address').getByText('Private', { exact: true })).toBeVisible()
   await page.getByRole('link', { name: 'View plans' }).click()
   await expect(page.getByRole('radio', { name: /^Growth/ })).toBeChecked()
   await publishWebsite(page, created!.slug)

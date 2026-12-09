@@ -1,0 +1,28 @@
+import type { ShellWorkspace } from '../apps/dashboard/src/host'
+import type { UnreadMailboxes } from './inbox-screen'
+
+/**
+ * What the server reads for a dashboard URL's first paint and sends in its HTML, so the browser draws without asking for any of it: the reader's
+ * Better Auth session, their account and personal workspace, and the document of every pane of the URL and of the URLs its screens open on arrival.
+ */
+export interface DashboardFirstPaint {
+  url: string
+  opened: string[]
+  session: unknown
+  account: { name: string; image: string | null }
+  personal_workspace: ShellWorkspace
+  documents: Record<string, unknown>
+  /** An account page's workspaces and unread mailboxes, read for `user_id`; a business's page has them in its context. */
+  account_shell?: { user_id: string; workspaces: Array<{ id: string; name: string; slug: string; image_url: string | null; workspace: ShellWorkspace }>; unread: UnreadMailboxes }
+}
+
+/** What a dashboard page's HTML carries for the app: the business's context (`loadDashboardContext`) when the URL is a business's, and the first paint. */
+export interface DashboardPage {
+  context: unknown
+  paint?: DashboardFirstPaint
+  /** The public half of the Worker's web push key; null where web push is not configured. */
+  vapid_public_key: string | null
+}
+
+/** The element of a dashboard page's HTML that carries its `DashboardPage`. */
+export const DASHBOARD_PAYLOAD_ELEMENT = 'dashboard-payload'

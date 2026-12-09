@@ -6,6 +6,8 @@ import { createProduct, getProduct, reconcileProducts, updateProduct } from '../
 import { localDateAt, localDateTimeToInstant } from '../../utils/timezone.ts'
 import { cancelStay, createStay, deliverPendingChannelNights, quoteStay, readHomeCalendar, readStayHome, setStayNights, updateStay, updateStayHome, verifyStayCalendarOccupancy, type StayAccess } from '../../server/domain/stays.ts'
 import type { CloudflareEnv } from '../../server/utils/auth.ts'
+import { memberAccessPrincipal } from '../../server/utils/member-access.ts'
+import { closeTask, listTasks, taskViewer } from '../../server/domain/tasks.ts'
 import { captureEvents } from './support/events.ts'
 import { applySchema } from './support/schema.ts'
 
@@ -64,8 +66,13 @@ class FakeChannex {
 
   /** Booking settings Channex sends to the mapped Airbnb listing. */
   settings: Array<{ path: string; body: unknown }> = []
+  /** Each Airbnb listing's pricing and availability settings, as Channex holds them, and every write to them. */
+  listingSettings = new Map<string, Record<string, unknown>>()
+  listingWrites: Array<{ path: string; body: Record<string, unknown> }> = []
   /** The listings whose whole calendar Channex was asked to send to Airbnb. */
   fullSyncs: string[] = []
+  /** The listings Airbnb reports as unlisted. */
+  unlisted = new Set<string>()
   settingsAnswer?: () => Response
 
   fetch = async (input: string | URL | Request, init: RequestInit = {}): Promise<Response> => {
@@ -98,11 +105,24 @@ class FakeChannex {
     }
     // Airbnb's own instant-booking setting, guest controls and guest expectations, which every booking-settings update restates.
     if ((init.method ?? 'GET') === 'GET' && (path as string) === '/channels/chan-1/action/listing_details') {
-      return Response.json({ data: { listing: { id: url.searchParams.get('listing_id'), images: null, rooms: [], descriptions: null, pricing_settings: { default_daily_price: 150, listing_currency: 'USD', standard_fees: [], weekly_price_factor: 0, monthly_price_factor: 0 }, availability_rules: { ...AIRBNB_AVAILABILITY, default_min_nights: this.minimums.get(url.searchParams.get('listing_id')!) }, booking_settings: { instant_booking_allowed_category: 'everyone', instant_book_welcome_message: null, check_in_time_start: '16', check_in_time_end: '21', check_out_time: 10, cancellation_policy_settings: { cancellation_policy_category: 'flexible', lts_cancellation_policy_id: 'CANCEL_LONG_TERM_FAIR', non_refundable_price_factor: null }, listing_expectations_for_guests: [{ type: 'requires_stairs', added_details: null }], guest_controls: { allows_children_as_host: true, allows_infants_as_host: true, allows_pets_as_host: false, allows_events_as_host: false, allows_smoking_as_host: false, children_not_allowed_details: null, pet_capacity: null } } } } })
+      return Response.json({ data: { listing: { id: url.searchParams.get('listing_id'), has_availability: !this.unlisted.has(url.searchParams.get('listing_id')!), images: null, rooms: [], descriptions: null, pricing_settings: { default_daily_price: 150, listing_currency: 'USD', standard_fees: [], weekly_price_factor: 0, monthly_price_factor: 0 }, availability_rules: { ...AIRBNB_AVAILABILITY, default_min_nights: this.minimums.get(url.searchParams.get('listing_id')!) }, booking_settings: { instant_booking_allowed_category: 'everyone', instant_book_welcome_message: null, check_in_time_start: '16', check_in_time_end: '21', check_out_time: 10, cancellation_policy_settings: { cancellation_policy_category: 'flexible', lts_cancellation_policy_id: 'CANCEL_LONG_TERM_FAIR', non_refundable_price_factor: null }, listing_expectations_for_guests: [{ type: 'requires_stairs', added_details: null }], guest_controls: { allows_children_as_host: true, allows_infants_as_host: true, allows_pets_as_host: false, allows_events_as_host: false, allows_smoking_as_host: false, children_not_allowed_details: null, pet_capacity: null } } } } })
     }
     if (init.method === 'PUT' && (path as string) === '/channels/chan-1/execute/update_booking_setting') {
       this.settings.push({ path, body: JSON.parse(init.body as string) })
       return this.settingsAnswer ? this.settingsAnswer() : Response.json({ data: {} })
+    }
+    const listingSetting = /^\/channels\/chan-1\/mappings\/map-\d\/(pricing_settings|availability_settings)$/.exec(path)
+    if (listingSetting) {
+      const kind = listingSetting[1]!
+      const current = this.listingSettings.get(path) ?? (kind === 'pricing_settings'
+        ? { currency: 'USD', default_daily_price: 150, guests_included: 1, price_per_extra_person: 0, standard_fees: [{ fee_type: 'PASS_THROUGH_CLEANING_FEE', amount: 50 }], default_pricing_rules: [{ rule_type: 'STAYED_AT_LEAST_X_DAYS', threshold_one: 7, price_change: 10 }] }
+        : { booking_lead_time: 168, max_days_notice: -1, turnover_days: 0, default_max_nights: 730, seasonal_min_nights: [] })
+      if (init.method === 'PUT') {
+        const body = JSON.parse(init.body as string) as Record<string, Record<string, unknown>>
+        this.listingWrites.push({ path, body })
+        this.listingSettings.set(path, body[kind]!)
+      }
+      return Response.json({ data: { id: 'settings', type: kind, attributes: this.listingSettings.get(path) ?? current } })
     }
     if (init.method === 'POST' && (path as string) === '/meta/airbnb/chan-1/full_sync_listing') {
       const listing = (JSON.parse(init.body as string) as { listing_id: string }).listing_id
@@ -426,6 +446,44 @@ test('night changes on a connected home reach Channex, and what it took is on ea
   }
 })
 
+test('a home whose Airbnb listing is unlisted is one task on Today until it is listed again or skipped', async () => {
+  const { runtime, db, env, connected } = await boot()
+  const channex = new FakeChannex()
+  const realFetch = globalThis.fetch
+  globalThis.fetch = channex.fetch as typeof fetch
+  try {
+    const owner = await taskViewer(memberAccessPrincipal({ userId: OWNER, role: 'owner', memberId: 'm-owner', organizationId: ORG } as never, { env }))
+    // The day's sync runs when the home's calendar has a night Channex was never sent.
+    const sync = async () => {
+      await db.prepare("DELETE FROM channel_night_pushes WHERE organization_id = ? AND product_id = ? AND date = ?").bind(ORG, connected, day(499)).run()
+      channex.fullSyncs.length = 0
+      await deliverPendingChannelNights(env, ORG, Date.now())
+      assert.deepEqual(channex.fullSyncs, ['listing-1'])
+      return (await listTasks(db, owner, { range: 'today', assignee: 'all', kind: 'custom' })).sections.flatMap(section => section.tasks)
+        .map(task => ({ id: task.id, title: task.title, status: task.status, product_id: task.product_id, mine: task.assignee?.you ?? false }))
+    }
+    assert.deepEqual(await sync(), [])
+    channex.unlisted.add('listing-1')
+    const [flagged, ...others] = await sync()
+    assert.deepEqual([{ ...flagged, id: null }, others], [{ id: null, title: 'Cabin is unlisted on Airbnb', status: 'open', product_id: connected, mine: true }, []])
+    assert.deepEqual(await sync(), [flagged])
+    // Skipped: the host keeps it unlisted on purpose, so the next day's sync does not ask again.
+    await closeTask(db, owner, flagged!.id, { status: 'skipped', env })
+    assert.deepEqual(await sync(), [{ ...flagged, status: 'skipped' }])
+    // Listed again, the skipped task is done; unlisted after that, it is new work.
+    channex.unlisted.clear()
+    assert.deepEqual(await sync(), [{ ...flagged, status: 'done' }])
+    channex.unlisted.add('listing-1')
+    const again = await sync()
+    assert.deepEqual(again.map(task => [task.id === flagged!.id, task.status]).sort(), [[false, 'open'], [true, 'done']])
+    channex.unlisted.clear()
+    assert.deepEqual((await sync()).map(task => task.status), ['done', 'done'])
+  } finally {
+    globalThis.fetch = realFetch
+    await runtime.dispose()
+  }
+})
+
 test('catalog and dated rules persist channel work and recover the planned minimum after a failure', async () => {
   const { runtime, db, env, queue, connected, unpriced, local } = await boot()
   const channex = new FakeChannex()
@@ -701,6 +759,93 @@ test('a gap between two bookings takes a short stay, here and on the channel, un
     assert.deepEqual(await minimums(day(12), day(15)), [7, 3, 7])
     const closed = await sentMinimums()
     assert.deepEqual([12, 14].map(offset => closed.get(day(offset))), [7, 7])
+  } finally {
+    globalThis.fetch = realFetch
+    await runtime.dispose()
+  }
+})
+
+test("a home's discounts and Airbnb listing settings price direct stays and replace only those fields on its Airbnb listing", async () => {
+  const { runtime, db, env, connected } = await boot()
+  const channex = new FakeChannex()
+  const realFetch = globalThis.fetch
+  globalThis.fetch = channex.fetch as typeof fetch
+  try {
+    const pricing_rules = [{ rule_type: 'STAYED_AT_LEAST_X_DAYS', threshold_one: 7, price_change: 15 }, { rule_type: 'BOOKED_BEYOND_AT_LEAST_X_DAYS', threshold_one: 60, price_change: 20 }]
+    await updateStayHome(env, db, manager, connected, { min_nights: 2, calendar_rules: { pricing_rules, booking_lead_time: 0 } })
+    const writes = new Map(channex.listingWrites.map(write => [write.path.split('/').at(-1), write.body]))
+    // Airbnb's fees stay; the discounts are replaced, and the listing's price is the home's.
+    assert.deepEqual(writes.get('pricing_settings'), { pricing_settings: { currency: 'USD', default_daily_price: 150, weekend_price: 0, guests_included: 1, price_per_extra_person: 0,
+      standard_fees: [{ fee_type: 'PASS_THROUGH_CLEANING_FEE', amount: 50 }], default_pricing_rules: pricing_rules } })
+    // Advance notice changes; the window, preparation time and Airbnb's own minimums stay.
+    assert.deepEqual(writes.get('availability_settings'), { availability_settings: { booking_lead_time: 0, max_days_notice: -1, turnover_days: 0, default_max_nights: 730, seasonal_min_nights: [] } })
+    const home = await readStayHome(db, manager, connected)
+    const base = (await quoteStay(db, ORG, home, { check_in_date: day(3), check_out_date: day(5), adults: 2 })).total_minor
+    // Booked 70 days ahead the early-bird discount applies; a 7-night stay soon takes the weekly one.
+    assert.equal((await quoteStay(db, ORG, home, { check_in_date: day(70), check_out_date: day(72), adults: 2 })).total_minor, Math.round(base * 0.8))
+    assert.equal((await quoteStay(db, ORG, home, { check_in_date: day(3), check_out_date: day(10), adults: 2 })).total_minor, Math.round(base / 2 * 7 * 0.85))
+    // Saving the same rules again sends nothing.
+    channex.listingWrites = []
+    await updateStayHome(env, db, manager, connected, { calendar_rules: { pricing_rules, booking_lead_time: 0 } })
+    assert.deepEqual(channex.listingWrites, [])
+    // The listing's fees, guests, longest stay and request-to-book rule are the home's too.
+    const listingRules = { pricing_rules, booking_lead_time: 0, default_max_nights: 700, allow_rtb_below_booking_lead_time: true, guests_included: 2, price_per_extra_person: 5,
+      standard_fees: { PASS_THROUGH_CLEANING_FEE: 75, PASS_THROUGH_SHORT_TERM_CLEANING_FEE: 30 } }
+    await updateStayHome(env, db, manager, connected, { calendar_rules: listingRules })
+    const sent = new Map(channex.listingWrites.map(write => [write.path.split('/').at(-1), write.body]))
+    assert.deepEqual(sent.get('pricing_settings'), { pricing_settings: { currency: 'USD', default_daily_price: 150, weekend_price: 0, guests_included: 2, price_per_extra_person: 5, default_pricing_rules: pricing_rules,
+      standard_fees: ['PASS_THROUGH_CLEANING_FEE', 'PASS_THROUGH_SHORT_TERM_CLEANING_FEE'].map((fee_type, index) => ({ fee_type, amount: [75, 30][index], amount_type: 'flat', charge_period: 'PER_BOOKING', charge_type: 'PER_GROUP', offline: false })) } })
+    assert.deepEqual(sent.get('availability_settings'), { availability_settings: { booking_lead_time: 0, max_days_notice: -1, turnover_days: 0, default_max_nights: 700, allow_rtb_below_booking_lead_time: true, seasonal_min_nights: [] } })
+    // So are its house rules: a listing that does not have them is sent them when the home's rules are saved.
+    await updateProduct(db, { env, organizationId: ORG, productId: connected, actor: { actorId: OWNER }, patch: { details_mode: 'merge', details: { pets_allowed: true } } })
+    channex.settings = []
+    await updateStayHome(env, db, manager, connected, { calendar_rules: listingRules })
+    assert.deepEqual(channex.settings.map(sent => (sent.body as { data: { guest_controls: Record<string, unknown> } }).data.guest_controls.allows_pets_as_host), [true])
+    // The home is the source: a setting Channex holds differently is the home's again at the next save of anything.
+    const availabilityPath = channex.listingWrites.find(write => write.path.endsWith('availability_settings'))!.path
+    channex.listingSettings.set(availabilityPath, { ...channex.listingSettings.get(availabilityPath)!, booking_lead_time: 24 })
+    channex.listingWrites = []
+    await updateStayHome(env, db, manager, connected, { min_nights: 3 })
+    assert.deepEqual(channex.listingWrites.map(write => [write.path, (write.body.availability_settings as Record<string, unknown>).booking_lead_time]), [[availabilityPath, 0]])
+    // A new price or weekend price is the listing's price on Airbnb, which sells a night its calendar holds no price for at it.
+    channex.listingWrites = []
+    await updateStayHome(env, db, manager, connected, { base_price_minor: 179_00, calendar_rules: { ...listingRules, weekend_price_minor: 199_00 } })
+    assert.deepEqual(channex.listingWrites.filter(write => write.path.endsWith('pricing_settings')).map(write => [write.body.pricing_settings!.default_daily_price, write.body.pricing_settings!.weekend_price]), [[179, 199]])
+  } finally {
+    globalThis.fetch = realFetch
+    await runtime.dispose()
+  }
+})
+
+test('arrivals within the last-minute window take its shorter minimum, here and on the channel', async () => {
+  const { runtime, db, env, connected } = await boot()
+  const channex = new FakeChannex()
+  const realFetch = globalThis.fetch
+  globalThis.fetch = channex.fetch as typeof fetch
+  try {
+    const minimums = async (from: string, to: string) => (await readHomeCalendar(db, manager, { productId: connected, from, to })).nights.map(night => night.min_stay_arrival)
+    const sentMinimums = async () => {
+      await db.prepare("UPDATE channel_sync_log SET created_at = '2000-01-01T00:00:00.000Z' WHERE direction = 'outbound'").run()
+      await deliverPendingChannelNights(env, ORG, Date.now())
+      const sent = new Map<string, unknown>()
+      for (const call of channex.take().filter(call => call.path === '/restrictions')) for (const [date, change] of byNight(call.values)) if ('min_stay_arrival' in change) sent.set(date, change.min_stay_arrival)
+      return sent
+    }
+    await updateStayHome(env, db, manager, connected, { min_nights: 7, calendar_rules: { last_minute_days: 1, last_minute_min_nights: 1 } })
+    // Today and tomorrow take a 1-night stay; later arrivals still need seven.
+    assert.deepEqual(await minimums(day(0), day(4)), [1, 1, 7, 7])
+    const sent = await sentMinimums()
+    assert.deepEqual([0, 1, 2].map(offset => sent.get(day(offset))), [1, 1, 7])
+    const home = await readStayHome(db, manager, connected)
+    assert.equal((await quoteStay(db, ORG, home, { check_in_date: day(1), check_out_date: day(2), adults: 2 })).nights, 1)
+    await assert.rejects(quoteStay(db, ORG, home, { check_in_date: day(3), check_out_date: day(4), adults: 2 }), { data: { code: 'STAY_MIN_NIGHTS', field: 'check_out_date', min_nights: 7 } })
+    // A minimum the host set on a night stays.
+    await setStayNights(db, env, manager, { product_id: connected, from: day(1), to: day(2), min_stay_arrival: 3 })
+    assert.deepEqual(await minimums(day(0), day(3)), [1, 3, 7])
+    // Widening the window resends the nights it now covers, though only one night is queued.
+    await updateStayHome(env, db, manager, connected, { calendar_rules: { last_minute_days: 3, last_minute_min_nights: 1 } })
+    const widened = await sentMinimums()
+    assert.deepEqual([2, 3, 4].map(offset => widened.get(day(offset))), [1, 1, undefined], "the newly covered nights are sent; an unchanged one is not")
   } finally {
     globalThis.fetch = realFetch
     await runtime.dispose()

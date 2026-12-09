@@ -3,7 +3,7 @@ import { getQuery, readBody } from 'nitro/h3'
 import { validatedInternalPath } from '~/shared/auth/return-target'
 import { cloudflareEnv, jsonResponse } from '~/server/utils/api-response'
 import { createAuth, NATIVE_TOKEN_PREFIX, NATIVE_TOKEN_PURPOSE_HEADER } from '~/server/utils/auth'
-import { getDashboardMemberContext } from '~/server/utils/dashboard-context'
+import { readDashboardMemberResources } from '~/server/utils/dashboard-context'
 import { resolveUserOrganization } from '~/server/utils/member-access'
 
 const privateHeaders = { 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' }
@@ -23,7 +23,7 @@ export default defineHandler(async event => {
   const env = cloudflareEnv(event)
   const auth = createAuth(env)
   if (event.req.method === 'POST') {
-    await getDashboardMemberContext(event, { organizationSlug: slug })
+    await readDashboardMemberResources(event, { slug })
     const headers = new Headers(event.req.headers)
     headers.set(NATIVE_TOKEN_PURPOSE_HEADER, 'dashboard')
     const { token } = await auth.api.generateOneTimeToken({ headers })

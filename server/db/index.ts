@@ -16,7 +16,7 @@ const databaseEvents = new WeakMap<D1Database, EventsEnv>()
 
 /** A request or Worker event owns this database binding's post-commit publications. */
 export function bindDatabaseEvents(db: D1Database | undefined, env: EventsEnv): void {
-  if (db) databaseEvents.set(db, { DB: db, EVENTS: env.EVENTS })
+  if (db) databaseEvents.set(db, { DB: db, EVENTS: env.EVENTS, waitUntil: env.waitUntil })
 }
 
 export function createDb(client: D1Database): AppDb {
@@ -98,6 +98,11 @@ export function prepareStatement(db: DbClient, query: string) {
 
 export type BatchQuery = { query: string; params?: unknown[]; event?: DomainEvent }
 
+/** A value a statement binds, or the SQL that reads it in the statement's batch, as SQL with its parameters. */
+export function bound(value: string | BatchQuery): { query: string; params: unknown[] } {
+  return typeof value === 'string' ? { query: '?', params: [value] } : { query: value.query, params: value.params ?? [] }
+}
+
 /**
  * Runs multiple writes as a single atomic D1 batch (all-or-nothing), unlike
  * sequential execute() calls, which have no transactional guarantee.
@@ -159,14 +164,29 @@ function selectedColumnNames(query: string): string[] {
     } else if (depth === 0 && start >= 0 && (char === ',' || word(at, 'FROM'))) {
       items.push(query.slice(item, at).trim())
       item = at + 1
-      if (char !== ',') break
+      if (char !== ',') { item = -1; break }
     }
   }
+  // A select list with no FROM ends with the statement.
+  if (item >= 0) items.push(query.slice(item).trim())
   return items.map(expression => {
     const name = /\bAS\s+(\w+)$/i.exec(expression)?.[1] ?? /^(?:\w+\.)?(\w+)$/.exec(expression)?.[1]
     if (!name) throw new Error(`Merged statement column needs a name: ${expression}`)
     return name
   })
+}
+
+/**
+ * A statement that reads `source` as the CTE `name`, merged into the statement's own leading WITH. A materialized CTE is read once; D1 otherwise
+ * plans its definition into every reference.
+ */
+export function withCte(name: string, source: BatchQuery, statement: BatchQuery, materialized = false): BatchQuery {
+  const query = statement.query.trimStart()
+  const cte = `${name} AS ${materialized ? 'MATERIALIZED ' : ''}(${source.query})`
+  return {
+    query: /^WITH\s/i.test(query) ? `WITH ${cte}, ${query.slice(5)}` : `WITH ${cte} ${query}`,
+    params: [...source.params ?? [], ...statement.params ?? []],
+  }
 }
 
 /** The set a merged statement selected once, as a table of `id`s its parts read. */

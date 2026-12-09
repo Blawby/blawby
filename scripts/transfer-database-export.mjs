@@ -28,14 +28,14 @@ register('../tests/unit/support/alias-hooks.mjs', import.meta.url)
 
 const [{ organizationRoles }, { PRODUCT_KINDS }] = await Promise.all([
   import('../utils/organization-access.ts'),
-  import('../shared/product-details.ts'),
+  import('../shared/product-kinds.ts'),
 ])
 
 /** The roles the access matrix declares. Anything else evaluates to no permissions. */
 const DECLARED_ORGANIZATION_ROLES = new Set(Object.keys(organizationRoles))
 
 const MIGRATIONS_DIRECTORY = 'migrations'
-const PREVIOUS_EPOCH_DIRECTORIES = ['migrations-history/v30']
+const PREVIOUS_EPOCH_DIRECTORIES = ['migrations-history/v31']
 const hash = value => createHash('sha256').update(value).digest('hex')
 const qi = value => `"${value.replaceAll('"', '""')}"`
 const assert = (condition, message) => { if (!condition) throw new Error(message) }
@@ -509,6 +509,12 @@ export async function transferDatabaseExport(sourcePath, targetPath, { payloadPa
         const stageColumns = columns(stage, table)
         const targetColumns = columns(target, table).filter(name => stageColumns.includes(name))
         const rows = transferRows(stage, table, targetColumns.map(qi).join(','))
+        // v32: a translation is addressed by its source document, so it carries no slug or path of its own.
+        if (table === 'content_documents') {
+          const addressed = rows.filter(row => row.row_role === 'representation' && (row.slug !== null || row.path !== null))
+          for (const row of addressed) Object.assign(row, { slug: null, path: null })
+          manifest.transforms.push({ name: 'representation_addresses', changes: addressed.length })
+        }
         const insert = target.prepare(`INSERT INTO ${qi(table)} (${targetColumns.map(qi).join(',')}) VALUES (${targetColumns.map(() => '?').join(',')})`)
         for (const row of rows) insert.run(...targetColumns.map(name => row[name]))
         assert(digest(rows, targetColumns) === digest(target.prepare(`SELECT * FROM ${qi(table)}`).all(), targetColumns), `${table}: target copy differs`)

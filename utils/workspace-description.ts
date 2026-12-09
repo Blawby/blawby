@@ -19,10 +19,18 @@ const navigationSchema = z.object({
  * A reader accepts any section id: a page loaded before a deploy, like an installed app, may be
  * sent a section added after it and must still read the rest.
  */
+/** What the shell around every screen says and links: its wordmark, Back, Close and Search, the account link, the impersonation bar, and what a pane says when its document could not be read. `{name}` is the reader in the account and impersonation labels and the screen in `load_failure_label`; `screen_names` names the screens that carry a name; `account_menu` is the account's Menu document, which search reads from an account screen. */
+const chromeSchema = z.object({
+  wordmark: z.string().min(1), home_label: z.string().min(1), back_label: z.string().min(1), close_label: z.string().min(1), search_label: z.string().min(1),
+  account_label: z.string().includes('{name}'), account_to: z.string().startsWith('/dashboard/'), account_menu: z.string().startsWith('/api/'), mark: z.string().startsWith('/'), retry_label: z.string().min(1), impersonating_label: z.string().includes('{name}'), stop_impersonating_label: z.string().min(1),
+  load_failure_label: z.string().includes('{name}'), page_failure_label: z.string().min(1), load_failure_image: z.string().startsWith('/'), screen_names: z.record(z.string(), z.string().min(1)),
+})
+
 export const workspaceDescriptionSchema = z.object({
   label: z.string().min(1),
   presentation: dashboardPresentationSchema,
   navigation: navigationSchema,
+  chrome: chromeSchema,
   sections: z.array(z.object({ indicator: z.literal('unread_conversations').optional(), id: z.string().min(1), label: z.string().min(1), icon: z.string().min(1), symbol: z.string().min(1), to: z.string().startsWith('/dashboard/'), document: dashboardDocumentReferenceSchema })).min(1),
 })
 export type WorkspaceDescription = z.infer<typeof workspaceDescriptionSchema>

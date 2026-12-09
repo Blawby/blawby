@@ -2,10 +2,12 @@ import { createReplayableReservationCancelToken } from '~/server/utils/reservati
 import { formQuestionsRevision } from '../../shared/form-questions.ts'
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { listAgenda, listTodayAgenda } from '../../server/utils/dashboard-agenda.ts'
+import { accountTodayPane, listAgenda } from '../../server/utils/dashboard-agenda.ts'
+import type { AccountSession } from '../../server/utils/dashboard-context.ts'
+import type { TodayFeedPayload } from '../../shared/dashboard-today.ts'
 import type { CloudflareEnv } from '../../server/utils/auth.ts'
 import { Miniflare } from 'miniflare'
-import { bindDatabaseEvents } from '../../server/db/index.ts'
+import { bindDatabaseEvents, executeBatch } from '../../server/db/index.ts'
 import { createProduct, deleteProduct, getProduct, removeProductLocation, setProductLocation, setProductPublication, updateProduct } from '../../server/utils/product-management.ts'
 import { deleteDepositEntry, readBookingDeposit, recordDepositEntry, setBookingDeposit } from '../../server/domain/deposits.ts'
 import { applyChannelBooking, cancelStay, createStay, deleteStayPayment, getStay, readHomeCalendar, readStayCalendar, readStayHome, recordStayPayment, importStayNights, quoteStay, setStayNights, stayCheckoutPolicy, updateStay, updateStayHome, type GuestStay, type StayAccess, cancelStayAsGuest, createStayRequest, dispatchStayCheckoutDeadlines, readPublicStayHome, type PublicStayCalendar  } from '../../server/domain/stays.ts'
@@ -48,6 +50,13 @@ import { updateOrganizationSettingsFields } from '../../server/utils/organizatio
 import { buyStay } from './support/stay-checkout.ts'
 import { captureEvents } from './support/events.ts'
 import { applySchema } from './support/schema.ts'
+
+/** The reader's Today or Upcoming feed, as the account's Today pane reads it. */
+async function accountToday(db: Parameters<typeof executeBatch>[0], user: string, range: 'today' | 'upcoming', now: Date) {
+  const plan = accountTodayPane('en', range, false, now).prepare(user)
+  // The feed (not the document) reads no session field.
+  return await plan.read({} as AccountSession, await executeBatch(db, plan.queries)) as TodayFeedPayload
+}
 
 // A stay write posts its cleaning job and alerts the person doing it, so every environment here can send: logged, never delivered.
 const JOB_ALERT_ENV = { MEDIA_BASE_URL: 'https://media.example.test', NUXT_PUBLIC_PLATFORM_DOMAIN: 'https://proof.example', EMAIL_REPLY_DOMAIN: 'reply.proof.example', EMAIL_REPLY_SECRET: 'local-stay-reply', EMAIL_DELIVERY_MODE: 'log_only', WHATSAPP_DELIVERY_MODE: 'log_only' }
@@ -512,7 +521,7 @@ test('a member assigned to a home reads its guest conversation and the turnover 
     // The member's calendar holds only the homes they look after, and a home with stays is not deleted.
     const lake = await home(db, env, { name: 'Lake house', location: 'lake-site' })
     assert.deepEqual((await readStayCalendar(db, cleaner, window)).homes.map(entry => entry.home.product_id), [cabin.id])
-    await assert.rejects(readHomeCalendar(db, cleaner, { productId: lake.id, ...window }), code('HOME_NOT_FOUND'))
+    await assert.rejects(readHomeCalendar(db, cleaner, { productId: lake.id, ...window }), code('PRODUCT_NOT_FOUND'))
     await assert.rejects(deleteProduct(db, { env, organizationId: ORG, productId: cabin.id }), /has bookings or stays/)
     // The outbox shows a member only their own replies: none of the business's automatic messages the manager reads.
     await saveMessageTemplate(db, env, manager, null, { title: 'After your stay', body: 'Thanks for staying.', schedule: { trigger: 'check_out', offset_days: 1, local_time: '10:00', product_ids: [cabin.id] } }, '2026-11-01T18:00:00.000Z')
@@ -530,8 +539,8 @@ test('a member assigned to a home reads its guest conversation and the turnover 
     await assertConversationAccess(db, ownerPrincipal, stay.conversation_id)
     assert.deepEqual((await listOrganizationNotificationMembers(env, ORG, { requestId: stay.conversation_id, guestMessage: true })).map(member => member.userId).sort(), [CLEANER, OWNER].sort())
 
-    // Today names the guest by first name for the member and in full for the owner.
-    const today = (membership: typeof ownerMembership) => listTodayAgenda(db, { organizationId: ORG }, { principal: { env, membership }, organizationSlug: 'org' }, new Date('2026-11-01T18:00:00.000Z'))
+    // The day's agenda names the guest by first name for the member and in full for the owner.
+    const today = (membership: typeof ownerMembership) => listAgenda(db, { organizationId: ORG }, { from: '2026-11-01', to: '2026-11-01', kinds: ['booking', 'stay'], principal: { env, membership }, organizationSlug: 'org' })
     assert.deepEqual((await today(cleanerMembership)).items.map(item => [item.booking_id, item.title]), [[stay.id, 'Ana']])
     assert.deepEqual((await today(ownerMembership)).items.map(item => [item.booking_id, item.title]), [[stay.id, 'Ana Silva']])
     const calendarMembership = await resolveOrganizationMembership(env, { organizationId: ORG, userId: OUTSIDER })
@@ -630,7 +639,10 @@ test('a business’s site shows a guest the stay its signed link names, from any
     assert.deepEqual(midStay.items.map(item => ({ kind: item.kind, title: item.title, requestId: item.conversation_id, to: item.to, startsAt: item.starts_at, endsAt: item.ends_at })), [
       { kind: 'stay', title: 'Cabin', requestId: activityId, to: `/dashboard/account/messages/${activityId}`, startsAt: '2026-11-01T23:00:00.000Z', endsAt: '2026-11-04T17:00:00.000Z' },
     ])
-    assert.deepEqual((await listTodayAgenda(db, { buyerUserId: booker.id }, {}, new Date('2026-11-02T19:00:00.000Z'))).items.map(item => item.to), [`/dashboard/account/messages/${activityId}`])
+    // Mid-stay, the guest's Today holds the stay; Upcoming holds only days after today, so not the stay that began before it.
+    assert.deepEqual((await accountToday(db, booker.id, 'today', new Date('2026-11-02T19:00:00.000Z'))).cards.map(card => card.to), [`/dashboard/account/messages/${activityId}`])
+    assert.deepEqual((await accountToday(db, booker.id, 'upcoming', new Date('2026-11-02T19:00:00.000Z'))).cards.map(card => card.to), [])
+    assert.deepEqual((await accountToday(db, booker.id, 'upcoming', new Date('2026-10-30T19:00:00.000Z'))).cards.map(card => card.to), [`/dashboard/account/messages/${activityId}`])
     assert.deepEqual((await listAgenda(db, { buyerUserId: otherGuest.id }, { from: '2026-11-02', to: '2026-11-02', kinds: ['stay'] })).items, [])
 
     assert.deepEqual(rules, ['No pets'])
@@ -1266,8 +1278,6 @@ test('stay request decisions and expiry reconcile the host task and the exact ni
     const createMetrics = getRequestDataMetrics(dashboardEvent)
     assert.deepEqual([createMetrics.batchRoundTrips, createMetrics.singleStatementRoundTrips], [2, 0])
     assert.ok(Number.isFinite(createMetrics.phases.auth_session))
-    assert.ok(Number.isFinite(createMetrics.phases.stay_queue_send))
-    assert.equal(createMetrics.phases.cache_queue_send, undefined)
     const persisted = await getStay(db, manager, saved.booking_id)
     assert.deepEqual([persisted.status, persisted.check_in_date, persisted.check_out_date], ['confirmed', date(30), date(31)])
     assert.equal(await claims(saved.booking_id), 1)
@@ -1291,7 +1301,6 @@ test('stay request decisions and expiry reconcile the host task and the exact ni
     const editMetrics = getRequestDataMetrics(dashboardEvent)
     assert.deepEqual([editMetrics.batchRoundTrips, editMetrics.singleStatementRoundTrips], [2, 0])
     assert.ok(Number.isFinite(editMetrics.phases.auth_session))
-    assert.ok(Number.isFinite(editMetrics.phases.stay_queue_send))
     const changed = await getStay(db, manager, saved.booking_id)
     assert.deepEqual([changed.guest_name, changed.guest_email, changed.check_in_date, changed.check_out_date, changed.version],
       ['Edited guest', 'direct-guest@example.test', date(31), date(33), persisted.version + 1])

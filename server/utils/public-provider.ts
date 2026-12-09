@@ -6,7 +6,7 @@ import { PUBLISHED_PROFILE_SQL, type PublicProvider } from '~/shared/member-sche
 /** The published profile of a host member, when it has one. */
 export function publishedHostProfilesQuery(organizationId: string | { sql: string }, member: BatchQuery): BatchQuery {
   return {
-    query: `SELECT ms.public_name name, ms.public_photo_url photo_url, ms.public_bio bio
+    query: `SELECT ms.public_name AS name, ms.public_photo_url AS photo_url, ms.public_bio AS bio
       FROM member_scheduling ms WHERE ms.organization_id = ${typeof organizationId === 'string' ? '?' : organizationId.sql} AND ${PUBLISHED_PROFILE_SQL}
         AND ms.member_id IN (${member.query})`,
     params: [...(typeof organizationId === 'string' ? [organizationId] : []), ...member.params ?? []],

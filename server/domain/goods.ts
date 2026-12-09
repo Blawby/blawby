@@ -6,6 +6,7 @@
  */
 import { HTTPError } from 'nitro'
 import { d1JsonArray, executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
+import { publicResourceCacheInvalidationQuery } from '~/server/utils/public-resource-cache'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import { publishEvent } from '~/server/events'
 import { selectPrice, AmbiguousPriceError, type Price } from '~/shared/prices'
@@ -64,7 +65,7 @@ export function inventoryLevelQueries(input: { organizationId: string; productId
 /** Sets stock counts for variants of one product at locations offering it. */
 export async function setInventoryLevels(db: DbClient, input: { organizationId: string; productId: string; actorId: string
   levels: Array<{ product_variant_id: string; location_id: string; available: number }> }): Promise<InventoryLevel[]> {
-  try { await executeBatch(db, inventoryLevelQueries({ ...input, now: new Date().toISOString() }), { operation: 'Set stock' }) }
+  try { await executeBatch(db, [...inventoryLevelQueries({ ...input, now: new Date().toISOString() }), publicResourceCacheInvalidationQuery(input.organizationId, 'inventory')], { operation: 'Set stock' }) }
   catch (error) {
     if (error instanceof Error && /BOOKING_WRITE_REFUSED/.test(error.message)) fail(409, 'INVENTORY_TARGET_INVALID', 'Stock is counted for a physical item\'s variants at locations that offer it')
     throw error
@@ -738,7 +739,10 @@ export async function orderReceiptAccess(member: Pick<ResolvedMembership, 'organ
   }
 }
 
-export function orderRecordQuery(organizationId: string, where: { orderId: string } | { conversationId: string } | { open: boolean }): BatchQuery {
+export function orderRecordQuery(organizationId: string | { sql: string }, where: { orderId: string } | { conversationId: string | { sql: string } } | { open: boolean }): BatchQuery {
+  const organization = typeof organizationId === 'string' ? { sql: '?', params: [organizationId] } : { sql: organizationId.sql, params: [] }
+  const named = 'open' in where ? null : 'orderId' in where ? where.orderId : where.conversationId
+  const selected = named === null ? null : typeof named === 'string' ? { sql: '?', params: [named] } : { sql: named.sql, params: [] }
   return { query: `SELECT o.*, l.title AS location_title, l.address AS location_address, (SELECT name FROM organization WHERE id = o.organization_id) AS organization_name,
       (SELECT json_object('id', p.id, 'amount', p.amount, 'captured_amount', p.captured_amount, 'refunded_amount', p.refunded_amount, 'tax_amount', p.tax_amount,
         'surcharge_amount', p.surcharge_amount, 'receipt_url', p.receipt_url) FROM payments p WHERE p.organization_id = o.organization_id AND p.subject_type = 'order' AND p.subject_id = o.id) AS payment,
@@ -747,10 +751,10 @@ export function orderRecordQuery(organizationId: string, where: { orderId: strin
         'sku', x.sku, 'quantity', x.quantity, 'unit_amount', x.unit_amount, 'made_to_order_quantity', x.made_to_order_quantity, 'stock_taken', x.stock_taken))
         FROM (SELECT * FROM order_lines WHERE organization_id = o.organization_id AND order_id = o.id ORDER BY sort_order) x) AS lines
     FROM orders o JOIN business_locations l ON l.organization_id = o.organization_id AND l.id = o.location_id
-    WHERE o.organization_id = ? AND ${'open' in where
+    WHERE o.organization_id = ${organization.sql} AND ${'open' in where
       ? `o.status IN ('paid', 'cancelled')${where.open ? " AND o.status = 'paid' AND o.fulfilled_at IS NULL" : ''} ORDER BY o.created_at DESC LIMIT 200`
-      : `${'orderId' in where ? 'o.id' : 'o.conversation_id'} = ?`}`,
-  params: [organizationId, ...('open' in where ? [] : ['orderId' in where ? where.orderId : where.conversationId])] }
+      : `${'orderId' in where ? 'o.id' : 'o.conversation_id'} = ${selected!.sql}`}`,
+  params: [...organization.params, ...selected?.params ?? []] }
 }
 
 export function orderRecordFromRow(row: unknown): OrderRecord | null {

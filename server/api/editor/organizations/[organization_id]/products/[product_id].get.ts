@@ -1,7 +1,7 @@
 import { jsonResponse, rethrowHttpError } from '~/server/utils/api-response'
 import { loadDashboardProduct } from '~/server/utils/dashboard-editor-resources'
-import { readDashboardMemberResources } from '~/server/utils/dashboard-context'
-import { readListingScreen } from '~/server/utils/listing-screen'
+import { readProductScreen } from '~/server/utils/product-screen-pane'
+import { finishCatalogDocument } from '~/server/utils/dashboard-catalog'
 import { defineHandler, HTTPError } from 'nitro'
 import { getQuery, getRouterParam } from 'nitro/h3'
 export default defineHandler(async (event) => {
@@ -13,6 +13,13 @@ export default defineHandler(async (event) => {
     if (query.location_id !== undefined && (typeof query.location_id !== 'string' || !query.location_id.trim())) {
       throw new HTTPError({ statusCode: 400, message: 'Choose a valid location', data: { code: 'INVALID_PRODUCT_SCOPE', field: 'location_id' } })
     }
+    // The editor's documents are its screens' panes, as released iOS builds address them by the business's id.
+    if (query.document === 'true' || query.field !== undefined) {
+      if (query.field !== undefined && typeof query.field !== 'string') throw new HTTPError({ statusCode: 404, statusMessage: 'This Product editor document is unavailable' })
+      const screen = typeof query.field === 'string' ? query.field : query.guide === 'arrival' ? 'arrival' : 'index'
+      const document = await readProductScreen(event, { id: organizationId }, productId, screen, typeof query.location_id === 'string' ? query.location_id : null)
+      return jsonResponse(finishCatalogDocument(event, document), { headers: { 'cache-control': 'private, no-store' } })
+    }
     let calendar
     if (query.from !== undefined || query.to !== undefined) {
       if (typeof query.from !== 'string' || typeof query.to !== 'string' || !Number.isFinite(Date.parse(query.from)) || !Number.isFinite(Date.parse(query.to)) || Date.parse(query.to) <= Date.parse(query.from)) {
@@ -21,19 +28,9 @@ export default defineHandler(async (event) => {
       calendar = { fromInstant: new Date(query.from).toISOString(), toInstant: new Date(query.to).toISOString(), scope: 'editor' as const, now: new Date().toISOString() }
     }
     const result = await loadDashboardProduct(event, organizationId, query.location_id as string | undefined ?? null, productId, {
-      editor: query.editor === '1' || query.document === 'true' || typeof query.field === 'string', calendar,
-      template: query.include === 'agreement_template', collectionMembership: query.field === 'collections' || query.include === 'collection_membership',
+      editor: query.editor === '1', calendar, template: query.include === 'agreement_template',
     })
-    // A stay's other documents are its listing screens.
-    if (query.document === 'true' && result.product.kind === 'stay' && (typeof query.field === 'string' ? !Object.hasOwn(result.field_documents ?? {}, query.field) : !result.offering)) {
-      const { organization } = await readDashboardMemberResources(event, organizationId)
-      return jsonResponse(await readListingScreen(event, organization.slug, productId, typeof query.field === 'string' ? query.field : query.guide === 'arrival' ? 'arrival' : 'index'), { headers: { 'cache-control': 'private, no-store' } })
-    }
-    const payload = typeof query.field === 'string' ? result.field_documents?.[query.field] : query.document === 'true' ? result.offering : result
-    if (!payload || query.field !== undefined && (typeof query.field !== 'string' || !Object.hasOwn(result.field_documents ?? {}, query.field))) {
-      throw new HTTPError({ statusCode: 404, statusMessage: 'This Product editor document is unavailable' })
-    }
-    return jsonResponse(payload, { headers: { 'cache-control': 'private, no-store' } })
+    return jsonResponse(result, { headers: { 'cache-control': 'private, no-store' } })
   } catch (error) {
     rethrowHttpError(error)
     return jsonResponse({ error: 'Failed to load Product' }, { status: 500 })

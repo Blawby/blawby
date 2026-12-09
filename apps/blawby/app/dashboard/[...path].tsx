@@ -1,40 +1,58 @@
-import React, { useMemo, useState } from 'react'
-import { Text, View, useColorScheme } from 'react-native'
+import React, { useMemo, useRef } from 'react'
+import { Platform, Text, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
-import { router, useLocalSearchParams, usePathname, type Href } from 'expo-router'
-import { WorkspaceTabs } from '@blawby/dashboard/native'
-import { resolveDashboardRoute } from '../../../../shared/dashboard-route'
-import { Calendar } from '../../src/Calendar'
+import { useGlobalSearchParams, useIsFocused, useLocalSearchParams, usePathname } from 'expo-router'
+import { DashboardShell } from '@blawby/dashboard/native'
+import { resolveDashboardLevels } from '../../../../shared/dashboard-route'
+import { authClient } from '../../src/auth'
 import { createHost } from '../../src/host'
-import { Screen } from '../../src/Screen'
+import { platform } from '../../src/platform'
 import { useWorkspace } from '../../src/workspace'
 
-/** Every dashboard URL: resolved by the same route table the web uses, drawn by the shared renderer, under the workspace's own tabs. */
-export default function DashboardRoute() {
-  const pathname = usePathname()
-  const { path: _path, ...params } = useLocalSearchParams<{ path: string[] } & Record<string, string>>()
-  const scheme = useColorScheme() === 'dark' ? 'dark' : 'light'
-  const [unread, setUnread] = useState(false)
+const web = Platform.OS === 'web'
+
+/**
+ * Every dashboard URL: resolved to its panes by the dashboard's route table and drawn by the shared shell, under the workspace's own tabs. The apps
+ * stack one per screen they push; the browser draws one, from the root layout, that follows its address (app/_layout.tsx).
+ */
+export function DashboardScreen() {
+  const { path, ...params } = (web ? useGlobalSearchParams : useLocalSearchParams)<{ path: string[] } & Record<string, string>>()
+  // The router's pathname is the top screen's; a screen the apps stack under another keeps drawing its own address.
+  const top = usePathname()
+  const pathname = web ? top : '/dashboard/' + [path].flat().map(encodeURIComponent).join('/')
+  const session = authClient.useSession()
+  // A screen the app has pushed another over keeps its sheet closed; the browser has one screen.
+  const covered = !(web || useIsFocused())
   const query = Object.fromEntries(Object.entries(params).filter((entry): entry is [string, string] => typeof entry[1] === 'string'))
   const url = pathname + (Object.keys(query).length ? '?' + new URLSearchParams(query) : '')
   const scope = pathname.split('/')[2]
-  const { workspace, organizationId, ready, error } = useWorkspace(scope === 'account' ? null : scope ?? null)
+  const activeOrganizationId = (session.data?.session as { activeOrganizationId?: string | null } | undefined)?.activeOrganizationId
+  const { workspace, business, routed, ready, error } = useWorkspace(scope === 'account' ? null : scope ?? null, activeOrganizationId)
   const resolved = useMemo(() => {
     if (!ready && !error) return undefined
-    try { return resolveDashboardRoute(url, organizationId) ?? new Error(`Blawby has no screen for ${pathname}`) } catch (cause) { return cause as Error }
-  }, [url, pathname, organizationId, ready, error])
-  const route = resolved instanceof Error ? undefined : resolved
-  const host = useMemo(() => ({ ...createHost({ org: route?.org ?? null, path: pathname, query }), loaded: (document: { has_unread?: boolean }) => setUnread(Boolean(document.has_unread)) }), [url, route?.org])
+    try {
+      const levels = resolveDashboardLevels(url)
+      return levels.length ? levels : new Error(`Blawby has no screen for ${pathname}`)
+    } catch (cause) { return cause as Error }
+  }, [url, pathname, ready, error])
+  const levels = Array.isArray(resolved) ? resolved : []
+  const user = session.data?.user
+  const shell = platform.useShell({ pathname, url, levels, organizationId: business?.id ?? null, userId: user?.id, sessionId: session.data?.session.id })
+  const org = levels.at(-1)?.org ?? null
+  // One host per business: a screen reads its document again for a new host, as for a new session, so moving between screens keeps this one.
+  const here = useRef({ path: pathname, query })
+  here.current = { path: pathname, query }
+  const host = useMemo(() => ({ ...createHost({ org, organizationId: routed?.id ?? null, here }), loaded: shell.loaded }), [org, routed?.id])
   if (!resolved) return error ? <Text accessibilityRole="alert">{error}</Text> : null
-  if (!route) return <Text accessibilityRole="alert">{(resolved as Error).message}</Text>
-  const calendar = route.tab === 'calendar' && route.org !== null && /^\/dashboard\/[^/]+\/calendar$/.test(pathname)
-  return <View style={{ flex: 1, backgroundColor: workspace?.presentation[scheme].background }}>
-    {calendar
-      ? <SafeAreaView style={{ flex: 1 }} edges={['top']}><Calendar host={host} documentPath={route.documentPath} route={url} /></SafeAreaView>
-      : <Screen host={host} screen={route.screen} documentPath={route.documentPath} route={url} />}
-    {error ? <Text accessibilityRole="alert">{error}</Text> : null}
-    {workspace && <SafeAreaView edges={['bottom']} style={{ backgroundColor: workspace.presentation[scheme].background }}>
-      <WorkspaceTabs workspace={workspace} active={route.tab} unread={unread} colorScheme={scheme} select={to => router.replace(to as Href)} />
-    </SafeAreaView>}
+  const impersonated = (session.data?.session as { impersonatedBy?: string } | undefined)?.impersonatedBy
+  return <View style={{ flex: 1, backgroundColor: workspace?.presentation[shell.colorScheme ?? 'light'].background }}>
+    <SafeAreaView style={{ flex: 1 }} edges={['top', 'bottom']}>
+      <DashboardShell key={session.data?.session.id} host={host} url={url} levels={levels} missing={Array.isArray(resolved) ? undefined : resolved.message} workspace={workspace} personal={!business} covered={covered} colorScheme={shell.colorScheme} unread={shell.unread}
+        initialDocuments={shell.initialDocuments} account={user ? { name: user.name || user.email, image: user.image ?? null } : undefined} impersonating={impersonated ? user?.email : undefined} />
+      {error ? <Text accessibilityRole="alert">{error}</Text> : null}
+    </SafeAreaView>
   </View>
 }
+
+// The browser's history moves through this route while the root layout's one screen draws each address.
+export default web ? () => null : DashboardScreen

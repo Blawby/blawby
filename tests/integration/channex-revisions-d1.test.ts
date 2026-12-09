@@ -271,7 +271,7 @@ test('Vrbo hosts open only the selected mapped property and bookings use the sha
     return await channex.fetch(input, init)
   }) as typeof fetch
   try {
-    await assert.rejects(startVrboSetup(db, env, ORG, 'unmapped-home', OWNER, 'Owner'), { data: { code: 'HOME_NOT_FOUND' } })
+    await assert.rejects(startVrboSetup(db, env, ORG, 'unmapped-home', OWNER, 'Owner'), { data: { code: 'PRODUCT_NOT_FOUND' } })
     assert.equal(tokenRequests, 0)
     const started = await startVrboSetup(db, env, ORG, productId, OWNER, 'Owner')
     assert.ok('url' in started)
@@ -369,7 +369,7 @@ test('a standalone home provisions one Channex inventory and opens Vrbo only aft
       const values = confirmInventory ? inventory.availability : Object.fromEntries(Object.keys(inventory.availability).map(day => [day, 0]))
       return Response.json({ data: { 'standalone-room': values } })
     }
-    if (method === 'GET' && path === '/restrictions') return Response.json({ data: { 'standalone-rate': inventory.restrictions } })
+    if (method === 'GET' && path === '/restrictions') return Response.json({ data: { 'standalone-rate': Object.fromEntries(Object.entries(inventory.restrictions).map(([day, rule]) => [day, { ...rule as Record<string, unknown>, stop_sell: (rule as { stop_sell: boolean }).stop_sell || inventory.availability[day] === 0, stop_sell_manual: (rule as { stop_sell: boolean }).stop_sell }])) } })
     return await channex.fetch(input, init)
   }) as typeof fetch
   try {

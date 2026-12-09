@@ -2,9 +2,13 @@ import type { DeviceNotificationState } from '../../../shared/device-notificatio
 import type { DashboardLayoutAction, LayoutDocument } from '../../../shared/dashboard-layout'
 import type { CatalogItinerary, CatalogScreenDocument } from '../../../shared/catalog-screen'
 import type { CalendarCapabilities } from '../../../shared/calendar-capabilities'
+import type { DashboardLevel } from '../../../shared/dashboard-route'
+import type { DashboardPresentation } from '../../../shared/dashboard-presentation'
 
-/** What a Vue panel around a catalog screen needs from its document: its title, where it opens, and the photo and translation editors that stay Vue. */
-export type CatalogHead = Pick<CatalogScreenDocument, 'title' | 'lead' | 'auto_open' | 'back_to' | 'create_open' | 'header_action' | 'palette'>
+/** What the pane around a screen draws from its document: its title and lead, where Back leads, what it opens first, and its header's actions. A screen that draws its own header says so. */
+export type CatalogHead = Pick<CatalogScreenDocument, 'title' | 'lead' | 'auto_open' | 'back_to' | 'back_style' | 'create_open' | 'header_actions' | 'palette'> & { owns_header?: boolean
+  /** The record can be translated: the header's button, with this label, opens its translations. */
+  translate?: string }
 export type RouteAction = Extract<DashboardLayoutAction, { kind: 'route' }>
 export type HostRoute = Omit<RouteAction, 'kind'>
 export type HttpMethod = 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE'
@@ -20,14 +24,16 @@ export interface DashboardHost {
   embeddingOrigin?: string
   request(path: string, method?: HttpMethod, body?: Record<string, unknown>, signal?: AbortSignal): Promise<unknown>
   openRoute(action: HostRoute): Promise<void>
+  /** Leaves a sheet or pane for `to`: back in history when that is where the reader came from, in its place otherwise. */
+  dismiss(to: string): Promise<void>
   selectCalendarMode?(mode: CalendarCapabilities['modes'][number]['id'] | 'places', date: string): Promise<void>
   device(command: DeviceCommand, retry?: boolean): Promise<DeviceSnapshot>
   rendered?(): Promise<void>
-  /** Each document the screen shows, for a host that titles its panel, opens the first row or badges unread. */
   /** A form screen closed, saved or not, for a host that opened it over its own page. */
   closed?(): void
   /** Prints or saves an itinerary as a PDF, where the device can. */
   printItinerary?(itinerary: CatalogItinerary): void
+  /** Each layout document the screen shows: its title, the row it opens first and whether a conversation is unread. */
   loaded?(document: Pick<LayoutDocument, 'screen' | 'has_unread'>): void
   /** A catalog screen saved a change another screen of this host may show. */
   changed?(): void
@@ -40,6 +46,8 @@ export interface DashboardHost {
     /** Better Auth links the provider account, then returns to `returnPath` naming it. */
     connectIntegration(provider: 'google' | 'facebook' | 'discord' | 'instagram', scopes: readonly string[], params: Record<string, string>, returnPath: string): Promise<void>
     impersonate(userId: string, organizationId?: string): Promise<void>
+    /** Better Auth ends the impersonation and the administrator's own session returns. */
+    stopImpersonating(): Promise<void>
     reauthenticate(returnPath: string): Promise<void>; navigate(to: string): Promise<void>
     /** A provider's sign-in page in the device's authentication session, resolved with the URL it returned to `redirect`; undefined when the person dismissed it. A host without it sends the person to the web page. */
     authorize?(url: string, redirect: string): Promise<string | undefined>
@@ -57,8 +65,6 @@ export interface DashboardHost {
   clipboard?: { write(text: string): Promise<void> }
   /** Installing the web app, offered only while the browser can. */
   install?: { available(): boolean; prompt(): Promise<void>; subscribe(listener: () => void): () => void }
-  /** The device's file chooser for a text file (a CSV export): its name, size and, when within `maxBytes`, its contents; nothing chosen resolves undefined. */
-  pickTextFile?(accept: string, maxBytes: number): Promise<{ name: string; size: number; text: string } | undefined>
   /** Saves a file on this device: its text, or what the endpoint at `path` answers with. */
   download?(filename: string, source: { path: string } | { text: string }): Promise<void>
   /** The device's photo or PDF chooser: the chosen file is posted as `field` to `path`; nothing chosen resolves undefined. */
@@ -79,13 +85,20 @@ export interface DashboardHost {
 export interface PickedPdf { name: string; bytes: Uint8Array }
 /** `preview` is a URL the device can draw; `file` is the device's own handle, handed back to `post`. */
 export interface PickedPhoto { name: string; preview: string; file: unknown }
+/** A document that could not be read: what failed, why, and Try again. */
+export interface Failure { title: string; message: string; detail?: string; image: string; retry_label: string; retry(): void }
+
 export interface DashboardProps {
-  screen: 'today' | 'layout' | 'all_homes' | 'places' | 'insights' | 'form' | 'catalog' | 'agreement_prepare' | 'agreement_sign' | 'search' | 'preview'
+  screen: 'today' | 'layout' | 'all_homes' | 'places' | 'insights' | 'form' | 'catalog' | 'business_calendar' | 'agreement_prepare' | 'agreement_sign' | 'search' | 'preview'
   documentPath: string
   host: DashboardHost
   colorScheme?: 'light' | 'dark'
   initialDocument?: unknown
+  /** `initialDocument` was read before this screen opened: draw it, and read the document again behind it. */
+  revalidate?: boolean
   route?: string
+  /** How the screen says its document could not be read: its title, illustration and Try again. */
+  unreadable?: Pick<Failure, 'title' | 'image' | 'retry_label'>
 }
 export function apiPath(path: string, origin: string) {
   const url = new URL(path, origin)
@@ -93,4 +106,51 @@ export function apiPath(path: string, origin: string) {
     throw new Error('Invalid dashboard API destination')
   }
   return url.pathname + url.search
+}
+
+/** The part of the server's workspace description the tabs draw (`utils/workspace-description.ts`). */
+export interface WorkspaceTabsDescription {
+  presentation: DashboardPresentation
+  navigation: { height: number; icon_size: number; gap: number; font_family: 'Poppins' | 'Jost'; font_size: number; font_weight: number; selected_font_weight: number
+    badge_size: number; badge_error_size: number; badge_offset_x: number; badge_offset_y: number; border_width: number; label: string; unread_label: string; unread_unavailable_label: string }
+  sections: Array<{ id: string; label: string; icon: string; to: string; indicator?: 'unread_conversations' }>
+}
+
+/** The part of the server's workspace description the shell draws (`utils/workspace-description.ts`). */
+export interface ShellWorkspace extends WorkspaceTabsDescription {
+  chrome: { wordmark: string; home_label: string; back_label: string; close_label: string; search_label: string; account_label: string; account_to: string; account_menu: string; mark: string
+    retry_label: string; impersonating_label: string; stop_impersonating_label: string; load_failure_label: string; page_failure_label: string; load_failure_image: string; screen_names: Record<string, string> }
+  sections: Array<WorkspaceTabsDescription['sections'][number] & { document: { endpoint: string } }>
+}
+export interface ShellProps {
+  host: DashboardHost
+  /** The dashboard URL on screen, with its query. */
+  url: string
+  /** The URL's chain of panes (`resolveDashboardLevels`). */
+  levels: readonly DashboardLevel[]
+  /** The workspace the reader is in: a business's, or their own. Absent until it is known. */
+  workspace?: ShellWorkspace
+  /** The reader is in their own workspace, not a business's. */
+  personal: boolean
+  /** An app has pushed another screen over this one: a sheet this screen holds is not drawn over that screen. */
+  covered?: boolean
+  /** False while which workspace the reader is in is still being read: the shell is drawn without its tabs until then. */
+  scopeKnown?: boolean
+  /** The reader, for the account link. */
+  account?: { name: string; image: string | null }
+  /** A conversation has something unread; `unavailable` when that could not be read. */
+  unread?: boolean | 'unavailable'
+  /** The person an administrator is signed in as. */
+  impersonating?: string
+  /** A background read of the shell failed while what it had is still on screen. */
+  notice?: { title: string; retry(): void }
+  /** The shell could not be read at all. */
+  failure?: Failure
+  /** The address names no screen: said where its panes would be, under the workspace's own tabs. */
+  missing?: string
+  /** A refused change of workspace stays on screen: the session did not move. */
+  alert?: { message: string; dismiss(): void }
+  colorScheme?: 'light' | 'dark'
+  /** The documents the server read for the first paint, by their path. */
+  initialDocuments?: Readonly<Record<string, unknown>>
 }

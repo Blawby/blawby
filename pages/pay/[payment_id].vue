@@ -34,7 +34,7 @@
             <img v-if="handoff.image_url" :src="handoff.image_url" alt="" class="size-24 shrink-0 rounded-xl object-cover">
             <h2 class="min-w-0 text-lg font-semibold leading-snug text-highlighted">{{ handoff.title }}</h2>
           </div>
-          <section v-if="policySummary" id="booking-policy" class="scroll-mt-8 text-sm text-default">
+          <section v-if="policySummary" class="text-sm text-default">
             <p>
               {{ policySummary }}
             </p>
@@ -139,12 +139,7 @@
             </div>
           </section>
 
-          <i18n-t :keypath="laterPayments.length ? 'payment.monthly_agreement' : handoff.deposit && handoff.deposit.balance_minor > 0 ? 'payment.deposit_agreement' : 'payment.agreement'" tag="p" scope="global" class="text-xs text-muted leading-relaxed">
-            <template #terms>
-              <NuxtLink v-if="termsPath" :to="termsPath" class="font-semibold text-default underline">{{ termsLabel }}</NuxtLink>
-              <template v-else>{{ termsLabel }}</template>
-            </template>
-          </i18n-t>
+          <TermsNotice />
           <UButton
             size="xl"
             block
@@ -332,15 +327,12 @@ const offeringPath = computed(() => {
   if (!hasSiteProductPage(value.kind) && !value.location_slug) return ''
   return localePath(presentationForProduct({ kind: value.kind as ProductKind }).productPath(value.location_slug ?? '', value.product_slug))
 })
-const termsPath = computed(() => policySummary.value ? '#booking-policy' : handoff.value?.order ? localePath('/policies/terms') : '')
 // Where an order is sent, as the buyer typed it; none for pickup.
 const shipTo = computed(() => {
   const details = handoff.value?.order?.shipping_details
   if (!details) return ''
   return shippingAddressLines(details).join('\n')
 })
-// An order is bought under the site's terms of service, not a booking's terms.
-const termsLabel = computed(() => handoff.value?.order ? t('site_pages.terms') : t('payment.booking_terms'))
 
 /** How the total adds up, the way Airbnb's receipt reads: "$120.00 × 2 nights", "$95.00 × 1 guest". */
 const priceLines = computed(() => {

@@ -1,7 +1,7 @@
 import type { DashboardLayoutNode } from './dashboard-layout'
 import type { ChecklistSubmissionView } from './turnover-checklist-types'
 
-export type GuestThreadDeliveryChannel = 'email' | 'whatsapp' | 'airbnb' | 'push'
+export type GuestThreadDeliveryChannel = 'email' | 'whatsapp' | 'airbnb' | 'instagram' | 'facebook' | 'push'
 export type GuestThreadDeliveryStatus = 'pending' | 'sending' | 'accepted' | 'sent' | 'delivered' | 'read' | 'failed' | 'skipped'
 export type InboxThreadKind = 'guest' | 'support' | 'team'
 export interface InboxPhoto {
@@ -69,6 +69,8 @@ export interface ConversationMessage {
   job_confirmation?: 'confirmed' | 'not_confirmed' | null
   /** A turnover checklist submitted with Done: each item as required and answered, flagged first, its photo one of `photos`. */
   checklist?: ChecklistSubmissionView
+  /** An Instagram or Facebook comment: what it is, and the post it is under. */
+  comment?: { label: string; permalink: string | null }
   sent_at: string
   time: string | null
   body: string | null
@@ -120,7 +122,7 @@ export interface ConversationHeader {
     confirmation: { message_id: string | null; text: string } | null
   }
   participants: ConversationParticipant[]
-  composer: { channel: 'airbnb' | 'email' | 'team' }
+  composer: { channel: 'airbnb' | 'instagram' | 'facebook' | 'email' | 'team' }
   /** The class or experience date a session's conversation is for; it opens that session. */
   session: { id: string; product_id: string; date: string; when: string } | null
 }

@@ -24,7 +24,8 @@ export default defineHandler(async (event) => {
   const context = plan.read(rows.slice(0, plan.queries.length))
   if (!screen) return jsonResponse(await connection.status(context))
   return jsonResponse({ ...await connection.workspace(context), jobs: jobs.read(rows[plan.queries.length]!.results),
-    home_context: await homes.read(rows.slice(plan.queries.length + 1, plan.queries.length + 1 + homes.queries.length), organization),
+    // The iOS app requires this document and offers each home in it as one a listing can be put on; no home takes a second listing.
+    home_context: { ...await homes.read(rows.slice(plan.queries.length + 1, plan.queries.length + 1 + homes.queries.length), organization), homes: [] },
     member_options: members.read(rows.slice(plan.queries.length + 1 + homes.queries.length)).members.map(member => ({ value: member.id, label: member.name })),
   })
 })

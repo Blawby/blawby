@@ -1,12 +1,11 @@
 import { HTTPError } from 'nitro'
 import type { PDFDocument, PDFFont } from 'pdf-lib'
 import { z } from 'zod'
-import { executeBatch, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
+import { executeBatch, queryFirst, schema, tableColumnsSql, type BatchQuery, type DbClient } from '~/server/db'
 import { findMessageByDedupeKey, messageQueries, type ConversationRow, type MessageRow } from '~/server/domain/conversations'
 import { createConversationGuestInvite } from '~/server/domain/conversation-participants'
 import { createDeliveryReceipt, deliverGuestThreadEmail, isDeliverySent } from '~/server/domain/guest-threads/deliveries'
 import { publishConversationEvent } from '~/server/cloudflare/guest-inbox-events'
-import { renderNotificationEmail } from '~/server/emails/render'
 import { guestThreadStatusMessage } from '~/server/notifications/guest-events'
 import { organizationLogo } from '~/server/notifications/hero'
 import type { CloudflareEnv } from '~/server/utils/auth'
@@ -21,6 +20,7 @@ import { mediaLinks } from '~/server/utils/private-media'
 import { AGREEMENT_EVENTS, agreementLabel, isAgreementField, type AgreementField, type AgreementSigner, type BookingAgreement } from '~/shared/agreements'
 import { PLATFORM_MESSAGE_AUTHOR_KIND, guestConversationPath } from '~/shared/messages-contract'
 import type { ProductKind } from '~/shared/product-details'
+import { dateTimeFormat } from '~/utils/timezone'
 
 /** The largest PDF a business may store or send: the same ceiling as a photo. */
 export const MAX_AGREEMENT_BYTES = 20 * 1024 * 1024
@@ -85,7 +85,7 @@ const BOOKING_CONVERSATION = (target: AgreementTarget) => ({
 function recordsQuery(target: AgreementTarget): BatchQuery {
   const conversation = BOOKING_CONVERSATION(target)
   return {
-    query: `SELECT m.*, ma.id AS asset_id, ma.kind, ma.provider, ma.file_name, ma.r2_key, ma.public_url
+    query: `SELECT ${tableColumnsSql(schema.messages, 'm')}, ma.id AS asset_id, ma.kind, ma.provider, ma.file_name, ma.r2_key, ma.public_url
       FROM messages m
       LEFT JOIN media_placements mp ON mp.owner_type = 'message' AND mp.owner_id = m.id AND mp.slot = 'agreement' AND mp.status = 'active'
       LEFT JOIN media_assets ma ON ma.id = mp.asset_id AND ma.organization_id = mp.organization_id AND ma.status = 'active'
@@ -419,7 +419,7 @@ async function emailSigners(env: CloudflareEnv, conversation: ConversationRow, b
     const heading = `${organization.name} asked you to sign the ${label}`
     const delivered = await deliverGuestThreadEmail(env.DB, {
       delivery, env, to: email, fromName: organization.name, subject: heading, conversationId: conversation.id,
-      email: await renderNotificationEmail(guestThreadStatusMessage({
+      email: await (await import('~/server/emails/render')).renderNotificationEmail(guestThreadStatusMessage({
         organizationName: organization.name, organizationLogoUrl: logo, heading,
         body: `${actor.name} sent you the ${label} for your booking. Read it and sign with your name.`,
         actionUrl: link.href, actionLabel: `Sign the ${label}`,
@@ -672,7 +672,7 @@ async function renderSignedAgreement(env: CloudflareEnv, input: SignedCopyInput)
 
   const layout = agreementTextLayout(env, pdf)
 
-  const day = (at: string) => new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }).format(new Date(at))
+  const day = (at: string) => dateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }).format(new Date(at))
   for (const field of input.fields) {
     const page = pdf.getPage(field.page - 1)
     // Fields were placed on the page as a viewer shows it: its crop box, which need not start at the origin.

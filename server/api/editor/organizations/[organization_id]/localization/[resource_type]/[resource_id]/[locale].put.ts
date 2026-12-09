@@ -17,14 +17,13 @@ export default defineHandler(async (event) => {
   if (isDemoOrganization(organization) && !(await hasPlatformEventPermission(event, env, { platform: ['access'] }))) {
     throw new HTTPError({ status: 403, message: 'Demo organization is read-only', data: { code: 'DEMO_ORGANIZATION_READ_ONLY' } })
   }
-  const body = await readRequiredBody<{ values?: unknown; route_path?: unknown; content_blocks?: unknown; updated_at?: unknown }>(event)
+  const body = await readRequiredBody<{ values?: unknown; content_blocks?: unknown; updated_at?: unknown }>(event)
   return { localization: await putLocalizationForAuthoring(env, db, {
     organizationId: organization.id,
     resourceType,
     resourceId,
     locale,
     values: body.values,
-    routePath: body.route_path,
     contentBlocks: body.content_blocks,
     expectedUpdatedAt: body.updated_at,
     userId: session.user.id,

@@ -1,27 +1,36 @@
 import type { H3Event } from 'nitro'
-import {
-  dashboardOrgQueryParam,
-  getDashboardMemberContext,
-  prepareDashboardLocations,
-  type DashboardOrganizationRow,
-} from '~/server/utils/dashboard-context'
+import { dashboardOrgQueryParam, readDashboardMemberResources, prepareDashboardLocations, type DashboardOrganizationRow, type MemberResources } from '~/server/utils/dashboard-context'
 import { HTTPError } from 'nitro'
 import { placesPresenceQuery } from '~/server/domain/places'
 import { stayHomeMemberScope } from '~/server/domain/stays'
 import { roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
 import type { CalendarCapabilities } from '~/shared/calendar-capabilities'
+import { calendarPresentation } from '~/shared/dashboard-presentation'
+import { platformText } from '~/shared/platform-locales'
 import { executeBatch, type BatchQuery } from '~/server/db'
 import { prepareOrganizationPlan } from '~/server/utils/billing-access'
 import { organizationFeaturesFromRow, organizationFeaturesQuery } from '~/server/utils/cms-capabilities'
 import { recordRequestPhase } from '~/server/utils/request-metrics'
-import { oncePerRequest } from '~/server/utils/request-scope'
+import { oncePerRequest, requestNow } from '~/server/utils/request-scope'
 import { hasUnreadQuery, presentHasUnread } from '~/server/domain/guest-threads/repository'
-import type { DashboardWorkspaceLink } from '~/composables/useDashboardOrganization'
+import type { WorkspaceDescription } from '~/utils/workspace-description'
 import { applicationLocale } from '~/server/utils/localization'
 import { describeWorkspace, personalWorkspace } from '~/server/utils/workspace-description'
 
+/** A workspace the account belongs to, with its mark (`logo` placement) for the switcher (null when it has none) and what it is, for the shell's tabs. */
+export interface DashboardWorkspaceLink { id: string; name: string; slug: string; image_url: string | null; workspace: WorkspaceDescription }
+
+/** Calendar presentation tokens with localized title and settings label. */
+export function localizedCalendarPresentation(locale: string) {
+  return {
+    ...calendarPresentation,
+    title: platformText(locale, 'cms.all_homes'),
+    settings_label: platformText(locale, 'cms.calendar_settings'),
+  }
+}
+
 /** Calendar applicability is read from the same accessible homes and sessions as its views. */
-export function prepareCalendarCapabilities(organization: BatchQuery, userId: string | { sql: string }) {
+export function prepareCalendarCapabilities(organization: BatchQuery, userId: string | { sql: string }, locale: string) {
   const user = typeof userId === 'string' ? { sql: '?', params: [userId] } : { ...userId, params: [] }
   const source = { query: 'workspace.id', params: [] }
   const places = placesPresenceQuery(source, { sql: 'membership.userId' })
@@ -42,11 +51,12 @@ export function prepareCalendarCapabilities(organization: BatchQuery, userId: st
     const row = JSON.parse(json) as { can_open: number; manages: number; vertical: string; has_homes: number; has_sessions: number; has_places: number }
     const modes: CalendarCapabilities['modes'] = []
     if (row.can_open === 1) {
-      modes.push({ id: 'bookings', label: 'Bookings', symbol: 'calendar', search_prompt: 'Search bookings' })
-      if (row.has_sessions === 1) modes.push({ id: 'availability', label: 'Availability', symbol: 'calendar.badge.clock', search_prompt: 'Search bookings' })
+      const text = (key: string) => platformText(locale, key)
+      modes.push({ id: 'bookings', label: text('cms_metadata.stay.bookings'), symbol: 'calendar', search_prompt: text('cms.search_bookings') })
+      if (row.has_sessions === 1) modes.push({ id: 'availability', label: text('cms.availability'), symbol: 'calendar.badge.clock', search_prompt: text('cms.search_bookings') })
       if (row.has_homes === 1 || row.vertical === 'lodging' && row.manages === 1) modes.push(
-        { id: 'all_homes', label: 'All homes', symbol: 'calendar.day.timeline.leading', search_prompt: 'Search listings' },
-        { id: 'homes', label: 'Homes', symbol: 'list.bullet', search_prompt: 'Search homes or bookings' },
+        { id: 'all_homes', label: text('cms.all_homes'), symbol: 'calendar.day.timeline.leading', search_prompt: text('cms.search_listings') },
+        { id: 'homes', label: text('cms.homes'), symbol: 'list.bullet', search_prompt: text('cms.search_homes_or_bookings') },
       )
     }
     return { modes, default_mode: modes.some(mode => mode.id === 'all_homes') ? 'all_homes' : modes.length ? 'bookings' : null,
@@ -56,13 +66,13 @@ export function prepareCalendarCapabilities(organization: BatchQuery, userId: st
 
 export function readDashboardWorkspaceAccess(
   event: H3Event,
-  { db, organization }: Pick<Awaited<ReturnType<typeof getDashboardMemberContext>>, 'db' | 'env' | 'organization'>,
+  { db, organization }: Pick<MemberResources, 'db' | 'env' | 'organization'>,
   includeLocations = Boolean(event.context.dashboardDocumentProvider),
   preloaded?: Awaited<ReturnType<ReturnType<typeof prepareDashboardWorkspaceAccess>['read']>>,
 ) {
   return oncePerRequest(event, `dashboard-workspace-access:${organization.id}:${includeLocations}`, async () => {
     if (preloaded) return preloaded
-    const plan = prepareDashboardWorkspaceAccess(organization.id, organization.userId, includeLocations, applicationLocale(event))
+    const plan = prepareDashboardWorkspaceAccess(organization.id, organization.userId, includeLocations, applicationLocale(event), requestNow(event))
     return plan.read(await executeBatch(db, plan.queries, { operation: 'Read dashboard workspace access' }), organization.id)
   })
 }
@@ -73,17 +83,17 @@ const ORGANIZATION_LOGO_URL_SQL = `(SELECT NULLIF(CASE ma.kind WHEN 'image' THEN
   WHERE mp.organization_id = o.id AND mp.owner_type = 'organization' AND mp.owner_id = o.id AND mp.slot = 'logo' AND mp.status = 'active'
   ORDER BY mp.sort_order LIMIT 1)`
 
-export function prepareDashboardWorkspaceAccess(organizationId: string | { sql: string }, userId: string | { sql: string }, includeLocations: boolean, locale: string) {
+export function prepareDashboardWorkspaceAccess(organizationId: string | { sql: string }, userId: string | { sql: string }, includeLocations: boolean, locale: string, now: Date) {
   const plan = prepareOrganizationPlan(organizationId)
   const user = typeof userId === 'string' ? '?' : userId.sql
-  const calendar = prepareCalendarCapabilities({ query: typeof organizationId === 'string' ? '?' : organizationId.sql, params: typeof organizationId === 'string' ? [organizationId] : [] }, userId)
+  const calendar = prepareCalendarCapabilities({ query: typeof organizationId === 'string' ? '?' : organizationId.sql, params: typeof organizationId === 'string' ? [organizationId] : [] }, userId, locale)
   const locations = includeLocations ? prepareDashboardLocations(organizationId, undefined, false, true) : null
   return {
     queries: [
       plan.query,
       organizationFeaturesQuery(organizationId),
       ...(locations ? [
-        hasUnreadQuery(organizationId, userId, new Date()),
+        hasUnreadQuery(organizationId, userId, now),
         // Each workspace's mark is its `logo` placement, read here so the switcher shows it beside the name.
         { query: `SELECT o.id, o.name, o.slug, o.vertical, m.role, ${ORGANIZATION_LOGO_URL_SQL} AS image_url FROM member m JOIN organization o ON o.id = m.organizationId
           WHERE m.userId = ${user} ORDER BY o.name, o.id`, params: typeof userId === 'string' ? [userId] : [] },
@@ -118,9 +128,7 @@ export async function loadDashboardContext(
   scope: { orgSlug: string | null } = { orgSlug: dashboardOrgQueryParam(event) },
 ) {
   const contextStartedAt = performance.now()
-  const context = await getDashboardMemberContext(event, {
-    organizationSlug: scope.orgSlug,
-  })
+  const context = await readDashboardMemberResources(event, { slug: scope.orgSlug })
   const { organization } = context
   recordRequestPhase(event, 'context', contextStartedAt)
 

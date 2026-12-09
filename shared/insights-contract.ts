@@ -100,7 +100,7 @@ export const insightsOverviewSchema = z.object({
   range: z.object({ start_date: date, end_date: date, label: text }),
   summary: z.array(overviewMetric),
   sections: z.array(z.object({ id: text, title: text, metrics: z.array(overviewMetric), rating_counts: z.array(z.object({ label: text, count: z.number().int().nonnegative() })).optional() })),
-  recent_issues: z.array(z.object({ id: text, author: text, line: text, rating: z.number(), content: text.nullable() })),
+  recent_issues: z.array(z.object({ id: text, author: text, line: text, rating: z.number(), content: text.nullable(), page: z.string() })),
   opportunities: z.array(z.object({ id: text, title: text, detail: text, path: text, progress: z.object({ completed: z.number().int().nonnegative(), total: z.number().int().positive(), label: text }).optional() })),
 })
 export type InsightsOverview = z.infer<typeof insightsOverviewSchema>
@@ -129,6 +129,8 @@ export const insightsPageSchema = z.object({
   note: text.nullable(),
   /** Where to fix a page that cannot be read; the page then has no numbers. */
   action: z.object({ label: text, to: text }).nullable(),
+  /** A Marketing page's numbers come from its provider: the request that reads them once the page is drawn, which answers with the page and its numbers. */
+  values: text.nullable(),
   filters: z.object({
     /** One chip naming what is shown; it opens each choice the page offers ("kind", "location_id" in the query, "all" for none). */
     offering: z.object({

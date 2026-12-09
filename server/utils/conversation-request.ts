@@ -3,13 +3,14 @@ import { HTTPError, type H3Event } from 'nitro'
 import { getQuery, getRouterParam } from 'nitro/h3'
 import { resolveConversationAccess } from '~/server/domain/conversations'
 import { cloudflareEnv } from './api-response'
-import { getAuthSession } from './auth'
+import { getDashboardSession } from './dashboard-context'
 import { requireOrganizationPrincipal } from './location-access'
 import { queryAll, queryFirst } from '~/server/db'
 
+/** The reader of a conversation, from the request's one session read: a dashboard page reads it once for every document it draws. */
 export async function messageSession(event: H3Event) {
   const env = cloudflareEnv(event)
-  const session = await getAuthSession(event, env)
+  const session = await getDashboardSession(event, env)
   if (!session) throw new HTTPError({ statusCode: 401, message: 'Sign in to use Messages', data: { code: 'UNAUTHORIZED', field: 'session' } })
   return { env, db: env.DB, user: session.user }
 }

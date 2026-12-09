@@ -10,7 +10,6 @@ import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { platformText } from '~/shared/platform-locales'
 import { readDashboardWorkspaceAccess } from '~/server/utils/dashboard-context-service'
 import { loadConnectionSummary } from '~/server/utils/organization-settings'
-import { oncePerRequest } from '~/server/utils/request-scope'
 
 const plans = [STARTER_PLAN_ID, GROWTH_PLAN_ID, BUSINESS_PLAN_ID] as const
 const planLabel = (plan: string) => plan === STARTER_PLAN_ID ? 'Free' : plan.charAt(0).toUpperCase() + plan.slice(1)
@@ -74,10 +73,6 @@ export async function connectionRows(
     })
   }
   return rows
-}
-
-export function readDashboardConnectionsDocument(event: H3Event, orgSlug: string, preloaded?: Summary) {
-  return oncePerRequest(event, `dashboard-connections:${orgSlug}`, () => readDashboardConnections(event, orgSlug, preloaded))
 }
 
 export async function readDashboardConnections(event: H3Event, orgSlug?: string, preloaded?: Summary) {

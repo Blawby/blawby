@@ -13,7 +13,7 @@ import { hydrateProductMedia, listCollections, listOrganizationProducts, publicP
 import { previewSecretOf, resolvePreviewAuthorization } from '~/server/utils/preview-token'
 import { loadPublicBase } from '~/server/utils/public-base'
 import { listPublicLocaleRepresentations, publicResourceLocaleQuery, type LocalizedRouteCandidate } from '~/server/utils/public-locale-representations'
-import { indexStoredPublicLocalizations, loadExactPublicLocalizations, preloadedPublicLocalizations, projectExactLocalizedCollection, projectLocalizedMediaAlt, resolveLocalizedRouteResourceId } from '~/server/utils/public-localization'
+import { indexStoredPublicLocalizations, loadExactPublicLocalizations, preloadedPublicLocalizations, projectExactLocalizedCollection, projectLocalizedMediaAlt } from '~/server/utils/public-localization'
 import { publicLocationSql } from '~/server/utils/public-locations'
 import { preparePublicCollectionRows, publicDocumentCollectionKind, readPublicShellRows } from '~/server/utils/public-shell-query'
 import { getPublicTenantPageForPath } from '~/server/utils/public-tenant-pages'
@@ -33,17 +33,17 @@ type LocationDocumentRoute = { slug: string; page: string; locale: string | unde
 export function preparePublicLocationDocument(organization: { sql: string }, route: LocationDocumentRoute) {
   const { slug, page, locale } = route
   const locationSql = `FROM business_locations bl WHERE bl.organization_id = ${organization.sql} AND ${publicLocationSql('bl')}
-    AND ${locale ? `bl.id = (SELECT rl.resource_id FROM ${RESOURCE_LOCALIZATIONS_SQL} rl
+    AND bl.slug = ? ${locale ? `AND EXISTS (SELECT 1 FROM ${RESOURCE_LOCALIZATIONS_SQL} rl
       WHERE rl.organization_id = bl.organization_id AND rl.resource_type = 'business_location'
-        AND rl.locale = ? AND rl.route_path = ?)` : 'bl.slug = ?'} LIMIT 1`
-  const params = locale ? [locale, `/${locale}/locations/${slug}`] : [slug]
+        AND rl.resource_id = bl.id AND rl.locale = ?)` : ''} LIMIT 1`
+  const params = locale ? [slug, locale] : [slug]
   const scope = { sql: `(SELECT bl.id ${locationSql})`, params }
   const collection = page === 'menu' ? preparePublicCollectionRows(organization, 'dish', false, scope) : null
   const reviews = page === 'reviews' ? preparePublicLocationReviews(organization, scope) : null
   return {
     queries: [
       { query: `SELECT bl.id, bl.slug, bl.title, bl.rating, bl.review_count, bl.last_synced_at ${locationSql}`, params },
-      publicResourceLocaleQuery(organization, 'business_location', scope, ''),
+      publicResourceLocaleQuery(organization, 'business_location', scope),
       ...(collection?.queries ?? reviews?.queries ?? []),
     ],
     read([locationRows, localizedRows, ...contentRows]: D1Result[], organizationId: string) {
@@ -93,10 +93,6 @@ export async function readPublicRoute(
   const stored = language.source ? undefined : preloadedPublicLocalizations(event, organizationId, language.locale)
   const translations = language.source ? []
     : stored ? indexStoredPublicLocalizations(stored) : await loadExactPublicLocalizations(env, db, organizationId, language.locale)
-  const localizedId = slug && !language.source
-    ? resolveLocalizedRouteResourceId(translations, 'business_location', `/${language.locale}/locations/${slug}`)
-    : null
-  if (slug && !language.source && !localizedId) throw new HTTPError({ statusCode: 404, statusMessage: 'Localized location was not found' })
 
   const previewMenu = preview && organization.vertical === 'restaurant'
   const collectionKind = includesProducts && (page === 'menu' || page === 'reservations') ? publicDocumentCollectionKind(`/${page}`) : undefined
@@ -110,9 +106,13 @@ export async function readPublicRoute(
   const location = locationDocument ? locationDocument.location : slug ? await queryFirst<Location>(db, `
     SELECT bl.id, bl.slug, bl.title, bl.rating, bl.review_count, bl.last_synced_at
     FROM business_locations bl WHERE bl.organization_id = ?
-      AND bl.${localizedId ? 'id' : 'slug'} = ? AND ${publicLocationSql('bl')} LIMIT 1
-  `, [organizationId, localizedId ?? slug]) : null
+      AND bl.slug = ? AND ${publicLocationSql('bl')} LIMIT 1
+  `, [organizationId, slug]) : null
   if (slug && !location) throw new HTTPError({ statusCode: 404, statusMessage: 'Location not found' })
+  // A location's page in another language is its translation, at the same slug.
+  if (location && !language.source && !translations.some(item => item.resourceType === 'business_location' && item.resourceId === location.id)) {
+    throw new HTTPError({ statusCode: 404, statusMessage: 'Localized location was not found' })
+  }
   const locationsRead = !includesProducts ? [] : location ? [location] : documentRows
     ? documentRows.then(({ results, indexes }) => results[indexes.locations]!.results as Location[])
     : executeBatch(db, [{
@@ -129,7 +129,7 @@ export async function readPublicRoute(
     organizationId, sourcePath, sourceLocale: source, publishedLocaleRoute: !location,
     publishedLocales: publicTenantLocaleNames(event, organizationId),
     candidates: locationDocument?.candidates,
-    ...(location ? { resource: { type: 'business_location' as const, id: location.id, routeSuffix: page === 'location' ? '' : `/${page}` } } : {}),
+    ...(location ? { resource: { type: 'business_location' as const, id: location.id } } : {}),
   })
   const collectionRead = !includesProducts ? null : collectionKind
     ? locationDocument?.collection ?? (documentRows ? documentRows.then(value => value.collection!) : readScopedCollection(collectionKind))

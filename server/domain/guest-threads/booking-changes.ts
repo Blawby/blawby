@@ -12,7 +12,7 @@ import { parseBookingPolicy } from '~/server/utils/booking-policy-summary'
 import { assertBookingBatchWrite, bookingBatchWriteRefused, partyPaysOnline, partySizeRefusal, requireBookingConfig, resolveBookingSession, sessionMoveQuery, sessionAllocationPredicate } from '~/server/utils/availability'
 import { readTimedBookingPrice } from '~/server/domain/bookings'
 import { isCurrencyCode } from '~/shared/currencies'
-import { formatTimestamp } from '~/utils/timezone'
+import { dateTimeFormat, formatTimestamp } from '~/utils/timezone'
 import { assertResourceAccess, assertAssignedBookingAccess, resolveOrganizationMembership, memberAccessPrincipal } from '~/server/utils/member-access'
 import { resolveBookingPresentation } from '~/utils/booking-presentation'
 import type { CloudflareEnv } from '~/server/utils/auth'
@@ -24,7 +24,6 @@ import { publishAccessInvalidation, publishConversationEvent, scheduleBusinessWa
 import { CURRENT_GUEST_SQL, MessageStateConflictError, appendMessage, findMessageByDedupeKey, getMessage, messageQueries, type MessageRow } from '~/server/domain/conversations'
 import { createDeliveryReceipt, deliverGuestThreadEmail, isDeliverySent } from './deliveries'
 import { getEmailDeliveryMode } from '~/server/utils/email-delivery'
-import { renderNotificationEmail } from '~/server/emails/render'
 import { bookingChangeProposalMessage } from '~/server/notifications/guest-events'
 import { occurrenceChangeDifferences } from '~/server/notifications/events'
 import { organizationLogo } from '~/server/notifications/hero'
@@ -109,7 +108,7 @@ function localLabel(instant: string, timezone: string): string {
  */
 function localParts(instant: string, timezone: string): { label: string; date: string; time: string } {
   const at = new Date(instant)
-  const format = (options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat('en-US', { timeZone: timezone, ...options }).format(at)
+  const format = (options: Intl.DateTimeFormatOptions) => dateTimeFormat('en-US', { timeZone: timezone, ...options }).format(at)
   return {
     label: format({ dateStyle: 'medium', timeStyle: 'short' }),
     date: format({ dateStyle: 'medium' }),
@@ -428,7 +427,7 @@ async function deliverEmail(db: DbClient, env: ChangeEnv, thread: GuestThreadRow
     to: summary.guestEmail,
     fromName: guest.fromName,
     subject,
-    email: await renderNotificationEmail(bookingChangeProposalMessage({
+    email: await (await import('~/server/emails/render')).renderNotificationEmail(bookingChangeProposalMessage({
       guestName: summary.guestName,
       locale: guest.locale,
       organizationName: guest.organizationName,

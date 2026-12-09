@@ -1,0 +1,17 @@
+import React from 'react'
+import { Image, Platform, Pressable, Text, View } from 'react-native'
+import { dashboardPresentation, type DashboardPresentation } from '../../../shared/dashboard-presentation'
+import { fontStyle } from './fonts'
+import type { Failure } from './host'
+
+/** A document that could not be read: what failed, why, and Try again, under the illustration the host names. The web page is on the API's origin, so the illustration keeps its own path there. */
+export function FailureCard({ failure, ink, origin, testID }: { failure: Failure; ink: DashboardPresentation['light']; origin: string; testID?: string }) {
+  return <View testID={testID} accessibilityRole="alert" style={{ width: '100%', maxWidth: 576, padding: dashboardPresentation.card_padding, borderRadius: dashboardPresentation.corner_radius, backgroundColor: ink.card, borderWidth: 1, borderColor: ink.border }}>
+    <Image accessibilityIgnoresInvertColors source={{ uri: Platform.OS === 'web' ? failure.image : new URL(failure.image, origin).href }} resizeMode="contain" style={{ width: 112, height: 112, marginBottom: 16 }} />
+    <Text accessibilityRole="header" style={{ color: ink.text, fontSize: 20, ...fontStyle('Jost', 600) }}>{failure.title}</Text>
+    <Text style={{ color: ink.secondary, fontSize: 14, marginTop: 12 }}>{failure.message}</Text>
+    {failure.detail ? <Text style={{ color: ink.secondary, fontSize: 12, marginTop: 8 }}>{failure.detail}</Text> : null}
+    <Pressable accessibilityRole="button" onPress={failure.retry} style={{ alignSelf: 'flex-start', marginTop: 24, paddingHorizontal: 16, paddingVertical: 10, borderRadius: 8, backgroundColor: ink.accent }}>
+      <Text style={{ color: ink.background, fontWeight: '600' }}>{failure.retry_label}</Text></Pressable>
+  </View>
+}

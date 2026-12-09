@@ -16,16 +16,15 @@ import { buildReplyToAddress, type ReplyAs } from '~/server/utils/reply-address'
 import { assignedMemberSql, listOrganizationNotificationMembers } from '~/server/utils/member-access'
 import { wantsNotification } from '~/server/domain/notification-preferences'
 import { listUserDevices, retireDevice, type UserDevice } from '~/server/domain/devices'
-import { sendApnsAlert, type ApnsAlert, type ApnsEnv } from '~/server/utils/apns'
+import type { ApnsAlert, ApnsEnv } from '~/server/utils/apns'
 import { unreadBadge } from '~/server/domain/guest-threads/repository'
 import type { FcmEnv } from '~/server/utils/fcm'
-import { sendWebPush, type WebPushEnv } from '~/server/utils/web-push'
+import type { WebPushEnv } from '~/server/utils/web-push'
 import { isRecord } from '~/server/utils/type-guards'
 import { buildUnsubscribeUrls } from '~/server/utils/unsubscribe'
 import type { NotificationCategory, NotificationChannel } from '~/shared/notification-categories'
-import { renderNotificationEmail, type RenderedNotificationEmail } from '~/server/emails/render'
+import type { RenderedNotificationEmail } from '~/server/emails/render'
 import { toWhatsAppVars } from '~/server/notifications/whatsapp-mapping'
-import { NOTIFICATION_CATALOG } from '~/server/notifications/catalog'
 import { loadOwnerPictures, organizationLogo } from '~/server/notifications/hero'
 import {
   guestBookingCancelledMessage,
@@ -78,6 +77,18 @@ import type { ProductKind } from '~/shared/product-details'
 import { STAY_CHANNEL_LABELS } from '~/shared/bookings'
 import type { AirbnbInquiry } from '~/server/integrations/channex/live-feed'
 import type { ChannelStayTerms } from '~/server/domain/stays'
+
+// Modules only some notifications use, loaded by the send that needs one.
+const loadApns = () => import('~/server/utils/apns')
+const loadFcm = () => import('~/server/utils/fcm')
+const loadWebPush = () => import('~/server/utils/web-push')
+const loadEmailRender = () => import('~/server/emails/render')
+const loadStays = () => import('~/server/domain/stays')
+const loadPayments = () => import('~/server/domain/payments')
+const loadGuestThreadDetail = () => import('~/server/domain/guest-threads/detail')
+const loadNotificationCatalog = () => import('~/server/notifications/catalog')
+const loadTasks = () => import('~/server/domain/tasks')
+const loadGoods = () => import('~/server/domain/goods')
 
 // The guest chose a label, not a key: on a studio the option keyed `catering`
 // reads "Workshops & events", so the label comes from the copy the form shows.
@@ -221,7 +232,7 @@ interface GuestThreadReplyNotificationInput extends Omit<OrganizationContext, 'o
   participantLabel: string
   guestEmail?: string | null
   guestPhone?: string | null
-  inboundChannel: 'email' | 'whatsapp' | 'web' | 'airbnb'
+  inboundChannel: 'email' | 'whatsapp' | 'web' | 'airbnb' | 'instagram' | 'facebook'
 }
 
 function organizationName(opts: OrganizationContext): string {
@@ -240,7 +251,7 @@ export async function guestPresentation(db: DbClient, opts: OrganizationContext 
   const locale = opts.locale ?? source.locale
   const [localizations, location] = await Promise.all([
     locale === source.locale ? [] : queryAll<StoredPublicLocalizationRow>(db, `
-      SELECT rl.resource_type, rl.resource_id, rl.locale, rl.values_json, rl.route_path, p.kind AS product_kind
+      SELECT rl.resource_type, rl.resource_id, rl.locale, rl.values_json, p.kind AS product_kind
         FROM ${RESOURCE_LOCALIZATIONS_SQL} rl
         LEFT JOIN products p ON rl.resource_type = 'product' AND p.id = rl.resource_id AND p.organization_id = rl.organization_id
        WHERE rl.organization_id = ? AND rl.locale = ?
@@ -504,14 +515,14 @@ async function dispatchPush(env: NotificationEnv, db: DbClient, userId: string, 
   if (device.kind === 'apns') {
     const apnsId = crypto.randomUUID()
     // Read when it is sent, after the notification it announces was recorded, so the icon counts it.
-    const result = await sendApnsAlert(env, { deviceToken: device.token, environment: device.environment, apnsId, alert: { title: alert.title, body: alert.body, threadId: alert.threadId, data: alert.data, badge: await unreadBadge(db, userId) } })
+    const result = await (await loadApns()).sendApnsAlert(env, { deviceToken: device.token, environment: device.environment, apnsId, alert: { title: alert.title, body: alert.body, threadId: alert.threadId, data: alert.data, badge: await unreadBadge(db, userId) } })
     return result.status === 'sent' ? { status: 'sent', providerMessageId: apnsId } : { status: 'failed', error: result.error, deviceGone: result.tokenRetired }
   }
   if (device.kind === 'fcm') {
-    const { sendFcm } = await import('~/server/utils/fcm')
+    const { sendFcm } = await loadFcm()
     return sendFcm(env, device.fid, alert.data)
   }
-  const result = await sendWebPush(env, {
+  const result = await (await loadWebPush()).sendWebPush(env, {
     subscription: { endpoint: device.token, p256dh: device.p256dh, auth: device.auth },
     alert: { title: alert.title, body: alert.body, url: await alert.url(), tag: alert.threadId, image: alert.image },
   })
@@ -594,7 +605,7 @@ function memberNotificationSends(
   if (recipient.email) {
     const to = recipient.email
     sends.push((async () => {
-      const rendered = await renderNotificationEmail(input.message, {
+      const rendered = await (await loadEmailRender()).renderNotificationEmail(input.message, {
         platformDomain: getPlatformDomain(env),
         preferencesUrl: `https://${getPlatformDomain(env)}/dashboard/account/profile/notifications`,
         unsubscribeUrl: recipient.unsubscribeUrl,
@@ -874,7 +885,7 @@ export async function notifyOwner(
   const operatorEmails = [...new Set(opts.operatorEmails ?? [])].filter(to => !memberEmails.has(to.toLowerCase()))
   const message = linkMessage(opts.message, null)
   const operatorResults = await Promise.allSettled(operatorEmails.map(async (to) => {
-    const rendered = await renderNotificationEmail(message, {
+    const rendered = await (await loadEmailRender()).renderNotificationEmail(message, {
       platformDomain: getPlatformDomain(env),
       preferencesUrl: `https://${getPlatformDomain(env)}/dashboard/account/profile/notifications`,
       unsubscribeUrl: null,
@@ -941,7 +952,7 @@ export async function notifyFinancialNotification(
     const guest = input.guest
     const to = input.guest.email
     tasks.push((async () => {
-      const rendered = await renderNotificationEmail(guest.message, {
+      const rendered = await (await loadEmailRender()).renderNotificationEmail(guest.message, {
         platformDomain: getPlatformDomain(env),
       })
       await sendEmailNotification(env, db, {
@@ -1006,7 +1017,7 @@ export async function notifyContactSubmitted(
     productTitle: guest.productTitle, message: opts.message, answers: opts.answers ?? [],
     consentAcknowledged: Boolean(opts.consentAcknowledged),
   })
-  const guestEmail = await renderNotificationEmail(guestMessage, { platformDomain })
+  const guestEmail = await (await loadEmailRender()).renderNotificationEmail(guestMessage, { platformDomain })
 
   const results = await Promise.allSettled([
     notifyOwner(env, db, {
@@ -1120,7 +1131,7 @@ export async function notifyReviewRequest(
           oneClickUrl: `${origin}/api/public/review-requests/opt-out?token=${encodedToken}`,
         }
   if (message.emailPurpose !== 'transactional' && !unsubscribe) throw new Error('Review requests require email unsubscribe links')
-  const email = await renderNotificationEmail(message, {
+  const email = await (await loadEmailRender()).renderNotificationEmail(message, {
     platformDomain,
     unsubscribeUrl: unsubscribe?.pageUrl ?? null,
     preferencesUrl: opts.userId ? `${origin}/dashboard/account/profile/notifications` : null,
@@ -1234,7 +1245,7 @@ export async function notifyBookingCreated(
     receiptUrl: opts.receiptUrl ?? null, heroImageUrl: hero?.imageUrl ?? null,
     paid: opts.paid ? formatMinorAmount(opts.paid.amount, opts.paid.currency, guest.locale) : null,
   })
-  const guestEmail = await renderNotificationEmail(guestMessage, { platformDomain })
+  const guestEmail = await (await loadEmailRender()).renderNotificationEmail(guestMessage, { platformDomain })
   const guestTitle = `${guestMessage.title} — ${guest.productTitle}`
 
   const results = await Promise.allSettled([
@@ -1312,7 +1323,7 @@ const stayNights = (stay: { check_in_date: string; check_out_date: string }) =>
  * changed: a revision that restates the stay, as a re-import does, sends nothing.
  */
 export async function notifyChannelStay(env: NotificationEnv, db: DbClient, organizationId: string, input: { stayId: string; revisionId: string; previous: ChannelStayTerms | null; terms: ChannelStayTerms }) {
-  const { readCheckoutStay } = await import('~/server/domain/stays')
+  const { readCheckoutStay } = await loadStays()
   const stay = await readCheckoutStay(db, organizationId, input.stayId)
   const { previous, terms } = input
   const cancelled = terms.status === 'cancelled' && previous !== null && previous.status !== 'cancelled'
@@ -1387,9 +1398,9 @@ export async function notifyChannelStay(env: NotificationEnv, db: DbClient, orga
 
 export async function notifyStayBooked(env: NotificationEnv, db: DbClient, organizationId: string, stayId: string) {
   // Loaded when used: the stays domain reaches notifications through the guest inbox.
-  const { readCheckoutStay } = await import('~/server/domain/stays')
+  const { readCheckoutStay } = await loadStays()
   const stay = await readCheckoutStay(db, organizationId, stayId)
-  const { paidOnline } = await import('~/server/domain/payments')
+  const { paidOnline } = await loadPayments()
   const [organization, paid, sourceLocale] = await Promise.all([
     queryFirst<{ name: string | null; public_url: string | null }>(db, `SELECT name, (SELECT 'https://' || domain FROM organization_domains WHERE organization_id = organization.id AND role = 'canonical' AND status = 'active') AS public_url FROM organization WHERE id = ?`, [organizationId]),
     paidOnline(db, organizationId, stayId),
@@ -1437,7 +1448,7 @@ export async function notifyStayBooked(env: NotificationEnv, db: DbClient, organ
     booking_id: stay.id, guest_name: stay.guest_name, email: stay.guest_email, home: home.name, check_in_date: stay.check_in_date, check_out_date: stay.check_out_date,
     party_size: String(stay.adults + stay.children), organization_name: studio, deep_link: inboxUrl ?? '',
   }
-  const guestEmail = await renderNotificationEmail(guestMessage, { platformDomain: getPlatformDomain(env) })
+  const guestEmail = await (await loadEmailRender()).renderNotificationEmail(guestMessage, { platformDomain: getPlatformDomain(env) })
   const guestTitle = guestMessage.title
   const results = await Promise.allSettled([
     notifyOwner(env, db, {
@@ -1462,7 +1473,7 @@ export async function notifyStayBooked(env: NotificationEnv, db: DbClient, organ
  * language.
  */
 export async function notifyStayCancelled(env: NotificationEnv, db: DbClient, organizationId: string, stayId: string, by: 'guest' | 'host', refundMinor: number) {
-  const { readCheckoutStay } = await import('~/server/domain/stays')
+  const { readCheckoutStay } = await loadStays()
   const stay = await readCheckoutStay(db, organizationId, stayId)
   if (!isCurrencyCode(stay.currency)) throw new Error('The stay has an unsupported currency')
   const home = stay.home
@@ -1487,7 +1498,7 @@ export async function notifyStayCancelled(env: NotificationEnv, db: DbClient, or
       date: `${day(stay.check_in_date, guest.locale)} – ${day(stay.check_out_date, guest.locale)}`, time: home.check_in_time ? formatTime(home.check_in_time, guest.locale) : '',
       partySize: String(stay.adults + stay.children), contactPhone: contact.contactPhone ?? null, contactEmail: contact.contactEmail ?? null, wasConfirmed: true, wording: 'booking',
     })
-    const guestEmail = await renderNotificationEmail(guestMessage, { platformDomain: getPlatformDomain(env) })
+    const guestEmail = await (await loadEmailRender()).renderNotificationEmail(guestMessage, { platformDomain: getPlatformDomain(env) })
     const guestTitle = `${guestMessage.title} — ${guestMessage.preheader?.split(' · ')[0] ?? home.name}`
     entry = await appendMessage(db, {
       conversationId: stay.conversation_id, authorKind: PLATFORM_MESSAGE_AUTHOR_KIND, authorUserId: null, channel: 'web', body: guestEmail.text,
@@ -1599,7 +1610,7 @@ export async function notifyBookingCancelled(
     notes: opts.notes, wasConfirmed: confirmed, wording,
     organizationLogoUrl: logoUrl,
   })
-  const guestEmail = await renderNotificationEmail(guestMessage, { platformDomain })
+  const guestEmail = await (await loadEmailRender()).renderNotificationEmail(guestMessage, { platformDomain })
   const threadContext: DeliveryAnchor = { conversationId: opts.bookingId, subject: { messageId: opts.cancellationMessageId } }
 
   const results = await Promise.allSettled([
@@ -1734,7 +1745,7 @@ export async function notifyGuestThreadReply(
   const ownerMessage = {
     ...messageReceived({
       sender: support ? { kind: 'support' } : { kind: 'person', name: guestName, email: opts.guestEmail ?? null },
-      conversationLabel: { email: 'Email reply', whatsapp: 'WhatsApp reply', web: 'Website reply', airbnb: 'Airbnb message' }[opts.inboundChannel],
+      conversationLabel: { email: 'Email reply', whatsapp: 'WhatsApp reply', web: 'Website reply', airbnb: 'Airbnb message', instagram: 'Instagram message', facebook: 'Facebook message' }[opts.inboundChannel],
       about: summary.productTitle ?? summary.locationTitle,
       messagePreview: preview, body, photos, history,
       record: support ? null : await conversationRecord(db, thread),
@@ -1819,7 +1830,7 @@ const ALERT_HISTORY = 3
  */
 async function alertedMessage(db: DbClient, env: NotificationEnv, thread: GuestRequest, entry: MessageRow, business: string) {
   // The conversation reader depends on this module through the inbox, so it is loaded when an alert needs it.
-  const { guestMessageAlertWindow } = await import('~/server/domain/guest-threads/detail')
+  const { guestMessageAlertWindow } = await loadGuestThreadDetail()
   const { messages, channelGuestName } = await guestMessageAlertWindow(db, env, entry, thread, business, ALERT_HISTORY)
   const alerted = messages.at(-1)!
   const guestFullName = isAirbnbSupportMessage(entry) ? 'Airbnb Support' : thread.payload.guest.name ?? channelGuestName ?? participantLabel(thread)
@@ -1996,7 +2007,7 @@ export async function notifyOrganizationInvited(
   const entry = await queryFirst<{ id: string }>(db, 'SELECT id FROM activity_entries WHERE dedupe_key = ? AND organization_id = ?', [eventKey, opts.organizationId])
   if (!entry) throw new Error('Invitation delivery has no organization receipt')
 
-  const rendered = await renderNotificationEmail(organizationInviteMessage({
+  const rendered = await (await loadEmailRender()).renderNotificationEmail(organizationInviteMessage({
     organizationName: opts.organizationName,
     inviterName: opts.inviterName,
     role: opts.role,
@@ -2059,7 +2070,7 @@ export async function notifyOrganizationInvitationAccepted(
     inviteeEmail: opts.inviteeEmail,
     teamSettingsUrl,
   })
-  const rendered = await renderNotificationEmail(message, { platformDomain })
+  const rendered = await (await loadEmailRender()).renderNotificationEmail(message, { platformDomain })
 
   await sendEmailNotification(env, db, {
     organizationId: opts.organizationId,
@@ -2120,8 +2131,9 @@ export interface CatalogPreviewEntry {
  */
 export async function renderNotificationCatalog(origin: string): Promise<CatalogPreviewEntry[]> {
   const root = origin.trim().replace(/\/$/, '')
+  const { NOTIFICATION_CATALOG } = await loadNotificationCatalog()
   return Promise.all(NOTIFICATION_CATALOG.map(async (entry) => {
-    const rendered = await renderNotificationEmail(entry.message, {
+    const rendered = await (await loadEmailRender()).renderNotificationEmail(entry.message, {
       platformDomain: root,
       preferencesUrl: entry.audience === 'guest' && entry.message.emailPurpose === 'transactional'
         ? null
@@ -2194,7 +2206,7 @@ export async function notifyGuestCancellation(env: NotificationEnv, db: DbClient
 async function notifyTaskPeople(env: NotificationEnv, db: DbClient, input: { organizationId: string; taskId: string; recipientUserIds: string[]; actorUserId: string | null } & ({ kind: 'assigned'; eventKey: string } | { kind: 'starting'; day: string })): Promise<void> {
   const recipientIds = new Set(input.recipientUserIds)
   if (!recipientIds.size) return
-  const { describeTaskForAlert } = await import('~/server/domain/tasks')
+  const { describeTaskForAlert } = await loadTasks()
   const organization = await queryFirst<{ name: string }>(db, 'SELECT name FROM organization WHERE id = ?', [input.organizationId])
   if (!organization) throw new Error(`Task ${input.taskId} names a missing organization`)
   const actor = input.actorUserId ? await queryFirst<{ name: string }>(db, 'SELECT name FROM user WHERE id = ?', [input.actorUserId]) : null
@@ -2238,7 +2250,7 @@ export async function notifyTaskStarting(env: NotificationEnv, db: DbClient, inp
 /** A paid order: the business is told what to send and by when, and the buyer gets their receipt. */
 /** `paymentMethod` is the charge's card or method as Stripe reports it ("Visa - 4242"), for the buyer's receipt. */
 export async function notifyOrderPlaced(env: NotificationEnv, db: DbClient, organizationId: string, orderId: string, paymentMethod: string | null) {
-  const { readOrder } = await import('~/server/domain/goods')
+  const { readOrder } = await loadGoods()
   const order = await readOrder(db, organizationId, { orderId })
   if (!order || order.status !== 'paid' || !order.conversation_id || !order.payment) throw new Error('A placed order needs its paid record, payment and conversation')
   const guestContact = order.guest
@@ -2280,7 +2292,7 @@ export async function notifyOrderPlaced(env: NotificationEnv, db: DbClient, orga
     shipBy: shipBy(guest.locale), manageUrl, contactPhone: contact.contactPhone ?? null, contactEmail: contact.contactEmail ?? null,
   })
   const payload = { order_id: order.id, order_number: String(order.number), guest_name: guestContact.name, email: guestContact.email, organization_name: studio, deep_link: inboxUrl ?? '' }
-  const guestEmail = await renderNotificationEmail(guestMessage, { platformDomain: getPlatformDomain(env) })
+  const guestEmail = await (await loadEmailRender()).renderNotificationEmail(guestMessage, { platformDomain: getPlatformDomain(env) })
   const results = await Promise.allSettled([
     notifyOwner(env, db, {
       organizationId, organizationName: studio, locationId: order.location_id, template: 'new_order', title: ownerMessage.title, payload, message: ownerMessage,
@@ -2298,7 +2310,7 @@ export async function notifyOrderPlaced(env: NotificationEnv, db: DbClient, orga
 
 /** A cancelled order: the buyer is told it is off and whether anything was charged, and the business that there is nothing to ship. */
 export async function notifyOrderCancelled(env: NotificationEnv, db: DbClient, organizationId: string, orderId: string) {
-  const { readOrder } = await import('~/server/domain/goods')
+  const { readOrder } = await loadGoods()
   const order = await readOrder(db, organizationId, { orderId })
   if (!order || order.status !== 'cancelled' || !order.conversation_id || !order.payment) throw new Error('A cancelled order needs its cancelled record, payment and conversation')
   const guestContact = order.guest
@@ -2347,7 +2359,7 @@ export async function notifyOrderCancelled(env: NotificationEnv, db: DbClient, o
     sendEmailNotification(env, db, {
       organizationId, organizationName: studio, locationId: order.location_id, to: guestContact.email, replyAs: { kind: 'guest' },
       template: 'order_customer_cancelled', title: guestMessage.title, payload,
-      email: { subject: guestMessage.title, ...await renderNotificationEmail(guestMessage, { platformDomain: getPlatformDomain(env) }) },
+      email: { subject: guestMessage.title, ...await (await loadEmailRender()).renderNotificationEmail(guestMessage, { platformDomain: getPlatformDomain(env) }) },
       delivery: threadDelivery(cancelled, 'guest_acknowledgement', 'email', 'order_customer_cancelled', guestContact.email),
     }),
   ])
@@ -2356,7 +2368,7 @@ export async function notifyOrderCancelled(env: NotificationEnv, db: DbClient, o
 
 /** The buyer is told their order shipped, with its tracking, or that it was collected. */
 export async function notifyOrderFulfilled(env: NotificationEnv, db: DbClient, organizationId: string, orderId: string) {
-  const { readOrder } = await import('~/server/domain/goods')
+  const { readOrder } = await loadGoods()
   const order = await readOrder(db, organizationId, { orderId })
   if (!order?.fulfilled_at || !order.conversation_id) throw new Error('A fulfilled order needs its fulfilment and conversation')
   const guestContact = order.guest
@@ -2383,7 +2395,7 @@ export async function notifyOrderFulfilled(env: NotificationEnv, db: DbClient, o
   await sendEmailNotification(env, db, {
     organizationId, organizationName: studio, locationId: order.location_id, to: guestContact.email, replyAs: { kind: 'guest' },
     template: 'order_customer_shipped', title: message.title, payload,
-    email: { subject: message.title, ...await renderNotificationEmail(message, { platformDomain: getPlatformDomain(env) }) },
+    email: { subject: message.title, ...await (await loadEmailRender()).renderNotificationEmail(message, { platformDomain: getPlatformDomain(env) }) },
     delivery: threadDelivery(threadContext, 'guest_acknowledgement', 'email', 'order_customer_shipped', guestContact.email),
   })
 }

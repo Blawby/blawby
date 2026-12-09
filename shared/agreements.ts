@@ -21,6 +21,11 @@ const AGREEMENT_LABELS: Partial<Record<ProductKind, string>> = {
   table: 'cms_metadata.messages.event_contract',
 }
 
+/** Whether guests sign for this kind of product: only booked kinds have an agreement. */
+export function hasAgreement(kind: ProductKind): boolean {
+  return Boolean(AGREEMENT_LABELS[kind])
+}
+
 export function agreementLabel(kind: ProductKind, isLongTerm = false, locale: string = 'en'): string {
   if (kind === 'stay' && isLongTerm) return platformText(locale, 'cms_metadata.messages.lease')
   const label = AGREEMENT_LABELS[kind]

@@ -1,8 +1,10 @@
 import { ACCOUNT_PHONE_OTP_LENGTH } from '~/shared/account-screen'
 import { platformText } from '~/shared/platform-locales'
 import { AsyncLocalStorage } from 'node:async_hooks'
-import { APIError, betterAuth, type Account, type BetterAuthPlugin } from 'better-auth'
-import { createAuthMiddleware, getOAuthState, isAPIError } from 'better-auth/api'
+import type { Account, BetterAuthPlugin } from 'better-auth'
+// The adapter owns the database, so Better Auth's Kysely connection and migrations stay out of the Worker.
+import { betterAuth } from 'better-auth/minimal'
+import { APIError, createAuthMiddleware, getOAuthState, isAPIError } from 'better-auth/api'
 import { drizzleAdapter } from 'better-auth/adapters/drizzle'
 import { generateRandomString } from 'better-auth/crypto'
 import { DISCORD_BOT_PERMISSIONS } from '~/server/utils/discord-bot'
@@ -19,38 +21,46 @@ import { setCookieCache } from 'better-auth/cookies'
 import { HTTPError, type H3Event } from 'nitro';
 import { MAX_D1_BATCH_STATEMENTS, createDb, executeBatch, queryAll, queryFirst, schema, type BatchQuery, type DbClient } from '~/server/db'
 import { publicResourceCacheInvalidationQuery } from '~/server/utils/public-resource-cache'
-import { sendWhatsAppOtp } from '~/server/utils/whatsapp'
 import { parsePhoneOrThrow } from '~/utils/phone'
 import { isCurrencyCode } from '~/shared/currencies'
 import { isValidTimezone } from '~/utils/timezone'
-import { reconcileGuestListingParticipants } from '~/server/domain/conversation-participants'
-import { conversationProductSql, departedParticipantsQuery } from '~/server/domain/conversations'
-import { measurementOutcome, readPageEventId, recordAndDeliverConversion } from '~/server/utils/organization-conversions'
 import { getPlatformOrganization } from '~/server/utils/platform-organization'
-import { sendPasswordResetEmail, sendVerificationEmail } from '~/server/utils/auth-email'
 import { validatePassword } from '~/utils/password-validation'
 import { organizationEventQuery } from '~/server/utils/organization-events'
 import { assertStaffRoles, staffAccessWritesEnabled, validateInvitationGrants } from '~/server/domain/listing-access'
 import { organizationAccessControl, organizationRoleDefinitions, organizationRoles } from '~/utils/organization-access'
 import { platformAdminAccessControl, platformAdminRoles } from '~/utils/platform-admin-access'
 import { createStripePlanLoader } from '~/server/utils/better-auth-stripe'
-import { handleStripeGa4Event } from '~/server/utils/stripe-ga4'
-import { ingestStripeFeeReportEvent } from '~/server/domain/payments/costs'
 import { createStripeClient } from '~/server/utils/stripe-client'
-import { deleteBuyerCustomers } from '~/server/utils/billing-customer'
-import { anonymousLinkQueries, linkGuestIdentitiesByVerifiedEmail } from '~/server/utils/guest-accounts'
 import { isTracingTranscript, recordRequestExternalCall, timeTranscriptPhase, unwrapInstrumentedD1 } from '~/server/utils/request-metrics'
 import { timingSafeEqualText } from '~/server/utils/dev-route-auth'
-import { notifyOrganizationInvited, notifyOrganizationInvitationAccepted } from '~/server/utils/notifications'
-import { PRODUCT_NEWS_ELIGIBILITY_FIELDS, removeProductNewsContact, syncProductNewsContact } from '~/server/domain/product-news-contacts'
-import { cleanupOrganizationBeforeDelete } from '~/server/utils/tenant-deletion'
+import { PRODUCT_NEWS_ELIGIBILITY_FIELDS } from '~/server/domain/product-news-contacts'
 import { APPLE_AUTHORIZATION_CODE_HEADER, APPLE_CLIENT_SECRET_MAX_LIFETIME_SECONDS, appleClientSecret, appleDeletionClientSecret, exchangeAppleAuthorizationCode, revokeAppleGrant } from '~/server/utils/apple-revocation'
-import { reconcileZarazAnalytics } from '~/server/utils/zaraz-analytics'
 import { isNewSalePlan, normalizeBillingPlanId } from '~/shared/billing-model'
 import { integrationsThroughAccount } from '~/server/utils/organization-integrations'
 import { publishAccessInvalidation } from '~/server/cloudflare/guest-inbox-events'
 import { reconcileResponsibilities } from '~/server/utils/member-access'
 import { publishEvent } from '~/server/events'
+
+// Modules only some paths use, loaded by the path that needs one.
+const loadTenantDeletion = () => import('~/server/utils/tenant-deletion')
+const loadZarazAnalytics = () => import('~/server/utils/zaraz-analytics')
+const loadConversations = () => import('~/server/domain/conversations')
+const loadConversationParticipants = () => import('~/server/domain/conversation-participants')
+const loadNotifications = () => import('~/server/utils/notifications')
+const loadGuestAccounts = () => import('~/server/utils/guest-accounts')
+const loadProductNewsContacts = () => import('~/server/domain/product-news-contacts')
+const loadBillingCustomer = () => import('~/server/utils/billing-customer')
+const loadOrganizationConversions = () => import('~/server/utils/organization-conversions')
+const loadAuthEmail = () => import('~/server/utils/auth-email')
+const loadStripeGa4 = () => import('~/server/utils/stripe-ga4')
+const loadStripeMeterUsage = () => import('~/server/utils/stripe-meter-usage')
+const loadPaymentUsage = () => import('~/server/domain/payments/usage')
+const loadBilling = () => import('~/server/utils/billing')
+const loadBillingPlanEnd = () => import('~/server/utils/billing-plan-end')
+const loadPaymentCosts = () => import('~/server/domain/payments/costs')
+const loadPaymentNotifications = () => import('~/server/domain/payments/notifications')
+const loadWhatsapp = () => import('~/server/utils/whatsapp')
 
 type IntegrationCallbackContext = GenericEndpointContext['context'] & { integrationAccountId?: string }
 
@@ -145,13 +155,13 @@ function organizationDeletionCleanupPlugin(env: CloudflareEnv): BetterAuthPlugin
         ...existingHooks,
         beforeDeleteOrganization: async (data, hookCtx) => {
           await beforeDeleteOrganization?.(data, hookCtx)
-          await cleanupOrganizationBeforeDelete(env, data.organization.id, data.user.id)
+          await (await loadTenantDeletion()).cleanupOrganizationBeforeDelete(env, data.organization.id, data.user.id)
         },
         afterDeleteOrganization: async (data, hookCtx) => {
           await afterDeleteOrganization?.(data, hookCtx)
           await publishEvent(env, { type: 'calendar.cleanup', organization_id: data.organization.id })
           await publishAccessInvalidation(env, { organizationId: data.organization.id })
-          await reconcileZarazAnalytics(env, env.DB)
+          await (await loadZarazAnalytics()).reconcileZarazAnalytics(env, env.DB)
         },
       }
     },
@@ -163,6 +173,10 @@ function organizationDeletionCleanupPlugin(env: CloudflareEnv): BetterAuthPlugin
 // derive the type actually produced by this file's own createAuth() instead.
 
 export interface CloudflareEnv {
+  /** The request's waitUntil: events a request publishes are sent after its response (server/events.ts). */
+  waitUntil?: (_promise: Promise<unknown>) => void
+  /** The events the request announced (server/cloudflare/guest-inbox-events.ts). */
+  announced?: string[]
   IOS_MINIMUM_VERSION?: string
   ANDROID_APP_LINKS_CERT_SHA256?: string
   STAFF_ACCESS_WRITES?: string
@@ -291,7 +305,9 @@ export const NATIVE_CONNECTION_RETURN_ORIGIN = 'krabiclaw://connections'
 export const NATIVE_TOKEN_PURPOSE_HEADER = 'x-blawby-token-purpose'
 export const NATIVE_TOKEN_PREFIX = { dashboard: 'dashboard.', connection: 'connection.' } as const
 const NATIVE_RETURN_SCHEMES = ['blawby:', 'krabiclaw:']
-const EXPO_AUTHORIZATION_ENDPOINTS = new Set(['https://accounts.google.com/o/oauth2/v2/auth', 'https://appleid.apple.com/auth/authorize'])
+/** Where the app's sign-in and connections authorize: the endpoints of the Better Auth providers it uses (Meta Ads signs in through Facebook). */
+const EXPO_AUTHORIZATION_ENDPOINTS = new Set(['https://accounts.google.com/o/oauth2/v2/auth', 'https://appleid.apple.com/auth/authorize',
+  'https://www.facebook.com/v24.0/dialog/oauth', 'https://discord.com/api/oauth2/authorize', 'https://www.instagram.com/oauth/authorize'])
 
 function trustedOriginsForAuth(env: CloudflareEnv): string[] | ((_request?: Request) => string[]) {
   const origins = new Set<string>()
@@ -458,7 +474,7 @@ function buildAuth(env: CloudflareEnv) {
   const recordMemberChange = async (organizationId: string, audit: BatchQuery[] = []) => {
     await reconcileResponsibilities(env, db, { organizationId })
     // A person who left keeps no seat or read position in the organization's conversations.
-    await executeBatch(db, [publicResourceCacheInvalidationQuery(organizationId, 'member-change'), departedParticipantsQuery(organizationId), ...audit])
+    await executeBatch(db, [publicResourceCacheInvalidationQuery(organizationId, 'member-change'), (await loadConversations()).departedParticipantsQuery(organizationId), ...audit])
     await publishEvent(env, { type: 'calendar.changed', organization_id: organizationId, booking_id: null })
     await publishAccessInvalidation(env, { organizationId })
   }
@@ -522,13 +538,13 @@ function buildAuth(env: CloudflareEnv) {
       },
       afterAddMember: async ({ member }: { member: { organizationId: string } }) => recordMemberChange(member.organizationId),
       afterAcceptInvitation: async ({ invitation, member, user, organization }: { invitation: { id: string; inviterId?: string | null; email: string; listing_access?: string | null }; member: { organizationId: string }; user?: { email?: string | null } | null; organization?: { id: string; name: string; slug: string } | null }) => {
-        await recordMemberChange(member.organizationId, invitation.listing_access ? reconcileGuestListingParticipants(member.organizationId, {
-          query: `${conversationProductSql('c')} IN (SELECT json_extract(value, '$.listing_id') FROM json_each(?))`,
+        await recordMemberChange(member.organizationId, invitation.listing_access ? (await loadConversationParticipants()).reconcileGuestListingParticipants(member.organizationId, {
+          query: `${(await loadConversations()).conversationProductSql('c')} IN (SELECT json_extract(value, '$.listing_id') FROM json_each(?))`,
           params: [invitation.listing_access],
         }) : [])
         const org = organization ?? await queryFirst<{ id: string; name: string; slug: string }>(db, 'SELECT id, name, slug FROM organization WHERE id = ?', [member.organizationId])
         if (org && invitation.inviterId) {
-          await notifyOrganizationInvitationAccepted(env, db, {
+          await (await loadNotifications()).notifyOrganizationInvitationAccepted(env, db, {
             organizationId: org.id,
             organizationName: org.name,
             organizationSlug: org.slug,
@@ -569,7 +585,7 @@ function buildAuth(env: CloudflareEnv) {
       inviter: { user: { name: string; email: string } }
       invitation: { expiresAt: Date; inviterId: string }
     }) => {
-      await notifyOrganizationInvited(env, db, {
+      await (await loadNotifications()).notifyOrganizationInvited(env, db, {
         organizationId: data.organization.id,
         invitationId: data.id,
         expiresAt: data.invitation.expiresAt.toISOString(),
@@ -610,11 +626,11 @@ function buildAuth(env: CloudflareEnv) {
     hooks: {
       before: createAuthMiddleware(async (ctx) => {
         // The Expo plugin's proxy sets the OAuth state cookie and redirects to any HTTPS address.
-        // The app only signs in through Google's and Apple's authorization endpoints.
+        // The app opens only its own providers' authorization endpoints.
         if (ctx.path === '/expo-authorization-proxy') {
           const target = URL.parse(String(ctx.query?.authorizationURL ?? ''))
           if (!target || !EXPO_AUTHORIZATION_ENDPOINTS.has(target.origin + target.pathname)) {
-            throw new APIError('BAD_REQUEST', { message: 'Sign in through Google or Apple.' })
+            throw new APIError('BAD_REQUEST', { message: 'Sign in or connect through Google, Apple, Facebook, Discord or Instagram.' })
           }
         }
         if (ctx.path === '/phone-number/verify' && ctx.body?.updatePhoneNumber !== true) {
@@ -738,7 +754,7 @@ function buildAuth(env: CloudflareEnv) {
               model: 'user', where: [{ field: 'id', value: session.userId }], select: ['id', 'email', 'emailVerified', 'isAnonymous'],
             })
             if (!user) throw new Error('A session was created for a user that does not exist')
-            await linkGuestIdentitiesByVerifiedEmail(db, user)
+            await (await loadGuestAccounts()).linkGuestIdentitiesByVerifiedEmail(db, user)
           },
         },
       },
@@ -750,9 +766,9 @@ function buildAuth(env: CloudflareEnv) {
       user: {
         delete: {
           before: async (user) => {
-            await removeProductNewsContact(env, user.email)
+            await (await loadProductNewsContacts()).removeProductNewsContact(env, user.email)
             // A deleted account's Customer at every business it paid goes with it, and the cards saved there.
-            await deleteBuyerCustomers(db, env, user.id)
+            await (await loadBillingCustomer()).deleteBuyerCustomers(db, env, user.id)
             accountDepartures.set(user.id, await queryAll<AccountDeparture>(db, `
               SELECT 'member' AS kind, id, "organizationId", "userId" FROM member WHERE "userId"=?
               UNION ALL
@@ -783,7 +799,7 @@ function buildAuth(env: CloudflareEnv) {
           after: async (user, context) => {
             // Verification, ban, unban and an email change, whichever route made them.
             if (context && productNewsEligibilityChanged.has(context) && !(user as { isAnonymous?: boolean }).isAnonymous) {
-              await syncProductNewsContact(db, env, user.id, 'reconcile')
+              await (await loadProductNewsContacts()).syncProductNewsContact(db, env, user.id, 'reconcile')
             }
             // A renamed member reads under the new name wherever they are a member.
             const memberships = await queryAll<{ organizationId: string }>(db, 'SELECT "organizationId" FROM member WHERE "userId" = ?', [user.id])
@@ -795,7 +811,7 @@ function buildAuth(env: CloudflareEnv) {
             if ((user as { isAnonymous?: boolean }).isAnonymous) return
             // A social sign-up arrives already verified, so it joins Product News
             // here; a password sign-up joins when update.after sees it verified.
-            if (user.emailVerified) await syncProductNewsContact(db, env, user.id, 'reconcile')
+            if (user.emailVerified) await (await loadProductNewsContacts()).syncProductNewsContact(db, env, user.id, 'reconcile')
             // Organizations are created on demand — either by organization-provisioning.ts
             // (first site) or by an admin/invitation flow the user is joining.
             // Signup itself must not assume why the user is here: they may be
@@ -810,14 +826,14 @@ function buildAuth(env: CloudflareEnv) {
             // browser session.
             if (context?.path === '/admin/create-user') return
             const [result] = await Promise.allSettled([(async () => {
-              await recordAndDeliverConversion(env, db, context?.request ?? null, {
+              await (await loadOrganizationConversions()).recordAndDeliverConversion(env, db, context?.request ?? null, {
                 organizationId: (await getPlatformOrganization(db)).id,
                 eventName: 'sign_up', stage: 'completed', surface: 'auth',
                 entityType: 'user', entityId: user.id,
-                originEventId: readPageEventId(context?.request?.headers.get('x-analytics-page-event')),
+                originEventId: (await loadOrganizationConversions()).readPageEventId(context?.request?.headers.get('x-analytics-page-event')),
               })
             })()])
-            const measurement = measurementOutcome(result!)
+            const measurement = (await loadOrganizationConversions()).measurementOutcome(result!)
             // The user already exists. Report measurement separately from the auth result,
             // including for internal creations that have no HTTP response context.
             context?.setHeader('x-signup-measurement', encodeURIComponent(JSON.stringify(measurement)))
@@ -834,7 +850,7 @@ function buildAuth(env: CloudflareEnv) {
       autoSignIn: false,
       revokeSessionsOnPasswordReset: true,
       sendResetPassword: async ({ user, url }) => {
-        await sendPasswordResetEmail(env, {
+        await (await loadAuthEmail()).sendPasswordResetEmail(env, {
           email: user.email,
           resetUrl: url,
         })
@@ -848,7 +864,7 @@ function buildAuth(env: CloudflareEnv) {
       sendOnSignIn: true,
       autoSignInAfterVerification: false,
       sendVerificationEmail: async ({ user, url }) => {
-        await sendVerificationEmail(env, {
+        await (await loadAuthEmail()).sendVerificationEmail(env, {
           email: user.email,
           verificationUrl: url,
         })
@@ -896,7 +912,7 @@ function buildAuth(env: CloudflareEnv) {
           const from = anonymousUser.user.id
           const to = newUser.user.id
           if (from === to) return
-          await executeBatch(db, anonymousLinkQueries(from, to, new Date().toISOString()), { operation: 'anonymous-account-link' })
+          await executeBatch(db, (await loadGuestAccounts()).anonymousLinkQueries(from, to, new Date().toISOString()), { operation: 'anonymous-account-link' })
         },
       }),
       oauthProvider({
@@ -979,24 +995,24 @@ function buildAuth(env: CloudflareEnv) {
         // `subscription` table, and Stripe's delivery retries are the retry
         // mechanism. A throw in this signed event hook reaches Stripe.
         onEvent: async (event) => {
-          await handleStripeGa4Event(env, db, stripeClient, event)
+          await (await loadStripeGa4()).handleStripeGa4Event(env, db, stripeClient, event)
           if (env.STRIPE_BILLING_METER_MIGRATION === 'true') {
-            const { replaceRenewedStripeMeters } = await import('~/server/utils/stripe-meter-usage')
+            const { replaceRenewedStripeMeters } = await loadStripeMeterUsage()
             const customer = await replaceRenewedStripeMeters(stripeClient, event)
             if (customer) {
               const [owner, ...duplicates] = await queryAll<{ id: string }>(db, 'SELECT id FROM organization WHERE "stripeCustomerId" = ?', [customer])
               if (!owner || duplicates.length) throw new Error('The renewing Stripe subscription must belong to one Blawby organization')
-              const { deliverPaymentsUsage } = await import('~/server/domain/payments/usage')
+              const { deliverPaymentsUsage } = await loadPaymentUsage()
               await deliverPaymentsUsage(db, env, owner.id)
             }
           }
-          const { reportBillingUsageForSubscriptionEvent } = await import('~/server/utils/billing')
+          const { reportBillingUsageForSubscriptionEvent } = await loadBilling()
           const organizationId = await reportBillingUsageForSubscriptionEvent(env, db, event)
           if (organizationId) await publishEvent(env, { type: 'calendar.changed', organization_id: organizationId, booking_id: null })
-          const { returnExtrasToDraftsForPlanEnd } = await import('~/server/utils/billing-plan-end')
+          const { returnExtrasToDraftsForPlanEnd } = await loadBillingPlanEnd()
           await returnExtrasToDraftsForPlanEnd(env, d1, event)
-          await ingestStripeFeeReportEvent(db, stripeClient, env, event)
-          const { notifySubscriptionPlanForEvent } = await import('~/server/domain/payments/notifications')
+          await (await loadPaymentCosts()).ingestStripeFeeReportEvent(db, stripeClient, env, event)
+          const { notifySubscriptionPlanForEvent } = await loadPaymentNotifications()
           await notifySubscriptionPlanForEvent(env, db, event, loadStripePlans)
           if (!event.account && event.type === 'checkout.session.completed') {
             const checkout = event.data.object
@@ -1018,7 +1034,7 @@ function buildAuth(env: CloudflareEnv) {
       phoneNumber({
         sendOTP: async ({ phoneNumber: phone, code }) => {
           try {
-            await sendWhatsAppOtp(env, phone, code)
+            await (await loadWhatsapp()).sendWhatsAppOtp(env, phone, code)
           } catch (error) {
             console.error('auth_whatsapp_otp_failed', {
               error: error instanceof Error ? error.message : String(error),
@@ -1298,12 +1314,12 @@ export async function requireIntegrationAccount(
 export async function getAuthSession(
   event: H3Event,
   env: CloudflareEnv,
-  options: { forwardCookies?: boolean; document?: DashboardAuthRead; authoritative?: boolean } = {},
+  options: { document?: DashboardAuthRead; authoritative?: boolean } = {},
 ): Promise<Awaited<ReturnType<ReturnType<typeof createAuth>['api']['getSession']>>> {
   const headers = event.req.headers
   const query = options.authoritative ? { disableCookieCache: true } : undefined
   const read = async (auth: ReturnType<typeof createAuth>) => {
-    if (!options.forwardCookies) return auth.api.getSession({ headers, query })
+    // Better Auth refreshes the session cookie cache past its maxAge; its Set-Cookie rides on every response that read the session.
     const getSession = () => auth.api.getSession({ headers, query, returnHeaders: true })
     const document = options.document
     const result = document ? await dashboardAuthRead.run(document, async () => {

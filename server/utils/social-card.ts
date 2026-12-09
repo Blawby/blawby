@@ -9,7 +9,7 @@ import {
 import { uploadResolvedMediaToAssetStore, type UploadResolvedMediaInput } from '~/server/utils/media-upload'
 import { cloudflareImagesConfigured } from '~/server/utils/cloudflare-images'
 import { publicResourceCacheInvalidationQuery } from '~/server/utils/public-resource-cache'
-import { renderOgImagePng } from '~/server/utils/og-image/render'
+import { publishEvent, type EventsEnv } from '~/server/events'
 import { sha256 } from '@noble/hashes/sha2.js'
 import { bytesToHex } from '@noble/hashes/utils.js'
 import {
@@ -34,7 +34,7 @@ const SOCIAL_CARD_OWNERS = {
   organization: { table: 'organization', tenant: 'o.id', filter: "o.status = 'active'" },
   business_location: { table: 'business_locations', tenant: 'o.organization_id', filter: "o.status = 'active'" },
   product: { table: 'products', tenant: 'o.organization_id', filter: 'o.active = 1' },
-  content_document: { table: 'content_documents', tenant: 'o.organization_id', filter: "o.kind IN ('page','article','social_post') AND EXISTS (SELECT 1 FROM content_documents root WHERE root.id = COALESCE(o.root_id, o.id) AND (root.kind = 'page' OR root.status = 'published')) AND (o.kind != 'page' OR o.path != '/')" },
+  content_document: { table: 'content_documents', tenant: 'o.organization_id', filter: "o.kind IN ('page','article','social_post') AND EXISTS (SELECT 1 FROM content_documents root WHERE root.id = COALESCE(o.root_id, o.id) AND (root.kind = 'page' OR root.status = 'published') AND (root.kind != 'page' OR root.path != '/'))" },
   review: { table: 'reviews', tenant: 'o.organization_id', filter: "o.status = 'approved' AND o.organization_id IS NOT NULL" },
 } satisfies Record<string, { table: string; tenant: string; filter: string }>
 
@@ -236,6 +236,19 @@ export async function advanceOrganizationSocialCardRefresh(input: {
   return { refresh: current, results, next_cursor }
 }
 
+/** Run the next step of a site's unfinished social-card refresh, the one `site.cache_changed` names when it names one. */
+export async function drainOrganizationSocialCardRefresh(db: DbClient, env: SocialCardEnv & EventsEnv, organizationId: string, invalidationId: string | null) {
+  const pending = await loadOrganizationSocialCardRefresh(db, organizationId)
+  if (pending?.status !== 'pending' || (invalidationId && pending.id !== invalidationId)) return
+  const { refresh, next_cursor } = await advanceOrganizationSocialCardRefresh({ db, env, organizationId, id: pending.id })
+  if (refresh?.id !== pending.id) return
+  if (refresh.status === 'failed' && refresh.error) throw new Error(refresh.error)
+  if (refresh.status === 'pending' && next_cursor === null) {
+    // A redelivery can find a render still claimed. Recheck after its lease can expire.
+    await publishEvent(env, { type: 'site.cache_changed', organization_id: organizationId, invalidation_id: pending.id }, { delaySeconds: SOCIAL_CARD_REFRESH_LEASE_SECONDS + 1 })
+  }
+}
+
 export async function socialCardRefreshOwnersForPlacement(db: DbClient, placement: {
   owner_type: string
   owner_id: string
@@ -256,8 +269,9 @@ export async function socialCardRefreshOwnersForPlacement(db: DbClient, placemen
         SELECT d.id
           FROM content_blocks cb
           JOIN content_documents d ON d.id = cb.document_id
+          JOIN content_documents root ON root.id = COALESCE(d.root_id, d.id)
          WHERE cb.id = ? AND cb.parent_block_id IS NULL
-           AND d.kind IN ('page','article') AND (d.kind != 'page' OR d.path != '/')
+           AND d.kind IN ('page','article') AND (d.kind != 'page' OR root.path != '/')
          LIMIT 1
       `, [placement.owner_id])
       return document ? [{ owner_type: 'content_document', owner_id: document.id }] : []
@@ -455,11 +469,12 @@ export async function refreshSocialCard(input: {
     ? (await fetch(current.public_url, { method: 'HEAD' })).ok
     : false
   if (currentServed && current?.public_url) {
-    const reused = await execute(db, `UPDATE media_placements SET status = 'active'
+    const [reused] = await executeBatch(db, [{ query: `UPDATE media_placements SET status = 'active'
       WHERE organization_id = ? AND owner_type = ? AND owner_id = ? AND slot = 'social_card' AND asset_id = ?
         AND EXISTS (SELECT 1 FROM organization WHERE id = ? AND name IS ?) AND (${claimGuard.query})`,
-    [organization.id, owner.owner_type, owner.owner_id, current.asset_id, organization.id, organization.name, ...claimGuard.params!])
-    if (reused.meta?.changes !== 1) throw new Error('Social-card inputs changed during refresh')
+    params: [organization.id, owner.owner_type, owner.owner_id, current.asset_id, organization.id, organization.name, ...claimGuard.params!] },
+    publicResourceCacheInvalidationQuery(organization.id, 'social-card-reused', { query: 'changes() = 1', params: [] })])
+    if (reused!.meta?.changes !== 1) throw new Error('Social-card inputs changed during refresh')
     return { kind: 'reused', owner, asset_id: current.asset_id, public_url: current.public_url, generation_key: generationKey }
   }
   // Only production can store a card. Elsewhere the rows are production's copy,
@@ -467,6 +482,7 @@ export async function refreshSocialCard(input: {
   if (!cloudflareImagesConfigured(env)) return { kind: 'skipped', owner, reason: 'images_unavailable' }
   if (!env.IMAGES) throw new Error('Cloudflare Images binding is required to render social cards')
   if (!env.NUXT_PUBLIC_PLATFORM_DOMAIN) throw new Error('NUXT_PUBLIC_PLATFORM_DOMAIN is required to render social cards')
+  const { renderOgImagePng } = await import('~/server/utils/og-image/render')
   const png = await renderOgImagePng(payload, { images: env.IMAGES, publicOrigin: env.NUXT_PUBLIC_PLATFORM_DOMAIN })
   const uploaded = await uploadResolvedMediaToAssetStore({
     db,

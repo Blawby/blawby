@@ -1,6 +1,5 @@
 import { HTTPError } from 'nitro'
 import { MAX_STAY_NIGHTS, STAY_CALENDAR_DAYS, parseStayCalendarRules, type StayCalendarRules } from '~/shared/bookings'
-import { LONG_TERM_STAY_NIGHTS } from '~/shared/stay-cancellation'
 import { currencyFractionDigits, isCurrencyCode } from '~/shared/currencies'
 import tzLookup from '@photostructure/tz-lookup'
 import { isValidTimezone, addLocalDays } from '~/utils/timezone'
@@ -55,6 +54,8 @@ export interface ListingDetails {
   check_in_time: string | null
   check_in_end_time: string | null
   check_out_time: string | null
+  /** Airbnb's `has_availability`: false for a listing unlisted on Airbnb, which guests cannot find or book there. */
+  listed: boolean
   /**
    * Airbnb's policies (`booking_settings.cancellation_policy_settings`) as ours,
    * for stays under 28 nights and for longer ones; null where Airbnb sent none.
@@ -163,15 +164,23 @@ async function listingRecord(env: ChannexEnv, channelId: string, listingId: stri
  * (water nearby, stairs...) from any update that leaves them out, so they are
  * restated as the listing has them.
  */
-export async function keptBookingSettings(env: ChannexEnv, channelId: string, listingId: string): Promise<{ instantBooking: string; guestControls: JsonRecord; expectations: unknown[] }> {
-  const booking = object((await readListingRecord(env, channelId, listingId)).booking_settings, 'Booking settings')
+export async function keptBookingSettings(env: ChannexEnv, channelId: string, listingId: string): Promise<{ current: JsonRecord; instantBooking: string; guestControls: JsonRecord; expectations: unknown[]; listed: boolean }> {
+  const listing = await readListingRecord(env, channelId, listingId)
+  const booking = object(listing.booking_settings, 'Booking settings')
   const expectations = booking.listing_expectations_for_guests ?? []
   if (!Array.isArray(expectations)) throw new ChannexDataError('Airbnb listing_expectations_for_guests must be a list')
   return {
+    current: booking,
     instantBooking: string(booking.instant_booking_allowed_category, 'Instant booking allowed category'),
     guestControls: object(booking.guest_controls, 'Guest controls'),
     expectations,
+    listed: isListed(listing),
   }
+}
+
+function isListed(listing: JsonRecord): boolean {
+  if (typeof listing.has_availability !== 'boolean') throw new ChannexDataError(`Airbnb listing has_availability must be a boolean, got ${received(listing.has_availability)}`)
+  return listing.has_availability
 }
 
 function minimum_nights(listing: JsonRecord): number {
@@ -189,30 +198,22 @@ export function minorUnits(decimal: string, currency: string): number {
   return minor
 }
 
-const AIRBNB_DISCOUNTS: Readonly<Record<string, keyof NonNullable<StayCalendarRules['direct_discounts']>>> = {
-  'STAYED_AT_LEAST_X_DAYS:7': 'weekly_percent', [`STAYED_AT_LEAST_X_DAYS:${LONG_TERM_STAY_NIGHTS}`]: 'monthly_percent', 'BOOKED_WITHIN_AT_MOST_X_DAYS:14': 'last_minute_percent',
-}
-
 function calendar_rules(listing: JsonRecord, currency: string): StayCalendarRules | null {
   const availability = object(listing.availability_rules, 'Listing availability rules')
   const pricing = object(listing.pricing_settings, 'Listing pricing settings')
   const rules: Record<string, unknown> = {}
   if (availability.day_of_week_min_nights !== undefined) rules.day_of_week_min_nights = availability.day_of_week_min_nights
   if (pricing.weekend_price !== undefined && pricing.weekend_price !== null) rules.weekend_price_minor = minorUnits(amount(pricing.weekend_price, 'Weekend price'), currency)
-  // Airbnb's discounts for a week, a month and a booking within 14 days are the home's own discounts of the same
-  // terms (STAY_DIRECT_DISCOUNTS). Airbnb's other lead times have no rule here.
-  const discounts: Record<string, number> = {}
+  // Airbnb's discount rules are the home's pricing rules. listing_details gives a discount as a negative percent; a rule
+  // that raises the price or changes it by an amount is not one. A home's discount is a whole percent, so Airbnb's is rounded.
   const pricingRules = pricing.default_pricing_rules ?? []
   if (!Array.isArray(pricingRules)) throw new ChannexDataError(`Listing pricing rules must be a list, got ${received(pricingRules)}`)
-  for (const entry of pricingRules) {
-    const rule = object(entry, 'Listing pricing rule')
-    const key = AIRBNB_DISCOUNTS[`${rule.rule_type}:${rule.threshold_one}`]
-    // A rule that raises the price, or changes it by an amount, is not a discount. A home's discount is a whole
-    // percent from 1 to 99, so Airbnb's is rounded to one.
-    const percent = key && rule.price_change_type === 'PERCENT' && typeof rule.price_change === 'number' ? Math.round(-rule.price_change) : 0
-    if (key && percent >= 1 && percent <= 99) discounts[key] = percent
-  }
-  if (Object.keys(discounts).length) rules.direct_discounts = discounts
+  const discounts = pricingRules.map(entry => object(entry, 'Listing pricing rule')).flatMap((rule) => {
+    const percent = rule.price_change_type === 'PERCENT' && typeof rule.price_change === 'number' ? Math.round(-rule.price_change) : 0
+    return percent >= 1 && percent <= 99 ? [{ rule_type: rule.rule_type, threshold_one: rule.threshold_one, price_change: percent }] : []
+  })
+  if (discounts.length) rules.pricing_rules = discounts
+  for (const field of ['booking_lead_time', 'max_days_notice', 'turnover_days'] as const) if (availability[field] !== undefined && availability[field] !== null) rules[field] = availability[field]
   try { return parseStayCalendarRules(Object.keys(rules).length ? rules : null) } catch (error) {
     throw new ChannexDataError(`Airbnb calendar rules are invalid: ${error instanceof Error ? error.message : String(error)}`)
   }
@@ -250,6 +251,7 @@ export async function listingDetails(env: ChannexEnv, channelId: string, listing
       check_in_time: hourTime(booking.check_in_time_start, 'booking_settings.check_in_time_start'),
       check_in_end_time: hourTime(booking.check_in_time_end, 'booking_settings.check_in_time_end'),
       check_out_time: hourTime(booking.check_out_time, 'booking_settings.check_out_time'),
+      listed: isListed(listing),
       cancellation_policy: airbnbPolicy<StayCancellationPolicy>(AIRBNB_CANCELLATION_CATEGORIES, cancellation.cancellation_policy_category),
       long_term_cancellation_policy: airbnbPolicy<StayLongTermCancellationPolicy>(AIRBNB_LONG_TERM_CANCELLATION_IDS, cancellation.lts_cancellation_policy_id),
     }

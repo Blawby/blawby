@@ -55,12 +55,6 @@ export const useOrganizationShellState = () => {
   const page_links = computed(() => data.value?.page_links ?? []);
   const navigation = computed(() => data.value?.navigation ?? null);
   const search_console_verification = computed(() => data.value?.search_console_verification ?? null);
-  const platform_messages = useState<Record<string, string> | null>('platform-locale-messages', () => null)
-  watch(
-    () => data.value?.platform_messages,
-    messages => { platform_messages.value = messages ?? null },
-    { immediate: true },
-  )
   return {
     locations,
     config,

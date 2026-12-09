@@ -10,7 +10,7 @@
       <AuthAppleButton :label="$t('cms.sign_in_with_apple')" :loading="googleLoading" :last-used="lastUsedMethod === 'apple'" @activate="signInWithApple(postLoginUrl)" />
       <USeparator :label="$t('cms.or')" />
       <AuthEmailSignInForm :key="queryEmail" :callback-url="postLoginUrl" :initial-email="queryEmail" :last-used="lastUsedMethod === 'email'" @verification-required="showVerification" />
-      <AuthTermsNotice />
+      <TermsNotice scope="platform" />
 
       <UAlert v-if="verificationEmail" color="neutral" variant="soft" :description="$t('cms.verify_your_email_before_signing_in')">
         <template #actions>

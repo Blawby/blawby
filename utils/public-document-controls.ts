@@ -47,15 +47,30 @@ export function installPublicDocumentControls(
 
   document.addEventListener('click', (event) => {
     if (!(event.target instanceof Element)) return
-    const choice = event.target.closest<HTMLElement>('[data-consent-value]')
+    const preferences = document.querySelector<HTMLDialogElement>('dialog[data-public-consent-preferences]')
+    if (event.target.closest('[data-consent-edit]')) {
+      if (!preferences) return
+      const analytics = preferences.querySelector<HTMLInputElement>('[data-consent-analytics]')!
+      analytics.checked = window.zaraz?.consent?.getAll?.()[purpose] !== false
+      preferences.showModal()
+      return
+    }
+    if (event.target.closest('[data-consent-dialog-close]')) {
+      preferences?.close()
+      return
+    }
+    const choice = event.target.closest<HTMLElement>('[data-consent-value], [data-consent-save]')
     if (choice) {
       const consent = window.zaraz?.consent
       if (!consent?.APIReady) return
-      const accepted = choice.dataset.consentValue === 'true'
+      const accepted = choice.hasAttribute('data-consent-save')
+        ? preferences!.querySelector<HTMLInputElement>('[data-consent-analytics]')!.checked
+        : choice.dataset.consentValue === 'true'
       syncGoogleConsent(accepted)
       consent.set({ [purpose]: accepted })
-      const notice = choice.closest<HTMLElement>('[data-public-consent]')
+      const notice = document.querySelector<HTMLElement>('[data-public-consent]')
       if (notice) notice.hidden = true
+      preferences?.close()
       return
     }
     const notice = event.target.closest<HTMLElement>('[data-public-announcement]')

@@ -1,10 +1,8 @@
 import { HTTPError, type H3Event } from 'nitro'
-import { getQuery } from 'nitro/h3'
-import { queryAll } from '~/server/db'
-import { readFormQuestions, formQuestionLocalizationField, type FormQuestionOwner } from '~/server/domain/form-questions'
-import { getDashboardContext } from '~/server/utils/dashboard-context'
-import { applicationLocale } from '~/server/utils/localization'
-import { assertRoleAllows } from '~/server/utils/member-access'
+import { formQuestionsFrom, formQuestionsQuery, formQuestionLocalizationField, type FormQuestionOwner } from '~/server/domain/form-questions'
+import type { DashboardOrganizationRow, MemberPane } from '~/server/utils/dashboard-context'
+import { applicationLocale, translationControl } from '~/server/utils/localization'
+import { assertRoleAllows, BATCH_VIEWER, isOrganizationWideRole } from '~/server/utils/member-access'
 import { contentScreenEndpoint, type CatalogField, type CatalogRow, type CatalogScreenDocument, type ContentLeaf } from '~/shared/catalog-screen'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { FORM_QUESTION_LIMITS, FORM_QUESTION_TYPES, formQuestionsRevision, isChoiceQuestionType, parseStoredFormQuestions, type FormQuestion } from '~/shared/form-questions'
@@ -13,39 +11,55 @@ import { FORM_QUESTION_TYPE_LABELS, formQuestionCopy, formQuestionRowSummary, fo
 
 type Leaf = Extract<ContentLeaf, 'questions' | 'question' | 'questions-copy'>
 
-/** A form's questions, written once for every record that holds one: the website's inquiry form and a home's booking questions. */
-export async function readFormQuestionsScreen(event: H3Event, slug: string, leaf: Leaf): Promise<CatalogScreenDocument> {
+/**
+ * A form's questions, written once for every record that holds one: the website's inquiry form and an offering's booking questions. The copy screen
+ * also reads every other form's questions, all in the screen's one batch.
+ */
+export function formQuestionsScreenPane(event: H3Event, slug: string, leaf: Leaf, query: Record<string, unknown>): MemberPane<CatalogScreenDocument> {
+  const booking = query.owner === 'booking'
+  const productId = booking && typeof query.product_id === 'string' ? query.product_id : ''
+  if (booking && !productId) throw new HTTPError({ statusCode: 400, message: 'Choose an offering' })
+  const business = { sql: BATCH_VIEWER.organization }
+  const own = formQuestionsQuery(business, booking ? { kind: 'booking', productId } : { kind: 'inquiry' })
+  const copying = leaf === 'questions-copy'
+  const configs = { query: `SELECT c.product_id, p.name, c.unit, c.questions FROM product_booking_configs c JOIN products p ON p.id = c.product_id WHERE c.organization_id = ${BATCH_VIEWER.organization} ORDER BY p.name` }
+  const inquiry = booking ? formQuestionsQuery(business, { kind: 'inquiry' }) : null
+  return { slug, statements: [own, ...copying ? [configs, ...inquiry ? [inquiry] : []] : []], read: async ({ organization, rows }) => {
+    if (!isOrganizationWideRole(organization.role)) throw new HTTPError({ statusCode: 404, message: 'Not found or access denied' })
+    await assertRoleAllows({ organizationId: organization.id, role: organization.role, permissions: booking ? { products: ['read'] } : { settings: ['read'] } })
+    const questions = formQuestionsFrom({ kind: booking ? 'booking' : 'inquiry' }, rows[0]!.results[0] as { questions: string | null } | undefined)
+    const others = copying ? {
+      configs: (rows[1]!.results as Array<{ product_id: string; name: string; unit: string; questions: string }>).filter(row => row.product_id !== productId),
+      inquiry: booking ? formQuestionsFrom({ kind: 'inquiry' }, rows[2]!.results[0] as { questions: string | null } | undefined) : questions,
+    } : null
+    return formQuestionsDocument(event, slug, leaf, query, organization, productId, questions, others)
+  } }
+}
+
+function formQuestionsDocument(event: H3Event, slug: string, leaf: Leaf, query: Record<string, unknown>, organization: DashboardOrganizationRow, productId: string,
+  questions: FormQuestion[], others: { configs: Array<{ product_id: string; name: string; unit: string; questions: string }>; inquiry: FormQuestion[] } | null): CatalogScreenDocument {
+  const booking = Boolean(productId)
+  const owner: FormQuestionOwner = booking ? { kind: 'booking', organizationId: organization.id, productId } : { kind: 'inquiry', organizationId: organization.id }
   const locale = applicationLocale(event)
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
-  const query = getQuery(event)
-  const stay = query.owner === 'stay'
-  const productId = stay && typeof query.product_id === 'string' ? query.product_id : ''
-  if (stay && !productId) throw new HTTPError({ statusCode: 400, message: 'Choose a home' })
-  const { db, organization } = await getDashboardContext(event, { organizationSlug: slug })
-  await assertRoleAllows({ organizationId: organization.id, role: organization.role, permissions: stay ? { products: ['read'] } : { settings: ['read'] } })
-  const owner: FormQuestionOwner = stay ? { kind: 'booking', organizationId: organization.id, productId } : { kind: 'inquiry', organizationId: organization.id }
-  const questions = await readFormQuestions(db, owner)
   const revision = formQuestionsRevision(questions)
-  const base = stay ? `/dashboard/${encodeURIComponent(slug)}/products/${encodeURIComponent(productId)}/questions` : `/dashboard/${encodeURIComponent(slug)}/website/inquiry-form`
-  const ownerParams: Record<string, string> = stay ? { owner: 'stay', product_id: productId } : { owner: 'inquiry' }
+  const base = booking ? `/dashboard/${encodeURIComponent(slug)}/products/${encodeURIComponent(productId)}/questions` : `/dashboard/${encodeURIComponent(slug)}/website/inquiry-form`
+  const ownerParams: Record<string, string> = booking ? { owner: 'booking', product_id: productId } : { owner: 'inquiry' }
   const link = (to: string, target: Leaf, extra: Record<string, string> = {}) => ({ to, document: { kind: 'catalog_screen' as const, endpoint: contentScreenEndpoint(slug, target, { ...ownerParams, ...extra }) } })
   // Every edit replaces the whole list over the revision it was read at, through the record's own writer.
-  const write = (list: readonly unknown[]) => stay
-    ? { path: `/api/editor/organizations/${encodeURIComponent(organization.id)}/products/${encodeURIComponent(productId)}`, body: { stay: { questions: list, expected_questions_revision: revision } } }
-    : { path: `/api/dashboard/settings?${new URLSearchParams({ org: slug })}`, body: { inquiry_questions: list, expected_inquiry_questions_revision: revision } }
-  const prefix = stay ? 'stay.questions' : 'inquiry_questions'
-  const requiredHint = t(stay ? 'guests_can_t_book_without_answering' : 'visitors_can_t_send_a_message_without_answering')
-  const title = stay ? t('questions') : t('inquiry_form')
-  const lead = t(stay ? 'home_questions_lead' : 'inquiry_form_lead')
-  const request = (list: readonly unknown[]) => ({ path: write(list).path, method: 'PATCH' as const, body: write(list).body })
+  const write = (list: readonly unknown[]) => booking
+    ? { path: `/api/editor/organizations/${encodeURIComponent(organization.id)}/products/${encodeURIComponent(productId)}/booking`, method: 'PUT' as const, body: { questions: list, expected_questions_revision: revision } }
+    : { path: `/api/dashboard/settings?${new URLSearchParams({ org: slug })}`, method: 'PATCH' as const, body: { inquiry_questions: list, expected_inquiry_questions_revision: revision } }
+  const prefix = booking ? 'questions' : 'inquiry_questions'
+  const requiredHint = t(booking ? 'guests_can_t_book_without_answering' : 'visitors_can_t_send_a_message_without_answering')
+  const title = booking ? t('questions') : t('inquiry_form')
+  const lead = t(booking ? 'booking_questions_lead' : 'inquiry_form_lead')
+  const request = (list: readonly unknown[]) => write(list)
 
   if (leaf === 'questions-copy') {
-    const configs = (await queryAll<{ product_id: string; name: string; unit: string; questions: string }>(db,
-      'SELECT c.product_id, p.name, c.unit, c.questions FROM product_booking_configs c JOIN products p ON p.id = c.product_id WHERE c.organization_id = ? ORDER BY p.name', [organization.id]))
-      .filter(row => row.product_id !== productId)
-    const inquiry = stay ? await readFormQuestions(db, { kind: 'inquiry', organizationId: organization.id }) : questions
+    const { configs, inquiry } = others!
     const sources = [
-      ...(stay ? [{ key: 'inquiry', label: t('website_inquiry_form'), description: formQuestionsSummary(inquiry, locale), questions: inquiry }] : []),
+      ...(booking ? [{ key: 'inquiry', label: t('website_inquiry_form'), description: formQuestionsSummary(inquiry, locale), questions: inquiry }] : []),
       ...configs.map(row => { const list = parseStoredFormQuestions(row.questions); return { key: row.product_id, label: row.name, questions: list,
         description: t(row.unit === 'nights' ? 'home_value_1' : 'booking_value_1', { value_1: formQuestionsSummary(list, locale) }) } }),
     ]
@@ -59,13 +73,15 @@ export async function readFormQuestionsScreen(event: H3Event, slug: string, leaf
   if (leaf === 'questions') {
     const field = formQuestionLocalizationField(owner)
     return { title, lead, presentation: dashboardPresentation, fields: [], groups: [{ id: 'main', label: '' }, { id: 'tools', label: '' }],
-      empty_title: t('no_questions_yet'), empty_illustration: '/images/empty-states/questions.webp',
-      ...(questions.length < FORM_QUESTION_LIMITS.questions ? { header_action: { id: 'add', label: t('add_a_question'), icon: 'i-lucide-plus', ...link(`${base}/new`, 'question', { question_id: 'new' }) } } : {}),
+      empty_title: t('no_questions_yet'), empty_illustration: '/images/empty-states/questions.webp', empty_group: 'main',
+      ...(questions.length < FORM_QUESTION_LIMITS.questions ? { header_actions: [{ id: 'add', label: t('add_a_question'), icon: 'i-lucide-plus', ...link(`${base}/new`, 'question', { question_id: 'new' }) }] } : {}),
       rows: [
         ...questions.map((question): CatalogRow => ({ id: question.id, group: 'main', label: question.label, summary: formQuestionRowSummary(question, locale), ...link(`${base}/${encodeURIComponent(question.id)}`, 'question', { question_id: question.id }) })),
+        // An empty form offers its first question beside the empty state, as well as in the header.
+        ...(questions.length ? [] : [{ id: 'new', group: 'tools', label: t('add_a_question'), icon: 'i-lucide-plus', ...link(`${base}/new`, 'question', { question_id: 'new' }) }]),
         ...(questions.length < FORM_QUESTION_LIMITS.questions ? [{ id: 'copy', group: 'tools', label: t('copy_questions'), icon: 'i-lucide-copy', ...link(`${base}/copy`, 'questions-copy') }] : []),
       ],
-      ...(questions.length ? { localization: { organization_id: organization.id, resource_type: field.resourceType, resource_id: field.resourceId, resource_label: title,
+      ...(questions.length ? { localization: { ...translationControl(locale, slug), organization_id: organization.id, resource_type: field.resourceType, resource_id: field.resourceId, resource_label: title,
         settings_path: `/dashboard/${encodeURIComponent(slug)}/website/preferences/localization`,
         fields: questions.flatMap(question => [
           { key: `${field.field}.${question.id}.label`, label: question.label, source: question.label },
@@ -89,7 +105,7 @@ export async function readFormQuestionsScreen(event: H3Event, slug: string, leaf
     { key: key('type'), label: t('answer_type'), kind: 'select', value: question?.type ?? 'short_text', choices: FORM_QUESTION_TYPES.map(value => ({ value, label: typeLabels[value].label })) },
     { key: key('choices'), label: t('options'), kind: 'records', value: JSON.stringify((question?.choices ?? []).map(choice => ({ id: choice.id, label: choice.label }))), optional: true,
       visible_when: [{ field: key('type'), values: [...choiceTypes] }],
-      records: { item_label: t('option_value_1'), remove_label: t('remove_value_1'), add_label: t('add_option'), columns: [{ key: 'label', label: t('option_value_1'), kind: 'text' }] } },
+      records: { item_label: t('option_value_1'), remove_label: t('remove_value_1'), add_label: t('add_option'), move_up_label: t('move_up'), move_down_label: t('move_down'), columns: [{ key: 'label', label: t('option_value_1'), kind: 'text' }] } },
     { key: key('required'), label: t('required'), hint: requiredHint, kind: 'toggle', value: String(question?.required ?? false) },
   ]
   // The edited question's options come from its own field, so a type without options sends none.
@@ -105,7 +121,7 @@ export async function readFormQuestionsScreen(event: H3Event, slug: string, leaf
   }
   return { title: question?.label ?? t('new_question'), presentation: dashboardPresentation, back_to: base, groups: [{ id: 'main', label: '' }], fields,
     save_label: creating ? t('add') : t('save'),
-    commit: { kind: 'submit_request', path: write(withEntry).path, method: 'PATCH' as const, base: write(withEntry).body, return_to: base },
+    commit: { kind: 'submit_request', path: write(withEntry).path, method: write(withEntry).method, base: write(withEntry).body, return_to: base },
     rows: question ? [...move(-1), ...move(1), { id: 'remove', group: 'main', label: t('remove_question'), summary: t('answers_already_given_are_kept'),
       action: { kind: 'request', label: t('remove_question'), return_to: base, requests: [request(questions.filter(candidate => candidate.id !== question.id))] } }] : [] }
 }

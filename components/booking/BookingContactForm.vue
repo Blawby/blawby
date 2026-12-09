@@ -47,7 +47,8 @@
       ></textarea>
     </div>
 
-    <div class="pt-2">
+    <div class="space-y-3 pt-2">
+      <TermsNotice v-if="showTerms" />
       <TenantButton type="submit" size="lg" block :loading="loading" :disabled="loading">
         {{ loading ? t('site.experience_detail.processing') : submitText || t('site.experience_detail.confirm_booking') }}
       </TenantButton>
@@ -80,6 +81,7 @@ const props = withDefaults(defineProps<{
   loading?: boolean
   submitText?: string
   phoneRequired?: boolean
+  showTerms?: boolean
   /** The tenant's own questions for this booking, in the visitor's language. */
   questions?: readonly FormQuestion[]
   /** Messages by question ID, from the server's refusal. */
@@ -89,6 +91,7 @@ const props = withDefaults(defineProps<{
 }>(), {
   loading: false,
   phoneRequired: false,
+  showTerms: true,
   questions: () => [],
   answerErrors: () => ({}),
   questionsNotice: '',

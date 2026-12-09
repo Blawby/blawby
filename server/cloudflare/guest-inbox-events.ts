@@ -4,6 +4,10 @@ import { HTTPError } from 'nitro'
 
 export interface GuestInboxPublicationEnv {
   GUEST_INBOX_HUBS?: DurableObjectNamespace
+  /** A request's waitUntil: the broadcast is sent after the response, and a failed one is recorded by the runtime. */
+  waitUntil?: (_promise: Promise<unknown>) => void
+  /** The events this request announced: its response names them (`x-announced-events`), so the tab that wrote knows its own echo. */
+  announced?: string[]
 }
 
 export const SCHEDULED_AUTHOR_HEADER = 'x-blawby-scheduled-author'
@@ -13,8 +17,17 @@ export function guestInboxTarget(organizationId: string | null, userId: string) 
 }
 
 /** Local deadlines share the business hub's one Durable Object alarm. */
-export const BUSINESS_WAKE_KINDS = ['outbox', 'checkout', 'reviews', 'retention', 'ad_spend', 'channex_ari', 'calendar'] as const
+export const BUSINESS_WAKE_KINDS = ['outbox', 'checkout', 'reviews', 'retention', 'ad_spend', 'channex_ari', 'calendar', 'busy_calendars'] as const
 export type BusinessWakeKind = (typeof BUSINESS_WAKE_KINDS)[number]
+
+/** A wake that failed part of its work but finished the rest: the hub reports the failures and still runs it again at `next`. */
+export class BusinessWakeFailure extends AggregateError {
+  readonly next: number | null
+  constructor(errors: unknown[], message: string, next: number | null) {
+    super(errors, message)
+    this.next = next
+  }
+}
 
 export async function scheduleBusinessWake(env: GuestInboxPublicationEnv, organizationId: string, kind: BusinessWakeKind, dueAt: number): Promise<void> {
   const namespace = env.GUEST_INBOX_HUBS
@@ -64,6 +77,7 @@ export async function publishDashboardInvalidation(
     throw new HTTPError({ statusCode: 503, message: 'GUEST_INBOX_HUBS binding is not configured', data: { code: 'REALTIME_CONFIGURATION_REQUIRED', field: 'GUEST_INBOX_HUBS' } })
   }
 
+  env.announced?.push(event.event_id)
   const hub = env.GUEST_INBOX_HUBS.get(env.GUEST_INBOX_HUBS.idFromName(event.organization_id))
   const request = {
     method: 'POST',
@@ -80,11 +94,16 @@ export async function publishDashboardInvalidation(
   // transport error or a 5xx used to return quietly while a 4xx threw, so the
   // failures that meant the hub was actually broken were the ones that stayed
   // invisible and the tenant's inbox simply never updated.
-  const response = await hub.fetch('https://guest-inbox.internal/broadcast', request)
-  if (!response.ok) {
-    console.error('dashboard_invalidation_transport_failed', { ...publication, status: response.status })
-    throw new HTTPError({ statusCode: 503, message: `Dashboard invalidation publication failed with HTTP ${response.status}`, data: { code: 'DASHBOARD_PUBLICATION_FAILED', field: 'realtime', publicationStatus: response.status } })
-  }
+  // A save answers once D1 commits; open dashboards hear about it after the response (owner decision, #2296).
+  const sent = (async () => {
+    const response = await hub.fetch('https://guest-inbox.internal/broadcast', request)
+    if (!response.ok) {
+      console.error('dashboard_invalidation_transport_failed', { ...publication, status: response.status })
+      throw new HTTPError({ statusCode: 503, message: `Dashboard invalidation publication failed with HTTP ${response.status}`, data: { code: 'DASHBOARD_PUBLICATION_FAILED', field: 'realtime', publicationStatus: response.status } })
+    }
+  })()
+  if (env.waitUntil) env.waitUntil(sent)
+  else await sent
 }
 
 /** Every still-authorized member reconciles its own resource access. */

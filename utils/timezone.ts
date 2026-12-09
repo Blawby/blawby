@@ -15,6 +15,22 @@ export const TIMEZONE_OPTIONS = (() => {
   return options.filter(zone => !UTC_ALIASES.has(zone) && !zone.startsWith('Etc/'))
 })()
 
+const formats = new Map<string, Intl.DateTimeFormat>()
+/**
+ * One formatter per locale and options: building one loads ICU's zone and locale data, which a page of dates paid on every call.
+ * Keys are the caller's spellings, so the isolate keeps at most 500 and starts over past that.
+ */
+export function dateTimeFormat(locale: string, options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
+  const key = locale + JSON.stringify(options)
+  let format = formats.get(key)
+  if (!format) {
+    if (formats.size >= 500) formats.clear()
+    formats.set(key, format = new Intl.DateTimeFormat(locale, options))
+  }
+  return format
+}
+
+let labels = { hour: -1, byZone: new Map<string, string>() }
 /**
  * A zone named the way an owner thinks of it — "Bangkok · GMT+7" rather than
  * "Asia/Bangkok". The offset comes from the current date so it follows DST,
@@ -22,15 +38,18 @@ export const TIMEZONE_OPTIONS = (() => {
  * render and hydration.
  */
 export function timezoneLabel(zone: string): string {
+  // Offsets change on the hour, so an hour's labels are formatted once: the zone picker labels every zone.
+  const hour = Math.floor(Date.now() / 3_600_000)
+  if (labels.hour !== hour) labels = { hour, byZone: new Map() }
+  const known = labels.byZone.get(zone)
+  if (known) return known
   const city = zone.split('/').pop()?.replace(/_/g, ' ') ?? zone
-  try {
-    const offset = new Intl.DateTimeFormat('en-US', { timeZone: zone, timeZoneName: 'shortOffset' })
-      .formatToParts(new Date())
-      .find(part => part.type === 'timeZoneName')?.value
-    return offset ? `${city} · ${offset}` : city
-  } catch {
-    return city
-  }
+  const offset = new Intl.DateTimeFormat('en-US', { timeZone: zone, timeZoneName: 'shortOffset' })
+    .formatToParts(new Date())
+    .find(part => part.type === 'timeZoneName')?.value
+  const label = offset ? `${city} · ${offset}` : city
+  labels.byZone.set(zone, label)
+  return label
 }
 
 export function normalizeTimezone(value: string | null | undefined): string | null {
@@ -45,7 +64,7 @@ export function isValidTimezone(value: string | null | undefined): value is stri
   if (!normalized) return false
 
   try {
-    new Intl.DateTimeFormat('en-US', { timeZone: value! })
+    dateTimeFormat('en-US', { timeZone: value! })
     return true
   } catch {
     return false
@@ -74,7 +93,7 @@ export function instantDate(value: string | Date): Date {
 }
 export function formatCalendarDate(value: string, locale: string, options: Intl.DateTimeFormatOptions = { dateStyle: 'medium' }): string {
   assertCalendarDate(value)
-  return new Intl.DateTimeFormat(locale, { ...options, calendar: 'gregory', timeZone: 'UTC' }).format(new Date(`${value}T00:00:00Z`))
+  return dateTimeFormat(locale, { ...options, calendar: 'gregory', timeZone: 'UTC' }).format(new Date(`${value}T00:00:00Z`))
 }
 /**
  * Two calendar dates as one range, as Airbnb writes a stay: the month written
@@ -85,7 +104,7 @@ export function formatCalendarRange(start: string, end: string, locale: string):
   assertCalendarDate(start)
   assertCalendarDate(end)
   if (start > end) throw new Error(`The range ${start} – ${end} ends before it starts`)
-  const format = new Intl.DateTimeFormat(locale, { month: 'short', day: 'numeric', calendar: 'gregory', timeZone: 'UTC' })
+  const format = dateTimeFormat(locale, { month: 'short', day: 'numeric', calendar: 'gregory', timeZone: 'UTC' })
   const from = new Date(`${start}T00:00:00Z`), to = new Date(`${end}T00:00:00Z`)
   // Intl names both years when they differ; Airbnb's range does not.
   const range = from.getUTCFullYear() === to.getUTCFullYear() ? format.formatRange(from, to) : `${format.format(from)} – ${format.format(to)}`
@@ -95,24 +114,34 @@ export function formatTime(value: string, locale: string): string {
   if (!MINUTE_TIME_PATTERN.test(value) && !PRECISE_TIME_PATTERN.test(value)) throw new Error('Invalid local wall-clock time')
   const time = MINUTE_TIME_PATTERN.test(value) ? `${value}:00` : value
   const meaningfulSeconds = /[1-9]/.test(time.slice(6))
-  const parts = new Intl.DateTimeFormat(locale, { calendar: 'gregory', hour: 'numeric', minute: '2-digit', ...(meaningfulSeconds ? { second: '2-digit' as const } : {}), timeZone: 'UTC' }).formatToParts(new Date(`2000-01-01T${time}Z`))
+  const parts = dateTimeFormat(locale, { calendar: 'gregory', hour: 'numeric', minute: '2-digit', ...(meaningfulSeconds ? { second: '2-digit' as const } : {}), timeZone: 'UTC' }).formatToParts(new Date(`2000-01-01T${time}Z`))
   const fraction = time.includes('.') ? time.slice(time.indexOf('.')) : ''
   return parts.map(part => part.type === 'second' ? part.value + fraction : part.value).join('').replace(/[\u00a0\u202f]/g, ' ')
 }
 export function formatTimestamp(value: string | Date, locale: string, timeZone: string, options: Intl.DateTimeFormatOptions = { dateStyle: 'medium', timeStyle: 'short' }): string {
   if (!isValidTimezone(timeZone)) throw new Error('A valid explicit timezone is required')
-  return new Intl.DateTimeFormat(locale, { ...options, calendar: 'gregory', timeZone }).format(instantDate(value))
+  return dateTimeFormat(locale, { ...options, calendar: 'gregory', timeZone }).format(instantDate(value))
 }
+// A calendar draws the local parts of every opening, so each zone's formatter is found by the zone alone. Keys are the stored spellings, so
+// the isolate keeps at most 500 and starts over past that.
+const partsFormats = new Map<string, Intl.DateTimeFormat>()
 export function localPartsAt(instant: Date, timeZone: string) {
-  if (!isValidTimezone(timeZone)) throw new Error('A valid explicit timezone is required')
-  const parts = new Intl.DateTimeFormat('en-US', { calendar: 'gregory', numberingSystem: 'latn', timeZone,
-    year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
-  }).formatToParts(instantDate(instant))
-  const values = Object.fromEntries(parts.map(part => [part.type, part.value]))
-  return { year: Number(values.year), month: Number(values.month), day: Number(values.day), hour: Number(values.hour), minute: Number(values.minute), second: Number(values.second) }
+  let format = partsFormats.get(timeZone)
+  if (!format) {
+    if (!isValidTimezone(timeZone)) throw new Error('A valid explicit timezone is required')
+    if (partsFormats.size >= 500) partsFormats.clear()
+    partsFormats.set(timeZone, format = new Intl.DateTimeFormat('en-US', { calendar: 'gregory', numberingSystem: 'latn', timeZone,
+      year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }))
+  }
+  const p = { year: 0, month: 0, day: 0, hour: 0, minute: 0, second: 0 }
+  for (const part of format.formatToParts(instantDate(instant))) if (part.type in p) p[part.type as keyof typeof p] = Number(part.value)
+  return p
 }
 export function localDateAt(instant: Date, timeZone: string): string {
-  const p = localPartsAt(instant, timeZone)
+  return calendarDateOf(localPartsAt(instant, timeZone))
+}
+/** The calendar date local parts fall on. */
+export function calendarDateOf(p: { year: number; month: number; day: number }): string {
   return `${String(p.year).padStart(4, '0')}-${String(p.month).padStart(2, '0')}-${String(p.day).padStart(2, '0')}`
 }
 export function localNow(timeZone: string, now: Date = new Date()): { date: string; time: string } {

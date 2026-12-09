@@ -1,9 +1,10 @@
 import React, { useState } from 'react'
-import { ActivityIndicator, Image, Pressable, Text, TextInput, View } from 'react-native'
+import { ActivityIndicator, Image, Pressable, Text, View } from 'react-native'
 import type { CatalogField, CatalogScreenDocument } from '../../../../shared/catalog-screen'
-import { formatPhone, parsePhoneOrThrow, type CountryCode } from '../../../../utils/phone'
+import type { CountryCode } from '../../../../utils/phone'
 import type { DashboardHost } from '../host'
 import { message, type CatalogInk } from './ink'
+import { TextField } from '../FormControls'
 
 type Edit = NonNullable<CatalogField['edit']>
 const region = () => Intl.DateTimeFormat().resolvedOptions().locale.split('-')[1]?.toUpperCase() as CountryCode | undefined
@@ -14,7 +15,7 @@ function FieldEdit({ field, edit, host, ink, size, open, toggle, saved }: {
 }) {
   const [draft, setDraft] = useState(field.value)
   const [code, setCode] = useState('')
-  const [phone, setPhone] = useState('')
+  const [phone, setPhone] = useState({ number: '', display: '' })
   const [verifying, setVerifying] = useState(false)
   const [pending, setPending] = useState(false)
   const [failure, setFailure] = useState('')
@@ -27,7 +28,6 @@ function FieldEdit({ field, edit, host, ink, size, open, toggle, saved }: {
     try { await work() } catch (cause) { setFailure(message(cause)) } finally { setPending(false) }
   }
   const done = async () => { await host.account?.refreshSession(); await saved() }
-  const input = { color: ink.text, borderColor: ink.border, borderWidth: 1, borderRadius: 8, padding: 12 }
   const button = (label: string, onPress: () => void, enabled = true) => <Pressable accessibilityRole="button" disabled={!enabled || pending} onPress={onPress}
     style={{ padding: 12, borderRadius: 8, backgroundColor: ink.text, opacity: enabled ? 1 : 0.4, alignSelf: 'flex-start' }}>
     {pending ? <ActivityIndicator /> : <Text style={{ color: ink.background }}>{label}</Text>}</Pressable>
@@ -60,16 +60,18 @@ function FieldEdit({ field, edit, host, ink, size, open, toggle, saved }: {
       })}><Text style={{ color: ink.accent }}>{edit.remove.label}</Text></Pressable>}
     </View>}
     {open && edit.kind !== 'upload_avatar' && !verifying && <View style={{ gap: 12 }}>
-      <TextInput accessibilityLabel={field.label} autoFocus editable={!pending} value={draft} onChangeText={setDraft}
-        keyboardType={edit.kind === 'verify_phone_number' ? 'phone-pad' : 'default'} style={input} />
+      <TextField accessibilityLabel={field.label} autoFocus editable={!pending} value={draft} onChangeText={setDraft}
+        keyboardType={edit.kind === 'verify_phone_number' ? 'phone-pad' : 'default'} ink={ink} />
       {button(edit.save_label, () => void run(async () => {
         if (edit.kind === 'update_profile_name') {
           await host.request(edit.path, 'POST', { name: draft.trim() })
           await done()
         } else if (edit.kind === 'verify_phone_number') {
+          // libphonenumber's metadata is read only by the reader who saves a phone number.
+          const { formatPhone, parsePhoneOrThrow } = await import('../../../../utils/phone')
           const number = parsePhoneOrThrow(draft, { defaultCountry: region() })
           await host.request(edit.path, 'POST', { phoneNumber: number })
-          setPhone(number)
+          setPhone({ number, display: formatPhone(number) })
           setCode('')
           setVerifying(true)
         }
@@ -77,11 +79,11 @@ function FieldEdit({ field, edit, host, ink, size, open, toggle, saved }: {
     </View>}
     {open && verify && verifying && <View accessibilityLabel={verify.title} role="group" style={{ gap: 12, padding: 16, borderWidth: 1, borderColor: ink.border, borderRadius: 12 }}>
       <Text accessibilityRole="header" style={{ color: ink.text, fontWeight: '600' }}>{verify.title}</Text>
-      <Text style={{ color: ink.secondary }}>{verify.detail.replace('{phone}', formatPhone(phone))}</Text>
-      <TextInput accessibilityLabel={verify.code_label} keyboardType="number-pad" autoComplete="one-time-code" maxLength={verify.code_length}
-        editable={!pending} value={code} onChangeText={setCode} style={input} />
+      <Text style={{ color: ink.secondary }}>{verify.detail.replace('{phone}', phone.display)}</Text>
+      <TextField accessibilityLabel={verify.code_label} keyboardType="number-pad" autoComplete="one-time-code" maxLength={verify.code_length}
+        editable={!pending} value={code} onChangeText={setCode} ink={ink} />
       {button(verify.label, () => void run(async () => {
-        await host.request(verify.path, 'POST', { phoneNumber: phone, code, updatePhoneNumber: true })
+        await host.request(verify.path, 'POST', { phoneNumber: phone.number, code, updatePhoneNumber: true })
         await done()
         setVerifying(false)
       }), code.length === verify.code_length)}
@@ -91,7 +93,9 @@ function FieldEdit({ field, edit, host, ink, size, open, toggle, saved }: {
 
 export function FieldEdits({ doc, host, ink, saved }: { doc: CatalogScreenDocument; host: DashboardHost; ink: CatalogInk; saved(): Promise<void> }) {
   const [open, setOpen] = useState<string>()
-  return <View>{doc.fields.flatMap(field => field.edit ? [<FieldEdit key={field.key} field={field} edit={field.edit} host={host} ink={ink} size={doc.image_size}
+  const edits = doc.fields.flatMap(field => field.edit ? [<FieldEdit key={field.key} field={field} edit={field.edit} host={host} ink={ink} size={doc.image_size}
     open={open === field.key} toggle={() => setOpen(current => current === field.key ? undefined : field.key)}
-    saved={async () => { setOpen(current => current === field.key ? undefined : current); await saved() }} />] : [])}</View>
+    saved={async () => { setOpen(current => current === field.key ? undefined : current); await saved() }} />] : [])
+  // With nothing to edit it draws nothing, so the screen's gap does not open under a form's footer.
+  return edits.length ? <View>{edits}</View> : null
 }

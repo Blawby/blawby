@@ -1,8 +1,9 @@
-import { CONTENT_BLOCK_TEXT_FIELDS, tenantPageBlockRegistry, type LocalizedContentFieldSegment, type TenantPageBlockType, type TenantPageField } from '../utils/tenant-page-blocks'
+import { tenantPageBlockRegistry, type TenantPageBlockType, type TenantPageField } from '../utils/tenant-page-blocks'
 import { PRICING_CALCULATOR_SCHEMA } from '../utils/pricing-calculator'
 import { isRecord } from '../utils/api-clients'
+import { memoize } from './memoize'
 
-export { CONTENT_BLOCK_TEXT_FIELDS, expandContentFieldPath, readContentFieldValue, type ContentBlockTextField, type ContentFieldPath, type ContentTextFormat, type LocalizedContentFieldSegment } from '../utils/tenant-page-blocks'
+export { expandContentFieldPath, readContentFieldValue, type ContentBlockTextField, type ContentFieldPath, type ContentTextFormat, type LocalizedContentFieldSegment } from '../utils/tenant-page-blocks'
 
 export const CONTENT_DOCUMENT_KINDS = [
   'page',
@@ -31,16 +32,11 @@ export const PUBLICATION_CONTENT_BLOCK_TYPES = [
 
 export type PublicationContentBlockType = typeof PUBLICATION_CONTENT_BLOCK_TYPES[number]
 
-// This is the publication block contract for tenant-authored text. Structural
-// fields, URLs, flags, and media references are intentionally absent.
-export const PUBLICATION_CONTENT_BLOCK_LOCALIZED_FIELDS = Object.fromEntries(
-  PUBLICATION_CONTENT_BLOCK_TYPES.map(type => [type, CONTENT_BLOCK_TEXT_FIELDS[type].map(field => field.path)]),
-) as unknown as Record<PublicationContentBlockType, ReadonlyArray<readonly LocalizedContentFieldSegment[]>>
-
-export const CONTENT_BLOCK_TYPES = Object.keys(tenantPageBlockRegistry()) as readonly TenantPageBlockType[]
+/** Every block type, in the registry's order. Read on first use: naming them builds the whole block registry. */
+export const contentBlockTypes = memoize(() => Object.keys(tenantPageBlockRegistry()) as readonly TenantPageBlockType[], { getKey: () => 'en' })
 
 /** The block types a site page may hold: an article-only block names no page type. */
-export const PAGE_CONTENT_BLOCK_TYPES = CONTENT_BLOCK_TYPES.filter(type => tenantPageBlockRegistry()[type].allowedPageTypes.length > 0)
+export const pageContentBlockTypes = memoize(() => contentBlockTypes().filter(type => tenantPageBlockRegistry()[type].allowedPageTypes.length > 0), { getKey: () => 'en' })
 
 export type ContentBlockType = TenantPageBlockType
 
@@ -66,9 +62,9 @@ function fieldsSchema(fields: Readonly<Record<string, TenantPageField>>): Record
     required: dataFields.filter(([, field]) => field.required && !field.availableWhen).map(([key]) => key), additionalProperties: false }
 }
 
-const blockDataDefinitions = Object.fromEntries(
-  CONTENT_BLOCK_TYPES.map(type => [`content_${type}`, fieldsSchema(tenantPageBlockRegistry()[type].fields)]),
-)
+const blockDataDefinitions = memoize((): Record<string, unknown> => Object.fromEntries(
+  contentBlockTypes().map(type => [`content_${type}`, fieldsSchema(tenantPageBlockRegistry()[type].fields)]),
+), { getKey: () => 'en' })
 
 export function contentBlockDataSchema(type: ContentBlockType) {
   return { $ref: `#/$defs/content_${type}` }
@@ -83,7 +79,7 @@ export function contentBlockSchemaDefinitions(schema: unknown, knownDefinitions:
     if (typeof value.$ref === 'string' && value.$ref.startsWith('#/$defs/')) {
       const name = value.$ref.slice('#/$defs/'.length)
       if (name.startsWith('content_') || Object.hasOwn(knownDefinitions, name)) {
-        const definition = Object.hasOwn(knownDefinitions, name) ? knownDefinitions[name] : blockDataDefinitions[name]
+        const definition = Object.hasOwn(knownDefinitions, name) ? knownDefinitions[name] : blockDataDefinitions()[name]
         if (!definition) throw new Error(`Unknown block schema ${name}`)
         if (!Object.hasOwn(definitions, name)) {
           definitions[name] = definition
@@ -99,5 +95,5 @@ export function contentBlockSchemaDefinitions(schema: unknown, knownDefinitions:
 
 /** The localized fields of a catalog resource, stored as a content representation. */
 export const RESOURCE_LOCALIZATIONS_SQL = `(SELECT id, organization_id, resource_type, resource_id, locale,
-  metadata_json AS values_json, path AS route_path, created_at, created_by AS created_by_user_id, updated_at, updated_by AS updated_by_user_id
+  metadata_json AS values_json, created_at, created_by AS created_by_user_id, updated_at, updated_by AS updated_by_user_id
   FROM content_documents WHERE kind = 'resource' AND row_role = 'representation')`

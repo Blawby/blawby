@@ -1,0 +1,57 @@
+import { defineHandler } from 'nitro'
+import { redirect } from 'nitro/h3'
+import { useStorage } from 'nitro/storage'
+import { buildPostLoginUrl, isDashboardAppPath } from '~/shared/auth/return-target'
+import { DASHBOARD_PAYLOAD_ELEMENT, type DashboardPage } from '~/shared/dashboard-first-paint'
+import { resolveDashboardLevels } from '~/shared/dashboard-route'
+import { platformLocale } from '~/shared/platform-locales'
+import { cloudflareEnv } from '~/server/utils/api-response'
+import { readDashboardAnswer } from '~/server/utils/dashboard-first-paint'
+import { applicationLocale } from '~/server/utils/localization'
+
+/** The Expo app's page, the scripts of its root layout and those of each kind of screen (scripts/build-expo-web.mjs). */
+interface ExpoWebPage { html: string; route: string[]; screens: Record<string, string[]> }
+let page: Promise<ExpoWebPage> | undefined
+const readPage = () => page ??= useStorage('assets:expo-web').getItem<ExpoWebPage>('page.json').then((value) => {
+  if (!value) throw new Error('The dashboard web build is missing (scripts/build-expo-web.mjs)')
+  return value
+})
+
+const escapeHtml = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+
+/**
+ * Every dashboard URL on the web: the Expo app's page with what the server read for the URL, so the browser draws it without a request. The addresses
+ * with no business of their own go through the authenticated entry router; another address redirects; an address that is no screen is not found.
+ */
+export default defineHandler(async (event) => {
+  const path = event.url.pathname.replace(/\/+$/, '')
+  if (path === '/dashboard') return redirect(buildPostLoginUrl(), 302)
+  if (isDashboardAppPath(path)) return redirect(buildPostLoginUrl({ redirect: `${event.url.pathname}${event.url.search}` }), 302)
+  const [answer, expo] = await Promise.all([readDashboardAnswer(event), readPage()])
+  if ('redirect' in answer) return redirect(answer.redirect, 302)
+  const locale = applicationLocale(event)
+  const messages = platformLocale(locale)!.messages
+  const levels = resolveDashboardLevels(event.url.pathname + event.url.search)
+  // The panes the page opens beside its own (a conversation, its reservation) draw from the same first paint, so their screens' scripts download too.
+  const opened = 'paint' in answer ? answer.paint.opened.flatMap(url => resolveDashboardLevels(url)) : []
+  const level = levels.at(-1)
+  const title = level?.title?.startsWith('cms.') ? messages[level.title] ?? level.title : level?.title ?? 'Blawby'
+  const payload: DashboardPage = { context: answer.context, ...'paint' in answer && { paint: answer.paint }, vapid_public_key: cloudflareEnv(event).NUXT_PUBLIC_VAPID_PUBLIC_KEY?.trim() || null }
+  const head = [
+    `<title>${escapeHtml(title)}</title>`,
+    '<meta name="robots" content="noindex, nofollow">',
+    '<meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="apple-mobile-web-app-title" content="Blawby">',
+    // Text is drawn with grayscale smoothing, as on every other Blawby page.
+    '<style>body{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale}</style>',
+    '<link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/platform/blawby-180.png">',
+    // The scripts of the screens the page opens on download beside the app's own (a screen with no code of its own draws as Today does).
+    ...[...new Set([...expo.route, ...[...levels, ...opened].flatMap(each => expo.screens[each.screen] ?? expo.screens.today!)])].map(src => `<link rel="preload" as="script" href="${src}">`),
+  ].join('')
+  return new Response(expo.html
+    .replace('<html lang="en">', `<html lang="${locale}">`)
+    .replace(/<title>[^<]*<\/title>/, () => head)
+    .replace('</body>', () => `<script type="application/json" id="${DASHBOARD_PAYLOAD_ELEMENT}">${JSON.stringify(payload).replace(/</g, '\\u003c')}</script></body>`), {
+    status: 'notFound' in answer ? 404 : 200,
+    headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'private, no-store' },
+  })
+})

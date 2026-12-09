@@ -1,11 +1,11 @@
 import { AIRBNB_MAPPINGS } from './listing-mappings'
-import { APIError } from 'better-auth'
+import { APIError } from 'better-auth/api'
 import { HTTPError } from 'nitro'
-import { STAY_CALENDAR_DAYS, resolveStayNightPolicy, stayChannelCalendarRules, type StayCalendarRules } from '~/shared/bookings'
+import { STAY_CALENDAR_DAYS, STAY_LISTING_SETTING_FIELDS, resolveStayNightPolicy, stayChannelCalendarRules, type StayCalendarRules } from '~/shared/bookings'
 import { executeWithinCapacity, hasOrganizationEntitlement, requireHomeCapacity } from '~/server/utils/billing'
 import { d1JsonStringSet, execute, executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import type { CloudflareEnv } from '~/server/utils/auth'
-import { createStayHome, importStayNights, mergeStayHomeQueries, moveListingStaysQueries, placeStayHomePhotosFirst, readStayHome, stayHomeInput, syncStayCalendar, updateStayHome, type StayAccess } from '~/server/domain/stays'
+import { createStayHome, importStayNights, placeStayHomePhotosFirst, readStayHome, stayHomeInput, syncStayCalendar, updateStayHome, type StayAccess } from '~/server/domain/stays'
 import { currencyFractionDigits, isCurrencyCode } from '~/shared/currencies'
 import { isValidTimezone } from '~/utils/timezone'
 import { assertRoleAllows, memberAccessPrincipal, resolveOrganizationMembership } from '~/server/utils/member-access'
@@ -29,9 +29,9 @@ import { calendarMinimumDefaults, configureStayCalendar, forgetConfirmedNights, 
 import type { SuccessfulChannelPush } from '~/shared/channel-push'
 import { backfillChannexMessages } from '~/server/domain/guest-threads/channel-messages'
 import { publishBusinessInvalidation, publishStayInvalidation } from '~/server/cloudflare/guest-inbox-events'
-import { assertBookingBatchWrite, bookingBatchWriteRefused } from '~/server/utils/availability'
 import { requireStays, organizationFeaturesQuery, organizationFeaturesFromRow } from '~/server/utils/cms-capabilities'
 import { publishAirbnbSync } from '~/server/events'
+import { airbnbUnlistedTaskQueries } from '~/server/domain/tasks'
 
 /**
  * An organization's Channex group and property inventory, including Airbnb's
@@ -90,12 +90,7 @@ export interface AirbnbListing {
   city: string
   country_code: string
   /** `syncing` is whether the listing syncs with Airbnb now (its mapping is enabled): false at `draft`, true at `complete`, either while in progress. */
-  /**
-   * `own_rate_plan`: the listing sells through its own rate plan derived from the home's (a second
-   * listing on a home), so `price_adjustment_type`/`price_adjustment` may set its price against the
-   * home's; false for the listing selling through the home's own plan.
-   */
-  import: { status: 'not_imported' } | ({ status: 'imported'; product_id: string; stage: ImportStage; syncing: boolean; content: ImportContentReport | null; own_rate_plan: boolean } & PriceAdjustment)
+  import: { status: 'not_imported' } | { status: 'imported'; product_id: string; stage: ImportStage; syncing: boolean; content: ImportContentReport | null }
 }
 
 interface MappingRow {
@@ -108,15 +103,12 @@ interface MappingRow {
   rate_plan_id: string | null
   import_stage: ImportStage
   import_property: string | null
-  listing_rate_plan_id: string | null
   listing_stage: ImportStage
   updated_at: string
   inventory_stage: ImportStage
   import_content: string | null
   import_written: string | null
   enabled: number
-  price_adjustment_type: 'percent' | 'amount' | null
-  price_adjustment: number | null
 }
 
 type InventoryMapping = Pick<MappingRow, 'product_id' | 'property_id' | 'room_type_id' | 'rate_plan_id' | 'import_stage' | 'import_property'>
@@ -481,8 +473,7 @@ export class ChannexConnection {
     const listings: AirbnbListing[] = account.map((listing) => {
       const mapping = imported.get(listing.id)
       imported.delete(listing.id)
-      return { ...listing, import: mapping ? { status: 'imported', product_id: mapping.product_id, stage: mapping.import_stage, syncing: mapping.enabled === 1 && ['reservations', 'messages', 'complete'].includes(mapping.import_stage), content: mapping.import_stage === 'content' ? null : contentReport(mapping),
-        own_rate_plan: mapping.listing_rate_plan_id !== null, price_adjustment_type: mapping.price_adjustment_type, price_adjustment: mapping.price_adjustment } : { status: 'not_imported' } }
+      return { ...listing, import: mapping ? { status: 'imported', product_id: mapping.product_id, stage: mapping.import_stage, syncing: mapping.enabled === 1 && ['reservations', 'messages', 'complete'].includes(mapping.import_stage), content: mapping.import_stage === 'content' ? null : contentReport(mapping) } : { status: 'not_imported' } }
     })
     const missing = [...imported.values()].filter(mapping => mapping.enabled === 1 && mapping.import_stage === 'complete')
     const homes = homeNames ?? (missing.length ? await queryAll<{ product_id: string; internal_name: string | null }>(this.db, `
@@ -628,243 +619,23 @@ export class ChannexConnection {
   }
 
   /**
-   * Put a listing on a home that already syncs; the home's content stays its own. The listing
-   * sells the home's one unit through its own rate plan under the home's room type, derived from
-   * the home's plan (Channex rate-plan inheritance): price, stay rules and stop-sell follow the
-   * home, so the home's one calendar push reaches every listing on it, and the listing's own price
-   * adjustment, if it has one, is the plan's derived-rate rule. A listing on another connected
-   * Airbnb account maps the same way: Channex attaches the home's property to that account's
-   * connection when the listing is mapped.
-   *
-   * A listing that already has a home leaves it. When it is the last listing there, that home
-   * merges into this one: every booking and conversation moves and the old home stops syncing. When
-   * other listings stay behind, only this listing moves, with the reservations it sold that have not
-   * ended (moveListingStaysQueries); the rest stay with the home they were sold on. Asking for every
-   * listing of a home at once therefore merges it: each moves in turn and the last one merges.
+   * List an unlisted Airbnb listing so guests can find and book it. Airbnb can answer that it is published and keep it
+   * unlisted, so the listing is read back; what Airbnb refuses (a listing with no photos) is its own message.
    */
-  async attach(listingId: string, productId: string): Promise<void> {
-    await this.requireChannelSync()
-    const row = await this.accountForListing(listingId)
-    const existing = await queryFirst<MappingRow>(this.db, `SELECT * FROM ${AIRBNB_MAPPINGS} WHERE listing_id = ?`, [listingId])
-    if (existing?.organization_id === this.organizationId && existing.product_id === productId) return
-    if (existing && (existing.organization_id !== this.organizationId || existing.channel_id !== row.channel_id || !['complete', 'draft'].includes(existing.import_stage))) {
-      fail(409, 'LISTING_ALREADY_MAPPED', 'Finish the existing listing’s setup before moving it to another home.')
-    }
-    const inventory = await queryFirst<InventoryMapping>(this.db, `SELECT * FROM product_channel_mappings WHERE organization_id = ? AND product_id = ?
-      AND provider = 'channex' AND import_stage = 'complete' AND enabled = 1`, [this.organizationId, productId])
-    if (!inventory) fail(409, 'CHANNEL_PROPERTY_NOT_READY', 'Choose a home that already syncs with Channex.')
-    const home = await readStayHome(this.db, this.manager(), productId)
-    const details = await listingDetails(this.env, row.channel_id, listingId, await this.organizationContact())
-    if (details.currency !== home.currency) fail(422, 'CURRENCY_MISMATCH', 'This listing is priced in a different currency from the home.')
-    const others = existing ? await this.otherListings(existing) : []
-    if (existing && !others.length && await this.hasVrbo(existing)) fail(409, 'HOME_HAS_OTHER_CHANNEL', 'This listing’s home also syncs with Vrbo. Disconnect Vrbo from it, then try again.')
-    const plan = await this.listingPlan(listingId, inventory, details.currency, existing)
-    // The plan takes its values from the home's plan as they are sent: the listing's mapping step sends the whole calendar.
-    await forgetConfirmedNights(this.db, productId)
-    if (!existing) {
-      await execute(this.db, `INSERT INTO product_airbnb_listings (listing_id, organization_id, product_id, channel_id, rate_plan_id, import_stage)
-        VALUES (?, ?, ?, ?, ?, 'draft')`, [listingId, this.organizationId, productId, row.channel_id, plan])
-      return
-    }
-
-    const sourceId = existing.product_id
-    const timestamp = now()
-    const unchanged = assertBookingBatchWrite({
-      query: `EXISTS (SELECT 1 FROM product_airbnb_listings WHERE organization_id = ? AND listing_id = ? AND product_id = ? AND updated_at = ?)
-        AND (SELECT COUNT(*) FROM product_airbnb_listings WHERE organization_id = ? AND product_id = ? AND listing_id <> ?) = ?
-        AND EXISTS (SELECT 1 FROM product_channel_mappings m JOIN products p ON p.organization_id = m.organization_id AND p.id = m.product_id
-          WHERE m.organization_id = ? AND m.product_id = ? AND m.provider = 'channex' AND m.enabled = 1 AND p.active = 1)`,
-      params: [this.organizationId, listingId, sourceId, existing.updated_at, this.organizationId, sourceId, listingId, others.length, this.organizationId, productId],
-    })
-    const moveListing = {
-      query: `UPDATE product_airbnb_listings SET product_id = ?, rate_plan_id = ?, import_stage = 'mapping', updated_at = ?
-        WHERE organization_id = ? AND listing_id = ?`,
-      params: [productId, plan, timestamp, this.organizationId, listingId],
-    }
-    // A reservation landed before Blawby recorded the listing it was sold through: on a home with no other listing, it is this one's.
-    const soldThroughThis = others.length ? [] : [{
-      query: `UPDATE bookings SET channel_listing_id = ? WHERE organization_id = ? AND product_id = ? AND channel = 'airbnb' AND owner = 'channel' AND channel_listing_id IS NULL`,
-      params: [listingId, this.organizationId, sourceId],
-    }]
-    const writes = others.length ? [
-      ...await moveListingStaysQueries(this.db, this.manager(), listingId, sourceId, home, timestamp),
-      moveListing,
-      ...await this.stopInventoryLeft(existing, others),
-      organizationEventQuery({ organizationId: this.organizationId, actorId: this.userId,
-        eventType: 'stay.updated', entityType: 'product', entityId: productId, metadata: { listing_id: listingId, listing_moved_from_product_id: sourceId } }),
-    ] : [
-      ...await mergeStayHomeQueries(this.db, this.manager(), sourceId, home, timestamp),
-      moveListing,
-      { query: 'UPDATE product_channel_mappings SET enabled = 0 WHERE organization_id = ? AND product_id = ?', params: [this.organizationId, sourceId] },
-      organizationEventQuery({ organizationId: this.organizationId, actorId: this.userId,
-        eventType: 'stay.updated', entityType: 'product', entityId: productId, metadata: { listing_id: listingId, merged_product_id: sourceId } }),
-    ]
-    try {
-      await executeBatch(this.db, [unchanged, ...soldThroughThis, ...writes], { operation: others.length ? 'Move an Airbnb listing to another home' : 'Merge an Airbnb listing’s home' })
-    } catch (cause) {
-      if (bookingBatchWriteRefused(cause)) fail(409, 'LISTING_MOVE_CHANGED', 'A booking or listing on the home this listing leaves changed while it moved. Sync the listing again to see what is in the way.')
-      throw cause
-    }
-    await this.dropIdlePlan(existing)
-    await publishBusinessInvalidation(this.env, this.organizationId)
-  }
-
-  /**
-   * A stopped listing's own plan on the home it just left maps nothing, so it goes once the move is
-   * saved. A listing still mapped there loses its plan at its mapping step, after the mapping moves.
-   */
-  private async dropIdlePlan(left: Pick<MappingRow, 'listing_rate_plan_id' | 'enabled'>): Promise<void> {
-    if (!left.listing_rate_plan_id || left.enabled) return
-    const path = `/rate_plans/${encodeURIComponent(left.listing_rate_plan_id)}`
-    if (await this.present(path, 'rate_plan')) await channexRequest(this.env, path, 'DELETE')
-  }
-
-  /**
-   * Give a listing that shares a home its own home again: a new home is built from the listing
-   * as an import builds one, the listing's reservations that have not ended move to it, and the
-   * listing then syncs that home alone (its import continues from the property stage, and its
-   * mapping step moves its Airbnb mapping from the shared home's rate plan to the new home's).
-   * Its past reservations stay on the home they were sold on; the shared home keeps its other
-   * listings. A listing already alone on its home answers that home.
-   */
-  async ownHome(listingId: string, input: ImportInput): Promise<{ product_id: string }> {
-    await this.requireChannelSync()
-    const row = await this.accountForListing(listingId)
-    const mapping = await this.listingMapping(listingId)
-    if (mapping.channel_id !== row.channel_id) fail(409, 'IMPORT_NEEDS_REVIEW', 'Stop the previous connection before reconnecting this listing.')
-    const others = await this.otherListings(mapping)
-    if (!others.length) return { product_id: mapping.product_id }
-    if (!['complete', 'draft'].includes(mapping.import_stage)) fail(409, 'IMPORT_IN_PROGRESS', 'This listing is still being set up. Finish that first.')
-    const shared = await readStayHome(this.db, this.manager(), mapping.product_id)
-    const { home, property, written, contact } = await this.listingHome(listingId, row.channel_id, input, `airbnb-listing-own-home:${listingId}:${mapping.product_id}`)
-    const timestamp = now()
-    const moved = await moveListingStaysQueries(this.db, this.manager(), listingId, shared.product_id, home, timestamp)
-    try {
-      await executeBatch(this.db, [
-        assertBookingBatchWrite({
-          query: 'EXISTS (SELECT 1 FROM product_airbnb_listings WHERE organization_id = ? AND listing_id = ? AND product_id = ? AND updated_at = ?)',
-          params: [this.organizationId, listingId, mapping.product_id, mapping.updated_at],
-        }),
-        ...moved,
-        {
-          // The new home's imported calendar closed the nights of these reservations as Airbnb showed them; they hold them now.
-          query: `UPDATE product_nights SET closed = 0, closed_for_reservation = 0, updated_at = ? WHERE organization_id = ? AND product_id = ? AND source = 'import' AND closed = 1 AND closed_for_reservation = 1
-            AND date IN (SELECT date FROM stay_nights WHERE organization_id = ? AND product_id = ?)`,
-          params: [timestamp, this.organizationId, home.product_id, this.organizationId, home.product_id],
-        },
-        {
-          query: `INSERT INTO product_channel_mappings (organization_id, product_id, provider, import_stage, import_property)
-            VALUES (?, ?, 'channex', 'property', ?) ON CONFLICT (product_id, provider) DO NOTHING`,
-          params: [this.organizationId, home.product_id, JSON.stringify(property)],
-        },
-        {
-          query: `UPDATE product_airbnb_listings SET product_id = ?, rate_plan_id = NULL, import_stage = 'property', enabled = 0, import_content = NULL, import_written = ?,
-            price_adjustment_type = NULL, price_adjustment = NULL, updated_at = ? WHERE organization_id = ? AND listing_id = ?`,
-          params: [home.product_id, written, timestamp, this.organizationId, listingId],
-        },
-        ...await this.stopInventoryLeft(mapping, others),
-        ...(contact ? [contact] : []),
-        organizationEventQuery({ organizationId: this.organizationId, actorId: this.userId,
-          eventType: 'stay.updated', entityType: 'product', entityId: home.product_id, metadata: { listing_id: listingId, listing_moved_from_product_id: shared.product_id } }),
-      ], { operation: 'Give an Airbnb listing its own home' })
-    } catch (cause) {
-      if (bookingBatchWriteRefused(cause)) fail(409, 'LISTING_MOVE_CHANGED', 'A booking or listing on the shared home changed while this listing left it. Sync the listing again to see what is in the way.')
-      throw cause
-    }
-    await this.dropIdlePlan(mapping)
-    await forgetConfirmedNights(this.db, shared.product_id)
-    await publishBusinessInvalidation(this.env, this.organizationId)
-    return { product_id: home.product_id }
-  }
-
-  /** The other listings on a listing's home, whatever their state. */
-  private async otherListings(mapping: Pick<MappingRow, 'product_id' | 'listing_id'>): Promise<Array<{ listing_id: string; enabled: number }>> {
-    return await queryAll<{ listing_id: string; enabled: number }>(this.db, 'SELECT listing_id, enabled FROM product_airbnb_listings WHERE organization_id = ? AND product_id = ? AND listing_id <> ? ORDER BY listing_id',
-      [this.organizationId, mapping.product_id, mapping.listing_id])
-  }
-
-  /** A home a listing leaves stops syncing when no listing left on it syncs and Vrbo does not sell it; its stopped listings stay on it as drafts. */
-  private async stopInventoryLeft(mapping: MappingRow, others: ReadonlyArray<{ enabled: number }>): Promise<BatchQuery[]> {
-    if (others.some(other => other.enabled) || await this.hasVrbo(mapping)) return []
-    return [{ query: 'UPDATE product_channel_mappings SET enabled = 0 WHERE organization_id = ? AND product_id = ?', params: [this.organizationId, mapping.product_id] },
-      { query: "DELETE FROM channel_night_pushes WHERE product_id = ? AND provider = 'channex'", params: [mapping.product_id] }]
-  }
-
-  /**
-   * The listing's Channex rate plan on a home: derived from the home's plan in every field, with the
-   * listing's own price adjustment as its derived-rate rule. One the listing already has there is
-   * reused only when it is exactly that.
-   */
-  private async listingPlan(listingId: string, inventory: InventoryMapping, currency: string, adjustment: PriceAdjustment | null): Promise<string> {
-    const propertyId = string(inventory.property_id, 'property_id')
-    const roomId = string(inventory.room_type_id, 'room_type_id')
-    const parentId = string(inventory.rate_plan_id, 'rate_plan_id')
-    const title = `Airbnb ${listingId}`
-    const plans = await channexList(this.env, '/rate_plans', 'rate_plan', { 'filter[property_id]': propertyId })
-    const matches = plans.filter(plan => plan.attributes.title === title && relationship(plan, 'room_type') === roomId)
-    if (matches.length > 1) fail(409, 'PROVIDER_STATE_AMBIGUOUS', 'More than one Channex rate plan matches this listing.')
-    const parent = plans.find(plan => plan.id === parentId)
-    if (!parent) fail(409, 'CHANNEL_PROPERTY_NOT_READY', 'The home’s Channex rate plan is missing.')
-    const occupancy = provided(() => {
-      const primary = (Array.isArray(parent.attributes.options) ? parent.attributes.options : []).map(option => object(option, 'rate_plan.options')).filter(option => option.is_primary === true)
-      if (primary.length !== 1 || typeof primary[0]!.occupancy !== 'number') throw new ChannexDataError('The home’s rate plan must have one primary occupancy')
-      return primary[0]!.occupancy
-    })
-    const derived = {
-      parent_rate_plan_id: parentId, rate_mode: 'derived',
-      inherit_rate: true, inherit_stop_sell: true, inherit_closed_to_arrival: true, inherit_closed_to_departure: true,
-      inherit_min_stay_arrival: true, inherit_min_stay_through: true, inherit_max_stay: true,
-      inherit_max_sell: true, inherit_max_availability: true, inherit_availability_offset: true,
-    } as const
-    const earlier = matches[0]
-    if (earlier && Object.entries(derived).some(([key, value]) => earlier.attributes[key] !== value)) {
-      fail(409, 'PROVIDER_STATE_AMBIGUOUS', `Channex rate plan ${earlier.id} for this listing does not follow the home’s rate plan.`)
-    }
-    return earlier?.id ?? (await channexCreate(this.env, '/rate_plans', { rate_plan: {
-      property_id: propertyId, room_type_id: roomId, title, currency, sell_mode: 'per_room',
-      options: [{ occupancy, is_primary: true, rate: 0, derived_option: { rate: derivedRate(adjustment, currency) } }], ...derived,
-    } }, 'rate_plan')).id
-  }
-
-  /**
-   * Set or clear a listing's price against its home's: the home's price changed by a whole percent
-   * or an amount in minor units, either signed, or both null for the home's price. It is the
-   * listing's rate plan's Channex derived-rate rule, so Channex applies it to every price the home
-   * sends; there is no second push. A listing that sells through the home's own plan (the home's
-   * first listing) is the home's price, which the home's price setting changes.
-   */
-  async setListingPrice(listingId: string, input: { price_adjustment_type?: unknown; price_adjustment?: unknown }): Promise<PriceAdjustment & { listing_id: string }> {
+  async publishListing(listingId: string): Promise<{ listing_id: string; listed: true }> {
     const membership = await resolveOrganizationMembership(this.env, { organizationId: this.organizationId, userId: this.userId })
     if (!membership) fail(404, 'ORGANIZATION_NOT_FOUND', 'Not found or access denied')
-    await assertRoleAllows({ organizationId: this.organizationId, role: membership.role, permissions: { integrations: ['update'] }, message: 'Only people who manage Airbnb can set a listing’s price' })
+    await assertRoleAllows({ organizationId: this.organizationId, role: membership.role, permissions: { integrations: ['update'] }, message: 'Only people who manage Airbnb can list a listing' })
     await this.requireChannelSync()
-    const adjustment = priceAdjustment(input)
     const mapping = await this.listingMapping(listingId)
-    if (!mapping.listing_rate_plan_id) fail(409, 'LISTING_SELLS_HOME_PRICE', 'This listing sells at its home’s own price. Change the home’s price, or set a price on another listing of the home.')
     if (!mapping.channel_id) fail(409, 'NOT_CONNECTED', 'This home has no connected Airbnb listing.')
     await this.connected(mapping.channel_id)
-    const home = await readStayHome(this.db, this.manager(), mapping.product_id)
-    const path = `/rate_plans/${encodeURIComponent(mapping.listing_rate_plan_id)}`
-    const plan = await channexGet(this.env, path, 'rate_plan')
-    const options = provided(() => {
-      const values = (Array.isArray(plan.attributes.options) ? plan.attributes.options : []).map(option => object(option, 'rate_plan.options'))
-      if (values.filter(option => option.is_primary === true).length !== 1) throw new ChannexDataError('The listing’s rate plan must have one primary occupancy')
-      return values
-    })
-    await channexRequest(this.env, path, 'PUT', { rate_plan: { options: options.map(option => option.is_primary === true
-      ? { ...option, derived_option: { ...(object(option.derived_option ?? {}, 'derived_option')), rate: derivedRate(adjustment, home.currency) } } : option) } })
-    try {
-      await this.verifyListingPrice(mapping, adjustment)
-    } catch (error) {
-      // Airbnb is not left selling at a price Channex got wrong: the rule it had goes back, then the mismatch is the answer.
-      await channexRequest(this.env, path, 'PUT', { rate_plan: { options } })
-      throw error
-    }
-    const saved = await execute(this.db, `UPDATE product_airbnb_listings SET price_adjustment_type = ?, price_adjustment = ?, updated_at = ?
-      WHERE organization_id = ? AND listing_id = ? AND rate_plan_id = ?`, [adjustment.price_adjustment_type, adjustment.price_adjustment, now(), this.organizationId, listingId, mapping.listing_rate_plan_id])
-    if (!saved.meta.changes) fail(409, 'IMPORT_CHANGED', 'The listing moved while its price was set. Refresh and try again.')
+    await channexRequest(this.env, `/channels/${encodeURIComponent(mapping.channel_id)}/execute/publish`, 'PUT', { listing_id: listingId })
+    const { listed } = await listingDetails(this.env, mapping.channel_id, listingId, await this.organizationContact())
+    if (!listed) fail(409, 'AIRBNB_KEPT_UNLISTED', 'Airbnb kept this listing unlisted. List it from Airbnb.')
+    await executeBatch(this.db, airbnbUnlistedTaskQueries({ organizationId: this.organizationId, productId: mapping.product_id, listingId, listed, now: now() }), { operation: 'Close the unlisted Airbnb listing’s task' })
     await publishBusinessInvalidation(this.env, this.organizationId)
-    return { listing_id: listingId, ...adjustment }
+    return { listing_id: listingId, listed }
   }
 
   private manager(): StayAccess {
@@ -917,17 +688,6 @@ export class ChannexConnection {
         // syncing forgot what Channex confirmed, so this is its full sync; a home just
         // imported changed nothing since its inventory and sends nothing.
         if ((await this.deliverCalendar(mapping)).state === 'pending') return { product_id: productId, stage, waiting: true, content: null }
-        // A listing selling through its own plan is mapped only once Channex shows that plan at the price the host set.
-        if (mapping.listing_rate_plan_id) await this.verifyListingPrice(mapping, mapping)
-        const former = channel.ratePlans.find(entry => entry.rate_plan_id !== mapping.rate_plan_id && object(entry.settings, 'Mapping settings').listing_id === listingId)
-        if (former) {
-          await channexRequest(this.env, `${path}/mappings/${encodeURIComponent(string(former.id, 'Mapping id'))}`, 'DELETE')
-          // The listing's own plan on the home it left sells nothing now; the home's own plan stays with that home.
-          const left = await this.present(`/rate_plans/${encodeURIComponent(string(former.rate_plan_id, 'Mapping rate plan id'))}`, 'rate_plan')
-          if (left && left.attributes.title === `Airbnb ${listingId}` && left.attributes.parent_rate_plan_id) await channexRequest(this.env, `/rate_plans/${encodeURIComponent(left.id)}`, 'DELETE')
-          // Channex asks remaps to wait for Airbnb to finish removing the old mapping.
-          return { product_id: productId, stage, waiting: true, content: null }
-        }
         if (!channel.ratePlans.some(entry => entry.rate_plan_id === mapping.rate_plan_id && object(entry.settings, 'Mapping settings').listing_id === listingId)) {
           await channexCreate(this.env, `${path}/mappings`, { mapping: { rate_plan_id: mapping.rate_plan_id, settings: { listing_id: mapping.listing_id } } }, 'channel_rate_plan')
         }
@@ -1059,7 +819,6 @@ export class ChannexConnection {
     if (!mapping.channel_id) fail(409, 'NOT_CONNECTED', 'This home has no connected Airbnb listing.')
     const row = await this.connected(mapping.channel_id)
     if (mapping.import_stage !== 'complete') fail(409, 'IMPORT_IN_PROGRESS', 'Finish importing this listing first; its content lands at the content stage.')
-    if (mapping.listing_rate_plan_id) return { product_id: productId, stage: 'complete', content: contentReport(mapping), channel_push: await this.deliverCalendar(mapping) }
     const { report, written } = await this.importContent(mapping, row.channel_id, Infinity)
     const result = await execute(this.db, "UPDATE product_airbnb_listings SET import_content = ?, import_written = ?, updated_at = ? WHERE organization_id = ? AND listing_id = ? AND import_stage = 'complete'", [JSON.stringify(report), JSON.stringify(written), now(), this.organizationId, listingId])
     if (!result.meta.changes) fail(409, 'IMPORT_CHANGED', 'The import changed. Refresh and try again.')
@@ -1205,10 +964,16 @@ export class ChannexConnection {
     // Discounts the host set stay theirs; a home with none takes Airbnb's. Read now, after the photos, so a
     // discount the host saved while they were fetched is the one kept.
     const hostCalendarRules = (await readStayHome(this.db, access, mapping.product_id)).calendar_rules
-    const hostDiscounts = hostCalendarRules?.direct_discounts
-    const discounts = hostDiscounts ?? content.calendar_rules?.direct_discounts
-    // Gap nights are the host's own rule: Airbnb's listing has none to bring.
-    const hostRules = { ...(discounts ? { direct_discounts: discounts } : {}), ...(hostCalendarRules?.gap_nights ? { gap_nights: hostCalendarRules.gap_nights } : {}) }
+    const hostDiscounts = hostCalendarRules?.pricing_rules
+    const discounts = hostDiscounts ?? content.calendar_rules?.pricing_rules
+    // Gap nights and the last-minute minimum are the host's own rules: Airbnb's listing has none to bring.
+    const hostRules = { ...(discounts ? { pricing_rules: discounts } : {}), ...(hostCalendarRules?.gap_nights ? { gap_nights: hostCalendarRules.gap_nights } : {}),
+      ...(hostCalendarRules?.last_minute_days !== undefined ? { last_minute_days: hostCalendarRules.last_minute_days, last_minute_min_nights: hostCalendarRules.last_minute_min_nights } : {}),
+      // The listing's other settings are the host's once set here; until then Airbnb's, where its listing gives one.
+      ...Object.fromEntries(STAY_LISTING_SETTING_FIELDS.filter(field => field !== 'pricing_rules').flatMap((field) => {
+        const value = hostCalendarRules?.[field] ?? content.calendar_rules?.[field]
+        return value === undefined ? [] : [[field, value]]
+      })) }
     const withDiscounts = (rules: StayCalendarRules | null) => Object.keys(hostRules).length ? { ...rules, ...hostRules } : rules
     const unedited = async <T extends Record<string, unknown>>(values: T): Promise<Partial<T>> => {
       const kept: Partial<T> = {}
@@ -1224,7 +989,9 @@ export class ChannexConnection {
       return kept
     }
     const homeWrite = await unedited(body)
-    if (!('calendar_rules' in homeWrite) && discounts && !hostDiscounts) homeWrite.calendar_rules = withDiscounts(stayChannelCalendarRules(home.calendar_rules))
+    // A listing setting Airbnb gives that the home does not hold yet is saved even when the channel's own rules did not change.
+    const listingRules = hostRules as StayCalendarRules
+    if (!('calendar_rules' in homeWrite) && STAY_LISTING_SETTING_FIELDS.some(field => listingRules[field] !== undefined && hostCalendarRules?.[field] === undefined)) homeWrite.calendar_rules = withDiscounts(stayChannelCalendarRules(home.calendar_rules))
     const detailsWrite = await unedited(details)
     const stayImport = { channelId, listingId: mapping.listing_id, written }
     if (Object.keys(homeWrite).length) await updateStayHome(this.env, this.db, access, mapping.product_id, homeWrite, stayImport)
@@ -1519,12 +1286,6 @@ export class ChannexConnection {
 
   /** Send the configured home's calendar through the outbox: one restrictions call and one availability call. */
   private async deliverCalendar(mapping: InventoryMapping, fullSync = false): Promise<SuccessfulChannelPush> {
-    if ('listing_rate_plan_id' in mapping && mapping.listing_rate_plan_id !== null) {
-      const shared = await queryFirst<InventoryMapping>(this.db, `SELECT * FROM product_channel_mappings
-        WHERE organization_id = ? AND product_id = ? AND provider = 'channex'`, [this.organizationId, mapping.product_id])
-      if (!shared) fail(409, 'CHANNEL_PROPERTY_NOT_READY', 'This listing has no shared inventory.')
-      mapping = shared
-    }
     const target = { property_id: string(mapping.property_id, 'property_id'), room_type_id: string(mapping.room_type_id, 'room_type_id'), rate_plan_id: string(mapping.rate_plan_id, 'rate_plan_id') }
     await configureStayCalendar(this.db, this.env, this.organizationId, await readStayHome(this.db, this.manager(), mapping.product_id), target)
     if (fullSync) await forgetConfirmedNights(this.db, mapping.product_id)
@@ -1533,52 +1294,14 @@ export class ChannexConnection {
     return pushed
   }
 
-  /**
-   * Channex derives a listing's own plan from its home's plan; nothing Blawby sends sets its
-   * price. So before the listing is mapped, and after its price rule changes, every night
-   * Channex holds for that plan is read back and must be the home's rate Blawby last sent,
-   * changed by the listing's rule. A night that differs stops the step and names the night and
-   * both rates, so a listing is never put on Airbnb at a price nobody set. A percent may differ
-   * by one minor unit for Channex's rounding.
-   */
-  private async verifyListingPrice(mapping: Pick<MappingRow, 'product_id' | 'listing_id' | 'property_id' | 'listing_rate_plan_id'>, adjustment: PriceAdjustment): Promise<void> {
-    const planId = string(mapping.listing_rate_plan_id, 'listing_rate_plan_id')
-    const home = await readStayHome(this.db, this.manager(), mapping.product_id)
-    const sent = await queryAll<{ date: string; sent_json: string }>(this.db, "SELECT date, sent_json FROM channel_night_pushes WHERE product_id = ? AND provider = 'channex' AND state = 'pushed' AND sent_json IS NOT NULL ORDER BY date", [mapping.product_id])
-    if (!sent.length) throw new Error(`Home ${mapping.product_id} has no delivered calendar to check listing ${mapping.listing_id}'s price against`)
-    const query = new URLSearchParams({ 'filter[property_id]': string(mapping.property_id, 'property_id'), 'filter[date][gte]': sent[0]!.date, 'filter[date][lte]': sent.at(-1)!.date, 'filter[restrictions]': 'rate' })
-    const restrictions = await channexRequest(this.env, `/restrictions?${query}`)
-    const digits = currencyFractionDigits(home.currency)
-    const minor = (value: unknown, what: string) => {
-      const number = Number(value)
-      if ((typeof value !== 'string' && typeof value !== 'number') || !Number.isFinite(number) || number < 0) throw new ChannexDataError(`${what} must be a non-negative number`)
-      return Math.round(number * 10 ** digits)
-    }
-    const money = (amount: number) => (amount / 10 ** digits).toFixed(digits)
-    provided(() => {
-      const rates = object(object(restrictions.data, 'restrictions')[planId] ?? {}, 'listing rate plan restrictions')
-      for (const night of sent) {
-        const home = minor(object(JSON.parse(night.sent_json), `sent values for ${night.date}`).rate, `the home's rate on ${night.date}`)
-        const expected = adjustment.price_adjustment_type === 'percent' ? Math.round(home * (100 + adjustment.price_adjustment!) / 100)
-          : adjustment.price_adjustment_type === 'amount' ? home + adjustment.price_adjustment! : home
-        const rule = rates[night.date]
-        const actual = rule === undefined ? null : minor(object(rule, `restrictions on ${night.date}`).rate, `listing ${mapping.listing_id}'s rate on ${night.date}`)
-        const tolerance = adjustment.price_adjustment_type === 'percent' ? 1 : 0
-        if (actual === null || Math.abs(actual - expected) > tolerance) {
-          fail(502, 'LISTING_PRICE_MISMATCH', `Channex holds ${actual === null ? 'no rate' : money(actual)} for Airbnb listing ${mapping.listing_id} on ${night.date}; it should be ${money(expected)} from the home's ${money(home)}. The listing was not put on that price.`,
-            { listing_id: mapping.listing_id, date: night.date, expected: money(expected), actual: actual === null ? null : money(actual) })
-        }
-      }
-    })
-  }
-
   /** Whether Channex now reads every night the full sync sent it; a new rate plan reads zero until its update is applied, which is "not yet", not an error. */
   private async inventoryMatches(mapping: InventoryMapping & ChannexMapping): Promise<boolean> {
     const sent = await queryAll<{ date: string; sent_json: string }>(this.db, "SELECT date, sent_json FROM channel_night_pushes WHERE product_id = ? AND provider = 'channex' AND state = 'pushed' AND sent_json IS NOT NULL ORDER BY date", [mapping.product_id])
     if (!sent.length) throw new Error(`Import of ${mapping.product_id} has no delivered calendar to verify`)
     const query = new URLSearchParams({ 'filter[property_id]': mapping.property_id, 'filter[date][gte]': sent[0]!.date, 'filter[date][lte]': sent.at(-1)!.date })
     const availability = await channexRequest(this.env, `/availability?${query}`)
-    query.set('filter[restrictions]', 'rate,min_stay_arrival,max_stay,closed_to_arrival,closed_to_departure,stop_sell')
+    // Channex reads `stop_sell` true on any night with nothing left to sell; `stop_sell_manual` is the value it was sent.
+    query.set('filter[restrictions]', 'rate,min_stay_arrival,max_stay,closed_to_arrival,closed_to_departure,stop_sell_manual')
     const restrictions = await channexRequest(this.env, `/restrictions?${query}`)
     return provided(() => {
       const available = object(object(availability.data, 'availability')[mapping.room_type_id], 'room type availability')
@@ -1591,16 +1314,13 @@ export class ChannexConnection {
         const rate = Number(rule.rate)
         if (!Number.isFinite(rate) || rate < 0) throw new ChannexDataError(`rate on ${night.date} must be a non-negative number`)
         return count === values.availability && rate === Number(values.rate) && rule.min_stay_arrival === values.min_stay_arrival
-          && rule.max_stay === values.max_stay && rule.closed_to_arrival === values.closed_to_arrival && rule.closed_to_departure === values.closed_to_departure && rule.stop_sell === values.stop_sell
+          && rule.max_stay === values.max_stay && rule.closed_to_arrival === values.closed_to_arrival && rule.closed_to_departure === values.closed_to_departure && rule.stop_sell_manual === values.stop_sell
       })
     })
   }
 
   private async hasVrbo(mapping: InventoryMapping): Promise<boolean> {
-    const { property_id: propertyId } = mapping
-    const ratePlanId = 'listing_rate_plan_id' in mapping && mapping.listing_rate_plan_id !== null
-      ? (await queryFirst<{ rate_plan_id: string }>(this.db, "SELECT rate_plan_id FROM product_channel_mappings WHERE organization_id = ? AND product_id = ? AND provider = 'channex'", [this.organizationId, mapping.product_id]))?.rate_plan_id
-      : mapping.rate_plan_id
+    const { property_id: propertyId, rate_plan_id: ratePlanId } = mapping
     if (propertyId === null || !ratePlanId) return false
     const channels = await propertyChannels(this.env, propertyId, VRBO_CHANNEL)
     return channels.some(channel => mapsActiveRate(channel, ratePlanId))
@@ -1779,30 +1499,4 @@ function importedNight(night: ListingNight, currency: string, source: Pick<Listi
 
     max_stay: night.maxStay === 0 ? null : night.maxStay, closed_to_arrival: night.closedToArrival, closed_to_departure: night.closedToDeparture,
   }
-}
-
-/** A listing's price against its home's, as stored and as the API carries it. */
-export interface PriceAdjustment {
-  price_adjustment_type: 'percent' | 'amount' | null
-  price_adjustment: number | null
-}
-
-/** A price adjustment from a request: both null, or a type with a non-zero whole number (percent above -100, or minor units). */
-export function priceAdjustment(input: { price_adjustment_type?: unknown; price_adjustment?: unknown }): PriceAdjustment {
-  const { price_adjustment_type: type, price_adjustment: value } = input
-  if (type === null && value === null) return { price_adjustment_type: null, price_adjustment: null }
-  if (type !== 'percent' && type !== 'amount') fail(422, 'VALIDATION_ERROR', 'price_adjustment_type is percent, amount or null', { field: 'price_adjustment_type' })
-  if (!Number.isSafeInteger(value) || value === 0) fail(422, 'VALIDATION_ERROR', 'price_adjustment is a whole number other than 0, or null with price_adjustment_type', { field: 'price_adjustment' })
-  if (type === 'percent' && ((value as number) <= -100 || (value as number) > 1000)) fail(422, 'VALIDATION_ERROR', 'A percent adjustment is above -100 and at most 1000', { field: 'price_adjustment' })
-  return { price_adjustment_type: type, price_adjustment: value as number }
-}
-
-/** Channex's derived-rate rule for an adjustment (docs.channex.io Rate Plans: derived_option, `[[rule, value]]`); none is the parent's rate. */
-function derivedRate(adjustment: PriceAdjustment | null, currency: string): Array<[string, string]> {
-  if (!adjustment?.price_adjustment_type || !adjustment.price_adjustment) return []
-  const value = adjustment.price_adjustment
-  const direction = value > 0 ? 'increase' : 'decrease'
-  if (adjustment.price_adjustment_type === 'percent') return [[`${direction}_by_percent`, String(Math.abs(value))]]
-  const digits = currencyFractionDigits(currency)
-  return [[`${direction}_by_amount`, (Math.abs(value) / 10 ** digits).toFixed(digits)]]
 }

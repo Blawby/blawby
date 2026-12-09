@@ -1,22 +1,21 @@
 import { expect, test, type Page } from '@playwright/test'
-import { dismissPreviewToolbar, waitForNuxtHydration } from './helpers'
+import { dismissPreviewToolbar, embeddedDashboardDocument } from './helpers'
 import { loginAs } from './helpers/auth'
 import { mcpData, mcpRequest } from './helpers/mcp'
 import { acquireTenantMutationLock } from './helpers/tenant-mutation-lock'
 import type { Product, CatalogProduct } from '../../server/types/products'
-import type { DashboardLocation } from '../../composables/useDashboardOrganization'
-import type { CatalogScreenDocument } from '../../shared/catalog-screen'
+import { catalogScreenDocumentSchema, type CatalogScreenDocument } from '../../shared/catalog-screen'
 import { ACCOUNT_SETTINGS_DESTINATION } from '../../shared/account-screen'
 import { countCatalog, type CatalogCounts } from '../../utils/product-presentation'
 import { seed, seededTenant } from './seed/manifest'
 import { readLocalTenant } from './test-env'
 import { addLocalDays, calendarDayOffset } from '../../shared/calendar-date'
-import { homeCalendarWindowSchema, placesCalendarWindowSchema } from '../../shared/home-calendar-viewport'
+import { ALL_HOMES_FIRST_WINDOW_DAYS, homeCalendarWindowSchema, placesCalendarWindowSchema } from '../../shared/home-calendar-viewport'
 import { localDateAt, localDateTimeToInstant } from '../../utils/timezone'
 const WIDE = { width: 1440, height: 900 }
 const PHONE = { width: 390, height: 844 }
 
-/** The panes on screen, left to right, by the id each DashboardIndexPanel/LeafPanel is given. */
+/** The panes on screen, left to right, by the id of the level each one draws. */
 async function visiblePanes(page: Page): Promise<string[]> {
   return page.locator('[id^="dashboard-panel-"]').evaluateAll(elements => elements
     .filter(element => element.getBoundingClientRect().width > 0)
@@ -31,7 +30,6 @@ async function expectPanes(page: Page, panes: string[]) {
 async function open(page: Page, path: string) {
   const response = await page.goto(path)
   expect(response?.status()).toBe(200)
-  await waitForNuxtHydration(page)
 }
 
 test('Today hydrates its agenda and retains the task draft when a background read fails', async ({ page, baseURL }) => {
@@ -39,13 +37,19 @@ test('Today hydrates its agenda and retains the task draft when a background rea
   await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
   const sheet = page.getByTestId('notification-offer')
   await page.addLocatorHandler(sheet, () => sheet.getByTestId('notification-dismiss').click())
-  let startClient!: () => void
-  const scripts = new Promise<void>(resolve => { startClient = resolve })
-  await page.route('**/_nuxt/*.js*', async route => { await scripts; await route.continue() })
-  await page.goto(`/dashboard/${tenant.slug}`, { waitUntil: 'commit' })
+  const initialReads: string[] = []
+  const watchInitialRead = (request: import('@playwright/test').Request) => {
+    const path = new URL(request.url()).pathname
+    if (path === '/api/dashboard/context' || path === '/api/dashboard/today') initialReads.push(path)
+  }
+  page.on('request', watchInitialRead)
+  const document = await page.goto(`/dashboard/${tenant.slug}`)
+  expect(document?.status()).toBe(200)
+  expect(await document?.text()).toContain('id="dashboard-payload"')
   const title = page.getByTestId('today-title')
-  const serverTitle = await title.elementHandle({ timeout: 10000 }).finally(startClient)
-  await waitForNuxtHydration(page)
+  const drawnTitle = await title.elementHandle()
+  expect(initialReads).toEqual([])
+  page.off('request', watchInitialRead)
   const add = page.getByTestId('today-add')
   await add.click()
   const option = page.getByRole('button', { name: 'Add task', exact: true })
@@ -53,7 +57,7 @@ test('Today hydrates its agenda and retains the task draft when a background rea
   await option.press('Escape')
   await expect(option).toHaveCount(0)
   await expect(add).toBeFocused()
-  expect(await title.evaluate((current, original) => current === original, serverTitle)).toBe(true)
+  expect(await title.evaluate((current, original) => current === original, drawnTitle)).toBe(true)
   await add.press('Enter')
   await option.click()
   const description = page.getByLabel(/^What needs doing/)
@@ -118,7 +122,7 @@ test('leaving a saved task during readback keeps the new destination', async ({ 
   }
 })
 
-test('All Homes reads visible dates and returns to Cabin 64 after opening its stay', async ({ page, baseURL }, testInfo) => {
+test('All Homes draws its first dates from the calendar document and returns to Cabin 64 after opening its stay', async ({ page, baseURL }, testInfo) => {
   const tenant = seededTenant('lodging')
   await dismissPreviewToolbar(page)
   await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
@@ -159,28 +163,21 @@ test('All Homes reads visible dates and returns to Cabin 64 after opening its st
         max_ms: ordered.at(-1) ?? null, intervals_ms: intervals })
     }
   }
-  const isInventory = (response: import('@playwright/test').Response) => {
-    const url = new URL(response.url())
-    return url.pathname === '/api/dashboard/bookings/calendar' && url.searchParams.get('unit') === 'nights'
-  }
-  async function read(response: import('@playwright/test').Response) {
-    const url = new URL(response.url())
-    const from = url.searchParams.get('from')
-    const to = url.searchParams.get('to')
+  // The grid's first dates are the calendar document's: read back through the document endpoint, not the page that drew them.
+  async function readOpening() {
+    const response = await page.request.get('/api/dashboard/bookings/calendar', { params: { view: 'screen', path } })
     expect(response.status(), await response.text()).toBe(200)
-    expect(url.searchParams.get('org')).toBe(tenant.slug)
-    expect(url.searchParams.has('include_homes')).toBe(false)
-    expect(url.searchParams.has('product_id')).toBe(false)
-    if (!from || !to) throw new Error('The viewport request did not specify both dates')
     const body = await response.body()
-    const payload = homeCalendarWindowSchema.parse(JSON.parse(body.toString()))
-    expect([payload.from, payload.to]).toEqual([from, to])
+    const operation = catalogScreenDocumentSchema.parse(JSON.parse(body.toString())).business_calendar?.operation
+    if (operation?.kind !== 'inventory' || !operation.scope) throw new Error('The calendar document did not carry the homes grid')
+    const payload = operation.scope.all_homes_window
+    const { from, to } = payload
     const days = calendarDayOffset(from, to)
     expect(days).toBeGreaterThan(0)
     expect(payload.homes).toHaveLength(64)
     const exactDates = Array.from({ length: days }, (_, index) => addLocalDays(from, index))
     for (const { nights } of payload.homes) expect(nights.map(night => night.date)).toEqual(exactDates)
-    reads.push({ from, to, days, bytes: body.length, timing: await response.headerValue('server-timing') })
+    reads.push({ from, to, days, bytes: body.length, timing: response.headers()['server-timing'] ?? null })
     return { from, to, days, payload }
   }
 
@@ -196,12 +193,23 @@ test('All Homes reads visible dates and returns to Cabin 64 after opening its st
   const horizontal = page.getByTestId('all-homes-date-scroll')
   const vertical = page.getByTestId('all-homes-grid')
   try {
-    const [openingResponse] = await Promise.all([page.waitForResponse(isInventory), open(page, path)])
-    const opening = await read(openingResponse)
+    await open(page, path)
     await expect(page.getByRole('button', { name: 'Cabin 01', exact: true })).toBeInViewport()
+    // The page request read the grid's first dates, so the browser reads none on arrival.
+    expect(requested).toEqual([])
+    const opening = await readOpening()
     const firstHome = opening.payload.homes.find(row => row.home.product_id === tenant.products['cabin-01']?.id)
-    const pricedNight = firstHome?.nights.find(night => night.available && !night.booking_id && night.price_minor !== null)
-    if (!firstHome || pricedNight?.price_minor == null) throw new Error('Cabin 01 has no priced available night in the opening window')
+    if (!firstHome) throw new Error('The opening window is missing Cabin 01')
+    // The nights of Cabin 01 between the grid's left and right edges.
+    const shownDates = () => page.evaluate(prefix => {
+      const { left, right } = document.querySelector('[data-testid="all-homes-date-scroll"]')!.getBoundingClientRect()
+      return [...document.querySelectorAll(`[data-testid="all-homes-grid"] [data-testid^="${prefix}"]`)]
+        .filter(cell => { const box = cell.getBoundingClientRect(); return box.right > left && box.left < right })
+        .map(cell => cell.getAttribute('data-testid')!.slice(prefix.length)).sort()
+    }, `night-${firstHome.home.product_id}-`)
+    const shown = await shownDates()
+    const pricedNight = firstHome.nights.find(night => shown.includes(night.date) && night.available && !night.booking_id && night.price_minor !== null)
+    if (pricedNight?.price_minor == null) throw new Error('Cabin 01 has no priced available night on screen')
     const price = opening.payload.price_labels[firstHome.home.currency]?.[pricedNight.price_minor]
     if (!price) throw new Error('The inventory is missing the displayed nightly price')
     const cell = vertical.getByTestId(`night-${firstHome.home.product_id}-${pricedNight.date}`)
@@ -212,8 +220,8 @@ test('All Homes reads visible dates and returns to Cabin 64 after opening its st
     const visibleDays = Math.ceil((width - Math.min(homeWidth, Math.floor(width * 0.44))) / dayWidth)
     viewport.width = width
     viewport.visibleDays = visibleDays
-    expect(opening.days).toBe(visibleDays)
-    expect(opening.days).toBeLessThan(31)
+    expect(opening.days).toBe(ALL_HOMES_FIRST_WINDOW_DAYS)
+    expect(opening.days).toBeGreaterThanOrEqual(visibleDays)
 
     const gridBox = await horizontal.boundingBox()
     if (!gridBox) throw new Error('The calendar scroller did not have a visible viewport')
@@ -225,18 +233,25 @@ test('All Homes reads visible dates and returns to Cabin 64 after opening its st
     const original = await vertical.evaluate(element => element.scrollTop)
     viewport.top = original
     expect(original).toBeGreaterThan(0)
-    // After the visible dates, one page beyond each side is read before it scrolls into view.
-    await expect.poll(() => requested.some(entry => entry.from === opening.to)).toBe(true)
+    // Scrolling down reads no dates.
+    expect(requested).toEqual([])
     const startX = await horizontal.evaluate(element => element.scrollLeft)
     const requestsBeforeScroll = requested.length
+    // The first night past the right edge (scrolling down left the dates where they were), which the scroll brings in from the first dates.
+    const lastShown = shown.at(-1)
+    if (!lastShown) throw new Error('The grid showed no nights for Cabin 01')
+    const entered = addLocalDays(lastShown, 1)
+    expect(entered < opening.to).toBe(true)
     await measureFrames('horizontal', async () => {
       await page.mouse.wheel(dayWidth * 2 + 1, 0)
       await expect.poll(() => horizontal.evaluate(element => element.scrollLeft)).toBeGreaterThan(startX)
-      const entering = vertical.getByTestId(`night-${firstHome.home.product_id}-${addLocalDays(opening.to, 1)}`)
+      const entering = vertical.getByTestId(`night-${cabin.id}-${entered}`)
+      await expect(entering).toBeInViewport()
       await expect(entering).not.toHaveText('…')
     })
-    const entered = addLocalDays(opening.to, 1)
     expect(requested.slice(requestsBeforeScroll).filter(entry => entry.from <= entered && entered < entry.to)).toEqual([])
+    // Once the reader moves across the dates, the page after the first dates is read before it scrolls into view.
+    await expect.poll(() => requested.some(entry => entry.from === opening.to)).toBe(true)
 
     const june = opening.payload.bookings.find(stay => stay.product_id === cabin.id && stay.guest_name === 'June Park')
     if (!june?.to) throw new Error('The signed Calendar data did not authorize the Cabin 64 reservation')
@@ -316,7 +331,7 @@ test('All Homes reads visible dates and returns to Cabin 64 after opening its st
     expect((await staleWrite.json()).data.code).toBe('STAY_NIGHT_IN_PAST')
     expect(await readPastNight()).toEqual(beforeRejectedWrite)
 
-    const search = page.getByRole('textbox', { name: 'Search', exact: true })
+    const search = page.getByRole('searchbox', { name: 'Search', exact: true })
     await search.fill('June Park')
     const result = page.getByTestId('calendar-booking-result-' + june.booking_id)
     await expect(result).toContainText('June Park')
@@ -477,34 +492,39 @@ test('A scheduled time is created, edited and cancelled through its form and rea
     return sessions.filter(session => session.starts_at === instant('03:15'))
   }
   const query = new URLSearchParams({ product_id: product.id, location_id: location.id, date })
-  const saveForm = async () => {
+  // A new time is added to the calendar; a saved one is saved.
+  const saveForm = async (label: 'Add to calendar' | 'Save') => {
     const saved = page.waitForResponse(response => new URL(response.url()).pathname === '/api/dashboard/sessions/form' && response.request().method() === 'POST')
-    await page.locator('#dashboard-panel-calendar-session').getByRole('button', { name: 'Save', exact: true }).click()
+    await page.locator('#dashboard-panel-calendar-session').getByRole('button', { name: label, exact: true }).click()
     expect((await saved).status()).toBe(200)
   }
   await page.setViewportSize(WIDE)
   await open(page, `/dashboard/${tenant.slug}/calendar/sessions/new?${query}`)
   const form = page.locator('#dashboard-panel-calendar-session')
   await expect(form.getByRole('heading', { name: 'Add availability', exact: true })).toBeVisible()
-  await form.getByRole('textbox', { name: 'Starts', exact: true }).fill('03:15')
-  await form.getByRole('textbox', { name: 'Ends', exact: true }).fill('04:45')
+  await form.getByRole('button', { name: 'Starts', exact: true }).click()
+  // The month and the times float over the form, outside its pane.
+  await page.getByTestId('time-03:15').click()
+  await form.getByRole('button', { name: 'Ends', exact: true }).click()
+  await page.getByTestId('time-04:45').click()
   await form.getByRole('spinbutton', { name: 'Guest limit', exact: true }).fill('5')
-  await saveForm()
+  await saveForm('Add to calendar')
   // An earlier run's cancelled record at this time stays; the one this journey made is the scheduled one.
   const created = (await read()).find(session => session.status === 'scheduled' && session.location_id === location.id)
   expect(created).toMatchObject({ starts_at: instant('03:15'), ends_at: instant('04:45'), capacity: 5, status: 'scheduled', location_id: location.id })
 
   await open(page, `/dashboard/${tenant.slug}/calendar/sessions/${created!.id}?${query}`)
   await expect(form.getByRole('heading', { name: 'Edit availability', exact: true })).toBeVisible()
-  await form.getByRole('textbox', { name: 'Ends', exact: true }).fill('05:00')
+  await form.getByRole('button', { name: 'Ends', exact: true }).click()
+  await page.getByTestId('time-05:00').click()
   await form.getByRole('spinbutton', { name: 'Guest limit', exact: true }).fill('6')
-  await saveForm()
+  await saveForm('Save')
   expect((await read()).filter(session => session.id === created!.id)).toMatchObject([{ id: created!.id, starts_at: instant('03:15'), ends_at: instant('05:00'), capacity: 6, status: 'scheduled' }])
 
   // A scheduled time is cancelled, not deleted: nothing in the product removes one.
   await open(page, `/dashboard/${tenant.slug}/calendar/sessions/${created!.id}?${query}`)
   await form.getByRole('radio', { name: 'Cancelled', exact: true }).click()
-  await saveForm()
+  await saveForm('Save')
   expect((await read()).filter(session => session.id === created!.id)).toMatchObject([{ id: created!.id, ends_at: instant('05:00'), capacity: 6, status: 'cancelled' }])
   } finally { await release() }
 })
@@ -738,7 +758,7 @@ test.describe('dashboard pane hierarchy', () => {
     const tenant = seededTenant('restaurant')
     const response = await page.request.get(`/api/dashboard/locations?org=${tenant.slug}&organization=true`)
     expect(response.status(), await response.text()).toBe(200)
-    const { locations } = await response.json() as { locations: DashboardLocation[] }
+    const { locations } = await response.json() as { locations: Array<{ id: string }> }
     const first = locations.find(location => location.id === tenant.locations.brooklyn!.id)
     const second = locations.find(location => location.id === tenant.locations['west-village']!.id)
     expect(first).toBeDefined()
@@ -815,12 +835,19 @@ test.describe('dashboard pane hierarchy', () => {
     await open(page, `/dashboard/${restaurant.slug}/messages/automatic/new`)
     const form = page.getByRole('dialog', { name: 'Automatic message', exact: true })
     await expect(form.getByText('Tables and experiences', { exact: true })).toBeVisible()
-    await expect(form.getByRole('combobox', { name: 'When to send', exact: true })).toHaveValue('check_in')
+    // The shown choice is the one whose stored value the form document holds, read through the document's own endpoint.
+    const formDocument = await page.request.get('/api/dashboard/message-templates/new', { params: { org: restaurant.slug, view: 'form' } })
+    expect(formDocument.status()).toBe(200)
+    const fields = (await formDocument.json() as { fields: Array<{ key: string; value: string; choices?: Array<{ value: string; label: string }> }> }).fields
+    const choiceLabel = (key: string, value: string) => fields.find(field => field.key === key)!.choices!.find(choice => choice.value === value)!.label
+    expect(fields.find(field => field.key === 'trigger')!.value).toBe('check_in')
+    await expect(form.getByRole('combobox', { name: 'When to send', exact: true })).toHaveText(choiceLabel('trigger', 'check_in'))
     await form.getByRole('textbox', { name: 'Name', exact: true }).fill(title)
     await form.getByRole('textbox', { name: 'Message', exact: true }).fill('We look forward to seating you.')
     await form.getByRole('checkbox', { name: table.name, exact: true }).click()
-    await form.getByRole('combobox', { name: 'Timing', exact: true }).selectOption({ label: '1 hour before' })
-    await expect(form.getByRole('combobox', { name: 'Timing', exact: true })).toHaveValue('h:-1')
+    await form.getByRole('combobox', { name: 'Timing', exact: true }).click()
+    await page.getByRole('option', { name: '1 hour before', exact: true }).click()
+    await expect(form.getByRole('combobox', { name: 'Timing', exact: true })).toHaveText(choiceLabel('timing', 'h:-1'))
     await expect(form.getByRole('textbox', { name: 'Local time', exact: true })).toHaveCount(0)
     await form.getByTestId('form-submit').click()
     await expect(form).toBeHidden()
@@ -831,9 +858,12 @@ test.describe('dashboard pane hierarchy', () => {
     await open(page, `/dashboard/${restaurant.slug}/messages/automatic/${created!.id}`)
     const editor = page.getByRole('dialog', { name: title, exact: true })
     await editor.getByRole('textbox', { name: 'Message', exact: true }).fill('Your table is ready when you are.')
-    await editor.getByRole('combobox', { name: 'When to send', exact: true }).selectOption({ label: 'Reservation end' })
-    await editor.getByRole('combobox', { name: 'Timing', exact: true }).selectOption({ label: '1 day after' })
-    await editor.getByRole('textbox', { name: 'Local time', exact: true }).fill('09:30')
+    await editor.getByRole('combobox', { name: 'When to send', exact: true }).click()
+    await page.getByRole('option', { name: 'Reservation end', exact: true }).click()
+    await editor.getByRole('combobox', { name: 'Timing', exact: true }).click()
+    await page.getByRole('option', { name: '1 day after', exact: true }).click()
+    await editor.getByRole('button', { name: 'Local time', exact: true }).click()
+    await page.getByTestId('time-09:30').click()
     await editor.getByTestId('form-submit').click()
     await expect(editor).toBeHidden()
     expect((await list()).find(template => template.id === created!.id)).toMatchObject({
@@ -904,8 +934,8 @@ test.describe('dashboard pane hierarchy', () => {
       const document = await page.goto(`${services}/products`)
       expect(document?.status()).toBe(200)
       expect(document?.headers()['cache-control']).toContain('no-store')
-      expect(await document?.text()).toContain('id="dashboard-panel-catalog"')
-      await waitForNuxtHydration(page)
+      const catalog = await embeddedDashboardDocument(page, await document?.text(), `${services}/products`, 'catalog', legal.organizationId)
+      expect(catalog.title).toBe('Catalog')
       await expectPanes(page, ['catalog'])
       expect(initialReads).toEqual([])
       page.off('request', watchInitialRead)
@@ -989,7 +1019,7 @@ test.describe('dashboard pane hierarchy', () => {
       expect(officesRead.status(), await officesRead.text()).toBe(200)
       const officeIndexRead = await officesRead.json()
       expect(officeIndexRead).toMatchObject({ title: 'Offices', can_create: true })
-      const office = (officeIndexRead.locations as DashboardLocation[]).find(location => location.status === 'active')
+      const office = (officeIndexRead.locations as Array<{ status: string; title: string }>).find(location => location.status === 'active')
       expect(office, 'the firm has an authored active office').toBeDefined()
       await open(page, `${services}/products/${productId}/name`)
       await page.locator('#dashboard-panel-product').getByRole('button', { name: 'Add detail', exact: true }).click()
@@ -1031,7 +1061,18 @@ test.describe('dashboard pane hierarchy', () => {
       const exceptionsBefore = await storedExceptions()
       await open(page, `${services}/locations/${office!.slug}/hours/exceptions/new-closure`)
       const closureScreen = page.locator('#dashboard-panel-location-hours-exception')
-      await closureScreen.getByRole('textbox', { name: 'Closed from', exact: true }).fill('2031-01-15')
+      // The month opens on the office's today. Each arrow is named for the month it shows: a year on while a year or more remains, then a month on.
+      await closureScreen.getByRole('button', { name: 'Closed from', exact: true }).click()
+      const monthName = (at: number) => new Intl.DateTimeFormat('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(Date.UTC(Math.floor(at / 12), at % 12, 1)))
+      const target = 2031 * 12
+      for (;;) {
+        const shown = await page.getByRole('heading', { name: /^[A-Z][a-z]+ \d{4}$/ }).innerText()
+        const [name, year] = shown.split(' ')
+        const at = Number(year) * 12 + Array.from({ length: 12 }, (_, month) => monthName(2000 * 12 + month).split(' ')[0]).indexOf(name!)
+        if (at === target) break
+        await page.getByRole('button', { name: monthName(at + (target - at >= 12 ? 12 : 1)), exact: true }).click()
+      }
+      await page.getByTestId('date-2031-01-15').click()
       await closureScreen.getByRole('button', { name: 'Save', exact: true }).click()
       await expect(page).toHaveURL(`${services}/locations/${office!.slug}/hours/exceptions`)
       expect(await storedExceptions()).toEqual([...exceptionsBefore, { kind: 'closure', starts_on: '2031-01-15', ends_on: null, note: null }])
@@ -1081,7 +1122,8 @@ test.describe('dashboard pane hierarchy', () => {
       await expect(catalogService).toContainText('No price set')
       await expect(catalogService).toContainText(office!.title)
       await catalogService.click()
-      await expect(page).toHaveURL(`${services}/products/${productId}`)
+      // On a wide screen the editor opens its first leaf beside its rows, as it did when the service was made.
+      await expect(page).toHaveURL(`${services}/products/${productId}/name`)
       // MCP reads the same pair, and the editor URL it hands an agent opens this record.
       const viaMcp = mcpData<{ product: { page: { id: string; path: string } | null; admin_edit_url: string | null } }>(await (await mcpRequest(page.request, baseURL!, {
         method: 'tools/call', toolName: 'get_product', args: { organization_id: seededTenant('legal').organizationId, product_id: productId },

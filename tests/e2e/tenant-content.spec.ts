@@ -239,7 +239,7 @@ test('MCP site-page saves and product publication link to the guest page or the 
 
     await call('add_organization_language', { locale: 'es' })
     const translation = await call('create_site_page', {
-      page_id: officePage.page_id, locale: 'es', path: `/informacion-oficina-${suffix}`,
+      page_id: officePage.page_id, locale: 'es', path: officePage.path,
       title: 'Información de la oficina', blocks: paragraphs('La oficina de Raleigh ofrece consultas.'),
     })
     const { page: translatedPage } = mcpData<{ page: SavedPage }>(translation)
@@ -302,7 +302,6 @@ test('dashboard search opens the signed-in business’s record', async ({ page, 
   const tenant = seededTenant('legal')
   await loginAs(page.request, baseURL!, 'user-e2e-ncls-owner')
   await page.goto(`/dashboard/${tenant.slug}/menu`)
-  await waitForNuxtHydration(page)
   await page.getByTestId('dashboard-search').click()
   const dialog = page.getByRole('dialog', { name: 'Search' })
   await dialog.getByPlaceholder('Search…').fill('Preparing for your legal consultation')
@@ -364,7 +363,7 @@ test('Blawby Support sends an escalated chat to the platform inbox', async ({ pa
   try {
     await loginAs(owner.request, baseURL!)
     const inbox = await owner.newPage()
-    await openTenantPage(inbox, new URL(`/dashboard/platform/messages/${conversation_id}`, baseURL).href, {})
+    expect((await inbox.goto(new URL(`/dashboard/platform/messages/${conversation_id}`, baseURL).href))?.status()).toBe(200)
     await expect(inbox.locator('#dashboard-panel-organization-messages-thread').getByText(message)).toBeVisible()
     // The owner answers in the thread; the transcript read through the API holds the reply.
     const reply = `We are looking into it ${Date.now()}`
@@ -399,7 +398,6 @@ for (const collection of ['blog', 'docs'] as const) {
     let id: string | undefined
     try {
       expect((await page.goto(`${root}/new?collection=${collection}`))?.status()).toBe(200)
-      await waitForNuxtHydration(page)
       await page.getByLabel('Title', { exact: true }).fill(title)
       await page.getByLabel('Text 1', { exact: true }).fill('Article keyword editing evidence.')
       await page.getByLabel('SEO keywords', { exact: true }).fill('Consultation requests, school law')
@@ -409,7 +407,6 @@ for (const collection of ['blog', 'docs'] as const) {
       expect(await call('get_blog_post', { post_id: id })).toMatchObject({ id, collection, seo_keywords: 'Consultation requests, school law' })
 
       await page.reload()
-      await waitForNuxtHydration(page)
       const keywords = page.getByLabel('SEO keywords', { exact: true })
       await expect(keywords).toHaveValue('Consultation requests, school law')
       await keywords.fill('Editor saved keywords')
@@ -418,13 +415,11 @@ for (const collection of ['blog', 'docs'] as const) {
 
       expect((await call('update_blog_post', { post_id: id, seo_keywords: 'MCP saved keywords' })).seo_keywords).toBe('MCP saved keywords')
       expect((await page.goto(`${root}/${id}`))?.status()).toBe(200)
-      await waitForNuxtHydration(page)
       await expect(keywords).toHaveValue('MCP saved keywords')
       await keywords.fill('')
       await page.getByRole('button', { name: 'Save', exact: true }).click()
       await expect.poll(async () => (await call('get_blog_post', { post_id: id! })).seo_keywords).toBeNull()
       expect((await page.goto(`${root}/${id}`))?.status()).toBe(200)
-      await waitForNuxtHydration(page)
       await expect(keywords).toHaveValue('')
     } finally {
       if (id) {

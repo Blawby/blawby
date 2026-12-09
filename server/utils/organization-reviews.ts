@@ -1,6 +1,6 @@
 import { buildPublicReviewAggregate, normalizePublicReviewAggregateRows, type PublicReviewAggregateLocation } from '~/server/utils/public-review-aggregate'
 import { HTTPError } from 'nitro'
-import { executeBatch, queryFirst, type BatchQuery, type DbClient } from '../db/index.ts'
+import { executeBatch, type BatchQuery, type DbClient } from '../db/index.ts'
 import { publicResourceCacheInvalidationQuery } from './public-resource-cache.ts'
 import { loadPublicSocialMedia } from './public-social-image.ts'
 import { groupMediaPlacements, mediaPlacementsQuery } from './media-asset-manager.ts'
@@ -132,15 +132,17 @@ export async function attachReviewMedia<T extends Record<string, unknown>>(db: D
  */
 export async function setReviewStatus(db: DbClient, organizationId: string, reviewId: string, status: unknown) {
   if (status !== 'approved' && status !== 'rejected') throw new HTTPError({ statusCode: 400, statusMessage: 'status must be approved or rejected' })
-  const review = await queryFirst<{ id: string; status: string }>(db, 'SELECT id, status FROM reviews WHERE id = ? AND organization_id = ?', [reviewId, organizationId])
+  const updatedAt = new Date().toISOString()
+  // The review as it was and the write, in one round trip: a private review is never updated, so nothing is recorded for it.
+  const [before, update] = await executeBatch(db, [
+    { query: 'SELECT id, status FROM reviews WHERE id = ? AND organization_id = ?', params: [reviewId, organizationId] },
+    { query: "UPDATE reviews SET status = ?, updated_at = ? WHERE id = ? AND organization_id = ? AND status <> 'private'", params: [status, updatedAt, reviewId, organizationId] },
+    publicResourceCacheInvalidationQuery(organizationId, 'review-status', { query: 'changes() = 1', params: [] }),
+  ])
+  const review = before!.results[0] as { id: string; status: string } | undefined
   if (!review) throw new HTTPError({ statusCode: 404, statusMessage: 'Review not found' })
   // A guest who did not consent to publication left private feedback; there is nothing to publish.
   if (review.status === 'private') throw new HTTPError({ statusCode: 409, statusMessage: 'This guest shared their review privately, so it cannot be published', data: { code: 'REVIEW_NOT_PUBLIC', field: 'status' } })
-  const updatedAt = new Date().toISOString()
-  const [update] = await executeBatch(db, [
-    { query: "UPDATE reviews SET status = ?, updated_at = ? WHERE id = ? AND organization_id = ? AND status <> 'private'", params: [status, updatedAt, reviewId, organizationId] },
-    publicResourceCacheInvalidationQuery(organizationId, 'review-status'),
-  ])
   if (Number(update?.meta.changes ?? 0) !== 1) throw new Error(`Review ${reviewId} status update changed ${update?.meta.changes ?? 0} rows`)
   return { review_id: reviewId, status, updated_at: updatedAt }
 }

@@ -4,24 +4,16 @@
   "private": true,
   "main": "index.js",
   "exports": {
-    "./web": {
-      "types": "./src/mount.web.d.ts",
-      "default": "./src/mount.web.tsx"
-    },
     "./host": "./src/host.ts",
-    "./native": "./src/Dashboard.tsx",
-    "./ssr": {
-      "types": "./src/mount.server.d.ts",
-      "default": "./src/mount.server.tsx"
-    }
+    "./native": "./src/native.ts"
   },
   "dependencies": {
     "@expo-google-fonts/jost": "^0.4.0",
     "@expo-google-fonts/poppins": "^0.4.0",
     "@internationalized/date": "^3.12.4",
     "@maplibre/maplibre-react-native": "^11.5.1",
-    "@react-native-picker/picker": "2.11.4",
     "expo": "58.0.22",
+    "expo-asset": "~58.0.19",
     "expo-brownfield": "58.0.18",
     "expo-font": "~58.0.11",
     "expo-modules-core": "~58.0.29",

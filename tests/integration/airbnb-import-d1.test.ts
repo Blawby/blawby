@@ -7,13 +7,10 @@ import { H3 } from 'nitro/h3'
 import { hashPassword } from 'better-auth/crypto'
 import * as schema from '../../server/db/schema.ts'
 import { bindDatabaseEvents } from '../../server/db/index.ts'
-import { landBookingRevision } from '../../server/integrations/channex/booking-revisions.ts'
 import { ChannexConnection, type ImportContentReport } from '../../server/integrations/channex/channel-connection.ts'
-import { applyChannelBooking, cancelStay, createStay, createStayHome, createStayRequest, getStay, quoteStay, readPublicStayHome, readStayHome, stayCheckoutPolicy, stayHomeInput, updateStayHome } from '../../server/domain/stays.ts'
-import { requestAirbnbSync, readAirbnbSync } from '../../server/integrations/channex/airbnb-sync.ts'
-import { writeMemberScheduling } from '../../server/domain/member-scheduling.ts'
+import { createStayHome, readStayHome, stayHomeInput, updateStayHome } from '../../server/domain/stays.ts'
 import { getMediaAsset } from '../../server/utils/media-asset-manager.ts'
-import { createProduct, getProduct, setProductPublication, updateProduct } from '../../server/utils/product-management.ts'
+import { getProduct, updateProduct } from '../../server/utils/product-management.ts'
 import { createAuth, type CloudflareEnv } from '../../server/utils/auth.ts'
 import { countActiveHomes } from '../../server/utils/billing.ts'
 import { publishedCatalogResponse } from './support/stripe-published-catalog.ts'
@@ -80,9 +77,6 @@ class FakeChannex {
   channelId = 'chan-1'
   listingId = LISTING
   /** More listings on the same Airbnb account. */
-  extraListings: string[] = []
-  /** A rate Channex wrongly holds for every listing plan derived from a home's, instead of deriving it. */
-  wrongDerivedRate: string | null = null
   nightlyRate = 189.5
   restrictionsByRate = new Map<string, Map<string, unknown>>()
   messagesProperty: string | null = null
@@ -117,6 +111,7 @@ class FakeChannex {
   roomTypes: Array<Record<string, unknown>> = []
   /** The listing settings writes Channex received, in order. */
   settings: Array<Record<string, unknown>> = []
+  listingSettings = new Map<string, Record<string, unknown>>()
 
   fetch = async (input: string | URL | Request, init: RequestInit = {}): Promise<Response> => {
     const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url)
@@ -183,7 +178,7 @@ class FakeChannex {
     if (method === 'GET' && path === '/channels/chan-1/action/listings' && this.airbnbDown) {
       return new Response(JSON.stringify({ errors: { error_code: 500, error_message: 'Unfortunately, a server error prevented your request from being completed. Airbnb may be undergoing maintenance or your connection may have timed out. Please try again.', error_type: 'unknown_error' } }), { status: 422, headers: { 'content-type': 'application/json' } })
     }
-    if (method === 'GET' && path === '/channels/chan-1/action/listings') return json({ data: { listing_id_dictionary: { values: this.listingPresent ? [this.listingId, ...this.extraListings].map(id => ({ id, title: 'Cliff Cabin', city: 'Moab', country_code: 'US' })) : [] } } })
+    if (method === 'GET' && path === '/channels/chan-1/action/listings') return json({ data: { listing_id_dictionary: { values: this.listingPresent ? [this.listingId].map(id => ({ id, title: 'Cliff Cabin', city: 'Moab', country_code: 'US' })) : [] } } })
     if (method === 'GET' && path === '/channels/chan-1/action/listing_details') {
       const listingId = url.searchParams.get('listing_id')!
       const content = {
@@ -196,7 +191,7 @@ class FakeChannex {
         check_in_option: { category: 'smartlock', instruction: 'Door code 0126' },
         quiet_hours: [{ start_time: '23', end_time: '7' }],
       }
-      return json({ data: { listing: { id: listingId, locked_attributes: this.lockedAttributes, name: 'Cliff Cabin', person_capacity: 4, lat: 38.5733, lng: -109.5498, country_code: 'US', state: 'UT', city: 'Moab', street: '1 Cliff Rd', zipcode: '84532', property_type_category: this.category, availability_rules: this.availabilityRules, booking_settings: this.booking, pricing_settings: { listing_currency: this.currency, guests_included: 2, default_daily_price: this.nightlyRate, weekend_price: null, standard_fees: [], weekly_price_factor: 15, monthly_price_factor: 40, default_pricing_rules: [['STAYED_AT_LEAST_X_DAYS', 7, -14.6], ['STAYED_AT_LEAST_X_DAYS', 28, -40], ['BOOKED_WITHIN_AT_MOST_X_DAYS', 14, -9], ['BOOKED_WITHIN_AT_MOST_X_DAYS', 1, -5], ['BOOKED_BEYOND_AT_LEAST_X_DAYS', 90, -5]].map(([rule_type, threshold_one, price_change]) => ({ rule_type, threshold_one, price_change, price_change_type: 'PERCENT' })) }, ...content } } })
+      return json({ data: { listing: { id: listingId, has_availability: true, locked_attributes: this.lockedAttributes, name: 'Cliff Cabin', person_capacity: 4, lat: 38.5733, lng: -109.5498, country_code: 'US', state: 'UT', city: 'Moab', street: '1 Cliff Rd', zipcode: '84532', property_type_category: this.category, availability_rules: this.availabilityRules, booking_settings: this.booking, pricing_settings: { listing_currency: this.currency, guests_included: 2, default_daily_price: this.nightlyRate, weekend_price: null, standard_fees: [], weekly_price_factor: 15, monthly_price_factor: 40, default_pricing_rules: [['STAYED_AT_LEAST_X_DAYS', 7, -14.6], ['STAYED_AT_LEAST_X_DAYS', 28, -40], ['BOOKED_WITHIN_AT_MOST_X_DAYS', 14, -9], ['BOOKED_WITHIN_AT_MOST_X_DAYS', 1, -5], ['BOOKED_BEYOND_AT_LEAST_X_DAYS', 90, -5]].map(([rule_type, threshold_one, price_change]) => ({ rule_type, threshold_one, price_change, price_change_type: 'PERCENT' })) }, ...content } } })
     }
     if (method === 'GET' && path === '/channels/chan-1/action/get_listing_calendar') {
       const from = url.searchParams.get('date_from')!
@@ -228,7 +223,22 @@ class FakeChannex {
       if (method === 'PUT') Object.assign(plan, (JSON.parse(String(init.body)) as { rate_plan: Record<string, unknown> }).rate_plan)
       return json({ data: { id, type: 'rate_plan', attributes: plan } })
     }
-    if (method === 'PUT' && path === '/channels/chan-1/execute/update_booking_setting') { this.settings.push({ booking: (JSON.parse(String(init.body)) as Record<string, unknown>) }); return json({ data: {} }) }
+    // The mapping's own settings: what Airbnb's listing has until a home's are sent.
+    const listingSetting = /^\/channels\/chan-1\/mappings\/[^/]+\/(pricing_settings|availability_settings)$/.exec(path)
+    if (listingSetting) {
+      const kind = listingSetting[1]!
+      if (method === 'PUT') this.listingSettings.set(path, (JSON.parse(String(init.body)) as Record<string, Record<string, unknown>>)[kind]!)
+      return json({ data: { id: 'settings', type: kind, attributes: this.listingSettings.get(path) ?? (kind === 'pricing_settings'
+        ? { currency: this.currency, default_daily_price: Number(this.nightlyRate), guests_included: 2, price_per_extra_person: 0, standard_fees: [], default_pricing_rules: [['STAYED_AT_LEAST_X_DAYS', 7, 14.6], ['STAYED_AT_LEAST_X_DAYS', 28, 40], ['BOOKED_WITHIN_AT_MOST_X_DAYS', 14, 9], ['BOOKED_WITHIN_AT_MOST_X_DAYS', 1, 5], ['BOOKED_BEYOND_AT_LEAST_X_DAYS', 90, 5]].map(([rule_type, threshold_one, price_change]) => ({ rule_type, threshold_one, price_change })) }
+        : this.availabilityRules) } })
+    }
+    if (method === 'PUT' && path === '/channels/chan-1/execute/update_booking_setting') {
+      const sent = JSON.parse(String(init.body)) as { data: Record<string, unknown> }
+      this.settings.push({ booking: sent })
+      // Airbnb's listing has what it was sent.
+      this.booking = { ...this.booking, ...sent.data } as typeof this.booking
+      return json({ data: {} })
+    }
     // ARI arrives as inclusive date ranges; Channex keeps each date's values.
     const dates = (value: { date_from: string; date_to: string }) => Array.from({ length: daysBetween(value.date_from, value.date_to) + 1 }, (_, offset) => addDays(value.date_from, offset))
     if (method === 'POST' && path === '/restrictions') {
@@ -247,17 +257,7 @@ class FakeChannex {
     }
     if (method === 'GET' && path === '/availability') return json({ data: { [Object.keys(this.availability).length ? this.roomType : 'none']: this.availability } })
     if (method === 'GET' && path === '/restrictions') {
-      // A plan derived from a home's takes the home's rates through its derived rule, as Channex documents.
-      const derived = [...this.ratePlans].filter(([, plan]) => plan.parent_rate_plan_id && plan.property_id === url.searchParams.get('filter[property_id]')).map(([id, plan]) => {
-        const [rule] = ((plan.options as Array<{ is_primary?: boolean; derived_option?: { rate?: Array<[string, string]> } }>).find(option => option.is_primary)?.derived_option?.rate ?? []) as Array<[string, string]>
-        const rate = (base: unknown) => {
-          const cents = Math.round(Number(base) * 100)
-          const changed = !rule ? cents : rule[0].endsWith('percent') ? Math.round(cents * (100 + (rule[0].startsWith('increase') ? 1 : -1) * Number(rule[1])) / 100) : cents + (rule[0].startsWith('increase') ? 1 : -1) * Math.round(Number(rule[1]) * 100)
-          return this.wrongDerivedRate ?? (changed / 100).toFixed(2)
-        }
-        return [id, Object.fromEntries([...this.restrictionsByRate.get(String(plan.parent_rate_plan_id)) ?? new Map()].map(([date, value]) => [date, { rate: rate(value) }]))]
-      })
-      return json({ data: { [this.ratePlan]: Object.fromEntries(Object.entries(this.restrictions).map(([date, rule]) => [date, { ...rule, rate: String(rule.rate) }])), ...Object.fromEntries(derived) } })
+      return json({ data: { [this.ratePlan]: Object.fromEntries(Object.entries(this.restrictions).map(([date, rule]) => [date, { ...rule, rate: String(rule.rate), stop_sell: rule.stop_sell === true || this.availability[date] === 0, stop_sell_manual: rule.stop_sell }])) } })
     }
     if (method === 'POST' && path === '/channels/chan-1/mappings') {
       const id = `map-${++this.mappingIds}`
@@ -387,9 +387,10 @@ test('a listing imports through every stage into a home Channex and Blawby agree
       JOIN product_variants v ON v.product_id = p.id JOIN prices pr ON pr.product_variant_id = v.id AND pr.stay_date IS NULL AND pr.weekend = 0 WHERE p.id = ?`).bind(productId).first()
     // Check-in and checkout are Airbnb's window, not anything the client sent.
     assert.deepEqual(home, { kind: 'stay', name: 'Cliff Cabin', check_in_time: '16:00', check_in_end_time: '21:00', check_out_time: '10:00', max_guests: 4, min_nights: 5, location: 'Cliff Cabin', timezone: TZ, email: 'Stay@Example.test', unit_amount: 18_950, currency: 'USD' })
-    // Airbnb's weekly, monthly and 14-day discounts are the home's; its other lead times have no rule here.
-    const airbnbDiscounts = { weekly_percent: 15, monthly_percent: 40, last_minute_percent: 9 }
-    assert.deepEqual((await readStayHome(db, manager, productId)).calendar_rules?.direct_discounts, airbnbDiscounts)
+    // Airbnb's discount rules are the home's, each a whole percent off.
+    const airbnbDiscounts = [{ rule_type: 'STAYED_AT_LEAST_X_DAYS', threshold_one: 7, price_change: 15 }, { rule_type: 'STAYED_AT_LEAST_X_DAYS', threshold_one: 28, price_change: 40 },
+      { rule_type: 'BOOKED_WITHIN_AT_MOST_X_DAYS', threshold_one: 14, price_change: 9 }, { rule_type: 'BOOKED_WITHIN_AT_MOST_X_DAYS', threshold_one: 1, price_change: 5 }, { rule_type: 'BOOKED_BEYOND_AT_LEAST_X_DAYS', threshold_one: 90, price_change: 5 }]
+    assert.deepEqual((await readStayHome(db, manager, productId)).calendar_rules?.pricing_rules, airbnbDiscounts)
     const nights = await db.prepare("SELECT COUNT(*) AS total, SUM(n.closed) AS closed, SUM(n.closed_to_departure) AS ctd, MAX(pr.unit_amount) AS top FROM product_nights n JOIN product_variants v ON v.organization_id = n.organization_id AND v.product_id = n.product_id LEFT JOIN prices pr ON pr.organization_id = v.organization_id AND pr.product_variant_id = v.id AND pr.stay_date = n.date WHERE n.product_id = ? AND n.source = 'import'").bind(productId).first()
     // The blocked night and the reserved night are closed; the nights past Airbnb's booking window are not.
     assert.deepEqual(nights, { total: 500, closed: 2, ctd: 1, top: 21_000 })
@@ -505,7 +506,7 @@ test('a listing imports through every stage into a home Channex and Blawby agree
     assert.equal(channex.restrictions[today()]!.min_stay_arrival, 2)
     assert.equal(await db.prepare('SELECT setup_property_id FROM channex_connections').first('setup_property_id'), null)
     const report = JSON.parse(String(mapping!.import_content)) as ImportContentReport
-    assert.deepEqual((await connection.listings()).listings[0]!.import, { status: 'imported', product_id: productId, stage: 'complete', syncing: true, content: report, own_rate_plan: false, price_adjustment_type: null, price_adjustment: null })
+    assert.deepEqual((await connection.listings()).listings[0]!.import, { status: 'imported', product_id: productId, stage: 'complete', syncing: true, content: report })
 
     // Every syncing home names its Airbnb listing and that listing's editor.
     assert.deepEqual([filled.airbnb_listing_id, filled.airbnb_editor_url], [LISTING, `https://www.airbnb.com/hosting/listings/editor/${LISTING}/details`])
@@ -555,7 +556,7 @@ test('a listing imports through every stage into a home Channex and Blawby agree
     assert.deepEqual([drafted.live, drafted.photos.length, drafted.description, drafted.base_price_minor], [false, 3, 'Our own words.', filled.base_price_minor])
     // A draft is not syncing: an edit names nothing for Airbnb.
     assert.deepEqual((await updateStayHome(env, db, manager, productId, { description: 'Our own words, again.' })).airbnb_unsynced, [])
-    assert.deepEqual((await connection.listings()).listings[0]!.import, { status: 'imported', product_id: productId, stage: 'draft', syncing: false, content: report, own_rate_plan: false, price_adjustment_type: null, price_adjustment: null })
+    assert.deepEqual((await connection.listings()).listings[0]!.import, { status: 'imported', product_id: productId, stage: 'draft', syncing: false, content: report })
     // Again on a draft: answered as it is.
     assert.deepEqual(await connection.deactivate(LISTING), { product_id: productId, stage: 'draft', waiting: false })
     // Draft edits become the canonical provider defaults once the actual mapping is recreated, before the home goes live.
@@ -586,11 +587,11 @@ test('a listing imports through every stage into a home Channex and Blawby agree
     assert.equal(typeof ownPrice, 'number')
     channex.restrictions[today()] = { ...channex.restrictions[today()]!, rate: '999.00' }
     // A home with no discounts takes Airbnb's on a refresh.
-    await db.prepare("UPDATE product_booking_configs SET calendar_rules = json_remove(calendar_rules, '$.direct_discounts') WHERE product_id = ?").bind(productId).run()
-    assert.equal((await readStayHome(db, manager, productId)).calendar_rules?.direct_discounts, undefined)
+    await db.prepare("UPDATE product_booking_configs SET calendar_rules = json_remove(calendar_rules, '$.pricing_rules') WHERE product_id = ?").bind(productId).run()
+    assert.equal((await readStayHome(db, manager, productId)).calendar_rules?.pricing_rules, undefined)
     const refreshed = await connection.refreshContent(LISTING)
     assert(refreshed.content.kept_host_edits.includes('description'))
-    assert.deepEqual((await readStayHome(db, manager, productId)).calendar_rules?.direct_discounts, { weekly_percent: 15, monthly_percent: 40, last_minute_percent: 9 })
+    assert.deepEqual((await readStayHome(db, manager, productId)).calendar_rules?.pricing_rules, airbnbDiscounts)
     assert.equal(await nightPrice(), ownPrice)
     assert.equal((await readStayHome(db, manager, productId)).description, 'Our own words, again.')
 
@@ -907,198 +908,3 @@ async function count(db: D1Database, table: string): Promise<number> {
   return (await db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).first<{ n: number }>())!.n
 }
 
-test('a connected backup merges into the same room across accounts and keeps billing and booking history', { timeout: 120_000 }, async () => {
-  const { runtime, db, env, syncs } = await boot()
-  const primary = new FakeChannex()
-  const backup = new FakeChannex()
-  backup.channelId = 'chan-2'
-  backup.listingId = 'backup'
-  backup.nightlyRate = 129
-  backup.ratePlans = primary.ratePlans
-  backup.rateProperties = primary.rateProperties
-  const realFetch = globalThis.fetch
-  let authorizingBackup = false
-  globalThis.fetch = ((input: string | URL | Request, init: RequestInit = {}) => {
-    const path = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url).pathname
-    if (path.endsWith('/ack')) return Promise.resolve(Response.json({ meta: { message: 'Success' } }))
-    return (path.includes('/channels/chan-2') || (authorizingBackup && path.includes('/meta/airbnb/connection_link'))
-      ? backup : primary).fetch(input, init)
-  }) as typeof fetch
-  try {
-    const connection = await connected(db, env, primary)
-    const { product_id: targetId } = await connection.prepare(LISTING, form)
-    await advanceTo(connection, db, primary, targetId, 'draft')
-    await connection.activate(LISTING)
-    await advanceTo(connection, db, primary, targetId, 'complete')
-    const target = await readStayHome(db, manager, targetId)
-    const inventory = await db.prepare('SELECT property_id, room_type_id, rate_plan_id FROM product_channel_mappings WHERE product_id = ?')
-      .bind(targetId).first<{ property_id: string; room_type_id: string; rate_plan_id: string }>()
-    assert.ok(inventory)
-
-    authorizingBackup = true
-    await connection.start()
-    await connection.complete(backup.token, 'chan-2')
-    authorizingBackup = false
-    assert.deepEqual((await connection.status()).connections.map(account => account.channel_id).sort(), ['chan-1', 'chan-2'])
-    assert.deepEqual((await connection.listings()).listings.map(listing => listing.id).sort(), [LISTING, 'backup'].sort())
-
-    const source = await createProduct(db, { env, organizationId: ORG, actor: { actorId: OWNER }, product: {
-      kind: 'stay', name: 'Cabin Backup', variants: [{ name: 'Cabin Backup', prices: [{ unit_amount: 12900, currency: 'USD' }] }],
-      stay: { location_id: target.location_id, check_in_time: '16:00', check_out_time: '10:00', max_guests: 4, min_nights: 2, assigned_member_id: 'm-owner' },
-    } })
-    await db.batch([
-      db.prepare(`INSERT INTO product_channel_mappings (organization_id, product_id, provider, property_id, room_type_id, rate_plan_id, import_stage, enabled)
-        VALUES (?, ?, 'channex', 'old-property', 'old-room', 'old-rate', 'complete', 1)`).bind(ORG, source.id),
-      db.prepare(`INSERT INTO product_airbnb_listings (organization_id, product_id, listing_id, channel_id, import_stage, enabled)
-        VALUES (?, ?, 'backup', 'chan-2', 'complete', 1)`).bind(ORG, source.id),
-    ])
-    backup.channel.active = true
-    backup.channel.properties = ['old-property']
-    backup.channel.ratePlans = [{ id: 'old-mapping', rate_plan_id: 'old-rate', settings: { listing_id: 'backup' } }]
-    // The primary listing's imported calendar closed these nights: the backup's reservation, as Airbnb showed it.
-    const arrival = addDays(today(), 6)
-    const departure = addDays(arrival, 3)
-    const importClosed = () => db.prepare("SELECT COUNT(*) AS closed FROM product_nights WHERE product_id = ? AND source = 'import' AND closed = 1 AND date >= ? AND date < ?")
-      .bind(targetId, arrival, departure).first<number>('closed')
-    assert.ok(await importClosed())
-    const stay = await applyChannelBooking(db, env, ORG, source.id, {
-      provider: 'channex', channel: 'airbnb', external_booking_id: 'old-booking', channel_booking_id: 'HMBACKUP', revision_id: 'old-revision',
-      provider_updated_at: '2026-10-30T00:00:00Z', check_in_date: arrival, check_out_date: departure, cancelled: false,
-      adults: 2, children: 0, infants: 0, total_minor: 38700, currency: 'USD', guest_name: 'Guest', guest_surname: null, guest_email: null, guest_phone: null,
-    })
-    assert.equal(await countActiveHomes(db, ORG), 2)
-    const refused = (code: string, bookingId: string, conflictingId?: string) => (error: { message?: string; data?: { code?: string; booking_id?: string; conflicting_booking_id?: string } }) =>
-      error.data?.code === code && error.data.booking_id === bookingId && (conflictingId === undefined || error.data.conflicting_booking_id === conflictingId) && Boolean(error.message?.includes(bookingId))
-    // A merge is refused naming the booking in the way: a direct stay on the kept home under the backup's reservation,
-    const direct = await createStay(db, env, manager, { product_id: targetId, idempotency_key: 'direct-overlap', check_in_date: arrival, check_out_date: addDays(arrival, 1), adults: 2, guest_name: 'Ana', guest_email: 'ana@example.test', total_minor: 45_000 })
-    await assert.rejects(connection.attach('backup', targetId), refused('HOME_MERGE_CONFLICT', stay.id, direct.id))
-    await cancelStay(db, env, manager, direct.id, { version: direct.version, actorRole: 'owner' })
-    // and a request on the home being merged that still awaits the host's decision.
-    await db.prepare("INSERT INTO organization_locales(id, organization_id, locale, is_source, status) VALUES ('org-en', ?, 'en', 1, 'published')").bind(ORG).run()
-    await db.prepare("INSERT INTO user (id, name, email, emailVerified, createdAt, updatedAt) VALUES ('guest-user', 'Ana', 'ana@example.test', 1, 0, 0)").run()
-    await writeMemberScheduling({ env, userId: OWNER, organizationId: ORG }, 'm-owner', { updated_at: null, public_name: 'Owner', public_approved: true })
-    await setProductPublication(db, { env, organizationId: ORG, productId: source.id, published: true, actor: { actorId: OWNER } })
-    const listed = await readPublicStayHome(db, ORG, source.id)
-    const quote = await quoteStay(db, ORG, listed, { check_in_date: addDays(today(), 20), check_out_date: addDays(today(), 22), adults: 2 })
-    const request = await createStayRequest(db, env, { organizationId: ORG, buyerUserId: 'guest-user', key: 'merge-request', fingerprint: 'merge-request', home: listed, quote, policy: stayCheckoutPolicy(listed.guestTerms, quote),
-      guest: { name: 'Ana', email: 'ana@example.test', phone: null, notes: null }, locale: 'en', ipHash: 'proof', websiteSource: 'Direct' })
-    await assert.rejects(connection.attach('backup', targetId), refused('HOME_MERGE_CONFLICT', request.id))
-    await cancelStay(db, env, manager, request.id, { version: request.version, actorRole: 'owner' })
-
-    const closedBefore = await importClosed()
-    await connection.attach('backup', targetId)
-    for (let step = 0; step < 5; step++) if ((await connection.advance('backup')).stage === 'complete') break
-    const merged = await readStayHome(db, manager, targetId)
-    assert.deepEqual(merged.airbnb_listings.map(listing => [listing.listing_id, listing.channel_id, listing.enabled]), [[LISTING, 'chan-1', true], ['backup', 'chan-2', true]])
-    const ratePlan = backup.channel.ratePlans[0]!.rate_plan_id
-    assert.equal(primary.ratePlans.get(ratePlan)?.room_type_id, inventory.room_type_id)
-    assert.equal(primary.ratePlans.get(ratePlan)?.property_id, inventory.property_id)
-    // The listing's plan derives price, stay rules and stop-sell from the home's: only the home's plan is ever sent values.
-    const plan = primary.ratePlans.get(ratePlan)!
-    assert.deepEqual(
-      [plan.parent_rate_plan_id, plan.rate_mode, plan.inherit_rate, plan.inherit_stop_sell, plan.inherit_min_stay_arrival, plan.inherit_max_stay, plan.inherit_closed_to_arrival, plan.inherit_closed_to_departure],
-      [inventory.rate_plan_id, 'derived', true, true, true, true, true, true],
-    )
-    assert.equal(primary.restrictionsByRate.get(ratePlan), undefined)
-    // Airbnb showed the primary these nights 'busy', as it shows a host's own block, so the merge reopens none of them.
-    assert.ok(closedBefore)
-    assert.equal(await importClosed(), closedBefore)
-    assert.equal(primary.availability[arrival], 0)
-    assert.equal(await countActiveHomes(db, ORG), 2)
-    assert.equal(await db.prepare('SELECT active FROM products WHERE id = ?').bind(source.id).first('active'), 0)
-    assert.equal((await getStay(db, manager, stay.id)).product_id, targetId)
-    assert.deepEqual(await db.prepare('SELECT DISTINCT product_id FROM stay_nights WHERE booking_id = ?').bind(stay.id).all().then(result => result.results), [{ product_id: targetId }])
-    // Landed before the listing was recorded, the reservation is the merged home's one listing's.
-    assert.equal(await db.prepare('SELECT channel_listing_id FROM bookings WHERE id = ?').bind(stay.id).first('channel_listing_id'), 'backup')
-
-    // A second backup on the same account joins the home: three listings selling one calendar.
-    backup.extraListings = ['backup-2']
-    await connection.attach('backup-2', targetId)
-    await connection.activate('backup-2')
-    // Channex holding a wrong price for the new listing's plan stops it before Airbnb maps it, naming the night and both prices.
-    primary.wrongDerivedRate = '0.00'
-    await assert.rejects(advanceTo(connection, db, primary, targetId, 'complete', 'backup-2'),
-      (error: { message?: string; data?: { code?: string; expected?: string; actual?: string } }) => error.data?.code === 'LISTING_PRICE_MISMATCH' && error.data.actual === '0.00' && error.data.expected !== '0.00' && Boolean(error.message?.includes('Channex holds 0.00')))
-    assert.ok(!backup.channel.ratePlans.some(entry => entry.settings.listing_id === 'backup-2'))
-    assert.equal(await db.prepare("SELECT import_stage FROM product_airbnb_listings WHERE listing_id = 'backup-2'").first('import_stage'), 'mapping')
-    primary.wrongDerivedRate = null
-    await advanceTo(connection, db, primary, targetId, 'complete', 'backup-2')
-    const secondPlan = backup.channel.ratePlans.find(entry => entry.settings.listing_id === 'backup-2')!.rate_plan_id
-
-    // A backup sells at the home's price changed by its own rule, which is its plan's Channex derived option; the home's first listing is the home's price.
-    assert.deepEqual(await connection.setListingPrice('backup', { price_adjustment_type: 'percent', price_adjustment: 10 }), { listing_id: 'backup', price_adjustment_type: 'percent', price_adjustment: 10 })
-    const primaryOption = (id: string) => (primary.ratePlans.get(id)!.options as Array<Record<string, unknown>>).find(option => option.is_primary)!
-    assert.deepEqual(primaryOption(ratePlan).derived_option, { rate: [['increase_by_percent', '10']] })
-    await connection.setListingPrice('backup-2', { price_adjustment_type: 'amount', price_adjustment: -1500 })
-    assert.deepEqual(primaryOption(secondPlan).derived_option, { rate: [['decrease_by_amount', '15.00']] })
-    await assert.rejects(connection.setListingPrice(LISTING, { price_adjustment_type: 'percent', price_adjustment: 10 }), (error: { data?: { code?: string } }) => error.data?.code === 'LISTING_SELLS_HOME_PRICE')
-    // A new rule Channex gets wrong is taken back and refused; the listing keeps the price it had.
-    primary.wrongDerivedRate = '1.00'
-    await assert.rejects(connection.setListingPrice('backup', { price_adjustment_type: 'percent', price_adjustment: 20 }), (error: { data?: { code?: string; actual?: string } }) => error.data?.code === 'LISTING_PRICE_MISMATCH' && error.data.actual === '1.00')
-    primary.wrongDerivedRate = null
-    assert.deepEqual(primaryOption(ratePlan).derived_option, { rate: [['increase_by_percent', '10']] })
-    assert.deepEqual(await db.prepare("SELECT price_adjustment_type, price_adjustment FROM product_airbnb_listings WHERE listing_id = 'backup'").first(), { price_adjustment_type: 'percent', price_adjustment: 10 })
-    await assert.rejects(connection.setListingPrice('backup', { price_adjustment_type: 'percent', price_adjustment: -100 }), (error: { data?: { code?: string } }) => error.data?.code === 'VALIDATION_ERROR')
-    const listed2 = (await connection.listings()).listings.find(listing => listing.id === 'backup')!.import
-    assert.deepEqual(listed2.status === 'imported' && [listed2.own_rate_plan, listed2.price_adjustment_type, listed2.price_adjustment], [true, 'percent', 10])
-
-    // Stopping an attached listing takes its Airbnb mapping away; the home keeps syncing through its other listings.
-    await connection.deactivate('backup-2')
-    assert.deepEqual(await db.prepare("SELECT product_id, import_stage, enabled FROM product_airbnb_listings WHERE listing_id = 'backup-2'").first(), { product_id: targetId, import_stage: 'draft', enabled: 0 })
-    assert.ok(!backup.channel.ratePlans.some(entry => entry.settings.listing_id === 'backup-2'))
-    assert.equal((await readStayHome(db, manager, targetId)).channel?.status, 'connected')
-
-    // Given its own home again, the backup takes its reservation that has not ended; the shared home keeps it unavailable,
-    // since Channex took those nights off that room and sends the reservation's changes there.
-    const own = (await connection.ownHome('backup', { missingDetails: { assigned_member_id: 'm-owner' } })).product_id
-    assert.notEqual(own, targetId)
-    const moved = await getStay(db, manager, stay.id)
-    assert.deepEqual([moved.product_id, moved.booked_product_id], [own, targetId])
-    assert.deepEqual(await db.prepare('SELECT product_id FROM occupied_stay_nights WHERE booking_id = ? AND date = ? ORDER BY product_id').bind(stay.id, arrival).all().then(result => result.results.map(row => row.product_id)).then(ids => ids.sort()), [own, targetId].sort())
-    await advanceTo(connection, db, primary, own, 'draft', 'backup')
-    await connection.activate('backup')
-    await advanceTo(connection, db, primary, own, 'complete', 'backup')
-    const ownPlan = await db.prepare('SELECT rate_plan_id FROM product_channel_mappings WHERE product_id = ?').bind(own).first<string>('rate_plan_id')
-    assert.deepEqual(backup.channel.ratePlans.filter(entry => entry.settings.listing_id === 'backup').map(entry => entry.rate_plan_id), [ownPlan])
-    assert.ok(!primary.ratePlans.has(ratePlan), 'the backup’s plan on the shared home goes once its mapping moves')
-    assert.deepEqual((await readStayHome(db, manager, targetId)).airbnb_listings.map(listing => listing.listing_id), [LISTING, 'backup-2'])
-
-    // Its cancellation still comes through the shared home's old property and lands where the guest moved.
-    const revision = await landBookingRevision(db, env, { id: 'cancel-after-merge', type: 'booking_revision', attributes: {
-      property_id: 'old-property', booking_id: 'old-booking', ota_name: 'AirBNB', ota_reservation_code: 'HMBACKUP',
-      inserted_at: '2026-10-30T01:00:00Z', status: 'cancelled', arrival_date: arrival, departure_date: departure, amount: '387.00', currency: 'USD',
-      occupancy: { adults: 2, children: 0, infants: 0 }, customer: { name: 'Guest' }, rooms: [{ rate_plan_id: ratePlan }],
-    } })
-    assert.equal(revision.status, 'acknowledged')
-    const cancelled = await getStay(db, manager, stay.id)
-    assert.deepEqual([cancelled.status, cancelled.product_id, cancelled.conversation_id], ['cancelled', own, stay.conversation_id])
-
-    // One listing moves off a home with others: only it moves, and its stopped plan there goes.
-    await connection.attach('backup-2', own)
-    assert.ok(!primary.ratePlans.has(secondPlan))
-    await advanceTo(connection, db, primary, own, 'complete', 'backup-2')
-    assert.deepEqual((await readStayHome(db, manager, targetId)).airbnb_listings.map(listing => listing.listing_id), [LISTING])
-    assert.equal((await readStayHome(db, manager, targetId)).channel?.status, 'connected')
-    assert.deepEqual((await readStayHome(db, manager, own)).airbnb_listings.map(listing => listing.listing_id).sort(), ['backup', 'backup-2'])
-
-    // Asking for every listing of a home at once merges it: each moves in turn and the last one takes the home with it.
-    await requestAirbnbSync(env, db, ORG, OWNER, { sync: [{ listing_id: 'backup', product_id: targetId }, { listing_id: 'backup-2', product_id: targetId }] })
-    for (let delivered = 0; syncs.pending.length; delivered++) {
-      assert.ok(delivered < 60, 'the merge requests did not settle')
-      await syncs.deliver(env, syncs.pending.shift()!)
-    }
-    assert.deepEqual((await readAirbnbSync(db, ORG)).filter(job => job.listing_id.startsWith('backup')).map(job => [job.listing_id, job.status, job.product_id]), [['backup', 'done', targetId], ['backup-2', 'done', targetId]])
-    assert.equal(await db.prepare('SELECT active FROM products WHERE id = ?').bind(own).first('active'), 0)
-    assert.deepEqual((await readStayHome(db, manager, targetId)).airbnb_listings.map(listing => listing.listing_id).sort(), [LISTING, 'backup', 'backup-2'].sort())
-    assert.equal((await getStay(db, manager, stay.id)).product_id, targetId)
-
-    await connection.disconnect('chan-2')
-    await syncs.drain(env)
-    assert.deepEqual((await connection.status()).connections.map(account => account.channel_id), ['chan-1'])
-    assert.equal((await readStayHome(db, manager, targetId)).channel?.status, 'connected')
-    assert.equal(await countActiveHomes(db, ORG), 1)
-  } finally {
-    globalThis.fetch = realFetch
-    await runtime.dispose()
-  }
-})

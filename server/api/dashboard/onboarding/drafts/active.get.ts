@@ -20,7 +20,7 @@ export default defineHandler(async (event) => {
 
   let plan: ReturnType<typeof prepareActiveOnboardingDraft> | undefined
   const auth: DashboardAuthRead = { queries(token) { plan = prepareActiveOnboardingDraft(dashboardSessionUserQuery(token), true); return [plan.query] } }
-  const session = await getAuthSession(event, env, { document: auth, forwardCookies: true })
+  const session = await getAuthSession(event, env, { document: auth })
   if (!session?.user?.id) return jsonResponse({ error: 'Authentication required' }, { status: 401 })
 
   plan ??= prepareActiveOnboardingDraft(session.user.id, true)

@@ -29,15 +29,15 @@ export async function readPublicCareerJobs(event: H3Event, organizationId: strin
 
   if (!match) {
     const jobs = await listCareerJobs(db, organizationId, { publicOnly: true })
-    const publicJobs: PublicCareerJob[] = jobs.map(({ slug, title, summary, location, employment_type, workplace_type, description, published_at, updated_at }) =>
-      ({ slug, title, summary, location, employment_type, workplace_type, description, published_at, updated_at }))
+    const publicJobs: PublicCareerJob[] = jobs.map(({ slug, title, summary, location, applicant_country, employment_type, workplace_type, description, published_at, updated_at }) =>
+      ({ slug, title, summary, location, applicant_country, employment_type, workplace_type, description, published_at, updated_at }))
     return { success: true, kind: 'index', path: CAREERS_PATH, jobs: publicJobs }
   }
 
   const job = await getPublishedCareerJob(db, { organizationId, slug: match[1]! })
   if (!job) throw new HTTPError({ statusCode: 404, statusMessage: 'Career listing not found' })
   const publicJob: PublicCareerJob = {
-    slug: job.slug, title: job.title, summary: job.summary, location: job.location,
+    slug: job.slug, title: job.title, summary: job.summary, location: job.location, applicant_country: job.applicant_country,
     employment_type: job.employment_type, workplace_type: job.workplace_type,
     description: job.description, published_at: job.published_at, updated_at: job.updated_at,
   }

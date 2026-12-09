@@ -3,7 +3,7 @@ import { queryFirst } from '~/server/db'
 import { createStayHome, placeStayHomePhotosFirst, readStayHome, stayAccessFor, stayHomeInput, stayHomeSetupAddress, updateStayHome } from '~/server/domain/stays'
 import { jsonResponse, readRequiredBody } from '~/server/utils/api-response'
 import { requireStays } from '~/server/utils/cms-capabilities'
-import { getDashboardMemberContext } from '~/server/utils/dashboard-context'
+import { readDashboardMemberResources } from '~/server/utils/dashboard-context'
 import { firstHomeSetupPath } from '~/server/utils/dashboard-links'
 import { memberAccessPrincipal } from '~/server/utils/member-access'
 import { planStayListing } from '~/server/utils/product-management'
@@ -14,7 +14,7 @@ import { coordinatesFailure } from '~/utils/location-map'
 import { isCurrencyCode } from '~/shared/currencies'
 import { STAY_SAFETY_DETAILS_LIMIT } from '~/shared/stay-safety'
 import { readStayHomeSetupFlow } from '~/server/utils/stay-setup-screen'
-import { stayHomeSetupAddressDefaults, type StayHomeSetupLocation, stayHomeSetupSteps as steps, highlightChoices, disclosures, suggestedDiscounts, propertyGroups, clearStayHomeSetupDraft, readStayHomeSetupDraft, reopenUncommittedStayHomeSetupDraft, stayHomeDraftChanged, stayHomeDraftPhotos, writeStayHomeSetupDraft } from '~/server/utils/stay-home-setup-draft'
+import { stayHomeSetupAddressDefaults, type StayHomeSetupLocation, stayHomeSetupSteps as steps, highlightChoices, disclosures, suggestedDiscounts, SETUP_DISCOUNTS, propertyGroups, clearStayHomeSetupDraft, readStayHomeSetupDraft, reopenUncommittedStayHomeSetupDraft, stayHomeDraftChanged, stayHomeDraftPhotos, writeStayHomeSetupDraft } from '~/server/utils/stay-home-setup-draft'
 import { creationDedupeKey, readCreationRecord } from '~/server/utils/organization-events'
 
 const roomStep = steps.find(step => step.id === 'rooms')!
@@ -25,7 +25,7 @@ const discountStep = steps.find(step => step.id === 'discounts')!
 export default defineHandler(async (event) => {
   const body = await readRequiredBody<Record<string, unknown>>(event)
   if (body.step === undefined) return jsonResponse((await readStayHomeSetupFlow(event)).flow)
-  const { env, db, organization } = await getDashboardMemberContext(event, {})
+  const { env, db, organization } = await readDashboardMemberResources(event)
   const principal = memberAccessPrincipal(organization, { env, event })
   const access = await stayAccessFor(principal)
   if (!access.manage) throw new HTTPError({ statusCode: 403, message: 'Only managers can add a home' })
@@ -134,12 +134,13 @@ export default defineHandler(async (event) => {
     return invalid('pricing', cause instanceof Error ? cause.message : 'Enter a valid price')
   }
   if (step.id === 'pricing') return next()
-  const directDiscounts = Object.fromEntries(discountStep.counts.flatMap(({ key, min, max }) => {
+  const pricingRules = discountStep.counts.flatMap(({ key, min, max }) => {
     if (answers[`${key}_enabled`] !== 1) return []
     const value = answers[key] ?? suggestedDiscounts[key as keyof typeof suggestedDiscounts]
     if (typeof value !== 'number' || !Number.isInteger(value) || value < min || value > max) return invalid(key, 'Enter a whole percentage from 1 to 99')
-    return [[key, value]]
-  }))
+    const { rule_type, threshold_one } = SETUP_DISCOUNTS[key as keyof typeof SETUP_DISCOUNTS]
+    return [{ rule_type, threshold_one, price_change: value }]
+  })
   if (step.id === 'discounts') return next()
   const details = Object.fromEntries(disclosures.flatMap<[string, string | boolean]>(({ key, label, detail_key }) => {
     const selected = answers[key] === 1
@@ -160,7 +161,7 @@ export default defineHandler(async (event) => {
   const home = stayHomeInput({
     ...address, name: answers.name, internal_name: answers.name, max_guests: answers.max_guests,
     min_nights: minNights, base_price_minor: rates.basePrice,
-    calendar_rules: { ...(adjustment === 0 ? {} : { weekend_price_minor: rates.weekendPrice }), direct_discounts: directDiscounts },
+    calendar_rules: { ...(adjustment === 0 ? {} : { weekend_price_minor: rates.weekendPrice }), ...(pricingRules.length ? { pricing_rules: pricingRules } : {}) },
     assigned_member_id: organization.memberId,
   })
   home.details = details

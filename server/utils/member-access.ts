@@ -2,7 +2,7 @@ import { listingGrantSql } from '~/server/domain/listing-access'
 import { assignedOperationsRoles, isOrganizationWideRole, roleMatchesSql, rolesAllowing, workspaceManagementRoles, workspaceOperationsRoles } from '~/utils/organization-access'
 import { HTTPError } from 'nitro';
 
-import { executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
+import { executeBatch, queryAll, queryFirst, withCte, type BatchQuery, type DbClient } from '~/server/db'
 import { getOrgAdapter, hasPermission } from 'better-auth/plugins'
 import { parsePhoneOrThrow } from '~/utils/phone'
 import { oncePerRequest } from '~/server/utils/request-scope'
@@ -263,19 +263,25 @@ export async function resolveUserOrganization(
   })
 }
 
-// adapter.listMembers pages at 100 by default — every caller that needs the
-// complete membership (not just a bounded page for display) must walk every
-// page via its own total, or a large organization silently loses members
-// past the first 100.
-export async function listAllOrganizationMembers(adapter: OrganizationAdapter, organizationId: string) {
-  const pageSize = 100
-  const firstPage = await adapter.listMembers({ organizationId, limit: pageSize, offset: 0, sortBy: 'createdAt', sortOrder: 'asc' })
-  const members = [...firstPage.members]
-  for (let offset = pageSize; offset < firstPage.total; offset += pageSize) {
-    const page = await adapter.listMembers({ organizationId, limit: pageSize, offset, sortBy: 'createdAt', sortOrder: 'asc' })
-    members.push(...page.members)
-  }
-  return members
+/**
+ * Every member of a business with their user, oldest first, as Better Auth's organization adapter lists them (listMembers, every page): its
+ * member and user rows, read here as one statement so a screen's batch can carry it. A read only; Better Auth writes memberships.
+ */
+export function organizationMembersQuery(organization: BatchQuery): BatchQuery {
+  return { query: `SELECT m.id, m.userId, m.role, u.id AS user_id, u.name, u.email, u.image FROM member m JOIN user u ON u.id = m.userId
+    WHERE m.organizationId = ${organization.query} ORDER BY m.createdAt, m.id`, params: organization.params ?? [] }
+}
+
+export interface OrganizationMemberRow { id: string; userId: string; role: string; user: { id: string; name: string; email: string; image: string | null } }
+
+export function organizationMembersFrom(result: D1Result): OrganizationMemberRow[] {
+  return (result.results as Array<{ id: string; userId: string; role: string; user_id: string; name: string; email: string; image: string | null }>)
+    .map(({ user_id, name, email, image, ...member }) => ({ ...member, user: { id: user_id, name, email, image } }))
+}
+
+export async function listOrganizationMembers(db: DbClient, organizationId: string): Promise<OrganizationMemberRow[]> {
+  const [result] = await executeBatch(db, [organizationMembersQuery({ query: '?', params: [organizationId] })], { operation: 'Read the members' })
+  return organizationMembersFrom(result!)
 }
 
 /**
@@ -312,8 +318,7 @@ export async function listOrganizationNotificationMembers(
   organizationId: string,
   options: { /** Explicit previous/new provider notices. */ includeMemberIds?: readonly string[]; /** Operational notices about an assigned booking or location. */ requestId?: string; guestMessage?: boolean } = {},
 ): Promise<OrganizationNotificationMember[]> {
-  const adapter = await organizationAdapter(env)
-  const members = await listAllOrganizationMembers(adapter, organizationId)
+  const members = await listOrganizationMembers(env.DB, organizationId)
   // Keyed by user, not by member row: a duplicated membership must not become
   // a duplicated alert.
   const workspaceRoles = options.requestId ? workspaceOperationsRoles : workspaceManagementRoles
@@ -393,10 +398,11 @@ export async function assertOrganizationWideAccess(_db: DbClient, input: MemberA
  * `current` is not re-checked, so an unrelated edit still saves after its
  * member has left, and reconcileResponsibilities releases that member.
  */
-export async function assertResponsibleMember(db: DbClient, organizationId: string, patch: { assigned_member_id?: unknown }, current: string | null = null): Promise<string | null> {
+export async function assertResponsibleMember(db: DbClient, organizationId: string, patch: { assigned_member_id?: unknown }, current: string | null = null, found?: boolean): Promise<string | null> {
   const memberId = patch.assigned_member_id === undefined ? current : patch.assigned_member_id
   if (memberId !== null && (typeof memberId !== 'string' || !memberId.trim())) throw new HTTPError({ statusCode: 422, message: 'Choose a current member of this workspace, or leave responsibility unassigned', data: { code: 'INVALID_RESPONSIBILITY', field: 'assigned_member_id' } })
-  if (patch.assigned_member_id !== undefined && memberId !== null && !await queryFirst(db, 'SELECT id FROM member WHERE organizationId = ? AND id = ?', [organizationId, memberId])) {
+  if (patch.assigned_member_id !== undefined && memberId !== null
+    && !(found ?? await queryFirst(db, 'SELECT id FROM member WHERE organizationId = ? AND id = ?', [organizationId, memberId]))) {
     throw new HTTPError({ statusCode: 422, message: 'The responsible member must belong to this organization', data: { code: 'INVALID_RESPONSIBILITY', field: 'assigned_member_id' } })
   }
   return memberId as string | null
@@ -502,13 +508,10 @@ export function joinedMembership(row: { organization_id: string; member_id: stri
   return resolvedMembershipOf({ organizationId: row.organization_id, memberId: row.member_id, userId: row.user_id, role: row.role })
 }
 
-/** A statement that reads BATCH_VIEWER, with the membership row it reads in front. */
+/** A statement that reads BATCH_VIEWER, with the membership row it reads in front: materialized, so it is read once rather than planned again at
+ * every reference to it. */
 export function withViewer(membership: BatchQuery, statement: BatchQuery): BatchQuery {
-  const query = statement.query.trimStart()
-  return {
-    query: /^WITH\s/i.test(query) ? `WITH viewer AS (${membership.query}), ${query.slice(5)}` : `WITH viewer AS (${membership.query}) ${query}`,
-    params: [...membership.params ?? [], ...statement.params ?? []],
-  }
+  return withCte('viewer', membership, statement, true)
 }
 
 export function assignedMemberSql(alias: string, userSql = '?'): string {

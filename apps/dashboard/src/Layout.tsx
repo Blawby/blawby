@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { Image, Platform, Pressable, Switch, Text, TextInput, View, type LayoutChangeEvent, type TextStyle, type ViewStyle } from 'react-native'
+import { Image, Platform, Pressable, Text, TextInput, View, type LayoutChangeEvent, type TextStyle, type ViewStyle } from 'react-native'
+import { Toggle } from './FormControls'
 import { icons } from './icons'
 import type { DashboardLayoutAction, DashboardLayoutNode, DashboardLayoutStyle, DashboardLayout } from '../../../shared/dashboard-layout'
 import type { DashboardPresentation } from '../../../shared/dashboard-presentation'
@@ -67,7 +68,7 @@ export function Layout(props: Props) {
   if (node.kind === 'search') return <SearchField node={node} style={[frame, label]} origin={props.origin} action={props.action} />
   if (node.kind === 'toggle') {
     if (node.binding !== 'suggested_replies' || !props.suggestedReplies) throw new Error('This screen needs its suggested replies preference')
-    return <SuggestedReplies node={node} style={frame} label={label} preference={props.suggestedReplies} />
+    return <SuggestedReplies node={node} style={frame} label={label} preference={props.suggestedReplies} ink={props.ink} />
   }
   if (node.kind === 'divider') return <View {...aria} style={[frame, { borderBottomWidth: s.border_width ?? 1, borderColor: ink.border }]} />
   if (node.kind === 'spacer') return <View {...aria} style={[frame, { flexGrow: 1 }]} />
@@ -117,10 +118,11 @@ export function Layout(props: Props) {
     // On web a link is a real anchor, so open-in-new-tab and middle-click work; a plain click still navigates through the host.
     const target = link ? new URL(action.to, props.origin) : undefined
     const anchor = Platform.OS === 'web' && target ? { href: target.origin === props.origin ? target.pathname + target.search : target.href } : undefined
-    // A listitem that opens a route keeps its list role on the item and carries the link inside it, so a screen reader announces both.
+    // A listitem that opens a route keeps its list role on the item and carries the link inside it, so a screen reader announces both;
+    // the item draws the box and the link inside it lays out the item's children.
     const nested = link && node.role === 'listitem'
     const pressable = <Pressable {...(nested ? { testID: node.id, accessibilityLabel: node.accessibility_label } : aria)} {...anchor} role={nested ? 'link' : node.role ?? (link ? 'link' : 'button')} disabled={busy}
-      style={nested ? { flexDirection: layout[1].flexDirection } : layout} onPress={event => { if (anchor) (event as { preventDefault?(): void }).preventDefault?.(); void props.action(action) }}>{children}</Pressable>
+      style={nested ? { flexDirection: layout[1].flexDirection, alignSelf: 'stretch', alignItems: frame.alignItems, justifyContent: frame.justifyContent, gap: frame.gap } : layout} onPress={event => { if (anchor) (event as { preventDefault?(): void }).preventDefault?.(); void props.action(action) }}>{children}</Pressable>
     return nested ? <View role="listitem" style={frame}>{pressable}</View> : pressable
   }
   if (node.kind === 'text') return <Text {...aria} style={[frame, label]}>{node.binding === 'device_detail' ? detail : node.binding === 'device_error' ? device?.error : node.text}</Text>
@@ -173,10 +175,10 @@ function SearchField({ node, style, origin, action }: Pick<Props, 'node' | 'orig
     autoFocus inputMode="search" enterKeyHint="search" style={style} onChangeText={value => search(value)} onSubmitEditing={event => search(event.nativeEvent.text, true)} />
 }
 
-function SuggestedReplies({ node, style, label, preference }: Pick<Props, 'node'> & { style: ViewStyle; label: TextStyle; preference: NonNullable<Props['suggestedReplies']> }) {
+function SuggestedReplies({ node, style, label, preference, ink }: Pick<Props, 'node'> & { style: ViewStyle; label: TextStyle; preference: NonNullable<Props['suggestedReplies']>; ink: Ink }) {
   const [on, setOn] = useState(preference.read)
   return <View style={[style, { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }]}>
     <Text style={label}>{node.text}</Text>
-    <Switch testID={node.id} accessibilityLabel={node.accessibility_label} value={on} onValueChange={value => { preference.write(value); setOn(value) }} />
+    <Toggle testID={node.id} label={node.accessibility_label!} value={on} setValue={value => { preference.write(value); setOn(value) }} ink={ink} />
   </View>
 }

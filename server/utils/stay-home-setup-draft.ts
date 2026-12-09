@@ -9,7 +9,7 @@ import { isCurrencyCode } from '~/shared/currencies'
 import { stayHomeDraftInput, STAY_SETUP_DESCRIPTION_LIMIT, STAY_SETUP_TITLE_LIMIT, STAY_WEEKEND_ADJUSTMENT_MIN, STAY_WEEKEND_ADJUSTMENT_MAX, type StayHomeDraftInput, type StayHomeSetupResponse } from '~/shared/stay-home-setup'
 import { stayAmenities, stayAmenityGroups, stayListingTypes, stayPropertyTypeGroups, stayPropertyTypes } from '~/shared/stay-listing'
 import { MAX_ORDERED_MEDIA_ASSETS } from '~/shared/media-placement-contract'
-import { MAX_STAY_NIGHTS, STAY_DIRECT_DISCOUNTS } from '~/shared/bookings'
+import { MAX_STAY_NIGHTS, type StayPricingRule } from '~/shared/bookings'
 import { staySafetyFields, STAY_SAFETY_DETAILS_LIMIT } from '~/shared/stay-safety'
 import { currencySymbol } from '~/server/utils/offering-setup'
 
@@ -38,7 +38,13 @@ const priceFields = [
   { key: 'weekend_adjustment', label: 'Weekend adjustment', detail: 'Friday and Saturday nights', required: false },
 ]
 const weekendCount = { key: 'weekend_adjustment', label: 'Weekend adjustment', min: STAY_WEEKEND_ADJUSTMENT_MIN, max: STAY_WEEKEND_ADJUSTMENT_MAX, step: 1 }
-export const suggestedDiscounts = { last_minute_percent: 7, weekly_percent: 10, monthly_percent: 20 } satisfies Record<keyof typeof STAY_DIRECT_DISCOUNTS, number>
+/** Airbnb's own setup discounts, as the pricing rules a new home starts with. */
+export const SETUP_DISCOUNTS = {
+  last_minute_percent: { label: 'Last-minute discount', detail: 'For bookings made 14 days or less before arrival', rule_type: 'BOOKED_WITHIN_AT_MOST_X_DAYS', threshold_one: 14 },
+  weekly_percent: { label: 'Weekly discount', detail: 'For stays of 7 nights or more', rule_type: 'STAYED_AT_LEAST_X_DAYS', threshold_one: 7 },
+  monthly_percent: { label: 'Monthly discount', detail: 'For stays of 28 nights or more', rule_type: 'STAYED_AT_LEAST_X_DAYS', threshold_one: 28 },
+} as const satisfies Record<string, Omit<StayPricingRule, 'price_change'> & { label: string; detail: string }>
+export const suggestedDiscounts = { last_minute_percent: 7, weekly_percent: 10, monthly_percent: 20 } satisfies Record<keyof typeof SETUP_DISCOUNTS, number>
 export const stayHomeSetupSteps = [
   { id: 'address-search', title: 'Enter your address', action: 'Next', search_placeholder: 'Search for an address', manual_label: 'Enter address manually' },
   { id: 'address', title: 'Confirm your address', action: 'Next', fields: [
@@ -75,9 +81,9 @@ export const stayHomeSetupSteps = [
   { id: 'booking', title: 'Set a minimum stay', detail: 'Applies to this listing.', action: 'Next',
     counts: [{ key: 'min_nights', label: 'Minimum nights', min: 1, max: MAX_STAY_NIGHTS, step: 1 }] },
   { id: 'pricing', title: 'Now, set your prices', action: 'Next', fields: priceFields, counts: [weekendCount] },
-  { id: 'discounts', title: 'Add discounts', detail: 'Optional. The largest eligible discount applies on your website.', action: 'Next',
-    choices: Object.entries(STAY_DIRECT_DISCOUNTS).map(([value, { label, detail }]) => ({ value, label, detail, icon: 'i-lucide-percent', suggested_percent: suggestedDiscounts[value as keyof typeof suggestedDiscounts] })),
-    counts: Object.keys(STAY_DIRECT_DISCOUNTS).map(key => ({ key, label: '%', min: 1, max: 99, step: 1 })) },
+  { id: 'discounts', title: 'Add discounts', detail: 'Optional. The largest eligible discount applies on your website and Airbnb.', action: 'Next',
+    choices: Object.entries(SETUP_DISCOUNTS).map(([value, { label, detail }]) => ({ value, label, detail, icon: 'i-lucide-percent', suggested_percent: suggestedDiscounts[value as keyof typeof suggestedDiscounts] })),
+    counts: Object.keys(SETUP_DISCOUNTS).map(key => ({ key, label: '%', min: 1, max: 99, step: 1 })) },
   { id: 'disclosures', title: 'Share safety details', detail: 'Guests see these details before they book.', action: 'Finish',
     fields: disclosures, max_length: STAY_SAFETY_DETAILS_LIMIT },
 ] satisfies (Exclude<Extract<StayHomeSetupResponse, { steps: unknown }>['steps'][number], { id: 'pricing' }> | { id: 'pricing'; title: string; action: string; fields: typeof priceFields; counts: typeof weekendCount[] })[] // Currency is resolved per workspace.

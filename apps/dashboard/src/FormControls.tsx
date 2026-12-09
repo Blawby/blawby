@@ -1,0 +1,231 @@
+import React, { useLayoutEffect, useRef, useState } from 'react'
+import { Modal, Platform, Pressable, ScrollView, Text, TextInput, View, useWindowDimensions } from 'react-native'
+import type { DashboardPresentation } from '../../../shared/dashboard-presentation'
+import { fontStyle } from './fonts'
+import { Check, ChevronDown, Minus, Plus, Search, X } from './Glyphs'
+
+type Ink = DashboardPresentation['light']
+
+/**
+ * react-native-web presses a Pressable on Space only when its role is button, so a switch, checkbox, combobox or option takes Space here, as the
+ * browser's own controls do, without scrolling the page. Enter is react-native-web's.
+ */
+export const spacePresses = (press: () => void, disabled?: boolean) => Platform.OS === 'web' ? {
+  onKeyDown(event: Parameters<NonNullable<React.ComponentProps<typeof Pressable>['onKeyDown']>>[0]) {
+    if (disabled || event.nativeEvent.key !== ' ') return
+    event.preventDefault()
+    press()
+  },
+} : {}
+
+/** A field's frame: Vue's 1 px ring in the field colour, rounded 8, outlined in the text colour while its list is open. */
+export const fieldFrame = (ink: Ink, open = false) => ({ borderWidth: 1, borderRadius: 8, borderColor: open ? ink.text : ink.field_border })
+/** A text box in that frame: 44 high, the text at 16 on a 20 px line. */
+export const inputStyle = (ink: Ink) => ({ ...fieldFrame(ink), color: ink.text, fontSize: 16, lineHeight: 20, minHeight: 44, paddingHorizontal: 12, paddingVertical: 11 })
+/** Vue's focus: the frame drawn 2 px in the text colour, inside the field so nothing around it moves. */
+export const focusRing = (ink: Ink) => ({ borderColor: ink.text, ...Platform.OS === 'web' && { boxShadow: `inset 0 0 0 1px ${ink.text}`, outlineColor: 'transparent' } })
+
+/**
+ * A text box, Vue's `UInput` and `UTextarea` at `lg`: the field frame, the focus ring while it is being typed in, and a box of several lines that
+ * is three lines high (84 px) unless it asks for more, its text starting at the top. Invalid is the frame in the accent colour.
+ */
+export function TextField({ ink, style, multiline, rows = 3, invalid, onFocus, onBlur, ...props }: React.ComponentProps<typeof TextInput> & { ink: Ink; rows?: number; invalid?: boolean }) {
+  const [focused, setFocused] = useState(false)
+  return <TextInput {...props} multiline={multiline} placeholderTextColor={props.placeholderTextColor ?? ink.secondary}
+    onFocus={event => { setFocused(true); onFocus?.(event) }} onBlur={event => { setFocused(false); onBlur?.(event) }}
+    style={[inputStyle(ink), multiline && { minHeight: rows * 20 + 24, textAlignVertical: 'top' }, invalid && { borderColor: ink.accent }, focused && focusRing(ink),
+      props.editable === false && { opacity: 0.5 }, style]} />
+}
+
+/** A number between its bounds: minus and plus either side of it, a step of one, and the number can also be typed. A blank number stays blank until a step is pressed. */
+export function NumberStepper({ label, value, setValue, min, max, placeholder, disabled, ink }: {
+  label: string; value: string; setValue(next: string): void; min?: number; max?: number; placeholder?: string; disabled?: boolean; ink: Ink
+}) {
+  const number = value.trim() === '' ? null : Number(value)
+  const known = number !== null && Number.isFinite(number)
+  const step = (by: number) => setValue(String(Math.min(max ?? Infinity, Math.max(min ?? -Infinity, (known ? number : 0) + by))))
+  const button = (by: number, off: boolean) => <Pressable accessibilityRole="button" accessibilityLabel={`${label} ${by > 0 ? '+' : '−'}`} disabled={disabled || off} onPress={() => step(by)}
+    style={{ width: 36, height: 34, alignItems: 'center', justifyContent: 'center', opacity: disabled || off ? 0.3 : 1 }}>
+    {by > 0 ? <Plus size={20} color={ink.text} /> : <Minus size={20} color={ink.text} />}</Pressable>
+  // Vue's stepper: 36 px high, its − and + 36 px squares 4 px in from either end.
+  return <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 3, ...fieldFrame(ink), opacity: disabled ? 0.5 : 1 }}>
+    {button(-1, known && min !== undefined && number <= min)}
+    <TextInput accessibilityLabel={label} role="spinbutton" inputMode="decimal" editable={!disabled} value={value} placeholder={placeholder} placeholderTextColor={ink.secondary} onChangeText={setValue}
+      style={{ flex: 1, minHeight: 34, textAlign: 'center', fontSize: 16, color: ink.text }} />
+    {button(1, known && max !== undefined && number >= max)}
+  </View>
+}
+
+/**
+ * A panel that floats over the form from the field it belongs to: below it, or above it where there is no room below, never moving the fields
+ * around it. A press outside it, Escape or the device's back closes it.
+ */
+export function Popover({ anchor, open, close, width, ink, children }: {
+  anchor: React.RefObject<React.ComponentRef<typeof View> | null>; open: boolean; close(): void; width?: number; ink: Ink; children: React.ReactNode
+}) {
+  const screen = useWindowDimensions()
+  const [at, setAt] = useState<{ x: number; y: number; width: number; height: number }>()
+  const [height, setHeight] = useState(0)
+  useLayoutEffect(() => {
+    if (!open) { setAt(undefined); setHeight(0); return }
+    anchor.current?.measureInWindow((x, y, w, h) => setAt({ x, y, width: w, height: h }))
+  }, [open, anchor, screen.width, screen.height])
+  if (!open || !at) return null
+  const panel = Math.min(width ?? at.width, screen.width - 16)
+  const left = Math.max(8, Math.min(at.x, screen.width - panel - 8))
+  const below = at.y + at.height + 8
+  // Below the field where it fits, else above it, else as low as the screen lets it sit, over the field.
+  const top = !height || below + height <= screen.height - 8 ? below : at.y - 8 - height >= 8 ? at.y - 8 - height : Math.max(8, screen.height - 8 - height)
+  return <Modal transparent visible animationType="none" onRequestClose={close}>
+    <Pressable accessible={false} onPress={close} style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 }} />
+    <View onLayout={event => setHeight(event.nativeEvent.layout.height)} style={{ position: 'absolute', top, left, width: panel, maxHeight: screen.height - 16, opacity: height ? 1 : 0,
+      padding: 16, borderRadius: 16, borderWidth: 1, borderColor: ink.border, backgroundColor: ink.card,
+      shadowColor: '#000', shadowOpacity: 0.12, shadowRadius: 24, shadowOffset: { width: 0, height: 8 }, elevation: 8 }}>
+      <ScrollView keyboardShouldPersistTaps="handled" style={{ flexGrow: 0, flexShrink: 1 }} contentContainerStyle={{ gap: 8 }}>{children}</ScrollView>
+    </View>
+  </Modal>
+}
+
+/** One choice from a list that opens below the field: the chosen one shown in the field, a check beside it in the list. */
+export function SelectField({ label, value, choices, setValue, placeholder, disabled, icon: Icon, pill, searchLabel, ink }: {
+  label: string; value: string; choices: Array<{ value: string; label: string; description?: string }>; setValue(next: string): void; placeholder?: string; disabled?: boolean
+  /** A long list opens with a search box of this name above it, as Vue's `USelectMenu` does; the list keeps the choices whose label holds the words. */
+  searchLabel?: string
+  /** A picture before the value: a pin for a place. */
+  icon?: React.ComponentType<{ size?: number; color?: string }>
+  /** Rounded at its ends and 40 high, as a filter above a list is. */
+  pill?: boolean; ink: Ink
+}) {
+  const [open, setOpen] = useState(false)
+  const [query, setQuery] = useState('')
+  const anchor = useRef<React.ComponentRef<typeof View>>(null)
+  const chosen = choices.find(choice => choice.value === value)
+  const words = query.trim().toLowerCase()
+  const shown = words ? choices.filter(choice => choice.label.toLowerCase().includes(words)) : choices
+  const close = () => { setOpen(false); setQuery('') }
+  return <View ref={anchor}>
+    <Pressable accessibilityRole="combobox" accessibilityLabel={label} accessibilityValue={{ text: chosen?.label ?? '' }} accessibilityState={{ disabled: Boolean(disabled), expanded: open }}
+      disabled={disabled} onPress={() => open ? close() : setOpen(true)} {...spacePresses(() => open ? close() : setOpen(true), disabled)}
+      style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: pill ? 40 : 44, paddingHorizontal: 12, ...fieldFrame(ink, open), ...pill && { borderRadius: 999, paddingHorizontal: 11, gap: 8 }, opacity: disabled ? 0.5 : 1 }}>
+      {Icon ? <Icon size={20} color={ink.text} /> : null}
+      {/* A pill is Vue's: its text 40 px in from the edge, the chevron at the far end. */}
+      <Text numberOfLines={1} style={{ flexShrink: 1, flexGrow: 1, fontSize: 16, ...pill && { lineHeight: 20 }, color: chosen ? ink.text : ink.secondary }}>{chosen?.label ?? placeholder ?? ''}</Text>
+      <ChevronDown size={20} color={ink.text} />
+    </Pressable>
+    <Popover anchor={anchor} open={open && !disabled} close={close} ink={ink}>
+      {searchLabel ? <SearchField label={searchLabel} value={query} setValue={setQuery} autoFocus ink={ink} /> : null}
+      <ScrollView role={"listbox" as "list"} accessibilityLabel={label} style={{ maxHeight: 288 }}>
+        {shown.map(choice => <Pressable key={choice.value} role="option" accessibilityLabel={choice.label} aria-selected={choice.value === value}
+          onPress={() => { setValue(choice.value); close() }} {...spacePresses(() => { setValue(choice.value); close() })} style={({ hovered }: { hovered?: boolean }) => ({ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 44, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 8, backgroundColor: hovered ? ink.muted : undefined })}>
+          <View style={{ flex: 1 }}>
+            <Text style={{ color: ink.text, fontSize: 16 }}>{choice.label}</Text>
+            {choice.description ? <Text style={{ color: ink.secondary, fontSize: 14 }}>{choice.description}</Text> : null}
+          </View>
+          {choice.value === value ? <Check size={18} color={ink.text} /> : null}
+        </Pressable>)}
+      </ScrollView>
+    </Popover>
+  </View>
+}
+
+/** A search box: the field's frame with a magnifier before the text, which starts 40 px in, as Vue's did. */
+export function SearchField({ label, value, setValue, ink, autoFocus, maxLength, close }: {
+  label: string; value: string; setValue(next: string): void; ink: Ink; autoFocus?: boolean; maxLength?: number; close?: { label: string; action(): void }
+}) {
+  const [focused, setFocused] = useState(false)
+  return <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44, paddingLeft: 11, paddingRight: close ? 4 : 12, ...fieldFrame(ink), ...focused && focusRing(ink) }}>
+    <Search size={20} color={ink.secondary} />
+    <TextInput accessibilityLabel={label} placeholder={label} placeholderTextColor={ink.secondary} inputMode="search" returnKeyType="search" autoCapitalize="none"
+      autoFocus={autoFocus} maxLength={maxLength} value={value} onChangeText={setValue} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
+      style={{ flex: 1, minWidth: 0, color: ink.text, fontSize: 16, paddingVertical: 10, ...Platform.OS === 'web' && { outlineColor: 'transparent' } }} />
+    {close ? <Pressable accessibilityRole="button" accessibilityLabel={close.label} onPress={close.action}
+      style={({ hovered }: { hovered?: boolean }) => ({ width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: hovered ? ink.muted : undefined })}>
+      <X size={18} color={ink.text} /></Pressable> : null}
+  </View>
+}
+
+/**
+ * A yes/no switch, Vue's `USwitch` at `lg`: a 40 × 22 track, filled in the text colour when on and in the field edge when off, and an 18 px thumb in
+ * the page colour that slides 18 px. Keyboard focus draws a solid 2 px ring in the text colour 2 px out, not Nuxt UI's quarter-strength one, which falls under 3:1 contrast; disabled is three-quarters strength.
+ */
+export function Toggle({ label, value, setValue, disabled, ink, testID }: { label: string; value: boolean; setValue(next: boolean): void; disabled?: boolean; ink: Ink; testID?: string }) {
+  const [focused, setFocused] = useState(false)
+  return <Pressable testID={testID} role="switch" accessibilityLabel={label} aria-checked={value} accessibilityState={{ checked: value, disabled: Boolean(disabled) }} disabled={disabled}
+    onPress={() => setValue(!value)} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)} hitSlop={11}
+    {...spacePresses(() => setValue(!value), disabled)}
+    style={{ width: 40, height: 22, padding: 2, borderRadius: 11, backgroundColor: value ? ink.text : ink.field_border, opacity: disabled ? 0.75 : 1,
+      ...focused && Platform.OS === 'web' && { outlineStyle: 'solid', outlineWidth: 2, outlineOffset: 2, outlineColor: ink.text } }}>
+    <View style={{ width: 18, height: 18, borderRadius: 9, backgroundColor: ink.background, transform: [{ translateX: value ? 18 : 0 }],
+      shadowColor: '#000', shadowOpacity: 0.1, shadowRadius: 6, shadowOffset: { width: 0, height: 4 }, elevation: 2 }} />
+  </Pressable>
+}
+
+/**
+ * One setting answered by a switch on the right, Vue's `SettingRow`: the 16 px label and a 14 px line under it, 24 px above and below, and a rule
+ * between rows but not after the last. Pressing the label flips the switch too.
+ */
+export function ToggleRow({ label, hint, value, setValue, disabled, last, ink, testID }: {
+  label: string; hint?: string; value: boolean; setValue(next: boolean): void; disabled?: boolean; last?: boolean; ink: Ink; testID?: string
+}) {
+  return <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 16, paddingVertical: 24, ...!last && { borderBottomWidth: 1, borderBottomColor: ink.border } }}>
+    <Pressable accessible={false} disabled={disabled} onPress={() => setValue(!value)} style={{ flex: 1, minWidth: 0 }}>
+      <Text style={{ color: ink.text, fontSize: 16, lineHeight: 24 }}>{label}</Text>
+      {hint ? <Text style={{ marginTop: 4, color: ink.secondary, fontSize: 14, lineHeight: 20 }}>{hint}</Text> : null}
+    </Pressable>
+    <View style={{ marginTop: 1 }}><Toggle testID={testID} label={label} value={value} setValue={setValue} disabled={disabled} ink={ink} /></View>
+  </View>
+}
+
+/**
+ * One choice of several, Vue's `UCheckbox` at `lg`: an 18 px box with the field corner, its edge in the field colour, filled in the text colour with a
+ * check when chosen; a 16 px medium label 10 px after it and a 14 px line under the label. The whole row is the target.
+ */
+export function Checkbox({ label, description, checked, setChecked, disabled, ink }: {
+  label: string; description?: string; checked: boolean; setChecked(next: boolean): void; disabled?: boolean; ink: Ink
+}) {
+  const [focused, setFocused] = useState(false)
+  return <Pressable role="checkbox" aria-checked={checked} accessibilityLabel={label} accessibilityHint={description} accessibilityState={{ checked, disabled: Boolean(disabled) }}
+    disabled={disabled} onPress={() => setChecked(!checked)} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
+    {...spacePresses(() => setChecked(!checked), disabled)}
+    style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 10, minHeight: 44, paddingVertical: 10, opacity: disabled ? 0.5 : 1 }}>
+    <View style={{ width: 18, height: 18, marginTop: 3, borderRadius: 4, borderWidth: checked ? 0 : 1, borderColor: ink.field_border, backgroundColor: checked ? ink.text : ink.background,
+      alignItems: 'center', justifyContent: 'center', ...focused && Platform.OS === 'web' && { outlineStyle: 'solid', outlineWidth: 2, outlineOffset: 2, outlineColor: ink.text } }}>
+      {checked ? <Check size={14} color={ink.background} /> : null}
+    </View>
+    <View style={{ flex: 1, minWidth: 0 }}>
+      <Text style={{ color: ink.text, fontSize: 16, lineHeight: 24, ...fontStyle('Poppins', 500) }}>{label}</Text>
+      {description ? <Text style={{ color: ink.secondary, fontSize: 14, lineHeight: 20 }}>{description}</Text> : null}
+    </View>
+  </Pressable>
+}
+
+/** An icon-only action, Vue's ghost `UButton` at `lg`: a 40 px square, rounded 8, its 20 px icon in the text colour, shaded on hover; named for readers. */
+export function IconButton({ icon: Icon, label, onPress, disabled, ink, testID }: {
+  icon: React.ComponentType<{ size?: number; color?: string }>; label: string; onPress(): void; disabled?: boolean; ink: Ink; testID?: string
+}) {
+  return <Pressable testID={testID} accessibilityRole="button" accessibilityLabel={label} disabled={disabled} onPress={onPress} hitSlop={2}
+    style={({ hovered }: { hovered?: boolean }) => ({ width: 40, height: 40, borderRadius: 8, alignItems: 'center', justifyContent: 'center',
+      backgroundColor: hovered && !disabled ? ink.muted : undefined, opacity: disabled ? 0.5 : 1 })}>
+    <Icon size={20} color={ink.text} />
+  </Pressable>
+}
+
+/** A secondary action, Vue's outline `UButton` at `lg`: 40 px high, rounded 8, a 1 px edge in the field colour, an optional 20 px icon before 16 px text. */
+export function OutlineButton({ icon: Icon, label, onPress, disabled, ink, testID }: {
+  icon?: React.ComponentType<{ size?: number; color?: string }>; label: string; onPress(): void; disabled?: boolean; ink: Ink; testID?: string
+}) {
+  return <Pressable testID={testID} accessibilityRole="button" disabled={disabled} onPress={onPress} hitSlop={2}
+    style={({ hovered }: { hovered?: boolean }) => ({ alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 40, paddingHorizontal: 12,
+      borderRadius: 8, borderWidth: 1, borderColor: ink.field_border, backgroundColor: hovered && !disabled ? ink.muted : undefined, opacity: disabled ? 0.5 : 1 })}>
+    {Icon ? <Icon size={20} color={ink.text} /> : null}
+    <Text style={{ color: ink.text, fontSize: 16, lineHeight: 20, ...fontStyle('Poppins', 500) }}>{label}</Text>
+  </Pressable>
+}
+
+/** A field's label: a red mark when it must be filled, and its hint at the end of the line, wrapping below when long. */
+export function FieldLabel({ label, required, hint, ink }: { label: string; required: boolean; hint?: string; ink: Ink }) {
+  return <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', justifyContent: 'space-between', columnGap: 12, rowGap: 2 }}>
+    <Text style={{ color: ink.text, fontSize: 16, lineHeight: 24, ...fontStyle('Poppins', 500) }}>{label}{required ? <Text style={{ color: ink.accent }}>&#8201;*</Text> : null}</Text>
+    {hint ? <Text style={{ color: ink.secondary, fontSize: 14, lineHeight: 20 }}>{hint}</Text> : null}
+  </View>
+}

@@ -3,6 +3,7 @@ import { ActivityIndicator, Modal, Pressable, ScrollView, Text, TextInput, View 
 import type { CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import type { DashboardHost } from '../host'
 import { message, type CatalogInk } from './ink'
+import { Backdrop } from '../Backdrop'
 
 interface Language { locale: string; label: string | null; status: string; is_source: boolean | number }
 type Values = Record<string, string | string[]>
@@ -13,7 +14,9 @@ const isValues = (value: unknown): value is { values: Values; revision?: string 
 const show = (value: string | string[] | undefined) => Array.isArray(value) ? value.join('\n') : value ?? ''
 
 /** Translating one record: a button, and over the screen a sheet that holds a language and the record's text in it, saved through the one localization request. */
-export function Localization({ doc, host, ink, route, saved }: { doc: CatalogScreenDocument; host: DashboardHost; ink: CatalogInk; route?: string; saved(): Promise<void> }) {
+export function Localization({ doc, host, ink, route, saved, header }: { doc: CatalogScreenDocument; host: DashboardHost; ink: CatalogInk; route?: string; saved(): Promise<void>
+  /** The pane's header draws the button that opens the translations. */
+  header: boolean }) {
   const control = doc.localization
   const [path, query] = (route ?? '').split('?') as [string, string | undefined]
   const search = new URLSearchParams(query)
@@ -83,10 +86,10 @@ export function Localization({ doc, host, ink, route, saved }: { doc: CatalogScr
     style={{ padding: 12, borderRadius: 8, borderWidth: primary ? 0 : 1, borderColor: ink.border, backgroundColor: primary ? ink.text : undefined, opacity: off ? 0.4 : 1 }}>
     <Text style={{ color: primary ? ink.background : ink.text }}>{label}</Text></Pressable>
   return <>
-    {!control.row_trigger && labels ? <View style={{ alignSelf: 'flex-start' }}>{button(labels.open!, () => void mode({ editMode: 'translations' }), !control.resource_id)}</View> : null}
+    {!control.row_trigger && !header && labels ? <View style={{ alignSelf: 'flex-start' }}>{button(labels.open!, () => void mode({ editMode: 'translations' }), !control.resource_id)}</View> : null}
     {open && labels ? <Modal visible transparent animationType="fade" presentationStyle="overFullScreen" accessibilityLabel={labels.title!.replace('{label}', control.resource_label)} onRequestClose={close}>
       <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
-        <Pressable accessible={false} focusable={false} tabIndex={-1} onPress={close} style={{ position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, backgroundColor: 'rgba(16,21,39,0.46)' }} />
+        <Backdrop onPress={close} color="rgba(16,21,39,0.46)" />
         <View accessibilityViewIsModal testID="translation-sheet" style={{ backgroundColor: ink.background, width: 720, maxWidth: '96%', maxHeight: '92%', borderRadius: 12, overflow: 'hidden' }}>
           <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 20, gap: 16 }}>
             <Text accessibilityRole="header" style={{ color: ink.text, fontSize: 18, fontWeight: '600' }}>{labels.title!.replace('{label}', control.resource_label)}</Text>

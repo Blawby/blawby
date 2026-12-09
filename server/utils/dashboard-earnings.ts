@@ -1,11 +1,11 @@
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { HTTPError, type H3Event } from 'nitro'
-import { preparePaymentTransactions, preparePaymentPerformance, prepareBookingValueReport, readStripePayouts, paymentPayoutExport, payoutFilters, paymentPayoutDetail, paymentPayouts, paymentTransactionDestination } from '~/server/domain/payments/earnings'
+import { preparePaymentTransactions, preparePaymentPerformance, prepareBookingValueReport, paymentPayoutExport, payoutFilters, paymentPayoutDetail, paymentPayouts, paymentTransactionDestination } from '~/server/domain/payments/earnings'
 import { prepareDashboardLocationsResource } from '~/server/utils/dashboard-locations-resource'
 import { authorizePayments, listPayments, paymentSummary, readPaymentDetails } from '~/server/domain/payments'
 import { queryAll, queryFirst } from '~/server/db'
 import { dashboardOrgQueryParam, readDashboardMemberResources, getDashboardContext } from '~/server/utils/dashboard-context'
-import { BATCH_VIEWER, roleAllows, assertOrganizationWideAccess, memberAccessPrincipal } from '~/server/utils/member-access'
+import { BATCH_VIEWER, assertOrganizationWideAccess, memberAccessPrincipal } from '~/server/utils/member-access'
 import { roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
 import { stripeConnectedAccountFromRow, stripeConnectedAccountQuery, paymentsStripe } from '~/server/utils/stripe-connect'
 import type { EarningsOverview } from '~/shared/earnings-display'
@@ -26,22 +26,10 @@ export async function readDashboardEarnings(event: H3Event, query: { year?: unkn
   return plan.read(rows, organization.id)
 }
 
-/** The Earnings landing page: its monthly summary and recent payouts share one D1 snapshot. */
+/** The Earnings landing page: the month's summary. Payouts are Stripe's, shown in its Express Dashboard; released iPhone builds (through 1.9.4) still decode the `payouts` key. */
 export async function readDashboardEarningsOverview(event: H3Event, query: { year?: unknown; month?: unknown }, orgSlug?: string): Promise<EarningsOverview> {
-  const slug = orgSlug ?? dashboardOrgQueryParam(event)
-  if (!slug) throw new HTTPError({ statusCode: 400, message: 'Organization is required', data: { code: 'ORGANIZATION_REQUIRED', field: 'org' } })
-  const now = new Date(), year = Number(query.year ?? now.getUTCFullYear()), month = typeof query.month === 'string' ? query.month : now.toISOString().slice(0, 7)
-  const readsPayments = roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ payments: ['read'] }))
-  const readsPayouts = roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ payments: ['payouts'] }))
-  const scope = { sql: `CASE WHEN ${readsPayments} THEN ${BATCH_VIEWER.organization} END` }
-  const plan = preparePaymentPerformance(scope, year, month, { sql: readsPayouts })
-  const payout = stripeConnectedAccountQuery({ sql: `CASE WHEN ${readsPayouts} THEN ${scope.sql} END` })
-  const { organization, userId, env, rows } = await readDashboardMemberResources(event, { slug }, [...plan.queries, payout])
-  const principal = { organizationId: organization.id, userId, role: organization.role }
-  await authorizePayments(principal, 'read')
-  const performance = plan.read(rows.slice(0, plan.queries.length), organization.id)
-  const canReadPayouts = await roleAllows({ ...principal, permissions: { payments: ['payouts'] } })
-  return { presentation: dashboardPresentation, month, performance, payouts: canReadPayouts ? await readStripePayouts(env, organization.id, stripeConnectedAccountFromRow(rows.at(-1)?.results[0]), undefined, {}, false) : null }
+  const month = typeof query.month === 'string' ? query.month : new Date().toISOString().slice(0, 7)
+  return { presentation: dashboardPresentation, month, performance: await readDashboardEarnings(event, { year: query.year, month }, orgSlug), payouts: null }
 }
 
 export async function readDashboardPayoutAccount(event: H3Event) {
@@ -107,7 +95,7 @@ export async function readPaymentsView(event: H3Event, query: Record<string, unk
   }
   return (await paymentPayouts(env,principal,account,typeof query.after==='string'?query.after:undefined,filters))
  }
- const {db,env,organization,userId}=await getDashboardContext(event,{})
+ const {db,organization,userId}=await getDashboardContext(event,{})
  const principal={organizationId:organization.id,userId,role:organization.role}
  const now=new Date(),from=typeof query.from==='string'?query.from:new Date(Date.UTC(now.getUTCFullYear(),now.getUTCMonth(),1)).toISOString(),to=typeof query.to==='string'?query.to:now.toISOString()
  await authorizePayments(principal,'read')
@@ -115,7 +103,7 @@ export async function readPaymentsView(event: H3Event, query: Record<string, unk
  const after=typeof query.after==='string'?query.after:undefined
  if(typeof query.payment_id==='string'){
   if(query.view==='destination')return (await paymentTransactionDestination(db,organization.id,organization.slug,query.payment_id))
-  return (await readPaymentDetails(db,env,organization.id,query.payment_id))
+  return (await readPaymentDetails(db,organization.id,query.payment_id))
  }
 
  if(query.view==='refunds' || query.view==='disputes'){

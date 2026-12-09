@@ -1,4 +1,3 @@
-import { expoDashboard } from './build/expo-dashboard'
 // https://nuxt.com/docs/api/configuration/nuxt-config
 import { createRequire } from 'node:module'
 import { mkdirSync, writeFileSync } from 'node:fs'
@@ -10,11 +9,6 @@ import { PLATFORM_THEME_STORAGE_KEY, readPlatformThemePreference } from './share
 import { ZARAZ_ANALYTICS_PURPOSE_ID, ZARAZ_CONSENT_COOKIE_NAME, initZarazGoogleConsentMode } from './shared/zaraz-consent-mode'
 import { ROBOTS_DISABLED_DIRECTIVE, ROBOTS_ENABLED_DIRECTIVE } from './shared/robots-directive'
 import { localizedPublicRouteAliases, publicDocumentRouteRules } from './build/localized-public-routes'
-import { mountBookingRoutes, nodeAt } from './build/booking-routes'
-import { mountProductScreens } from './build/product-routes'
-import { mountDashboardScreens } from './build/dashboard-routes'
-import { mountFormQuestionRoutes } from './build/form-question-routes'
-import { isDashboardPath } from './utils/dashboard-path'
 // One source for the entry -> public path map; patch.cjs rewrites the built
 // manifest from the same file, so a surface cannot be registered in one place
 // and missed in the other.
@@ -201,7 +195,6 @@ export default defineNuxtConfig({
       siteUrl: process.env.NUXT_PUBLIC_SITE_URL || '',
       helpUrl: process.env.NUXT_PUBLIC_HELP_URL || 'https://blawby.com/help',
       stripePublishableKey: process.env.NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY || '',
-      vapidPublicKey: process.env.NUXT_PUBLIC_VAPID_PUBLIC_KEY || '',
 
       whatsappNumber: process.env.NUXT_PUBLIC_WHATSAPP_NUMBER || process.env.WHATSAPP_NUMBER || '16197200000',
     },
@@ -209,8 +202,6 @@ export default defineNuxtConfig({
   },
 
   vite: {
-    plugins: [expoDashboard()],
-    optimizeDeps: { exclude: ['@blawby/dashboard/web', '@blawby/dashboard/ssr'] },
     // Preserve Vue's concrete server/client mismatch details in production builds.
     define: { __VUE_PROD_HYDRATION_MISMATCH_DETAILS__: true },
     build: {
@@ -224,6 +215,10 @@ export default defineNuxtConfig({
         },
       },
     },
+    // The server render reads server/ modules that Nitro bundles anyway: left as imports, Nitro resolves both to one copy.
+    $server: {
+      build: { rollupOptions: { external: [new RegExp(`^${escapeRegExp(resolve(import.meta.dirname, 'server'))}/`)] } },
+    },
     server: {
       watch: {
         ignored: ['**/.wrangler/**', '**/.data/**', '**/node_modules/**', '**/.git/**', '**/.nuxt/**', '**/.output/**', '**/dist/**']
@@ -236,20 +231,26 @@ export default defineNuxtConfig({
     ready(nuxt) {
       const clientComposables = nuxt.options.optimization.treeShake.composables.client
       if (clientComposables.vue) clientComposables.vue = clientComposables.vue.filter(name => name !== 'onServerPrefetch')
-    },
-    'build:manifest'(manifest) {
-      // usePublicSiteBrand imports assets/css/japanese-fonts.css by URL, so Vite
-      // lists the stylesheet's ~990 Noto JP slices as assets of the entry chunk.
-      // The stylesheet loads them and fonts are never hinted, but every chunk that
-      // imports the entry would copy them into the precomputed dependency map
-      // Workers parse per isolate.
-      let removed = 0
-      for (const chunk of Object.values(manifest)) {
-        const assets = chunk.assets?.filter(asset => !/(^|\/)noto-(?:sans|serif)-jp-/.test(asset))
-        removed += (chunk.assets?.length ?? 0) - (assets?.length ?? 0)
-        chunk.assets = assets
-      }
-      if (!removed) throw new Error('Japanese font slices are no longer chunk assets; remove this build:manifest hook')
+      // The development manifest lists only the entry; a build's lists every font file Vite emitted.
+      if (nuxt.options.dev) return
+      nuxt.hook('build:manifest', (manifest) => {
+        // Stylesheets load the @fontsource faces and a rendered page hints no font,
+        // so the ~1,600 font files Vite lists would only be copied into the
+        // precomputed dependency map compiled into every Worker isolate.
+        const isFont = (file: string) => /\.(?:woff2?|ttf|otf|eot)$/.test(file)
+        let removed = 0
+        for (const [key, chunk] of Object.entries(manifest)) {
+          if (isFont(key)) {
+            Reflect.deleteProperty(manifest, key)
+            removed += 1
+          }
+          else if (chunk.assets?.some(isFont)) {
+            chunk.assets = chunk.assets.filter(asset => !isFont(asset))
+            removed += 1
+          }
+        }
+        if (!removed) throw new Error('The Vite manifest lists no font files; remove this build:manifest hook')
+      })
     },
     'app:templates'(app) {
       app.templates.push({
@@ -275,31 +276,9 @@ export default defineNuxtConfig({
           return `export default ${JSON.stringify(script.code.replace(/<\/script/gi, '<\\/script'))}\n`
         },
       })
-      const routes = app.templates.find(template => template.filename === 'routes.mjs')
-      if (!routes?.getContents) throw new Error('Nuxt route template is unavailable')
-      const render = routes.getContents
-      const forSurface = (dashboard: boolean): typeof render => context => render({
-        ...context,
-        app: { ...context.app, pages: context.app.pages?.filter(page => isDashboardPath(page.path) === dashboard) },
-      })
-      app.templates.push({ ...routes, filename: 'dashboard-routes.mjs', dst: undefined, write: true, getContents: forSurface(true) })
-      app.templates[app.templates.indexOf(routes)] = { ...routes, getContents: forSurface(false) }
     },
     'pages:extend'(pages) {
       pages.push(...localizedPublicRouteAliases(pages))
-      const workspaceMessages = nodeAt(pages, '/dashboard/:org_slug()/messages')
-      const conversation = workspaceMessages?.children?.find(page => page.path === ':conversation_id()')
-      if (!workspaceMessages || !conversation) throw new Error('The Messages pages could not be mounted')
-      pages.push({
-        name: 'dashboard-account-messages',
-        path: '/dashboard/account/messages',
-        file: workspaceMessages.file,
-        children: [{ name: 'dashboard-account-messages-conversation_id', path: conversation.path, file: conversation.file }],
-      })
-      mountDashboardScreens(pages, resolve(import.meta.dirname, 'pages/dashboard/-screen.vue'), resolve(import.meta.dirname, 'pages/dashboard/-blank.vue'))
-      mountBookingRoutes(pages)
-      mountProductScreens(pages, resolve(import.meta.dirname, 'pages/dashboard/[org_slug]/products/[product_id]/-screen.vue'))
-      mountFormQuestionRoutes(pages)
       // Captured here because this is where the resolved route tree exists. The
       // Worker needs it to answer "does anything already claim this path?" — see
       // build/claimed-public-routes.ts.
@@ -386,7 +365,7 @@ export default defineNuxtConfig({
   },
 
   // The shared pages tree is not an SEO inventory. All automatic application
-  // sources are disabled; server/plugins/sitemap.ts owns the complete URL set
+  // sources are disabled; server/utils/sitemap.ts owns the complete URL set
   // on the original host-aware request event. Shared runtime caching is disabled
   // so a sitemap generated for one hostname can never be reused for another.
   sitemap: {
@@ -432,30 +411,6 @@ export default defineNuxtConfig({
       path: '~/components/blog',
       pathPrefix: false,
     },
-    {
-      path: '~/lib/components/workspace/dashboard',
-      pathPrefix: false,
-    },
-    {
-      path: '~/lib/components/workspace/blog',
-      pathPrefix: false,
-    },
-    {
-      path: '~/lib/components/workspace/messages',
-      pathPrefix: false,
-    },
-    {
-      path: '~/lib/components/workspace/media',
-      pathPrefix: false,
-    },
-    {
-      path: '~/lib/components/workspace/location',
-      pathPrefix: false,
-    },
-    {
-      path: '~/lib/components/workspace/settings',
-      pathPrefix: false,
-    },
   ],
 
   // Global watcher exclusions
@@ -486,6 +441,8 @@ export default defineNuxtConfig({
     // Versioned static assets — immutable forever
     '/assets/**': { headers: { 'cache-control': 'public, max-age=31536000, immutable' } },
     '/_nuxt/**':  { headers: { 'cache-control': 'public, max-age=31536000, immutable' } },
+    // The dashboard's web build (scripts/build-expo-web.mjs): every script and stylesheet is named by its content hash.
+    '/_expo/**': { headers: { 'cache-control': 'public, max-age=31536000, immutable' } },
     '/_nuxt/surfaces/**': { headers: { 'cache-control': 'no-cache, max-age=0, must-revalidate' } },
 
     // OAuth consent + login pages — anti-framing required by OpenAI MCP CSP spec.
@@ -501,9 +458,8 @@ export default defineNuxtConfig({
 
     // Auth/API/dashboard — never cache
     '/api/**':       { headers: { 'cache-control': 'no-store' } },
-    // Native client-only components own the CMS rendering boundary; Nuxt still
-    // renders the app shell and transports the host's public identity normally.
-    '/dashboard/**': { headers: { 'cache-control': 'no-store' }, appMiddleware: 'dashboard-context' },
+    // The dashboard is the Expo app's page, answered by server/routes/dashboard with what the server read for the URL.
+    '/dashboard/**': { headers: { 'cache-control': 'no-store', 'x-robots-tag': 'noindex, nofollow' } },
     '/auth/**':      { headers: { 'cache-control': 'no-store' } },
     '/signup':       { headers: { 'cache-control': 'no-store', 'x-frame-options': 'DENY', 'content-security-policy': "frame-ancestors 'none'" } },
     '/login':        { headers: { 'cache-control': 'no-store', 'x-frame-options': 'DENY', 'content-security-policy': "frame-ancestors 'none'" } },
@@ -519,12 +475,30 @@ export default defineNuxtConfig({
       output: {
         strictExecutionOrder: true,
       },
+      // A locale catalog stays outside the Worker's script: Wrangler uploads it as a Data module (wrangler.toml rules).
+      plugins: [{
+        name: 'catalog-text',
+        resolveId: {
+          filter: { id: /\/i18n\/catalogs\/[^/]+\.json$/ },
+          async handler(this: { resolve: (id: string, importer?: string, options?: { skipSelf: boolean }) => Promise<{ id: string } | null> }, id: string, importer?: string) {
+            const resolved = await this.resolve(id, importer, { skipSelf: true })
+            if (!resolved) throw new Error(`Locale catalog ${id} could not be resolved`)
+            return { id: resolved.id, external: true }
+          },
+        },
+      }],
     },
     // Leave the resolved WASM import for Wrangler, which uploads .wasm as a precompiled
     // module. Nitro's Rollup pass cannot parse the binary, and Workers cannot compile raw
     // R2 bytes at runtime.
     rollupConfig: {
       external: [workerWasmExternal]
-    }
+    },
+    // The dashboard's web app (scripts/build-expo-web.mjs): its scripts and images are static files, and its page is the dashboard route's.
+    publicAssets: [{ dir: resolve(import.meta.dirname, '.expo-web/public'), baseURL: '/', maxAge: 31536000 }],
+    serverAssets: [{ baseName: 'expo-web', dir: resolve(import.meta.dirname, '.expo-web/server') }],
+    // Workers Assets answers a request for any file in the public directory before the Worker runs
+    // (wrangler.toml has no run_worker_first), so Nitro's list of those files could only ever answer "no".
+    virtual: { '#nitro/virtual/public-assets-data': 'export default {}' },
   }
 })

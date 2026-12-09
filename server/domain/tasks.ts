@@ -258,28 +258,6 @@ function turnoverTimes(home: TurnoverHome, checkout: string, next: string | null
   return { startsAt, dueAt: arrival !== null && startsAt !== null && arrival < startsAt ? startsAt : arrival }
 }
 
-/** After a home merge, every open turnover uses the surviving home's hours and combined bookings. */
-export async function mergedHomeTurnovers(db: DbClient, organizationId: string, sourceId: string, targetId: string, today: string, now: string): Promise<BatchQuery> {
-  const homes = await readTurnoverHomes(db, {
-    organizationId, before: { product_id: sourceId, check_in_date: today }, after: { product_id: targetId, check_in_date: today },
-  })
-  const target = homes.find(home => home.product_id === targetId)
-  if (!target) throw new Error(`Home ${targetId} has no stay settings`)
-  const stays = homes.flatMap(home => (JSON.parse(home.turnover_neighbours) as StoredStay[]).map(stayWindowOf))
-  const times = stays.map(stay => {
-    const { startsAt, dueAt } = turnoverTimes(target, stay.check_out_date, nextTurnoverArrival(stay, stays)?.check_in_date ?? null)
-    return { id: stay.id, starts_at: startsAt, due_at: dueAt }
-  })
-  return {
-    query: `UPDATE tasks SET starts_at = json_extract(window.value, '$.starts_at'),
-        due_at = json_extract(window.value, '$.due_at'), updated_at = ?, version = tasks.version + 1
-      FROM json_each(?) window WHERE tasks.organization_id = ? AND tasks.product_id = ? AND tasks.kind = 'turnover'
-        AND tasks.status = 'open' AND tasks.subject_id = json_extract(window.value, '$.id')
-        AND (tasks.starts_at IS NOT json_extract(window.value, '$.starts_at') OR tasks.due_at IS NOT json_extract(window.value, '$.due_at'))`,
-    params: [now, JSON.stringify(times), organizationId, targetId],
-  }
-}
-
 /**
  * The turnover tasks one stay write changes: the stay's own (opened when it is
  * confirmed and checks out today or later, moved with it, cancelled with it),
@@ -366,6 +344,29 @@ export function messageDeliveryTaskQueries(messageId: string, now: string): Batc
       WHERE dedupe_key = 'message_delivery:' || ? AND status = 'open'
         AND (SELECT status FROM scheduled_guest_messages WHERE id = ?) IN ('sent', 'cancelled', 'skipped')`,
     params: [now, now, messageId, messageId],
+  }]
+}
+
+/**
+ * A home whose Airbnb listing is unlisted takes no Airbnb bookings, so it is the owner's work until the listing is
+ * listed again or the task is skipped (unlisted on purpose). Listing it again closes both, so a later unlisting is new work.
+ */
+export function airbnbUnlistedTaskQueries(input: { organizationId: string; productId: string; listingId: string; listed: boolean; now: string }): BatchQuery[] {
+  const suffix = ' is unlisted on Airbnb'
+  const existing = "organization_id = ? AND dedupe_key >= ? AND dedupe_key < ? AND status IN ('open', 'skipped')"
+  const keys = [input.organizationId, `airbnb_unlisted:${input.listingId}:`, `airbnb_unlisted:${input.listingId};`]
+  return [input.listed ? {
+    query: `UPDATE tasks SET status = 'done', closed_at = ?, closed_by_user_id = NULL, version = version + 1, updated_at = ? WHERE ${existing}`,
+    params: [input.now, input.now, ...keys],
+  } : {
+    query: `INSERT INTO tasks (id, organization_id, kind, product_id, location_id, title, notes, assigned_member_id, timezone, status, dedupe_key, version, created_at, updated_at)
+      SELECT ?, c.organization_id, 'custom', c.product_id, c.location_id, substr(COALESCE(c.internal_name, p.name), 1, ?) || ?, ?,
+          ${jobAssigneeSql('c.organization_id', 'NULL')}, l.timezone, 'open', ?, 1, ?, ?
+        FROM product_stay_configs c JOIN products p ON p.organization_id = c.organization_id AND p.id = c.product_id
+        JOIN business_locations l ON l.organization_id = c.organization_id AND l.id = c.location_id
+       WHERE c.organization_id = ? AND c.product_id = ? AND NOT EXISTS (SELECT 1 FROM tasks WHERE ${existing})`,
+    params: [crypto.randomUUID(), 200 - suffix.length, suffix, 'Guests can’t find or book it on Airbnb. List it again, or skip this if it is unlisted on purpose.',
+      `airbnb_unlisted:${input.listingId}:${input.now}`, input.now, input.now, input.organizationId, input.productId, ...keys],
   }]
 }
 
@@ -1044,6 +1045,18 @@ export function prepareTaskList(query: TaskListQuery, now = new Date()) {
     ...taskContextQueries({ sql: organization }, listed, { sql: BATCH_VIEWER.user }),
   ]
   return { queries, read: (rows: D1Result[], viewer: TaskViewer) => presentTaskList(rows, viewer, query, now) }
+}
+
+/** One task in a screen's authorization and data batch, scoped as the list is. */
+export function prepareTask(taskId: string, now = new Date()) {
+  const listed = { sql: `SELECT t.* FROM tasks t WHERE t.organization_id = ${BATCH_VIEWER.organization} AND t.id = ?
+    AND ${taskScopeSql('t', () => ({ ...BATCH_VIEWER, organizationWide: roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ task: ['assign'] })) }))}`, params: [taskId] }
+  const queries = [{ query: listed.sql, params: listed.params }, ...taskContextQueries({ sql: BATCH_VIEWER.organization }, listed, { sql: BATCH_VIEWER.user })]
+  return { queries, read: async ([read, ...related]: D1Result[], viewer: TaskViewer): Promise<TaskView> => {
+    const row = read!.results[0] as TaskRow | undefined
+    if (!row) fail(404, 'TASK_NOT_FOUND', 'Task not found')
+    return present(row, viewer, await taskContext(viewer.principal.env, viewer.principal.organizationId, [row], related), now)
+  } }
 }
 
 async function presentTaskList([read, ...related]: D1Result[], viewer: TaskViewer, query: TaskListQuery, now: Date): Promise<{ sections: TaskSection[]; resolved_at: string }> {

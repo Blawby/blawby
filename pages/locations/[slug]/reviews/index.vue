@@ -190,9 +190,11 @@ useSocialMetadata(() => ({
   ],
 }))
 
-useSchemaOrg([
-  computed(() => ({
-    '@type': getBusinessSchemaTypes((organization as ApiValue)?.vertical),
+useSchemaOrg(computed(() => {
+  const vertical = (organization as ApiValue)?.vertical
+  if (!supportsReviewSnippetParent(vertical)) return []
+  return [{
+    '@type': getBusinessSchemaTypes(vertical),
     name: `${organizationName.value} — ${location.value?.title ?? ''}`,
     ...(aggregate.value?.rating ? {
       aggregateRating: {
@@ -208,6 +210,6 @@ useSchemaOrg([
       reviewBody: r.content,
       reviewRating: { '@type': 'Rating', ratingValue: r.rating, bestRating: 5 }
     }))
-  })),
-])
+  }]
+}))
 </script>

@@ -82,30 +82,3 @@ export function cachedHtml(event: H3Event | HTTPEvent, organizationId: string): 
   })
 }
 
-/**
- * Purge all KV-cached HTML entries for the given site hostnames.
- * Called after any mutating MCP tool call so the next browser load gets
- * fresh SSR HTML with the correct /_nuxt/ asset hashes.
- *
- * KV keys are structured as: html:<host>:<build id>:<revision>:<pathname>
- * We list by prefix html:<host>: and delete all matches, so a purge clears the
- * host's entries for every build id.
- */
-export async function purgeOrganizationKvCache(
-  kv: KVNamespace,
-  hostnames: string[],
-): Promise<void> {
-  const deletions: Promise<void>[] = []
-  for (const hostname of hostnames) {
-    const prefix = `html:${hostname}:`
-    let cursor: string | undefined
-    do {
-      const list: KVNamespaceListResult<unknown, string> = await kv.list({ prefix, cursor, limit: 100 })
-      for (const key of list.keys) {
-        deletions.push(kv.delete(key.name))
-      }
-      cursor = list.list_complete ? undefined : list.cursor
-    } while (cursor)
-  }
-  await Promise.all(deletions)
-}

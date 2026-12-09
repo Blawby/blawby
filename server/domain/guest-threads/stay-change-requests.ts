@@ -127,7 +127,7 @@ export async function takeAlterationRequest(db: DbClient, env: CloudflareEnv, re
     type StayRow = Omit<Terms, 'check_in_date' | 'check_out_date'> & { id: string; conversation_id: string; guest_user_id: string | null; starts_at: string; ends_at: string; timezone: string; mirrored: number }
     const read = async (): Promise<(Terms & { id: string; conversation_id: string; guest_user_id: string | null; mirrored: boolean }) | null> => {
       const row = await queryFirst<StayRow>(db, `SELECT b.id, c.id AS conversation_id, c.user_id AS guest_user_id, b.starts_at, b.ends_at, b.timezone, b.adults, b.children, b.infants, b.total_minor, b.currency,
-          EXISTS (SELECT 1 FROM channel_threads t WHERE t.conversation_id = c.id) AS mirrored
+          EXISTS (SELECT 1 FROM channel_threads t WHERE t.conversation_id = c.id AND t.provider = 'channex') AS mirrored
         FROM bookings b
         JOIN conversations c ON c.booking_id = b.id AND c.organization_id = b.organization_id AND c.kind = 'booking'
         WHERE b.provider = 'channex' AND b.external_booking_id = ? AND b.organization_id = ? AND b.product_id = ? AND b.product_session_id IS NULL`, [request.bookingId, mapping.organization_id, mapping.product_id])
@@ -249,7 +249,7 @@ export async function respondToStayChangeRequest(db: DbClient, env: AnswerEnv, i
 
 /** A channel decides when its request closes. Until its recorded answer arrives, show it on the authorized stay. */
 export function pendingStayChangesQuery(input: {
-  bookingId: string
+  bookingId: string | { sql: string }
   conversationId: string | { sql: string }
   organizationId: string | { sql: string }
   userId: string | { sql: string }
@@ -258,14 +258,15 @@ export function pendingStayChangesQuery(input: {
   const conversation = typeof conversationId === 'string' ? '?' : conversationId.sql
   const organization = typeof organizationId === 'string' ? '?' : organizationId.sql
   const user = typeof userId === 'string' ? '?' : userId.sql
+  const booking = typeof bookingId === 'string' ? '?' : bookingId.sql
   return { query: `SELECT proposal.id, proposal.payload_json
     FROM conversations c JOIN messages proposal ON proposal.conversation_id = c.id
-    WHERE c.id = ${conversation} AND c.organization_id = ${organization} AND c.booking_id = ? AND ${conversationMemberSql('c', user)}
+    WHERE c.id = ${conversation} AND c.organization_id = ${organization} AND c.booking_id = ${booking} AND ${conversationMemberSql('c', user)}
       AND proposal.event_name = 'booking_change.requested' AND proposal.dedupe_key GLOB ?
       AND NOT EXISTS (SELECT 1 FROM messages decision WHERE decision.conversation_id = c.id AND decision.dedupe_key = 'booking-change-decision:' || proposal.id)
     ORDER BY proposal.sequence DESC`, params: [
     ...(typeof conversationId === 'string' ? [conversationId] : []), ...(typeof organizationId === 'string' ? [organizationId] : []),
-    bookingId, ...(typeof userId === 'string' ? [userId] : []), `${PREFIX}*`,
+    ...(typeof bookingId === 'string' ? [bookingId] : []), ...(typeof userId === 'string' ? [userId] : []), `${PREFIX}*`,
   ] }
 }
 

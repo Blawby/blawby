@@ -1,10 +1,12 @@
 import React, { useState } from 'react'
-import { ActivityIndicator, Pressable, Switch, Text, TextInput, View } from 'react-native'
-import { Picker } from '@react-native-picker/picker'
+import { ActivityIndicator, Pressable, Text, View } from 'react-native'
 import { isFullDayOpeningPeriod, parseOpeningHours, TIME_PATTERN, toMinutes, toTimeString, type OpeningHours, type WeekPoint } from '../../../../shared/reservation-hours'
 import type { CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import type { DashboardHost } from '../host'
 import { message, type CatalogInk } from './ink'
+import { IconButton, OutlineButton, SelectField, ToggleRow } from '../FormControls'
+import { DateTimeField } from '../DateTimeField'
+import { Plus, Trash2 } from '../Glyphs'
 
 type Control = NonNullable<CatalogScreenDocument['location_hours']>
 interface Props { doc: CatalogScreenDocument; control: Control; host: DashboardHost; ink: CatalogInk; saved(): Promise<void>; close(): void }
@@ -26,7 +28,6 @@ export function Hours({ doc, control, host, ink, saved, close }: Props) {
   const invalid = Object.values(drafts).some(text => !TIME_PATTERN.test(text))
   const changed = control.kind === 'timezone' ? timezone !== control.timezone : JSON.stringify(hours) !== JSON.stringify(control.opening_hours) || closed !== (control.opening_hours !== null && !periods.length)
   const label = (key: string) => control.labels[key] ?? ''
-  const field = { color: ink.text, borderColor: ink.border, borderWidth: 1, borderRadius: 8, padding: 12 }
 
   const edit = (change: (next: NonNullable<OpeningHours>) => void) => setHours(current => { const next = structuredClone(current ?? { periods: [] }); change(next); return next })
   const point = (day: number, time: string) => ({ day, hour: Math.floor(toMinutes(time) / 60), minute: toMinutes(time) % 60 })
@@ -73,29 +74,23 @@ export function Hours({ doc, control, host, ink, saved, close }: Props) {
   }
 
   const body = control.kind === 'timezone'
-    ? <Picker accessibilityLabel={label('input')} selectedValue={timezone} style={{ color: ink.text }} onValueChange={next => setTimezone(String(next))}>
-      {!timezone && <Picker.Item label={label('placeholder')} value="" />}
-      {control.options?.map(option => <Picker.Item key={option.value} label={option.label} value={option.value} />)}
-    </Picker>
+    ? <SelectField label={label('input')} value={timezone} choices={control.options ?? []} placeholder={label('placeholder')} searchLabel={label('search')} setValue={setTimezone} ink={ink} />
     : <View style={{ gap: 12 }}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 16 }}>
-        <Text style={{ flex: 1, color: ink.text }}>{closed ? label('closed') : label('open')}</Text>
-        <Switch accessibilityLabel={closed ? label('closed') : label('open')} value={!closed} onValueChange={setOpen} />
-      </View>
+      <ToggleRow label={closed ? label('closed') : label('open')} value={!closed} setValue={setOpen} last ink={ink} />
       {!closed ? periods.map(({ value, index }) => isFullDayOpeningPeriod(value)
         ? <View key={index} style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
           <Text style={{ flex: 1, color: ink.text }}>{label('all_day')}</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel={label('remove_all_day')} onPress={() => remove(index)} style={{ padding: 12 }}><Text style={{ color: ink.accent }}>{label('remove_all_day')}</Text></Pressable>
+          <IconButton icon={Trash2} label={label('remove_all_day')} onPress={() => remove(index)} ink={ink} />
         </View>
         : <View key={index} style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 12 }}>
           {([['open', 'start'], ['close', 'end']] as const).map(([edge, name]) => <View key={edge} style={{ flex: 1, gap: 4 }}>
             <Text style={{ color: ink.text }}>{label(name)}</Text>
-            <TextInput accessibilityLabel={label(name)} placeholder="HH:MM" value={drafts[`${index}:${edge}`] ?? pointTime(value[edge]!)} onChangeText={text => setTime(index, edge, text)} style={field} />
+            <DateTimeField kind="time" label={label(name)} value={drafts[`${index}:${edge}`] ?? pointTime(value[edge]!)} setValue={text => setTime(index, edge, text)} ink={ink} />
           </View>)}
-          <Pressable accessibilityRole="button" accessibilityLabel={label('remove')} onPress={() => remove(index)} style={{ padding: 12 }}><Text style={{ color: ink.accent }}>{label('remove')}</Text></Pressable>
+          <IconButton icon={Trash2} label={label('remove')} onPress={() => remove(index)} ink={ink} />
         </View>) : null}
       {!closed && overnight ? <Text style={{ color: ink.secondary }}>{label('overnight')}</Text> : null}
-      {!closed && !allDay ? <Pressable accessibilityRole="button" onPress={add}><Text style={{ color: ink.text, textDecorationLine: 'underline' }}>{label('add')}</Text></Pressable> : null}
+      {!closed && !allDay ? <OutlineButton icon={Plus} label={label('add')} onPress={add} ink={ink} /> : null}
     </View>
   return <View style={{ gap: doc.presentation.gap }}>
     {body}

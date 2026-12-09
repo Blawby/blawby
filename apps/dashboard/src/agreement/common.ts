@@ -33,6 +33,8 @@ export function useAgreementScreen(host: DashboardHost, documentPath: string, mo
     } catch (cause) { setFailure(message(cause)) }
   }, [host, documentPath, mode])
   useEffect(() => { void read() }, [read])
+  // The pane around the agreement is titled by it and leaves for the booking it belongs to.
+  useEffect(() => { if (screen) host.titled?.({ title: screen.title, back_to: screen.back_to }) }, [host, screen?.title, screen?.back_to])
   return { screen, failure, read }
 }
 

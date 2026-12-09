@@ -1,8 +1,7 @@
 import { HTTPError, type H3Event } from 'nitro'
-import { getQuery } from 'nitro/h3'
 import { dashboardOrigin } from '~/server/utils/dashboard-notification-links'
-import { dashboardLocationQuery, prepareOrganizationLocations, readDashboardMemberResources } from '~/server/utils/dashboard-context'
-import { applicationLocale } from '~/server/utils/localization'
+import { dashboardLocationQuery, prepareOrganizationLocations, type DashboardOrganizationRow, type MemberPane } from '~/server/utils/dashboard-context'
+import { applicationLocale, translationControl } from '~/server/utils/localization'
 import { BATCH_VIEWER } from '~/server/utils/member-access'
 import { preparePost } from '~/server/utils/post-management'
 import { prepareSocialConnections, presentSocialConnections } from '~/server/utils/social-publication'
@@ -13,29 +12,37 @@ import type { CatalogField, CatalogRow, CatalogScreenDocument } from '~/shared/c
 
 const CHANNEL_NAMES = { facebook: 'Facebook', instagram: 'Instagram', discord: 'Discord' } as const
 
-/** One social post: its photo, caption and link, then where it is published. Saving makes or changes the draft; each destination row publishes the saved post. */
-export async function readPostEditorScreen(event: H3Event, slug: string): Promise<CatalogScreenDocument> {
-  const locale = applicationLocale(event)
-  const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
-  const query = getQuery(event)
+/**
+ * One social post: its photo, caption and link, then where it is published. Saving makes or changes the draft; each destination row publishes the
+ * saved post. The post, the business's locations and its channels are read in the screen's one batch.
+ */
+export function postEditorScreenPane(event: H3Event, slug: string, query: Record<string, unknown>): MemberPane<CatalogScreenDocument> {
   const postId = typeof query.post_id === 'string' ? query.post_id : ''
   const creating = postId === 'new'
   if (!postId) throw new HTTPError({ statusCode: 400, message: 'A post is required' })
   const queryLocationId = typeof query.location_id === 'string' && query.location_id.trim() ? query.location_id.trim() : null
-
   const saved = creating ? null : preparePost({ sql: BATCH_VIEWER.organization }, postId, BATCH_VIEWER)
   const locations = prepareOrganizationLocations(BATCH_VIEWER)
   const scoped = !saved && queryLocationId ? dashboardLocationQuery({ id: queryLocationId }, { sql: BATCH_VIEWER.organization }, BATCH_VIEWER) : null
   const connections = prepareSocialConnections({ sql: BATCH_VIEWER.organization },
     saved ? saved.queries[0] : scoped ? { query: `SELECT organization_id, id AS location_id FROM (${scoped.query})`, params: scoped.params } : undefined)
-  const { env, organization, rows } = await readDashboardMemberResources(event, { slug }, [...saved?.queries ?? [], ...locations.queries, ...connections.queries])
-  const post = saved ? await saved.read(rows.slice(0, saved.queries.length), env) : null
-  if (!creating && !post) throw new HTTPError({ statusCode: 404, message: 'Post not found' })
-  const offset = saved?.queries.length ?? 0
-  const places = locations.read(rows.slice(offset, offset + locations.queries.length), organization.id).locations
-  const channels = presentSocialConnections(organization.id, { dashboardBase: dashboardOrigin(env, { orgSlug: organization.slug, locationSlug: null }) },
-    connections.read(rows.slice(offset + locations.queries.length), organization.id)).channels
+  return { slug, statements: [...saved?.queries ?? [], ...locations.queries, ...connections.queries], read: async ({ env, organization, rows }) => {
+    const post = saved ? await saved.read(rows.slice(0, saved.queries.length), env) : null
+    if (!creating && !post) throw new HTTPError({ statusCode: 404, message: 'Post not found' })
+    const offset = saved?.queries.length ?? 0
+    const places = locations.read(rows.slice(offset, offset + locations.queries.length), organization.id).locations
+    const channels = presentSocialConnections(organization.id, { dashboardBase: dashboardOrigin(env, { orgSlug: organization.slug, locationSlug: null }) },
+      connections.read(rows.slice(offset + locations.queries.length), organization.id)).channels
+    return postEditorDocument(event, slug, organization, queryLocationId, post, places, channels)
+  } }
+}
 
+type SavedPost = NonNullable<Awaited<ReturnType<ReturnType<typeof preparePost>['read']>>>
+
+function postEditorDocument(event: H3Event, slug: string, organization: DashboardOrganizationRow, queryLocationId: string | null, post: SavedPost | null,
+  places: Array<{ id: string; title: string }>, channels: ReturnType<typeof presentSocialConnections>['channels']): CatalogScreenDocument {
+  const locale = applicationLocale(event)
+  const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
   const api = `/api/editor/organizations/${encodeURIComponent(organization.id)}/posts`
   const list = `/dashboard/${encodeURIComponent(slug)}/website/posts`
   const locationId = post ? post.location_id : queryLocationId
@@ -92,7 +99,7 @@ export async function readPostEditorScreen(event: H3Event, slug: string): Promis
     commit: post
       ? { kind: 'submit_request', path: `${api}/${encodeURIComponent(post.id)}`, method: 'PATCH', base: { updated_at: post.updated_at } }
       : { kind: 'submit_request', path: api, method: 'POST', idempotency_key: 'idempotency_key', id_key: 'post.id', return_to: `${list}/{id}${tail}` },
-    ...(post ? { localization: { organization_id: organization.id, resource_type: 'content_document' as const, resource_id: post.id, resource_label: post.title ?? post.id,
+    ...(post ? { localization: { ...translationControl(locale, slug), organization_id: organization.id, resource_type: 'content_document' as const, resource_id: post.id, resource_label: post.title ?? post.id,
       settings_path: `/dashboard/${encodeURIComponent(slug)}/website/preferences/localization`,
       fields: [{ key: 'title', label: t('title'), source: post.title }, { key: 'summary', label: t('caption'), source: post.body, multiline: true, rows: 6 },
         ...post.call_to_action ? [{ key: 'metadata.call_to_action.label', label: t('link_button_label'), source: post.call_to_action.label }] : []] } } : {}) }

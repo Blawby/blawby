@@ -24,7 +24,7 @@ export default defineHandler(async event => {
     title: text('reply_publicly'), presentation: dashboardPresentation,
     rows: comment.body ? [{ id: 'comment', label: comment.body }] : [],
     fields: [{ key: 'body', kind: 'textarea', label: text('your_public_reply'), value: '', optional: false, trim: true, max_length: 2200, submit: { key: 'body', format: 'text' } }],
-    save_label: text('reply_publicly'), cancel_label: text('cancel'),
+    save_label: text('reply_publicly'), cancel_label: text('cancel'), required_label: text('this_field_is_required'),
     form: {
       path: `/api/messages/${encodeURIComponent(conversation.id)}`, method: 'POST', return_to: guestConversationPath(comment.slug, conversation.id),
       body: { reply_to: messageId }, idempotency_key: 'idempotency_key', success: text('reply_posted'), error: text('the_reply_could_not_be_posted'),

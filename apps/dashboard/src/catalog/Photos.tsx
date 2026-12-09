@@ -1,9 +1,12 @@
 import React, { useState } from 'react'
-import { ActivityIndicator, Image, Pressable, Text, View } from 'react-native'
+import { ActivityIndicator, Image, Pressable, Text, View, useWindowDimensions } from 'react-native'
 import type { CatalogField } from '../../../../shared/catalog-screen'
 import type { DashboardHost } from '../host'
 import { message, type CatalogInk } from './ink'
 import { LibraryButton } from './MediaLibrary'
+import { IconButton } from '../FormControls'
+import { ArrowLeft, Images, X } from '../Glyphs'
+import { fontStyle } from '../fonts'
 
 /** Photos chosen on the device and posted one at a time: the field holds their asset ids in order, the first being the cover. */
 export function PhotosControl({ field, values, setValues, host, disabled, ink }: { field: CatalogField; values: string[]; setValues(next: string[]): void; host: DashboardHost; disabled: boolean; ink: CatalogInk }) {
@@ -12,6 +15,10 @@ export function PhotosControl({ field, values, setValues, host, disabled, ink }:
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState('')
   const full = field.max_items !== undefined && values.length >= field.max_items
+  // Vue's grid: two columns, three from 640 px, 16 apart; the cover spans the row at 2:1 and the rest are square.
+  const [width, setWidth] = useState(0)
+  const columns = useWindowDimensions().width >= 640 ? 3 : 2
+  const tile = (width - 16 * (columns - 1)) / columns
   async function add() {
     setBusy(true); setFailure('')
     try {
@@ -25,21 +32,23 @@ export function PhotosControl({ field, values, setValues, host, disabled, ink }:
       if (!values.includes(asset_id)) setValues([...values, asset_id])
     } catch (cause) { setFailure(message(cause)) } finally { setBusy(false) }
   }
-  const button = (glyph: string, label: string, onPress: () => void, off = false) => <Pressable accessibilityRole="button" accessibilityLabel={label} disabled={disabled || busy || off} onPress={onPress}
-    style={{ padding: 8, borderRadius: 8, borderWidth: 1, borderColor: ink.border, opacity: disabled || busy || off ? 0.4 : 1 }}><Text style={{ color: ink.text }}>{glyph}</Text></Pressable>
-  return <View style={{ gap: 12 }}>
-    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>
-      {values.map((id, index) => <View key={id} style={{ gap: 6, width: index === 0 ? '100%' : 120 }}>
-        {urls[id] ? <Image accessibilityLabel={`${field.label} ${index + 1}`} source={{ uri: urls[id] }} style={index === 0 ? { width: '100%', aspectRatio: 2, borderRadius: 8 } : { width: 120, height: 120, borderRadius: 8 }} /> : <Text style={{ color: ink.text }}>{`${field.label} ${index + 1}`}</Text>}
-        <View style={{ flexDirection: 'row', gap: 6 }}>
-          {index > 0 ? button('←', upload.move_earlier_label ?? upload.remove_label, () => setValues([...values.slice(0, index - 1), values[index]!, values[index - 1]!, ...values.slice(index + 1)])) : null}
-          {button('×', upload.remove_label, () => setValues(values.filter(entry => entry !== id)))}
+  return <View style={{ gap: 20 }}>
+    {values.length ? <View onLayout={event => setWidth(event.nativeEvent.layout.width)} style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 16 }}>
+      {width ? values.map((id, index) => <View key={id} style={{ width: index === 0 ? width : tile, aspectRatio: index === 0 ? 2 : 1, borderRadius: 12, borderWidth: 1, borderColor: ink.border, overflow: 'hidden', backgroundColor: ink.muted }}>
+        {urls[id] ? <Image accessibilityLabel={`${field.label} ${index + 1}`} source={{ uri: urls[id] }} style={{ width: '100%', height: '100%' }} />
+          : <Text style={{ color: ink.text, padding: 12 }}>{`${field.label} ${index + 1}`}</Text>}
+        <View style={{ position: 'absolute', top: 8, right: 8, flexDirection: 'row', gap: 8 }}>
+          {index > 0 ? <IconButton soft icon={ArrowLeft} label={upload.move_earlier_label ?? upload.remove_label} disabled={disabled || busy} ink={ink}
+            onPress={() => setValues([...values.slice(0, index - 1), values[index]!, values[index - 1]!, ...values.slice(index + 1)])} /> : null}
+          <IconButton soft icon={X} label={upload.remove_label} disabled={disabled || busy} ink={ink} onPress={() => setValues(values.filter(entry => entry !== id))} />
         </View>
-      </View>)}
-    </View>
-    <Pressable accessibilityRole="button" disabled={disabled || busy || full} onPress={() => void add()}
-      style={{ padding: 16, borderRadius: 12, borderWidth: 2, borderStyle: 'dashed', borderColor: ink.border, alignItems: 'center', opacity: disabled || busy || full ? 0.4 : 1 }}>
-      {busy ? <ActivityIndicator /> : <Text style={{ color: ink.text, fontWeight: '600' }}>{values.length ? upload.replace_label : upload.choose_label}</Text>}</Pressable>
+      </View>) : null}
+    </View> : null}
+    {full ? null : <Pressable accessibilityRole="button" disabled={disabled || busy} onPress={() => void add()}
+      style={({ hovered }: { hovered?: boolean }) => ({ minHeight: values.length ? undefined : 320, padding: 40, gap: 12, borderRadius: 12, borderWidth: 2, borderStyle: 'dashed', borderColor: hovered ? ink.field_border : ink.border,
+        alignItems: 'center', justifyContent: 'center', opacity: disabled ? 0.5 : 1 })}>
+      {busy ? <ActivityIndicator color={ink.text} /> : <Images size={32} color={ink.text} />}
+      <Text style={{ color: ink.text, fontSize: 16, lineHeight: 24, textAlign: 'center', ...fontStyle('Poppins', 600) }}>{values.length ? upload.replace_label : upload.choose_label}</Text></Pressable>}
     <LibraryButton host={host} uploadPath={upload.path} accept={upload.accept} disabled={disabled || busy || full} ink={ink} pick={choice => {
       if (choice.url) setUrls(current => ({ ...current, [choice.asset_id]: choice.url! }))
       if (!values.includes(choice.asset_id)) setValues([...values, choice.asset_id])

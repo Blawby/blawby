@@ -73,7 +73,7 @@ export function offeringScreenPane(event: H3Event, slug: string, productId: stri
       }
       const amountKey = (index: number) => `variants.0.prices.${index}.unit_amount`
       const amount = (index: number, extra: Partial<CatalogField> = {}): CatalogField =>
-        ({ key: amountKey(index), label: platformText(locale, 'cms.amount_value_1', { value_1: currency }), kind: 'money', value: major(current?.unit_amount), optional: true, minor_digits: digits, ...extra })
+        ({ key: amountKey(index), label: platformText(locale, 'cms.amount'), kind: 'money', suffix: currency, value: major(current?.unit_amount), optional: true, minor_digits: digits, ...extra })
       const currentBilling = current ? billingKey(billingOf(current)) : 'one_time'
       const changed = choices.filter(choice => choice.value !== currentBilling).map(choice => choice.value)
       const scoped = { currency, location_id: locationId, ...(current ? { tax_behavior: current.tax_behavior } : {}) }
@@ -103,17 +103,16 @@ export function offeringScreenPane(event: H3Event, slug: string, productId: stri
     return { slug, statements: pane.statements, read: async resources => {
       const { product } = await pane.read(resources)
       // How a physical item ships: the times to send it, and the packed parcel each variant ships in, which weight-based rates and customs read.
-      const unit = (label: string, suffix: string) => `${label} (${suffix})`
       const parcel = product.variants.flatMap((variant, index): CatalogField[] => {
         const named = (label: string) => product.variants.length > 1 ? `${variant.name} · ${label}` : label
-        const measure = (key: 'weight_grams' | 'length_mm' | 'width_mm' | 'height_mm', label: string, digits: number): CatalogField =>
-          ({ key: `variants.${index}.${key}`, label: named(label), kind: 'money', value: variant[key] === null ? '' : String(variant[key] / 10 ** digits), optional: true, minor_digits: digits })
-        return [measure('weight_grams', unit(t('packed_weight'), t('kg')), 3), measure('length_mm', unit(`${t('packed_size')} · ${t('length')}`, t('cm')), 1), measure('width_mm', unit(`${t('packed_size')} · ${t('width')}`, t('cm')), 1), measure('height_mm', unit(`${t('packed_size')} · ${t('height')}`, t('cm')), 1),
+        const measure = (key: 'weight_grams' | 'length_mm' | 'width_mm' | 'height_mm', label: string, suffix: string, digits: number): CatalogField =>
+          ({ key: `variants.${index}.${key}`, label: named(label), kind: 'money', suffix, invalid_label: t('enter_a_valid_measurement'), value: variant[key] === null ? '' : String(variant[key] / 10 ** digits), optional: true, minor_digits: digits })
+        return [measure('weight_grams', t('packed_weight'), t('kg'), 3), measure('length_mm', `${t('packed_size')} · ${t('length')}`, t('cm'), 1), measure('width_mm', `${t('packed_size')} · ${t('width')}`, t('cm'), 1), measure('height_mm', `${t('packed_size')} · ${t('height')}`, t('cm'), 1),
           { key: `variants.${index}.country_of_origin`, label: named(t('country_of_origin')), kind: 'text', value: variant.country_of_origin ?? '', optional: true, empty_as_null: true, max_length: 2, trim: true, hint: t('two_letter_code_such_as_th') },
           { key: `variants.${index}.hs_code`, label: named(t('hs_code')), kind: 'text', value: variant.hs_code ?? '', optional: true, empty_as_null: true, trim: true, hint: t('the_customs_tariff_code_such_as_6913_90') }]
       })
       const days = (key: 'processing_days' | 'made_to_order_days', label: string): CatalogField =>
-        ({ key, label: unit(label, t('days')), kind: 'number', value: product[key] === null ? '' : String(product[key]), optional: true, min: 0, max: 365 })
+        ({ key, label: `${label} (${t('days')})`, kind: 'number', value: product[key] === null ? '' : String(product[key]), optional: true, min: 0, max: 365 })
       return { title: platformText(locale, 'shop.shipping'), presentation: dashboardPresentation, rows: [], fields: [days('processing_days', t('ships_from_stock_in')), days('made_to_order_days', t('made_to_order_in')), ...parcel],
         lead: t('shipping_times_are_business_days_the_parcel_is_the_packed_box_used'), save_label: t('save'), cancel_label: t('cancel'), desktop_cancel: true,
         commit: { kind: 'submit_request', path: `/api/editor/organizations/${encodeURIComponent(product.organization_id)}/products/${encodeURIComponent(productId)}`, method: 'PATCH',

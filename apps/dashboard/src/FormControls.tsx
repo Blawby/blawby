@@ -19,28 +19,50 @@ export const spacePresses = (press: () => void, disabled?: boolean) => Platform.
   },
 } : {}
 
-/** A field's frame: Vue's 1 px ring in the field colour, rounded 8, outlined in the text colour while its list is open. */
-export const fieldFrame = (ink: Ink, open = false) => ({ borderWidth: 1, borderRadius: 8, borderColor: open ? ink.text : ink.field_border })
+/** A field's frame: Vue's 1 px ring in the field colour, rounded 8, outlined in the text colour while its list is open and in the accent colour while its value cannot be saved. */
+export const fieldFrame = (ink: Ink, open = false, invalid = false) => ({ borderWidth: 1, borderRadius: 8, borderColor: open ? ink.text : invalid ? ink.accent : ink.field_border })
 /** A text box in that frame: 44 high, the text at 16 on a 20 px line. */
 export const inputStyle = (ink: Ink) => ({ ...fieldFrame(ink), color: ink.text, fontSize: 16, lineHeight: 20, minHeight: 44, paddingHorizontal: 12, paddingVertical: 11 })
 /** Vue's focus: the frame drawn 2 px in the text colour, inside the field so nothing around it moves. */
 export const focusRing = (ink: Ink) => ({ borderColor: ink.text, ...Platform.OS === 'web' && { boxShadow: `inset 0 0 0 1px ${ink.text}`, outlineColor: 'transparent' } })
 
+/** Why a field's value cannot be saved, and the id of the words under it that say so. */
+export type Problem = { id: string; message: string }
+
+/**
+ * What ties a control to its problem, as Vue's `UFormField` does: `aria-invalid`, and on the web `aria-describedby` naming the words under the
+ * field. iOS and Android cannot point a control at other text, so there the words are its hint, read after its name and any hint of its own.
+ */
+export const problemProps = (problem?: Problem, hint?: string) => ({
+  'aria-invalid': Boolean(problem),
+  ...Platform.OS === 'web' ? { 'aria-describedby': problem?.id } : { accessibilityHint: [hint, problem?.message].filter(Boolean).join('. ') || undefined },
+})
+
 /**
  * A text box, Vue's `UInput` and `UTextarea` at `lg`: the field frame, the focus ring while it is being typed in, and a box of several lines that
- * is three lines high (84 px) unless it asks for more, its text starting at the top. Invalid is the frame in the accent colour.
+ * is three lines high (84 px) unless it asks for more, its text starting at the top. A problem is the frame in the accent colour.
  */
-export function TextField({ ink, style, multiline, rows = 3, invalid, onFocus, onBlur, ...props }: React.ComponentProps<typeof TextInput> & { ink: Ink; rows?: number; invalid?: boolean }) {
+export function TextField({ ink, style, multiline, rows = 3, problem, suffix, onFocus, onBlur, ...props }: React.ComponentProps<typeof TextInput> & { ink: Ink; rows?: number; problem?: Problem
+  /** The unit after the value, inside the frame in the secondary colour, as Vue's trailing slot: a currency, kg or %. It is part of the field's name, so a reader hears "Per night (THB)". */
+  suffix?: string }) {
   const [focused, setFocused] = useState(false)
-  return <TextInput {...props} multiline={multiline} placeholderTextColor={props.placeholderTextColor ?? ink.secondary}
+  const frame = [problem && { borderColor: ink.accent }, focused && focusRing(ink), props.editable === false && { opacity: 0.5 }]
+  const input = <TextInput {...props} {...problemProps(problem, props.accessibilityHint)} multiline={multiline} placeholderTextColor={props.placeholderTextColor ?? ink.secondary}
     onFocus={event => { setFocused(true); onFocus?.(event) }} onBlur={event => { setFocused(false); onBlur?.(event) }}
-    style={[inputStyle(ink), multiline && { minHeight: rows * 20 + 24, textAlignVertical: 'top' }, invalid && { borderColor: ink.accent }, focused && focusRing(ink),
-      props.editable === false && { opacity: 0.5 }, style]} />
+    style={suffix ? [inputStyle(ink), { flex: 1, borderWidth: 0, paddingRight: 0, minHeight: 42 }, Platform.OS === 'web' && { outlineColor: 'transparent' }, style]
+      : [inputStyle(ink), multiline && { minHeight: rows * 20 + 24, textAlignVertical: 'top' }, ...frame, style]} />
+  return suffix ? <View style={[{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingRight: 12 }, fieldFrame(ink), ...frame]}>
+    {input}<Text style={{ color: ink.secondary, fontSize: 14, lineHeight: 20 }}>{suffix}</Text></View> : input
+}
+
+/** What a field says under it when its value cannot be saved, in the accent colour, under the id its control names: Vue's `UFormField` error. */
+export function FieldError({ problem, ink }: { problem?: Problem; ink: Ink }) {
+  return problem ? <Text nativeID={problem.id} style={{ color: ink.accent, fontSize: 14, lineHeight: 20 }}>{problem.message}</Text> : null
 }
 
 /** A number between its bounds: minus and plus either side of it, a step of one, and the number can also be typed. A blank number stays blank until a step is pressed. */
-export function NumberStepper({ label, value, setValue, min, max, placeholder, disabled, ink }: {
-  label: string; value: string; setValue(next: string): void; min?: number; max?: number; placeholder?: string; disabled?: boolean; ink: Ink
+export function NumberStepper({ label, value, setValue, min, max, placeholder, disabled, problem, ink }: {
+  label: string; value: string; setValue(next: string): void; min?: number; max?: number; placeholder?: string; disabled?: boolean; problem?: Problem; ink: Ink
 }) {
   const number = value.trim() === '' ? null : Number(value)
   const known = number !== null && Number.isFinite(number)
@@ -49,9 +71,9 @@ export function NumberStepper({ label, value, setValue, min, max, placeholder, d
     style={{ width: 36, height: 34, alignItems: 'center', justifyContent: 'center', opacity: disabled || off ? 0.3 : 1 }}>
     {by > 0 ? <Plus size={20} color={ink.text} /> : <Minus size={20} color={ink.text} />}</Pressable>
   // Vue's stepper: 36 px high, its − and + 36 px squares 4 px in from either end.
-  return <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 3, ...fieldFrame(ink), opacity: disabled ? 0.5 : 1 }}>
+  return <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 3, ...fieldFrame(ink, false, Boolean(problem)), opacity: disabled ? 0.5 : 1 }}>
     {button(-1, known && min !== undefined && number <= min)}
-    <TextInput accessibilityLabel={label} role="spinbutton" inputMode="decimal" editable={!disabled} value={value} placeholder={placeholder} placeholderTextColor={ink.secondary} onChangeText={setValue}
+    <TextInput accessibilityLabel={label} {...problemProps(problem)} role="spinbutton" inputMode="decimal" editable={!disabled} value={value} placeholder={placeholder} placeholderTextColor={ink.secondary} onChangeText={setValue}
       style={{ flex: 1, minHeight: 34, textAlign: 'center', fontSize: 16, color: ink.text }} />
     {button(1, known && max !== undefined && number >= max)}
   </View>
@@ -88,8 +110,8 @@ export function Popover({ anchor, open, close, width, ink, children }: {
 }
 
 /** One choice from a list that opens below the field: the chosen one shown in the field, a check beside it in the list. */
-export function SelectField({ label, value, choices, setValue, placeholder, disabled, icon: Icon, pill, searchLabel, ink }: {
-  label: string; value: string; choices: Array<{ value: string; label: string; description?: string }>; setValue(next: string): void; placeholder?: string; disabled?: boolean
+export function SelectField({ label, value, choices, setValue, placeholder, disabled, problem, icon: Icon, pill, searchLabel, ink }: {
+  label: string; value: string; choices: Array<{ value: string; label: string; description?: string }>; setValue(next: string): void; placeholder?: string; disabled?: boolean; problem?: Problem
   /** A long list opens with a search box of this name above it, as Vue's `USelectMenu` does; the list keeps the choices whose label holds the words. */
   searchLabel?: string
   /** A picture before the value: a pin for a place. */
@@ -105,9 +127,9 @@ export function SelectField({ label, value, choices, setValue, placeholder, disa
   const shown = words ? choices.filter(choice => choice.label.toLowerCase().includes(words)) : choices
   const close = () => { setOpen(false); setQuery('') }
   return <View ref={anchor}>
-    <Pressable accessibilityRole="combobox" accessibilityLabel={label} accessibilityValue={{ text: chosen?.label ?? '' }} accessibilityState={{ disabled: Boolean(disabled), expanded: open }}
+    <Pressable accessibilityRole="combobox" accessibilityLabel={label} accessibilityValue={{ text: chosen?.label ?? '' }} {...problemProps(problem)} accessibilityState={{ disabled: Boolean(disabled), expanded: open }}
       disabled={disabled} onPress={() => open ? close() : setOpen(true)} {...spacePresses(() => open ? close() : setOpen(true), disabled)}
-      style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: pill ? 40 : 44, paddingHorizontal: 12, ...fieldFrame(ink, open), ...pill && { borderRadius: 999, paddingHorizontal: 11, gap: 8 }, opacity: disabled ? 0.5 : 1 }}>
+      style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: pill ? 40 : 44, paddingHorizontal: 12, ...fieldFrame(ink, open, Boolean(problem)), ...pill && { borderRadius: 999, paddingHorizontal: 11, gap: 8 }, opacity: disabled ? 0.5 : 1 }}>
       {Icon ? <Icon size={20} color={ink.text} /> : null}
       {/* A pill is Vue's: its text 40 px in from the edge, the chevron at the far end. */}
       <Text numberOfLines={1} style={{ flexShrink: 1, flexGrow: 1, fontSize: 16, ...pill && { lineHeight: 20 }, color: chosen ? ink.text : ink.secondary }}>{chosen?.label ?? placeholder ?? ''}</Text>
@@ -147,14 +169,14 @@ export function SearchField({ label, value, setValue, ink, autoFocus, maxLength,
 
 /**
  * A yes/no switch, Vue's `USwitch` at `lg`: a 40 × 22 track, filled in the text colour when on and in the field edge when off, and an 18 px thumb in
- * the page colour that slides 18 px. Keyboard focus draws a solid 2 px ring in the text colour 2 px out, not Nuxt UI's quarter-strength one, which falls under 3:1 contrast; disabled is three-quarters strength.
+ * the page colour that slides 18 px; with a problem the track is edged in the accent colour, Vue's error colour. Keyboard focus draws a solid 2 px ring in the text colour 2 px out, not Nuxt UI's quarter-strength one, which falls under 3:1 contrast; disabled is three-quarters strength.
  */
-export function Toggle({ label, value, setValue, disabled, ink, testID }: { label: string; value: boolean; setValue(next: boolean): void; disabled?: boolean; ink: Ink; testID?: string }) {
+export function Toggle({ label, value, setValue, disabled, problem, ink, testID }: { label: string; value: boolean; setValue(next: boolean): void; disabled?: boolean; problem?: Problem; ink: Ink; testID?: string }) {
   const [focused, setFocused] = useState(false)
-  return <Pressable testID={testID} role="switch" accessibilityLabel={label} aria-checked={value} accessibilityState={{ checked: value, disabled: Boolean(disabled) }} disabled={disabled}
+  return <Pressable testID={testID} role="switch" accessibilityLabel={label} aria-checked={value} {...problemProps(problem)} accessibilityState={{ checked: value, disabled: Boolean(disabled) }} disabled={disabled}
     onPress={() => setValue(!value)} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)} hitSlop={11}
     {...spacePresses(() => setValue(!value), disabled)}
-    style={{ width: 40, height: 22, padding: 2, borderRadius: 11, backgroundColor: value ? ink.text : ink.field_border, opacity: disabled ? 0.75 : 1,
+    style={{ width: 40, height: 22, padding: 2, borderRadius: 11, backgroundColor: value ? ink.text : ink.field_border, opacity: disabled ? 0.75 : 1, ...problem && { borderWidth: 1, borderColor: ink.accent, padding: 1 },
       ...focused && Platform.OS === 'web' && { outlineStyle: 'solid', outlineWidth: 2, outlineOffset: 2, outlineColor: ink.text } }}>
     <View style={{ width: 18, height: 18, borderRadius: 9, backgroundColor: ink.background, transform: [{ translateX: value ? 18 : 0 }],
       shadowColor: '#000', shadowOpacity: 0.1, shadowRadius: 6, shadowOffset: { width: 0, height: 4 }, elevation: 2 }} />
@@ -165,31 +187,32 @@ export function Toggle({ label, value, setValue, disabled, ink, testID }: { labe
  * One setting answered by a switch on the right, Vue's `SettingRow`: the 16 px label and a 14 px line under it, 24 px above and below, and a rule
  * between rows but not after the last. Pressing the label flips the switch too.
  */
-export function ToggleRow({ label, hint, value, setValue, disabled, last, ink, testID }: {
-  label: string; hint?: string; value: boolean; setValue(next: boolean): void; disabled?: boolean; last?: boolean; ink: Ink; testID?: string
+export function ToggleRow({ label, hint, value, setValue, disabled, last, problem, ink, testID }: {
+  label: string; hint?: string; value: boolean; setValue(next: boolean): void; disabled?: boolean; last?: boolean; problem?: Problem; ink: Ink; testID?: string
 }) {
   return <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 16, paddingVertical: 24, ...!last && { borderBottomWidth: 1, borderBottomColor: ink.border } }}>
     <Pressable accessible={false} disabled={disabled} onPress={() => setValue(!value)} style={{ flex: 1, minWidth: 0 }}>
       <Text style={{ color: ink.text, fontSize: 16, lineHeight: 24 }}>{label}</Text>
       {hint ? <Text style={{ marginTop: 4, color: ink.secondary, fontSize: 14, lineHeight: 20 }}>{hint}</Text> : null}
+      {problem ? <View style={{ marginTop: 4 }}><FieldError problem={problem} ink={ink} /></View> : null}
     </Pressable>
-    <View style={{ marginTop: 1 }}><Toggle testID={testID} label={label} value={value} setValue={setValue} disabled={disabled} ink={ink} /></View>
+    <View style={{ marginTop: 1 }}><Toggle testID={testID} label={label} value={value} setValue={setValue} disabled={disabled} problem={problem} ink={ink} /></View>
   </View>
 }
 
 /**
  * One choice of several, Vue's `UCheckbox` at `lg`: an 18 px box with the field corner, its edge in the field colour, filled in the text colour with a
- * check when chosen; a 16 px medium label 10 px after it and a 14 px line under the label. The whole row is the target.
+ * check when chosen; a 16 px medium label 10 px after it and a 14 px line under the label. The whole row is the target. A problem edges the box in the accent colour.
  */
-export function Checkbox({ label, description, checked, setChecked, disabled, ink }: {
-  label: string; description?: string; checked: boolean; setChecked(next: boolean): void; disabled?: boolean; ink: Ink
+export function Checkbox({ label, description, checked, setChecked, disabled, problem, ink }: {
+  label: string; description?: string; checked: boolean; setChecked(next: boolean): void; disabled?: boolean; problem?: Problem; ink: Ink
 }) {
   const [focused, setFocused] = useState(false)
-  return <Pressable role="checkbox" aria-checked={checked} accessibilityLabel={label} accessibilityHint={description} accessibilityState={{ checked, disabled: Boolean(disabled) }}
+  return <Pressable role="checkbox" aria-checked={checked} accessibilityLabel={label} accessibilityHint={description} {...problemProps(problem, description)} accessibilityState={{ checked, disabled: Boolean(disabled) }}
     disabled={disabled} onPress={() => setChecked(!checked)} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
     {...spacePresses(() => setChecked(!checked), disabled)}
     style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 10, minHeight: 44, paddingVertical: 10, opacity: disabled ? 0.5 : 1 }}>
-    <View style={{ width: 18, height: 18, marginTop: 3, borderRadius: 4, borderWidth: checked ? 0 : 1, borderColor: ink.field_border, backgroundColor: checked ? ink.text : ink.background,
+    <View style={{ width: 18, height: 18, marginTop: 3, borderRadius: 4, borderWidth: checked ? 0 : 1, borderColor: problem ? ink.accent : ink.field_border, backgroundColor: checked ? ink.text : ink.background,
       alignItems: 'center', justifyContent: 'center', ...focused && Platform.OS === 'web' && { outlineStyle: 'solid', outlineWidth: 2, outlineOffset: 2, outlineColor: ink.text } }}>
       {checked ? <Check size={14} color={ink.background} /> : null}
     </View>
@@ -201,12 +224,14 @@ export function Checkbox({ label, description, checked, setChecked, disabled, in
 }
 
 /** An icon-only action, Vue's ghost `UButton` at `lg`: a 40 px square, rounded 8, its 20 px icon in the text colour, shaded on hover; named for readers. */
-export function IconButton({ icon: Icon, label, onPress, disabled, ink, testID }: {
-  icon: React.ComponentType<{ size?: number; color?: string }>; label: string; onPress(): void; disabled?: boolean; ink: Ink; testID?: string
+export function IconButton({ icon: Icon, label, onPress, disabled, soft, ink, testID }: {
+  icon: React.ComponentType<{ size?: number; color?: string }>; label: string; onPress(): void; disabled?: boolean
+  /** Vue's soft `UButton` at `md`, laid over a photo: 32 px, rounded 6, always filled in the muted colour. */
+  soft?: boolean; ink: Ink; testID?: string
 }) {
-  return <Pressable testID={testID} accessibilityRole="button" accessibilityLabel={label} disabled={disabled} onPress={onPress} hitSlop={2}
-    style={({ hovered }: { hovered?: boolean }) => ({ width: 40, height: 40, borderRadius: 8, alignItems: 'center', justifyContent: 'center',
-      backgroundColor: hovered && !disabled ? ink.muted : undefined, opacity: disabled ? 0.5 : 1 })}>
+  return <Pressable testID={testID} accessibilityRole="button" accessibilityLabel={label} disabled={disabled} onPress={onPress} hitSlop={soft ? 6 : 2}
+    style={({ hovered }: { hovered?: boolean }) => ({ width: soft ? 32 : 40, height: soft ? 32 : 40, borderRadius: soft ? 6 : 8, alignItems: 'center', justifyContent: 'center',
+      backgroundColor: soft || hovered && !disabled ? ink.muted : undefined, opacity: disabled ? 0.5 : 1 })}>
     <Icon size={20} color={ink.text} />
   </Pressable>
 }

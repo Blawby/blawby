@@ -1,5 +1,5 @@
 import React, { useState } from 'react'
-import { ActivityIndicator, Pressable, Text, View } from 'react-native'
+import { Text, View } from 'react-native'
 import { isFullDayOpeningPeriod, parseOpeningHours, TIME_PATTERN, toMinutes, toTimeString, type OpeningHours, type WeekPoint } from '../../../../shared/reservation-hours'
 import type { CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import type { DashboardHost } from '../host'
@@ -7,6 +7,8 @@ import { message, type CatalogInk } from './ink'
 import { IconButton, OutlineButton, SelectField, ToggleRow } from '../FormControls'
 import { DateTimeField } from '../DateTimeField'
 import { Plus, Trash2 } from '../Glyphs'
+import { SaveBar, TextStep } from '../SaveBar'
+import { Button } from '../agreement/ui'
 
 type Control = NonNullable<CatalogScreenDocument['location_hours']>
 interface Props { doc: CatalogScreenDocument; control: Control; host: DashboardHost; ink: CatalogInk; saved(): Promise<void>; close(): void }
@@ -92,14 +94,13 @@ export function Hours({ doc, control, host, ink, saved, close }: Props) {
       {!closed && overnight ? <Text style={{ color: ink.secondary }}>{label('overnight')}</Text> : null}
       {!closed && !allDay ? <OutlineButton icon={Plus} label={label('add')} onPress={add} ink={ink} /> : null}
     </View>
+  const saveLabel = doc.save_label
+  if (!saveLabel) throw new Error('Opening hours name their Save')
   return <View style={{ gap: doc.presentation.gap }}>
     {body}
     {!!failure && <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure}</Text>}
-    <View style={{ flexDirection: 'row', gap: 12 }}>
-      <Pressable testID="catalog-save" accessibilityRole="button" aria-disabled={!changed || invalid || busy} disabled={!changed || invalid || busy} onPress={() => void save()}
-        style={{ padding: 12, borderRadius: 8, backgroundColor: ink.text, opacity: changed && !invalid ? 1 : 0.4 }}>
-        {busy ? <ActivityIndicator /> : <Text style={{ color: ink.background }}>{doc.save_label}</Text>}</Pressable>
-      {doc.cancel_label ? <Pressable accessibilityRole="button" onPress={close} style={{ padding: 12 }}><Text style={{ color: ink.text }}>{doc.cancel_label}</Text></Pressable> : null}
-    </View>
+    <SaveBar ink={ink} sticky save={<Button testID="catalog-save" ink={ink} primary commit disabled={!changed || invalid} busy={busy} label={saveLabel} onPress={() => void save()} />}>
+      {doc.cancel_label ? <TextStep ink={ink} disabled={busy} label={doc.cancel_label} onPress={close} /> : null}
+    </SaveBar>
   </View>
 }

@@ -372,7 +372,7 @@ export async function readMessageTemplateForm(event: H3Event, slug: string, temp
   const path = '/api/dashboard/message-templates' + (creating ? '' : '/' + encodeURIComponent(templateId)) + '?org=' + encodeURIComponent(slug)
   return {
     title: creating ? text('automatic_message') : template!.title, presentation: dashboardPresentation, rows: [],
-    save_label: creating ? text('create') : text('save'), cancel_label: text('cancel'),
+    save_label: creating ? text('create') : text('save'), cancel_label: text('cancel'), required_label: text('this_field_is_required'),
     fields: [
       field('title', text('name'), 'text', template?.title ?? '', { trim: true, max_length: 100, submit: { key: 'title', format: 'text' } }),
       field('body', text('message'), 'textarea', template?.body ?? '', { trim: true, max_length: 5000, submit: { key: 'body', format: 'text' } }),

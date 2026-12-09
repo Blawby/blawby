@@ -1,9 +1,8 @@
 import { HTTPError, type H3Event } from 'nitro'
 import { getQuery } from 'nitro/h3'
-import { getDashboardContext } from '~/server/utils/dashboard-context'
-import { readDashboardWorkspaceAccess } from '~/server/utils/dashboard-context-service'
+import type { MemberPane } from '~/server/utils/dashboard-context'
 import { applicationLocale } from '~/server/utils/localization'
-import { readBillingDocument, serviceRequirements } from '~/server/utils/billing-read'
+import { prepareBillingDocument, serviceRequirements } from '~/server/utils/billing-read'
 import { strategyFromAgreement } from '~/server/utils/strategy-service'
 import { servicesFromRows } from '~/server/utils/organization-services'
 import { billingScreenEndpoint, type BillingLeaf, type CatalogRow, type CatalogScreenDocument, type CatalogScreenAction } from '~/shared/catalog-screen'
@@ -33,10 +32,21 @@ const NEXT: Record<string, [string, string]> = {
 }
 
 /** Plan and billing: the subscription Better Auth Stripe keeps and the agreements Blawby stores, in one document per screen. Cards, invoices and the schedule are Stripe's portal. */
-export async function readBillingScreen(event: H3Event, slug: string, leaf: BillingLeaf): Promise<CatalogScreenDocument> {
+export function billingScreenPane(event: H3Event, slug: string, leaf: BillingLeaf): MemberPane<CatalogScreenDocument> {
+  const plan = prepareBillingDocument()
+  return { slug, statements: plan.queries, read: async resources => billingScreen(event, slug, leaf, await plan.read(resources)),
+    // The plan screen opens a change, an upgrade or Managed Ads beside it, chosen by its rows: every leaf reads the same rows.
+    ...leaf === 'index' ? { opens: () => ({ slug, statements: plan.queries, read: async (resources, at) => {
+      const opened = BILLING_LEAVES.find(entry => entry === new URL(at!, 'https://dashboard.local').searchParams.get('leaf'))
+      if (!opened) throw new HTTPError({ statusCode: 404, message: 'Page not found' })
+      return billingScreen(event, slug, opened, await plan.read(resources))
+    } }) } : {} }
+}
+
+function billingScreen(event: H3Event, slug: string, leaf: BillingLeaf, document: Awaited<ReturnType<ReturnType<typeof prepareBillingDocument>['read']>>): CatalogScreenDocument {
   const locale = applicationLocale(event)
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, key, values)
-  const { status: billing, homes, agreements, owner_name: owner, can_update: canUpdate, google_ads } = await readBillingDocument(event, slug)
+  const { status: billing, homes, agreements, owner_name: owner, can_update: canUpdate, google_ads, features } = document
   const services = { ...servicesFromRows(agreements), strategy: strategyFromAgreement(agreements.find(row => row.service as string === 'strategy')) }
   // Better Auth schedules only Business's move to Growth at the end of the period.
   const scheduled = billing.stripeScheduleId && billing.plan === BUSINESS_PLAN_ID && billing.periodEnd ? { plan: GROWTH_PLAN_ID, at: billing.periodEnd } : null
@@ -140,7 +150,6 @@ export async function readBillingScreen(event: H3Event, slug: string, leaf: Bill
       value: key === 'managed_ads' ? registry.managed_ads.price : monthly(SERVICE_PRICES.strategy.monthly),
       ...(services[key] ? { badge: { label: t('cms.on'), tone: 'success' as const } } : {}), ...link(id) }
   })
-  const { features } = await readDashboardWorkspaceAccess(event, await getDashboardContext(event, { organizationSlug: slug }))
   const homesRow = features.includes('stays') ? (() => {
     const counted = `${t('cms.value_1_live', { value_1: homes.used })} · ${t(homes.drafts === 1 ? 'cms.value_1_draft' : 'cms.value_1_drafts', { value_1: homes.drafts })}`
     return [{ id: 'homes', group: 'billing', label: t('cms.homes'), summary: onStarter ? `${counted} · ${t('cms.this_plan_includes_value_1', { value_1: BASIC_HOMES })}` : counted }]

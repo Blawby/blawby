@@ -1,21 +1,21 @@
 import { applicationLocale, translationControl } from '~/server/utils/localization'
 import { platformText } from '~/shared/platform-locales'
-import { readIntegrationsListScreen } from '~/server/utils/dashboard-connections'
+import { integrationsListPane } from '~/server/utils/dashboard-connections'
 import { readHostawayScreen } from '~/server/utils/hostaway-screen'
-import { BILLING_LEAVES, readBillingScreen } from '~/server/utils/billing-screen'
-import { EARNINGS_LEAVES, readEarningsScreen } from '~/server/utils/earnings-screen'
+import { BILLING_LEAVES, billingScreenPane } from '~/server/utils/billing-screen'
+import { EARNINGS_LEAVES, earningsScreenPane, readEarningsScreen } from '~/server/utils/earnings-screen'
 import { organizationTeamPane, TEAM_LEAVES } from '~/server/utils/organization-team-screen'
-import { readShippingScreen, SHIPPING_LEAVES } from '~/server/utils/shipping-screen'
+import { shippingScreenPane, SHIPPING_LEAVES } from '~/server/utils/shipping-screen'
 import { locationsScreenPane } from '~/server/utils/locations-screen'
 import { contentScreenPane } from '~/server/utils/content-screens'
-import { PAYMENTS_LEAVES, readPaymentsScreen, type PaymentsLeaf } from '~/server/utils/payments-screen'
+import { PAYMENTS_LEAVES, paymentsScreenPane, type PaymentsLeaf } from '~/server/utils/payments-screen'
 import { documentedIntegration, readAirbnbScreen, readGoogleMapsScreen, readIntegrationScreen, readVrboScreen } from '~/server/utils/integration-screen'
 import { readTeamConversationScreen } from '~/server/utils/team-conversation-screen'
 import { readPlatformReportsScreen } from '~/server/utils/platform-reports-screen'
 import { readPlatformAccountsScreen } from '~/server/utils/platform-accounts-screen'
 import { websiteScreenPane } from '~/server/utils/website-screen'
 import { bookingLeafPane, bookingNewPane, stayNewPane } from '~/server/utils/booking-leaf-screen'
-import { readTasksScreen } from '~/server/utils/tasks-screen'
+import { tasksScreenPane } from '~/server/utils/tasks-screen'
 import { purchaseScreenPane } from '~/server/utils/purchase-screen'
 import { bookingAgreementPane } from '~/server/utils/booking-agreement-screen'
 import { bookingDetailPane } from '~/server/utils/booking-detail-screen'
@@ -29,6 +29,9 @@ import type { BatchQuery } from '~/server/db'
 import { HTTPError, type H3Event } from 'nitro'
 import { getQuery } from 'nitro/h3'
 import { dashboardOrgQueryParam, readDashboardMemberResources, prepareDashboardLocations, readMemberPane, type DashboardOrganizationRow, type MemberPane } from '~/server/utils/dashboard-context'
+import { calendarSettingsPane } from '~/server/utils/dashboard-calendar-settings'
+import { readCalendarDocument } from '~/server/utils/business-calendar'
+import { CALENDAR_SETTINGS_ENDPOINT } from '~/shared/calendar-settings'
 import { BATCH_VIEWER, assignedOfferingCondition, type OfferingReadScope, roleAllows, assertRoleAllows, isOrganizationWideRole } from '~/server/utils/member-access'
 import { prepareCatalogOfferings, prepareCollectionList, PUBLIC_PRODUCT_SQL } from '~/server/utils/product-management'
 import { roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
@@ -39,7 +42,7 @@ import { PRODUCT_KINDS } from '~/shared/product-kinds'
 import { PRICING_NOTE_HANDLE, productKindLabels } from '~/shared/product-details'
 import { PRODUCT_LIMITS } from '~/shared/product-limits'
 import { mediaStillUrl } from '~/shared/media-placement-contract'
-import { CATALOG_NON_PRODUCT_SEGMENTS, catalogFilterLink, catalogMenuLink, listingScreenEndpoint, type CatalogListEdit, type CatalogRow, type DeleteCatalogSection, type CatalogScreen, type CatalogScreenDocument, type CheckedKind, type TeamLeaf, isCheckedKind } from '~/shared/catalog-screen'
+import { CATALOG_NON_PRODUCT_SEGMENTS, catalogFilterLink, catalogMenuLink, listingScreenEndpoint, type CatalogListEdit, type CatalogRow, type DeleteCatalogSection, type CatalogScreen, type CatalogScreenDocument, type CheckedKind, type TeamLeaf, type BillingLeaf, type EarningsLeaf, type ShippingLeaf, isCheckedKind } from '~/shared/catalog-screen'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import type { Product } from '~/server/types/products'
 import { oncePerRequest } from '~/server/utils/request-scope'
@@ -56,12 +59,17 @@ export function prepareCatalogDocumentContext(event: H3Event, slug: string, data
   event.context.dashboardCatalogData = { slug, data }
 }
 
+/** The request as the document it reads names it: its query is the document's, not the page's. */
+function documentEvent(event: H3Event, query: Record<string, unknown>): H3Event {
+  const url = new URL(event.url)
+  url.search = new URLSearchParams(Object.entries(query).flatMap(([name, value]) => (Array.isArray(value) ? value : [value]).map(item => [name, String(item)] as [string, string]))).toString()
+  return Object.create(event, { url: { value: url } })
+}
+
 /** The readers of a document take its values from the request's query, so a document read for a page is read as the request that document names. */
 export function readDashboardCatalogDocument(event: H3Event, slug: string, query: Record<string, unknown> = getQuery(event)) {
   const context = event.context.dashboardCatalogData as { slug: string; data: CatalogData } | undefined
-  const url = new URL(event.url)
-  url.search = new URLSearchParams(Object.entries(query).flatMap(([name, value]) => (Array.isArray(value) ? value : [value]).map(item => [name, String(item)] as [string, string]))).toString()
-  const read: H3Event = Object.create(event, { url: { value: url } })
+  const read = documentEvent(event, query)
   return oncePerRequest(event, `dashboard-catalog-document:${slug}:${JSON.stringify(query)}`, () =>
     loadDashboardCatalog(read, slug, context?.slug === slug ? context.data : undefined, query))
 }
@@ -113,6 +121,8 @@ export async function loadDashboardCatalog(event: H3Event, organizationSlug?: st
 
 /** A catalog document read as a pane, when its screen is one: the dashboard page's batch carries its statements. */
 export function catalogDocumentPane(event: H3Event, slug: string, query: Record<string, unknown>): MemberPane<CatalogScreenDocument> | undefined {
+  // A pane's screen reads its values as the document names them, on first paint as when the browser reads it.
+  event = documentEvent(event, query)
   const pane = query.view === 'website' && typeof query.screen === 'string' ? websiteScreenPane(event, slug, query.screen)
     : query.view === 'content' && typeof query.leaf === 'string' ? contentScreenPane(event, slug, query.leaf, query)
     : query.view === 'booking' && typeof query.booking === 'string' && typeof query.leaf === 'string' ? query.leaf === 'detail' ? bookingDetailPane(event, slug, query.booking) : bookingLeafPane(event, slug, query.booking, query.leaf)
@@ -122,8 +132,30 @@ export function catalogDocumentPane(event: H3Event, slug: string, query: Record<
     : query.view === 'booking_new' ? bookingNewPane(event, slug, query)
     : query.view === 'team' && TEAM_LEAVES.some(leaf => leaf === query.leaf) ? organizationTeamPane(event, slug, query.leaf as TeamLeaf, query)
     : query.view === 'locations' && typeof query.leaf === 'string' ? locationsScreenPane(event, slug, query.leaf, query)
+    : query.view === 'payments' && PAYMENTS_LEAVES.some(leaf => leaf === query.leaf) ? paymentsScreenPane(event, slug, query.leaf as PaymentsLeaf)
+    : query.view === 'earnings' && EARNINGS_LEAVES.some(leaf => leaf === query.leaf) ? earningsScreenPane(event, slug, query.leaf as EarningsLeaf)
+    : query.view === 'shipping' && SHIPPING_LEAVES.some(leaf => leaf === query.leaf) ? shippingScreenPane(event, slug, query.leaf as ShippingLeaf)
+    : query.view === 'tasks' ? tasksScreenPane(event, slug, query)
+    : query.view === 'integrations' ? integrationsListPane(event, slug, typeof query.plan === 'string' ? query.plan : 'all')
+    : query.view === 'billing' && BILLING_LEAVES.some(leaf => leaf === query.leaf) ? billingScreenPane(event, slug, query.leaf as BillingLeaf)
     : query.view === 'listing' && typeof query.product_id === 'string' && typeof query.screen === 'string' ? productScreenPane(event, slug, query.product_id, query.screen, listingLocation(query)) : undefined
-  return pane && finished(event, pane)
+  if (!pane) return undefined
+  const done = finished(event, pane)
+  return query.view === 'integrations' ? { ...done, opens: () => openedConnectionPane(event, slug) } : done
+}
+
+/**
+ * The connection Connections opens beside it, its first row: Google Calendar's settings are read in the page's batch, as the first row is for most
+ * businesses; any other connection is read on its own.
+ */
+function openedConnectionPane(event: H3Event, slug: string): MemberPane<unknown> {
+  const calendar = calendarSettingsPane(event, `/dashboard/${encodeURIComponent(slug)}/integrations/google-calendar`)
+  return { slug, statements: calendar.statements, read: async (resources, at) => {
+    const target = new URL(at!, 'https://dashboard.local')
+    if (target.pathname === CALENDAR_SETTINGS_ENDPOINT) return target.searchParams.get('path') === `/dashboard/${encodeURIComponent(slug)}/integrations/google-calendar`
+      ? calendar.read(resources, at) : readCalendarDocument(event, Object.fromEntries(target.searchParams))
+    return (await readDashboardCatalogDocument(event, slug, Object.fromEntries(target.searchParams))).document
+  } }
 }
 
 /** The place an offering's editor is scoped to, named by its listing address; none is the whole business. */
@@ -176,30 +208,16 @@ async function readDashboardCatalog(event: H3Event, organizationSlug?: string, p
   if (query.view === 'booking') throw new HTTPError({ statusCode: 400, message: 'Choose a reservation screen' })
   if (query.view === 'purchase') throw new HTTPError({ statusCode: 400, message: 'Choose a purchase screen' })
   if (query.view === 'agreement') { if (typeof query.booking !== 'string' || typeof query.mode !== 'string') throw new HTTPError({ statusCode: 400, message: 'Choose an agreement screen' }); return { document: await readMemberPane(event, bookingAgreementPane(event, slug, query.booking, query.mode, query.intent)) } }
-  if (query.view === 'tasks') return { document: await readTasksScreen(event, slug, query) }
-  if (query.view === 'integrations') return { document: await readIntegrationsListScreen(event, slug, typeof query.plan === 'string' ? query.plan : 'all') }
   if (query.view === 'hostaway-migration') return { document: await readHostawayScreen(event, slug) }
-  if (query.view === 'billing') {
-    const leaf = BILLING_LEAVES.find(entry => entry === query.leaf)
-    if (!leaf) throw new HTTPError({ statusCode: 404, message: 'Page not found' })
-    return { document: await readBillingScreen(event, slug, leaf) }
-  }
+  if (query.view === 'billing') throw new HTTPError({ statusCode: 404, message: 'Page not found' })
   if (query.view === 'earnings') {
     const leaf = EARNINGS_LEAVES.find(entry => entry === query.leaf)
     if (!leaf) throw new HTTPError({ statusCode: 404, message: 'Page not found' })
     return { document: await readEarningsScreen(event, slug, leaf) }
   }
-  if (query.view === 'shipping') {
-    const leaf = SHIPPING_LEAVES.find(entry => entry === query.leaf)
-    if (!leaf) throw new HTTPError({ statusCode: 404, message: 'Page not found' })
-    return { document: await readShippingScreen(event, slug, leaf) }
-  }
+  if (query.view === 'shipping') throw new HTTPError({ statusCode: 404, message: 'Page not found' })
   if (query.view === 'content' || query.view === 'locations') throw new HTTPError({ statusCode: 404, message: 'Page not found' })
-  if (query.view === 'payments') {
-    const leaf = PAYMENTS_LEAVES.find(entry => entry === query.leaf)
-    if (!leaf) throw new HTTPError({ statusCode: 404, message: 'Page not found' })
-    return { document: await readPaymentsScreen(event, slug, leaf as PaymentsLeaf) }
-  }
+  if (query.view === 'payments') throw new HTTPError({ statusCode: 404, message: 'Page not found' })
   if (query.view === 'integration') {
     if (typeof query.provider !== 'string' || !documentedIntegration(query.provider)) throw new HTTPError({ statusCode: 404, message: 'Integration not found' })
     if (query.provider === 'google-maps') return { document: await readGoogleMapsScreen(event, slug, typeof query.location === 'string' ? query.location : null, query.search === 'true') }

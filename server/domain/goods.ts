@@ -93,11 +93,20 @@ export interface ShippingZone { id: string; location_id: string; name: string; c
 
 /** Where the business ships from and to, and where buyers can collect: one batch. */
 export async function readShippingSettings(db: DbClient, organizationId: string) {
-  const [zoneRows, rateRows, locationRows] = await executeBatch(db, [
-    { query: 'SELECT id, location_id, name, countries, updated_at FROM shipping_zones WHERE organization_id = ? ORDER BY location_id, created_at, id', params: [organizationId] },
-    { query: 'SELECT * FROM shipping_rates WHERE organization_id = ? ORDER BY sort_order, id', params: [organizationId] },
-    { query: "SELECT id, title, pickup_enabled FROM business_locations WHERE organization_id = ? AND status = 'active' ORDER BY created_at, id", params: [organizationId] },
-  ], { operation: 'Read shipping settings' })
+  return shippingSettingsFrom(await executeBatch(db, shippingSettingsQueries(organizationId), { operation: 'Read shipping settings' }))
+}
+
+/** The zones, their rates and the active locations, as statements a screen's batch carries. */
+export function shippingSettingsQueries(organizationId: string | { sql: string }): BatchQuery[] {
+  const [org, params] = typeof organizationId === 'string' ? ['?', [organizationId]] : [organizationId.sql, []]
+  return [
+    { query: `SELECT id, location_id, name, countries, updated_at FROM shipping_zones WHERE organization_id = ${org} ORDER BY location_id, created_at, id`, params },
+    { query: `SELECT * FROM shipping_rates WHERE organization_id = ${org} ORDER BY sort_order, id`, params },
+    { query: `SELECT id, title, pickup_enabled FROM business_locations WHERE organization_id = ${org} AND status = 'active' ORDER BY created_at, id`, params },
+  ]
+}
+
+export function shippingSettingsFrom([zoneRows, rateRows, locationRows]: D1Result[]) {
   const zones = (zoneRows?.results ?? []) as Array<{ id: string; location_id: string; name: string; countries: string; updated_at: string }>
   const rates = (rateRows?.results ?? []) as Array<ShippingRate & { shipping_zone_id: string }>
   const locations = (locationRows?.results ?? []) as Array<{ id: string; title: string; pickup_enabled: number }>

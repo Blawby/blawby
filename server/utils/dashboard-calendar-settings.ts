@@ -15,15 +15,19 @@ import { rolesAllowing, roleMatchesSql } from '~/utils/organization-access'
 import { prepareOrganizationPlan } from './billing-access'
 import { getPlanEntitlements } from './billing-entitlements'
 import { applicationLocale } from './localization'
-import { readDashboardMemberResources } from './dashboard-context'
+import { readMemberPane, type MemberPane } from './dashboard-context'
 import { prepareDashboardLocationOverview } from './dashboard-editor-resources'
 import { locationHoursScreens } from './location-hours-screen'
 import { calendarCoverageQuery } from '~/server/domain/member-scheduling'
 import { calendarConnectionQuery, calendarSettingsFromRows } from './google-calendar'
 import { BATCH_VIEWER, isOrganizationWideRole, roleAllows } from './member-access'
-import { oncePerRequest } from './request-scope'
 
 export async function readDashboardCalendarSettings(event: H3Event, path: string, requestedOrg?: unknown) {
+  return { document: await readMemberPane(event, calendarSettingsPane(event, path, requestedOrg)) }
+}
+
+/** A calendar settings screen: its statements under the viewer's membership, and the screen its section draws from their rows. */
+export function calendarSettingsPane(event: H3Event, path: string, requestedOrg?: unknown): MemberPane<CatalogScreenDocument> {
   const locale = applicationLocale(event)
   const text = (key: string) => platformText(locale, `cms.${key}`)
   if (!path.startsWith('/dashboard/')) throw new HTTPError({ statusCode: 404, message: 'Calendar settings were not found' })
@@ -43,17 +47,18 @@ export async function readDashboardCalendarSettings(event: H3Event, path: string
     ...CALENDAR_SETTINGS_LEAVES.map(leaf => '/availability/hours/' + leaf)].includes(section)) {
     throw new HTTPError({ statusCode: 404, message: 'Calendar settings were not found' })
   }
-  const result = await oncePerRequest(event, `business-calendar-settings:${slug}:${JSON.stringify(scope)}`, async () => {
     const locationId = scope.settings_location_id ?? scope.location_id
     const locationPlan = locationId ? prepareDashboardLocationOverview({ id: locationId }) : null
     const managedOrg = { sql: `CASE WHEN ${BATCH_VIEWER.organizationWide} = 1 THEN ${BATCH_VIEWER.organization} END` }
     const plan = prepareOrganizationPlan(managedOrg)
     const locationQueries = locationPlan?.queries ?? []
-    const { rows, organization } = await readDashboardMemberResources(event, { slug }, [
+    const statements = [
       ...locationQueries, plan.query, calendarConnectionQuery(managedOrg),
       calendarCoverageQuery({ organization: managedOrg.sql, user: BATCH_VIEWER.user,
         admin: roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ members: ['read'] })) }),
-    ])
+    ]
+    // Settings opens Availability beside it, its one row.
+    return { slug, statements, ...section === '' ? { opens: calendarSettingsLink(slug, scope, '/availability').to } : {}, read: async ({ rows, organization }) => {
     const location = locationPlan?.read(rows.slice(0, locationQueries.length), organization)
     const loc = location?.location.location
     const wide = isOrganizationWideRole(organization.role)
@@ -116,10 +121,9 @@ export async function readDashboardCalendarSettings(event: H3Event, path: string
           detail: getErrorMessage(cause, 'The calendar connection could not be read.') }] }
       } }
     }
-    return { documents: docs }
-  })
-  const build = result.documents[section]
-  if (!build) throw new HTTPError({ statusCode: 404, message: 'Calendar settings were not found for this workspace and location' })
-  const document = await build()
-  return { document: alias ? { ...document, back_to: `/dashboard/${encodeURIComponent(slug)}/integrations` } : document }
+    const build = docs[section]
+    if (!build) throw new HTTPError({ statusCode: 404, message: 'Calendar settings were not found for this workspace and location' })
+    const document = await build()
+    return alias ? { ...document, back_to: `/dashboard/${encodeURIComponent(slug)}/integrations` } : document
+  } }
 }

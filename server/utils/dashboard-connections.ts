@@ -1,4 +1,7 @@
-import { getDashboardContext } from '~/server/utils/dashboard-context'
+import { readDashboardMemberResources, type MemberPane, type MemberResources } from '~/server/utils/dashboard-context'
+import { BATCH_VIEWER, assertOrganizationWideAccess, memberAccessPrincipal } from '~/server/utils/member-access'
+import { prepareOrganizationPlan } from '~/server/utils/billing-access'
+import { organizationFeaturesFromRow, organizationFeaturesQuery } from '~/server/utils/cms-capabilities'
 import type { H3Event } from 'nitro'
 import { BUSINESS_PLAN_ID, GROWTH_PLAN_ID, STARTER_PLAN_ID } from '~/shared/billing-model'
 import { getPlanEntitlements } from '~/server/utils/billing-entitlements'
@@ -8,8 +11,7 @@ import { integrationsListEndpoint, type CatalogRow, type CatalogScreenDocument }
 import { applicationLocale } from '~/server/utils/localization'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { platformText } from '~/shared/platform-locales'
-import { readDashboardWorkspaceAccess } from '~/server/utils/dashboard-context-service'
-import { loadConnectionSummary } from '~/server/utils/organization-settings'
+import { prepareConnectionSummary } from '~/server/utils/organization-settings'
 
 const plans = [STARTER_PLAN_ID, GROWTH_PLAN_ID, BUSINESS_PLAN_ID] as const
 const planLabel = (plan: string) => plan === STARTER_PLAN_ID ? 'Free' : plan.charAt(0).toUpperCase() + plan.slice(1)
@@ -18,7 +20,7 @@ export const planIncluding = (entitlement: string) => plans.find(plan => getPlan
 export const connectionGroups = [{ id: 'sync', label: 'Sync' }, { id: 'connection', label: 'Connections' }]
 export const connectionFilters = [{ value: 'all', label: 'All' }, ...plans.map(plan => ({ value: plan, label: planLabel(plan) }))]
 
-type Summary = Awaited<ReturnType<typeof loadConnectionSummary>>
+type Summary = ReturnType<ReturnType<typeof prepareConnectionSummary>['read']>
 type ConnectionRow = CatalogRow & { group: 'sync' | 'connection'; plan: typeof plans[number] | null }
 
 function target(summary: Summary, integration: IntegrationKey) {
@@ -36,10 +38,9 @@ function target(summary: Summary, integration: IntegrationKey) {
 }
 
 export async function connectionRows(
-  event: H3Event, context: Parameters<typeof readDashboardWorkspaceAccess>[1], summary: Summary,
+  { env, organization }: Pick<MemberResources, 'env' | 'organization'>, summary: Summary,
+  { effective_plan, features }: { effective_plan: Parameters<typeof getPlanEntitlements>[0]; features: readonly string[] },
 ): Promise<ConnectionRow[]> {
-  const { env, organization } = context
-  const { effective_plan, features } = await readDashboardWorkspaceAccess(event, context)
   const allowed = getPlanEntitlements(effective_plan)
   const base = `/dashboard/${encodeURIComponent(organization.slug)}/integrations`
   const maps = summary.google_maps
@@ -75,16 +76,33 @@ export async function connectionRows(
   return rows
 }
 
-export async function readDashboardConnections(event: H3Event, orgSlug?: string, preloaded?: Summary) {
-  const { db, env, organization } = await getDashboardContext(event, { organizationSlug: orgSlug })
-  const integrations = preloaded ?? await loadConnectionSummary(db, organization.id)
-  const connections = await connectionRows(event, { db, env, organization }, integrations)
-  return { success: true as const, settings: { integrations }, connectionFilters, connectionGroups, connections }
+export async function readDashboardConnections(event: H3Event, orgSlug?: string) {
+  const plan = prepareDashboardConnections()
+  return plan.read(await readDashboardMemberResources(event, { slug: orgSlug ?? null }, plan.queries))
+}
+
+/** The connections, the plan that unlocks each and the modules that show them, as statements read under the viewer's membership. */
+function prepareDashboardConnections() {
+  const summary = prepareConnectionSummary({ sql: BATCH_VIEWER.organization })
+  const plan = prepareOrganizationPlan({ sql: BATCH_VIEWER.organization })
+  return { queries: [...summary.queries, plan.query, organizationFeaturesQuery({ sql: BATCH_VIEWER.organization })],
+    async read(resources: MemberResources) {
+      await assertOrganizationWideAccess(resources.db, memberAccessPrincipal(resources.organization, { env: resources.env }))
+      const [subscription, featureRows] = resources.rows.slice(summary.queries.length)
+      const integrations = summary.read(resources.rows.slice(0, summary.queries.length))
+      const connections = await connectionRows(resources, integrations, { effective_plan: plan.read(subscription!, resources.organization.id),
+        features: organizationFeaturesFromRow(featureRows!.results[0] as Parameters<typeof organizationFeaturesFromRow>[0]) })
+      return { success: true as const, settings: { integrations }, connectionFilters, connectionGroups, connections }
+    } }
 }
 
 /** What the business is connected to, as one list document: the syncs, then the linked accounts, filtered by the plan that includes them. */
-export async function readIntegrationsListScreen(event: H3Event, slug: string, plan: string): Promise<CatalogScreenDocument> {
-  const { connections } = await readDashboardConnections(event, slug)
+export function integrationsListPane(event: H3Event, slug: string, plan: string): MemberPane<CatalogScreenDocument> {
+  const connectionsPlan = prepareDashboardConnections()
+  return { slug, statements: connectionsPlan.queries, read: async resources => integrationsList(event, slug, plan, (await connectionsPlan.read(resources)).connections) }
+}
+
+function integrationsList(event: H3Event, slug: string, plan: string, connections: ConnectionRow[]): CatalogScreenDocument {
   const locale = applicationLocale(event)
   const rows = connections.filter(row => row.plan === null || plan === 'all' || row.plan === plan).map(({ plan: _plan, ...row }) => row)
   return {

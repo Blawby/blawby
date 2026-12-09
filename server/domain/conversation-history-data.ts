@@ -1,9 +1,9 @@
 import { queryAll, type BatchQuery, type DbClient } from '~/server/db'
 import { MEMBER_REPLY_EVENT, SCHEDULED_MESSAGE_EVENT, type ConversationWindow, type MessageRow } from './conversations'
-import { groupMessagePhotos, messagePhotoRowsSql, type MessagePhotoRow } from './guest-threads/attachments'
+import { groupMessageFiles, groupMessagePhotos, messageFileRowsSql, messagePhotoRowsSql, type MessageFileRow, type MessagePhotoRow } from './guest-threads/attachments'
 import type { MediaLinkEnv } from '~/server/utils/private-media'
 import { HISTORY_DELIVERY_COLUMNS, HISTORY_DELIVERY_FIELDS, groupMessageDeliveries, type HistoryDelivery } from './guest-threads/deliveries'
-import type { ConversationEntry, ConversationMessage } from '~/shared/messages-contract'
+import type { ConversationEntry, ConversationMessage, InboxFile } from '~/shared/messages-contract'
 import type { GuestThreadEntryAttachmentViewModel } from './guest-threads/types'
 import { transcriptDays } from './guest-threads/presentation'
 import type { TaskStatus } from './tasks'
@@ -34,7 +34,7 @@ export function groupConversationEntries(entries: Exclude<ConversationEntry, { t
 
 export function conversationMessage(input: {
   id: string; sequence: number; authorUserId: string | null; authorKind: ConversationMessage['author_kind']; side: ConversationMessage['side']; author: string;
-  automatic: boolean; sentAt: string; body: string | null; attachments: GuestThreadEntryAttachmentViewModel[];
+  automatic: boolean; sentAt: string; body: string | null; attachments: GuestThreadEntryAttachmentViewModel[]; files?: InboxFile[];
   deliveries?: HistoryDelivery[]; unshownFiles?: number;
 }): ConversationMessage {
   return {
@@ -42,6 +42,7 @@ export function conversationMessage(input: {
     side: input.side, author: input.author, automatic: input.automatic, job: false,
     sent_at: input.sentAt, time: null, body: input.body, unshown_files: input.unshownFiles ?? 0,
     photos: input.attachments.map(({ id, url, thumbnailUrl, width, height }) => ({ id, url, thumbnail_url: thumbnailUrl, width, height })),
+    files: input.files ?? [],
     deliveries: input.deliveries?.map(({ id, channel, status, error, updated_at }) => ({ id, channel, status, error, updated_at })) ?? [],
     receipt: null, retryable: false,
   }
@@ -50,6 +51,7 @@ export function conversationMessage(input: {
 export type HistoryRow = Pick<MessageRow, 'id' | 'organization_id' | 'conversation_id' | 'sequence' | 'author_user_id' | 'author_kind' | 'event_name' | 'occurred_at' | 'body' | 'payload_json'> & {
   author_name: string | null
   photo_rows: string
+  file_rows: string | null
   delivery_rows: string | null
   job_status?: TaskStatus | null
   job_confirmation?: 'confirmed' | 'not_confirmed' | null
@@ -65,6 +67,7 @@ export function conversationHistorySql(
 ): BatchQuery {
   const visibleAuthors = authorized ? "AND (m.viewer_role = 'member' OR m.author_kind = 'guest')" : ''
   const photos = messagePhotoRowsSql("mp.owner_type = 'message' AND mp.owner_id = m.id AND mp.organization_id = m.organization_id")
+  const files = messageFileRowsSql("mp.owner_type = 'message' AND mp.owner_id = m.id AND mp.organization_id = m.organization_id")
   const receipts = authorized ? `CASE WHEN m.enrich AND m.viewer_role = 'member'
       AND (m.kind = 'team' OR m.event_name IN ('${MEMBER_REPLY_EVENT}', '${SCHEDULED_MESSAGE_EVENT}')) THEN (
     SELECT json_group_array(json_object(${receiptFields}))
@@ -92,6 +95,9 @@ export function conversationHistorySql(
       CASE WHEN m.enrich THEN (SELECT json_group_array(json_object('owner_id', p.owner_id, 'id', p.id, 'kind', p.kind, 'provider', p.provider,
         'cloudflare_image_id', p.cloudflare_image_id, 'public_url', p.public_url, 'thumbnail_url', p.thumbnail_url, 'alt_text', p.alt_text,
         'width', p.width, 'height', p.height)) FROM (${photos}) p) END AS photo_rows,
+      CASE WHEN m.enrich THEN (SELECT json_group_array(json_object('owner_id', f.owner_id, 'id', f.id, 'kind', f.kind, 'provider', f.provider,
+        'cloudflare_image_id', f.cloudflare_image_id, 'public_url', f.public_url, 'thumbnail_url', f.thumbnail_url, 'file_name', f.file_name,
+        'file_size', f.file_size)) FROM (${files}) f) END AS file_rows,
       ${receipts} AS delivery_rows,
       CASE WHEN m.author_kind IN (${PLATFORM_MESSAGE_AUTHOR_KINDS_SQL}) AND instr(json_extract(m.payload_json, '$.key'), 'job:') = 1
         THEN (SELECT t.status FROM tasks t WHERE t.organization_id = m.organization_id
@@ -119,10 +125,12 @@ export async function projectConversationHistory(env: MediaLinkEnv, rows: Histor
   const entries = hasOlder ? rows.slice(1) : rows
   const actors = new Map<string, string>()
   const messagePhotos: MessagePhotoRow[] = []
+  const messageFiles: MessageFileRow[] = []
   const deliveries: HistoryDelivery[] = []
   for (const row of entries) {
     if (row.author_user_id && row.author_name !== null) actors.set(row.author_user_id, row.author_name)
     for (const photo of JSON.parse(row.photo_rows) as MessagePhotoRow[]) messagePhotos.push(photo)
+    if (row.file_rows !== null) for (const file of JSON.parse(row.file_rows) as MessageFileRow[]) messageFiles.push(file)
     if (row.delivery_rows !== null) {
       for (const receipt of JSON.parse(row.delivery_rows) as HistoryDelivery[]) deliveries.push(receipt)
     }
@@ -130,6 +138,7 @@ export async function projectConversationHistory(env: MediaLinkEnv, rows: Histor
   return {
     entries,
     photos: await groupMessagePhotos(env, messagePhotos),
+    files: await groupMessageFiles(env, messageFiles),
     actors,
     deliveriesByMessage: groupMessageDeliveries(deliveries),
     page: {

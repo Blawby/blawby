@@ -94,6 +94,19 @@
                     <UButton icon="i-lucide-ellipsis" color="neutral" variant="outline" square size="sm" class="shrink-0 rounded-full opacity-0 transition group-hover/message:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100 [@media(hover:none)]:opacity-100" :aria-label="$t('cms.actions_for_value_1_s_message', { value_1: message.author })" />
                   </UDropdownMenu>
                 </div>
+                <a
+                  v-for="file in message.files"
+                  :key="file.id"
+                  :href="file.url"
+                  target="_blank"
+                  rel="noopener"
+                  data-testid="conversation-file"
+                  class="flex max-w-sm items-center gap-2.5 rounded-2xl border border-default px-3.5 py-2.5 text-sm hover:bg-elevated"
+                >
+                  <UIcon name="i-lucide-file-text" class="size-4 shrink-0 text-muted" />
+                  <span class="min-w-0 truncate font-medium text-highlighted">{{ file.name }}</span>
+                  <span v-if="file.size !== null" class="shrink-0 text-xs text-muted">{{ file.size < 1048576 ? `${Math.max(1, Math.round(file.size / 1024))} KB` : `${(file.size / 1048576).toFixed(1)} MB` }}</span>
+                </a>
                 <p v-if="message.unshown_files" class="mx-1 mt-0.5 flex items-center gap-1.5 text-xs text-muted">
                   <UIcon name="i-lucide-paperclip" class="size-3.5 shrink-0" />{{ message.unshown_files === 1 ? $t('cms.sent_a_file_that_can_t_be_shown_here') : $t('cms.sent_value_1_files_that_can_t_be_shown_here', { value_1: message.unshown_files }) }}
                 </p>
@@ -413,7 +426,7 @@ const rows = computed<Row[]>(() => {
   if (attempt.value && sending.value && !items.some(item => item.type === 'message' && settledKeys.value[item.id] === `pending:${attempt.value?.key}`)) {
     items.push({
       type: 'message', id: `pending:${attempt.value.key}`, sequence: Number.MAX_SAFE_INTEGER, side: mineSide.value, author: t('cms.you_08b041'), author_user_id: userId.value ?? null, author_kind: mineSide.value === 'guest' ? 'guest' : 'member', automatic: false, job: false, deliveries: [], sent_at: new Date().toISOString(),
-      time: t('cms_metadata.messages.sending'), body: attempt.value.body || null, receipt: null, retryable: false, unshown_files: 0, sending: true,
+      time: t('cms_metadata.messages.sending'), body: attempt.value.body || null, receipt: null, retryable: false, files: [], unshown_files: 0, sending: true,
       photos: attempt.value.photos.map((photo, at) => ({ id: `${attempt.value!.key}:${at}`, url: photo.url, thumbnail_url: photo.url, width: null, height: null })),
     })
   }

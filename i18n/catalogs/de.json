@@ -6010,8 +6010,6 @@
   "vertical.thank_you": "Vielen Dank, {name}!",
   "vertical.time": "Uhrzeit",
   "vertical.what_guests_say": "Was unsere Gäste sagen.",
-  "cms.setup_could_not_be_loaded": "Die Einrichtung konnte nicht geladen werden.",
-  "cms.setup_progress": "Einrichtungsfortschritt",
   "cms.setup_needed": "Einrichtung erforderlich",
   "cms.setup_website": "{name}: Die Website-Einrichtung ist nicht abgeschlossen",
   "cms.setup_no_menu": "{name}: keine veröffentlichte Speisekarte",
@@ -6025,5 +6023,10 @@
   "cms.insights_unattributed": "Nicht zugeordnet",
   "cms.insights_currency": "Währung",
   "cms.insights_orders_by_the_day_they_were_paid_net_collected_is_captured_minus_refunds_not_profit_or_payout": "Bestellungen nach Zahlungstag. Netto eingenommen ist eingezogen minus Rückerstattungen, kein Gewinn und keine Auszahlung.",
-  "cms.insights_orders_are_purchases_not_bookings_a_click_to_order_is_not_a_paid_purchase": "Bestellungen sind Käufe, keine Buchungen. Ein Klick auf Bestellen ist kein bezahlter Kauf."
+  "cms.insights_orders_are_purchases_not_bookings_a_click_to_order_is_not_a_paid_purchase": "Bestellungen sind Käufe, keine Buchungen. Ein Klick auf Bestellen ist kein bezahlter Kauf.",
+  "forms.files": "Lebenslauf und weitere Dateien",
+  "forms.files_hint": "PDF oder Word, bis zu 3 Dateien mit je 10 MB.",
+  "forms.choose_files": "Dateien auswählen",
+  "forms.remove_file": "{name} entfernen",
+  "forms.files_invalid": "Hängen Sie bis zu 3 PDF- oder Word-Dateien mit höchstens 10 MB an."
 }

@@ -6010,8 +6010,6 @@
   "vertical.thank_you": "Merci, {name} !",
   "vertical.time": "Heure",
   "vertical.what_guests_say": "Ce que disent nos clients.",
-  "cms.setup_could_not_be_loaded": "Impossible de charger la configuration.",
-  "cms.setup_progress": "Avancement de la configuration",
   "cms.setup_needed": "À configurer",
   "cms.setup_website": "{name} : la configuration du site n’est pas terminée",
   "cms.setup_no_menu": "{name} : aucun menu publié",
@@ -6025,5 +6023,10 @@
   "cms.insights_unattributed": "Non attribué",
   "cms.insights_currency": "Devise",
   "cms.insights_orders_by_the_day_they_were_paid_net_collected_is_captured_minus_refunds_not_profit_or_payout": "Commandes selon le jour de leur paiement. Le net encaissé est l’encaissé moins les remboursements, ni bénéfice ni virement.",
-  "cms.insights_orders_are_purchases_not_bookings_a_click_to_order_is_not_a_paid_purchase": "Les commandes sont des achats, pas des réservations. Un clic pour commander n’est pas un achat payé."
+  "cms.insights_orders_are_purchases_not_bookings_a_click_to_order_is_not_a_paid_purchase": "Les commandes sont des achats, pas des réservations. Un clic pour commander n’est pas un achat payé.",
+  "forms.files": "CV et autres fichiers",
+  "forms.files_hint": "PDF ou Word, jusqu’à 3 fichiers de 10 Mo chacun.",
+  "forms.choose_files": "Choisir des fichiers",
+  "forms.remove_file": "Retirer {name}",
+  "forms.files_invalid": "Joignez jusqu’à 3 fichiers PDF ou Word de 10 Mo maximum."
 }

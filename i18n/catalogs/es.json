@@ -6010,8 +6010,6 @@
   "vertical.thank_you": "¡Gracias, {name}!",
   "vertical.time": "Hora",
   "vertical.what_guests_say": "Lo que dicen nuestros clientes.",
-  "cms.setup_could_not_be_loaded": "No se pudo cargar la configuración.",
-  "cms.setup_progress": "Progreso de configuración",
   "cms.setup_needed": "Necesita configuración",
   "cms.setup_website": "{name}: la configuración del sitio web no está terminada",
   "cms.setup_no_menu": "{name}: no hay un menú publicado",
@@ -6025,5 +6023,10 @@
   "cms.insights_unattributed": "Sin atribuir",
   "cms.insights_currency": "Moneda",
   "cms.insights_orders_by_the_day_they_were_paid_net_collected_is_captured_minus_refunds_not_profit_or_payout": "Pedidos por el día en que se pagaron. Neto cobrado es lo cobrado menos los reembolsos, no beneficio ni pago.",
-  "cms.insights_orders_are_purchases_not_bookings_a_click_to_order_is_not_a_paid_purchase": "Los pedidos son compras, no reservas. Un clic para pedir no es una compra pagada."
+  "cms.insights_orders_are_purchases_not_bookings_a_click_to_order_is_not_a_paid_purchase": "Los pedidos son compras, no reservas. Un clic para pedir no es una compra pagada.",
+  "forms.files": "Currículum y otros archivos",
+  "forms.files_hint": "PDF o Word, hasta 3 archivos de 10 MB cada uno.",
+  "forms.choose_files": "Elegir archivos",
+  "forms.remove_file": "Quitar {name}",
+  "forms.files_invalid": "Adjunta hasta 3 archivos PDF o Word de 10 MB o menos."
 }

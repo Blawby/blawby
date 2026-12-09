@@ -170,7 +170,7 @@ export function prepareDashboardOffering(organizationId: string | { sql: string 
     ], 'Customers continue to this website to order or book. Adding a link replaces the booking action on your website.')
     if (manages) field_documents.kind = form('Type', [{ key: 'kind', label: 'Type', kind: 'radio', value: product.kind,
       choices: editableProductKinds(product.kind).map(value => ({ value, label: productKindLabels(locale)[value], icon: PRODUCT_KIND_ICONS[value] })),
-    }], 'Choose what customers are buying.')
+    }], platformText(locale, 'cms.choose_what_customers_are_buying_each_type_has_its_own_useful_details'))
     const canPublish = wide && manages
     const customers = service ? 'clients' : 'customers'
     const acceptsBookings = Boolean(booking) || experience || product.kind === 'table'

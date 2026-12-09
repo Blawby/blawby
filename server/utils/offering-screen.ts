@@ -46,11 +46,14 @@ export function offeringScreenPane(event: H3Event, slug: string, productId: stri
           ({ id, label, summary, to, document: { kind: 'catalog_screen', endpoint: listingScreenEndpoint(slug, productId, leaf) } })
         const summary = (variant: (typeof product.variants)[number], locationId: string | null) => {
           const price = offer(variant, locationId)
-          return price ? `${formatMinorAmount(price.unit_amount, currency)}${price.type === 'recurring' ? ` / ${billingCadence(price)}` : ''}` : t('no_price_set')
+          if (price) return `${formatMinorAmount(price.unit_amount, currency)}${price.type === 'recurring' ? ` / ${billingCadence(price)}` : ''}`
+          // Priced in words, such as "Price on request", is a price the merchant set, and the public page shows it.
+          const wording = product.variants.length === 1 ? product.details[PRICING_NOTE_HANDLE] : null
+          return typeof wording === 'string' && wording.trim() ? wording : t('no_price_set')
         }
         const rows = placed.length
           ? placed.flatMap(place => product.variants.map(variant => row(`${variant.id}:${place.id}`, product.variants.length > 1 ? `${variant.name} · ${place.title}` : t('price_at_value_1', { value_1: place.title }),
-            `${summary(variant, place.id)}${place.status === 'active' ? '' : t('location_inactive')}`, `${base}/price/amounts/${encodeURIComponent(variant.id)}?location_id=${encodeURIComponent(place.id)}`, `price/amounts/${variant.id}/${place.id}`)))
+            [summary(variant, place.id), place.status === 'active' ? null : t('location_inactive_de72b0')].filter(Boolean).join(' · '), `${base}/price/amounts/${encodeURIComponent(variant.id)}?location_id=${encodeURIComponent(place.id)}`, `price/amounts/${variant.id}/${place.id}`)))
           : product.variants.map(variant => row(variant.id, product.variants.length > 1 ? variant.name : t('price'), summary(variant, null), `${base}/price/amounts/${encodeURIComponent(variant.id)}`, `price/amounts/${variant.id}`))
         return { title: t('price'), presentation: dashboardPresentation, fields: [], back_to: base, rows }
       }
@@ -65,10 +68,10 @@ export function offeringScreenPane(event: H3Event, slug: string, productId: stri
       const billingKey = (billing: PriceBilling) => billing.type === 'one_time' ? 'one_time' : `${billing.interval}:${billing.interval_count}`
       const billingOf = (price: NonNullable<typeof current>): PriceBilling => price.type === 'recurring'
         ? { type: 'recurring', interval: price.recurring_interval!, interval_count: price.recurring_interval_count! } : { type: 'one_time' }
-      const choices: Array<{ value: string; billing: PriceBilling; label: string }> = recurring && own ? [
+      const choices: Array<{ value: string; billing: PriceBilling; label: string }> = recurring ? [
         { value: 'one_time', billing: { type: 'one_time' }, label: t('once') },
         { value: 'month:1', billing: { type: 'recurring', interval: 'month', interval_count: 1 }, label: t('every_month') }] : []
-      if (own && current && current.type === 'recurring' && !choices.some(choice => choice.value === billingKey(billingOf(current)))) {
+      if (recurring && current && current.type === 'recurring' && !choices.some(choice => choice.value === billingKey(billingOf(current)))) {
         choices.push({ value: billingKey(billingOf(current)), billing: billingOf(current), label: t('every_value_1', { value_1: billingCadence(current) }) })
       }
       const amountKey = (index: number) => `variants.0.prices.${index}.unit_amount`
@@ -78,20 +81,29 @@ export function offeringScreenPane(event: H3Event, slug: string, productId: stri
       const changed = choices.filter(choice => choice.value !== currentBilling).map(choice => choice.value)
       const scoped = { currency, location_id: locationId, ...(current ? { tax_behavior: current.tax_behavior } : {}) }
       const wording = product.variants.length === 1
+      const example = product.kind === 'dish' ? t('market_price') : t('price_on_request')
+      // The billing of the price being written at index `at`: a recurring one names its period, a one-time one clears it.
+      const billed = (at: number, billing: PriceBilling) => billing.type === 'recurring'
+        ? { [`variants.0.prices.${at}.type`]: 'recurring', [`variants.0.prices.${at}.recurring_interval`]: billing.interval, [`variants.0.prices.${at}.recurring_interval_count`]: billing.interval_count }
+        : { [`variants.0.prices.${at}.type`]: 'one_time' }
       return {
         title: place ? t('price_at_value_1', { value_1: place.title }) : product.variants.length === 1 ? t('price') : variant.name, presentation: dashboardPresentation, rows: [],
+        lead: place ? t('set_the_price_at_value_1', { value_1: place.title }) : wording ? t('set_an_amount_or_use_price_wording_such_as_value_1_leave', { value_1: example }) : undefined,
         save_label: t('save'), cancel_label: t('cancel'), desktop_cancel: true, back_to: `${base}/price`,
         fields: [
           ...(choices.length > 1 ? [
             { key: 'billing', label: t('charged'), kind: 'radio', value: currentBilling, hint: current?.type === 'recurring' ? t('bought_as_a_membership_on_your_website_with_no_date_to_book') : undefined,
-              choices: choices.map(choice => ({ value: choice.value, label: choice.label, body: choice.value === currentBilling ? {} : {
+              // A price in force is replaced by one billed the new way; a scope with none gets its first price billed as chosen.
+              choices: choices.map(choice => ({ value: choice.value, label: choice.label, body: !own ? billed(0, choice.billing) : choice.value === currentBilling ? {} : {
                 'variants.0.prices.0.active': false, 'variants.0.prices.1.currency': currency, 'variants.0.prices.1.location_id': locationId, 'variants.0.prices.1.tax_behavior': current?.tax_behavior ?? 'unspecified',
-                ...(choice.billing.type === 'recurring' ? { 'variants.0.prices.1.type': 'recurring', 'variants.0.prices.1.recurring_interval': choice.billing.interval, 'variants.0.prices.1.recurring_interval_count': choice.billing.interval_count } : {}) } })) } satisfies CatalogField,
-            amount(0, { visible_when: [{ field: 'billing', values: [currentBilling] }] }),
-            amount(1, { visible_when: [{ field: 'billing', values: changed }] }),
+                ...billed(1, choice.billing) } })) } satisfies CatalogField,
+            ...own ? [
+              amount(0, { visible_when: [{ field: 'billing', values: [currentBilling] }] }),
+              amount(1, { visible_when: [{ field: 'billing', values: changed }] }),
+            ] : [amount(0)],
           ] : [amount(0)]),
           ...(wording ? [{ key: `details.${PRICING_NOTE_HANDLE}`, label: t(locationId ? 'price_wording_all_locations' : 'price_wording'), kind: 'text', value: String(product.details[PRICING_NOTE_HANDLE] ?? ''),
-            optional: true, empty_as_null: true, hint: t('optional'), placeholder: product.kind === 'dish' ? 'Market price' : 'Price on request' } satisfies CatalogField] : []),
+            optional: true, empty_as_null: true, hint: t('optional'), placeholder: example } satisfies CatalogField] : []),
         ],
         commit: { kind: 'submit_request', path: `/api/editor/organizations/${encodeURIComponent(product.organization_id)}/products/${encodeURIComponent(productId)}`, method: 'PATCH', return_to: `${base}/price`,
           base: { updated_at: product.updated_at, variants: [{ id: variant.id, prices: [own ? { id: own.id } : scoped] }], ...(wording ? { details_mode: 'merge' } : {}) } },
@@ -145,7 +157,7 @@ export function offeringScreenPane(event: H3Event, slug: string, productId: stri
     const members = readPaidMembers(rows[1]!)
     const day = (at: string) => formatCalendarDate(at.slice(0, 10), locale, { month: 'short', day: 'numeric', year: 'numeric' })
     return { title: t('members'), presentation: dashboardPresentation, fields: [], back_to: `/dashboard/${encodeURIComponent(slug)}/products/${encodeURIComponent(productId)}`,
-      ...(members.length ? {} : { empty_title: t('no_members_yet'), empty_illustration: '/images/empty-states/memberships.webp' }),
+      ...(members.length ? {} : { empty_title: t('no_members_yet'), empty_illustration: '/images/empty-states/memberships.webp', lead: t('members_appear_here_once_stripe_takes_their_first_payment') }),
       // What each member last paid and the period it covers; the payment's own page opens the subscription in Stripe.
       rows: members.map(member => ({ id: member.id, label: member.member_name, icon: 'i-lucide-user',
         summary: `${formatMinorAmount(member.amount, member.currency)} · ${t('access_until')} ${day(member.paid_through)}`,

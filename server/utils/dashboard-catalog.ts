@@ -398,8 +398,8 @@ async function readDashboardCatalog(event: H3Event, organizationSlug?: string, p
         })
         screen.rows.unshift(
           edit('section-name', 'Name', section.name),
-          edit('section-description', 'Description', section.description ?? undefined),
-          { ...edit('section-photo', 'Photo'), image: mediaStillUrl(section.image) },
+          { ...edit('section-description', 'Description', section.description?.trim() || t('not_added')), placeholder: !section.description?.trim() },
+          { ...edit('section-photo', 'Photo', section.image ? t('section_photo') : t('no_photo_a13be0')), placeholder: !section.image, image: mediaStillUrl(section.image) },
           edit('section-membership', 'Choose dishes'),
           edit('section-move', 'Move a dish'),
           ...(can_create ? [createOffering(section.id)] : []),

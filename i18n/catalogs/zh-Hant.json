@@ -6282,6 +6282,7 @@
   "cms.count_booked_sessions": "{count} 個已預訂場次 | {count} 個已預訂場次",
   "cms.remove_listing": "移除房源",
   "cms.remove_listing_detail": "停止與 Airbnb 同步，並從日曆、目錄、網站和帳單中移除。過往入住和房客對話仍可查看。房源仍保留在 Airbnb 上，你可以再次匯入。",
+  "cms.remove_unlinked_listing_detail": "它會從你的日曆、目錄、網站和帳單中移除。過往入住和房客對話仍可照常查看。此操作無法復原。",
   "cms.change_dates_guests_and_price": "變更日期、房客和價格",
   "cms.priced_by": "計價方式",
   "cms.monthly_rate": "月租",

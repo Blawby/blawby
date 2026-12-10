@@ -6282,6 +6282,7 @@
   "cms.count_booked_sessions": "{count} gebuchter Termin | {count} gebuchte Termine",
   "cms.remove_listing": "Inserat entfernen",
   "cms.remove_listing_detail": "Die Synchronisierung mit Airbnb endet, und das Inserat verschwindet aus Kalender, Katalog, Website und Abrechnung. Frühere Aufenthalte und Gästeunterhaltungen bleiben lesbar. Das Inserat bleibt auf Airbnb, und du kannst es erneut importieren.",
+  "cms.remove_unlinked_listing_detail": "Das Inserat verschwindet aus Kalender, Katalog, Website und Abrechnung. Frühere Aufenthalte und Gästeunterhaltungen bleiben lesbar. Das lässt sich nicht rückgängig machen.",
   "cms.change_dates_guests_and_price": "Daten, Gäste und Preis ändern",
   "cms.priced_by": "Preis nach",
   "cms.monthly_rate": "Monatsmiete",

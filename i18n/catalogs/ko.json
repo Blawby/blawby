@@ -6282,6 +6282,7 @@
   "cms.count_booked_sessions": "예약된 세션 {count}개 | 예약된 세션 {count}개",
   "cms.remove_listing": "리스팅 삭제",
   "cms.remove_listing_detail": "Airbnb와의 동기화가 중지되고 캘린더, 카탈로그, 웹사이트, 청구서에서 빠집니다. 지난 숙박과 게스트 대화는 계속 볼 수 있습니다. 리스팅은 Airbnb에 남아 있으며 다시 가져올 수 있습니다.",
+  "cms.remove_unlinked_listing_detail": "캘린더, 카탈로그, 웹사이트, 청구서에서 제거됩니다. 지난 숙박과 게스트 대화는 지금처럼 볼 수 있습니다. 이 작업은 취소할 수 없습니다.",
   "cms.change_dates_guests_and_price": "날짜, 게스트 및 요금 변경",
   "cms.priced_by": "요금 기준",
   "cms.monthly_rate": "월 요금",

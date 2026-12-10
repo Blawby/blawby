@@ -6028,5 +6028,6 @@
   "forms.files_hint": "PDF หรือ Word ได้สูงสุด 3 ไฟล์ ไฟล์ละไม่เกิน 10 MB",
   "forms.choose_files": "เลือกไฟล์",
   "forms.remove_file": "ลบ {name}",
-  "forms.files_invalid": "แนบไฟล์ PDF หรือ Word ได้สูงสุด 3 ไฟล์ ไฟล์ละไม่เกิน 10 MB"
+  "forms.files_invalid": "แนบไฟล์ PDF หรือ Word ได้สูงสุด 3 ไฟล์ ไฟล์ละไม่เกิน 10 MB",
+  "cms.change_dates_guests_and_price": "เปลี่ยนวันที่ ผู้เข้าพัก และราคา"
 }

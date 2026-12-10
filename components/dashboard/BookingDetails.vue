@@ -323,13 +323,16 @@
               </template>
               <!-- Hostaway's booking money: total, paid and balance, with where it stands. -->
               <template v-else>
-                <p class="mt-5 flex items-center justify-between gap-4 text-base text-highlighted">
+                <!-- The total leads to where it is changed, with the dates and guests it is priced on. -->
+                <component :is="priceEditable ? NuxtLink : 'p'" :to="priceEditable ? { path: `${editorPath}/dates`, query: route.query } : undefined"
+                  class="mt-5 flex items-center justify-between gap-4 text-base text-highlighted" data-testid="stay-total">
                   <span>{{ $t('cms.total') }}</span>
                   <span class="flex items-center gap-2">
                     <UBadge v-if="detail.payment_status" :color="PAYMENT_STATUS_COLORS[detail.payment_status]" variant="subtle" size="sm" :label="PAYMENT_STATUS_LABELS[detail.payment_status]" data-testid="stay-payment-status" />
                     <span>{{ money(detail.total_minor) }}</span>
+                    <UIcon v-if="priceEditable" name="i-lucide-chevron-right" class="size-4 text-muted" />
                   </span>
-                </p>
+                </component>
                 <p class="mt-2 flex items-baseline justify-between gap-4 text-base text-highlighted">
                   <span>{{ $t('cms.paid') }}</span>
                   <span data-testid="stay-amount-paid">{{ money(detail.paid_minor) }}</span>
@@ -540,7 +543,7 @@ export interface BookingEditor {
   /** The booking's refundable deposit for the business's Deposit leaf; null where the booking has no currency or the viewer is the guest. */
   deposit: ComputedRef<{ bookingId: string; current: import('~/shared/deposits').BookingDeposit; today: string } | null>
   /** A stay's Change reservation step: what it is now, and the write. */
-  stayChange: { stay: ComputedRef<{ check_in_date: string; check_out_date: string; adults: number; children: number } | null>; save: (input: { check_in_date: string; check_out_date: string; adults: number; children: number }) => Promise<void> }
+  stayChange: { stay: ComputedRef<{ check_in_date: string; check_out_date: string; adults: number; children: number; total_minor: number } | null>; currency: ComputedRef<string | null>; save: (input: { check_in_date: string; check_out_date: string; adults: number; children: number; total_minor: number }) => Promise<void> }
   /** A stay the business recorded: its guest as the Guest leaf edits them. Null for any other record. */
   stayGuest: { guest: ComputedRef<{ version: number; name: string; email: string | null; phone: string | null } | null>; save: (input: { version: number; guest_name: string; guest_email: string | null; guest_phone: string | null }) => Promise<void> }
 }
@@ -970,6 +973,9 @@ const arrivalTime = computed(() => {
   return local === (recordHome.value ?? turnoverHome.value)?.check_in_time ? null : formatTime(local, registryLocale.value)
 })
 
+const NuxtLink = resolveComponent('NuxtLink')
+// The host changes a stay they entered, its price with its dates; a channel's is changed on the channel.
+const priceEditable = computed(() => Boolean(stay.value && !props.personalScope && manage.value && !channelManaged.value && hostActions.value.includes('edit')))
 const reservationActions = computed<PanelAction[]>(() => {
   const actions: PanelAction[] = []
   if (guestManagement?.available.value) {
@@ -985,7 +991,7 @@ const reservationActions = computed<PanelAction[]>(() => {
       }
     } else if (manage.value && !channelManaged.value) {
       if (hostActions.value.includes('edit')) {
-        actions.push({ get label() { return t('cms.change_reservation') }, icon: 'i-lucide-pencil', to: { path: `${editorPath.value}/dates`, query: route.query }, testid: 'stay-change' })
+        actions.push({ get label() { return t('cms.change_dates_guests_and_price') }, icon: 'i-lucide-pencil', to: { path: `${editorPath.value}/dates`, query: route.query }, testid: 'stay-change' })
       }
       if (hostActions.value.includes('cancel')) {
         actions.push({ get label() { return t('cms.cancel_reservation') }, icon: 'i-lucide-ban', run: () => void cancelStay(), testid: 'stay-cancel' })
@@ -1293,7 +1299,7 @@ async function deletePayment(paymentId: string) {
 }
 
 /** The Change reservation step's write: new dates and guests for a stay the business made, under its version. */
-async function changeStay(input: { check_in_date: string; check_out_date: string; adults: number; children: number }) {
+async function changeStay(input: { check_in_date: string; check_out_date: string; adults: number; children: number; total_minor: number }) {
   const value = detail.value
   if (!value) throw new Error(t('cms.the_stay_is_not_loaded'))
   const revision = accessChangeRevision
@@ -1437,7 +1443,8 @@ provide(bookingEditorKey, {
     if (!timezone) throw new Error(t('cms.a_booking_with_a_deposit_has_no_timezone_to_date_its_entries'))
     return { bookingId: props.bookingId, current, today: localDateAt(new Date(), timezone) }
   }),
-  stayChange: { stay: computed(() => detail.value ? { check_in_date: detail.value.check_in_date, check_out_date: detail.value.check_out_date, adults: detail.value.adults, children: detail.value.children } : null), save: changeStay },
+  stayChange: { stay: computed(() => detail.value ? { check_in_date: detail.value.check_in_date, check_out_date: detail.value.check_out_date, adults: detail.value.adults, children: detail.value.children, total_minor: detail.value.total_minor } : null),
+    currency: computed(() => detail.value?.currency ?? null), save: changeStay },
   stayGuest: { guest: stayGuest, save: saveStayGuest },
 })
 </script>

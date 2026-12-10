@@ -6028,5 +6028,6 @@
   "forms.files_hint": "PDF または Word、各 10 MB までのファイルを 3 つまで。",
   "forms.choose_files": "ファイルを選択",
   "forms.remove_file": "{name} を削除",
-  "forms.files_invalid": "10 MB 以下の PDF または Word ファイルを 3 つまで添付してください。"
+  "forms.files_invalid": "10 MB 以下の PDF または Word ファイルを 3 つまで添付してください。",
+  "cms.change_dates_guests_and_price": "日程・ゲスト・料金を変更"
 }

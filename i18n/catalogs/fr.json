@@ -6028,5 +6028,6 @@
   "forms.files_hint": "PDF ou Word, jusqu’à 3 fichiers de 10 Mo chacun.",
   "forms.choose_files": "Choisir des fichiers",
   "forms.remove_file": "Retirer {name}",
-  "forms.files_invalid": "Joignez jusqu’à 3 fichiers PDF ou Word de 10 Mo maximum."
+  "forms.files_invalid": "Joignez jusqu’à 3 fichiers PDF ou Word de 10 Mo maximum.",
+  "cms.change_dates_guests_and_price": "Modifier les dates, les voyageurs et le prix"
 }

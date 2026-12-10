@@ -6028,5 +6028,6 @@
   "forms.files_hint": "PDF 或 Word，最多 3 個檔案，每個 10 MB。",
   "forms.choose_files": "選擇檔案",
   "forms.remove_file": "移除 {name}",
-  "forms.files_invalid": "最多附加 3 個 PDF 或 Word 檔案，每個不超過 10 MB。"
+  "forms.files_invalid": "最多附加 3 個 PDF 或 Word 檔案，每個不超過 10 MB。",
+  "cms.change_dates_guests_and_price": "變更日期、房客和價格"
 }

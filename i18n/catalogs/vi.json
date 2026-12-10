@@ -6028,5 +6028,6 @@
   "forms.files_hint": "PDF hoặc Word, tối đa 3 tệp, mỗi tệp 10 MB.",
   "forms.choose_files": "Chọn tệp",
   "forms.remove_file": "Xóa {name}",
-  "forms.files_invalid": "Đính kèm tối đa 3 tệp PDF hoặc Word, mỗi tệp không quá 10 MB."
+  "forms.files_invalid": "Đính kèm tối đa 3 tệp PDF hoặc Word, mỗi tệp không quá 10 MB.",
+  "cms.change_dates_guests_and_price": "Thay đổi ngày, khách và giá"
 }

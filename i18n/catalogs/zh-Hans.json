@@ -6028,5 +6028,6 @@
   "forms.files_hint": "PDF 或 Word，最多 3 个文件，每个 10 MB。",
   "forms.choose_files": "选择文件",
   "forms.remove_file": "移除 {name}",
-  "forms.files_invalid": "最多附加 3 个 PDF 或 Word 文件，每个不超过 10 MB。"
+  "forms.files_invalid": "最多附加 3 个 PDF 或 Word 文件，每个不超过 10 MB。",
+  "cms.change_dates_guests_and_price": "更改日期、房客和价格"
 }

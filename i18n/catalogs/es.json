@@ -6028,5 +6028,6 @@
   "forms.files_hint": "PDF o Word, hasta 3 archivos de 10 MB cada uno.",
   "forms.choose_files": "Elegir archivos",
   "forms.remove_file": "Quitar {name}",
-  "forms.files_invalid": "Adjunta hasta 3 archivos PDF o Word de 10 MB o menos."
+  "forms.files_invalid": "Adjunta hasta 3 archivos PDF o Word de 10 MB o menos.",
+  "cms.change_dates_guests_and_price": "Cambiar fechas, huéspedes y precio"
 }

@@ -2598,6 +2598,7 @@ export default {
     "no_open_times_on_this_day": "No open times on this day.",
     "change_request_could_not_be_sent": "Change request could not be sent",
     "change_reservation": "Change reservation",
+    "change_dates_guests_and_price": "Change dates, guests and price",
     "check_in": "Check-in",
     "checkout": "Checkout",
     "adults": "Adults",

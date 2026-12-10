@@ -1,10 +1,10 @@
 <template>
-  <!-- Airbnb's Change reservation: the dates and who is coming, saved once. -->
+  <!-- Airbnb's Change reservation: the dates, who is coming and the price, saved once. -->
   <DashboardLeafPanel
     id="booking-dates"
-    :title="$t('cms.change_reservation')"
+    :title="$t('cms.change_dates_guests_and_price')"
     :saving="saving"
-    :disabled="!draft || !dirty || draft.check_out_date <= draft.check_in_date || draft.adults < 1"
+    :disabled="!draft || !dirty || draft.check_out_date <= draft.check_in_date || draft.adults < 1 || totalMinor === null"
     :save-label="$t('cms.save')"
     :error="failure"
     @save="save"
@@ -22,6 +22,9 @@
       <UFormField :label="$t('cms.children')">
         <UInputNumber v-model="draft.children" :min="0" class="w-full" />
       </UFormField>
+      <UFormField v-if="currency" :label="$t('cms.stay_total_value_1', { value_1: currency })" :error="total && 'error' in total ? total.error : undefined" required>
+        <UInput v-model="draft.total" inputmode="decimal" class="w-full" data-testid="stay-total-input" />
+      </UFormField>
     </template>
   </DashboardLeafPanel>
 </template>
@@ -29,6 +32,8 @@
 <script setup lang="ts">
 import { bookingEditorKey } from '~/components/dashboard/BookingDetails.vue'
 import { getErrorMessage } from '~/utils/errors'
+import { isCurrencyCode } from '~/shared/currencies'
+import { majorAmountToMinor, minorAmountToMajor } from '~/shared/prices'
 const { t } = useI18n()
 
 
@@ -36,19 +41,29 @@ definePageMeta({ layout: 'dashboard' })
 
 const b = inject(bookingEditorKey)!
 const level = useRouteLevel()
-const draft = ref<{ check_in_date: string; check_out_date: string; adults: number; children: number } | null>(null)
-// The step opens on the stay as it is; it is read once, when the stay arrives.
-watch(b.stayChange.stay, (stay) => { if (stay && !draft.value) draft.value = { ...stay } }, { immediate: true })
-const dirty = computed(() => JSON.stringify(draft.value) !== JSON.stringify(b.stayChange.stay.value))
+const currency = computed(() => { const code = b.stayChange.currency.value; return code && isCurrencyCode(code) ? code : null })
+const draft = ref<{ check_in_date: string; check_out_date: string; adults: number; children: number; total: string } | null>(null)
+// The step opens on the stay as it is; it is read once, when the stay and its currency arrive.
+watch([b.stayChange.stay, currency], ([stay, code]) => {
+  if (stay && code && !draft.value) draft.value = { check_in_date: stay.check_in_date, check_out_date: stay.check_out_date, adults: stay.adults, children: stay.children, total: minorAmountToMajor(stay.total_minor, code) }
+}, { immediate: true })
+// The total as the host typed it, in minor units, or why it is not an amount.
+const total = computed<{ minor: number } | { error: string } | null>(() => {
+  if (!draft.value || !currency.value) return null
+  try { return { minor: majorAmountToMinor(draft.value.total.trim(), currency.value) } } catch (cause) { return { error: getErrorMessage(cause, t('cms.enter_a_valid_stay_total')) } }
+})
+const totalMinor = computed(() => total.value && 'minor' in total.value ? total.value.minor : null)
+const edited = computed(() => draft.value && totalMinor.value !== null ? { check_in_date: draft.value.check_in_date, check_out_date: draft.value.check_out_date, adults: draft.value.adults, children: draft.value.children, total_minor: totalMinor.value } : null)
+const dirty = computed(() => JSON.stringify(edited.value) !== JSON.stringify(b.stayChange.stay.value))
 const saving = ref(false)
 const failure = ref('')
 
 async function save() {
-  if (saving.value || !draft.value) return
+  if (saving.value || !edited.value) return
   saving.value = true
   failure.value = ''
   try {
-    await b.stayChange.save(draft.value)
+    await b.stayChange.save(edited.value)
     await navigateTo(level.to.value ?? level.path.value)
   } catch (cause) {
     failure.value = getErrorMessage(cause, t('cms.the_reservation_could_not_be_changed'))

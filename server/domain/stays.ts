@@ -2216,6 +2216,10 @@ function stayFields(input: Record<string, unknown>, home: Pick<StayHome, 'max_gu
   if (rate !== null && input.total_minor !== undefined && input.total_minor !== null && input.total_minor !== total) {
     fail(422, 'INVALID_STAY_FIELD', `A stay at a monthly rate costs what its months add up to (${total}); send monthly_rate_minor or total_minor, not both`, 'total_minor')
   }
+  // A month that comes to nothing cannot be owed or recorded as paid: the amount is refused, as a guest's checkout plan would be.
+  if (total > 0 && enteredStayInstallments({ owner: 'app', channel: 'direct', check_in_date: checkIn, check_out_date: checkOut, total_minor: total, monthly_rate_minor: rate }, false)?.some(month => month.amount_minor === 0)) {
+    fail(422, 'INVALID_STAY_FIELD', 'Each month of the stay must come to an amount; enter a higher amount', rate === null ? 'total_minor' : 'monthly_rate_minor')
+  }
   return {
     check_in_date: checkIn, check_out_date: checkOut, arrival_time: arrival, adults, children, infants, guest_name: guestName,
     guest_email: email, guest_phone: phone, total_minor: total, monthly_rate_minor: rate,

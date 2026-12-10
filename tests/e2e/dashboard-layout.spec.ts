@@ -357,6 +357,13 @@ test('A stay on held nights is refused naming the stay there, added anyway by th
     const warning = page.getByTestId('catalog-override')
     await expect(warning).toContainText('Niran Chai')
     expect((await stays()).map(stay => stay.booking_id)).toEqual([holder.booking_id])
+    // The refusal was about the form as it was sent: changing it withdraws the refusal and Add anyway, until it is refused again.
+    await page.getByRole('textbox', { name: /^Stay total/ }).fill('120')
+    await expect(warning).toHaveCount(0)
+    const refusedAgain = write()
+    await page.getByTestId('catalog-save').click()
+    expect((await refusedAgain).status()).toBe(409)
+    await expect(warning).toContainText('Niran Chai')
 
     const accepted = write()
     await warning.getByRole('button', { name: 'Add anyway', exact: true }).click()

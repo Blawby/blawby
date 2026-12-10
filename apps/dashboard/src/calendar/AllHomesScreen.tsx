@@ -5,7 +5,7 @@ import {
 } from 'react-native'
 import type { ListRenderItem, NativeScrollEvent, NativeSyntheticEvent } from 'react-native'
 import type { DashboardHost } from '../host'
-import { ArrowUp, ChevronDown, ChevronLeft, ChevronRight, List, Plus, Search, Settings, TriangleAlert, X } from '../Glyphs'
+import { ArrowLeft, ArrowUp, ChevronDown, ChevronLeft, ChevronRight, List, Plus, Search, Settings, TriangleAlert, X } from '../Glyphs'
 import { homeCalendarScopeSchema, type homeCalendarViewportSchema, type HomeCalendarWindow } from '../../../../shared/home-calendar-viewport'
 import type { CalendarCapabilities } from '../../../../shared/calendar-capabilities'
 import { addLocalDays } from '../../../../shared/calendar-date'
@@ -673,6 +673,8 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
       {!wide && (showSearch || search.length > 0) ? searchField :
         <View style={styles.headerLine}>
           <View style={styles.period}>
+            {document.back_to && labels.back ? <Control round label={labels.back} icon={ArrowLeft} colors={colors} size={controlSize} action={() => { void open(document.back_to!) }} /> : null}
+            {document.back_to && data.rows.length === 1 ? <Text accessibilityRole="header" numberOfLines={1} style={[styles.month, { color: colors.text, flexShrink: 1 }]}>{data.rows[0]!.home.internal_name}</Text> : null}
             <Pressable accessibilityRole="button" accessibilityLabel={format.month.format(monthDate)}
               accessibilityState={{ expanded: picker === 'month' }} style={[styles.monthButton, { minHeight: controlSize }]}
               onPress={() => { setPickerYear(monthDate.getUTCFullYear()); setPicker('month') }}>
@@ -782,7 +784,7 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
       </Animated.ScrollView>}
       {!bookingOnly && !rows.length && !scopeError && !data.error && <View style={styles.overlay} pointerEvents="box-none">
         {refreshing || data.loading || !layout.width ? <ActivityIndicator accessibilityLabel={labels.loading} />
-          : <EmptyPanel title={labels.empty} illustration={labels.empty_image} ink={colors} />}
+          : <EmptyPanel title={search && labels.no_match ? labels.no_match.replace('{value_1}', search) : labels.empty} illustration={labels.empty_image} ink={colors} />}
         {!search && !refreshing && !data.loading && document.airbnb_setup && <Control colors={colors} label={document.airbnb_setup.label} action={() => { void open(document.airbnb_setup!.to) }} />}
       </View>}
     </View>

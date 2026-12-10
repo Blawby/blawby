@@ -7,7 +7,7 @@ import { ArrowLeft, ArrowRight, ChevronLeft, ChevronRight, Images } from '../Gly
 import { alpha, message, type CatalogInk } from './ink'
 import { useLink } from './link'
 import { fontStyle } from '../fonts'
-import { tones } from './Rows'
+import { Badge } from './Rows'
 
 type Go = (to: string, replace?: boolean) => void
 
@@ -74,7 +74,7 @@ export function SearchBox({ doc, ink, query, setQuery }: { doc: CatalogScreenDoc
 }
 
 /** Image tiles, one per card, for a catalog that shows places or sites as a grid. */
-export function Tiles({ doc, ink, query, go }: { doc: CatalogScreenDocument; ink: CatalogInk; query: string; go: Go }) {
+export function Tiles({ doc, ink, query, go, route }: { doc: CatalogScreenDocument; ink: CatalogInk; query: string; go: Go; route?: string }) {
   const link = useLink()
   const [width, setWidth] = useState(0)
   const layout = doc.card_layout
@@ -83,13 +83,17 @@ export function Tiles({ doc, ink, query, go }: { doc: CatalogScreenDocument; ink
   const cards = (doc.cards ?? []).filter(card => !needle || card.search_text?.toLocaleLowerCase().includes(needle))
   if (!cards.length) return doc.search && needle && doc.cards?.length ? <Text accessibilityRole="alert" style={{ color: ink.secondary }}>{doc.search.empty_label}</Text> : null
   // Columns by the grid's own width, as Airbnb's listings: every tile the same size, the last row left as it falls. Portrait tiles are narrower, three across from a tablet's width as Vue's page cards.
+  // The tile whose screen is open beside the grid is marked as Vue's selector: the raised ground with the accent bar at its start.
+  const here = (route ?? '').split('?')[0]!
+  const open = (to: string) => { const path = to.split('?')[0]!; return here === path || here.startsWith(path + '/') }
   const columns = layout.image_ratio < 1 ? (width >= 560 ? 3 : 2) : width >= 1480 ? 5 : width >= 1100 ? 4 : width >= 720 ? 3 : 2
   const size = (width - 24 * (columns - 1)) / columns
   return <View testID="catalog-grid" onLayout={event => setWidth(event.nativeEvent.layout.width)} style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 24 }}>
     {width ? cards.map(card => {
       if (!card.to) throw new Error('A catalog card has no destination')
-      return <Pressable key={card.id} testID={`selector-item-${card.id}`} accessibilityLabel={[card.label, card.summary].filter(Boolean).join(' ')}
-        {...link(card.to, () => go(card.to!))} style={{ width: size, gap: 8 }}>
+      const active = open(card.to)
+      return <Pressable key={card.id} testID={`selector-item-${card.id}`} accessibilityLabel={[card.label, card.summary].filter(Boolean).join(' ')} aria-current={active ? 'page' : undefined}
+        {...link(card.to, () => go(card.to!))} style={{ width: size, gap: 8, ...active ? { backgroundColor: ink.muted, borderRadius: 16, borderLeftWidth: 3, borderLeftColor: ink.accent, paddingBottom: 8 } : {} }}>
         {card.image ? <Image accessibilityIgnoresInvertColors source={{ uri: card.image }} resizeMode={card.image_fit ?? 'cover'}
           style={{ width: '100%', aspectRatio: layout.image_ratio, borderRadius: 16, backgroundColor: ink.muted }} />
           : <View style={{ width: '100%', aspectRatio: layout.image_ratio, borderRadius: 16, backgroundColor: ink.muted, alignItems: 'center', justifyContent: 'center', gap: 6 }}>
@@ -99,7 +103,7 @@ export function Tiles({ doc, ink, query, go }: { doc: CatalogScreenDocument; ink
         {card.eyebrow ? <Text style={{ color: ink.secondary, fontSize: doc.presentation.body_size }}>{card.eyebrow}</Text> : null}
         <Text numberOfLines={2} style={{ color: ink.text, fontWeight: '600', fontSize: doc.presentation.title_size }}>{card.label}</Text>
         {card.summary ? <Text numberOfLines={2} style={{ color: ink.secondary, fontSize: doc.presentation.body_size }}>{card.summary}</Text> : null}
-        {card.badge ? <Text style={{ color: tones(ink)[card.badge.tone] }}>{card.badge.label}</Text> : null}
+        {card.badge ? <View style={{ alignItems: 'flex-start' }}><Badge badge={card.badge} ink={ink} /></View> : null}
       </Pressable>
     }) : null}
   </View>

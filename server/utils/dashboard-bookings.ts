@@ -543,9 +543,12 @@ export function prepareCalendarPlacePresence(event: H3Event, query: CalendarScop
         empty_image: '/images/empty-states/homes.webp',
         selected: platformText(locale, 'cms.value_1_selected', { value_1: '{value_1}' }), one_day: text('1_day'), days: platformText(locale, 'cms.value_1_days', { value_1: '{value_1}' }),
         cannot_edit: platformText(locale, 'cms.only_owners_and_admins_can_change_these_value_1', { value_1: text('nights') }),
+        back: text('back'), no_match: platformText(locale, 'cms.no_results_for_value_1', { value_1: '{value_1}' }),
       },
       ...(access.manage ? { settings_to: route + '/settings' + (settings.size ? '?' + settings : '') } : {}),
-      ...(calendar.can_create_stay ? { add_stay_to: `/dashboard/${encodeURIComponent(slug)}/bookings/stay/new` } : {}),
+      // One home's calendar is that home's, as Vue's: its name, Back to every home, and Add stay for it.
+      ...(productId ? { back_to: route + (locationId ? '?' + new URLSearchParams({ location_id: locationId }) : '') } : {}),
+      ...(calendar.can_create_stay ? { add_stay_to: `${route}/stays/new${productId ? '?' + new URLSearchParams({ product_id: productId }) : ''}` } : {}),
     } satisfies HomeCalendarViewport
     const window = await first.read(all.slice(scopeQueries.length), { env, organization, userId })
     if (!('price_labels' in window)) throw new Error('The first All Homes window is not a nights window')

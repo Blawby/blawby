@@ -184,8 +184,8 @@ async function operationEntryQueries(
 ): Promise<BatchQuery[]> {
   const record = context.record!
   const stay = record.unit === 'nights' ? await import('~/server/domain/stays') : null
-  const inventory = stay && plan.payBy ? stay.stayInventoryAvailable({
-    organizationId: record.organization_id, productId: record.product_id, exceptBookingId: record.id,
+  const inventory = stay && plan.payBy ? stay.stayNightsHeldFirst({
+    organizationId: record.organization_id, productId: record.product_id, bookingId: record.id, channelHolds: true,
     checkIn: bookingDay(record.starts_at, record.timezone), checkOut: bookingDay(record.ends_at, record.timezone),
   }) : null
   const sourceGuard = stay

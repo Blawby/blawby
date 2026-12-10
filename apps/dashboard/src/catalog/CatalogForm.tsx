@@ -555,19 +555,23 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
   const follow = (field: CatalogField, current: Record<string, string>, next: string) => Object.fromEntries(fields.filter(other => other.date_from === field.key && !pinned.current.has(other.key) && current[other.key])
     .map(other => [other.key, `${next}${current[other.key]!.slice(10)}`]))
   // A date that ends what another begins starts its calendar `days` after that field's date.
-  const earliest = (field: CatalogField) => {
-    const from = field.not_before ? draft[field.not_before.field] ?? '' : ''
+  const earliest = (field: CatalogField, values: Record<string, string> = draft) => {
+    const from = field.not_before ? values[field.not_before.field] ?? '' : ''
     if (!field.not_before || !/^\d{4}-\d{2}-\d{2}$/.test(from)) return undefined
     const day = new Date(from + 'T00:00:00Z'); day.setUTCDate(day.getUTCDate() + field.not_before.days)
     return day.toISOString().slice(0, 10)
   }
+  // A start moved onto or past its end empties the end, as Airbnb's dates do, so the form never holds a checkout before its check-in.
+  const outrun = (field: CatalogField, values: Record<string, string>) => Object.fromEntries(fields.filter(other => other.not_before?.field === field.key && values[other.key])
+    .flatMap(other => { const min = earliest(other, values); return min && values[other.key]! < min ? [[other.key, '']] : [] }))
   // A field that follows another field's choice: its note and today for the value chosen there.
   const following = (field: CatalogField) => field.per_choice?.values[draft[field.per_choice.field] ?? '']
   const change = (field: CatalogField, next: string) => setDraft(current => {
     // Only a change of the end's day decides whether it is pinned: a new time alone keeps it on whatever day it was set to.
     if (field.date_from && next.slice(0, 10) !== (current[field.key] ?? '').slice(0, 10)) { if (next.startsWith(`${current[field.date_from]}T`)) pinned.current.delete(field.key); else if (next) pinned.current.add(field.key) }
-    return { ...current, [field.key]: next, ...field.kind === 'date' && current[field.key] ? follow(field, current, next) : {}, ...field.choices?.find(choice => choice.value === next)?.sets,
-    ...(field.clears && current[field.key] !== next ? Object.fromEntries(field.clears.map(key => [key, ''])) : {}) }
+    const values = { ...current, [field.key]: next, ...field.kind === 'date' && current[field.key] ? follow(field, current, next) : {}, ...field.choices?.find(choice => choice.value === next)?.sets,
+      ...(field.clears && current[field.key] !== next ? Object.fromEntries(field.clears.map(key => [key, ''])) : {}) }
+    return field.kind === 'date' ? { ...values, ...outrun(field, values) } : values
   })
   // A form that is the whole screen keeps its footer at the foot of the pane, however few its fields. Its fields stand 24 px apart, each label 4 px above its control, as Vue's.
   return <View style={{ gap: 24, flexGrow: doc.save_label && !doc.rows.length ? 1 : 0 }}>

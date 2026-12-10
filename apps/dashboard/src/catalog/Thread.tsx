@@ -489,7 +489,7 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
       </View>
       {adding ? <View style={{ flexDirection: 'row', gap: 8 }}>
         {photosAllowed ? button(L('cms.photos_5e3147'), () => void addPhoto(), Boolean(sendAt)) : null}
-        {!data.personal && guestThread ? button(L('cms.send_later'), () => { setAdding(false); setScheduling(localNow(sendAt ?? Date.now() + 3_600_000)) }) : null}
+        {!data.personal && guestThread ? button(L('cms.send_later'), () => { setAdding(false); setScheduling(localNow(sendAt ?? Math.ceil((Date.now() + 3_600_000) / 900_000) * 900_000)) }) : null}
       </View> : null}
     </View>
     {opened ? <FormSheet key={opened} host={host} endpoint={opened} close={async (_path, saved) => { setOpened(current => current === opened ? null : current); if (saved) await refresh() }} /> : null}

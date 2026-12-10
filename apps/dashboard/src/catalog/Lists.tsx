@@ -1,5 +1,6 @@
 import React, { useState } from 'react'
-import { ActivityIndicator, Image, Modal, Pressable, ScrollView, Text, TextInput, View } from 'react-native'
+import { ActivityIndicator, Image, Pressable, ScrollView, Text, TextInput, View } from 'react-native'
+import { Modal } from '../Dialog'
 import type { CatalogListEdit, CatalogScreenDocument, DeleteCatalogSection } from '../../../../shared/catalog-screen'
 import type { DashboardHost } from '../host'
 import { EmptyPanel } from './Chrome'

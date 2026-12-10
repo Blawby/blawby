@@ -1,5 +1,6 @@
 import React, { useRef, useState } from 'react'
-import { ActivityIndicator, Modal, Pressable, Text, TextInput, View } from 'react-native'
+import { ActivityIndicator, Pressable, Text, TextInput, View } from 'react-native'
+import { Modal } from '../Dialog'
 import { activationReviewSchema, type ActivationReview, type CatalogScreenAction } from '../../../../shared/catalog-screen'
 import type { DashboardHost } from '../host'
 import { message, type CatalogInk } from './ink'

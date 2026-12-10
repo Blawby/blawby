@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
-import { ActivityIndicator, Modal, Pressable, ScrollView, Text, TextInput, useColorScheme, View } from 'react-native'
+import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, useColorScheme, View } from 'react-native'
+import { Modal } from './Dialog'
 import { catalogScreenDocumentSchema, type CatalogScreenDocument } from '../../../shared/catalog-screen'
 import type { DashboardProps } from './host'
 import { Search, X } from './Glyphs'

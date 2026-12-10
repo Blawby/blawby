@@ -254,8 +254,17 @@ export function useHomeCalendar({ scope, operation, viewport, prefetch, read, re
     void load(missing)
   }, [active, aheadFrom, aheadTo, endpoint, from, key, maxDays, product, read, root, seeded, to])
 
+  // Nights a panel beside the grid saved: those dates are read again for every home and merged, so only the cells that changed redraw.
+  const reread = useCallback(async (window: CalendarWindow) => {
+    const payload = readCalendarPayload(await read(`${endpoint}&from=${window.from}&to=${window.to}`, new AbortController().signal), window, root, product)
+    setCache(previous => {
+      const base = previous?.key === key ? previous : seeded
+      const extent = [...base?.windows ?? [], window]
+      return extendCache(key, base, payload, { from: extent.reduce((from, entry) => entry.from < from ? entry.from : from, window.from), to: extent.reduce((to, entry) => entry.to > to ? entry.to : to, window.to) })
+    })
+  }, [endpoint, key, product, read, root, seeded])
   const error = viewport && active?.failure ? active.failure : null
   const { rows, bookings, manage, can_create_stay, presentation } = active ?? emptyData
   return { rows, bookings, manage, can_create_stay, presentation, error,
-    loading: !!viewport && !error && !!firstMissingWindow(viewport, active?.windows ?? [], maxDays), reload }
+    loading: !!viewport && !error && !!firstMissingWindow(viewport, active?.windows ?? [], maxDays), reload, reread }
 }

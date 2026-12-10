@@ -34,7 +34,7 @@
       </template>
     </template>
     <!-- Held nights refuse the save and name the stays on them; the host may keep it, overbooked. -->
-    <UAlert v-if="overlap" class="mt-5" color="warning" variant="soft" icon="i-lucide-triangle-alert" data-testid="stay-overlap" :title="$t('cms.these_nights_are_already_held_by_this_stay_would_be_overbooked')">
+    <UAlert v-if="overlap" ref="overlapAlert" tabindex="-1" class="mt-5" color="warning" variant="soft" icon="i-lucide-triangle-alert" data-testid="stay-overlap" :title="$t('cms.these_nights_are_already_held_by_this_stay_would_be_overbooked')">
       <template #description>
         <ul class="list-disc pl-5"><li v-for="held in overlap" :key="held">{{ held }}</li></ul>
         <UButton class="mt-3" color="warning" :label="$t('cms.save_anyway')" :loading="saving" @click="save(true)" />
@@ -48,7 +48,7 @@ import { bookingEditorKey } from '~/components/dashboard/BookingDetails.vue'
 import { getErrorMessage } from '~/utils/errors'
 import { isCurrencyCode } from '~/shared/currencies'
 import { majorAmountToMinor, minorAmountToMajor } from '~/shared/prices'
-const { t } = useI18n()
+const { t, locale } = useI18n()
 
 
 definePageMeta({ layout: 'dashboard' })
@@ -82,6 +82,14 @@ const dirty = computed(() => {
 const saving = ref(false)
 const failure = ref('')
 const overlap = ref<string[] | null>(null)
+// The refusal appears under the form's last field: it is brought into view and read, and its override is the next control.
+const overlapAlert = useTemplateRef<{ $el: HTMLElement }>('overlapAlert')
+watch(overlap, async (held) => {
+  if (!held) return
+  await nextTick()
+  overlapAlert.value?.$el.scrollIntoView({ block: 'center' })
+  overlapAlert.value?.$el.focus({ preventScroll: true })
+})
 // The refusal named the stays on the nights it was sent with: other nights withdraw it and Save anyway.
 watch(() => [draft.value?.check_in_date, draft.value?.check_out_date], () => { overlap.value = null })
 
@@ -94,7 +102,7 @@ async function save(overbooking = false) {
     await b.stayChange.save({ ...edited.value, ...(overbooking ? { overbooking: true as const } : {}) })
     await navigateTo(level.to.value ?? level.path.value)
   } catch (cause) {
-    overlap.value = stayOverlap(cause)
+    overlap.value = stayOverlap(cause, locale.value)
     if (!overlap.value) failure.value = getErrorMessage(cause, t('cms.the_reservation_could_not_be_changed'))
   } finally {
     saving.value = false

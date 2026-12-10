@@ -45,7 +45,7 @@
       <p v-if="formError" role="status" class="text-sm text-error">{{ formError }}</p>
     </UForm>
     <!-- Held nights refuse the save and name the stays on them; the host may keep it, overbooked. -->
-    <UAlert v-if="overlap" class="mt-5" color="warning" variant="soft" icon="i-lucide-triangle-alert" data-testid="stay-overlap" :title="$t('cms.these_nights_are_already_held_by_this_stay_would_be_overbooked')">
+    <UAlert v-if="overlap" ref="overlapAlert" tabindex="-1" class="mt-5" color="warning" variant="soft" icon="i-lucide-triangle-alert" data-testid="stay-overlap" :title="$t('cms.these_nights_are_already_held_by_this_stay_would_be_overbooked')">
       <template #description>
         <ul class="list-disc pl-5"><li v-for="held in overlap" :key="held">{{ held }}</li></ul>
         <UButton class="mt-3" color="warning" :label="$t('cms.add_anyway')" :loading="saving" @click="commit(true)" />
@@ -139,6 +139,14 @@ const formError = computed(() => Object.values(validation.value).find(Boolean) ?
 const saving = ref(false)
 const actionError = ref('')
 const overlap = ref<string[] | null>(null)
+// The refusal appears under the form's last field: it is brought into view and read, and its override is the next control.
+const overlapAlert = useTemplateRef<{ $el: HTMLElement }>('overlapAlert')
+watch(overlap, async (held) => {
+  if (!held) return
+  await nextTick()
+  overlapAlert.value?.$el.scrollIntoView({ block: 'center' })
+  overlapAlert.value?.$el.focus({ preventScroll: true })
+})
 function reset() { draft.value = initialDraft(); actionError.value = ''; overlap.value = null }
 // The refusal named the stays on the nights it was sent with: other nights or another home withdraw it and Add anyway.
 watch(() => [draft.value.product_id, draft.value.check_in_date, draft.value.check_out_date], () => { overlap.value = null })
@@ -173,7 +181,7 @@ async function commit(overbooking = false) {
     await navigateTo(`/dashboard/${encodeURIComponent(orgSlug)}/bookings/${encodeURIComponent(result.booking.booking_id)}`, { replace: true })
     clearNuxtState(draftKey, { reset: true })
   } catch (cause) {
-    overlap.value = stayOverlap(cause)
+    overlap.value = stayOverlap(cause, locale.value)
     if (!overlap.value) actionError.value = getErrorMessage(cause, t('cms.the_stay_could_not_be_created'))
     if (cause instanceof ApiClientError && cause.statusCode >= 400 && cause.statusCode < 500 && cause.code !== 'IDEMPOTENCY_CONFLICT') draft.value.attempt = null
   } finally { saving.value = false }

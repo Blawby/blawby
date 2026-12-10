@@ -2059,8 +2059,9 @@ async function refuseOverlap(db: DbClient, access: StayAccess, productId: string
   const conflicts = rows.map((row) => {
     const stay = { booking_id: row.booking_id, guest_name: row.guest_name, channel: row.channel,
       check_in_date: bookingDay(row.starts_at, row.timezone), check_out_date: row.actual_check_out_date ?? bookingDay(row.ends_at, row.timezone) }
-    // A guest's name and two days read the same in every language, so the line is the same for every reader.
-    return { ...stay, label: `${stay.guest_name ?? STAY_CHANNEL_LABELS[stay.channel]} · ${stay.check_in_date} → ${stay.check_out_date}` }
+    // `label` is the whole line for an assistant, its days as the API writes them; a screen writes `name` and the two days its reader's way.
+    const name = stay.guest_name ?? STAY_CHANNEL_LABELS[stay.channel]
+    return { ...stay, name, label: `${name} · ${stay.check_in_date} → ${stay.check_out_date}` }
   })
   // The stay that held them left between the refusal and this read: there is no one to name.
   if (!conflicts.length) return refuse()

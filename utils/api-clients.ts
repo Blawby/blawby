@@ -1,10 +1,12 @@
 import type { FetchOptions } from 'ofetch'
 import { $fetch } from 'ofetch'
 
-/** The stays holding the nights a stay write was refused on (STAY_OVERLAP), as the refusal names them; null for any other failure. */
-export function stayOverlap(cause: unknown): string[] | null {
+/** The stays holding the nights a stay write was refused on (STAY_OVERLAP), each named with its days in the reader's language; null for any other failure. */
+export function stayOverlap(cause: unknown, locale: string): string[] | null {
   if (!(cause instanceof ApiClientError) || cause.code !== 'STAY_OVERLAP' || !Array.isArray(cause.data.conflicts)) return null
-  return cause.data.conflicts.flatMap(stay => isRecord(stay) && typeof stay.label === 'string' ? [stay.label] : [])
+  const day = new Intl.DateTimeFormat(locale, { month: 'short', day: 'numeric', timeZone: 'UTC' })
+  return cause.data.conflicts.flatMap(stay => isRecord(stay) && typeof stay.name === 'string' && typeof stay.check_in_date === 'string' && typeof stay.check_out_date === 'string'
+    ? [`${stay.name} · ${day.format(new Date(`${stay.check_in_date}T00:00:00Z`))} – ${day.format(new Date(`${stay.check_out_date}T00:00:00Z`))}`] : [])
 }
 
 export class ApiClientError extends Error {

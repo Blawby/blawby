@@ -237,7 +237,7 @@ test('a stay on held nights is refused naming the stays there, saved overbooked 
     await assert.rejects(createStay(db, env, manager, { product_id: cabin.id, idempotency_key: 'refused', check_in_date: day(12), check_out_date: day(16), ...guest }), (error: unknown) => {
       const data = (error as { data: { code: string; conflicts: unknown } }).data
       assert.equal(data.code, 'STAY_OVERLAP')
-      assert.deepEqual(data.conflicts, [{ booking_id: holder.id, guest_name: 'Ana Holder', channel: 'direct', check_in_date: day(10), check_out_date: day(14), label: `Ana Holder · ${day(10)} → ${day(14)}` }])
+      assert.deepEqual(data.conflicts, [{ booking_id: holder.id, guest_name: 'Ana Holder', channel: 'direct', check_in_date: day(10), check_out_date: day(14), name: 'Ana Holder', label: `Ana Holder · ${day(10)} → ${day(14)}` }])
       return true
     })
     // Unflagged writes onto held nights are refused whole: of two at once on free nights one lands, and the other, a move and an extension leave no row behind.

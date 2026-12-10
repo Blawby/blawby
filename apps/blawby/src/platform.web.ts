@@ -48,42 +48,47 @@ realtime.subscribe((signal) => {
   if (signal.kind === 'access_ended' || (signal.kind === 'event' && signal.event.type === 'access.changed')) documents = undefined
 })
 
-/** The browser's chooser: a photo made at most 1600px on its long side, as JPEG, with a data URL that lives and dies with the draft. */
-function choose(kind: 'image' | 'pdf', maxBytes: number, photo = false) {
-  return new Promise<PickedFile | undefined>((resolve, reject) => {
+const picked = (file: File, preview: string): PickedFile => ({ name: file.name, part: file, preview, bytes: async () => new Uint8Array(await file.arrayBuffer()) })
+const tooLarge = (kind: 'image' | 'pdf', photo: boolean, maxBytes: number) => new Error(`${kind === 'pdf' ? 'PDFs' : photo ? 'Photos' : 'Images'} must be ${maxBytes / 1024 / 1024}MB or smaller.`)
+
+/** A photo made at most 1600px on its long side, as JPEG, with a data URL that lives and dies with the draft. */
+async function photoFile(chosen: File, maxBytes: number) {
+  const bitmap = await createImageBitmap(chosen)
+  const scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height))
+  const canvas = document.createElement('canvas')
+  canvas.width = Math.round(bitmap.width * scale)
+  canvas.height = Math.round(bitmap.height * scale)
+  canvas.getContext('2d')!.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
+  const blob = await new Promise<Blob | null>(done => canvas.toBlob(done, 'image/jpeg', 0.85))
+  if (!blob) throw new Error(`${chosen.name} could not be read as a photo.`)
+  if (blob.size > maxBytes) throw tooLarge('image', true, maxBytes)
+  const file = new File([blob], chosen.name.replace(/\.[^.]+$/, '') + '.jpg', { type: 'image/jpeg' })
+  const preview = await new Promise<string>((done, fail) => {
+    const reader = new FileReader()
+    reader.onload = () => done(String(reader.result))
+    reader.onerror = () => fail(reader.error)
+    reader.readAsDataURL(file)
+  })
+  return picked(file, preview)
+}
+
+/** The browser's chooser, for up to `count` files: each photo made small enough to send, any other file as it is. */
+function choose(kind: 'image' | 'pdf', maxBytes: number, photo = false, count = 1) {
+  return new Promise<PickedFile[]>((resolve, reject) => {
     const input = document.createElement('input')
     input.type = 'file'
     input.accept = kind === 'pdf' ? 'application/pdf' : 'image/*'
+    input.multiple = count > 1
     if (photo) input.setAttribute('capture', 'environment')
-    input.addEventListener('cancel', () => resolve(undefined))
+    input.addEventListener('cancel', () => resolve([]))
     input.addEventListener('change', () => {
-      const chosen = input.files?.[0]
-      if (!chosen) { resolve(undefined); return }
-      const limit = `${kind === 'pdf' ? 'PDFs' : photo ? 'Photos' : 'Images'} must be ${maxBytes / 1024 / 1024}MB or smaller.`
-      const picked = (file: File, preview: string): PickedFile => ({ name: file.name, part: file, preview, bytes: async () => new Uint8Array(await file.arrayBuffer()) })
+      const chosen = [...input.files ?? []].slice(0, count)
       if (!photo) {
-        if (chosen.size > maxBytes) reject(new Error(limit))
-        else resolve(picked(chosen, ''))
+        if (chosen.some(file => file.size > maxBytes)) reject(tooLarge(kind, false, maxBytes))
+        else resolve(chosen.map(file => picked(file, '')))
         return
       }
-      createImageBitmap(chosen).then(async (bitmap) => {
-        const scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height))
-        const canvas = document.createElement('canvas')
-        canvas.width = Math.round(bitmap.width * scale)
-        canvas.height = Math.round(bitmap.height * scale)
-        canvas.getContext('2d')!.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
-        const blob = await new Promise<Blob | null>(done => canvas.toBlob(done, 'image/jpeg', 0.85))
-        if (!blob) throw new Error(`${chosen.name} could not be read as a photo.`)
-        if (blob.size > maxBytes) throw new Error(limit)
-        const file = new File([blob], chosen.name.replace(/\.[^.]+$/, '') + '.jpg', { type: 'image/jpeg' })
-        const preview = await new Promise<string>((done, fail) => {
-          const reader = new FileReader()
-          reader.onload = () => done(String(reader.result))
-          reader.onerror = () => fail(reader.error)
-          reader.readAsDataURL(file)
-        })
-        resolve(picked(file, preview))
-      }).catch(reject)
+      Promise.all(chosen.map(file => photoFile(file, maxBytes))).then(resolve, reject)
     })
     input.click()
   })
@@ -102,6 +107,8 @@ const sessionUser = () => (authClient.$store.atoms.session?.get() as { data?: { 
 export const platform: Platform = {
   embeddingOrigin: window.location.origin,
   pick: choose,
+  // A paste into the page carries the images copied with it, as files.
+  pasted: (event, maxBytes, count) => Promise.all([...(event as ClipboardEvent).clipboardData?.files ?? []].filter(file => file.type.startsWith('image/')).slice(0, count).map(file => photoFile(file, maxBytes))),
   device: device.device,
   subscribeDevice: device.subscribe,
   subscribeRefresh(fn) {

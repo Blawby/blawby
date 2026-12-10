@@ -25,8 +25,10 @@ export interface ShellState {
 /** What differs between the apps and the browser: their pickers, notifications, Stripe's pages, where a session change lands, and what the shell reads live. */
 export interface Platform {
   embeddingOrigin?: string
-  /** The device's photo or PDF chooser; `photo` makes a picture small enough to send. Nothing chosen resolves undefined. */
-  pick(kind: 'image' | 'pdf', maxBytes: number, photo?: boolean): Promise<PickedFile | undefined>
+  /** The device's photo or PDF chooser, for up to `count` files; `photo` makes each picture small enough to send. Nothing chosen resolves none. */
+  pick(kind: 'image' | 'pdf', maxBytes: number, photo?: boolean, count?: number): Promise<PickedFile[]>
+  /** The images a paste event carries, up to `count`, each made small enough to send, where the device pastes files. */
+  pasted?(event: unknown, maxBytes: number, count: number): Promise<PickedFile[]>
   device: DashboardHost['device']
   subscribeDevice: DashboardHost['subscribeDevice']
   subscribeRefresh: DashboardHost['subscribeRefresh']
@@ -103,17 +105,17 @@ export function createHost(context: { org: string | null; organizationId: string
     printItinerary: platform.printItinerary,
     ...platform.extras,
     async upload(path, field, maxBytes, accept = 'image', fields = {}) {
-      const file = await platform.pick(accept, maxBytes)
+      const [file] = await platform.pick(accept, maxBytes)
       if (!file) return undefined
       const body = form(fields)
       body.append(field, file.part, file.name)
       return await send(path, 'POST', body, false)
     },
     photos: {
-      async pick(maxBytes) {
-        const file = await platform.pick('image', maxBytes, true)
-        return file && { name: file.name, preview: file.preview, file }
+      async pick(maxBytes, count) {
+        return (await platform.pick('image', maxBytes, true, count)).map(file => ({ name: file.name, preview: file.preview, file }))
       },
+      ...platform.pasted && { pasted: async (event: unknown, maxBytes: number, count: number) => (await platform.pasted!(event, maxBytes, count)).map(file => ({ name: file.name, preview: file.preview, file })) },
       post(path, fields, files) {
         const body = form(fields)
         for (const [field, photo] of files) body.append(field, (photo.file as PickedFile).part, photo.name)
@@ -122,7 +124,7 @@ export function createHost(context: { org: string | null; organizationId: string
     },
     pdf: {
       async pick(maxBytes) {
-        const file = await platform.pick('pdf', maxBytes)
+        const [file] = await platform.pick('pdf', maxBytes)
         return file && { name: file.name, bytes: await file.bytes() }
       },
       post(path, file, fields) {

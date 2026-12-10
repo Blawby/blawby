@@ -70,8 +70,11 @@ export interface DashboardHost {
   download?(filename: string, source: { path: string } | { text: string }): Promise<void>
   /** The device's photo or PDF chooser: the chosen file is posted as `field` to `path`; nothing chosen resolves undefined. */
   upload?(path: string, field: string, maxBytes: number, accept?: 'image' | 'pdf', fields?: Record<string, string>): Promise<unknown | undefined>
-  /** Photos chosen on this device one at a time, made small enough to send, then posted together with other form parts (a checklist's answers beside its photos). */
-  photos?: { pick(maxBytes: number): Promise<PickedPhoto | undefined>; post(path: string, fields: Record<string, string>, files: Array<[field: string, photo: PickedPhoto]>): Promise<unknown> }
+  /**
+   * Photos chosen on this device, up to `count` at once, or pasted where the device pastes them (`pasted`, given the paste event), made small enough to
+   * send, then posted together with other form parts (a checklist's answers beside its photos). Nothing chosen is none.
+   */
+  photos?: { pick(maxBytes: number, count: number): Promise<PickedPhoto[]>; pasted?(event: unknown, maxBytes: number, count: number): Promise<PickedPhoto[]>; post(path: string, fields: Record<string, string>, files: Array<[field: string, photo: PickedPhoto]>): Promise<unknown> }
   /** A PDF the reader chooses on this device, held to be drawn and marked, then posted as the `file` of a form with its other parts. */
   pdf?: { pick(maxBytes: number): Promise<PickedPdf | undefined>; post(path: string, file: PickedPdf, fields: Record<string, string>): Promise<unknown> }
   /** The reader's appearance preference on this device. */
@@ -154,6 +157,16 @@ export interface ShellProps {
   colorScheme?: 'light' | 'dark'
   /** The documents the server read for the first paint, by their path. */
   initialDocuments?: Readonly<Record<string, unknown>>
+}
+
+/** A message a route writes for the screen it opens, as a Today card's welcome: handed over once, by the path it opens. */
+const routeDrafts = new Map<string, string>()
+export const handRouteDraft = (to: string, draft: string) => { routeDrafts.set(to.split('?')[0]!, draft) }
+export const takeRouteDraft = (route: string | undefined) => {
+  const path = (route ?? '').split('?')[0]!
+  const draft = routeDrafts.get(path)
+  routeDrafts.delete(path)
+  return draft
 }
 
 /** The body key a refused request names, which the form shows its message under. */

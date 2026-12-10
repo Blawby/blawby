@@ -2,7 +2,7 @@ import React, { Suspense, useCallback, useEffect, useRef, useState } from 'react
 import { ActivityIndicator, AppState, Platform, Pressable, ScrollView, Text, useColorScheme, View } from 'react-native'
 import { todayScreenResponseSchema, type TodayScreenResponse } from '../../../shared/today-screen'
 import { appendLayoutPage, layoutDocumentSchema, matchesExpectedFields, nextLayoutPage, type DashboardLayoutAction, type DashboardLayoutNode, type LayoutDocument } from '../../../shared/dashboard-layout'
-import type { DashboardProps, DeviceCommand, DeviceSnapshot, RouteAction } from './host'
+import { handRouteDraft, takeRouteDraft, type DashboardProps, type DeviceCommand, type DeviceSnapshot, type RouteAction } from './host'
 import { Layout } from './Layout'
 import { DocumentSheet } from './DocumentSheet'
 // A form's code is the catalog's, which the browser downloads when a form first opens.
@@ -136,7 +136,11 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
         } else if (action.document && action.presentation === 'dialog') {
           if (Platform.OS === 'web') await host.openRoute(action)
           else setNativeDialogRoute(action.to)
-        } else await host.openRoute(action)
+        } else {
+          // A card's written message waits for the conversation it opens; a route that did not open hands nothing over.
+          if (action.draft) handRouteDraft(action.to, action.draft)
+          await host.openRoute(action).catch((cause: unknown) => { takeRouteDraft(action.to); throw cause })
+        }
       } else if (action.kind === 'submit') {
         const response = await host.request(action.endpoint, action.method, action.body)
         if (!matchesExpectedFields(response, action.expect)) throw new Error('The server did not confirm the requested change')

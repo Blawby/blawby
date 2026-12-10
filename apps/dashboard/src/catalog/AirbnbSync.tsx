@@ -189,7 +189,7 @@ export function AirbnbSync({ doc, host, ink, route, saved, confirm }: { doc: Cat
   const stopListing = (id: string) => submit({ stop_listing_ids: [id] })
 
   const button = (label: string, onPress: () => void, primary = false, disabled = false) => <Pressable key={label} accessibilityRole="button" disabled={busy || disabled} onPress={onPress}
-    style={{ padding: 12, borderRadius: 8, alignSelf: 'flex-start', opacity: busy || disabled ? 0.5 : 1, backgroundColor: primary ? ink.text : ink.card }}><Text style={{ color: primary ? ink.background : ink.text }}>{label}</Text></Pressable>
+    style={{ padding: 12, borderRadius: 8, alignSelf: 'flex-start', backgroundColor: busy || disabled ? ink.disabled_fill : primary ? ink.text : ink.card }}><Text style={{ color: busy || disabled ? ink.disabled : primary ? ink.background : ink.text }}>{label}</Text></Pressable>
   const heading = (value: string) => <SectionHeading label={value} ink={ink} />
 
   if (!workspace) return failure ? <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure}</Text> : <ActivityIndicator />
@@ -277,8 +277,8 @@ function DetailsPanel({ listing, details, members, entered, text, ink, cancel, d
     {times ? <Text style={{ color: ink.secondary }}>{times}</Text> : null}
     <View style={{ flexDirection: 'row', gap: 12 }}>
       <Pressable accessibilityRole="button" onPress={cancel} style={{ padding: 12 }}><Text style={{ color: ink.text }}>{text('cancel')}</Text></Pressable>
-      <Pressable accessibilityRole="button" disabled={!complete} onPress={() => done(Object.fromEntries(details.missing_fields.map(field => [field, values[field]!.trim()])))} style={{ padding: 12, borderRadius: 8, backgroundColor: ink.text, opacity: complete ? 1 : 0.4 }}>
-        <Text style={{ color: ink.background }}>{text('done')}</Text></Pressable>
+      <Pressable accessibilityRole="button" disabled={!complete} onPress={() => done(Object.fromEntries(details.missing_fields.map(field => [field, values[field]!.trim()])))} style={{ padding: 12, borderRadius: 8, backgroundColor: !complete ? ink.disabled_fill : ink.text }}>
+        <Text style={{ color: !complete ? ink.disabled : ink.background }}>{text('done')}</Text></Pressable>
     </View>
   </View>
 }

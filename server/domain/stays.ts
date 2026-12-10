@@ -29,7 +29,7 @@ import { parsePostalAddress, type PostalAddress } from '~/utils/postal-address'
 import { calculateMapUrl, coordinatesFailure } from '~/utils/location-map'
 import { visitRefundPaymentQuery, visitRefundQueries } from '~/server/domain/payments/visit-refund'
 import { cancelStayInstallments, settleInstallmentOutside } from '~/server/domain/payments/installments'
-import { enteredStayInstallments } from '~/shared/stay-installments'
+import { enteredStayInstallments, monthlyRateTotal } from '~/shared/stay-installments'
 import { bookingDues, closedBookingPaymentTasksQuery, readStayMoney, type StayMoney, receiptsAre, stayMoneyTaskQueries, receiptsChanged, depositTaskQuery, stayMoney, stayMoneyColumns, stayPaymentTaskQueries, type StayMoneyRow } from '~/server/domain/unpaid'
 import { bookedPolicyFor, LONG_TERM_STAY_NIGHTS, stayCancellationRefund, type StayBookedPolicy, type StayCancellationInput } from '~/shared/stay-cancellation'
 import { executeRefund, requirePayment, type Payment } from '~/server/domain/payments'
@@ -134,6 +134,8 @@ export interface Stay {
   guest_phone: string | null
   user_id: string | null
   total_minor: number
+  /** A long stay let at a monthly rate (rent due on the 1st, part months prorated); null for one entered as a total. */
+  monthly_rate_minor: number | null
   currency: string
   /** The host's own note, never shown to the guest. */
   private_notes: string | null
@@ -447,7 +449,7 @@ const STAY_COLUMNS = `s.id, s.product_id, s.booked_product_id,
     WHERE home.organization_id=s.organization_id AND home.product_id=s.booked_product_id) AS booked_home_name,
   s.location_id, s.timezone, s.channel, s.owner, s.status, s.overbooked, s.starts_at, s.ends_at, s.actual_check_out_date,
   s.adults, s.children, s.infants, s.party_size, json_extract(r.payload_json, '$.guest.name') AS guest_name, json_extract(r.payload_json, '$.guest.email') AS guest_email, json_extract(r.payload_json, '$.guest.phone') AS guest_phone,
-  s.user_id, s.total_minor, s.currency, s.private_notes, s.provider, s.external_booking_id, s.channel_booking_id, r.id AS conversation_id, s.cancelled_at, s.cancellation_reason,
+  s.user_id, s.total_minor, s.monthly_rate_minor, s.currency, s.private_notes, s.provider, s.external_booking_id, s.channel_booking_id, r.id AS conversation_id, s.cancelled_at, s.cancellation_reason,
   json_extract(s.policy_json, '$.cancellation') AS cancellation_policy, ${historicalNoShowAtSql('r')} AS no_show_at, s.answers, s.version, s.created_at, s.updated_at,
   ${stayRequestRespondBySql('s')} AS respond_by, ${stayRequestPayBySql('r.id')} AS pay_by`
 
@@ -2131,6 +2133,7 @@ interface StayFields {
   guest_email: string | null
   guest_phone: string | null
   total_minor: number
+  monthly_rate_minor: number | null
   private_notes: string | null
 }
 
@@ -2152,9 +2155,17 @@ function stayFields(input: Record<string, unknown>, home: Pick<StayHome, 'max_gu
   const enteredPhone = optionalText(input.guest_phone, 'guest_phone', 40)
   const phone = enteredPhone === null ? null : toE164(enteredPhone)
   if (enteredPhone !== null && !phone) fail(422, 'INVALID_STAY_FIELD', 'guest_phone must be an international number with its country calling code, such as +66812345678', 'guest_phone')
+  // A stay of 28 nights or more may be let at a monthly rate, which sets its total.
+  const rate = input.monthly_rate_minor === undefined || input.monthly_rate_minor === null ? null : amount(input.monthly_rate_minor, 'monthly_rate_minor')
+  if (rate !== null && rate <= 0) fail(422, 'INVALID_STAY_FIELD', 'monthly_rate_minor must be more than zero', 'monthly_rate_minor')
+  if (rate !== null && nights < LONG_TERM_STAY_NIGHTS) fail(422, 'INVALID_STAY_FIELD', `A monthly rate is for stays of ${LONG_TERM_STAY_NIGHTS} nights or more; enter this stay's total_minor instead`, 'monthly_rate_minor')
+  const total = rate === null ? amount(input.total_minor, 'total_minor') : monthlyRateTotal({ check_in_date: checkIn, check_out_date: checkOut, monthly_rate_minor: rate })
+  if (rate !== null && input.total_minor !== undefined && input.total_minor !== null && input.total_minor !== total) {
+    fail(422, 'INVALID_STAY_FIELD', `A stay at a monthly rate costs what its months add up to (${total}); send monthly_rate_minor or total_minor, not both`, 'total_minor')
+  }
   return {
     check_in_date: checkIn, check_out_date: checkOut, arrival_time: arrival, adults, children, infants, guest_name: guestName,
-    guest_email: email, guest_phone: phone, total_minor: amount(input.total_minor, 'total_minor'),
+    guest_email: email, guest_phone: phone, total_minor: total, monthly_rate_minor: rate,
     private_notes: optionalText(input.private_notes, 'private_notes', 2000),
   }
 }
@@ -2249,7 +2260,7 @@ export async function createStay(db: DbClient, env: StayMutationEnv & Cloudflare
   // A payment the guest already made is written with the stay, so a stay never exists without it.
   const payment = input.payment === undefined || input.payment === null ? null : stayPaymentFields(input.payment, 'payment.', false)
   // A long stay the host enters is owed by the month; a receipt taken with it names one of its months.
-  if (payment?.period_start && !enteredStayInstallments({ owner: 'app', channel, check_in_date: fields.check_in_date, check_out_date: fields.check_out_date, total_minor: fields.total_minor }, false)?.some(period => period.period_start === payment.period_start)) {
+  if (payment?.period_start && !enteredStayInstallments({ owner: 'app', channel, check_in_date: fields.check_in_date, check_out_date: fields.check_out_date, total_minor: fields.total_minor, monthly_rate_minor: fields.monthly_rate_minor }, false)?.some(period => period.period_start === payment.period_start)) {
     fail(422, 'INVALID_STAY_FIELD', 'payment.period_start is not a month of this stay', 'payment.period_start')
   }
   // The guest's answers to the home's questions, as the host took them; a retry with other answers is another stay.
@@ -2260,7 +2271,7 @@ export async function createStay(db: DbClient, env: StayMutationEnv & Cloudflare
     const stored = mapStay(existing)
     const asked = { ...fields, ...window }
     const kept = { check_in_date: stored.check_in_date, check_out_date: stored.check_out_date, starts_at: stored.starts_at, ends_at: stored.ends_at, adults: stored.adults, children: stored.children, infants: stored.infants,
-      guest_name: stored.guest_name, guest_email: stored.guest_email, guest_phone: stored.guest_phone, total_minor: stored.total_minor, private_notes: stored.private_notes }
+      guest_name: stored.guest_name, guest_email: stored.guest_email, guest_phone: stored.guest_phone, total_minor: stored.total_minor, monthly_rate_minor: stored.monthly_rate_minor, private_notes: stored.private_notes }
     if (stored.product_id !== home.product_id || stored.channel !== channel || stored.channel_booking_id !== channelBookingId || Object.entries(kept).some(([field, value]) => asked[field as keyof typeof asked] !== value)
       || JSON.stringify(formAnswersFingerprint(stored.answers)) !== answered) {
       fail(409, 'IDEMPOTENCY_CONFLICT', 'This key belongs to a stay with different saved details. Reload the stay before another change; a create retry does not edit an existing stay.', 'idempotency_key')
@@ -2293,7 +2304,7 @@ export async function createStay(db: DbClient, env: StayMutationEnv & Cloudflare
   const turnovers = turnoverTaskQueries({ organizationId: access.organizationId, now, before: null, homes: [home],
     after: { id, product_id: home.product_id, status: 'confirmed', check_in_date: fields.check_in_date, check_out_date: fields.check_out_date } })
   // What the new stay still owes, with the receipt taken alongside it: each unpaid month of a lease, or the rest of its total.
-  const ledger = { owner: 'app' as const, channel, check_in_date: fields.check_in_date, check_out_date: fields.check_out_date, total_minor: fields.total_minor, timezone: home.timezone }
+  const ledger = { owner: 'app' as const, channel, check_in_date: fields.check_in_date, check_out_date: fields.check_out_date, total_minor: fields.total_minor, monthly_rate_minor: fields.monthly_rate_minor, timezone: home.timezone }
   const owed = stayPaymentTaskQueries({ organizationId: access.organizationId, now, stay: { ...ledger, id, product_id: home.product_id, status: 'confirmed' },
     money: stayMoney(ledger, { offline_payments_json: JSON.stringify(payment ? [{ amount_minor: payment.amount_minor, period_start: payment.period_start }] : []), online_payments_json: '[]', installments_json: null }) })
   let writes: Awaited<ReturnType<typeof executeBatch>>
@@ -2301,11 +2312,11 @@ export async function createStay(db: DbClient, env: StayMutationEnv & Cloudflare
     writes = await executeBatch(db, [
       {
         query: `INSERT INTO bookings (id, organization_id, user_id, product_id, product_variant_id, location_id, starts_at, ends_at, timezone, party_size, adults, children, infants,
-                  status, answers, private_notes, policy_json, total_minor, currency, idempotency_key, version, channel, owner, channel_booking_id, received_at, created_at, updated_at, deposit_minor)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'confirmed', ?, ?, ?, ?, ?, ?, 1, ?, 'app', ?, ?, ?, ?, (SELECT deposit_minor FROM product_booking_configs WHERE organization_id = ? AND product_id = ?))`,
+                  status, answers, private_notes, policy_json, total_minor, monthly_rate_minor, currency, idempotency_key, version, channel, owner, channel_booking_id, received_at, created_at, updated_at, deposit_minor)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'confirmed', ?, ?, ?, ?, ?, ?, ?, 1, ?, 'app', ?, ?, ?, ?, (SELECT deposit_minor FROM product_booking_configs WHERE organization_id = ? AND product_id = ?))`,
         // A direct stay asks for the home's deposit; a channel's guest pays any deposit through the channel.
         params: [id, access.organizationId, null, home.product_id, variants[0]!, home.location_id, window.starts_at, window.ends_at, home.timezone, partySize, fields.adults, fields.children, fields.infants,
-          JSON.stringify(answers), fields.private_notes, JSON.stringify(policy), fields.total_minor, home.currency, key, channel, channelBookingId, imported ? null : now, now, now,
+          JSON.stringify(answers), fields.private_notes, JSON.stringify(policy), fields.total_minor, fields.monthly_rate_minor, home.currency, key, channel, channelBookingId, imported ? null : now, now, now,
           channel === 'direct' ? access.organizationId : null, home.product_id],
       },
       ...reconcileNightsQueries(access.organizationId, id, { updated_at: now, version: 1, product_id: home.product_id, ...window, check_in_date: fields.check_in_date, check_out_date: fields.check_out_date }),
@@ -2374,8 +2385,12 @@ export async function updateStay(db: DbClient, env: StayMutationEnv, inputAccess
   const home = (prepared ? prepared.home : homeResult?.results[0]) as (TurnoverHome & Pick<StayHome, 'max_guests'>) | undefined
   if (!home || home.product_id !== current.product_id) fail(404, 'PRODUCT_NOT_FOUND', 'That place to stay is not in this organization')
   const before: StayFields = { check_in_date: current.check_in_date, check_out_date: current.check_out_date, arrival_time: recordedArrival(current, home), adults: current.adults, children: current.children, infants: current.infants,
-    guest_name: current.guest_name ?? '', guest_email: current.guest_email, guest_phone: current.guest_phone, total_minor: current.total_minor, private_notes: current.private_notes }
-  const fields = stayFields({ ...before, ...input }, home)
+    guest_name: current.guest_name ?? '', guest_email: current.guest_email, guest_phone: current.guest_phone, total_minor: current.total_minor, monthly_rate_minor: current.monthly_rate_minor, private_notes: current.private_notes }
+  // A stay at a monthly rate keeps it through a change of dates, and its total follows; a total sent with no rate replaces the rate.
+  // A total alone prices the stay by its total again; a stay at a rate, kept or newly given, has its total computed unless the caller sends both.
+  const rated = input.monthly_rate_minor === undefined ? before.monthly_rate_minor !== null && input.total_minor === undefined : input.monthly_rate_minor !== null
+  const fields = stayFields({ ...before, ...input, ...(input.monthly_rate_minor === undefined && input.total_minor !== undefined ? { monthly_rate_minor: null } : {}),
+    ...(rated && input.total_minor === undefined ? { total_minor: undefined } : {}) }, home)
   if (before.guest_email !== null && fields.guest_email === null) fail(422, 'GUEST_EMAIL_REQUIRED', 'Enter the guest’s email address.', 'guest_email')
   if (fields.guest_email !== before.guest_email) assertGuestEmail(env, fields.guest_email)
   if (fields.check_in_date !== before.check_in_date || fields.check_out_date !== before.check_out_date) {
@@ -2397,16 +2412,16 @@ export async function updateStay(db: DbClient, env: StayMutationEnv, inputAccess
   const turnovers = turnoverTaskQueries({ organizationId: access.organizationId, now, before: current, homes: [home],
     after: { id: stayId, product_id: current.product_id, status: current.status, check_in_date: fields.check_in_date, check_out_date: fields.check_out_date } })
   // New dates or a new total change what a lease owes each month, and what a stay paid at once still owes.
-  const edited = { ...current, check_in_date: fields.check_in_date, check_out_date: fields.check_out_date, total_minor: fields.total_minor }
+  const edited = { ...current, check_in_date: fields.check_in_date, check_out_date: fields.check_out_date, total_minor: fields.total_minor, monthly_rate_minor: fields.monthly_rate_minor }
   const owed = stayPaymentTaskQueries({ organizationId: access.organizationId, now, stay: edited, money: stayMoney(edited, currentRow!),
     guard: { query: 'EXISTS (SELECT 1 FROM bookings WHERE organization_id = ? AND id = ? AND version = ? AND updated_at = ?)', params: [access.organizationId, stayId, next, now] } })
   let results: Awaited<ReturnType<typeof executeBatch>>
   try {
     results = await executeBatch(db, [
       {
-        query: `UPDATE bookings SET starts_at = ?, ends_at = ?, party_size = ?, adults = ?, children = ?, infants = ?, total_minor = ?, private_notes = ?, version = ?, updated_at = ?
+        query: `UPDATE bookings SET starts_at = ?, ends_at = ?, party_size = ?, adults = ?, children = ?, infants = ?, total_minor = ?, monthly_rate_minor = ?, private_notes = ?, version = ?, updated_at = ?
                 WHERE organization_id = ? AND id = ? AND version = ? AND owner = 'app' AND status <> 'cancelled' AND product_session_id IS NULL`,
-        params: [window.starts_at, window.ends_at, fields.adults + fields.children, fields.adults, fields.children, fields.infants, fields.total_minor, fields.private_notes, next, now,
+        params: [window.starts_at, window.ends_at, fields.adults + fields.children, fields.adults, fields.children, fields.infants, fields.total_minor, fields.monthly_rate_minor, fields.private_notes, next, now,
           access.organizationId, stayId, current.version],
       },
       organizationEventQuery({ organizationId: access.organizationId, locationId: home.location_id, actorId: access.actorId, eventType: 'stay.updated', entityType: 'stay', entityId: stayId, onlyIfPreviousChangedOneRow: true }),

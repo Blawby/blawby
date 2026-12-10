@@ -158,6 +158,10 @@ const catalogRowSchema = z.object({
   card_style: z.enum(['report', 'summary', 'banner', 'offer', 'tile']).optional(), image_size: z.number().positive().optional(),
   chart: catalogChartSchema.optional(), dialog: catalogDialogSchema.optional(),
   avatar: z.literal(true).optional(), photos: z.array(z.string()).optional(),
+  /** A legend dot before the label, the colour of the row's part of the screen's chart in each scheme. */
+  swatch: z.object({ light: z.string(), dark: z.string() }).optional(),
+  /** The row's part of its group's whole, 0 to 100, drawn as a bar under its words. */
+  share: z.number().min(0).max(100).optional(),
   remove: z.object({ label: z.string(), to: z.string(), document: dashboardDocumentReferenceSchema }).optional(), badge: catalogBadgeSchema.optional(), authorization: z.string().optional(), group: z.string().optional(), plan: z.string().nullable().optional(),
   native: z.string().optional(), display_url: z.string().nullable().optional(),
   kind_options: z.array(z.object({ value: z.enum(PRODUCT_KINDS), label: z.string() })).optional(),
@@ -465,6 +469,8 @@ const catalogScreenSchema = z.object({
   filter_label: z.string().optional(), active_filter: z.string().optional(), /** Cards: raised editor cards. Grid: the rows with a picture as square tiles, the rest as rows below them. */
   row_style: z.enum(['cards', 'grid']).optional(), filter_style: z.literal('segmented').optional(),
   revision: z.string().optional(), save_label: z.string().optional(), cancel_label: z.string().optional(), close_on_save: z.boolean().optional(),
+  /** The save moves money or removes something for good, so its button is Vue's error colour, as Approve refund. */
+  save_destructive: z.literal(true).optional(),
   /** Shown after a save the connected Airbnb listing does not receive: the owner makes the same change there. */
   /** Airbnb didn't take a saved change: `body` names the `fields` as `{value_1}`; `assistants` open their `chat` with `prompt`, its `{value_2}` the save's fields, to update it in the reader's browser, `extension` is
    * hidden once one is detected, phones get `desktop_only`, and `diy_label` opens the field's Airbnb page beside `help_label`'s article. */
@@ -571,6 +577,8 @@ const catalogScreenSchema = z.object({
   /** Run once when the screen opens, as a plan chosen on the pricing page starts its checkout. */
   auto_action: catalogScreenActionSchema.optional(),
   empty_group: z.string().optional(), empty_title: z.string().optional(), empty_illustration: z.string().optional(),
+  /** Under the empty title, a line saying what to do and the button that does it, as Vue's "Add your first location". */
+  empty_detail: z.string().optional(), empty_action: z.object({ label: z.string(), to: z.string() }).optional(),
   presentation: dashboardPresentationSchema.optional(), auto_open: z.string().optional(), create_open: z.string().optional(),
   card_image_size: z.number().positive().optional(), image_size: z.number().positive().optional(), empty_image_size: z.number().positive().optional(),
   page_size: z.number().int().positive().optional(), more_label: z.string().optional(),

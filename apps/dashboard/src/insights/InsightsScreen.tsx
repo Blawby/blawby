@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useColorScheme, useWindowDimensions } from 'react-native'
 import type { DashboardHost } from '../host'
 import { ChevronRight } from '../Glyphs'
+import { alpha } from '../catalog/ink'
 import { dashboardPresentation } from '../../../../shared/dashboard-presentation'
 import { insightsOverviewSchema, insightsPageSchema, type InsightsIndex, type InsightsOverview, type InsightsPage } from '../../../../shared/insights-contract'
 
@@ -119,8 +120,8 @@ function Overview({ data, days, setDays, open, pageLink, colors }: { data: Insig
   const toggle = (part: NonNullable<typeof shown>) => setShown(current => current === part ? undefined : part)
   const label = (range: number) => range === 7 ? data.labels.last_7_days : range === 30 ? data.labels.last_30_days : data.labels.last_365_days
   const card = [styles.card, { backgroundColor: ink.card, borderColor: ink.card_border, borderWidth: look.card_border_width },
-    Platform.OS === 'web' ? { boxShadow: `0 ${look.shadow_offset_y}px ${look.shadow_radius}px rgba(0,0,0,${look.shadow_opacity})` }
-      : { shadowColor: '#000', shadowOpacity: look.shadow_opacity, shadowRadius: look.shadow_radius / 2, shadowOffset: { width: 0, height: look.shadow_offset_y } }]
+    Platform.OS === 'web' ? { boxShadow: `0 ${look.shadow_offset_y}px ${look.shadow_radius}px ${alpha(colors.shadow, look.shadow_opacity)}` }
+      : { shadowColor: colors.shadow, shadowOpacity: look.shadow_opacity, shadowRadius: look.shadow_radius / 2, shadowOffset: { width: 0, height: look.shadow_offset_y } }]
   const underline = (text: string, onPress: () => void, expanded?: boolean) => <Pressable accessibilityRole="button" aria-expanded={expanded} onPress={onPress}>
     <Text style={{ color: ink.text, fontSize: 14, fontWeight: '600', textDecorationLine: 'underline' }}>{text}</Text>
   </Pressable>

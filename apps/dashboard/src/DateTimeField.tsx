@@ -101,12 +101,12 @@ export function DateTimeField(props: {
   const side = both && screen.width >= MONTH_WIDTH + TIMES_WIDTH + 64
   const width = kind === 'time' ? undefined : both ? side ? MONTH_WIDTH + TIMES_WIDTH + 16 : MONTH_WIDTH : MONTH_WIDTH
   return <View ref={anchor}>
-    <View style={{ flexDirection: 'row', alignItems: 'center', ...fieldFrame(ink, open, Boolean(problem) || Boolean(value && !valid)), opacity: disabled ? 0.5 : 1 }}>
+    <View style={{ flexDirection: 'row', alignItems: 'center', ...fieldFrame(ink, open, Boolean(problem) || Boolean(value && !valid)), ...disabled && { borderColor: ink.disabled_fill } }}>
       <Pressable accessibilityRole="button" accessibilityLabel={label} {...problemProps(problem)} aria-invalid={Boolean(problem) || Boolean(value && !valid)} accessibilityValue={{ text: shown }} accessibilityState={{ disabled: Boolean(disabled), expanded: open }}
         disabled={disabled} onPress={() => open ? close() : setOpen(true)}
         style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 42, paddingHorizontal: 12 }}>
-        <Text numberOfLines={1} style={{ flex: 1, fontSize: 16, color: shown ? ink.text : ink.secondary }}>{shown || placeholder || (value && !valid ? value : hint(kind))}</Text>
-        <Icon size={20} color={ink.text} />
+        <Text numberOfLines={1} style={{ flex: 1, fontSize: 16, color: disabled ? ink.disabled : shown ? ink.text : ink.secondary }}>{shown || placeholder || (value && !valid ? value : hint(kind))}</Text>
+        <Icon size={20} color={disabled ? ink.disabled : ink.text} />
       </Pressable>
       {optional && value && !disabled ? <Pressable accessibilityRole="button" accessibilityLabel={`${label} ×`} onPress={() => { setValue(''); close() }} hitSlop={8}
         style={{ paddingHorizontal: 12, minHeight: 42, justifyContent: 'center' }}><X size={18} color={ink.secondary} /></Pressable> : null}
@@ -137,7 +137,7 @@ function Month({ value, today, choose, min, max, ink }: { value: string; today: 
   const f = format()
   const arrow = (months: number, Glyph: typeof ChevronLeft) => { const to = reach(shift(months)), enabled = to !== month; return <Pressable accessibilityRole="button" accessibilityLabel={f.month.format(utc(to))}
     disabled={!enabled} onPress={() => setMonth(to)} style={({ hovered }: { hovered?: boolean }) => ({ width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center',
-      backgroundColor: hovered && enabled ? ink.border : undefined, opacity: enabled ? 1 : 0.3 })}><Glyph size={18} color={ink.text} /></Pressable> }
+      backgroundColor: hovered && enabled ? ink.border : undefined })}><Glyph size={18} color={enabled ? ink.text : ink.disabled} /></Pressable> }
   return <View style={{ gap: 8, width: DAY * 7 }}>
     <View style={{ flexDirection: 'row', alignItems: 'center' }}>
       {arrow(-12, ChevronsLeft)}{arrow(-1, ChevronLeft)}
@@ -156,8 +156,8 @@ function Month({ value, today, choose, min, max, ink }: { value: string; today: 
           disabled={out} onPress={() => choose(day)}
           style={({ hovered }: { hovered?: boolean }) => ({ width: DAY, height: DAY, borderRadius: DAY / 2, alignItems: 'center', justifyContent: 'center',
             backgroundColor: chosen ? ink.text : hovered && !out ? ink.border : undefined, borderWidth: day === today && !chosen ? 1 : 0, borderColor: ink.text })}>
-          <Text style={{ fontSize: 14, fontWeight: chosen || day === today ? '600' : '400', color: chosen ? ink.background : out ? ink.secondary : ink.text,
-            textDecorationLine: out ? 'line-through' : 'none', opacity: out ? 0.6 : 1 }}>{Number(day.slice(8))}</Text>
+          <Text style={{ fontSize: 14, fontWeight: chosen || day === today ? '600' : '400', color: chosen ? ink.background : out ? ink.disabled : ink.text,
+            textDecorationLine: out ? 'line-through' : 'none' }}>{Number(day.slice(8))}</Text>
         </Pressable>
       })}
     </View>

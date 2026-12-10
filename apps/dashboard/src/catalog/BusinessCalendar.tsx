@@ -134,8 +134,8 @@ export function BusinessCalendarControls({ doc, host, ink, go, saved, selection,
     } catch (cause) { setFailure(message(cause)) } finally { setSaving(false) }
   }
   const button = (label: string, onPress: () => void, extra: { disabled?: boolean; solid?: boolean } = {}) => <Pressable key={label} accessibilityRole="button" accessibilityLabel={label}
-    disabled={saving || extra.disabled} onPress={onPress} style={{ paddingVertical: 10, paddingHorizontal: 14, borderRadius: 8, backgroundColor: extra.solid ? ink.text : ink.card, opacity: saving || extra.disabled ? 0.5 : 1 }}>
-    <Text style={{ color: extra.solid ? ink.background : ink.text }}>{label}</Text></Pressable>
+    disabled={saving || extra.disabled} onPress={onPress} style={{ paddingVertical: 10, paddingHorizontal: 14, borderRadius: 8, backgroundColor: saving || extra.disabled ? ink.disabled_fill : extra.solid ? ink.text : ink.card }}>
+    <Text style={{ color: saving || extra.disabled ? ink.disabled : extra.solid ? ink.background : ink.text }}>{label}</Text></Pressable>
   const chosen = selection.range
   const picking = control.selection
   return <View style={{ gap: doc.presentation.gap }}>

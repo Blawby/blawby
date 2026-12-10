@@ -78,7 +78,7 @@ export function blockFields(locale: string, block: EditorBlock, prefix: string, 
           choices: SPLIT_BLOCK_TYPES.map(type => ({ value: type, label: registry[type].label, icon: registry[type].icon, to: split.to(type) })) } } : {} } }]
     }
     if (field.kind === 'text') {
-      return [{ key: key(name), label: label(field), kind: field.multiline ? 'textarea' : 'text', value: String(block.data[name] ?? ''), optional, trim: true, ...(hint ? { hint } : {}), ...visible }]
+      return [{ key: key(name), label: label(field), kind: field.multiline ? 'textarea' : 'text', value: String(block.data[name] ?? ''), optional, trim: true, ...omitWhenUnset(block.data[name]), ...(hint ? { hint } : {}), ...visible }]
     }
     if (field.kind === 'url') return [{ key: key(name), label: label(field), kind: 'url', value: String(block.data[name] ?? ''), optional, trim: true, ...omitWhenUnset(block.data[name]), ...(hint ? { hint } : {}), ...visible }]
     if (field.kind === 'enum') {

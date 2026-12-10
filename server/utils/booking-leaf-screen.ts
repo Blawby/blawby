@@ -80,7 +80,7 @@ function bookingLeafDocument(event: H3Event, slug: string, bookingId: string, le
     const pricing = { field: 'pricing', values: ['monthly'] }
     return form(t('change_dates_guests_and_price'), [
       { key: 'check_in_date', label: t('check_in'), kind: 'date', value: night.check_in_date, today: localDateAt(new Date(), night.timezone) },
-      { key: 'check_out_date', label: t('checkout'), kind: 'date', value: night.check_out_date, today: localDateAt(new Date(), night.timezone) },
+      { key: 'check_out_date', label: t('checkout'), kind: 'date', value: night.check_out_date, not_before: { field: 'check_in_date', days: 1 }, today: localDateAt(new Date(), night.timezone) },
       { key: 'adults', label: t('adults'), kind: 'number', value: String(night.adults), min: 1 },
       { key: 'children', label: t('children'), kind: 'number', value: String(night.children), min: 0 },
       { key: 'infants', label: t('infants'), kind: 'number', value: String(night.infants), min: 0, max: 99 },
@@ -379,7 +379,7 @@ function stayNewDocument(locale: string, t: Text, slug: string, query: Record<st
       supplied ? { key: 'product_id', label: t('home'), kind: 'text', value: supplied, display_only: true, disabled: true, display_value: `${chosen.internal_name} · ${chosen.timezone}` }
         : { key: 'product_id', label: t('home'), kind: 'select', value: chosen.product_id, choices: homes.map(home => ({ value: home.product_id, label: home.internal_name })) },
       { key: 'check_in_date', label: t('check_in'), kind: 'date', value: date('check_in_date'), ...homeDay },
-      { key: 'check_out_date', label: t('checkout'), kind: 'date', value: date('check_out_date'), ...homeDay },
+      { key: 'check_out_date', label: t('checkout'), kind: 'date', value: date('check_out_date'), not_before: { field: 'check_in_date', days: 1 }, ...homeDay },
       { key: 'arrival_time', label: t('arrival_time'), kind: 'time', value: '', optional: true, empty_as_null: true },
       { key: 'guest_name', label: t('name'), kind: 'text', value: '', trim: true, max_length: 200 },
       { key: 'guest_email', label: t('email'), kind: 'text', value: '', trim: true, optional: true, empty_as_null: true, max_length: 254, hint: t('optional') },

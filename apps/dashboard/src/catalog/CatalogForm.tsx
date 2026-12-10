@@ -303,15 +303,16 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
   const [baseline, setBaseline] = useState(doc)
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState('')
-  /** The lines of a refusal the reader may override, while it stands. */
-  const [override, setOverride] = useState<string[] | null>(null)
+  /** The lines of a refusal the reader may override, with the values it refused: it stands, and may be overridden, only while none of them has changed. */
+  const [overridable, setOverride] = useState<{ lines: string[]; sent: string } | null>(null)
   // Rich text fields kept as their Markdown source, and those whose editor failed to start, by key.
   const [source, setSource] = useState<Set<string>>(new Set())
   const [broken, setBroken] = useState<Record<string, string>>({})
   // Each document read afresh gets fresh editors: what one document's editor found says nothing about the next one's.
   const [editors, setEditors] = useState(0)
-  // What the server said of a field it refused, with the value it refused, shown until the reader changes that value.
-  const [refused, setRefused] = useState<Record<string, { message: string; value: string }>>({})
+  // What the server said of a field it refused, with the values it refused, shown until the reader changes any of them: another stay holding these nights
+  // stops being true of the form once its home or either date changes.
+  const [refused, setRefused] = useState<Record<string, { message: string; sent: string }>>({})
   // The fields the reader has left or tried to save: each says why it cannot be saved from then on, edited or not.
   const [checked, setChecked] = useState<ReadonlySet<string>>(new Set())
   const check = (...keys: string[]) => setChecked(current => keys.every(key => current.has(key)) ? current : new Set([...current, ...keys]))
@@ -368,6 +369,8 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
   }
   const valid = checkoutReady && !Object.keys(broken).length && doc.fields.filter(here).every(fieldValid)
   const current = (field: CatalogField) => field.kind === 'tags' || field.kind === 'photos' ? JSON.stringify(lists[field.key] ?? []) : draft[field.key] ?? ''
+  const submission = () => JSON.stringify(baseline.fields.filter(shown).map(field => [field.key, current(field)]))
+  const override = overridable && overridable.sent === submission() ? overridable : null
   /** What a field says under it: the server's refusal of the value it still holds, or, once the reader has changed it, why it cannot be saved. */
   const fieldMessage = (field: CatalogField) => {
     // A stored value that could not be read is said in its field.
@@ -377,7 +380,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
     // The editor that could not start says why.
     if (field.key in broken) return [field.rich_text?.labels.unavailable, broken[field.key]].filter(Boolean).join(' ')
     const refusal = refused[field.key]
-    if (refusal && refusal.value === current(field)) return refusal.message
+    if (refusal && refusal.sent === submission()) return refusal.message
     const base = baseline.fields.find(entry => entry.key === field.key)
     const edited = field.kind === 'tags' || field.kind === 'photos' ? current(field) !== JSON.stringify(base?.values ?? []) : current(field) !== base?.value
     if (!edited && !checked.has(field.key) || fieldValid(field)) return undefined
@@ -549,12 +552,12 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
       const refused = refusal(cause)
       if (commit.kind === 'submit_request' && commit.override && refused?.code === commit.override.code) {
         const items = refused.data[commit.override.items_key]
-        setOverride(Array.isArray(items) ? items.flatMap(item => isRecord(item) && typeof item.label === 'string' ? [item.label] : []) : [])
+        setOverride({ lines: Array.isArray(items) ? items.flatMap(item => isRecord(item) && typeof item.label === 'string' ? [item.label] : []) : [], sent: submission() })
         return false
       }
       const key = refusedField(cause)
       const field = key ? baseline.fields.find(entry => (entry.key === key || entry.submit?.key === key) && shown(entry)) : undefined
-      if (field) setRefused(previous => ({ ...previous, [field.key]: { message: message(cause), value: current(field) } }))
+      if (field) setRefused(previous => ({ ...previous, [field.key]: { message: message(cause), sent: submission() } }))
       else setFailure(message(cause))
       return false
     } finally { setBusy(false) }
@@ -563,13 +566,24 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
   // A date-and-time on the form's date moves with that date, so an end picked by its time alone stays on the day the session starts; one set on another day keeps it.
   const follow = (field: CatalogField, current: Record<string, string>, next: string) => Object.fromEntries(fields.filter(other => other.date_from === field.key && !pinned.current.has(other.key) && current[other.key])
     .map(other => [other.key, `${next}${current[other.key]!.slice(10)}`]))
+  // A date that ends what another begins starts its calendar `days` after that field's date.
+  const earliest = (field: CatalogField, values: Record<string, string> = draft) => {
+    const from = field.not_before ? values[field.not_before.field] ?? '' : ''
+    if (!field.not_before || !/^\d{4}-\d{2}-\d{2}$/.test(from)) return undefined
+    const day = new Date(from + 'T00:00:00Z'); day.setUTCDate(day.getUTCDate() + field.not_before.days)
+    return day.toISOString().slice(0, 10)
+  }
+  // A start moved onto or past its end empties the end, as Airbnb's dates do, so the form never holds a checkout before its check-in.
+  const outrun = (field: CatalogField, values: Record<string, string>) => Object.fromEntries(fields.filter(other => other.not_before?.field === field.key && values[other.key])
+    .flatMap(other => { const min = earliest(other, values); return min && values[other.key]! < min ? [[other.key, '']] : [] }))
   // A field that follows another field's choice: its note and today for the value chosen there.
   const following = (field: CatalogField) => field.per_choice?.values[draft[field.per_choice.field] ?? '']
   const change = (field: CatalogField, next: string) => setDraft(current => {
     // Only a change of the end's day decides whether it is pinned: a new time alone keeps it on whatever day it was set to.
     if (field.date_from && next.slice(0, 10) !== (current[field.key] ?? '').slice(0, 10)) { if (next.startsWith(`${current[field.date_from]}T`)) pinned.current.delete(field.key); else if (next) pinned.current.add(field.key) }
-    return { ...current, [field.key]: next, ...field.kind === 'date' && current[field.key] ? follow(field, current, next) : {}, ...field.choices?.find(choice => choice.value === next)?.sets,
-    ...(field.clears && current[field.key] !== next ? Object.fromEntries(field.clears.map(key => [key, ''])) : {}) }
+    const values = { ...current, [field.key]: next, ...field.kind === 'date' && current[field.key] ? follow(field, current, next) : {}, ...field.choices?.find(choice => choice.value === next)?.sets,
+      ...(field.clears && current[field.key] !== next ? Object.fromEntries(field.clears.map(key => [key, ''])) : {}) }
+    return field.kind === 'date' ? { ...values, ...outrun(field, values) } : values
   })
   // A form that is the whole screen keeps its footer at the foot of the pane, however few its fields. Its fields stand 24 px apart, each label 4 px above its control, as Vue's.
   return <View style={{ gap: 24, flexGrow: doc.save_label && !doc.rows.length ? 1 : 0 }}>
@@ -634,7 +648,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
           </View> : null}
         </View>
           : field.kind === 'date' || field.kind === 'time' || field.kind === 'datetime' ? <DateTimeField {...dateKind(field.kind, following(field)?.today ?? field.today)} label={field.label} value={draft[field.key] ?? ''} setValue={next => change(field, next)}
-            placeholder={field.placeholder} disabled={busy || Boolean(field.disabled)} optional={field.optional} problem={problem} dateFrom={field.date_from ? draft[field.date_from] : undefined} ink={ink} />
+            placeholder={field.placeholder} disabled={busy || Boolean(field.disabled)} optional={field.optional} problem={problem} dateFrom={field.date_from ? draft[field.date_from] : undefined} min={earliest(field)} ink={ink} />
           : field.kind === 'number' ? <View style={{ gap: 12 }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 16 }}>
               <View style={{ flex: 1 }}><FieldLabel label={field.label} required={!field.optional} hint={field.hint} ink={ink} /></View>
@@ -648,7 +662,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
             </View> : null}
           </View>
           : <TextField accessibilityLabel={field.accessible_label ?? field.label} editable={!busy && !field.disabled} multiline={field.kind === 'textarea' || field.kind === 'rich_text'} maxLength={field.max_length} placeholder={field.placeholder}
-            inputMode={field.kind === 'url' || field.kind === 'email' ? field.kind : field.kind === 'phone' ? 'tel' : field.kind === 'money' ? 'decimal' : 'text'} autoCapitalize={field.kind === 'url' || field.kind === 'email' ? 'none' : undefined} value={draft[field.key] ?? ''}
+            inputMode={field.kind === 'url' || field.kind === 'email' ? field.kind : field.kind === 'phone' ? 'tel' : field.kind === 'money' ? 'decimal' : 'text'} autoCapitalize={field.kind === 'url' || field.kind === 'email' ? 'none' : undefined} value={field.display_only && field.display_value ? field.display_value : draft[field.key] ?? ''}
             onChangeText={next => change(field, next)} onBlur={() => check(field.key)} suffix={field.suffix} problem={problem} ink={ink}
             style={field.prominent ? { fontSize: 36, lineHeight: 40, paddingVertical: 24, textAlign: 'center', ...fontStyle('Poppins', 600) } : undefined} />)}
       {following(field)?.note ?? field.note ? <Text style={{ color: ink.secondary, fontSize: 14, lineHeight: 20 }}>{following(field)?.note ?? field.note}</Text> : null}
@@ -658,7 +672,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
     {!!failure && <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure}</Text>}
     {override && commit.kind === 'submit_request' && commit.override ? <View testID="catalog-override" accessibilityRole="alert" style={{ gap: 6 }}>
       <Text style={{ color: ink.accent }}>{commit.override.detail}</Text>
-      {override.map(line => <Text key={line} style={{ color: ink.text }}>{line}</Text>)}
+      {override.lines.map(line => <Text key={line} style={{ color: ink.text }}>{line}</Text>)}
       {commit.override.label ? <View style={{ alignSelf: 'flex-start' }}><OutlineButton label={commit.override.label} disabled={busy} onPress={() => void save(false, undefined, true)} ink={ink} /></View> : null}
     </View> : null}
     {unfinishedRefresh && commit.kind === 'save_organization_settings' && commit.social_cards ? <View style={{ gap: 8 }}>

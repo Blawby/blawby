@@ -123,7 +123,8 @@ export function DateTimeField(props: {
 }
 
 function Month({ value, today, choose, min, max, ink }: { value: string; today: string; choose(next: string): void; min?: string; max?: string; ink: Ink }) {
-  const [month, setMonth] = useState(() => (value || today).slice(0, 7) + '-01')
+  // It opens on its own day; with none, on today, or on the first day that can be chosen when that is later.
+  const [month, setMonth] = useState(() => (value || (min && min > today ? min : today)).slice(0, 7) + '-01')
   const days = useMemo(() => {
     const first = utc(month)
     const start = new Date(first.getTime() - first.getUTCDay() * 86_400_000)

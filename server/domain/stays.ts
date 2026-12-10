@@ -1571,8 +1571,8 @@ export function stayDetailFrom<A extends StayAccess>(access: A, row: unknown): S
   const { offline_payments_json: offline, online_payments_json: online, installments_json: plan, guest_image_url, turnover_before: before, ...record } = row as Record<string, unknown>
     & Pick<StayDetail, 'guest_image_url'> & { offline_payments_json?: string; online_payments_json?: string; installments_json?: string | null; turnover_before: string | null }
   const stay = mapStay(record)
-  // Whether the home is ready for this stay: the stored status of the turnover before it.
-  const readiness = turnoverReadiness(before === null ? null : JSON.parse(before) as StoredTurnover, stay.starts_at, new Date())
+  // Whether the home is ready for this stay: the stored status of the turnover before it. A cancelled stay arrives at no home, so it has none.
+  const readiness = stay.status === 'cancelled' ? null : turnoverReadiness(before === null ? null : JSON.parse(before) as StoredTurnover, stay.starts_at, new Date())
   if (!access.manage) return { ...stayTurnover(stay), readiness } as StayDetailView<A>
   if (offline === undefined || online === undefined) throw new Error('The stay detail query did not return its payment data')
   const money = stayMoney(stay, { offline_payments_json: offline, online_payments_json: online, installments_json: plan ?? null })

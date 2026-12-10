@@ -190,7 +190,7 @@ function locationDocument(event: H3Event, slug: string, leaf: string, query: Rec
       const today = localDateAt(new Date(), loc.timezone)
       const fields: CatalogField[] = kind === 'closure'
         ? [{ key: 'starts_on', label: t('closed_from'), kind: 'date', value: entry?.kind === 'closure' ? entry.starts_on : '', today },
-          { key: 'ends_on', label: t('last_closed_date'), hint: t('leave_empty_for_an_indefinite_closure'), kind: 'date', value: entry?.kind === 'closure' ? entry.ends_on ?? '' : '', today, ...optional }, note]
+          { key: 'ends_on', label: t('last_closed_date'), hint: t('leave_empty_for_an_indefinite_closure'), kind: 'date', value: entry?.kind === 'closure' ? entry.ends_on ?? '' : '', today, not_before: { field: 'starts_on', days: 0 }, ...optional }, note]
         // New date hours start on today, open 09:00 to 17:00.
         : [{ key: 'date', label: t('date'), kind: 'date', value: entry?.kind === 'hours' ? entry.date : today, today, hint: t('these_hours_replace_regular_hours_for_this_date_no_periods_means_closed') },
           { key: 'periods', label: t('add_period'), kind: 'records', value: JSON.stringify(entry?.kind === 'hours' ? entry.periods.map(period => ({ open_time: period.open_time, close_time: period.close_time, close_day_offset: period.close_day_offset ? '1' : '' })) : [{ open_time: '09:00', close_time: '17:00', close_day_offset: '' }]), optional: true,

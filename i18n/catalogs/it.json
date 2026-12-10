@@ -6033,5 +6033,8 @@
   "forms.choose_files": "Scegli file",
   "forms.remove_file": "Rimuovi {name}",
   "forms.files_invalid": "Allega fino a 3 file PDF o Word da 10 MB o meno.",
-  "cms.change_dates_guests_and_price": "Modifica date, ospiti e prezzo"
+  "cms.change_dates_guests_and_price": "Modifica date, ospiti e prezzo",
+  "cms.priced_by": "Prezzo per",
+  "cms.monthly_rate": "Tariffa mensile",
+  "cms.monthly_rate_due_on_the_1st": "Per soggiorni di 28 notti o più. Il primo mese parziale è dovuto al check-in, poi l’affitto è dovuto il 1° di ogni mese; il primo e l’ultimo mese parziali sono calcolati in proporzione ai giorni."
 }

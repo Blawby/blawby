@@ -6033,5 +6033,8 @@
   "forms.choose_files": "ファイルを選択",
   "forms.remove_file": "{name} を削除",
   "forms.files_invalid": "10 MB 以下の PDF または Word ファイルを 3 つまで添付してください。",
-  "cms.change_dates_guests_and_price": "日程・ゲスト・料金を変更"
+  "cms.change_dates_guests_and_price": "日程・ゲスト・料金を変更",
+  "cms.priced_by": "料金の決め方",
+  "cms.monthly_rate": "月額料金",
+  "cms.monthly_rate_due_on_the_1st": "28泊以上の滞在向け。最初の端数月はチェックイン時、その後の家賃は毎月1日が支払期日です。最初と最後の端数月は日割りで計算されます。"
 }

@@ -6033,5 +6033,8 @@
   "forms.choose_files": "파일 선택",
   "forms.remove_file": "{name} 삭제",
   "forms.files_invalid": "10MB 이하의 PDF 또는 Word 파일을 최대 3개까지 첨부하세요.",
-  "cms.change_dates_guests_and_price": "날짜, 게스트 및 요금 변경"
+  "cms.change_dates_guests_and_price": "날짜, 게스트 및 요금 변경",
+  "cms.priced_by": "요금 기준",
+  "cms.monthly_rate": "월 요금",
+  "cms.monthly_rate_due_on_the_1st": "28박 이상 숙박용입니다. 첫 일부 달은 체크인 시, 이후 월세는 매월 1일에 납부하며, 처음과 마지막의 일부 달은 일할 계산됩니다."
 }

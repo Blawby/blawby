@@ -6033,5 +6033,8 @@
   "forms.choose_files": "Elegir archivos",
   "forms.remove_file": "Quitar {name}",
   "forms.files_invalid": "Adjunta hasta 3 archivos PDF o Word de 10 MB o menos.",
-  "cms.change_dates_guests_and_price": "Cambiar fechas, huéspedes y precio"
+  "cms.change_dates_guests_and_price": "Cambiar fechas, huéspedes y precio",
+  "cms.priced_by": "Precio por",
+  "cms.monthly_rate": "Tarifa mensual",
+  "cms.monthly_rate_due_on_the_1st": "Para estancias de 28 noches o más. El primer mes parcial se paga al llegar y después el alquiler vence el día 1 de cada mes; el primer y el último mes parciales se prorratean por día."
 }

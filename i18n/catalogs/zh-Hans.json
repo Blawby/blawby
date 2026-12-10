@@ -6033,5 +6033,8 @@
   "forms.choose_files": "选择文件",
   "forms.remove_file": "移除 {name}",
   "forms.files_invalid": "最多附加 3 个 PDF 或 Word 文件，每个不超过 10 MB。",
-  "cms.change_dates_guests_and_price": "更改日期、房客和价格"
+  "cms.change_dates_guests_and_price": "更改日期、房客和价格",
+  "cms.priced_by": "计价方式",
+  "cms.monthly_rate": "月租",
+  "cms.monthly_rate_due_on_the_1st": "适用于28晚及以上的入住。首个不满一个月的部分在入住时支付，之后租金于每月1日到期；首尾不满一个月的部分按天折算。"
 }

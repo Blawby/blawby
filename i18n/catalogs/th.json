@@ -6276,7 +6276,7 @@
   "cms.closed_outside_value_1_s_hours": "ปิด: นอกเวลาทำการของ {value_1}",
   "cms.no_session_on_this_day": "ไม่มีรอบในวันนี้",
   "cms.count_booked_sessions": "รอบที่จองแล้ว {count} รอบ | รอบที่จองแล้ว {count} รอบ",
-  "cms.finish_on_airbnb_prompt_value_1": "ใช้ Blawby เพื่อทำประกาศ Airbnb ของฉันให้เสร็จ เรียก get_product สำหรับสินค้า {value_1} แล้วสำหรับแต่ละช่องใน airbnb_finish ให้ปรับหน้าตัวแก้ไข Airbnb ที่ระบุให้ตรงกับค่าใน Blawby ตามขั้นตอน หาก Airbnb แสดงว่าช่องใดถูกล็อก ให้ปลดล็อกในการตั้งค่าของประกาศก่อน ช่องที่ตรงกันอยู่แล้วไม่ต้องแก้ อัปโหลดรูปจาก URL เป็นไฟล์ และบอกฉันว่าเปลี่ยนอะไรไปบ้าง",
+  "cms.finish_on_airbnb_prompt_value_1_value_2": "ใช้ Blawby เพื่ออัปเดตประกาศ Airbnb ของฉัน เรียก get_product สำหรับสินค้า {value_1} และใน airbnb_finish ให้ใช้เฉพาะช่องเหล่านี้: {value_2} สำหรับแต่ละช่อง ให้เปิดหน้าตัวแก้ไข Airbnb ที่ระบุและทำตามขั้นตอน เพิ่มสิ่งที่ Airbnb ยังไม่มี ก่อนลบหรือแทนที่สิ่งที่มีอยู่แล้วบน Airbnb ให้แสดงให้ฉันดูและถามก่อน หาก Airbnb แสดงว่าช่องใดถูกล็อก ให้ปลดล็อกในการตั้งค่าของประกาศก่อน ห้ามพิมพ์รหัสผ่าน ให้ขอให้ฉันพิมพ์เอง อัปโหลดรูปจาก URL เป็นไฟล์ และบอกฉันว่าเปลี่ยนอะไรไปบ้าง",
   "cms.airbnb_needs_this_change_made_on_their_site": "ต้องแก้ไขส่วนนี้บนเว็บไซต์ของ Airbnb",
   "cms.blawby_can_t_send_value_1_to_airbnb_directly_your_assistant_can_do_it_for_you_in_your_browser": "Blawby ส่ง{value_1}ไปยัง Airbnb โดยตรงไม่ได้ ผู้ช่วยของคุณทำให้ได้ในเบราว์เซอร์",
   "cms.update_with_value_1": "อัปเดตด้วย {value_1}",

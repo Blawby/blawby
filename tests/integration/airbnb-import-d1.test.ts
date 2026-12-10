@@ -549,7 +549,7 @@ test('a listing imports through every stage into a home Channex and Blawby agree
     const finish = Object.fromEntries(airbnbFinish(env, await readStayHome(db, manager, productId)).map(entry => [entry.field, entry]))
     assert.deepEqual(Object.keys(finish), ['name', 'description', 'photos', 'amenities', 'max_guests', 'bedrooms', 'bathrooms', 'beds', 'check_in_method', 'wifi', 'directions', 'house_manual'])
     assert.deepEqual([finish.description!.value, finish.wifi!.value, finish.bathrooms!.value, finish.wifi!.airbnb_urls, finish.wifi!.help_url],
-      ['Our own words.', { network: 'Cliff 5G', password: 'cliffside' }, 1.5, [`https://www.airbnb.com/hosting/listings/editor/${LISTING}/arrival/wifi-details`], 'https://blawby.com/docs/finish-airbnb-wifi'])
+      ['Our own words.', { network: 'Cliff 5G' }, 1.5, [`https://www.airbnb.com/hosting/listings/editor/${LISTING}/arrival/wifi-details`], 'https://blawby.com/docs/finish-airbnb-wifi'])
     assert.equal((finish.photos!.value as unknown[]).length, 3)
 
     // Stop syncing: the listing's mapping is removed from the channel and its Messages app uninstalled, the channel stays

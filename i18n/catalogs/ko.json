@@ -6276,7 +6276,7 @@
   "cms.closed_outside_value_1_s_hours": "휴무: {value_1} 영업시간 외",
   "cms.no_session_on_this_day": "이 날에는 세션이 없습니다",
   "cms.count_booked_sessions": "예약된 세션 {count}개 | 예약된 세션 {count}개",
-  "cms.finish_on_airbnb_prompt_value_1": "Blawby로 내 Airbnb 숙소를 마무리해 주세요. 상품 {value_1}에 대해 get_product를 호출한 다음 airbnb_finish의 각 항목마다 지정된 Airbnb 편집기 페이지를 Blawby 값과 같도록 단계에 따라 맞춰 주세요. Airbnb에서 항목이 잠겨 있으면 먼저 숙소의 환경설정에서 잠금을 해제하세요. 이미 같은 항목은 그대로 두고, 사진은 URL에서 파일로 업로드하고, 무엇을 바꿨는지 알려 주세요.",
+  "cms.finish_on_airbnb_prompt_value_1_value_2": "Blawby로 내 Airbnb 숙소를 업데이트해 주세요. 상품 {value_1}에 대해 get_product를 호출하고 airbnb_finish에서 다음 항목만 다뤄 주세요: {value_2}. 각 항목마다 지정된 Airbnb 편집기 페이지를 열고 단계를 따라 주세요. Airbnb에 없는 것은 추가하고, Airbnb에 이미 있는 것을 삭제하거나 바꾸기 전에는 저에게 보여 주고 물어봐 주세요. Airbnb에서 항목이 잠겨 있으면 먼저 숙소의 환경설정에서 잠금을 해제하세요. 비밀번호는 입력하지 말고 저에게 요청하세요. 사진은 URL에서 파일로 업로드하고, 무엇을 바꿨는지 알려 주세요.",
   "cms.airbnb_needs_this_change_made_on_their_site": "이 변경은 Airbnb 사이트에서 해야 합니다",
   "cms.blawby_can_t_send_value_1_to_airbnb_directly_your_assistant_can_do_it_for_you_in_your_browser": "Blawby는 {value_1}을(를) Airbnb에 직접 보낼 수 없습니다. 어시스턴트가 브라우저에서 대신 처리할 수 있습니다.",
   "cms.update_with_value_1": "{value_1}(으)로 업데이트",

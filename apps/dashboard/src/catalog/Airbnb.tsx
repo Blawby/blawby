@@ -39,6 +39,8 @@ export function AirbnbNotice({ notice, entries, host, ink, done }: { notice: Non
   const extended = useChatGptExtension(computer)
   const open = (to: string) => void host.openRoute({ to, presentation: 'external' })
   const fields = new Intl.ListFormat(notice.locale, { type: 'conjunction' }).format([...new Set(entries.map(entry => notice.fields[entry.field] ?? entry.field))])
+  // The assistant is given only what this save changed, by the names its airbnb_finish uses.
+  const prompt = notice.prompt.replace('{value_2}', [...new Set(entries.map(entry => entry.field))].join(', '))
   const button = (label: string, onPress: () => void) => <Pressable key={label} accessibilityRole="button" onPress={onPress} style={{ padding: 12, borderRadius: 8, borderWidth: 1, borderColor: ink.border }}><Text style={{ color: ink.text }}>{label}</Text></Pressable>
   const link = (label: string, onPress: () => void) => <Text key={label} accessibilityRole="link" onPress={onPress} style={{ color: ink.text, textDecorationLine: 'underline' }}>{label}</Text>
   return <View accessibilityRole="alert" style={{ gap: 8, padding: 14, borderRadius: 12, borderWidth: 1, borderColor: ink.border }}>
@@ -46,7 +48,7 @@ export function AirbnbNotice({ notice, entries, host, ink, done }: { notice: Non
     <Text style={{ color: ink.secondary }}>{notice.body.replace('{value_1}', fields)}</Text>
     {first.locked ? <Text style={{ color: ink.secondary }}>{notice.locked}</Text> : null}
     {computer ? <>
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>{notice.assistants.map(assistant => button(assistant.label, () => open(assistant.url)))}</View>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>{notice.assistants.map(assistant => button(assistant.label, () => open(assistant.chat + encodeURIComponent(prompt))))}</View>
       {extended ? null : <Text style={{ color: ink.secondary }}>{notice.extension.text} {notice.extension.links.map((store, index) => <React.Fragment key={store.url}>{index ? ' · ' : ''}{link(store.label, () => open(store.url))}</React.Fragment>)}</Text>}
     </> : <Text style={{ color: ink.secondary }}>{notice.desktop_only}</Text>}
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12, alignItems: 'center' }}>

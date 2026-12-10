@@ -718,29 +718,29 @@ function airbnbEditorUrl(listingId: string, page: string): string {
  */
 const AIRBNB_ONLY_FIELDS = {
   name: { page: 'details/title', locks: ['listing.name'], help: 'finish-airbnb-title',
-    steps: 'Open Title, replace the text with value, and save.' },
+    steps: 'Open Title. If it is empty, enter value and save; if it differs from value, show the host both and replace it only once they agree.' },
   description: { page: 'details/description', locks: ['listing.descriptions'], help: 'finish-airbnb-description',
-    steps: 'Open Description, replace "Listing description" with value, and save.' },
+    steps: 'Open Description. If "Listing description" is empty, enter value and save; if it differs from value, show the host both and replace it only once they agree.' },
   photos: { page: 'details/photo-tour', locks: ['listing.images'], help: 'finish-airbnb-photos',
-    steps: 'Open Photo tour, then All photos. Add each value photo Airbnb lacks by uploading the file at its url, remove photos value does not list, drag them into value\'s order (the first is the cover), and save.' },
+    steps: 'Open Photo tour, then All photos, then Add photos. Upload the file at the url of each value photo Airbnb lacks, and save. List any Airbnb photo value does not have and ask the host before removing it; ask before changing the order or the cover (value\'s first).' },
   amenities: { page: 'details/amenities', locks: ['listing.amenities'], help: 'finish-airbnb-amenities',
-    steps: 'Open Amenities, turn on each amenity in value, turn off any other, and save.' },
+    steps: 'Open Amenities and turn on each amenity in value, found by its label, then save. List any amenity Airbnb has on that value lacks and ask the host before turning it off.' },
   max_guests: { page: 'details/number-of-guests', locks: ['listing.person_capacity'], help: 'finish-airbnb-guests',
-    steps: 'Open Number of guests, set it to value, and save.' },
+    steps: 'Open Number of guests. It shows only the number between − and + buttons: press them until it reads value, and save.' },
   bedrooms: { page: 'details/photo-tour', locks: ['listing.bedrooms', 'listing.rooms'], help: 'finish-airbnb-rooms',
     steps: 'Open Photo tour, add or remove bedrooms until there are value, and save.' },
   bathrooms: { page: 'details/photo-tour', locks: ['listing.bathrooms', 'listing.rooms'], help: 'finish-airbnb-rooms',
     steps: 'Open Photo tour, add or remove full bathrooms until there are value (a .5 is a half bath), and save.' },
   beds: { page: 'details/sleeping-arrangements', locks: ['listing.beds', 'listing.rooms'], help: 'finish-airbnb-beds',
-    steps: 'Open Sleeping arrangements, set the beds in each room so they add up to value, and save.' },
+    steps: 'Open Sleeping arrangements and count the beds in all rooms. Blawby keeps only the number of beds, not their types, so do not change them: tell the host if the count differs from value.' },
   check_in_method: { page: 'arrival/check-in-method', locks: ['listing.check_in_option'], help: 'finish-airbnb-check-in-method',
-    steps: 'Open Check-in method, choose value.method, enter value.instructions as its instructions, and save.' },
+    steps: 'Open Check-in method, choose value.method_label, enter value.instructions as its instructions if Airbnb has none (show the host both if it differs), and save.' },
   wifi: { page: 'arrival/wifi-details', locks: ['listing.wifi_network', 'listing.wifi_password', 'listing.amenities.wireless_internet'], help: 'finish-airbnb-wifi',
-    steps: 'Open Wifi details, enter value.network and value.password, and save.' },
+    steps: 'Open Wifi details and enter value.network as the network name. Never type a password: ask the host to type the Wi‑Fi password themselves, then save.' },
   directions: { page: 'arrival/directions', locks: ['listing.directions'], help: 'finish-airbnb-directions',
-    steps: 'Open Directions, replace the text with value, and save.' },
+    steps: 'Open Directions. If it is empty, enter value and save; if it differs, show the host both and replace it only once they agree.' },
   house_manual: { page: 'arrival/house-manual', locks: ['listing.house_manual'], help: 'finish-airbnb-house-manual',
-    steps: 'Open House manual, replace the text with value, and save.' },
+    steps: 'Open House manual. If it is empty, enter value and save; if it differs, show the host both and replace it only once they agree.' },
 } as const satisfies Record<string, { page: string; locks: readonly string[]; help: string; steps: string }>
 /** Blawby's help article that shows the host how to make one Airbnb-only change themselves. */
 const airbnbHelpUrl = (field: AirbnbOnlyField) => `https://blawby.com/docs/${AIRBNB_ONLY_FIELDS[field].help}`
@@ -781,9 +781,11 @@ export function airbnbFinish(env: CloudflareImagesEnv, home: StayHome) {
   const listings = home.channel?.status === 'connected' ? home.airbnb_listings.filter(listing => listing.enabled) : []
   if (!listings.length) return []
   const values: Record<AirbnbOnlyField, unknown> = {
-    name: home.name, description: home.description, amenities: home.amenities, max_guests: home.max_guests, bedrooms: home.bedrooms, bathrooms: home.bathrooms, beds: home.beds,
+    name: home.name, description: home.description, amenities: home.amenities.map(code => ({ code, label: stayAmenities()[code].label })), max_guests: home.max_guests, bedrooms: home.bedrooms, bathrooms: home.bathrooms, beds: home.beds,
     photos: home.photos.filter(photo => photo.kind === 'image').map(photo => ({ url: originalImageUrl(env, photo.url), caption: photo.alt_text })),
-    check_in_method: { method: home.check_in_method, instructions: home.check_in_instructions }, wifi: { network: home.wifi_network, password: home.wifi_password },
+    check_in_method: { method: home.check_in_method, method_label: home.check_in_method && stayCheckInMethods()[home.check_in_method].label, instructions: home.check_in_instructions },
+    // The password is the host's to type: an assistant does not enter credentials.
+    wifi: { network: home.wifi_network },
     directions: home.directions, house_manual: home.house_manual,
   }
   return (Object.keys(AIRBNB_ONLY_FIELDS) as AirbnbOnlyField[]).map(field => ({ field, value: values[field], steps: AIRBNB_ONLY_FIELDS[field].steps,

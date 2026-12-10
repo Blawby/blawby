@@ -462,10 +462,10 @@ const catalogScreenSchema = z.object({
   row_style: z.enum(['cards', 'grid']).optional(), filter_style: z.literal('segmented').optional(),
   revision: z.string().optional(), save_label: z.string().optional(), cancel_label: z.string().optional(), close_on_save: z.boolean().optional(),
   /** Shown after a save the connected Airbnb listing does not receive: the owner makes the same change there. */
-  /** Airbnb didn't take a saved change: `body` names the `fields` as `{value_1}`; `assistants` update it in the reader's browser, `extension` is
+  /** Airbnb didn't take a saved change: `body` names the `fields` as `{value_1}`; `assistants` open their `chat` with `prompt`, its `{value_2}` the save's fields, to update it in the reader's browser, `extension` is
    * hidden once one is detected, phones get `desktop_only`, and `diy_label` opens the field's Airbnb page beside `help_label`'s article. */
   airbnb_notice: z.object({ locale: z.string(), title: z.string(), body: z.string(), locked: z.string(), fields: z.record(z.string(), z.string()),
-    assistants: z.array(z.object({ label: z.string(), url: z.string() })), extension: z.object({ text: z.string(), links: z.array(z.object({ label: z.string(), url: z.string() })) }),
+    prompt: z.string(), assistants: z.array(z.object({ label: z.string(), chat: z.string() })), extension: z.object({ text: z.string(), links: z.array(z.object({ label: z.string(), url: z.string() })) }),
     desktop_only: z.string(), diy_label: z.string(), help_label: z.string(), done_label: z.string() }).optional(),
   /** A form in steps: each step shows the named fields and is sent before the next opens. `apply` copies a response value into an empty field. */
   steps: z.array(z.object({ id: z.string(), title: z.string(), progress: z.string(), detail: z.string().optional(), next_label: z.string().optional(), fields: z.array(z.string()),

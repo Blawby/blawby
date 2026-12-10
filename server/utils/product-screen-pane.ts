@@ -114,12 +114,13 @@ export function airbnbNotice(locale: string, productId: string, consents: unknow
   const t = (key: string, values?: Record<string, string>) => platformText(locale, `cms.${key}`, values)
   const hosts = new Set(consents.flatMap(row => (JSON.parse(String((row as { redirect_uris: unknown }).redirect_uris)) as string[]).map(uri => new URL(uri).hostname)))
   const connected = ASSISTANTS.filter(assistant => hosts.has(assistant.host))
-  const prompt = encodeURIComponent(t('finish_on_airbnb_prompt_value_1', { value_1: productId }))
   return { locale, title: t('airbnb_needs_this_change_made_on_their_site'),
     body: t('blawby_can_t_send_value_1_to_airbnb_directly_your_assistant_can_do_it_for_you_in_your_browser', { value_1: '{value_1}' }),
     locked: t('airbnb_has_this_locked_unlock_it_in_the_listing_s_preferences_then_make_the_same_change'),
     fields: Object.fromEntries(AIRBNB_FIELDS.map(field => [field, t(`airbnb_field_${field}`)])),
-    assistants: (connected.length ? connected : ASSISTANTS).map(assistant => ({ label: t('update_with_value_1', { value_1: assistant.name }), url: assistant.chat + prompt })),
+    // The prompt names the fields of the save it follows, which the screen fills in as `{value_2}`.
+    prompt: t('finish_on_airbnb_prompt_value_1_value_2', { value_1: productId, value_2: '{value_2}' }),
+    assistants: (connected.length ? connected : ASSISTANTS).map(assistant => ({ label: t('update_with_value_1', { value_1: assistant.name }), chat: assistant.chat })),
     extension: { text: t('first_time_add_the_chatgpt_or_claude_browser_extension'), links: ASSISTANTS.map(assistant => ({ label: assistant.name, url: assistant.extension })) },
     desktop_only: t('open_this_on_your_computer_to_update_airbnb'), diy_label: t('or_do_it_yourself_on_airbnb'), help_label: t('how_to_do_it'), done_label: t('done') }
 }

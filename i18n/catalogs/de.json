@@ -6276,7 +6276,7 @@
   "cms.closed_outside_value_1_s_hours": "Geschlossen: außerhalb der Öffnungszeiten von {value_1}",
   "cms.no_session_on_this_day": "Kein Termin an diesem Tag",
   "cms.count_booked_sessions": "{count} gebuchter Termin | {count} gebuchte Termine",
-  "cms.finish_on_airbnb_prompt_value_1": "Nutze Blawby, um mein Airbnb-Inserat fertigzustellen. Rufe get_product für das Produkt {value_1} auf und gleiche für jedes Feld in airbnb_finish die genannte Seite des Airbnb-Editors an den Wert in Blawby an, wie in den Schritten beschrieben. Ist ein Feld auf Airbnb gesperrt, entsperre es zuerst in den Einstellungen des Inserats. Lass Felder, die schon stimmen, unverändert, lade Fotos von ihren URLs als Dateien hoch und sag mir, was du geändert hast.",
+  "cms.finish_on_airbnb_prompt_value_1_value_2": "Nutze Blawby, um mein Airbnb-Inserat zu aktualisieren. Rufe get_product für das Produkt {value_1} auf und nimm aus airbnb_finish nur diese Felder: {value_2}. Öffne für jedes die genannte Seite des Airbnb-Editors und folge den Schritten. Ergänze, was auf Airbnb fehlt; bevor du etwas entfernst oder ersetzt, das schon auf Airbnb steht, zeig es mir und frag mich. Ist ein Feld auf Airbnb gesperrt, entsperre es zuerst in den Einstellungen des Inserats. Gib nie ein Passwort ein; bitte mich darum. Lade Fotos von ihren URLs als Dateien hoch und sag mir, was du geändert hast.",
   "cms.airbnb_needs_this_change_made_on_their_site": "Airbnb braucht diese Änderung auf der eigenen Website",
   "cms.blawby_can_t_send_value_1_to_airbnb_directly_your_assistant_can_do_it_for_you_in_your_browser": "Blawby kann {value_1} nicht direkt an Airbnb senden. Dein Assistent kann das in deinem Browser für dich erledigen.",
   "cms.update_with_value_1": "Mit {value_1} aktualisieren",

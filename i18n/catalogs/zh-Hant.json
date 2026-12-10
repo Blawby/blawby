@@ -6276,7 +6276,7 @@
   "cms.closed_outside_value_1_s_hours": "已關閉：不在 {value_1} 的營業時間內",
   "cms.no_session_on_this_day": "這一天沒有場次",
   "cms.count_booked_sessions": "{count} 個已預訂場次 | {count} 個已預訂場次",
-  "cms.finish_on_airbnb_prompt_value_1": "用 Blawby 完成我的 Airbnb 房源。為商品 {value_1} 呼叫 get_product，然後對 airbnb_finish 中的每個欄位，依照其步驟，把指定的 Airbnb 編輯頁面改成與 Blawby 的值一致。如果 Airbnb 顯示某個欄位已鎖定，請先在房源的偏好設定中解鎖。已經一致的欄位保持不變，照片從其網址以檔案形式上傳，並告訴我你改了什麼。",
+  "cms.finish_on_airbnb_prompt_value_1_value_2": "用 Blawby 更新我的 Airbnb 房源。為商品 {value_1} 呼叫 get_product，並在 airbnb_finish 中只處理這些欄位：{value_2}。對每個欄位，開啟它指定的 Airbnb 編輯頁面並依其步驟操作。補上 Airbnb 缺少的內容；在刪除或取代 Airbnb 上已有的任何內容之前，先給我看並徵求我的同意。如果 Airbnb 顯示某個欄位已鎖定，請先在房源的偏好設定中解鎖。不要輸入任何密碼，請讓我自己輸入。照片從其網址以檔案形式上傳，並告訴我你改了什麼。",
   "cms.airbnb_needs_this_change_made_on_their_site": "此變更需要在 Airbnb 網站上進行",
   "cms.blawby_can_t_send_value_1_to_airbnb_directly_your_assistant_can_do_it_for_you_in_your_browser": "Blawby 無法直接把{value_1}傳送到 Airbnb。你的助理可以在瀏覽器中替你完成。",
   "cms.update_with_value_1": "用 {value_1} 更新",

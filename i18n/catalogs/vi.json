@@ -6278,5 +6278,7 @@
   "cms.no_location": "Không có địa điểm",
   "cms.closed_outside_value_1_s_hours": "Đóng cửa: ngoài giờ của {value_1}",
   "cms.no_session_on_this_day": "Không có buổi nào trong ngày này",
-  "cms.count_booked_sessions": "{count} buổi đã đặt | {count} buổi đã đặt"
+  "cms.count_booked_sessions": "{count} buổi đã đặt | {count} buổi đã đặt",
+  "cms.remove_listing": "Gỡ bài đăng",
+  "cms.remove_listing_detail": "Ngừng đồng bộ với Airbnb và rời khỏi lịch, danh mục, trang web và hóa đơn của bạn. Các kỳ lưu trú trước và cuộc trò chuyện với khách vẫn xem được. Bài đăng vẫn còn trên Airbnb và bạn có thể nhập lại."
 }

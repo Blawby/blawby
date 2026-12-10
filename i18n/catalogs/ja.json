@@ -6278,5 +6278,7 @@
   "cms.no_location": "場所なし",
   "cms.closed_outside_value_1_s_hours": "休業：{value_1}の営業時間外",
   "cms.no_session_on_this_day": "この日のセッションはありません",
-  "cms.count_booked_sessions": "予約済みセッション{count}件 | 予約済みセッション{count}件"
+  "cms.count_booked_sessions": "予約済みセッション{count}件 | 予約済みセッション{count}件",
+  "cms.remove_listing": "リスティングを削除",
+  "cms.remove_listing_detail": "Airbnbとの同期を停止し、カレンダー、カタログ、ウェブサイト、請求から外れます。過去の滞在とゲストとのメッセージは引き続き閲覧できます。リスティングはAirbnbに残り、再度インポートできます。"
 }

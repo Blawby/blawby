@@ -147,7 +147,14 @@ async function stayIndexScreen(event: H3Event, slug: string, productId: string, 
   ].sort((left, right) => rank(left.id) - rank(right.id)) satisfies CatalogRow[]
   const details = attributes.filter(definition => !given(definition.key)).map(definition => ({ ...row(definition.key, definition.name, '', { optional_detail: true }),
     to: `${base}/attributes/${encodeURIComponent(definition.id)}`, document: field(`attributes/${definition.id}`) }))
-  return { ...frame, add_detail_label: t('add_detail'), rows: [...rows, ...details], ...(draft ? {} : { auto_open: firstLeaf(rows) }),
+  // Owners and admins remove the listing here: it stops syncing with Airbnb, and leaves Blawby, or is kept removed for its stays.
+  const removable = await roleAllows({ ...memberAccessPrincipal(organization, { env, event }), permissions: { products: ['delete'] } })
+  const name = stay.internal_name || product.name
+  const remove: CatalogRow[] = removable ? [{ id: 'remove', label: t('remove_listing'), icon: 'i-lucide-trash-2', action: { kind: 'request', label: t('remove_listing'),
+    requests: [{ path: `/api/editor/organizations/${encodeURIComponent(organization.id)}/products/${encodeURIComponent(productId)}`, method: 'DELETE' }],
+    confirm: { title: t('remove_value_1', { value_1: name }), detail: t('remove_listing_detail'), confirm_label: t('remove_value_1', { value_1: name }), cancel_label: t('cancel') },
+    return_to: `/dashboard/${encodeURIComponent(slug)}/products` } }] : []
+  return { ...frame, add_detail_label: t('add_detail'), rows: [...rows, ...details, ...remove], ...(draft ? {} : { auto_open: firstLeaf(rows) }),
     ...(canPreview ? { localization: { ...translationControl(locale, slug), organization_id: organization.id, resource_type: 'product', resource_id: productId, resource_label: product.name,
       fields: [{ key: 'name', label: t('name'), source: product.name }, { key: 'description', label: t('description'), source: product.description, multiline: true, rows: 4 }],
       settings_path: `/dashboard/${encodeURIComponent(slug)}/website/preferences/localization` } } : {}) }

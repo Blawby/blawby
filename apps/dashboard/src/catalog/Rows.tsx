@@ -2,7 +2,7 @@ import React, { useRef, useState } from 'react'
 import { Image, Pressable, Text, useWindowDimensions, View, type TextStyle } from 'react-native'
 import { SectionHeading, ToggleRow } from '../FormControls'
 import type { CatalogRow, CatalogScreenDocument } from '../../../../shared/catalog-screen'
-import { Check, ChevronRight, Ellipsis, ImageIcon } from '../Glyphs'
+import { Check, ChevronRight, Ellipsis, ImageIcon, ImagePlus } from '../Glyphs'
 import { MenuPopover } from '../MenuPopover'
 import type { CatalogInk } from './ink'
 import { useLink } from './link'
@@ -76,11 +76,16 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
           {row.icon ? <Picture name={row.icon} size={Math.round((doc.image_size ?? 40) * 7 / 12)} color={ink.text} /> : null}</View> : null
       : row.icon && !card ? <Picture name={row.icon} size={22} color={tone ?? ink.text} /> : null}
     {card ? <CardSummary row={row} ink={ink} shown={shown} /> : <View style={{ flex: 1, gap: 2 }}>
-      <Text style={{ color: row.action?.kind === 'delete_account' || row.action?.kind === 'delete_workspace' ? ink.accent : tone ?? ink.text, fontSize: doc.presentation.title_size, fontWeight: '500' }}>{row.label}</Text>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+        {row.swatch ? <View testID={`swatch-${row.id}`} style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: ink.background === doc.presentation.dark.background ? row.swatch.dark : row.swatch.light }} /> : null}
+        <Text style={{ flexShrink: 1, color: row.action?.kind === 'delete_account' || row.action?.kind === 'delete_workspace' ? ink.accent : tone ?? ink.text, fontSize: doc.presentation.title_size, fontWeight: '500' }}>{row.label}</Text>
+      </View>
       {row.clamp && !editing ? <Clamped text={[shown, ...row.lines ?? []].filter(Boolean).join('\n')} lines={row.clamp.lines} open={expanded} measured={setClipped}
         style={{ color: ink.secondary, fontSize: doc.presentation.body_size }} /> : <>
         {shown ? <Text style={{ color: ink.secondary, fontSize: doc.presentation.body_size }}>{shown}</Text> : null}
         {row.lines?.map(line => <Text key={line} style={{ color: ink.secondary, fontSize: doc.presentation.body_size }}>{line}</Text>)}</>}
+      {row.share !== undefined ? <View testID={`share-${row.id}`} style={{ height: 4, marginTop: 6, borderRadius: 2, backgroundColor: ink.muted, overflow: 'hidden' }}>
+        <View style={{ width: `${row.share}%`, height: 4, borderRadius: 2, backgroundColor: ink.accent }} /></View> : null}
     </View>}
     {row.value_detail ? <Text style={{ color: ink.secondary }}>{row.value_detail}</Text> : null}
     {/* A row's own action names itself at its end, as Airbnb's Connect or Log out this device, when its label says something the row does not. */}
@@ -177,7 +182,12 @@ function CardSummary({ row, ink, shown }: { row: CatalogRow; ink: CatalogInk; sh
       {row.status ? <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: tones(ink)[row.status] }} /> : null}
       <Text style={{ color: ink.text, fontSize: 14, lineHeight: 20, ...fontStyle('Poppins', 600) }}>{row.label}</Text>
     </View>}
-    {row.photos ? <><Fan photos={row.photos} badge={shown} narrow={narrow} ink={ink} />
+    {/* A home with no photos yet asks for its first, in Vue's muted panel, where the fan would be. */}
+    {row.photos && !row.photos.length && row.placeholder ? <View style={{ marginTop: 24, alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 32, borderRadius: 12, backgroundColor: ink.muted }}>
+      <ImagePlus size={32} color={ink.secondary} />
+      <Text style={{ color: ink.text, fontSize: 14, lineHeight: 20 }}>{shown}</Text>
+    </View>
+    : row.photos ? <><Fan photos={row.photos} badge={shown} narrow={narrow} ink={ink} />
       {row.note ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingTop: 8 }}>
         <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: tones(ink)[row.note.status] }} />
         <Text style={{ color: ink.text, fontSize: 14, lineHeight: 20, ...fontStyle('Poppins', 500) }}>{row.note.label}</Text>

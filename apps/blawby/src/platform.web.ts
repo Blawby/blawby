@@ -53,12 +53,13 @@ const tooLarge = (kind: 'image' | 'pdf', photo: boolean, maxBytes: number) => ne
 
 /** A photo made at most 1600px on its long side, as JPEG, with a data URL that lives and dies with the draft. */
 async function photoFile(chosen: File, maxBytes: number) {
-  const bitmap = await createImageBitmap(chosen)
+  const bitmap = await createImageBitmap(chosen).catch(() => { throw new Error(`${chosen.name} could not be read as a photo.`) })
   const scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height))
   const canvas = document.createElement('canvas')
   canvas.width = Math.round(bitmap.width * scale)
   canvas.height = Math.round(bitmap.height * scale)
   canvas.getContext('2d')!.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
+  bitmap.close()
   const blob = await new Promise<Blob | null>(done => canvas.toBlob(done, 'image/jpeg', 0.85))
   if (!blob) throw new Error(`${chosen.name} could not be read as a photo.`)
   if (blob.size > maxBytes) throw tooLarge('image', true, maxBytes)
@@ -79,7 +80,8 @@ function choose(kind: 'image' | 'pdf', maxBytes: number, photo = false, count = 
     input.type = 'file'
     input.accept = kind === 'pdf' ? 'application/pdf' : 'image/*'
     input.multiple = count > 1
-    if (photo) input.setAttribute('capture', 'environment')
+    // The camera takes one photo; choosing several opens the library.
+    if (photo && count === 1) input.setAttribute('capture', 'environment')
     input.addEventListener('cancel', () => resolve([]))
     input.addEventListener('change', () => {
       const chosen = [...input.files ?? []].slice(0, count)

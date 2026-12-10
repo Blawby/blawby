@@ -236,7 +236,7 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
     if (data.personal) return
     const written = takeRouteDraft(route)
     if (written) setDraft(current => current.trim() ? current : written)
-  }, [data.conversation_id, data.personal])
+  }, [data.conversation_id, data.personal, route])
   // Instagram and Facebook replies carry text only; every other conversation, a team's included, carries photos.
   const photosAllowed = Boolean(host.photos) && channel !== 'instagram' && channel !== 'facebook'
   const composer = useRef<React.ComponentRef<typeof TextInput>>(null)
@@ -473,7 +473,7 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
       {sendAt && photos.length ? <Text style={{ color: ink.accent }}>{L('cms.send_later_carries_text_only_remove_the_photo_or_send_it_now')}</Text> : null}
       {sendAt ? <Pressable accessibilityRole="button" accessibilityLabel={L('cms.send_now_instead')} disabled={sending} onPress={() => setSendAt(null)} style={{ padding: 10, borderRadius: 12, borderWidth: 1, borderStyle: 'dashed', borderColor: ink.border }}>
         <Text style={text}>{`${L('cms.send_later')} · ${new Intl.DateTimeFormat(data.locale, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(new Date(sendAt))}  ×`}</Text></Pressable> : null}
-      {photos.length ? <View style={{ flexDirection: 'row', gap: 8 }}>{photos.map((photo, at) => <Pressable key={photo.preview} accessibilityRole="button" accessibilityLabel={L('cms.remove_value_1', { value_1: photo.name })} disabled={sending} onPress={() => setPhotos(photos.filter((_, index) => index !== at))}>
+      {photos.length ? <View style={{ flexDirection: 'row', gap: 8 }}>{photos.map((photo, at) => <Pressable key={`${at}:${photo.name}`} accessibilityRole="button" accessibilityLabel={L('cms.remove_value_1', { value_1: photo.name })} disabled={sending} onPress={() => setPhotos(photos.filter((_, index) => index !== at))}>
         <Image source={{ uri: photo.preview }} style={{ width: 64, height: 64, borderRadius: 12 }} /></Pressable>)}</View> : null}
       {scheduling !== null ? <View style={{ gap: 8 }}>
         <Text style={{ color: ink.secondary }}>{L('cms.choose_when_this_message_is_sent')}</Text>

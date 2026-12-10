@@ -116,8 +116,9 @@ const BOOKING_ACCESS_COLUMNS = ['booking_id', 'organization_id', 'unit', 'manage
 export function prepareDashboardBookingRead(booking: string | BatchQuery) {
   const access = bookingAccessQuery(booking)
   // The access row is read once, a row beside merged_set, and each part reads its columns: a part that named a set of it planned that set again.
-  const accessRow = `access_row AS MATERIALIZED (SELECT ${BOOKING_ACCESS_COLUMNS.map(column => `json_extract(value, '$.${column}') AS ${column}`).join(', ')} FROM json_each((SELECT ids FROM merged_set)))`
-  const target = `(SELECT ${BOOKING_ACCESS_COLUMNS.map(column => `access_row.${column} AS ${column}`).join(', ')})`
+  // It is one row whether or not the booking was found, so the statement still returns its parts; a booking not found has no target.
+  const accessRow = `access_row AS MATERIALIZED (SELECT ${BOOKING_ACCESS_COLUMNS.map(column => `json_extract(json_extract(ids, '$[0]'), '$.${column}') AS ${column}`).join(', ')} FROM merged_set)`
+  const target = `(SELECT ${BOOKING_ACCESS_COLUMNS.map(column => `access_row.${column} AS ${column}`).join(', ')} WHERE access_row.booking_id IS NOT NULL)`
   const reads = '(manages = 1 OR assigned = 1 OR granted = 1)'
   const readable = `SELECT * FROM ${target} target WHERE ${reads}`
   // One photos part serves every reader: a timed booking's product or table, a stay's home.

@@ -863,6 +863,12 @@ function projectedId(slot: Pick<SessionFacts, 'organization_id' | 'product_id' |
 
 const projectedIdPattern = /^p\.(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z)\.[a-f0-9]{32}$/
 
+/** Each location's booking hours, read from it the first time a session there asks. */
+function locationHours() {
+  const read = new Map<string, ReturnType<typeof bookingHours>>()
+  return (location: SessionLocation) => read.get(location.id) ?? read.set(location.id, bookingHours(location)).get(location.id)!
+}
+
 function projectOpenings(schedule: SlotSchedule, input: SlotRange, now: string): ScheduledOpening[] {
   const { config, locations, rules, provider } = schedule
   if (config.duration_minutes === null) return []
@@ -898,7 +904,7 @@ function projectOpenings(schedule: SlotSchedule, input: SlotRange, now: string):
       add(slot, null, provider.timezone, `hours:${provider.member_id}:${slot.starts_at}`, config.default_capacity)
     }
   }
-  const opensFor = new Map(Array.from(locations.values(), location => [location.id, bookingHours(location)]))
+  const opensFor = locationHours()
   for (const rule of rules) {
     const location = locations.get(rule.location_id)
     if (!location || location.status !== 'active') continue
@@ -909,7 +915,7 @@ function projectOpenings(schedule: SlotSchedule, input: SlotRange, now: string):
     for (let date = first; date <= last; date = addLocalDays(date, 1)) {
       if (new Date(`${date}T00:00:00Z`).getUTCDay() !== rule.weekday) continue
       const slot = instantsFor(date, rule.start_time, rule.timezone, resolvedDuration(config))
-      if (!slot || slot.starts_at <= now || slot.starts_at < range.fromInstant || slot.starts_at >= range.toInstant || !opensFor.get(location.id)!(slot)) continue
+      if (!slot || slot.starts_at <= now || slot.starts_at < range.fromInstant || slot.starts_at >= range.toInstant || !opensFor(location)(slot)) continue
       add(slot, location.id, rule.timezone, occurrenceKey(rule.id, date, rule.start_time), rule.capacity ?? config.default_capacity, rule)
     }
   }
@@ -1172,12 +1178,12 @@ function slotPlaces(schedule: SlotSchedule, openings: ScheduledOpening[], own: A
     return commitments.some(taken => taken.member_id === member && taken.session_id !== session.id && taken.starts_at < session.ends_at && taken.ends_at > session.starts_at)
   }
   const claims = new Map(own.map(row => [row.id, row]))
-  const opensFor = new Map(Array.from(locations.values(), location => [location.id, bookingHours(location)]))
+  const opensFor = locationHours()
   const place = (session: SessionFacts): BookableSession => {
     const row = claims.get(session.id)
     const claimed = row ? Number(row.booked) : 0
-    const opens = session.location_id === null ? null : opensFor.get(session.location_id)
-    const closed = providerBlocks(session) || (session.location_id !== null && (!opens || !opens(session)))
+    const location = session.location_id === null ? null : locations.get(session.location_id)
+    const closed = providerBlocks(session) || (session.location_id !== null && (!location || !opensFor(location)(session)))
     const remaining = closed ? 0 : session.capacity === null ? null : session.capacity - claimed
     // Full is too few places for the smallest party the offering takes, as the booking page and the host Calendar both read it.
     return { ...session, claimed, remaining, is_full: remaining !== null && remaining < (config.party_size_min ?? 1) }

@@ -773,8 +773,7 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
       </Animated.ScrollView>}
       {!bookingOnly && !rows.length && !scopeError && !data.error && <View style={styles.overlay} pointerEvents="box-none">
         {refreshing || data.loading || !layout.width ? <ActivityIndicator accessibilityLabel={labels.loading} />
-          // A search that matches no home says so; a business with no homes yet is told plainly, each with its picture.
-          : <EmptyPanel title={search && data.rows.length && labels.no_results ? labels.no_results.replace('{value_1}', search) : labels.empty} illustration={search && data.rows.length ? labels.no_results_image : labels.empty_image} ink={colors} />}
+          : <EmptyPanel title={labels.empty} illustration={labels.empty_image} ink={colors} />}
         {!search && !refreshing && !data.loading && document.airbnb_setup && <Control colors={colors} label={document.airbnb_setup.label} action={() => { void open(document.airbnb_setup!.to) }} />}
       </View>}
     </View>

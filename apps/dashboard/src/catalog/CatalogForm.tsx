@@ -1,6 +1,6 @@
 import React, { Suspense, lazy, useEffect, useId, useRef, useState } from 'react'
 import { newRequestId } from '../requestId'
-import { ActivityIndicator, Image, Platform, Pressable, Text, TextInput, View, ScrollView } from 'react-native'
+import { AccessibilityInfo, ActivityIndicator, findNodeHandle, Image, Platform, Pressable, Text, TextInput, View, ScrollView } from 'react-native'
 import type { CatalogField, CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import { approvalRoute, refusal, refusedField, type DashboardHost } from '../host'
 import { paletteContrast, type SitePalette } from '../../../../shared/site-palette'
@@ -276,7 +276,7 @@ function ChoiceGroups({ field, value, disabled, problem, choose, ink }: { field:
 }
 
 /** An editable catalog record — a section or a product's field — saved as one change and read back before it is reported saved. */
-export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsaved, waiting }: { doc: CatalogScreenDocument; host: DashboardHost; ink: CatalogInk; saved(): Promise<void>; go(to: string, replace?: boolean): void; announce(response: unknown, next: () => void): boolean; retitle?(title: string | undefined): void; unsaved?(unsaved: boolean): void; waiting?: ValuesWaiting }) {
+export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsaved, waiting, reveal }: { reveal(target: View): Promise<void>; doc: CatalogScreenDocument; host: DashboardHost; ink: CatalogInk; saved(): Promise<void>; go(to: string, replace?: boolean): void; announce(response: unknown, next: () => void): boolean; retitle?(title: string | undefined): void; unsaved?(unsaved: boolean): void; waiting?: ValuesWaiting }) {
   const commit = doc.commit?.kind === 'save_catalog_fields' || doc.commit?.kind === 'save_organization_settings' || doc.commit?.kind === 'submit_request' || doc.commit?.kind === 'start_checkout' ? doc.commit : undefined
   const initial = (source: CatalogScreenDocument) => Object.fromEntries(source.fields.map(field => [field.key, field.value]))
   // An end set on another day than the form's date keeps that day: it is pinned until its day is set to the form's date again.
@@ -305,6 +305,8 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
   const [failure, setFailure] = useState('')
   /** The lines of a refusal the reader may override, with the values it refused: it stands, and may be overridden, only while none of them has changed. */
   const [overridable, setOverride] = useState<{ lines: string[]; sent: string } | null>(null)
+  // The refusal appears under the form's last field: it is brought into view and read, and its override is the next control.
+  const refusalView = useRef<View>(null)
   // Rich text fields kept as their Markdown source, and those whose editor failed to start, by key.
   const [source, setSource] = useState<Set<string>>(new Set())
   const [broken, setBroken] = useState<Record<string, string>>({})
@@ -371,6 +373,13 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
   const current = (field: CatalogField) => field.kind === 'tags' || field.kind === 'photos' ? JSON.stringify(lists[field.key] ?? []) : draft[field.key] ?? ''
   const submission = () => JSON.stringify(baseline.fields.filter(shown).map(field => [field.key, current(field)]))
   const override = overridable && overridable.sent === submission() ? overridable : null
+  useEffect(() => {
+    const view = refusalView.current
+    if (!override || !view) return
+    reveal(view).catch(cause => setFailure(message(cause)))
+    if (Platform.OS === 'web') (view as unknown as HTMLElement).focus({ preventScroll: true })
+    else { const node = findNodeHandle(view); if (node) AccessibilityInfo.setAccessibilityFocus(node) }
+  }, [override])
   /** What a field says under it: the server's refusal of the value it still holds, or, once the reader has changed it, why it cannot be saved. */
   const fieldMessage = (field: CatalogField) => {
     // A stored value that could not be read is said in its field.
@@ -552,7 +561,14 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
       const refused = refusal(cause)
       if (commit.kind === 'submit_request' && commit.override && refused?.code === commit.override.code) {
         const items = refused.data[commit.override.items_key]
-        setOverride({ lines: Array.isArray(items) ? items.flatMap(item => isRecord(item) && typeof item.label === 'string' ? [item.label] : []) : [], sent: submission() })
+        const { item_name: name, item_dates: dates } = commit.override
+        const day = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' })
+        setOverride({ lines: Array.isArray(items) ? items.flatMap((item) => {
+          if (!isRecord(item)) return []
+          const [from, to] = dates ? [item[dates[0]], item[dates[1]]] : []
+          if (name && typeof item[name] === 'string' && typeof from === 'string' && typeof to === 'string') return [`${item[name]} · ${day.format(new Date(`${from}T00:00:00Z`))} – ${day.format(new Date(`${to}T00:00:00Z`))}`]
+          return typeof item.label === 'string' ? [item.label] : []
+        }) : [], sent: submission() })
         return false
       }
       const key = refusedField(cause)
@@ -670,7 +686,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
       {waiting?.failure && waiting.fields.includes(field.key) ? <View style={{ alignSelf: 'flex-start' }}><OutlineButton label={waiting.retry_label} onPress={waiting.retry} ink={ink} /></View> : null}
     </View> })}
     {!!failure && <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure}</Text>}
-    {override && commit.kind === 'submit_request' && commit.override ? <View testID="catalog-override" accessibilityRole="alert" style={{ gap: 6 }}>
+    {override && commit.kind === 'submit_request' && commit.override ? <View ref={refusalView} testID="catalog-override" accessibilityRole="alert" tabIndex={-1} style={{ gap: 6 }}>
       <Text style={{ color: ink.accent }}>{commit.override.detail}</Text>
       {override.lines.map(line => <Text key={line} style={{ color: ink.text }}>{line}</Text>)}
       {commit.override.label ? <View style={{ alignSelf: 'flex-start' }}><OutlineButton label={commit.override.label} disabled={busy} onPress={() => void save(false, undefined, true)} ink={ink} /></View> : null}

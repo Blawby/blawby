@@ -75,6 +75,12 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
   const latest = useRef(0)
   // The scroll and the groups a shortcut row jumps to.
   const scroller = useRef<React.ComponentRef<typeof ScrollView>>(null)
+  /** Scrolls the screen to one of its own views: a section a shortcut names, or a refusal that appeared under what the reader was looking at. */
+  const reveal = (target: View) => {
+    const into = scrolled.current, scroll = scroller.current
+    if (!into || !scroll) throw new Error('This screen does not scroll.')
+    return new Promise<void>((resolve, reject) => target.measureLayout(into, (_x, y) => { scroll.scrollTo({ y, animated: true }); resolve() }, () => reject(new Error('The part of the screen to show could not be measured.'))))
+  }
   const scrolled = useRef<React.ComponentRef<typeof View>>(null)
   const anchors = useRef(new Map<string, React.ComponentRef<typeof View>>())
   const threaded = useRef(false)
@@ -188,9 +194,8 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
         if (row.jump) {
           // A shortcut scrolls to its section, as Vue's in-page links did.
           const target = anchors.current.get(row.jump)
-          if (!target || !scrolled.current || !scroller.current) throw new Error(`The section ${row.jump} is not on this screen.`)
-          const into = scrolled.current, scroll = scroller.current
-          await new Promise<void>((resolve, reject) => target.measureLayout(into, (_x, y) => { scroll.scrollTo({ y, animated: true }); resolve() }, () => reject(new Error(`The section ${row.jump} could not be measured.`))))
+          if (!target) throw new Error(`The section ${row.jump} is not on this screen.`)
+          await reveal(target)
         } else if (row.external_url) await host.openRoute({ to: row.external_url, presentation: 'external' })
         else if (row.to) await host.openRoute({ to: row.to, presentation: 'page' })
         else if (row.copy_value && host.clipboard) await host.clipboard.write(row.copy_value)
@@ -271,7 +276,7 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
       {doc.date_grid && <DateGrid grid={doc.date_grid} ink={ink} go={to => go(to)} activeDay={doc.business_calendar?.day} selection={selection} />}
       <EmptyState doc={doc} ink={ink} go={go} />
       {doc.notification_control && <DeviceNotifications control={doc.notification_control} host={host} ink={ink} />}
-      <CatalogForm doc={doc} host={host} ink={ink} saved={saved} go={go} announce={announce} retitle={setRetitled} unsaved={setUnsaved} waiting={valued?.waiting} />
+      <CatalogForm doc={doc} host={host} ink={ink} saved={saved} go={go} announce={announce} retitle={setRetitled} unsaved={setUnsaved} waiting={valued?.waiting} reveal={reveal} />
       {notice && doc.airbnb_notice ? <AirbnbNotice notice={doc.airbnb_notice} entries={notice.entries} host={host} ink={ink} done={() => { const next = notice.next; setNotice(undefined); next() }} /> : null}
       {doc.edit_label && doc.done_label ? <Pressable accessibilityRole="button" onPress={() => setEditing(!editing)} style={{ alignSelf: 'flex-start', padding: 12, borderRadius: 8, backgroundColor: ink.card }}>
         <Text style={{ color: ink.text }}>{editing ? doc.done_label : doc.edit_label}</Text></Pressable> : null}

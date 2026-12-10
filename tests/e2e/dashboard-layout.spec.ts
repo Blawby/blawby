@@ -355,7 +355,11 @@ test('A stay on held nights is refused naming the stay there, added anyway by th
     await page.getByTestId('catalog-save').click()
     expect((await refused).status()).toBe(409)
     const warning = page.getByTestId('catalog-override')
-    await expect(warning).toContainText('Niran Chai')
+    // The line names the stay and its days as the form writes a day, and the refusal is brought into view and read.
+    const day = (date: string) => new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }).format(new Date(`${date}T00:00:00Z`))
+    await expect(warning).toContainText(`Niran Chai · ${day(holder.check_in_date)} – ${day(holder.check_out_date)}`)
+    await expect(warning).toBeFocused()
+    await expect(warning).toBeInViewport({ ratio: 1 })
     expect((await stays()).map(stay => stay.booking_id)).toEqual([holder.booking_id])
     // The refusal was about the form as it was sent: changing it withdraws the refusal and Add anyway, until it is refused again.
     await page.getByRole('textbox', { name: /^Stay total/ }).fill('120')

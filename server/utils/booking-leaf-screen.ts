@@ -338,7 +338,7 @@ export function stayNewPane(event: H3Event, slug: string, query: Record<string, 
 }
 
 /** A stay refused on held nights names the stays holding them; an owner or admin may save it overbooked. */
-const overlapOverride = (t: Text, label: string | false) => ({ code: 'STAY_OVERLAP', detail: t('these_nights_are_already_held_by_this_stay_would_be_overbooked'), items_key: 'conflicts',
+const overlapOverride = (t: Text, label: string | false) => ({ code: 'STAY_OVERLAP', detail: t('these_nights_are_already_held_by_this_stay_would_be_overbooked'), items_key: 'conflicts', item_name: 'name', item_dates: ['check_in_date', 'check_out_date'] as [string, string],
   ...(label ? { label } : {}), base: { overbooking: true } })
 
 /** How a stay the host enters is priced: a total, or for a stay of 28 nights or more a monthly rate whose total is computed. */

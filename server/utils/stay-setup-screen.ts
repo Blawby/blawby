@@ -76,7 +76,7 @@ export async function readStayHomeSetupScreen(event: H3Event): Promise<CatalogSc
         own.push(...step.counts.map(count => number(count.key, count.label, count.min, Math.min(count.max, 9999))))
         break
       case 'amenities':
-        own.push({ key: key('amenities'), label: step.title, kind: 'tags', value: '', values: draft?.amenities ?? [], optional: true, placeholder: t('search_amenities'),
+        own.push({ key: key('amenities'), label: step.title, kind: 'tags', value: '', values: draft?.amenities ?? [], optional: true, placeholder: t('search_amenities'), all_label: t('all'), empty_label: t('no_amenities_found'),
           choices: step.groups.flatMap(group => group.choices.map(choice => ({ value: choice.value, label: choice.label, group: group.label, icon: choice.icon }))) })
         break
       case 'photos':

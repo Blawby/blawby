@@ -5,6 +5,7 @@ import { catalogScreenDocumentSchema, type CatalogScreenDocument } from '../../.
 import type { DashboardProps } from './host'
 import { Search, X } from './Glyphs'
 import { Backdrop } from './Backdrop'
+import { dashboardPresentation } from '../../../shared/dashboard-presentation'
 
 interface Result { id: string; title: string; snippet?: string; path: string; type: string }
 interface Entry { id: string; label: string; detail?: string; to: string }
@@ -68,7 +69,7 @@ export function SearchScreen({ host, documentPath, colorScheme }: DashboardProps
   }
   return <Modal visible transparent animationType="fade" presentationStyle="overFullScreen" accessibilityLabel={palette?.title} onRequestClose={close}>
     <View style={{ flex: 1, alignItems: 'center', justifyContent: 'flex-start', paddingTop: 72 }}>
-      {ink ? <Backdrop onPress={close} color={ink.scrim} /> : null}
+      <Backdrop onPress={close} color={(ink ?? dashboardPresentation[scheme === 'dark' ? 'dark' : 'light']).scrim} />
       {ink && palette ? <View accessibilityViewIsModal testID="dashboard-search-palette" style={{ backgroundColor: ink.background, width: 640, maxWidth: '96%', maxHeight: '80%', borderRadius: 12, overflow: 'hidden', borderColor: ink.border, borderWidth: 1 }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, padding: 12, borderBottomColor: ink.border, borderBottomWidth: 1 }}>
           <Search size={18} color={ink.secondary} />

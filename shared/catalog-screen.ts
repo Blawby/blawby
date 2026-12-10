@@ -238,6 +238,10 @@ const catalogFieldSchema = z.object({
   invalid_label: z.string().optional(),
   /** The unit after the value, inside the field: a money field's currency, or kg, cm or %. */
   suffix: z.string().optional(),
+  /** The screen's one figure, as Vue's nightly price: large, centred and semibold in its field. */
+  prominent: z.literal(true).optional(),
+  /** On a tags field picked from grouped choices: the first of the pills that narrow the list to one group. `empty_label` is what a search with no match says. */
+  all_label: z.string().optional(),
   /** The field's name as a screen reader says it, the label with its unit in the reader's language. Sent for a field with a `suffix`. */
   accessible_label: z.string().optional(),
   /** A date-and-time field's day when only its time is picked: the key of the form's date field. */

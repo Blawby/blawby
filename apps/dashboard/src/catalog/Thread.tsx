@@ -7,6 +7,7 @@ import { threadLabel, type ThreadLabelKey } from '../../../../shared/thread-labe
 import { receiveRouteDraft, type DashboardHost, type PickedPhoto, type PickedPhotos } from '../host'
 import { DateTimeField } from '../DateTimeField'
 import { message, type CatalogInk } from './ink'
+import { Badge } from './Rows'
 import type { ChecklistPhoto, TaskChecklist } from '../../../../shared/turnover-checklist-types'
 import { ChecklistCard, ChecklistSheet } from './ThreadChecklist'
 import { ThreadOrder } from './ThreadOrder'
@@ -385,8 +386,16 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
     const person = conversation.participants.find(candidate => candidate.id === first.author_user_id)
     if (team && row.runs.every(entry => entry.automatic)) return <View key={row.key} style={{ alignItems: 'center', gap: 8, marginVertical: 8 }}>{row.runs.map(entry => entry.job
       ? <View key={entry.id} testID="conversation-job-card" style={{ width: '100%', maxWidth: 448, padding: 16, borderRadius: 24, backgroundColor: ink.card, gap: 6 }}>
-        <Text style={{ color: ink.secondary }}>{L('cms.job')}{entry.job_status === 'done' ? ` · ${L('cms.done')}` : entry.job_status === 'cancelled' ? ` · ${L('cms.cancelled')}` : entry.job_status === 'skipped' ? ` · ${L('cms.skipped')}`
-          : entry.job_confirmation === 'confirmed' ? ` · ${L('cms.confirmed')}` : entry.job_confirmation === 'not_confirmed' ? ` · ${L('cms.not_confirmed_yet')}` : ''}</Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+          <Text style={{ color: ink.secondary, fontSize: 14, lineHeight: 20 }}>{L('cms.job')}</Text>
+          {(() => {
+            // The job's state as Vue's badge: done and confirmed in the success tone, not confirmed yet as a warning, cancelled and skipped neutral.
+            const badge = entry.job_status === 'done' ? { label: L('cms.done'), tone: 'success' as const } : entry.job_status === 'cancelled' ? { label: L('cms.cancelled'), tone: 'neutral' as const }
+              : entry.job_status === 'skipped' ? { label: L('cms.skipped'), tone: 'neutral' as const } : entry.job_confirmation === 'confirmed' ? { label: L('cms.confirmed'), tone: 'success' as const }
+              : entry.job_confirmation === 'not_confirmed' ? { label: L('cms.not_confirmed_yet'), tone: 'warning' as const } : null
+            return badge ? <Badge badge={badge} ink={ink} /> : null
+          })()}
+        </View>
         <Text style={{ ...text, fontWeight: '600', fontSize: 16 }}>{entry.body}</Text>
         <ThreadPhotos photos={entry.photos} label={n => L('cms.open_photo_value_1_of_value_2', { value_1: n, value_2: entry.photos.length })} open={at => setViewer({ photos: entry.photos.map(photo => photo.url), at })} ink={ink} />
         {page.job_responses?.[entry.id] ? <View style={{ flexDirection: 'row', gap: 8 }}>{button(L('cms.accept'), () => void respond(entry.id, 'accept'), closing)}{button(L('cms.can_t_do_it'), () => setDeclining(entry.id), closing)}</View> : null}

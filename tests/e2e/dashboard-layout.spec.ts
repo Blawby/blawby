@@ -383,7 +383,7 @@ test('A stay on held nights is refused naming the stay there, added anyway by th
     expect(lower.y).toBeGreaterThanOrEqual(upper.y + upper.height)
     expect(Math.abs(lower.x - upper.x)).toBeLessThan(1)
     await below.scrollIntoViewIfNeeded()
-    await testInfo.attach('overbooked-stays-row', { body: await page.screenshot(), contentType: 'image/png' })
+    await page.screenshot({ path: testInfo.outputPath('calendar-overbooked.png') })
     await below.click()
     await expect(page).toHaveURL(url => url.pathname.endsWith(`/bookings/${later.booking_id}`))
   } finally {

@@ -6278,5 +6278,8 @@
   "cms.no_location": "无地点",
   "cms.closed_outside_value_1_s_hours": "已关闭：不在 {value_1} 的营业时间内",
   "cms.no_session_on_this_day": "这一天没有场次",
-  "cms.count_booked_sessions": "{count} 个已预订场次 | {count} 个已预订场次"
+  "cms.count_booked_sessions": "{count} 个已预订场次 | {count} 个已预订场次",
+  "cms.do_it_yourself": "自己操作",
+  "cms.finish_with_value_1": "用 {value_1} 完成",
+  "cms.finish_on_airbnb_prompt_value_1": "用 Blawby 完成我的 Airbnb 房源。为商品 {value_1} 调用 get_product，然后对 airbnb_finish 中的每个字段，按照其步骤，把指定的 Airbnb 编辑页面改成与 Blawby 的值一致。如果 Airbnb 显示某个字段已锁定，请先在房源的偏好设置中解锁。已经一致的字段保持不变，照片从其网址以文件形式上传，并告诉我你改了什么。"
 }

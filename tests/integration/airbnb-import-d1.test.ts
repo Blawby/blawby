@@ -8,7 +8,7 @@ import { hashPassword } from 'better-auth/crypto'
 import * as schema from '../../server/db/schema.ts'
 import { bindDatabaseEvents } from '../../server/db/index.ts'
 import { ChannexConnection, type ImportContentReport } from '../../server/integrations/channex/channel-connection.ts'
-import { createStayHome, readStayHome, stayHomeInput, updateStayHome } from '../../server/domain/stays.ts'
+import { airbnbFinish, createStayHome, readStayHome, stayHomeInput, updateStayHome } from '../../server/domain/stays.ts'
 import { getMediaAsset } from '../../server/utils/media-asset-manager.ts'
 import { getProduct, updateProduct } from '../../server/utils/product-management.ts'
 import { createAuth, type CloudflareEnv } from '../../server/utils/auth.ts'
@@ -535,16 +535,22 @@ test('a listing imports through every stage into a home Channex and Blawby agree
     channex.lockedAttributes = ['listing.wifi_network', 'listing.amenities.wireless_internet']
     const described = await updateStayHome(env, db, manager, productId, { description: 'Our own words.', wifi_network: 'Cliff 5G', wifi_password: 'cliffside', bathrooms: 2 })
     assert.deepEqual(described.airbnb_unsynced, [
-      { field: 'description', airbnb_url: `https://www.airbnb.com/hosting/listings/editor/${LISTING}/details/description`, locked: false },
-      { field: 'wifi', airbnb_url: `https://www.airbnb.com/hosting/listings/editor/${LISTING}/preferences`, locked: true },
-      { field: 'bathrooms', airbnb_url: `https://www.airbnb.com/hosting/listings/editor/${LISTING}/details/photo-tour`, locked: false },
+      { field: 'description', airbnb_url: `https://www.airbnb.com/hosting/listings/editor/${LISTING}/details/description`, locked: false, help_url: 'https://blawby.com/docs/finish-airbnb-description' },
+      { field: 'wifi', airbnb_url: `https://www.airbnb.com/hosting/listings/editor/${LISTING}/preferences`, locked: true, help_url: 'https://blawby.com/docs/finish-airbnb-wifi' },
+      { field: 'bathrooms', airbnb_url: `https://www.airbnb.com/hosting/listings/editor/${LISTING}/details/photo-tour`, locked: false, help_url: 'https://blawby.com/docs/finish-airbnb-rooms' },
     ])
     channex.lockedAttributes = []
     // A product edit names the same: only what it changed, so restating the saved bathrooms names nothing.
     const bathed = await updateProduct(db, { organizationId: ORG, productId, patch: { stay: { bathrooms: 1.5, bedrooms: 2 } }, actor: { actorId: OWNER }, env })
-    assert.deepEqual(bathed.airbnb_unsynced, [{ field: 'bathrooms', airbnb_url: `https://www.airbnb.com/hosting/listings/editor/${LISTING}/details/photo-tour`, locked: false }])
+    assert.deepEqual(bathed.airbnb_unsynced, [{ field: 'bathrooms', airbnb_url: `https://www.airbnb.com/hosting/listings/editor/${LISTING}/details/photo-tour`, locked: false, help_url: 'https://blawby.com/docs/finish-airbnb-rooms' }])
     assert.deepEqual((await updateProduct(db, { organizationId: ORG, productId, patch: { stay: { bathrooms: 1.5 } }, actor: { actorId: OWNER }, env })).airbnb_unsynced, [])
     assert.deepEqual(channex.settings, [])
+    // An assistant finishes on Airbnb what it does not take: each field with Blawby's value, its editor page, the steps there and the help to do it by hand.
+    const finish = Object.fromEntries(airbnbFinish(env, await readStayHome(db, manager, productId)).map(entry => [entry.field, entry]))
+    assert.deepEqual(Object.keys(finish), ['name', 'description', 'photos', 'amenities', 'max_guests', 'bedrooms', 'bathrooms', 'beds', 'check_in_method', 'wifi', 'directions', 'house_manual'])
+    assert.deepEqual([finish.description!.value, finish.wifi!.value, finish.bathrooms!.value, finish.wifi!.airbnb_urls, finish.wifi!.help_url],
+      ['Our own words.', { network: 'Cliff 5G', password: 'cliffside' }, 1.5, [`https://www.airbnb.com/hosting/listings/editor/${LISTING}/arrival/wifi-details`], 'https://blawby.com/docs/finish-airbnb-wifi'])
+    assert.equal((finish.photos!.value as unknown[]).length, 3)
 
     // Stop syncing: the listing's mapping is removed from the channel and its Messages app uninstalled, the channel stays
     // active, and the home is a free draft again with everything it had.
@@ -556,6 +562,7 @@ test('a listing imports through every stage into a home Channex and Blawby agree
     assert.deepEqual([drafted.live, drafted.photos.length, drafted.description, drafted.base_price_minor], [false, 3, 'Our own words.', filled.base_price_minor])
     // A draft is not syncing: an edit names nothing for Airbnb.
     assert.deepEqual((await updateStayHome(env, db, manager, productId, { description: 'Our own words, again.' })).airbnb_unsynced, [])
+    assert.deepEqual(airbnbFinish(env, await readStayHome(db, manager, productId)), [])
     assert.deepEqual((await connection.listings()).listings[0]!.import, { status: 'imported', product_id: productId, stage: 'draft', syncing: false, content: report })
     // Again on a draft: answered as it is.
     assert.deepEqual(await connection.deactivate(LISTING), { product_id: productId, stage: 'draft', waiting: false })

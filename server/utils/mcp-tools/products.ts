@@ -1,6 +1,6 @@
 import { readAgreementTemplate, saveAgreementTemplate } from '~/server/domain/agreement-templates'
 import { AGREEMENT_TEMPLATE_FIELDS, MAX_AGREEMENT_TEMPLATE_LENGTH } from '~/shared/agreement-templates'
-import { AIRBNB_UNSYNCED_SCHEMA, STAY_CALENDAR_RULES_SCHEMA, STAY_HOME_ACCESSIBILITY_SCHEMA, STAY_LISTING_SCHEMA, STAY_LISTING_WRITE_SCHEMA, STAY_PHOTO_ROOM_SCHEMA } from './stays'
+import { AIRBNB_FINISH_SCHEMA, AIRBNB_UNSYNCED_SCHEMA, STAY_CALENDAR_RULES_SCHEMA, STAY_HOME_ACCESSIBILITY_SCHEMA, STAY_LISTING_SCHEMA, STAY_LISTING_WRITE_SCHEMA, STAY_PHOTO_ROOM_SCHEMA } from './stays'
 import type { McpToolDefinition } from './shared'
 import { HTTPError } from 'nitro'
 import { formQuestionsJsonSchema } from '~/shared/form-questions'
@@ -354,6 +354,7 @@ const productWrite = {
 } as const
 
 const productResult = { type: 'object', properties: { product: productObject }, required: ['product'] } as const
+const getProductResult = { ...productResult, properties: { ...productResult.properties, airbnb_finish: AIRBNB_FINISH_SCHEMA } } as const
 const productMutationObject = { ...productObject, properties: { ...productObject.properties, channel_push: CHANNEL_PUSH_SCHEMA }, required: [...productObject.required, 'channel_push'] } as const
 const productUpdateResult = { type: 'object', properties: { product: { ...productMutationObject, properties: { ...productMutationObject.properties, airbnb_unsynced: AIRBNB_UNSYNCED_SCHEMA }, required: [...productMutationObject.required, 'airbnb_unsynced'] } }, required: ['product'] } as const
 
@@ -407,7 +408,7 @@ export const PRODUCTS_TOOLS: McpToolDefinition[] = [
   organizationTool({ name: 'replace_product_weekly_schedule', description: 'Replace a product’s weekly time slots at one location when the user wants to change its recurring schedule. Times are in that location’s timezone and use the product duration/capacity. A restaurant table product has no weekly slots: it is seated through its location’s opening hours. An online offering has no weekly slots: it is booked in its provider’s working hours (set_member_scheduling). An empty slots array clears that schedule. Future times are calculated from the saved rules. Sessions with booking history keep their recorded times and capacity. Returns the saved rules and the count of recorded future sessions cancelled by the change.', domain: 'products', minimumRole: 'member', inputSchema: { product_id: { type: 'string' }, location_id: { type: 'string', description: 'A saved location ID.' }, slots: { type: 'array', items: weeklySlot } }, required: ['product_id', 'location_id', 'slots'], outputSchema: weeklyScheduleResult }),
   organizationTool({ name: 'list_products', description: "List products carried by the selected site, published or withheld. Results include products across the site; list_location_products narrows to one location.", domain: 'products', minimumRole: 'member', inputSchema: { kind: { type: 'string', enum: [...PRODUCT_KINDS] }, featured: { type: 'boolean' }, published_only: { type: 'boolean' }, ...paginationInputSchema }, required: [], outputSchema: productListResultObject }),
   organizationTool({ name: 'list_location_products', description: 'List product identities offered at one selected location. Results are paginated; published_only narrows to published offerings. Use list_products for the whole site.', domain: 'products', minimumRole: 'admin', inputSchema: { location_id: { type: 'string' }, kind: { type: 'string', enum: [...PRODUCT_KINDS] }, featured: { type: 'boolean' }, published_only: { type: 'boolean' }, ...paginationInputSchema }, required: ['location_id'], outputSchema: productListResultObject }),
-  organizationTool({ name: 'get_product', description: "Read one site product before reviewing or editing its variants, prices, media, publication, locations, collections, named product facts or booking defaults. Prices belong to variants; booking defaults apply to new sessions.", domain: 'products', minimumRole: 'member', inputSchema: { product_id: { type: 'string' } }, required: ['product_id'], outputSchema: productResult }),
+  organizationTool({ name: 'get_product', description: "Read one site product before reviewing or editing its variants, prices, media, publication, locations, collections, named product facts or booking defaults. Prices belong to variants; booking defaults apply to new sessions.", domain: 'products', minimumRole: 'member', inputSchema: { product_id: { type: 'string' } }, required: ['product_id'], outputSchema: getProductResult }),
   organizationTool({ name: 'create_product', description: 'Add food or drink, an experience or class, a practice area or consultation, a restaurant location\'s tables (kind table, one per location, booked like any offering), or a place to stay. An experience can start as a private draft without booking setup. To make it public, configure its booking flow or supply an external booking URL. Supplying booking creates its configuration, offering, schedule and public page together, using instant confirmation and no online collection by default. A place to stay needs stay (its location and stay settings), keeps its public house rules in details, and is priced per night by its variant price; guests book it on the site and pay in full, so it takes no order_url and publishes only once it has a nightly price and online payments are set up. Repeat the same idempotency key on retry.' , domain: 'products', minimumRole: 'admin', inputSchema: { ...productWrite, booking: bookingSetup, stay: staySetup, page: { type: 'object', description: 'A source page created with this product and bound to it, in the same write. Omit for a product without a page of its own.', properties: { ...TENANT_PAGE_METADATA_SCHEMA, path: { type: 'string', description: "The page's public path. A practice area or consultation may omit it to get the first free /services/<slug>." }, blocks: TENANT_PAGE_BLOCKS_SCHEMA }, required: ['title', 'blocks'], additionalProperties: false }, idempotency_key: { type: 'string', minLength: 1, maxLength: 200, description: 'Repeat the same key with the same request to get the product it created instead of a second one.' } }, required: ['name', 'kind', 'idempotency_key'], outputSchema: productResult }),
   organizationTool({ name: 'get_product_agreement_template', domain: 'products', minimumRole: 'member',
     description: 'Read a listing’s own agreement template: the business’s lease, engagement letter, waiver or event contract text with {{field}} placeholders filled from each booking when sent. Null when it has none.',
@@ -593,7 +594,13 @@ export async function handleProductsTools(ctx: McpExecutorContext) {
       return productPage(products, window, pageScope, { organization_id: organization.organizationId, location_id: locationId, kind: kind ?? 'all', ...(featured === undefined ? {} : { featured }), published_only: publishedOnly })
     }
     case 'get_product': {
-      return await productResponse(ctx, await requireOrganizationProduct(organization.db, { ...scope, productId: requiredString(args, 'product_id') }))
+      const product = await requireOrganizationProduct(organization.db, { ...scope, productId: requiredString(args, 'product_id') })
+      const response = await productResponse(ctx, product)
+      if (product.kind !== 'stay') return response
+      // A home's owners and admins finish on Airbnb what Airbnb does not take from Blawby; the arrival guide is theirs to read.
+      const { readStayHome, stayAccessFor, airbnbFinish } = await import('~/server/domain/stays')
+      const access = await stayAccessFor(memberAccessPrincipal(organization.membership, { env: organization.env }))
+      return access.manage ? { ...response, airbnb_finish: airbnbFinish(organization.env, await readStayHome(organization.db, access, product.id)) } : response
     }
 
     case 'create_product': {

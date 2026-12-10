@@ -1,7 +1,7 @@
 import { HTTPError } from 'nitro'
 import { MAX_IMAGE_BYTES } from '~/server/utils/media-mime'
 
-interface CloudflareImagesEnv {
+export interface CloudflareImagesEnv {
   CF_ACCOUNT_ID?: string
   CLOUDFLARE_IMAGES_API_TOKEN?: string
   CLOUDFLARE_IMAGES_VARIANT_BASE?: string
@@ -201,6 +201,18 @@ export async function deleteImageOwnedBy(env: CloudflareImagesEnv, imageId: stri
   if (filename !== expectedFilename) return false
   await deleteImage(env, imageId)
   return true
+}
+
+/**
+ * The image as uploaded, at its own size and full quality: a provider that takes photos by file, as Airbnb's editor, refuses the small variants
+ * (Airbnb's floor is 50 KB). A flexible variant that only scales down keeps the upload's pixels; JPEG is what such editors accept. An image in R2 is
+ * its upload already.
+ */
+export function originalImageUrl(env: CloudflareImagesEnv, url: string): string {
+  const base = env.CLOUDFLARE_IMAGES_VARIANT_BASE
+  if (!base || !url.startsWith(`${base}/`)) return url
+  const [imageId] = url.slice(base.length + 1).split('/')
+  return buildImageUrl(env, imageId!, 'fit=scale-down,width=12000,quality=100,format=jpeg')
 }
 
 export function buildImageUrl(env: CloudflareImagesEnv, imageId: string, variant = 'public'): string {

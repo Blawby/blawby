@@ -6278,5 +6278,8 @@
   "cms.no_location": "Sin ubicación",
   "cms.closed_outside_value_1_s_hours": "Cerrado: fuera del horario de {value_1}",
   "cms.no_session_on_this_day": "No hay sesiones este día",
-  "cms.count_booked_sessions": "{count} sesión reservada | {count} sesiones reservadas"
+  "cms.count_booked_sessions": "{count} sesión reservada | {count} sesiones reservadas",
+  "cms.do_it_yourself": "Hacerlo yo mismo",
+  "cms.finish_with_value_1": "Terminar con {value_1}",
+  "cms.finish_on_airbnb_prompt_value_1": "Usa Blawby para terminar mi anuncio de Airbnb. Llama a get_product para el producto {value_1} y, para cada campo de airbnb_finish, haz que la página del editor de Airbnb indicada coincida con el valor de Blawby siguiendo sus pasos. Si Airbnb muestra un campo bloqueado, desbloquéalo primero en las preferencias del anuncio. Deja los campos que ya coinciden, sube las fotos desde sus URL como archivos y dime qué cambiaste."
 }

@@ -6278,5 +6278,8 @@
   "cms.no_location": "Kein Standort",
   "cms.closed_outside_value_1_s_hours": "Geschlossen: außerhalb der Öffnungszeiten von {value_1}",
   "cms.no_session_on_this_day": "Kein Termin an diesem Tag",
-  "cms.count_booked_sessions": "{count} gebuchter Termin | {count} gebuchte Termine"
+  "cms.count_booked_sessions": "{count} gebuchter Termin | {count} gebuchte Termine",
+  "cms.do_it_yourself": "Selbst erledigen",
+  "cms.finish_with_value_1": "Mit {value_1} abschließen",
+  "cms.finish_on_airbnb_prompt_value_1": "Nutze Blawby, um mein Airbnb-Inserat fertigzustellen. Rufe get_product für das Produkt {value_1} auf und gleiche für jedes Feld in airbnb_finish die genannte Seite des Airbnb-Editors an den Wert in Blawby an, wie in den Schritten beschrieben. Ist ein Feld auf Airbnb gesperrt, entsperre es zuerst in den Einstellungen des Inserats. Lass Felder, die schon stimmen, unverändert, lade Fotos von ihren URLs als Dateien hoch und sag mir, was du geändert hast."
 }

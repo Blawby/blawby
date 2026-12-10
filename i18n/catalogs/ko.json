@@ -6278,5 +6278,8 @@
   "cms.no_location": "장소 없음",
   "cms.closed_outside_value_1_s_hours": "휴무: {value_1} 영업시간 외",
   "cms.no_session_on_this_day": "이 날에는 세션이 없습니다",
-  "cms.count_booked_sessions": "예약된 세션 {count}개 | 예약된 세션 {count}개"
+  "cms.count_booked_sessions": "예약된 세션 {count}개 | 예약된 세션 {count}개",
+  "cms.do_it_yourself": "직접 하기",
+  "cms.finish_with_value_1": "{value_1}(으)로 마무리",
+  "cms.finish_on_airbnb_prompt_value_1": "Blawby로 내 Airbnb 숙소를 마무리해 주세요. 상품 {value_1}에 대해 get_product를 호출한 다음 airbnb_finish의 각 항목마다 지정된 Airbnb 편집기 페이지를 Blawby 값과 같도록 단계에 따라 맞춰 주세요. Airbnb에서 항목이 잠겨 있으면 먼저 숙소의 환경설정에서 잠금을 해제하세요. 이미 같은 항목은 그대로 두고, 사진은 URL에서 파일로 업로드하고, 무엇을 바꿨는지 알려 주세요."
 }

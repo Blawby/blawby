@@ -1,4 +1,5 @@
 import { turnoverBeforeSql } from '~/server/domain/turnover-checklists'
+import { originalImageUrl, type CloudflareImagesEnv } from '~/server/utils/cloudflare-images'
 import { guestEmailRefusal } from '~/server/utils/email-delivery'
 import { turnoverReadiness, type StoredTurnover, type TurnoverReadiness } from '~/shared/turnover-checklist'
 import { PLATFORM_MESSAGE_AUTHOR_KIND } from '~/shared/messages-contract'
@@ -716,19 +717,33 @@ function airbnbEditorUrl(listingId: string, page: string): string {
  * Bedrooms and bathrooms are rooms of the photo tour and beds are its sleeping arrangements (read 2026-12-04).
  */
 const AIRBNB_ONLY_FIELDS = {
-  name: { page: 'details/title', locks: ['listing.name'] },
-  description: { page: 'details/description', locks: ['listing.descriptions'] },
-  photos: { page: 'details/photo-tour', locks: ['listing.images'] },
-  amenities: { page: 'details/amenities', locks: ['listing.amenities'] },
-  max_guests: { page: 'details/number-of-guests', locks: ['listing.person_capacity'] },
-  bedrooms: { page: 'details/photo-tour', locks: ['listing.bedrooms', 'listing.rooms'] },
-  bathrooms: { page: 'details/photo-tour', locks: ['listing.bathrooms', 'listing.rooms'] },
-  beds: { page: 'details/sleeping-arrangements', locks: ['listing.beds', 'listing.rooms'] },
-  check_in_method: { page: 'arrival/check-in-method', locks: ['listing.check_in_option'] },
-  wifi: { page: 'arrival/wifi-details', locks: ['listing.wifi_network', 'listing.wifi_password', 'listing.amenities.wireless_internet'] },
-  directions: { page: 'arrival/directions', locks: ['listing.directions'] },
-  house_manual: { page: 'arrival/house-manual', locks: ['listing.house_manual'] },
-} as const satisfies Record<string, { page: string; locks: readonly string[] }>
+  name: { page: 'details/title', locks: ['listing.name'], help: 'finish-airbnb-title',
+    steps: 'Open Title, replace the text with value, and save.' },
+  description: { page: 'details/description', locks: ['listing.descriptions'], help: 'finish-airbnb-description',
+    steps: 'Open Description, replace "Listing description" with value, and save.' },
+  photos: { page: 'details/photo-tour', locks: ['listing.images'], help: 'finish-airbnb-photos',
+    steps: 'Open Photo tour, then All photos. Add each value photo Airbnb lacks by uploading the file at its url, remove photos value does not list, drag them into value\'s order (the first is the cover), and save.' },
+  amenities: { page: 'details/amenities', locks: ['listing.amenities'], help: 'finish-airbnb-amenities',
+    steps: 'Open Amenities, turn on each amenity in value, turn off any other, and save.' },
+  max_guests: { page: 'details/number-of-guests', locks: ['listing.person_capacity'], help: 'finish-airbnb-guests',
+    steps: 'Open Number of guests, set it to value, and save.' },
+  bedrooms: { page: 'details/photo-tour', locks: ['listing.bedrooms', 'listing.rooms'], help: 'finish-airbnb-rooms',
+    steps: 'Open Photo tour, add or remove bedrooms until there are value, and save.' },
+  bathrooms: { page: 'details/photo-tour', locks: ['listing.bathrooms', 'listing.rooms'], help: 'finish-airbnb-rooms',
+    steps: 'Open Photo tour, add or remove full bathrooms until there are value (a .5 is a half bath), and save.' },
+  beds: { page: 'details/sleeping-arrangements', locks: ['listing.beds', 'listing.rooms'], help: 'finish-airbnb-beds',
+    steps: 'Open Sleeping arrangements, set the beds in each room so they add up to value, and save.' },
+  check_in_method: { page: 'arrival/check-in-method', locks: ['listing.check_in_option'], help: 'finish-airbnb-check-in-method',
+    steps: 'Open Check-in method, choose value.method, enter value.instructions as its instructions, and save.' },
+  wifi: { page: 'arrival/wifi-details', locks: ['listing.wifi_network', 'listing.wifi_password', 'listing.amenities.wireless_internet'], help: 'finish-airbnb-wifi',
+    steps: 'Open Wifi details, enter value.network and value.password, and save.' },
+  directions: { page: 'arrival/directions', locks: ['listing.directions'], help: 'finish-airbnb-directions',
+    steps: 'Open Directions, replace the text with value, and save.' },
+  house_manual: { page: 'arrival/house-manual', locks: ['listing.house_manual'], help: 'finish-airbnb-house-manual',
+    steps: 'Open House manual, replace the text with value, and save.' },
+} as const satisfies Record<string, { page: string; locks: readonly string[]; help: string; steps: string }>
+/** Blawby's help article that shows the host how to make one Airbnb-only change themselves. */
+const airbnbHelpUrl = (field: AirbnbOnlyField) => `https://blawby.com/docs/${AIRBNB_ONLY_FIELDS[field].help}`
 type AirbnbOnlyField = keyof typeof AIRBNB_ONLY_FIELDS
 /** The Airbnb field each home field is part of. */
 const AIRBNB_FIELD_OF: Record<string, AirbnbOnlyField> = {
@@ -737,7 +752,7 @@ const AIRBNB_FIELD_OF: Record<string, AirbnbOnlyField> = {
   check_in_method: 'check_in_method', check_in_instructions: 'check_in_method', wifi_network: 'wifi', wifi_password: 'wifi', directions: 'directions', house_manual: 'house_manual',
 }
 
-export type AirbnbUnsynced = Array<{ field: AirbnbOnlyField; airbnb_url: string; locked: boolean }>
+export type AirbnbUnsynced = Array<{ field: AirbnbOnlyField; airbnb_url: string; locked: boolean; help_url: string }>
 /**
  * The Airbnb fields a save changed on a home syncing with Airbnb that Airbnb
  * will not receive, each with its page in the listing's Airbnb editor, so the
@@ -753,8 +768,26 @@ export async function airbnbUnsynced(env: ChannexEnv, home: StayHome, fields: re
   const locks = await Promise.all(listings.map(listing => lockedListingAttributes(env, listing.channel_id, listing.listing_id)))
   return listings.flatMap((listing, index) => changed.map((field) => {
     const locked = locks[index]!.some(attribute => AIRBNB_ONLY_FIELDS[field].locks.some(lock => attribute === lock || attribute.startsWith(`${lock}.`)))
-    return { field, airbnb_url: airbnbEditorUrl(listing.listing_id, locked ? 'preferences' : AIRBNB_ONLY_FIELDS[field].page), locked }
+    return { field, airbnb_url: airbnbEditorUrl(listing.listing_id, locked ? 'preferences' : AIRBNB_ONLY_FIELDS[field].page), locked, help_url: airbnbHelpUrl(field) }
   }))
+}
+
+/**
+ * What an assistant needs to finish a home's Airbnb-only fields on Airbnb: for each field, Blawby's value, the page of each synced listing's
+ * editor that holds it, the steps there and the help article a host follows to do it themselves. Photos are the uploads at full size, never a
+ * variant under Airbnb's 50 KB floor. Empty for a home not syncing with Airbnb.
+ */
+export function airbnbFinish(env: CloudflareImagesEnv, home: StayHome) {
+  const listings = home.channel?.status === 'connected' ? home.airbnb_listings.filter(listing => listing.enabled) : []
+  if (!listings.length) return []
+  const values: Record<AirbnbOnlyField, unknown> = {
+    name: home.name, description: home.description, amenities: home.amenities, max_guests: home.max_guests, bedrooms: home.bedrooms, bathrooms: home.bathrooms, beds: home.beds,
+    photos: home.photos.filter(photo => photo.kind === 'image').map(photo => ({ url: originalImageUrl(env, photo.url), caption: photo.alt_text })),
+    check_in_method: { method: home.check_in_method, instructions: home.check_in_instructions }, wifi: { network: home.wifi_network, password: home.wifi_password },
+    directions: home.directions, house_manual: home.house_manual,
+  }
+  return (Object.keys(AIRBNB_ONLY_FIELDS) as AirbnbOnlyField[]).map(field => ({ field, value: values[field], steps: AIRBNB_ONLY_FIELDS[field].steps,
+    airbnb_urls: listings.map(listing => airbnbEditorUrl(listing.listing_id, AIRBNB_ONLY_FIELDS[field].page)), help_url: airbnbHelpUrl(field) }))
 }
 
 /**

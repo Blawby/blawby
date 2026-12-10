@@ -6278,5 +6278,8 @@
   "cms.no_location": "Aucun lieu",
   "cms.closed_outside_value_1_s_hours": "Fermé : en dehors des horaires de {value_1}",
   "cms.no_session_on_this_day": "Aucune séance ce jour-là",
-  "cms.count_booked_sessions": "{count} séance réservée | {count} séances réservées"
+  "cms.count_booked_sessions": "{count} séance réservée | {count} séances réservées",
+  "cms.do_it_yourself": "Le faire moi-même",
+  "cms.finish_with_value_1": "Terminer avec {value_1}",
+  "cms.finish_on_airbnb_prompt_value_1": "Utilise Blawby pour terminer mon annonce Airbnb. Appelle get_product pour le produit {value_1}, puis pour chaque champ de airbnb_finish, mets la page de l’éditeur Airbnb indiquée en accord avec la valeur de Blawby en suivant ses étapes. Si Airbnb affiche un champ verrouillé, déverrouille-le d’abord dans les préférences de l’annonce. Laisse les champs déjà identiques, importe les photos depuis leurs URL en tant que fichiers et dis-moi ce que tu as modifié."
 }

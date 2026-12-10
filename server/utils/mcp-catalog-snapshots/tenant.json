@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:4d54d841e9d3e532736e6fa3d47b3da53c4355525b370a99cac81bdbaa42de53",
-  "documentationFingerprint": "sha256:a1b427c3cc6fb91f41298f8170e0d24919389d8bd1ee9a309fe7a8c8832b4bbd",
+  "fingerprint": "sha256:f36efa468908b4eb55f1cfd51aa60cb788b386f3ff7545b70e8a81d4a2fd3435",
+  "documentationFingerprint": "sha256:875ef002124758525efcfa864e0975cf0b4e4103eb2f47d91d712b0b640417db",
   "tools": [
     {
       "name": "add_google_ads_keywords",
@@ -59976,6 +59976,45 @@
         "$defs": {},
         "description": "Success fields for this operation. A failure returns MCP isError: true with text content explaining the reason; execution errors may include status, code and recovery fields. Failed results do not use this success schema.",
         "properties": {
+          "airbnb_finish": {
+            "description": "For a home syncing with Airbnb, read by its owners and admins: each listing field Airbnb does not take from Blawby, with Blawby’s value, the page of each synced listing’s Airbnb editor that holds it and the steps there. Make the Airbnb page match value; if Airbnb shows the field locked, unlock it in the listing’s Preferences first. Photos are the uploads at full size, to upload as files. Empty for a home not syncing.",
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "airbnb_urls": {
+                  "items": {
+                    "format": "uri",
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "field": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "help_url": {
+                  "format": "uri",
+                  "type": "string"
+                },
+                "steps": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "value": {
+                  "description": "Blawby’s value: text, a number, a list of amenity keys, photos as {url, caption} in order with the cover first, {method, instructions} or {network, password}."
+                }
+              },
+              "required": [
+                "field",
+                "value",
+                "steps",
+                "airbnb_urls",
+                "help_url"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
           "product": {
             "additionalProperties": false,
             "properties": {
@@ -135946,6 +135985,11 @@
                       "minLength": 1,
                       "type": "string"
                     },
+                    "help_url": {
+                      "description": "Blawby’s help article on making this change on Airbnb yourself.",
+                      "format": "uri",
+                      "type": "string"
+                    },
                     "locked": {
                       "description": "Airbnb has this field locked to connected software: the host unlocks it in the listing’s Preferences before editing it on Airbnb.",
                       "type": "boolean"
@@ -135954,7 +135998,8 @@
                   "required": [
                     "field",
                     "airbnb_url",
-                    "locked"
+                    "locked",
+                    "help_url"
                   ],
                   "type": "object"
                 },
@@ -147819,6 +147864,11 @@
                   "minLength": 1,
                   "type": "string"
                 },
+                "help_url": {
+                  "description": "Blawby’s help article on making this change on Airbnb yourself.",
+                  "format": "uri",
+                  "type": "string"
+                },
                 "locked": {
                   "description": "Airbnb has this field locked to connected software: the host unlocks it in the listing’s Preferences before editing it on Airbnb.",
                   "type": "boolean"
@@ -147827,7 +147877,8 @@
               "required": [
                 "field",
                 "airbnb_url",
-                "locked"
+                "locked",
+                "help_url"
               ],
               "type": "object"
             },
@@ -148667,7 +148718,7 @@
       },
       "toolContracts": {
         "create_product": "sha256:cc94078fffe2dec79d52802600c81af92b4d77e34e3379a4a225692e3ea9dc11",
-        "get_product": "sha256:465e9f486c3aa50490593730b1cb696e40403b4feb4d94b0e089b1e4fa4439d7",
+        "get_product": "sha256:83c05eabb219d78e001d0df837d353c0c0a3a0172e2be13e12bb2438ec393874",
         "get_workspace_context": "sha256:e8760a2ee1dccde4719c76a07115d3fffd324972c6aa981e567f4934b19a550c",
         "list_collections": "sha256:7eb8f62291a619df46fa146bc6142f898aac1de8bda513b7a0bf92182faff563",
         "list_location_products": "sha256:1daa691e9f5ee49957b2c73141c5fc3bced3d5a4fbba3322d2112befef4ccc53",
@@ -148677,7 +148728,7 @@
         "reorder_collections": "sha256:c8ad3c90e1fe802222fc5c184e33daa7f2f71b24f6161eddc408f1b1e485a59b",
         "set_collection_products": "sha256:547c0dcabda1318de7e48e14d32ddbd51dcf806cec9ed415f14fad81de321aef",
         "update_menu": "sha256:45c36d8a872dd3bc66796ef5f0369f8274eab00f02dbd280a7eabdf1f05d45ad",
-        "update_product": "sha256:6eab750857490476e1b9b78412e67504df3c37677f3b736cbba23c468b081821"
+        "update_product": "sha256:3949033e140ba938565de96083314808e6a03c9daa7e11a5d5284d7e45906833"
       }
     },
     {
@@ -148722,7 +148773,7 @@
       "toolContracts": {
         "attach_media": "sha256:ef28a06aa640019e8e9a25cb0b44cd7b0b40284dec24c251cc8d7d622cd894ea",
         "create_product": "sha256:cc94078fffe2dec79d52802600c81af92b4d77e34e3379a4a225692e3ea9dc11",
-        "get_product": "sha256:465e9f486c3aa50490593730b1cb696e40403b4feb4d94b0e089b1e4fa4439d7",
+        "get_product": "sha256:83c05eabb219d78e001d0df837d353c0c0a3a0172e2be13e12bb2438ec393874",
         "get_workspace_context": "sha256:e8760a2ee1dccde4719c76a07115d3fffd324972c6aa981e567f4934b19a550c",
         "list_locations": "sha256:7dd88e7fc4bd7ec81ea85799fc2bfd56d6e492a30ddab39669e4286937b9efdd",
         "list_product_booking_sessions": "sha256:3649a6bc69afde8d124ed5c8452177c30a70dad2c9301cc7d3f10c9522536376",
@@ -148789,7 +148840,7 @@
         "attach_media": "sha256:ef28a06aa640019e8e9a25cb0b44cd7b0b40284dec24c251cc8d7d622cd894ea",
         "get_location": "sha256:eeb473e44df629a24ceb82a2db6873a6b1f108dd852c2fa923f605a637439f34",
         "get_post": "sha256:fd95e9d97a5f0624dda58886752832eee80a1fef08c9c7a64d8c2af4ff3481d1",
-        "get_product": "sha256:465e9f486c3aa50490593730b1cb696e40403b4feb4d94b0e089b1e4fa4439d7",
+        "get_product": "sha256:83c05eabb219d78e001d0df837d353c0c0a3a0172e2be13e12bb2438ec393874",
         "get_site_page": "sha256:d8c324f540cb1a95378e24dc7e6a303b1e35d6eb0096788861962f242bf7ea5c",
         "get_workspace_context": "sha256:e8760a2ee1dccde4719c76a07115d3fffd324972c6aa981e567f4934b19a550c",
         "save_media_attachment": "sha256:9e94cbbd35ad3be197175c7b9474fd203d482dbf7e8ba77f724c270c536e1a97",
@@ -148831,14 +148882,14 @@
       },
       "toolContracts": {
         "get_location": "sha256:eeb473e44df629a24ceb82a2db6873a6b1f108dd852c2fa923f605a637439f34",
-        "get_product": "sha256:465e9f486c3aa50490593730b1cb696e40403b4feb4d94b0e089b1e4fa4439d7",
+        "get_product": "sha256:83c05eabb219d78e001d0df837d353c0c0a3a0172e2be13e12bb2438ec393874",
         "get_workspace_context": "sha256:e8760a2ee1dccde4719c76a07115d3fffd324972c6aa981e567f4934b19a550c",
         "list_locations": "sha256:7dd88e7fc4bd7ec81ea85799fc2bfd56d6e492a30ddab39669e4286937b9efdd",
         "list_product_booking_sessions": "sha256:3649a6bc69afde8d124ed5c8452177c30a70dad2c9301cc7d3f10c9522536376",
         "list_products": "sha256:76e112cfe8092528c778c4d066d079837db14504dab1eec99eefd21b499e7970",
         "replace_product_weekly_schedule": "sha256:114e8115176adaa1707ba8ca9cae7026ffd2ab4803fa566c727b7bd7c2c83e9b",
         "set_product_booking_config": "sha256:4e62e20e1df99062c81b1fee74b2d0c9c8fa6aa9451a48702bf19e059374b5b3",
-        "update_product": "sha256:6eab750857490476e1b9b78412e67504df3c37677f3b736cbba23c468b081821"
+        "update_product": "sha256:3949033e140ba938565de96083314808e6a03c9daa7e11a5d5284d7e45906833"
       }
     },
     {
@@ -148857,7 +148908,7 @@
         "list_products": "sha256:76e112cfe8092528c778c4d066d079837db14504dab1eec99eefd21b499e7970",
         "list_site_pages": "sha256:5a49aa342807192ee45d329880f2f459d1914154e9a04a43562c0ea3587879cc",
         "set_media": "sha256:fddcc4c277b0d824166065874367f1af5b32b7ac8cfb8577c0f6ad4414245aee",
-        "update_product": "sha256:6eab750857490476e1b9b78412e67504df3c37677f3b736cbba23c468b081821",
+        "update_product": "sha256:3949033e140ba938565de96083314808e6a03c9daa7e11a5d5284d7e45906833",
         "update_site_page": "sha256:28a2b846455317d87fedb0c39469714529bf778212f6995fd8519669cd66ea8c"
       }
     },
@@ -148873,14 +148924,14 @@
         "create_post": "sha256:a2a95f5e752b47a10f2d42dfaaca0caca19afd2a4110adc3fd97dad2eb8a763a",
         "get_conversation": "sha256:b0da81e73c18e216396459dc2ca6aff858c7924d5b18c7544dda4e1d4ac90cfd",
         "get_organization_analytics": "sha256:6b1c5d103ad23aa98536716969f1e3691a23726933975570c0d6bebb5a491280",
-        "get_product": "sha256:465e9f486c3aa50490593730b1cb696e40403b4feb4d94b0e089b1e4fa4439d7",
+        "get_product": "sha256:83c05eabb219d78e001d0df837d353c0c0a3a0172e2be13e12bb2438ec393874",
         "get_workspace_context": "sha256:e8760a2ee1dccde4719c76a07115d3fffd324972c6aa981e567f4934b19a550c",
         "list_conversations": "sha256:548aedc73057f872da670c08cbbba07d83eebb5544ef04dc6b5f0efc81749918",
         "list_product_booking_sessions": "sha256:3649a6bc69afde8d124ed5c8452177c30a70dad2c9301cc7d3f10c9522536376",
         "list_products": "sha256:76e112cfe8092528c778c4d066d079837db14504dab1eec99eefd21b499e7970",
         "publish_post": "sha256:752fb1e9c0267e6ba03088081fa8a0e5c5f8034640f03df3c52078a8df8f95d4",
         "send_message": "sha256:85dc785dc198b1691b30e562b7a0e596da7a387a23ca51a439010a15f42e589b",
-        "update_product": "sha256:6eab750857490476e1b9b78412e67504df3c37677f3b736cbba23c468b081821"
+        "update_product": "sha256:3949033e140ba938565de96083314808e6a03c9daa7e11a5d5284d7e45906833"
       }
     }
   ]

@@ -29,7 +29,10 @@ export function productScreenPane(event: H3Event, slug: string, productId: strin
   const pane = leaf || productFieldScreen(screen) ? productReadPane(event, slug, productId, screen, locationId, leaf) : listing
   // The editor opens a leaf beside it on a wide screen, which its rows choose: that leaf is drawn from the editor's own product read.
   const opens = screen === 'index' || screen === 'arrival' ? { opens: () => openedLeafPane(event, slug, productId) } : {}
-  return pane ? { ...pane, ...opens, read: async (resources, at) => ({ ...await pane.read(resources, at), airbnb_notice: airbnbNotice(applicationLocale(event)) }) } : undefined
+  if (!pane) return undefined
+  const own = pane.statements.length
+  return { ...pane, ...opens, statements: [...pane.statements, CONNECTED_ASSISTANTS], read: async (resources, at) => ({
+    ...await pane.read({ ...resources, rows: resources.rows.slice(0, own) }, at), airbnb_notice: airbnbNotice(applicationLocale(event), productId, resources.rows[own]!.results) }) }
 }
 
 /** A leaf drawn from the product's editor read: a home's publication and listing leaves, and any listing's photos. */
@@ -77,7 +80,9 @@ function productScreenFrom(read: DashboardProductRead, resources: MemberResource
  */
 function openedLeafPane(event: H3Event, slug: string, productId: string): MemberPane<CatalogScreenDocument> {
   const product = prepareDashboardProductRead(productId)
-  return { slug, statements: product.queries, read: async (resources, at) => {
+  return { slug, statements: [...product.queries, CONNECTED_ASSISTANTS], read: async (resources, at) => {
+    const assistants = resources.rows.at(-1)!.results
+    resources = { ...resources, rows: resources.rows.slice(0, -1) }
     const query = new URL(at!, 'https://dashboard.local').searchParams
     const screen = query.get('screen') ?? ''
     const locationId = query.get('location_id')
@@ -85,13 +90,22 @@ function openedLeafPane(event: H3Event, slug: string, productId: string): Member
     const leaf = productLeaf(event, slug, productId, screen)
     if (!field && (!leaf || leaf.statements.length)) return readProductScreen(event, { slug }, productId, screen, locationId)
     const read = await product.read(resources.rows, { ...resources, locale: applicationLocale(event) }, field ? locationId : null)
-    return { ...await productScreenFrom(read, resources, screen, leaf), airbnb_notice: airbnbNotice(applicationLocale(event)) }
+    return { ...await productScreenFrom(read, resources, screen, leaf), airbnb_notice: airbnbNotice(applicationLocale(event), productId, assistants) }
   } }
 }
 
-/** What a listing screen says when Airbnb didn't take a change the host saved. */
-export function airbnbNotice(locale: string): NonNullable<CatalogScreenDocument['airbnb_notice']> {
-  const t = (key: string) => platformText(locale, `cms.${key}`)
+/** The AI assistants the reader has connected to Blawby, by the redirect of each OAuth client they consented to, the latest first. */
+const CONNECTED_ASSISTANTS = { query: `SELECT c.redirectUris AS redirect_uris FROM oauthConsent k JOIN oauthClient c ON c.id = k.clientId AND c.disabled = 0
+  WHERE k.userId = (SELECT user_id FROM viewer) ORDER BY k.updatedAt DESC`, params: [] }
+/** Each assistant's chat, which takes a first message in `q`. */
+const ASSISTANTS = [{ name: 'ChatGPT', host: 'chatgpt.com', chat: 'https://chatgpt.com/?q=' }, { name: 'Claude', host: 'claude.ai', chat: 'https://claude.ai/new?q=' }] as const
+
+/** What a listing screen says when Airbnb didn't take a change the host saved, and the reader's connected assistant to finish it there. */
+export function airbnbNotice(locale: string, productId: string, consents: unknown[]): NonNullable<CatalogScreenDocument['airbnb_notice']> {
+  const t = (key: string, values?: Record<string, string>) => platformText(locale, `cms.${key}`, values)
+  const redirects = consents.flatMap(row => JSON.parse(String((row as { redirect_uris: unknown }).redirect_uris)) as string[])
+  const assistant = redirects.map(uri => ASSISTANTS.find(candidate => new URL(uri).hostname === candidate.host)).find(Boolean)
   return { title: t('airbnb_didn_t_get_this_change'), locked: t('airbnb_has_this_locked_unlock_it_in_the_listing_s_preferences_then_make_the_same_change'),
-    unlocked: t('airbnb_doesn_t_let_blawby_change_this_make_the_same_change_on_airbnb'), open_label: t('open_on_airbnb'), done_label: t('done') }
+    unlocked: t('airbnb_doesn_t_let_blawby_change_this_make_the_same_change_on_airbnb'), open_label: t('open_on_airbnb'), done_label: t('done'), help_label: t('do_it_yourself'),
+    ...assistant && { assistant: { label: t('finish_with_value_1', { value_1: assistant.name }), url: assistant.chat + encodeURIComponent(t('finish_on_airbnb_prompt_value_1', { value_1: productId })) } } }
 }

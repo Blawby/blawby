@@ -6278,5 +6278,8 @@
   "cms.no_location": "場所なし",
   "cms.closed_outside_value_1_s_hours": "休業：{value_1}の営業時間外",
   "cms.no_session_on_this_day": "この日のセッションはありません",
-  "cms.count_booked_sessions": "予約済みセッション{count}件 | 予約済みセッション{count}件"
+  "cms.count_booked_sessions": "予約済みセッション{count}件 | 予約済みセッション{count}件",
+  "cms.do_it_yourself": "自分で行う",
+  "cms.finish_with_value_1": "{value_1}で仕上げる",
+  "cms.finish_on_airbnb_prompt_value_1": "Blawbyを使って私のAirbnbリスティングを仕上げてください。商品 {value_1} についてget_productを呼び出し、airbnb_finishの各項目について、指定されたAirbnbエディターのページをBlawbyの値に合わせ、手順に従ってください。Airbnbで項目がロックされている場合は、先にリスティングの設定で解除してください。すでに一致している項目はそのままにし、写真はURLからファイルとしてアップロードし、変更した内容を教えてください。"
 }

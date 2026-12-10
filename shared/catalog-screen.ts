@@ -462,7 +462,9 @@ const catalogScreenSchema = z.object({
   row_style: z.enum(['cards', 'grid']).optional(), filter_style: z.literal('segmented').optional(),
   revision: z.string().optional(), save_label: z.string().optional(), cancel_label: z.string().optional(), close_on_save: z.boolean().optional(),
   /** Shown after a save the connected Airbnb listing does not receive: the owner makes the same change there. */
-  airbnb_notice: z.object({ title: z.string(), locked: z.string(), unlocked: z.string(), open_label: z.string(), done_label: z.string() }).optional(),
+  /** `assistant` is the reader's connected AI assistant, opened with a prompt that finishes the listing on Airbnb; `help_label` opens the field's own help. */
+  airbnb_notice: z.object({ title: z.string(), locked: z.string(), unlocked: z.string(), open_label: z.string(), done_label: z.string(),
+    assistant: z.object({ label: z.string(), url: z.string() }).optional(), help_label: z.string().optional() }).optional(),
   /** A form in steps: each step shows the named fields and is sent before the next opens. `apply` copies a response value into an empty field. */
   steps: z.array(z.object({ id: z.string(), title: z.string(), progress: z.string(), detail: z.string().optional(), next_label: z.string().optional(), fields: z.array(z.string()),
     /** The step ends the form, whatever follows it in the list, while these field values hold: its button reads `label`. */

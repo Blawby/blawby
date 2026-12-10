@@ -6278,5 +6278,8 @@
   "cms.no_location": "Nessuna sede",
   "cms.closed_outside_value_1_s_hours": "Chiuso: fuori dall'orario di {value_1}",
   "cms.no_session_on_this_day": "Nessuna sessione in questo giorno",
-  "cms.count_booked_sessions": "{count} sessione prenotata | {count} sessioni prenotate"
+  "cms.count_booked_sessions": "{count} sessione prenotata | {count} sessioni prenotate",
+  "cms.do_it_yourself": "Fallo da te",
+  "cms.finish_with_value_1": "Completa con {value_1}",
+  "cms.finish_on_airbnb_prompt_value_1": "Usa Blawby per completare il mio annuncio Airbnb. Chiama get_product per il prodotto {value_1}, poi per ogni campo in airbnb_finish rendi la pagina dell’editor Airbnb indicata uguale al valore di Blawby, seguendo i suoi passaggi. Se Airbnb mostra un campo bloccato, sbloccalo prima nelle preferenze dell’annuncio. Lascia i campi già uguali, carica le foto dai loro URL come file e dimmi cosa hai cambiato."
 }

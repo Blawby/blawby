@@ -3644,7 +3644,7 @@
   "cms.value_1_value_2_review": "{value_1} {value_2} 검토",
   "cms.value_1_value_2_select_more_dates_individually_or_use_select_nights": "{value_1} {value_2}. 날짜를 개별적으로 추가 선택하거나 숙박일 선택에서 기간을 선택하세요.",
   "cms.value_1_value_2_stars": "{value_1} · 별 {value_2}개",
-  "cms.value_1_value_2_start_a_line_with_for_a_heading_signature": "{value_1} / {value_2}. 줄을 #으로 시작하면 제목이 됩니다. 전송할 때 각 서명자의 서명란이 추가됩니다.",
+  "cms.up_to_value_1_characters_start_a_line_with_for_a_heading_signature": "최대 {value_1}자. 줄을 #으로 시작하면 제목이 됩니다. 전송할 때 각 서명자의 서명란이 추가됩니다.",
   "cms.value_1_values": "{value_1} 값",
   "cms.value_1_vs_value_2": "{value_1} 대 {value_2}",
   "cms.value_1_wants_to_access_your_blawby_account": "{value_1}에서 Blawby 계정에 접근하려고 합니다.",

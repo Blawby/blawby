@@ -26,7 +26,7 @@ import { oauthErrorMessage } from '../../../../shared/oauth-error'
 import { message, type CatalogInk } from './ink'
 import { CloseLabel, LinkOrigin } from './link'
 import { RowGroups } from './Rows'
-import { RowsFromState, useRowsFrom, withRowsFrom } from './RowsFrom'
+import { RowsFromState, useRowsFrom, useValuesFrom, withRowsFrom, withValuesFrom } from './RowsFrom'
 import { BulkEdit } from './BulkEdit'
 import { Schedule } from './Schedule'
 import { Hours } from './Hours'
@@ -79,7 +79,9 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
   const anchors = useRef(new Map<string, React.ComponentRef<typeof View>>())
   const threaded = useRef(false)
   const provided = useRowsFrom(host, raw)
-  const doc = useMemo(() => raw && calendarMain(withRowsFrom(raw, provided.result)), [raw, provided.result])
+  const stored = useValuesFrom(host, raw)
+  const valued = useMemo(() => raw && withValuesFrom(raw, stored), [raw, stored.result, stored.failure, stored.loading, stored.retry])
+  const doc = useMemo(() => valued && calendarMain(withRowsFrom(valued.document, provided.result)), [valued, provided.result])
   const selection = useDateSelection(route)
   const systemScheme = useColorScheme()
   const scheme = colorScheme ?? systemScheme
@@ -264,12 +266,12 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
       {doc.date_grid && <DateGrid grid={doc.date_grid} ink={ink} go={to => go(to)} activeDay={doc.business_calendar?.day} selection={selection} />}
       <EmptyState doc={doc} ink={ink} />
       {doc.notification_control && <DeviceNotifications control={doc.notification_control} host={host} ink={ink} />}
-      <CatalogForm doc={doc} host={host} ink={ink} saved={saved} go={go} announce={announce} retitle={setRetitled} unsaved={setUnsaved} />
+      <CatalogForm doc={doc} host={host} ink={ink} saved={saved} go={go} announce={announce} retitle={setRetitled} unsaved={setUnsaved} waiting={valued?.waiting} />
       {notice && doc.airbnb_notice ? <AirbnbNotice notice={doc.airbnb_notice} entries={notice.entries} host={host} ink={ink} done={() => { const next = notice.next; setNotice(undefined); next() }} /> : null}
       {doc.edit_label && doc.done_label ? <Pressable accessibilityRole="button" onPress={() => setEditing(!editing)} style={{ alignSelf: 'flex-start', padding: 12, borderRadius: 8, backgroundColor: ink.card }}>
         <Text style={{ color: ink.text }}>{editing ? doc.done_label : doc.edit_label}</Text></Pressable> : null}
       <RowsFromState state={provided} ink={ink} />
-      {!doc.selection && <RowGroups doc={doc} ink={ink} route={route} busy={busy} unsaved={unsaved} editing={editing} copies={Boolean(host.clipboard)} visible={visible} valueFor={row => row.device_value === 'appearance' ? (host.appearance ? row.device_value_labels?.[host.appearance.read()] : undefined) : undefined} press={press}
+      {!doc.selection && <RowGroups doc={doc} ink={ink} route={route} go={to => go(to)} busy={busy} unsaved={unsaved} editing={editing} copies={Boolean(host.clipboard)} visible={visible} valueFor={row => row.device_value === 'appearance' ? (host.appearance ? row.device_value_labels?.[host.appearance.read()] : undefined) : undefined} press={press}
         anchor={(id, view) => { if (view) anchors.current.set(id, view); else anchors.current.delete(id) }} />}
       {doc.groups?.filter(group => group.list).map(group => <EditableList key={group.id} doc={doc} group={group} host={host} ink={ink} go={to => go(to)} saved={saved}
         confirm={action => asking.confirm({ title: action.title, description: action.detail, confirmLabel: action.label, cancelLabel: action.cancel_label })} />)}

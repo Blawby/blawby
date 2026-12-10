@@ -43,6 +43,12 @@ function bars(periods: Period[]): { top: number; bottom: number; drawn: Pick<Cha
 }
 
 /** A year of earnings as a small picture beside a card's total. */
+/** A source's step of the accent, as its part of a bar draws it; none for a source the bars don't show. */
+export function earningsSourceColor(key: string): { light: string; dark: string } | undefined {
+  const percent = earningsSourceTint(key)
+  return percent === null ? undefined : { light: tint(light.accent, light.card, percent), dark: tint(dark.accent, dark.card, percent) }
+}
+
 export function earningsChart(months: EarningsMonth[], height = 40): Chart {
   return { height, gap: 4, ...bars(months.map(row => ({ month: row.month, parts: earningsParts(row) }))).drawn }
 }

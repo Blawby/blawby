@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:a0d7cedba38ada3c513474ac28b5bc6e57c6cded111bcd8657938a7631d9156b",
-  "documentationFingerprint": "sha256:5609957dc56ed4f250dcb4dbb4c8f8cfc122d4502e1d2e5ea398b5cb7c016948",
+  "fingerprint": "sha256:4d54d841e9d3e532736e6fa3d47b3da53c4355525b370a99cac81bdbaa42de53",
+  "documentationFingerprint": "sha256:a1b427c3cc6fb91f41298f8170e0d24919389d8bd1ee9a309fe7a8c8832b4bbd",
   "tools": [
     {
       "name": "add_google_ads_keywords",
@@ -57573,6 +57573,9 @@
           "labels": {
             "additionalProperties": false,
             "properties": {
+              "all_insights": {
+                "type": "string"
+              },
               "apply": {
                 "type": "string"
               },
@@ -57588,7 +57591,13 @@
               "last_7_days": {
                 "type": "string"
               },
+              "no_recent_issues_in_this_period": {
+                "type": "string"
+              },
               "opportunities": {
+                "type": "string"
+              },
+              "overview": {
                 "type": "string"
               },
               "pages": {
@@ -57597,13 +57606,25 @@
               "performance": {
                 "type": "string"
               },
+              "performance_date_range": {
+                "type": "string"
+              },
               "private_feedback": {
+                "type": "string"
+              },
+              "ratings": {
                 "type": "string"
               },
               "recent_issues": {
                 "type": "string"
               },
+              "show_all": {
+                "type": "string"
+              },
               "start_date": {
+                "type": "string"
+              },
+              "view_recent_issues": {
                 "type": "string"
               }
             },
@@ -57618,7 +57639,14 @@
               "opportunities",
               "last_7_days",
               "last_30_days",
-              "last_365_days"
+              "last_365_days",
+              "show_all",
+              "performance_date_range",
+              "overview",
+              "ratings",
+              "view_recent_issues",
+              "no_recent_issues_in_this_period",
+              "all_insights"
             ],
             "type": "object"
           },
@@ -148844,7 +148872,7 @@
       "toolContracts": {
         "create_post": "sha256:a2a95f5e752b47a10f2d42dfaaca0caca19afd2a4110adc3fd97dad2eb8a763a",
         "get_conversation": "sha256:b0da81e73c18e216396459dc2ca6aff858c7924d5b18c7544dda4e1d4ac90cfd",
-        "get_organization_analytics": "sha256:addd58557bb847461a712023e78fda12d22be2f38fa2362648976dee62e08133",
+        "get_organization_analytics": "sha256:6b1c5d103ad23aa98536716969f1e3691a23726933975570c0d6bebb5a491280",
         "get_product": "sha256:465e9f486c3aa50490593730b1cb696e40403b4feb4d94b0e089b1e4fa4439d7",
         "get_workspace_context": "sha256:e8760a2ee1dccde4719c76a07115d3fffd324972c6aa981e567f4934b19a550c",
         "list_conversations": "sha256:548aedc73057f872da670c08cbbba07d83eebb5544ef04dc6b5f0efc81749918",

@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useColorScheme, useWindowDimensions } from 'react-native'
 import type { DashboardHost } from '../host'
+import { ChevronRight } from '../Glyphs'
 import { dashboardPresentation } from '../../../../shared/dashboard-presentation'
 import { insightsOverviewSchema, insightsPageSchema, type InsightsIndex, type InsightsOverview, type InsightsPage } from '../../../../shared/insights-contract'
 
@@ -76,7 +77,7 @@ export function InsightsScreen({ host, documentPath, colorScheme, route, initial
     return `${base}/${id}${query.size ? `?${query}` : ''}`
   }
   if (!slug) throw new Error('Insights needs the organization in its document path')
-  return <ScrollView style={{ flex: 1, backgroundColor: colors.background }} contentContainerStyle={styles.content}>
+  return <ScrollView style={{ flex: 1, backgroundColor: colors.background }} contentContainerStyle={[styles.content, overview && { maxWidth: 896, paddingTop: 24 }]}>
     {error ? <Notice colors={colors} message={error} retry={retry} /> : !shown ? <ActivityIndicator /> : 'overview'
       in shown ? <Overview data={shown.overview} days={days} setDays={setDays} open={open} pageLink={pageLink} colors={colors} />
         : <PageView key={path} data={read?.page ?? shown.page} numbers={read && !read.page ? { failure: read.failure, retry: () => setNumbersAttempt(count => count + 1) } : undefined}
@@ -108,42 +109,99 @@ function PageList({ index, current, colors, ...navigation }: { index: InsightsIn
   </View>
 }
 
+/** Vue's Performance: opportunities to act on first, then the range, its headline numbers and one card per section. The pane's header carries the title. */
 function Overview({ data, days, setDays, open, pageLink, colors }: { data: InsightsOverview; days: number; setDays(days: (typeof RANGES)[number]): void; colors: Colors } & Navigation) {
-  const overviewColors = data.presentation[colors === dashboardPresentation.dark ? 'dark' : 'light']
+  const ink = data.presentation[colors === dashboardPresentation.dark ? 'dark' : 'light']
+  const look = data.presentation
+  // Three headline numbers share a phone's width, so they step down to the section size there and stay on one line.
+  const narrow = useWindowDimensions().width < 480
+  const [shown, setShown] = useState<'opportunities' | 'issues' | 'pages'>()
+  const toggle = (part: NonNullable<typeof shown>) => setShown(current => current === part ? undefined : part)
   const label = (range: number) => range === 7 ? data.labels.last_7_days : range === 30 ? data.labels.last_30_days : data.labels.last_365_days
-  return <View style={styles.column}>
-    <Text accessibilityRole="header" style={[styles.title, { color: overviewColors.text }]}>{data.labels.performance}</Text>
-    <Text style={{ color: overviewColors.secondary }}>{data.range.label}</Text>
-    <View style={styles.row}>{RANGES.map(range => <Link key={range} colors={overviewColors} label={label(range)} selected={days === range} onPress={() => setDays(range)} />)}</View>
-    <View style={styles.row}>{data.summary.map(metric => <Pressable key={`${metric.page}:${metric.key}`} accessibilityRole="link" onPress={() => void open(pageLink(metric.page))}>
-      <Figure value={metric.display} label={metric.label} colors={overviewColors} />
-    </Pressable>)}</View>
-    {data.sections.map(section => <View key={section.id} style={[styles.card, { backgroundColor: overviewColors.card, borderColor: overviewColors.card_border }]}>
-      <Text style={[styles.sectionTitle, { color: overviewColors.text }]}>{section.title}</Text>
-      <View style={styles.row}>{section.metrics.map(metric => <Pressable key={`${metric.page}:${metric.key}`} accessibilityRole="link" onPress={() => void open(pageLink(metric.page))}>
-        <Figure value={metric.display} label={metric.label} colors={overviewColors} />
-      </Pressable>)}</View>
-      {section.rating_counts?.map(rating => <Text key={rating.label} style={{ color: overviewColors.secondary }}>{rating.count} · {rating.label}</Text>)}
+  const card = [styles.card, { backgroundColor: ink.card, borderColor: ink.card_border, borderWidth: look.card_border_width },
+    Platform.OS === 'web' ? { boxShadow: `0 ${look.shadow_offset_y}px ${look.shadow_radius}px rgba(0,0,0,${look.shadow_opacity})` }
+      : { shadowColor: '#000', shadowOpacity: look.shadow_opacity, shadowRadius: look.shadow_radius / 2, shadowOffset: { width: 0, height: look.shadow_offset_y } }]
+  const underline = (text: string, onPress: () => void, expanded?: boolean) => <Pressable accessibilityRole="button" aria-expanded={expanded} onPress={onPress}>
+    <Text style={{ color: ink.text, fontSize: 14, fontWeight: '600', textDecorationLine: 'underline' }}>{text}</Text>
+  </Pressable>
+  const opportunity = (item: InsightsOverview['opportunities'][number], wide?: boolean) => <Pressable key={item.id} accessibilityRole="link" onPress={() => void open(item.path)}
+    style={[card, wide ? null : { width: 256 }]}>
+    <Text style={{ color: ink.text, fontWeight: '600', fontSize: 16 }}>{item.title}</Text>
+    <Text style={{ color: ink.secondary, fontSize: 14 }}>{item.detail}</Text>
+    {item.progress ? <View style={{ marginTop: 'auto', gap: 6, paddingTop: 12 }}>
+      <View accessibilityRole="progressbar" accessibilityLabel={item.progress.label} accessibilityValue={{ min: 0, max: item.progress.total, now: item.progress.completed }}
+        style={{ height: 3, backgroundColor: ink.border, borderRadius: 2 }}>
+        <View style={{ height: 3, width: `${Math.round(item.progress.completed / item.progress.total * 100)}%`, backgroundColor: ink.rating_accent, borderRadius: 2 }} />
+      </View>
+      <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+        <Text style={{ color: ink.secondary, fontSize: 12 }}>{item.progress.label}</Text>
+        <Text style={{ color: ink.secondary, fontSize: 12 }}>{item.progress.completed}/{item.progress.total}</Text>
+      </View>
+    </View> : null}
+  </Pressable>
+  const metricLink = (metric: InsightsOverview['summary'][number], size: number) => <Pressable key={`${metric.page}:${metric.key}`} accessibilityRole="link"
+    onPress={() => void open(pageLink(metric.page))} style={{ flex: 1, minWidth: 0, gap: 4 }}>
+    <Text style={{ color: ink.text, fontSize: size, fontWeight: '700' }}>{metric.display}</Text>
+    <Text style={{ color: ink.secondary, fontSize: 12 }}>{metric.label}</Text>
+  </Pressable>
+  const pairs = <T,>(items: T[]) => items.reduce<T[][]>((rows, item, index) => { if (index % 2) rows[rows.length - 1]!.push(item); else rows.push([item]); return rows }, [])
+  return <View style={{ gap: 32 }}>
+    {data.opportunities.length ? <View style={{ gap: 16 }}>
+      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+        <Text accessibilityRole="header" style={[styles.sectionTitle, { color: ink.text }]}>{data.labels.opportunities}</Text>
+        {underline(data.labels.show_all, () => toggle('opportunities'), shown === 'opportunities')}
+      </View>
+      {shown === 'opportunities' ? <View style={{ gap: 12 }}>{data.opportunities.map(item => opportunity(item, true))}</View>
+        : <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginHorizontal: -16, flexGrow: 0 }}
+          contentContainerStyle={{ gap: 12, paddingHorizontal: 16, paddingVertical: 12 }}>{data.opportunities.map(item => opportunity(item))}</ScrollView>}
+    </View> : null}
+    <View style={{ gap: 20 }}>
+      <View accessibilityRole="tablist" aria-label={data.labels.performance_date_range} style={{ flexDirection: 'row', gap: 20, borderBottomWidth: 1, borderColor: ink.border }}>
+        {RANGES.map(range => <Pressable key={range} accessibilityRole="tab" accessibilityState={{ selected: days === range }} aria-selected={days === range} onPress={() => setDays(range)}
+          style={{ paddingVertical: 12, borderBottomWidth: 2, marginBottom: -1, borderColor: days === range ? ink.text : 'transparent' }}>
+          <Text style={{ color: days === range ? ink.text : ink.secondary, fontSize: 14, fontWeight: days === range ? '600' : '400' }}>{label(range)}</Text>
+        </Pressable>)}
+      </View>
+      <View style={{ flexDirection: 'row', gap: 16 }}>{data.summary.map(metric => metricLink(metric, narrow ? 18 : 24))}</View>
+    </View>
+    {data.sections.map(section => <View key={section.id} style={card}>
+      <Text accessibilityRole="header" style={[styles.sectionTitle, { color: ink.text, marginBottom: 8 }]}>{section.title}</Text>
+      {section.id === 'quality' ? <>
+        <Text style={{ color: ink.text, fontWeight: '600', fontSize: 16 }}>{data.labels.overview}</Text>
+        {section.metrics[0] ? <Pressable accessibilityRole="link" onPress={() => void open(pageLink(section.metrics[0]!.page))} style={{ flexDirection: 'row', alignItems: 'center', gap: 16 }}>
+          <View style={{ width: 64, height: 64, borderRadius: 32, borderWidth: 2, borderColor: ink.border, alignItems: 'center', justifyContent: 'center' }}>
+            <Text aria-hidden style={{ color: ink.rating_accent, fontSize: 10 }}>★★★★★</Text>
+          </View>
+          <View style={{ flex: 1, gap: 4 }}>
+            <Text style={{ color: ink.text, fontSize: 24, fontWeight: '700' }}>{section.metrics[0].display}</Text>
+            <Text style={{ color: ink.secondary, fontSize: 12 }}>{section.metrics[0].label}</Text>
+          </View>
+          <ChevronRight size={18} color={ink.text} />
+        </Pressable> : null}
+        {section.rating_counts?.length ? <Text style={{ color: ink.text, fontSize: 14, marginTop: 8 }}>{data.labels.ratings}</Text> : null}
+        {section.rating_counts?.map(rating => <View key={rating.label} style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+          <Text style={{ color: ink.text, fontSize: 24, fontWeight: '600', minWidth: 24 }}>{rating.count}</Text>
+          <Text style={{ color: ink.secondary, fontSize: 12 }}>{rating.label}</Text>
+        </View>)}
+        <Text style={{ color: ink.secondary, fontSize: 12, marginTop: 8 }}>{data.range.label}</Text>
+        <View style={{ borderTopWidth: 1, borderColor: ink.border, paddingTop: 16, marginTop: 8, gap: 8, alignItems: 'flex-start' }}>
+          <Text style={{ color: ink.text, fontSize: 14 }}>{data.labels.recent_issues}</Text>
+          {underline(data.labels.view_recent_issues, () => toggle('issues'), shown === 'issues')}
+          {shown === 'issues' ? data.recent_issues.length ? data.recent_issues.map(issue => <Pressable key={issue.id} accessibilityRole="link"
+            onPress={() => { const to = pageLink(issue.page); void open(`${to}${to.includes('?') ? '&' : '?'}review=${encodeURIComponent(issue.id)}`) }} style={{ gap: 4, paddingVertical: 8 }}>
+            <Text style={{ color: ink.text, fontWeight: '600' }}>{issue.author} · {issue.line}</Text>
+            {issue.content ? <Text style={{ color: ink.secondary }}>{issue.content}</Text> : null}
+          </Pressable>) : <Text style={{ color: ink.secondary, fontSize: 14 }}>{data.labels.no_recent_issues_in_this_period}</Text> : null}
+        </View>
+      </> : <>
+        {pairs(section.metrics).map((row, index) => <View key={index} style={{ flexDirection: 'row', gap: 24 }}>{row.map(metric => metricLink(metric, 18))}{row.length === 1 ? <View style={{ flex: 1 }} /> : null}</View>)}
+        <Text style={{ color: ink.secondary, fontSize: 12, marginTop: 8 }}>{data.range.label}</Text>
+      </>}
     </View>)}
-    {data.recent_issues.length ? <Text style={[styles.sectionTitle, { color: overviewColors.text }]}>{data.labels.recent_issues}</Text> : null}
-    {data.recent_issues.map(issue => <Pressable key={issue.id} accessibilityRole="link" onPress={() => void open(pageLink(issue.page))} style={styles.column}>
-      <Text style={{ color: overviewColors.text, fontWeight: '600' }}>{issue.author} · {issue.line}</Text>
-      {issue.content ? <Text style={{ color: overviewColors.secondary }}>{issue.content}</Text> : null}
-    </Pressable>)}
-    {data.opportunities.length ? <Text style={[styles.sectionTitle, { color: overviewColors.text }]}>{data.labels.opportunities}</Text> : null}
-    {data.opportunities.map(item => <Pressable key={item.id} accessibilityRole="link" onPress={() => void open(item.path)} style={[styles.card, { backgroundColor: overviewColors.card, borderColor: overviewColors.card_border }]}>
-      <Text style={{ color: overviewColors.text, fontWeight: '600' }}>{item.title}</Text>
-      <Text style={{ color: overviewColors.secondary }}>{item.detail}</Text>
-      {item.progress ? <Text style={{ color: overviewColors.secondary }}>{item.progress.label}</Text> : null}
-    </Pressable>)}
-    <PageList index={data.index} colors={overviewColors} open={open} pageLink={pageLink} />
-  </View>
-}
-
-function Figure({ value, label, colors }: { value: string; label: string; colors: Colors }) {
-  return <View style={styles.figure}>
-    <Text style={[styles.figureValue, { color: colors.text }]}>{value}</Text>
-    <Text style={{ color: colors.secondary }}>{label}</Text>
+    <View style={{ alignItems: 'flex-start', gap: 16 }}>
+      {underline(data.labels.all_insights, () => toggle('pages'), shown === 'pages')}
+      {shown === 'pages' ? <PageList index={data.index} colors={ink} open={open} pageLink={pageLink} /> : null}
+    </View>
   </View>
 }
 
@@ -275,9 +333,9 @@ const styles = StyleSheet.create({
   title: { fontSize: 28, fontWeight: '700' },
   section: { marginBottom: 12 },
   sectionTitle: { fontSize: 17, fontWeight: '600', paddingVertical: 8 },
-  link: { paddingHorizontal: 14, paddingVertical: 8, borderRadius: 999, minHeight: 36, justifyContent: 'center' },
   figure: { minWidth: 120, gap: 4 },
   figureValue: { fontSize: 24, fontWeight: '700' },
+  link: { paddingHorizontal: 14, paddingVertical: 8, borderRadius: 999, minHeight: 36, justifyContent: 'center' },
   card: { borderRadius: 16, borderWidth: 1, padding: 16, gap: 12 },
   aside: { width: 240, paddingEnd: 16 },
   input: { borderWidth: 1, borderRadius: 8, paddingHorizontal: 10, paddingVertical: 6, minWidth: 120 },

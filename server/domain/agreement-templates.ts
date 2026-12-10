@@ -47,14 +47,20 @@ export async function readAgreementTemplate(env: CloudflareEnv, db: DbClient, or
 }
 
 export function prepareAgreementTemplate(organization: string | { sql: string }, productId: string) {
+  /** The stored file's key, or null when the offering has no template: whether one exists, without reading the file. */
+  const key = (result: D1Result): string | null => {
+    if (result.results.length > 1) throw new Error('The offering has multiple agreement templates')
+    const row = result.results[0] as { r2_key: string | null } | undefined
+    if (!row) return null
+    if (!row.r2_key) throw new Error('The agreement template has no stored file')
+    return row.r2_key
+  }
   return { query: { query: templateQuery.replace('mp.organization_id = ?', `mp.organization_id = ${typeof organization === 'string' ? '?' : organization.sql}`),
     params: [...typeof organization === 'string' ? [organization] : [], productId] },
+    key,
     async read(env: CloudflareEnv, result: D1Result): Promise<string | null> {
-      if (result.results.length > 1) throw new Error('The offering has multiple agreement templates')
-      const row = result.results[0] as { r2_key: string | null } | undefined
-      if (!row) return null
-      if (!row.r2_key) throw new Error('The agreement template has no stored file')
-      return templateText(env, row.r2_key)
+      const stored = key(result)
+      return stored === null ? null : templateText(env, stored)
     },
   }
 }

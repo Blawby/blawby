@@ -146,7 +146,8 @@ const catalogRowSchema = z.object({
   optional_detail: z.boolean().optional(), image: z.string().nullable().optional(), image_fit: z.enum(['contain', 'cover']).optional(),
   external_url: z.string().nullable().optional(), copy_value: z.string().optional(), to: z.string().optional(),
   /** `tile`: a compact muted card, its label over its value in large type, as a setting's current value that opens its screen. */
-  card_style: z.enum(['report', 'banner', 'offer', 'tile']).optional(), image_size: z.number().positive().optional(),
+  /** `summary`: Vue's month surface: the label, the total in large type and its period centred over the chart, its columns as a legend, then its `open_label` button. */
+  card_style: z.enum(['report', 'summary', 'banner', 'offer', 'tile']).optional(), image_size: z.number().positive().optional(),
   chart: catalogChartSchema.optional(), dialog: catalogDialogSchema.optional(),
   avatar: z.literal(true).optional(), photos: z.array(z.string()).optional(),
   remove: z.object({ label: z.string(), to: z.string(), document: dashboardDocumentReferenceSchema }).optional(), badge: catalogBadgeSchema.optional(), authorization: z.string().optional(), group: z.string().optional(), plan: z.string().nullable().optional(),
@@ -157,9 +158,15 @@ const catalogRowSchema = z.object({
   /** The summary is the record's own title, shown at title size. */
   summary_style: z.literal('title').optional(),
   /** The summary as labelled values side by side, such as check-in beside checkout. */
-  columns: z.array(z.object({ label: z.string(), value: z.string() })).optional(),
+  /** On a `summary` card, each is a legend line led by a dot in its part's colour (none for a value the chart doesn't draw). */
+  columns: z.array(z.object({ label: z.string(), value: z.string(), light: chartColor.optional(), dark: chartColor.optional() })).optional(),
+  /** A full-width button at the card's foot opening its `to`, in place of the whole card being a link. */
+  open_label: z.string().optional(),
   /** The first few of a record's chosen features, each with its picture, then a line naming how many more there are. */
-  features: z.array(z.object({ label: z.string(), icon: z.string().optional() })).optional(), more_label: z.string().optional(),
+  /** A feature with a summary is a record's preview, as Vue's recent articles: its picture, or its icon (a Nuxt UI class) on a muted tile, beside its title over its summary. */
+  features: z.array(z.object({ label: z.string(), icon: z.string().optional(), summary: z.string().optional(), image: z.string().nullable().optional() })).optional(), more_label: z.string().optional(),
+  /** A line under a card's pictures, led by a dot in its status colour, as Vue's note of the pages' tasks. */
+  note: z.object({ label: z.string(), status: z.enum(['success', 'neutral']) }).optional(),
   /** Choices the action opens in place of going anywhere itself, such as adding photos or a room, or a photo's moves in its grid. Each goes somewhere or makes its request; one that cannot apply is drawn off. */
   menu: z.array(z.object({ id: z.string(), label: z.string(), icon: z.string().optional(), to: z.string().optional(), document: dashboardDocumentReferenceSchema.optional(),
     action: catalogScreenActionSchema.optional(), disabled: z.literal(true).optional() })).optional(),
@@ -175,6 +182,10 @@ export type CatalogRow = z.infer<typeof catalogRowSchema>
 /** What a screen's `rows_from` request answers: provider rows, and the labels of the groups they join. */
 export const catalogRowsFromSchema = z.object({ rows: z.array(catalogRowSchema), group_labels: z.record(z.string(), z.string()).optional() })
 export type CatalogRowsFrom = z.infer<typeof catalogRowsFromSchema>
+
+/** What a screen's `values_from` request answers: a stored value for each field it names, null when nothing is stored. */
+export const catalogValuesFromSchema = z.record(z.string(), z.string().nullable())
+export type CatalogValuesFrom = z.infer<typeof catalogValuesFromSchema>
 
 const editLabels = { label: z.string(), cancel_label: z.string(), method: z.literal('POST') }
 const catalogFieldEditSchema = z.discriminatedUnion('kind', [
@@ -332,9 +343,13 @@ const businessCalendarSchema = z.object({
       labels: z.object({ blocked: z.string(), available: z.string() }).optional(),
       /** The places grid: its words, the routes that move its window and the form that edits a selection of days. */
       places: z.object({
-        labels: z.object({ previous: z.string(), next: z.string(), today: z.string(), blocked: z.string(), closed: z.string(), free: z.string(), booked: z.string(), edit: z.string(), cancel: z.string(),
-          loading: z.string(), empty: z.string(), retry: z.string(), load_error: z.string(), grid: z.string() }),
-        step: z.object({ previous: z.string(), next: z.string(), today: z.string() }),
+        labels: z.object({ previous: z.string(), next: z.string(), previous_month: z.string(), next_month: z.string(), today: z.string(), blocked: z.string(), closed: z.string(), free: z.string(),
+          booked: z.string(), edit: z.string(), cancel: z.string(), loading: z.string(), empty: z.string(), retry: z.string(), load_error: z.string(), grid: z.string(),
+          /** A selection's words: "{value_1} selected" rows, and its length in days. */
+          selected: z.string(), one_day: z.string(), days: z.string() }),
+        /** The reader's language, for the grid's dates. */
+        locale: z.string(),
+        step: z.object({ previous: z.string(), next: z.string(), previous_month: z.string(), next_month: z.string(), today: z.string() }),
         edit_to: z.string(), presentation: calendarPresentationSchema,
       }).optional() }),
   ]).optional(),
@@ -417,6 +432,8 @@ const catalogScreenSchema = z.object({
       save_label: z.string().optional(), cancel_label: z.string().optional(), confirm: confirmationSchema.optional() })) }).optional(),
   groups: z.array(z.object({
     id: z.string(), label: z.string(), pinned: z.boolean().optional(),
+    /** Where the heading leads, as a calendar list's day opens that day. */
+    to: z.string().optional(),
     /** Said under the heading while the group has no rows; a group without it is left out. */
     empty_label: z.string().optional(),
     list: z.object({ empty_title: z.string(), empty_illustration: z.string(), edit_label: z.string(), done_label: z.string(),
@@ -540,6 +557,12 @@ const catalogScreenSchema = z.object({
    * rest join their groups, with the group labels it names. `loading_label` is said while it reads; a failure is said with its reason and read again when tapped.
    */
   rows_from: z.object({ path: z.string().startsWith('/api/'), loading_label: z.string() }).optional(),
+  /**
+   * Stored values read after the screen paints from this one request, keyed by field: the named fields and Save stay off, saying `loading_label`, until it
+   * answers. A failure is said in those fields with Save still off and `retry_label` reads again. It is for a value that lives in a file, so the screen's own
+   * read stays one D1 batch.
+   */
+  values_from: z.object({ path: z.string().startsWith('/api/'), loading_label: z.string(), retry_label: z.string(), fields: z.array(z.string()).min(1) }).optional(),
 })
 export type CatalogScreen = z.infer<typeof catalogScreenSchema>
 

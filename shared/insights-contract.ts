@@ -88,6 +88,7 @@ export type InsightsIndex = z.infer<typeof insightsIndexSchema>
 export const insightsLabelsSchema = z.object({
   performance: text, pages: text, apply: text, start_date: text, end_date: text, private_feedback: text, recent_issues: text, opportunities: text,
   last_7_days: text, last_30_days: text, last_365_days: text,
+  show_all: text, performance_date_range: text, overview: text, ratings: text, view_recent_issues: text, no_recent_issues_in_this_period: text, all_insights: text,
 })
 export type InsightsLabels = z.infer<typeof insightsLabelsSchema>
 

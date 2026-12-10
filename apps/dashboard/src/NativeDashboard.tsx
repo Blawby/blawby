@@ -108,6 +108,6 @@ export function NativeDashboard(props: NativeProps) {
     return stop
   }, [connection])
   if (active !== connection) return null
-  const Screen = props.screen === 'all_homes' || props.screen === 'places' || props.screen === 'insights' || props.screen === 'preview' ? Dashboard : NativeToday
+  const Screen = props.screen === 'all_homes' || props.screen === 'insights' || props.screen === 'preview' ? Dashboard : NativeToday
   return <Screen {...props} host={connection.host} colorScheme={appearance ?? props.colorScheme} />
 }

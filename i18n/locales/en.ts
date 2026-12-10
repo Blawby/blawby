@@ -3032,7 +3032,7 @@ export default {
     "upload_a_pdf": "Upload a PDF",
     "bookings_already_made_keep_the_version_they_signed": "Bookings already made keep the version they signed.",
     "write_your_wording_here_choose_a_field_above_to_fill_it_in": "Write your wording here. Choose a field above to fill it in from each booking.",
-    "value_1_value_2_start_a_line_with_for_a_heading_signature": "{value_1} / {value_2}. Start a line with # for a heading. Signature lines are added for each signer when you send it.",
+    "up_to_value_1_characters_start_a_line_with_for_a_heading_signature": "Up to {value_1} characters. Start a line with # for a heading. Signature lines are added for each signer when you send it.",
     "save": "Save",
     "remove_the_agreement": "Remove the agreement",
     "the_same_document_for_every_booking": "The same document for every booking.",

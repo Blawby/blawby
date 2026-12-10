@@ -40,7 +40,9 @@ import { checklistRevision } from '../../shared/turnover-checklist.ts'
 
 const ORG = 'org'
 const ZONE = 'America/Denver'
-const day = (offset: number) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10)
+// Days count from one reading of the clock, so a run that crosses midnight UTC dates its stays and its expectations alike.
+const today = Date.now()
+const day = (offset: number) => new Date(today + offset * 86_400_000).toISOString().slice(0, 10)
 const at = (date: string, time: string) => localDateTimeToInstant(date, time, ZONE, 'compatible')
 /** A job write and the outbox's sender at one moment: what the write posts now, and what was stored and has come due. `next` is the earliest send still waiting. */
 const runOrganizationJobs = async (queue: ReturnType<typeof captureEvents>, env: CloudflareEnv, db: DbClient, organizationId: string, when = new Date()) => {

@@ -2,14 +2,13 @@ import React, { useEffect, useRef, useState } from 'react'
 import { Image, Modal, Pressable, ScrollView, Text, TextInput, View } from 'react-native'
 import type { CatalogRow, CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import type { DashboardHost } from '../host'
-import { icons } from '../icons'
+import { Picture } from '../Picture'
 import { ArrowLeft, ArrowRight, ChevronLeft, ChevronRight, Images } from '../Glyphs'
 import { message, type CatalogInk } from './ink'
 import { useLink } from './link'
 import { fontStyle } from '../fonts'
 
 type Go = (to: string, replace?: boolean) => void
-const iconFor = (name?: string) => name ? icons[name as keyof typeof icons] : undefined
 const tones = (ink: CatalogInk) => ({ success: ink.rating_accent, neutral: ink.secondary, warning: ink.comparison_accent, error: ink.accent })
 
 /** The photos a document opens with, swiped across one to a page, with round previous and next buttons over them and a dot for each photo. */
@@ -46,11 +45,10 @@ export function Intro({ doc, ink, go }: { doc: CatalogScreenDocument; ink: Catal
     {intro.title ? <Text accessibilityRole="header" style={{ color: ink.text, fontSize: 24, fontWeight: '600' }}>{intro.title}</Text> : null}
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: doc.presentation.gap }}>
       {intro.rows.map(choice => {
-        const Icon = iconFor(choice.icon)
         return <Pressable key={choice.id} testID={`catalog-${choice.id}`} accessibilityLabel={choice.label} disabled={!choice.to}
           {...link(choice.to, () => choice.to && go(choice.to))}
           style={{ flexGrow: 1, flexBasis: 240, padding: 16, gap: 6, borderRadius: doc.presentation.corner_radius, backgroundColor: ink.card }}>
-          {Icon ? <Icon size={28} color={ink.text} /> : null}
+          {choice.icon ? <Picture name={choice.icon} size={28} color={ink.text} /> : null}
           <Text style={{ color: ink.text, fontWeight: '600', fontSize: doc.presentation.title_size }}>{choice.label}</Text>
           {choice.summary ? <Text style={{ color: ink.secondary, fontSize: doc.presentation.body_size }}>{choice.summary}</Text> : null}
         </Pressable>
@@ -162,7 +160,6 @@ export function Cards({ doc, ink, go }: { doc: CatalogScreenDocument; ink: Catal
   const shown = doc.cards.find(card => card.id === opened)
   return <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: doc.presentation.gap }}>
     {doc.cards.map(card => {
-      const Icon = iconFor(card.icon)
       const offer = card.card_style === 'banner' || card.card_style === 'offer'
       const press = () => card.dialog ? setOpened(opened === card.id ? undefined : card.id) : card.to && go(card.to)
       const nav = card.dialog ? { role: 'button' as const, onPress: press } : link(card.to, press)
@@ -188,16 +185,37 @@ export function Cards({ doc, ink, go }: { doc: CatalogScreenDocument; ink: Catal
       }
       // The card's edge is the document's shadow and border, as Vue's summary cards drew it.
       const p = doc.presentation
-      const box = { flexGrow: 1, flexBasis: p.minimum_card_width, minHeight: p.card_height, padding: p.card_padding, gap: p.gap,
-        borderRadius: p.corner_radius, backgroundColor: ink.card, borderWidth: p.card_border_width, borderColor: ink.card_border,
+      const edge = { borderRadius: p.corner_radius, backgroundColor: ink.card, borderWidth: p.card_border_width, borderColor: ink.card_border,
         boxShadow: [{ offsetX: 0, offsetY: p.shadow_offset_y, blurRadius: p.shadow_radius, color: `rgba(0,0,0,${p.shadow_opacity})` }] }
+      const dark = ink.background === p.dark.background
+      if (card.card_style === 'summary') return <View key={card.id} testID={`dashboard-menu-${card.id}`} style={{ width: '100%', padding: p.card_padding, ...edge }}>
+        <Text accessibilityRole="header" style={{ textAlign: 'center', color: ink.text, fontSize: 14, lineHeight: 20, ...fontStyle('Poppins', 600) }}>{card.label}</Text>
+        {card.value ? <Text style={{ marginTop: 12, textAlign: 'center', color: ink.text, fontSize: 36, lineHeight: 40, letterSpacing: -0.9, ...fontStyle('Poppins', 600) }}>{card.value}</Text> : null}
+        {card.summary ? <Text style={{ marginTop: 8, textAlign: 'center', color: ink.secondary, fontSize: 12, lineHeight: 16, ...fontStyle('Poppins', 400) }}>{card.summary}</Text> : null}
+        {card.chart ? <View style={{ marginTop: 20, alignSelf: 'center', alignItems: 'center', width: 176, paddingBottom: 8, borderBottomWidth: 1, borderBottomColor: ink.border }}>
+          <View style={{ width: 64 }}><Chart chart={card.chart} ink={ink} dark={dark} go={go} /></View>
+        </View> : null}
+        {card.columns?.length ? <View style={{ marginVertical: 20, gap: 12 }}>{card.columns.map(column => <View key={column.label} style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flexShrink: 1 }}>
+            <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: (dark ? column.dark : column.light) ?? 'transparent' }} />
+            <Text style={{ color: ink.secondary, fontSize: 14, lineHeight: 20, ...fontStyle('Poppins', 400) }}>{column.label}</Text>
+          </View>
+          <Text style={{ color: ink.text, fontSize: 14, lineHeight: 20, ...fontStyle('Poppins', 600) }}>{column.value}</Text>
+        </View>)}</View> : null}
+        {card.open_label && card.to ? <Pressable testID={`dashboard-menu-${card.id}-open`} {...link(card.to, () => go(card.to!))}
+          style={{ alignItems: 'center', paddingVertical: 8, borderRadius: 8, backgroundColor: ink.muted }}>
+          <Text style={{ color: ink.text, fontSize: 14, lineHeight: 20, ...fontStyle('Poppins', 500) }}>{card.open_label}</Text>
+        </Pressable> : null}
+      </View>
+      const box = { flexGrow: 1, flexBasis: p.minimum_card_width, minHeight: p.card_height, padding: p.card_padding, gap: p.gap,
+        ...edge }
       const content = <>
         <Text style={{ color: ink.text, fontWeight: '600', fontSize: doc.presentation.title_size }}>{card.label}</Text>
         {card.summary ? <Text style={{ color: ink.secondary, fontSize: doc.presentation.body_size }}>{card.summary}</Text> : null}
         <View>
           {/* A card's total sits under its summary and over its chart, as Vue's did; without a total its photos, chart, picture or icon follow the summary. */}
           {card.value ? <Text style={{ color: ink.text, fontWeight: '600', fontSize: doc.presentation.value_size }}>{card.value}</Text> : null}
-          {card.chart ? <View style={{ marginTop: card.value ? 16 : 0 }}><Chart chart={card.chart} ink={ink} dark={ink.background === doc.presentation.dark.background} go={go} /></View>
+          {card.chart ? <View style={{ marginTop: card.value ? 16 : 0 }}><Chart chart={card.chart} ink={ink} dark={dark} go={go} /></View>
             : card.value ? null : card.photos?.length && doc.card_image_size ? <View style={{ flexDirection: 'row' }}>
               {card.photos.slice(0, 3).map((photo, index) => <Image key={photo + index} accessibilityIgnoresInvertColors source={{ uri: photo }}
                 style={{ width: doc.card_image_size, height: doc.card_image_size, borderRadius: 12, marginLeft: index ? -12 : 0, borderWidth: 2, borderColor: ink.card }} />)}
@@ -206,7 +224,7 @@ export function Cards({ doc, ink, go }: { doc: CatalogScreenDocument; ink: Catal
             </View>
               : card.image && doc.card_image_size ? <Image accessibilityIgnoresInvertColors source={{ uri: card.image }} resizeMode={card.image_fit === 'contain' ? 'contain' : 'cover'}
                   style={{ width: doc.card_image_size, height: doc.card_image_size }} />
-                  : Icon ? <Icon size={28} color={ink.secondary} /> : null}
+                  : card.icon ? <Picture name={card.icon} size={28} color={ink.secondary} /> : null}
         </View>
       </>
       // A card that opens nothing is not a button, so a chart's own bars inside it stay pressable.
@@ -218,9 +236,8 @@ export function Cards({ doc, ink, go }: { doc: CatalogScreenDocument; ink: Catal
         <View role="dialog" accessibilityLabel={dialog.title} accessibilityViewIsModal style={{ gap: 16, padding: 20, borderRadius: 16, backgroundColor: ink.background, maxWidth: 480, width: '100%', alignSelf: 'center' }}>
           <Text accessibilityRole="header" style={{ color: ink.text, fontWeight: '600', fontSize: 20 }}>{dialog.title}</Text>
           {dialog.steps.map(step => {
-            const Step = iconFor(step.icon)
             return <View key={step.label} style={{ flexDirection: 'row', gap: 12 }}>
-              {Step ? <Step size={24} color={ink.text} /> : null}
+              {step.icon ? <Picture name={step.icon} size={24} color={ink.text} /> : null}
               <View style={{ flex: 1 }}>
                 <Text style={{ color: ink.text, fontWeight: '600' }}>{step.label}</Text>
                 <Text style={{ color: ink.secondary }}>{step.detail}</Text>
@@ -304,8 +321,7 @@ export function PrimaryAction({ doc, ink, go }: { doc: CatalogScreenDocument; in
   const link = useLink()
   const action = doc.primary_action
   if (!action) return null
-  const Icon = iconFor(action.icon)
   return <Pressable testID={`catalog-${action.id}`} accessibilityLabel={action.label} disabled={!action.to} {...link(action.to, () => action.to && go(action.to))}
     style={{ flexDirection: 'row', alignItems: 'center', gap: 8, alignSelf: 'flex-start', padding: 12, borderRadius: 8, backgroundColor: ink.card }}>
-    {Icon ? <Icon size={20} color={ink.text} /> : null}<Text style={{ color: ink.text }}>{action.label}</Text></Pressable>
+    {action.icon ? <Picture name={action.icon} size={20} color={ink.text} /> : null}<Text style={{ color: ink.text }}>{action.label}</Text></Pressable>
 }

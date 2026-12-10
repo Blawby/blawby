@@ -52,7 +52,7 @@ test('Today hydrates its agenda and retains the task draft when a background rea
   page.off('request', watchInitialRead)
   const add = page.getByTestId('today-add')
   await add.click()
-  const option = page.getByRole('button', { name: 'Add task', exact: true })
+  const option = page.getByRole('menuitem', { name: 'Add task', exact: true })
   await option.focus()
   await option.press('Escape')
   await expect(option).toHaveCount(0)
@@ -309,8 +309,9 @@ test('All Homes draws its first dates from the calendar document and returns to 
     await page.getByRole('button', { name: monthLabel(nextMonth, 'short'), exact: true }).click()
     await expect(page.getByRole('button', { name: monthLabel(nextMonth, 'long', 'numeric'), exact: true })).toBeVisible()
     await page.getByRole('button', { name: 'View', exact: true }).click()
-    await expect(page.getByRole('button', { name: 'All homes', exact: true })).toBeVisible()
-    await page.getByRole('button', { name: 'Bookings', exact: true }).click()
+    // The View menu offers the calendar document's views, and each opens at the month the grid has moved to.
+    await expect(page.getByRole('button', { name: 'Homes', exact: true })).toBeVisible()
+    await page.getByRole('button', { name: 'List', exact: true }).click()
     await expect(page).toHaveURL(url => url.pathname === path && url.searchParams.get('view') === 'list' && url.searchParams.get('month') === nextMonth)
     expect(errors).toEqual([])
   } finally {

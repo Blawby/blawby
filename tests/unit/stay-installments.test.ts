@@ -35,6 +35,23 @@ test('a monthly rate is due on the 1st; a part month is prorated by day over its
   assert.equal(monthlyRateTotal({ check_in_date: '2027-04-17', check_out_date: '2027-07-27', monthly_rate_minor: 300_000 }), 140_000 + 600_000 + Math.round(300_000 * 26 / 31))
 })
 
+test('a monthly rate at the edges: a check-in on the 1st, a checkout on a month\'s last day, 28 nights, a 30-day month mid-stay', () => {
+  assert.deepEqual(rent('2027-05-01', '2027-07-01'), [['2027-05-01', '2027-06-01', 300_000], ['2027-06-01', '2027-07-01', 300_000]])
+  // Checking out on June 30 leaves 29 of June's 30 nights.
+  assert.deepEqual(rent('2027-05-01', '2027-06-30'), [['2027-05-01', '2027-06-01', 300_000], ['2027-06-01', '2027-06-30', 290_000]])
+  // 28 nights is a long stay paid by the month; 27 is paid at once.
+  const lease = { owner: 'app' as const, channel: 'direct' as const, check_in_date: '2027-04-17', monthly_rate_minor: 300_000 }
+  assert.deepEqual(enteredStayInstallments({ ...lease, check_out_date: '2027-05-15', total_minor: 275_484 }, false)!.map(period => [period.period_start, period.amount_minor]),
+    [['2027-04-17', 140_000], ['2027-05-01', 135_484]])
+  assert.equal(enteredStayInstallments({ ...lease, check_out_date: '2027-05-14', total_minor: 265_806 }, false), null)
+  // June, mid-stay, is a whole month at the rate though it has 30 days.
+  assert.deepEqual(rent('2027-05-20', '2027-07-10'), [['2027-05-20', '2027-06-01', 116_129], ['2027-06-01', '2027-07-01', 300_000], ['2027-07-01', '2027-07-10', 87_097]])
+})
+
+test('a stay given free owes nothing by the month', () => {
+  assert.equal(enteredStayInstallments({ owner: 'app', channel: 'direct', check_in_date: '2027-01-17', check_out_date: '2027-03-10', total_minor: 0, monthly_rate_minor: null }, false), null)
+})
+
 test('a host-entered long stay without a rate shares its total by night over calendar months', () => {
   const stay = { owner: 'app' as const, channel: 'direct' as const, check_in_date: '2027-01-17', check_out_date: '2027-03-10', total_minor: 520_001, monthly_rate_minor: null }
   const plan = enteredStayInstallments(stay, false)!

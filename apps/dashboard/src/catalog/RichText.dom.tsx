@@ -10,6 +10,7 @@ import Image from '@tiptap/extension-image'
 import Mention from '@tiptap/extension-mention'
 import Placeholder from '@tiptap/extension-placeholder'
 import type { SplitBlockType } from '../../../../shared/catalog-screen'
+import { markdownText } from '../../../../shared/markdown-editor-mode'
 import { Bold, Heading2, Heading3, Image as ImageIcon, Italic, Link, List, ListOrdered, MailPlus, MessagesSquare, Minus, Quote, type LucideIcon } from 'lucide-react'
 
 export interface RichTextLabels {
@@ -18,18 +19,13 @@ export interface RichTextLabels {
 }
 export interface RichTextInk { text: string; secondary: string; border: string; accent: string; muted: string; card: string }
 
-/**
- * TipTap writes every `&`, `<` and `>` of text as an HTML entity (core's `encodeHtmlEntities`), so "Fish & chips" typed here would be stored as "Fish &amp; chips". Text is
- * written as typed instead: only what Markdown would read as an entity, a tag or an autolink, or a quote at the start of a line, is escaped. Code keeps its text as TipTap
- * keeps it there, unchanged.
- */
+/** Text is stored as it was typed (see markdownText); TipTap's own check still says which text is code. */
 const TypedMarkdown = Markdown.extend({
   onBeforeCreate(event) {
     this.parent?.(event)
-    const manager = this.editor.markdown as unknown as { encodeTextForMarkdown(text: string, node: unknown, parent: unknown): string; escapeMarkdownSyntax(text: string): string }
+    const manager = this.editor.markdown as unknown as { encodeTextForMarkdown(text: string, node: unknown, parent: unknown): string }
     const encode = manager.encodeTextForMarkdown.bind(manager)
-    manager.encodeTextForMarkdown = (text, node, parent) => encode('&', node, parent) === '&' ? text
-      : manager.escapeMarkdownSyntax(text.replace(/&(?=#?[0-9A-Za-z]+;)/g, '&amp;').replace(/<(?=[A-Za-z/!?])/g, '&lt;').replace(/^>/, '&gt;'))
+    manager.encodeTextForMarkdown = (text, node, parent) => markdownText(text, encode('&', node, parent) === '&')
   },
 })
 

@@ -956,7 +956,7 @@ test.describe('dashboard pane hierarchy', () => {
     await editor.getByTestId('catalog-delete').click()
     await page.getByRole('dialog', { name: 'Delete automatic message', exact: true }).getByRole('button', { name: 'Cancel', exact: true }).click()
     await expect(page.getByRole('dialog', { name: 'Delete automatic message', exact: true })).toHaveCount(0)
-    await expect.poll(() => page.evaluate(() => { const at = document.activeElement; return at?.getAttribute('data-testid') ?? at?.getAttribute('aria-label') ?? at?.tagName })).toBe('catalog-delete')
+    await expect.poll(() => page.evaluate(() => { const at = document.activeElement; const opener = document.querySelector('[data-testid="catalog-delete"]'); return at === opener ? 'catalog-delete' : `${at?.getAttribute('role')}|tabindex ${at?.getAttribute('tabindex')}|${at?.textContent?.slice(0, 40)}|opener disabled ${opener?.getAttribute('aria-disabled')}` })).toBe('catalog-delete')
     await editor.getByTestId('catalog-delete').click()
     await page.getByRole('dialog', { name: 'Delete automatic message', exact: true }).getByTestId('catalog-confirm').click()
     await expect(editor).toBeHidden()

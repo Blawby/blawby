@@ -97,15 +97,29 @@ function openedLeafPane(event: H3Event, slug: string, productId: string): Member
 /** The AI assistants the reader has connected to Blawby, by the redirect of each OAuth client they consented to, the latest first. */
 const CONNECTED_ASSISTANTS = { query: `SELECT c.redirectUris AS redirect_uris FROM oauthConsent k JOIN oauthClient c ON c.id = k.clientId AND c.disabled = 0
   WHERE k.userId = (SELECT user_id FROM viewer) ORDER BY k.updatedAt DESC`, params: [] }
-/** Each assistant's chat, which takes a first message in `q`. */
-const ASSISTANTS = [{ name: 'ChatGPT', host: 'chatgpt.com', chat: 'https://chatgpt.com/?q=' }, { name: 'Claude', host: 'claude.ai', chat: 'https://claude.ai/new?q=' }] as const
+/** Each assistant's chat, which takes a first message in `q`, and its browser extension in the Chrome Web Store. */
+const ASSISTANTS = [
+  { name: 'ChatGPT', host: 'chatgpt.com', chat: 'https://chatgpt.com/?q=', extension: 'https://chromewebstore.google.com/detail/hehggadaopoacecdllhhajmbjkdcmajg' },
+  { name: 'Claude', host: 'claude.ai', chat: 'https://claude.ai/new?q=', extension: 'https://chromewebstore.google.com/detail/fcoeoabgfenejglbffodgkkbkcdhcgfn' },
+] as const
+/** The fields Airbnb takes only on its own site, as a sentence names them. */
+const AIRBNB_FIELDS = ['name', 'description', 'photos', 'amenities', 'max_guests', 'bedrooms', 'bathrooms', 'beds', 'check_in_method', 'wifi', 'directions', 'house_manual'] as const
 
-/** What a listing screen says when Airbnb didn't take a change the host saved, and the reader's connected assistant to finish it there. */
+/**
+ * What a listing screen says when Airbnb didn't take a change the host saved:
+ * the assistants the reader connected (both when none is) update it in their
+ * browser, or the host does it on Airbnb with the field's help.
+ */
 export function airbnbNotice(locale: string, productId: string, consents: unknown[]): NonNullable<CatalogScreenDocument['airbnb_notice']> {
   const t = (key: string, values?: Record<string, string>) => platformText(locale, `cms.${key}`, values)
-  const redirects = consents.flatMap(row => JSON.parse(String((row as { redirect_uris: unknown }).redirect_uris)) as string[])
-  const assistant = redirects.map(uri => ASSISTANTS.find(candidate => new URL(uri).hostname === candidate.host)).find(Boolean)
-  return { title: t('airbnb_didn_t_get_this_change'), locked: t('airbnb_has_this_locked_unlock_it_in_the_listing_s_preferences_then_make_the_same_change'),
-    unlocked: t('airbnb_doesn_t_let_blawby_change_this_make_the_same_change_on_airbnb'), open_label: t('open_on_airbnb'), done_label: t('done'), help_label: t('do_it_yourself'),
-    ...assistant && { assistant: { label: t('finish_with_value_1', { value_1: assistant.name }), url: assistant.chat + encodeURIComponent(t('finish_on_airbnb_prompt_value_1', { value_1: productId })) } } }
+  const hosts = new Set(consents.flatMap(row => (JSON.parse(String((row as { redirect_uris: unknown }).redirect_uris)) as string[]).map(uri => new URL(uri).hostname)))
+  const connected = ASSISTANTS.filter(assistant => hosts.has(assistant.host))
+  const prompt = encodeURIComponent(t('finish_on_airbnb_prompt_value_1', { value_1: productId }))
+  return { locale, title: t('airbnb_needs_this_change_made_on_their_site'),
+    body: t('blawby_can_t_send_value_1_to_airbnb_directly_your_assistant_can_do_it_for_you_in_your_browser', { value_1: '{value_1}' }),
+    locked: t('airbnb_has_this_locked_unlock_it_in_the_listing_s_preferences_then_make_the_same_change'),
+    fields: Object.fromEntries(AIRBNB_FIELDS.map(field => [field, t(`airbnb_field_${field}`)])),
+    assistants: (connected.length ? connected : ASSISTANTS).map(assistant => ({ label: t('update_with_value_1', { value_1: assistant.name }), url: assistant.chat + prompt })),
+    extension: { text: t('first_time_add_the_chatgpt_or_claude_browser_extension'), links: ASSISTANTS.map(assistant => ({ label: assistant.name, url: assistant.extension })) },
+    desktop_only: t('open_this_on_your_computer_to_update_airbnb'), diy_label: t('or_do_it_yourself_on_airbnb'), help_label: t('how_to_do_it'), done_label: t('done') }
 }

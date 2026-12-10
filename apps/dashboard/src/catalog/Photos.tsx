@@ -46,9 +46,9 @@ export function PhotosControl({ field, values, setValues, host, disabled, ink }:
     </View> : null}
     {full ? null : <Pressable accessibilityRole="button" disabled={disabled || busy} onPress={() => void add()}
       style={({ hovered }: { hovered?: boolean }) => ({ minHeight: values.length ? undefined : 320, padding: 40, gap: 12, borderRadius: 12, borderWidth: 2, borderStyle: 'dashed', borderColor: hovered ? ink.field_border : ink.border,
-        alignItems: 'center', justifyContent: 'center', opacity: disabled ? 0.5 : 1 })}>
-      {busy ? <ActivityIndicator color={ink.text} /> : <Images size={32} color={ink.text} />}
-      <Text style={{ color: ink.text, fontSize: 16, lineHeight: 24, textAlign: 'center', ...fontStyle('Poppins', 600) }}>{values.length ? upload.replace_label : upload.choose_label}</Text></Pressable>}
+        alignItems: 'center', justifyContent: 'center' })}>
+      {busy ? <ActivityIndicator color={disabled ? ink.disabled : ink.text} /> : <Images size={32} color={disabled ? ink.disabled : ink.text} />}
+      <Text style={{ color: disabled ? ink.disabled : ink.text, fontSize: 16, lineHeight: 24, textAlign: 'center', ...fontStyle('Poppins', 600) }}>{values.length ? upload.replace_label : upload.choose_label}</Text></Pressable>}
     <LibraryButton host={host} uploadPath={upload.path} accept={upload.accept} disabled={disabled || busy || full} ink={ink} pick={choice => {
       if (choice.url) setUrls(current => ({ ...current, [choice.asset_id]: choice.url! }))
       if (!values.includes(choice.asset_id)) setValues([...values, choice.asset_id])

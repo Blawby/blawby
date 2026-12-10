@@ -3,6 +3,7 @@ import { ActivityIndicator, Image, Pressable, Text, View } from 'react-native'
 import type { CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import type { DashboardHost } from '../host'
 import { message, type CatalogInk } from './ink'
+import { dashboardPresentation } from '../../../../shared/dashboard-presentation'
 import { LibraryButton } from './MediaLibrary'
 
 type Edit = NonNullable<CatalogScreenDocument['logo_edit']>
@@ -46,8 +47,8 @@ export function LogoEditor({ doc, host, ink, saved }: { doc: CatalogScreenDocume
   }
   const button = (label: string, onPress: () => void, options: { off?: boolean; selected?: boolean; role?: 'button' | 'radio' } = {}) =>
     <Pressable key={label} accessibilityRole={options.role ?? 'button'} accessibilityState={{ selected: options.selected, disabled: busy || options.off }} disabled={busy || options.off} onPress={onPress}
-      style={{ padding: 12, borderRadius: 8, borderWidth: 1, borderColor: options.selected ? ink.text : ink.border, backgroundColor: options.selected ? ink.card : undefined, opacity: busy || options.off ? 0.4 : 1 }}>
-      <Text style={{ color: ink.text }}>{label}</Text></Pressable>
+      style={{ padding: 12, borderRadius: 8, borderWidth: 1, borderColor: options.selected ? ink.text : ink.border, backgroundColor: options.selected ? ink.card : undefined }}>
+      <Text style={{ color: busy || options.off ? ink.disabled : ink.text }}>{label}</Text></Pressable>
   const fill = (template: string | undefined, title: string) => (template ?? '').replace('{title}', title)
   const primary = drafts[0]
   const preview = (mode: 'light' | 'dark') => {
@@ -55,7 +56,7 @@ export function LogoEditor({ doc, host, ink, saved }: { doc: CatalogScreenDocume
     const chosen = dark?.preview_url ? dark : primary
     const { shape, focus } = chosen!.presentation
     const frame = shape === 'original' ? { height: 40, width: 120 } : { height: 40, width: 40, borderRadius: shape === 'circle' ? 20 : 6, overflow: 'hidden' as const }
-    return <View key={mode} testID={`logo-preview-${mode}`} style={{ padding: 12, borderRadius: 8, borderWidth: 1, borderColor: ink.border, backgroundColor: mode === 'light' ? '#ffffff' : '#0b0b0d' }}>
+    return <View key={mode} testID={`logo-preview-${mode}`} style={{ padding: 12, borderRadius: 8, borderWidth: 1, borderColor: ink.border, backgroundColor: dashboardPresentation[mode].background }}>
       <View style={frame}><Image source={{ uri: chosen!.preview_url! }} accessibilityLabel="" resizeMode={shape === 'original' ? 'contain' : 'cover'}
         style={{ width: '100%', height: '100%', ...(shape === 'original' ? {} : { objectPosition: `${focus.x * 100}% ${focus.y * 100}%` } as object) }} /></View></View>
   }
@@ -83,7 +84,7 @@ export function LogoEditor({ doc, host, ink, saved }: { doc: CatalogScreenDocume
               change(logo.slot, current => ({ ...current, presentation: { ...current.presentation, focus: { x: clamp(locationX / box.width), y: clamp(locationY / box.height) } } }))
             }} style={{ width: 240, height: 160, borderRadius: 8, borderWidth: 1, borderColor: ink.border, overflow: 'hidden', backgroundColor: ink.card }}>
             <Image source={{ uri: logo.preview_url }} accessibilityLabel="" resizeMode="contain" style={{ width: '100%', height: '100%' }} />
-            <View pointerEvents="none" style={{ position: 'absolute', width: 20, height: 20, marginLeft: -10, marginTop: -10, borderRadius: 10, borderWidth: 2, borderColor: '#ffffff',
+            <View pointerEvents="none" style={{ position: 'absolute', width: 20, height: 20, marginLeft: -10, marginTop: -10, borderRadius: 10, borderWidth: 2, borderColor: ink.on_scrim,
               left: `${logo.presentation.focus.x * 100}%`, top: `${logo.presentation.focus.y * 100}%` }} />
           </Pressable>
         </> : null}
@@ -98,7 +99,7 @@ export function LogoEditor({ doc, host, ink, saved }: { doc: CatalogScreenDocume
       {button(labels.cancel ?? '', () => { setDrafts(snapshot(edit.logos)); setFailure('') }, { off: !dirty })}
       {busy ? <ActivityIndicator /> : null}
       <Pressable testID="logo-save" accessibilityRole="button" disabled={busy || !dirty} onPress={() => void save()}
-        style={{ padding: 12, borderRadius: 8, backgroundColor: ink.text, opacity: busy || !dirty ? 0.4 : 1 }}><Text style={{ color: ink.background }}>{labels.save}</Text></Pressable>
+        style={{ padding: 12, borderRadius: 8, backgroundColor: busy || !dirty ? ink.disabled_fill : ink.text }}><Text style={{ color: busy || !dirty ? ink.disabled : ink.background }}>{labels.save}</Text></Pressable>
     </View>
   </View>
 }

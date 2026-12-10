@@ -78,7 +78,7 @@ export function Filters({ doc, ink, go }: { doc: CatalogScreenDocument; ink: Cat
       const active = doc.active_filter === filter.value
       return <Pressable key={filter.value} accessibilityRole="tab" aria-selected={active} onPress={() => go(filter.to!)}
         style={({ hovered }: { hovered?: boolean }) => segmented ? { flex: 1, height: 40, borderRadius: 999, alignItems: 'center', justifyContent: 'center',
-          ...(active ? { backgroundColor: ink.card, shadowColor: '#000', shadowOpacity: 0.06, shadowRadius: 3, shadowOffset: { width: 0, height: 1 }, elevation: 1 } : {}) }
+          ...(active ? { backgroundColor: ink.card, shadowColor: ink.shadow, shadowOpacity: 0.06, shadowRadius: 3, shadowOffset: { width: 0, height: 1 }, elevation: 1 } : {}) }
           : { height: 40, paddingHorizontal: 12, borderRadius: 8, justifyContent: 'center', backgroundColor: active ? ink.text : hovered ? ink.muted : undefined }}>
         <Text style={segmented ? { color: active ? ink.text : ink.secondary, fontSize: 14, lineHeight: 20, ...fontStyle('Poppins', 600) }
           : { color: active ? ink.background : ink.text, fontSize: 16, lineHeight: 24, ...fontStyle('Poppins', 500) }}>{filter.label}</Text></Pressable>

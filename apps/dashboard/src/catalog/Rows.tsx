@@ -4,7 +4,7 @@ import { SectionHeading, ToggleRow } from '../FormControls'
 import type { CatalogRow, CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import { Check, ChevronRight, Ellipsis, ImageIcon, ImagePlus } from '../Glyphs'
 import { MenuPopover } from '../MenuPopover'
-import type { CatalogInk } from './ink'
+import { alpha, type CatalogInk } from './ink'
 import { useLink } from './link'
 import { fontStyle } from '../fonts'
 import { Picture } from '../Picture'
@@ -67,7 +67,7 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
     style={card
       // An editor card: a status sits flat on the muted ground, every other card is raised, and the open one is ringed.
       ? { flexDirection: 'row', alignItems: 'center', gap: 16, padding: 20, marginBottom: 16, borderRadius: 12, borderWidth: 2, borderColor: active ? ink.secondary : 'transparent',
-        backgroundColor: row.status ? ink.muted : ink.card, ...(row.status ? {} : { shadowColor: '#000', shadowOpacity: 0.08, shadowRadius: 24, shadowOffset: { width: 0, height: 8 }, elevation: 3 }) }
+        backgroundColor: row.status ? ink.muted : ink.card, ...(row.status ? {} : { shadowColor: ink.shadow, shadowOpacity: 0.08, shadowRadius: 24, shadowOffset: { width: 0, height: 8 }, elevation: 3 }) }
       : { flexDirection: 'row', alignItems: 'center', gap: doc.presentation.gap, minHeight: 56, paddingVertical: 12, ...overflow ? { flex: 1 } : cut ? {} : line, backgroundColor: active ? ink.card : undefined }}>
     {doc.image_size || row.avatar ? row.avatar ? <Avatar image={row.image} label={row.label} size={doc.image_size ?? 40} ink={ink} />
       : row.image ? <Image accessibilityIgnoresInvertColors source={{ uri: row.image }} resizeMode={row.image_fit ?? 'cover'} style={{ width: doc.image_size ?? 40, height: doc.image_size ?? 40, borderRadius: 12 }} />
@@ -143,7 +143,7 @@ function Fan({ photos, badge, narrow, ink }: { photos: string[]; badge?: string;
   const [left, centre, right] = photos.length >= 3 ? photos : [undefined, photos[0], photos[1]]
   const tilted = (uri: string | undefined, offset: number, rotate: string) => {
     const style = { position: 'absolute' as const, left: '50%' as const, top: (height - side.height) / 2, marginLeft: offset, ...side, borderRadius: 16, opacity: 0.9,
-      transform: [{ rotate }], boxShadow: [{ offsetX: 0, offsetY: 4, blurRadius: 6, spreadDistance: -1, color: 'rgba(0,0,0,0.1)' }] }
+      transform: [{ rotate }], boxShadow: [{ offsetX: 0, offsetY: 4, blurRadius: 6, spreadDistance: -1, color: alpha(ink.shadow, 0.1) }] }
     return uri ? <Image accessibilityIgnoresInvertColors source={{ uri }} resizeMode="cover" style={style} />
       : <View style={{ ...style, backgroundColor: ink.muted, borderWidth: 1, borderColor: ink.border }} />
   }
@@ -152,7 +152,7 @@ function Fan({ photos, badge, narrow, ink }: { photos: string[]; badge?: string;
     {tilted(right, 0.15 * side.width, '6deg')}
     <View style={{ position: 'absolute', left: '50%', top: (height - middle.height) / 2, marginLeft: -middle.width / 2, ...middle, borderRadius: 16, overflow: 'hidden',
       alignItems: 'center', justifyContent: 'center', backgroundColor: ink.muted, borderWidth: 1, borderColor: ink.border,
-      boxShadow: [{ offsetX: 0, offsetY: 20, blurRadius: 25, spreadDistance: -5, color: 'rgba(0,0,0,0.1)' }] }}>
+      boxShadow: [{ offsetX: 0, offsetY: 20, blurRadius: 25, spreadDistance: -5, color: alpha(ink.shadow, 0.1) }] }}>
       {centre ? <Image accessibilityIgnoresInvertColors source={{ uri: centre }} resizeMode="cover" style={middle} /> : <ImageIcon size={narrow ? 40 : 48} color={ink.border} />}
       {badge ? <Text style={{ position: 'absolute', top: 10, left: 10, color: ink.text, fontSize: 12, lineHeight: 16, ...fontStyle('Poppins', 600), backgroundColor: ink.card,
         borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4, overflow: 'hidden' }}>{badge}</Text> : null}
@@ -244,8 +244,8 @@ export function TileGrid({ rows, ink, press, picking }: { rows: CatalogRow[]; in
       const picture = <View style={{ width: size, height: size, borderRadius: radius, overflow: 'hidden', borderWidth: ring ? 2 : 0, borderColor: chosen ? ink.accent : 'transparent' }}>
         <Image accessibilityIgnoresInvertColors source={{ uri: row.image! }} resizeMode={row.image_fit ?? 'cover'} style={{ width: '100%', height: '100%', backgroundColor: ink.muted }} />
         {row.badge ? <Text style={{ position: 'absolute', top: 12, left: 12, color: ink.text, backgroundColor: ink.card, fontSize: 12, lineHeight: 16, ...fontStyle('Poppins', 500), borderRadius: 999, paddingHorizontal: 12, paddingVertical: 6, overflow: 'hidden' }}>{row.badge.label}</Text> : null}
-        {picking ? <View style={{ position: 'absolute', top: 6, left: 6, width: 20, height: 20, borderRadius: 4, alignItems: 'center', justifyContent: 'center', backgroundColor: chosen ? ink.accent : 'rgba(0,0,0,0.4)' }}>
-          {chosen ? <Check size={12} color="#FFFFFF" /> : null}</View> : null}
+        {picking ? <View style={{ position: 'absolute', top: 6, left: 6, width: 20, height: 20, borderRadius: 4, alignItems: 'center', justifyContent: 'center', backgroundColor: chosen ? ink.accent : ink.scrim }}>
+          {chosen ? <Check size={12} color={ink.on_accent} /> : null}</View> : null}
       </View>
       if (picking) return <Pressable key={row.id} testID={`catalog-pick-${row.id}`} role="checkbox" aria-checked={chosen} accessibilityLabel={picking.label.replace('{value_1}', row.label)}
         onPress={() => picking.toggle(row.id)} style={{ width: size }}>{picture}</Pressable>
@@ -259,7 +259,7 @@ export function TileGrid({ rows, ink, press, picking }: { rows: CatalogRow[]; in
         </Pressable>
         {row.menu && row.menu_label ? <View style={{ position: 'absolute', top: 12, right: 12 }}>
           <Pressable testID={`catalog-${row.id}-menu`} accessibilityRole="button" accessibilityLabel={row.menu_label} aria-expanded={menu === row.id} onPress={() => setMenu(menu === row.id ? '' : row.id)}
-            style={{ width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: ink.text, shadowColor: '#000', shadowOpacity: 0.08, shadowRadius: 2, shadowOffset: { width: 0, height: 1 } }}>
+            style={{ width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: ink.text, shadowColor: ink.shadow, shadowOpacity: 0.08, shadowRadius: 2, shadowOffset: { width: 0, height: 1 } }}>
             <Ellipsis size={20} color={ink.background} /></Pressable>
           {menu === row.id ? <MenuPopover ink={ink} choices={row.menu} testID={`catalog-${row.id}-menu`} top={40}
             choose={choice => { setMenu(''); if (choice.action) press({ ...row, action: choice.action }); else if (choice.to) press({ ...row, to: choice.to, action: undefined }) }} /> : null}

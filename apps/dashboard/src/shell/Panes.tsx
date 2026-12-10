@@ -27,29 +27,26 @@ const hidden = { position: 'absolute', width: 1, height: 1, overflow: 'hidden', 
 const keyOf = (level: DashboardLevel) => level.id + ' ' + level.path
 
 /** A screen's primary action beside its large title: filled, its picture and its label. */
-// A control that is off is drawn at half, as Vue's buttons are.
-const OFF = 0.5
-
 function Pill({ ink, label, testID, to, disabled, onPress, children }: { ink: Ink; label: string; testID?: string; to: string; disabled?: boolean; onPress(): void; children: ReactNode }) {
   const link = useLink()
   return <Pressable accessibilityLabel={label} testID={testID} disabled={disabled} aria-disabled={disabled} {...(disabled ? { role: 'button' as const } : link(to, onPress))}
-    style={{ flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 40, paddingHorizontal: 12, borderRadius: 999, backgroundColor: ink.text, opacity: disabled ? OFF : 1 }}>
-    {children}<Text numberOfLines={1} style={{ color: ink.background, fontSize: 16, lineHeight: 24, ...fontStyle('Poppins', 500) }}>{label}</Text></Pressable>
+    style={{ flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 40, paddingHorizontal: 12, borderRadius: 999, backgroundColor: disabled ? ink.disabled_fill : ink.text }}>
+    {children}<Text numberOfLines={1} style={{ color: disabled ? ink.disabled : ink.background, fontSize: 16, lineHeight: 24, ...fontStyle('Poppins', 500) }}>{label}</Text></Pressable>
 }
 
 function Round({ ink, label, testID, to, disabled, expanded, onPress, children }: { ink: Ink; label: string; testID?: string; to?: string; disabled?: boolean; expanded?: boolean; onPress(): void; children: ReactNode }) {
   const link = useLink()
   return <Pressable accessibilityLabel={label} testID={testID} disabled={disabled} aria-disabled={disabled} {...(to && !disabled ? link(to, onPress) : { accessibilityRole: 'button' as const, onPress })}
     {...(expanded === undefined ? {} : { 'aria-expanded': expanded, 'aria-haspopup': 'menu' as const })}
-    style={{ width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: ink.card, opacity: disabled ? OFF : 1 }}>{children}</Pressable>
+    style={{ width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: ink.card }}>{children}</Pressable>
 }
 
 /** An action with no picture in a compact header: its label, as Vue's All photos. */
 function Label({ ink, label, testID, to, disabled, onPress }: { ink: Ink; label: string; testID?: string; to: string; disabled?: boolean; onPress(): void }) {
   const link = useLink()
   return <Pressable accessibilityLabel={label} testID={testID} disabled={disabled} {...(disabled ? { role: 'button' as const } : link(to, onPress))}
-    style={({ hovered }: { hovered?: boolean }) => ({ height: 40, justifyContent: 'center', paddingHorizontal: 12, borderRadius: 999, backgroundColor: hovered ? ink.muted : ink.card, opacity: disabled ? OFF : 1 })}>
-    <Text numberOfLines={1} style={{ color: ink.text, fontSize: 16, lineHeight: 24, ...fontStyle('Poppins', 500) }}>{label}</Text></Pressable>
+    style={({ hovered }: { hovered?: boolean }) => ({ height: 40, justifyContent: 'center', paddingHorizontal: 12, borderRadius: 999, backgroundColor: hovered ? ink.muted : ink.card })}>
+    <Text numberOfLines={1} style={{ color: disabled ? ink.disabled : ink.text, fontSize: 16, lineHeight: 24, ...fontStyle('Poppins', 500) }}>{label}</Text></Pressable>
 }
 
 /** An action that opens its choices below it, as Vue's + offers adding photos or a room. */
@@ -185,8 +182,8 @@ function Pane({ level, fromList, mode, leaf, sheet, away, first, last, basis, up
         {action.image ? <Image accessibilityIgnoresInvertColors source={{ uri: action.image }} style={{ width: action.image_size ?? 32, height: action.image_size ?? 32, borderRadius: (action.image_size ?? 32) / 2 }} />
           : <Text style={{ color: ink.text, fontWeight: '600' }}>{(action.summary ?? action.label).slice(0, 1).toUpperCase()}</Text>}</Round>
       if (pill) return <Pill key={action.id} ink={ink} label={action.label} testID={`dashboard-action-${action.id}`} to={action.to} disabled={off} onPress={() => open(action.to!)}>
-        {action.icon ? <Picture name={action.icon} size={20} color={ink.background} /> : null}</Pill>
-      if (action.icon) return <Round key={action.id} ink={ink} label={action.label} testID={`dashboard-action-${action.id}`} to={action.to} disabled={off} onPress={() => open(action.to!)}><Picture name={action.icon} size={20} color={ink.text} /></Round>
+        {action.icon ? <Picture name={action.icon} size={20} color={off ? ink.disabled : ink.background} /> : null}</Pill>
+      if (action.icon) return <Round key={action.id} ink={ink} label={action.label} testID={`dashboard-action-${action.id}`} to={action.to} disabled={off} onPress={() => open(action.to!)}><Picture name={action.icon} size={20} color={off ? ink.disabled : ink.text} /></Round>
       return <Label key={action.id} ink={ink} label={action.label} testID={`dashboard-action-${action.id}`} to={action.to} disabled={off} onPress={() => open(action.to!)} />
     })}
   </View>
@@ -325,7 +322,7 @@ export function Panes({ host, url, levels: every, bp, ink, labels, colorScheme, 
     {levels.map((_, at) => at === sheetLevel ? null : pane(at, false, at === inline[0], at === inline[inline.length - 1], !inline.includes(at)))}
     {!bp.lg && lastLeaf ? <Modal visible={!covered} transparent animationType="slide" presentationStyle="overFullScreen" onRequestClose={() => leave(exit)}>
       <LinkOrigin.Provider value={host.apiBaseUrl}>
-        <Backdrop onPress={() => leave(exit)} color="rgba(0,0,0,0.4)" />
+        <Backdrop onPress={() => leave(exit)} color={ink.scrim} />
         {/* The sheet takes focus when it opens, as a dialog's content does, so no control inside it is drawn focused. */}
         <View accessibilityViewIsModal tabIndex={-1} {...data({ shell: 'sheet' })} style={{ position: 'absolute', left: 0, right: 0, bottom: 0, top: 96, borderTopLeftRadius: 16, borderTopRightRadius: 16, overflow: 'hidden', backgroundColor: ink.background, outlineStyle: 'solid', outlineWidth: 0 }}>
           <View style={{ alignSelf: 'center', width: 48, height: 6, borderRadius: 3, marginTop: 16, backgroundColor: ink.border }} />

@@ -41,7 +41,7 @@ export function Intro({ doc, ink, go }: { doc: CatalogScreenDocument; ink: Catal
   const link = useLink()
   const intro = doc.intro
   if (!intro) return null
-  return <View testID="first-home-setup" style={{ gap: doc.presentation.gap }}>
+  return <View testID="catalog-intro" style={{ gap: doc.presentation.gap }}>
     {intro.title ? <Text accessibilityRole="header" style={{ color: ink.text, fontSize: 24, fontWeight: '600' }}>{intro.title}</Text> : null}
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: doc.presentation.gap }}>
       {intro.rows.map(choice => {
@@ -73,8 +73,8 @@ export function Tiles({ doc, ink, query, go }: { doc: CatalogScreenDocument; ink
   const needle = query.trim().toLocaleLowerCase()
   const cards = (doc.cards ?? []).filter(card => !needle || card.search_text?.toLocaleLowerCase().includes(needle))
   if (!cards.length) return doc.search && needle && doc.cards?.length ? <Text accessibilityRole="alert" style={{ color: ink.secondary }}>{doc.search.empty_label}</Text> : null
-  // Columns by the grid's own width, as Airbnb's listings: every tile the same size, the last row left as it falls.
-  const columns = width >= 1480 ? 5 : width >= 1100 ? 4 : width >= 720 ? 3 : 2
+  // Columns by the grid's own width, as Airbnb's listings: every tile the same size, the last row left as it falls. Portrait tiles are narrower, three across from a tablet's width as Vue's page cards.
+  const columns = layout.image_ratio < 1 ? (width >= 560 ? 3 : 2) : width >= 1480 ? 5 : width >= 1100 ? 4 : width >= 720 ? 3 : 2
   const size = (width - 24 * (columns - 1)) / columns
   return <View testID="catalog-grid" onLayout={event => setWidth(event.nativeEvent.layout.width)} style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 24 }}>
     {width ? cards.map(card => {
@@ -85,7 +85,7 @@ export function Tiles({ doc, ink, query, go }: { doc: CatalogScreenDocument; ink
           style={{ width: '100%', aspectRatio: layout.image_ratio, borderRadius: 16, backgroundColor: ink.muted }} />
           : <View style={{ width: '100%', aspectRatio: layout.image_ratio, borderRadius: 16, backgroundColor: ink.muted, alignItems: 'center', justifyContent: 'center', gap: 6 }}>
             <Images size={28} color={ink.secondary} />
-            <Text style={{ color: ink.secondary, fontSize: 13 }}>{layout.missing_image_label}</Text>
+            {layout.missing_image_label ? <Text style={{ color: ink.secondary, fontSize: 13 }}>{layout.missing_image_label}</Text> : null}
           </View>}
         {card.eyebrow ? <Text style={{ color: ink.secondary, fontSize: doc.presentation.body_size }}>{card.eyebrow}</Text> : null}
         <Text numberOfLines={2} style={{ color: ink.text, fontWeight: '600', fontSize: doc.presentation.title_size }}>{card.label}</Text>

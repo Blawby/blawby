@@ -63,7 +63,11 @@ export function DateGrid({ grid, ink, go, activeDay, selection }: {
               <View style={{ alignItems: 'center' }}>
                 <Text style={{ color: tint, fontSize: compact ? 14 : 16, lineHeight: compact ? 20 : 24, ...fontStyle('Poppins', day.today ? 600 : 400),
                   textDecorationLine: day.unavailable ? 'line-through' : 'none' }}>{day.label}</Text>
-                {day.entries.length ? <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: ink.accent }} /> : null}
+                {/* A dot per entry, a cancelled one dimmed, wrapping from the cell's foot, as Vue's. */}
+                {day.entries.length ? <View style={{ flexDirection: 'row', flexWrap: 'wrap-reverse', justifyContent: 'center', gap: 2, maxWidth: '100%' }}>
+                  {(day.entry_rows ?? day.entries.map((_, index) => ({ id: String(index), status: undefined }))).map(row =>
+                    <View key={row.id} style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: row.status === 'neutral' ? ink.border : ink.accent }} />)}
+                </View> : null}
                 {/* A cancelled or blocked time names its status on its own line, so a narrow cell cannot clip it. */}
                 {times ? (day.entry_rows ?? []).map(row => <View key={row.id} style={{ alignItems: 'center' }}>
                   <Text numberOfLines={1} style={{ color: tint, fontSize: 12, lineHeight: 16, ...fontStyle('Poppins', day.today ? 600 : 400) }}>{row.value ?? row.label}</Text>

@@ -6280,5 +6280,9 @@
   "cms.no_session_on_this_day": "這一天沒有場次",
   "cms.count_booked_sessions": "{count} 個已預訂場次 | {count} 個已預訂場次",
   "cms.remove_listing": "移除房源",
-  "cms.remove_listing_detail": "停止與 Airbnb 同步，並從日曆、目錄、網站和帳單中移除。過往入住和房客對話仍可查看。房源仍保留在 Airbnb 上，你可以再次匯入。"
+  "cms.remove_listing_detail": "停止與 Airbnb 同步，並從日曆、目錄、網站和帳單中移除。過往入住和房客對話仍可查看。房源仍保留在 Airbnb 上，你可以再次匯入。",
+  "cms.change_dates_guests_and_price": "變更日期、房客和價格",
+  "cms.priced_by": "計價方式",
+  "cms.monthly_rate": "月租",
+  "cms.monthly_rate_due_on_the_1st": "適用於28晚以上的入住。首個不滿一個月的部分在入住時支付，之後租金於每月1日到期；首尾不滿一個月的部分按天折算。"
 }

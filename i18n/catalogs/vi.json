@@ -6280,5 +6280,9 @@
   "cms.no_session_on_this_day": "Không có buổi nào trong ngày này",
   "cms.count_booked_sessions": "{count} buổi đã đặt | {count} buổi đã đặt",
   "cms.remove_listing": "Gỡ bài đăng",
-  "cms.remove_listing_detail": "Ngừng đồng bộ với Airbnb và rời khỏi lịch, danh mục, trang web và hóa đơn của bạn. Các kỳ lưu trú trước và cuộc trò chuyện với khách vẫn xem được. Bài đăng vẫn còn trên Airbnb và bạn có thể nhập lại."
+  "cms.remove_listing_detail": "Ngừng đồng bộ với Airbnb và rời khỏi lịch, danh mục, trang web và hóa đơn của bạn. Các kỳ lưu trú trước và cuộc trò chuyện với khách vẫn xem được. Bài đăng vẫn còn trên Airbnb và bạn có thể nhập lại.",
+  "cms.change_dates_guests_and_price": "Thay đổi ngày, khách và giá",
+  "cms.priced_by": "Tính giá theo",
+  "cms.monthly_rate": "Giá theo tháng",
+  "cms.monthly_rate_due_on_the_1st": "Dành cho kỳ lưu trú từ 28 đêm trở lên. Tháng đầu không trọn đến hạn khi nhận phòng, sau đó tiền thuê đến hạn vào ngày 1 mỗi tháng; tháng đầu và tháng cuối không trọn được tính theo ngày."
 }

@@ -1,5 +1,5 @@
 import { HTTPError } from 'nitro'
-import { executeBatch, type DbClient } from '~/server/db'
+import { executeBatch, presentProductSql, type DbClient } from '~/server/db'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import { ChannexConnection } from './channel-connection'
 import { organizationFeaturesFromRow, organizationFeaturesQuery } from '~/server/utils/cms-capabilities'
@@ -32,7 +32,7 @@ export function prepareVrboHomes(organization: { sql: string; params?: unknown[]
     JOIN products p ON p.organization_id = h.organization_id AND p.id = h.product_id
     LEFT JOIN product_channel_mappings m ON m.organization_id = h.organization_id AND m.product_id = h.product_id
       AND m.provider = 'channex' AND m.import_stage IN ('draft', 'complete')
-    WHERE h.organization_id = ${organization.sql} ORDER BY p.name, p.id`, params }],
+    WHERE h.organization_id = ${organization.sql} AND ${presentProductSql('p')} ORDER BY p.name, p.id`, params }],
     read([features, homes]: D1Result[]): HomeMapping[] {
       if (!organizationFeaturesFromRow(features!.results[0] as Parameters<typeof organizationFeaturesFromRow>[0]).includes('stays')) {
         throw new HTTPError({ statusCode: 422, message: 'This business has no places to stay', data: { code: 'STAYS_REQUIRED' } })

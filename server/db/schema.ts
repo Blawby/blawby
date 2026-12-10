@@ -532,6 +532,11 @@ export const products = sqliteTable("products", {
 	// product_locations.published; seats are product_sessions.capacity. A
 	// product with active = 0 is not sold out.
 	active: integer({ mode: "boolean" }).default(true).notNull(),
+	// When the business removed this home. A home with stays or guest
+	// conversations is kept so they stay readable, but it is off, unpublished
+	// and gone from every list, picker, calendar, editor and count; one with
+	// none is deleted instead. NULL for every product in use.
+	removed_at: text(),
 	// Narrow ordering destination (a delivery partner, a booking host). NOT the
 	// public product page: that is resolved from an explicit publication/site
 	// context. Stripe's Product `url` is the page, not this.

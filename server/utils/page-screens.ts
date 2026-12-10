@@ -42,7 +42,7 @@ export function pageScreenPane(event: H3Event, slug: string, leaf: 'pages' | 'pa
     if (creating && !(requested in registry)) throw new HTTPError({ statusCode: 404, message: 'Section not found' })
     // The page and the choices its sections point at are read in one batch, so a saved section reads every type's choices.
     return editorPane(slug, variantId, referencesOf(locale, creating ? [requested] : Object.keys(registry)) as Array<keyof BlockReferences>,
-      editor => sectionDocument(event, slug, editor, blockId, requested))
+      editor => sectionDocument(event, slug, editor, blockId, requested, String(query.after ?? '')))
   }
   const collection = String(query.collection ?? '')
   const at = Number(query.record_index)
@@ -61,12 +61,15 @@ function pagesScreenPane(event: H3Event, slug: string): MemberPane<CatalogScreen
     const base = `/dashboard/${encodeURIComponent(slug)}/website/pages`
     const sections = (count: number) => count === 0 ? t('no_sections_yet') : count === 1 ? t('1_section') : t('value_1_sections', { value_1: count })
     const tasks = pageTasks(pages, slug, locale)
-    return { title: t('pages'), lead: t('manage_pages_and_add_sections_guests_and_clients_will_only_see_content'), presentation: dashboardPresentation, fields: [], image_size: 56,
-      groups: [...tasks.length ? [{ id: 'tasks', label: t('view_your_tasks_value_1', { value_1: tasks.length }) }] : [], { id: 'pages', label: '' }],
-      empty_group: 'pages', empty_title: t('no_pages_yet'), empty_illustration: '/images/empty-states/pages.webp',
+    // What the pages still need comes first, then each page as Vue's portrait card: its photo, its title and how many sections it has.
+    return { title: t('pages'), lead: t('manage_pages_and_add_sections_guests_and_clients_will_only_see_content'), presentation: dashboardPresentation, fields: [], rows: [],
+      ...tasks.length ? { intro: { title: t('view_your_tasks_value_1', { value_1: tasks.length }), rows: tasks } } : {},
+      empty_title: t('no_pages_yet'), empty_illustration: '/images/empty-states/pages.webp', empty_detail: t('create_your_first_page_to_start_customizing_your_storefront'),
+      empty_action: { label: t('add_a_page'), to: `${base}/new` },
       header_actions: [{ id: 'add', label: t('add_a_page'), icon: 'i-lucide-plus', to: `${base}/new` }],
-      rows: [...tasks, ...pages.map((page): CatalogRow => ({ id: page.id, group: 'pages', label: page.path === '/' ? t('home') : page.title, summary: sections(page.section_count),
-        ...(page.image_url ? { image: page.image_url } : {}), to: `${base}/${encodeURIComponent(page.id)}` }))] }
+      card_layout: { image_ratio: 3 / 4, missing_image_label: '' },
+      cards: pages.map((page): CatalogRow => ({ id: page.id, label: page.path === '/' ? t('home') : page.title, summary: sections(page.section_count),
+        ...(page.image_url ? { image: page.image_url, image_fit: 'cover' as const } : {}), to: `${base}/${encodeURIComponent(page.id)}` })) }
   } }
 }
 
@@ -77,9 +80,11 @@ export function pageTasks(pages: ListedPage[], slug: string, locale: string): Ca
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
   const base = `/dashboard/${encodeURIComponent(slug)}/website/pages`
   return pages.flatMap((page): CatalogRow[] => {
-    if (page.section_count === 0) return [{ id: `task-empty-${page.id}`, group: 'tasks', label: t('add_content_value_1', { value_1: page.title }), summary: t('this_page_is_empty_add_sections_so_visitors_learn_about_your_practice_and_offerings'),
+    // A task names its page as the page's card does, so the home page is Home.
+    const title = page.path === '/' ? t('home') : page.title
+    if (page.section_count === 0) return [{ id: `task-empty-${page.id}`, group: 'tasks', label: t('add_content_value_1', { value_1: title }), summary: t('this_page_is_empty_add_sections_so_visitors_learn_about_your_practice_and_offerings'),
       value_detail: t('add_sections'), ...(page.image_url ? { image: page.image_url } : {}), to: `${base}/${encodeURIComponent(page.id)}` }]
-    if (!page.image_url && ['/', '/about', '/services', '/contact'].includes(page.path)) return [{ id: `task-photo-${page.id}`, group: 'tasks', label: t('add_photo_value_1', { value_1: page.title }),
+    if (!page.image_url && ['/', '/about', '/services', '/contact'].includes(page.path)) return [{ id: `task-photo-${page.id}`, group: 'tasks', label: t('add_photo_value_1', { value_1: title }),
       summary: t('pages_with_photos_build_client_trust_and_appear_in_search_result_previews'), value_detail: t('add_photo'), to: `${base}/${encodeURIComponent(page.id)}` }]
     return []
   })
@@ -202,7 +207,7 @@ function pageDocument(event: H3Event, slug: string, editor: Editor): CatalogScre
 }
 
 /** One section of a page: its own fields, a screen for each record of each list, and where it sits among the page's sections. */
-function sectionDocument(event: H3Event, slug: string, editor: Editor, blockId: string, requested: string): CatalogScreenDocument {
+function sectionDocument(event: H3Event, slug: string, editor: Editor, blockId: string, requested: string, after: string): CatalogScreenDocument {
   const locale = applicationLocale(event)
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
   const registry = tenantPageBlockRegistry(locale)
@@ -218,14 +223,18 @@ function sectionDocument(event: H3Event, slug: string, editor: Editor, blockId: 
   const api = `/api/editor/organizations/${encodeURIComponent(editor.organization.id)}/pages/${encodeURIComponent(page.id)}`
   const fresh = creating ? createTenantPageBlock(type as TenantPageBlockType, createTenantPageEditorData(type as TenantPageBlockType), blocks.length) as PageBlock : null
   const block = (fresh ?? page.blocks.find(candidate => candidate.id === blockId)!) as PageBlock & { media: NonNullable<EditorBlock['media']> }
-  const index = creating ? blocks.length : blocks.findIndex(candidate => candidate.id === blockId)
+  // A new section goes after the one it was put after, or at the end.
+  const following = after ? blocks.findIndex(candidate => candidate.id === after) : -1
+  if (after && following < 0) throw new HTTPError({ statusCode: 404, message: 'Section not found' })
+  const index = creating ? after ? following + 1 : blocks.length : blocks.findIndex(candidate => candidate.id === blockId)
   const prefix = `blocks.${index}`
   const definition = registry[block.type as TenantPageBlockType]
   const own = blockMediaSlots(locale, block.type)
-  const sent = [...blocks.slice(0, index), requestBlock(block, slot => own.has(slot)) as PageBlock, ...blocks.slice(index + 1)]
+  const sent = [...blocks.slice(0, index), requestBlock(block, slot => own.has(slot)) as PageBlock, ...blocks.slice(creating ? index : index + 1)]
   const body = (next: PageBlock[]) => pageBody(page, next)
   const patch = (next: PageBlock[]) => ({ path: api, method: 'PATCH' as const, body: body(next) })
-  const fields = blockFields(locale, block, prefix, null, upload(editor.organization.id, t), platform, { references: editor.references, recordScreens: true })
+  const fields = blockFields(locale, block, prefix, null, upload(editor.organization.id, t), platform, { references: editor.references, recordScreens: true,
+    split: { list: 'blocks', index, rest: createTenantPageBlock('markdown', createTenantPageEditorData('markdown')) as unknown as Record<string, unknown>, to: type => `${base}/sections/new?${new URLSearchParams({ type, after: block.id })}` } })
 
   const lists = Object.entries(definition.fields).flatMap(([name, field]) => field.kind === 'list' && field.of
     && (!field.availableWhen || field.availableWhen.equals.includes(String(block.data[field.availableWhen.field] ?? ''))) ? [[name, field] as const] : [])

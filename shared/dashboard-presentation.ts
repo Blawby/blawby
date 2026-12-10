@@ -16,7 +16,19 @@ export const dashboardButton: z.infer<typeof dashboardButtonSchema> = {
   corner_radius: 8, min_height: 48, horizontal_padding: 16, label_size: 15,
 }
 
-const palette = z.object({ background: z.string(), card: z.string(), text: z.string(), body: z.string(), secondary: z.string(), border: z.string(), muted: z.string(), card_border: z.string(), field_border: z.string(), accent: z.string(), comparison_accent: z.string(), rating_accent: z.string() })
+const palette = z.object({ background: z.string(), card: z.string(), text: z.string(), body: z.string(), secondary: z.string(), border: z.string(), muted: z.string(), card_border: z.string(), field_border: z.string(), accent: z.string(), comparison_accent: z.string(), rating_accent: z.string(),
+  /** Vue's amber warning: a shortage before a stay, pages with tasks waiting, a booking still pending. */
+  warning_accent: z.string(),
+  /** A finished or signed state, green as Vue's success. */
+  success_accent: z.string(),
+  /** Words and glyphs on an accent fill: a primary or destructive button, a direct stay's bar. */
+  on_accent: z.string(),
+  /** A control that can't be used yet: its words, and the fill of a filled one. Dimming is a colour, never an opacity. */
+  disabled: z.string(), disabled_fill: z.string(),
+  /** A night that can't be booked, and today's column, as solid fills under their words. */
+  closed_fill: z.string(), today_fill: z.string(),
+  /** The veil behind a sheet or over a photo, the words and glyphs drawn on it, and every shadow. */
+  scrim: z.string(), on_scrim: z.string(), shadow: z.string() })
 /** Native dashboard presentation is composed by the platform; iOS applies accessibility scaling. */
 export const dashboardPresentationSchema = z.object({
   gap: z.number(), minimum_card_width: z.number(), card_padding: z.number(), card_height: z.number(), corner_radius: z.number(),
@@ -31,8 +43,11 @@ export const dashboardPresentationSchema = z.object({
 export const dashboardPresentation = dashboardPresentationSchema.parse({
   gap: 12, minimum_card_width: 160, card_padding: 16, card_height: 184, corner_radius: 16,
   title_size: 17, body_size: 14, value_size: 16, shadow_radius: 16, shadow_opacity: 0.1, shadow_offset_y: 6, card_border_width: 1,
-  light: { background: '#FFFFFF', card: '#FFFFFF', text: '#1F2547', body: '#454864', secondary: '#5B5E73', border: '#EBEBEB', muted: '#F7F7F7', card_border: '#FFFFFF', field_border: '#8E8E97', accent: '#EE4237', comparison_accent: '#4A5380', rating_accent: '#239595' },
-  dark: { background: '#0F1225', card: '#1F2547', text: '#EEF0F8', body: '#C4C6DE', secondary: '#9CA4C6', border: '#2C3360', muted: '#141836', card_border: '#1F2547', field_border: '#64646E', accent: '#FF614F', comparison_accent: '#9CA4C6', rating_accent: '#5DCBCB' },
+  // Every word token is at least 4.5:1 and every field edge 3:1 on the background, card and muted grounds it is drawn on (WCAG AA), in both modes.
+  light: { background: '#FFFFFF', card: '#FFFFFF', text: '#1F2547', body: '#454864', secondary: '#5B5E73', border: '#EBEBEB', muted: '#F7F7F7', card_border: '#FFFFFF', field_border: '#8E8E97', accent: '#D0352A', comparison_accent: '#4A5380', rating_accent: '#1A7A7A', warning_accent: '#B45309',
+    success_accent: '#15803D', on_accent: '#FFFFFF', disabled: '#6A6D7F', disabled_fill: '#F1F1F3', closed_fill: '#E2E3E9', today_fill: '#E0F2FE', scrim: '#10152775', on_scrim: '#FFFFFF', shadow: '#000000' },
+  dark: { background: '#0F1225', card: '#1F2547', text: '#EEF0F8', body: '#C4C6DE', secondary: '#AEB5D3', border: '#2C3360', muted: '#141836', card_border: '#1F2547', field_border: '#868692', accent: '#FF614F', comparison_accent: '#9CA4C6', rating_accent: '#5DCBCB', warning_accent: '#FBBF24',
+    success_accent: '#4ADE80', on_accent: '#0F1225', disabled: '#9096B6', disabled_fill: '#171C38', closed_fill: '#2A3050', today_fill: '#152A43', scrim: '#10152775', on_scrim: '#FFFFFF', shadow: '#000000' },
 })
 export type DashboardPresentation = z.infer<typeof dashboardPresentationSchema>
 

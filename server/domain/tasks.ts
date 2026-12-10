@@ -7,7 +7,7 @@ import { publishChangedJobs } from '~/server/events'
 import { HTTPError } from 'nitro'
 import type { ProductKind } from '~/shared/product-details'
 import { OWNER_PICTURE_SLOT } from '~/shared/media-placement-contract'
-import { d1JsonStringSet, executeBatch, mergeStatements, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
+import { d1JsonStringSet, executeBatch, mergeStatements, presentProductSql, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import { assertRoleAllows, BATCH_VIEWER, isOrganizationWideRole, locationMemberSql, membershipByIdQuery, organizationOwnerSql, roleAllows, withViewer, type MemberAccessPrincipal, type ViewerTerms } from '~/server/utils/member-access'
 import { creationDedupeKey, creationRecordOf, creationRecordQuery, creationRequestHash, organizationEventQuery, readCreationRecord } from '~/server/utils/organization-events'
 import { publishBusinessInvalidation, publishConversationEvent } from '~/server/cloudflare/guest-inbox-events'
@@ -365,7 +365,7 @@ export function airbnbUnlistedTaskQueries(input: { organizationId: string; produ
           ${jobAssigneeSql('c.organization_id', 'NULL')}, l.timezone, 'open', ?, 1, ?, ?
         FROM product_stay_configs c JOIN products p ON p.organization_id = c.organization_id AND p.id = c.product_id
         JOIN business_locations l ON l.organization_id = c.organization_id AND l.id = c.location_id
-       WHERE c.organization_id = ? AND c.product_id = ? AND NOT EXISTS (SELECT 1 FROM tasks WHERE ${existing})`,
+       WHERE c.organization_id = ? AND c.product_id = ? AND ${presentProductSql('p')} AND NOT EXISTS (SELECT 1 FROM tasks WHERE ${existing})`,
     params: [crypto.randomUUID(), 200 - suffix.length, suffix, 'Guests can’t find or book it on Airbnb. List it again, or skip this if it is unlisted on purpose.',
       `airbnb_unlisted:${input.listingId}:${input.now}`, input.now, input.now, input.organizationId, input.productId, ...keys],
   }]

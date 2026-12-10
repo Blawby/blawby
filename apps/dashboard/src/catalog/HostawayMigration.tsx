@@ -61,7 +61,7 @@ export function HostawayMigration({ doc, host, ink, saved }: { doc: CatalogScree
   })
 
   const button = (label: string, onPress: () => void, primary = false, off = false) => <Pressable accessibilityRole="button" disabled={busy || off} onPress={onPress}
-    style={{ padding: 12, borderRadius: 8, alignSelf: 'flex-start', opacity: busy || off ? 0.5 : 1, backgroundColor: primary ? ink.text : ink.card }}><Text style={{ color: primary ? ink.background : ink.text }}>{label}</Text></Pressable>
+    style={{ padding: 12, borderRadius: 8, alignSelf: 'flex-start', backgroundColor: busy || off ? ink.disabled_fill : primary ? ink.text : ink.card }}><Text style={{ color: busy || off ? ink.disabled : primary ? ink.background : ink.text }}>{label}</Text></Pressable>
   const field = (label: string, value: string, onChange: (value: string) => void, hidden = false) => <View style={{ gap: 4 }}><Text style={{ color: ink.text }}>{label}</Text>
     <TextInput accessibilityLabel={label} value={value} onChangeText={onChange} autoCapitalize="none" autoCorrect={false} secureTextEntry={hidden} editable={!busy}
       style={{ color: ink.text, borderColor: ink.border, borderWidth: 1, borderRadius: 8, padding: 12 }} /></View>

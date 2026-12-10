@@ -41,7 +41,7 @@ export function navigationValue(text: string): Navigation | null {
 
 function Button({ label, onPress, disabled, ink }: { label: string; onPress(): void; disabled?: boolean; ink: CatalogInk }) {
   return <Pressable accessibilityRole="button" accessibilityLabel={label} aria-disabled={disabled} disabled={disabled} onPress={onPress}
-    style={{ alignSelf: 'flex-start', paddingVertical: 8, paddingHorizontal: 12, borderRadius: 8, borderWidth: 1, borderColor: ink.border, opacity: disabled ? 0.4 : 1 }}><Text style={{ color: ink.text }}>{label}</Text></Pressable>
+    style={{ alignSelf: 'flex-start', paddingVertical: 8, paddingHorizontal: 12, borderRadius: 8, borderWidth: 1, borderColor: ink.border }}><Text style={{ color: disabled ? ink.disabled : ink.text }}>{label}</Text></Pressable>
 }
 
 interface Shared { labels: Record<string, string>; pages: Array<{ id: string; title: string; path: string }>; disabled: boolean; ink: CatalogInk }

@@ -110,7 +110,9 @@ async function readEarningsScreen(event: H3Event, slug: string, leaf: EarningsLe
   const sourceKey = (key: string) => key === 'captured_amount' ? 'paid' : key.replace(/^channel_/, '')
   const sourceLabel = (row: EarningsPerformance['breakdown'][number]) => SOURCES[sourceKey(row.key)] ? t(SOURCES[sourceKey(row.key)]!) : row.label
   const performanceRows = (data: EarningsPerformance, month: string, group: string): CatalogRow[] => [
-    ...data.breakdown.filter(row => row.key !== 'net').map(row => ({ id: `breakdown-${row.key}`, group, label: sourceLabel(row), value: row.display })),
+    // Each source is led by a dot the colour of its part of the chart, as Vue's breakdown; the net closes the list.
+    ...data.breakdown.filter(row => row.key !== 'net').map(row => { const swatch = earningsSourceColor(sourceKey(row.key))
+      return { id: `breakdown-${row.key}`, group, label: sourceLabel(row), value: row.display, ...(swatch ? { swatch } : {}) } }),
     ...data.breakdown.filter(row => row.key === 'net').map(row => ({ id: 'breakdown-net', group, label: row.label, value: row.display, status: 'success' as const })),
   ]
 
@@ -141,7 +143,7 @@ async function readEarningsScreen(event: H3Event, slug: string, leaf: EarningsLe
     const selected = data.months.find(row => row.month === month)
     if (!selected) throw new HTTPError({ statusCode: 502, message: t('cms.earnings_are_missing_for_value_1', { value_1: month }), data: { code: 'EARNINGS_MONTH_MISSING', field: `months.${month}` } })
     const total = data.items.reduce((sum, item) => sum + item.paid, 0)
-    const share = (paid: number) => `${total ? Math.round((paid / total) * 1000) / 10 : 0}%`
+    const share = (paid: number) => total ? Math.round((paid / total) * 1000) / 10 : 0
     return withHelp({ title: t('cms.performance'), lead: t('cms.monthly_view_value_1', { value_1: year }),
       filters: periodFilters(month, false), filter_label: t('cms.month'), active_filter: month,
       cards: [{ id: 'year', label: t('cms.summary'), value: money(selected.total, data.currency), summary: t('cms.total_for_value_1_value_2', { value_1: monthTitle(month, { month: 'long' }), value_2: data.currency }), card_style: 'report',
@@ -157,7 +159,8 @@ async function readEarningsScreen(event: H3Event, slug: string, leaf: EarningsLe
         ...performanceRows(data, month, 'month'),
         { id: 'paid-breakdown', group: 'month', label: t('cms.paid_breakdown'), ...route('transactions', { from: `${month}-01`, through: new Date(Date.UTC(year, Number(month.slice(5)), 0)).toISOString().slice(0, 10) }) },
         ...data.statistics.map(row => ({ id: `stat-${row.key}`, group: 'stats', label: row.label, value: row.display })),
-        ...data.items.map(item => ({ id: `item-${item.title}`, group: 'items', label: item.title, image: item.image_url, value: money(item.paid, data.currency), summary: share(item.paid) })),
+        // Each offering's part of the month, in words at the row's end and as a bar under its amount, as Vue's.
+        ...data.items.map(item => ({ id: `item-${item.title}`, group: 'items', label: item.title, image: item.image_url, value: money(item.paid, data.currency), value_detail: `${share(item.paid)}%`, share: share(item.paid) })),
         ...(data.comparison ? data.months.map((row, index) => ({ id: `compare-${row.month}`, group: 'comparison', label: monthTitle(row.month, { month: 'long' }),
           lines: [`${year}: ${money(row.total, data.currency)}`, `${data.comparison!.year}: ${money(data.comparison!.months[index]!.total, data.comparison!.currency)}`] })) : []),
         ...data.channel_reservations.map(row => ({ id: `channel-${row.channel}-${row.currency}`, group: 'channels', label: CHANNELS[row.channel] ?? row.channel, value: money(row.amount, row.currency),
@@ -189,7 +192,7 @@ async function readEarningsScreen(event: H3Event, slug: string, leaf: EarningsLe
         ...(data.unpriced_bookings ? [{ id: 'unpriced', group: 'years', label: data.unpriced_label, value: String(data.unpriced_bookings) }] : []),
         ...data.reports.flatMap(report => [
           ...report.months.filter(visible).map(row => ({ id: `${report.currency}-${row.month}`, group: report.currency, label: monthTitle(row.month, { month: 'long' }), value: money(row.total_minor, report.currency), summary: `${row.bookings} ${data.bookings_label}`,
-            ...route('booking-value', { year: String(year), month: row.month, future: future ? 'true' : undefined }), ...(row.month === month ? { status: 'success' as const } : {}) })),
+            ...route('booking-value', { year: String(year), month: row.month, future: future ? 'true' : undefined }) })),
           ...report.items.filter(item => item.month === month && visible(item)).map(item => ({ id: `${report.currency}-${item.product_id}-${item.month}`, group: report.currency, label: item.title, image: item.image_url, eyebrow: monthTitle(item.month), value: money(item.total_minor, report.currency) })) ]),
         ...(data.reports.length ? [] : [{ id: 'empty', label: data.empty_label }]),
       ] })
@@ -217,7 +220,7 @@ async function readEarningsScreen(event: H3Event, slug: string, leaf: EarningsLe
     const [question, button] = APPROVAL[approval.action]
     return { title: t('cms.approve_refund'), presentation: dashboardPresentation, fields: [], lead: t(question, { value_1: money(approval.amount, approval.currency) }),
       rows: [...approval.note ? [{ id: 'note', label: `“${approval.note}”` }] : [], { id: 'balance', label: t('cms.the_refund_comes_from_your_stripe_balance_blawby_payments_fees_aren_t') }],
-      save_label: t(button), commit: { kind: 'submit_request', path: `/api/dashboard/payments/refund?${new URLSearchParams({ org: slug })}`, method: 'POST', base: { action: 'approve', authorization_id: approval.id }, return_to: `${base}/refunds` } }
+      save_label: t(button), save_destructive: true, commit: { kind: 'submit_request', path: `/api/dashboard/payments/refund?${new URLSearchParams({ org: slug })}`, method: 'POST', base: { action: 'approve', authorization_id: approval.id }, return_to: `${base}/refunds` } }
   }
 
   const { locationId, type, months, from, through } = transactionsPeriod(event, now)
@@ -245,9 +248,9 @@ async function readEarningsScreen(event: H3Event, slug: string, leaf: EarningsLe
     empty_group: 'transactions', empty_title: t('cms.no_transactions_in_this_period'), empty_illustration: '/images/empty-states/payments.webp',
     groups: [{ id: 'locations', label: t('cms.all_locations') }, { id: 'types', label: t('cms.all_earnings_types') }, { id: 'transactions', label: t('cms.transactions') }, { id: 'total', label: t('cms.export_csv') }],
     rows: [
-      ...(data.locations.length > 1 ? [{ id: 'all-locations', group: 'locations', label: t('cms.all_locations'), ...route('transactions', { ...filters, location_id: undefined }), ...(locationId ? {} : { status: 'success' as const }) },
-        ...data.locations.map(location => ({ id: location.id, group: 'locations', label: location.title, image: location.image_url, ...route('transactions', { ...filters, location_id: location.id }), ...(locationId === location.id ? { status: 'success' as const } : {}) }))] : []),
-      ...[['', 'cms.all_earnings_types'], ['paid', 'cms.paid'], ['refunded', 'cms.refunded']].map(([value, key]) => ({ id: `type-${value || 'all'}`, group: 'types', label: t(key!), ...route('transactions', { ...filters, earnings_type: value || undefined }), ...((type ?? '') === value ? { status: 'success' as const } : {}) })),
+      ...(data.locations.length > 1 ? [{ id: 'all-locations', group: 'locations', label: t('cms.all_locations'), ...route('transactions', { ...filters, location_id: undefined }) },
+        ...data.locations.map(location => ({ id: location.id, group: 'locations', label: location.title, image: location.image_url, ...route('transactions', { ...filters, location_id: location.id }) }))] : []),
+      ...[['', 'cms.all_earnings_types'], ['paid', 'cms.paid'], ['refunded', 'cms.refunded']].map(([value, key]) => ({ id: `type-${value || 'all'}`, group: 'types', label: t(key!), ...route('transactions', { ...filters, earnings_type: value || undefined }) })),
       ...data.payments.map(row => ({ id: row.id, group: 'transactions', image: row.image_url, label: `${paymentStateLabel(row, locale)} ${formatTimestamp(row.created_at, locale, 'UTC', { month: 'short', day: 'numeric' })}`,
         lines: [row.buyer_name ?? '', when(row)].filter(Boolean), value: money(row.captured_amount - row.refunded_amount, row.currency),
         value_detail: row.refunded_amount > 0 ? t('cms.refunded_value_1', { value_1: money(row.refunded_amount, row.currency) }) : row.currency, to: row.to })),

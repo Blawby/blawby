@@ -7,6 +7,7 @@ import type { DashboardPresentation } from '../../../shared/dashboard-presentati
 import type { NotificationSheet } from '../../../shared/today-screen'
 import type { DashboardHost, DeviceSnapshot, DeviceCommand } from './host'
 import { fontStyle } from './fonts'
+import { alpha } from './catalog/ink'
 import { WebsitePreview } from './WebsitePreview'
 import { MenuPopover } from './MenuPopover'
 
@@ -28,6 +29,8 @@ interface Props {
   dismissFailure(item: string): void
   /** The list item this node is drawn in, which a change made from it reports its failure on. */
   item?: string
+  /** The path on screen: a list item that opens it, or a page under it, is the open one, as the conversation beside the inbox. */
+  here?: string
   suggestedReplies?: DashboardHost['suggestedReplies']
   action(value: DashboardLayoutAction, node?: string, item?: string): void
   deviceAction(value: DeviceCommand): void
@@ -46,7 +49,7 @@ function nativeStyle(s: DashboardLayoutStyle, ink: Ink): ViewStyle {
     flexWrap: s.wrap ? 'wrap' : undefined, width: s.fill_width ? '100%' : s.width, maxWidth: s.max_width,
     height: s.height, aspectRatio: s.image_ratio, borderRadius: s.radius, borderWidth: s.border_width,
     borderColor: s.border_color && ink[s.border_color], backgroundColor: s.background && ink[s.background],
-    ...(s.shadow && { boxShadow: [{ offsetX: 0, offsetY: s.shadow.offset_y, blurRadius: s.shadow.blur, color: 'rgba(0,0,0,' + s.shadow.opacity + ')' }] }),
+    ...(s.shadow && { boxShadow: [{ offsetX: 0, offsetY: s.shadow.offset_y, blurRadius: s.shadow.blur, color: alpha(ink.shadow, s.shadow.opacity) }] }),
   }
 }
 function textStyle(s: DashboardLayoutStyle, ink: Ink): TextStyle {
@@ -57,6 +60,16 @@ function textStyle(s: DashboardLayoutStyle, ink: Ink): TextStyle {
 }
 /** The tab the arrow keys last chose, until it has drawn selected and taken the focus. */
 let keyedTab: string | undefined
+/** Whether a list item, or a link in it, opens the path on screen or a page under it. */
+function opensHere(node: DashboardLayoutNode, here: string, origin: string): boolean {
+  const action = node.action
+  if (action?.kind === 'route' && action.presentation === 'page') {
+    const path = new URL(action.to, origin).pathname
+    if (here === path || here.startsWith(path + '/')) return true
+  }
+  return Boolean(node.children?.some(child => child.kind !== 'menu' && opensHere(child, here, origin)))
+}
+
 export type ItemFailure = { title: string; detail: string; dismiss: string }
 export function Layout(props: Props) {
   const { node, styles, ink, device, deviceStates, acting } = props
@@ -71,7 +84,8 @@ export function Layout(props: Props) {
   }, [node.role, node.selected, node.id])
   const s = node.style ? styles[node.style] : {}
   if (!s) throw new Error('Missing dashboard style ' + node.style)
-  const frame = nativeStyle(s, ink)
+  const open = node.role === 'listitem' && props.here !== undefined && opensHere(node, props.here, props.origin)
+  const frame = open ? { ...nativeStyle(s, ink), backgroundColor: ink.muted, borderRadius: 12 } : nativeStyle(s, ink)
   const label = textStyle(s, ink)
   const current = device && deviceStates?.[device.status]
   const detail = current?.show_offer_detail ? current.detail : undefined
@@ -144,9 +158,10 @@ export function Layout(props: Props) {
     // A listitem that opens a route keeps its list role on the item and carries the link inside it, so a screen reader announces both;
     // the item draws the box and the link inside it lays out the item's children.
     const nested = link && node.role === 'listitem'
+    const opensHereLink = link && props.here !== undefined && (() => { const path = target!.pathname; return props.here === path || props.here!.startsWith(path + '/') })()
     // Only the chosen tab is in the Tab order; the arrow keys move between tabs, as Vue's range toggle.
     const roving = node.role === 'tab' && Platform.OS === 'web' ? { tabIndex: node.selected ? 0 : -1 } as object : undefined
-    const pressable = <Pressable ref={roving ? tab : undefined} {...(nested ? { testID: node.id, accessibilityLabel: node.accessibility_label } : aria)} {...anchor} {...roving} role={nested ? 'link' : node.role ?? (link ? 'link' : 'button')} disabled={busy}
+    const pressable = <Pressable ref={roving ? tab : undefined} {...(nested ? { testID: node.id, accessibilityLabel: node.accessibility_label } : aria)} aria-current={opensHereLink ? 'page' : undefined} {...anchor} {...roving} role={nested ? 'link' : node.role ?? (link ? 'link' : 'button')} disabled={busy}
       style={nested ? { flexDirection: layout[1].flexDirection, alignSelf: 'stretch', alignItems: frame.alignItems, justifyContent: frame.justifyContent, gap: frame.gap } : layout} onPress={event => { if (anchor) (event as { preventDefault?(): void }).preventDefault?.(); void props.action(action, node.id, item) }}>{children}</Pressable>
     return nested ? <View role="listitem" style={frame}>{pressable}{note(failure)}</View> : pressable
   }

@@ -4,7 +4,7 @@ import { PageSheet } from '../FormControls'
 import type { AgreementScreen } from '../../../../shared/booking-agreement-screen'
 import type { DashboardProps } from '../host'
 import { leave, message, useAgreementScreen, useInk, words } from './common'
-import { Button, Failure, type Ink } from './ui'
+import { Button, Failure, paper, type Ink } from './ui'
 
 // pdf.js is large: it is read when a PDF is first shown, not with the dashboard.
 const PdfPages = lazy(() => import('./PdfPages').then(module => ({ default: module.PdfPages })))
@@ -51,15 +51,15 @@ function Sign({ host, screen, agreement, defaultName, ink }: { host: DashboardPr
     const key = `${field.signer_key}:${field.kind}:${field.x}:${field.y}`
     if (field.signer_key === agreement.viewer_signer_key) {
       return <Pressable key={key} testID="field-stamp-box" accessibilityRole="button" onPress={() => setDialog(true)}
-        style={{ ...box, borderColor: adopted ? '#16A34A' : ink.accent, backgroundColor: adopted ? '#16A34A1A' : `${ink.accent}1A` }}>
-        {adopted ? <Text numberOfLines={1} style={{ color: '#000', fontSize: 18, ...(field.kind === 'signature' ? SIGNATURE : { fontWeight: '600', fontSize: 12 }) }}>{field.kind === 'signature' ? typed : day(new Date())}</Text>
-          : <Text style={{ color: ink.accent, fontSize: 12, fontWeight: '700' }}>{field.kind === 'signature' ? t('sign_here') : t('date')}</Text>}
+        style={{ ...box, borderColor: adopted ? paper.success_accent : paper.accent, backgroundColor: paper.background }}>
+        {adopted ? <Text numberOfLines={1} style={{ color: paper.text, fontSize: 18, ...(field.kind === 'signature' ? SIGNATURE : { fontWeight: '600', fontSize: 12 }) }}>{field.kind === 'signature' ? typed : day(new Date())}</Text>
+          : <Text style={{ color: paper.accent, fontSize: 12, fontWeight: '700' }}>{field.kind === 'signature' ? t('sign_here') : t('date')}</Text>}
       </Pressable>
     }
     const other = signer(field.signer_key)
-    return <View key={key} style={{ ...box, borderWidth: 1, borderColor: other?.signed_at ? '#16A34A80' : '#9CA3AF' }}>
-      {other?.signed_at ? <Text numberOfLines={1} style={{ color: '#000', ...(field.kind === 'signature' ? { ...SIGNATURE, fontSize: 18 } : { fontSize: 12, fontWeight: '600' }) }}>{field.kind === 'signature' ? other.signed_name ?? '' : day(other.signed_at)}</Text>
-        : <Text numberOfLines={1} style={{ color: '#6B7280', fontSize: 10 }}>{other?.name ?? t('signer')}</Text>}
+    return <View key={key} style={{ ...box, borderWidth: 1, borderColor: other?.signed_at ? paper.success_accent : paper.field_border }}>
+      {other?.signed_at ? <Text numberOfLines={1} style={{ color: paper.text, ...(field.kind === 'signature' ? { ...SIGNATURE, fontSize: 18 } : { fontSize: 12, fontWeight: '600' }) }}>{field.kind === 'signature' ? other.signed_name ?? '' : day(other.signed_at)}</Text>
+        : <Text numberOfLines={1} style={{ color: paper.secondary, fontSize: 10 }}>{other?.name ?? t('signer')}</Text>}
     </View>
   }
   return <View testID="agreement-review-sign-workspace" style={{ flex: 1, backgroundColor: ink.background }}>
@@ -67,7 +67,7 @@ function Sign({ host, screen, agreement, defaultName, ink }: { host: DashboardPr
       <Text numberOfLines={1} style={{ color: ink.text, fontSize: 17, fontWeight: '700' }}>{t('review_sign_agreement', { agreement: agreement.label })}</Text>
       <Text numberOfLines={1} style={{ color: ink.secondary, fontSize: 13 }}>{agreement.file_name}</Text>
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 8 }}>
-        <Text style={{ color: adopted ? '#16A34A' : ink.text, fontSize: 13, fontWeight: '600' }}>{adopted ? t('signature_adopted') : t('one_signature_required')}</Text>
+        <Text style={{ color: adopted ? ink.success_accent : ink.text, fontSize: 13, fontWeight: '600' }}>{adopted ? t('signature_adopted') : t('one_signature_required')}</Text>
         {!adopted ? <Pressable testID="next-signature-button" accessibilityRole="button" onPress={() => setDialog(true)}><Text style={{ color: ink.accent, fontWeight: '700' }}>{t('next_signature')}</Text></Pressable> : null}
       </View>
     </View>

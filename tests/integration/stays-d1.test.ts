@@ -8,7 +8,7 @@ import type { TodayFeedPayload } from '../../shared/dashboard-today.ts'
 import type { CloudflareEnv } from '../../server/utils/auth.ts'
 import { Miniflare } from 'miniflare'
 import { bindDatabaseEvents, executeBatch } from '../../server/db/index.ts'
-import { createProduct, deleteProduct, getProduct, removeProductLocation, setProductLocation, setProductPublication, updateProduct } from '../../server/utils/product-management.ts'
+import { createProduct, deleteProduct, getProduct, listOrganizationProducts, removeProductLocation, setProductLocation, setProductPublication, updateProduct } from '../../server/utils/product-management.ts'
 import { deleteDepositEntry, readBookingDeposit, recordDepositEntry, setBookingDeposit } from '../../server/domain/deposits.ts'
 import { applyChannelBooking, cancelStay, createStay, deleteStayPayment, getStay, readHomeCalendar, readStayCalendar, readStayHome, recordStayPayment, importStayNights, quoteStay, setStayNights, stayCheckoutPolicy, updateStay, updateStayHome, type GuestStay, type StayAccess, cancelStayAsGuest, createStayRequest, dispatchStayCheckoutDeadlines, readPublicStayHome, type PublicStayCalendar  } from '../../server/domain/stays.ts'
 import { listTasks, parseTaskListQuery, taskViewer } from '../../server/domain/tasks.ts'
@@ -37,6 +37,7 @@ import { getThreadOperationalRecord, requestActions } from '../../server/domain/
 import { projectStripeConnectedAccount, reserveStripeConnectedAccount } from '../../server/utils/stripe-connect.ts'
 import paymentReturnRoute from '../../server/api/public/payments/[payment_id]/return.post.ts'
 import { updateLocation } from '../../server/utils/location-management.ts'
+import { prepareHomesQuote } from '../../server/utils/billing.ts'
 import { listOrganizationNotificationMembers, memberAccessPrincipal, resolveMembership, resolveOrganizationMembership } from '../../server/utils/member-access.ts'
 import { assertConversationAccess } from '../../server/domain/conversations.ts'
 import { setListingAccess } from '../../server/domain/conversation-participants.ts'
@@ -544,11 +545,10 @@ test('a member assigned to a home reads its guest conversation and the turnover 
       () => setStayNights(db, env, cleaner, { product_id: cabin.id, from: '2026-11-10', to: '2026-11-11', closed: true }),
     ]) await assert.rejects(change(), { status: 403, data: { code: 'STAY_ROLE_REQUIRED' } })
     assert.deepEqual(await getStay(db, manager, stay.id), whole)
-    // The member's calendar holds only the homes they look after, and a home with stays is not deleted.
+    // The member's calendar holds only the homes they look after.
     const lake = await home(db, env, { name: 'Lake house', location: 'lake-site' })
     assert.deepEqual((await readStayCalendar(db, cleaner, window)).homes.map(entry => entry.home.product_id), [cabin.id])
     await assert.rejects(readHomeCalendar(db, cleaner, { productId: lake.id, ...window }), code('PRODUCT_NOT_FOUND'))
-    await assert.rejects(deleteProduct(db, { env, organizationId: ORG, productId: cabin.id }), /has bookings or stays/)
     // The outbox shows a member only their own replies: none of the business's automatic messages the manager reads.
     await saveMessageTemplate(db, env, manager, null, { title: 'After your stay', body: 'Thanks for staying.', schedule: { trigger: 'check_out', offset_days: 1, local_time: '10:00', product_ids: [cabin.id] } }, '2026-11-01T18:00:00.000Z')
     const [ownerMembership, cleanerMembership] = await Promise.all([OWNER, CLEANER].map(userId => resolveOrganizationMembership(env, { organizationId: ORG, userId })))
@@ -1355,6 +1355,50 @@ test('stay request decisions and expiry reconcile the host task and the exact ni
     const adjacent = await submit('stay-ota-adjacent', 25)
     assert.equal((await decide(adjacent, 'confirm')).ok, true)
     assert.equal((await getStay(db, manager, adjacent.id)).request_status, 'awaiting_payment')
+  } finally {
+    await runtime.dispose()
+  }
+})
+
+test('a home with past stays is removed and kept for them, one with a stay to come is refused, one with none is deleted', { timeout: 120_000 }, async (t) => {
+  const { runtime, db, env } = await boot()
+  try {
+    t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-10-20T18:00:00.000Z') })
+    const [past, coming, bare] = [await home(db, env, { name: 'Past cabin', location: 'cabin-site' }), await home(db, env, { name: 'Lake house', location: 'lake-site' }), await home(db, env, { name: 'Bare loft', location: 'lake-site' })]
+    for (const id of [past.id, coming.id, bare.id]) await updateProduct(db, { env, organizationId: ORG, productId: id, actor: { actorId: OWNER }, patch: { active: true } })
+    const left = await createStay(db, env, manager, { product_id: past.id, idempotency_key: 'left', check_in_date: '2026-11-01', check_out_date: '2026-11-03', ...guest })
+    await createStay(db, env, manager, { product_id: coming.id, idempotency_key: 'coming', check_in_date: '2027-01-10', check_out_date: '2027-01-12', ...guest })
+    // The Lake house syncs an Airbnb listing.
+    await db.prepare("INSERT INTO product_airbnb_listings (listing_id, organization_id, product_id, channel_id, import_stage, enabled) VALUES ('lake-listing', ?, ?, 'airbnb-channel', 'complete', 1)").bind(ORG, coming.id).run()
+    t.mock.timers.setTime(Date.parse('2026-12-01T18:00:00.000Z'))
+    const window = { from: '2026-10-25', to: '2027-01-20' }
+    const homes = async () => (await readStayCalendar(db, manager, window)).homes.map(entry => entry.home.product_id).sort()
+    const listed = async () => (await listOrganizationProducts(db, { organizationId: ORG, kind: 'stay' })).map(product => product.id).sort()
+    const usage = async () => (await executeBatch(db, [prepareHomesQuote(ORG).queries[0]!]))[0]!.results[0] as { used: number; drafts: number }
+    const before = await usage()
+
+    // A stay still to come refuses the removal before anything is let go: the home stays on, listed and syncing.
+    await assert.rejects(deleteProduct(db, { env, organizationId: ORG, productId: coming.id, actorId: OWNER }), { status: 409 })
+    assert.equal((await getProduct(db, ORG, coming.id)).active, true)
+    assert.equal(await db.prepare("SELECT enabled FROM product_airbnb_listings WHERE listing_id = 'lake-listing'").first<number>('enabled'), 1)
+
+    // A home with past stays is kept for them and removed from everything else; the stay still reads.
+    assert.deepEqual(await deleteProduct(db, { env, organizationId: ORG, productId: past.id, actorId: OWNER }), { deleted: false })
+    assert.equal(await db.prepare('SELECT count(*) AS n FROM products WHERE id = ?').bind(past.id).first<number>('n'), 1)
+    assert(!(await homes()).includes(past.id), 'All Homes')
+    assert(!(await listed()).includes(past.id), 'the catalog and list_products')
+    await assert.rejects(getProduct(db, ORG, past.id), { status: 404 })
+    await assert.rejects(readHomeCalendar(db, manager, { productId: past.id, ...window }), code('PRODUCT_NOT_FOUND'))
+    // Neither billed nor counted as a draft to put live.
+    const after = await usage()
+    assert.equal(after.used + after.drafts, before.used + before.drafts - 1)
+    assert.equal((await getStay(db, manager, left.id)).product_id, past.id)
+
+    // A home with no history is deleted.
+    assert.deepEqual(await deleteProduct(db, { env, organizationId: ORG, productId: bare.id, actorId: OWNER }), { deleted: true })
+    assert.equal(await db.prepare('SELECT count(*) AS n FROM products WHERE id = ?').bind(bare.id).first<number>('n'), 0)
+    assert.deepEqual(await homes(), [coming.id])
+    assert(!(await listed()).includes(bare.id))
   } finally {
     await runtime.dispose()
   }

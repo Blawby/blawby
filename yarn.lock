@@ -1285,6 +1285,17 @@ __metadata:
     "@expo-google-fonts/poppins": "npm:^0.4.0"
     "@internationalized/date": "npm:^3.12.4"
     "@maplibre/maplibre-react-native": "npm:^11.5.1"
+    "@tiptap/core": "npm:3.31.3"
+    "@tiptap/extension-code": "npm:3.31.3"
+    "@tiptap/extension-horizontal-rule": "npm:3.31.3"
+    "@tiptap/extension-image": "npm:3.31.3"
+    "@tiptap/extension-link": "npm:3.31.3"
+    "@tiptap/extension-list": "npm:3.31.3"
+    "@tiptap/extension-mention": "npm:3.31.3"
+    "@tiptap/extension-placeholder": "npm:3.31.3"
+    "@tiptap/markdown": "npm:3.31.3"
+    "@tiptap/pm": "npm:3.31.3"
+    "@tiptap/starter-kit": "npm:3.31.3"
     "@types/react": "npm:^19.2.0"
     "@types/react-dom": "npm:^19.2.0"
     expo: "npm:58.0.22"
@@ -7479,7 +7490,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@tiptap/extension-image@npm:^3.31.3":
+"@tiptap/extension-image@npm:3.31.3, @tiptap/extension-image@npm:^3.31.3":
   version: 3.31.3
   resolution: "@tiptap/extension-image@npm:3.31.3"
   peerDependencies:
@@ -7537,7 +7548,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@tiptap/extension-mention@npm:^3.31.3":
+"@tiptap/extension-mention@npm:3.31.3, @tiptap/extension-mention@npm:^3.31.3":
   version: 3.31.3
   resolution: "@tiptap/extension-mention@npm:3.31.3"
   peerDependencies:
@@ -7576,7 +7587,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@tiptap/extension-placeholder@npm:^3.31.3":
+"@tiptap/extension-placeholder@npm:3.31.3, @tiptap/extension-placeholder@npm:^3.31.3":
   version: 3.31.3
   resolution: "@tiptap/extension-placeholder@npm:3.31.3"
   peerDependencies:
@@ -7622,7 +7633,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@tiptap/markdown@npm:^3.31.3":
+"@tiptap/markdown@npm:3.31.3, @tiptap/markdown@npm:^3.31.3":
   version: 3.31.3
   resolution: "@tiptap/markdown@npm:3.31.3"
   dependencies:
@@ -7655,7 +7666,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@tiptap/starter-kit@npm:^3.31.3":
+"@tiptap/starter-kit@npm:3.31.3, @tiptap/starter-kit@npm:^3.31.3":
   version: 3.31.3
   resolution: "@tiptap/starter-kit@npm:3.31.3"
   dependencies:

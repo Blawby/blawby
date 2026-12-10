@@ -1,15 +1,15 @@
-import React, { useState } from 'react'
-import { Image, Pressable, Text, useWindowDimensions, View } from 'react-native'
+import React, { useRef, useState } from 'react'
+import { Image, Pressable, Text, useWindowDimensions, View, type TextStyle } from 'react-native'
 import { SectionHeading, ToggleRow } from '../FormControls'
 import type { CatalogRow, CatalogScreenDocument } from '../../../../shared/catalog-screen'
-import { Check, ChevronRight, Ellipsis, ImageIcon } from '../Glyphs'
+import { Check, ChevronRight, Ellipsis, ImageIcon, ImagePlus } from '../Glyphs'
 import { MenuPopover } from '../MenuPopover'
-import type { CatalogInk } from './ink'
+import { alpha, type CatalogInk } from './ink'
 import { useLink } from './link'
 import { fontStyle } from '../fonts'
 import { Picture } from '../Picture'
 
-export const tones = (ink: CatalogInk) => ({ success: ink.rating_accent, neutral: ink.secondary, warning: ink.comparison_accent, error: ink.accent })
+export const tones = (ink: CatalogInk) => ({ success: ink.rating_accent, neutral: ink.secondary, warning: ink.warning_accent, error: ink.accent })
 
 /** One document row: its label, value and badge, and a chevron when it opens something. */
 export function RowButton({ row, doc, ink, value, active, busy, editing, press, menu, unsaved, copies }: {
@@ -17,6 +17,8 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
 }) {
   const link = useLink()
   const [open, setOpen] = useState(false)
+  const [clipped, setClipped] = useState(false)
+  const [expanded, setExpanded] = useState(false)
   const card = doc.row_style === 'cards'
   // A heading row is the record's bold title, with the line under it that names who it belongs to.
   if (row.heading) return <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, paddingVertical: 8 }}>
@@ -55,29 +57,46 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
   // A row's own ••• holds what is done to it, as removing a member or resending an invitation; the row itself still opens.
   const overflow = Boolean(row.menu?.length && row.menu_label && !menu && !editing && !card)
   const line = { borderBottomWidth: 1, borderBottomColor: ink.border }
-  const body = <Pressable testID={`catalog-${row.id}`} accessibilityLabel={row.action?.kind === 'request' && row.action.label === row.label ? row.label : [row.label, shown, ...(row.lines ?? []), row.note?.label].filter(Boolean).join(' ')}
+  // A list row's state colours its words and icon, as Vue's readiness line: amber for a shortage, red when it is urgent.
+  const tone = row.status && !card && row.status !== 'neutral' ? tones(ink)[row.status] : undefined
+  const cut = Boolean(row.clamp && clipped && !expanded)
+  const named = Boolean(!card && !editing && !menu && row.action?.label && row.action.label !== row.label && row.action.label !== shown && !row.value_detail)
+  const body = <Pressable testID={`catalog-${row.id}`} accessibilityLabel={row.action?.kind === 'request' && row.action.label === row.label ? row.label : [row.label, shown, ...(row.lines ?? []), row.note?.label, named && row.action!.label].filter(Boolean).join(' ')}
     accessibilityHint={row.action?.kind === 'request' && row.action.label === row.label ? [shown, ...(row.lines ?? [])].filter(Boolean).join(' ') || undefined : undefined} aria-disabled={busy || waiting} aria-selected={active}
     disabled={busy || waiting || !((!editing && row.action) || to || (!editing && row.external_url) || copying || row.jump)} {...nav} {...(menu ? { role: 'menuitem' as const } : {})}
     style={card
       // An editor card: a status sits flat on the muted ground, every other card is raised, and the open one is ringed.
       ? { flexDirection: 'row', alignItems: 'center', gap: 16, padding: 20, marginBottom: 16, borderRadius: 12, borderWidth: 2, borderColor: active ? ink.secondary : 'transparent',
-        backgroundColor: row.status ? ink.muted : ink.card, ...(row.status ? {} : { shadowColor: '#000', shadowOpacity: 0.08, shadowRadius: 24, shadowOffset: { width: 0, height: 8 }, elevation: 3 }) }
-      : { flexDirection: 'row', alignItems: 'center', gap: doc.presentation.gap, minHeight: 56, paddingVertical: 12, ...overflow ? { flex: 1 } : line, backgroundColor: active ? ink.card : undefined }}>
+        backgroundColor: row.status ? ink.muted : ink.card, ...(row.status ? {} : { shadowColor: ink.shadow, shadowOpacity: 0.08, shadowRadius: 24, shadowOffset: { width: 0, height: 8 }, elevation: 3 }) }
+      : { flexDirection: 'row', alignItems: 'center', gap: doc.presentation.gap, minHeight: 56, paddingVertical: 12, ...overflow ? { flex: 1 } : cut ? {} : line, backgroundColor: active ? ink.card : undefined }}>
     {doc.image_size || row.avatar ? row.avatar ? <Avatar image={row.image} label={row.label} size={doc.image_size ?? 40} ink={ink} />
       : row.image ? <Image accessibilityIgnoresInvertColors source={{ uri: row.image }} resizeMode={row.image_fit ?? 'cover'} style={{ width: doc.image_size ?? 40, height: doc.image_size ?? 40, borderRadius: 12 }} />
         // A record without a picture keeps the picture's footprint: its icon, if any, on a muted tile, so rows with and without one line up.
         : row.icon || row.image === null ? <View style={{ width: doc.image_size ?? 40, height: doc.image_size ?? 40, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: ink.muted }}>
           {row.icon ? <Picture name={row.icon} size={Math.round((doc.image_size ?? 40) * 7 / 12)} color={ink.text} /> : null}</View> : null
-      : row.icon && !card ? <Picture name={row.icon} size={22} color={ink.text} /> : null}
+      : row.icon && !card ? <Picture name={row.icon} size={22} color={tone ?? ink.text} /> : null}
     {card ? <CardSummary row={row} ink={ink} shown={shown} /> : <View style={{ flex: 1, gap: 2 }}>
-      <Text style={{ color: row.action?.kind === 'delete_account' || row.action?.kind === 'delete_workspace' ? ink.accent : ink.text, fontSize: doc.presentation.title_size, fontWeight: '500' }}>{row.label}</Text>
-      {shown ? <Text style={{ color: ink.secondary, fontSize: doc.presentation.body_size }}>{shown}</Text> : null}
-      {row.lines?.map(line => <Text key={line} style={{ color: ink.secondary, fontSize: doc.presentation.body_size }}>{line}</Text>)}
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+        {row.swatch ? <View testID={`swatch-${row.id}`} style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: ink.background === doc.presentation.dark.background ? row.swatch.dark : row.swatch.light }} /> : null}
+        <Text style={{ flexShrink: 1, color: row.action?.kind === 'delete_account' || row.action?.kind === 'delete_workspace' ? ink.accent : tone ?? ink.text, fontSize: doc.presentation.title_size, fontWeight: '500' }}>{row.label}</Text>
+      </View>
+      {row.clamp && !editing ? <Clamped text={[shown, ...row.lines ?? []].filter(Boolean).join('\n')} lines={row.clamp.lines} open={expanded} measured={setClipped}
+        style={{ color: ink.secondary, fontSize: doc.presentation.body_size }} /> : <>
+        {shown ? <Text style={{ color: ink.secondary, fontSize: doc.presentation.body_size }}>{shown}</Text> : null}
+        {row.lines?.map(line => <Text key={line} style={{ color: ink.secondary, fontSize: doc.presentation.body_size }}>{line}</Text>)}</>}
+      {row.share !== undefined ? <View testID={`share-${row.id}`} style={{ height: 4, marginTop: 6, borderRadius: 2, backgroundColor: ink.muted, overflow: 'hidden' }}>
+        <View style={{ width: `${row.share}%`, height: 4, borderRadius: 2, backgroundColor: ink.accent }} /></View> : null}
     </View>}
     {row.value_detail ? <Text style={{ color: ink.secondary }}>{row.value_detail}</Text> : null}
+    {/* A row's own action names itself at its end, as Airbnb's Connect or Log out this device, when its label says something the row does not. */}
+    {named ? <Text style={{ color: ink.text, fontSize: doc.presentation.body_size, textDecorationLine: 'underline', ...fontStyle('Poppins', 500) }}>{row.action!.label}</Text> : null}
     {row.badge ? <Badge badge={row.badge} ink={ink} /> : null}
     {opens && !card && <ChevronRight size={20} color={ink.secondary} />}
   </Pressable>
+  // Read more sits under the clamped words, outside the row's own control, and shows the rest in place.
+  if (cut) return <View style={line}>{body}
+    <Pressable accessibilityRole="button" accessibilityHint={row.label} onPress={() => setExpanded(true)} style={{ alignSelf: 'flex-start', paddingBottom: 12 }}>
+      <Text style={{ color: ink.text, fontSize: doc.presentation.body_size, textDecorationLine: 'underline', ...fontStyle('Poppins', 500) }}>{row.clamp!.more}</Text></Pressable></View>
   if (!overflow) return body
   return <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, zIndex: open ? 2 : 0, ...line }}>
     {body}
@@ -124,7 +143,7 @@ function Fan({ photos, badge, narrow, ink }: { photos: string[]; badge?: string;
   const [left, centre, right] = photos.length >= 3 ? photos : [undefined, photos[0], photos[1]]
   const tilted = (uri: string | undefined, offset: number, rotate: string) => {
     const style = { position: 'absolute' as const, left: '50%' as const, top: (height - side.height) / 2, marginLeft: offset, ...side, borderRadius: 16, opacity: 0.9,
-      transform: [{ rotate }], boxShadow: [{ offsetX: 0, offsetY: 4, blurRadius: 6, spreadDistance: -1, color: 'rgba(0,0,0,0.1)' }] }
+      transform: [{ rotate }], boxShadow: [{ offsetX: 0, offsetY: 4, blurRadius: 6, spreadDistance: -1, color: alpha(ink.shadow, 0.1) }] }
     return uri ? <Image accessibilityIgnoresInvertColors source={{ uri }} resizeMode="cover" style={style} />
       : <View style={{ ...style, backgroundColor: ink.muted, borderWidth: 1, borderColor: ink.border }} />
   }
@@ -133,11 +152,22 @@ function Fan({ photos, badge, narrow, ink }: { photos: string[]; badge?: string;
     {tilted(right, 0.15 * side.width, '6deg')}
     <View style={{ position: 'absolute', left: '50%', top: (height - middle.height) / 2, marginLeft: -middle.width / 2, ...middle, borderRadius: 16, overflow: 'hidden',
       alignItems: 'center', justifyContent: 'center', backgroundColor: ink.muted, borderWidth: 1, borderColor: ink.border,
-      boxShadow: [{ offsetX: 0, offsetY: 20, blurRadius: 25, spreadDistance: -5, color: 'rgba(0,0,0,0.1)' }] }}>
+      boxShadow: [{ offsetX: 0, offsetY: 20, blurRadius: 25, spreadDistance: -5, color: alpha(ink.shadow, 0.1) }] }}>
       {centre ? <Image accessibilityIgnoresInvertColors source={{ uri: centre }} resizeMode="cover" style={middle} /> : <ImageIcon size={narrow ? 40 : 48} color={ink.border} />}
       {badge ? <Text style={{ position: 'absolute', top: 10, left: 10, color: ink.text, fontSize: 12, lineHeight: 16, ...fontStyle('Poppins', 600), backgroundColor: ink.card,
         borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4, overflow: 'hidden' }}>{badge}</Text> : null}
     </View>
+  </View>
+}
+
+/** Words shown to `lines` lines; an unclamped copy laid out unseen at the same width says whether any were cut. */
+function Clamped({ text, lines, open, measured, style }: { text: string; lines: number; open: boolean; measured(clipped: boolean): void; style: TextStyle }) {
+  const heights = useRef({ shown: 0, full: 0 })
+  const settle = (key: 'shown' | 'full', height: number) => { heights.current[key] = height; if (heights.current.shown && heights.current.full) measured(heights.current.full > heights.current.shown + 1) }
+  return <View>
+    <Text numberOfLines={open ? undefined : lines} onLayout={event => settle('shown', event.nativeEvent.layout.height)} style={style}>{text}</Text>
+    {open ? null : <Text aria-hidden importantForAccessibility="no-hide-descendants" pointerEvents="none" onLayout={event => settle('full', event.nativeEvent.layout.height)}
+      style={[style, { position: 'absolute', left: 0, right: 0, top: 0, opacity: 0 }]}>{text}</Text>}
   </View>
 }
 
@@ -149,12 +179,17 @@ function CardSummary({ row, ink, shown }: { row: CatalogRow; ink: CatalogInk; sh
   return <View style={{ flex: 1 }}>
     {/* Labelled columns name themselves, so the card's own label is not drawn above them. */}
     {row.columns?.length ? null : <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-      {row.status ? <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: { success: ink.rating_accent, neutral: ink.secondary, error: ink.accent }[row.status] }} /> : null}
+      {row.status ? <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: tones(ink)[row.status] }} /> : null}
       <Text style={{ color: ink.text, fontSize: 14, lineHeight: 20, ...fontStyle('Poppins', 600) }}>{row.label}</Text>
     </View>}
-    {row.photos ? <><Fan photos={row.photos} badge={shown} narrow={narrow} ink={ink} />
+    {/* A home with no photos yet asks for its first, in Vue's muted panel, where the fan would be. */}
+    {row.photos && !row.photos.length && row.placeholder ? <View style={{ marginTop: 24, alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 32, borderRadius: 12, backgroundColor: ink.muted }}>
+      <ImagePlus size={32} color={ink.secondary} />
+      <Text style={{ color: ink.text, fontSize: 14, lineHeight: 20 }}>{shown}</Text>
+    </View>
+    : row.photos ? <><Fan photos={row.photos} badge={shown} narrow={narrow} ink={ink} />
       {row.note ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingTop: 8 }}>
-        <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: row.note.status === 'success' ? ink.rating_accent : ink.secondary }} />
+        <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: tones(ink)[row.note.status] }} />
         <Text style={{ color: ink.text, fontSize: 14, lineHeight: 20, ...fontStyle('Poppins', 500) }}>{row.note.label}</Text>
       </View> : null}</>
       : row.columns?.length ? <View style={{ flexDirection: 'row' }}>
@@ -209,8 +244,8 @@ export function TileGrid({ rows, ink, press, picking }: { rows: CatalogRow[]; in
       const picture = <View style={{ width: size, height: size, borderRadius: radius, overflow: 'hidden', borderWidth: ring ? 2 : 0, borderColor: chosen ? ink.accent : 'transparent' }}>
         <Image accessibilityIgnoresInvertColors source={{ uri: row.image! }} resizeMode={row.image_fit ?? 'cover'} style={{ width: '100%', height: '100%', backgroundColor: ink.muted }} />
         {row.badge ? <Text style={{ position: 'absolute', top: 12, left: 12, color: ink.text, backgroundColor: ink.card, fontSize: 12, lineHeight: 16, ...fontStyle('Poppins', 500), borderRadius: 999, paddingHorizontal: 12, paddingVertical: 6, overflow: 'hidden' }}>{row.badge.label}</Text> : null}
-        {picking ? <View style={{ position: 'absolute', top: 6, left: 6, width: 20, height: 20, borderRadius: 4, alignItems: 'center', justifyContent: 'center', backgroundColor: chosen ? ink.accent : 'rgba(0,0,0,0.4)' }}>
-          {chosen ? <Check size={12} color="#FFFFFF" /> : null}</View> : null}
+        {picking ? <View style={{ position: 'absolute', top: 6, left: 6, width: 20, height: 20, borderRadius: 4, alignItems: 'center', justifyContent: 'center', backgroundColor: chosen ? ink.accent : ink.scrim }}>
+          {chosen ? <Check size={12} color={ink.on_accent} /> : null}</View> : null}
       </View>
       if (picking) return <Pressable key={row.id} testID={`catalog-pick-${row.id}`} role="checkbox" aria-checked={chosen} accessibilityLabel={picking.label.replace('{value_1}', row.label)}
         onPress={() => picking.toggle(row.id)} style={{ width: size }}>{picture}</Pressable>
@@ -224,7 +259,7 @@ export function TileGrid({ rows, ink, press, picking }: { rows: CatalogRow[]; in
         </Pressable>
         {row.menu && row.menu_label ? <View style={{ position: 'absolute', top: 12, right: 12 }}>
           <Pressable testID={`catalog-${row.id}-menu`} accessibilityRole="button" accessibilityLabel={row.menu_label} aria-expanded={menu === row.id} onPress={() => setMenu(menu === row.id ? '' : row.id)}
-            style={{ width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: ink.text, shadowColor: '#000', shadowOpacity: 0.08, shadowRadius: 2, shadowOffset: { width: 0, height: 1 } }}>
+            style={{ width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: ink.text, shadowColor: ink.shadow, shadowOpacity: 0.08, shadowRadius: 2, shadowOffset: { width: 0, height: 1 } }}>
             <Ellipsis size={20} color={ink.background} /></Pressable>
           {menu === row.id ? <MenuPopover ink={ink} choices={row.menu} testID={`catalog-${row.id}-menu`} top={40}
             choose={choice => { setMenu(''); if (choice.action) press({ ...row, action: choice.action }); else if (choice.to) press({ ...row, to: choice.to, action: undefined }) }} /> : null}
@@ -246,11 +281,22 @@ export function RowGroups({ doc, ink, valueFor, route, busy, editing, visible, p
     ? <Pressable {...link(group.to, () => go(group.to!))} style={{ alignSelf: 'flex-start' }}><SectionHeading label={group.label} ink={ink} style={{ paddingTop: 8, paddingBottom: 4 }} /></Pressable>
     : <SectionHeading label={group.label} ink={ink} style={{ paddingTop: 8, paddingBottom: 4 }} />
   const here = (route ?? '').split('?')[0]!
+  const asked = new URLSearchParams((route ?? '').split('?')[1] ?? '')
+  // How many of the route's filters a row of this screen asks for, or -1 when it asks for one the route doesn't: a page's cursor is not a filter and is not compared.
+  const matched = (to: string) => { const [path, query] = to.split('?') as [string, string | undefined]
+    const wanted = new URLSearchParams(query)
+    return here === path && [...wanted.keys()].every(key => wanted.get(key) === asked.get(key)) ? [...wanted.keys()].length : -1 }
+  // A row that opens a filter of this screen, as a month or a location, is the chosen one when the route asks for what it does and no row of its group asks for more of it,
+  // so "All" steps aside for "Paid", and the next page keeps both.
+  const opened = (row: CatalogRow) => { const [path, query] = row.to!.split('?') as [string, string | undefined]
+    if (here !== path) return query === undefined && here.startsWith(path + '/')
+    const mine = matched(row.to!)
+    return mine >= 0 && !doc.rows.some(other => other !== row && other.group === row.group && other.to && matched(other.to) > mine) }
   // Details the owner has not added yet wait under one heading until they do.
   const [adding, setAdding] = useState(false)
   const optional = doc.add_detail_label ? doc.rows.filter(row => row.optional_detail && visible(row)) : []
   const button = (row: CatalogRow, menu = false) => <RowButton key={row.id} row={row} doc={doc} ink={ink} value={menu ? '' : valueFor(row)} busy={busy} unsaved={unsaved} editing={editing} copies={copies} press={row_ => { setAdding(false); press(row_) }}
-    active={Boolean(row.to && (here === row.to || here.startsWith(row.to + '/')))} menu={menu} />
+    active={Boolean(row.to && opened(row))} menu={menu} />
   return <>{groups.map(group => {
     const rows = doc.rows.filter(row => visible(row) && (!doc.groups || row.group === group.id) && !(doc.add_detail_label && row.optional_detail))
     if (!rows.length && group.empty_label) return <View key={group.id}>

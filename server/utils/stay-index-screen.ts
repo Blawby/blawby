@@ -117,7 +117,7 @@ async function stayIndexScreen(event: H3Event, slug: string, productId: string, 
     { ...row('publication', draft ? t('complete_steps_to_publish') : published ? t('listed') : t('unlisted'),
       draft ? (hasPrice ? host_profile_published ? t('review_and_publish_your_listing') : t('publish_your_host_profile') : t('add_a_nightly_price')) : published ? (product.active ? t('your_listing_is_visible_on_your_website') : t('your_listing_is_visible_bookings_are_paused')) : t('your_listing_is_hidden_from_your_website_publish_it_when_you_re')),
     ...(draft ? { icon: 'i-lucide-list-checks' } : { status: published ? 'success' as const : 'neutral' as const }) },
-    { ...row('photo', t('photos_5e3147'), photos.length ? count(photos.length, t('photo_55c64d'), t('photos')) : t('no_photos_yet'), { placeholder: !photos.length }), photos: photos.slice(0, 3).map(mediaStillUrl).filter((url): url is string => Boolean(url)) },
+    { ...row('photo', t('photos_5e3147'), photos.length ? count(photos.length, t('photo_55c64d'), t('photos')) : t('add_your_first_photo'), { placeholder: !photos.length }), photos: photos.slice(0, 3).map(mediaStillUrl).filter((url): url is string => Boolean(url)) },
     row('internal-name', t('internal_name'), stay.internal_name ?? ''),
     { ...row('name', t('listing_title'), product.name || t('not_named_yet'), { placeholder: !product.name, ...(product.name ? { summary_style: 'title' as const } : {}) }), document: field('name') },
     row('description', t('description'), product.description || t('nothing_written_yet'), { placeholder: !product.description }),
@@ -147,7 +147,14 @@ async function stayIndexScreen(event: H3Event, slug: string, productId: string, 
   ].sort((left, right) => rank(left.id) - rank(right.id)) satisfies CatalogRow[]
   const details = attributes.filter(definition => !given(definition.key)).map(definition => ({ ...row(definition.key, definition.name, '', { optional_detail: true }),
     to: `${base}/attributes/${encodeURIComponent(definition.id)}`, document: field(`attributes/${definition.id}`) }))
-  return { ...frame, add_detail_label: t('add_detail'), rows: [...rows, ...details], ...(draft ? {} : { auto_open: firstLeaf(rows) }),
+  // Owners and admins remove the listing here: it stops syncing with Airbnb, and leaves Blawby, or is kept removed for its stays.
+  const removable = await roleAllows({ ...memberAccessPrincipal(organization, { env, event }), permissions: { products: ['delete'] } })
+  const name = stay.internal_name || product.name
+  const remove: CatalogRow[] = removable ? [{ id: 'remove', label: t('remove_listing'), icon: 'i-lucide-trash-2', action: { kind: 'request', label: t('remove_listing'),
+    requests: [{ path: `/api/editor/organizations/${encodeURIComponent(organization.id)}/products/${encodeURIComponent(productId)}`, method: 'DELETE' }],
+    confirm: { title: t('remove_value_1', { value_1: name }), detail: t('remove_listing_detail'), confirm_label: t('remove_value_1', { value_1: name }), cancel_label: t('cancel') },
+    return_to: `/dashboard/${encodeURIComponent(slug)}/products` } }] : []
+  return { ...frame, add_detail_label: t('add_detail'), rows: [...rows, ...details, ...remove], ...(draft ? {} : { auto_open: firstLeaf(rows) }),
     ...(canPreview ? { localization: { ...translationControl(locale, slug), organization_id: organization.id, resource_type: 'product', resource_id: productId, resource_label: product.name,
       fields: [{ key: 'name', label: t('name'), source: product.name }, { key: 'description', label: t('description'), source: product.description, multiline: true, rows: 4 }],
       settings_path: `/dashboard/${encodeURIComponent(slug)}/website/preferences/localization` } } : {}) }

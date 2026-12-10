@@ -142,7 +142,7 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
   add({ id: 'summary', group: 'summary', heading: true, label: title, ...(statusLabel ? { badge: { label: statusLabel, tone: pending ? 'warning' : 'neutral' } } : {}) })
   const readiness = stay?.readiness ?? null
   if (readiness) add({ id: 'readiness', group: 'summary', label: readiness.label, icon: readiness.state === 'ready' ? 'i-lucide-sparkles' : 'i-lucide-brush-cleaning',
-    status: readiness.state === 'ready' ? readiness.shortage ? 'neutral' : 'success' : readiness.urgent ? 'error' : 'neutral' })
+    status: readiness.state === 'ready' ? readiness.shortage ? 'warning' : 'success' : readiness.urgent ? 'error' : 'neutral' })
   const channel = managed ? managed.channel === 'direct' ? t('you_08b041') : STAY_CHANNEL_LABELS[managed.channel] : ''
   const issues = [
     // A channel stay overlapping another is the host's to resolve; it never resolves itself.
@@ -261,14 +261,14 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
   if (timed?.location_title && timed.product_kind !== 'table') add({ id: 'location', group: 'getting_there', label: timed.location_title })
   if (address) add({ id: 'address', group: 'getting_there', label: address, icon: 'i-lucide-copy', copy_value: address, value: t('copy_address') })
   if (mapsUrl) add({ id: 'directions_link', group: 'getting_there', label: t('get_directions'), icon: 'i-lucide-map-pin', external_url: mapsUrl })
-  if (guide?.directions) add({ id: 'directions', group: 'getting_there', label: t('directions_from_your_host'), value: guide.directions })
+  if (guide?.directions) add({ id: 'directions', group: 'getting_there', label: t('directions_from_your_host'), value: guide.directions, clamp: { lines: 6, more: t('read_more') } })
   const method = guide?.check_in_method ?? turnover?.check_in_method
   const instructions = guide?.check_in_instructions ?? turnover?.check_in_instructions
   if (method) add({ id: 'method', group: 'checking_in', label: t('check_in_method'), value: stayCheckInMethods(locale)[method].label })
   if (instructions) add({ id: 'instructions', group: 'checking_in', label: t('how_to_get_inside'), value: instructions })
   if (guide?.wifi_network || guide?.wifi_password) add({ id: 'wifi', group: 'checking_in', label: t('wi_fi'), lines: [guide.wifi_network, guide.wifi_password].filter((line): line is string => Boolean(line)) })
-  if (guide?.house_manual) add({ id: 'manual', group: 'rules', label: t('house_manual'), value: guide.house_manual })
-  if (place?.house_rules.length) add({ id: 'rules', group: 'rules', label: t('house_rules'), lines: place.house_rules })
+  if (guide?.house_manual) add({ id: 'manual', group: 'rules', label: t('house_manual'), value: guide.house_manual, clamp: { lines: 3, more: t('read_more') } })
+  if (place?.house_rules.length) add({ id: 'rules', group: 'rules', label: t('house_rules'), lines: place.house_rules, clamp: { lines: 3, more: t('read_more') } })
   if (place?.safety.length) add({ id: 'safety', group: 'rules', label: t('safety_and_property'), lines: place.safety })
   if (place?.listing) {
     const env = cloudflareEnv(event)
@@ -278,7 +278,7 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
     add({ id: 'listing', group: 'rules', label: t('show_listing'), icon: 'i-lucide-store', external_url: new URL(STAY_PRESENTATION.productPath('', place.listing.slug), origin).href })
   }
   for (const coHost of place?.co_hosts ?? []) add({ id: `co-${coHost.name}`, group: 'host', label: t('co_host'), value: coHost.name, avatar: true, image: coHost.photo_url, ...(coHost.bio ? { lines: [coHost.bio] } : {}) })
-  if (host?.bio) add({ id: 'host_bio', group: 'host', label: t('about_your_host'), value: host.bio })
+  if (host?.bio) add({ id: 'host_bio', group: 'host', label: t('about_your_host'), value: host.bio, clamp: { lines: 3, more: t('read_more') } })
 
   // The money.
   if (managed && isCurrencyCode(managed.currency)) {

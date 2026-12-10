@@ -4,10 +4,11 @@ import { X } from './Glyphs'
 import type { NotificationSheet } from '../../../shared/today-screen'
 import { Backdrop } from './Backdrop'
 
-export function DocumentSheet({ sheet, background, foreground, busy, dismiss, children }: {
+export function DocumentSheet({ sheet, background, foreground, scrim, busy, dismiss, children }: {
   sheet: NotificationSheet
   background: string
   foreground: string
+  scrim: string
   busy: boolean
   dismiss(): void
   children: ReactNode
@@ -20,7 +21,7 @@ export function DocumentSheet({ sheet, background, foreground, busy, dismiss, ch
     accessibilityLabel={sheet.accessibility_label} onRequestClose={dismiss}
     onShow={() => { if (Platform.OS === 'web') closeButton.current?.focus() }}>
     <View style={{ flex: 1, alignItems: 'center', justifyContent: compact ? 'flex-end' : 'center' }}>
-      <Backdrop disabled={busy} onPress={dismiss} color="rgba(16,21,39,0.46)" />
+      <Backdrop disabled={busy} onPress={dismiss} color={scrim} />
       <View testID={sheet.id} accessibilityViewIsModal onAccessibilityEscape={dismiss} style={{
         backgroundColor: background, width: compact ? '100%' : sheet.max_width, maxWidth: '100%', maxHeight: '92%',
         borderTopLeftRadius: radius, borderTopRightRadius: radius,

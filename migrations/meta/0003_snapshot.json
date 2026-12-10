@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "26e02c52-7ec3-4945-ae4c-6db81e505bdd",
+  "id": "e048786f-a45a-443a-b113-5e603991ad30",
   "prevId": "7b1941cc-ffe7-454e-b990-3ae5fe0844c7",
   "tables": {
     "account": {
@@ -1262,13 +1262,6 @@
         "currency": {
           "name": "currency",
           "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "monthly_rate_minor": {
-          "name": "monthly_rate_minor",
-          "type": "integer",
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false
@@ -14247,6 +14240,13 @@
           "notNull": true,
           "autoincrement": false,
           "default": true
+        },
+        "removed_at": {
+          "name": "removed_at",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
         },
         "order_url": {
           "name": "order_url",

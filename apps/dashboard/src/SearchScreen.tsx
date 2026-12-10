@@ -67,7 +67,7 @@ export function SearchScreen({ host, documentPath, colorScheme }: DashboardProps
   }
   return <Modal visible transparent animationType="fade" presentationStyle="overFullScreen" accessibilityLabel={palette?.title} onRequestClose={close}>
     <View style={{ flex: 1, alignItems: 'center', justifyContent: 'flex-start', paddingTop: 72 }}>
-      <Backdrop onPress={close} color="rgba(16,21,39,0.46)" />
+      {ink ? <Backdrop onPress={close} color={ink.scrim} /> : null}
       {ink && palette ? <View accessibilityViewIsModal testID="dashboard-search-palette" style={{ backgroundColor: ink.background, width: 640, maxWidth: '96%', maxHeight: '80%', borderRadius: 12, overflow: 'hidden', borderColor: ink.border, borderWidth: 1 }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, padding: 12, borderBottomColor: ink.border, borderBottomWidth: 1 }}>
           <Search size={18} color={ink.secondary} />

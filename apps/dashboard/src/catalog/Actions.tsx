@@ -15,7 +15,7 @@ export function useConfirm(ink: CatalogInk | undefined) {
   const confirm = (question: Ask) => new Promise<boolean>(resolve => { settle.current = resolve; setAsk(question) })
   const close = (answer: boolean) => { settle.current?.(answer); setAsk(undefined) }
   const dialog = <Modal visible={Boolean(ask)} transparent animationType="fade" onRequestClose={() => close(false)}>
-    {ask && ink ? <View style={{ flex: 1, justifyContent: 'center', padding: 16, backgroundColor: 'rgba(0,0,0,0.4)' }}>
+    {ask && ink ? <View style={{ flex: 1, justifyContent: 'center', padding: 16, backgroundColor: ink.scrim }}>
       <View role="dialog" accessibilityLabel={ask.title} accessibilityViewIsModal style={{ gap: 12, padding: 20, borderRadius: 16, backgroundColor: ink.background, maxWidth: 420, width: '100%', alignSelf: 'center' }}>
         <Text accessibilityRole="header" style={{ color: ink.text, fontWeight: '600', fontSize: 18 }}>{ask.title}</Text>
         <Text style={{ color: ink.secondary }}>{ask.description}</Text>
@@ -83,8 +83,8 @@ export function InvitationPanel({ action, host, ink, cancel }: { action: Invitat
     {!!failure && <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure}</Text>}
     <View style={{ flexDirection: 'row', gap: 12 }}>
       <Pressable accessibilityRole="button" onPress={cancel} style={{ padding: 12 }}><Text style={{ color: ink.text }}>{action.cancel_label}</Text></Pressable>
-      <Pressable accessibilityRole="button" disabled={!source.trim()} onPress={join} style={{ padding: 12, borderRadius: 8, backgroundColor: ink.text, opacity: source.trim() ? 1 : 0.4 }}>
-        <Text style={{ color: ink.background }}>{action.submit_label}</Text></Pressable>
+      <Pressable accessibilityRole="button" disabled={!source.trim()} onPress={join} style={{ padding: 12, borderRadius: 8, backgroundColor: !source.trim() ? ink.disabled_fill : ink.text }}>
+        <Text style={{ color: !source.trim() ? ink.disabled : ink.background }}>{action.submit_label}</Text></Pressable>
     </View>
   </View>
 }

@@ -4,15 +4,15 @@ import type { CatalogRow, CatalogScreenDocument } from '../../../../shared/catal
 import type { DashboardHost } from '../host'
 import { Picture } from '../Picture'
 import { ArrowLeft, ArrowRight, ChevronLeft, ChevronRight, Images } from '../Glyphs'
-import { message, type CatalogInk } from './ink'
+import { alpha, message, type CatalogInk } from './ink'
 import { useLink } from './link'
 import { fontStyle } from '../fonts'
+import { tones } from './Rows'
 
 type Go = (to: string, replace?: boolean) => void
-const tones = (ink: CatalogInk) => ({ success: ink.rating_accent, neutral: ink.secondary, warning: ink.comparison_accent, error: ink.accent })
 
 /** The photos a document opens with, swiped across one to a page, with round previous and next buttons over them and a dot for each photo. */
-export function Gallery({ doc }: { doc: CatalogScreenDocument }) {
+export function Gallery({ doc, ink }: { doc: CatalogScreenDocument; ink: CatalogInk }) {
   const [width, setWidth] = useState(0)
   const [page, setPage] = useState(0)
   const scroller = useRef<React.ComponentRef<typeof ScrollView>>(null)
@@ -21,8 +21,8 @@ export function Gallery({ doc }: { doc: CatalogScreenDocument }) {
   const count = gallery.urls.length
   const turn = (to: number) => { setPage(to); scroller.current?.scrollTo({ x: to * width, animated: true }) }
   const arrow = (to: number, label: string, side: 'left' | 'right', Glyph: typeof ArrowLeft) => <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={() => turn(to)}
-    style={{ position: 'absolute', top: '50%', [side]: 16, marginTop: -16, width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(255,255,255,0.95)' }}>
-    <Glyph size={16} color="#1F2547" /></Pressable>
+    style={{ position: 'absolute', top: '50%', [side]: 16, marginTop: -16, width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center', backgroundColor: ink.scrim }}>
+    <Glyph size={16} color={ink.on_scrim} /></Pressable>
   return <View style={{ borderRadius: doc.presentation.corner_radius, overflow: 'hidden' }}>
     <ScrollView ref={scroller} accessibilityLabel={gallery.label} horizontal pagingEnabled showsHorizontalScrollIndicator={false} scrollEventThrottle={16}
       onLayout={event => setWidth(event.nativeEvent.layout.width)} onScroll={event => { if (width) setPage(Math.round(event.nativeEvent.contentOffset.x / width)) }}>
@@ -31,7 +31,7 @@ export function Gallery({ doc }: { doc: CatalogScreenDocument }) {
     {count > 1 && page > 0 ? arrow(page - 1, gallery.previous_label, 'left', ArrowLeft) : null}
     {count > 1 && page < count - 1 ? arrow(page + 1, gallery.next_label, 'right', ArrowRight) : null}
     {count > 1 ? <View aria-hidden style={{ position: 'absolute', bottom: 12, left: 0, right: 0, flexDirection: 'row', justifyContent: 'center', gap: 6 }}>
-      {gallery.urls.map((url, index) => <View key={url} style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: index === page ? '#FFFFFF' : 'rgba(255,255,255,0.6)' }} />)}
+      {gallery.urls.map((url, index) => <View key={url} style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: index === page ? ink.on_scrim : alpha(ink.on_scrim, 0.6) }} />)}
     </View> : null}
   </View>
 }
@@ -41,7 +41,7 @@ export function Intro({ doc, ink, go }: { doc: CatalogScreenDocument; ink: Catal
   const link = useLink()
   const intro = doc.intro
   if (!intro) return null
-  return <View testID="first-home-setup" style={{ gap: doc.presentation.gap }}>
+  return <View testID="catalog-intro" style={{ gap: doc.presentation.gap }}>
     {intro.title ? <Text accessibilityRole="header" style={{ color: ink.text, fontSize: 24, fontWeight: '600' }}>{intro.title}</Text> : null}
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: doc.presentation.gap }}>
       {intro.rows.map(choice => {
@@ -65,7 +65,7 @@ export function SearchBox({ doc, ink, query, setQuery }: { doc: CatalogScreenDoc
 }
 
 /** Image tiles, one per card, for a catalog that shows places or sites as a grid. */
-export function Tiles({ doc, ink, query, active, go }: { doc: CatalogScreenDocument; ink: CatalogInk; query: string; active?: string; go: Go }) {
+export function Tiles({ doc, ink, query, go }: { doc: CatalogScreenDocument; ink: CatalogInk; query: string; go: Go }) {
   const link = useLink()
   const [width, setWidth] = useState(0)
   const layout = doc.card_layout
@@ -73,19 +73,19 @@ export function Tiles({ doc, ink, query, active, go }: { doc: CatalogScreenDocum
   const needle = query.trim().toLocaleLowerCase()
   const cards = (doc.cards ?? []).filter(card => !needle || card.search_text?.toLocaleLowerCase().includes(needle))
   if (!cards.length) return doc.search && needle && doc.cards?.length ? <Text accessibilityRole="alert" style={{ color: ink.secondary }}>{doc.search.empty_label}</Text> : null
-  // Columns by the grid's own width, as Airbnb's listings: every tile the same size, the last row left as it falls.
-  const columns = width >= 1480 ? 5 : width >= 1100 ? 4 : width >= 720 ? 3 : 2
+  // Columns by the grid's own width, as Airbnb's listings: every tile the same size, the last row left as it falls. Portrait tiles are narrower, three across from a tablet's width as Vue's page cards.
+  const columns = layout.image_ratio < 1 ? (width >= 560 ? 3 : 2) : width >= 1480 ? 5 : width >= 1100 ? 4 : width >= 720 ? 3 : 2
   const size = (width - 24 * (columns - 1)) / columns
   return <View testID="catalog-grid" onLayout={event => setWidth(event.nativeEvent.layout.width)} style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 24 }}>
     {width ? cards.map(card => {
       if (!card.to) throw new Error('A catalog card has no destination')
       return <Pressable key={card.id} testID={`selector-item-${card.id}`} accessibilityLabel={[card.label, card.summary].filter(Boolean).join(' ')}
-        aria-selected={card.id === active} {...link(card.to, () => go(card.to!))} style={{ width: size, gap: 8 }}>
+        {...link(card.to, () => go(card.to!))} style={{ width: size, gap: 8 }}>
         {card.image ? <Image accessibilityIgnoresInvertColors source={{ uri: card.image }} resizeMode={card.image_fit ?? 'cover'}
           style={{ width: '100%', aspectRatio: layout.image_ratio, borderRadius: 16, backgroundColor: ink.muted }} />
           : <View style={{ width: '100%', aspectRatio: layout.image_ratio, borderRadius: 16, backgroundColor: ink.muted, alignItems: 'center', justifyContent: 'center', gap: 6 }}>
             <Images size={28} color={ink.secondary} />
-            <Text style={{ color: ink.secondary, fontSize: 13 }}>{layout.missing_image_label}</Text>
+            {layout.missing_image_label ? <Text style={{ color: ink.secondary, fontSize: 13 }}>{layout.missing_image_label}</Text> : null}
           </View>}
         {card.eyebrow ? <Text style={{ color: ink.secondary, fontSize: doc.presentation.body_size }}>{card.eyebrow}</Text> : null}
         <Text numberOfLines={2} style={{ color: ink.text, fontWeight: '600', fontSize: doc.presentation.title_size }}>{card.label}</Text>
@@ -106,10 +106,10 @@ function Chart({ chart, ink, dark, go }: { chart: NonNullable<CatalogRow['chart'
   const full = chart.bars.some(bar => bar.label)
   // Zero sits at the chart's bottom unless a bar falls below it: what came in rises from the zero line, what went out hangs under it in the full accent.
   const zero = chart.zero ?? 100
-  const column = (bar: NonNullable<CatalogRow['chart']>['bars'][number]) => <View style={{ flex: 1, width: '100%', opacity: bar.muted ? 0.3 : 1 }}>
+  const column = (bar: NonNullable<CatalogRow['chart']>['bars'][number]) => <View style={{ flex: 1, width: '100%' }}>
     <View style={{ height: `${zero}%`, justifyContent: 'flex-end', ...(full ? { borderBottomWidth: 1, borderBottomColor: ink.border } : {}) }}>
       <View style={{ height: `${bar.height / zero * 100}%`, flexDirection: 'column-reverse', overflow: 'hidden', borderTopLeftRadius: full ? 6 : 2, borderTopRightRadius: full ? 6 : 2 }}>
-        {bar.segments.map((segment, part) => <View key={part} style={{ height: `${segment.height}%`, backgroundColor: dark ? segment.dark : segment.light }} />)}
+        {bar.segments.map((segment, part) => <View key={part} style={{ height: `${segment.height}%`, backgroundColor: bar.muted ? ink.disabled : dark ? segment.dark : segment.light }} />)}
       </View>
     </View>
     {zero < 100 ? <View style={{ height: `${100 - zero}%` }}>
@@ -126,8 +126,8 @@ function Chart({ chart, ink, dark, go }: { chart: NonNullable<CatalogRow['chart'
   const first = narrow ? Math.max(0, Math.min(chart.bars.length - 5, chosen - 3)) : 0
   const shown = narrow ? chart.bars.slice(first, first + 5) : chart.bars
   const step = (bar: NonNullable<CatalogRow['chart']>['bars'][number] | undefined, label: string | undefined, Glyph: typeof ChevronLeft) =>
-    <Pressable accessibilityRole="button" accessibilityLabel={label} disabled={!bar?.to} {...(bar?.to ? link(bar.to, () => go(bar.to!)) : {})} style={{ padding: 8, opacity: bar?.to ? 1 : 0.3 }}>
-      <Glyph size={20} color={ink.text} /></Pressable>
+    <Pressable accessibilityRole="button" accessibilityLabel={label} disabled={!bar?.to} {...(bar?.to ? link(bar.to, () => go(bar.to!)) : {})} style={{ padding: 8 }}>
+      <Glyph size={20} color={!bar?.to ? ink.disabled : ink.text} /></Pressable>
   return <View onLayout={event => setWidth(event.nativeEvent.layout.width)}><View style={{ flexDirection: 'row', gap: 12 }}>
     <View role="group" aria-label={chart.label} style={{ flex: 1, flexDirection: 'row', height: chart.height, gap: chart.gap }}>
       {shown.map((bar, index) => {
@@ -186,7 +186,7 @@ export function Cards({ doc, ink, go }: { doc: CatalogScreenDocument; ink: Catal
       // The card's edge is the document's shadow and border, as Vue's summary cards drew it.
       const p = doc.presentation
       const edge = { borderRadius: p.corner_radius, backgroundColor: ink.card, borderWidth: p.card_border_width, borderColor: ink.card_border,
-        boxShadow: [{ offsetX: 0, offsetY: p.shadow_offset_y, blurRadius: p.shadow_radius, color: `rgba(0,0,0,${p.shadow_opacity})` }] }
+        boxShadow: [{ offsetX: 0, offsetY: p.shadow_offset_y, blurRadius: p.shadow_radius, color: alpha(ink.shadow, p.shadow_opacity) }] }
       const dark = ink.background === p.dark.background
       if (card.card_style === 'summary') return <View key={card.id} testID={`dashboard-menu-${card.id}`} style={{ width: '100%', padding: p.card_padding, ...edge }}>
         <Text accessibilityRole="header" style={{ textAlign: 'center', color: ink.text, fontSize: 14, lineHeight: 20, ...fontStyle('Poppins', 600) }}>{card.label}</Text>
@@ -232,7 +232,7 @@ export function Cards({ doc, ink, go }: { doc: CatalogScreenDocument; ink: Catal
         : <View key={card.id} testID={`dashboard-menu-${card.id}`} style={box}>{content}</View>
     })}
     <Modal visible={Boolean(dialog)} transparent animationType="fade" onRequestClose={() => setOpened(undefined)}>
-      {dialog && shown ? <Pressable accessibilityLabel={dialog.title} onPress={() => setOpened(undefined)} style={{ flex: 1, justifyContent: 'center', padding: 16, backgroundColor: 'rgba(0,0,0,0.4)' }}>
+      {dialog && shown ? <Pressable accessibilityLabel={dialog.title} onPress={() => setOpened(undefined)} style={{ flex: 1, justifyContent: 'center', padding: 16, backgroundColor: ink.scrim }}>
         <View role="dialog" accessibilityLabel={dialog.title} accessibilityViewIsModal style={{ gap: 16, padding: 20, borderRadius: 16, backgroundColor: ink.background, maxWidth: 480, width: '100%', alignSelf: 'center' }}>
           <Text accessibilityRole="header" style={{ color: ink.text, fontWeight: '600', fontSize: 20 }}>{dialog.title}</Text>
           {dialog.steps.map(step => {

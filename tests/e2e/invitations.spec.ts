@@ -57,7 +57,8 @@ test('the email link returns through normal sign-in and only the invited account
     await team.getByRole('combobox', { name: table.name, exact: true }).click()
     await team.getByRole('option', { name: 'Tasks', exact: true }).click()
     await team.getByRole('button', { name: 'Send invite', exact: true }).click()
-    const pending = team.getByRole('link').filter({ hasText: invitee.email })
+    // A pending invitation is a row with its own •••, which resends or revokes it; the row opens nothing.
+    const pending = team.locator('[data-testid^="catalog-"]').filter({ hasText: invitee.email }).first()
     await expect(pending).toContainText('Email: recorded locally')
     await expect(pending).toContainText('Kitchen, Host')
     const list = await request.get('/api/auth/organization/list-invitations', { params: { organizationId: restaurant.organizationId } })
@@ -66,8 +67,8 @@ test('the email link returns through normal sign-in and only the invited account
     expect(sent).toMatchObject({ status: 'pending', role: 'kitchen,host' })
     if (!sent) throw new Error('Better Auth did not return the invitation sent by Team')
     invitationId = sent.id
-    await pending.click()
-    await team.getByText('Resend invitation', { exact: true }).click()
+    await team.getByRole('button', { name: `Options for ${invitee.email}`, exact: true }).click()
+    await team.getByRole('menuitem', { name: 'Resend invitation', exact: true }).click()
     await expect(team).toHaveURL(url => url.pathname === `/dashboard/${restaurant.slug}/team`)
     const refreshed = await owner.request.get('/api/dashboard/members', { params: { org: restaurant.slug } })
     expect(refreshed.status(), await refreshed.text()).toBe(200)

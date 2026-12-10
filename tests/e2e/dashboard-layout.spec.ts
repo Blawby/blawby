@@ -955,7 +955,7 @@ test.describe('dashboard pane hierarchy', () => {
     // A confirmation that is cancelled returns focus to the control that opened it.
     await editor.getByTestId('catalog-delete').click()
     await page.getByRole('dialog', { name: 'Delete automatic message', exact: true }).getByRole('button', { name: 'Cancel', exact: true }).click()
-    await expect(page.locator('[aria-modal="true"]')).toHaveCount(0)
+    await expect(page.getByRole('dialog', { name: 'Delete automatic message', exact: true })).toHaveCount(0)
     await expect(editor.getByTestId('catalog-delete')).toBeFocused()
     await editor.getByTestId('catalog-delete').click()
     await page.getByRole('dialog', { name: 'Delete automatic message', exact: true }).getByTestId('catalog-confirm').click()

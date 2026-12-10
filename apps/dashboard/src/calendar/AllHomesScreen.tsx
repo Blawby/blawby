@@ -375,7 +375,7 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
   const selectionLabel = ({ ids, start, end }: Selected) => {
     const length = Math.round((Date.parse(end) - Date.parse(start)) / 86_400_000) + 1
     const day = (date: string) => format.short.format(Date.parse(date))
-    const scope = ids.length === 1 ? data.rows.find(row => row.home.product_id === ids[0])?.home.name : labels.selected?.replace('{value_1}', String(ids.length))
+    const scope = ids.length === 1 ? data.rows.find(row => row.home.product_id === ids[0])?.home.internal_name : labels.selected?.replace('{value_1}', String(ids.length))
     const count = length === 1 ? labels.one_day : labels.days?.replace('{value_1}', String(length))
     return [start === end ? day(start) : `${day(start)} – ${day(end)}`, scope, count].filter(Boolean).join(' · ')
   }

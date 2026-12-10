@@ -61,12 +61,14 @@ function pagesScreenPane(event: H3Event, slug: string): MemberPane<CatalogScreen
     const base = `/dashboard/${encodeURIComponent(slug)}/website/pages`
     const sections = (count: number) => count === 0 ? t('no_sections_yet') : count === 1 ? t('1_section') : t('value_1_sections', { value_1: count })
     const tasks = pageTasks(pages, slug, locale)
-    return { title: t('pages'), lead: t('manage_pages_and_add_sections_guests_and_clients_will_only_see_content'), presentation: dashboardPresentation, fields: [], image_size: 56,
-      groups: [...tasks.length ? [{ id: 'tasks', label: t('view_your_tasks_value_1', { value_1: tasks.length }) }] : [], { id: 'pages', label: '' }],
-      empty_group: 'pages', empty_title: t('no_pages_yet'), empty_illustration: '/images/empty-states/pages.webp',
+    // What the pages still need comes first, then each page as Vue's portrait card: its photo, its title and how many sections it has.
+    return { title: t('pages'), lead: t('manage_pages_and_add_sections_guests_and_clients_will_only_see_content'), presentation: dashboardPresentation, fields: [], rows: [],
+      ...tasks.length ? { intro: { title: t('view_your_tasks_value_1', { value_1: tasks.length }), rows: tasks } } : {},
+      empty_title: t('no_pages_yet'), empty_illustration: '/images/empty-states/pages.webp',
       header_actions: [{ id: 'add', label: t('add_a_page'), icon: 'i-lucide-plus', to: `${base}/new` }],
-      rows: [...tasks, ...pages.map((page): CatalogRow => ({ id: page.id, group: 'pages', label: page.path === '/' ? t('home') : page.title, summary: sections(page.section_count),
-        ...(page.image_url ? { image: page.image_url } : {}), to: `${base}/${encodeURIComponent(page.id)}` }))] }
+      card_layout: { image_ratio: 3 / 4, missing_image_label: '' },
+      cards: pages.map((page): CatalogRow => ({ id: page.id, label: page.path === '/' ? t('home') : page.title, summary: sections(page.section_count),
+        ...(page.image_url ? { image: page.image_url, image_fit: 'cover' as const } : {}), to: `${base}/${encodeURIComponent(page.id)}` })) }
   } }
 }
 

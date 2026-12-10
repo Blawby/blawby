@@ -41,7 +41,7 @@ export function Intro({ doc, ink, go }: { doc: CatalogScreenDocument; ink: Catal
   const link = useLink()
   const intro = doc.intro
   if (!intro) return null
-  return <View testID="first-home-setup" style={{ gap: doc.presentation.gap }}>
+  return <View testID="catalog-intro" style={{ gap: doc.presentation.gap }}>
     {intro.title ? <Text accessibilityRole="header" style={{ color: ink.text, fontSize: 24, fontWeight: '600' }}>{intro.title}</Text> : null}
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: doc.presentation.gap }}>
       {intro.rows.map(choice => {
@@ -85,7 +85,7 @@ export function Tiles({ doc, ink, query, go }: { doc: CatalogScreenDocument; ink
           style={{ width: '100%', aspectRatio: layout.image_ratio, borderRadius: 16, backgroundColor: ink.muted }} />
           : <View style={{ width: '100%', aspectRatio: layout.image_ratio, borderRadius: 16, backgroundColor: ink.muted, alignItems: 'center', justifyContent: 'center', gap: 6 }}>
             <Images size={28} color={ink.secondary} />
-            <Text style={{ color: ink.secondary, fontSize: 13 }}>{layout.missing_image_label}</Text>
+            {layout.missing_image_label ? <Text style={{ color: ink.secondary, fontSize: 13 }}>{layout.missing_image_label}</Text> : null}
           </View>}
         {card.eyebrow ? <Text style={{ color: ink.secondary, fontSize: doc.presentation.body_size }}>{card.eyebrow}</Text> : null}
         <Text numberOfLines={2} style={{ color: ink.text, fontWeight: '600', fontSize: doc.presentation.title_size }}>{card.label}</Text>

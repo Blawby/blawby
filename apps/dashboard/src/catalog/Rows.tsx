@@ -60,6 +60,7 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
   // A list row's state colours its words and icon, as Vue's readiness line: amber for a shortage, red when it is urgent.
   const tone = row.status && !card && row.status !== 'neutral' ? tones(ink)[row.status] : undefined
   const cut = Boolean(row.clamp && clipped && !expanded)
+  const named = Boolean(!card && !editing && !menu && row.action?.label && row.action.label !== row.label && row.action.label !== shown && !row.value_detail)
   const body = <Pressable testID={`catalog-${row.id}`} accessibilityLabel={row.action?.kind === 'request' && row.action.label === row.label ? row.label : [row.label, shown, ...(row.lines ?? []), row.note?.label].filter(Boolean).join(' ')}
     accessibilityHint={row.action?.kind === 'request' && row.action.label === row.label ? [shown, ...(row.lines ?? [])].filter(Boolean).join(' ') || undefined : undefined} aria-disabled={busy || waiting} aria-selected={active}
     disabled={busy || waiting || !((!editing && row.action) || to || (!editing && row.external_url) || copying || row.jump)} {...nav} {...(menu ? { role: 'menuitem' as const } : {})}
@@ -82,6 +83,8 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
         {row.lines?.map(line => <Text key={line} style={{ color: ink.secondary, fontSize: doc.presentation.body_size }}>{line}</Text>)}</>}
     </View>}
     {row.value_detail ? <Text style={{ color: ink.secondary }}>{row.value_detail}</Text> : null}
+    {/* A row's own action names itself at its end, as Airbnb's Connect or Log out this device, when its label says something the row does not. */}
+    {named ? <Text style={{ color: ink.text, fontSize: doc.presentation.body_size, textDecorationLine: 'underline', ...fontStyle('Poppins', 500) }}>{row.action!.label}</Text> : null}
     {row.badge ? <Badge badge={row.badge} ink={ink} /> : null}
     {opens && !card && <ChevronRight size={20} color={ink.secondary} />}
   </Pressable>

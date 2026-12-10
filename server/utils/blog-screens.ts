@@ -71,7 +71,10 @@ export function blogScreenPane(event: H3Event, slug: string, leaf: 'blog' | 'art
     const tree = readArticleCategories(rows[offset]!.results)
     const collection = (post?.collection as ArticleCollection | null | undefined) ?? collectionParam ?? 'blog'
     const order = siblings ? (siblings.read(rows.slice(offset + 1), resource).posts as unknown as ListedPost[]).filter(item => (item.collection ?? 'blog') === collection).map(item => item.id) : []
-    return articleDocument(event, slug, organization, postId, collectionParam, (one('add') ?? '').split(',').filter(type => type in NEW_BLOCKS), post, tree, collection, order)
+    const at = one('at') === null ? null : Number(one('at'))
+    const savedCount = (post?.content_document?.blocks ?? []).length
+    if (at !== null && (!Number.isInteger(at) || at < 0 || at >= savedCount)) throw new HTTPError({ statusCode: 400, message: platformText(applicationLocale(event), 'cms.no_block_at_place') })
+    return articleDocument(event, slug, organization, postId, collectionParam, (one('add') ?? '').split(',').filter(type => type in NEW_BLOCKS), at, post, tree, collection, order)
   } }
 }
 
@@ -111,7 +114,7 @@ function blogListDocument(event: H3Event, slug: string, organization: DashboardO
 }
 
 /** One article: its title, its blocks with the ones the owner is adding, its filing, and where it is published. */
-function articleDocument(event: H3Event, slug: string, organization: DashboardOrganizationRow, postId: string, collectionParam: ArticleCollection | null, added: string[],
+function articleDocument(event: H3Event, slug: string, organization: DashboardOrganizationRow, postId: string, collectionParam: ArticleCollection | null, added: string[], at: number | null,
   post: Post | null, tree: ReturnType<typeof readArticleCategories>, collection: ArticleCollection, order: string[]): CatalogScreenDocument {
   const locale = applicationLocale(event)
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
@@ -124,7 +127,10 @@ function articleDocument(event: H3Event, slug: string, organization: DashboardOr
     choose_label: t('add_photos'), replace_label: t('add_more_photos'), remove_label: t('remove_photo'),
     move_earlier_label: t('move_photo_earlier'), unavailable_label: t('this_device_cannot_choose_a_file_here'), unverified_label: t('the_upload_could_not_be_verified') }
   const saved_blocks = (post?.content_document?.blocks ?? (creating ? [NEW_BLOCKS.markdown!] : [])) as EditorBlock[]
-  const blocks = [...saved_blocks, ...added.map(type => structuredClone(NEW_BLOCKS[type]!))]
+  // Blocks being added go after the saved block at `at`, where a block was put at the cursor, or at the end.
+  const adding = added.map(type => structuredClone(NEW_BLOCKS[type]!))
+  const blocks = at === null ? [...saved_blocks, ...adding] : [...saved_blocks.slice(0, at + 1), ...adding, ...saved_blocks.slice(at + 1)]
+  const placed = (saved: number) => at !== null && saved > at ? saved + adding.length : saved
   const registry = tenantPageBlockRegistry(locale)
   const byId = new Map(tree.map(category => [category.id, category]))
   const trail = (id: string | null): string[] => { const category = id ? byId.get(id) : undefined; return category ? [...trail(category.parent_id), category.name] : [] }
@@ -134,7 +140,8 @@ function articleDocument(event: H3Event, slug: string, organization: DashboardOr
 
   const fields: CatalogField[] = [
     { key: 'title', label: t('title'), kind: 'text', value: post?.title ?? '', trim: true },
-    ...blocks.flatMap((block, index) => blockFields(locale, block, `content_blocks.${index}`, index + 1, upload, platform)),
+    ...blocks.flatMap((block, index) => blockFields(locale, block, `content_blocks.${index}`, index + 1, upload, platform, { split: { list: 'content_blocks', index,
+      rest: structuredClone(NEW_BLOCKS.markdown!) as unknown as Record<string, unknown>, to: type => `${base}/${creating ? '{id}' : encodeURIComponent(postId)}?${new URLSearchParams({ ...collectionParam ? { collection: collectionParam } : {}, add: type, at: String(index) })}` } })),
     { key: 'category_id', label: t('category'), hint: t('choose_a_category_before_publishing'), kind: 'select', value: post?.category?.id ?? '', optional: true, omit_empty: true,
       choices: [{ value: '', label: t('no_category') }, ...tree.map(category => ({ value: category.id, label: trail(category.id).join(' › ') }))] },
     { key: 'excerpt', label: t('excerpt'), kind: 'textarea', value: post?.excerpt ?? '', optional: true, trim: true },
@@ -146,22 +153,22 @@ function articleDocument(event: H3Event, slug: string, organization: DashboardOr
 
   const requests = (body: Record<string, unknown>) => [{ path: `${api}/${encodeURIComponent(postId)}`, method: 'PATCH' as const, body: { updated_at: post!.updated_at, ...body } }]
   const blockRows = (index: number): CatalogRow[] => {
-    if (!post || index >= saved_blocks.length) return []
+    if (!post) return []
     const move = (direction: -1 | 1): CatalogRow[] => {
       const target = index + direction
       if (target < 0 || target >= saved_blocks.length) return []
       const next = [...saved_blocks]
       ;[next[index], next[target]] = [next[target]!, next[index]!]
-      return [{ id: `block-${index}-${direction < 0 ? 'up' : 'down'}`, group: 'blocks', label: `${registry[saved_blocks[index]!.type as keyof typeof registry]?.label ?? saved_blocks[index]!.type} ${index + 1}: ${t(direction < 0 ? 'move_up' : 'move_down')}`,
+      return [{ id: `block-${index}-${direction < 0 ? 'up' : 'down'}`, group: 'blocks', label: `${registry[saved_blocks[index]!.type as keyof typeof registry]?.label ?? saved_blocks[index]!.type} ${placed(index) + 1}: ${t(direction < 0 ? 'move_up' : 'move_down')}`,
         action: { kind: 'request', label: t(direction < 0 ? 'move_up' : 'move_down'), requests: requests({ content_blocks: next }) } }]
     }
     const remaining = saved_blocks.filter((_, at) => at !== index)
     const name = registry[saved_blocks[index]!.type as keyof typeof registry]?.label ?? saved_blocks[index]!.type
-    return [...move(-1), ...move(1), { id: `block-${index}-remove`, group: 'blocks', label: `${name} ${index + 1}: ${t('remove')}`,
+    return [...move(-1), ...move(1), { id: `block-${index}-remove`, group: 'blocks', label: `${name} ${placed(index) + 1}: ${t('remove')}`,
       action: { kind: 'request', label: t('remove'), requests: requests({ content_blocks: remaining }) } }]
   }
   const addRows: CatalogRow[] = Object.keys(NEW_BLOCKS).map(type => ({ id: `add-${type}`, group: 'add', label: t('add_value_1', { value_1: registry[type as keyof typeof registry].label }),
-    icon: registry[type as keyof typeof registry].icon.replace(/^i-lucide-/, ''), ...link(tail({ add: [...added, type].join(',') }), { add: [...added, type].join(',') }) }))
+    icon: registry[type as keyof typeof registry].icon.replace(/^i-lucide-/, ''), ...link(tail({ add: [...added, type].join(','), ...at === null ? {} : { at: String(at) } }), { add: [...added, type].join(','), ...at === null ? {} : { at: String(at) } }) }))
 
   const origin = organization.public_url
   const absolute = (path: unknown) => typeof path === 'string' && path && origin ? new URL(path, origin).toString() : null
@@ -189,7 +196,7 @@ function articleDocument(event: H3Event, slug: string, organization: DashboardOr
 
   return { title: post ? t('article') : t('new_article'), presentation: dashboardPresentation, fields,
     groups: [{ id: 'blocks', label: '' }, { id: 'add', label: t('add_a_block') }, { id: 'tools', label: '' }, { id: 'publish', label: t('publish') }],
-    rows: [...blocks.flatMap((_, index) => blockRows(index)), ...addRows,
+    rows: [...saved_blocks.flatMap((_, index) => blockRows(index)), ...addRows,
       { id: 'manage-categories', group: 'tools', label: t('manage_categories'), icon: 'i-lucide-folder', to: `${base}/categories?${new URLSearchParams({ collection })}`,
         document: { kind: 'catalog_screen', endpoint: contentScreenEndpoint(slug, 'categories', { collection }) } },
       ...publishRows],

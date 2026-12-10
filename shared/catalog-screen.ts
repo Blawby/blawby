@@ -8,6 +8,10 @@ import { parseOpeningHours, parseSpecialHours, type OpeningHours, type SpecialHo
 import { PRODUCT_KINDS } from './product-kinds'
 import type { ConversationPage } from './messages-contract'
 
+/** The blocks a writer can put at the cursor of a text block, as the Vue editor offered them. */
+export const SPLIT_BLOCK_TYPES = ['image', 'faq', 'how_to', 'subscribe'] as const
+export type SplitBlockType = typeof SPLIT_BLOCK_TYPES[number]
+
 export const activationTermsSchema = z.object({
   plan: z.string(), currency: z.string(), amount_minor: z.number().int().nonnegative(), unit_amount_minor: z.number().int().nonnegative(),
   trial_end: z.string().nullable(), period_end: z.string().nullable(),
@@ -201,7 +205,7 @@ const catalogFieldEditSchema = z.discriminatedUnion('kind', [
 const formBodySchema = z.record(z.string(), z.unknown())
 const catalogFieldSchema = z.object({
   key: z.string(), label: z.string(), value: z.string(),
-  kind: z.enum(['text', 'email', 'phone', 'textarea', 'number', 'money', 'time', 'toggle', 'select', 'radio', 'url', 'tags', 'photos', 'pin', 'place', 'photo', 'upload', 'date', 'datetime', 'order', 'palette', 'navigation', 'options', 'records']),
+  kind: z.enum(['text', 'email', 'phone', 'textarea', 'number', 'money', 'time', 'toggle', 'select', 'radio', 'url', 'tags', 'photos', 'pin', 'place', 'photo', 'upload', 'date', 'datetime', 'order', 'palette', 'navigation', 'options', 'records', 'rich_text']),
   /** A yes-or-no answer drawn as a round × and ✓ beside its label, the choices other than `none` in order; pressing the chosen one again chooses `none`. */
   pair: z.object({ none: z.string() }).optional(),
   choices: z.array(z.object({ value: z.string(), label: z.string(), group: z.string().optional(), description: z.string().optional(), icon: z.string().optional(), image: z.string().nullable().optional(), body: formBodySchema.optional(), title: z.string().optional(), save_label: z.string().optional(), labels: z.record(z.string(), z.string()).optional(),
@@ -280,6 +284,18 @@ const catalogFieldSchema = z.object({
     limits: z.object({ header: z.number(), children: z.number(), columns: z.number(), links: z.number() }),
     labels: z.record(z.string(), z.string()),
   }).optional(),
+  /**
+   * A rich text field's value is Markdown, edited as formatted text. `split_insert` lets the writer put a block at the cursor: the form is saved with the text before the cursor
+   * as this field and, when text followed it, `rest` holding that text at `rest_key` inserted into the request body's `list` after position `index`; then the chosen block's
+   * form opens at `to` (`{id}` is a record the save created), placed between the two.
+   */
+  rich_text: z.object({
+    labels: z.object({ bold: z.string(), italic: z.string(), link: z.string(), link_url: z.string(), remove_link: z.string(), apply: z.string(), heading_2: z.string(), heading_3: z.string(),
+      quote: z.string(), bulleted_list: z.string(), numbered_list: z.string(), divider: z.string(), insert: z.string(),
+      unavailable: z.string(), split_failed: z.string() }),
+    split_insert: z.object({ list: z.string(), index: z.number().int().min(0), rest: formBodySchema, rest_key: z.string(),
+      choices: z.array(z.object({ value: z.enum(SPLIT_BLOCK_TYPES), label: z.string(), to: z.string() })).min(1) }).optional(),
+  }).optional(),
   /** A field the form shows but does not send: the map of a step that only previews the pin. */
   display_only: z.literal(true).optional(),
   /** A money field that may be negative: a refund recorded on a stay. */
@@ -302,6 +318,7 @@ const catalogFieldSchema = z.object({
     attribution: z.string(), no_address_label: z.string(), search_failed_label: z.string(), details_failed_label: z.string(), empty_label: z.string(), min_length: z.number().int().positive() }).optional(),
   edit: catalogFieldEditSchema.optional(), media_kind: z.enum(['image', 'video', 'any', 'document']).optional(),
 }).refine(field => field.kind !== 'tags' || field.values !== undefined, { path: ['values'], message: 'Tag controls require saved values' })
+  .refine(field => field.kind !== 'rich_text' || field.rich_text !== undefined, { path: ['rich_text'], message: 'A rich text field names its controls' })
   .refine(field => (field.kind !== 'date' && field.kind !== 'datetime') || field.today !== undefined, { path: ['today'], message: 'A date field names its today' })
   // Choices sorted under days can leave a day with none, so such a radio says what an empty day means.
   .refine(field => field.kind !== 'radio' || (Boolean(field.choices?.length) && !field.choices!.some(choice => choice.group)) || field.empty_label !== undefined, { path: ['empty_label'], message: 'A radio of grouped or no choices names its empty label' })

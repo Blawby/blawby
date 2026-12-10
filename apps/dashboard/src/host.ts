@@ -10,6 +10,7 @@ export type CatalogHead = Pick<CatalogScreenDocument, 'title' | 'lead' | 'auto_o
   /** The record can be translated: the header's button, with this label, opens its translations. */
   translate?: string }
 export type RouteAction = Extract<DashboardLayoutAction, { kind: 'route' }>
+export type PickedPhotos = { photos: PickedPhoto[]; refused: string[] }
 export type HostRoute = Omit<RouteAction, 'kind'>
 export type HttpMethod = 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE'
 export type DeviceCommand = 'notificationState' | 'enableNotifications' | 'dismissNotifications' | 'disableNotifications' | 'openSettings'
@@ -70,8 +71,12 @@ export interface DashboardHost {
   download?(filename: string, source: { path: string } | { text: string }): Promise<void>
   /** The device's photo or PDF chooser: the chosen file is posted as `field` to `path`; nothing chosen resolves undefined. */
   upload?(path: string, field: string, maxBytes: number, accept?: 'image' | 'pdf', fields?: Record<string, string>): Promise<unknown | undefined>
-  /** Photos chosen on this device one at a time, made small enough to send, then posted together with other form parts (a checklist's answers beside its photos). */
-  photos?: { pick(maxBytes: number): Promise<PickedPhoto | undefined>; post(path: string, fields: Record<string, string>, files: Array<[field: string, photo: PickedPhoto]>): Promise<unknown> }
+  /**
+   * Photos chosen on this device, up to `count` at once, or pasted where the device pastes them (`pasted`, given the paste event), made small enough to
+   * send, then posted together with other form parts (a checklist's answers beside its photos). Nothing chosen is none.
+   */
+  /** Each picks or pastes photos: the ones it could use, and one sentence naming each it could not. */
+  photos?: { pick(maxBytes: number, count: number): Promise<PickedPhotos>; pasted?(event: unknown, maxBytes: number): Promise<PickedPhotos>; post(path: string, fields: Record<string, string>, files: Array<[field: string, photo: PickedPhoto]>): Promise<unknown> }
   /** A PDF the reader chooses on this device, held to be drawn and marked, then posted as the `file` of a form with its other parts. */
   pdf?: { pick(maxBytes: number): Promise<PickedPdf | undefined>; post(path: string, file: PickedPdf, fields: Record<string, string>): Promise<unknown> }
   /** The reader's appearance preference on this device. */
@@ -155,6 +160,30 @@ export interface ShellProps {
   /** The documents the server read for the first paint, by their path. */
   initialDocuments?: Readonly<Record<string, unknown>>
 }
+
+/**
+ * A message a route writes for the conversation it opens, as a Today card's welcome. It travels with that one navigation: the host hands it over as
+ * it navigates, the conversation at that path takes it, even one already on screen, and the next navigation or a screen at another path drops it.
+ */
+let handed: { path: string; draft: string } | null = null
+const receivers = new Set<(path: string, draft: string) => boolean>()
+const pathOf = (route: string | undefined) => (route ?? '').split('?')[0]!
+export function handRouteDraft(to: string, draft: string | undefined) {
+  handed = null
+  if (!draft) return
+  for (const receive of receivers) if (receive(pathOf(to), draft)) return
+  handed = { path: pathOf(to), draft }
+}
+/** A conversation on screen at `route` takes the draft handed to its path, now or while it stays there. Returns the unsubscribe. */
+export function receiveRouteDraft(route: string | undefined, take: (draft: string) => void) {
+  const path = pathOf(route)
+  if (handed?.path === path) { const { draft } = handed; handed = null; take(draft) }
+  const receive = (to: string, draft: string) => { if (to !== path) return false; take(draft); return true }
+  receivers.add(receive)
+  return () => { receivers.delete(receive) }
+}
+/** A screen shown at another path than the draft's: the navigation that carried it went elsewhere, so nobody takes it. A tab drawn ahead has no path and settles nothing. */
+export function settleRouteDraft(route: string | undefined) { if (route !== undefined && handed && handed.path !== pathOf(route)) handed = null }
 
 /** The screen that approves the refund a refused request needs, when the server names one. */
 export const approvalRoute = (cause: unknown) => cause instanceof Error && 'financial_approval_url' in cause && typeof cause.financial_approval_url === 'string' ? cause.financial_approval_url : undefined

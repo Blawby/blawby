@@ -1,5 +1,5 @@
-import React, { Suspense } from 'react'
-import type { DashboardProps } from './host'
+import React, { Suspense, useEffect } from 'react'
+import { settleRouteDraft, type DashboardProps } from './host'
 import { AgreementPrepareScreen, AgreementSignScreen, AllHomesScreen, BusinessCalendarScreen, CatalogScreen, FormSheet, InsightsScreen, PreviewScreen, Screen, SearchScreen } from './screens'
 
 // A calendar's filters, search and month jumps change its document while the reader types, so they keep one screen mounted.
@@ -7,6 +7,7 @@ const catalogKey = (documentPath: string) => documentPath.startsWith('/api/dashb
 
 /** A screen by its kind. The browser downloads each screen's code the first time it draws it, and draws nothing in its place until then. */
 export function Dashboard(props: DashboardProps) {
+  useEffect(() => settleRouteDraft(props.route), [props.route])
   return <Suspense fallback={null}><ScreenOf {...props} /></Suspense>
 }
 

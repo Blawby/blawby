@@ -136,7 +136,9 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
         } else if (action.document && action.presentation === 'dialog') {
           if (Platform.OS === 'web') await host.openRoute(action)
           else setNativeDialogRoute(action.to)
-        } else await host.openRoute(action)
+        } else {
+          await host.openRoute(action)
+        }
       } else if (action.kind === 'submit') {
         const response = await host.request(action.endpoint, action.method, action.body)
         if (!matchesExpectedFields(response, action.expect)) throw new Error('The server did not confirm the requested change')

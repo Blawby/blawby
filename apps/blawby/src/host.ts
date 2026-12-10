@@ -1,6 +1,6 @@
 import { Linking } from 'react-native'
 import { router, type Href } from 'expo-router'
-import type { DashboardHost, ShellProps } from '@blawby/dashboard/host'
+import { handRouteDraft, type DashboardHost, type ShellProps } from '@blawby/dashboard/host'
 import { buildLoginUrl } from '../../../shared/auth/return-target'
 import type { DashboardLevel } from '../../../shared/dashboard-route'
 import { MEMBER_BUSY_SCOPES } from '../../../shared/member-scheduling'
@@ -10,6 +10,8 @@ import { platform } from './platform'
 
 /** A file chosen on this device: `part` is what a form posts, `preview` a URL the device can draw. */
 export interface PickedFile { name: string; part: Blob; preview: string; bytes(): Promise<Uint8Array> }
+/** The files a picker could use, and one sentence naming each it could not. */
+export interface Picked { files: PickedFile[]; refused: string[] }
 
 /** What the shell of one dashboard URL is drawn for. */
 export interface ShellState {
@@ -22,11 +24,17 @@ export interface ShellState {
   sessionId: string | undefined
 }
 
+/** The one file a single pick chose, or nothing when it was cancelled; a file it could not use is its error. */
+const one = (picked: Picked) => { if (picked.refused.length) throw new Error(picked.refused.join(' ')); return picked.files[0] }
+const photos = (picked: Picked) => ({ photos: picked.files.map(file => ({ name: file.name, preview: file.preview, file })), refused: picked.refused })
+
 /** What differs between the apps and the browser: their pickers, notifications, Stripe's pages, where a session change lands, and what the shell reads live. */
 export interface Platform {
   embeddingOrigin?: string
-  /** The device's photo or PDF chooser; `photo` makes a picture small enough to send. Nothing chosen resolves undefined. */
-  pick(kind: 'image' | 'pdf', maxBytes: number, photo?: boolean): Promise<PickedFile | undefined>
+  /** The device's photo or PDF chooser, for up to `count` files; `photo` makes each picture small enough to send. Nothing chosen resolves none. */
+  pick(kind: 'image' | 'pdf', maxBytes: number, photo?: boolean, count?: number): Promise<Picked>
+  /** The images a paste event carries, up to `count`, each made small enough to send, where the device pastes files. */
+  pasted?(event: unknown, maxBytes: number): Promise<Picked>
   device: DashboardHost['device']
   subscribeDevice: DashboardHost['subscribeDevice']
   subscribeRefresh: DashboardHost['subscribeRefresh']
@@ -93,6 +101,8 @@ export function createHost(context: { org: string | null; organizationId: string
         return
       }
       if (!action.to.startsWith('/dashboard/')) throw new Error('Invalid dashboard destination')
+      // A card's written message goes with this navigation to the conversation it opens.
+      handRouteDraft(action.to, action.draft)
       open(action.to, action.replace)
     },
     device: platform.device,
@@ -103,17 +113,15 @@ export function createHost(context: { org: string | null; organizationId: string
     printItinerary: platform.printItinerary,
     ...platform.extras,
     async upload(path, field, maxBytes, accept = 'image', fields = {}) {
-      const file = await platform.pick(accept, maxBytes)
+      const file = one(await platform.pick(accept, maxBytes))
       if (!file) return undefined
       const body = form(fields)
       body.append(field, file.part, file.name)
       return await send(path, 'POST', body, false)
     },
     photos: {
-      async pick(maxBytes) {
-        const file = await platform.pick('image', maxBytes, true)
-        return file && { name: file.name, preview: file.preview, file }
-      },
+      pick: async (maxBytes, count) => photos(await platform.pick('image', maxBytes, true, count)),
+      ...platform.pasted && { pasted: async (event: unknown, maxBytes: number) => photos(await platform.pasted!(event, maxBytes)) },
       post(path, fields, files) {
         const body = form(fields)
         for (const [field, photo] of files) body.append(field, (photo.file as PickedFile).part, photo.name)
@@ -122,7 +130,7 @@ export function createHost(context: { org: string | null; organizationId: string
     },
     pdf: {
       async pick(maxBytes) {
-        const file = await platform.pick('pdf', maxBytes)
+        const file = one(await platform.pick('pdf', maxBytes))
         return file && { name: file.name, bytes: await file.bytes() }
       },
       post(path, file, fields) {

@@ -43,6 +43,8 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
   const [acting, setActing] = useState<ReadonlySet<string>>(new Set())
   const running = useRef(new Set<string>())
   const latest = useRef(0)
+  // The refresh in flight, which an appended page supersedes and then repeats.
+  const refreshing = useRef(0)
   const seededScope = useRef(initialDocument === undefined || revalidate ? undefined : { host, path })
   const shownHost = useRef(host)
   const painted = useRef(false)
@@ -52,6 +54,7 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
   useEffect(() => { pages.current = 1; setPath(documentPath) }, [documentPath])
   const refresh = useCallback(async () => {
     const read = ++latest.current
+    refreshing.current = read
     try {
       let parsed = parse(kind, await host.request(path))
       // A refresh keeps the pages already loaded, in their current order.
@@ -68,7 +71,7 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
         }
         setDocumentError(cause instanceof Error ? cause.message : String(cause))
       }
-    }
+    } finally { if (refreshing.current === read) refreshing.current = 0 }
   }, [host, kind, path])
   useEffect(() => { if (document) host.loaded?.(document) }, [host, document])
   // A late action completion refreshes whatever document is on screen now.
@@ -154,12 +157,15 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
       } else if (action.kind === 'append') {
         const first = document
         if (!first) return
-        // The page joins the document on screen now; a refresh landing first would be overwritten, so it is superseded.
+        // The page joins the document on screen now; a refresh landing first would be overwritten, so it is superseded,
+        // and read again once the page has joined, so a change it was carrying (an archived conversation) still shows.
+        const interrupted = refreshing.current !== 0
         const read = ++latest.current
         const next = layoutDocumentSchema.parse(await host.request(action.document.endpoint))
         if (latest.current !== read) return
         setDocument(appendLayoutPage(first, next, action))
         pages.current++
+        if (interrupted) await current.current.refresh()
       } else if (action.kind === 'dismiss_notification_offer') {
         await updateDevice('dismissNotifications')
       }

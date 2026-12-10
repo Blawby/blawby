@@ -221,6 +221,86 @@ test('a stay holds its nights, and a held night refuses another stay even when t
   }
 })
 
+test('a stay on held nights is refused naming the stays there, saved overbooked only when chosen, and promoted when the holder goes', { timeout: 120_000 }, async () => {
+  const { runtime, db, env: bindings } = await boot()
+  try {
+    const env = { ...bindings, ...JOB_ALERT_ENV, EMAIL_DELIVERY_MODE: 'log_only' }
+    await db.prepare("INSERT INTO organization_locales(id,organization_id,locale,is_source,status) VALUES('org-en',?,'en',1,'published')").bind(ORG).run()
+    const cabin = await home(db, env, { name: 'Cabin', location: 'cabin-site' })
+    await writeMemberScheduling({ env, userId: OWNER, organizationId: ORG }, `m-${OWNER}`, { updated_at: null, public_name: 'Cabin host', public_approved: true })
+    await updateStayHome(env, db, manager, cabin.id, { cancellation_policy: 'moderate', long_term_cancellation_policy: 'firm' })
+    await setProductPublication(db, { env, organizationId: ORG, productId: cabin.id, published: true, actor: { actorId: OWNER } })
+    const day = (offset: number) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10)
+    const rows = async (sql: string, ...params: unknown[]) => (await db.prepare(sql).bind(...params).all()).results
+    const nightsOf = async (id: string) => (await rows('SELECT date FROM stay_nights WHERE booking_id = ? ORDER BY date', id)).map(row => row.date)
+    // The in-batch assertion is the only guard now: the trigger that duplicated it is gone.
+    assert.deepEqual(await rows("SELECT name FROM sqlite_master WHERE type = 'trigger' AND name = 'stay_nights_app_occupancy_insert'"), [])
+
+    const holder = await createStay(db, env, manager, { product_id: cabin.id, idempotency_key: 'holder', check_in_date: day(10), check_out_date: day(14), ...guest, guest_name: 'Ana Holder' })
+    const later = await createStay(db, env, manager, { product_id: cabin.id, idempotency_key: 'later', check_in_date: day(20), check_out_date: day(22), ...guest, guest_name: 'Bo Later' })
+    const window = { productId: cabin.id, from: day(8), to: day(24) }
+    const calendarBefore = (await readHomeCalendar(db, manager, window)).nights.map(({ date, available, booking_id }) => ({ date, available, booking_id }))
+
+    // A refusal names each stay on those nights with its dates.
+    await assert.rejects(createStay(db, env, manager, { product_id: cabin.id, idempotency_key: 'refused', check_in_date: day(12), check_out_date: day(16), ...guest }), (error: unknown) => {
+      const data = (error as { data: { code: string; conflicts: unknown } }).data
+      assert.equal(data.code, 'STAY_OVERLAP')
+      assert.deepEqual(data.conflicts, [{ booking_id: holder.id, guest_name: 'Ana Holder', channel: 'direct', check_in_date: day(10), check_out_date: day(14), label: `Ana Holder · ${day(10)} → ${day(14)}` }])
+      return true
+    })
+    // Unflagged writes onto held nights are refused whole: of two at once on free nights one lands, and the other, a move and an extension leave no row behind.
+    const racers = await Promise.allSettled(['race-1', 'race-2'].map(key => createStay(db, env, manager, { product_id: cabin.id, idempotency_key: key, check_in_date: day(50), check_out_date: day(52), ...guest })))
+    assert.equal(racers.filter(result => result.status === 'fulfilled').length, 1)
+    assert(code('STAY_OVERLAP')((racers.find(result => result.status === 'rejected') as PromiseRejectedResult).reason))
+    assert.equal((await rows("SELECT id FROM bookings WHERE idempotency_key LIKE 'race-%' OR idempotency_key = 'refused'")).length, 1)
+    assert.deepEqual((await rows("SELECT n.date FROM stay_nights n JOIN bookings b ON b.id = n.booking_id WHERE b.idempotency_key LIKE 'race-%' OR b.idempotency_key = 'refused' ORDER BY n.date")).map(row => row.date), [day(50), day(51)])
+    const laterNights = await nightsOf(later.id)
+    await assert.rejects(updateStay(db, env, manager, later.id, { version: later.version, check_in_date: day(12), check_out_date: day(14) }), code('STAY_OVERLAP'))
+    await assert.rejects(updateStay(db, env, manager, holder.id, { version: holder.version, check_out_date: day(21) }), code('STAY_OVERLAP'))
+    assert.deepEqual([(await getStay(db, manager, later.id)).version, await nightsOf(later.id)], [later.version, laterNights])
+    assert.deepEqual([(await getStay(db, manager, holder.id)).check_out_date, (await nightsOf(holder.id)).length], [day(14), 4])
+
+    // A guest's request quoted while the nights were free is refused in its own write once a stay takes them.
+    const listing = await readPublicStayHome(db, ORG, cabin.id)
+    const quote = await quoteStay(db, ORG, listing, { check_in_date: day(30), check_out_date: day(32), adults: 2 })
+    const taken = await createStay(db, env, manager, { product_id: cabin.id, idempotency_key: 'taken', check_in_date: day(30), check_out_date: day(32), ...guest })
+    await assert.rejects(createStayRequest(db, env, { organizationId: ORG, buyerUserId: OUTSIDER, key: 'guest-hold', fingerprint: 'guest-hold', home: listing, quote, policy: stayCheckoutPolicy(listing.guestTerms, quote),
+      guest: { name: 'Cy', email: 'cy@example.com', phone: null, notes: null }, locale: 'en', ipHash: 'proof', websiteSource: 'Direct' }), code('STAY_NIGHTS_UNAVAILABLE'))
+    assert.deepEqual(await rows("SELECT id FROM bookings WHERE idempotency_key = 'guest-hold'"), [])
+    assert.deepEqual(await nightsOf(taken.id), [day(30), day(31)])
+
+    // Only an owner or admin may choose to overbook.
+    const propertyManager: StayAccess = { ...manager, operationalOnly: true }
+    await assert.rejects(createStay(db, env, propertyManager, { product_id: cabin.id, idempotency_key: 'pm', check_in_date: day(12), check_out_date: day(16), ...guest, overbook: true }), code('OVERBOOK_NOT_ALLOWED'))
+    await assert.rejects(createStay(db, env, manager, { product_id: cabin.id, idempotency_key: 'bad', check_in_date: day(12), check_out_date: day(16), ...guest, overbook: 'yes' }), code('INVALID_STAY_FIELD'))
+
+    const added = await createStay(db, env, manager, { product_id: cabin.id, idempotency_key: 'added', check_in_date: day(12), check_out_date: day(16), ...guest, guest_name: 'Di Added', overbook: true })
+    assert.deepEqual(await nightsOf(added.id), [day(12), day(13), day(14), day(15)])
+    assert.deepEqual([(await getStay(db, manager, added.id)).overbooked, (await getStay(db, manager, holder.id)).overbooked], [true, false])
+    // The nights it shares were already taken, so what guests can book is the same; the earlier stay still holds them.
+    assert.deepEqual((await readHomeCalendar(db, manager, window)).nights.map(({ date, available, booking_id }) => ({ date, available, booking_id }))
+      .filter(night => night.date < day(14) || night.date >= day(16)), calendarBefore.filter(night => night.date < day(14) || night.date >= day(16)))
+    assert.deepEqual((await readStayCalendar(db, manager, window)).stays.filter(stay => stay.overbooked).map(stay => stay.booking_id), [added.id])
+
+    // The holder cancelled, the added stay holds its nights and is no longer overbooked, with nothing written to it.
+    await cancelStay(db, env, manager, holder.id, { version: holder.version, reason: 'Guest changed plans' })
+    assert.equal((await getStay(db, manager, added.id)).overbooked, false)
+    assert.deepEqual((await readHomeCalendar(db, manager, { productId: cabin.id, from: day(12), to: day(14) })).nights.map(night => night.booking_id), [added.id, added.id])
+
+    // A channel's reservation on held nights reads overbooked, and stops when the stay holding them moves away.
+    const channel = await applyChannelBooking(db, env, ORG, cabin.id, { provider: 'channex', external_booking_id: 'chx-over', channel_booking_id: 'HMOVER', channel: 'airbnb',
+      revision_id: 'chx-over-1', provider_updated_at: new Date().toISOString(), cancelled: false, check_in_date: day(20), check_out_date: day(22), adults: 2, children: 0, infants: 0,
+      guest_name: 'Ed', guest_surname: null, guest_email: null, guest_phone: null, total_minor: 30_000, currency: 'USD', imported: false })
+    assert.equal((await getStay(db, manager, channel.id)).overbooked, true)
+    const laterNow = await getStay(db, manager, later.id)
+    await updateStay(db, env, manager, later.id, { version: laterNow.version, check_in_date: day(40), check_out_date: day(42) })
+    assert.equal((await getStay(db, manager, channel.id)).overbooked, false)
+    assert.equal((await readStayCalendar(db, manager, window)).stays.some(stay => stay.overbooked), false)
+  } finally {
+    await runtime.dispose()
+  }
+})
+
 test('editing and cancelling a stay move and free exactly its nights, under its version', { timeout: 120_000 }, async () => {
   const { runtime, db, env } = await boot()
   try {

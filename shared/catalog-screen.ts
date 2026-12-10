@@ -526,6 +526,8 @@ const catalogScreenSchema = z.object({
       id_key: z.string().optional(),
       /** A form of steps: the step's id goes under this key, and the response's `next_key` names the step that follows. */
       step_key: z.string().optional(), next_key: z.string().optional(), next_failed_label: z.string().optional(),
+      /** A refusal the reader may override: its `code`, the `detail` said with each line of the error's `items_key` list, and, for a reader allowed to, a button that sends the same answers with `base` added. */
+      override: z.object({ code: z.string(), detail: z.string(), items_key: z.string(), label: z.string().optional(), base: z.record(z.string(), z.unknown()) }).optional(),
       /** A second button that sends the same answers as a different action, such as saving a guide's progress and leaving it. */
       exit: z.object({ label: z.string(), base: z.record(z.string(), z.unknown()),
         /** What the button reads while this field is still empty: leaving then saves nothing. */

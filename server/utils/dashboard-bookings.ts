@@ -206,7 +206,8 @@ export async function dashboardBookingDetailsFrom(
   const pending_changes = stay.channel === 'airbnb' && channelOwned && changes!.results.length
     ? pendingStayChangesFromRows(changes!.results, bookingId, applicationLocale(event))
     : []
-  return { booking: { ...nightBooking(stay), available_actions, pending_changes, ...await agreementOf() }, manage: true, home: { ...home, image_url: home.photo_urls[0] ?? null }, can_message_guest: canMessageGuest }
+  return { booking: { ...nightBooking(stay), available_actions, pending_changes, ...await agreementOf() }, manage: true, home: { ...home, image_url: home.photo_urls[0] ?? null }, can_message_guest: canMessageGuest,
+    may_overbook: !access.operationalOnly }
 }
 
 interface CalendarScopeQuery { org?: unknown; location_id?: unknown; product_id?: unknown; from?: unknown; q?: unknown }
@@ -529,7 +530,7 @@ export function prepareCalendarPlacePresence(event: H3Event, query: CalendarScop
       presentation: localizedCalendarPresentation(locale),
       labels: {
         previous: text('previous_day'), next: text('next_day'), today: text('today'), retry: text('try_again'),
-        available: text('available'), blocked: text('blocked'), held: text('reserved'), edit_selection: text('edit_selected_nights'),
+        available: text('available'), blocked: text('blocked'), held: text('reserved'), overbooked: text('overbooked'), edit_selection: text('edit_selected_nights'),
         cancel: text('cancel'), loading: text('loading_calendar'), load_error: text('the_calendar_could_not_be_loaded'),
         empty: text('no_homes_yet'), no_price: text('no_price'), select_nights: text('select_nights'),
         search_homes: text('search_homes'), add_stay: text('add_stay'), close: text('close'),

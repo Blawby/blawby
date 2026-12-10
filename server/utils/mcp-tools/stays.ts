@@ -54,7 +54,7 @@ const ledgerPeriod = { type: 'object', properties: { period_start: day, period_e
   required: ['period_start', 'period_end', 'amount_minor', 'paid_minor', 'status'] }
 const stayProperties = {
   id: text, product_id: text, location_id: text, timezone: text, channel: { type: 'string', enum: [...STAY_CHANNELS] }, owner: { type: 'string', enum: ['app', 'channel'] },
-  status: { type: 'string', enum: [...STAY_STATUSES] }, overbooked: { type: 'boolean' },
+  status: { type: 'string', enum: [...STAY_STATUSES] }, overbooked: { type: 'boolean', description: 'True while a stay created before this one holds one of its nights.' },
   starts_at: { ...text, description: 'Check-in: an ISO instant at the home\'s check-in time (or the arrival the host recorded), or the day alone when the home has no check-in time.' },
   ends_at: { ...text, description: 'Checkout: an ISO instant at the home\'s checkout time, or the day alone when the home has no checkout time.' },
   check_in_date: day, check_out_date: day,

@@ -37,9 +37,11 @@ export function staysInView(bookings: ReadonlyMap<string, CalendarStay>, columns
 }
 
 type KeyHandler = NonNullable<React.ComponentProps<typeof Pressable>['onKeyDown']>
-export function ReservationBar({ bar, height, offset, start, cellWidth, home, reserved, neutral, neutralText, open, onKeyDown, onBlur }: {
+export function ReservationBar({ bar, height, lane, offset, start, cellWidth, home, reserved, overbooked, neutral, neutralText, open, onKeyDown, onBlur }: {
   bar: VisibleStay; height: number; offset: Animated.Value; start: number; cellWidth: number
-  home: string; reserved: string; neutral: string; neutralText: string; open: () => void; onKeyDown: KeyHandler; onBlur: () => void
+  /** While a home's row shows an overbooked stay, the stays holding its nights take its upper half and the overbooked stays its lower half. */
+  lane?: 'upper' | 'lower'
+  home: string; reserved: string; overbooked?: string; neutral: string; neutralText: string; open: () => void; onKeyDown: KeyHandler; onBlur: () => void
 }) {
   const { stay, day, left, right, startsHere, endsHere } = bar
   const channel = stay.channel
@@ -52,9 +54,9 @@ export function ReservationBar({ bar, height, offset, start, cellWidth, home, re
   }) : undefined, [offset, start, travel])
   return <Pressable nativeID={'stay-' + stay.booking_id} testID={'stay-' + stay.booking_id}
     accessibilityRole="button" accessibilityLabel={[home, day.label, name].join(', ')}
-    accessibilityHint={[channel && STAY_CHANNEL_LABELS[channel], stay.guest_count_label].filter(Boolean).join(', ')}
+    accessibilityHint={[stay.overbooked && overbooked, channel && STAY_CHANNEL_LABELS[channel], stay.guest_count_label].filter(Boolean).join(', ')}
     onPress={open} {...(Platform.OS === 'web' ? { onKeyDown, onBlur } : {})}
-    style={[styles.bar, { left, width: right - left, height: height - 8, backgroundColor: channel ? STAY_CHANNEL_COLORS[channel] : neutral,
+    style={[styles.bar, { left, width: right - left, ...barSpan(height, lane), backgroundColor: channel ? STAY_CHANNEL_COLORS[channel] : neutral,
       borderTopLeftRadius: startsHere ? 16 : 0, borderBottomLeftRadius: startsHere ? 16 : 0,
       borderTopRightRadius: endsHere ? 16 : 0, borderBottomRightRadius: endsHere ? 16 : 0 }]}>
     {/* A stay that left on the first visible morning is only its last third of a day: too narrow for a name. */}
@@ -67,8 +69,15 @@ export function ReservationBar({ bar, height, offset, start, cellWidth, home, re
   </Pressable>
 }
 
+// Two lanes share the row's height with a 2pt gap around each, so no row is measured or grows; at the 48pt row each lane is 21pt.
+const barSpan = (height: number, lane?: 'upper' | 'lower') => {
+  if (!lane) return { top: 4, height: height - 8 }
+  const half = (height - 6) / 2
+  return { top: lane === 'upper' ? 2 : 4 + half, height: half }
+}
+
 const styles = StyleSheet.create({
-  bar: { position: 'absolute', top: 4, overflow: 'hidden', justifyContent: 'center' },
+  bar: { position: 'absolute', overflow: 'hidden', justifyContent: 'center' },
   caption: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 8 },
   name: { fontSize: 12, fontWeight: '600', flexShrink: 1 },
   logo: { width: 14, height: 14 },

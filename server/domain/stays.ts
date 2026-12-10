@@ -437,13 +437,28 @@ function amount(value: unknown, field: string, allowNegative = false): number {
 }
 
 /** A nights booking at its home, with its conversation's guest contact: `s` is the booking. */
+/**
+ * The one definition of an overbooked stay, which every reader uses: a stay is
+ * overbooked while a stay created before it occupies its home on one of its
+ * nights (occupied_stay_nights, what a stay write is refused on). A channel
+ * booking that landed on held nights and a stay the host added anyway both
+ * claim their nights, so cancelling or moving the earlier stay promotes the
+ * later one with nothing to write. A stay moved to another home is judged in
+ * the home it sleeps in.
+ */
+export const overbookedStaySql = (stay: string) => `EXISTS (SELECT 1 FROM stay_nights mine
+  JOIN occupied_stay_nights held ON held.organization_id = mine.organization_id AND held.product_id = mine.product_id AND held.date = mine.date AND held.booking_id <> mine.booking_id
+  JOIN bookings earlier ON earlier.organization_id = held.organization_id AND earlier.id = held.booking_id
+  WHERE mine.organization_id = ${stay}.organization_id AND mine.booking_id = ${stay}.id
+    AND (earlier.created_at < ${stay}.created_at OR (earlier.created_at = ${stay}.created_at AND earlier.id < ${stay}.id)))`
+
 const STAY_FROM = `bookings s JOIN product_stay_configs c ON c.organization_id = s.organization_id AND c.product_id = s.product_id
   JOIN conversations r ON r.organization_id = s.organization_id AND r.booking_id = s.id AND r.kind = 'booking'`
 const STAY_COLUMNS = `s.id, s.product_id, s.booked_product_id,
   (SELECT COALESCE(home.internal_name, p.name) FROM product_stay_configs home
     JOIN products p ON p.organization_id=home.organization_id AND p.id=home.product_id
     WHERE home.organization_id=s.organization_id AND home.product_id=s.booked_product_id) AS booked_home_name,
-  s.location_id, s.timezone, s.channel, s.owner, s.status, s.overbooked, s.starts_at, s.ends_at, s.actual_check_out_date,
+  s.location_id, s.timezone, s.channel, s.owner, s.status, ${overbookedStaySql('s')} AS overbooked, s.starts_at, s.ends_at, s.actual_check_out_date,
   s.adults, s.children, s.infants, s.party_size, json_extract(r.payload_json, '$.guest.name') AS guest_name, json_extract(r.payload_json, '$.guest.email') AS guest_email, json_extract(r.payload_json, '$.guest.phone') AS guest_phone,
   s.user_id, s.total_minor, s.currency, s.private_notes, s.provider, s.external_booking_id, s.channel_booking_id, r.id AS conversation_id, s.cancelled_at, s.cancellation_reason,
   json_extract(s.policy_json, '$.cancellation') AS cancellation_policy, ${historicalNoShowAtSql('r')} AS no_show_at, s.answers, s.version, s.created_at, s.updated_at,
@@ -1560,6 +1575,8 @@ export interface StayCalendarStay {
   check_in_date: string
   check_out_date: string
   channel?: StayChannel
+  /** On nights a stay created before it holds: the calendar draws it in its own lane. */
+  overbooked?: true
   /** For the people who manage the business: the stay's total, what was paid toward it, and what it owes now (an overdue month, a balance once it began, a deposit not received). */
   total_minor?: number
   paid_minor?: number
@@ -1628,7 +1645,7 @@ export function calendarStays(records: BookedRecordInRange[], manage: boolean, w
     if (record.adults === null || record.children === null) throw new Error(`Stay ${record.id} has no party breakdown`)
     const stay = { unit: 'nights' as const, booking_id: record.id, conversation_id: record.viewer_seated ? record.conversation_id : null, product_id: record.product_id, status: record.status,
       guest_name: manage ? record.guest_name : stayGuestFirstName(record.guest_name), adults: record.adults, children: record.children,
-      check_in_date: bookingDay(record.starts_at, record.timezone), check_out_date: record.actual_check_out_date ?? bookingDay(record.ends_at, record.timezone), ...(manage ? { channel: record.channel } : {}), name: record.product_name,
+      check_in_date: bookingDay(record.starts_at, record.timezone), check_out_date: record.actual_check_out_date ?? bookingDay(record.ends_at, record.timezone), ...(manage ? { channel: record.channel } : {}), ...(Number(record.overbooked) === 1 ? { overbooked: true as const } : {}), name: record.product_name,
       ...stayMoneyOnCalendar(record, now) }
     return staysOverlap(stay, window.from, window.to) ? [stay] : []
   }).sort((a, b) => a.check_in_date.localeCompare(b.check_in_date) || a.booking_id.localeCompare(b.booking_id))
@@ -2039,7 +2056,7 @@ export async function pushStayHomeChannel(db: DbClient, env: ChannexEnv & GuestI
  * guarded by the version, home and ends the write gives the booking, so a
  * batch whose version-guarded write lost a race changes no claim. A cancelled booking holds none. A long stay is still one statement each.
  */
-function reconcileNightsQueries(organizationId: string, stayId: string, written: { version: number; updated_at: string; product_id: string; starts_at: string; ends_at: string; check_in_date: string; check_out_date: string; actual_check_out_date?: string | null }, owner: Stay['owner'] = 'app'): BatchQuery[] {
+function reconcileNightsQueries(organizationId: string, stayId: string, written: { version: number; updated_at: string; product_id: string; starts_at: string; ends_at: string; check_in_date: string; check_out_date: string; actual_check_out_date?: string | null }, owner: Stay['owner'] = 'app', overbook = false): BatchQuery[] {
   const available = stayInventoryAvailable({
     organizationId, productId: written.product_id, checkIn: written.check_in_date, checkOut: written.check_out_date, exceptBookingId: stayId,
   })
@@ -2047,7 +2064,10 @@ function reconcileNightsQueries(organizationId: string, stayId: string, written:
   const committed = 'EXISTS (SELECT 1 FROM bookings b WHERE b.organization_id = ? AND b.id = ? AND b.version = ? AND b.updated_at = ? AND b.product_id = ? AND b.starts_at = ? AND b.ends_at = ? AND b.actual_check_out_date IS ?'
   const guard = [organizationId, stayId, written.version, written.updated_at, written.product_id, written.starts_at, written.ends_at, written.actual_check_out_date ?? null]
   const claimsNights = `${committed} AND b.status <> 'cancelled')`
-  return [...(owner === 'app' ? [assertBookingBatchWrite({
+  // An app write is refused on another stay's nights unless the host chose to overbook them. This
+  // assertion runs in the write's own batch, before its nights are inserted, and is the only guard:
+  // reconcileNightsQueries is the one writer of stay_nights.
+  return [...(owner === 'app' && !overbook ? [assertBookingBatchWrite({
     query: `NOT (${claimsNights}) OR (${available.query})`,
     params: [...guard, ...available.params],
   })] : []), {
@@ -2064,8 +2084,32 @@ function reconcileNightsQueries(organizationId: string, stayId: string, written:
   }]
 }
 
-export function isStayNightConflict(error: unknown): boolean {
-  return /\bSTAY_NIGHT_OCCUPIED\b/.test(error instanceof Error ? error.message : String(error))
+/** A host's choice to add a stay on nights another stay holds: owners and admins only, and only when asked for. */
+function overbookChosen(access: StayAccess, input: Record<string, unknown>): boolean {
+  if (input.overbook === undefined || input.overbook === false) return false
+  if (input.overbook !== true) fail(422, 'INVALID_STAY_FIELD', 'overbook must be true or false', 'overbook')
+  if (!access.manage || access.operationalOnly) fail(403, 'OVERBOOK_NOT_ALLOWED', 'Only an owner or admin can add a stay on nights another stay holds.', 'overbook')
+  return true
+}
+
+/** Refuse a stay on nights other stays hold, naming each of them and its dates. */
+async function refuseOverlap(db: DbClient, organizationId: string, productId: string, checkIn: string, checkOut: string, stayId: string | null): Promise<never> {
+  const rows = await queryAll<{ booking_id: string; guest_name: string | null; starts_at: string; ends_at: string; timezone: string; actual_check_out_date: string | null; channel: StayChannel }>(db,
+    `SELECT b.id AS booking_id, json_extract(r.payload_json, '$.guest.name') AS guest_name, b.starts_at, b.ends_at, b.timezone, b.actual_check_out_date, b.channel
+       FROM bookings b JOIN conversations r ON r.organization_id = b.organization_id AND r.booking_id = b.id AND r.kind = 'booking'
+      WHERE b.organization_id = ? AND b.id IN (SELECT n.booking_id FROM occupied_stay_nights n
+        WHERE n.organization_id = ? AND n.product_id = ? AND n.date >= ? AND n.date < ? AND n.booking_id IS NOT ?)
+      ORDER BY b.starts_at, b.id`, [organizationId, organizationId, productId, checkIn, checkOut, stayId])
+  const conflicts = rows.map((row) => {
+    const stay = { booking_id: row.booking_id, guest_name: row.guest_name, channel: row.channel,
+      check_in_date: bookingDay(row.starts_at, row.timezone), check_out_date: row.actual_check_out_date ?? bookingDay(row.ends_at, row.timezone) }
+    // A guest's name and two days read the same in every language, so the line is the same for every reader.
+    return { ...stay, label: `${stay.guest_name ?? STAY_CHANNEL_LABELS[stay.channel]} · ${stay.check_in_date} → ${stay.check_out_date}` }
+  })
+  // The message names them too, for an assistant that reads only the error's text.
+  fail(409, 'STAY_OVERLAP', `Another stay already holds one of these nights: ${conflicts.map(stay => stay.label).join('; ')}`, 'check_in_date', {
+    conflicts, hint: 'An owner or admin can send the same request with overbook: true to save it overbooked.',
+  })
 }
 
 interface StayFields {
@@ -2130,8 +2174,9 @@ async function stayPolicy(db: DbClient, organizationId: string, productId: strin
 }
 
 /**
- * Add a stay the host took themselves (phone, walk-in, repeat guest). It holds
- * its nights or is refused with STAY_OVERLAP; it never lands on a held night.
+ * Add a stay the host took themselves (phone, walk-in, repeat guest). On nights
+ * another stay holds it is refused with STAY_OVERLAP naming those stays, unless
+ * an owner or admin sends overbook: then it is saved overbooked (overbookedStaySql).
  * Closed nights, minimum nights and per-night stay rules are what the host
  * offers guests and channels; a stay the host enters is the host's own
  * decision, so those rules do not refuse it. Only another stay does.
@@ -2195,6 +2240,7 @@ export async function createStay(db: DbClient, env: StayMutationEnv & Cloudflare
   if (!isCurrencyCode(home.currency)) throw new Error(`The organization of home ${home.product_id} has an unsupported default currency`)
   const fields = stayFields(input, home)
   const window = stayWindow(fields, home)
+  const overbook = overbookChosen(access, input)
   // A payment the guest already made is written with the stay, so a stay never exists without it.
   const payment = input.payment === undefined || input.payment === null ? null : stayPaymentFields(input.payment, 'payment.', false)
   // A long stay the host enters is owed by the month; a receipt taken with it names one of its months.
@@ -2257,11 +2303,11 @@ export async function createStay(db: DbClient, env: StayMutationEnv & Cloudflare
           JSON.stringify(answers), fields.private_notes, JSON.stringify(policy), fields.total_minor, home.currency, key, channel, channelBookingId, imported ? null : now, now, now,
           channel === 'direct' ? access.organizationId : null, home.product_id],
       },
-      ...reconcileNightsQueries(access.organizationId, id, { updated_at: now, version: 1, product_id: home.product_id, ...window, check_in_date: fields.check_in_date, check_out_date: fields.check_out_date }),
+      ...reconcileNightsQueries(access.organizationId, id, { updated_at: now, version: 1, product_id: home.product_id, ...window, check_in_date: fields.check_in_date, check_out_date: fields.check_out_date }, 'app', overbook),
       ...bookingConversationQueries({ organizationId: access.organizationId, bookingId: id, requestId: conversationId, locationId: home.location_id, userId: null, now,
         guest: { name: fields.guest_name, email: fields.guest_email, phone: fields.guest_phone } }),
       organizationEventQuery({ organizationId: access.organizationId, locationId: home.location_id, actorId: access.actorId, eventType: 'stay.created', entityType: 'stay', entityId: id,
-        context: access.audit, afterState: { ...fields, channel, channel_booking_id: channelBookingId }, ...(imported ? { metadata: { imported } } : {}) }),
+        context: access.audit, afterState: { ...fields, channel, channel_booking_id: channelBookingId }, ...(imported || overbook ? { metadata: { ...(imported ? { imported } : {}), ...(overbook ? { overbook } : {}) } } : {}) }),
       ...(payment ? stayPaymentInsert(access, { id, currency: home.currency, location_id: home.location_id }, payment, `${key}:payment`, now) : []),
       ...turnovers.queries,
       ...owed,
@@ -2269,7 +2315,7 @@ export async function createStay(db: DbClient, env: StayMutationEnv & Cloudflare
       stayDetailQuery(access, id),
     ], { operation: 'Create stay' })
   } catch (error) {
-    if (isStayNightConflict(error) || bookingBatchWriteRefused(error)) fail(409, 'STAY_OVERLAP', 'Another stay already holds one of these nights', 'check_in_date')
+    if (bookingBatchWriteRefused(error)) await refuseOverlap(db, access.organizationId, home.product_id, fields.check_in_date, fields.check_out_date, null)
     if (/UNIQUE constraint failed: bookings\.organization_id, bookings\.idempotency_key/.test(error instanceof Error ? error.message : String(error))) {
       const concurrent = await replay()
       if (concurrent) return publish(concurrent)
@@ -2325,6 +2371,7 @@ export async function updateStay(db: DbClient, env: StayMutationEnv, inputAccess
   const before: StayFields = { check_in_date: current.check_in_date, check_out_date: current.check_out_date, arrival_time: recordedArrival(current, home), adults: current.adults, children: current.children, infants: current.infants,
     guest_name: current.guest_name ?? '', guest_email: current.guest_email, guest_phone: current.guest_phone, total_minor: current.total_minor, private_notes: current.private_notes }
   const fields = stayFields({ ...before, ...input }, home)
+  const overbook = overbookChosen(access, input)
   if (before.guest_email !== null && fields.guest_email === null) fail(422, 'GUEST_EMAIL_REQUIRED', 'Enter the guest’s email address.', 'guest_email')
   if (fields.guest_email !== before.guest_email) assertGuestEmail(env, fields.guest_email)
   if (fields.check_in_date !== before.check_in_date || fields.check_out_date !== before.check_out_date) {
@@ -2361,7 +2408,7 @@ export async function updateStay(db: DbClient, env: StayMutationEnv, inputAccess
       organizationEventQuery({ organizationId: access.organizationId, locationId: home.location_id, actorId: access.actorId, eventType: 'stay.updated', entityType: 'stay', entityId: stayId, onlyIfPreviousChangedOneRow: true }),
       bookingContactQuery({ organizationId: access.organizationId, bookingId: stayId, version: next, updatedAt: now, locationId: home.location_id, guest: { name: fields.guest_name, email: fields.guest_email, phone: fields.guest_phone } }),
       ...(nightsChanged ? reconcileNightsQueries(access.organizationId, stayId, { updated_at: now, version: next, product_id: current.product_id, ...window,
-        check_in_date: fields.check_in_date, check_out_date: fields.check_out_date }) : []),
+        check_in_date: fields.check_in_date, check_out_date: fields.check_out_date }, 'app', overbook) : []),
       ...turnovers.queries,
       receiptsAre(access.organizationId, stayId, current.payments),
       ...owed,
@@ -2370,7 +2417,7 @@ export async function updateStay(db: DbClient, env: StayMutationEnv, inputAccess
     ], { operation: 'Update stay' })
   } catch (error) {
     if (receiptsChanged(error)) fail(409, 'PAYMENT_CHANGED', 'A payment on this stay changed while it was being edited. Reload the stay and try again.', 'version')
-    if (isStayNightConflict(error) || bookingBatchWriteRefused(error)) fail(409, 'STAY_OVERLAP', 'Another stay already holds one of these nights', 'check_in_date')
+    if (bookingBatchWriteRefused(error)) await refuseOverlap(db, access.organizationId, current.product_id, fields.check_in_date, fields.check_out_date, stayId)
     throw error
   }
   if (!versionChanged(results)) fail(409, 'STAY_VERSION_CONFLICT', 'This stay changed since you opened it; reload it and try again', 'version')
@@ -3986,7 +4033,7 @@ export async function createStayRequest(db: DbClient, env: StayMutationEnv, inpu
     }),
     ...conversationTaskQueries(conversationId, now)], { operation: 'Request a stay' })
   } catch (cause) {
-    if (isStayNightConflict(cause) || bookingBatchWriteRefused(cause)) fail(409, 'STAY_NIGHTS_UNAVAILABLE', 'Some of these nights are no longer available.', 'check_in_date')
+    if (bookingBatchWriteRefused(cause)) fail(409, 'STAY_NIGHTS_UNAVAILABLE', 'Some of these nights are no longer available.', 'check_in_date')
     throw cause
   }
   return publishStayRequest(db, env, organizationId, bookingId)

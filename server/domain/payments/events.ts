@@ -27,7 +27,7 @@ import { organizationEventQuery } from '~/server/utils/organization-events'
 import { conversationTaskQueries } from '~/server/domain/guest-threads/repository'
 import { depositTaskQuery, stayMoney, stayPaymentTaskQueries } from '~/server/domain/unpaid'
 import { bookingDay, stayRequestConfirmationKey } from '~/server/domain/requests'
-import { checkoutStayChangedEvent, isStayNightConflict, stayFromCheckoutQueries, type CheckoutHome } from '~/server/domain/stays'
+import { checkoutStayChangedEvent, stayFromCheckoutQueries, type CheckoutHome } from '~/server/domain/stays'
 import { sessionConversationQueries } from '~/server/domain/conversation-participants'
 
 export interface CheckoutHold {
@@ -124,7 +124,7 @@ export async function reconcilePaymentIntent(db:DbClient,stripe:Stripe,payment:P
         const { bookingId } = await saveCheckoutBooking(db, env, payment, hold, snapshot, now)
         hold = { ...hold, status: 'converted', converted_booking_id: bookingId }
       } catch (error) {
-        if (!isStayNightConflict(error) && !bookingBatchWriteRefused(error) && !(error instanceof CapacityUnavailableError)) throw error
+        if (!bookingBatchWriteRefused(error) && !(error instanceof CapacityUnavailableError)) throw error
         const current = await readCheckoutHold(db, payment)
         if (current?.status === 'converted') hold = current
         else {
@@ -249,7 +249,7 @@ export async function reconcilePaymentIntent(db:DbClient,stripe:Stripe,payment:P
       conversion = await saveCheckoutBooking(db, env, payment, hold, snapshot, new Date(charge.created * 1000).toISOString(), captureQueries, receiptQueries, capturedVisit, guard)
       bookingId = conversion.bookingId
     } catch (error) {
-      if (!isStayNightConflict(error) && !bookingBatchWriteRefused(error) && !(error instanceof CapacityUnavailableError)) throw error
+      if (!bookingBatchWriteRefused(error) && !(error instanceof CapacityUnavailableError)) throw error
       if (hold.session_id) {
         // A schedule edit can also invalidate the prepared visit. Re-read
         // those facts before deciding that the paid visit needs a refund.

@@ -193,10 +193,12 @@ const HomeRow = memo(function HomeRow({ row, columns, bookings, bars, left, home
     today={column.today} active={selected !== null && column.date >= selected.start && column.date <= selected.end}
     departure={Boolean(bars?.some(bar => bar.endsHere && bar.stay.check_out_date === column.date))}
     cellWidth={cellWidth} rowHeight={rowHeight} colors={colors} labels={labels} press={press} drag={drag} keyDown={keyDown} />)
+  // A row showing an overbooked stay draws its stays in two lanes, so both stays on a night are read and opened.
+  const lanes = bars?.some(bar => bar.stay.overbooked)
   return <View style={{ height: rowHeight, width: trackWidth, borderBottomColor: colors.border, borderBottomWidth: StyleSheet.hairlineWidth }}>
     <View style={[styles.cells, { left }]}>{cells}{bars?.map(bar => <ReservationBar key={bar.stay.booking_id}
-      bar={bar} height={rowHeight} offset={offset} start={left - homeWidth + bar.left} cellWidth={cellWidth}
-      home={home.internal_name} reserved={labels.held} neutral={colors.secondary} neutralText={colors.background}
+      bar={bar} height={rowHeight} lane={lanes ? bar.stay.overbooked ? 'lower' : 'upper' : undefined} offset={offset} start={left - homeWidth + bar.left} cellWidth={cellWidth}
+      home={home.internal_name} reserved={labels.held} overbooked={labels.overbooked} neutral={colors.secondary} neutralText={colors.background}
       open={() => press(row, bar.day.date, bar.stay)} onKeyDown={event => keyDown(event, row, bar.day.date, bar.stay)}
       onBlur={() => blurStay(bar.stay.booking_id)} />)}</View>
     <Animated.View style={[styles.pinned, { width: homeWidth, height: rowHeight, borderBottomColor: colors.border,

@@ -105,7 +105,7 @@ export function websiteScreenPane(event: H3Event, slug: string, screen: string):
             ...settings.status === 'suspended' ? {} : { action: { kind: 'request' as const, label: t(published ? 'switch_to_draft' : 'make_public'), requests: [{ path: settingsPath, method: 'PATCH' as const, body: { status: toggleTo } }],
               confirm: { title: t(published ? 'take_your_website_offline' : 'ready_to_publish_your_website'), detail: t(published ? 'only_members_with_dashboard_access_or_a_preview_link_will_be_able' : 'anyone_can_visit_your_website_once_it_s_public'), confirm_label: t(published ? 'switch_to_draft' : 'make_public'), cancel_label: t('cancel') } } } },
           ...pages ? [{ id: 'website-pages-featured-card', label: pages.label, summary: `${site.pages.length} ${t(site.pages.length === 1 ? 'page_366031' : 'pages_bfa062')}`, photos, to: pages.to, group: 'content',
-            note: { label: tasks === 1 ? t('you_have_1_task') : tasks ? t('you_have_value_1_tasks', { value_1: tasks }) : t('all_pages_ready'), status: tasks ? 'neutral' as const : 'success' as const } }] : [],
+            note: { label: tasks === 1 ? t('you_have_1_task') : tasks ? t('you_have_value_1_tasks', { value_1: tasks }) : t('all_pages_ready'), status: tasks ? 'warning' as const : 'success' as const } }] : [],
           ...recent('blog', 'i-lucide-newspaper', site.articles),
           ...recent('posts', 'i-lucide-megaphone', site.posts),
           { id: 'website-booking-card', label: display.booking_title, summary: display.booking_summary, to: `${website}/booking`, group: 'content' },

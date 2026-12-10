@@ -158,7 +158,10 @@ const catalogRowSchema = z.object({
   native: z.string().optional(), display_url: z.string().nullable().optional(),
   kind_options: z.array(z.object({ value: z.enum(PRODUCT_KINDS), label: z.string() })).optional(),
   replace: z.boolean().optional(), append: z.literal(true).optional(), append_group: z.string().optional(), query: z.record(z.string(), z.string()).optional(),
-  status: z.enum(['success', 'neutral', 'error']).optional(), placeholder: z.boolean().optional(),
+  /** The row's state in its tone: a list row's words and icon take the colour, an editor card leads its label with a dot of it. */
+  status: z.enum(['success', 'neutral', 'warning', 'error']).optional(), placeholder: z.boolean().optional(),
+  /** Long words shown to this many lines, with `more` to show the rest, as a host's directions or house manual. */
+  clamp: z.object({ lines: z.number().int().positive(), more: z.string() }).optional(),
   /** The summary is the record's own title, shown at title size. */
   summary_style: z.literal('title').optional(),
   /** The summary as labelled values side by side, such as check-in beside checkout. */
@@ -170,7 +173,7 @@ const catalogRowSchema = z.object({
   /** A feature with a summary is a record's preview, as Vue's recent articles: its picture, or its icon (a Nuxt UI class) on a muted tile, beside its title over its summary. */
   features: z.array(z.object({ label: z.string(), icon: z.string().optional(), summary: z.string().optional(), image: z.string().nullable().optional() })).optional(), more_label: z.string().optional(),
   /** A line under a card's pictures, led by a dot in its status colour, as Vue's note of the pages' tasks. */
-  note: z.object({ label: z.string(), status: z.enum(['success', 'neutral']) }).optional(),
+  note: z.object({ label: z.string(), status: z.enum(['success', 'neutral', 'warning']) }).optional(),
   /** Choices the action opens in place of going anywhere itself, such as adding photos or a room, or a photo's moves in its grid. Each goes somewhere or makes its request; one that cannot apply is drawn off. */
   menu: z.array(z.object({ id: z.string(), label: z.string(), icon: z.string().optional(), to: z.string().optional(), document: dashboardDocumentReferenceSchema.optional(),
     action: catalogScreenActionSchema.optional(), disabled: z.literal(true).optional() })).optional(),

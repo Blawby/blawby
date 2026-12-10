@@ -7,9 +7,9 @@ import { ArrowLeft, ArrowRight, ChevronLeft, ChevronRight, Images } from '../Gly
 import { message, type CatalogInk } from './ink'
 import { useLink } from './link'
 import { fontStyle } from '../fonts'
+import { tones } from './Rows'
 
 type Go = (to: string, replace?: boolean) => void
-const tones = (ink: CatalogInk) => ({ success: ink.rating_accent, neutral: ink.secondary, warning: ink.comparison_accent, error: ink.accent })
 
 /** The photos a document opens with, swiped across one to a page, with round previous and next buttons over them and a dot for each photo. */
 export function Gallery({ doc }: { doc: CatalogScreenDocument }) {
@@ -65,7 +65,7 @@ export function SearchBox({ doc, ink, query, setQuery }: { doc: CatalogScreenDoc
 }
 
 /** Image tiles, one per card, for a catalog that shows places or sites as a grid. */
-export function Tiles({ doc, ink, query, active, go }: { doc: CatalogScreenDocument; ink: CatalogInk; query: string; active?: string; go: Go }) {
+export function Tiles({ doc, ink, query, go }: { doc: CatalogScreenDocument; ink: CatalogInk; query: string; go: Go }) {
   const link = useLink()
   const [width, setWidth] = useState(0)
   const layout = doc.card_layout
@@ -80,7 +80,7 @@ export function Tiles({ doc, ink, query, active, go }: { doc: CatalogScreenDocum
     {width ? cards.map(card => {
       if (!card.to) throw new Error('A catalog card has no destination')
       return <Pressable key={card.id} testID={`selector-item-${card.id}`} accessibilityLabel={[card.label, card.summary].filter(Boolean).join(' ')}
-        aria-selected={card.id === active} {...link(card.to, () => go(card.to!))} style={{ width: size, gap: 8 }}>
+        {...link(card.to, () => go(card.to!))} style={{ width: size, gap: 8 }}>
         {card.image ? <Image accessibilityIgnoresInvertColors source={{ uri: card.image }} resizeMode={card.image_fit ?? 'cover'}
           style={{ width: '100%', aspectRatio: layout.image_ratio, borderRadius: 16, backgroundColor: ink.muted }} />
           : <View style={{ width: '100%', aspectRatio: layout.image_ratio, borderRadius: 16, backgroundColor: ink.muted, alignItems: 'center', justifyContent: 'center', gap: 6 }}>

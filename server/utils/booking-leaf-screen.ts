@@ -89,7 +89,8 @@ function bookingLeafDocument(event: H3Event, slug: string, bookingId: string, le
       ...stayPricing(t, night.monthly_rate_minor === null ? 'total' : 'monthly'),
       { key: 'total_minor', label: t('stay_total'), ...minor, value: minorAmountToMajor(night.total_minor, currency), visible_when: [{ field: 'pricing', values: ['total'] }] },
       { key: 'monthly_rate_minor', label: t('monthly_rate'), ...minor, value: night.monthly_rate_minor === null ? '' : minorAmountToMajor(night.monthly_rate_minor, currency), hint: t('monthly_rate_due_on_the_1st'), visible_when: [pricing] },
-    ], { kind: 'submit_request', path: `${path}/move?org=${org}`, method: 'POST', base: { version: night.version }, return_to: back })
+    ], { kind: 'submit_request', path: `${path}/move?org=${org}`, method: 'POST', base: { version: night.version }, return_to: back,
+      override: overlapOverride(t, 'may_overbook' in read && read.may_overbook === true && t('save_anyway')) })
   }
 
   if (leaf === 'guest') {
@@ -332,9 +333,13 @@ export function stayNewPane(event: H3Event, slug: string, query: Record<string, 
     const t: Text = (key, values) => platformText(locale, `cms.${key}`, values)
     const access = await stayAccessFor(memberAccessPrincipal(organization, { env, event }))
     if (!access.manage) throw new HTTPError({ statusCode: 403, message: t('only_owners_and_admins_can_add_stays') })
-    return stayNewDocument(locale, t, slug, query, plan.read(rows))
+    return stayNewDocument(locale, t, slug, query, plan.read(rows), !access.operationalOnly)
   } }
 }
+
+/** A stay refused on held nights names the stays holding them; an owner or admin may save it overbooked. */
+const overlapOverride = (t: Text, label: string | false) => ({ code: 'STAY_OVERLAP', detail: t('these_nights_are_already_held_by_this_stay_would_be_overbooked'), items_key: 'conflicts',
+  ...(label ? { label } : {}), base: { overbooking: true } })
 
 /** How a stay the host enters is priced: a total, or for a stay of 28 nights or more a monthly rate whose total is computed. */
 function stayPricing(t: Text, value: 'total' | 'monthly'): CatalogField[] {
@@ -342,7 +347,7 @@ function stayPricing(t: Text, value: 'total' | 'monthly'): CatalogField[] {
     choices: [{ value: 'total', label: t('stay_total') }, { value: 'monthly', label: t('monthly_rate') }] }]
 }
 
-function stayNewDocument(locale: string, t: Text, slug: string, query: Record<string, unknown>, homes: StayHomeCore[]): CatalogScreenDocument {
+function stayNewDocument(locale: string, t: Text, slug: string, query: Record<string, unknown>, homes: StayHomeCore[], mayOverbook: boolean): CatalogScreenDocument {
   const supplied = typeof query.product_id === 'string' ? query.product_id : ''
   if (supplied && !homes.some(home => home.product_id === supplied)) throw notFound(t('that_home_is_not_available_in_this_organization'))
   if (!homes.length) throw notFound(t('add_a_home_in_catalog_before_recording_a_stay'))
@@ -390,8 +395,9 @@ function stayNewDocument(locale: string, t: Text, slug: string, query: Record<st
       { key: 'payment.paid_on', label: t('date_received'), kind: 'date', value: localDateAt(new Date(), chosen.timezone), ...homeDay, visible_when: [paid] },
       { key: 'payment.reference', label: t('reference'), kind: 'text', value: '', trim: true, optional: true, omit_empty: true, max_length: 200, visible_when: [paid] },
     ],
-    commit: { kind: 'submit_request', path: `/api/dashboard/bookings?org=${encodeURIComponent(slug)}`, method: 'POST', idempotency_key: 'idempotency_key', id_key: 'booking.booking_id',
-      return_to: `/dashboard/${encodeURIComponent(slug)}/bookings/{id}` },
+    // A home the link supplied is shown, not edited, so the write carries it.
+    commit: { kind: 'submit_request', path: `/api/dashboard/bookings?org=${encodeURIComponent(slug)}`, method: 'POST', ...(supplied ? { base: { product_id: supplied } } : {}), idempotency_key: 'idempotency_key', id_key: 'booking.booking_id',
+      return_to: `/dashboard/${encodeURIComponent(slug)}/bookings/{id}`, override: overlapOverride(t, mayOverbook && t('add_anyway')) },
     back_to: `/dashboard/${encodeURIComponent(slug)}`,
   }
 }

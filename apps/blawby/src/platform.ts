@@ -96,24 +96,26 @@ async function hosted(url: string | null | undefined) {
 
 /** The iOS and Android device: its pickers, push registration, share sheet and Stripe's hosted pages in an auth session. */
 export const platform: Platform = {
-  async pick(kind, maxBytes) {
+  async pick(kind, maxBytes, _photo, count = 1) {
     const limit = `${kind === 'pdf' ? 'PDFs' : 'Images'} must be ${maxBytes / 1024 / 1024}MB or smaller.`
-    let file: { uri: string; name: string; type: string }
+    let files: Array<{ uri: string; name: string; type: string }>
+    let refused: string[] = []
     if (kind === 'pdf') {
       const result = await DocumentPicker.getDocumentAsync({ type: 'application/pdf', copyToCacheDirectory: true })
       const asset = result.assets?.[0]
-      if (result.canceled || !asset) return undefined
-      if (asset.size !== undefined && asset.size > maxBytes) throw new Error(limit)
-      file = { uri: asset.uri, name: asset.name, type: 'application/pdf' }
+      if (result.canceled || !asset) return { files: [], refused: [] }
+      if (asset.size !== undefined && asset.size > maxBytes) return { files: [], refused: [`${asset.name}: ${limit}`] }
+      files = [{ uri: asset.uri, name: asset.name, type: 'application/pdf' }]
     } else {
-      const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.8 })
-      const asset = result.assets?.[0]
-      if (result.canceled || !asset) return undefined
-      if (asset.fileSize !== undefined && asset.fileSize > maxBytes) throw new Error(limit)
-      file = { uri: asset.uri, name: asset.fileName ?? 'photo.jpg', type: asset.mimeType ?? 'image/jpeg' }
+      const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.8, allowsMultipleSelection: count > 1, selectionLimit: count })
+      if (result.canceled) return { files: [], refused: [] }
+      // A photo over the limit is named; the others are kept.
+      const over = (asset: ImagePicker.ImagePickerAsset) => asset.fileSize !== undefined && asset.fileSize > maxBytes
+      refused = result.assets.filter(over).map(asset => `${asset.fileName ?? 'photo.jpg'}: ${limit}`)
+      files = result.assets.filter(asset => !over(asset)).map(asset => ({ uri: asset.uri, name: asset.fileName ?? 'photo.jpg', type: asset.mimeType ?? 'image/jpeg' }))
     }
     // React Native's FormData sends a `{ uri, name, type }` part as the file at that URI.
-    return { name: file.name, preview: file.uri, part: file as unknown as Blob, bytes: async () => new Uint8Array(await (await fetch(file.uri)).arrayBuffer()) }
+    return { files: files.map(file => ({ name: file.name, preview: file.uri, part: file as unknown as Blob, bytes: async () => new Uint8Array(await (await fetch(file.uri)).arrayBuffer()) })), refused }
   },
   async device(command) {
     if (command === 'enableNotifications') await register()

@@ -153,8 +153,8 @@ function productLeaf(event: H3Event, slug: string, productId: string, screen: st
       const state = (value: unknown) => value === true ? 'yes' : value === false ? 'no' : 'unset'
       const fields: CatalogField[] = rules.flatMap(([key, rule]): CatalogField[] => {
         const quiet: Record<string, null> = key === 'quiet_hours' ? { quiet_hours_start: null, quiet_hours_end: null } : {}
-        return [{ key: `details.${key}`, label: rule.name, kind: 'radio', value: state(product.details[key as keyof typeof product.details]), choices: [
-          { value: 'yes', label: t('yes'), body: { [key]: true } }, { value: 'no', label: t('no'), body: { [key]: false, ...quiet } }, { value: 'unset', label: t('not_set'), body: { [key]: null, ...quiet } }] },
+        return [{ key: `details.${key}`, label: rule.name, kind: 'radio', value: state(product.details[key as keyof typeof product.details]), pair: { none: 'unset' }, choices: [
+          { value: 'no', label: t('no'), icon: 'i-lucide-x', body: { [key]: false, ...quiet } }, { value: 'yes', label: t('yes'), icon: 'i-lucide-check', body: { [key]: true } }, { value: 'unset', label: t('not_set'), body: { [key]: null, ...quiet } }] },
         ...key === 'quiet_hours' ? ['quiet_hours_start', 'quiet_hours_end'].map((time): CatalogField => ({ key: `details.${time}`, label: time === 'quiet_hours_start' ? t('start_time') : t('end_time'), kind: 'select',
           value: typeof product.details[time as 'quiet_hours_start'] === 'string' ? String(product.details[time as 'quiet_hours_start']) : '', visible_when: [{ field: 'details.quiet_hours', values: ['yes'] }],
           choices: STAY_QUIET_HOUR_TIMES.map(value => ({ value, label: value })) })) : []]
@@ -289,16 +289,16 @@ function productLeaf(event: H3Event, slug: string, productId: string, screen: st
     const state = (value: unknown) => value === true ? 'yes' : value === false ? 'no' : 'unset'
     const fields: CatalogField[] = group.fields.flatMap((flag): CatalogField[] => {
       const field = flags[flag]
-      return [{ key: `details.${flag}`, label: field.name, hint: field.description, kind: 'radio', value: state(product.details[flag]), choices: [
-        { value: 'yes', label: t('yes'), body: { [flag]: true } }, { value: 'no', label: t('no'), body: { [flag]: false, ...unset(field.detailsKey) } }, { value: 'unset', label: t('not_set'), body: { [flag]: null, ...unset(field.detailsKey) } }] },
+      return [{ key: `details.${flag}`, label: field.name, hint: field.description, kind: 'radio', value: state(product.details[flag]), pair: { none: 'unset' }, choices: [
+        { value: 'no', label: t('no'), icon: 'i-lucide-x', body: { [flag]: false, ...unset(field.detailsKey) } }, { value: 'yes', label: t('yes'), icon: 'i-lucide-check', body: { [flag]: true } }, { value: 'unset', label: t('not_set'), body: { [flag]: null, ...unset(field.detailsKey) } }] },
         text(field.detailsKey, details[field.detailsKey].name, details[field.detailsKey].description, `details.${flag}`)]
     })
     if ('textKey' in group) fields.push(text(group.textKey, details[group.textKey].name, details[group.textKey].description))
     if (id === 'devices') STAY_ALARM_AMENITIES.forEach((code, index) => {
       const alarm = stayAmenities(locale)[code], detail = STAY_ALARM_DETAIL_KEYS[code], answer = stayAmenityAvailability(stay.amenity_answers, code)
       const key = `stay.amenity_answers.${index}.available`
-      fields.push({ key, label: alarm.label, hint: alarm.description, kind: 'radio', value: state(answer), choices: [
-        { value: 'yes', label: t('yes'), body: { code, available: true } }, { value: 'no', label: t('no'), body: { code, available: false } },
+      fields.push({ key, label: alarm.label, hint: alarm.description, kind: 'radio', value: state(answer), pair: { none: 'unset' }, choices: [
+        { value: 'no', label: t('no'), icon: 'i-lucide-x', body: { code, available: false } }, { value: 'yes', label: t('yes'), icon: 'i-lucide-check', body: { code, available: true } },
         { value: 'unset', label: t('not_set'), body: { code, available: null } }] })
       fields.push(text(detail, details[detail].name, details[detail].description, key))
     })

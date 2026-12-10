@@ -10,7 +10,7 @@ import { Poppins_600SemiBold } from '@expo-google-fonts/poppins/600SemiBold'
 import * as Brownfield from 'expo-brownfield'
 import { Dashboard } from './Dashboard'
 import { newRequestId } from './requestId'
-import { apiPath, type DashboardHost, type DashboardProps, type DeviceSnapshot } from './host'
+import { apiPath, handRouteDraft, type DashboardHost, type DashboardProps, type DeviceSnapshot } from './host'
 
 interface NativeProps extends Omit<DashboardProps, 'host'> {
   hostId: string
@@ -58,7 +58,11 @@ function connect({ hostId, apiBaseUrl, calendarModeSelection }: NativeProps) {
     apiBaseUrl,
     ...(Platform.OS === 'ios' && { async rendered() { await rpc('rendered') } }),
     request: (path, method = 'GET', body, signal) => rpc('request', { path: apiPath(path, apiBaseUrl), method, ...(body && { body }) }, signal),
-    async openRoute(action) { await rpc('openRoute', { action }) },
+    // The draft also rides in the action, for a destination the native app draws itself; a navigation that failed hands nothing over.
+    async openRoute(action) {
+      handRouteDraft(action.to, action.draft)
+      try { await rpc('openRoute', { action }) } catch (cause) { handRouteDraft(action.to, undefined); throw cause }
+    },
     async dismiss(to) { await rpc('openRoute', { action: { to, presentation: 'page', replace: true } }) },
     selectCalendarMode: calendarModeSelection ? async (mode, date) => { await rpc('selectCalendarMode', { mode, date }) } : undefined,
     async device(command, retry) { return await rpc(command, retry ? { retry: true } : {}) as DeviceSnapshot },

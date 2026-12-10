@@ -4,7 +4,8 @@ import type { CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import { FormSheet } from './CatalogScreen'
 import { accountReservationPath, bookingEditorPath, conversationDeliveryFailed, guestConversationPath, type ConversationEntriesPage, type ConversationEntry, type ConversationMessage, type ConversationPage } from '../../../../shared/messages-contract'
 import { threadLabel, type ThreadLabelKey } from '../../../../shared/thread-labels'
-import type { DashboardHost, PickedPhoto } from '../host'
+import { receiveRouteDraft, type DashboardHost, type PickedPhoto, type PickedPhotos } from '../host'
+import { DateTimeField } from '../DateTimeField'
 import { message, type CatalogInk } from './ink'
 import type { ChecklistPhoto, TaskChecklist } from '../../../../shared/turnover-checklist-types'
 import { ChecklistCard, ChecklistSheet } from './ThreadChecklist'
@@ -69,6 +70,8 @@ function buildRows(page: ConversationPage, older: readonly ConversationEntriesPa
   return out
 }
 
+/** A moment as this device's wall clock, YYYY-MM-DDTHH:MM, which a date-and-time field shows and `new Date` reads back as local time. */
+const localNow = (at: string | number = Date.now()) => { const date = new Date(at); return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16) }
 const initialOf = (name: string) => [...name.trim()][0]?.toUpperCase() ?? '?'
 /** A web link in a message opens: text is split around https:// addresses, never rendered as markup. */
 const linkParts = (text: string) => text.split(/(https:\/\/[^\s]+)/u).filter(Boolean).map(part => ({ text: part, link: part.startsWith('https://') }))
@@ -115,6 +118,9 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
   const [generationId, setGenerationId] = useState<string | null>(null)
   const [usedSuggestion, setUsedSuggestion] = useState<{ generation_id: string; index: number } | null>(null)
   const [suggesting, setSuggesting] = useState(false)
+  // A suggestion's own failure, shown with its Retry; any other failure is not one Retry can fix.
+  const [suggestFailure, setSuggestFailure] = useState('')
+  const [deliveryDetails, setDeliveryDetails] = useState<string | null>(null)
   const [sendAt, setSendAt] = useState<string | null>(null)
   const [scheduling, setScheduling] = useState<string | null>(null)
   const [adding, setAdding] = useState(false)
@@ -224,39 +230,56 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
   const guestThread = conversation.kind !== 'team'
   const latestGuestMessage = guestThread && conversation.kind === 'guest' ? (() => { const last = page.entries.findLast(entry => entry.type === 'message'); return last?.type === 'message' && last.side === 'guest' ? last.id : null })() : null
   const suggestionsOn = host.suggestedReplies?.read() === true && Boolean(latestGuestMessage) && !data.personal
-  useEffect(() => { setSuggestions([]) }, [latestGuestMessage])
+  useEffect(() => { setSuggestions([]); setSuggestFailure('') }, [latestGuestMessage])
   useEffect(() => { if (!draft.trim()) setUsedSuggestion(null) }, [draft])
-  // A suggestion on Today opens the conversation with its message written in the navigation's state; the owner reviews and sends it.
+  // A card on Today opens the conversation with its message written; the owner reviews and sends it.
+  useEffect(() => receiveRouteDraft(route, written => setDraft(current => current.trim() ? current : written)), [route])
+  // Chosen, pasted or picked, photos join up to the message's limit; any that do not fit, and any the device could not read, are said by name.
+  const photoLimit = channel === 'airbnb' ? L('cms.send_one_photo_at_a_time_to_airbnb') : L('cms.a_message_can_carry_at_most_10_photos')
+  const attach = useRef((_picked: PickedPhotos) => {})
+  attach.current = picked => {
+    const room = Math.max(0, maxPhotos - photos.length)
+    if (picked.photos.length) setPhotos(current => [...current, ...picked.photos.slice(0, room)])
+    const said = [...picked.refused, ...picked.photos.length > room ? [photoLimit] : []]
+    setFailure(said.join(' '))
+  }
+  // Instagram and Facebook replies carry text only; every other conversation, a team's included, carries photos.
+  const photosAllowed = Boolean(host.photos) && channel !== 'instagram' && channel !== 'facebook'
+  const composer = useRef<React.ComponentRef<typeof TextInput>>(null)
+  // A paste into the composer adds the images copied with it, where the device pastes files.
   useEffect(() => {
-    if (data.personal) return
-    const navigation = (globalThis as { history?: History }).history
-    const { draft: written, ...state } = (navigation?.state ?? {}) as Record<string, unknown>
-    if (typeof written !== 'string') return
-    setDraft(current => current.trim() ? current : written)
-    navigation?.replaceState(state, '')
-  }, [data.conversation_id, data.personal])
+    const node = composer.current as unknown as Pick<EventTarget, 'addEventListener' | 'removeEventListener'> | null
+    const pasted = host.photos?.pasted
+    if (!photosAllowed || !pasted || typeof node?.addEventListener !== 'function') return
+    const onPaste = (event: Event) => {
+      // The photos join the composer as it is when they are ready, not as it was when the paste began.
+      void pasted(event, 10 * 1024 * 1024).then(picked => attach.current(picked), (cause: unknown) => setFailure(message(cause)))
+    }
+    node.addEventListener('paste', onPaste)
+    return () => node.removeEventListener('paste', onPaste)
+  }, [host.photos, photosAllowed])
   const guestPath = `/api/dashboard/organizations/${encodeURIComponent(conversation.organization_id)}/guest-threads/${encodeURIComponent(data.conversation_id)}`
   const suggest = async () => {
     if (!latestGuestMessage || suggesting) return
-    setSuggesting(true); setSuggestions([]); setFailure('')
+    setSuggesting(true); setSuggestions([]); setSuggestFailure('')
     try {
       const result = await host.request(`${guestPath}/suggested-reply`, 'POST')
       if (!isRecord(result) || typeof result.generation_id !== 'string' || !Array.isArray(result.suggestions) || !result.suggestions.every(option => typeof option === 'string')) throw new Error(L('cms.suggested_replies_could_not_be_generated'))
       setGenerationId(result.generation_id); setSuggestions(result.suggestions as string[])
-    } catch (cause) { setFailure(message(cause) || L('cms.suggested_replies_could_not_be_generated')) } finally { setSuggesting(false) }
+    } catch (cause) { setSuggestFailure(message(cause) || L('cms.suggested_replies_could_not_be_generated')) } finally { setSuggesting(false) }
   }
   const useSuggestion = (option: string, index: number) => { setDraft(option); setUsedSuggestion(generationId ? { generation_id: generationId, index } : null); setSuggestions([]) }
   const addPhoto = async () => {
     setAdding(false); setFailure('')
     try {
       if (!host.photos) throw new Error(L('cms.the_photo_could_not_be_read'))
-      if (photos.length >= maxPhotos) throw new Error(channel === 'airbnb' ? L('cms.send_one_photo_at_a_time_to_airbnb') : L('cms.a_message_can_carry_at_most_10_photos'))
-      const chosen = await host.photos.pick(10 * 1024 * 1024)
-      if (chosen) setPhotos(current => [...current, chosen])
+      if (photos.length >= maxPhotos) throw new Error(photoLimit)
+      const picked = await host.photos.pick(10 * 1024 * 1024, maxPhotos - photos.length)
+      attach.current(picked)
     } catch (cause) { setFailure(message(cause)) }
   }
   const schedule = () => {
-    const instant = new Date((scheduling ?? '').replace(' ', 'T'))
+    const instant = new Date(scheduling ?? '')
     if (Number.isNaN(instant.getTime()) || instant.getTime() <= Date.now()) { setFailure(L('cms.choose_a_time_in_the_future')); return }
     setSendAt(instant.toISOString()); setScheduling(null); setFailure('')
   }
@@ -281,7 +304,9 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
         : await host.request(data.api_path, 'POST', { body, idempotency_key: current.key, ...suggestion })
       if (!isRecord(sent) || !isRecord(sent.message)) throw new Error(L('cms.failed_to_send_reply'))
       attempt.current = null
-      setDraft(''); setPhotos([]); setUsedSuggestion(null)
+      // A photo that finished joining while this was sending stays for the next message.
+      const sentPhotos = new Set(photos)
+      setDraft(''); setPhotos(current => current.filter(photo => !sentPhotos.has(photo))); setUsedSuggestion(null)
       if (requestingChange) setChangeSent(true)
       await refresh()
     } catch (cause) { setFailure(message(cause) || L('cms.failed_to_send_reply')) } finally { setSending(false) }
@@ -408,7 +433,16 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
         })()}
         {entry.receipt && (conversationDeliveryFailed(entry.deliveries) || entry.id === newestBusinessId) ? <Text style={{ fontSize: 12, color: conversationDeliveryFailed(entry.deliveries) ? ink.accent : ink.secondary }}>
           {entry.receipt}{entry.retryable ? <Text accessibilityRole="button" style={{ textDecorationLine: 'underline' }} onPress={() => void retry(entry.id)}>{` · ${L('cms.try_again')}`}</Text> : null}</Text> : null}
-        {team && entry.deliveries.some(delivery => delivery.status === 'failed') ? <Text style={{ fontSize: 12, color: ink.accent }}>{L('cms.message_saved_value_1', { value_1: entry.deliveries.filter(delivery => delivery.status === 'failed').length === 1 ? L('cms.a_notification_failed') : L('cms.value_1_notifications_failed', { value_1: entry.deliveries.filter(delivery => delivery.status === 'failed').length }) })}</Text> : null}
+        {team && entry.deliveries.some(delivery => delivery.status === 'failed') ? (() => {
+          // A teammate's message is saved whatever its notifications did; the details say why, where a failure stored its reason.
+          const failed = entry.deliveries.filter(delivery => delivery.status === 'failed')
+          const reasons = failed.flatMap(delivery => delivery.error ? [{ id: delivery.id, error: delivery.error }] : [])
+          return <View style={{ alignItems: row.mine ? 'flex-end' : 'flex-start', gap: 2 }}>
+            <Text style={{ fontSize: 12, color: ink.accent }}>{L('cms.message_saved_value_1', { value_1: failed.length === 1 ? L('cms.a_notification_failed') : L('cms.value_1_notifications_failed', { value_1: failed.length }) })}
+              {reasons.length ? <Text accessibilityRole="button" aria-expanded={deliveryDetails === entry.id} style={{ textDecorationLine: 'underline' }} onPress={() => setDeliveryDetails(deliveryDetails === entry.id ? null : entry.id)}>{` · ${L('cms.delivery_error_details')}`}</Text> : null}</Text>
+            {deliveryDetails === entry.id ? reasons.map(reason => <Text key={reason.id} style={{ fontSize: 12, color: ink.secondary }}>{reason.error}</Text>) : null}
+          </View>
+        })() : null}
       </View>)}
     </View>
   }
@@ -437,6 +471,8 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
     <View style={{ padding: 12, gap: 8 }}>
       {!!(failure || readError) && <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure || readError}</Text>}
       {readError ? button(L('cms.retry_read_receipt'), () => void readNewest()) : null}
+      {suggestFailure && suggestionsOn ? <View style={{ gap: 4 }}><Text accessibilityRole="alert" style={{ color: ink.accent }}>{suggestFailure}</Text>
+        <View style={{ flexDirection: 'row' }}>{button(L('cms.retry'), () => void suggest(), suggesting)}</View></View> : null}
       {notice ? <Text accessibilityRole="alert" style={{ color: ink.secondary }}>{notice}</Text> : null}
       {suggestions.length ? <View style={{ gap: 8 }}>
         <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}><Text style={{ ...text, fontWeight: '600' }}>{L('cms.content_1_suggested_replies', { content_1: '✦' })}</Text>
@@ -448,23 +484,24 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
       {sendAt && photos.length ? <Text style={{ color: ink.accent }}>{L('cms.send_later_carries_text_only_remove_the_photo_or_send_it_now')}</Text> : null}
       {sendAt ? <Pressable accessibilityRole="button" accessibilityLabel={L('cms.send_now_instead')} disabled={sending} onPress={() => setSendAt(null)} style={{ padding: 10, borderRadius: 12, borderWidth: 1, borderStyle: 'dashed', borderColor: ink.border }}>
         <Text style={text}>{`${L('cms.send_later')} · ${new Intl.DateTimeFormat(data.locale, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(new Date(sendAt))}  ×`}</Text></Pressable> : null}
-      {photos.length ? <View style={{ flexDirection: 'row', gap: 8 }}>{photos.map((photo, at) => <Pressable key={photo.preview} accessibilityRole="button" accessibilityLabel={L('cms.remove_value_1', { value_1: photo.name })} disabled={sending} onPress={() => setPhotos(photos.filter((_, index) => index !== at))}>
+      {photos.length ? <View style={{ flexDirection: 'row', gap: 8 }}>{photos.map((photo, at) => <Pressable key={`${at}:${photo.name}`} accessibilityRole="button" accessibilityLabel={L('cms.remove_value_1', { value_1: photo.name })} disabled={sending} onPress={() => setPhotos(photos.filter((_, index) => index !== at))}>
         <Image source={{ uri: photo.preview }} style={{ width: 64, height: 64, borderRadius: 12 }} /></Pressable>)}</View> : null}
       {scheduling !== null ? <View style={{ gap: 8 }}>
         <Text style={{ color: ink.secondary }}>{L('cms.choose_when_this_message_is_sent')}</Text>
-        <TextInput accessibilityLabel={L('cms.date_and_time')} value={scheduling} onChangeText={setScheduling} placeholder="2026-12-24 09:00" placeholderTextColor={ink.secondary} autoCapitalize="none" style={{ padding: 12, borderRadius: 12, backgroundColor: ink.card, color: ink.text }} />
+        <DateTimeField kind="datetime" label={L('cms.date_and_time')} value={scheduling} setValue={setScheduling} today={localNow().slice(0, 10)} min={localNow().slice(0, 10)} ink={ink} />
         <View style={{ flexDirection: 'row', gap: 8 }}>{button(L('cms.done'), schedule)}{button(L('cms.cancel'), () => setScheduling(null))}</View></View> : null}
+      {/* Suggest a reply sits over the composer, so a phone's message field keeps its width. */}
+      {suggestionsOn ? <View style={{ flexDirection: 'row' }}>{button(L('cms.suggest_a_reply'), () => void suggest(), suggesting || sending)}</View> : null}
       <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 8 }}>
-        {(host.photos && channel !== 'team') || (!data.personal && guestThread) ? button('+', () => setAdding(!adding), sending) : null}
-        <TextInput accessibilityLabel={conversation.kind === 'team' ? L('cms.message_your_team') : L('cms.default_write_a_message')} multiline value={draft} onChangeText={setDraft} editable={!sending}
+        {photosAllowed || (!data.personal && guestThread) ? button('+', () => setAdding(!adding), sending) : null}
+        <TextInput ref={composer} accessibilityLabel={conversation.kind === 'team' ? L('cms.message_your_team') : L('cms.default_write_a_message')} multiline value={draft} onChangeText={setDraft} editable={!sending}
           placeholder={sendAt ? L('cms.send_later') : conversation.kind === 'team' ? L('cms.message_your_team') : L('cms.default_write_a_message')} placeholderTextColor={ink.secondary}
           style={{ flex: 1, minHeight: 44, maxHeight: 160, padding: 12, borderRadius: 22, borderWidth: 1, borderColor: ink.border, backgroundColor: ink.card, color: ink.text }} />
-        {suggestionsOn ? button(L('cms.suggest_a_reply'), () => void suggest(), suggesting || sending) : null}
         {button(requestingChange && !changeSent ? L('booking.request_change') : conversation.kind === 'team' ? L('cms.default_send_message') : L('cms.send_reply'), () => void send(), sending || incompatible || Boolean(sendAt && photos.length) || (!draft.trim() && !photos.length))}
       </View>
       {adding ? <View style={{ flexDirection: 'row', gap: 8 }}>
-        {host.photos && channel !== 'team' && channel !== 'instagram' && channel !== 'facebook' ? button(L('cms.photos_5e3147'), () => void addPhoto(), Boolean(sendAt)) : null}
-        {!data.personal && guestThread ? button(L('cms.send_later'), () => { setAdding(false); { const at = new Date(sendAt ?? Date.now() + 3_600_000); setScheduling(new Date(at.getTime() - at.getTimezoneOffset() * 60_000).toISOString().slice(0, 16).replace('T', ' ')) } }) : null}
+        {photosAllowed ? button(L('cms.photos_5e3147'), () => void addPhoto(), Boolean(sendAt)) : null}
+        {!data.personal && guestThread ? button(L('cms.send_later'), () => { setAdding(false); setScheduling(localNow(sendAt ?? Math.ceil((Date.now() + 3_600_000) / 900_000) * 900_000)) }) : null}
       </View> : null}
     </View>
     {opened ? <FormSheet key={opened} host={host} endpoint={opened} close={async (_path, saved) => { setOpened(current => current === opened ? null : current); if (saved) await refresh() }} /> : null}

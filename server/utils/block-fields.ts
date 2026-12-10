@@ -1,7 +1,7 @@
 import { platformText } from '~/shared/platform-locales'
 import { pricingCalculatorColumns, pricingCalculatorConfig, pricingCalculatorRows } from '~/utils/pricing-calculator'
 import { tenantPageBlockRegistry, type TenantPageField } from '~/utils/tenant-page-blocks'
-import type { CatalogField } from '~/shared/catalog-screen'
+import { SPLIT_BLOCK_TYPES, type CatalogField, type SplitBlockType } from '~/shared/catalog-screen'
 
 /** What a reference field may point at: each kind's choices, as `{ value, label }`. */
 export type BlockReferences = Record<'page' | 'product' | 'collection' | 'location', Array<{ value: string; label: string }>>
@@ -14,9 +14,6 @@ export interface BlockFieldOptions {
   split?: { list: string; index: number; to(type: SplitBlockType): string; rest: Record<string, unknown> }
 }
 
-/** The blocks a writer can put at the cursor of a text block, as the Vue editor offered them. */
-export const SPLIT_BLOCK_TYPES = ['image', 'faq', 'how_to', 'subscribe'] as const
-export type SplitBlockType = typeof SPLIT_BLOCK_TYPES[number]
 
 /** The words of a rich text field's controls. */
 export function richTextLabels(locale: string) {
@@ -75,7 +72,7 @@ export function blockFields(locale: string, block: EditorBlock, prefix: string, 
       const registry = tenantPageBlockRegistry(locale)
       return [{ key: key(name), label: label(field), kind: 'rich_text', value: String(block.data[name] ?? ''), optional, placeholder: t('start_writing_in_markdown'), ...(hint ? { hint } : {}), ...visible,
         rich_text: { labels: richTextLabels(locale), ...split ? { split_insert: { list: split.list, index: split.index, rest: split.rest, rest_key: `data.${name}`,
-          choices: SPLIT_BLOCK_TYPES.map(type => ({ value: type, label: registry[type].label, icon: registry[type].icon, to: split.to(type) })) } } : {} } }]
+          choices: SPLIT_BLOCK_TYPES.map(type => ({ value: type, label: registry[type].label, to: split.to(type) })) } } : {} } }]
     }
     if (field.kind === 'text') {
       return [{ key: key(name), label: label(field), kind: field.multiline ? 'textarea' : 'text', value: String(block.data[name] ?? ''), optional, trim: true, ...omitWhenUnset(block.data[name]), ...(hint ? { hint } : {}), ...visible }]

@@ -29,7 +29,7 @@ const RichText = lazy(() => import('./RichText.dom'))
 class EditorBoundary extends React.Component<{ children: React.ReactNode; failed(message: string): void }, { failed: boolean }> {
   state = { failed: false }
   static getDerivedStateFromError() { return { failed: true } }
-  componentDidCatch(cause: Error) { this.props.failed(cause.message) }
+  componentDidCatch(cause: Error) { this.props.failed(String(cause)) }
   render() { return this.state.failed ? null : this.props.children }
 }
 
@@ -318,7 +318,8 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
     if (waiting?.failure && waiting.fields.includes(field.key)) return waiting.failure
     // A set of options says what is wrong inside itself.
     if (field.kind === 'options') return undefined
-    if (broken[field.key]) return field.rich_text?.labels.unavailable
+    // The editor that could not start says why.
+    if (field.key in broken) return [field.rich_text?.labels.unavailable, broken[field.key]].filter(Boolean).join(' ')
     const refusal = refused[field.key]
     if (refusal && refusal.value === current(field)) return refusal.message
     const base = baseline.fields.find(entry => entry.key === field.key)
@@ -425,6 +426,8 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
           setStepId(doc.steps![index]!.id)
           return true
         }
+        // The block is saved: the field holds the text before the cursor from here, whether or not the reload below succeeds.
+        if (split) setDraft(current => ({ ...current, [split.field.key]: split.before }))
         await saved()
         // A record this request created is named in the response; its screen's path says where with `{id}`.
         const created = isRecord(response) ? commit.id_key ? getPath(response, commit.id_key) : isRecord(response.product) ? response.product.id : response.id : undefined
@@ -517,12 +520,12 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
       {/* A counter's label stands beside it on one line, as Airbnb's. */}
       {field.kind === 'number' ? null : <FieldLabel label={field.label} required={!field.optional} hint={field.hint} ink={ink} />}
       {field.max_length && field.remaining_label ? <Text style={{ color: ink.secondary, fontWeight: '600' }}>{field.max_length - (draft[field.key]?.length ?? 0)}/{field.max_length} {field.remaining_label}</Text> : null}
-      {grouped(field, problem, field.kind === 'rich_text' && field.rich_text && !source.has(field.key) ? broken[field.key] ? null : <EditorBoundary failed={cause => setBroken(current => ({ ...current, [field.key]: cause }))}>
+      {grouped(field, problem, field.kind === 'rich_text' && field.rich_text && !source.has(field.key) ? field.key in broken ? null : <EditorBoundary failed={cause => setBroken(current => ({ ...current, [field.key]: cause }))}>
         <Suspense fallback={<ActivityIndicator style={{ minHeight: 170 }} />}>
           <RichText label={field.label} invalid={Boolean(problem)} required={!field.optional} describedBy={problem?.id} value={draft[field.key] ?? ''} placeholder={field.placeholder ?? ''} editable={!busy && !field.disabled} labels={field.rich_text.labels}
             ink={{ text: ink.text, secondary: ink.secondary, border: ink.field_border, accent: ink.accent, muted: ink.muted, card: ink.card }}
-            inserts={field.rich_text.split_insert?.choices.map(({ value, label, icon }) => ({ value, label, icon })) ?? []}
-            onChange={async next => change(field, next)} onSplit={async (type, before, after) => save(false, { field, type, before, after })}
+            inserts={field.rich_text.split_insert?.choices.map(({ value, label }) => ({ value, label })) ?? []}
+            onChange={async next => change(field, next)} onSplit={async (type, before, after) => { await save(false, { field, type, before, after }) }}
             onSource={async () => setSource(current => new Set(current).add(field.key))} onFailure={async cause => setBroken(current => ({ ...current, [field.key]: cause }))}
             dom={{ matchContents: true, scrollEnabled: false }} />
         </Suspense></EditorBoundary>

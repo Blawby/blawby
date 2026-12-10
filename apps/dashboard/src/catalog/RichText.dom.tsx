@@ -9,6 +9,7 @@ import HorizontalRule from '@tiptap/extension-horizontal-rule'
 import Image from '@tiptap/extension-image'
 import Mention from '@tiptap/extension-mention'
 import Placeholder from '@tiptap/extension-placeholder'
+import type { SplitBlockType } from '../../../../shared/catalog-screen'
 import { Bold, Heading2, Heading3, Image as ImageIcon, Italic, Link, List, ListOrdered, MailPlus, MessagesSquare, Minus, Quote, type LucideIcon } from 'lucide-react'
 
 export interface RichTextLabels {
@@ -18,7 +19,7 @@ export interface RichTextLabels {
 export interface RichTextInk { text: string; secondary: string; border: string; accent: string; muted: string; card: string }
 
 /** The block a writer can put at the cursor: the text after the cursor moves below it. */
-const BLOCK_ICONS: Record<string, LucideIcon> = { 'i-lucide-image': ImageIcon, 'i-lucide-messages-square': MessagesSquare, 'i-lucide-list-ordered': ListOrdered, 'i-lucide-mail-plus': MailPlus }
+const BLOCK_ICONS: Record<SplitBlockType, LucideIcon> = { image: ImageIcon, faq: MessagesSquare, how_to: ListOrdered, subscribe: MailPlus }
 
 /**
  * Markdown written as formatted text. TipTap with the extensions Nuxt UI's editor gave the Vue dashboard (StarterKit with headings 2 and 3, inline code that excludes other
@@ -37,10 +38,10 @@ export default function RichText({ label, invalid, required, describedBy, value,
   editable: boolean
   labels: RichTextLabels
   ink: RichTextInk
-  inserts: Array<{ value: string; label: string; icon: string }>
+  inserts: Array<{ value: SplitBlockType; label: string }>
   onChange(markdown: string): Promise<void>
-  /** Resolves true once the block is saved and its form is opening; false when the save failed and the field still holds all its text. */
-  onSplit(block: string, before: string, after: string): Promise<boolean>
+  /** Saves the text before the cursor as this field and the text after it as the next block; once saved, the field's value becomes `before`. */
+  onSplit(block: SplitBlockType, before: string, after: string): Promise<void>
   /** The stored Markdown holds what this editor cannot keep (a table, raw HTML, a heading below 3): it is edited as its source instead. */
   onSource(): Promise<void>
   /** The editor could not start: the field says so and cannot be saved. */
@@ -87,7 +88,7 @@ export default function RichText({ label, invalid, required, describedBy, value,
       onSelectionUpdate: () => redraw(count => count + 1),
       onTransaction: () => redraw(count => count + 1),
     }) } catch (cause) {
-      void onFailure(cause instanceof Error ? cause.message : String(cause))
+      void onFailure(String(cause))
       return
     }
     if (created.getMarkdown() !== value) { created.destroy(); void onSource(); return }
@@ -117,15 +118,13 @@ export default function RichText({ label, invalid, required, describedBy, value,
     // Nothing is offered where one side would be empty.
     return edge > 0 && edge < editor.state.doc.content.size ? edge : null
   })()
-  async function split(block: string) {
+  async function split(block: SplitBlockType) {
     if (!editor || boundary === null) return
     const { doc } = editor.state
     const before = editor.markdown!.serialize(doc.cut(0, boundary).toJSON())
     const after = editor.markdown!.serialize(doc.cut(boundary, doc.content.size).toJSON())
-    // The field keeps all its text until the save has succeeded.
-    if (!await latest.current.onSplit(block, before, after) || editor.isDestroyed) return
-    reported.current = [before]
-    editor.chain().setMeta('addToHistory', false).setContent(before, { contentType: 'markdown', emitUpdate: false }).run()
+    // The field keeps all its text until the save has succeeded; then its value becomes `before`, which the value effect sets here.
+    await latest.current.onSplit(block, before, after)
   }
   function applyLink() {
     if (!editor || linking === null) return
@@ -172,11 +171,7 @@ export default function RichText({ label, invalid, required, describedBy, value,
       {button(labels.numbered_list, ListOrdered, on('orderedList'), () => chain().toggleOrderedList().run())}
       {button(labels.divider, Minus, false, () => chain().setHorizontalRule().run())}
       {inserts.length ? <span aria-hidden style={{ width: 1, height: 20, margin: '0 4px', background: ink.border }} /> : null}
-      {inserts.map(insert => {
-        const Icon = BLOCK_ICONS[insert.icon]
-        if (!Icon) throw new Error(`No icon for ${insert.icon}`)
-        return button(insert.label, Icon, false, () => void split(insert.value), insert.label, boundary === null)
-      })}
+      {inserts.map(insert => button(insert.label, BLOCK_ICONS[insert.value], false, () => void split(insert.value), insert.label, boundary === null))}
     </div> : null}
     {linking !== null ? <form onSubmit={event => { event.preventDefault(); applyLink() }} style={{ display: 'flex', gap: 8, padding: 8, borderBottom: `1px solid ${ink.border}` }}>
       <input autoFocus type="url" inputMode="url" aria-label={labels.link_url} placeholder="https://" value={linking} onChange={event => setLinking(event.target.value)}

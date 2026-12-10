@@ -49,7 +49,7 @@ export function TextField({ ink, style, multiline, rows = 3, problem, suffix, on
   const frame = [problem && { borderColor: ink.accent }, focused && focusRing(ink), props.editable === false && { borderColor: ink.disabled_fill, color: ink.disabled }]
   const input = <TextInput {...props} {...problemProps(problem, props.accessibilityHint)} multiline={multiline} placeholderTextColor={props.placeholderTextColor ?? ink.secondary}
     onFocus={event => { setFocused(true); onFocus?.(event) }} onBlur={event => { setFocused(false); onBlur?.(event) }}
-    style={suffix ? [inputStyle(ink), { flex: 1, borderWidth: 0, paddingRight: 0, minHeight: 42 }, Platform.OS === 'web' && { outlineColor: 'transparent' }, props.editable === false && { color: ink.disabled }, style]
+    style={suffix ? [inputStyle(ink), { flex: 1, minWidth: 0, borderWidth: 0, paddingRight: 0, minHeight: 42 }, Platform.OS === 'web' && { outlineColor: 'transparent' }, props.editable === false && { color: ink.disabled }, style]
       : [inputStyle(ink), multiline && { minHeight: rows * 20 + 24, textAlignVertical: 'top' }, ...frame, style]} />
   return suffix ? <View style={[{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingRight: 12 }, fieldFrame(ink), ...frame]}>
     {input}<Text style={{ color: props.editable === false ? ink.disabled : ink.secondary, fontSize: 14, lineHeight: 20 }}>{suffix}</Text></View> : input

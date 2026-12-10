@@ -633,6 +633,7 @@
   "cms.cancellations": "キャンセル",
   "cms.cancelled": "キャンセル済み",
   "cms.cancelled_blawby": "キャンセル済み {'|'} Blawby",
+  "cms.upcoming_blawby": "今後の予定 {'|'} Blawby",
   "cms.cancelled_visits_could_not_be_loaded": "キャンセルされた訪問を読み込めませんでした",
   "cms.cancelling": "キャンセル中…",
   "cms.caption": "キャプション",

@@ -603,6 +603,7 @@
   "cms.cancellations": "취소",
   "cms.cancelled": "취소됨",
   "cms.cancelled_blawby": "취소됨 {'|'} Blawby",
+  "cms.upcoming_blawby": "예정 {'|'} Blawby",
   "cms.cancelled_visits_could_not_be_loaded": "취소된 방문을 불러오지 못했습니다",
   "cms.cancelling": "취소 중…",
   "cms.caption": "캡션",

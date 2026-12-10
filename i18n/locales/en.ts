@@ -3822,6 +3822,7 @@ export default {
     "cancelled_visits_could_not_be_loaded": "Cancelled visits could not be loaded",
     "no_cancelled_visits": "No cancelled visits",
     "cancelled_blawby": "Cancelled {'|'} Blawby",
+    "upcoming_blawby": "Upcoming {'|'} Blawby",
     "past_activity": "Past activity",
     "past_activity_could_not_be_loaded": "Past activity could not be loaded",
     "no_past_activity_yet": "No past activity yet",

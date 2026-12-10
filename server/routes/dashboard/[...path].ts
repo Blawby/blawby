@@ -4,7 +4,7 @@ import { useStorage } from 'nitro/storage'
 import { buildPostLoginUrl, isDashboardAppPath } from '~/shared/auth/return-target'
 import { DASHBOARD_PAYLOAD_ELEMENT, type DashboardPage } from '~/shared/dashboard-first-paint'
 import { resolveDashboardLevels } from '~/shared/dashboard-route'
-import { platformLocale } from '~/shared/platform-locales'
+import { platformText } from '~/shared/platform-locales'
 import { cloudflareEnv } from '~/server/utils/api-response'
 import { readDashboardAnswer } from '~/server/utils/dashboard-first-paint'
 import { applicationLocale } from '~/server/utils/localization'
@@ -30,12 +30,12 @@ export default defineHandler(async (event) => {
   const [answer, expo] = await Promise.all([readDashboardAnswer(event), readPage()])
   if ('redirect' in answer) return redirect(answer.redirect, 302)
   const locale = applicationLocale(event)
-  const messages = platformLocale(locale)!.messages
   const levels = resolveDashboardLevels(event.url.pathname + event.url.search)
   // The panes the page opens beside its own (a conversation, its reservation) draw from the same first paint, so their screens' scripts download too.
   const opened = 'paint' in answer ? answer.paint.opened.flatMap(url => resolveDashboardLevels(url)) : []
   const level = levels.at(-1)
-  const title = level?.title?.startsWith('cms.') ? messages[level.title] ?? level.title : level?.title ?? 'Blawby'
+  // A title is a catalog message, formatted as every other message is, so its escapes (`{'|'}`) read as their characters.
+  const title = level?.title ? platformText(locale, level.title) : 'Blawby'
   const payload: DashboardPage = { context: answer.context, ...'paint' in answer && { paint: answer.paint }, vapid_public_key: cloudflareEnv(event).NUXT_PUBLIC_VAPID_PUBLIC_KEY?.trim() || null }
   const head = [
     `<title>${escapeHtml(title)}</title>`,

@@ -633,6 +633,7 @@
   "cms.cancellations": "Hủy",
   "cms.cancelled": "Đã hủy",
   "cms.cancelled_blawby": "Đã hủy {'|'} Blawby",
+  "cms.upcoming_blawby": "Sắp tới {'|'} Blawby",
   "cms.cancelled_visits_could_not_be_loaded": "Không thể tải lượt ghé thăm đã hủy",
   "cms.cancelling": "Đang hủy…",
   "cms.caption": "Chú thích",

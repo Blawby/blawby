@@ -103,7 +103,7 @@ export interface LevelFlags {
   autoOpenOnce?: true
   /** The level has a preview of what it edits, drawn over it, and over any leaf open beside it, while the URL's `editMode` is `preview`. */
   preview?: true
-  /** The page's title: a `cms.` message key, or the text itself. */
+  /** The page's title: a `cms.` message key, read in the reader's language. */
   title?: string
   /** The screen's name, as the workspace description's `screen_names` key it: what its pane says could not be loaded. */
   name?: string
@@ -128,7 +128,7 @@ const layout = (documentPath: string, org: string): DashboardRoute => ({ screen:
 /** The panes of the routes whose documents come from a shared link builder rather than the screen table. */
 const SPECIAL_FLAGS: Readonly<Record<string, LevelFlags | Omit<LevelFlags, 'id'>>> = {
   '': { id: 'today', index: false, tab: 'today', title: 'cms.today_blawby' },
-  messages: { id: 'organization-messages', index: true, tab: 'messages', title: 'Messages | Blawby' },
+  messages: { id: 'organization-messages', index: true, tab: 'messages', title: 'cms.messages_blawby' },
   'messages/automatic': { id: 'automatic-messages', index: true },
   'messages/scheduled': { id: 'scheduled-guest-messages', index: true },
   'messages/automatic/:template_id': { id: 'automatic-message-detail', index: true },
@@ -291,7 +291,7 @@ function resolveScreen(url: string, open?: string): Resolved | undefined {
   if (scope === 'select-organization' && rest === '/') return { route: { screen: 'catalog', org: null, documentPath: '/api/account/screen?' + new URLSearchParams({ path: '/dashboard/account/choose-organization', ...context.query.plan ? { plan: context.query.plan } : {}, ...context.query.redirect ? { redirect: context.query.redirect } : {} }) }, flags: { id: 'choose-organization', index: false, column: 'leaf', tabs: false, title: 'cms.choose_an_organization_blawby' } }
   if (scope === 'account') {
     if (rest === '/') return { route: { screen: 'today', org: null, tab: 'today', documentPath: '/api/account/today?' + new URLSearchParams({ document: 'true', range: context.query.range === 'upcoming' ? 'upcoming' : 'today' }) }, flags: { id: 'account-today', index: false, tab: 'today', title: 'cms.today_blawby' } }
-    if (rest === '/messages') return { route: { screen: 'layout', org: null, tab: 'messages', documentPath: inboxScreenLink(null, inboxScreenFilters(new URLSearchParams(context.query as Record<string, string>))).document.endpoint }, flags: { id: 'account-messages', index: true, tab: 'messages', title: 'Messages | Blawby' } }
+    if (rest === '/messages') return { route: { screen: 'layout', org: null, tab: 'messages', documentPath: inboxScreenLink(null, inboxScreenFilters(new URLSearchParams(context.query as Record<string, string>))).document.endpoint }, flags: { id: 'account-messages', index: true, tab: 'messages', title: 'cms.messages_blawby' } }
     const thread = /^\/messages\/([^/]+)$/.exec(rest)
     if (thread) return { route: { screen: 'catalog', org: null, tab: 'messages', documentPath: `/api/messages/${encodeURIComponent(decodeURIComponent(thread[1]!))}/screen?` + new URLSearchParams({ scope: 'account', ...context.query.intent ? { intent: context.query.intent } : {} }) }, flags: { id: 'account-message', index: true, tab: 'messages', autoOpenOnce: true } }
     // A booked conversation's reservation is the account's own record of it, beside the conversation; its activity id is the conversation's.

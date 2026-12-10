@@ -603,6 +603,7 @@
   "cms.cancellations": "Annulations",
   "cms.cancelled": "Annulé",
   "cms.cancelled_blawby": "Annulées {'|'} Blawby",
+  "cms.upcoming_blawby": "À venir {'|'} Blawby",
   "cms.cancelled_visits_could_not_be_loaded": "Les visites annulées n’ont pas pu être chargées",
   "cms.cancelling": "Annulation…",
   "cms.caption": "Légende",

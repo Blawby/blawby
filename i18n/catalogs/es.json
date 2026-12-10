@@ -603,6 +603,7 @@
   "cms.cancellations": "Cancelaciones",
   "cms.cancelled": "Cancelado",
   "cms.cancelled_blawby": "Canceladas {'|'} Blawby",
+  "cms.upcoming_blawby": "Próximas {'|'} Blawby",
   "cms.cancelled_visits_could_not_be_loaded": "No se pudieron cargar las visitas canceladas",
   "cms.cancelling": "Cancelando…",
   "cms.caption": "Texto",

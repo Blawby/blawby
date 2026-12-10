@@ -80,7 +80,8 @@ export function Tiles({ doc, ink, query, active, go }: { doc: CatalogScreenDocum
     {width ? cards.map(card => {
       if (!card.to) throw new Error('A catalog card has no destination')
       return <Pressable key={card.id} testID={`selector-item-${card.id}`} accessibilityLabel={[card.label, card.summary].filter(Boolean).join(' ')}
-        aria-selected={card.id === active} {...link(card.to, () => go(card.to!))} style={{ width: size, gap: 8 }}>
+        aria-current={card.id === active ? 'page' : undefined} {...link(card.to, () => go(card.to!))}
+        style={[{ width: size, gap: 8, borderRadius: 16 }, card.id === active && { backgroundColor: ink.muted, boxShadow: `inset 3px 0 0 ${ink.accent}` }]}>
         {card.image ? <Image accessibilityIgnoresInvertColors source={{ uri: card.image }} resizeMode={card.image_fit ?? 'cover'}
           style={{ width: '100%', aspectRatio: layout.image_ratio, borderRadius: 16, backgroundColor: ink.muted }} />
           : <View style={{ width: '100%', aspectRatio: layout.image_ratio, borderRadius: 16, backgroundColor: ink.muted, alignItems: 'center', justifyContent: 'center', gap: 6 }}>

@@ -189,7 +189,7 @@ async function readEarningsScreen(event: H3Event, slug: string, leaf: EarningsLe
         ...(data.unpriced_bookings ? [{ id: 'unpriced', group: 'years', label: data.unpriced_label, value: String(data.unpriced_bookings) }] : []),
         ...data.reports.flatMap(report => [
           ...report.months.filter(visible).map(row => ({ id: `${report.currency}-${row.month}`, group: report.currency, label: monthTitle(row.month, { month: 'long' }), value: money(row.total_minor, report.currency), summary: `${row.bookings} ${data.bookings_label}`,
-            ...route('booking-value', { year: String(year), month: row.month, future: future ? 'true' : undefined }), ...(row.month === month ? { status: 'success' as const } : {}) })),
+            ...route('booking-value', { year: String(year), month: row.month, future: future ? 'true' : undefined }) })),
           ...report.items.filter(item => item.month === month && visible(item)).map(item => ({ id: `${report.currency}-${item.product_id}-${item.month}`, group: report.currency, label: item.title, image: item.image_url, eyebrow: monthTitle(item.month), value: money(item.total_minor, report.currency) })) ]),
         ...(data.reports.length ? [] : [{ id: 'empty', label: data.empty_label }]),
       ] })
@@ -245,9 +245,9 @@ async function readEarningsScreen(event: H3Event, slug: string, leaf: EarningsLe
     empty_group: 'transactions', empty_title: t('cms.no_transactions_in_this_period'), empty_illustration: '/images/empty-states/payments.webp',
     groups: [{ id: 'locations', label: t('cms.all_locations') }, { id: 'types', label: t('cms.all_earnings_types') }, { id: 'transactions', label: t('cms.transactions') }, { id: 'total', label: t('cms.export_csv') }],
     rows: [
-      ...(data.locations.length > 1 ? [{ id: 'all-locations', group: 'locations', label: t('cms.all_locations'), ...route('transactions', { ...filters, location_id: undefined }), ...(locationId ? {} : { status: 'success' as const }) },
-        ...data.locations.map(location => ({ id: location.id, group: 'locations', label: location.title, image: location.image_url, ...route('transactions', { ...filters, location_id: location.id }), ...(locationId === location.id ? { status: 'success' as const } : {}) }))] : []),
-      ...[['', 'cms.all_earnings_types'], ['paid', 'cms.paid'], ['refunded', 'cms.refunded']].map(([value, key]) => ({ id: `type-${value || 'all'}`, group: 'types', label: t(key!), ...route('transactions', { ...filters, earnings_type: value || undefined }), ...((type ?? '') === value ? { status: 'success' as const } : {}) })),
+      ...(data.locations.length > 1 ? [{ id: 'all-locations', group: 'locations', label: t('cms.all_locations'), ...route('transactions', { ...filters, location_id: undefined }) },
+        ...data.locations.map(location => ({ id: location.id, group: 'locations', label: location.title, image: location.image_url, ...route('transactions', { ...filters, location_id: location.id }) }))] : []),
+      ...[['', 'cms.all_earnings_types'], ['paid', 'cms.paid'], ['refunded', 'cms.refunded']].map(([value, key]) => ({ id: `type-${value || 'all'}`, group: 'types', label: t(key!), ...route('transactions', { ...filters, earnings_type: value || undefined }) })),
       ...data.payments.map(row => ({ id: row.id, group: 'transactions', image: row.image_url, label: `${paymentStateLabel(row, locale)} ${formatTimestamp(row.created_at, locale, 'UTC', { month: 'short', day: 'numeric' })}`,
         lines: [row.buyer_name ?? '', when(row)].filter(Boolean), value: money(row.captured_amount - row.refunded_amount, row.currency),
         value_detail: row.refunded_amount > 0 ? t('cms.refunded_value_1', { value_1: money(row.refunded_amount, row.currency) }) : row.currency, to: row.to })),

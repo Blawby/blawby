@@ -186,7 +186,7 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
   function renderNode(node: DashboardLayoutNode) {
     if (!screen || !ink) return null
     return <Layout key={node.id} node={node} styles={screen.layout.styles}
-      ink={{ ...ink, error: ink.accent }} origin={host.apiBaseUrl} embeddingOrigin={host.embeddingOrigin} deviceStates={sheet?.states} device={device}
+      ink={{ ...ink, error: ink.accent }} origin={host.apiBaseUrl} here={route ? new URL(route, host.apiBaseUrl).pathname : undefined} embeddingOrigin={host.embeddingOrigin} deviceStates={sheet?.states} device={device}
       acting={acting} failures={failures} dismissFailure={item => setFailures(current => { const next = new Map(current); next.delete(item); return next })} suggestedReplies={host.suggestedReplies} action={perform} deviceAction={deviceAction} />
   }
   function onPaint(_width: number, height: number) {

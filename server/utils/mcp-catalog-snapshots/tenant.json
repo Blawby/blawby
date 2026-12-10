@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:b5e8eb0906db27d3e45ff8e3509c758d4db08fa226a1ab6db36c3d4ef6b35fd2",
-  "documentationFingerprint": "sha256:0c061d8c66ad85800b3b2e0031d1870dadb196192a0cd7798b699d17fd827aa1",
+  "fingerprint": "sha256:4b675d90aa808378ccaaec0c0facd20644b5168b019f0a7653e2322318a8c648",
+  "documentationFingerprint": "sha256:14a63fc17522a0ed6a0b089f7ba4cf59926a3d9dc5ff07d1f0b52ef4ffb9bc22",
   "tools": [
     {
       "name": "add_google_ads_keywords",
@@ -33188,7 +33188,7 @@
             "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
             "type": "string"
           },
-          "overbook": {
+          "overbooking": {
             "description": "Owners and admins: true saves a stay on nights another stay holds, as overbooked. Send it only after the first call was refused with STAY_OVERLAP and the user chose to add the stay anyway.",
             "type": "boolean"
           },
@@ -138922,7 +138922,7 @@
             "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
             "type": "string"
           },
-          "overbook": {
+          "overbooking": {
             "description": "Owners and admins: true saves a stay on nights another stay holds, as overbooked. Send it only after the first call was refused with STAY_OVERLAP and the user chose to add the stay anyway.",
             "type": "boolean"
           },

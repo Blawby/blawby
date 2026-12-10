@@ -11,7 +11,7 @@ import type { CalendarCapabilities } from '../../../../shared/calendar-capabilit
 import { addLocalDays } from '../../../../shared/calendar-date'
 import { BookingSearch } from './BookingSearch'
 import { stayCoversNight, useHomeCalendar } from './data'
-import { ReservationBar, staysInView, type VisibleStay } from './ReservationBar'
+import { barParts, ReservationBar, staysInView, type VisibleStay } from './ReservationBar'
 import type { CalendarRow, CalendarStay } from './data'
 import { Backdrop } from '../Backdrop'
 import { SearchField } from '../FormControls'
@@ -193,14 +193,24 @@ const HomeRow = memo(function HomeRow({ row, columns, bookings, bars, left, home
     today={column.today} active={selected !== null && column.date >= selected.start && column.date <= selected.end}
     departure={Boolean(bars?.some(bar => bar.endsHere && bar.stay.check_out_date === column.date))}
     cellWidth={cellWidth} rowHeight={rowHeight} colors={colors} labels={labels} press={press} drag={drag} keyDown={keyDown} />)
-  // A row showing an overbooked stay draws its stays in two lanes, so both stays on a night are read and opened.
-  const lanes = bars?.some(bar => bar.stay.overbooked)
+  const shared = useMemo(() => bars && barParts(bars, rowHeight), [bars, rowHeight])
   return <View style={{ height: rowHeight, width: trackWidth, borderBottomColor: colors.border, borderBottomWidth: StyleSheet.hairlineWidth }}>
-    <View style={[styles.cells, { left }]}>{cells}{bars?.map(bar => <ReservationBar key={bar.stay.booking_id}
-      bar={bar} height={rowHeight} lane={lanes ? bar.stay.overbooked ? 'lower' : 'upper' : undefined} offset={offset} start={left - homeWidth + bar.left} cellWidth={cellWidth}
-      home={home.internal_name} reserved={labels.held} overbooked={labels.overbooked} neutral={colors.secondary} neutralText={colors.background}
-      open={() => press(row, bar.day.date, bar.stay)} onKeyDown={event => keyDown(event, row, bar.day.date, bar.stay)}
-      onBlur={() => blurStay(bar.stay.booking_id)} />)}</View>
+    <View style={[styles.cells, { left }]}>{cells}{bars?.map((bar) => {
+      const parts = shared!.parts.get(bar.stay.booking_id)
+      return parts ? <ReservationBar key={bar.stay.booking_id}
+        bar={bar} parts={parts} offset={offset} start={left - homeWidth + bar.left} cellWidth={cellWidth}
+        home={home.internal_name} reserved={labels.held} overbooked={labels.overbooked} neutral={colors.secondary} neutralText={colors.background}
+        open={() => press(row, bar.day.date, bar.stay)} onKeyDown={event => keyDown(event, row, bar.day.date, bar.stay)}
+        onBlur={() => blurStay(bar.stay.booking_id)} /> : null
+    })}{shared?.crowds.map((crowd) => {
+      // More stays than the row can show on these nights: the count opens the home on that held date, as the night under it does.
+      const column = columns[Math.min(columns.length - 1, Math.floor(crowd.at / cellWidth))]!
+      return <Pressable key={crowd.left} testID={`stays-more-${home.product_id}-${column.date}`} accessibilityRole="button"
+        accessibilityLabel={[home.internal_name, column.label, `+${crowd.count}`].join(', ')} onPress={() => press(row, column.date)}
+        style={{ position: 'absolute', left: crowd.left, width: crowd.right - crowd.left, top: crowd.top, height: crowd.height, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.secondary }}>
+        <Text style={{ color: colors.background, fontSize: 12, fontWeight: '600' }}>+{crowd.count}</Text>
+      </Pressable>
+    })}</View>
     <Animated.View style={[styles.pinned, { width: homeWidth, height: rowHeight, borderBottomColor: colors.border,
       borderBottomWidth: StyleSheet.hairlineWidth, backgroundColor: colors.background, transform: [{ translateX: offset }] }]}>
       <Pressable style={styles.home} accessibilityRole="button" accessibilityLabel={home.internal_name}

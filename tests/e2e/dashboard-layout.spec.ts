@@ -325,6 +325,80 @@ test('All Homes draws its first dates from the calendar document and returns to 
   }
 })
 
+test('A stay on held nights is refused naming the stay there, added anyway by the owner, and drawn under it in the home\'s row', async ({ page, baseURL }, testInfo) => {
+  const tenant = seededTenant('lodging')
+  const release = await acquireTenantMutationLock(testInfo, tenant.organizationId)
+  let added: string | undefined
+  try {
+    await dismissPreviewToolbar(page)
+    await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
+    const home = tenant.products['cabin-02'] ?? (() => { throw new Error('The lodging fixture is missing Cabin 02') })()
+    const path = `/dashboard/${tenant.slug}/calendar`
+    // The calendar document is read through its endpoint, not the page that draws it.
+    const stays = async () => {
+      const response = await page.request.get('/api/dashboard/bookings/calendar', { params: { view: 'screen', path } })
+      expect(response.status(), await response.text()).toBe(200)
+      const operation = catalogScreenDocumentSchema.parse(await response.json()).business_calendar?.operation
+      if (operation?.kind !== 'inventory' || !operation.scope) throw new Error('The calendar document did not carry the homes grid')
+      return operation.scope.all_homes_window.bookings.filter(stay => stay.product_id === home.id)
+    }
+    const holder = (await stays()).find(stay => stay.guest_name === 'Niran Chai')
+    if (!holder) throw new Error('The signed calendar did not include the Cabin 02 stay')
+    expect(holder.overbooked).toBeUndefined()
+
+    await page.setViewportSize(WIDE)
+    await open(page, `/dashboard/${tenant.slug}/bookings/stay/new?${new URLSearchParams({ product_id: home.id, check_in_date: holder.check_in_date, check_out_date: holder.check_out_date })}`)
+    await page.getByRole('textbox', { name: 'Name', exact: true }).fill('Overlap Guest')
+    await page.getByRole('textbox', { name: /^Stay total/ }).fill('100')
+    const write = () => page.waitForResponse(response => new URL(response.url()).pathname === '/api/dashboard/bookings' && response.request().method() === 'POST')
+    const refused = write()
+    await page.getByTestId('catalog-save').click()
+    expect((await refused).status()).toBe(409)
+    const warning = page.getByTestId('catalog-override')
+    await expect(warning).toContainText('Niran Chai')
+    expect((await stays()).map(stay => stay.booking_id)).toEqual([holder.booking_id])
+
+    const accepted = write()
+    await warning.getByRole('button', { name: 'Add anyway', exact: true }).click()
+    const response = await accepted
+    expect(response.status(), await response.text()).toBe(200)
+    expect(response.request().postDataJSON()).toMatchObject({ overbooking: true })
+    const both = await stays()
+    expect(both).toHaveLength(2)
+    const later = both.find(stay => stay.booking_id !== holder.booking_id)!
+    added = later.booking_id
+    expect(later).toMatchObject({ guest_name: 'Overlap Guest', overbooked: true, check_in_date: holder.check_in_date, check_out_date: holder.check_out_date })
+    expect(both.find(stay => stay.booking_id === holder.booking_id)?.overbooked).toBeUndefined()
+
+    // Both stays are bars of their own in the home's row: the holder above, the overbooked stay under it, neither under 16pt.
+    await open(page, `${path}?date=${holder.check_in_date}`)
+    const above = page.getByTestId('stay-' + holder.booking_id)
+    const below = page.getByTestId('stay-' + later.booking_id)
+    await expect(above).toBeAttached()
+    await expect(below).toContainText('Overlap Guest')
+    const upper = (await above.boundingBox())!
+    const lower = (await below.boundingBox())!
+    expect(upper.height).toBeGreaterThanOrEqual(16)
+    expect(lower.height).toBeGreaterThanOrEqual(16)
+    expect(lower.y).toBeGreaterThanOrEqual(upper.y + upper.height)
+    expect(Math.abs(lower.x - upper.x)).toBeLessThan(1)
+    await below.scrollIntoViewIfNeeded()
+    await testInfo.attach('overbooked-stays-row', { body: await page.screenshot(), contentType: 'image/png' })
+    await below.click()
+    await expect(page).toHaveURL(url => url.pathname.endsWith(`/bookings/${later.booking_id}`))
+  } finally {
+    try {
+      if (added) {
+        const read = await page.request.get(`/api/dashboard/bookings/${added}`, { params: { org: tenant.slug } })
+        expect(read.status(), await read.text()).toBe(200)
+        const { booking } = await read.json() as { booking: { version: number } }
+        const cancelled = await page.request.post(`/api/dashboard/bookings/${added}/cancel`, { params: { org: tenant.slug }, data: { version: booking.version } })
+        expect(cancelled.status(), await cancelled.text()).toBe(200)
+      }
+    } finally { await release() }
+  }
+})
+
 test('All Homes opens two homes\' selected nights as a summary whose price, minimum and reset screens each write both homes in one request', async ({ page, baseURL }, testInfo) => {
   const tenant = seededTenant('lodging')
   const release = await acquireTenantMutationLock(testInfo, tenant.organizationId)

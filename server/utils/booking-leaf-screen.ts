@@ -335,7 +335,7 @@ export function stayNewPane(event: H3Event, slug: string, query: Record<string, 
 
 /** A stay refused on held nights names the stays holding them; an owner or admin may save it overbooked. */
 const overlapOverride = (t: Text, label: string | false) => ({ code: 'STAY_OVERLAP', detail: t('these_nights_are_already_held_by_this_stay_would_be_overbooked'), items_key: 'conflicts',
-  ...(label ? { label } : {}), base: { overbook: true } })
+  ...(label ? { label } : {}), base: { overbooking: true } })
 
 function stayNewDocument(locale: string, t: Text, slug: string, query: Record<string, unknown>, homes: StayHomeCore[], mayOverbook: boolean): CatalogScreenDocument {
   const supplied = typeof query.product_id === 'string' ? query.product_id : ''

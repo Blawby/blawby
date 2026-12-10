@@ -271,10 +271,10 @@ test('a stay on held nights is refused naming the stays there, saved overbooked 
 
     // Only an owner or admin may choose to overbook.
     const propertyManager: StayAccess = { ...manager, operationalOnly: true }
-    await assert.rejects(createStay(db, env, propertyManager, { product_id: cabin.id, idempotency_key: 'pm', check_in_date: day(12), check_out_date: day(16), ...guest, overbook: true }), code('OVERBOOK_NOT_ALLOWED'))
-    await assert.rejects(createStay(db, env, manager, { product_id: cabin.id, idempotency_key: 'bad', check_in_date: day(12), check_out_date: day(16), ...guest, overbook: 'yes' }), code('INVALID_STAY_FIELD'))
+    await assert.rejects(createStay(db, env, propertyManager, { product_id: cabin.id, idempotency_key: 'pm', check_in_date: day(12), check_out_date: day(16), ...guest, overbooking: true }), code('OVERBOOK_NOT_ALLOWED'))
+    await assert.rejects(createStay(db, env, manager, { product_id: cabin.id, idempotency_key: 'bad', check_in_date: day(12), check_out_date: day(16), ...guest, overbooking: 'yes' }), code('INVALID_STAY_FIELD'))
 
-    const added = await createStay(db, env, manager, { product_id: cabin.id, idempotency_key: 'added', check_in_date: day(12), check_out_date: day(16), ...guest, guest_name: 'Di Added', overbook: true })
+    const added = await createStay(db, env, manager, { product_id: cabin.id, idempotency_key: 'added', check_in_date: day(12), check_out_date: day(16), ...guest, guest_name: 'Di Added', overbooking: true })
     assert.deepEqual(await nightsOf(added.id), [day(12), day(13), day(14), day(15)])
     assert.deepEqual([(await getStay(db, manager, added.id)).overbooked, (await getStay(db, manager, holder.id)).overbooked], [true, false])
     // The nights it shares were already taken, so what guests can book is the same; the earlier stay still holds them.

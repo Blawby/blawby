@@ -2086,9 +2086,9 @@ function reconcileNightsQueries(organizationId: string, stayId: string, written:
 
 /** A host's choice to add a stay on nights another stay holds: owners and admins only, and only when asked for. */
 function overbookChosen(access: StayAccess, input: Record<string, unknown>): boolean {
-  if (input.overbook === undefined || input.overbook === false) return false
-  if (input.overbook !== true) fail(422, 'INVALID_STAY_FIELD', 'overbook must be true or false', 'overbook')
-  if (!access.manage || access.operationalOnly) fail(403, 'OVERBOOK_NOT_ALLOWED', 'Only an owner or admin can add a stay on nights another stay holds.', 'overbook')
+  if (input.overbooking === undefined || input.overbooking === false) return false
+  if (input.overbooking !== true) fail(422, 'INVALID_STAY_FIELD', 'overbooking must be true or false', 'overbooking')
+  if (!access.manage || access.operationalOnly) fail(403, 'OVERBOOK_NOT_ALLOWED', 'Only an owner or admin can add a stay on nights another stay holds.', 'overbooking')
   return true
 }
 
@@ -2108,7 +2108,7 @@ async function refuseOverlap(db: DbClient, organizationId: string, productId: st
   })
   // The message names them too, for an assistant that reads only the error's text.
   fail(409, 'STAY_OVERLAP', `Another stay already holds one of these nights: ${conflicts.map(stay => stay.label).join('; ')}`, 'check_in_date', {
-    conflicts, hint: 'An owner or admin can send the same request with overbook: true to save it overbooked.',
+    conflicts, hint: 'An owner or admin can send the same request with overbooking: true to save it overbooked.',
   })
 }
 
@@ -2176,7 +2176,7 @@ async function stayPolicy(db: DbClient, organizationId: string, productId: strin
 /**
  * Add a stay the host took themselves (phone, walk-in, repeat guest). On nights
  * another stay holds it is refused with STAY_OVERLAP naming those stays, unless
- * an owner or admin sends overbook: then it is saved overbooked (overbookedStaySql).
+ * an owner or admin sends overbooking: then it is saved overbooked (overbookedStaySql).
  * Closed nights, minimum nights and per-night stay rules are what the host
  * offers guests and channels; a stay the host enters is the host's own
  * decision, so those rules do not refuse it. Only another stay does.
@@ -2307,7 +2307,7 @@ export async function createStay(db: DbClient, env: StayMutationEnv & Cloudflare
       ...bookingConversationQueries({ organizationId: access.organizationId, bookingId: id, requestId: conversationId, locationId: home.location_id, userId: null, now,
         guest: { name: fields.guest_name, email: fields.guest_email, phone: fields.guest_phone } }),
       organizationEventQuery({ organizationId: access.organizationId, locationId: home.location_id, actorId: access.actorId, eventType: 'stay.created', entityType: 'stay', entityId: id,
-        context: access.audit, afterState: { ...fields, channel, channel_booking_id: channelBookingId }, ...(imported || overbook ? { metadata: { ...(imported ? { imported } : {}), ...(overbook ? { overbook } : {}) } } : {}) }),
+        context: access.audit, afterState: { ...fields, channel, channel_booking_id: channelBookingId }, ...(imported || overbook ? { metadata: { ...(imported ? { imported } : {}), ...(overbook ? { overbooking: overbook } : {}) } } : {}) }),
       ...(payment ? stayPaymentInsert(access, { id, currency: home.currency, location_id: home.location_id }, payment, `${key}:payment`, now) : []),
       ...turnovers.queries,
       ...owed,

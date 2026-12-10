@@ -76,7 +76,7 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
   // The scroll and the groups a shortcut row jumps to.
   const scroller = useRef<React.ComponentRef<typeof ScrollView>>(null)
   /** Scrolls the screen to one of its own views: a section a shortcut names, or a refusal that appeared under what the reader was looking at. */
-  const reveal = (target: View) => {
+  const reveal = (target: React.ComponentRef<typeof View>) => {
     const into = scrolled.current, scroll = scroller.current
     if (!into || !scroll) throw new Error('This screen does not scroll.')
     return new Promise<void>((resolve, reject) => target.measureLayout(into, (_x, y) => { scroll.scrollTo({ y, animated: true }); resolve() }, () => reject(new Error('The part of the screen to show could not be measured.'))))

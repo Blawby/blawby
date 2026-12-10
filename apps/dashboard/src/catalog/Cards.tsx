@@ -7,9 +7,9 @@ import { ArrowLeft, ArrowRight, ChevronLeft, ChevronRight, Images } from '../Gly
 import { message, type CatalogInk } from './ink'
 import { useLink } from './link'
 import { fontStyle } from '../fonts'
+import { tones } from './Rows'
 
 type Go = (to: string, replace?: boolean) => void
-const tones = (ink: CatalogInk) => ({ success: ink.rating_accent, neutral: ink.secondary, warning: ink.comparison_accent, error: ink.accent })
 
 /** The photos a document opens with, swiped across one to a page, with round previous and next buttons over them and a dot for each photo. */
 export function Gallery({ doc }: { doc: CatalogScreenDocument }) {

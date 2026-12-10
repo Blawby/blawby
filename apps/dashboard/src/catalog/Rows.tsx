@@ -9,7 +9,7 @@ import { useLink } from './link'
 import { fontStyle } from '../fonts'
 import { Picture } from '../Picture'
 
-export const tones = (ink: CatalogInk) => ({ success: ink.rating_accent, neutral: ink.secondary, warning: ink.comparison_accent, error: ink.accent })
+export const tones = (ink: CatalogInk) => ({ success: ink.rating_accent, neutral: ink.secondary, warning: ink.warning_accent, error: ink.accent })
 
 /** One document row: its label, value and badge, and a chevron when it opens something. */
 export function RowButton({ row, doc, ink, value, active, busy, editing, press, menu, unsaved, copies }: {
@@ -271,9 +271,10 @@ export function RowGroups({ doc, ink, valueFor, route, busy, editing, visible, p
   const asked = new URLSearchParams((route ?? '').split('?')[1] ?? '')
   // A row that opens a filter of this screen, as a month or a location, is the chosen one when the route asks for exactly what it does.
   const opened = (to: string) => { const [path, query] = to.split('?') as [string, string | undefined]
-    if (query === undefined) return here === path || here.startsWith(path + '/')
+    if (here !== path) return query === undefined && here.startsWith(path + '/')
+    // On its own screen, the row asking for no filter is chosen only while none is asked for.
     const wanted = new URLSearchParams(query)
-    return here === path && [...new Set([...wanted.keys(), ...asked.keys()])].every(key => wanted.get(key) === asked.get(key)) }
+    return [...new Set([...wanted.keys(), ...asked.keys()])].every(key => wanted.get(key) === asked.get(key)) }
   // Details the owner has not added yet wait under one heading until they do.
   const [adding, setAdding] = useState(false)
   const optional = doc.add_detail_label ? doc.rows.filter(row => row.optional_detail && visible(row)) : []

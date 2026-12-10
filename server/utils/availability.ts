@@ -6,7 +6,7 @@ import { publishAccessInvalidation, publishBusinessInvalidation } from '~/server
 import { assertPublishedHost } from '~/server/utils/public-provider'
 import { creationRequestHash, isUniqueDedupeConflict, organizationEventQuery, readCreationRecord } from '~/server/utils/organization-events'
 import { d1JsonValue, MAX_D1_BATCH_STATEMENTS } from '~/server/db/d1-limits'
-import { getDateIntervals, locationAllowsBooking, parseOpeningHours, parseSpecialHours, toTimeString } from '~/shared/reservation-hours'
+import { bookingHours, getDateIntervals, parseOpeningHours, parseSpecialHours, toTimeString } from '~/shared/reservation-hours'
 import { providerAvailabilityParams, providerMemberSql, providerUnavailableSql } from '~/server/utils/provider-allocation'
 import { memberAvailabilityJson, workingWindows } from '~/server/domain/member-scheduling'
 import type { CloudflareEnv } from '~/server/utils/auth'
@@ -763,12 +763,13 @@ export async function prepareProductBookingSetup(db: DbClient, input: {
       if (config.scheduling_mode === 'provider' && !provider) badRequest('Set working hours for the assigned member before adding bookable times')
       queries.push(...weekly.queries)
       rules = weekly.rules
+      const opensFor = bookingHours(location)
       for (const session of oneOffSessions ?? []) {
         const instants = sessionInstants(session.starts_at, session.ends_at)
         if (instants.starts_at <= input.now) badRequest('New dated sessions must start in the future')
         const capacity = session.capacity === undefined ? config.default_capacity : session.capacity
         if (capacity !== null && (!Number.isSafeInteger(capacity) || capacity <= 0)) badRequest('Dated sessions need positive capacity or explicit null for unlimited places')
-        if (!locationAllowsBooking(instants, location)) badRequest('A dated session is outside opening hours or during a closure')
+        if (!opensFor(instants)) badRequest('A dated session is outside opening hours or during a closure')
         const id = crypto.randomUUID()
         queries.push(manualSessionQuery({ ...input, location }, { id, ...instants, capacity }))
         authored.push({ session: {
@@ -862,6 +863,12 @@ function projectedId(slot: Pick<SessionFacts, 'organization_id' | 'product_id' |
 
 const projectedIdPattern = /^p\.(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z)\.[a-f0-9]{32}$/
 
+/** Each location's booking hours, read from it the first time a session there asks. */
+function locationHours() {
+  const read = new Map<string, ReturnType<typeof bookingHours>>()
+  return (location: SessionLocation) => read.get(location.id) ?? read.set(location.id, bookingHours(location)).get(location.id)!
+}
+
 function projectOpenings(schedule: SlotSchedule, input: SlotRange, now: string): ScheduledOpening[] {
   const { config, locations, rules, provider } = schedule
   if (config.duration_minutes === null) return []
@@ -897,6 +904,7 @@ function projectOpenings(schedule: SlotSchedule, input: SlotRange, now: string):
       add(slot, null, provider.timezone, `hours:${provider.member_id}:${slot.starts_at}`, config.default_capacity)
     }
   }
+  const opensFor = locationHours()
   for (const rule of rules) {
     const location = locations.get(rule.location_id)
     if (!location || location.status !== 'active') continue
@@ -907,7 +915,7 @@ function projectOpenings(schedule: SlotSchedule, input: SlotRange, now: string):
     for (let date = first; date <= last; date = addLocalDays(date, 1)) {
       if (new Date(`${date}T00:00:00Z`).getUTCDay() !== rule.weekday) continue
       const slot = instantsFor(date, rule.start_time, rule.timezone, resolvedDuration(config))
-      if (!slot || slot.starts_at <= now || slot.starts_at < range.fromInstant || slot.starts_at >= range.toInstant || !locationAllowsBooking(slot, location)) continue
+      if (!slot || slot.starts_at <= now || slot.starts_at < range.fromInstant || slot.starts_at >= range.toInstant || !opensFor(location)(slot)) continue
       add(slot, location.id, rule.timezone, occurrenceKey(rule.id, date, rule.start_time), rule.capacity ?? config.default_capacity, rule)
     }
   }
@@ -1170,11 +1178,12 @@ function slotPlaces(schedule: SlotSchedule, openings: ScheduledOpening[], own: A
     return commitments.some(taken => taken.member_id === member && taken.session_id !== session.id && taken.starts_at < session.ends_at && taken.ends_at > session.starts_at)
   }
   const claims = new Map(own.map(row => [row.id, row]))
+  const opensFor = locationHours()
   const place = (session: SessionFacts): BookableSession => {
     const row = claims.get(session.id)
     const claimed = row ? Number(row.booked) : 0
     const location = session.location_id === null ? null : locations.get(session.location_id)
-    const closed = providerBlocks(session) || (session.location_id !== null && (!location || !locationAllowsBooking(session, location)))
+    const closed = providerBlocks(session) || (session.location_id !== null && (!location || !opensFor(location)(session)))
     const remaining = closed ? 0 : session.capacity === null ? null : session.capacity - claimed
     // Full is too few places for the smallest party the offering takes, as the booking page and the host Calendar both read it.
     return { ...session, claimed, remaining, is_full: remaining !== null && remaining < (config.party_size_min ?? 1) }
@@ -1346,7 +1355,7 @@ function slotScheduleGuard(schedule: SlotSchedule, opening: ScheduledOpening): B
     config.default_capacity, config.scheduling_mode, config.assigned_member_id, Number(config.held_online),
   ]
   if (session.location_id !== null) {
-    if (!location || !locationAllowsBooking(session, location)) return { query: '0', params: [] }
+    if (!location || !bookingHours(location)(session)) return { query: '0', params: [] }
     clauses.push(`EXISTS (SELECT 1 FROM business_locations l
       WHERE l.id=? AND l.organization_id=? AND l.status='active'
         AND l.timezone IS ? AND l.opening_hours IS ? AND l.special_hours IS ?)`)
@@ -1596,7 +1605,7 @@ export async function sessionAllocationPredicate(db: DbClient, input: SessionAll
     if (!session) return { query: '0', params: [] }
     location = { query: 's.location_id IS ? AND s.starts_at=? AND s.ends_at=?', params: [session.location_id, session.starts_at, session.ends_at] }
     if (session.location_id !== null) {
-      if (session.status === null || !locationAllowsBooking(session, { ...session, status: session.status })) return { query: '0', params: [] }
+      if (session.status === null || !bookingHours({ ...session, status: session.status })(session)) return { query: '0', params: [] }
       location.query += ` AND EXISTS (SELECT 1 FROM business_locations l WHERE l.id=s.location_id AND l.organization_id=s.organization_id
         AND l.status='active' AND l.timezone IS ? AND l.opening_hours IS ? AND l.special_hours IS ?)`
       location.params!.push(session.timezone, session.opening_hours, session.special_hours)
@@ -1822,7 +1831,7 @@ export async function createSession(db: DbClient, input: {
   if (instants.starts_at <= now) badRequest('A new session must start in the future')
   const capacity = input.capacity === undefined ? config.default_capacity : input.capacity
   if (capacity !== null && (!Number.isSafeInteger(capacity) || capacity < 0)) badRequest('capacity must be a non-negative integer or null')
-  if (!locationAllowsBooking(instants, location)) badRequest('This session is outside opening hours or during a closure')
+  if (!bookingHours(location)(instants)) badRequest('This session is outside opening hours or during a closure')
   if (config.scheduling_mode === 'provider' && !await readScheduleProvider(db, config)) badRequest('Set working hours for the assigned member before adding bookable times')
   const sessions = [{ id: crypto.randomUUID() }]
   try {
@@ -1882,7 +1891,7 @@ export async function updateSession(db: DbClient, input: {
   const moved = startsAt !== session.starts_at || endsAt !== session.ends_at
   // Only a move needs the provider's availability at the new time; a capacity or status change asks no calendar.
   const availability = moved ? await memberAvailabilityJson(db, input.organizationId, { from: startsAt, until: endsAt }, await sessionProviderIds(db, input.organizationId, input.sessionId)) : null
-  if (moved && session.location_id && (!location || !locationAllowsBooking({ starts_at: startsAt, ends_at: endsAt }, location))) badRequest('This session is outside opening hours or during a closure')
+  if (moved && session.location_id && (!location || !bookingHours(location)({ starts_at: startsAt, ends_at: endsAt }))) badRequest('This session is outside opening hours or during a closure')
   const locationGuard: BatchQuery = moved && location
     ? { query: `AND EXISTS (SELECT 1 FROM business_locations l WHERE l.id=product_sessions.location_id AND l.organization_id=product_sessions.organization_id AND l.status='active' AND l.timezone IS ? AND l.opening_hours IS ? AND l.special_hours IS ?)`, params: [location.timezone, location.opening_hours, location.special_hours] }
     : { query: '', params: [] }

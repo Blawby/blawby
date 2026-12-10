@@ -45,6 +45,14 @@ export function Intro({ doc, ink, go }: { doc: CatalogScreenDocument; ink: Catal
     {intro.title ? <Text accessibilityRole="header" style={{ color: ink.text, fontSize: 24, fontWeight: '600' }}>{intro.title}</Text> : null}
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: doc.presentation.gap }}>
       {intro.rows.map(choice => {
+        // What a connection gives, as Vue's list: a line with its picture beside it. A choice that opens something is a card.
+        if (!choice.to && choice.icon) return <View key={choice.id} testID={`catalog-${choice.id}`} style={{ width: '100%', flexDirection: 'row', alignItems: 'flex-start', gap: 14 }}>
+          <Picture name={choice.icon} size={24} color={ink.text} />
+          <View style={{ flex: 1 }}>
+            <Text style={{ color: ink.text, fontSize: 16, lineHeight: 24, ...fontStyle('Poppins', 500) }}>{choice.label}</Text>
+            {choice.summary ? <Text style={{ color: ink.secondary, fontSize: 15, lineHeight: 22 }}>{choice.summary}</Text> : null}
+          </View>
+        </View>
         return <Pressable key={choice.id} testID={`catalog-${choice.id}`} accessibilityLabel={choice.label} disabled={!choice.to}
           {...link(choice.to, () => choice.to && go(choice.to))}
           style={{ flexGrow: 1, flexBasis: 240, padding: 16, gap: 6, borderRadius: doc.presentation.corner_radius, backgroundColor: ink.card }}>

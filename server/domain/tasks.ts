@@ -583,8 +583,8 @@ interface Context {
 function taskContextQueries(organizationId: string | { sql: string }, listedTasks: { sql: string; params: unknown[] }, userId: string | { sql: string }) {
   // The listed tasks are read through a subquery of the set, not a reference to the outer row: a part that scans sessions would rebuild a
   // correlated set for every row it reads (340,401 rows read for 2,112). The bookings, stays and products the cards name are each read once into
-  // a set beside the tasks: D1 plans a subquery again wherever it appears, and the three nest, so the parts that name them planned the same unions
-  // over and over.
+  // a set, a row beside the tasks' own: D1 plans a set's definition again wherever a part names it, and the three nest, so a part reads its set
+  // as a column of that row (`booking_set.ids`), each by the key its rows are found by.
   const organization = typeof organizationId === 'string' ? { sql: '?', params: [organizationId] } : { ...organizationId, params: [] }
   const set = (name: string) => `(SELECT value FROM json_each((SELECT ids FROM ${name})))`
   const named = contextIdSets('context_listed', '(SELECT organization_id FROM context_scope)', set('booking_set'), set('stay_set'))
@@ -595,9 +595,10 @@ function taskContextQueries(organizationId: string | { sql: string }, listedTask
     { query: `stay_ids(id) AS ${named.stays}, stay_set AS MATERIALIZED (SELECT json_group_array(id) AS ids FROM stay_ids)` },
     { query: `product_ids(id) AS (${named.products}), product_set AS MATERIALIZED (SELECT json_group_array(id) AS ids FROM product_ids)` },
   ]
+  const beside = (name: string) => `(SELECT value FROM json_each(${name}.ids))`
   const parts = taskContextParts(organizationId, { sql: 'SELECT * FROM context_listed', params: [] }, userId,
-    { bookings: set('booking_set'), stays: set('stay_set'), products: `SELECT value FROM json_each((SELECT ids FROM product_set))` })
-  const merged = mergeStatements({ query: `SELECT id FROM (${listedTasks.sql})`, params: listedTasks.params }, parts, sets)
+    { bookings: beside('booking_set'), stays: beside('stay_set'), products: 'SELECT value FROM json_each(product_set.ids)' })
+  const merged = mergeStatements({ query: `SELECT id FROM (${listedTasks.sql})`, params: listedTasks.params }, parts, sets, ['booking_set', 'stay_set', 'product_set'])
   return { queries: [merged.query], read: ([combined]: D1Result[]): D1Result[] => merged.read(combined!) }
 }
 

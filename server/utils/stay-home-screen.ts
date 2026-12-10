@@ -137,7 +137,7 @@ export function stayPriceScreen(event: H3Event, slug: string, productId: string,
   const major = (minor: number | null | undefined) => minor === null || minor === undefined ? '' : (minor / 10 ** digits).toFixed(digits)
   const rules = price.calendar_rules
   return form(t('nightly_price'), base, [
-    { key: 'base_price_minor', label: platformText(locale, 'cms.per_night'), kind: 'money', suffix: price.currency, value: major(price.base_price_minor), optional: true, minor_digits: digits },
+    { key: 'base_price_minor', label: platformText(locale, 'cms.per_night'), kind: 'money', prominent: true, suffix: price.currency, value: major(price.base_price_minor), optional: true, minor_digits: digits },
     { key: 'calendar_rules.weekend_price_minor', label: platformText(locale, 'cms.weekend_price'), kind: 'money', suffix: price.currency, value: major(rules?.weekend_price_minor), optional: true, minor_digits: digits,
       hint: t('friday_and_saturday_nights'), placeholder: t('same_as_base_price') },
     { key: 'calendar_rules.pricing_rules', label: STAY_PRICING_RULE_LABELS.list, kind: 'records', optional: true,

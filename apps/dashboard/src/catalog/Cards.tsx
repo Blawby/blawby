@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { Image, Modal, Pressable, ScrollView, Text, TextInput, View } from 'react-native'
+import { Image, Pressable, ScrollView, Text, TextInput, View } from 'react-native'
+import { Modal } from '../Dialog'
 import type { CatalogRow, CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import type { DashboardHost } from '../host'
 import { Picture } from '../Picture'

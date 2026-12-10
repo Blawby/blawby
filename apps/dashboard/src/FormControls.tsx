@@ -1,5 +1,6 @@
 import React, { useLayoutEffect, useRef, useState } from 'react'
-import { Modal, Platform, Pressable, ScrollView, Text, TextInput, View, useWindowDimensions } from 'react-native'
+import { Platform, Pressable, ScrollView, Text, TextInput, View, useWindowDimensions } from 'react-native'
+import { Modal } from './Dialog'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import type { DashboardPresentation } from '../../../shared/dashboard-presentation'
 import { fontStyle } from './fonts'

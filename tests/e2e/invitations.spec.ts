@@ -67,16 +67,42 @@ test('the email link returns through normal sign-in and only the invited account
     expect(sent).toMatchObject({ status: 'pending', role: 'kitchen,host' })
     if (!sent) throw new Error('Better Auth did not return the invitation sent by Team')
     invitationId = sent.id
+    const roster = async () => {
+      const read = await owner.request.get('/api/dashboard/members', { params: { org: restaurant.slug } })
+      expect(read.status(), await read.text()).toBe(200)
+      return (await read.json() as { invitations: Array<{ id: string; email: string; expiresAt: string; delivery: unknown }> }).invitations
+    }
+    const invitedUntil = (await roster()).find(invitation => invitation.id === invitationId)?.expiresAt
+    if (!invitedUntil) throw new Error('Team did not list the invitation it sent')
+    // Better Auth keeps the expiry in whole seconds and a resend restarts it, so a resend a second later moves it.
+    await team.waitForTimeout(1000)
     await team.getByRole('button', { name: `Options for ${invitee.email}`, exact: true }).click()
+    const resent = team.waitForResponse(response => response.url().endsWith('/api/auth/organization/invite-member') && response.request().method() === 'POST')
     await team.getByRole('menuitem', { name: 'Resend invitation', exact: true }).click()
+    expect((await resent).status()).toBe(200)
     await expect(team).toHaveURL(url => url.pathname === `/dashboard/${restaurant.slug}/team`)
-    const refreshed = await owner.request.get('/api/dashboard/members', { params: { org: restaurant.slug } })
-    expect(refreshed.status(), await refreshed.text()).toBe(200)
-    const roster = await refreshed.json() as { invitations: unknown[] }
-    expect(roster.invitations).toContainEqual(expect.objectContaining({
-      id: invitationId, email: invitee.email, delivery: { sent: true, failed: false, message: 'Email: recorded locally' },
-    }))
+    const resentInvitation = (await roster()).find(invitation => invitation.id === invitationId)
+    expect(resentInvitation).toMatchObject({ email: invitee.email, delivery: { sent: true, failed: false, message: 'Email: recorded locally' } })
+    expect(Date.parse(resentInvitation!.expiresAt)).toBeGreaterThan(Date.parse(invitedUntil))
     await expect(pending).toContainText('Email: recorded locally')
+
+    // Revoking is asked first, through the invitation's own •••, and takes the invitation out of Better Auth.
+    const withdrawn = `withdrawn-${Date.now()}@playwright.example`
+    const second = await owner.request.post('/api/auth/organization/invite-member', { data: { organizationId: restaurant.organizationId, email: withdrawn, role: 'kitchen' }, headers: { origin: baseURL! } })
+    expect(second.status(), await second.text()).toBe(200)
+    const withdrawnId = (await second.json() as { id: string }).id
+    await team.reload()
+    await team.getByRole('button', { name: `Options for ${withdrawn}`, exact: true }).click()
+    await team.getByRole('menuitem', { name: 'Revoke invitation', exact: true }).click()
+    const confirm = team.getByRole('dialog', { name: 'Revoke invitation', exact: true })
+    await expect(confirm).toContainText(withdrawn)
+    const cancelled = team.waitForResponse(response => response.url().endsWith('/api/auth/organization/cancel-invitation') && response.request().method() === 'POST')
+    await confirm.getByRole('button', { name: 'Revoke invitation', exact: true }).click()
+    expect((await cancelled).status()).toBe(200)
+    await expect(team.getByRole('button', { name: `Options for ${withdrawn}`, exact: true })).toHaveCount(0)
+    const remaining = await roster()
+    expect(remaining.map(invitation => invitation.id)).not.toContain(withdrawnId)
+    expect(remaining.map(invitation => invitation.id)).toContain(invitationId)
   } finally {
     await owner.close()
   }

@@ -94,7 +94,8 @@ export function monthlyRateTotal(stay: { check_in_date: string; check_out_date: 
  * paid online at once, or one its channel collects, has none.
  */
 export function enteredStayInstallments(stay: { owner: 'app' | 'channel'; channel: StayChannel; check_in_date: string; check_out_date: string; total_minor: number; monthly_rate_minor: number | null }, paidOnline: boolean): StayInstallment[] | null {
-  if (isChannelManagedStay(stay) || paidOnline) return null
+  // A stay given free owes nothing by the month.
+  if (isChannelManagedStay(stay) || paidOnline || (stay.total_minor === 0 && stay.monthly_rate_minor === null)) return null
   const nights = nightsFromTotal(stay)
   if (nights.length < LONG_TERM_STAY_NIGHTS) return null
   const periods = stay.monthly_rate_minor !== null ? monthlyRatePeriods({ ...stay, monthly_rate_minor: stay.monthly_rate_minor })

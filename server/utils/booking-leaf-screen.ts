@@ -395,7 +395,8 @@ function stayNewDocument(locale: string, t: Text, slug: string, query: Record<st
       { key: 'payment.paid_on', label: t('date_received'), kind: 'date', value: localDateAt(new Date(), chosen.timezone), ...homeDay, visible_when: [paid] },
       { key: 'payment.reference', label: t('reference'), kind: 'text', value: '', trim: true, optional: true, omit_empty: true, max_length: 200, visible_when: [paid] },
     ],
-    commit: { kind: 'submit_request', path: `/api/dashboard/bookings?org=${encodeURIComponent(slug)}`, method: 'POST', idempotency_key: 'idempotency_key', id_key: 'booking.booking_id',
+    // A home the link supplied is shown, not edited, so the write carries it.
+    commit: { kind: 'submit_request', path: `/api/dashboard/bookings?org=${encodeURIComponent(slug)}`, method: 'POST', ...(supplied ? { base: { product_id: supplied } } : {}), idempotency_key: 'idempotency_key', id_key: 'booking.booking_id',
       return_to: `/dashboard/${encodeURIComponent(slug)}/bookings/{id}`, override: overlapOverride(t, mayOverbook && t('add_anyway')) },
     back_to: `/dashboard/${encodeURIComponent(slug)}`,
   }

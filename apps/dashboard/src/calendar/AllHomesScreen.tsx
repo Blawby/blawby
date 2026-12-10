@@ -162,7 +162,7 @@ const NightCell = memo(function NightCell({ row, bookings, date, label, today, a
   return <Pressable nativeID={nightId(home.product_id, date)} testID={nightId(home.product_id, date)}
     accessibilityRole="button" accessibilityLabel={[home.internal_name, label, minimum,
       price?.spoken ?? value, price ? blockedLabel : undefined, channel?.detail].filter(Boolean).join(', ')}
-    accessibilityState={{ selected: active, disabled: !night }}
+    aria-selected={active} accessibilityState={{ disabled: !night }}
     disabled={!night} onPress={() => press(row, date)}
     {...(Platform.OS === 'web' ? {
       onKeyDown: (e: GridKeyEvent) => keyDown(e, row, date),

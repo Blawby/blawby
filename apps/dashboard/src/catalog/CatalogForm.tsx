@@ -298,8 +298,9 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
   const [broken, setBroken] = useState<Record<string, string>>({})
   // Each document read afresh gets fresh editors: what one document's editor found says nothing about the next one's.
   const [editors, setEditors] = useState(0)
-  // What the server said of a field it refused, with the value it refused, shown until the reader changes that value.
-  const [refused, setRefused] = useState<Record<string, { message: string; value: string }>>({})
+  // What the server said of a field it refused, with the values it refused, shown until the reader changes any of them: another stay holding these nights
+  // stops being true of the form once its home or either date changes.
+  const [refused, setRefused] = useState<Record<string, { message: string; sent: string }>>({})
   // The fields the reader has left or tried to save: each says why it cannot be saved from then on, edited or not.
   const [checked, setChecked] = useState<ReadonlySet<string>>(new Set())
   const check = (...keys: string[]) => setChecked(current => keys.every(key => current.has(key)) ? current : new Set([...current, ...keys]))
@@ -356,6 +357,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
   }
   const valid = checkoutReady && !Object.keys(broken).length && doc.fields.filter(here).every(fieldValid)
   const current = (field: CatalogField) => field.kind === 'tags' || field.kind === 'photos' ? JSON.stringify(lists[field.key] ?? []) : draft[field.key] ?? ''
+  const submission = () => JSON.stringify(baseline.fields.filter(shown).map(field => [field.key, current(field)]))
   /** What a field says under it: the server's refusal of the value it still holds, or, once the reader has changed it, why it cannot be saved. */
   const fieldMessage = (field: CatalogField) => {
     // A stored value that could not be read is said in its field.
@@ -365,7 +367,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
     // The editor that could not start says why.
     if (field.key in broken) return [field.rich_text?.labels.unavailable, broken[field.key]].filter(Boolean).join(' ')
     const refusal = refused[field.key]
-    if (refusal && refusal.value === current(field)) return refusal.message
+    if (refusal && refusal.sent === submission()) return refusal.message
     const base = baseline.fields.find(entry => entry.key === field.key)
     const edited = field.kind === 'tags' || field.kind === 'photos' ? current(field) !== JSON.stringify(base?.values ?? []) : current(field) !== base?.value
     if (!edited && !checked.has(field.key) || fieldValid(field)) return undefined
@@ -542,7 +544,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
       }
       const key = refusedField(cause)
       const field = key ? baseline.fields.find(entry => (entry.key === key || entry.submit?.key === key) && shown(entry)) : undefined
-      if (field) setRefused(previous => ({ ...previous, [field.key]: { message: message(cause), value: current(field) } }))
+      if (field) setRefused(previous => ({ ...previous, [field.key]: { message: message(cause), sent: submission() } }))
       else setFailure(message(cause))
       return false
     } finally { setBusy(false) }
@@ -551,6 +553,13 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
   // A date-and-time on the form's date moves with that date, so an end picked by its time alone stays on the day the session starts; one set on another day keeps it.
   const follow = (field: CatalogField, current: Record<string, string>, next: string) => Object.fromEntries(fields.filter(other => other.date_from === field.key && !pinned.current.has(other.key) && current[other.key])
     .map(other => [other.key, `${next}${current[other.key]!.slice(10)}`]))
+  // A date that ends what another begins starts its calendar `days` after that field's date.
+  const earliest = (field: CatalogField) => {
+    const from = field.not_before ? draft[field.not_before.field] ?? '' : ''
+    if (!field.not_before || !/^\d{4}-\d{2}-\d{2}$/.test(from)) return undefined
+    const day = new Date(from + 'T00:00:00Z'); day.setUTCDate(day.getUTCDate() + field.not_before.days)
+    return day.toISOString().slice(0, 10)
+  }
   // A field that follows another field's choice: its note and today for the value chosen there.
   const following = (field: CatalogField) => field.per_choice?.values[draft[field.per_choice.field] ?? '']
   const change = (field: CatalogField, next: string) => setDraft(current => {
@@ -622,7 +631,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
           </View> : null}
         </View>
           : field.kind === 'date' || field.kind === 'time' || field.kind === 'datetime' ? <DateTimeField {...dateKind(field.kind, following(field)?.today ?? field.today)} label={field.label} value={draft[field.key] ?? ''} setValue={next => change(field, next)}
-            placeholder={field.placeholder} disabled={busy || Boolean(field.disabled)} optional={field.optional} problem={problem} dateFrom={field.date_from ? draft[field.date_from] : undefined} ink={ink} />
+            placeholder={field.placeholder} disabled={busy || Boolean(field.disabled)} optional={field.optional} problem={problem} dateFrom={field.date_from ? draft[field.date_from] : undefined} min={earliest(field)} ink={ink} />
           : field.kind === 'number' ? <View style={{ gap: 12 }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 16 }}>
               <View style={{ flex: 1 }}><FieldLabel label={field.label} required={!field.optional} hint={field.hint} ink={ink} /></View>

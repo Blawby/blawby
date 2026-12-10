@@ -242,6 +242,8 @@ const catalogFieldSchema = z.object({
   accessible_label: z.string().optional(),
   /** A date-and-time field's day when only its time is picked: the key of the form's date field. */
   date_from: z.string().optional(),
+  /** A date field that ends what another begins: its earliest day is `days` after that field's date, and its calendar opens there while it has no date of its own. A checkout is a night after check-in; a closure's last day is not before its first. */
+  not_before: z.object({ field: z.string(), days: z.number().int().min(0) }).optional(),
   /** A date field's today: the day it is where its dates are, by the server's clock. Its calendar opens on that month and rings that day. */
   today: z.string().optional(),
   /** What follows another field's choice, by the value chosen there: the note under this control and its today, for a place that has its own zone. */

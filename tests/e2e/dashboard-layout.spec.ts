@@ -497,8 +497,8 @@ test('All Homes opens two homes\' selected nights as a summary whose price, mini
     await expect.poll(async () => JSON.stringify(await edited())).toBe(JSON.stringify(Object.fromEntries(before.map(entry => [entry.id, { price_minor: before.find(other => other.id === entry.id)!.night.price_minor, min_stay_arrival: entry.night.min_stay_arrival, source: entry.night.source }]))))
     // Once the confirmation has closed, Escape closes the panel to the calendar as it was, the selection still drawn, and focus is back in the grid.
     await expect(page.locator('[aria-modal="true"]')).toHaveCount(0)
-    // Reset is disabled while its write runs, so focus is on the panel's title.
-    await expect(setting.getByRole('heading', { name: 'Custom settings', exact: true })).toBeFocused()
+    // The confirmation is answered before Reset turns busy, so the dialog hands focus back to Reset.
+    await expect(setting.getByTestId('catalog-reset')).toBeFocused()
     await page.keyboard.press('Escape')
     await expect(page).toHaveURL(url => url.pathname === `/dashboard/${tenant.slug}/calendar` && url.searchParams.get('date') === night.date && !url.searchParams.has('product_ids') && !url.searchParams.has('from'))
     await expect(start).toHaveAttribute('aria-selected', 'true')

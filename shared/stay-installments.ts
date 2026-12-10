@@ -91,17 +91,17 @@ export function monthlyRateTotal(stay: { check_in_date: string; check_out_date: 
  * A long stay the host entered (a lease paid by bank transfer, Baselane or
  * cash) is owed by calendar month, due on the 1st: at its monthly rate, or
  * for one entered as a total, the total shared by night. A stay its guest
- * paid online at once, or one its channel collects, has none.
+ * paid online at once, or one its channel collects, has none; nor has a total
+ * too small to leave every month an amount (a free stay), which is one amount due.
  */
 export function enteredStayInstallments(stay: { owner: 'app' | 'channel'; channel: StayChannel; check_in_date: string; check_out_date: string; total_minor: number; monthly_rate_minor: number | null }, paidOnline: boolean): StayInstallment[] | null {
-  // A stay given free owes nothing by the month.
-  if (isChannelManagedStay(stay) || paidOnline || (stay.total_minor === 0 && stay.monthly_rate_minor === null)) return null
+  if (isChannelManagedStay(stay) || paidOnline) return null
   const nights = nightsFromTotal(stay)
   if (nights.length < LONG_TERM_STAY_NIGHTS) return null
   const periods = stay.monthly_rate_minor !== null ? monthlyRatePeriods({ ...stay, monthly_rate_minor: stay.monthly_rate_minor })
     : calendarMonths(stay.check_in_date, stay.check_out_date).map(month => ({ period_start: month.period_start, period_end: month.period_end,
       amount_minor: nights.filter(night => night.date >= month.period_start && night.date < month.period_end).reduce((sum, night) => sum + night.price_minor, 0) }))
-  return periods.length < 2 ? null : periods
+  return periods.length < 2 || (stay.monthly_rate_minor === null && periods.some(period => period.amount_minor === 0)) ? null : periods
 }
 
 /** A checkout's frozen plan: its periods, or null (or, from before monthly stays, absent) for a stay paid at once. */

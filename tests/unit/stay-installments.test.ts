@@ -50,6 +50,8 @@ test('a monthly rate at the edges: a check-in on the 1st, a checkout on a month\
 
 test('a stay given free owes nothing by the month', () => {
   assert.equal(enteredStayInstallments({ owner: 'app', channel: 'direct', check_in_date: '2027-01-17', check_out_date: '2027-03-10', total_minor: 0, monthly_rate_minor: null }, false), null)
+  // A total too small to leave every month an amount is one amount due, not a plan with an empty month.
+  assert.equal(enteredStayInstallments({ owner: 'app', channel: 'direct', check_in_date: '2027-01-17', check_out_date: '2027-03-10', total_minor: 40, monthly_rate_minor: null }, false), null)
 })
 
 test('a host-entered long stay without a rate shares its total by night over calendar months', () => {

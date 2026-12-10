@@ -99,7 +99,7 @@ export const BOOKINGS_TOOLS: McpToolDefinition[] = [
       external_reference: { type: 'string', maxLength: 200 }, guest_acknowledgement: { type: 'boolean', description: 'Explicit choice to send the timed booking confirmation.' },
       oneOf: [
         { required: ['product_session_id', 'party_size', 'source', 'guest_acknowledgement', 'guest_email'], not: { required: ['check_in_date'] } },
-        { required: ['check_in_date', 'check_out_date', 'adults'], anyOf: [{ required: ['total_minor'] }, { required: ['monthly_rate_minor'] }], not: { required: ['product_session_id'] } },
+        { required: ['check_in_date', 'check_out_date', 'adults'], anyOf: [{ required: ['total_minor'] }, { required: ['monthly_rate_minor'], properties: { monthly_rate_minor: { type: 'integer' } } }], not: { required: ['product_session_id'] } },
       ],
     }, required: ['product_id', 'guest_name', 'idempotency_key'],
   }),

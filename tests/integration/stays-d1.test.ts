@@ -221,6 +221,26 @@ test('a stay holds its nights, and a held night refuses another stay even when t
   }
 })
 
+test('a long stay switches between its total and a monthly rate, and a rate keeps its total in step with the dates', { timeout: 120_000 }, async () => {
+  const { runtime, db, env } = await boot()
+  try {
+    const cabin = await home(db, env, { name: 'Cabin', location: 'cabin-site' })
+    const stay = await createStay(db, env, manager, { product_id: cabin.id, idempotency_key: 'long', check_in_date: '2027-01-17', check_out_date: '2027-03-10', ...guest, total_minor: 500_000 })
+    // A rate alone replaces the entered total: 15/31 of January, February, 9/31 of March.
+    const rated = await updateStay(db, env, manager, stay.id, { version: stay.version, monthly_rate_minor: 300_000 })
+    assert.deepEqual([rated.monthly_rate_minor, rated.total_minor], [300_000, 145_161 + 300_000 + 87_097])
+    const moved = await updateStay(db, env, manager, stay.id, { version: rated.version, check_out_date: '2027-03-17' })
+    assert.deepEqual([moved.monthly_rate_minor, moved.total_minor], [300_000, 145_161 + 300_000 + 154_839])
+    await assert.rejects(updateStay(db, env, manager, stay.id, { version: moved.version, monthly_rate_minor: 300_000, total_minor: 1 }), code('INVALID_STAY_FIELD'))
+    const total = await updateStay(db, env, manager, stay.id, { version: moved.version, total_minor: 610_000 })
+    assert.deepEqual([total.monthly_rate_minor, total.total_minor], [null, 610_000])
+    const read = await getStay(db, manager, stay.id)
+    assert.deepEqual([read.monthly_rate_minor, read.total_minor], [null, 610_000])
+  } finally {
+    await runtime.dispose()
+  }
+})
+
 test('editing and cancelling a stay move and free exactly its nights, under its version', { timeout: 120_000 }, async () => {
   const { runtime, db, env } = await boot()
   try {

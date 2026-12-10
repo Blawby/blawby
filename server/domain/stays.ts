@@ -2336,7 +2336,10 @@ export async function updateStay(db: DbClient, env: StayMutationEnv, inputAccess
   const before: StayFields = { check_in_date: current.check_in_date, check_out_date: current.check_out_date, arrival_time: recordedArrival(current, home), adults: current.adults, children: current.children, infants: current.infants,
     guest_name: current.guest_name ?? '', guest_email: current.guest_email, guest_phone: current.guest_phone, total_minor: current.total_minor, monthly_rate_minor: current.monthly_rate_minor, private_notes: current.private_notes }
   // A stay at a monthly rate keeps it through a change of dates, and its total follows; a total sent with no rate replaces the rate.
-  const fields = stayFields({ ...before, ...(before.monthly_rate_minor === null ? {} : { total_minor: undefined }), ...(input.total_minor !== undefined && input.monthly_rate_minor === undefined ? { monthly_rate_minor: null } : {}), ...input }, home)
+  // A total alone prices the stay by its total again; a stay at a rate, kept or newly given, has its total computed unless the caller sends both.
+  const rated = input.monthly_rate_minor === undefined ? before.monthly_rate_minor !== null && input.total_minor === undefined : input.monthly_rate_minor !== null
+  const fields = stayFields({ ...before, ...input, ...(input.monthly_rate_minor === undefined && input.total_minor !== undefined ? { monthly_rate_minor: null } : {}),
+    ...(rated && input.total_minor === undefined ? { total_minor: undefined } : {}) }, home)
   if (before.guest_email !== null && fields.guest_email === null) fail(422, 'GUEST_EMAIL_REQUIRED', 'Enter the guest’s email address.', 'guest_email')
   if (fields.guest_email !== before.guest_email) assertGuestEmail(env, fields.guest_email)
   if (fields.check_in_date !== before.check_in_date || fields.check_out_date !== before.check_out_date) {

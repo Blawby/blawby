@@ -6269,5 +6269,5 @@
   "cms.change_dates_guests_and_price": "Daten, Gäste und Preis ändern",
   "cms.priced_by": "Preis nach",
   "cms.monthly_rate": "Monatsmiete",
-  "cms.monthly_rate_due_on_the_1st": "Für Aufenthalte ab 28 Nächten. Die Miete ist jeweils am 1. des Monats fällig; angebrochene erste und letzte Monate werden tageweise anteilig berechnet."
+  "cms.monthly_rate_due_on_the_1st": "Für Aufenthalte ab 28 Nächten. Der erste angebrochene Monat ist beim Check-in fällig, danach die Miete jeweils am 1. des Monats; angebrochene erste und letzte Monate werden tageweise anteilig berechnet."
 }

@@ -6269,5 +6269,5 @@
   "cms.change_dates_guests_and_price": "Cambiar fechas, huéspedes y precio",
   "cms.priced_by": "Precio por",
   "cms.monthly_rate": "Tarifa mensual",
-  "cms.monthly_rate_due_on_the_1st": "Para estancias de 28 noches o más. El alquiler vence el día 1 de cada mes; el primer y el último mes parciales se prorratean por día."
+  "cms.monthly_rate_due_on_the_1st": "Para estancias de 28 noches o más. El primer mes parcial se paga al llegar y después el alquiler vence el día 1 de cada mes; el primer y el último mes parciales se prorratean por día."
 }

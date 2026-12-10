@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:f656800074aa7369bfa1992cba9d503b66b242decbde7e55e65cffc7f9004ef6",
-  "documentationFingerprint": "sha256:b3e2b5ab64b0ed68c1701c34c439e53f8cea6e1f3844c8b9f2d0872270bed064",
+  "fingerprint": "sha256:f25116855498bb499b35b8df358ab19f73e8634568831aafc601aeb2bb0a203a",
+  "documentationFingerprint": "sha256:0efa1c1b684b9614a6dcf4f0f1ee873fae0dbab62a74f50e4cc42281edf43bff",
   "tools": [
     {
       "name": "add_google_ads_keywords",
@@ -33068,6 +33068,11 @@
                 ]
               },
               {
+                "properties": {
+                  "monthly_rate_minor": {
+                    "type": "integer"
+                  }
+                },
                 "required": [
                   "monthly_rate_minor"
                 ]
@@ -33190,7 +33195,7 @@
             "type": "string"
           },
           "monthly_rate_minor": {
-            "description": "For a stay of 28 nights or more: the monthly rent in whole minor units, instead of a total. Rent is due on the 1st of each month; the first and last part months are prorated by day over that month's length, and the total is computed and kept in step when the dates change. Null with a total_minor prices the stay by its total again.",
+            "description": "For a stay of 28 nights or more: the monthly rent in whole minor units, instead of a total. The first part month is due at check-in and rent on the 1st of each month after; the first and last part months are prorated by day over that month's length, and the total is computed and kept in step when the dates change. Null with a total_minor prices the stay by its total again.",
             "minimum": 1,
             "type": [
               "integer",
@@ -63543,7 +63548,7 @@
                         "type": "string"
                       },
                       "monthly_rate_minor": {
-                        "description": "A stay of 28 nights or more let at a monthly rate: rent due on the 1st of each month, a part month prorated by day over that month's length. total_minor is computed from it. Null for a stay entered as a total.",
+                        "description": "A stay of 28 nights or more let at a monthly rate: the first part month due at check-in and rent due on the 1st of each month after, a part month prorated by day over that month's length. total_minor is computed from it. Null for a stay entered as a total.",
                         "type": [
                           "integer",
                           "null"
@@ -138944,7 +138949,7 @@
             "type": "integer"
           },
           "monthly_rate_minor": {
-            "description": "For a stay of 28 nights or more: the monthly rent in whole minor units, instead of a total. Rent is due on the 1st of each month; the first and last part months are prorated by day over that month's length, and the total is computed and kept in step when the dates change. Null with a total_minor prices the stay by its total again.",
+            "description": "For a stay of 28 nights or more: the monthly rent in whole minor units, instead of a total. The first part month is due at check-in and rent on the 1st of each month after; the first and last part months are prorated by day over that month's length, and the total is computed and kept in step when the dates change. Null with a total_minor prices the stay by its total again.",
             "minimum": 1,
             "type": [
               "integer",
@@ -148782,7 +148787,7 @@
         "cancel_product_booking": "sha256:b2afa250ce023bbbb6920b2c5850e95cdb54c774b00366d4f3d7d2bc8d2e2a36",
         "confirm_product_booking": "sha256:4118dab8bbbbab4f28b8fe280cb5bd845a83fbc2fac367597fb9aa6e73ceef3d",
         "get_conversation": "sha256:b0da81e73c18e216396459dc2ca6aff858c7924d5b18c7544dda4e1d4ac90cfd",
-        "get_product_booking": "sha256:8f61e2c8ce2748edf4f5dfc82b2834b81754ce740028c2752cc057d58131c2bf",
+        "get_product_booking": "sha256:85db3113d5f44c059fe8dbd09a3ae4870a21bda16fef97845c221fe466c2a6ed",
         "get_workspace_context": "sha256:e8760a2ee1dccde4719c76a07115d3fffd324972c6aa981e567f4934b19a550c",
         "list_conversation_recipients": "sha256:439170e450547b9261d1f0499d27ef7ca95dd024cacf847719fee4f4c40e249e",
         "list_conversations": "sha256:548aedc73057f872da670c08cbbba07d83eebb5544ef04dc6b5f0efc81749918",

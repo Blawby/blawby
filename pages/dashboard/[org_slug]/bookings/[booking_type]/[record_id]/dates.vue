@@ -42,10 +42,10 @@ definePageMeta({ layout: 'dashboard' })
 const b = inject(bookingEditorKey)!
 const level = useRouteLevel()
 const currency = computed(() => { const code = b.stayChange.currency.value; return code && isCurrencyCode(code) ? code : null })
-const draft = ref<{ check_in_date: string; check_out_date: string; adults: number; children: number; total: string } | null>(null)
+const draft = ref<{ version: number; check_in_date: string; check_out_date: string; adults: number; children: number; total: string } | null>(null)
 // The step opens on the stay as it is; it is read once, when the stay and its currency arrive.
 watch([b.stayChange.stay, currency], ([stay, code]) => {
-  if (stay && code && !draft.value) draft.value = { check_in_date: stay.check_in_date, check_out_date: stay.check_out_date, adults: stay.adults, children: stay.children, total: minorAmountToMajor(stay.total_minor, code) }
+  if (stay && code && !draft.value) draft.value = { version: stay.version, check_in_date: stay.check_in_date, check_out_date: stay.check_out_date, adults: stay.adults, children: stay.children, total: minorAmountToMajor(stay.total_minor, code) }
 }, { immediate: true })
 // The total as the host typed it, in minor units, or why it is not an amount.
 const total = computed<{ minor: number } | { error: string } | null>(() => {
@@ -53,7 +53,7 @@ const total = computed<{ minor: number } | { error: string } | null>(() => {
   try { return { minor: majorAmountToMinor(draft.value.total.trim(), currency.value) } } catch (cause) { return { error: getErrorMessage(cause, t('cms.enter_a_valid_stay_total')) } }
 })
 const totalMinor = computed(() => total.value && 'minor' in total.value ? total.value.minor : null)
-const edited = computed(() => draft.value && totalMinor.value !== null ? { check_in_date: draft.value.check_in_date, check_out_date: draft.value.check_out_date, adults: draft.value.adults, children: draft.value.children, total_minor: totalMinor.value } : null)
+const edited = computed(() => draft.value && totalMinor.value !== null ? { version: draft.value.version, check_in_date: draft.value.check_in_date, check_out_date: draft.value.check_out_date, adults: draft.value.adults, children: draft.value.children, total_minor: totalMinor.value } : null)
 const dirty = computed(() => JSON.stringify(edited.value) !== JSON.stringify(b.stayChange.stay.value))
 const saving = ref(false)
 const failure = ref('')

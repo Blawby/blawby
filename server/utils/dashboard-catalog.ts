@@ -157,9 +157,6 @@ function listingLocation(query: Record<string, unknown>): string | null {
   return query.location_id
 }
 
-/** A reservation's catalog document as a pane: the booking is an id, or the SQL that reads it in the page's batch. */
-export const bookingCatalogPane = (event: H3Event, slug: string, booking: string | BatchQuery) => finished(event, bookingDetailPane(event, slug, booking))
-
 const finished = (event: H3Event, pane: MemberPane<CatalogScreenDocument>): MemberPane<CatalogScreenDocument> => {
   const { opens } = pane
   return { ...pane, read: async (resources, at) => finishCatalogDocument(event, await pane.read(resources, at)),

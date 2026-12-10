@@ -167,8 +167,10 @@ const paintedPanes = (event: H3Event) => (event.context[PAINTED_PANES] ??= new M
  * instead of reading it again.
  */
 export function prepareDashboardPanes(event: H3Event, slug: string, url: string) {
+  // A third pane (a conversation's reservation) is read by its own request, which the shell sends beside the page's: the page reads the list and
+  // the conversation only.
   const panesAt = (at: string) => paintedLevels(resolveDashboardLevels(at), desktopRequest(event)).flatMap(level => {
-    const pane = level.screen === 'form' ? undefined : memberPaneOf(event, level)
+    const pane = level.screen === 'form' || level.thirdPane ? undefined : memberPaneOf(event, level)
     return pane && pane.slug === slug ? [{ level, pane }] : []
   })
   const panes = panesAt(url)

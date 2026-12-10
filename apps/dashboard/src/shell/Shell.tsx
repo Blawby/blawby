@@ -84,18 +84,29 @@ export function DashboardShell({ host, url, levels, workspace, personal, covered
   // Beside an empty pane a wide screen opens the row a document names (Panes), and that row the one its own document names (a conversation, then
   // its reservation), so each of those documents is read ahead with it.
   const opensBeside = bp.known && bp.lg
+  /** Reads ahead the rows a document opens beside it, as many as Panes follows; one the page already drew is not read again. */
+  const follow = async (value: unknown, drawn: Readonly<Record<string, unknown>> = {}) => {
+    for (let hop = 0, document = value; opensBeside && hop < 3; hop++) {
+      const opens = autoOpen(document)
+      const beside = opens && resolveDashboardLevels(opens).at(-1)?.documentPath
+      if (!beside) return
+      document = drawn[beside] ?? await store.prefetch(beside, FRESH_MS)
+    }
+  }
+  // A page's documents open what they name beside them as the page arrives: a conversation's reservation is its own request, not part of the
+  // page's, and goes out with the page's first draw rather than after the conversation has drawn.
+  useEffect(() => {
+    const deepest = levels.at(-1)
+    const served = deepest && initialDocuments?.[deepest.documentPath]
+    if (served !== undefined) void follow(served, initialDocuments)
+  }, [opensBeside])
   // A tab's code downloads beside its document, so it draws on the click without waiting for either; it is drawn ahead once both are here.
   const readAhead = (level: DashboardLevel) => Promise.all([store.prefetch(level.documentPath, FRESH_MS), preloadScreen(level.screen)]).then(async ([value]) => {
     if (web && value !== undefined && !drawnAhead.current.has(level.documentPath) && !shownPaths.current.has(level.documentPath)) {
       drawnAhead.current.add(level.documentPath)
       setDrawingAhead(drawing => [...drawing, { level, document: value }])
     }
-    for (let hop = 0, document = value; opensBeside && hop < 3; hop++) {
-      const opens = autoOpen(document)
-      const beside = opens && resolveDashboardLevels(opens).at(-1)?.documentPath
-      if (!beside) return
-      document = await store.prefetch(beside, FRESH_MS)
-    }
+    await follow(value)
   })
   const intent = (to: string) => { const level = tabDocuments.get(to); if (level && level.tab !== activeTab.current) void readAhead(level) }
   useEffect(() => {

@@ -282,17 +282,21 @@ export function RowGroups({ doc, ink, valueFor, route, busy, editing, visible, p
     : <SectionHeading label={group.label} ink={ink} style={{ paddingTop: 8, paddingBottom: 4 }} />
   const here = (route ?? '').split('?')[0]!
   const asked = new URLSearchParams((route ?? '').split('?')[1] ?? '')
-  // A row that opens a filter of this screen, as a month or a location, is the chosen one when the route asks for exactly what it does.
-  const opened = (to: string) => { const [path, query] = to.split('?') as [string, string | undefined]
-    if (here !== path) return query === undefined && here.startsWith(path + '/')
-    // On its own screen, the row asking for no filter is chosen only while none is asked for.
+  // How many of the route's filters a row of this screen asks for, or -1 when it asks for one the route doesn't: a page's cursor is not a filter and is not compared.
+  const matched = (to: string) => { const [path, query] = to.split('?') as [string, string | undefined]
     const wanted = new URLSearchParams(query)
-    return [...new Set([...wanted.keys(), ...asked.keys()])].every(key => wanted.get(key) === asked.get(key)) }
+    return here === path && [...wanted.keys()].every(key => wanted.get(key) === asked.get(key)) ? [...wanted.keys()].length : -1 }
+  // A row that opens a filter of this screen, as a month or a location, is the chosen one when the route asks for what it does and no row of its group asks for more of it,
+  // so "All" steps aside for "Paid", and the next page keeps both.
+  const opened = (row: CatalogRow) => { const [path, query] = row.to!.split('?') as [string, string | undefined]
+    if (here !== path) return query === undefined && here.startsWith(path + '/')
+    const mine = matched(row.to!)
+    return mine >= 0 && !doc.rows.some(other => other !== row && other.group === row.group && other.to && matched(other.to) > mine) }
   // Details the owner has not added yet wait under one heading until they do.
   const [adding, setAdding] = useState(false)
   const optional = doc.add_detail_label ? doc.rows.filter(row => row.optional_detail && visible(row)) : []
   const button = (row: CatalogRow, menu = false) => <RowButton key={row.id} row={row} doc={doc} ink={ink} value={menu ? '' : valueFor(row)} busy={busy} unsaved={unsaved} editing={editing} copies={copies} press={row_ => { setAdding(false); press(row_) }}
-    active={Boolean(row.to && opened(row.to))} menu={menu} />
+    active={Boolean(row.to && opened(row))} menu={menu} />
   return <>{groups.map(group => {
     const rows = doc.rows.filter(row => visible(row) && (!doc.groups || row.group === group.id) && !(doc.add_detail_label && row.optional_detail))
     if (!rows.length && group.empty_label) return <View key={group.id}>

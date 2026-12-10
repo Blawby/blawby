@@ -1220,6 +1220,8 @@ export const bookings = sqliteTable("bookings", {
 	// computed from it and the dates, and recomputed when they change; NULL for
 	// a stay entered as a total.
 	monthly_rate_minor: integer(),
+	// When the stay last took a night it did not hold, or another home: the order stays hold shared nights in. NULL reads as created_at.
+	nights_held_at: text(),
 	// The refundable deposit the business asks for on this booking, in the
 	// booking's currency or, for one paid later with no total, the business's:
 	// a stay's security deposit, a client's retainer held in trust.

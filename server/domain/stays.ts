@@ -441,12 +441,14 @@ function amount(value: unknown, field: string, allowNegative = false): number {
 }
 
 /** A nights booking at its home, with its conversation's guest contact: `s` is the booking. */
-/** Which of two stays came first, and so holds the nights they share: the one created earlier, by id when created together. */
-const createdBeforeSql = (earlier: string, at: string, id: string) => `(${earlier}.created_at < ${at} OR (${earlier}.created_at = ${at} AND ${earlier}.id < ${id}))`
+/** When a stay took the nights it holds: when it last took a night it did not hold or another home, else when it was created. */
+const nightsHeldAtSql = (stay: string) => `COALESCE(${stay}.nights_held_at, ${stay}.created_at)`
+/** Which of two stays holds the nights they share: the one that took its nights earlier, by id when together. A stay moved onto another's nights took them later. */
+const heldNightsBeforeSql = (earlier: string, at: string, id: string) => `(${nightsHeldAtSql(earlier)} < ${at} OR (${nightsHeldAtSql(earlier)} = ${at} AND ${earlier}.id < ${id}))`
 
 /**
  * The one definition of an overbooked stay, which every reader uses: a stay is
- * overbooked while a stay created before it occupies its home on one of its
+ * overbooked while a stay that took its nights before it occupies its home on one of its
  * nights (occupied_stay_nights, what a stay write is refused on). A channel
  * booking that landed on held nights and a stay the host added anyway both
  * claim their nights, so cancelling or moving the earlier stay promotes the
@@ -457,7 +459,7 @@ export const overbookedStaySql = (stay: string) => `EXISTS (SELECT 1 FROM stay_n
   JOIN occupied_stay_nights held ON held.organization_id = mine.organization_id AND held.product_id = mine.product_id AND held.date = mine.date AND held.booking_id <> mine.booking_id
   JOIN bookings earlier ON earlier.organization_id = held.organization_id AND earlier.id = held.booking_id
   WHERE mine.organization_id = ${stay}.organization_id AND mine.booking_id = ${stay}.id
-    AND ${createdBeforeSql('earlier', `${stay}.created_at`, `${stay}.id`)})`
+    AND ${heldNightsBeforeSql('earlier', nightsHeldAtSql(stay), `${stay}.id`)})`
 
 const STAY_FROM = `bookings s JOIN product_stay_configs c ON c.organization_id = s.organization_id AND c.product_id = s.product_id
   JOIN conversations r ON r.organization_id = s.organization_id AND r.booking_id = s.id AND r.kind = 'booking'`
@@ -2127,6 +2129,13 @@ function reconcileNightsQueries(organizationId: string, stayId: string, written:
     query: `NOT (${claimsNights}) OR (${available.query})`,
     params: [...guard, ...available.params],
   })] : []), {
+    // Taking a night it did not hold, or another home, puts the stay behind those already there. Read before its nights are rewritten.
+    query: `UPDATE bookings SET nights_held_at = ? WHERE organization_id = ? AND id = ? AND version = ? AND updated_at = ? AND product_id = ? AND starts_at = ? AND ends_at = ?
+              AND actual_check_out_date IS ? AND status <> 'cancelled'
+              AND (SELECT COUNT(*) FROM stay_nights own WHERE own.organization_id = ? AND own.booking_id = ? AND own.product_id = ? AND own.date >= ? AND own.date < ?)
+                < CAST(julianday(?) - julianday(?) AS INTEGER)`,
+    params: [written.updated_at, ...guard, organizationId, stayId, written.product_id, written.check_in_date, written.check_out_date, written.check_out_date, written.check_in_date],
+  }, {
     query: `DELETE FROM stay_nights WHERE organization_id = ? AND booking_id = ? AND ${committed}
               AND (b.status = 'cancelled' OR stay_nights.product_id <> ? OR stay_nights.date < ? OR stay_nights.date >= ?))`,
     params: [organizationId, stayId, ...guard, written.product_id, written.check_in_date, written.check_out_date],
@@ -3623,7 +3632,9 @@ export async function applyChannelBooking(db: DbClient, env: GuestInboxPublicati
     updated_at: now, version, product_id: landing, ...window, check_in_date: booking.check_in_date, check_out_date: occupiedCheckout, actual_check_out_date: released,
   }, 'channel')
   // The stored flag follows the rule every reader derives: a stay added on these nights afterwards does not make this one overbooked.
-  const dates = { organizationId, checkIn: booking.check_in_date, checkOut: occupiedCheckout, bookingId: id }
+  // A revision that takes a night the reservation did not hold, or another home, is judged as arriving now, as its nights will record.
+  const taking = !previous || previous.status === 'cancelled' || previous.product_id !== landing || booking.check_in_date < previous.check_in_date || occupiedCheckout > (previous.actual_check_out_date ?? previous.check_out_date)
+  const dates = { organizationId, checkIn: booking.check_in_date, checkOut: occupiedCheckout, bookingId: id, taking }
   const availability = stayNightsHeldFirst({ ...dates, productId: landing })
   const bookedAvailability = bookedProductId === null ? { query: '1', params: [] }
     : stayNightsHeldFirst({ ...dates, productId: bookedProductId })
@@ -4051,18 +4062,18 @@ export function stayInventoryAvailable({ organizationId, productId, checkIn, che
 }
 
 /**
- * Whether no stay created before this one holds these nights: what makes a stay overbooked (overbookedStaySql), asked of a stay by its id.
- * A stay added on top of it later never counts against it; a stay not yet written is later than every stay there is.
+ * Whether no stay that took its nights before this one holds these nights: what makes a stay overbooked (overbookedStaySql), asked of a stay by its id.
+ * A stay added on top of it later never counts against it; a stay not yet written, or one `taking` nights in this write, is later than every stay there is.
  * `channelHolds` also counts a channel's reservation that arrived later: a guest's request is not approved onto nights a channel has sold.
  */
-export function stayNightsHeldFirst({ organizationId, productId, checkIn, checkOut, bookingId, channelHolds = false }: Omit<StayAvailability, 'exceptBookingId'> & { bookingId: string; channelHolds?: boolean }) {
+export function stayNightsHeldFirst({ organizationId, productId, checkIn, checkOut, bookingId, channelHolds = false, taking = false }: Omit<StayAvailability, 'exceptBookingId'> & { bookingId: string; channelHolds?: boolean; taking?: boolean }) {
   return {
     query: `NOT EXISTS (SELECT 1 FROM occupied_stay_nights n
       JOIN bookings earlier ON earlier.organization_id = n.organization_id AND earlier.id = n.booking_id
-      JOIN (SELECT COALESCE((SELECT s.created_at FROM bookings s WHERE s.organization_id = ? AND s.id = ?), '9999-12-31') AS created_at, ? AS id) mine
+      JOIN (SELECT COALESCE((SELECT ${nightsHeldAtSql('s')} FROM bookings s WHERE s.organization_id = ? AND s.id = ? AND NOT ?), '9999-12-31') AS held_at, ? AS id) mine
       WHERE n.organization_id = ? AND n.product_id = ? AND n.date >= ? AND n.date < ? AND n.booking_id <> mine.id
-        AND (${createdBeforeSql('earlier', 'mine.created_at', 'mine.id')}${channelHolds ? " OR earlier.owner = 'channel'" : ''}))`,
-    params: [organizationId, bookingId, bookingId, organizationId, productId, checkIn, checkOut],
+        AND (${heldNightsBeforeSql('earlier', 'mine.held_at', 'mine.id')}${channelHolds ? " OR earlier.owner = 'channel'" : ''}))`,
+    params: [organizationId, bookingId, taking ? 1 : 0, bookingId, organizationId, productId, checkIn, checkOut],
   }
 }
 

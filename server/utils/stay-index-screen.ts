@@ -1,6 +1,6 @@
 import { HTTPError, type H3Event } from 'nitro'
 import type { MemberPane, MemberResources } from '~/server/utils/dashboard-context'
-import { memberAccessPrincipal, roleAllows } from '~/server/utils/member-access'
+import { BATCH_VIEWER, memberAccessPrincipal, roleAllows } from '~/server/utils/member-access'
 import { catalogPreview, prepareDashboardProductRead } from '~/server/utils/dashboard-editor-resources'
 import { applicationLocale, translationControl } from '~/server/utils/localization'
 import { prepareStayHomeCore, stayAccessFor } from '~/server/domain/stays'
@@ -30,18 +30,22 @@ export function stayIndexScreenPane(event: H3Event, slug: string, productId: str
   if (screen !== 'index' && screen !== 'arrival') return null
   const listing = prepareDashboardProductRead(productId)
   const plan = screen === 'arrival' ? prepareStayHomeCore(productId) : null
-  return { slug, statements: [...listing.queries, ...plan?.queries ?? []], read: async resources => {
+  // Whether the home is linked to an Airbnb listing: removing one stops its sync, removing any other only leaves Blawby.
+  const linked = { query: `SELECT EXISTS (SELECT 1 FROM product_airbnb_listings WHERE organization_id = ${BATCH_VIEWER.organization} AND product_id = ?) AS linked`, params: [productId] }
+  return { slug, statements: [...listing.queries, ...plan?.queries ?? [], linked], read: async resources => {
     const read = await listing.read(resources.rows.slice(0, listing.queries.length), { ...resources, locale: applicationLocale(event) }, locationId)
     if (read.product.kind !== 'stay') {
       if (screen !== 'index' || !read.offering) throw new HTTPError({ statusCode: 404, message: 'This Product editor document is unavailable', data: { code: 'PRODUCT_SCREEN_NOT_FOUND', field: 'screen' } })
       return read.offering
     }
-    return stayIndexScreen(event, slug, productId, read, resources, plan ? plan.read(resources.rows.slice(listing.queries.length)) : null)
+    const plans = listing.queries.length + (plan?.queries.length ?? 0)
+    const airbnbLinked = Number((resources.rows[plans]!.results[0] as { linked: number }).linked) === 1
+    return stayIndexScreen(event, slug, productId, read, resources, plan ? plan.read(resources.rows.slice(listing.queries.length, plans)) : null, airbnbLinked)
   } }
 }
 
 async function stayIndexScreen(event: H3Event, slug: string, productId: string, { product, locations, collections, preview_url, host_profile_published, assigned_member_name }: Awaited<ReturnType<ReturnType<typeof prepareDashboardProductRead>['read']>>,
-  { env, organization }: MemberResources, home: ReturnType<ReturnType<typeof prepareStayHomeCore>['read']> | null): Promise<CatalogScreenDocument> {
+  { env, organization }: MemberResources, home: ReturnType<ReturnType<typeof prepareStayHomeCore>['read']> | null, airbnbLinked: boolean): Promise<CatalogScreenDocument> {
   const locale = applicationLocale(event)
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
   const stay = product.stay
@@ -147,12 +151,12 @@ async function stayIndexScreen(event: H3Event, slug: string, productId: string, 
   ].sort((left, right) => rank(left.id) - rank(right.id)) satisfies CatalogRow[]
   const details = attributes.filter(definition => !given(definition.key)).map(definition => ({ ...row(definition.key, definition.name, '', { optional_detail: true }),
     to: `${base}/attributes/${encodeURIComponent(definition.id)}`, document: field(`attributes/${definition.id}`) }))
-  // Owners and admins remove the listing here: it stops syncing with Airbnb, and leaves Blawby, or is kept removed for its stays.
+  // Owners and admins remove the listing here: it leaves Blawby, or is kept removed for its stays, and a home linked to Airbnb stops syncing. Nothing restores it.
   const removable = await roleAllows({ ...memberAccessPrincipal(organization, { env, event }), permissions: { products: ['delete'] } })
   const name = stay.internal_name || product.name
   const remove: CatalogRow[] = removable ? [{ id: 'remove', label: t('remove_listing'), icon: 'i-lucide-trash-2', action: { kind: 'request', label: t('remove_listing'),
     requests: [{ path: `/api/editor/organizations/${encodeURIComponent(organization.id)}/products/${encodeURIComponent(productId)}`, method: 'DELETE' }],
-    confirm: { title: t('remove_value_1', { value_1: name }), detail: t('remove_listing_detail'), confirm_label: t('remove_value_1', { value_1: name }), cancel_label: t('cancel') },
+    confirm: { title: t('remove_value_1', { value_1: name }), detail: t(airbnbLinked ? 'remove_listing_detail' : 'remove_unlinked_listing_detail'), confirm_label: t('remove_value_1', { value_1: name }), cancel_label: t('cancel') },
     return_to: `/dashboard/${encodeURIComponent(slug)}/products` } }] : []
   return { ...frame, add_detail_label: t('add_detail'), rows: [...rows, ...details, ...remove], ...(draft ? {} : { auto_open: firstLeaf(rows) }),
     ...(canPreview ? { localization: { ...translationControl(locale, slug), organization_id: organization.id, resource_type: 'product', resource_id: productId, resource_label: product.name,

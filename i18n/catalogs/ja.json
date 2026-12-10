@@ -6282,6 +6282,7 @@
   "cms.count_booked_sessions": "予約済みセッション{count}件 | 予約済みセッション{count}件",
   "cms.remove_listing": "リスティングを削除",
   "cms.remove_listing_detail": "Airbnbとの同期を停止し、カレンダー、カタログ、ウェブサイト、請求から外れます。過去の滞在とゲストとのメッセージは引き続き閲覧できます。リスティングはAirbnbに残り、再度インポートできます。",
+  "cms.remove_unlinked_listing_detail": "カレンダー、カタログ、ウェブサイト、請求から削除されます。過去の滞在とゲストとの会話は引き続き閲覧できます。この操作は元に戻せません。",
   "cms.change_dates_guests_and_price": "日程・ゲスト・料金を変更",
   "cms.priced_by": "料金の決め方",
   "cms.monthly_rate": "月額料金",

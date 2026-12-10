@@ -6282,6 +6282,7 @@
   "cms.count_booked_sessions": "{count} sessione prenotata | {count} sessioni prenotate",
   "cms.remove_listing": "Rimuovi annuncio",
   "cms.remove_listing_detail": "Smette di sincronizzarsi con Airbnb ed esce da calendario, catalogo, sito web e fattura. I soggiorni passati e le conversazioni con gli ospiti restano consultabili. L’annuncio resta su Airbnb e puoi importarlo di nuovo.",
+  "cms.remove_unlinked_listing_detail": "L’annuncio esce da calendario, catalogo, sito web e fattura. I soggiorni passati e le conversazioni con gli ospiti restano dove li leggi. L’operazione non può essere annullata.",
   "cms.change_dates_guests_and_price": "Modifica date, ospiti e prezzo",
   "cms.priced_by": "Prezzo per",
   "cms.monthly_rate": "Tariffa mensile",

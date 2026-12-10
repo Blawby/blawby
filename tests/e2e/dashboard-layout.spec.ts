@@ -356,8 +356,12 @@ test('All Homes opens two homes\' selected nights as a summary whose price, mini
     await start.press('Shift+ArrowDown')
     await page.getByRole('button', { name: 'Edit selected nights', exact: true }).click()
     await expect(page).toHaveURL(url => url.pathname === `/dashboard/${tenant.slug}/calendar/nights` && url.searchParams.get('product_ids') === JSON.stringify(ids) && url.searchParams.get('from') === night.date)
+    // The nights open in a panel beside the grid, which keeps the calendar's own query and stays on screen.
+    await expect(page).toHaveURL(url => url.searchParams.get('date') === night.date)
     const summary = page.locator('#dashboard-panel-stay-nights')
     await expect(summary.getByRole('heading', { name: 'Selected nights', exact: true })).toBeVisible()
+    await expect(start).toBeVisible()
+    expect((await summary.boundingBox())!.width).toBe(384)
     // The price tile opens its own screen; a save writes both homes and returns to the summary.
     await summary.getByTestId('dashboard-menu-night-price').click()
     const setting = page.locator('#dashboard-panel-stay-night-setting')
@@ -382,6 +386,10 @@ test('All Homes opens two homes\' selected nights as a summary whose price, mini
     await setting.getByTestId('catalog-reset').click()
     await page.getByRole('dialog').getByRole('button', { name: 'Reset all night settings', exact: true }).click()
     await expect.poll(async () => JSON.stringify(await edited())).toBe(JSON.stringify(Object.fromEntries(before.map(entry => [entry.id, { price_minor: before.find(other => other.id === entry.id)!.night.price_minor, min_stay_arrival: entry.night.min_stay_arrival, source: entry.night.source }]))))
+    // Closing the panel leaves the calendar as it was, without the selection.
+    await page.locator('#dashboard-panel-stay-night-setting').getByTestId('dashboard-navbar-close').click()
+    await expect(page).toHaveURL(url => url.pathname === `/dashboard/${tenant.slug}/calendar` && url.searchParams.get('date') === night.date && !url.searchParams.has('product_ids') && !url.searchParams.has('from'))
+    await expect(start).toBeVisible()
   } finally {
     // The fixture's nights return to what they were before the journey.
     for (const id of ids) {

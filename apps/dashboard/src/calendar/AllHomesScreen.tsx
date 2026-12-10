@@ -53,7 +53,7 @@ function CarriedAllHomes({ host, documentPath, colorScheme, route, scope, failur
   if (reads.scope !== scope) setReads({ scope, revision: reads.revision + 1 })
   const key = JSON.stringify([host.apiBaseUrl, calendar.session_id, calendar.value.organization_id, calendar.value.viewport.endpoint])
   return <Calendar key={JSON.stringify([key, documentPath])} scope={key} documentPath={documentPath} host={host} document={calendar.value} capabilities={calendar.capabilities}
-    first={calendar.first} revision={reads.revision} refreshing={false} scopeError={failure?.message} retryScope={failure?.retry} colorScheme={colorScheme} webRoute={Platform.OS === 'web' ? route : undefined} views={views} />
+    first={calendar.first} revision={reads.revision} refreshing={false} scopeError={failure?.message} retryScope={failure?.retry} colorScheme={colorScheme} webRoute={Platform.OS === 'web' ? route : undefined} route={route} views={views} />
 }
 
 function ReadAllHomes({ host, documentPath, initialDocument, colorScheme, route }: Props) {
@@ -89,7 +89,7 @@ function ReadAllHomes({ host, documentPath, initialDocument, colorScheme, route 
   const webRoute = Platform.OS === 'web' ? route : undefined
   return <Calendar key={JSON.stringify([scope, documentPath])} scope={scope} documentPath={documentPath} host={host} document={document.value} capabilities={document.capabilities}
     first={document.revision === attempt ? document.first : undefined} revision={attempt}
-    refreshing={document.revision !== attempt} scopeError={error} retryScope={retry} colorScheme={colorScheme} webRoute={webRoute} />
+    refreshing={document.revision !== attempt} scopeError={error} retryScope={retry} colorScheme={colorScheme} webRoute={webRoute} route={route} />
 }
 
 function Control({ label, icon: Icon, action, colors, size = 44, round = false, selected, disabled = false }: {
@@ -216,9 +216,9 @@ const HomeRow = memo(function HomeRow({ row, columns, bookings, bars, left, home
   </View>
 })
 
-function Calendar({ host, document, capabilities, scope, documentPath, first: firstDates, revision, refreshing, scopeError, retryScope, colorScheme, webRoute, views }: {
+function Calendar({ host, document, capabilities, scope, documentPath, first: firstDates, revision, refreshing, scopeError, retryScope, colorScheme, webRoute, route, views }: {
   host: DashboardHost; document: Document; capabilities: CalendarCapabilities; scope: string; first?: HomeCalendarWindow; revision: number; refreshing: boolean;
-  scopeError?: string; retryScope?: () => void; colorScheme?: Props['colorScheme']; webRoute?: string; documentPath: string; views?: Props['views']
+  scopeError?: string; retryScope?: () => void; colorScheme?: Props['colorScheme']; webRoute?: string; route?: string; documentPath: string; views?: Props['views']
 }) {
   const { viewport, presentation: p, labels, booking_search: bookingSearch } = document
   const systemScheme = useColorScheme()
@@ -340,6 +340,14 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
   const focused = useRef<GridPosition | undefined>(undefined)
   const stayFocus = useRef<{ bookingId: string; date: string } | undefined>(undefined)
   const selectionAnchor = useRef<GridPosition | undefined>(undefined)
+  // The selected nights are edited in a panel beside the grid, which stays as it is; closing the panel ends the selection, as Airbnb's does.
+  const address = route === undefined ? undefined : new URL(route, host.apiBaseUrl)
+  const editing = address?.pathname.includes('/calendar/nights') === true
+  const wasEditing = useRef(editing)
+  useEffect(() => {
+    if (wasEditing.current && !editing) { selectionAnchor.current = undefined; select(null) }
+    wasEditing.current = editing
+  }, [editing])
   const trackOrigin = useRef(origin)
   const trackDays = runway * 2 + dayCount
   const width = homeWidth + cellWidth * trackDays
@@ -360,6 +368,9 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
     return term ? data.rows.filter(({ home }) => [home.internal_name, home.name, home.address?.address, home.address?.city].join(' ').toLocaleLowerCase(document.locale).includes(term)) : data.rows
   }, [data.rows, search, document.locale])
   const selectedRows = selected ? data.rows.filter(row => selected.ids.includes(row.home.product_id) && row.night_editor) : []
+  // The selection the panel beside the grid already shows needs no Edit; another one made while it is open replaces it.
+  const shown = editing && selected !== null && address!.searchParams.get('from') === selected.start && address!.searchParams.get('to') === addLocalDays(selected.end, 1)
+    && address!.searchParams.get('product_ids') === JSON.stringify(selectedRows.map(row => row.home.product_id))
   const format = useMemo(() => ({
     weekday: new Intl.DateTimeFormat(document.locale, { weekday: 'short', timeZone: 'UTC' }),
     monthBoundary: new Intl.DateTimeFormat(document.locale, { month: 'short', timeZone: 'UTC' }),
@@ -777,14 +788,16 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
         {!search && !refreshing && !data.loading && document.airbnb_setup && <Control colors={colors} label={document.airbnb_setup.label} action={() => { void open(document.airbnb_setup!.to) }} />}
       </View>}
     </View>
-    {selected && (refreshing || !window || data.loading || selectedRows.length > 0) && <View style={[styles.toolbar, { borderTopWidth: StyleSheet.hairlineWidth, borderColor: colors.border }]}>
+    {selected && !shown && (refreshing || !window || data.loading || selectedRows.length > 0) && <View style={[styles.toolbar, { borderTopWidth: StyleSheet.hairlineWidth, borderColor: colors.border }]}>
       <View style={{ flexShrink: 1, minWidth: 0, paddingHorizontal: 8 }}>
         <Text style={{ color: colors.text, fontSize: 14, lineHeight: 20, ...fontStyle('Poppins', 500) }}>{selectionLabel(selected)}</Text>
         {selectedRows.length !== selected.ids.length && labels.cannot_edit ? <Text style={{ color: colors.secondary, fontSize: 12, lineHeight: 16, ...fontStyle('Poppins', 400) }}>{labels.cannot_edit}</Text> : null}
       </View>
       <Control label={labels.edit_selection} colors={colors} disabled={selectedRows.length !== selected.ids.length} action={() => {
         const first = selectedRows[0]!
-        void open(first.night_editor!.to, { date: selected.start, from: selected.start, to: addLocalDays(selected.end, 1), product_ids: JSON.stringify(selectedRows.map(row => row.home.product_id)) })
+        // The calendar's own query rides along, so the grid beside the panel reads the document it shows; the selection's `from` is its first night.
+        const calendar = Object.fromEntries([...(address?.searchParams ?? [])].filter(([name]) => name !== 'from'))
+        void open(first.night_editor!.to, { ...calendar, from: selected.start, to: addLocalDays(selected.end, 1), product_ids: JSON.stringify(selectedRows.map(row => row.home.product_id)) })
       }} />
       {addStay && selected.ids.length === 1 && <Control label={labels.add_stay} colors={colors} action={() => {
         void open(addStay, { product_id: selected.ids[0]!, check_in_date: selected.start, check_out_date: addLocalDays(selected.end, 1) })

@@ -93,6 +93,9 @@ export interface LevelFlags {
   column?: 'reading' | 'record' | 'leaf' | 'frame'
   /** The level takes the whole frame: the level above it steps aside. */
   frame?: true
+  /** The level is a panel of fixed width beside the screen that opened it, which keeps its place and what is chosen in it: the selected nights beside
+   * the calendar grid, as Airbnb's. Below the pane width it is a sheet over that screen. Its value is the query the panel owns, left behind when it closes. */
+  aside?: readonly string[]
   /** The level is the third pane beside its conversation and list, where the screen is wide enough for three. */
   thirdPane?: true
   /** The kind of screen the level is, which sets its share of a pair (`dashboardPaneSplit`); a pair is halved otherwise. */
@@ -114,7 +117,8 @@ export interface LevelFlags {
   tab?: string
 }
 
-type Entry = { screen: DashboardScreen; special?: undefined } | { special: Special; flags: LevelFlags | Omit<LevelFlags, 'id'>; screen?: undefined }
+type SpecialFlags = (LevelFlags | Omit<LevelFlags, 'id'>) & { under?: string }
+type Entry = { screen: DashboardScreen; special?: undefined } | { special: Special; flags: SpecialFlags; screen?: undefined }
 const tables = {
   account: DASHBOARD_SCREENS.filter(screen => screen.scope === 'account').map(screen => matcher<Entry>(screen.path, { screen })),
   products: PRODUCT_SCREENS.map(screen => matcher(screen.path, screen)),
@@ -125,8 +129,11 @@ const catalog = (documentPath: string, org: string): DashboardRoute => ({ screen
 const layout = (documentPath: string, org: string): DashboardRoute => ({ screen: 'layout', documentPath, org })
 
 
+/** The query of a selection of nights: the homes, its dates and weekdays, and how a price changes. */
+const NIGHTS_SELECTION = ['product_ids', 'from', 'to', 'weekdays', 'mode'] as const
+
 /** The panes of the routes whose documents come from a shared link builder rather than the screen table. */
-const SPECIAL_FLAGS: Readonly<Record<string, LevelFlags | Omit<LevelFlags, 'id'>>> = {
+const SPECIAL_FLAGS: Readonly<Record<string, SpecialFlags>> = {
   '': { id: 'today', index: false, tab: 'today', title: 'cms.today_blawby' },
   messages: { id: 'organization-messages', index: true, tab: 'messages', title: 'Messages | Blawby' },
   'messages/automatic': { id: 'automatic-messages', index: true },
@@ -135,8 +142,9 @@ const SPECIAL_FLAGS: Readonly<Record<string, LevelFlags | Omit<LevelFlags, 'id'>
   'messages/:conversation_id': { id: 'organization-messages-thread', index: true, tab: 'messages', autoOpenOnce: true },
   calendar: { id: 'org-calendar', index: true, tab: 'calendar' },
   'calendar/:day': { id: 'calendar-day', index: true, column: 'leaf' },
-  'calendar/nights': { id: 'stay-nights', index: false, frame: true },
-  'calendar/nights/:concern': { id: 'stay-night-setting', index: false, frame: true },
+  'calendar/nights': { id: 'stay-nights', index: false, aside: NIGHTS_SELECTION },
+  // A setting of the selection replaces its summary in the panel beside the grid.
+  'calendar/nights/:concern': { id: 'stay-night-setting', index: false, aside: NIGHTS_SELECTION, under: 'calendar' },
   'calendar/dates': { id: 'place-dates', index: false, frame: true },
   'calendar/sessions/:product_session_id': { id: 'calendar-session', index: false },
   'calendar/settings': { id: 'calendar-settings', index: true, frame: true },
@@ -168,7 +176,8 @@ const SPECIAL = ([
   // A calendar with a day open beside it is that day's month, with the day as its date.
   ['calendar', (context, slug) => {
     const day = /\/calendar\/((\d{4}-\d{2})-\d{2})$/.exec(context.open ?? '')
-    return { ...catalog(businessCalendarLink(slug, { ...context.query, ...day && { month: day[2], date: day[1] } }).document.endpoint, slug), screen: 'business_calendar' }
+    const query = context.open?.startsWith(`${context.path}/nights`) ? besideNights(context.query) : context.query
+    return { ...catalog(businessCalendarLink(slug, { ...query, ...day && { month: day[2], date: day[1] } }).document.endpoint, slug), screen: 'business_calendar' }
   }],
   // A day is a date; `calendar/sessions` is the prefix of a session's form, not a day.
   ['calendar/:day', (context, slug) => /^\d{4}-\d{2}-\d{2}$/.test(context.params.day!) ? catalog(businessCalendarLink(slug, context.query, context.params.day).document.endpoint, slug) : undefined],
@@ -198,10 +207,15 @@ const SPECIAL = ([
 ] satisfies Array<[string, Special]>).map(([path, special]) => matcher<Entry>(path, { special, flags: SPECIAL_FLAGS[path]! }))
 
 
-/** The selected nights' document: the homes, dates and weekdays chosen, and the setting open, if one is. */
+/** The selected nights' document: the homes, dates and weekdays chosen, the setting open, if one is, and the calendar beside it, whose own query the
+ * address keeps so the grid stays as it was. */
 function stayNightsEndpoint(slug: string, query: Record<string, string | undefined>) {
-  return '/api/dashboard/stay-homes/nights?' + new URLSearchParams({ org: slug, ...Object.fromEntries(['product_ids', 'from', 'to', 'weekdays', 'concern', 'mode'].flatMap(key => query[key] ? [[key, query[key]!]] : [])) })
+  return '/api/dashboard/stay-homes/nights?' + new URLSearchParams({ org: slug, calendar: businessCalendarLink(slug, besideNights(query)).to,
+    ...Object.fromEntries(['product_ids', 'from', 'to', 'weekdays', 'concern', 'mode'].flatMap(key => query[key] ? [[key, query[key]!]] : [])) })
 }
+
+/** The calendar's own query while selected nights are open beside it: their `from` is the selection's first night, not where the grid starts. */
+const besideNights = ({ from: _selection, ...query }: Record<string, string | undefined>) => query
 
 const organization = [...DASHBOARD_SCREENS.filter(screen => screen.scope !== 'account').map(screen => matcher<Entry>(screen.path, { screen })), ...SPECIAL]
 
@@ -314,8 +328,9 @@ function resolveScreen(url: string, open?: string): Resolved | undefined {
   if (found.entry.special) {
     const route = found.entry.special(here, slug)
     const { collection_id: section, field } = found.params
-    const id = 'id' in found.entry.flags ? found.entry.flags.id : field ? field === 'name' ? 'location-product-category-name' : `menu-section-${field}` : section === 'new' ? 'menu-section-new' : 'menu-section'
-    return route && { route, flags: { ...found.entry.flags, id } }
+    const { under, ...flags } = found.entry.flags
+    const id = 'id' in flags ? flags.id : field ? field === 'name' ? 'location-product-category-name' : `menu-section-${field}` : section === 'new' ? 'menu-section-new' : 'menu-section'
+    return route && { route, flags: { ...flags, id }, ...under !== undefined && { under } }
   }
   return table(found.entry.screen, context, slug, found.params)
 }

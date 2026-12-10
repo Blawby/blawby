@@ -3,7 +3,7 @@ import { ActivityIndicator, AppState, Platform, Pressable, ScrollView, Text, use
 import { todayScreenResponseSchema, type TodayScreenResponse } from '../../../shared/today-screen'
 import { appendLayoutPage, layoutDocumentSchema, matchesExpectedFields, nextLayoutPage, type DashboardLayoutAction, type DashboardLayoutNode, type LayoutDocument } from '../../../shared/dashboard-layout'
 import type { DashboardProps, DeviceCommand, DeviceSnapshot, RouteAction } from './host'
-import { Layout } from './Layout'
+import { Layout, type ItemFailure } from './Layout'
 import { DocumentSheet } from './DocumentSheet'
 // A form's code is the catalog's, which the browser downloads when a form first opens.
 import { FormSheet } from './screens'
@@ -36,9 +36,10 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
   const [device, setDevice] = useState<DeviceSnapshot>()
   const [documentError, setDocumentError] = useState('')
   const [deviceError, setDeviceError] = useState('')
-  const [actionError, setActionError] = useState<{ title?: string; detail: string } | null>(null)
+  const [actionError, setActionError] = useState<{ detail: string } | null>(null)
+  const [failures, setFailures] = useState<ReadonlyMap<string, ItemFailure>>(new Map())
   const [nativeDialogRoute, setNativeDialogRoute] = useState(route)
-  // Each running action holds its own node; another card on the screen stays usable meanwhile.
+  // Each running action holds the control it started from; another card or row on the screen stays usable meanwhile.
   const [acting, setActing] = useState<ReadonlySet<string>>(new Set())
   const running = useRef(new Set<string>())
   const latest = useRef(0)
@@ -119,16 +120,22 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
     ? findDialog(document.screen.layout.header, routeKey(dialogRoute, host.apiBaseUrl), host.apiBaseUrl)
     : undefined
 
-  async function act(run: () => Promise<void>, node = 'screen', title?: string) {
+  async function act(run: () => Promise<void>, node = 'screen', failure?: { item: string; title: string; dismiss: string }) {
     if (running.current.has(node)) return
     running.current.add(node)
     setActing(new Set(running.current))
-    setActionError(null)
+    // A change made from an item says its failure on that item, until the item is acted on again; anything else says it over the screen.
+    if (failure) setFailures(current => { const next = new Map(current); next.delete(failure.item); return next })
+    else setActionError(null)
     try { await run() }
-    catch (cause) { setActionError({ title, detail: cause instanceof Error ? cause.message : String(cause) }) }
+    catch (cause) {
+      const detail = cause instanceof Error ? cause.message : String(cause)
+      if (failure) setFailures(current => new Map(current).set(failure.item, { title: failure.title, detail, dismiss: failure.dismiss }))
+      else setActionError({ detail })
+    }
     finally { running.current.delete(node); setActing(new Set(running.current)) }
   }
-  function perform(action: DashboardLayoutAction, node?: string) {
+  function perform(action: DashboardLayoutAction, node?: string, item?: string) {
     return act(async () => {
       if (action.kind === 'route') {
         // The apps draw another view of this agenda (Today, Upcoming) in its own pane; an agenda at another address is another screen.
@@ -154,7 +161,7 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
       } else if (action.kind === 'dismiss_notification_offer') {
         await updateDevice('dismissNotifications')
       }
-    }, node, action.kind === 'submit' ? action.failure.title : undefined)
+    }, node, action.kind === 'submit' ? { item: item ?? node ?? 'screen', title: action.failure.title, dismiss: action.failure.dismiss } : undefined)
   }
   async function updateDevice(command: DeviceCommand) {
     const revision = ++deviceRevision.current
@@ -178,7 +185,7 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
     if (!screen || !ink) return null
     return <Layout key={node.id} node={node} styles={screen.layout.styles}
       ink={{ ...ink, error: ink.accent }} origin={host.apiBaseUrl} embeddingOrigin={host.embeddingOrigin} deviceStates={sheet?.states} device={device}
-      acting={acting} suggestedReplies={host.suggestedReplies} action={perform} deviceAction={deviceAction} />
+      acting={acting} failures={failures} dismissFailure={item => setFailures(current => { const next = new Map(current); next.delete(item); return next })} suggestedReplies={host.suggestedReplies} action={perform} deviceAction={deviceAction} />
   }
   function onPaint(_width: number, height: number) {
     if (height <= 0 || painted.current) return
@@ -194,9 +201,7 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
     {!!deviceError && <Pressable accessibilityRole="button" onPress={() => void readDevice(true)}>
       <Text accessibilityRole="alert" style={alertStyle}>{deviceError}</Text>
     </Pressable>}
-    {actionError && <View accessibilityRole="alert" style={{ padding: 16, gap: 2 }}>
-      {actionError.title ? <Text style={{ color: ink?.text, fontWeight: '600' }}>{actionError.title}</Text> : null}
-      <Text style={{ color: ink?.text }}>{actionError.detail}</Text></View>}
+    {!!actionError && <Text accessibilityRole="alert" style={alertStyle}>{actionError.detail}</Text>}
   </>
   return <View style={{ flex: 1, backgroundColor: ink?.background, minHeight: 0 }}>
     {!showSheet && alerts}

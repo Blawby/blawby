@@ -150,7 +150,7 @@ function messagingSettings(slug: string, vertical: string | null, manage: boolea
 }
 
 function inboxScreen(scope: Scope | null, values: InboxScreenQuery, page: InboxListPage, locale: string): LayoutScreen {
-  const failure = { title: platformText(locale, 'cms.the_conversation_could_not_be_updated'), unconfirmed: platformText(locale, 'cms.the_request_failed') }
+  const failure = { title: platformText(locale, 'cms.the_conversation_could_not_be_updated'), unconfirmed: platformText(locale, 'cms.the_request_failed'), dismiss: platformText(locale, 'cms.dismiss') }
   const slug = scope?.slug ?? null
   const base = inboxScreenLink(slug).to
   const current = (values.mailbox ?? 'current') === 'current'
@@ -313,7 +313,7 @@ export async function readScheduledMessagesScreen(event: H3Event, path: unknown)
     if (!conversationId && message.conversation_id) controls.push({ ...label('scheduled-open:' + id, 'Open conversation', 'action'), action: link(base + '/' + encodeURIComponent(message.conversation_id), 'conversation') })
     if (access.manage && message.template_id) controls.push({ ...label('scheduled-edit:' + id, 'Edit automatic message', 'action'), action: link(automaticMessagesLink(slug).to + '/' + encodeURIComponent(message.template_id) + '/schedule', 'automatic_message_editor') })
     const cancellable = message.status === 'pending' && (message.author_user_id === null ? access.manage : message.author_user_id === userId)
-    if (cancellable) controls.push({ ...label('scheduled-cancel:' + id, 'Cancel scheduled message', 'action'), action: { kind: 'submit', method: 'POST', endpoint: '/api/dashboard/scheduled-guest-messages/' + encodeURIComponent(id) + '/cancel?' + new URLSearchParams({ org: slug }), body: {}, expect: { message: { id, status: 'cancelled' } }, failure: { title: platformText(locale, 'cms.the_request_could_not_be_cancelled'), unconfirmed: platformText(locale, 'cms.the_request_failed') } } })
+    if (cancellable) controls.push({ ...label('scheduled-cancel:' + id, 'Cancel scheduled message', 'action'), action: { kind: 'submit', method: 'POST', endpoint: '/api/dashboard/scheduled-guest-messages/' + encodeURIComponent(id) + '/cancel?' + new URLSearchParams({ org: slug }), body: {}, expect: { message: { id, status: 'cancelled' } }, failure: { title: platformText(locale, 'cms.the_request_could_not_be_cancelled'), unconfirmed: platformText(locale, 'cms.the_request_failed'), dismiss: platformText(locale, 'cms.dismiss') } } })
     if (controls.length) lines.push(group('row', 'scheduled-controls:' + id, 'controls', controls))
     const row = group('column', 'scheduled-message:' + id, 'body', lines)
     row.role = 'listitem'

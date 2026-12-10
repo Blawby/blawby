@@ -19,12 +19,17 @@ interface Props {
   embeddingOrigin?: string
   deviceStates?: NotificationSheet['states']
   device?: DeviceSnapshot
-  /** The nodes whose action is running: each is disabled, and a check inside it turns to a spinner, while the rest of the screen stays usable. */
+  /** The controls whose action is running: each is disabled and its own icon turns to a spinner, while the rest of the screen stays usable. */
   acting: ReadonlySet<string>
-  /** Inside a node whose action is running. */
+  /** An icon of a control whose action is running. */
   pending?: boolean
+  /** Each list item's failed change, said on the item until it is acted on again or dismissed. */
+  failures: ReadonlyMap<string, ItemFailure>
+  dismissFailure(item: string): void
+  /** The list item this node is drawn in, which a change made from it reports its failure on. */
+  item?: string
   suggestedReplies?: DashboardHost['suggestedReplies']
-  action(value: DashboardLayoutAction, node?: string): void
+  action(value: DashboardLayoutAction, node?: string, item?: string): void
   deviceAction(value: DeviceCommand): void
 }
 export const commands = {
@@ -52,9 +57,12 @@ function textStyle(s: DashboardLayoutStyle, ink: Ink): TextStyle {
 }
 /** The tab the arrow keys last chose, until it has drawn selected and taken the focus. */
 let keyedTab: string | undefined
+export type ItemFailure = { title: string; detail: string; dismiss: string }
 export function Layout(props: Props) {
   const { node, styles, ink, device, deviceStates, acting } = props
-  const busy = Boolean(props.pending) || acting.has(node.id)
+  const busy = acting.has(node.id)
+  const item = node.role === 'listitem' ? node.id : props.item
+  const failure = node.role === 'listitem' ? props.failures.get(node.id) : undefined
   const [width, setWidth] = useState(0)
   const tab = useRef<React.ComponentRef<typeof Pressable>>(null)
   // The tab the arrow keys chose draws again with the new document; it takes the focus once it has.
@@ -70,14 +78,14 @@ export function Layout(props: Props) {
   if (node.condition === 'device_detail' && !detail) return null
   if (node.condition === 'device_error' && !device?.error) return null
 
-  const renderChild = (child: DashboardLayoutNode) => <Layout key={child.id} {...props} pending={busy} node={child} />
+  const renderChild = (child: DashboardLayoutNode) => <Layout key={child.id} {...props} item={item} pending={busy && child.kind === 'icon'} node={child} />
   const aria = { testID: node.id, accessibilityLabel: node.accessibility_label, role: node.role,
     'aria-selected': node.selected, accessibilityState: node.selected === undefined ? undefined : { selected: node.selected } }
 
   if (node.binding === 'device_actions') return <>{current?.actions.map(action =>
     <Pressable key={action.kind} testID={node.id} role="button" disabled={acting.has('device')}
       onPress={() => props.deviceAction(commands[action.kind])} style={frame}><Text style={label}>{action.label}</Text></Pressable>)}</>
-  if (node.kind === 'search') return <SearchField node={node} style={[frame, label]} origin={props.origin} action={props.action} />
+  if (node.kind === 'search') return <SearchField node={node} style={[frame, label]} origin={props.origin} action={value => props.action(value, node.id, item)} />
   if (node.kind === 'toggle') {
     if (node.binding !== 'suggested_replies' || !props.suggestedReplies) throw new Error('This screen needs its suggested replies preference')
     return <SuggestedReplies node={node} style={frame} label={label} preference={props.suggestedReplies} ink={props.ink} />
@@ -106,7 +114,7 @@ export function Layout(props: Props) {
       <WebsitePreview embeddingOrigin={props.embeddingOrigin ?? props.origin} url={new URL(node.url!, props.origin).href} label={node.accessibility_label} />
     </View>
     const previewStyle = [frame, { overflow: 'hidden' } as const]
-    if (node.action) return <Pressable {...aria} role="link" onLayout={onLayout} style={previewStyle} onPress={() => props.action(node.action!, node.id)}>
+    if (node.action) return <Pressable {...aria} role="link" onLayout={onLayout} style={previewStyle} onPress={() => props.action(node.action!, node.id, item)}>
       <View pointerEvents="none" style={{ flex: 1 }}>{preview}</View>
     </Pressable>
     return <View {...aria} style={previewStyle} onLayout={onLayout} pointerEvents="none">{preview}</View>
@@ -124,7 +132,9 @@ export function Layout(props: Props) {
     ? <Text style={label}>{node.binding === 'device_detail' ? detail : node.binding === 'device_error' ? device?.error : node.text}</Text>
     : node.children?.map(renderChild)
   const layout = [frame, { flexDirection: node.kind === 'row' ? 'row' : 'column' } as const]
-  if (node.kind === 'menu') return <ActionDisclosure node={node} frame={frame} ink={ink} action={props.action}>{node.icon && !node.children?.length ? glyph() : children}</ActionDisclosure>
+  // A row's menu runs its choice as that row's own action: the menu's icon spins, and a failure is said on the row.
+  if (node.kind === 'menu') return <ActionDisclosure node={node} frame={frame} ink={ink} busy={busy} action={value => props.action(value, node.id, item)}>{node.icon && !node.children?.length
+    ? busy ? <ActivityIndicator accessibilityLabel={node.accessibility_label} size={s.width ?? s.font_size ?? 20} color={label.color as string} /> : glyph() : children}</ActionDisclosure>
   if (node.action) {
     const action = node.action
     const link = action.kind === 'route' && action.presentation !== 'dialog'
@@ -137,8 +147,8 @@ export function Layout(props: Props) {
     // Only the chosen tab is in the Tab order; the arrow keys move between tabs, as Vue's range toggle.
     const roving = node.role === 'tab' && Platform.OS === 'web' ? { tabIndex: node.selected ? 0 : -1 } as object : undefined
     const pressable = <Pressable ref={roving ? tab : undefined} {...(nested ? { testID: node.id, accessibilityLabel: node.accessibility_label } : aria)} {...anchor} {...roving} role={nested ? 'link' : node.role ?? (link ? 'link' : 'button')} disabled={busy}
-      style={nested ? { flexDirection: layout[1].flexDirection, alignSelf: 'stretch', alignItems: frame.alignItems, justifyContent: frame.justifyContent, gap: frame.gap } : layout} onPress={event => { if (anchor) (event as { preventDefault?(): void }).preventDefault?.(); void props.action(action, node.id) }}>{children}</Pressable>
-    return nested ? <View role="listitem" style={frame}>{pressable}</View> : pressable
+      style={nested ? { flexDirection: layout[1].flexDirection, alignSelf: 'stretch', alignItems: frame.alignItems, justifyContent: frame.justifyContent, gap: frame.gap } : layout} onPress={event => { if (anchor) (event as { preventDefault?(): void }).preventDefault?.(); void props.action(action, node.id, item) }}>{children}</Pressable>
+    return nested ? <View role="listitem" style={frame}>{pressable}{note(failure)}</View> : pressable
   }
   if (node.kind === 'text') return <Text {...aria} style={[frame, label]}>{node.binding === 'device_detail' ? detail : node.binding === 'device_error' ? device?.error : node.text}</Text>
   // The arrow keys, Home and End move between a tablist's tabs, as Vue's range toggle; only the chosen tab is in the Tab order.
@@ -151,20 +161,31 @@ export function Layout(props: Props) {
     const next = (to + tabs.length) % tabs.length
     if (next === at) return
     keyedTab = tabs[next]!.id
-    props.action(tabs[next]!.action!)
+    props.action(tabs[next]!.action!, tabs[next]!.id, item)
   } } : undefined
   // On the web the scrollbar stays, so a mouse without a sideways wheel can still reach what overflows; a touch screen swipes.
   if (s.scroll_x) return <ScrollView {...aria} {...keys} horizontal showsHorizontalScrollIndicator={Platform.OS === 'web'} style={{ flexGrow: 0, width: frame.width, maxWidth: frame.maxWidth }}
     contentContainerStyle={[frame, { flexDirection: 'row', width: undefined }]}>{children}</ScrollView>
+  // A failed change stays under its item's content; a row's content keeps its row above it.
+  if (failure) return <View {...aria} {...keys} style={[frame, { flexDirection: 'column' }]}>
+    {node.kind === 'row' ? <View style={{ flexDirection: 'row', alignItems: frame.alignItems, justifyContent: frame.justifyContent, gap: frame.gap }}>{children}</View> : children}{note(failure)}</View>
   return <View {...aria} {...keys} style={layout}>{children}</View>
+
+  function note(said: ItemFailure | undefined) {
+    if (!said) return null
+    return <View accessibilityRole="alert" style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 12, paddingTop: 8 }}>
+      <View style={{ flex: 1, gap: 2 }}><Text style={{ color: ink.accent, fontWeight: '600' }}>{said.title}</Text><Text style={{ color: ink.text }}>{said.detail}</Text></View>
+      <Pressable accessibilityRole="button" accessibilityLabel={said.dismiss} onPress={() => props.dismissFailure(node.id)}><Text style={{ color: ink.secondary, fontSize: 18 }}>×</Text></Pressable>
+    </View>
+  }
 }
 
 /**
  * A button that opens its choices under its end, as Vue's dropdown: each with its icon, in the shared menu. The menu floats in its own layer, over
  * whatever the document draws after the button, and a press outside it, Escape or the device's back closes it.
  */
-function ActionDisclosure({ node, frame, ink, action, children }: Pick<Props, 'node' | 'ink' | 'action'> & {
-  frame: ViewStyle; children: React.ReactNode
+function ActionDisclosure({ node, frame, ink, action, busy, children }: Pick<Props, 'node' | 'ink'> & {
+  frame: ViewStyle; busy: boolean; action(value: DashboardLayoutAction): void; children: React.ReactNode
 }) {
   const [at, setAt] = useState<{ x: number; y: number; width: number; height: number }>()
   const [height, setHeight] = useState(0)
@@ -181,7 +202,7 @@ function ActionDisclosure({ node, frame, ink, action, children }: Pick<Props, 'n
     to: option.action.kind === 'route' && option.action.presentation === 'page' ? option.action.to : undefined }))
   return <>
     <Pressable ref={trigger} testID={node.id} accessibilityLabel={node.accessibility_label} role="button" aria-haspopup="menu"
-      aria-expanded={Boolean(at)} style={frame}
+      aria-expanded={Boolean(at)} disabled={busy} style={frame}
       onPress={() => trigger.current?.measureInWindow((x, y, width, height) => setAt({ x, y, width, height }))}>{children}</Pressable>
     {at ? <Modal transparent visible animationType="none" onRequestClose={dismiss}>
       <Pressable accessible={false} onPress={dismiss} style={StyleSheet.absoluteFill} />
@@ -195,7 +216,7 @@ function ActionDisclosure({ node, frame, ink, action, children }: Pick<Props, 'n
 }
 
 /** A search field that replaces the screen's route with its query as the reader types. */
-function SearchField({ node, style, origin, action }: Pick<Props, 'node' | 'origin' | 'action'> & { style: React.ComponentProps<typeof TextInput>['style'] }) {
+function SearchField({ node, style, origin, action }: Pick<Props, 'node' | 'origin'> & { action(value: DashboardLayoutAction): void; style: React.ComponentProps<typeof TextInput>['style'] }) {
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
   useEffect(() => () => clearTimeout(timer.current), [])
   if (node.action?.kind !== 'route' || !node.input_key) throw new Error('Missing search action')

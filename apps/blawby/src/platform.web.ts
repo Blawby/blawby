@@ -51,9 +51,9 @@ realtime.subscribe((signal) => {
 const picked = (file: File, preview: string): PickedFile => ({ name: file.name, part: file, preview, bytes: async () => new Uint8Array(await file.arrayBuffer()) })
 const tooLarge = (kind: 'image' | 'pdf', photo: boolean, maxBytes: number) => new Error(`${kind === 'pdf' ? 'PDFs' : photo ? 'Photos' : 'Images'} must be ${maxBytes / 1024 / 1024}MB or smaller.`)
 
-/** A photo made at most 1600px on its long side, as JPEG, with a data URL that lives and dies with the draft. */
+/** A photo made at most 1600px on its long side, as JPEG, with a data URL that lives and dies with the draft; its caller names the file it refuses. */
 async function photoFile(chosen: File, maxBytes: number) {
-  const bitmap = await createImageBitmap(chosen).catch(() => { throw new Error(`${chosen.name} could not be read as a photo.`) })
+  const bitmap = await createImageBitmap(chosen).catch(() => { throw new Error('It could not be read as a photo.') })
   const scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height))
   const canvas = document.createElement('canvas')
   canvas.width = Math.round(bitmap.width * scale)
@@ -61,7 +61,7 @@ async function photoFile(chosen: File, maxBytes: number) {
   canvas.getContext('2d')!.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
   bitmap.close()
   const blob = await new Promise<Blob | null>(done => canvas.toBlob(done, 'image/jpeg', 0.85))
-  if (!blob) throw new Error(`${chosen.name} could not be read as a photo.`)
+  if (!blob) throw new Error('It could not be read as a photo.')
   if (blob.size > maxBytes) throw tooLarge('image', true, maxBytes)
   const file = new File([blob], chosen.name.replace(/\.[^.]+$/, '') + '.jpg', { type: 'image/jpeg' })
   const preview = await new Promise<string>((done, fail) => {

@@ -15,7 +15,7 @@ import { productLeafScreen } from '~/server/utils/listing-screen'
 import { platformText } from '~/shared/platform-locales'
 import { productFieldScreen } from '~/shared/dashboard-route'
 import { prepareDashboardProductRead, type DashboardProductRead, type ProductReadLeaf } from '~/server/utils/dashboard-editor-resources'
-import type { CatalogScreenDocument } from '~/shared/catalog-screen'
+import { AIRBNB_ONLY_FIELD_KEYS, type AirbnbOnlyField, type CatalogScreenDocument } from '~/shared/catalog-screen'
 
 /**
  * A screen under a product's editor as a pane: its statements, chosen from the screen's name alone, and its document from their rows. The
@@ -29,7 +29,10 @@ export function productScreenPane(event: H3Event, slug: string, productId: strin
   const pane = leaf || productFieldScreen(screen) ? productReadPane(event, slug, productId, screen, locationId, leaf) : listing
   // The editor opens a leaf beside it on a wide screen, which its rows choose: that leaf is drawn from the editor's own product read.
   const opens = screen === 'index' || screen === 'arrival' ? { opens: () => openedLeafPane(event, slug, productId) } : {}
-  return pane ? { ...pane, ...opens, read: async (resources, at) => ({ ...await pane.read(resources, at), airbnb_notice: airbnbNotice(applicationLocale(event)) }) } : undefined
+  if (!pane) return undefined
+  const own = pane.statements.length
+  return { ...pane, ...opens, statements: [...pane.statements, connectedAssistants(productId)], read: async (resources, at) => ({
+    ...await pane.read({ ...resources, rows: resources.rows.slice(0, own) }, at), airbnb_notice: airbnbNotice(applicationLocale(event), productId, resources.rows[own]!.results) }) }
 }
 
 /** A leaf drawn from the product's editor read: a home's publication and listing leaves, and any listing's photos. */
@@ -77,7 +80,9 @@ function productScreenFrom(read: DashboardProductRead, resources: MemberResource
  */
 function openedLeafPane(event: H3Event, slug: string, productId: string): MemberPane<CatalogScreenDocument> {
   const product = prepareDashboardProductRead(productId)
-  return { slug, statements: product.queries, read: async (resources, at) => {
+  return { slug, statements: [...product.queries, connectedAssistants(productId)], read: async (resources, at) => {
+    const assistants = resources.rows.at(-1)!.results
+    resources = { ...resources, rows: resources.rows.slice(0, -1) }
     const query = new URL(at!, 'https://dashboard.local').searchParams
     const screen = query.get('screen') ?? ''
     const locationId = query.get('location_id')
@@ -85,13 +90,52 @@ function openedLeafPane(event: H3Event, slug: string, productId: string): Member
     const leaf = productLeaf(event, slug, productId, screen)
     if (!field && (!leaf || leaf.statements.length)) return readProductScreen(event, { slug }, productId, screen, locationId)
     const read = await product.read(resources.rows, { ...resources, locale: applicationLocale(event) }, field ? locationId : null)
-    return { ...await productScreenFrom(read, resources, screen, leaf), airbnb_notice: airbnbNotice(applicationLocale(event)) }
+    return { ...await productScreenFrom(read, resources, screen, leaf), airbnb_notice: airbnbNotice(applicationLocale(event), productId, assistants) }
   } }
 }
 
-/** What a listing screen says when Airbnb didn't take a change the host saved. */
-export function airbnbNotice(locale: string): NonNullable<CatalogScreenDocument['airbnb_notice']> {
-  const t = (key: string) => platformText(locale, `cms.${key}`)
-  return { title: t('airbnb_didn_t_get_this_change'), locked: t('airbnb_has_this_locked_unlock_it_in_the_listing_s_preferences_then_make_the_same_change'),
-    unlocked: t('airbnb_doesn_t_let_blawby_change_this_make_the_same_change_on_airbnb'), open_label: t('open_on_airbnb'), done_label: t('done') }
+/**
+ * For a home syncing with Airbnb, which AI assistants the reader connected to Blawby: one row, or none for any other product, which then has no
+ * notice. Better Auth stores an OAuth client's `redirectUris` as a JSON array of strings (`string[]` on an adapter without arrays, read in the
+ * installed `@better-auth/core` adapter factory); consent is the signed-in member's own, and names the client by its public `clientId` (Better Auth's `findConsent`). ChatGPT's connector redirects to chatgpt.com and
+ * Claude's to claude.ai, or claude.com as its documentation says it may move to.
+ */
+const connectedAssistants = (productId: string) => ({ query: `SELECT
+    EXISTS (SELECT 1 FROM oauthConsent k JOIN oauthClient c ON c.clientId = k.clientId AND c.disabled = 0, json_each(c.redirectUris) u
+      WHERE k.userId = (SELECT user_id FROM viewer) AND u.value LIKE 'https://chatgpt.com/%') AS chatgpt,
+    EXISTS (SELECT 1 FROM oauthConsent k JOIN oauthClient c ON c.clientId = k.clientId AND c.disabled = 0, json_each(c.redirectUris) u
+      WHERE k.userId = (SELECT user_id FROM viewer) AND (u.value LIKE 'https://claude.ai/%' OR u.value LIKE 'https://claude.com/%')) AS claude
+  WHERE EXISTS (SELECT 1 FROM product_airbnb_listings l WHERE l.organization_id = (SELECT organization_id FROM viewer) AND l.product_id = ? AND l.enabled = 1)`, params: [productId] })
+/** Each assistant's chat, which takes a first message in `q`, and its browser extension in the Chrome Web Store. */
+const ASSISTANTS = [
+  { key: 'chatgpt', name: 'ChatGPT', chat: 'https://chatgpt.com/?q=', extension: 'https://chromewebstore.google.com/detail/hehggadaopoacecdllhhajmbjkdcmajg' },
+  { key: 'claude', name: 'Claude', chat: 'https://claude.ai/new?q=', extension: 'https://chromewebstore.google.com/detail/fcoeoabgfenejglbffodgkkbkcdhcgfn' },
+] as const
+/** Each Airbnb-only field's name in a sentence. */
+const AIRBNB_FIELD_LABELS: Record<AirbnbOnlyField, string> = {
+  name: 'airbnb_field_name', description: 'airbnb_field_description', photos: 'airbnb_field_photos', amenities: 'airbnb_field_amenities',
+  max_guests: 'airbnb_field_max_guests', bedrooms: 'airbnb_field_bedrooms', bathrooms: 'airbnb_field_bathrooms', beds: 'airbnb_field_beds',
+  check_in_method: 'airbnb_field_check_in_method', wifi: 'airbnb_field_wifi', directions: 'airbnb_field_directions', house_manual: 'airbnb_field_house_manual',
+}
+
+/**
+ * What a listing screen says when Airbnb didn't take a change the host saved:
+ * the assistants the signed-in member connected (both when they connected neither) update it in their
+ * browser, or the host does it on Airbnb with the field's help.
+ */
+export function airbnbNotice(locale: string, productId: string, rows: unknown[]): CatalogScreenDocument['airbnb_notice'] {
+  const row = rows[0] as { chatgpt: number; claude: number } | undefined
+  if (!row) return undefined
+  const t = (key: string, values?: Record<string, string>) => platformText(locale, `cms.${key}`, values)
+  const connected = ASSISTANTS.filter(assistant => Number(row[assistant.key]) === 1)
+  return { locale, title: t('airbnb_needs_this_change_made_on_their_site'),
+    body: t('blawby_can_t_send_value_1_to_airbnb_directly_your_assistant_can_do_it_for_you_in_your_browser', { value_1: '{value_1}' }),
+    locked: t('airbnb_has_this_locked_unlock_it_in_the_listing_s_preferences_then_make_the_same_change'),
+    fields: Object.fromEntries(AIRBNB_ONLY_FIELD_KEYS.map(field => [field, t(AIRBNB_FIELD_LABELS[field])])) as Record<AirbnbOnlyField, string>,
+    // The prompt names the fields of the save it follows, which the screen fills in as `{value_2}`.
+    prompt: t('finish_on_airbnb_prompt_value_1_value_2', { value_1: productId, value_2: '{value_2}' }),
+    assistants: (connected.length ? connected : ASSISTANTS).map(assistant => ({ label: t('update_with_value_1', { value_1: assistant.name }), chat: assistant.chat })),
+    review: t('review_the_prompt_then_send_it'),
+    extension: { text: t('first_time_add_the_chatgpt_or_claude_browser_extension'), links: ASSISTANTS.map(assistant => ({ label: assistant.name, url: assistant.extension })) },
+    desktop_only: t('open_this_on_your_computer_to_update_airbnb'), diy_label: t('or_do_it_yourself_on_airbnb'), help_label: t('how_to_do_it'), done_label: t('done') }
 }

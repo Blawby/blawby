@@ -244,7 +244,11 @@ test('All Homes draws its first dates from the calendar document and returns to 
     await page.keyboard.press('Shift+ArrowLeft')
     await expect(nightInCabin63(addLocalDays(lastNight, -1))).toBeFocused()
     await page.keyboard.press('Shift+ArrowLeft')
-    await expect(page.getByText(`${addLocalDays(lastNight, -2)} – ${lastNight}`, { exact: true })).toBeVisible()
+    // The selection names its days, the home as its row does, and its length.
+    const shortDay = (date: string) => new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }).format(Date.parse(date))
+    const cabin63Name = opening.payload.homes.find(row => row.home.product_id === adjacentHome.id)?.home.internal_name
+    if (!cabin63Name) throw new Error('The signed calendar did not include Cabin 63')
+    await expect(page.getByText(`${shortDay(addLocalDays(lastNight, -2))} – ${shortDay(lastNight)} · ${cabin63Name} · 3 days`, { exact: true })).toBeVisible()
 
     const niran = opening.payload.bookings.find(stay => stay.product_id === tenant.products['cabin-02']?.id && stay.guest_name === 'Niran Chai')
     if (!niran) throw new Error('The signed calendar did not include the overlapping Cabin 02 stay')

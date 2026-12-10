@@ -331,7 +331,7 @@ const businessCalendarSchema = z.object({
       /** The places grid: its words, the routes that move its window and the form that edits a selection of days. */
       places: z.object({
         labels: z.object({ previous: z.string(), next: z.string(), previous_month: z.string(), next_month: z.string(), today: z.string(), blocked: z.string(), closed: z.string(), free: z.string(),
-          booked: z.string(), edit: z.string(), cancel: z.string(), loading: z.string(), empty: z.string(), retry: z.string(), load_error: z.string(), grid: z.string(),
+          booked: z.string(), edit: z.string(), cancel: z.string(), loading: z.string(), empty: z.string(), empty_image: z.string(), retry: z.string(), load_error: z.string(), grid: z.string(),
           /** A selection's words: "{value_1} selected" rows, and its length in days. */
           selected: z.string(), one_day: z.string(), days: z.string() }),
         /** The reader's language, for the grid's dates. */
@@ -347,7 +347,10 @@ const businessCalendarSchema = z.object({
     ]).optional(),
   }).optional(),
   selection: z.object({ ...calendarDateChange, updated_at: z.string(),
-    labels: z.object({ cancel: z.string(), block: z.string(), open: z.string(), first_date: z.string(), last_date: z.string(), selected: z.string() }),
+    /** The reader's language, for the chosen days; `block` and `open` name the action before days are chosen, `block_days` and `open_days` after, with the count as {value_1}. */
+    locale: z.string(),
+    labels: z.object({ cancel: z.string(), block: z.string(), open: z.string(), block_days: z.string(), open_days: z.string(), selected: z.string(), one_day: z.string(), days: z.string(),
+      choose_start: z.string(), start_hint: z.string(), choose_end: z.string(), selected_days: z.string() }),
   }).optional(),
 })
 export type BusinessCalendarScreen = z.infer<typeof businessCalendarSchema>

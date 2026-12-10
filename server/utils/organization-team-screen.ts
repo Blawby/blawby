@@ -12,13 +12,13 @@ import { platformText } from '~/shared/platform-locales'
 import { organizationRoleLabel } from '~/utils/organization-access'
 import { formatTimestamp } from '~/utils/timezone'
 
-export const TEAM_LEAVES: readonly TeamLeaf[] = ['index', 'member', 'role', 'invitation']
+export const TEAM_LEAVES: readonly TeamLeaf[] = ['index', 'member', 'role']
 
 const AUTH = '/api/auth/organization'
 
 /**
- * The team as panes of the business's page: its members and pending invitations, one member's profile, availability and access, and one
- * invitation, each a document read in the page's batch. `query` is the document's own.
+ * The team as panes of the business's page: its members and pending invitations, and one member's profile, availability and access, each a
+ * document read in the page's batch. `query` is the document's own.
  */
 export function organizationTeamPane(event: H3Event, slug: string, leaf: TeamLeaf, query: Record<string, unknown>): MemberPane<CatalogScreenDocument> {
   const locale = applicationLocale(event)
@@ -45,7 +45,7 @@ export function organizationTeamPane(event: H3Event, slug: string, leaf: TeamLea
   const settings = leaf === 'member' ? prepareMemberSchedulingSettings({ sql: BATCH_VIEWER.organization }, memberId) : undefined
   return { slug, statements: [...team.queries, ...settings ? [settings.query] : []], read: async ({ env, organization, userId, rows }) => {
     const data = await team.read(env, organization, userId, rows)
-    return leaf === 'index' ? teamIndexDocument(locale, slug, data)
+    return leaf === 'index' ? teamIndexDocument(locale, slug, organization.id, data)
       : teamDocument(locale, slug, leaf, query, organization, userId, data, settings ? settings.read(rows[team.queries.length]!) : undefined)
   } }
 }
@@ -70,9 +70,7 @@ async function teamDocument(locale: string, slug: string, leaf: TeamLeaf, query:
       full => { const [section, concern] = full.slice(path.length + 1).split('/'); return { kind: 'catalog_screen', endpoint: teamScreenEndpoint(slug, 'member', { member_id: memberId, section, concern }) } })
     const access: CatalogRow[] = [
       ...member.roleChoices.length ? [{ id: 'role', group: 'access', label: t('role_for_value_1', { value_1: name }), summary: organizationRoleLabel(member.role, locale), ...link(`${path}/role`, teamScreenEndpoint(slug, 'role', { member_id: memberId })) }] : [],
-      ...member.canRemove ? [{ id: 'remove', group: 'access', label: t('remove_member'), action: { kind: 'request' as const, label: t('remove_member'), return_to: base,
-        confirm: { title: t('remove_value_1_bfc45b', { value_1: name }), detail: t('they_lose_access_to_this_workspace_and_its_team_conversations'), confirm_label: t('remove_member'), cancel_label: t('cancel') },
-        requests: [{ path: `${AUTH}/remove-member`, method: 'POST' as const, body: { memberIdOrEmail: memberId, organizationId: organization.id } }] } }] : [],
+      ...member.canRemove ? [{ id: 'remove', group: 'access', label: t('remove_member'), action: removeMember(t, base, organization.id, member) }] : [],
     ]
     // Your own Google Calendar sync lives in your account's availability; another member's is theirs to connect.
     const own = member.userId === userId
@@ -93,19 +91,19 @@ async function teamDocument(locale: string, slug: string, leaf: TeamLeaf, query:
       commit: { kind: 'submit_request', path: `/api/dashboard/members/role?${new URLSearchParams({ org: slug })}`, method: 'POST', base: { member_id: member.id }, return_key: 'to' } }
   }
 
-  const invitation = data.invitations.find(row => row.id === query.invitation_id)
-  if (!invitation) throw new HTTPError({ statusCode: 404, message: 'Invitation not found' })
-  return { title: invitation.email, lead: invitation.delivery.message, presentation: dashboardPresentation, fields: [], back_to: base,
-    rows: [
-      ...invitation.canResend ? [{ id: 'resend', label: t('resend_invitation'), action: { kind: 'request' as const, label: t('resend_invitation'), return_to: base,
-        requests: [{ path: `${AUTH}/invite-member`, method: 'POST' as const, body: { organizationId: organization.id, email: invitation.email, role: invitation.role, resend: true } }] } }] : [],
-      ...invitation.canCancel ? [{ id: 'revoke', label: t('revoke_invitation'), action: { kind: 'request' as const, label: t('revoke_invitation'), return_to: base,
-        requests: [{ path: `${AUTH}/cancel-invitation`, method: 'POST' as const, body: { invitationId: invitation.id } }] } }] : [],
-    ] }
+  throw new HTTPError({ statusCode: 404, message: 'Not found' })
+}
+
+/** Removing a member, asked first: they lose the workspace and its team conversations. */
+function removeMember(t: (key: string, values?: Record<string, string | number>) => string, base: string, organizationId: string, member: TeamData['members'][number]) {
+  const name = member.user.name || member.user.email
+  return { kind: 'request' as const, label: t('remove_member'), return_to: base,
+    confirm: { title: t('remove_value_1_bfc45b', { value_1: name }), detail: t('they_lose_access_to_this_workspace_and_its_team_conversations'), confirm_label: t('remove_member'), cancel_label: t('cancel') },
+    requests: [{ path: `${AUTH}/remove-member`, method: 'POST' as const, body: { memberIdOrEmail: member.id, organizationId } }] }
 }
 
 /** The list: members, then the invitations still open. */
-function teamIndexDocument(locale: string, slug: string, data: TeamData): CatalogScreenDocument {
+function teamIndexDocument(locale: string, slug: string, organizationId: string, data: TeamData): CatalogScreenDocument {
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
   const base = `/dashboard/${encodeURIComponent(slug)}/team`
   const link = (to: string, endpoint: string) => ({ to, document: { kind: 'catalog_screen' as const, endpoint } })
@@ -113,11 +111,20 @@ function teamIndexDocument(locale: string, slug: string, data: TeamData): Catalo
     id: member.id, group: 'members', label: (member.user.name || member.user.email) + (member.isCurrentUser ? ` ${t('you')}` : ''), summary: member.user.email,
     image: member.user.image, avatar: true, badge: { label: organizationRoleLabel(member.role, locale), tone: 'neutral' },
     ...link(`${base}/${encodeURIComponent(member.id)}`, teamScreenEndpoint(slug, 'member', { member_id: member.id })),
+    ...member.canRemove ? { menu_label: t('options_for_value_1', { value_1: member.user.name || member.user.email }),
+      menu: [{ id: 'remove', label: t('remove_member'), icon: 'i-lucide-trash-2', action: removeMember(t, base, organizationId, member) }] } : {},
   }))
   const invitations = data.invitations.map((invitation): CatalogRow => ({
     id: invitation.id, group: 'invitations', label: invitation.email, status: invitation.delivery.failed ? 'error' : 'neutral',
     summary: `${organizationRoleLabel(invitation.role, locale)} · ${t('value_1_expires_value_2', { value_1: platformText(locale, 'cms_metadata.registry.pending_331551'), value_2: formatTimestamp(invitation.expiresAt, locale, 'UTC', { dateStyle: 'medium' }) })} · ${invitation.delivery.message}`,
-    ...invitation.canResend || invitation.canCancel ? link(`${base}/invitations/${encodeURIComponent(invitation.id)}`, teamScreenEndpoint(slug, 'invitation', { invitation_id: invitation.id })) : {},
+    // What is done to an invitation is in its own •••: send it again, or take it back.
+    ...invitation.canResend || invitation.canCancel ? { menu_label: t('options_for_value_1', { value_1: invitation.email }), menu: [
+      ...invitation.canResend ? [{ id: 'resend', label: t('resend_invitation'), action: { kind: 'request' as const, label: t('resend_invitation'), return_to: base,
+        requests: [{ path: `${AUTH}/invite-member`, method: 'POST' as const, body: { organizationId, email: invitation.email, role: invitation.role, resend: true } }] } }] : [],
+      ...invitation.canCancel ? [{ id: 'revoke', label: t('revoke_invitation'), action: { kind: 'request' as const, label: t('revoke_invitation'), return_to: base,
+        confirm: { title: t('revoke_invitation'), detail: invitation.email, confirm_label: t('revoke_invitation'), cancel_label: t('cancel') },
+        requests: [{ path: `${AUTH}/cancel-invitation`, method: 'POST' as const, body: { invitationId: invitation.id } }] } }] : [],
+    ] } : {},
   }))
   return { title: t('team'), presentation: dashboardPresentation, fields: [], empty_title: t('no_members_found_for_this_organization'), empty_illustration: '/images/empty-states/team.webp', empty_image_size: 112,
     ...data.inviteRoles.length ? { header_actions: [{ id: 'invite', label: t('invite_a_team_member'), icon: 'i-lucide-user-plus', to: `${base}/invite` }] } : {},

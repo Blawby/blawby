@@ -136,7 +136,6 @@ export const DASHBOARD_SCREENS: readonly DashboardScreen[] = [
 
   { path: 'team', id: 'organization-members', view: 'team', leaf: 'index', index: true, title: 'cms.team_blawby_dashboard', blank: true, meta: { tab: 'menu', back: 'menu' } },
   { path: 'team/invite', id: 'team-invite', component: 'invite', endpoint: '/api/dashboard/members/invitations', take: ['org=@org'] },
-  { path: 'team/invitations/:invitation_id', id: 'team-invitation', view: 'team', leaf: 'invitation', take: ['invitation_id'] },
   { path: 'team/:member_id', id: 'team-member', view: 'team', leaf: 'member', take: ['member_id'], index: true, blank: true },
   { path: 'team/:member_id/role', id: 'team-member-role', view: 'team', leaf: 'role', take: ['member_id'] },
   member('hours', 'hours', { index: true, blank: true }),

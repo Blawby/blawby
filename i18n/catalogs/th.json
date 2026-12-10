@@ -6278,5 +6278,7 @@
   "cms.no_location": "ไม่มีสถานที่",
   "cms.closed_outside_value_1_s_hours": "ปิด: นอกเวลาทำการของ {value_1}",
   "cms.no_session_on_this_day": "ไม่มีรอบในวันนี้",
-  "cms.count_booked_sessions": "รอบที่จองแล้ว {count} รอบ | รอบที่จองแล้ว {count} รอบ"
+  "cms.count_booked_sessions": "รอบที่จองแล้ว {count} รอบ | รอบที่จองแล้ว {count} รอบ",
+  "cms.remove_listing": "นำประกาศออก",
+  "cms.remove_listing_detail": "หยุดซิงค์กับ Airbnb และนำออกจากปฏิทิน แคตตาล็อก เว็บไซต์ และบิล การเข้าพักที่ผ่านมาและการสนทนากับผู้เข้าพักยังอ่านได้ตามเดิม ประกาศยังอยู่บน Airbnb และคุณนำเข้าใหม่ได้"
 }

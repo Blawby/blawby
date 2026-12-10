@@ -816,7 +816,7 @@ export async function getProductCatalogLocalization(
       LEFT JOIN ${RESOURCE_LOCALIZATIONS_SQL} rl
         ON rl.organization_id = p.organization_id
        AND rl.resource_type = 'product' AND rl.resource_id = p.id AND rl.locale = ?
-     WHERE p.organization_id = ?
+     WHERE p.organization_id = ? AND p.removed_at IS NULL
      ORDER BY p.name, p.id
   `, [ locale, organizationId]), queryAll<{
     id: string

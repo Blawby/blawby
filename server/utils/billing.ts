@@ -193,7 +193,7 @@ export function liveHomeSql(alias: string): string {
 const ACTIVE_HOMES_SQL = `SELECT COALESCE(SUM(MAX(1, (SELECT COUNT(*) FROM product_airbnb_listings l
   WHERE l.organization_id = p.organization_id AND l.product_id = p.id AND l.enabled = 1))), 0)
   FROM products p WHERE p.organization_id = ? AND ${liveHomeSql('p')}`
-const DRAFT_HOMES_SQL = `SELECT COUNT(*) FROM products p WHERE p.organization_id = ? AND p.kind = 'stay' AND NOT ${liveHomeSql('p')}`
+const DRAFT_HOMES_SQL = `SELECT COUNT(*) FROM products p WHERE p.organization_id = ? AND p.kind = 'stay' AND p.removed_at IS NULL AND NOT ${liveHomeSql('p')}`
 
 /** Each live home counts once, plus each active Airbnb listing after the first on that home. */
 export async function countActiveHomes(db: DbClient, organizationId: string): Promise<number> {

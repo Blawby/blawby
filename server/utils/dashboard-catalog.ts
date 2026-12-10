@@ -644,7 +644,7 @@ export function prepareDashboardCatalog(scope: { organizationId: string | { sql:
         EXISTS (SELECT 1 FROM product_locations pl WHERE pl.organization_id = p.organization_id AND pl.product_id = p.id) AS has_location,
         EXISTS (SELECT 1 FROM product_locations pl WHERE pl.organization_id = p.organization_id AND pl.product_id = p.id AND pl.location_id = ?) AS at_location,
         (SELECT json_group_array(json_object('id', cp.collection_id, 'position', cp.sort_order)) FROM collection_products cp WHERE cp.organization_id = p.organization_id AND cp.product_id = p.id) AS memberships
-      FROM products p WHERE p.organization_id = ${org}${assignment ? ` AND (${assignment.unrestricted} OR (${assignment.sql}))` : ''}`,
+      FROM products p WHERE p.organization_id = ${org} AND p.removed_at IS NULL${assignment ? ` AND (${assignment.unrestricted} OR (${assignment.sql}))` : ''}`,
     params: [typeof query.location_id === 'string' ? query.location_id : null, ...(typeof scope.organizationId === 'string' ? [scope.organizationId] : []), ...assignment?.params ?? []] },
     ...collectionRead.queries,
     ...locationRead.queries,

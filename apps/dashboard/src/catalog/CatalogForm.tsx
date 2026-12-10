@@ -511,7 +511,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
     } catch (cause) {
       // A paid cancellation is refused until its refund is approved: the owner is taken to approve it.
       const approval = approvalRoute(cause)
-      if (approval) { go(approval); return }
+      if (approval) { go(approval); return false }
       const key = refusedField(cause)
       const field = key ? baseline.fields.find(entry => (entry.key === key || entry.submit?.key === key) && shown(entry)) : undefined
       if (field) setRefused(previous => ({ ...previous, [field.key]: { message: message(cause), value: current(field) } }))

@@ -7,7 +7,7 @@ import type { ProductBookingSetupInput } from '~/server/utils/availability'
 import type { PaymentBasis } from '~/shared/booking-payment'
 import { HTTPError } from 'nitro'
 import { BOOKING_HORIZON_DAYS, MAX_STAY_NIGHTS, parseStayCalendarRules } from '~/shared/bookings'
-import { d1JsonArray, d1JsonValue, executeBatch, MERGED_SET, mergeStatements, queryAll, queryFirst, schema, tableColumnsSql, type BatchQuery, type DbClient } from '~/server/db'
+import { d1JsonArray, d1JsonValue, executeBatch, MERGED_SET, mergeStatements, presentProductSql, queryAll, queryFirst, schema, tableColumnsSql, type BatchQuery, type DbClient } from '~/server/db'
 import { MAX_D1_BATCH_STATEMENTS } from '~/server/db/d1-limits'
 import { resourceLocalizationDeletionQueries } from '~/server/utils/localization'
 import { loadPublicSocialMedia } from '~/server/utils/public-social-image'
@@ -489,7 +489,7 @@ export async function hydrateProductMedia(db: DbClient, organizationId: string, 
 
 export function prepareOrganizationProduct(organizationId: string | { sql: string }, productId: string) {
   return prepareProductRead(organizationId, {
-    query: `SELECT ${PRODUCT_COLUMNS} FROM products p WHERE p.organization_id = ${typeof organizationId === 'string' ? '?' : organizationId.sql} AND p.id = ?`, params: [...(typeof organizationId === 'string' ? [organizationId] : []), productId],
+    query: `SELECT ${PRODUCT_COLUMNS} FROM products p WHERE p.organization_id = ${typeof organizationId === 'string' ? '?' : organizationId.sql} AND p.id = ? AND ${presentProductSql('p')}`, params: [...(typeof organizationId === 'string' ? [organizationId] : []), productId],
   })
 }
 
@@ -601,7 +601,7 @@ function organizationProductSelection(input: Omit<OrganizationProductListInput, 
   const location = input.locationId
   const selection = `FROM products p
     LEFT JOIN product_publications pub ON pub.product_id = p.id AND pub.organization_id = p.organization_id
-    WHERE p.organization_id = ${org} AND (? = 0 OR (${PUBLIC_PRODUCT_SQL}))${location ? ` AND EXISTS (SELECT 1 FROM product_locations pl WHERE pl.organization_id = p.organization_id AND pl.product_id = p.id AND pl.location_id = ${typeof location === 'string' ? '?' : location.sql})` : ''}${input.productIds ? ' AND p.id IN (SELECT value FROM json_each(?))' : ''}${input.kind ? ' AND p.kind = ?' : ''}${input.featured === undefined ? '' : " AND COALESCE(json_extract(p.details_json, '$.featured'), 0) = ?"}${assignment ? ` AND (${assignment.unrestricted} OR (${assignment.sql}))` : ''}`
+    WHERE p.organization_id = ${org} AND ${presentProductSql('p')} AND (? = 0 OR (${PUBLIC_PRODUCT_SQL}))${location ? ` AND EXISTS (SELECT 1 FROM product_locations pl WHERE pl.organization_id = p.organization_id AND pl.product_id = p.id AND pl.location_id = ${typeof location === 'string' ? '?' : location.sql})` : ''}${input.productIds ? ' AND p.id IN (SELECT value FROM json_each(?))' : ''}${input.kind ? ' AND p.kind = ?' : ''}${input.featured === undefined ? '' : " AND COALESCE(json_extract(p.details_json, '$.featured'), 0) = ?"}${assignment ? ` AND (${assignment.unrestricted} OR (${assignment.sql}))` : ''}`
   const params = [...(typeof input.organizationId === 'string' ? [input.organizationId] : []), input.publishedOnly ? 1 : 0,
     ...(typeof location === 'string' ? [location] : location?.params ?? []),
     ...(input.productIds ? [d1JsonArray(input.productIds)] : []),
@@ -779,7 +779,7 @@ export async function listLocationProducts(db: DbClient, input: ProductListInput
     JOIN product_locations pl ON pl.product_id = p.id AND pl.organization_id = p.organization_id
     ${published ? `JOIN product_publications pub ON pub.product_id = p.id AND pub.organization_id = p.organization_id
       AND (${PUBLIC_PRODUCT_SQL})` : ''}
-    WHERE p.organization_id = ? AND pl.location_id = ?${input.productIds ? ' AND p.id IN (SELECT value FROM json_each(?))' : ''}${published ? ' AND pl.published = 1' : ''}${input.kind ? ' AND p.kind = ?' : ''}${input.featured === undefined ? '' : " AND COALESCE(json_extract(p.details_json, '$.featured'), 0) = ?"}${input.assignedUserId ? ` AND (${ASSIGNED_SERVICE_SQL})` : ''}`
+    WHERE p.organization_id = ? AND ${presentProductSql('p')} AND pl.location_id = ?${input.productIds ? ' AND p.id IN (SELECT value FROM json_each(?))' : ''}${published ? ' AND pl.published = 1' : ''}${input.kind ? ' AND p.kind = ?' : ''}${input.featured === undefined ? '' : " AND COALESCE(json_extract(p.details_json, '$.featured'), 0) = ?"}${input.assignedUserId ? ` AND (${ASSIGNED_SERVICE_SQL})` : ''}`
   const params = [input.organizationId, input.locationId,
     ...(input.productIds ? [d1JsonArray(input.productIds)] : []),
     ...(input.kind ? [input.kind] : []),
@@ -2568,59 +2568,78 @@ export async function updateProduct(db: DbClient, input: {
   return complete(await getProduct(db, input.organizationId, input.productId), Boolean(results))
 }
 
+/**
+ * Delete a product, or remove a home. A home is let go of its channels first:
+ * each Airbnb listing it syncs stops, its Channex property is deleted and its
+ * mappings are forgotten, so the listing reads not imported until the host
+ * imports it again. A home with stays or guest conversations is then kept so
+ * they stay readable where they appear, but turned off, unpublished and
+ * marked removed, which takes it out of every list, picker, calendar, editor
+ * and count (`deleted: false`); any other product is deleted. A home with a
+ * stay still to come, or an active checkout, is refused.
+ */
 export async function deleteProduct(db: DbClient, input: {
-  organizationId: string; productId: string; env: CloudflareEnv
-}): Promise<void> {
+  organizationId: string; productId: string; env: CloudflareEnv; actorId: string
+}): Promise<{ deleted: boolean }> {
   const product = await getProduct(db, input.organizationId, input.productId)
-  const bound = await queryAll<{ id: string; updated_at: string }>(db, `
-    SELECT id, updated_at FROM content_documents WHERE organization_id = ? AND product_id = ? AND kind='page' AND row_role='root'
-  `, [input.organizationId, input.productId])
+  const stay = product.kind === 'stay'
+  const now = new Date().toISOString()
+  const [booked, upcoming, threads] = await executeBatch(db, [
+    { query: 'SELECT count(*) AS n FROM bookings WHERE organization_id = ? AND product_id = ?', params: [input.organizationId, input.productId] },
+    { query: "SELECT count(*) AS n FROM bookings WHERE organization_id = ? AND product_id = ? AND status <> 'cancelled' AND ends_at > ?", params: [input.organizationId, input.productId, now] },
+    { query: 'SELECT count(*) AS n FROM channel_threads WHERE organization_id = ? AND product_id = ?', params: [input.organizationId, input.productId] },
+  ], { operation: 'Read product history' })
+  const count = (result: D1Result | undefined) => Number((result?.results[0] as { n: number } | undefined)?.n ?? 0)
   // The same rule an edit follows: a product anything was ever booked on is
   // not deleted. Its variants and sessions cascade, and the bookings hanging
-  // off both would go with them — silently for a booking with no thread, and
-  // as a raw foreign-key error for one that has a thread holding it.
-  const booked = await queryFirst<{ n: number }>(db, `
-    SELECT count(*) AS n FROM bookings WHERE organization_id = ? AND product_id = ?
-  `, [input.organizationId, input.productId])
-  if ((booked?.n ?? 0) > 0) {
-    conflict('This product has bookings or stays. Cancel them, or turn the product off instead of deleting it.')
-  }
+  // off both would go with them. A home is kept, removed, for its history.
+  if (!stay && count(booked) > 0) conflict('This product has bookings. Cancel them, or turn the product off instead of deleting it.')
+  if (stay && count(upcoming) > 0) conflict('This home has stays still to come. Cancel or move them before removing it.')
   if (await queryFirst(db, "SELECT 1 FROM payment_checkout_holds WHERE organization_id=? AND product_id=? AND status='active' AND expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now') LIMIT 1", [input.organizationId, input.productId])) {
     conflict('This product has an active checkout. Turn it off instead of deleting it.')
   }
-  // A home's provider conversations and saved-reply schedules name it; deleting
-  // it would orphan their history and schedules.
-  if (await queryFirst(db, 'SELECT 1 FROM channel_threads WHERE organization_id = ? AND product_id = ? LIMIT 1', [input.organizationId, input.productId])) {
-    conflict('This home has guest conversations from its channel. Turn it off instead of deleting it.')
+  if (await queryFirst(db, "SELECT 1 FROM message_templates t, json_each(t.schedule_json, '$.product_ids') home WHERE t.organization_id = ? AND t.schedule_json IS NOT NULL AND home.value = ? LIMIT 1", [input.organizationId, input.productId])) {
+    conflict('An automatic message is sent for this home. Remove the home from that message first.')
   }
-  // A home imported from a channel is that channel's property; deleting the home would leave the property on the
-  // connected account with no home, which the connection refuses to read past.
-  if (await queryFirst(db, 'SELECT 1 FROM product_channel_mappings WHERE organization_id = ? AND product_id = ? AND property_id IS NOT NULL LIMIT 1', [input.organizationId, input.productId])) {
-    conflict('This home is connected to a channel. Turn it off instead of deleting it.')
-  }
-  if (await queryFirst(db, "SELECT 1 FROM message_templates t, json_each(t.schedule_json, '$.productIds') home WHERE t.organization_id = ? AND t.schedule_json IS NOT NULL AND home.value = ? LIMIT 1", [input.organizationId, input.productId])) {
-    conflict('An automatic message is sent for this home. Remove the home from that message before deleting it.')
-  }
-  const pages = await Promise.all(bound.map(page => prepareTenantPageDelete(db, page.id, { scope: { organizationId: input.organizationId }, expectedUpdatedAt: page.updated_at })))
-  // A home deleted is one fewer home, and its location, if still active, is a
-  // location again: guarded as one, since Basic may already have the locations it includes.
+  const { ChannexConnection } = await import('~/server/integrations/channex/channel-connection')
+  const released = stay ? await new ChannexConnection(db, input.env, input.organizationId, input.actorId).releaseHome(input.productId) : []
+  const kept = stay && (count(booked) > 0 || count(threads) > 0)
+  const removal = kept ? [
+    { query: 'UPDATE products SET active = 0, removed_at = ?, updated_at = ? WHERE organization_id = ? AND id = ? AND removed_at IS NULL', params: [now, now, input.organizationId, input.productId] },
+    { query: 'UPDATE product_publications SET published = 0, updated_at = ?, updated_by = ? WHERE organization_id = ? AND product_id = ?', params: [now, input.actorId, input.organizationId, input.productId] },
+    { query: 'UPDATE product_locations SET active = 0, published = 0 WHERE organization_id = ? AND product_id = ?', params: [input.organizationId, input.productId] },
+  ] : await productDeletionWrites(db, input)
   await executeProductWrites(db, input.env, input.organizationId, [
-    { query: `UPDATE products SET updated_at=NULL WHERE organization_id=? AND id=? AND (EXISTS(SELECT 1 FROM bookings WHERE organization_id=? AND product_id=?)
-      OR EXISTS(SELECT 1 FROM channel_threads WHERE organization_id=? AND product_id=?)
-      OR EXISTS(SELECT 1 FROM product_channel_mappings WHERE organization_id=? AND product_id=? AND property_id IS NOT NULL)
-      OR EXISTS(SELECT 1 FROM message_templates t, json_each(t.schedule_json, '$.productIds') home WHERE t.organization_id=? AND t.schedule_json IS NOT NULL AND home.value=?)
-      OR EXISTS(SELECT 1 FROM payment_checkout_holds WHERE organization_id=? AND product_id=? AND status='active' AND expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now')))`, params: [input.organizationId, input.productId, input.organizationId, input.productId, input.organizationId, input.productId, input.organizationId, input.productId, input.organizationId, input.productId, input.organizationId, input.productId] },
-    ...pages.flatMap(page => page.queries),
-    ...resourceLocalizationDeletionQueries('product', { query: 'SELECT ?', params: [input.productId] }),
+    ...released,
+    ...removal,
     publicResourceCacheInvalidationQuery(input.organizationId, 'product_deleted'),
-    // Its pictures go with it; the assets stay in the library.
-    deleteProductMediaPlacementsQuery(input.organizationId, [input.productId]),
-    { query: 'DELETE FROM products WHERE organization_id = ? AND id = ?', params: [input.organizationId, input.productId] },
-  ], { operation: 'Delete product', action: 'delete it', stay: product.kind === 'stay' }).catch((error: unknown) => {
-    if (/NOT NULL constraint failed: products\.updated_at/.test(error instanceof Error ? error.message : String(error))) conflict('This product received a booking, stay, guest conversation, schedule or checkout while you were deleting it. Turn it off instead of deleting it.')
+  ], { operation: kept ? 'Remove home' : 'Delete product', action: kept ? 'remove it' : 'delete it', stay }).catch((error: unknown) => {
+    if (/NOT NULL constraint failed: products\.updated_at/.test(error instanceof Error ? error.message : String(error))) conflict('This product received a booking, guest conversation, schedule or checkout while you were deleting it. Try again.')
     throw error
   })
   await publishStayProducts(input.env, [product])
+  return { deleted: !kept }
+}
+
+/** The writes that delete a product with no history: its pages, translations and pictures, then the product, guarded against anything that arrived since it was read. */
+async function productDeletionWrites(db: DbClient, input: { organizationId: string; productId: string }): Promise<BatchQuery[]> {
+  const bound = await queryAll<{ id: string; updated_at: string }>(db, `
+    SELECT id, updated_at FROM content_documents WHERE organization_id = ? AND product_id = ? AND kind='page' AND row_role='root'
+  `, [input.organizationId, input.productId])
+  const pages = await Promise.all(bound.map(page => prepareTenantPageDelete(db, page.id, { scope: { organizationId: input.organizationId }, expectedUpdatedAt: page.updated_at })))
+  // A home deleted is one fewer home, and its location, if still active, is a
+  // location again: guarded as one, since Basic may already have the locations it includes.
+  return [
+    { query: `UPDATE products SET updated_at=NULL WHERE organization_id=? AND id=? AND (EXISTS(SELECT 1 FROM bookings WHERE organization_id=? AND product_id=?)
+      OR EXISTS(SELECT 1 FROM channel_threads WHERE organization_id=? AND product_id=?)
+      OR EXISTS(SELECT 1 FROM message_templates t, json_each(t.schedule_json, '$.product_ids') home WHERE t.organization_id=? AND t.schedule_json IS NOT NULL AND home.value=?)
+      OR EXISTS(SELECT 1 FROM payment_checkout_holds WHERE organization_id=? AND product_id=? AND status='active' AND expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now')))`, params: [input.organizationId, input.productId, input.organizationId, input.productId, input.organizationId, input.productId, input.organizationId, input.productId, input.organizationId, input.productId] },
+    ...pages.flatMap(page => page.queries),
+    ...resourceLocalizationDeletionQueries('product', { query: 'SELECT ?', params: [input.productId] }),
+    // Its pictures go with it; the assets stay in the library.
+    deleteProductMediaPlacementsQuery(input.organizationId, [input.productId]),
+    { query: 'DELETE FROM products WHERE organization_id = ? AND id = ?', params: [input.organizationId, input.productId] },
+  ]
 }
 
 // ---------------------------------------------------------------------------

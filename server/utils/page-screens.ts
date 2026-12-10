@@ -64,7 +64,8 @@ function pagesScreenPane(event: H3Event, slug: string): MemberPane<CatalogScreen
     // What the pages still need comes first, then each page as Vue's portrait card: its photo, its title and how many sections it has.
     return { title: t('pages'), lead: t('manage_pages_and_add_sections_guests_and_clients_will_only_see_content'), presentation: dashboardPresentation, fields: [], rows: [],
       ...tasks.length ? { intro: { title: t('view_your_tasks_value_1', { value_1: tasks.length }), rows: tasks } } : {},
-      empty_title: t('no_pages_yet'), empty_illustration: '/images/empty-states/pages.webp',
+      empty_title: t('no_pages_yet'), empty_illustration: '/images/empty-states/pages.webp', empty_detail: t('create_your_first_page_to_start_customizing_your_storefront'),
+      empty_action: { label: t('add_a_page'), to: `${base}/new` },
       header_actions: [{ id: 'add', label: t('add_a_page'), icon: 'i-lucide-plus', to: `${base}/new` }],
       card_layout: { image_ratio: 3 / 4, missing_image_label: '' },
       cards: pages.map((page): CatalogRow => ({ id: page.id, label: page.path === '/' ? t('home') : page.title, summary: sections(page.section_count),

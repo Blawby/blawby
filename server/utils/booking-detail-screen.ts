@@ -195,7 +195,7 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
 
   // What the team can do with it.
   if (managed && !isChannelManagedStay(managed)) {
-    if (actions.includes('edit')) add({ id: 'dates', group: 'actions', label: t('change_reservation'), icon: 'i-lucide-pencil', ...link('dates') })
+    if (actions.includes('edit')) add({ id: 'dates', group: 'actions', label: t('change_dates_guests_and_price'), icon: 'i-lucide-pencil', ...link('dates') })
     if (actions.includes('cancel')) add({ id: 'cancel', group: 'actions', label: t('cancel_reservation'), icon: 'i-lucide-ban', ...link('cancel') })
   }
   if (managed && actions.includes('release_nights')) add({ id: 'release', group: 'actions', label: t('release_remaining_nights'), icon: 'i-lucide-calendar-minus',
@@ -286,7 +286,10 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
   if (managed && isCurrencyCode(managed.currency)) {
     const labels = stayPaymentMethodLabels(locale)
     const channelManaged = isChannelManagedStay(managed)
-    add({ id: 'total', group: 'payments', label: t('total'), value: money(managed.total_minor), ...(channelManaged || !managed.payment_status ? {} : { badge: { label: managed.payment_status === 'unpaid' ? t('unpaid') : managed.payment_status === 'partial' ? t('partly_paid') : t('paid'), tone: managed.payment_status === 'unpaid' ? 'error' : managed.payment_status === 'partial' ? 'warning' : 'success' } }) })
+    // The amount leads to where it is changed, with the dates and guests it is priced on.
+    const priceLink = !channelManaged && actions.includes('edit') ? link('dates') : {}
+    if (managed.monthly_rate_minor !== null) add({ id: 'monthly_rate', group: 'payments', label: t('monthly_rate'), value: money(managed.monthly_rate_minor), ...priceLink })
+    add({ id: 'total', group: 'payments', label: t('total'), value: money(managed.total_minor), ...priceLink, ...(channelManaged || !managed.payment_status ? {} : { badge: { label: managed.payment_status === 'unpaid' ? t('unpaid') : managed.payment_status === 'partial' ? t('partly_paid') : t('paid'), tone: managed.payment_status === 'unpaid' ? 'error' : managed.payment_status === 'partial' ? 'warning' : 'success' } }) })
     if (channelManaged) add({ id: 'channel', group: 'payments', label: t('payments_changes_and_cancellations_are_managed_on_value_1', { value_1: channel }), ...(managed.channel_booking_url ? { external_url: managed.channel_booking_url } : {}) })
     else {
       add({ id: 'paid', group: 'payments', label: t('paid'), value: money(managed.paid_minor) })

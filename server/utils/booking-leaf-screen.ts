@@ -76,7 +76,9 @@ function bookingLeafDocument(event: H3Event, slug: string, bookingId: string, le
     const currency = night.currency
     if (!isCurrencyCode(currency)) throw new Error(t('unsupported_stay_currency_value_1', { value_1: currency }))
     const recordedArrival = isBookingDay(night.starts_at) ? '' : dateTimeFormat('en-GB', { timeZone: night.timezone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(night.starts_at))
-    return form(t('change_reservation'), [
+    const minor = { kind: 'money' as const, suffix: currency, minor_digits: currencyFractionDigits(currency) }
+    const pricing = { field: 'pricing', values: ['monthly'] }
+    return form(t('change_dates_guests_and_price'), [
       { key: 'check_in_date', label: t('check_in'), kind: 'date', value: night.check_in_date, today: localDateAt(new Date(), night.timezone) },
       { key: 'check_out_date', label: t('checkout'), kind: 'date', value: night.check_out_date, today: localDateAt(new Date(), night.timezone) },
       { key: 'adults', label: t('adults'), kind: 'number', value: String(night.adults), min: 1 },
@@ -84,7 +86,9 @@ function bookingLeafDocument(event: H3Event, slug: string, bookingId: string, le
       { key: 'infants', label: t('infants'), kind: 'number', value: String(night.infants), min: 0, max: 99 },
       // The arrival a host recorded, blank while the guest arrives at the home's check-in time.
       { key: 'arrival_time', label: t('arrival_time'), kind: 'time', value: recordedArrival === (read.home?.check_in_time ?? null) ? '' : recordedArrival, optional: true, empty_as_null: true },
-      { key: 'total_minor', label: t('stay_total'), kind: 'money', suffix: currency, value: minorAmountToMajor(night.total_minor, currency), minor_digits: currencyFractionDigits(currency) },
+      ...stayPricing(t, night.monthly_rate_minor === null ? 'total' : 'monthly'),
+      { key: 'total_minor', label: t('stay_total'), ...minor, value: minorAmountToMajor(night.total_minor, currency), visible_when: [{ field: 'pricing', values: ['total'] }] },
+      { key: 'monthly_rate_minor', label: t('monthly_rate'), ...minor, value: night.monthly_rate_minor === null ? '' : minorAmountToMajor(night.monthly_rate_minor, currency), hint: t('monthly_rate_due_on_the_1st'), visible_when: [pricing] },
     ], { kind: 'submit_request', path: `${path}/move?org=${org}`, method: 'POST', base: { version: night.version }, return_to: back,
       override: overlapOverride(t, 'may_overbook' in read && read.may_overbook === true && t('save_anyway')) })
   }
@@ -337,6 +341,12 @@ export function stayNewPane(event: H3Event, slug: string, query: Record<string, 
 const overlapOverride = (t: Text, label: string | false) => ({ code: 'STAY_OVERLAP', detail: t('these_nights_are_already_held_by_this_stay_would_be_overbooked'), items_key: 'conflicts',
   ...(label ? { label } : {}), base: { overbooking: true } })
 
+/** How a stay the host enters is priced: a total, or for a stay of 28 nights or more a monthly rate whose total is computed. */
+function stayPricing(t: Text, value: 'total' | 'monthly'): CatalogField[] {
+  return [{ key: 'pricing', label: t('priced_by'), kind: 'radio', value, display_only: true,
+    choices: [{ value: 'total', label: t('stay_total') }, { value: 'monthly', label: t('monthly_rate') }] }]
+}
+
 function stayNewDocument(locale: string, t: Text, slug: string, query: Record<string, unknown>, homes: StayHomeCore[], mayOverbook: boolean): CatalogScreenDocument {
   const supplied = typeof query.product_id === 'string' ? query.product_id : ''
   if (supplied && !homes.some(home => home.product_id === supplied)) throw notFound(t('that_home_is_not_available_in_this_organization'))
@@ -375,7 +385,9 @@ function stayNewDocument(locale: string, t: Text, slug: string, query: Record<st
       ...counted('adults', t('adults'), '1', 1),
       ...counted('children', t('children'), '0', 0, true),
       { key: 'infants', label: t('infants'), kind: 'number', value: '0', min: 0, max: 99 },
-      ...priced('total_minor', t('stay_total')),
+      ...stayPricing(t, 'total'),
+      ...priced('total_minor', t('stay_total'), { visible_when: [{ field: 'pricing', values: ['total'] }] }),
+      ...priced('monthly_rate_minor', t('monthly_rate'), { visible_when: [{ field: 'pricing', values: ['monthly'] }], hint: t('monthly_rate_due_on_the_1st') }),
       { key: 'private_notes', label: t('private_note'), kind: 'textarea', value: '', max_length: 2000, optional: true, trim: true, empty_as_null: true, hint: t('only_your_team_sees_this') },
       { key: 'record_payment', label: t('record_a_payment_already_received'), kind: 'toggle', value: 'false', display_only: true },
       ...priced('payment.amount_minor', t('amount_received'), { visible_when: [paid], hint: t('record_money_you_received_outside_blawby_this_does_not_charge_your_guest') }),

@@ -26,8 +26,22 @@
     {
       "idx": 3,
       "version": "6",
-      "when": 1796877165511,
-      "tag": "0003_host_stays_may_be_overbooked",
+      "when": 1796870125296,
+      "tag": "0003_removed_homes",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1796885805740,
+      "tag": "0004_monthly_rate",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1796885905787,
+      "tag": "0005_host_stays_may_be_overbooked",
       "breakpoints": true
     }
   ]

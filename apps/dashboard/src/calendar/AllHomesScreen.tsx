@@ -33,7 +33,6 @@ type Position = { firstDay: string; dayFraction: number; row?: RowPosition }
 type GridPosition = { home: string; date: string }
 type Selected = { ids: string[]; start: string; end: string }
 type Column = { date: string; weekday: string; day: string; label: string; today: boolean }
-const todayTintColor = '#38BDF8'
 // Only the originating session, workspace, and route can restore the pending Back destination.
 let returnTo: { scope: string; documentPath: string; position: Position; selected: Selected | null; search: string; routeSearch?: string; reveal?: string } | undefined
 
@@ -147,7 +146,7 @@ const NightCell = memo(function NightCell({ row, bookings, date, label, today, a
   const booking = night?.booking_id ? bookings.get(night.booking_id) : undefined
   if (stayCoversNight(booking, home.product_id, date)) {
     return <View style={[styles.night, { width: cellWidth, height: rowHeight, borderColor: colors.border }]}>
-      {today && <View style={[StyleSheet.absoluteFill, styles.todayTint, { backgroundColor: todayTintColor }]} />}
+      {today && <View style={[StyleSheet.absoluteFill, { backgroundColor: colors.today_fill }]} />}
     </View>
   }
   const blocked = night?.closed || night?.available === false
@@ -175,9 +174,7 @@ const NightCell = memo(function NightCell({ row, bookings, date, label, today, a
     } : {})}
     style={[styles.night, { width: cellWidth, height: rowHeight, borderColor: colors.border,
       backgroundColor: active ? colors.accent : colors.background }]}>
-    {!active && blocked && <View pointerEvents="none"
-      style={[StyleSheet.absoluteFill, styles.blockedTint, { backgroundColor: colors.secondary }]} />}
-    {!active && today && <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.todayTint, { backgroundColor: todayTintColor }]} />}
+    {!active && (blocked || today) && <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: blocked ? colors.closed_fill : colors.today_fill }]} />}
     <NightValue value={value} minimum={minimum} strike={!!blocked && price !== null} active={active} colors={colors} inset={departure ? cellWidth / 3 : 0} />
     {channel ? <View pointerEvents="none" testID={`stay-homes-channel-${channel.state}`} style={styles.channelMark}>
       {channel.state === 'pending' ? <ArrowUp size={12} color={active ? colors.background : colors.secondary} /> : <TriangleAlert size={12} color={active ? colors.background : colors.accent} />}
@@ -199,7 +196,7 @@ const HomeRow = memo(function HomeRow({ row, columns, bookings, bars, left, home
       const parts = shared!.parts.get(bar.stay.booking_id)
       return parts ? <ReservationBar key={bar.stay.booking_id}
         bar={bar} parts={parts} offset={offset} start={left - homeWidth + bar.left} cellWidth={cellWidth}
-        home={home.internal_name} reserved={labels.held} overbooked={labels.overbooked} neutral={colors.secondary} neutralText={colors.background}
+        home={home.internal_name} reserved={labels.held} overbooked={labels.overbooked} colors={colors}
         open={() => press(row, bar.day.date, bar.stay)} onKeyDown={event => keyDown(event, row, bar.day.date, bar.stay)}
         onBlur={() => blurStay(bar.stay.booking_id)} /> : null
     })}{shared?.crowds.map((crowd) => {
@@ -701,7 +698,7 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
     {picker && <Modal visible transparent animationType="fade" presentationStyle="overFullScreen"
       accessibilityLabel={picker === 'month' ? labels.month : labels.view} onRequestClose={dismissPicker}>
       <View style={styles.pickerBackdrop}>
-        <Backdrop onPress={dismissPicker} />
+        <Backdrop onPress={dismissPicker} color={colors.scrim} />
         <View accessibilityViewIsModal onAccessibilityEscape={dismissPicker} style={[styles.picker, { backgroundColor: colors.card }]}>
           <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.pickerContent}>
             <View style={styles.pickerHeading}>
@@ -764,7 +761,7 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
               {columns.map(col => {
                 return <View key={col.date} accessible accessibilityLabel={col.today ? col.label + ', ' + labels.today : col.label}
                   style={[styles.day, { width: cellWidth, borderColor: colors.border }]}>
-                  {col.today && <View style={[StyleSheet.absoluteFill, styles.todayTint, { backgroundColor: todayTintColor }]} />}
+                  {col.today && <View style={[StyleSheet.absoluteFill, { backgroundColor: colors.today_fill }]} />}
                   <Text numberOfLines={1} style={[styles.weekday, { color: colors.secondary }]}>{col.weekday}</Text>
                   <Text numberOfLines={1} style={[styles.dayNumber, { color: colors.text }]}>{col.day}</Text>
                 </View>
@@ -830,10 +827,8 @@ const styles = StyleSheet.create({
   weekday: { fontSize: 11 },
   dayNumber: { fontSize: 14, fontWeight: '600', fontVariant: ['tabular-nums'] },
   channelMark: { position: 'absolute', top: 4, right: 4 },
-  todayTint: { opacity: 0.14 },
   pickerBackdrop: {
     flex: 1, alignItems: 'center', justifyContent: 'center', padding: 16,
-    backgroundColor: 'rgba(16,21,39,0.34)',
   },
   picker: { width: '100%', maxWidth: 360, maxHeight: '90%', borderRadius: 20, overflow: 'hidden' },
   pickerContent: { padding: 12, gap: 8 },
@@ -850,7 +845,6 @@ const styles = StyleSheet.create({
   homeName: { fontSize: 15, fontWeight: '600' },
   homeMinimum: { fontSize: 12 },
   night: { justifyContent: 'center', alignItems: 'stretch', borderLeftWidth: StyleSheet.hairlineWidth },
-  blockedTint: { opacity: 0.12 },
   nightValue: { paddingHorizontal: 2 },
   nightAmount: { textAlign: 'center', fontSize: 12, fontVariant: ['tabular-nums'] },
   nightMinimum: { fontSize: 11, fontWeight: '600' },

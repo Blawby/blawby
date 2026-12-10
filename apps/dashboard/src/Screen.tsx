@@ -219,7 +219,7 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
       {renderNode(screen.layout.header)}
       {renderNode(screen.layout.body)}
     </ScrollView> : !documentError && <ActivityIndicator />}
-    {showSheet && sheet && ink && <DocumentSheet sheet={sheet} background={ink.card} foreground={ink.text} busy={acting.size > 0}
+    {showSheet && sheet && ink && <DocumentSheet sheet={sheet} background={ink.card} foreground={ink.text} scrim={ink.scrim} busy={acting.size > 0}
       dismiss={() => void perform(sheet.dismiss_action)}>
       {renderNode(sheet.content)}
       {alerts}

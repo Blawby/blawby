@@ -377,7 +377,7 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
   const scheduledTo = !data.personal && conversation.kind !== 'team' ? `/dashboard/${encodeURIComponent(data.org_slug!)}/messages/scheduled?${new URLSearchParams({ conversation_id: data.conversation_id })}` : null
   const text = { color: ink.text } as const
   const button = (label: string, onPress: () => void, disabled = false, testID?: string) => <Pressable accessibilityRole="button" accessibilityLabel={label} testID={testID} disabled={disabled} onPress={onPress}
-    style={{ paddingVertical: 10, paddingHorizontal: 16, borderRadius: 20, borderWidth: 1, borderColor: ink.border, backgroundColor: ink.card, opacity: disabled ? 0.4 : 1 }}><Text style={{ ...text, fontWeight: '600' }}>{label}</Text></Pressable>
+    style={{ paddingVertical: 10, paddingHorizontal: 16, borderRadius: 20, borderWidth: 1, borderColor: ink.border, backgroundColor: ink.card }}><Text style={{ color: disabled ? ink.disabled : ink.text, fontWeight: '600' }}>{label}</Text></Pressable>
 
   const renderRun = (row: Extract<Row, { type: 'run' }>) => {
     const first = row.runs[0]!
@@ -403,7 +403,7 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
           ? <Text accessibilityRole="link" style={{ textDecorationLine: 'underline' }} onPress={() => void host.openRoute({ to: entry.comment!.permalink!, presentation: 'external' })}>{` · ${L('cms.view_post')}`}</Text> : null}</Text> : null}
         {entry.checklist ? <ChecklistCard checklist={entry.checklist} sentAt={entry.sent_at} ink={ink} L={L} view={photo => setViewer({ photos: [photo.url], at: 0 })} />
           : entry.photos.length ? <ThreadPhotos photos={entry.photos} label={n => L('cms.open_photo_value_1_of_value_2_from_value_3', { value_1: n, value_2: entry.photos.length, value_3: entry.author })} open={at => setViewer({ photos: entry.photos.map(photo => photo.url), at })} ink={ink} /> : null}
-        {entry.body && !entry.checklist ? <View style={{ paddingHorizontal: 14, paddingVertical: 10, borderRadius: 18, backgroundColor: row.mine ? ink.text : ink.card, opacity: entry.id.startsWith('pending:') ? 0.6 : 1 }}>
+        {entry.body && !entry.checklist ? <View style={{ paddingHorizontal: 14, paddingVertical: 10, borderRadius: 18, backgroundColor: row.mine ? entry.id.startsWith('pending:') ? ink.secondary : ink.text : ink.card }}>
           <Text selectable style={{ color: row.mine ? ink.background : ink.text }}>{linkParts(entry.body).map((part, index) => part.link
             ? <Text key={index} accessibilityRole="link" style={{ textDecorationLine: 'underline' }} onPress={() => void host.openRoute({ to: part.text, presentation: 'external' })}>{part.text}</Text> : part.text)}</Text></View> : null}
         {entry.files.map(file => <Pressable key={file.id} testID="conversation-file" accessibilityRole="link" accessibilityLabel={file.name} onPress={() => void host.openRoute({ to: file.url, presentation: 'external' })}
@@ -507,7 +507,7 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
     {opened ? <FormSheet key={opened} host={host} endpoint={opened} close={async (_path, saved) => { setOpened(current => current === opened ? null : current); if (saved) await refresh() }} /> : null}
     {sheet ? <ThreadSheet manageFirst={manageIntent} data={data} page={page} host={host} ink={ink} L={L} close={() => setSheet(false)} changed={refresh} left={left} reservationTo={reservationTo} /> : null}
     {checklist ? <ChecklistSheet checklist={checklist.checklist} path={checklist.path} host={host} ink={ink} L={L} view={(photo: ChecklistPhoto) => setViewer({ photos: [photo.url], at: 0 })} close={() => setChecklist(null)} done={() => { setChecklist(null); void refresh() }} /> : null}
-    {viewer ? <PhotoViewer photos={viewer.photos} at={viewer.at} L={L} close={() => setViewer(null)} /> : null}
+    {viewer ? <PhotoViewer photos={viewer.photos} at={viewer.at} L={L} ink={ink} close={() => setViewer(null)} /> : null}
     {reporting ? <View accessibilityRole="alert" style={{ position: 'absolute', left: 0, right: 0, bottom: 0, padding: 16, gap: 12, backgroundColor: ink.background, borderTopWidth: 1, borderColor: ink.border }}>
       <Text style={{ color: ink.text, fontWeight: '600', fontSize: 18 }}>{L('cms.report_this_message')}</Text>
       <Text style={{ color: ink.secondary }}>{L('cms.tell_blawby_what_is_wrong_with_value_1_s_message', { value_1: reporting.author })}</Text>
@@ -538,14 +538,14 @@ function DeclineSheet({ L, ink, busy, cancel, submit }: { L: ThreadWords; ink: C
 }
 
 /** A photo full screen; a message's several photos step through. */
-function PhotoViewer({ photos, at, L, close }: { photos: string[]; at: number; L: ThreadWords; close(): void }) {
+function PhotoViewer({ photos, at, L, ink, close }: { photos: string[]; at: number; L: ThreadWords; ink: CatalogInk; close(): void }) {
   const [index, setIndex] = useState(at)
-  return <View accessibilityViewIsModal style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: '#000' }}>
+  return <View accessibilityViewIsModal style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: ink.shadow }}>
     <Image source={{ uri: photos[index] }} resizeMode="contain" style={{ flex: 1 }} />
     <View style={{ flexDirection: 'row', justifyContent: 'space-between', padding: 16 }}>
-      <Pressable accessibilityRole="button" disabled={index === 0} onPress={() => setIndex(index - 1)} style={{ padding: 12, opacity: index === 0 ? 0.3 : 1 }}><Text style={{ color: '#fff' }}>‹</Text></Pressable>
-      <Pressable accessibilityRole="button" onPress={close} style={{ padding: 12 }}><Text style={{ color: '#fff' }}>{L('cms.close')}</Text></Pressable>
-      <Pressable accessibilityRole="button" disabled={index === photos.length - 1} onPress={() => setIndex(index + 1)} style={{ padding: 12, opacity: index === photos.length - 1 ? 0.3 : 1 }}><Text style={{ color: '#fff' }}>›</Text></Pressable>
+      <Pressable accessibilityRole="button" disabled={index === 0} onPress={() => setIndex(index - 1)} style={{ padding: 12 }}><Text style={{ color: index === 0 ? ink.disabled : ink.on_scrim }}>‹</Text></Pressable>
+      <Pressable accessibilityRole="button" onPress={close} style={{ padding: 12 }}><Text style={{ color: ink.on_scrim }}>{L('cms.close')}</Text></Pressable>
+      <Pressable accessibilityRole="button" disabled={index === photos.length - 1} onPress={() => setIndex(index + 1)} style={{ padding: 12 }}><Text style={{ color: index === photos.length - 1 ? ink.disabled : ink.on_scrim }}>›</Text></Pressable>
     </View>
   </View>
 }

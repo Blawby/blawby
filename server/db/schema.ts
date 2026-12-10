@@ -532,6 +532,11 @@ export const products = sqliteTable("products", {
 	// product_locations.published; seats are product_sessions.capacity. A
 	// product with active = 0 is not sold out.
 	active: integer({ mode: "boolean" }).default(true).notNull(),
+	// When the business removed this home. A home with stays or guest
+	// conversations is kept so they stay readable, but it is off, unpublished
+	// and gone from every list, picker, calendar, editor and count; one with
+	// none is deleted instead. NULL for every product in use.
+	removed_at: text(),
 	// Narrow ordering destination (a delivery partner, a booking host). NOT the
 	// public product page: that is resolved from an explicit publication/site
 	// context. Stripe's Product `url` is the page, not this.
@@ -1210,6 +1215,11 @@ export const bookings = sqliteTable("bookings", {
 	policy_json: text().notNull(),
 	total_minor: integer(),
 	currency: text(),
+	// A stay of 28+ nights the host let at a monthly rate: rent due on the 1st,
+	// part months prorated by day (shared/stay-installments.ts). total_minor is
+	// computed from it and the dates, and recomputed when they change; NULL for
+	// a stay entered as a total.
+	monthly_rate_minor: integer(),
 	// The refundable deposit the business asks for on this booking, in the
 	// booking's currency or, for one paid later with no total, the business's:
 	// a stay's security deposit, a client's retainer held in trust.

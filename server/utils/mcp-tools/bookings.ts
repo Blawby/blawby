@@ -88,7 +88,7 @@ export const BOOKINGS_TOOLS: McpToolDefinition[] = [
   organizationTool({ name: 'create_product_booking', outputSchema: { type: 'object', anyOf: [
     { type: 'object', properties: { success: { const: true }, booking_id: text, conversation_id: text, status: { type: 'string', enum: [...BOOKING_STATUSES] }, replayed: { type: 'boolean' }, http_status: { type: 'integer', minimum: 200, maximum: 299 } }, required: ['success', 'booking_id', 'conversation_id', 'status', 'http_status'] },
     { ...nightBookingReceipt, properties: { ...nightBookingReceipt.properties, success: { const: true } }, required: [...nightBookingReceipt.required, 'success'] },
-  ] }, domain: 'bookings', minimumRole: 'member', description: 'Book a guest in a timed offering or record a direct stay. Use an available session ID for a table, experience or legal consultation; for a stay give the arrival and departure dates, guests and amount due to the host. Reuse the same key for the same request. Timed bookings that require online payment need an approved dashboard checkout.',
+  ] }, domain: 'bookings', minimumRole: 'member', description: 'Book a guest in a timed offering or record a direct stay. Use an available session ID for a table, experience or legal consultation; for a stay give the arrival and departure dates, guests and the amount due to the host: its total, or for a stay of 28 nights or more its monthly rent (monthly_rate_minor), due on the 1st with part months prorated. Reuse the same key for the same request. Timed bookings that require online payment need an approved dashboard checkout.',
     inputSchema: {
       ...nightBookingFields,
       guest_email: { type: 'string', format: 'email', maxLength: 254, description: 'The guest\'s own email address. Required for a timed booking. A stay may leave it out when the guest gave none: the guest cannot be messaged until it is added with update_product_booking. Never use a placeholder or made-up address.' },
@@ -100,7 +100,7 @@ export const BOOKINGS_TOOLS: McpToolDefinition[] = [
       overbooking: { type: 'boolean', description: 'Owners and admins: true saves a stay on nights another stay holds, as overbooked. Send it only after the first call was refused with STAY_OVERLAP and the user chose to add the stay anyway.' },
       oneOf: [
         { required: ['product_session_id', 'party_size', 'source', 'guest_acknowledgement', 'guest_email'], not: { required: ['check_in_date'] } },
-        { required: ['check_in_date', 'check_out_date', 'adults', 'total_minor'], not: { required: ['product_session_id'] } },
+        { required: ['check_in_date', 'check_out_date', 'adults'], anyOf: [{ required: ['total_minor'] }, { required: ['monthly_rate_minor'], properties: { monthly_rate_minor: { type: 'integer' } } }], not: { required: ['product_session_id'] } },
       ],
     }, required: ['product_id', 'guest_name', 'idempotency_key'],
   }),
@@ -167,7 +167,7 @@ export const BOOKINGS_TOOLS: McpToolDefinition[] = [
   }),
   organizationTool({ name: 'update_product_booking', outputSchema: { type: 'object', anyOf: [nightBookingReceipt,
     { type: 'object', properties: { booking_id: text, unit: { const: 'slot' }, version, private_notes: nullableText }, required: ['booking_id', 'unit', 'version', 'private_notes'] }] }, domain: 'bookings', minimumRole: 'member',
-    description: 'Edit the team’s private notes, or update the dates, party and guest details of a host-entered stay. Use the latest booking version. Use request_product_booking_change for timed inventory changes.',
+    description: 'Edit the team’s private notes, or update the dates, party, guest details, total or monthly rate of a host-entered stay; a stay at a monthly rate keeps its rate when its dates change and its total follows. Use the latest booking version. Use request_product_booking_change for timed inventory changes.',
     inputSchema: { booking_id: bookingId, version, ...nightBookingFields, overbooking: { type: 'boolean', description: 'Owners and admins: true saves a stay on nights another stay holds, as overbooked. Send it only after the first call was refused with STAY_OVERLAP and the user chose to add the stay anyway.' }, anyOf: Object.keys(nightBookingFields).map(field => ({ required: [field] })) },
     required: ['booking_id', 'version'],
   }),

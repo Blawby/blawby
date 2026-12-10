@@ -227,3 +227,6 @@ export async function queryAllPages<T>(db: DbClient, sql: string, params: unknow
     if (page.length < pageSize) return rows
   }
 }
+
+/** A product that is still the business's: a removed home is kept only for the stays and conversations that name it, and reads everywhere else as an unknown id. */
+export const presentProductSql = (alias: string) => `${alias}.removed_at IS NULL`

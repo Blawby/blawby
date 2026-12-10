@@ -3,6 +3,7 @@ import { Animated, Image, Platform, Pressable, StyleSheet, Text, View } from 're
 import type { ImageSourcePropType } from 'react-native'
 import { STAY_CHANNEL_COLORS, STAY_CHANNEL_LABELS } from '../../../../shared/stay-channels'
 import type { CalendarStay } from './data'
+import type { DashboardPresentation } from '../../../../shared/dashboard-presentation'
 
 const marks: Record<'airbnb' | 'vrbo' | 'direct', ImageSourcePropType> = {
   airbnb: require('./marks/airbnb.png'),
@@ -76,14 +77,16 @@ export function barParts(bars: readonly VisibleStay[], height: number) {
 }
 
 type KeyHandler = NonNullable<React.ComponentProps<typeof Pressable>['onKeyDown']>
-export function ReservationBar({ bar, parts, offset, start, cellWidth, home, reserved, overbooked, neutral, neutralText, open, onKeyDown, onBlur }: {
+export function ReservationBar({ bar, parts, offset, start, cellWidth, home, reserved, overbooked, colors, open, onKeyDown, onBlur }: {
   bar: VisibleStay; parts: readonly BarPart[]; offset: Animated.Value; start: number; cellWidth: number
-  home: string; reserved: string; overbooked?: string; neutral: string; neutralText: string; open: () => void; onKeyDown: KeyHandler; onBlur: () => void
+  home: string; reserved: string; overbooked?: string; colors: DashboardPresentation['light']; open: () => void; onKeyDown: KeyHandler; onBlur: () => void
 }) {
   const { stay, day, left, right, startsHere, endsHere } = bar
   const channel = stay.channel
   const name = stay.guest_name || (channel ? STAY_CHANNEL_LABELS[channel] : reserved)
-  const foreground = channel ? '#FFFFFF' : neutralText
+  // A channel's bar is its own colour with white words; a direct stay is the palette's text colour, and a held night its secondary, each with the background's words on it.
+  const fill = channel && channel !== 'direct' ? STAY_CHANNEL_COLORS[channel] : channel ? colors.text : colors.secondary
+  const foreground = channel && channel !== 'direct' ? colors.on_scrim : colors.background
   // The name is written once, on the bar's widest stretch.
   const named = parts.reduce((widest, part) => part.right - part.left > widest.right - widest.left ? part : widest)
   // The caption follows the pinned home edge on the UI thread until one date before its stretch ends.
@@ -102,16 +105,16 @@ export function ReservationBar({ bar, parts, offset, start, cellWidth, home, res
         accessibilityHint: [stay.overbooked && overbooked, channel && STAY_CHANNEL_LABELS[channel], stay.guest_count_label].filter(Boolean).join(', '),
         ...(Platform.OS === 'web' ? { onKeyDown, onBlur } : {}) })}
       onPress={open}
-      style={[styles.bar, { left: part.left, width: part.right - part.left, top: part.top, height: part.height, backgroundColor: channel ? STAY_CHANNEL_COLORS[channel] : neutral,
+      style={[styles.bar, { left: part.left, width: part.right - part.left, top: part.top, height: part.height, backgroundColor: fill,
         borderTopLeftRadius: starts ? round : 0, borderBottomLeftRadius: starts ? round : 0,
         borderTopRightRadius: ends ? round : 0, borderBottomRightRadius: ends ? round : 0 }]}>
       {/* A stay that left on the first visible morning is only its last third of a day: too narrow for a name. */}
       {part === named && part.right - part.left >= cellWidth / 2 ? <Animated.View pointerEvents="none" style={[styles.caption, inset && { transform: [{ translateX: inset }] }]}>
-        {channel === 'booking_com' ? <Text style={styles.initial}>B.</Text>
+        {channel === 'booking_com' ? <Text style={[styles.initial, { color: foreground }]}>B.</Text>
           : channel ? <Image accessible={false} source={marks[channel]} resizeMode="contain" style={styles.logo} /> : null}
         <Text numberOfLines={1} style={[styles.name, { color: foreground }]}>{name} · {stay.guest_count_label}</Text>
       </Animated.View> : null}
-      {!!stay.owed_minor && index === parts.length - 1 && <View pointerEvents="none" style={styles.overdue} />}
+      {!!stay.owed_minor && index === parts.length - 1 && <View pointerEvents="none" style={[styles.overdue, { backgroundColor: colors.accent, borderColor: foreground }]} />}
     </Pressable>
   })}</>
 }
@@ -121,6 +124,6 @@ const styles = StyleSheet.create({
   caption: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 8 },
   name: { fontSize: 12, fontWeight: '600', flexShrink: 1 },
   logo: { width: 12, height: 12 },
-  initial: { color: '#FFFFFF', fontWeight: 'bold', fontSize: 13 },
-  overdue: { position: 'absolute', top: 2, right: 3, width: 7, height: 7, borderRadius: 4, backgroundColor: '#D92533' },
+  initial: { fontWeight: 'bold', fontSize: 13 },
+  overdue: { position: 'absolute', top: 2, right: 3, width: 9, height: 9, borderRadius: 5, borderWidth: 1 },
 })

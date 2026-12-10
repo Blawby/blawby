@@ -1,0 +1,1 @@
+ALTER TABLE `bookings` ADD `monthly_rate_minor` integer;

@@ -56,8 +56,8 @@ export function Settings({ doc, host, ink, saved, closed }: { doc: CatalogScreen
     <View style={{ flexDirection: 'row', gap: 12 }}>
       {doc.cancel_label ? <Pressable accessibilityRole="button" disabled={busy || !dirty} onPress={cancel} style={{ padding: 12 }}><Text style={{ color: ink.text }}>{doc.cancel_label}</Text></Pressable> : null}
       <Pressable testID="catalog-save" accessibilityRole="button" aria-disabled={!dirty || busy} disabled={!dirty || busy} onPress={() => void save()}
-        style={{ padding: 12, borderRadius: 8, backgroundColor: ink.text, opacity: dirty ? 1 : 0.4 }}>
-        {busy ? <ActivityIndicator /> : <Text style={{ color: ink.background }}>{doc.save_label}</Text>}</Pressable>
+        style={{ padding: 12, borderRadius: 8, backgroundColor: !dirty ? ink.disabled_fill : ink.text }}>
+        {busy ? <ActivityIndicator /> : <Text style={{ color: !dirty ? ink.disabled : ink.background }}>{doc.save_label}</Text>}</Pressable>
     </View>
   </View>
 }

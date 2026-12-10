@@ -6280,5 +6280,9 @@
   "cms.no_session_on_this_day": "Aucune séance ce jour-là",
   "cms.count_booked_sessions": "{count} séance réservée | {count} séances réservées",
   "cms.remove_listing": "Supprimer l’annonce",
-  "cms.remove_listing_detail": "La synchronisation avec Airbnb s’arrête et l’annonce quitte votre calendrier, catalogue, site web et facture. Les séjours passés et les conversations avec les voyageurs restent consultables. L’annonce reste sur Airbnb et vous pouvez l’importer à nouveau."
+  "cms.remove_listing_detail": "La synchronisation avec Airbnb s’arrête et l’annonce quitte votre calendrier, catalogue, site web et facture. Les séjours passés et les conversations avec les voyageurs restent consultables. L’annonce reste sur Airbnb et vous pouvez l’importer à nouveau.",
+  "cms.change_dates_guests_and_price": "Modifier les dates, les voyageurs et le prix",
+  "cms.priced_by": "Prix par",
+  "cms.monthly_rate": "Tarif mensuel",
+  "cms.monthly_rate_due_on_the_1st": "Pour les séjours de 28 nuits ou plus. Le premier mois incomplet est dû à l’arrivée, puis le loyer est dû le 1er de chaque mois ; les premier et dernier mois incomplets sont calculés au prorata des jours."
 }

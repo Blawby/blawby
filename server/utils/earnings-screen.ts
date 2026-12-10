@@ -110,7 +110,9 @@ async function readEarningsScreen(event: H3Event, slug: string, leaf: EarningsLe
   const sourceKey = (key: string) => key === 'captured_amount' ? 'paid' : key.replace(/^channel_/, '')
   const sourceLabel = (row: EarningsPerformance['breakdown'][number]) => SOURCES[sourceKey(row.key)] ? t(SOURCES[sourceKey(row.key)]!) : row.label
   const performanceRows = (data: EarningsPerformance, month: string, group: string): CatalogRow[] => [
-    ...data.breakdown.filter(row => row.key !== 'net').map(row => ({ id: `breakdown-${row.key}`, group, label: sourceLabel(row), value: row.display })),
+    // Each source is led by a dot the colour of its part of the chart, as Vue's breakdown; the net closes the list.
+    ...data.breakdown.filter(row => row.key !== 'net').map(row => { const swatch = earningsSourceColor(sourceKey(row.key))
+      return { id: `breakdown-${row.key}`, group, label: sourceLabel(row), value: row.display, ...(swatch ? { swatch } : {}) } }),
     ...data.breakdown.filter(row => row.key === 'net').map(row => ({ id: 'breakdown-net', group, label: row.label, value: row.display, status: 'success' as const })),
   ]
 
@@ -141,7 +143,7 @@ async function readEarningsScreen(event: H3Event, slug: string, leaf: EarningsLe
     const selected = data.months.find(row => row.month === month)
     if (!selected) throw new HTTPError({ statusCode: 502, message: t('cms.earnings_are_missing_for_value_1', { value_1: month }), data: { code: 'EARNINGS_MONTH_MISSING', field: `months.${month}` } })
     const total = data.items.reduce((sum, item) => sum + item.paid, 0)
-    const share = (paid: number) => `${total ? Math.round((paid / total) * 1000) / 10 : 0}%`
+    const share = (paid: number) => total ? Math.round((paid / total) * 1000) / 10 : 0
     return withHelp({ title: t('cms.performance'), lead: t('cms.monthly_view_value_1', { value_1: year }),
       filters: periodFilters(month, false), filter_label: t('cms.month'), active_filter: month,
       cards: [{ id: 'year', label: t('cms.summary'), value: money(selected.total, data.currency), summary: t('cms.total_for_value_1_value_2', { value_1: monthTitle(month, { month: 'long' }), value_2: data.currency }), card_style: 'report',
@@ -157,7 +159,8 @@ async function readEarningsScreen(event: H3Event, slug: string, leaf: EarningsLe
         ...performanceRows(data, month, 'month'),
         { id: 'paid-breakdown', group: 'month', label: t('cms.paid_breakdown'), ...route('transactions', { from: `${month}-01`, through: new Date(Date.UTC(year, Number(month.slice(5)), 0)).toISOString().slice(0, 10) }) },
         ...data.statistics.map(row => ({ id: `stat-${row.key}`, group: 'stats', label: row.label, value: row.display })),
-        ...data.items.map(item => ({ id: `item-${item.title}`, group: 'items', label: item.title, image: item.image_url, value: money(item.paid, data.currency), summary: share(item.paid) })),
+        // Each offering's part of the month, in words at the row's end and as a bar under its amount, as Vue's.
+        ...data.items.map(item => ({ id: `item-${item.title}`, group: 'items', label: item.title, image: item.image_url, value: money(item.paid, data.currency), value_detail: `${share(item.paid)}%`, share: share(item.paid) })),
         ...(data.comparison ? data.months.map((row, index) => ({ id: `compare-${row.month}`, group: 'comparison', label: monthTitle(row.month, { month: 'long' }),
           lines: [`${year}: ${money(row.total, data.currency)}`, `${data.comparison!.year}: ${money(data.comparison!.months[index]!.total, data.comparison!.currency)}`] })) : []),
         ...data.channel_reservations.map(row => ({ id: `channel-${row.channel}-${row.currency}`, group: 'channels', label: CHANNELS[row.channel] ?? row.channel, value: money(row.amount, row.currency),
@@ -217,7 +220,7 @@ async function readEarningsScreen(event: H3Event, slug: string, leaf: EarningsLe
     const [question, button] = APPROVAL[approval.action]
     return { title: t('cms.approve_refund'), presentation: dashboardPresentation, fields: [], lead: t(question, { value_1: money(approval.amount, approval.currency) }),
       rows: [...approval.note ? [{ id: 'note', label: `“${approval.note}”` }] : [], { id: 'balance', label: t('cms.the_refund_comes_from_your_stripe_balance_blawby_payments_fees_aren_t') }],
-      save_label: t(button), commit: { kind: 'submit_request', path: `/api/dashboard/payments/refund?${new URLSearchParams({ org: slug })}`, method: 'POST', base: { action: 'approve', authorization_id: approval.id }, return_to: `${base}/refunds` } }
+      save_label: t(button), save_destructive: true, commit: { kind: 'submit_request', path: `/api/dashboard/payments/refund?${new URLSearchParams({ org: slug })}`, method: 'POST', base: { action: 'approve', authorization_id: approval.id }, return_to: `${base}/refunds` } }
   }
 
   const { locationId, type, months, from, through } = transactionsPeriod(event, now)

@@ -37,7 +37,7 @@ export function LibraryButton({ host, uploadPath, accept, disabled, ink, pick }:
     <OutlineButton label={labels.label} disabled={disabled} onPress={() => setOpen(true)} ink={ink} />
     {open ? <Modal visible transparent animationType="fade" presentationStyle="overFullScreen" accessibilityLabel={labels.label} onRequestClose={close}>
       <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
-        <Backdrop onPress={close} color="rgba(16,21,39,0.46)" />
+        <Backdrop onPress={close} color={ink.scrim} />
         <View accessibilityViewIsModal testID="media-library" style={{ backgroundColor: ink.background, width: 640, maxWidth: '96%', maxHeight: '88%', borderRadius: 12, overflow: 'hidden' }}>
           <ScrollView contentContainerStyle={{ padding: 16, gap: 12 }}>
             <Text accessibilityRole="header" style={{ color: ink.text, fontSize: 18, fontWeight: '600' }}>{labels.label}</Text>

@@ -262,14 +262,14 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
       <Issues doc={doc} ink={ink} />
       {raw && <BusinessCalendarControls doc={raw} host={host} ink={ink} go={go} saved={saved} selection={selection} route={route} headless={headless} />}
       <ViewBar doc={doc} ink={ink} go={go} headless={headless} />
-      <Gallery doc={doc} />
+      <Gallery doc={doc} ink={ink} />
       <Intro doc={doc} ink={ink} go={go} />
       <SearchBox doc={doc} ink={ink} query={query} setQuery={setQuery} />
       <Tiles doc={doc} ink={ink} query={query} go={go} />
       <Cards doc={doc} ink={ink} go={go} />
       <InstallPrompt doc={doc} host={host} ink={ink} />
       {doc.date_grid && <DateGrid grid={doc.date_grid} ink={ink} go={to => go(to)} activeDay={doc.business_calendar?.day} selection={selection} />}
-      <EmptyState doc={doc} ink={ink} />
+      <EmptyState doc={doc} ink={ink} go={go} />
       {doc.notification_control && <DeviceNotifications control={doc.notification_control} host={host} ink={ink} />}
       <CatalogForm doc={doc} host={host} ink={ink} saved={saved} go={go} announce={announce} retitle={setRetitled} unsaved={setUnsaved} waiting={valued?.waiting} />
       {notice && doc.airbnb_notice ? <AirbnbNotice notice={doc.airbnb_notice} entries={notice.entries} host={host} ink={ink} done={() => { const next = notice.next; setNotice(undefined); next() }} /> : null}

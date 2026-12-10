@@ -29,8 +29,8 @@ function FieldEdit({ field, edit, host, ink, size, open, toggle, saved }: {
   }
   const done = async () => { await host.account?.refreshSession(); await saved() }
   const button = (label: string, onPress: () => void, enabled = true) => <Pressable accessibilityRole="button" disabled={!enabled || pending} onPress={onPress}
-    style={{ padding: 12, borderRadius: 8, backgroundColor: ink.text, opacity: enabled ? 1 : 0.4, alignSelf: 'flex-start' }}>
-    {pending ? <ActivityIndicator /> : <Text style={{ color: ink.background }}>{label}</Text>}</Pressable>
+    style={{ padding: 12, borderRadius: 8, backgroundColor: !enabled ? ink.disabled_fill : ink.text, alignSelf: 'flex-start' }}>
+    {pending ? <ActivityIndicator /> : <Text style={{ color: !enabled ? ink.disabled : ink.background }}>{label}</Text>}</Pressable>
   return <View style={{ gap: 12, paddingVertical: 16, borderBottomWidth: 1, borderBottomColor: ink.border }}>
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 16 }}>
       {field.kind === 'photo' && (field.display_url || field.value) ? <Image accessibilityLabel={field.label} source={{ uri: field.display_url || field.value }}

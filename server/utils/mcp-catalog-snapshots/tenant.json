@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:cb60fa47594052dfff0c913c33315b13e8b3e1638b272d670925a606813c82c4",
-  "documentationFingerprint": "sha256:33ceae124a9916f954aaf92cb0389815b2f198c35db5758e934c4cb3e0afff4e",
+  "fingerprint": "sha256:0eebc9cff4df5eb61f4f7f6c3df4f77343b454dd56e09a749f7824d61cfc63b8",
+  "documentationFingerprint": "sha256:4aa76b9ae657944b004638d2efa6701ba096243e76dfcfc21f52e10da53bb355",
   "tools": [
     {
       "name": "add_google_ads_keywords",
@@ -33042,7 +33042,7 @@
     {
       "name": "create_product_booking",
       "title": "Create product booking",
-      "description": "Book a guest in a timed offering or record a direct stay. Use an available session ID for a table, experience or legal consultation; for a stay give the arrival and departure dates, guests and amount due to the host. Reuse the same key for the same request. Timed bookings that require online payment need an approved dashboard checkout.",
+      "description": "Book a guest in a timed offering or record a direct stay. Use an available session ID for a table, experience or legal consultation; for a stay give the arrival and departure dates, guests and the amount due to the host: its total, or for a stay of 28 nights or more its monthly rent (monthly_rate_minor), due on the 1st with part months prorated. Reuse the same key for the same request. Timed bookings that require online payment need an approved dashboard checkout.",
       "inputSchema": {
         "additionalProperties": false,
         "oneOf": [
@@ -33061,6 +33061,23 @@
             ]
           },
           {
+            "anyOf": [
+              {
+                "required": [
+                  "total_minor"
+                ]
+              },
+              {
+                "properties": {
+                  "monthly_rate_minor": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "monthly_rate_minor"
+                ]
+              }
+            ],
             "not": {
               "required": [
                 "product_session_id"
@@ -33069,8 +33086,7 @@
             "required": [
               "check_in_date",
               "check_out_date",
-              "adults",
-              "total_minor"
+              "adults"
             ]
           }
         ],
@@ -33178,6 +33194,14 @@
             "description": "Guest confirmation language code; defaults to the website language.",
             "type": "string"
           },
+          "monthly_rate_minor": {
+            "description": "For a stay of 28 nights or more: the monthly rent in whole minor units, instead of a total. The first part month is due at check-in and rent on the 1st of each month after; the first and last part months are prorated by day over that month's length, and the total is computed and kept in step when the dates change. Null with a total_minor prices the stay by its total again.",
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "notes": {
             "maxLength": 1000,
             "type": "string"
@@ -33224,7 +33248,7 @@
             "type": "string"
           },
           "total_minor": {
-            "description": "Whole minor units of the organization currency, e.g. cents.",
+            "description": "What the whole stay costs, in whole minor units of the organization currency. Omit for a stay given a monthly_rate_minor, whose total is computed.",
             "minimum": 0,
             "type": "integer"
           }
@@ -63524,6 +63548,13 @@
                         "minLength": 1,
                         "type": "string"
                       },
+                      "monthly_rate_minor": {
+                        "description": "A stay of 28 nights or more let at a monthly rate: the first part month due at check-in and rent due on the 1st of each month after, a part month prorated by day over that month's length. total_minor is computed from it. Null for a stay entered as a total.",
+                        "type": [
+                          "integer",
+                          "null"
+                        ]
+                      },
                       "online_payments": {
                         "items": {
                           "description": "A Stripe payment the guest made for this stay on the site: the checkout, then each month of a stay paid monthly. paid_minor counts each net of refunds.",
@@ -63802,6 +63833,7 @@
                       "guest_phone",
                       "user_id",
                       "total_minor",
+                      "monthly_rate_minor",
                       "currency",
                       "private_notes",
                       "provider",
@@ -138796,7 +138828,7 @@
     {
       "name": "update_product_booking",
       "title": "Update product booking",
-      "description": "Edit the team’s private notes, or update the dates, party and guest details of a host-entered stay. Use the latest booking version. Use request_product_booking_change for timed inventory changes.",
+      "description": "Edit the team’s private notes, or update the dates, party, guest details, total or monthly rate of a host-entered stay; a stay at a monthly rate keeps its rate when its dates change and its total follows. Use the latest booking version. Use request_product_booking_change for timed inventory changes.",
       "inputSchema": {
         "additionalProperties": false,
         "anyOf": [
@@ -138848,6 +138880,11 @@
           {
             "required": [
               "total_minor"
+            ]
+          },
+          {
+            "required": [
+              "monthly_rate_minor"
             ]
           },
           {
@@ -138912,6 +138949,14 @@
             "minimum": 0,
             "type": "integer"
           },
+          "monthly_rate_minor": {
+            "description": "For a stay of 28 nights or more: the monthly rent in whole minor units, instead of a total. The first part month is due at check-in and rent on the 1st of each month after; the first and last part months are prorated by day over that month's length, and the total is computed and kept in step when the dates change. Null with a total_minor prices the stay by its total again.",
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "organization_id": {
             "description": "Internal organization ID from get_workspace_context or list_organizations. If omitted, uses the accessible organization saved by set_workspace_context, or the only accessible organization when no saved selection applies. Otherwise the call fails and requires a selection. Read get_workspace_context before relying on the default. A URL, domain, slug or business name is not an ID.",
             "minLength": 1,
@@ -138927,7 +138972,7 @@
             ]
           },
           "total_minor": {
-            "description": "Whole minor units of the organization currency, e.g. cents.",
+            "description": "What the whole stay costs, in whole minor units of the organization currency. Omit for a stay given a monthly_rate_minor, whose total is computed.",
             "minimum": 0,
             "type": "integer"
           },
@@ -148743,7 +148788,7 @@
         "cancel_product_booking": "sha256:b2afa250ce023bbbb6920b2c5850e95cdb54c774b00366d4f3d7d2bc8d2e2a36",
         "confirm_product_booking": "sha256:4118dab8bbbbab4f28b8fe280cb5bd845a83fbc2fac367597fb9aa6e73ceef3d",
         "get_conversation": "sha256:b0da81e73c18e216396459dc2ca6aff858c7924d5b18c7544dda4e1d4ac90cfd",
-        "get_product_booking": "sha256:1f8d6f835eb7e240bfa781b9d5c48c1cb9f70ab4d3e6a6fb1a55d64af572e5b2",
+        "get_product_booking": "sha256:85db3113d5f44c059fe8dbd09a3ae4870a21bda16fef97845c221fe466c2a6ed",
         "get_workspace_context": "sha256:e8760a2ee1dccde4719c76a07115d3fffd324972c6aa981e567f4934b19a550c",
         "list_conversation_recipients": "sha256:439170e450547b9261d1f0499d27ef7ca95dd024cacf847719fee4f4c40e249e",
         "list_conversations": "sha256:548aedc73057f872da670c08cbbba07d83eebb5544ef04dc6b5f0efc81749918",

@@ -68,6 +68,7 @@ function locationListDocument(event: H3Event, slug: string, leaf: string, index:
   // Each location is a tile of its hero photo, named and addressed under it.
   return { title: index.title, presentation: dashboardPresentation, fields: [], rows: [],
     empty_title: t('no_value_1_yet', { value_1: lowered }), empty_illustration: '/images/empty-states/locations.webp',
+    ...(index.can_create ? { empty_action: { label: t('add_your_first_value_1', { value_1: noun }), to: `${root}/new` } } : {}),
     card_layout: { image_ratio: 20 / 19, missing_image_label: t('no_hero_photo') },
     ...(index.can_create ? { header_actions: [{ id: 'add', label: t('add_value_1', { value_1: noun }), icon: 'i-lucide-plus', to: `${root}/new` }] } : {}),
     cards: index.locations.map((location): CatalogRow => {

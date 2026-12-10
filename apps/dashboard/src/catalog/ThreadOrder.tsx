@@ -91,8 +91,8 @@ export function ThreadOrder({ data, host, ink, L, changed }: { data: ThreadScree
       {order.fulfilled_at && order.delivery_method === 'shipping' ? <Text style={{ color: ink.secondary }}>{order.carrier}{order.tracking_number ? <>{' · '}{order.tracking_url ? link(order.tracking_number, order.tracking_url, 'external') : order.tracking_number}</> : null}</Text>
         : (capabilities?.can_fulfill_order || canMarkReady) && !order.fulfilled_at ? <View style={{ gap: 8 }}>
           {order.delivery_method === 'shipping' ? <>{input(carrier, setCarrier, L('cms.carrier'))}{input(tracking, setTracking, L('cms.tracking_number'))}{input(trackingUrl, setTrackingUrl, L('cms.tracking_link_optional'))}</> : null}
-          <Pressable accessibilityRole="button" disabled={blocked} onPress={() => void fulfil()} style={{ padding: 14, borderRadius: 8, alignItems: 'center', backgroundColor: ink.text, opacity: blocked ? 0.5 : 1 }}>
-            <Text style={{ color: ink.background }}>{order.delivery_method === 'shipping' ? L('cms.mark_as_shipped') : canMarkReady ? L('order.mark_ready') : L('cms.mark_as_collected')}</Text></Pressable>
+          <Pressable accessibilityRole="button" disabled={blocked} onPress={() => void fulfil()} style={{ padding: 14, borderRadius: 8, alignItems: 'center', backgroundColor: blocked ? ink.disabled_fill : ink.text }}>
+            <Text style={{ color: blocked ? ink.disabled : ink.background }}>{order.delivery_method === 'shipping' ? L('cms.mark_as_shipped') : canMarkReady ? L('order.mark_ready') : L('cms.mark_as_collected')}</Text></Pressable>
         </View> : null}
       {capabilities?.can_read_payment && order.payment && data.org_slug ? <View style={{ gap: 8 }}>
         {order.payment.receipt_url ? link(L('cms.get_receipt'), order.payment.receipt_url, 'external') : null}

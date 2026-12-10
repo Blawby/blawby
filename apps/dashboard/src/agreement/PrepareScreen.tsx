@@ -4,7 +4,7 @@ import type { AgreementPlacedField, AgreementScreen } from '../../../../shared/b
 import type { DashboardProps, PickedPdf } from '../host'
 import { bytesFromBase64 } from './pdf'
 import { leave, message, useAgreementScreen, useInk, words } from './common'
-import { Button, Card, Failure, type Ink } from './ui'
+import { Button, Card, Failure, paper, type Ink } from './ui'
 import { Checkbox, PageSheet, TextField } from '../FormControls'
 
 // pdf.js is large: it is read when a PDF is first shown, not with the dashboard.
@@ -197,8 +197,8 @@ function Workspace({ ink, t, screen, file, signers, fields, setFields, next, sen
   const base = Math.min(width - 32, 800)
   const round = (value: number) => Math.round(value * 10) / 10
   const control = (label: string, onPress: () => void, disabled: boolean, glyph: string) => <Pressable accessibilityRole="button" accessibilityLabel={label} disabled={disabled} onPress={onPress}
-    style={{ width: 44, height: 44, borderRadius: 22, borderWidth: 1, borderColor: ink.border, alignItems: 'center', justifyContent: 'center', opacity: disabled ? 0.35 : 1, backgroundColor: ink.card }}>
-    <Text style={{ color: ink.text, fontSize: 20 }}>{glyph}</Text></Pressable>
+    style={{ width: 44, height: 44, borderRadius: 22, borderWidth: 1, borderColor: ink.border, alignItems: 'center', justifyContent: 'center', backgroundColor: ink.card }}>
+    <Text style={{ color: disabled ? ink.disabled : ink.text, fontSize: 20 }}>{glyph}</Text></Pressable>
   return <PageSheet background={ink.background} close={close}>
     <View testID="fullscreen-field-workspace" style={{ flex: 1, backgroundColor: ink.background }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: 16, borderBottomWidth: 1, borderBottomColor: ink.border }}>
@@ -215,7 +215,7 @@ function Workspace({ ink, t, screen, file, signers, fields, setFields, next, sen
         <ScrollView horizontal contentContainerStyle={{ flexGrow: 1, justifyContent: 'center' }}>
           <View style={{ width: base * zoom }}>
             <Suspense fallback={null}><PdfPages source={source} only={shown} scale={1.5 * zoom} maxWidth={4000} onCount={count => { setPages(count); setPage(current => current || count) }} onError={fail}
-              overlay={current => fields.filter(field => field.page === current).map(field => <FieldBox key={field.id} ink={ink} field={field} label={fieldLabel(field)} remove={t('remove_value_1', { value_1: fieldLabel(field) })}
+              overlay={current => fields.filter(field => field.page === current).map(field => <FieldBox key={field.id} field={field} label={fieldLabel(field)} remove={t('remove_value_1', { value_1: fieldLabel(field) })}
                 move={(x, y) => setFields(all => all.map(entry => entry.id === field.id ? { ...entry, x, y } : entry))} drop={() => setFields(all => all.filter(entry => entry.id !== field.id))} />)} /></Suspense>
           </View>
         </ScrollView>
@@ -239,7 +239,7 @@ function Workspace({ ink, t, screen, file, signers, fields, setFields, next, sen
 }
 
 /** One placed field, dragged by its body within the page it sits on, removed by its ×. */
-function FieldBox({ ink, field, label, remove, move, drop }: { ink: Ink; field: Field; label: string; remove: string; move(x: number, y: number): void; drop(): void }) {
+function FieldBox({ field, label, remove, move, drop }: { field: Field; label: string; remove: string; move(x: number, y: number): void; drop(): void }) {
   const page = useRef({ width: 1, height: 1 })
   const start = useRef({ x: 0, y: 0 })
   const latest = useRef({ field, move })
@@ -256,9 +256,9 @@ function FieldBox({ ink, field, label, remove, move, drop }: { ink: Ink; field: 
   return <View pointerEvents="box-none" style={{ position: 'absolute', left: 0, top: 0, right: 0, bottom: 0 }} onLayout={event => { page.current = event.nativeEvent.layout }}>
     <View testID="placed-field" {...responder.panHandlers}
       style={{ position: 'absolute', left: `${field.x * 100}%`, top: `${field.y * 100}%`, width: `${field.width * 100}%`, height: `${field.height * 100}%`, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-        paddingHorizontal: 6, borderWidth: 2, borderStyle: 'dashed', borderColor: ink.accent, backgroundColor: `${ink.accent}22`, borderRadius: 4 }}>
-      <Text numberOfLines={1} style={{ flex: 1, color: '#000', fontSize: 12, fontWeight: '600' }}>{label}</Text>
-      <Pressable accessibilityRole="button" accessibilityLabel={remove} hitSlop={8} onPress={drop}><Text style={{ color: '#000', fontSize: 14 }}>×</Text></Pressable>
+        paddingHorizontal: 6, borderWidth: 2, borderStyle: 'dashed', borderColor: paper.accent, backgroundColor: paper.background, borderRadius: 4 }}>
+      <Text numberOfLines={1} style={{ flex: 1, color: paper.text, fontSize: 12, fontWeight: '600' }}>{label}</Text>
+      <Pressable accessibilityRole="button" accessibilityLabel={remove} hitSlop={8} onPress={drop}><Text style={{ color: paper.text, fontSize: 14 }}>×</Text></Pressable>
     </View>
   </View>
 }

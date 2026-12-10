@@ -45,11 +45,11 @@ export function stayInstallments(stay: { check_in_date: string; check_out_date: 
 }
 
 /**
- * A stay the host entered has its agreed total and no nightly prices: its
- * nights share the total evenly, the odd minor units on the earliest nights,
- * so its months add up exactly to what the guest agreed to pay.
+ * A stay the host entered as a total has no nightly prices: its nights share
+ * the total evenly, the odd minor units on the earliest nights, so its months
+ * add up exactly to what the guest agreed to pay.
  */
-export function nightsFromTotal(stay: { check_in_date: string; check_out_date: string; total_minor: number }): Array<{ date: string; price_minor: number }> {
+function nightsFromTotal(stay: { check_in_date: string; check_out_date: string; total_minor: number }): Array<{ date: string; price_minor: number }> {
   const dates: string[] = []
   for (let day = new Date(`${stay.check_in_date}T00:00:00Z`); day.toISOString().slice(0, 10) < stay.check_out_date; day.setUTCDate(day.getUTCDate() + 1)) dates.push(day.toISOString().slice(0, 10))
   if (!dates.length || !Number.isSafeInteger(stay.total_minor) || stay.total_minor < 0) throw new Error('A stay needs nights and a whole-unit total to be split by month')
@@ -57,14 +57,51 @@ export function nightsFromTotal(stay: { check_in_date: string; check_out_date: s
   return dates.map((date, index) => ({ date, price_minor: base + (index < extra ? 1 : 0) }))
 }
 
+/** The nights from check-in to checkout, by calendar month: each part is due on its month's 1st (the first on check-in). */
+function calendarMonths(checkIn: string, checkOut: string): Array<{ period_start: string; period_end: string; nights: number; month_days: number }> {
+  const months = []
+  for (let start = checkIn; start < checkOut;) {
+    const [year, month] = start.split('-').map(Number) as [number, number]
+    const first = new Date(Date.UTC(year, month, 1)).toISOString().slice(0, 10)
+    const end = first < checkOut ? first : checkOut
+    const nights = Math.round((Date.parse(`${end}T00:00:00Z`) - Date.parse(`${start}T00:00:00Z`)) / 86_400_000)
+    months.push({ period_start: start, period_end: end, nights, month_days: new Date(Date.UTC(year, month, 0)).getUTCDate() })
+    start = end
+  }
+  return months
+}
+
+/**
+ * Rent at a monthly rate, due on the 1st of each month: a whole month is the
+ * rate, and a part month at either end is the rate prorated by day over that
+ * month's own length (a check-in on the 17th of a 30-day month pays 14/30).
+ */
+export function monthlyRatePeriods(stay: { check_in_date: string; check_out_date: string; monthly_rate_minor: number }): StayInstallment[] {
+  if (!Number.isSafeInteger(stay.monthly_rate_minor) || stay.monthly_rate_minor <= 0) throw new Error('A monthly rate is a positive whole number of minor units')
+  return calendarMonths(stay.check_in_date, stay.check_out_date).map(month => ({ period_start: month.period_start, period_end: month.period_end,
+    amount_minor: Math.round(stay.monthly_rate_minor * month.nights / month.month_days) }))
+}
+
+/** What a stay at a monthly rate costs in all: its months added up. */
+export function monthlyRateTotal(stay: { check_in_date: string; check_out_date: string; monthly_rate_minor: number }): number {
+  return monthlyRatePeriods(stay).reduce((sum, period) => sum + period.amount_minor, 0)
+}
+
 /**
  * A long stay the host entered (a lease paid by bank transfer, Baselane or
- * cash) is owed by the month as one paid online is, from its agreed total.
- * A stay its guest paid online at once, or one its channel collects, has none.
+ * cash) is owed by calendar month, due on the 1st: at its monthly rate, or
+ * for one entered as a total, the total shared by night. A stay its guest
+ * paid online at once, or one its channel collects, has none.
  */
-export function enteredStayInstallments(stay: { owner: 'app' | 'channel'; channel: StayChannel; check_in_date: string; check_out_date: string; total_minor: number }, paidOnline: boolean): StayInstallment[] | null {
-  if (isChannelManagedStay(stay) || paidOnline) return null
-  return stayInstallments({ check_in_date: stay.check_in_date, check_out_date: stay.check_out_date, nightly: nightsFromTotal(stay) })
+export function enteredStayInstallments(stay: { owner: 'app' | 'channel'; channel: StayChannel; check_in_date: string; check_out_date: string; total_minor: number; monthly_rate_minor: number | null }, paidOnline: boolean): StayInstallment[] | null {
+  // A stay given free owes nothing by the month.
+  if (isChannelManagedStay(stay) || paidOnline || (stay.total_minor === 0 && stay.monthly_rate_minor === null)) return null
+  const nights = nightsFromTotal(stay)
+  if (nights.length < LONG_TERM_STAY_NIGHTS) return null
+  const periods = stay.monthly_rate_minor !== null ? monthlyRatePeriods({ ...stay, monthly_rate_minor: stay.monthly_rate_minor })
+    : calendarMonths(stay.check_in_date, stay.check_out_date).map(month => ({ period_start: month.period_start, period_end: month.period_end,
+      amount_minor: nights.filter(night => night.date >= month.period_start && night.date < month.period_end).reduce((sum, night) => sum + night.price_minor, 0) }))
+  return periods.length < 2 ? null : periods
 }
 
 /** A checkout's frozen plan: its periods, or null (or, from before monthly stays, absent) for a stay paid at once. */

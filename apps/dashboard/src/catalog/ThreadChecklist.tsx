@@ -100,7 +100,7 @@ export function ChecklistSheet({ checklist, path, host, ink, L, view, close, don
       <TextInput multiline value={note} onChangeText={setNote} accessibilityLabel={L('cms.note')} placeholder={L('cms.note')} placeholderTextColor={ink.secondary} style={{ minHeight: 64, padding: 12, borderRadius: 8, backgroundColor: ink.card, color: ink.text }} />
       {checklist.close_without ? <Text testID="turnover-checklist-close-without" accessibilityRole="button" style={{ color: ink.accent, textDecorationLine: 'underline' }} onPress={() => void closeWithout()}>{L('cms.close_without_the_checklist')}</Text> : null}
       {!!error && <Text accessibilityRole="alert" style={{ color: ink.accent }}>{error}</Text>}
-      <Pressable accessibilityRole="button" disabled={busy} onPress={() => void submit()} style={{ padding: 14, borderRadius: 8, backgroundColor: ink.text, alignItems: 'center', opacity: busy ? 0.5 : 1 }}><Text style={{ color: ink.background }}>{L('cms.done')}</Text></Pressable>
+      <Pressable accessibilityRole="button" disabled={busy} onPress={() => void submit()} style={{ padding: 14, borderRadius: 8, backgroundColor: busy ? ink.disabled_fill : ink.text, alignItems: 'center' }}><Text style={{ color: busy ? ink.disabled : ink.background }}>{L('cms.done')}</Text></Pressable>
     </ScrollView>
   </View>
 }

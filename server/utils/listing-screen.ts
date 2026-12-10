@@ -225,7 +225,7 @@ function productLeaf(event: H3Event, slug: string, productId: string, screen: st
     case 'amenities/add': {
       const amenities = stayAmenities(locale)
       const choices = Object.values(stayAmenityGroups(locale)).flatMap(group => group.amenities.map(code => ({ value: code, label: amenities[code].label, icon: amenities[code].icon, group: group.label })))
-      return form(t('add_amenities'), `${base}/amenities`, [{ key: 'stay.amenities', label: t('amenities'), kind: 'tags', value: '', values: [...stay.amenities], choices, placeholder: t('search_amenities') }])
+      return form(t('add_amenities'), `${base}/amenities`, [{ key: 'stay.amenities', label: t('amenities'), kind: 'tags', value: '', values: [...stay.amenities], choices, placeholder: t('search_amenities'), all_label: t('all'), empty_label: t('no_amenities_found') }])
     }
     case 'amenities/unavailable': {
       const amenities = stayAmenities(locale)

@@ -645,7 +645,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
             </View> : null}
           </View>
           : <TextField accessibilityLabel={field.accessible_label ?? field.label} editable={!busy && !field.disabled} multiline={field.kind === 'textarea' || field.kind === 'rich_text'} maxLength={field.max_length} placeholder={field.placeholder}
-            inputMode={field.kind === 'url' || field.kind === 'email' ? field.kind : field.kind === 'money' ? 'decimal' : 'text'} autoCapitalize={field.kind === 'url' || field.kind === 'email' ? 'none' : undefined} value={draft[field.key] ?? ''}
+            inputMode={field.kind === 'url' || field.kind === 'email' ? field.kind : field.kind === 'money' ? 'decimal' : 'text'} autoCapitalize={field.kind === 'url' || field.kind === 'email' ? 'none' : undefined} value={field.display_only && field.display_value ? field.display_value : draft[field.key] ?? ''}
             onChangeText={next => change(field, next)} onBlur={() => check(field.key)} suffix={field.suffix} problem={problem} ink={ink} />)}
       {following(field)?.note ?? field.note ? <Text style={{ color: ink.secondary, fontSize: 14, lineHeight: 20 }}>{following(field)?.note ?? field.note}</Text> : null}
       <FieldError problem={problem} ink={ink} />

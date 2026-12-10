@@ -4,7 +4,7 @@ import { listCustomerCards } from '~/server/utils/billing-customer'
 import { getCachedPlans } from '~/server/utils/billing-plans'
 import type Stripe from 'stripe'
 import { HTTPError } from 'nitro';
-import { executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
+import { executeBatch, presentProductSql, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import { hasPermission } from 'better-auth/plugins'
 import { organizationAdapter } from '~/server/utils/member-access'
@@ -193,7 +193,7 @@ export function liveHomeSql(alias: string): string {
 const ACTIVE_HOMES_SQL = `SELECT COALESCE(SUM(MAX(1, (SELECT COUNT(*) FROM product_airbnb_listings l
   WHERE l.organization_id = p.organization_id AND l.product_id = p.id AND l.enabled = 1))), 0)
   FROM products p WHERE p.organization_id = ? AND ${liveHomeSql('p')}`
-const DRAFT_HOMES_SQL = `SELECT COUNT(*) FROM products p WHERE p.organization_id = ? AND p.kind = 'stay' AND p.removed_at IS NULL AND NOT ${liveHomeSql('p')}`
+const DRAFT_HOMES_SQL = `SELECT COUNT(*) FROM products p WHERE p.organization_id = ? AND p.kind = 'stay' AND ${presentProductSql('p')} AND NOT ${liveHomeSql('p')}`
 
 /** Each live home counts once, plus each active Airbnb listing after the first on that home. */
 export async function countActiveHomes(db: DbClient, organizationId: string): Promise<number> {

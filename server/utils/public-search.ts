@@ -2,7 +2,7 @@ import { publicTenantVisibilitySql } from '~/server/utils/public-base'
 import { HTTPError } from 'nitro'
 import { ARTICLE_COLLECTIONS, collectionArticlePath, isArticleCollection } from '~/utils/article-collections'
 import { tenantBlogPostPath } from '~/utils/tenant-blog-route'
-import { queryAll, type DbClient } from '~/server/db'
+import { presentProductSql, queryAll, type DbClient } from '~/server/db'
 import { getPlatformOrganization } from '~/server/utils/platform-organization'
 import { resolveMcpDocumentationBlocks } from '~/server/utils/mcp-documentation'
 import {
@@ -218,7 +218,7 @@ async function buildWorkspaceDocuments(db: DbClient, organizationId: string): Pr
       FROM products p
       JOIN product_publications pub ON pub.product_id = p.id AND pub.organization_id = p.organization_id
       ${WORKSPACE_ORGANIZATION_SQL} AND s.id = pub.organization_id
-      WHERE p.removed_at IS NULL${organizationWhere}
+      WHERE ${presentProductSql('p')}${organizationWhere}
     `, organizationParams),
     queryAll<{ id: string; organization_id: string; name: string; description: string | null; location_id: string | null; member_count: number; bookable_count: number }>(db, `
       SELECT c.id, c.organization_id, c.name, c.description, c.location_id,

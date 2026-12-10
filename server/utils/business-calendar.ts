@@ -229,6 +229,8 @@ async function presentBusinessCalendar(event: H3Event, { slug, day, params, requ
   const isClosed = (date: string) => Boolean(location && (location.status !== 'active' || getDateIntervals(hours, special, date)?.length === 0))
   const to = (patch: Record<string, string | undefined> = {}, target = day) => businessCalendarLink(slug, { ...params, view, month, ...patch }, target)
   const root = (patch: Record<string, string | undefined> = {}) => businessCalendarLink(slug, { ...params, view, month, ...patch })
+  // A reservation opens under the Calendar with the Calendar's own query, so Back and Close return to the same month, view and filters.
+  const reservation = (id: string, patch: Record<string, string | undefined> = {}) => calendarReservationPath(slug, id) + (root(patch).to.match(/\?.*$/)?.[0] ?? '')
   const dateTo = (date: string) => to({ month: date.slice(0, 7), q: undefined, offset: undefined }, date)
   const standardViews: View[] = ['list', 'month', 'year']
   const viewChoices = [...standardViews,
@@ -353,7 +355,7 @@ async function presentBusinessCalendar(event: H3Event, { slug, day, params, requ
   if (product && location && product.kind !== 'stay') toolbar.push({ id: 'schedule-settings', label: text('schedule_settings'), icon: 'i-lucide-settings', symbol: 'gear',
     to: `/dashboard/${encodeURIComponent(slug)}/products/${encodeURIComponent(product.id)}/booking/schedule?${new URLSearchParams({ location_id: location.id })}` })
   if (!product && capabilities.can_create_stay && !day) toolbar.push({ id: 'add-stay', label: text('add_stay'), icon: 'i-lucide-plus', symbol: 'plus',
-    to: `/dashboard/${encodeURIComponent(slug)}/calendar/stays/new`, native: 'create_stay' })
+    to: `/dashboard/${encodeURIComponent(slug)}/calendar/stays/new${root().to.match(/\?.*$/)?.[0] ?? ''}`, native: 'create_stay' })
   // A business takes timed bookings itself too: the offering, an open time and the guest.
   if (!product && !day && capabilities.modes.some(mode => mode.id === 'availability')) toolbar.push({ id: 'add-booking', icon: 'i-lucide-calendar-plus', symbol: 'calendar.badge.plus',
     label: text('add_value_1', { value_1: resolveBookingPresentation(organization.vertical === 'service' ? 'service' : 'experience', organization.vertical, locale).noun }),
@@ -406,8 +408,7 @@ async function presentBusinessCalendar(event: H3Event, { slug, day, params, requ
     groups.push({ id: 'booking-search', label: text('bookings_found') })
     screen.rows.push(...results.bookings.map(booking => ({
       id: `search:${booking.booking_id}`, group: 'booking-search', label: booking.guest_name ?? booking.product_name,
-      summary: [booking.product_name, formatCalendarDate(booking.day, locale), booking.status_label].filter(Boolean).join(' · '), to: calendarReservationPath(slug, booking.booking_id),
-      query: { calendar_to: root({ q: undefined, offset: undefined, date: booking.day, month: booking.day.slice(0, 7) }).to },
+      summary: [booking.product_name, formatCalendarDate(booking.day, locale), booking.status_label].filter(Boolean).join(' · '), to: reservation(booking.booking_id, { q: undefined, offset: undefined, date: booking.day, month: booking.day.slice(0, 7) }),
     })))
     if (results.pagination.next_offset !== null) toolbar.push({ id: 'search-more', label: text('more_bookings'), append: true, append_group: 'booking-search', ...root({ offset: String(results.pagination.next_offset) }) })
   }
@@ -417,7 +418,7 @@ async function presentBusinessCalendar(event: H3Event, { slug, day, params, requ
     const time = formatTimestamp(item.starts_at, locale, item.timezone, { hour: 'numeric', minute: '2-digit' })
     return { id: item.id, group: item.day_key, label: item.title, summary: [item.subtitle, item.location_title].filter(Boolean).join(' · '), value: time,
       // A reservation opened from here is the Calendar's; a conversation stays in Messages.
-      to: (item.booking_id && item.to === bookingEditorPath(slug, item.booking_id) ? calendarReservationPath(slug, item.booking_id) : item.to) ?? undefined, image: item.guest_image_url ?? item.resource_image_url, image_fit: 'cover', ...(item.guest_image_url ? { avatar: true as const } : {}),
+      to: (item.booking_id && item.to === bookingEditorPath(slug, item.booking_id) ? reservation(item.booking_id) : item.to) ?? undefined, image: item.guest_image_url ?? item.resource_image_url, image_fit: 'cover', ...(item.guest_image_url ? { avatar: true as const } : {}),
       icon: item.kind === 'stay' ? 'i-lucide-house' : item.kind === 'post' ? 'i-lucide-newspaper' : 'i-lucide-ticket',
       status: item.status === 'cancelled' ? 'neutral' : undefined, ...(item.status === 'cancelled' ? { badge: { label: text('cancelled'), tone: 'neutral' } }
         : item.blocked ? { badge: { label: text('blocked'), tone: 'warning' } } : {}),

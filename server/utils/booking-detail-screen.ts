@@ -337,7 +337,6 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
     ...(itinerary ? { itinerary } : {}),
     ...(photos.length ? { gallery: { label: t('photos'), urls: photos, previous_label: t('previous_photo'), next_label: t('next_photo') } } : {}),
     ...(issues.length ? { issues } : {}),
-    groups: ['summary', 'changes', 'when', 'actions', 'party', 'details', 'agreement', 'getting_there', 'checking_in', 'rules', 'host', 'payments', 'policy', 'support'].map(id => ({ id, label: labels[id] ?? '' })),
-    // A reservation under the Calendar or a conversation goes back to it; one at its own address goes back to Today.
-    back_to: base.endsWith(`/reservation/${encodeURIComponent(bookingId)}`) ? base.slice(0, -`/reservation/${encodeURIComponent(bookingId)}`.length) : `/dashboard/${org}` }
+    // Back and Close follow the route: the Calendar or conversation it opened under, or Today for a reservation at its own address.
+    groups: ['summary', 'changes', 'when', 'actions', 'party', 'details', 'agreement', 'getting_there', 'checking_in', 'rules', 'host', 'payments', 'policy', 'support'].map(id => ({ id, label: labels[id] ?? '' })) }
 }

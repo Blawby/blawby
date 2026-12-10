@@ -23,11 +23,12 @@ export function Gallery({ doc, ink }: { doc: CatalogScreenDocument; ink: Catalog
   const arrow = (to: number, label: string, side: 'left' | 'right', Glyph: typeof ArrowLeft) => <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={() => turn(to)}
     style={{ position: 'absolute', top: '50%', [side]: 16, marginTop: -16, width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center', backgroundColor: ink.scrim }}>
     <Glyph size={16} color={ink.on_scrim} /></Pressable>
-  return <View style={{ borderRadius: doc.presentation.corner_radius, overflow: 'hidden' }}>
-    <ScrollView ref={scroller} accessibilityLabel={gallery.label} horizontal pagingEnabled showsHorizontalScrollIndicator={false} scrollEventThrottle={16}
-      onLayout={event => setWidth(event.nativeEvent.layout.width)} onScroll={event => { if (width) setPage(Math.round(event.nativeEvent.contentOffset.x / width)) }}>
-      {gallery.urls.map(url => <Image key={url} accessibilityIgnoresInvertColors source={{ uri: url }} resizeMode="cover" style={{ width: width || 320, aspectRatio: 4 / 3 }} />)}
-    </ScrollView>
+  // The 4:3 frame is drawn in the muted surface from the first paint, as Vue's `bg-elevated` image, so nothing moves when the photos arrive.
+  return <View onLayout={event => setWidth(event.nativeEvent.layout.width)} style={{ width: '100%', aspectRatio: 4 / 3, borderRadius: doc.presentation.corner_radius, overflow: 'hidden', backgroundColor: ink.muted }}>
+    {width ? <ScrollView ref={scroller} accessibilityLabel={gallery.label} horizontal pagingEnabled showsHorizontalScrollIndicator={false} scrollEventThrottle={16}
+      onScroll={event => setPage(Math.round(event.nativeEvent.contentOffset.x / width))}>
+      {gallery.urls.map(url => <Image key={url} accessibilityIgnoresInvertColors source={{ uri: url }} resizeMode="cover" style={{ width, height: width * 3 / 4, backgroundColor: ink.muted }} />)}
+    </ScrollView> : null}
     {count > 1 && page > 0 ? arrow(page - 1, gallery.previous_label, 'left', ArrowLeft) : null}
     {count > 1 && page < count - 1 ? arrow(page + 1, gallery.next_label, 'right', ArrowRight) : null}
     {count > 1 ? <View aria-hidden style={{ position: 'absolute', bottom: 12, left: 0, right: 0, flexDirection: 'row', justifyContent: 'center', gap: 6 }}>

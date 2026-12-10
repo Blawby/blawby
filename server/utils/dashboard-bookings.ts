@@ -1,7 +1,7 @@
 import { currencyFractionDigits } from '../../shared/currencies.ts'
 import { parseCalendarEditorHomeIds, type HomeCalendarViewport, type HomeCalendarWindow, ALL_HOMES_FIRST_WINDOW_DAYS } from '~/shared/home-calendar-viewport'
 import { platformText } from '~/shared/platform-locales'
-import { bookingEditorPath } from '~/shared/messages-contract'
+import { bookingEditorPath, calendarReservationPath } from '~/shared/messages-contract'
 import { applicationLocale } from '~/server/utils/localization'
 import { localizedCalendarPresentation, prepareCalendarCapabilities } from '~/server/utils/dashboard-context-service'
 import { ChannexConnection, prepareChannexStatus } from '~/server/integrations/channex/channel-connection'
@@ -393,7 +393,7 @@ function prepareHomesCalendar(event: H3Event, window: BookingWindow & { coverPho
     const stays = calendar.stays.map(stay => {
       const count = stay.adults + stay.children
       return { ...stay, guest_count_label: platformText(locale, 'cms_metadata.stay.value_guest_value_guests', { count, value: count }),
-        ...(readable.has(stay.booking_id) ? { to: bookingEditorPath(slug, stay.booking_id) } : {}) }
+        ...(readable.has(stay.booking_id) ? { to: calendarReservationPath(slug, stay.booking_id) } : {}) }
     })
     const inventory = { calendar: capabilities.read(rows.at(-1)!), from: window.from, to: window.to, homes, places: [],
       manage: access.manage, presentation: localizedCalendarPresentation(locale),

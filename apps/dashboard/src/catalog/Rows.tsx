@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react'
-import { Image, Pressable, Text, useWindowDimensions, View, type TextStyle } from 'react-native'
+import { Image, Platform, Pressable, Text, useWindowDimensions, View, type TextStyle } from 'react-native'
 import { SectionHeading, ToggleRow } from '../FormControls'
 import type { CatalogRow, CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import { Check, ChevronRight, Ellipsis, ImageIcon, ImagePlus } from '../Glyphs'
@@ -166,8 +166,9 @@ function Clamped({ text, lines, open, measured, style }: { text: string; lines: 
   const settle = (key: 'shown' | 'full', height: number) => { heights.current[key] = height; if (heights.current.shown && heights.current.full) measured(heights.current.full > heights.current.shown + 1) }
   return <View>
     <Text numberOfLines={open ? undefined : lines} onLayout={event => settle('shown', event.nativeEvent.layout.height)} style={style}>{text}</Text>
+    {/* The measuring copy is laid out and never shown: hidden on the web, so the page's text, search and copy read the words once. */}
     {open ? null : <Text aria-hidden importantForAccessibility="no-hide-descendants" pointerEvents="none" onLayout={event => settle('full', event.nativeEvent.layout.height)}
-      style={[style, { position: 'absolute', left: 0, right: 0, top: 0, opacity: 0 }]}>{text}</Text>}
+      style={[style, { position: 'absolute', left: 0, right: 0, top: 0 }, Platform.OS === 'web' ? { visibility: 'hidden' } as TextStyle : { opacity: 0 }]}>{text}</Text>}
   </View>
 }
 

@@ -82,6 +82,8 @@ const dirty = computed(() => {
 const saving = ref(false)
 const failure = ref('')
 const overlap = ref<string[] | null>(null)
+// The refusal named the stays on the nights it was sent with: other nights withdraw it and Save anyway.
+watch(() => [draft.value?.check_in_date, draft.value?.check_out_date], () => { overlap.value = null })
 
 async function save(overbooking = false) {
   if (saving.value || !edited.value) return

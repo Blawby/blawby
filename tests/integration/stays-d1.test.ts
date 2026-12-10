@@ -337,6 +337,11 @@ test('a long stay switches between its total and a monthly rate, and a rate keep
     const moved = await updateStay(db, env, manager, stay.id, { version: rated.version, check_out_date: '2027-03-17' })
     assert.deepEqual([moved.monthly_rate_minor, moved.total_minor], [300_000, 145_161 + 300_000 + 154_839])
     await assert.rejects(updateStay(db, env, manager, stay.id, { version: moved.version, monthly_rate_minor: 300_000, total_minor: 1 }), code('INVALID_STAY_FIELD'))
+    // A rate or a total whose split leaves a month at nothing is refused on that amount, and nothing is stored.
+    const field = (name: string) => (error: unknown) => { assert.deepEqual([(error as { statusCode: number }).statusCode, (error as { data: { code: string; field: string } }).data], [422, { code: 'INVALID_STAY_FIELD', field: name }]); return true }
+    await assert.rejects(createStay(db, env, manager, { product_id: cabin.id, idempotency_key: 'thin-rate', check_in_date: '2028-01-31', check_out_date: '2028-03-10', ...guest, total_minor: undefined, monthly_rate_minor: 10 }), field('monthly_rate_minor'))
+    await assert.rejects(createStay(db, env, manager, { product_id: cabin.id, idempotency_key: 'thin-total', check_in_date: '2028-01-01', check_out_date: '2028-03-10', ...guest, total_minor: 40 }), field('total_minor'))
+    assert.deepEqual((await db.prepare("SELECT id FROM bookings WHERE idempotency_key IN ('thin-rate', 'thin-total')").all()).results, [])
     // With the total chosen, the hidden rate is not sent: the total replaces the rate.
     const total = await change({ ...form, check_out_date: '2027-03-17', version: moved.version, total_minor: 610_000 })
     assert.deepEqual([total.monthly_rate_minor, total.total_minor], [null, 610_000])

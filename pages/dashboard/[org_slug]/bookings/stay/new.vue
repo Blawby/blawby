@@ -140,6 +140,8 @@ const saving = ref(false)
 const actionError = ref('')
 const overlap = ref<string[] | null>(null)
 function reset() { draft.value = initialDraft(); actionError.value = ''; overlap.value = null }
+// The refusal named the stays on the nights it was sent with: other nights or another home withdraw it and Add anyway.
+watch(() => [draft.value.product_id, draft.value.check_in_date, draft.value.check_out_date], () => { overlap.value = null })
 async function commit(overbooking = false) {
   if (saving.value || loadError.value || formError.value) return
   saving.value = true

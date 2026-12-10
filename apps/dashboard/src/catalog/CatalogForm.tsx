@@ -81,7 +81,7 @@ function Tags({ field, values, setValues, disabled, ink }: { field: CatalogField
       <Text style={{ color: disabled ? ink.disabled : ink.text, fontSize: 12, lineHeight: 16, ...fontStyle('Poppins', 500) }}>{value}</Text>
       <Pressable accessibilityRole="button" accessibilityLabel={value} disabled={disabled} hitSlop={15}
         onPress={() => setValues(values.filter(entry => entry !== value))} style={({ hovered }: { hovered?: boolean }) => ({ borderRadius: 2, backgroundColor: hovered ? ink.border : undefined })}>
-        <X size={14} color={ink.secondary} /></Pressable>
+        <X size={14} color={disabled ? ink.disabled : ink.secondary} /></Pressable>
     </View>)}
     <TextInput accessibilityLabel={field.label} placeholder={field.placeholder} placeholderTextColor={ink.secondary} editable={!disabled && !full} value={text}
       onChangeText={next => next.endsWith(',') ? commit(next) : setText(next)} onSubmitEditing={() => commit(text)} onFocus={() => setFocused(true)} onBlur={() => { setFocused(false); commit(text) }}
@@ -114,8 +114,8 @@ function ChoicePicker({ field, values, setValues, disabled, ink }: { field: Cata
             <Text style={{ color: disabled ? ink.disabled : ink.text, fontSize: 16 }}>{choice.label}</Text>
             {choice.description ? <Text style={{ color: disabled ? ink.disabled : ink.secondary, fontSize: 14 }}>{choice.description}</Text> : null}
           </View>
-          <View style={{ width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: on ? ink.text : ink.border, backgroundColor: on ? ink.text : undefined }}>
-            {on ? <Check size={16} color={ink.background} /> : <Plus size={16} color={ink.text} />}</View>
+          <View style={{ width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: disabled ? ink.disabled_fill : on ? ink.text : ink.border, backgroundColor: on ? disabled ? ink.disabled_fill : ink.text : undefined }}>
+            {on ? <Check size={16} color={disabled ? ink.disabled : ink.background} /> : <Plus size={16} color={disabled ? ink.disabled : ink.text} />}</View>
         </Pressable>
       })}
     </View>)}

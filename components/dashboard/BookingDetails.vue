@@ -323,6 +323,9 @@
               </template>
               <!-- Hostaway's booking money: total, paid and balance, with where it stands. -->
               <template v-else>
+                <p v-if="detail.monthly_rate_minor !== null" class="mt-5 flex items-baseline justify-between gap-4 text-base text-highlighted" data-testid="stay-monthly-rate">
+                  <span>{{ $t('cms.monthly_rate') }}</span><span>{{ money(detail.monthly_rate_minor) }}</span>
+                </p>
                 <!-- The total leads to where it is changed, with the dates and guests it is priced on. -->
                 <component :is="priceEditable ? NuxtLink : 'p'" :to="priceEditable ? { path: `${editorPath}/dates`, query: route.query } : undefined"
                   class="mt-5 flex items-center justify-between gap-4 text-base text-highlighted" data-testid="stay-total">
@@ -511,6 +514,8 @@ import type { ComputedRef, InjectionKey, Ref } from 'vue'
 import type { DashboardBookingDetails, DashboardRecordType } from '~/server/utils/dashboard-booking-details'
 
 /** The record its levels edit; the change request keeps its own draft. */
+/** A change to a stay: its dates and party, and the one amount it is priced by. */
+type StayChangeInput = { version: number; check_in_date: string; check_out_date: string; adults: number; children: number; overbooking?: true } & ({ total_minor: number } | { monthly_rate_minor: number })
 export interface BookingEditor {
   bookingType: DashboardRecordType
   refresh: () => Promise<void>
@@ -543,7 +548,7 @@ export interface BookingEditor {
   /** The booking's refundable deposit for the business's Deposit leaf; null where the booking has no currency or the viewer is the guest. */
   deposit: ComputedRef<{ bookingId: string; current: import('~/shared/deposits').BookingDeposit; today: string } | null>
   /** A stay's Change reservation step: what it is now, and the write. */
-  stayChange: { stay: ComputedRef<{ version: number; check_in_date: string; check_out_date: string; adults: number; children: number; total_minor: number } | null>; currency: ComputedRef<string | null>; save: (input: { version: number; check_in_date: string; check_out_date: string; adults: number; children: number; total_minor: number; overbooking?: true }) => Promise<void> }
+  stayChange: { stay: ComputedRef<{ version: number; check_in_date: string; check_out_date: string; adults: number; children: number; total_minor: number; monthly_rate_minor: number | null } | null>; currency: ComputedRef<string | null>; save: (input: StayChangeInput) => Promise<void> }
   /** A stay the business recorded: its guest as the Guest leaf edits them. Null for any other record. */
   stayGuest: { guest: ComputedRef<{ version: number; name: string; email: string | null; phone: string | null } | null>; save: (input: { version: number; guest_name: string; guest_email: string | null; guest_phone: string | null }) => Promise<void> }
 }
@@ -1298,7 +1303,7 @@ async function deletePayment(paymentId: string) {
 }
 
 /** The Change reservation step's write: new dates, guests and price for a stay the business made, under the version the step was opened on. */
-async function changeStay(input: { version: number; check_in_date: string; check_out_date: string; adults: number; children: number; total_minor: number; overbooking?: true }) {
+async function changeStay(input: StayChangeInput) {
   const value = detail.value
   if (!value) throw new Error(t('cms.the_stay_is_not_loaded'))
   const revision = accessChangeRevision
@@ -1442,7 +1447,7 @@ provide(bookingEditorKey, {
     if (!timezone) throw new Error(t('cms.a_booking_with_a_deposit_has_no_timezone_to_date_its_entries'))
     return { bookingId: props.bookingId, current, today: localDateAt(new Date(), timezone) }
   }),
-  stayChange: { stay: computed(() => detail.value ? { version: detail.value.version, check_in_date: detail.value.check_in_date, check_out_date: detail.value.check_out_date, adults: detail.value.adults, children: detail.value.children, total_minor: detail.value.total_minor } : null),
+  stayChange: { stay: computed(() => detail.value ? { version: detail.value.version, check_in_date: detail.value.check_in_date, check_out_date: detail.value.check_out_date, adults: detail.value.adults, children: detail.value.children, total_minor: detail.value.total_minor, monthly_rate_minor: detail.value.monthly_rate_minor } : null),
     currency: computed(() => detail.value?.currency ?? null), save: changeStay },
   stayGuest: { guest: stayGuest, save: saveStayGuest },
 })

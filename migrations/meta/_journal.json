@@ -96,8 +96,15 @@
     {
       "idx": 13,
       "version": "6",
-      "when": 1796885349921,
-      "tag": "0013_host_stays_may_be_overbooked",
+      "when": 1796889615420,
+      "tag": "0013_monthly_rate",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "6",
+      "when": 1796889616554,
+      "tag": "0014_host_stays_may_be_overbooked",
       "breakpoints": true
     }
   ]

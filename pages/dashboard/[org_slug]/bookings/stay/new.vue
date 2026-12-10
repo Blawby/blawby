@@ -28,7 +28,10 @@
       </fieldset>
       <fieldset v-if="home" class="space-y-5">
         <legend class="mb-5 text-lg font-semibold text-highlighted">{{ $t('cms.total') }}</legend>
-        <UFormField :label="$t('cms.stay_total_value_1', { value_1: home.currency })" name="total" required><UInput v-model="draft.total" inputmode="decimal" class="w-full" /></UFormField>
+        <!-- A total, or for a stay of 28 nights or more a monthly rate whose total is computed. -->
+        <URadioGroup v-model="draft.pricing" :legend="$t('cms.priced_by')" :items="[{ value: 'total', label: $t('payment.stay_total') }, { value: 'monthly', label: $t('cms.monthly_rate') }]" orientation="horizontal" color="neutral" data-testid="stay-pricing" />
+        <UFormField v-if="draft.pricing === 'total'" :label="$t('cms.stay_total_value_1', { value_1: home.currency })" name="total" required><UInput v-model="draft.total" inputmode="decimal" class="w-full" /></UFormField>
+        <UFormField v-else :label="`${$t('cms.monthly_rate')} (${home.currency})`" name="monthly_rate" :help="$t('cms.monthly_rate_due_on_the_1st')" required><UInput v-model="draft.monthly_rate" inputmode="decimal" class="w-full" data-testid="stay-monthly-rate-input" /></UFormField>
         <UFormField :label="$t('cms.private_note')" name="private_notes" :help="$t('cms.only_your_team_sees_this')"><UTextarea v-model="draft.private_notes" :maxlength="2000" class="w-full" /></UFormField>
         <USwitch v-model="draft.record_payment" :label="$t('cms.record_a_payment_already_received')" />
         <template v-if="draft.record_payment">
@@ -94,7 +97,7 @@ function initialDraft() {
   return {
     product_id: suppliedHome, check_in_date: suppliedCheckIn, check_out_date: suppliedCheckOut, arrival_time: '',
     guest_name: '', guest_email: '', guest_phone: '', adults: 1 as number | undefined, children: 0 as number | undefined, infants: 0 as number | undefined,
-    total: '', private_notes: '', record_payment: false, payment_amount: '', payment_method: undefined as StayPaymentMethod | undefined, payment_date: '', payment_reference: '',
+    pricing: 'total' as 'total' | 'monthly', total: '', monthly_rate: '', private_notes: '', record_payment: false, payment_amount: '', payment_method: undefined as StayPaymentMethod | undefined, payment_date: '', payment_reference: '',
     key: crypto.randomUUID(), attempt: null as Record<string, unknown> | null,
   }
 }
@@ -121,7 +124,8 @@ const validation = computed<{ home: string | null; dates: string | null; guest: 
     : value.guest_phone.trim() && !toE164(value.guest_phone.trim()) ? 'Use an international phone number with its country calling code.' : null
   let total: string | null = null
   try {
-    if (!value.total.trim()) total = 'Enter the stay total.'
+    if (value.pricing === 'monthly') { if (!value.monthly_rate.trim() || amount(value.monthly_rate) <= 0) total = 'Enter the monthly rate.' }
+    else if (!value.total.trim()) total = 'Enter the stay total.'
     else amount(value.total)
     if (value.record_payment) {
       if (amount(value.payment_amount) <= 0) total = 'Enter an amount received greater than zero.'
@@ -145,7 +149,7 @@ async function commit(overbooking = false) {
     draft.value.attempt ??= {
       product_id: draft.value.product_id, check_in_date: draft.value.check_in_date, check_out_date: draft.value.check_out_date, arrival_time: draft.value.arrival_time || null,
       adults: draft.value.adults, children: draft.value.children, infants: draft.value.infants, guest_name: draft.value.guest_name.trim(),
-      guest_email: draft.value.guest_email.trim() || null, guest_phone: draft.value.guest_phone.trim() || null, total_minor: amount(draft.value.total), private_notes: draft.value.private_notes.trim() || null, idempotency_key: draft.value.key,
+      guest_email: draft.value.guest_email.trim() || null, guest_phone: draft.value.guest_phone.trim() || null, ...(draft.value.pricing === 'monthly' ? { monthly_rate_minor: amount(draft.value.monthly_rate) } : { total_minor: amount(draft.value.total) }), private_notes: draft.value.private_notes.trim() || null, idempotency_key: draft.value.key,
       ...(draft.value.record_payment ? { payment: { amount_minor: amount(draft.value.payment_amount), method: draft.value.payment_method, paid_on: draft.value.payment_date, reference: draft.value.payment_reference.trim() || null } } : {}),
     }
     const { payment, idempotency_key: _key, arrival_time, ...fields } = draft.value.attempt

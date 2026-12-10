@@ -11,6 +11,7 @@ import { deleteDepositEntry, readBookingDeposit, recordDepositEntry, setBookingD
 import { applyChannelBooking, cancelStay, createStay, deleteStayPayment, getStay, readHomeCalendar, readStayCalendar, readStayHome, recordStayPayment, importStayNights, quoteStay, setStayNights, stayCheckoutPolicy, updateStay, updateStayHome, type GuestStay, type StayAccess, cancelStayAsGuest, createStayRequest, dispatchStayCheckoutDeadlines, readPublicStayHome, type PublicStayCalendar, stayNightsHeldFirst } from '../../server/domain/stays.ts'
 import { listTasks, parseTaskListQuery, taskViewer } from '../../server/domain/tasks.ts'
 import { readUnpaid } from '../../server/domain/unpaid.ts'
+import { changeBooking } from '../../server/domain/guest-threads/booking-changes.ts'
 import { writeMemberScheduling } from '../../server/domain/member-scheduling.ts'
 import { getRequestDataMetrics } from '../../server/utils/request-metrics.ts'
 import { H3Event } from 'h3'
@@ -316,6 +317,31 @@ test('a stay on held nights is refused naming the stays there, saved overbooked 
       return (await rows(`SELECT ${free.query} AS free`, ...free.params))[0]
     }
     assert.deepEqual([await heldFirst(request!.id), await heldFirst(second.id)], [{ free: 1 }, { free: 0 }])
+  } finally {
+    await runtime.dispose()
+  }
+})
+
+test('a long stay switches between its total and a monthly rate, and a rate keeps its total in step with the dates', { timeout: 120_000 }, async () => {
+  const { runtime, db, env } = await boot()
+  try {
+    const cabin = await home(db, env, { name: 'Cabin', location: 'cabin-site' })
+    const stay = await createStay(db, env, manager, { product_id: cabin.id, idempotency_key: 'long', check_in_date: '2027-01-17', check_out_date: '2027-03-10', ...guest, total_minor: 500_000 })
+    // The change form sends only the fields it shows: with the rate chosen, the hidden total is not sent, and the rate
+    // alone replaces the entered total (15/31 of January, February, 9/31 of March).
+    const form = { check_in_date: '2027-01-17', check_out_date: '2027-03-10', adults: 2, children: 0, infants: 0, arrival_time: null }
+    const change = (body: Record<string, unknown>) => changeBooking(db, env, { organizationId: ORG, bookingId: stay.id, actorUserId: OWNER, body, apply: true, stayAccess: manager })
+      .then(result => { assert.equal(result.kind, 'stay'); return result.stay as GuestStay })
+    const rated = await change({ ...form, version: stay.version, monthly_rate_minor: 300_000 })
+    assert.deepEqual([rated.monthly_rate_minor, rated.total_minor], [300_000, 145_161 + 300_000 + 87_097])
+    const moved = await updateStay(db, env, manager, stay.id, { version: rated.version, check_out_date: '2027-03-17' })
+    assert.deepEqual([moved.monthly_rate_minor, moved.total_minor], [300_000, 145_161 + 300_000 + 154_839])
+    await assert.rejects(updateStay(db, env, manager, stay.id, { version: moved.version, monthly_rate_minor: 300_000, total_minor: 1 }), code('INVALID_STAY_FIELD'))
+    // With the total chosen, the hidden rate is not sent: the total replaces the rate.
+    const total = await change({ ...form, check_out_date: '2027-03-17', version: moved.version, total_minor: 610_000 })
+    assert.deepEqual([total.monthly_rate_minor, total.total_minor], [null, 610_000])
+    const read = await getStay(db, manager, stay.id)
+    assert.deepEqual([read.monthly_rate_minor, read.total_minor], [null, 610_000])
   } finally {
     await runtime.dispose()
   }

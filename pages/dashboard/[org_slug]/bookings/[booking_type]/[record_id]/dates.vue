@@ -22,9 +22,16 @@
       <UFormField :label="$t('cms.children')">
         <UInputNumber v-model="draft.children" :min="0" class="w-full" />
       </UFormField>
-      <UFormField v-if="currency" :label="$t('cms.stay_total_value_1', { value_1: currency })" :error="total && 'error' in total ? total.error : undefined" required>
-        <UInput v-model="draft.total" inputmode="decimal" class="w-full" data-testid="stay-total-input" />
-      </UFormField>
+      <template v-if="currency">
+        <!-- A total, or for a stay of 28 nights or more a monthly rate whose total follows the dates. -->
+        <URadioGroup v-model="draft.pricing" :legend="$t('cms.priced_by')" :items="[{ value: 'total', label: $t('payment.stay_total') }, { value: 'monthly', label: $t('cms.monthly_rate') }]" orientation="horizontal" color="neutral" data-testid="stay-pricing" />
+        <UFormField v-if="draft.pricing === 'total'" :label="$t('cms.stay_total_value_1', { value_1: currency })" :error="total && 'error' in total ? total.error : undefined" required>
+          <UInput v-model="draft.total" inputmode="decimal" class="w-full" data-testid="stay-total-input" />
+        </UFormField>
+        <UFormField v-else :label="`${$t('cms.monthly_rate')} (${currency})`" :help="$t('cms.monthly_rate_due_on_the_1st')" :error="total && 'error' in total ? total.error : undefined" required>
+          <UInput v-model="draft.monthly_rate" inputmode="decimal" class="w-full" data-testid="stay-monthly-rate-input" />
+        </UFormField>
+      </template>
     </template>
     <!-- Held nights refuse the save and name the stays on them; the host may keep it, overbooked. -->
     <UAlert v-if="overlap" class="mt-5" color="warning" variant="soft" icon="i-lucide-triangle-alert" data-testid="stay-overlap" :title="$t('cms.these_nights_are_already_held_by_this_stay_would_be_overbooked')">
@@ -49,19 +56,29 @@ definePageMeta({ layout: 'dashboard' })
 const b = inject(bookingEditorKey)!
 const level = useRouteLevel()
 const currency = computed(() => { const code = b.stayChange.currency.value; return code && isCurrencyCode(code) ? code : null })
-const draft = ref<{ version: number; check_in_date: string; check_out_date: string; adults: number; children: number; total: string } | null>(null)
+const draft = ref<{ version: number; check_in_date: string; check_out_date: string; adults: number; children: number; pricing: 'total' | 'monthly'; total: string; monthly_rate: string } | null>(null)
 // The step opens on the stay as it is; it is read once, when the stay and its currency arrive.
 watch([b.stayChange.stay, currency], ([stay, code]) => {
-  if (stay && code && !draft.value) draft.value = { version: stay.version, check_in_date: stay.check_in_date, check_out_date: stay.check_out_date, adults: stay.adults, children: stay.children, total: minorAmountToMajor(stay.total_minor, code) }
+  if (stay && code && !draft.value) draft.value = { version: stay.version, check_in_date: stay.check_in_date, check_out_date: stay.check_out_date, adults: stay.adults, children: stay.children,
+    pricing: stay.monthly_rate_minor === null ? 'total' : 'monthly', total: minorAmountToMajor(stay.total_minor, code), monthly_rate: stay.monthly_rate_minor === null ? '' : minorAmountToMajor(stay.monthly_rate_minor, code) }
 }, { immediate: true })
-// The total as the host typed it, in minor units, or why it is not an amount.
+// The amount the stay is priced by as the host typed it, in minor units, or why it is not an amount.
 const total = computed<{ minor: number } | { error: string } | null>(() => {
   if (!draft.value || !currency.value) return null
-  try { return { minor: majorAmountToMinor(draft.value.total.trim(), currency.value) } } catch (cause) { return { error: getErrorMessage(cause, t('cms.enter_a_valid_stay_total')) } }
+  const monthly = draft.value.pricing === 'monthly'
+  try {
+    const minor = majorAmountToMinor((monthly ? draft.value.monthly_rate : draft.value.total).trim(), currency.value)
+    return monthly && minor <= 0 ? { error: t('cms.enter_a_valid_stay_total') } : { minor }
+  } catch (cause) { return { error: getErrorMessage(cause, t('cms.enter_a_valid_stay_total')) } }
 })
 const totalMinor = computed(() => total.value && 'minor' in total.value ? total.value.minor : null)
-const edited = computed(() => draft.value && totalMinor.value !== null ? { version: draft.value.version, check_in_date: draft.value.check_in_date, check_out_date: draft.value.check_out_date, adults: draft.value.adults, children: draft.value.children, total_minor: totalMinor.value } : null)
-const dirty = computed(() => JSON.stringify(edited.value) !== JSON.stringify(b.stayChange.stay.value))
+// Only the amount the stay is priced by is sent: a rate has its total computed, and a total replaces a rate.
+const priced = (monthly: boolean, amount: number) => monthly ? { monthly_rate_minor: amount } : { total_minor: amount }
+const edited = computed(() => draft.value && totalMinor.value !== null ? { version: draft.value.version, check_in_date: draft.value.check_in_date, check_out_date: draft.value.check_out_date, adults: draft.value.adults, children: draft.value.children, ...priced(draft.value.pricing === 'monthly', totalMinor.value) } : null)
+const dirty = computed(() => {
+  const stay = b.stayChange.stay.value
+  return JSON.stringify(edited.value) !== JSON.stringify(stay && { version: stay.version, check_in_date: stay.check_in_date, check_out_date: stay.check_out_date, adults: stay.adults, children: stay.children, ...priced(stay.monthly_rate_minor !== null, stay.monthly_rate_minor ?? stay.total_minor) })
+})
 const saving = ref(false)
 const failure = ref('')
 const overlap = ref<string[] | null>(null)

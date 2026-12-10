@@ -145,8 +145,10 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
     status: readiness.state === 'ready' ? readiness.shortage ? 'warning' : 'success' : readiness.urgent ? 'error' : 'neutral' })
   const channel = managed ? managed.channel === 'direct' ? t('you_08b041') : STAY_CHANNEL_LABELS[managed.channel] : ''
   const issues = [
-    // A channel stay overlapping another is the host's to resolve; it never resolves itself.
-    ...(managed?.overbooked ? [{ group: 'summary', title: t('overbooked'), detail: t('value_1_confirmed_this_stay_on_nights_another_stay_holds_cancel_this', { value_1: channel, value_2: channel }) }] : []),
+    // A stay on nights an earlier stay holds is the host's to resolve: a channel's is cancelled where it was booked, one added here is changed or cancelled here.
+    ...(managed?.overbooked ? [{ group: 'summary', title: t('overbooked'), detail: managed.owner === 'channel'
+      ? t('value_1_confirmed_this_stay_on_nights_another_stay_holds_cancel_this', { value_1: channel, value_2: channel })
+      : t('this_stay_is_on_nights_another_stay_holds_change_or_cancel') }] : []),
     // A stay made here always names its guest, so one without is missing data.
     ...(managed?.owner === 'app' && !managed.guest_name ? [{ group: 'party', title: t('guest_name_missing'), detail: t('this_reservation_requires_a_guest_name') }] : []),
   ]

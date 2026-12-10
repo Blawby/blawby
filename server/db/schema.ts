@@ -1168,7 +1168,9 @@ export const product_sessions = sqliteTable("product_sessions", {
 //   booking says so (a stay's party is adults + children; infants are extra).
 // Channel fields apply to every kind: `owner` 'channel' bookings arrive from a
 //   connected channel and change only through its revision feed. `overbooked`
-//   records that the channel confirmed a reservation over dates held by another booking.
+//   records that a channel reservation arrived over held dates; it is read only for that
+//   arrival's notification. Whether a stay is overbooked now is overbookedStaySql; the column
+//   goes at the next schema epoch.
 // booked_product_id: the listing a channel reservation was booked on when the
 //   host moved the guest to another home; NULL when they use what they booked.
 // Money: total_minor in `currency` is what a nights booking costs (its quoted

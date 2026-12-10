@@ -2,7 +2,7 @@ import React, { Suspense, lazy, useEffect, useId, useRef, useState } from 'react
 import { newRequestId } from '../requestId'
 import { ActivityIndicator, Image, Platform, Pressable, Text, TextInput, View } from 'react-native'
 import type { CatalogField, CatalogScreenDocument } from '../../../../shared/catalog-screen'
-import { approvalRoute, refusedField, type DashboardHost } from '../host'
+import { approvalRoute, refusal, refusedField, type DashboardHost } from '../host'
 import { paletteContrast, type SitePalette } from '../../../../shared/site-palette'
 import { message, type CatalogInk } from './ink'
 import { Picture } from '../Picture'
@@ -291,6 +291,8 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
   const [baseline, setBaseline] = useState(doc)
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState('')
+  /** The lines of a refusal the reader may override, while it stands. */
+  const [override, setOverride] = useState<string[] | null>(null)
   // Rich text fields kept as their Markdown source, and those whose editor failed to start, by key.
   const [source, setSource] = useState<Set<string>>(new Set())
   const [broken, setBroken] = useState<Record<string, string>>({})
@@ -395,12 +397,13 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
   // A request-sending form is a step the reader answers as shown, so it needs no edit unless the document says it sends changes; leaving a guide sends what is filled in.
   const sends = commit.kind === 'submit_request' && doc.allow_unchanged !== false || commit.kind === 'start_checkout'
   /** Resolves true when the change was saved; a failure is said on the form and resolves false. */
-  async function save(leaving = false, split?: Split): Promise<boolean> {
+  async function save(leaving = false, split?: Split, overriding = false): Promise<boolean> {
     if (!commit || waiting || (!split && !sends && !dirty && !failure) || busy) return false
     // A Save that cannot send says why under each field that stops it.
     if (!valid && !leaving) { check(...doc.fields.filter(here).map(field => field.key)); return false }
     setBusy(true)
     setFailure('')
+    setOverride(null)
     try {
       if (split && commit.kind !== 'submit_request') throw new Error(split.field.rich_text!.labels.split_failed)
       if (commit.kind === 'start_checkout') {
@@ -456,6 +459,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
         if (commit.idempotency_key) body[commit.idempotency_key] = requestId
         if (commit.step_key && step) body[commit.step_key] = step.id
         if (leaving && commit.exit) Object.assign(body, commit.exit.base)
+        if (overriding && commit.override) Object.assign(body, commit.override.base)
         const response = await host.request(commit.path, commit.method, body)
         // A step that is not the last is sent to be checked; the response names the step that follows.
         if (commit.step_key && step && !lastStep && !leaving) {
@@ -529,6 +533,13 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
       // A paid cancellation is refused until its refund is approved: the owner is taken to approve it.
       const approval = approvalRoute(cause)
       if (approval) { go(approval); return false }
+      // A refusal the document lets the reader override is said with its own lines, beside the button that overrides it.
+      const refused = refusal(cause)
+      if (commit.kind === 'submit_request' && commit.override && refused?.code === commit.override.code) {
+        const items = refused.data[commit.override.items_key]
+        setOverride(Array.isArray(items) ? items.flatMap(item => isRecord(item) && typeof item.label === 'string' ? [item.label] : []) : [])
+        return false
+      }
       const key = refusedField(cause)
       const field = key ? baseline.fields.find(entry => (entry.key === key || entry.submit?.key === key) && shown(entry)) : undefined
       if (field) setRefused(previous => ({ ...previous, [field.key]: { message: message(cause), value: current(field) } }))
@@ -632,6 +643,11 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
       {waiting?.failure && waiting.fields.includes(field.key) ? <View style={{ alignSelf: 'flex-start' }}><OutlineButton label={waiting.retry_label} onPress={waiting.retry} ink={ink} /></View> : null}
     </View> })}
     {!!failure && <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure}</Text>}
+    {override && commit.kind === 'submit_request' && commit.override ? <View testID="catalog-override" accessibilityRole="alert" style={{ gap: 6 }}>
+      <Text style={{ color: ink.accent }}>{commit.override.detail}</Text>
+      {override.map(line => <Text key={line} style={{ color: ink.text }}>{line}</Text>)}
+      {commit.override.label ? <View style={{ alignSelf: 'flex-start' }}><OutlineButton label={commit.override.label} disabled={busy} onPress={() => void save(false, undefined, true)} ink={ink} /></View> : null}
+    </View> : null}
     {unfinishedRefresh && commit.kind === 'save_organization_settings' && commit.social_cards ? <View style={{ gap: 8 }}>
       <Text style={{ color: ink.secondary }}>{busy ? commit.social_cards.updating_label : commit.social_cards.label_failed}</Text>
       <Pressable accessibilityRole="button" disabled={busy} onPress={() => { setBusy(true); setFailure(''); finishSocialCards(commit.social_cards!.path, unfinishedRefresh).then(() => { setUnfinishedRefresh(''); return saved() }).catch(cause => setFailure(message(cause))).finally(() => setBusy(false)) }}

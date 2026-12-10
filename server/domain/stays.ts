@@ -1,5 +1,6 @@
 import { turnoverBeforeSql } from '~/server/domain/turnover-checklists'
-import { originalImageUrl, type CloudflareImagesEnv } from '~/server/utils/cloudflare-images'
+import { AIRBNB_ONLY_FIELD_KEYS, type AirbnbOnlyField } from '~/shared/catalog-screen'
+import { platformOrigin } from '~/server/utils/dashboard-notification-links'
 import { guestEmailRefusal } from '~/server/utils/email-delivery'
 import { turnoverReadiness, type StoredTurnover, type TurnoverReadiness } from '~/shared/turnover-checklist'
 import { PLATFORM_MESSAGE_AUTHOR_KIND } from '~/shared/messages-contract'
@@ -741,10 +742,9 @@ const AIRBNB_ONLY_FIELDS = {
     steps: 'Open Directions. If it is empty, enter value and save; if it differs, show the host both and replace it only once they agree.' },
   house_manual: { page: 'arrival/house-manual', locks: ['listing.house_manual'], help: 'finish-airbnb-house-manual',
     steps: 'Open House manual. If it is empty, enter value and save; if it differs, show the host both and replace it only once they agree.' },
-} as const satisfies Record<string, { page: string; locks: readonly string[]; help: string; steps: string }>
+} as const satisfies Record<AirbnbOnlyField, { page: string; locks: readonly string[]; help: string; steps: string }>
 /** Blawby's help article that shows the host how to make one Airbnb-only change themselves. */
 const airbnbHelpUrl = (field: AirbnbOnlyField) => `https://blawby.com/docs/${AIRBNB_ONLY_FIELDS[field].help}`
-type AirbnbOnlyField = keyof typeof AIRBNB_ONLY_FIELDS
 /** The Airbnb field each home field is part of. */
 const AIRBNB_FIELD_OF: Record<string, AirbnbOnlyField> = {
   name: 'name', description: 'description', photos: 'photos', amenities: 'amenities', amenity_answers: 'amenities', max_guests: 'max_guests',
@@ -772,23 +772,39 @@ export async function airbnbUnsynced(env: ChannexEnv, home: StayHome, fields: re
   }))
 }
 
+/** Airbnb refuses a photo file under 50 KB (read in its editor 2026-12-09). */
+const AIRBNB_MIN_PHOTO_BYTES = 50 * 1024
+
 /**
- * What an assistant needs to finish a home's Airbnb-only fields on Airbnb: for each field, Blawby's value, the page of each synced listing's
- * editor that holds it, the steps there and the help article a host follows to do it themselves. Photos are the uploads at full size, never a
- * variant under Airbnb's 50 KB floor. Empty for a home not syncing with Airbnb.
+ * What an assistant needs to finish the named Airbnb-only fields of a home on Airbnb: for each, Blawby's value, the page of each synced
+ * listing's editor that holds it, the steps there and the help article a host follows to do it themselves. A photo is its upload as stored, at a
+ * URL Airbnb's editor can fetch; one Airbnb would refuse as too small has no URL and says so. Empty for a home not syncing with Airbnb.
  */
-export function airbnbFinish(env: CloudflareImagesEnv, home: StayHome) {
+export async function airbnbFinish(db: DbClient, env: { NUXT_PUBLIC_PLATFORM_DOMAIN?: string }, home: StayHome, fields: readonly AirbnbOnlyField[]) {
   const listings = home.channel?.status === 'connected' ? home.airbnb_listings.filter(listing => listing.enabled) : []
-  if (!listings.length) return []
-  const values: Record<AirbnbOnlyField, unknown> = {
-    name: home.name, description: home.description, amenities: home.amenities.map(code => ({ code, label: stayAmenities()[code].label })), max_guests: home.max_guests, bedrooms: home.bedrooms, bathrooms: home.bathrooms, beds: home.beds,
-    photos: home.photos.filter(photo => photo.kind === 'image').map(photo => ({ url: originalImageUrl(env, photo.url), caption: photo.alt_text })),
-    check_in_method: { method: home.check_in_method, method_label: home.check_in_method && stayCheckInMethods()[home.check_in_method].label, instructions: home.check_in_instructions },
-    // The password is the host's to type: an assistant does not enter credentials.
-    wifi: { network: home.wifi_network },
-    directions: home.directions, house_manual: home.house_manual,
+  if (!listings.length || !fields.length) return []
+  const pictures = home.photos.filter(photo => photo.kind === 'image')
+  const stored = fields.includes('photos') && pictures.length ? new Map((await queryAll<{ id: string; provider: string; public_url: string | null; file_size: number | null }>(db,
+    `SELECT a.id, a.provider, a.public_url, a.file_size FROM media_assets a WHERE a.id IN (SELECT value FROM json_each(?))
+      AND EXISTS (SELECT 1 FROM media_placements mp WHERE mp.organization_id = a.organization_id AND mp.asset_id = a.id AND mp.owner_type = 'product' AND mp.owner_id = ?)`,
+    [JSON.stringify(pictures.map(photo => photo.id)), home.product_id])).map(row => [row.id, row])) : new Map()
+  const photo = (picture: StayPhoto) => {
+    const asset = stored.get(picture.id)
+    if (!asset || asset.file_size === null) throw new Error(`Photo ${picture.id} has no stored upload to send to Airbnb`)
+    if (asset.file_size < AIRBNB_MIN_PHOTO_BYTES) return { url: null, caption: picture.alt_text, bytes: asset.file_size, too_small: true }
+    const url = asset.provider === 'cloudflare_r2' ? asset.public_url : `${platformOrigin(env)}/api/public/media/${encodeURIComponent(picture.id)}/original`
+    if (!url) throw new Error(`Photo ${picture.id} has no public file`)
+    return { url, caption: picture.alt_text, bytes: asset.file_size, too_small: false }
   }
-  return (Object.keys(AIRBNB_ONLY_FIELDS) as AirbnbOnlyField[]).map(field => ({ field, value: values[field], steps: AIRBNB_ONLY_FIELDS[field].steps,
+  const values: Record<AirbnbOnlyField, () => unknown> = {
+    name: () => home.name, description: () => home.description, amenities: () => home.amenities.map(code => ({ code, label: stayAmenities()[code].label })),
+    max_guests: () => home.max_guests, bedrooms: () => home.bedrooms, bathrooms: () => home.bathrooms, beds: () => home.beds, photos: () => pictures.map(photo),
+    check_in_method: () => ({ method: home.check_in_method, method_label: home.check_in_method && stayCheckInMethods()[home.check_in_method].label, instructions: home.check_in_instructions }),
+    // The password is the host's to type: an assistant does not enter credentials.
+    wifi: () => ({ network: home.wifi_network }),
+    directions: () => home.directions, house_manual: () => home.house_manual,
+  }
+  return AIRBNB_ONLY_FIELD_KEYS.filter(field => fields.includes(field)).map(field => ({ field, value: values[field](), steps: AIRBNB_ONLY_FIELDS[field].steps,
     airbnb_urls: listings.map(listing => airbnbEditorUrl(listing.listing_id, AIRBNB_ONLY_FIELDS[field].page)), help_url: airbnbHelpUrl(field) }))
 }
 

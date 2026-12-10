@@ -1,17 +1,17 @@
 import React, { useEffect, useState } from 'react'
 import { Platform, Pressable, Text, useWindowDimensions, View } from 'react-native'
-import type { CatalogScreenDocument } from '../../../../shared/catalog-screen'
+import { AIRBNB_ONLY_FIELD_KEYS, type AirbnbOnlyField, type CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import type { DashboardHost } from '../host'
 import type { CatalogInk } from './ink'
 
-export interface Unsynced { field: string; airbnb_url: string; locked: boolean; help_url?: string }
+export interface Unsynced { field: AirbnbOnlyField; airbnb_url: string; locked: boolean; help_url?: string }
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 
 /** The changes a save made that Airbnb does not receive, as the home, product or save itself reports them. */
 export function unsyncedOf(response: unknown): Unsynced[] {
   if (!isRecord(response)) return []
   const entries = [response.airbnb_unsynced, isRecord(response.product) ? response.product.airbnb_unsynced : undefined].find(Array.isArray)
-  return (entries ?? []).filter((entry): entry is Unsynced => isRecord(entry) && typeof entry.airbnb_url === 'string' && typeof entry.locked === 'boolean')
+  return (entries ?? []).filter((entry): entry is Unsynced => isRecord(entry) && (AIRBNB_ONLY_FIELD_KEYS as readonly unknown[]).includes(entry.field) && typeof entry.airbnb_url === 'string' && typeof entry.locked === 'boolean')
 }
 
 /** ChatGPT's browser extension exposes this image to every page; Claude's names its files by build, so it is not detected. */
@@ -38,7 +38,7 @@ export function AirbnbNotice({ notice, entries, host, ink, done }: { notice: Non
   const computer = Platform.OS === 'web' && width >= 768
   const extended = useChatGptExtension(computer)
   const open = (to: string) => void host.openRoute({ to, presentation: 'external' })
-  const fields = new Intl.ListFormat(notice.locale, { type: 'conjunction' }).format([...new Set(entries.map(entry => notice.fields[entry.field] ?? entry.field))])
+  const fields = new Intl.ListFormat(notice.locale, { type: 'conjunction' }).format([...new Set(entries.map(entry => notice.fields[entry.field]))])
   // The assistant is given only what this save changed, by the names its airbnb_finish uses.
   const prompt = notice.prompt.replace('{value_2}', [...new Set(entries.map(entry => entry.field))].join(', '))
   const button = (label: string, onPress: () => void) => <Pressable key={label} accessibilityRole="button" onPress={onPress} style={{ padding: 12, borderRadius: 8, borderWidth: 1, borderColor: ink.border }}><Text style={{ color: ink.text }}>{label}</Text></Pressable>

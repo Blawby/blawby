@@ -6276,7 +6276,7 @@
   "cms.closed_outside_value_1_s_hours": "已关闭：不在 {value_1} 的营业时间内",
   "cms.no_session_on_this_day": "这一天没有场次",
   "cms.count_booked_sessions": "{count} 个已预订场次 | {count} 个已预订场次",
-  "cms.finish_on_airbnb_prompt_value_1_value_2": "用 Blawby 更新我的 Airbnb 房源。为商品 {value_1} 调用 get_product，并在 airbnb_finish 中只处理这些字段：{value_2}。对每个字段，打开它指定的 Airbnb 编辑页面并按其步骤操作。补上 Airbnb 缺少的内容；在删除或替换 Airbnb 上已有的任何内容之前，先给我看并征求我的同意。如果 Airbnb 显示某个字段已锁定，请先在房源的偏好设置中解锁。不要输入任何密码，请让我自己输入。照片从其网址以文件形式上传，并告诉我你改了什么。",
+  "cms.finish_on_airbnb_prompt_value_1_value_2": "用 Blawby 更新我的 Airbnb 房源。为商品 {value_1} 调用 get_product，并将 airbnb_finish 设为这些字段：{value_2}。对每个字段，打开它指定的 Airbnb 编辑页面并按其步骤操作。补上 Airbnb 缺少的内容；在删除或替换 Airbnb 上已有的任何内容之前，先给我看并征求我的同意。如果 Airbnb 显示某个字段已锁定，请先在房源的偏好设置中解锁。不要输入任何密码，请让我自己输入。照片从其网址以文件形式上传，并告诉我你改了什么。",
   "cms.airbnb_needs_this_change_made_on_their_site": "此更改需要在 Airbnb 网站上进行",
   "cms.blawby_can_t_send_value_1_to_airbnb_directly_your_assistant_can_do_it_for_you_in_your_browser": "Blawby 无法直接把{value_1}发送到 Airbnb。你的助手可以在浏览器中替你完成。",
   "cms.update_with_value_1": "用 {value_1} 更新",

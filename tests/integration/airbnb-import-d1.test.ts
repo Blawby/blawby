@@ -11,6 +11,10 @@ import { ChannexConnection, type ImportContentReport } from '../../server/integr
 import { airbnbFinish, createStayHome, readStayHome, stayHomeInput, updateStayHome } from '../../server/domain/stays.ts'
 import { getMediaAsset } from '../../server/utils/media-asset-manager.ts'
 import { getProduct, updateProduct } from '../../server/utils/product-management.ts'
+import { handleProductsTools, PRODUCTS_TOOLS } from '../../server/utils/mcp-tools/products.ts'
+import { resolveOrganizationMembership } from '../../server/utils/member-access.ts'
+import type { McpOrganizationContext } from '../../server/utils/mcp-auth.ts'
+import Ajv from 'ajv'
 import { createAuth, type CloudflareEnv } from '../../server/utils/auth.ts'
 import { countActiveHomes } from '../../server/utils/billing.ts'
 import { publishedCatalogResponse } from './support/stripe-published-catalog.ts'
@@ -546,11 +550,35 @@ test('a listing imports through every stage into a home Channex and Blawby agree
     assert.deepEqual((await updateProduct(db, { organizationId: ORG, productId, patch: { stay: { bathrooms: 1.5 } }, actor: { actorId: OWNER }, env })).airbnb_unsynced, [])
     assert.deepEqual(channex.settings, [])
     // An assistant finishes on Airbnb what it does not take: each field with Blawby's value, its editor page, the steps there and the help to do it by hand.
-    const finish = Object.fromEntries(airbnbFinish(env, await readStayHome(db, manager, productId)).map(entry => [entry.field, entry]))
-    assert.deepEqual(Object.keys(finish), ['name', 'description', 'photos', 'amenities', 'max_guests', 'bedrooms', 'bathrooms', 'beds', 'check_in_method', 'wifi', 'directions', 'house_manual'])
+    // Through MCP, as the assistant reads it: a plain get_product carries none of it, and the fields it names come back alone.
+    const outputs = new Ajv({ strict: false })
+    const ownerMembership = await resolveOrganizationMembership(env, { organizationId: ORG, userId: OWNER })
+    const mcpTool = async (toolName: string, args: Record<string, unknown>) => {
+      const organization = { env, db, userId: OWNER, isPlatformAdmin: false, scopes: ['organization:read', 'organization:write'], organizationId: ORG, organizationSlug: 'org', role: 'owner', membership: ownerMembership } as McpOrganizationContext
+      const result = await handleProductsTools({ organization, toolName, args })
+      assert(outputs.validate(PRODUCTS_TOOLS.find(entry => entry.name === toolName)!.outputSchema, result), `${toolName} output: ${outputs.errorsText()}`)
+      return result as Record<string, unknown>
+    }
+    const plainRead = await mcpTool('get_product', { product_id: productId })
+    assert.equal('airbnb_finish' in plainRead, false)
+    for (const secret of ['Door code 0126', 'Behind the capitol.', 'Unit 63A']) assert(!JSON.stringify(plainRead).includes(secret), `a plain read carries ${secret}`)
+    const requested = await mcpTool('get_product', { product_id: productId, airbnb_finish: ['wifi', 'description', 'bathrooms', 'photos'] })
+    const finish = Object.fromEntries((requested.airbnb_finish as Array<{ field: string; value: unknown; airbnb_urls: string[]; help_url: string }>).map(entry => [entry.field, entry]))
+    assert.deepEqual(Object.keys(finish), ['description', 'photos', 'bathrooms', 'wifi'])
     assert.deepEqual([finish.description!.value, finish.wifi!.value, finish.bathrooms!.value, finish.wifi!.airbnb_urls, finish.wifi!.help_url],
       ['Our own words.', { network: 'Cliff 5G' }, 1.5, [`https://www.airbnb.com/hosting/listings/editor/${LISTING}/arrival/wifi-details`], 'https://blawby.com/docs/finish-airbnb-wifi'])
+    // Each photo is its stored upload, or says Airbnb would refuse it.
+    for (const photo of finish.photos!.value as Array<{ url: string | null; bytes: number; too_small: boolean }>) {
+      assert.equal(photo.too_small, photo.bytes < 50 * 1024)
+      assert.equal(photo.url === null, photo.too_small)
+    }
     assert.equal((finish.photos!.value as unknown[]).length, 3)
+    // A save through MCP returns what it left Airbnb without, and nothing else.
+    const assistantSave = (await mcpTool('update_product', { product_id: productId, description: 'Our own words, by the assistant.' })).product as Record<string, unknown>
+    assert.deepEqual((assistantSave.airbnb_finish as Array<{ field: string; value: unknown }>).map(entry => [entry.field, entry.value]), [['description', 'Our own words, by the assistant.']])
+    await mcpTool('update_product', { product_id: productId, description: 'Our own words.' })
+    // No response carries the Wi-Fi password.
+    for (const response of [plainRead, requested, assistantSave]) assert(!JSON.stringify(response).includes('cliffside'))
 
     // Stop syncing: the listing's mapping is removed from the channel and its Messages app uninstalled, the channel stays
     // active, and the home is a free draft again with everything it had.
@@ -562,7 +590,7 @@ test('a listing imports through every stage into a home Channex and Blawby agree
     assert.deepEqual([drafted.live, drafted.photos.length, drafted.description, drafted.base_price_minor], [false, 3, 'Our own words.', filled.base_price_minor])
     // A draft is not syncing: an edit names nothing for Airbnb.
     assert.deepEqual((await updateStayHome(env, db, manager, productId, { description: 'Our own words, again.' })).airbnb_unsynced, [])
-    assert.deepEqual(airbnbFinish(env, await readStayHome(db, manager, productId)), [])
+    assert.deepEqual(await airbnbFinish(db, env, await readStayHome(db, manager, productId), ['description']), [])
     assert.deepEqual((await connection.listings()).listings[0]!.import, { status: 'imported', product_id: productId, stage: 'draft', syncing: false, content: report })
     // Again on a draft: answered as it is.
     assert.deepEqual(await connection.deactivate(LISTING), { product_id: productId, stage: 'draft', waiting: false })

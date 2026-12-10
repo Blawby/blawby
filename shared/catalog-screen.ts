@@ -8,6 +8,10 @@ import { parseOpeningHours, parseSpecialHours, type OpeningHours, type SpecialHo
 import { PRODUCT_KINDS } from './product-kinds'
 import type { ConversationPage } from './messages-contract'
 
+/** The listing fields Airbnb takes only on its own site: a save of one is finished there, by the host or their assistant. */
+export const AIRBNB_ONLY_FIELD_KEYS = ['name', 'description', 'photos', 'amenities', 'max_guests', 'bedrooms', 'bathrooms', 'beds', 'check_in_method', 'wifi', 'directions', 'house_manual'] as const
+export type AirbnbOnlyField = typeof AIRBNB_ONLY_FIELD_KEYS[number]
+
 /** The blocks a writer can put at the cursor of a text block, as the Vue editor offered them. */
 export const SPLIT_BLOCK_TYPES = ['image', 'faq', 'how_to', 'subscribe'] as const
 export type SplitBlockType = typeof SPLIT_BLOCK_TYPES[number]
@@ -464,7 +468,7 @@ const catalogScreenSchema = z.object({
   /** Shown after a save the connected Airbnb listing does not receive: the owner makes the same change there. */
   /** Airbnb didn't take a saved change: `body` names the `fields` as `{value_1}`; `assistants` open their `chat` with `prompt`, its `{value_2}` the save's fields, to update it in the reader's browser, `extension` is
    * hidden once one is detected, phones get `desktop_only`, and `diy_label` opens the field's Airbnb page beside `help_label`'s article. */
-  airbnb_notice: z.object({ locale: z.string(), title: z.string(), body: z.string(), locked: z.string(), fields: z.record(z.string(), z.string()),
+  airbnb_notice: z.object({ locale: z.string(), title: z.string(), body: z.string(), locked: z.string(), fields: z.record(z.enum(AIRBNB_ONLY_FIELD_KEYS), z.string()),
     prompt: z.string(), review: z.string(), assistants: z.array(z.object({ label: z.string(), chat: z.string() })), extension: z.object({ text: z.string(), links: z.array(z.object({ label: z.string(), url: z.string() })) }),
     desktop_only: z.string(), diy_label: z.string(), help_label: z.string(), done_label: z.string() }).optional(),
   /** A form in steps: each step shows the named fields and is sent before the next opens. `apply` copies a response value into an empty field. */

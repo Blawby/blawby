@@ -15,7 +15,7 @@ import { productLeafScreen } from '~/server/utils/listing-screen'
 import { platformText } from '~/shared/platform-locales'
 import { productFieldScreen } from '~/shared/dashboard-route'
 import { prepareDashboardProductRead, type DashboardProductRead, type ProductReadLeaf } from '~/server/utils/dashboard-editor-resources'
-import type { CatalogScreenDocument } from '~/shared/catalog-screen'
+import { AIRBNB_ONLY_FIELD_KEYS, type AirbnbOnlyField, type CatalogScreenDocument } from '~/shared/catalog-screen'
 
 /**
  * A screen under a product's editor as a pane: its statements, chosen from the screen's name alone, and its document from their rows. The
@@ -31,7 +31,7 @@ export function productScreenPane(event: H3Event, slug: string, productId: strin
   const opens = screen === 'index' || screen === 'arrival' ? { opens: () => openedLeafPane(event, slug, productId) } : {}
   if (!pane) return undefined
   const own = pane.statements.length
-  return { ...pane, ...opens, statements: [...pane.statements, CONNECTED_ASSISTANTS], read: async (resources, at) => ({
+  return { ...pane, ...opens, statements: [...pane.statements, connectedAssistants(productId)], read: async (resources, at) => ({
     ...await pane.read({ ...resources, rows: resources.rows.slice(0, own) }, at), airbnb_notice: airbnbNotice(applicationLocale(event), productId, resources.rows[own]!.results) }) }
 }
 
@@ -80,7 +80,7 @@ function productScreenFrom(read: DashboardProductRead, resources: MemberResource
  */
 function openedLeafPane(event: H3Event, slug: string, productId: string): MemberPane<CatalogScreenDocument> {
   const product = prepareDashboardProductRead(productId)
-  return { slug, statements: [...product.queries, CONNECTED_ASSISTANTS], read: async (resources, at) => {
+  return { slug, statements: [...product.queries, connectedAssistants(productId)], read: async (resources, at) => {
     const assistants = resources.rows.at(-1)!.results
     resources = { ...resources, rows: resources.rows.slice(0, -1) }
     const query = new URL(at!, 'https://dashboard.local').searchParams
@@ -94,30 +94,44 @@ function openedLeafPane(event: H3Event, slug: string, productId: string): Member
   } }
 }
 
-/** The AI assistants the reader has connected to Blawby, by the redirect of each OAuth client they consented to, the latest first. */
-const CONNECTED_ASSISTANTS = { query: `SELECT c.redirectUris AS redirect_uris FROM oauthConsent k JOIN oauthClient c ON c.id = k.clientId AND c.disabled = 0
-  WHERE k.userId = (SELECT user_id FROM viewer) ORDER BY k.updatedAt DESC`, params: [] }
+/**
+ * For a home syncing with Airbnb, which AI assistants the reader connected to Blawby: one row, or none for any other product, which then has no
+ * notice. Better Auth stores an OAuth client's `redirectUris` as a JSON array of strings (`string[]` on an adapter without arrays, read in the
+ * installed `@better-auth/core` adapter factory); consent is the signed-in member's own. ChatGPT's connector redirects to chatgpt.com and
+ * Claude's to claude.ai, or claude.com as its documentation says it may move to.
+ */
+const connectedAssistants = (productId: string) => ({ query: `SELECT
+    EXISTS (SELECT 1 FROM oauthConsent k JOIN oauthClient c ON c.id = k.clientId AND c.disabled = 0, json_each(c.redirectUris) u
+      WHERE k.userId = (SELECT user_id FROM viewer) AND u.value LIKE 'https://chatgpt.com/%') AS chatgpt,
+    EXISTS (SELECT 1 FROM oauthConsent k JOIN oauthClient c ON c.id = k.clientId AND c.disabled = 0, json_each(c.redirectUris) u
+      WHERE k.userId = (SELECT user_id FROM viewer) AND (u.value LIKE 'https://claude.ai/%' OR u.value LIKE 'https://claude.com/%')) AS claude
+  WHERE EXISTS (SELECT 1 FROM product_airbnb_listings l WHERE l.organization_id = (SELECT organization_id FROM viewer) AND l.product_id = ? AND l.enabled = 1)`, params: [productId] })
 /** Each assistant's chat, which takes a first message in `q`, and its browser extension in the Chrome Web Store. */
 const ASSISTANTS = [
-  { name: 'ChatGPT', host: 'chatgpt.com', chat: 'https://chatgpt.com/?q=', extension: 'https://chromewebstore.google.com/detail/hehggadaopoacecdllhhajmbjkdcmajg' },
-  { name: 'Claude', host: 'claude.ai', chat: 'https://claude.ai/new?q=', extension: 'https://chromewebstore.google.com/detail/fcoeoabgfenejglbffodgkkbkcdhcgfn' },
+  { key: 'chatgpt', name: 'ChatGPT', chat: 'https://chatgpt.com/?q=', extension: 'https://chromewebstore.google.com/detail/hehggadaopoacecdllhhajmbjkdcmajg' },
+  { key: 'claude', name: 'Claude', chat: 'https://claude.ai/new?q=', extension: 'https://chromewebstore.google.com/detail/fcoeoabgfenejglbffodgkkbkcdhcgfn' },
 ] as const
-/** The fields Airbnb takes only on its own site, as a sentence names them. */
-const AIRBNB_FIELDS = ['name', 'description', 'photos', 'amenities', 'max_guests', 'bedrooms', 'bathrooms', 'beds', 'check_in_method', 'wifi', 'directions', 'house_manual'] as const
+/** Each Airbnb-only field's name in a sentence. */
+const AIRBNB_FIELD_LABELS: Record<AirbnbOnlyField, string> = {
+  name: 'airbnb_field_name', description: 'airbnb_field_description', photos: 'airbnb_field_photos', amenities: 'airbnb_field_amenities',
+  max_guests: 'airbnb_field_max_guests', bedrooms: 'airbnb_field_bedrooms', bathrooms: 'airbnb_field_bathrooms', beds: 'airbnb_field_beds',
+  check_in_method: 'airbnb_field_check_in_method', wifi: 'airbnb_field_wifi', directions: 'airbnb_field_directions', house_manual: 'airbnb_field_house_manual',
+}
 
 /**
  * What a listing screen says when Airbnb didn't take a change the host saved:
- * the assistants the reader connected (both when none is) update it in their
+ * the assistants the signed-in member connected (both when they connected neither) update it in their
  * browser, or the host does it on Airbnb with the field's help.
  */
-export function airbnbNotice(locale: string, productId: string, consents: unknown[]): NonNullable<CatalogScreenDocument['airbnb_notice']> {
+export function airbnbNotice(locale: string, productId: string, rows: unknown[]): CatalogScreenDocument['airbnb_notice'] {
+  const row = rows[0] as { chatgpt: number; claude: number } | undefined
+  if (!row) return undefined
   const t = (key: string, values?: Record<string, string>) => platformText(locale, `cms.${key}`, values)
-  const hosts = new Set(consents.flatMap(row => (JSON.parse(String((row as { redirect_uris: unknown }).redirect_uris)) as string[]).map(uri => new URL(uri).hostname)))
-  const connected = ASSISTANTS.filter(assistant => hosts.has(assistant.host))
+  const connected = ASSISTANTS.filter(assistant => Number(row[assistant.key]) === 1)
   return { locale, title: t('airbnb_needs_this_change_made_on_their_site'),
     body: t('blawby_can_t_send_value_1_to_airbnb_directly_your_assistant_can_do_it_for_you_in_your_browser', { value_1: '{value_1}' }),
     locked: t('airbnb_has_this_locked_unlock_it_in_the_listing_s_preferences_then_make_the_same_change'),
-    fields: Object.fromEntries(AIRBNB_FIELDS.map(field => [field, t(`airbnb_field_${field}`)])),
+    fields: Object.fromEntries(AIRBNB_ONLY_FIELD_KEYS.map(field => [field, t(AIRBNB_FIELD_LABELS[field])])) as Record<AirbnbOnlyField, string>,
     // The prompt names the fields of the save it follows, which the screen fills in as `{value_2}`.
     prompt: t('finish_on_airbnb_prompt_value_1_value_2', { value_1: productId, value_2: '{value_2}' }),
     assistants: (connected.length ? connected : ASSISTANTS).map(assistant => ({ label: t('update_with_value_1', { value_1: assistant.name }), chat: assistant.chat })),

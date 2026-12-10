@@ -7,6 +7,7 @@ import type { DashboardPresentation } from '../../../shared/dashboard-presentati
 import type { NotificationSheet } from '../../../shared/today-screen'
 import type { DashboardHost, DeviceSnapshot, DeviceCommand } from './host'
 import { fontStyle } from './fonts'
+import { alpha } from './catalog/ink'
 import { WebsitePreview } from './WebsitePreview'
 import { MenuPopover } from './MenuPopover'
 
@@ -48,7 +49,7 @@ function nativeStyle(s: DashboardLayoutStyle, ink: Ink): ViewStyle {
     flexWrap: s.wrap ? 'wrap' : undefined, width: s.fill_width ? '100%' : s.width, maxWidth: s.max_width,
     height: s.height, aspectRatio: s.image_ratio, borderRadius: s.radius, borderWidth: s.border_width,
     borderColor: s.border_color && ink[s.border_color], backgroundColor: s.background && ink[s.background],
-    ...(s.shadow && { boxShadow: [{ offsetX: 0, offsetY: s.shadow.offset_y, blurRadius: s.shadow.blur, color: 'rgba(0,0,0,' + s.shadow.opacity + ')' }] }),
+    ...(s.shadow && { boxShadow: [{ offsetX: 0, offsetY: s.shadow.offset_y, blurRadius: s.shadow.blur, color: alpha(ink.shadow, s.shadow.opacity) }] }),
   }
 }
 function textStyle(s: DashboardLayoutStyle, ink: Ink): TextStyle {

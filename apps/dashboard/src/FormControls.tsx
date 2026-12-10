@@ -110,7 +110,7 @@ export function Popover({ anchor, open, close, width, ink, children }: {
     <Pressable accessible={false} onPress={close} style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 }} />
     <View onLayout={event => setHeight(event.nativeEvent.layout.height)} style={{ position: 'absolute', top, left, width: panel, maxHeight: screen.height - 16, opacity: height ? 1 : 0,
       padding: 16, borderRadius: 16, borderWidth: 1, borderColor: ink.border, backgroundColor: ink.card,
-      shadowColor: '#000', shadowOpacity: 0.12, shadowRadius: 24, shadowOffset: { width: 0, height: 8 }, elevation: 8 }}>
+      shadowColor: ink.shadow, shadowOpacity: 0.12, shadowRadius: 24, shadowOffset: { width: 0, height: 8 }, elevation: 8 }}>
       <ScrollView keyboardShouldPersistTaps="handled" style={{ flexGrow: 0, flexShrink: 1 }} contentContainerStyle={{ gap: 8 }}>{children}</ScrollView>
     </View>
   </Modal>
@@ -186,7 +186,7 @@ export function Toggle({ label, value, setValue, disabled, problem, ink, testID 
     style={{ width: 40, height: 22, padding: 2, borderRadius: 11, backgroundColor: value ? ink.text : ink.field_border, opacity: disabled ? 0.75 : 1, ...problem && { borderWidth: 1, borderColor: ink.accent, padding: 1 },
       ...focused && Platform.OS === 'web' && { outlineStyle: 'solid', outlineWidth: 2, outlineOffset: 2, outlineColor: ink.text } }}>
     <View style={{ width: 18, height: 18, borderRadius: 9, backgroundColor: ink.background, transform: [{ translateX: value ? 18 : 0 }],
-      shadowColor: '#000', shadowOpacity: 0.1, shadowRadius: 6, shadowOffset: { width: 0, height: 4 }, elevation: 2 }} />
+      shadowColor: ink.shadow, shadowOpacity: 0.1, shadowRadius: 6, shadowOffset: { width: 0, height: 4 }, elevation: 2 }} />
   </Pressable>
 }
 

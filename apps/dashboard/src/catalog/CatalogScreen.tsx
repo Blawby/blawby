@@ -262,7 +262,7 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
       <Issues doc={doc} ink={ink} />
       {raw && <BusinessCalendarControls doc={raw} host={host} ink={ink} go={go} saved={saved} selection={selection} route={route} headless={headless} />}
       <ViewBar doc={doc} ink={ink} go={go} headless={headless} />
-      <Gallery doc={doc} />
+      <Gallery doc={doc} ink={ink} />
       <Intro doc={doc} ink={ink} go={go} />
       <SearchBox doc={doc} ink={ink} query={query} setQuery={setQuery} />
       <Tiles doc={doc} ink={ink} query={query} go={go} />

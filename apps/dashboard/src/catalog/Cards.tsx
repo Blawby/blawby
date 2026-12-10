@@ -4,7 +4,7 @@ import type { CatalogRow, CatalogScreenDocument } from '../../../../shared/catal
 import type { DashboardHost } from '../host'
 import { Picture } from '../Picture'
 import { ArrowLeft, ArrowRight, ChevronLeft, ChevronRight, Images } from '../Glyphs'
-import { message, type CatalogInk } from './ink'
+import { alpha, message, type CatalogInk } from './ink'
 import { useLink } from './link'
 import { fontStyle } from '../fonts'
 import { tones } from './Rows'
@@ -12,7 +12,7 @@ import { tones } from './Rows'
 type Go = (to: string, replace?: boolean) => void
 
 /** The photos a document opens with, swiped across one to a page, with round previous and next buttons over them and a dot for each photo. */
-export function Gallery({ doc }: { doc: CatalogScreenDocument }) {
+export function Gallery({ doc, ink }: { doc: CatalogScreenDocument; ink: CatalogInk }) {
   const [width, setWidth] = useState(0)
   const [page, setPage] = useState(0)
   const scroller = useRef<React.ComponentRef<typeof ScrollView>>(null)
@@ -21,8 +21,8 @@ export function Gallery({ doc }: { doc: CatalogScreenDocument }) {
   const count = gallery.urls.length
   const turn = (to: number) => { setPage(to); scroller.current?.scrollTo({ x: to * width, animated: true }) }
   const arrow = (to: number, label: string, side: 'left' | 'right', Glyph: typeof ArrowLeft) => <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={() => turn(to)}
-    style={{ position: 'absolute', top: '50%', [side]: 16, marginTop: -16, width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(255,255,255,0.95)' }}>
-    <Glyph size={16} color="#1F2547" /></Pressable>
+    style={{ position: 'absolute', top: '50%', [side]: 16, marginTop: -16, width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center', backgroundColor: ink.scrim }}>
+    <Glyph size={16} color={ink.on_scrim} /></Pressable>
   return <View style={{ borderRadius: doc.presentation.corner_radius, overflow: 'hidden' }}>
     <ScrollView ref={scroller} accessibilityLabel={gallery.label} horizontal pagingEnabled showsHorizontalScrollIndicator={false} scrollEventThrottle={16}
       onLayout={event => setWidth(event.nativeEvent.layout.width)} onScroll={event => { if (width) setPage(Math.round(event.nativeEvent.contentOffset.x / width)) }}>
@@ -31,7 +31,7 @@ export function Gallery({ doc }: { doc: CatalogScreenDocument }) {
     {count > 1 && page > 0 ? arrow(page - 1, gallery.previous_label, 'left', ArrowLeft) : null}
     {count > 1 && page < count - 1 ? arrow(page + 1, gallery.next_label, 'right', ArrowRight) : null}
     {count > 1 ? <View aria-hidden style={{ position: 'absolute', bottom: 12, left: 0, right: 0, flexDirection: 'row', justifyContent: 'center', gap: 6 }}>
-      {gallery.urls.map((url, index) => <View key={url} style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: index === page ? '#FFFFFF' : 'rgba(255,255,255,0.6)' }} />)}
+      {gallery.urls.map((url, index) => <View key={url} style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: index === page ? ink.on_scrim : alpha(ink.on_scrim, 0.6) }} />)}
     </View> : null}
   </View>
 }
@@ -186,7 +186,7 @@ export function Cards({ doc, ink, go }: { doc: CatalogScreenDocument; ink: Catal
       // The card's edge is the document's shadow and border, as Vue's summary cards drew it.
       const p = doc.presentation
       const edge = { borderRadius: p.corner_radius, backgroundColor: ink.card, borderWidth: p.card_border_width, borderColor: ink.card_border,
-        boxShadow: [{ offsetX: 0, offsetY: p.shadow_offset_y, blurRadius: p.shadow_radius, color: `rgba(0,0,0,${p.shadow_opacity})` }] }
+        boxShadow: [{ offsetX: 0, offsetY: p.shadow_offset_y, blurRadius: p.shadow_radius, color: alpha(ink.shadow, p.shadow_opacity) }] }
       const dark = ink.background === p.dark.background
       if (card.card_style === 'summary') return <View key={card.id} testID={`dashboard-menu-${card.id}`} style={{ width: '100%', padding: p.card_padding, ...edge }}>
         <Text accessibilityRole="header" style={{ textAlign: 'center', color: ink.text, fontSize: 14, lineHeight: 20, ...fontStyle('Poppins', 600) }}>{card.label}</Text>
@@ -232,7 +232,7 @@ export function Cards({ doc, ink, go }: { doc: CatalogScreenDocument; ink: Catal
         : <View key={card.id} testID={`dashboard-menu-${card.id}`} style={box}>{content}</View>
     })}
     <Modal visible={Boolean(dialog)} transparent animationType="fade" onRequestClose={() => setOpened(undefined)}>
-      {dialog && shown ? <Pressable accessibilityLabel={dialog.title} onPress={() => setOpened(undefined)} style={{ flex: 1, justifyContent: 'center', padding: 16, backgroundColor: 'rgba(0,0,0,0.4)' }}>
+      {dialog && shown ? <Pressable accessibilityLabel={dialog.title} onPress={() => setOpened(undefined)} style={{ flex: 1, justifyContent: 'center', padding: 16, backgroundColor: ink.scrim }}>
         <View role="dialog" accessibilityLabel={dialog.title} accessibilityViewIsModal style={{ gap: 16, padding: 20, borderRadius: 16, backgroundColor: ink.background, maxWidth: 480, width: '100%', alignSelf: 'center' }}>
           <Text accessibilityRole="header" style={{ color: ink.text, fontWeight: '600', fontSize: 20 }}>{dialog.title}</Text>
           {dialog.steps.map(step => {

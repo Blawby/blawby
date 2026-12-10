@@ -162,7 +162,7 @@ export function EditableList({ doc, group, host, ink, go, saved, confirm }: {
     {!!failure && !active && <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure}</Text>}
     {!!failure && !active && order?.labels.use_current ? button(order.labels.use_current, () => void refresh()) : null}
     <Modal visible={Boolean(active)} transparent animationType="fade" onRequestClose={() => { if (!busy) setActive(undefined) }}>
-      {active ? <View style={{ flex: 1, justifyContent: 'center', padding: 16, backgroundColor: 'rgba(0,0,0,0.4)' }}>
+      {active ? <View style={{ flex: 1, justifyContent: 'center', padding: 16, backgroundColor: ink.scrim }}>
         <View role="dialog" accessibilityLabel={active.title} accessibilityViewIsModal style={{ maxHeight: '90%', gap: 12, padding: 20, borderRadius: 16, backgroundColor: ink.background, maxWidth: 480, width: '100%', alignSelf: 'center' }}>
           <Text accessibilityRole="header" style={{ color: ink.text, fontWeight: '600', fontSize: 20 }}>{active.title}</Text>
           <ScrollView contentContainerStyle={{ gap: 8 }}>
@@ -216,7 +216,7 @@ export function TargetPicker({ action, host, ink, cancel, done }: { action: Cata
     try { await writeListEdit(host, action, ids, expected, chosen); await done() } catch (cause) { setFailure(message(cause)) } finally { setBusy(false) }
   }
   return <Modal visible transparent animationType="fade" onRequestClose={() => { if (!busy) cancel() }}>
-    <View style={{ flex: 1, justifyContent: 'center', padding: 16, backgroundColor: 'rgba(0,0,0,0.4)' }}>
+    <View style={{ flex: 1, justifyContent: 'center', padding: 16, backgroundColor: ink.scrim }}>
       <View role="dialog" accessibilityLabel={action.title} accessibilityViewIsModal style={{ gap: 12, padding: 20, borderRadius: 16, backgroundColor: ink.background, maxWidth: 480, width: '100%', alignSelf: 'center' }}>
         <Text accessibilityRole="header" style={{ color: ink.text, fontWeight: '600', fontSize: 20 }}>{action.title}</Text>
         {action.labels.select_target ? <Text style={{ color: ink.text, fontWeight: '500' }}>{action.labels.select_target}</Text> : null}

@@ -15,7 +15,7 @@ export function useConfirm(ink: CatalogInk | undefined) {
   const confirm = (question: Ask) => new Promise<boolean>(resolve => { settle.current = resolve; setAsk(question) })
   const close = (answer: boolean) => { settle.current?.(answer); setAsk(undefined) }
   const dialog = <Modal visible={Boolean(ask)} transparent animationType="fade" onRequestClose={() => close(false)}>
-    {ask && ink ? <View style={{ flex: 1, justifyContent: 'center', padding: 16, backgroundColor: 'rgba(0,0,0,0.4)' }}>
+    {ask && ink ? <View style={{ flex: 1, justifyContent: 'center', padding: 16, backgroundColor: ink.scrim }}>
       <View role="dialog" accessibilityLabel={ask.title} accessibilityViewIsModal style={{ gap: 12, padding: 20, borderRadius: 16, backgroundColor: ink.background, maxWidth: 420, width: '100%', alignSelf: 'center' }}>
         <Text accessibilityRole="header" style={{ color: ink.text, fontWeight: '600', fontSize: 18 }}>{ask.title}</Text>
         <Text style={{ color: ink.secondary }}>{ask.description}</Text>

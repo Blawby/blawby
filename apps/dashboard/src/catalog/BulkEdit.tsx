@@ -90,7 +90,7 @@ export function BulkEdit({ doc, bulk, host, ink, close, saved, announce }: { doc
       </ScrollView>
     </View>
     {asking?.choices ? <Modal visible transparent animationType="fade" onRequestClose={() => { if (!busy) setAsking(undefined) }}>
-      <View style={{ flex: 1, justifyContent: 'center', padding: 16, backgroundColor: 'rgba(0,0,0,0.4)' }}>
+      <View style={{ flex: 1, justifyContent: 'center', padding: 16, backgroundColor: ink.scrim }}>
         <View role="dialog" accessibilityLabel={asking.label} accessibilityViewIsModal style={{ maxHeight: '90%', gap: 12, padding: 20, borderRadius: 16, backgroundColor: ink.background, maxWidth: 480, width: '100%', alignSelf: 'center' }}>
           <Text accessibilityRole="header" style={{ color: ink.text, fontSize: 20, ...fontStyle('Poppins', 600) }}>{asking.label}</Text>
           <ScrollView contentContainerStyle={{ gap: 8 }}>

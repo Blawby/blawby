@@ -89,7 +89,7 @@ export function Localization({ doc, host, ink, route, saved, header }: { doc: Ca
     {!control.row_trigger && !header && labels ? <View style={{ alignSelf: 'flex-start' }}>{button(labels.open!, () => void mode({ editMode: 'translations' }), !control.resource_id)}</View> : null}
     {open && labels ? <Modal visible transparent animationType="fade" presentationStyle="overFullScreen" accessibilityLabel={labels.title!.replace('{label}', control.resource_label)} onRequestClose={close}>
       <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
-        <Backdrop onPress={close} color="rgba(16,21,39,0.46)" />
+        <Backdrop onPress={close} color={ink.scrim} />
         <View accessibilityViewIsModal testID="translation-sheet" style={{ backgroundColor: ink.background, width: 720, maxWidth: '96%', maxHeight: '92%', borderRadius: 12, overflow: 'hidden' }}>
           <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 20, gap: 16 }}>
             <Text accessibilityRole="header" style={{ color: ink.text, fontSize: 18, fontWeight: '600' }}>{labels.title!.replace('{label}', control.resource_label)}</Text>

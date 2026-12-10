@@ -1,6 +1,6 @@
 import React, { Suspense, lazy, useEffect, useId, useRef, useState } from 'react'
 import { newRequestId } from '../requestId'
-import { ActivityIndicator, Image, Platform, Pressable, Text, TextInput, View } from 'react-native'
+import { ActivityIndicator, Image, Platform, Pressable, Text, TextInput, View, ScrollView } from 'react-native'
 import type { CatalogField, CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import { approvalRoute, refusedField, type DashboardHost } from '../host'
 import { paletteContrast, type SitePalette } from '../../../../shared/site-palette'
@@ -92,8 +92,12 @@ function Tags({ field, values, setValues, disabled, ink }: { field: CatalogField
 /** A tags field that names its choices is picked from them: a searchable list in its groups, each choice with its picture and a round add or chosen mark. */
 function ChoicePicker({ field, values, setValues, disabled, ink }: { field: CatalogField; values: string[]; setValues(next: string[]): void; disabled: boolean; ink: CatalogInk }) {
   const [query, setQuery] = useState('')
+  const [only, setOnly] = useState('')
   const needle = query.trim().toLocaleLowerCase()
-  const shown = (field.choices ?? []).filter(choice => !needle || choice.label.toLocaleLowerCase().includes(needle))
+  // A search looks through every group; the pills narrow the list only while nothing is searched for, as Vue's did.
+  const every = [...new Set((field.choices ?? []).map(choice => choice.group ?? '').filter(Boolean))]
+  const pills = field.all_label && every.length > 1 ? [{ value: '', label: field.all_label }, ...every.map(group => ({ value: group, label: group }))] : []
+  const shown = (field.choices ?? []).filter(choice => needle ? choice.label.toLocaleLowerCase().includes(needle) : !only || choice.group === only)
   const groups = [...new Set(shown.map(choice => choice.group ?? ''))]
   // A list long enough to search names what is searched for; a short one is read at a glance.
   return <View>
@@ -101,6 +105,12 @@ function ChoicePicker({ field, values, setValues, disabled, ink }: { field: Cata
       <Search size={20} color={ink.secondary} />
       <TextInput accessibilityLabel={field.placeholder} placeholder={field.placeholder} placeholderTextColor={ink.secondary} value={query} onChangeText={setQuery} style={{ flex: 1, color: ink.text, fontSize: 16, paddingVertical: 12 }} />
     </View> : null}
+    {pills.length && !needle ? <ScrollView horizontal showsHorizontalScrollIndicator={false} role="radiogroup" aria-label={field.label} contentContainerStyle={{ gap: 8, paddingBottom: 8 }}>
+      {pills.map(pill => <Pressable key={pill.value} role="radio" aria-checked={only === pill.value} accessibilityLabel={pill.label} onPress={() => setOnly(pill.value)}
+        style={{ minHeight: 36, justifyContent: 'center', paddingHorizontal: 14, borderRadius: 999, borderWidth: 1, borderColor: only === pill.value ? ink.text : ink.border, backgroundColor: only === pill.value ? ink.muted : undefined }}>
+        <Text style={{ color: ink.text, fontSize: 14, lineHeight: 20, ...fontStyle('Poppins', 500) }}>{pill.label}</Text></Pressable>)}
+    </ScrollView> : null}
+    {!shown.length && field.empty_label ? <Text testID="choice-picker-empty" style={{ color: ink.secondary, fontSize: 16, lineHeight: 24, textAlign: 'center', paddingVertical: 32 }}>{field.empty_label}</Text> : null}
     {groups.map(group => <View key={group}>
       {group ? <Text accessibilityRole="header" aria-level={3} style={{ color: ink.secondary, fontSize: 14, fontWeight: '600', paddingTop: 16 }}>{group}</Text> : null}
       {shown.filter(choice => (choice.group ?? '') === group).map(choice => {
@@ -625,8 +635,9 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
             </View> : null}
           </View>
           : <TextField accessibilityLabel={field.accessible_label ?? field.label} editable={!busy && !field.disabled} multiline={field.kind === 'textarea' || field.kind === 'rich_text'} maxLength={field.max_length} placeholder={field.placeholder}
-            inputMode={field.kind === 'url' || field.kind === 'email' ? field.kind : field.kind === 'money' ? 'decimal' : 'text'} autoCapitalize={field.kind === 'url' || field.kind === 'email' ? 'none' : undefined} value={draft[field.key] ?? ''}
-            onChangeText={next => change(field, next)} onBlur={() => check(field.key)} suffix={field.suffix} problem={problem} ink={ink} />)}
+            inputMode={field.kind === 'url' || field.kind === 'email' ? field.kind : field.kind === 'phone' ? 'tel' : field.kind === 'money' ? 'decimal' : 'text'} autoCapitalize={field.kind === 'url' || field.kind === 'email' ? 'none' : undefined} value={draft[field.key] ?? ''}
+            onChangeText={next => change(field, next)} onBlur={() => check(field.key)} suffix={field.suffix} problem={problem} ink={ink}
+            style={field.prominent ? { fontSize: 36, lineHeight: 40, paddingVertical: 24, textAlign: 'center', ...fontStyle('Poppins', 600) } : undefined} />)}
       {following(field)?.note ?? field.note ? <Text style={{ color: ink.secondary, fontSize: 14, lineHeight: 20 }}>{following(field)?.note ?? field.note}</Text> : null}
       <FieldError problem={problem} ink={ink} />
       {waiting?.failure && waiting.fields.includes(field.key) ? <View style={{ alignSelf: 'flex-start' }}><OutlineButton label={waiting.retry_label} onPress={waiting.retry} ink={ink} /></View> : null}

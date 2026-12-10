@@ -62,7 +62,9 @@ async function teamConversation(event: H3Event, about: { booking_id?: string; lo
     fields: [
       { key: 'member_user_ids', label: t('message_your_team'), kind: 'tags', value: '', values: subject ? teammates.filter(member => isOrganizationWideRole(member.role)).map(member => member.id) : [], placeholder: t('search_teammates'),
         choices: teammates.map(member => ({ value: member.id, label: member.name, description: member.email, image: member.image })) },
-      ...subject || teammates.length < 2 ? [] : [{ key: 'name', label: t('conversation_name'), kind: 'text' as const, value: '', optional: true, omit_empty: true as const, trim: true as const, placeholder: t('optional'), max_length: 100 }],
+      // A conversation of two or more teammates may be named; one with a single teammate, or about a stay or a place, is not.
+      ...subject || teammates.length < 2 ? [] : [{ key: 'name', label: t('conversation_name'), kind: 'text' as const, value: '', optional: true, omit_empty: true as const, trim: true as const, placeholder: t('optional'), max_length: 100,
+        visible_when: [{ field: 'member_user_ids', min_count: 2 }] }],
     ],
     commit: { kind: 'submit_request', path: '/api/dashboard/team/threads', method: 'POST', ...subject ? { base: subject } : {}, idempotency_key: 'idempotency_key', id_key: 'conversation_id', return_to: `${base}/messages/{id}?kind=team` },
     back_to: `${base}/messages`,

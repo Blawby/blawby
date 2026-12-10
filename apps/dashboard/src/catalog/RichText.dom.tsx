@@ -1,16 +1,9 @@
 'use dom'
 import React, { useEffect, useRef, useState } from 'react'
 import type { DOMProps } from 'expo/dom'
-import { Editor, mergeAttributes } from '@tiptap/core'
-import StarterKit from '@tiptap/starter-kit'
-import { Markdown } from '@tiptap/markdown'
-import Code from '@tiptap/extension-code'
-import HorizontalRule from '@tiptap/extension-horizontal-rule'
-import Image from '@tiptap/extension-image'
-import Mention from '@tiptap/extension-mention'
-import Placeholder from '@tiptap/extension-placeholder'
+import { Editor } from '@tiptap/core'
 import type { SplitBlockType } from '../../../../shared/catalog-screen'
-import { markdownText } from '../../../../shared/markdown-editor-mode'
+import { richTextExtensions } from './rich-text-extensions'
 import { Bold, Heading2, Heading3, Image as ImageIcon, Italic, Link, List, ListOrdered, MailPlus, MessagesSquare, Minus, Quote, type LucideIcon } from 'lucide-react'
 
 export interface RichTextLabels {
@@ -19,22 +12,12 @@ export interface RichTextLabels {
 }
 export interface RichTextInk { text: string; secondary: string; border: string; accent: string; muted: string; card: string }
 
-/** Text is stored as it was typed (see markdownText); TipTap's own check still says which text is code. */
-const TypedMarkdown = Markdown.extend({
-  onBeforeCreate(event) {
-    this.parent?.(event)
-    const manager = this.editor.markdown as unknown as { encodeTextForMarkdown(text: string, node: unknown, parent: unknown): string }
-    const encode = manager.encodeTextForMarkdown.bind(manager)
-    manager.encodeTextForMarkdown = (text, node, parent) => markdownText(text, encode('&', node, parent) === '&')
-  },
-})
-
 /** The block a writer can put at the cursor: the text after the cursor moves below it. */
 const BLOCK_ICONS: Record<SplitBlockType, LucideIcon> = { image: ImageIcon, faq: MessagesSquare, how_to: ListOrdered, subscribe: MailPlus }
 
 /**
- * Markdown written as formatted text. TipTap with the extensions Nuxt UI's editor gave the Vue dashboard (StarterKit with headings 2 and 3, inline code that excludes other
- * marks, images, mentions, a placeholder), stored as the same Markdown, so a value opened and saved untouched is the value it was. An Expo DOM component: the page on web and a
+ * Markdown written as formatted text. TipTap with the extensions in rich-text-extensions, stored as the same Markdown, so a value opened and saved untouched is the value
+ * it was. An Expo DOM component: the page on web and a
  * web view on iOS and Android run this one editor.
  */
 export default function RichText({ label, invalid, required, describedBy, value, placeholder, editable, labels, ink, inserts, onChange, onSplit, onSource, onFailure }: {
@@ -79,17 +62,7 @@ export default function RichText({ label, invalid, required, describedBy, value,
       contentType: 'markdown',
       editable,
       editorProps: { attributes: attributes() },
-      extensions: [
-        TypedMarkdown.configure({ markedOptions: { gfm: true } }),
-        StarterKit.configure({ heading: { levels: [2, 3] }, trailingNode: false, code: false, horizontalRule: false, dropcursor: { color: ink.accent, width: 2 }, link: { openOnClick: false } }),
-        Code.extend({ excludes: 'code' }),
-        HorizontalRule.extend({ renderHTML() { return ['div', mergeAttributes(this.options.HTMLAttributes, { 'data-type': this.name }), ['hr']] } }),
-        Image.configure({}),
-        Mention.configure({ HTMLAttributes: { class: 'mention' },
-          renderText: ({ node }) => `${node.attrs.mentionSuggestionChar ?? '@'}${node.attrs.label ?? node.attrs.id}`,
-          renderHTML: ({ options, node }) => ['span', mergeAttributes({ 'data-type': 'mention' }, options.HTMLAttributes), `${node.attrs.mentionSuggestionChar ?? '@'}${node.attrs.label ?? node.attrs.id}`] }),
-        Placeholder.configure({ placeholder, showOnlyWhenEditable: false, showOnlyCurrent: true }),
-      ],
+      extensions: richTextExtensions({ accent: ink.accent, placeholder }),
       onUpdate: ({ editor: current, transaction, appendedTransactions }) => {
         if (!transaction.docChanged && !appendedTransactions.some(appended => appended.docChanged)) return
         const markdown = current.getMarkdown()

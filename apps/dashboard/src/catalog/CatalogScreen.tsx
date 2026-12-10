@@ -265,9 +265,7 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
       <Gallery doc={doc} />
       <Intro doc={doc} ink={ink} go={go} />
       <SearchBox doc={doc} ink={ink} query={query} setQuery={setQuery} />
-      {/* The tile of the record open beside the grid is the chosen one, as Vue's selector. */}
-      <Tiles doc={doc} ink={ink} query={query} go={go} active={doc.cards?.find(card => { const path = card.to?.split('?')[0]; const here = (route ?? '').split('?')[0]!
-        return Boolean(path) && (here === path || here.startsWith(path + '/')) })?.id} />
+      <Tiles doc={doc} ink={ink} query={query} go={go} />
       <Cards doc={doc} ink={ink} go={go} />
       <InstallPrompt doc={doc} host={host} ink={ink} />
       {doc.date_grid && <DateGrid grid={doc.date_grid} ink={ink} go={to => go(to)} activeDay={doc.business_calendar?.day} selection={selection} />}

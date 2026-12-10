@@ -410,7 +410,8 @@ test('All Homes opens two homes\' selected nights as a summary whose price, mini
     await setting.getByTestId('catalog-reset').click()
     await page.getByRole('dialog').getByRole('button', { name: 'Reset all night settings', exact: true }).click()
     await expect.poll(async () => JSON.stringify(await edited())).toBe(JSON.stringify(Object.fromEntries(before.map(entry => [entry.id, { price_minor: before.find(other => other.id === entry.id)!.night.price_minor, min_stay_arrival: entry.night.min_stay_arrival, source: entry.night.source }]))))
-    // Escape closes the panel to the calendar as it was, the selection still drawn, and focus is back in the grid.
+    // Once the confirmation has closed, Escape closes the panel to the calendar as it was, the selection still drawn, and focus is back in the grid.
+    await expect(page.getByRole('dialog')).toHaveCount(0)
     await page.keyboard.press('Escape')
     await expect(page).toHaveURL(url => url.pathname === `/dashboard/${tenant.slug}/calendar` && url.searchParams.get('date') === night.date && !url.searchParams.has('product_ids') && !url.searchParams.has('from'))
     await expect(start).toHaveAttribute('aria-selected', 'true')

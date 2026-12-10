@@ -10,11 +10,10 @@ export function Modal({ visible = true, onDismiss, ...props }: ModalProps) {
   const restore = () => {
     const from = opener.current
     opener.current = undefined
-    if (Platform.OS !== 'web' || !from || (document.activeElement && document.activeElement !== document.body)) return
-    const lost = () => !document.activeElement || document.activeElement === document.body
-    const element = from.element?.isConnected ? from.element : undefined
-    element?.focus()
-    if (!lost()) return
+    if (Platform.OS !== 'web' || !from) return
+    // A sheet under the dialog takes focus for its first control as the dialog leaves: the opener takes it from there.
+    if (from.element?.isConnected) from.element.focus()
+    if (document.activeElement === from.element || (document.activeElement && document.activeElement !== document.body)) return
     const panes = document.querySelectorAll<HTMLElement>('[data-shell-pane]')
     const title = ((from.pane && document.getElementById(from.pane)) || panes[panes.length - 1])?.querySelector<HTMLElement>('[role="heading"][tabindex="-1"]')
     title?.focus()

@@ -152,10 +152,10 @@ export const platform: Platform = {
       if (event.type === 'access.changed' || ((event.type === 'MESSAGE_CREATE' || event.type === 'MESSAGE_UPDATE') && !event.scheduled && event.conversation_id === conversationId)) fn()
     })
   },
-  changed() {
+  changed(scope) {
     documents = undefined
     echoes = new Set(announced.splice(0))
-    refresh()
+    if (scope !== 'beside') refresh()
   },
   async printItinerary(itinerary) {
     const locale = document.documentElement.lang || 'en'

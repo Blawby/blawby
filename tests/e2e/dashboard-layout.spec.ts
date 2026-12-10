@@ -361,17 +361,41 @@ test('All Homes opens two homes\' selected nights as a summary whose price, mini
     const summary = page.locator('#dashboard-panel-stay-nights')
     await expect(summary.getByRole('heading', { name: 'Selected nights', exact: true })).toBeVisible()
     await expect(start).toBeVisible()
-    expect((await summary.boundingBox())!.width).toBe(384)
+    await expect(start).toHaveAttribute('aria-selected', 'true')
+    // Back leaves the panel for the grid as it was before the panel opened, its selection still drawn; forward opens it again.
+    await page.goBack()
+    await expect(page).toHaveURL(url => url.pathname === `/dashboard/${tenant.slug}/calendar` && !url.searchParams.has('product_ids'))
+    await expect(start).toHaveAttribute('aria-selected', 'true')
+    await expect(page.getByRole('button', { name: 'Edit selected nights', exact: true })).toBeVisible()
+    await page.goForward()
+    await expect(summary.getByRole('heading', { name: 'Selected nights', exact: true })).toBeVisible()
     // The price tile opens its own screen; a save writes both homes and returns to the summary.
     await summary.getByTestId('dashboard-menu-night-price').click()
     const setting = page.locator('#dashboard-panel-stay-night-setting')
     await expect(setting.getByRole('heading', { name: 'Nightly price for selected dates', exact: true })).toBeVisible()
     // The homes' currency is part of the price field's name.
     await setting.getByRole('textbox', { name: 'Nightly price (THB)', exact: true }).fill(String(price))
+    // A refused save says why in the panel and leaves the grid as it was.
+    await page.route('**/api/dashboard/stay-homes/nights?*', route => route.request().method() === 'POST'
+      ? route.fulfill({ status: 422, contentType: 'application/json', body: JSON.stringify({ message: 'These nights could not be saved' }) }) : route.fallback())
+    const cell = await start.textContent()
+    await setting.getByRole('button', { name: 'Save', exact: true }).click()
+    await expect(setting.getByText('These nights could not be saved')).toBeVisible()
+    await expect(start).toHaveText(cell!)
+    await page.unroute('**/api/dashboard/stay-homes/nights?*')
+    // The save is one write; the grid reads only the saved dates again and redraws their cells, not the calendar.
+    const requests: URL[] = []
+    const seen = (request: import('@playwright/test').Request) => { const url = new URL(request.url()); if (url.pathname.startsWith('/api/')) requests.push(url) }
+    page.on('request', seen)
     const saved = page.waitForResponse(response => new URL(response.url()).pathname === '/api/dashboard/stay-homes/nights' && response.request().method() === 'POST')
     await setting.getByRole('button', { name: 'Save', exact: true }).click()
     expect((await saved).status()).toBe(200)
     await expect(page).toHaveURL(url => url.pathname === `/dashboard/${tenant.slug}/calendar/nights`)
+    await expect(start).toContainText(String(price))
+    page.off('request', seen)
+    const gridReads = requests.filter(url => url.pathname === '/api/dashboard/bookings/calendar')
+    expect(gridReads.map(url => [url.searchParams.get('from'), url.searchParams.get('to')])).toEqual([[window.from, window.to]])
+    expect(requests.filter(url => url.pathname !== '/api/dashboard/bookings/calendar' && url.pathname !== '/api/dashboard/stay-homes/nights').map(url => url.pathname)).toEqual([])
     await summary.getByTestId('dashboard-menu-night-minimum').click()
     await setting.getByRole('radio', { name: '3 nights', exact: true }).click()
     const minimum = page.waitForResponse(response => new URL(response.url()).pathname === '/api/dashboard/stay-homes/nights' && response.request().method() === 'POST')
@@ -386,10 +410,16 @@ test('All Homes opens two homes\' selected nights as a summary whose price, mini
     await setting.getByTestId('catalog-reset').click()
     await page.getByRole('dialog').getByRole('button', { name: 'Reset all night settings', exact: true }).click()
     await expect.poll(async () => JSON.stringify(await edited())).toBe(JSON.stringify(Object.fromEntries(before.map(entry => [entry.id, { price_minor: before.find(other => other.id === entry.id)!.night.price_minor, min_stay_arrival: entry.night.min_stay_arrival, source: entry.night.source }]))))
-    // Closing the panel leaves the calendar as it was, without the selection.
-    await page.locator('#dashboard-panel-stay-night-setting').getByTestId('dashboard-navbar-close').click()
+    // Escape closes the panel to the calendar as it was, the selection still drawn, and focus is back in the grid.
+    await page.keyboard.press('Escape')
     await expect(page).toHaveURL(url => url.pathname === `/dashboard/${tenant.slug}/calendar` && url.searchParams.get('date') === night.date && !url.searchParams.has('product_ids') && !url.searchParams.has('from'))
-    await expect(start).toBeVisible()
+    await expect(start).toHaveAttribute('aria-selected', 'true')
+    await expect(start).toBeFocused()
+    // A link to the selected nights draws them in the grid beside the panel.
+    await open(page, `/dashboard/${tenant.slug}/calendar/nights?${new URLSearchParams({ date: night.date, from: night.date, to: window.to, product_ids: JSON.stringify(ids) })}`)
+    await expect(summary.getByRole('heading', { name: 'Selected nights', exact: true })).toBeVisible()
+    await expect(start).toHaveAttribute('aria-selected', 'true')
+    await expect(grid.getByTestId(`night-${ids[1]}-${night.date}`)).toHaveAttribute('aria-selected', 'true')
   } finally {
     // The fixture's nights return to what they were before the journey.
     for (const id of ids) {

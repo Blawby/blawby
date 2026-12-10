@@ -98,11 +98,13 @@ interface PaneProps {
   revalidate: boolean
   titled(id: string, head: Head): void
   changed(id: string): void
+  /** Who to tell when the panel beside a screen saves: the screens beside it. */
+  beside: Set<() => void>
   openSearch(): void
 }
 
 /** One level of the chain: its header from the document it reads, and the screen itself. */
-function Pane({ level, fromList, mode, leaf, sheet, aside, away, first, last, basis, up, exit, held, besideEditor, head, bp, host, url, ink, labels, colorScheme, initialDocument, revalidate, titled, changed, openSearch }: PaneProps) {
+function Pane({ level, fromList, mode, leaf, sheet, aside, away, first, last, basis, up, exit, held, besideEditor, head, bp, host, url, ink, labels, colorScheme, initialDocument, revalidate, titled, changed, beside, openSearch }: PaneProps) {
   const [failure, setFailure] = useState('')
   // A pane opens on the document it had when it opened, for the path it was read for; its screen reads from there.
   const [seed] = useState(() => ({ path: level.documentPath, document: initialDocument, revalidate }))
@@ -135,8 +137,13 @@ function Pane({ level, fromList, mode, leaf, sheet, aside, away, first, last, ba
     closed: () => {
       if (current.current.leaf && current.current.exit) host.dismiss(current.current.exit).catch(report)
     },
-    changed: () => { host.changed?.(); changed(key) },
-  }), [host, key, titled, changed])
+    // A panel's save is redrawn by the screen beside it, which is told; nothing else reads again.
+    changed: () => {
+      if (level.aside) { host.changed?.('beside'); for (const listener of beside) listener() } else host.changed?.()
+      changed(key)
+    },
+    subscribeBeside: listener => { beside.add(listener); return () => { beside.delete(listener) } },
+  }), [host, key, titled, changed, beside, level.aside])
 
   const query = new URLSearchParams(url.split('?')[1] ?? '')
   // A level in a mode its URL names (its translations, its preview) is that mode's screen; a filtered or searched list is the reader's own choice.
@@ -153,6 +160,9 @@ function Pane({ level, fromList, mode, leaf, sheet, aside, away, first, last, ba
     if (target.split('?')[0] === level.path) return
     host.openRoute({ to: target, presentation: 'page', replace: true }).catch(report)
   }, [target, mode])
+  // A panel takes focus as it opens, so the keyboard is in it, and Escape closes it.
+  useEffect(() => { if (Platform.OS === 'web' && aside) (title.current as unknown as { focus?(): void } | null)?.focus?.() }, [aside])
+  const escape = aside && exit && Platform.OS === 'web' ? { onKeyDown: (event: { nativeEvent: { key: string } }) => { if (event.nativeEvent.key === 'Escape') host.dismiss(exit).catch(report) } } : {}
   // Focus comes back to the level a sheet covered.
   const previous = useRef(mode)
   useEffect(() => {
@@ -231,7 +241,7 @@ function Pane({ level, fromList, mode, leaf, sheet, aside, away, first, last, ba
   const inside = level.screen === 'catalog' && padding > 0
   const name = level.name === undefined ? undefined : labels?.screen_names[level.name]
   const unreadable = labels && { title: name ? labels.load_failure_label.replace('{name}', name) : labels.page_failure_label, image: labels.load_failure_image, retry_label: labels.retry_label }
-  return <View nativeID={`dashboard-panel-${level.id}`} {...data({ shellPane: mode })} style={[{ minWidth: 0, minHeight: 0, backgroundColor: ink.background },
+  return <View nativeID={`dashboard-panel-${level.id}`} {...data({ shellPane: mode })} {...escape} {...aside && { role: 'complementary' as const, 'aria-label': head?.title }} style={[{ minWidth: 0, minHeight: 0, backgroundColor: ink.background },
     sheet ? { flex: 1 } : aside ? { width: ASIDE, flexGrow: 0, flexShrink: 0 } : basis ? { flexBasis: basis, flexGrow: 0, flexShrink: 0 } : { flex: 1 }, !sheet && !last && { borderRightWidth: 1, borderRightColor: ink.border }, away && { display: 'none' }]}>
     {away ? null : header}
     {/* A catalog draws the pane's side and bottom padding inside its own scroll (SurfaceInset), so its form footer spans the pane. */}
@@ -285,6 +295,7 @@ export function Panes({ host, url, levels: every, bp, ink, labels, colorScheme, 
   const [heads, setHeads] = useState<Record<string, Head>>({})
   const titled = useCallback((id: string, head: Head) => setHeads(all => ({ ...all, [id]: head })), [])
   // Every other pane's head was read before this change; it is not one to open a row from until it has read again.
+  const [beside] = useState(() => new Set<() => void>())
   const changed = useCallback((id: string) => setHeads(all => Object.fromEntries(Object.entries(all).map(([key, head]) => [key, key === id ? head : { ...head, stale: true }]))), [])
   // A form is drawn over the page that opened it and is no pane of its own.
   const levels = useMemo(() => every.filter(level => level.screen !== 'form'), [every])
@@ -322,7 +333,7 @@ export function Panes({ host, url, levels: every, bp, ink, labels, colorScheme, 
     return <Pane key={keyOf(level)} level={level} fromList={at > 0 && arrival.current!.from.includes(levels[at - 1]!.path)} mode={modes[at]!} leaf={isLeafLevel(levels, at)} sheet={sheet} aside={!sheet && Boolean(level.aside)} away={away} first={first} last={last}
       basis={sheet || last || levels[at + 1]?.aside ? undefined : third && below === 2 ? '24.3%' : third && below === 1 ? '51.4%' : `${dashboardPaneSplit[level.pane ?? 'pair']}%`} up={upOf(at)} exit={exitOf(at)}
       held={at < end && isLeafLevel(levels, at + 1)} besideEditor={levels[at - 1]?.pane === 'editor'} head={heads[keyOf(level)]} bp={bp} host={host} url={url} ink={ink} labels={labels} colorScheme={colorScheme}
-      initialDocument={served ?? earlier} revalidate={earlier !== undefined} titled={titled} changed={changed} openSearch={openSearch} />
+      initialDocument={served ?? earlier} revalidate={earlier !== undefined} titled={titled} changed={changed} beside={beside} openSearch={openSearch} />
   }
   const [failure, setFailure] = useState('')
   const leave = (to: string | null) => { if (to) host.dismiss(to).catch((cause: unknown) => setFailure(cause instanceof Error ? cause.message : String(cause))) }
@@ -338,7 +349,7 @@ export function Panes({ host, url, levels: every, bp, ink, labels, colorScheme, 
       <LinkOrigin.Provider value={host.apiBaseUrl}>
         <Backdrop onPress={() => leave(exit)} color="rgba(0,0,0,0.4)" />
         {/* The sheet takes focus when it opens, as a dialog's content does, so no control inside it is drawn focused. */}
-        <View accessibilityViewIsModal tabIndex={-1} {...data({ shell: 'sheet' })} style={{ position: 'absolute', left: 0, right: 0, bottom: 0, top: 96, borderTopLeftRadius: 16, borderTopRightRadius: 16, overflow: 'hidden', backgroundColor: ink.background, outlineStyle: 'solid', outlineWidth: 0 }}>
+        <View accessibilityViewIsModal tabIndex={-1} role="dialog" aria-label={heads[keyOf(levels[end]!)]?.title} {...data({ shell: 'sheet' })} style={{ position: 'absolute', left: 0, right: 0, bottom: 0, top: 96, borderTopLeftRadius: 16, borderTopRightRadius: 16, overflow: 'hidden', backgroundColor: ink.background, outlineStyle: 'solid', outlineWidth: 0 }}>
           <View style={{ alignSelf: 'center', width: 48, height: 6, borderRadius: 3, marginTop: 16, backgroundColor: ink.border }} />
           {pane(end, true, true, true)}
         </View>

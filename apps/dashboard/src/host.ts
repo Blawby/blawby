@@ -37,8 +37,11 @@ export interface DashboardHost {
   printItinerary?(itinerary: CatalogItinerary): void
   /** Each layout document the screen shows: its title, the row it opens first and whether a conversation is unread. */
   loaded?(document: Pick<LayoutDocument, 'screen' | 'has_unread'>): void
-  /** A catalog screen saved a change another screen of this host may show. */
-  changed?(): void
+  /** A catalog screen saved a change another screen of this host may show. `beside` is a panel's save that the screen beside it redraws
+   * itself (`subscribeBeside`): the host takes the business's echo of it as its own and reads nothing again. */
+  changed?(scope?: 'beside'): void
+  /** A panel beside this screen saved: the screen redraws what the panel changed. Only a screen with a panel beside it is told. */
+  subscribeBeside?(listener: () => void): () => void
   /** A catalog screen's title and the route it opens first or returns to, for a host that titles its panel. */
   titled?(screen: CatalogHead): void
   /** Better Auth owns these: the host that holds the session ends it, deletes the account or the workspace. */

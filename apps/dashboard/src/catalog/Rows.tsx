@@ -111,9 +111,9 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
 }
 
 /** A status as Vue's soft badge: its tone's words on a pill tinted with the same tone. */
-function Badge({ badge, ink }: { badge: NonNullable<CatalogRow['badge']>; ink: CatalogInk }) {
+export function Badge({ badge, ink }: { badge: NonNullable<CatalogRow['badge']>; ink: CatalogInk }) {
   const tone = tones(ink)[badge.tone]
-  return <View style={{ alignSelf: 'center', paddingHorizontal: 8, paddingVertical: 2, borderRadius: 6, backgroundColor: `${tone}1A` }}>
+  return <View style={{ alignSelf: 'center', paddingHorizontal: 8, paddingVertical: 2, borderRadius: 6, backgroundColor: alpha(tone, 0.1) }}>
     <Text style={{ color: tone, fontSize: 12, lineHeight: 16, ...fontStyle('Poppins', 500) }}>{badge.label}</Text></View>
 }
 

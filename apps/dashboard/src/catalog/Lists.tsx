@@ -153,9 +153,9 @@ export function EditableList({ doc, group, host, ink, go, saved, confirm }: {
         </Pressable>
         {!readOnly && editing && order ? <View style={{ flexDirection: 'row' }}>
           <Pressable accessibilityRole="button" accessibilityLabel={`${order.labels.up ?? ''} ${row.label}`.trim()} disabled={busy || index === 0} onPress={() => reorder(row.id, -1)} style={{ padding: 8 }}>
-            <ArrowUp size={18} color={index === 0 ? ink.disabled : ink.text} /></Pressable>
+            <ArrowUp size={18} color={busy || index === 0 ? ink.disabled : ink.text} /></Pressable>
           <Pressable accessibilityRole="button" accessibilityLabel={`${order.labels.down ?? ''} ${row.label}`.trim()} disabled={busy || index === items.length - 1} onPress={() => reorder(row.id, 1)} style={{ padding: 8 }}>
-            <ArrowDown size={18} color={index === items.length - 1 ? ink.disabled : ink.text} /></Pressable>
+            <ArrowDown size={18} color={busy || index === items.length - 1 ? ink.disabled : ink.text} /></Pressable>
         </View> : null}
       </View>
     }) : <EmptyPanel testID="list-editor-empty" title={list.empty_title} illustration={list.empty_illustration} size={doc.empty_image_size} ink={ink} />}

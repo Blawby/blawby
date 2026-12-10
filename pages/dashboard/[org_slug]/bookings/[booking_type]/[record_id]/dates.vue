@@ -7,7 +7,7 @@
     :disabled="!draft || !dirty || draft.check_out_date <= draft.check_in_date || draft.adults < 1 || totalMinor === null"
     :save-label="$t('cms.save')"
     :error="failure"
-    @save="save"
+    @save="save()"
   >
     <template v-if="draft">
       <UFormField :label="$t('cms.check_in')" required>
@@ -26,6 +26,13 @@
         <UInput v-model="draft.total" inputmode="decimal" class="w-full" data-testid="stay-total-input" />
       </UFormField>
     </template>
+    <!-- Held nights refuse the save and name the stays on them; the host may keep it, overbooked. -->
+    <UAlert v-if="overlap" class="mt-5" color="warning" variant="soft" icon="i-lucide-triangle-alert" data-testid="stay-overlap" :title="$t('cms.these_nights_are_already_held_by_this_stay_would_be_overbooked')">
+      <template #description>
+        <ul class="list-disc pl-5"><li v-for="held in overlap" :key="held">{{ held }}</li></ul>
+        <UButton class="mt-3" color="warning" :label="$t('cms.save_anyway')" :loading="saving" @click="save(true)" />
+      </template>
+    </UAlert>
   </DashboardLeafPanel>
 </template>
 
@@ -57,16 +64,19 @@ const edited = computed(() => draft.value && totalMinor.value !== null ? { versi
 const dirty = computed(() => JSON.stringify(edited.value) !== JSON.stringify(b.stayChange.stay.value))
 const saving = ref(false)
 const failure = ref('')
+const overlap = ref<string[] | null>(null)
 
-async function save() {
+async function save(overbooking = false) {
   if (saving.value || !edited.value) return
   saving.value = true
   failure.value = ''
+  overlap.value = null
   try {
-    await b.stayChange.save(edited.value)
+    await b.stayChange.save({ ...edited.value, ...(overbooking ? { overbooking: true as const } : {}) })
     await navigateTo(level.to.value ?? level.path.value)
   } catch (cause) {
-    failure.value = getErrorMessage(cause, t('cms.the_reservation_could_not_be_changed'))
+    overlap.value = stayOverlap(cause)
+    if (!overlap.value) failure.value = getErrorMessage(cause, t('cms.the_reservation_could_not_be_changed'))
   } finally {
     saving.value = false
   }

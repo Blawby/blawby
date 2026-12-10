@@ -100,6 +100,7 @@
               </div>
               <span class="flex shrink-0 flex-col items-end gap-1">
                 <span v-if="(stay.owed_minor ?? 0) > 0" class="flex items-center gap-1.5 text-sm font-medium text-error" :data-owed="stay.booking_id"><i18n-t keypath="cms.content_1_payment_overdue" scope="global"><template #content_1><span class="size-2 rounded-full bg-error" aria-hidden="true" /></template></i18n-t></span>
+                <span v-if="stay.overbooked" class="text-sm font-medium text-error" :data-overbooked="stay.booking_id">{{ $t('cms.overbooked') }}</span>
                 <span v-if="stay.channel" class="text-sm text-muted">{{ STAY_CHANNEL_LABELS[stay.channel] }}</span>
               </span>
             </component>

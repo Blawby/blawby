@@ -370,8 +370,8 @@ export function prepareAgenda(
       const named = isStaff ? stayGuestFirstName(stay.guest_name) ?? '' : stay.guest_name ?? ''
       if (stay.viewer_can_read_details && !named && (stay.owner !== 'channel' || stay.channel === 'direct')) throw new HTTPError({ statusCode: 500, message: `Stay ${stay.id} has no guest name`, data: { code: 'INVALID_STAY', field: 'guest_name', booking_id: stay.id } })
       const guest = named || `Name not provided by ${STAY_CHANNEL_LABELS[stay.channel]}`
-      // Rule 1: a channel stay that landed on held nights shows flagged wherever its arrival and
-      // departure do, for the managers who resolve it; a member's turnover carries no booking state.
+      // Rule 1: a stay on nights an earlier stay holds (a channel's, or one the host added anyway) shows
+      // flagged wherever its arrival and departure do, for the managers who resolve it; a member's turnover carries no booking state.
       const title = !isStaff && Number(stay.overbooked) === 1 ? `Overbooked · ${guest}` : guest
       const moments: Array<['arrival' | 'departure' | 'current', string, string]> = scope.buyerUserId ? [['arrival', stay.check_in_date, stay.starts_at]]
         : [['arrival', stay.check_in_date, stay.starts_at], ['departure', stay.check_out_date, stay.ends_at]]

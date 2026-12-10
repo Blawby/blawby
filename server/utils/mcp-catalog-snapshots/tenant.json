@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:9f45523d527f336687faf6337299d3842586279c080c2d36e0970fcf0763d5b8",
-  "documentationFingerprint": "sha256:3af0da4f4ffdf6748c1c61bcd633a0ed0e2c1211c53cc25bf5627e142f136691",
+  "fingerprint": "sha256:f1078ea470163d422a394e53bb12c93794c05f3c43ab0e12bbbe6dd2abc75c09",
+  "documentationFingerprint": "sha256:3be85ed3154038af9c74ef879fd2e4721415ba3203c0fdce741f6dece9a9b369",
   "tools": [
     {
       "name": "add_google_ads_keywords",
@@ -32993,6 +32993,10 @@
             "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
             "type": "string"
           },
+          "overbooking": {
+            "description": "Owners and admins: true saves a stay on nights another stay holds, as overbooked. Send it only after the first call was refused with STAY_OVERLAP and the user chose to add the stay anyway.",
+            "type": "boolean"
+          },
           "party_size": {
             "maximum": 99,
             "minimum": 1,
@@ -63001,6 +63005,7 @@
                         "type": "array"
                       },
                       "overbooked": {
+                        "description": "True while a stay created before this one holds one of its nights.",
                         "type": "boolean"
                       },
                       "owner": {
@@ -138214,6 +138219,10 @@
             "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
             "type": "string"
           },
+          "overbooking": {
+            "description": "Owners and admins: true saves a stay on nights another stay holds, as overbooked. Send it only after the first call was refused with STAY_OVERLAP and the user chose to add the stay anyway.",
+            "type": "boolean"
+          },
           "private_notes": {
             "description": "The host's own note, never shown to the guest.",
             "maxLength": 2000,
@@ -148039,7 +148048,7 @@
         "cancel_product_booking": "sha256:b2afa250ce023bbbb6920b2c5850e95cdb54c774b00366d4f3d7d2bc8d2e2a36",
         "confirm_product_booking": "sha256:4118dab8bbbbab4f28b8fe280cb5bd845a83fbc2fac367597fb9aa6e73ceef3d",
         "get_conversation": "sha256:b0da81e73c18e216396459dc2ca6aff858c7924d5b18c7544dda4e1d4ac90cfd",
-        "get_product_booking": "sha256:1f8d6f835eb7e240bfa781b9d5c48c1cb9f70ab4d3e6a6fb1a55d64af572e5b2",
+        "get_product_booking": "sha256:ce51be28452840355a9bee765321c15bbacc541d6ae53fca8f26458654296618",
         "get_workspace_context": "sha256:e8760a2ee1dccde4719c76a07115d3fffd324972c6aa981e567f4934b19a550c",
         "list_conversation_recipients": "sha256:439170e450547b9261d1f0499d27ef7ca95dd024cacf847719fee4f4c40e249e",
         "list_conversations": "sha256:548aedc73057f872da670c08cbbba07d83eebb5544ef04dc6b5f0efc81749918",

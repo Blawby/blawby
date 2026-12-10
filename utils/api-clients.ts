@@ -1,6 +1,12 @@
 import type { FetchOptions } from 'ofetch'
 import { $fetch } from 'ofetch'
 
+/** The stays holding the nights a stay write was refused on (STAY_OVERLAP), as the refusal names them; null for any other failure. */
+export function stayOverlap(cause: unknown): string[] | null {
+  if (!(cause instanceof ApiClientError) || cause.code !== 'STAY_OVERLAP' || !Array.isArray(cause.data.conflicts)) return null
+  return cause.data.conflicts.flatMap(stay => isRecord(stay) && typeof stay.label === 'string' ? [stay.label] : [])
+}
+
 export class ApiClientError extends Error {
   readonly statusCode: number
   readonly code: string

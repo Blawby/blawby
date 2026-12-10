@@ -27,14 +27,14 @@
             <UButton :label="t('booking.change_decline')" color="neutral" variant="outline" :loading="busy === `decline-${change.id}`" :disabled="busy !== null" @click="answerStayChange(change.id, 'decline')" />
           </div>
         </DashboardSurface>
-        <!-- A channel stay overlapping another is the host's to resolve; it never resolves itself. -->
+        <!-- A stay on nights an earlier stay holds is the host's to resolve; it reads so until one of them moves or is cancelled. -->
         <UAlert
           v-if="detail?.overbooked"
           class="mb-5"
           color="error"
           icon="i-lucide-triangle-alert"
           :title="$t('cms.overbooked')"
-          :description="$t('cms.value_1_confirmed_this_stay_on_nights_another_stay_holds_cancel_this', { value_1: channelName, value_2: channelName })"
+          :description="detail.owner === 'channel' ? $t('cms.value_1_confirmed_this_stay_on_nights_another_stay_holds_cancel_this', { value_1: channelName, value_2: channelName }) : $t('cms.this_stay_is_on_nights_another_stay_holds_change_or_cancel')"
         />
         <UAlert v-if="!personalScope && guest.state === 'missing'" class="mb-5" color="error" variant="soft" icon="i-lucide-circle-alert" :title="$t('cms.guest_name_missing')" :description="$t('cms.this_reservation_requires_a_guest_name')" />
         <p v-if="changeResult" class="mb-4 text-sm text-highlighted" role="status">{{ changeResult }}</p>
@@ -543,7 +543,7 @@ export interface BookingEditor {
   /** The booking's refundable deposit for the business's Deposit leaf; null where the booking has no currency or the viewer is the guest. */
   deposit: ComputedRef<{ bookingId: string; current: import('~/shared/deposits').BookingDeposit; today: string } | null>
   /** A stay's Change reservation step: what it is now, and the write. */
-  stayChange: { stay: ComputedRef<{ version: number; check_in_date: string; check_out_date: string; adults: number; children: number; total_minor: number } | null>; currency: ComputedRef<string | null>; save: (input: { version: number; check_in_date: string; check_out_date: string; adults: number; children: number; total_minor: number }) => Promise<void> }
+  stayChange: { stay: ComputedRef<{ version: number; check_in_date: string; check_out_date: string; adults: number; children: number; total_minor: number } | null>; currency: ComputedRef<string | null>; save: (input: { version: number; check_in_date: string; check_out_date: string; adults: number; children: number; total_minor: number; overbooking?: true }) => Promise<void> }
   /** A stay the business recorded: its guest as the Guest leaf edits them. Null for any other record. */
   stayGuest: { guest: ComputedRef<{ version: number; name: string; email: string | null; phone: string | null } | null>; save: (input: { version: number; guest_name: string; guest_email: string | null; guest_phone: string | null }) => Promise<void> }
 }
@@ -1298,7 +1298,7 @@ async function deletePayment(paymentId: string) {
 }
 
 /** The Change reservation step's write: new dates, guests and price for a stay the business made, under the version the step was opened on. */
-async function changeStay(input: { version: number; check_in_date: string; check_out_date: string; adults: number; children: number; total_minor: number }) {
+async function changeStay(input: { version: number; check_in_date: string; check_out_date: string; adults: number; children: number; total_minor: number; overbooking?: true }) {
   const value = detail.value
   if (!value) throw new Error(t('cms.the_stay_is_not_loaded'))
   const revision = accessChangeRevision

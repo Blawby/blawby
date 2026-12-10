@@ -1,6 +1,6 @@
 <template>
-  <DashboardLeafPanel id="new-stay" :title="title" :save-label="action" :saving="saving" :disabled="Boolean(loadError) || Boolean(formError)" :error="actionError || loadError || ''" @cancel="reset" @save="commit">
-    <UForm v-if="!loadError" :state="draft" :disabled="saving || Boolean(draft.attempt)" class="space-y-6" @submit="commit">
+  <DashboardLeafPanel id="new-stay" :title="title" :save-label="action" :saving="saving" :disabled="Boolean(loadError) || Boolean(formError)" :error="actionError || loadError || ''" @cancel="reset" @save="commit()">
+    <UForm v-if="!loadError" :state="draft" :disabled="saving || Boolean(draft.attempt)" class="space-y-6" @submit="commit()">
       <fieldset class="space-y-5">
         <p v-if="suppliedHome && home" class="text-base text-highlighted">{{ home.internal_name }} · {{ home.timezone }}</p>
         <UFormField v-else :label="$t('cms.home')" name="product_id" required>
@@ -41,6 +41,13 @@
       </fieldset>
       <p v-if="formError" role="status" class="text-sm text-error">{{ formError }}</p>
     </UForm>
+    <!-- Held nights refuse the save and name the stays on them; the host may keep it, overbooked. -->
+    <UAlert v-if="overlap" class="mt-5" color="warning" variant="soft" icon="i-lucide-triangle-alert" data-testid="stay-overlap" :title="$t('cms.these_nights_are_already_held_by_this_stay_would_be_overbooked')">
+      <template #description>
+        <ul class="list-disc pl-5"><li v-for="held in overlap" :key="held">{{ held }}</li></ul>
+        <UButton class="mt-3" color="warning" :label="$t('cms.add_anyway')" :loading="saving" @click="commit(true)" />
+      </template>
+    </UAlert>
   </DashboardLeafPanel>
 </template>
 
@@ -127,11 +134,13 @@ const validation = computed<{ home: string | null; dates: string | null; guest: 
 const formError = computed(() => Object.values(validation.value).find(Boolean) ?? null)
 const saving = ref(false)
 const actionError = ref('')
-function reset() { draft.value = initialDraft(); actionError.value = '' }
-async function commit() {
+const overlap = ref<string[] | null>(null)
+function reset() { draft.value = initialDraft(); actionError.value = ''; overlap.value = null }
+async function commit(overbooking = false) {
   if (saving.value || loadError.value || formError.value) return
   saving.value = true
   actionError.value = ''
+  overlap.value = null
   try {
     draft.value.attempt ??= {
       product_id: draft.value.product_id, check_in_date: draft.value.check_in_date, check_out_date: draft.value.check_out_date, arrival_time: draft.value.arrival_time || null,
@@ -145,7 +154,7 @@ async function commit() {
     const startsAt = arrival ? localDateTimeToInstant(draft.value.check_in_date, arrival, selectedHome.timezone, 'reject').toISOString() : draft.value.check_in_date
     const expected = { ...fields, guest_phone: draft.value.guest_phone.trim() ? toE164(draft.value.guest_phone.trim()) : null }
     const result = await api('/api/dashboard/bookings', {
-      method: 'POST', body: draft.value.attempt, signal: mutation.signal,
+      method: 'POST', body: overbooking ? { ...draft.value.attempt, overbooking: true } : draft.value.attempt, signal: mutation.signal,
       validate: (value): value is { booking: NonNullable<typeof realtime.savedReservation.value> } => isNightBooking(value)
         && value.booking.status === 'confirmed' && value.booking.starts_at === startsAt
         && Object.entries(expected).every(([field, wanted]) => Reflect.get(value.booking, field) === wanted)
@@ -158,7 +167,8 @@ async function commit() {
     await navigateTo(`/dashboard/${encodeURIComponent(orgSlug)}/bookings/${encodeURIComponent(result.booking.booking_id)}`, { replace: true })
     clearNuxtState(draftKey, { reset: true })
   } catch (cause) {
-    actionError.value = getErrorMessage(cause, t('cms.the_stay_could_not_be_created'))
+    overlap.value = stayOverlap(cause)
+    if (!overlap.value) actionError.value = getErrorMessage(cause, t('cms.the_stay_could_not_be_created'))
     if (cause instanceof ApiClientError && cause.statusCode >= 400 && cause.statusCode < 500 && cause.code !== 'IDEMPOTENCY_CONFLICT') draft.value.attempt = null
   } finally { saving.value = false }
 }

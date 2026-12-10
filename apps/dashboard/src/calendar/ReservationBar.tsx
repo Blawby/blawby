@@ -36,41 +36,91 @@ export function staysInView(bookings: ReadonlyMap<string, CalendarStay>, columns
   return rows
 }
 
+/** A stretch of a stay's bar: where two stays hold the same nights of a home they share its row's height, the holder above. */
+export type BarPart = { left: number; right: number; top: number; height: number }
+export type BarCrowd = BarPart & { count: number; at: number }
+
+const SHARE_MINIMUM = 16
+const CROWD_WIDTH = 34
+
+/**
+ * How a home's stays share its row. A stay alone on its nights is the row's height, as ever. Stays on the same nights split the height
+ * equally over that stretch, the holder first, each still its own bar to read and open; the row itself is never measured and never grows.
+ * When a share would be under 16pt the first two stays are drawn and the rest are counted at the end of the stretch.
+ */
+export function barParts(bars: readonly VisibleStay[], height: number) {
+  const parts = new Map<string, BarPart[]>()
+  const crowds: BarCrowd[] = []
+  const edges = [...new Set(bars.flatMap(bar => [bar.left, bar.right]))].sort((a, b) => a - b)
+  const order = [...bars].sort((a, b) => Number(Boolean(a.stay.overbooked)) - Number(Boolean(b.stay.overbooked))
+    || a.stay.check_in_date.localeCompare(b.stay.check_in_date) || a.stay.booking_id.localeCompare(b.stay.booking_id))
+  for (let index = 0; index + 1 < edges.length; index++) {
+    const left = edges[index]!, right = edges[index + 1]!
+    const here = order.filter(bar => bar.left <= left && bar.right >= right)
+    if (!here.length) continue
+    const fits = here.length === 1 || (height - 4 - 2 * (here.length - 1)) / here.length >= SHARE_MINIMUM
+    const drawn = fits ? here : here.slice(0, 2)
+    const share = drawn.length === 1 ? height - 8 : (height - 4 - 2 * (drawn.length - 1)) / drawn.length
+    const counted = fits ? 0 : Math.min(CROWD_WIDTH, (right - left) / 2)
+    drawn.forEach((bar, slot) => {
+      const part = { left, right: slot === drawn.length - 1 ? right - counted : right, top: drawn.length === 1 ? 4 : 2 + slot * (share + 2), height: share }
+      const own = parts.get(bar.stay.booking_id)
+      const before = own?.[own.length - 1]
+      if (before && before.right === part.left && before.top === part.top && before.height === part.height) before.right = part.right
+      else if (own) own.push(part)
+      else parts.set(bar.stay.booking_id, [part])
+    })
+    if (!fits) crowds.push({ left: right - counted, right, top: 2 + share + 2, height: share, count: here.length - 2, at: left })
+  }
+  return { parts, crowds }
+}
+
 type KeyHandler = NonNullable<React.ComponentProps<typeof Pressable>['onKeyDown']>
-export function ReservationBar({ bar, height, offset, start, cellWidth, home, reserved, neutral, neutralText, open, onKeyDown, onBlur }: {
-  bar: VisibleStay; height: number; offset: Animated.Value; start: number; cellWidth: number
-  home: string; reserved: string; neutral: string; neutralText: string; open: () => void; onKeyDown: KeyHandler; onBlur: () => void
+export function ReservationBar({ bar, parts, offset, start, cellWidth, home, reserved, overbooked, neutral, neutralText, open, onKeyDown, onBlur }: {
+  bar: VisibleStay; parts: readonly BarPart[]; offset: Animated.Value; start: number; cellWidth: number
+  home: string; reserved: string; overbooked?: string; neutral: string; neutralText: string; open: () => void; onKeyDown: KeyHandler; onBlur: () => void
 }) {
   const { stay, day, left, right, startsHere, endsHere } = bar
   const channel = stay.channel
   const name = stay.guest_name || (channel ? STAY_CHANNEL_LABELS[channel] : reserved)
   const foreground = channel ? '#FFFFFF' : neutralText
-  // The caption follows the pinned home edge on the UI thread until one date before the bar ends.
-  const travel = Math.max(0, right - left - cellWidth)
+  // The name is written once, on the bar's widest stretch.
+  const named = parts.reduce((widest, part) => part.right - part.left > widest.right - widest.left ? part : widest)
+  // The caption follows the pinned home edge on the UI thread until one date before its stretch ends.
+  const travel = Math.max(0, named.right - named.left - cellWidth)
+  const from = start + named.left - left
   const inset = useMemo(() => travel > 0 ? offset.interpolate({
-    inputRange: [start, start + travel], outputRange: [0, travel], extrapolate: 'clamp',
-  }) : undefined, [offset, start, travel])
-  return <Pressable nativeID={'stay-' + stay.booking_id} testID={'stay-' + stay.booking_id}
-    accessibilityRole="button" accessibilityLabel={[home, day.label, name].join(', ')}
-    accessibilityHint={[channel && STAY_CHANNEL_LABELS[channel], stay.guest_count_label].filter(Boolean).join(', ')}
-    onPress={open} {...(Platform.OS === 'web' ? { onKeyDown, onBlur } : {})}
-    style={[styles.bar, { left, width: right - left, height: height - 8, backgroundColor: channel ? STAY_CHANNEL_COLORS[channel] : neutral,
-      borderTopLeftRadius: startsHere ? 16 : 0, borderBottomLeftRadius: startsHere ? 16 : 0,
-      borderTopRightRadius: endsHere ? 16 : 0, borderBottomRightRadius: endsHere ? 16 : 0 }]}>
-    <Animated.View pointerEvents="none" style={[styles.caption, inset && { transform: [{ translateX: inset }] }]}>
-      {channel === 'booking_com' ? <Text style={styles.initial}>B.</Text>
-        : channel ? <Image accessible={false} source={marks[channel]} resizeMode="contain" style={styles.logo} /> : null}
-      <Text numberOfLines={1} style={[styles.name, { color: foreground }]}>{name} · {stay.guest_count_label}</Text>
-    </Animated.View>
-    {!!stay.owed_minor && <View pointerEvents="none" style={styles.overdue} />}
-  </Pressable>
+    inputRange: [from, from + travel], outputRange: [0, travel], extrapolate: 'clamp',
+  }) : undefined, [offset, from, travel])
+  return <>{parts.map((part, index) => {
+    const round = Math.min(16, part.height / 2)
+    const starts = startsHere && part.left === left, ends = endsHere && part.right === right
+    // The stay is one control to a keyboard and a screen reader, its first stretch; every stretch opens it.
+    return <Pressable key={part.left} testID={index ? `stay-${stay.booking_id}-${index}` : 'stay-' + stay.booking_id}
+      {...(index ? { accessible: false, focusable: false, importantForAccessibility: 'no' as const } : { nativeID: 'stay-' + stay.booking_id, accessibilityRole: 'button' as const,
+        accessibilityLabel: [home, day.label, name].join(', '),
+        accessibilityHint: [stay.overbooked && overbooked, channel && STAY_CHANNEL_LABELS[channel], stay.guest_count_label].filter(Boolean).join(', '),
+        ...(Platform.OS === 'web' ? { onKeyDown, onBlur } : {}) })}
+      onPress={open}
+      style={[styles.bar, { left: part.left, width: part.right - part.left, top: part.top, height: part.height, backgroundColor: channel ? STAY_CHANNEL_COLORS[channel] : neutral,
+        borderTopLeftRadius: starts ? round : 0, borderBottomLeftRadius: starts ? round : 0,
+        borderTopRightRadius: ends ? round : 0, borderBottomRightRadius: ends ? round : 0 }]}>
+      {/* A stay that left on the first visible morning is only its last third of a day: too narrow for a name. */}
+      {part === named && part.right - part.left >= cellWidth / 2 ? <Animated.View pointerEvents="none" style={[styles.caption, inset && { transform: [{ translateX: inset }] }]}>
+        {channel === 'booking_com' ? <Text style={styles.initial}>B.</Text>
+          : channel ? <Image accessible={false} source={marks[channel]} resizeMode="contain" style={styles.logo} /> : null}
+        <Text numberOfLines={1} style={[styles.name, { color: foreground }]}>{name} · {stay.guest_count_label}</Text>
+      </Animated.View> : null}
+      {!!stay.owed_minor && index === parts.length - 1 && <View pointerEvents="none" style={styles.overdue} />}
+    </Pressable>
+  })}</>
 }
 
 const styles = StyleSheet.create({
-  bar: { position: 'absolute', top: 4, overflow: 'hidden', justifyContent: 'center' },
+  bar: { position: 'absolute', overflow: 'hidden', justifyContent: 'center' },
   caption: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 8 },
   name: { fontSize: 12, fontWeight: '600', flexShrink: 1 },
-  logo: { width: 14, height: 14 },
+  logo: { width: 12, height: 12 },
   initial: { color: '#FFFFFF', fontWeight: 'bold', fontSize: 13 },
   overdue: { position: 'absolute', top: 2, right: 3, width: 7, height: 7, borderRadius: 4, backgroundColor: '#D92533' },
 })

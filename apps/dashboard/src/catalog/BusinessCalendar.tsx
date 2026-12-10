@@ -31,7 +31,7 @@ export function calendarMain(doc: CatalogScreenDocument): CatalogScreenDocument 
 
 export interface DateSelection {
   selecting: boolean; from: string; to: string; range: { from: string; to: string } | null
-  choose(day: string): void; start(): void; stop(): void; setFrom(value: string): void; setTo(value: string): void
+  choose(day: string): void; start(): void; stop(): void
 }
 
 /** The days a reader picks to block or open: a first day, then a last. */
@@ -41,7 +41,7 @@ export function useDateSelection(reset: unknown): DateSelection {
   const [to, setTo] = useState('')
   useEffect(() => { setSelecting(false) }, [reset])
   const range = isValidCalendarDate(from) && (!to || isValidCalendarDate(to)) ? { from: from < (to || from) ? from : to || from, to: from > to ? from : to } : null
-  return { selecting, from, to, range, setFrom, setTo,
+  return { selecting, from, to, range,
     choose(day) { if (!from || to) { setFrom(day); setTo('') } else setTo(day) },
     start() { setSelecting(true); setFrom(''); setTo('') }, stop() { setSelecting(false) } }
 }
@@ -172,15 +172,8 @@ export function BusinessCalendarControls({ doc, host, ink, go, saved, selection,
           style={{ alignSelf: 'flex-start', padding: 12, borderRadius: 8, backgroundColor: ink.background }}>
           {saving ? <ActivityIndicator /> : <Text style={{ color: ink.text }}>{control.availability.action.label}</Text>}</Pressable> : null}
     </View> : null}
-    {selection.selecting && picking ? <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-end', gap: 12 }}>
-      <View style={{ gap: 4 }}><Text style={{ color: ink.text }}>{picking.labels.first_date}</Text>
-        <TextField accessibilityLabel={picking.labels.first_date} placeholder="YYYY-MM-DD" editable={!saving} value={selection.from} onChangeText={selection.setFrom} ink={ink} /></View>
-      <View style={{ gap: 4 }}><Text style={{ color: ink.text }}>{picking.labels.last_date}</Text>
-        <TextField accessibilityLabel={picking.labels.last_date} placeholder="YYYY-MM-DD" editable={!saving} value={selection.to} onChangeText={selection.setTo} ink={ink} /></View>
-      {button(picking.labels.block, () => chosen && void save({ ...picking, body: { from: chosen.from, to: addLocalDays(chosen.to, 1), closed: true, updated_at: picking.updated_at } }), { disabled: !chosen, solid: true })}
-      {button(picking.labels.open, () => chosen && void save({ ...picking, body: { from: chosen.from, to: addLocalDays(chosen.to, 1), closed: false, updated_at: picking.updated_at } }), { disabled: !chosen })}
-      {button(picking.labels.cancel, () => selection.stop())}
-    </View> : null}
+    {selection.selecting && picking ? <SelectionFooter picking={picking} selection={selection} ink={ink} button={button}
+      write={(closed: boolean) => chosen && void save({ ...picking, body: { from: chosen.from, to: addLocalDays(chosen.to, 1), closed, updated_at: picking.updated_at } })} /> : null}
     {control.search?.value ? <View testID="calendar-booking-search" style={{ gap: 8 }}>
       {!searchRows.length ? <Text accessibilityRole="alert" style={{ color: ink.secondary }}>{control.search.empty_label}</Text>
         : searchRows.map(row => <Pressable key={row.id} testID={`calendar-booking-result-${row.id.slice('search:'.length)}`} accessibilityLabel={row.label} {...link(row.to, () => void openFound(row))}
@@ -190,5 +183,30 @@ export function BusinessCalendarControls({ doc, host, ink, go, saved, selection,
         </Pressable>)}
       {append ? button(append.label, () => void loadMore(), { disabled: appending }) : null}
     </View> : null}
+  </View>
+}
+
+/** Vue's selection footer: the chosen days in words with how many, and Cancel, Open and Block naming the count once days are chosen. */
+function SelectionFooter({ picking, selection, ink, button, write }: {
+  picking: NonNullable<BusinessCalendarScreen['selection']>; selection: DateSelection; ink: CatalogInk
+  button(label: string, onPress: () => void, extra?: { disabled?: boolean; solid?: boolean }): React.ReactNode; write(closed: boolean): void
+}) {
+  const { labels } = picking
+  const range = selection.range
+  const day = new Intl.DateTimeFormat(picking.locale, { month: 'short', day: 'numeric', timeZone: 'UTC' })
+  const length = range ? Math.round((Date.parse(range.to) - Date.parse(range.from)) / 86_400_000) + 1 : 0
+  const count = length === 1 ? labels.one_day : labels.days.replace('{value_1}', String(length))
+  const from = range && day.format(Date.parse(range.from))
+  const title = !range ? labels.choose_start : !selection.to ? labels.choose_end.replace('{value_1}', from!) : length === 1 ? from! : `${from} – ${day.format(Date.parse(range.to))}`
+  return <View testID="calendar-selection" style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+    <View style={{ flexShrink: 1, minWidth: 0 }}>
+      <Text style={{ color: ink.text, fontSize: 14, lineHeight: 20, ...fontStyle('Poppins', 500) }}>{title}</Text>
+      <Text style={{ color: ink.secondary, fontSize: 12, lineHeight: 16, ...fontStyle('Poppins', 400) }}>{range ? labels.selected_days.replace('{value_1}', count) : labels.start_hint}</Text>
+    </View>
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+      {button(labels.cancel, () => selection.stop())}
+      {button(range ? labels.open_days.replace('{value_1}', count) : labels.open, () => write(false), { disabled: !range })}
+      {button(range ? labels.block_days.replace('{value_1}', count) : labels.block, () => write(true), { disabled: !range, solid: true })}
+    </View>
   </View>
 }

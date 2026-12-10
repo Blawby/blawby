@@ -5,6 +5,7 @@ import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight } from '../Glyph
 import type { CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import { placesCalendarWindowSchema } from '../../../../shared/home-calendar-viewport'
 import { addLocalDays } from '../../../../shared/calendar-date'
+import { EmptyPanel } from '../catalog/Chrome'
 
 type Places = NonNullable<Extract<NonNullable<NonNullable<CatalogScreenDocument['business_calendar']>['operation']>, { kind: 'inventory' }>['places']>
 type Selected = { rows: string[]; start: string; end: string }
@@ -136,7 +137,7 @@ export function PlacesScreen({ host, endpoint, config, colorScheme }: Props) {
       {stepButton(labels.next, step.next, ChevronRight)}
       {wide ? stepButton(labels.next_month, step.next_month, ChevronsRight) : null}
     </View>
-    {rows.length === 0 ? <View style={styles.notice}><Text style={{ color: colors.secondary }}>{labels.empty}</Text></View> : <ScrollView testID="places-grid" accessibilityLabel={labels.grid} style={styles.grid}>
+    {rows.length === 0 ? <View style={styles.notice}><EmptyPanel title={labels.empty} illustration={labels.empty_image} ink={colors} /></View> : <ScrollView testID="places-grid" accessibilityLabel={labels.grid} style={styles.grid}>
       <ScrollView horizontal>
         <View>
           <View style={styles.row}>

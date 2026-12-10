@@ -2,7 +2,7 @@ import React, { Suspense, lazy, useEffect, useId, useRef, useState } from 'react
 import { newRequestId } from '../requestId'
 import { ActivityIndicator, Image, Platform, Pressable, Text, TextInput, View } from 'react-native'
 import type { CatalogField, CatalogScreenDocument } from '../../../../shared/catalog-screen'
-import { refusedField, type DashboardHost } from '../host'
+import { approvalRoute, refusedField, type DashboardHost } from '../host'
 import { paletteContrast, type SitePalette } from '../../../../shared/site-palette'
 import { message, type CatalogInk } from './ink'
 import { Picture } from '../Picture'
@@ -225,6 +225,27 @@ function PaletteControl({ field, value, setValue, disabled, ink, reset }: { fiel
   </View>
 }
 
+/**
+ * Choices sorted under headings, as a booking's open times under each day: each heading's choices are pills that wrap, and with nothing to choose the
+ * field says so with its `empty_label`.
+ */
+function ChoiceGroups({ field, value, disabled, problem, choose, ink }: { field: CatalogField; value: string; disabled: boolean; problem: Problem | undefined; choose(value: string): void; ink: CatalogInk }) {
+  const choices = field.choices ?? []
+  if (!choices.length) return <Text style={{ color: ink.secondary, fontSize: 16, lineHeight: 24, ...fontStyle('Poppins', 400) }}>{field.empty_label}</Text>
+  const groups = [...new Set(choices.map(choice => choice.group ?? ''))]
+  return <View accessibilityRole="radiogroup" accessibilityLabel={field.label} {...problemProps(problem)} style={{ gap: 20 }}>
+    {groups.map(group => <View key={group} role="group" aria-label={group || field.label} style={{ gap: 10 }}>
+      {group ? <Text style={{ color: ink.text, fontSize: 16, lineHeight: 24, ...fontStyle('Poppins', 600) }}>{group}</Text> : null}
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+        {choices.filter(choice => (choice.group ?? '') === group).map(choice => { const on = value === choice.value
+          return <Pressable key={choice.value} accessibilityRole="radio" accessibilityLabel={group ? `${choice.label}, ${group}` : choice.label} aria-checked={on} disabled={disabled} onPress={() => choose(choice.value)}
+            style={{ height: 40, paddingHorizontal: 16, borderRadius: 999, justifyContent: 'center', borderWidth: 1, borderColor: on ? ink.text : problem ? ink.accent : ink.border, backgroundColor: on ? ink.text : undefined }}>
+            <Text style={{ color: on ? ink.background : ink.text, fontSize: 14, lineHeight: 20, ...fontStyle('Poppins', 500) }}>{choice.label}</Text></Pressable> })}
+      </View>
+    </View>)}
+  </View>
+}
+
 /** An editable catalog record — a section or a product's field — saved as one change and read back before it is reported saved. */
 export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsaved, waiting }: { doc: CatalogScreenDocument; host: DashboardHost; ink: CatalogInk; saved(): Promise<void>; go(to: string, replace?: boolean): void; announce(response: unknown, next: () => void): boolean; retitle?(title: string | undefined): void; unsaved?(unsaved: boolean): void; waiting?: ValuesWaiting }) {
   const commit = doc.commit?.kind === 'save_catalog_fields' || doc.commit?.kind === 'save_organization_settings' || doc.commit?.kind === 'submit_request' || doc.commit?.kind === 'start_checkout' ? doc.commit : undefined
@@ -291,7 +312,8 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
   }, [doc])
   if (!commit) return null
   // A rule on a list of choices holds while any of its chosen values is one the rule names.
-  const shown = (field: CatalogField) => field.visible_when?.every(rule => (lists[rule.field] ?? [draft[rule.field] ?? '']).some(value => rule.values.includes(value))) ?? true
+  const shown = (field: CatalogField) => field.visible_when?.every(rule => 'min_count' in rule ? (lists[rule.field] ?? []).length >= rule.min_count
+    : (lists[rule.field] ?? [draft[rule.field] ?? '']).some(value => rule.values.includes(value))) ?? true
   // A form in steps shows only the fields of the step the reader is on.
   const here = (field: CatalogField) => shown(field) && (!step || step.fields.includes(field.key))
   const toggles = doc.fields.filter(field => field.kind === 'toggle' && here(field))
@@ -487,6 +509,9 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
       else if (doc.close_on_save) host.closed?.()
       return true
     } catch (cause) {
+      // A paid cancellation is refused until its refund is approved: the owner is taken to approve it.
+      const approval = approvalRoute(cause)
+      if (approval) { go(approval); return }
       const key = refusedField(cause)
       const field = key ? baseline.fields.find(entry => (entry.key === key || entry.submit?.key === key) && shown(entry)) : undefined
       if (field) setRefused(previous => ({ ...previous, [field.key]: { message: message(cause), value: current(field) } }))
@@ -544,6 +569,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
         : field.kind === 'tags' ? <Tags field={field} values={lists[field.key] ?? []} setValues={next => setLists(current => ({ ...current, [field.key]: next }))} disabled={busy || Boolean(field.disabled)} ink={ink} />
         : field.kind === 'select' || field.kind === 'radio' ? <View style={{ gap: 8 }}>
           {field.kind === 'select' ? <SelectField label={field.label} value={draft[field.key] ?? ''} choices={field.choices ?? []} placeholder={field.placeholder} disabled={busy || Boolean(field.disabled)} problem={problem} setValue={next => change(field, next)} ink={ink} />
+            : field.choices?.some(choice => choice.group) || !field.choices?.length ? <ChoiceGroups field={field} value={draft[field.key] ?? ''} disabled={busy || Boolean(field.disabled)} problem={problem} choose={next => change(field, next)} ink={ink} />
             : <View accessibilityRole="radiogroup" accessibilityLabel={field.label} {...problemProps(problem)} style={{ gap: 8 }}>
               {field.choices?.map(choice => {
                 const on = draft[field.key] === choice.value

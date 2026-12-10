@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
+import { EmptyPanel } from '../catalog/Chrome'
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import {
   homeCalendarBookingSearchSchema, type HomeCalendarBookingSearch, type HomeCalendarViewport,
@@ -97,7 +98,7 @@ export function BookingSearch({ query, revision, operation, read, colors, retry,
         <Text style={[styles.resultTitle, { color: colors.text }]}>{operation.more_label}</Text>
       </Pressable>}
       {fill && !bookings.length && !loading && !failure && !inventoryLoading && <View style={styles.state}>
-        <Text accessibilityLiveRegion="polite" style={{ color: colors.secondary }}>{operation.empty_label.replace('{value_1}', query)}</Text>
+        <View accessibilityLiveRegion="polite"><EmptyPanel title={operation.empty_label.replace('{value_1}', query)} illustration={operation.empty_image} ink={colors} /></View>
       </View>}
     </ScrollView>
   </View>

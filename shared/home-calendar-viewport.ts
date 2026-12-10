@@ -22,7 +22,7 @@ export const homeCalendarViewportSchema = z.object({
   search: z.string().optional(),
   booking_search: z.object({
     endpoint: path, label: z.string(), results_label: z.string(), loading_label: z.string(),
-    empty_label: z.string(), error_label: z.string(), more_label: z.string(),
+    empty_label: z.string(), empty_image: z.string().optional(), error_label: z.string(), more_label: z.string(),
   }),
   airbnb_setup: z.object({ to: path, label: z.string() }).optional(),
   viewport: calendarOperation,
@@ -35,6 +35,10 @@ export const homeCalendarViewportSchema = z.object({
     load_error: z.string(), empty: z.string(), no_price: z.string(), select_nights: z.string(),
     search_homes: z.string(), add_stay: z.string(), close: z.string(), minimum_nights: z.string(),
     month: z.string(), previous_year: z.string(), next_year: z.string(), view: z.string(), places: z.string(),
+    /** The empty grid's picture. */
+    empty_image: z.string().optional(),
+    /** A selection's words: "{value_1} selected" homes, its length in days, and why a member who cannot edit nights sees Edit disabled. */
+    selected: z.string().optional(), one_day: z.string().optional(), days: z.string().optional(), cannot_edit: z.string().optional(),
   }),
 })
 

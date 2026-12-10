@@ -209,7 +209,8 @@ const catalogFieldSchema = z.object({
   choices: z.array(z.object({ value: z.string(), label: z.string(), group: z.string().optional(), description: z.string().optional(), icon: z.string().optional(), image: z.string().nullable().optional(), body: formBodySchema.optional(), title: z.string().optional(), save_label: z.string().optional(), labels: z.record(z.string(), z.string()).optional(),
     /** Choosing this fills these other fields: a month of a ledger fills the amount still due. */
     sets: z.record(z.string(), z.string()).optional() })).optional(),
-  visible_when: z.array(z.object({ field: z.string(), values: z.array(z.string()).min(1) })).optional(),
+  /** Each rule another field must meet for this one to show: one of `values` chosen there, or at least `min_count` of its list chosen, as a group conversation's name once two teammates are in it. */
+  visible_when: z.array(z.union([z.object({ field: z.string(), values: z.array(z.string()).min(1) }), z.object({ field: z.string(), min_count: z.number().int().positive() })])).optional(),
   /** The body key the value is sent under, where it is not the field's own key; `local_end_of_day` sends a date as the end of that day on the reader's device. */
   submit: z.object({ key: z.string(), format: z.enum(['text', 'local_end_of_day']) }).optional(),
   values: z.array(z.string()).optional(), max_items: z.number().int().positive().optional(),
@@ -317,6 +318,8 @@ const catalogFieldSchema = z.object({
 }).refine(field => field.kind !== 'tags' || field.values !== undefined, { path: ['values'], message: 'Tag controls require saved values' })
   .refine(field => field.kind !== 'rich_text' || field.rich_text !== undefined, { path: ['rich_text'], message: 'A rich text field names its controls' })
   .refine(field => (field.kind !== 'date' && field.kind !== 'datetime') || field.today !== undefined, { path: ['today'], message: 'A date field names its today' })
+  // Choices sorted under days can leave a day with none, so such a radio says what an empty day means.
+  .refine(field => field.kind !== 'radio' || (Boolean(field.choices?.length) && !field.choices!.some(choice => choice.group)) || field.empty_label !== undefined, { path: ['empty_label'], message: 'A radio of grouped or no choices names its empty label' })
 export type CatalogField = z.infer<typeof catalogFieldSchema>
 
 const calendarLink = { to: z.string(), document: dashboardDocumentReferenceSchema }
@@ -348,7 +351,7 @@ const businessCalendarSchema = z.object({
       /** The places grid: its words, the routes that move its window and the form that edits a selection of days. */
       places: z.object({
         labels: z.object({ previous: z.string(), next: z.string(), previous_month: z.string(), next_month: z.string(), today: z.string(), blocked: z.string(), closed: z.string(), free: z.string(),
-          booked: z.string(), edit: z.string(), cancel: z.string(), loading: z.string(), empty: z.string(), retry: z.string(), load_error: z.string(), grid: z.string(),
+          booked: z.string(), edit: z.string(), cancel: z.string(), loading: z.string(), empty: z.string(), empty_image: z.string(), retry: z.string(), load_error: z.string(), grid: z.string(),
           /** A selection's words: "{value_1} selected" rows, and its length in days. */
           selected: z.string(), one_day: z.string(), days: z.string() }),
         /** The reader's language, for the grid's dates. */
@@ -364,7 +367,10 @@ const businessCalendarSchema = z.object({
     ]).optional(),
   }).optional(),
   selection: z.object({ ...calendarDateChange, updated_at: z.string(),
-    labels: z.object({ cancel: z.string(), block: z.string(), open: z.string(), first_date: z.string(), last_date: z.string(), selected: z.string() }),
+    /** The reader's language, for the chosen days; `block` and `open` name the action before days are chosen, `block_days` and `open_days` after, with the count as {value_1}. */
+    locale: z.string(),
+    labels: z.object({ cancel: z.string(), block: z.string(), open: z.string(), block_days: z.string(), open_days: z.string(), selected: z.string(), one_day: z.string(), days: z.string(),
+      choose_start: z.string(), start_hint: z.string(), choose_end: z.string(), selected_days: z.string() }),
   }).optional(),
 })
 export type BusinessCalendarScreen = z.infer<typeof businessCalendarSchema>
@@ -686,7 +692,7 @@ export function paymentsScreenEndpoint(slug: string, leaf: 'index' | 'payout-met
   return '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'payments', leaf })
 }
 
-export type TeamLeaf = 'index' | 'member' | 'role' | 'invitation'
+export type TeamLeaf = 'index' | 'member' | 'role'
 export function teamScreenEndpoint(slug: string, leaf: TeamLeaf, params: Record<string, string | undefined> = {}) {
   return '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'team', leaf, ...Object.fromEntries(Object.entries(params).filter((entry): entry is [string, string] => entry[1] !== undefined)) })
 }

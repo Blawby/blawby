@@ -516,7 +516,7 @@ export function prepareCalendarPlacePresence(event: H3Event, query: CalendarScop
       booking_search: {
         endpoint: '/api/dashboard/bookings/search?' + new URLSearchParams({ org: slug }),
         label: text('search'), results_label: text('bookings_found'), loading_label: text('searching_bookings'),
-        empty_label: platformText(locale, 'cms.no_results_for_value_1', { value_1: '{value_1}' }),
+        empty_label: platformText(locale, 'cms.no_results_for_value_1', { value_1: '{value_1}' }), empty_image: '/images/empty-states/search-empty.webp',
         error_label: text('bookings_could_not_be_searched'), more_label: text('more_bookings'),
       },
       ...(airbnbSetup ? { airbnb_setup: { to: `/dashboard/${encodeURIComponent(slug)}/integrations/airbnb`,
@@ -535,6 +535,9 @@ export function prepareCalendarPlacePresence(event: H3Event, query: CalendarScop
         search_homes: text('search_homes'), add_stay: text('add_stay'), close: text('close'),
         minimum_nights: platformText(locale, 'cms.min_value_1', { value_1: '{value_1}' }),
         month: text('month'), previous_year: text('previous_year'), next_year: text('next_year'), view: text('view'), places: text('places'),
+        empty_image: '/images/empty-states/homes.webp',
+        selected: platformText(locale, 'cms.value_1_selected', { value_1: '{value_1}' }), one_day: text('1_day'), days: platformText(locale, 'cms.value_1_days', { value_1: '{value_1}' }),
+        cannot_edit: platformText(locale, 'cms.only_owners_and_admins_can_change_these_value_1', { value_1: text('nights') }),
       },
       ...(access.manage ? { settings_to: route + '/settings' + (settings.size ? '?' + settings : '') } : {}),
       ...(calendar.can_create_stay ? { add_stay_to: `/dashboard/${encodeURIComponent(slug)}/bookings/stay/new` } : {}),

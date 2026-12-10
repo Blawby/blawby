@@ -260,7 +260,7 @@ async function presentBusinessCalendar(event: H3Event, { slug, day, params, requ
         ...(view === 'places' ? { labels: { blocked: text('blocked'), available: text('available') }, places: {
           labels: { previous: text('previous_week'), next: text('next_week'), previous_month: text('previous_month'), next_month: text('next_month'), today: text('today'), blocked: text('blocked'), closed: text('closed'), free: platformText(locale, 'cms.value_1_free', { value_1: '{value_1}' }),
             booked: platformText(locale, 'cms.value_1_booked', { value_1: '{value_1}' }), edit: text('edit_selected_nights'), cancel: text('cancel'), loading: text('loading_calendar'),
-            empty: params.q ? text('no_results_for_value_1', { value_1: params.q }) : text('no_places_yet'), retry: text('try_again'), load_error: text('the_calendar_could_not_be_loaded'), grid: text('places'), selected: platformText(locale, 'cms.value_1_selected', { value_1: '{value_1}' }), one_day: text('1_day'), days: platformText(locale, 'cms.value_1_days', { value_1: '{value_1}' }) },
+            empty: params.q ? text('no_results_for_value_1', { value_1: params.q }) : text('no_places_yet'), empty_image: params.q ? '/images/empty-states/search-empty.webp' : '/images/empty-states/locations.webp', retry: text('try_again'), load_error: text('the_calendar_could_not_be_loaded'), grid: text('places'), selected: platformText(locale, 'cms.value_1_selected', { value_1: '{value_1}' }), one_day: text('1_day'), days: platformText(locale, 'cms.value_1_days', { value_1: '{value_1}' }) },
           locale,
           step: { previous: root({ from: addLocalDays(anchor, -7), date: undefined, month: addLocalDays(anchor, -7).slice(0, 7) }).to, next: root({ from: addLocalDays(anchor, 7), date: undefined, month: addLocalDays(anchor, 7).slice(0, 7) }).to,
             previous_month: monthFrom(-1), next_month: monthFrom(1), today: root({ from: today, date: undefined, month: today.slice(0, 7) }).to },
@@ -366,7 +366,9 @@ async function presentBusinessCalendar(event: H3Event, { slug, day, params, requ
     const readback = BUSINESS_CALENDAR_ENDPOINT + '?' + new URLSearchParams({ org: slug, unit: 'slot', location_id: location.id, place_kind: 'location' })
     if (!day && view === 'month' && canSetDates && location.status === 'active') control.selection = {
       label: text('select_dates'), path: datePath, method: 'PUT', readback, location_id: location.id, updated_at: location.updated_at,
-      labels: { cancel: text('cancel'), block: text('block'), open: text('open_dates'), first_date: text('start_date'), last_date: text('end_date'), selected: text('select_dates') },
+      locale, labels: { cancel: text('cancel'), block: text('block'), open: text('open_dates'), block_days: text('block_value_1', { value_1: '{value_1}' }), open_days: text('open_value_1', { value_1: '{value_1}' }),
+        selected: text('select_dates'), one_day: text('1_day'), days: text('value_1_days', { value_1: '{value_1}' }), choose_start: text('choose_a_start_date'), start_hint: text('tap_a_day_to_start'),
+        choose_end: text('value_1_choose_an_end_date_or_block_this_day', { value_1: '{value_1}' }), selected_days: text('value_1_selected', { value_1: '{value_1}' }) },
     }
     if (day) {
       const closed = isClosed(day)

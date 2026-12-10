@@ -15,6 +15,8 @@ import { ReservationBar, staysInView, type VisibleStay } from './ReservationBar'
 import type { CalendarRow, CalendarStay } from './data'
 import { Backdrop } from '../Backdrop'
 import { SearchField } from '../FormControls'
+import { EmptyPanel } from '../catalog/Chrome'
+import { fontStyle } from '../fonts'
 
 type Document = ReturnType<typeof homeCalendarViewportSchema.parse>
 type ModeID = CalendarCapabilities['modes'][number]['id'] | 'places'
@@ -367,7 +369,16 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
     compactMonth: new Intl.DateTimeFormat(document.locale, { month: 'short', year: 'numeric', timeZone: 'UTC' }),
     bookingDay: new Intl.DateTimeFormat(document.locale, { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }),
     year: new Intl.DateTimeFormat(document.locale, { year: 'numeric', timeZone: 'UTC' }),
+    short: new Intl.DateTimeFormat(document.locale, { month: 'short', day: 'numeric', timeZone: 'UTC' }),
   }), [document.locale])
+  // A selection in words, as Places names one: its days, the home or how many, and its length.
+  const selectionLabel = ({ ids, start, end }: Selected) => {
+    const length = Math.round((Date.parse(end) - Date.parse(start)) / 86_400_000) + 1
+    const day = (date: string) => format.short.format(Date.parse(date))
+    const scope = ids.length === 1 ? data.rows.find(row => row.home.product_id === ids[0])?.home.internal_name : labels.selected?.replace('{value_1}', String(ids.length))
+    const count = length === 1 ? labels.one_day : labels.days?.replace('{value_1}', String(length))
+    return [start === end ? day(start) : `${day(start)} – ${day(end)}`, scope, count].filter(Boolean).join(' · ')
+  }
   const columns = useMemo(() => Array.from({ length: count }, (_, index) => {
     const date = addLocalDays(firstDay, index)
     const instant = new Date(date + 'T00:00:00Z')
@@ -761,12 +772,16 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
         </View>
       </Animated.ScrollView>}
       {!bookingOnly && !rows.length && !scopeError && !data.error && <View style={styles.overlay} pointerEvents="box-none">
-        {refreshing || data.loading || !layout.width ? <ActivityIndicator accessibilityLabel={labels.loading} /> : <Text style={{color: colors.secondary}}>{labels.empty}</Text>}
+        {refreshing || data.loading || !layout.width ? <ActivityIndicator accessibilityLabel={labels.loading} />
+          : <EmptyPanel title={labels.empty} illustration={labels.empty_image} ink={colors} />}
         {!search && !refreshing && !data.loading && document.airbnb_setup && <Control colors={colors} label={document.airbnb_setup.label} action={() => { void open(document.airbnb_setup!.to) }} />}
       </View>}
     </View>
     {selected && (refreshing || !window || data.loading || selectedRows.length > 0) && <View style={[styles.toolbar, { borderTopWidth: StyleSheet.hairlineWidth, borderColor: colors.border }]}>
-      <Text style={{color: colors.text}}>{selected.start} – {selected.end}</Text>
+      <View style={{ flexShrink: 1, minWidth: 0, paddingHorizontal: 8 }}>
+        <Text style={{ color: colors.text, fontSize: 14, lineHeight: 20, ...fontStyle('Poppins', 500) }}>{selectionLabel(selected)}</Text>
+        {selectedRows.length !== selected.ids.length && labels.cannot_edit ? <Text style={{ color: colors.secondary, fontSize: 12, lineHeight: 16, ...fontStyle('Poppins', 400) }}>{labels.cannot_edit}</Text> : null}
+      </View>
       <Control label={labels.edit_selection} colors={colors} disabled={selectedRows.length !== selected.ids.length} action={() => {
         const first = selectedRows[0]!
         void open(first.night_editor!.to, { date: selected.start, from: selected.start, to: addLocalDays(selected.end, 1), product_ids: JSON.stringify(selectedRows.map(row => row.home.product_id)) })

@@ -187,8 +187,14 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
   const paged = doc?.rows.filter(row => offered(row.action) && (!row.group || !pinned.has(row.group))) ?? []
   const showing = new Set(paged.slice(0, shown).map(row => row.id))
   const visible = (row: CatalogRow) => offered(row.action) && (showing.has(row.id) || Boolean(row.group && pinned.has(row.group)))
-  function press(row: CatalogRow) {
+  async function press(row: CatalogRow) {
     const action = row.action
+    if (busy) return
+    // A confirmation is answered before the row turns busy: the row stays enabled, so the dialog returns focus to it when cancelled.
+    const question = action?.kind === 'remove_product_location' ? { title: action.title, description: action.detail, confirmLabel: action.label, cancelLabel: action.cancel_label }
+      : action?.kind === 'request' && action.confirm ? { title: action.confirm.title, description: action.confirm.detail, confirmLabel: action.confirm.confirm_label, cancelLabel: action.confirm.cancel_label }
+        : null
+    if (question && !await asking.confirm(question)) return
     return act(async () => {
       if (!action) {
         if (row.jump) {
@@ -211,14 +217,12 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
           await reload()
         } else setTargets(action)
       } else if (action.kind === 'remove_product_location') {
-        if (!await asking.confirm({ title: action.title, description: action.detail, confirmLabel: action.label, cancelLabel: action.cancel_label })) return
         const result = await host.request(action.path, 'DELETE')
         const product = isRecord(result) && result.success === true && isRecord(result.product) ? result.product : undefined
         if (!product || product.id !== action.product_id || !Array.isArray(product.locations) || !product.locations.every(entry => isRecord(entry) && entry.location_id !== action.location_id)) throw new Error('The location could not be verified as removed.')
         host.changed?.()
         await host.openRoute({ to: action.return_to, presentation: 'page', replace: true })
       } else if (action.kind === 'request') {
-        if (action.confirm && !await asking.confirm({ title: action.confirm.title, description: action.confirm.detail, confirmLabel: action.confirm.confirm_label, cancelLabel: action.confirm.cancel_label })) return
         let response: unknown
         for (const request of action.requests) response = await host.request(request.path, request.method, request.body)
         const target = action.open_response_url && isRecord(response) ? response[action.open_response_url] : undefined

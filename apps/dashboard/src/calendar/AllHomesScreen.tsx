@@ -9,6 +9,7 @@ import { ArrowUp, ChevronDown, ChevronLeft, ChevronRight, List, Plus, Search, Se
 import { homeCalendarScopeSchema, type homeCalendarViewportSchema, type HomeCalendarWindow } from '../../../../shared/home-calendar-viewport'
 import type { CalendarCapabilities } from '../../../../shared/calendar-capabilities'
 import { addLocalDays, isValidCalendarDate } from '../../../../shared/calendar-date'
+import { NIGHTS_SELECTION } from '../../../../shared/dashboard-route'
 import { BookingSearch } from './BookingSearch'
 import { stayCoversNight, useHomeCalendar } from './data'
 import { ReservationBar, staysInView, type VisibleStay } from './ReservationBar'
@@ -356,7 +357,7 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
     if (!editing) return undefined
     const url = new URL(address!)
     url.pathname = url.pathname.replace(/\/calendar\/nights.*$/, '/calendar')
-    for (const name of ['product_ids', 'from', 'to', 'weekdays', 'mode']) url.searchParams.delete(name)
+    for (const name of NIGHTS_SELECTION) url.searchParams.delete(name)
     return url.pathname + url.search
   }, [editing, route])
   const trackOrigin = useRef(origin)
@@ -818,8 +819,8 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
       </View>
       <Control label={labels.edit_selection} colors={colors} disabled={selectedRows.length !== selected.ids.length} action={() => {
         const first = selectedRows[0]!
-        // The calendar's own query rides along, so the grid beside the panel reads the document it shows; the selection's `from` is its first night.
-        const calendar = Object.fromEntries([...(address?.searchParams ?? [])].filter(([name]) => name !== 'from'))
+        // The calendar's own query rides along, so the grid beside the panel reads the document it shows; an open panel's selection does not: the new one replaces it, and its `from` is its first night.
+        const calendar = Object.fromEntries([...(address?.searchParams ?? [])].filter(([name]) => !(NIGHTS_SELECTION as readonly string[]).includes(name)))
         void open(first.night_editor!.to, { ...calendar, from: selected.start, to: addLocalDays(selected.end, 1), product_ids: JSON.stringify(selectedRows.map(row => row.home.product_id)) })
       }} />
       {addStay && selected.ids.length === 1 && <Control label={labels.add_stay} colors={colors} action={() => {

@@ -130,7 +130,7 @@ const layout = (documentPath: string, org: string): DashboardRoute => ({ screen:
 
 
 /** The query of a selection of nights: the homes, its dates and weekdays, and how a price changes. */
-const NIGHTS_SELECTION = ['product_ids', 'from', 'to', 'weekdays', 'mode'] as const
+export const NIGHTS_SELECTION = ['product_ids', 'from', 'to', 'weekdays', 'mode'] as const
 
 /** The panes of the routes whose documents come from a shared link builder rather than the screen table. */
 const SPECIAL_FLAGS: Readonly<Record<string, SpecialFlags>> = {

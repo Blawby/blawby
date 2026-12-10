@@ -205,13 +205,15 @@ function Pane({ level, fromList, mode, leaf, sheet, aside, away, first, last, ba
     })}
   </View>
   const titleProps = { ref: title, role: 'heading' as const, 'aria-level': 1, tabIndex: -1 as const }
-  const back = backTo && labels && (first || !bp.lg) ? <Round ink={ink} label={labels.back_label} testID="dashboard-navbar-back" to={backTo}
-    onPress={() => void host.openRoute({ to: backTo, presentation: 'page' }).catch(report)}><ArrowLeft size={20} color={ink.text} /></Round> : null
+  const backControl = (to: string) => labels ? <Round ink={ink} label={labels.back_label} testID="dashboard-navbar-back" to={to}
+    onPress={() => void host.openRoute({ to, presentation: 'page' }).catch(report)}><ArrowLeft size={20} color={ink.text} /></Round> : null
+  const back = backTo && (first || !bp.lg) ? backControl(backTo) : null
   // A large title stands over its capped column, not against the pane's edge. The column's own gutter is inside it for a catalog and outside it otherwise.
   const columnTitle = maxWidth ? { width: '100%' as const, maxWidth: level.screen === 'catalog' ? maxWidth : maxWidth + 2 * gutter, alignSelf: 'center' as const } : null
   const close = (sheet || aside) && labels && exit ? <Round ink={ink} label={labels.close_label} testID="dashboard-navbar-close" to={exit} onPress={() => void host.dismiss(exit).catch(report)}><X size={20} color={ink.text} /></Round> : null
   // A sheet or panel one step into what it opened goes back to that step; Close still leaves it.
-  const stepBack = close && head?.back_to && head.back_to.split('?')[0] !== exit!.split('?')[0] ? back : null
+  // Its own Back at every width: beside the screen that opened it a panel is not the first pane, and still steps back to the step before.
+  const stepBack = close && head?.back_to && head.back_to.split('?')[0] !== exit!.split('?')[0] ? backControl(head.back_to) : null
   const header = ownsHeader ? <Text {...titleProps} style={hidden}>{head?.title ?? ''}</Text>
     : leaf ? <View style={[{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: gutter, paddingTop: gutter, paddingBottom: 8 }, columnTitle]}>
       {stepBack ?? close}

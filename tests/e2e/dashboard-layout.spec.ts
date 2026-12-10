@@ -486,7 +486,8 @@ test('All Homes opens two homes\' selected nights as a summary whose price, mini
     await expect.poll(async () => JSON.stringify(await edited())).toBe(JSON.stringify(Object.fromEntries(before.map(entry => [entry.id, { price_minor: before.find(other => other.id === entry.id)!.night.price_minor, min_stay_arrival: entry.night.min_stay_arrival, source: entry.night.source }]))))
     // Once the confirmation has closed, Escape closes the panel to the calendar as it was, the selection still drawn, and focus is back in the grid.
     await expect(page.locator('[aria-modal="true"]')).toHaveCount(0)
-    await expect(setting.getByTestId('catalog-reset')).toBeFocused()
+    // Reset is disabled while its write runs, so focus is on the panel's title.
+    await expect(setting.getByRole('heading', { name: 'Custom settings', exact: true })).toBeFocused()
     await page.keyboard.press('Escape')
     await expect(page).toHaveURL(url => url.pathname === `/dashboard/${tenant.slug}/calendar` && url.searchParams.get('date') === night.date && !url.searchParams.has('product_ids') && !url.searchParams.has('from'))
     await expect(start).toHaveAttribute('aria-selected', 'true')
@@ -951,6 +952,11 @@ test.describe('dashboard pane hierarchy', () => {
       schedule: { trigger: 'check_out', offset_days: 1, local_time: '09:30', product_ids: [table.id] } })
 
     await open(page, `/dashboard/${restaurant.slug}/messages/automatic/${created!.id}`)
+    // A confirmation that is cancelled returns focus to the control that opened it.
+    await editor.getByTestId('catalog-delete').click()
+    await page.getByRole('dialog', { name: 'Delete automatic message', exact: true }).getByRole('button', { name: 'Cancel', exact: true }).click()
+    await expect(page.locator('[aria-modal="true"]')).toHaveCount(0)
+    await expect(editor.getByTestId('catalog-delete')).toBeFocused()
     await editor.getByTestId('catalog-delete').click()
     await page.getByRole('dialog', { name: 'Delete automatic message', exact: true }).getByTestId('catalog-confirm').click()
     await expect(editor).toBeHidden()

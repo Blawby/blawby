@@ -171,7 +171,7 @@ export function integrationScreenPane(event: H3Event, slug: string, key: Integra
   return { slug, statements: leaf.statements, read: async resources => {
     await assertWorkspaceWide(event, resources)
     const { spec, locale, t, definition, locked, connection, health, api, row, connect, business, session } = leaf.read(event, slug, resources)
-    const base: CatalogScreenDocument = { title: definition.name, presentation: dashboardPresentation, fields: [], rows: [], intro: { title: definition.purpose, rows: [] },
+    const base: CatalogScreenDocument = { title: definition.name, presentation: dashboardPresentation, fields: [], image_size: 48, rows: [], intro: { title: definition.purpose, rows: [] },
       // Managed ads chooses its Google Ads account here and returns to billing.
       ...managed ? { back_to: `/dashboard/${encodeURIComponent(slug)}/billing/managed-ads` } : {} }
     if (locked) { const lock = await planLock(locale, slug, business, definition.name, definition.entitlement!); return { ...base, intro: lock.intro, rows: lock.upgrade } }
@@ -270,7 +270,7 @@ export function googleMapsScreenPane(event: H3Event, slug: string, locationSlug:
     const locked = Boolean(definition.entitlement && getPlanEntitlements(plan.read(rows[0]!, organization.id))[definition.entitlement] !== true)
     const locations = summary.read(rows.slice(1)).google_maps
     const base = `/dashboard/${encodeURIComponent(slug)}/integrations/google-maps`
-    const shell = { presentation: dashboardPresentation, fields: [] as CatalogScreenDocument['fields'] }
+    const shell = { presentation: dashboardPresentation, fields: [] as CatalogScreenDocument['fields'], image_size: 48 }
     const facts = (place: typeof locations[number]) => [
       place.rating === null ? platformText(locale, 'cms_metadata.menu.no_ratings') : `★ ${place.rating} · ${t('value_1_reviews', { value_1: place.review_count ?? 0 })}`, place.address].filter(Boolean).join(' · ')
     const lock = locked ? await planLock(locale, slug, organization, definition.name, definition.entitlement!) : null
@@ -339,7 +339,7 @@ export function vrboScreenPane(event: H3Event, slug: string): MemberPane<Catalog
     await assertWorkspaceWide(event, resources)
     const { locale, t, entitled, mappings, home } = leaf.read(resources)
     const definition = integrationDefinition('vrbo', locale)
-    const base = { title: definition.name, presentation: dashboardPresentation, fields: [] as CatalogScreenDocument['fields'], intro: { title: definition.purpose, rows: [] as CatalogRow[] } }
+    const base = { title: definition.name, presentation: dashboardPresentation, fields: [] as CatalogScreenDocument['fields'], image_size: 48, intro: { title: definition.purpose, rows: [] as CatalogRow[] } }
     if (!entitled) { const lock = await planLock(locale, slug, resources.organization, definition.name, definition.entitlement!); return { ...base, intro: lock.intro, rows: lock.upgrade } }
     const asks = mappings.some(mapping => mapping.property_id !== null && mapping.rate_plan_id !== null)
     return { ...base, rows: mappings.map((mapping): CatalogRow => mapping.property_id === null || mapping.rate_plan_id === null ? home(mapping, 'not_connected')

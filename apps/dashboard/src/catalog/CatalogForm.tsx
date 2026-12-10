@@ -5,6 +5,7 @@ import type { CatalogField, CatalogScreenDocument } from '../../../../shared/cat
 import { approvalRoute, refusedField, type DashboardHost } from '../host'
 import { paletteContrast, type SitePalette } from '../../../../shared/site-palette'
 import { message, type CatalogInk } from './ink'
+import { Picture } from '../Picture'
 import { WebsitePreview } from '../WebsitePreview'
 import { OptionsControl } from './Options'
 import { NavigationControl, navigationValid, navigationValue } from './Navigation'
@@ -18,6 +19,7 @@ import { Check, Plus, Search, X } from '../Glyphs'
 import { SaveBar, TextStep } from '../SaveBar'
 import { FieldError, FieldLabel, NumberStepper, OutlineButton, type Problem, SelectField, TextField, ToggleRow, fieldFrame, focusRing, problemProps } from '../FormControls'
 import { Button } from '../agreement/ui'
+import type { ValuesWaiting } from './RowsFrom'
 import { fontStyle } from '../fonts'
 
 /** A dotted path into a request body: a numeric step is an array index. */
@@ -73,22 +75,9 @@ function Tags({ field, values, setValues, disabled, ink }: { field: CatalogField
   </View>
 }
 
-
-/** The registries' choice pictures, a chunk of their own fetched the first time a picker shows one. */
-let choiceIcons: typeof import('../choiceIcons').choiceIcons | undefined
-export function useChoiceIcons(wanted: boolean): [typeof choiceIcons, string] {
-  const [icons, setIcons] = useState(choiceIcons)
-  const [failure, setFailure] = useState('')
-  useEffect(() => {
-    if (wanted && !icons) import('../choiceIcons').then(module => { choiceIcons = module.choiceIcons; setIcons(choiceIcons) }, (cause: unknown) => setFailure(message(cause)))
-  }, [wanted, icons])
-  return [icons, failure]
-}
-
 /** A tags field that names its choices is picked from them: a searchable list in its groups, each choice with its picture and a round add or chosen mark. */
 function ChoicePicker({ field, values, setValues, disabled, ink }: { field: CatalogField; values: string[]; setValues(next: string[]): void; disabled: boolean; ink: CatalogInk }) {
   const [query, setQuery] = useState('')
-  const [icons, failure] = useChoiceIcons(Boolean(field.choices?.some(choice => choice.icon)))
   const needle = query.trim().toLocaleLowerCase()
   const shown = (field.choices ?? []).filter(choice => !needle || choice.label.toLocaleLowerCase().includes(needle))
   const groups = [...new Set(shown.map(choice => choice.group ?? ''))]
@@ -98,16 +87,14 @@ function ChoicePicker({ field, values, setValues, disabled, ink }: { field: Cata
       <Search size={20} color={ink.secondary} />
       <TextInput accessibilityLabel={field.placeholder} placeholder={field.placeholder} placeholderTextColor={ink.secondary} value={query} onChangeText={setQuery} style={{ flex: 1, color: ink.text, fontSize: 16, paddingVertical: 12 }} />
     </View> : null}
-    {!!failure && <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure}</Text>}
     {groups.map(group => <View key={group}>
       {group ? <Text accessibilityRole="header" aria-level={3} style={{ color: ink.secondary, fontSize: 14, fontWeight: '600', paddingTop: 16 }}>{group}</Text> : null}
       {shown.filter(choice => (choice.group ?? '') === group).map(choice => {
         const on = values.includes(choice.value)
-        const Icon = choice.icon ? icons?.[choice.icon as keyof typeof icons] : undefined
         return <Pressable key={choice.value} role="checkbox" accessibilityLabel={choice.label} aria-checked={on} disabled={disabled}
           onPress={() => setValues(on ? values.filter(value => value !== choice.value) : [...values, choice.value])}
           style={{ flexDirection: 'row', alignItems: 'center', gap: 20, paddingVertical: 20, opacity: disabled ? 0.5 : 1 }}>
-          {Icon ? <Icon size={28} color={ink.text} /> : null}
+          {choice.icon ? <Picture name={choice.icon} size={28} color={ink.text} /> : null}
           {choice.image ? <Image source={{ uri: choice.image }} accessibilityIgnoresInvertColors style={{ width: 64, height: 48, borderRadius: 6 }} /> : null}
           <View style={{ flex: 1, gap: 2 }}>
             <Text style={{ color: ink.text, fontSize: 16 }}>{choice.label}</Text>
@@ -224,7 +211,6 @@ function PaletteControl({ field, value, setValue, disabled, ink, reset }: { fiel
   </View>
 }
 
-/** An editable catalog record — a section or a product's field — saved as one change and read back before it is reported saved. */
 /**
  * Choices sorted under headings, as a booking's open times under each day: each heading's choices are pills that wrap, and with nothing to choose the
  * field says so with its `empty_label`.
@@ -246,7 +232,8 @@ function ChoiceGroups({ field, value, disabled, problem, choose, ink }: { field:
   </View>
 }
 
-export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsaved }: { doc: CatalogScreenDocument; host: DashboardHost; ink: CatalogInk; saved(): Promise<void>; go(to: string, replace?: boolean): void; announce(response: unknown, next: () => void): boolean; retitle?(title: string | undefined): void; unsaved?(unsaved: boolean): void }) {
+/** An editable catalog record — a section or a product's field — saved as one change and read back before it is reported saved. */
+export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsaved, waiting }: { doc: CatalogScreenDocument; host: DashboardHost; ink: CatalogInk; saved(): Promise<void>; go(to: string, replace?: boolean): void; announce(response: unknown, next: () => void): boolean; retitle?(title: string | undefined): void; unsaved?(unsaved: boolean): void; waiting?: ValuesWaiting }) {
   const commit = doc.commit?.kind === 'save_catalog_fields' || doc.commit?.kind === 'save_organization_settings' || doc.commit?.kind === 'submit_request' || doc.commit?.kind === 'start_checkout' ? doc.commit : undefined
   const initial = (source: CatalogScreenDocument) => Object.fromEntries(source.fields.map(field => [field.key, field.value]))
   // An end set on another day than the form's date keeps that day: it is pinned until its day is set to the form's date again.
@@ -332,6 +319,8 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
   const current = (field: CatalogField) => field.kind === 'tags' || field.kind === 'photos' ? JSON.stringify(lists[field.key] ?? []) : draft[field.key] ?? ''
   /** What a field says under it: the server's refusal of the value it still holds, or, once the reader has changed it, why it cannot be saved. */
   const fieldMessage = (field: CatalogField) => {
+    // A stored value that could not be read is said in its field.
+    if (waiting?.failure && waiting.fields.includes(field.key)) return waiting.failure
     // A set of options says what is wrong inside itself.
     if (field.kind === 'options') return undefined
     const refusal = refused[field.key]
@@ -367,7 +356,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
   // A request-sending form is a step the reader answers as shown, so it needs no edit unless the document says it sends changes; leaving a guide sends what is filled in.
   const sends = commit.kind === 'submit_request' && doc.allow_unchanged !== false || commit.kind === 'start_checkout'
   async function save(leaving = false) {
-    if (!commit || (!sends && !dirty && !failure) || busy) return
+    if (!commit || waiting || (!sends && !dirty && !failure) || busy) return
     // A Save that cannot send says why under each field that stops it.
     if (!valid && !leaving) { check(...doc.fields.filter(here).map(field => field.key)); return }
     setBusy(true)
@@ -515,7 +504,8 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
           <Text accessibilityLiveRegion="polite" numberOfLines={1} style={{ color: ink.text, fontSize: 14, fontWeight: '600', paddingHorizontal: 8, paddingVertical: 10 }}>{example.caption}</Text>
         </View>
       </View> : null}
-      <FieldLabel label={field.label} required={!field.optional} hint={field.hint} ink={ink} />
+      {/* A counter's label stands beside it on one line, as Airbnb's. */}
+      {field.kind === 'number' ? null : <FieldLabel label={field.label} required={!field.optional} hint={field.hint} ink={ink} />}
       {field.max_length && field.remaining_label ? <Text style={{ color: ink.secondary, fontWeight: '600' }}>{field.max_length - (draft[field.key]?.length ?? 0)}/{field.max_length} {field.remaining_label}</Text> : null}
       {grouped(field, problem, field.kind === 'navigation' && field.navigation ? <NavigationControl field={field} value={draft[field.key] ?? field.value} setValue={next => setDraft(current => ({ ...current, [field.key]: next }))} disabled={busy || Boolean(field.disabled)} ink={ink} />
         : field.kind === 'palette' && field.palette ? <PaletteControl field={field} value={draft[field.key] ?? field.value} setValue={next => setDraft(current => ({ ...current, [field.key]: next }))} disabled={busy || Boolean(field.disabled)} ink={ink} reset={commit.kind === 'save_organization_settings' ? () => void resetPalette() : undefined} />
@@ -555,19 +545,23 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
           : field.kind === 'date' || field.kind === 'time' || field.kind === 'datetime' ? <DateTimeField {...dateKind(field.kind, following(field)?.today ?? field.today)} label={field.label} value={draft[field.key] ?? ''} setValue={next => change(field, next)}
             placeholder={field.placeholder} disabled={busy || Boolean(field.disabled)} optional={field.optional} problem={problem} dateFrom={field.date_from ? draft[field.date_from] : undefined} ink={ink} />
           : field.kind === 'number' ? <View style={{ gap: 12 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 16 }}>
+              <View style={{ flex: 1 }}><FieldLabel label={field.label} required={!field.optional} hint={field.hint} ink={ink} /></View>
+              <NumberStepper label={field.label} value={draft[field.key] ?? ''} setValue={next => change(field, next)} min={field.min} max={field.max} placeholder={field.placeholder} disabled={busy || Boolean(field.disabled)} problem={problem} ink={ink} />
+            </View>
             {field.presets?.length ? <View accessibilityRole="radiogroup" accessibilityLabel={field.label} style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
               {field.presets.map(preset => { const chosen = (draft[field.key] ?? '') === preset.value && (preset.value !== '' || draft[field.key] !== field.value)
                 return <Pressable key={preset.label} accessibilityRole="radio" aria-checked={chosen} disabled={busy || Boolean(field.disabled)} onPress={() => change(field, preset.value)}
                   style={{ height: 36, paddingHorizontal: 14, borderRadius: 999, justifyContent: 'center', borderWidth: 1, borderColor: chosen ? ink.text : ink.border, backgroundColor: chosen ? ink.text : undefined }}>
                   <Text style={{ color: chosen ? ink.background : ink.text, fontSize: 14, lineHeight: 20, ...fontStyle('Poppins', 500) }}>{preset.label}</Text></Pressable> })}
             </View> : null}
-            <NumberStepper label={field.label} value={draft[field.key] ?? ''} setValue={next => change(field, next)} min={field.min} max={field.max} placeholder={field.placeholder} disabled={busy || Boolean(field.disabled)} problem={problem} ink={ink} />
           </View>
           : <TextField accessibilityLabel={field.accessible_label ?? field.label} editable={!busy && !field.disabled} multiline={field.kind === 'textarea'} maxLength={field.max_length} placeholder={field.placeholder}
             inputMode={field.kind === 'url' || field.kind === 'email' ? field.kind : field.kind === 'money' ? 'decimal' : 'text'} autoCapitalize={field.kind === 'url' || field.kind === 'email' ? 'none' : undefined} value={draft[field.key] ?? ''}
             onChangeText={next => change(field, next)} onBlur={() => check(field.key)} suffix={field.suffix} problem={problem} ink={ink} />)}
       {following(field)?.note ?? field.note ? <Text style={{ color: ink.secondary, fontSize: 14, lineHeight: 20 }}>{following(field)?.note ?? field.note}</Text> : null}
       <FieldError problem={problem} ink={ink} />
+      {waiting?.failure && waiting.fields.includes(field.key) ? <View style={{ alignSelf: 'flex-start' }}><OutlineButton label={waiting.retry_label} onPress={waiting.retry} ink={ink} /></View> : null}
     </View> })}
     {!!failure && <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure}</Text>}
     {unfinishedRefresh && commit.kind === 'save_organization_settings' && commit.social_cards ? <View style={{ gap: 8 }}>
@@ -575,7 +569,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
       <Pressable accessibilityRole="button" disabled={busy} onPress={() => { setBusy(true); setFailure(''); finishSocialCards(commit.social_cards!.path, unfinishedRefresh).then(() => { setUnfinishedRefresh(''); return saved() }).catch(cause => setFailure(message(cause))).finally(() => setBusy(false)) }}
         style={{ alignSelf: 'flex-start', padding: 12, borderRadius: 8, borderWidth: 1, borderColor: ink.border }}><Text style={{ color: ink.text }}>{commit.social_cards.retry_label}</Text></Pressable>
     </View> : null}
-    {doc.save_label ? <SaveBar ink={ink} sticky save={<Button testID="catalog-save" ink={ink} primary commit disabled={!sends && !dirty && !failure} busy={busy} onPress={() => void save()}
+    {doc.save_label ? <SaveBar ink={ink} sticky save={<Button testID="catalog-save" ink={ink} primary commit disabled={Boolean(waiting) || !sends && !dirty && !failure} busy={busy} onPress={() => void save()}
       label={chosen?.save_label ?? (finishing ? step?.finish?.label : step && !lastStep ? step.next_label : undefined) ?? doc.save_label} />}>
       {step && stepIndex > 0 && doc.back_step_label ? <TextStep testID="catalog-back" ink={ink} disabled={busy} label={doc.back_step_label} onPress={() => { setFailure(''); setStepId(visited.at(-1) ?? doc.steps![stepIndex - 1]!.id); setVisited(current => current.slice(0, -1)) }} /> : null}
       {commit.kind === 'submit_request' && commit.exit ? <TextStep testID="catalog-exit" ink={ink} disabled={busy} label={commit.exit.empty && !draft[commit.exit.empty.field] ? commit.exit.empty.label : commit.exit.label} onPress={() => void save(true)} /> : null}

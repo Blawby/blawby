@@ -18,6 +18,8 @@ export function DateGrid({ grid, ink, go, activeDay, selection }: {
   const [width, setWidth] = useState(0)
   const compact = grid.months.length > 1
   const times = !compact && width / 7 >= TIMES_FROM
+  // An entry's time joins its name where a cell is as wide as Vue's xl columns.
+  const wideCells = width / 7 >= 160
   return <View accessibilityLabel={grid.title} role="group" style={{ gap: 16 }} onLayout={event => setWidth(event.nativeEvent.layout.width)}>
     <Text accessibilityRole="header" style={{ color: ink.body, fontSize: 20, lineHeight: 28, ...fontStyle('Poppins', 600) }}>{grid.title}</Text>
     {grid.months.map(month => <View key={month.key} testID={`month-${month.key}`} style={{ gap: 4 }}>
@@ -28,6 +30,30 @@ export function DateGrid({ grid, ink, go, activeDay, selection }: {
         {month.days.map(day => {
           const tint = day.in_month ? ink.text : ink.secondary
           const chosen = activeDay === day.date || Boolean(selection?.range && day.date >= selection.range.from && day.date <= selection.range.to)
+          // Where a month has room, a day is Vue's: its number links to the day, and each entry, its guest or title with its time, links to the booking.
+          if (times && !selection?.selecting) return <View key={day.date} style={{ width: `${100 / 7}%`, padding: 0.5 }}>
+            <View testID={`day-${day.date}`} aria-selected={day.today || chosen} style={{ minHeight: 112, paddingHorizontal: 8, paddingVertical: 6, gap: 4, borderWidth: 1, borderRadius: 6,
+              borderColor: chosen ? ink.accent : ink.border, backgroundColor: day.unavailable ? ink.muted : undefined }}>
+              <Pressable accessibilityLabel={day.accessibility_label} {...link(day.to, () => go(day.to))} style={({ hovered }: { hovered?: boolean }) => ({ width: 28, height: 28, borderRadius: 14,
+                alignItems: 'center', justifyContent: 'center', backgroundColor: day.today ? ink.accent : hovered ? ink.muted : undefined })}>
+                <Text style={{ color: day.today ? ink.background : tint, fontSize: 14, lineHeight: 20, ...fontStyle('Poppins', day.today ? 600 : 500),
+                  textDecorationLine: day.unavailable ? 'line-through' : 'none' }}>{day.label}</Text>
+              </Pressable>
+              {(day.entry_rows ?? []).map(row => {
+                const struck = row.status === 'neutral'
+                const entry = <>
+                  <Text numberOfLines={1} style={{ flex: 1, color: struck ? ink.secondary : ink.text, fontSize: 12, lineHeight: 16, ...fontStyle('Poppins', 500), textDecorationLine: struck ? 'line-through' : 'none' }}>{row.label}</Text>
+                  {row.value && wideCells ? <Text numberOfLines={1} style={{ color: ink.secondary, fontSize: 12, lineHeight: 16 }}>{row.value}</Text> : null}
+                </>
+                return <View key={row.id}>
+                  {row.to ? <Pressable {...link(row.to, () => go(row.to!))} style={{ flexDirection: 'row', gap: 8 }}>{entry}</Pressable> : <View style={{ flexDirection: 'row', gap: 8 }}>{entry}</View>}
+                  {row.badge && row.badge.tone !== 'neutral' ? <Text style={{ color: tones(ink)[row.badge.tone], fontSize: 12, lineHeight: 16, ...fontStyle('Poppins', 500) }}>{row.badge.label}</Text> : null}
+                </View>
+              })}
+              {day.overflow_label ? <Pressable {...link(day.to, () => go(day.to))}><Text numberOfLines={1} style={{ color: ink.secondary, fontSize: 12, lineHeight: 16 }}>{day.overflow_label}</Text></Pressable> : null}
+              {!day.entry_rows ? day.entries.map((entry, index) => <Text key={index} numberOfLines={1} style={{ color: tint, fontSize: 12, lineHeight: 16 }}>{entry}</Text>) : null}
+            </View>
+          </View>
           return <View key={day.date} style={{ width: `${100 / 7}%`, padding: compact ? 2 : times ? 0.5 : 1 }}>
             <Pressable testID={`day-${day.date}`} accessibilityLabel={day.accessibility_label} aria-selected={day.today || chosen}
               {...(selection?.selecting ? { role: 'button' as const, onPress: () => selection.choose(day.date) } : link(day.to, () => go(day.to)))}

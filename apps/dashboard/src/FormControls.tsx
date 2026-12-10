@@ -65,7 +65,10 @@ export function FieldError({ problem, ink }: { problem?: Problem; ink: Ink }) {
   return problem ? <Text nativeID={problem.id} style={{ color: ink.accent, fontSize: 14, lineHeight: 20 }}>{problem.message}</Text> : null
 }
 
-/** A number between its bounds: minus and plus either side of it, a step of one, and the number can also be typed. A blank number stays blank until a step is pressed. */
+/**
+ * A number between its bounds as Airbnb's counters: round minus and plus either side of the count, a step of one, and the count can also be typed. A blank number
+ * stays blank until a step is pressed. Its field's label stands to its left on the same line.
+ */
 export function NumberStepper({ label, value, setValue, min, max, placeholder, disabled, problem, ink }: {
   label: string; value: string; setValue(next: string): void; min?: number; max?: number; placeholder?: string; disabled?: boolean; problem?: Problem; ink: Ink
 }) {
@@ -73,13 +76,12 @@ export function NumberStepper({ label, value, setValue, min, max, placeholder, d
   const known = number !== null && Number.isFinite(number)
   const step = (by: number) => setValue(String(Math.min(max ?? Infinity, Math.max(min ?? -Infinity, (known ? number : 0) + by))))
   const button = (by: number, off: boolean) => <Pressable accessibilityRole="button" accessibilityLabel={`${label} ${by > 0 ? '+' : '−'}`} disabled={disabled || off} onPress={() => step(by)}
-    style={{ width: 36, height: 34, alignItems: 'center', justifyContent: 'center', opacity: disabled || off ? 0.3 : 1 }}>
-    {by > 0 ? <Plus size={20} color={ink.text} /> : <Minus size={20} color={ink.text} />}</Pressable>
-  // Vue's stepper: 36 px high, its − and + 36 px squares 4 px in from either end.
-  return <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 3, ...fieldFrame(ink, false, Boolean(problem)), opacity: disabled ? 0.5 : 1 }}>
+    style={{ width: 32, height: 32, borderRadius: 16, borderWidth: 1, borderColor: ink.border, alignItems: 'center', justifyContent: 'center', opacity: disabled || off ? 0.3 : 1 }}>
+    {by > 0 ? <Plus size={16} color={ink.text} /> : <Minus size={16} color={ink.text} />}</Pressable>
+  return <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, opacity: disabled ? 0.5 : 1 }}>
     {button(-1, known && min !== undefined && number <= min)}
     <TextInput accessibilityLabel={label} {...problemProps(problem)} role="spinbutton" inputMode="decimal" editable={!disabled} value={value} placeholder={placeholder} placeholderTextColor={ink.secondary} onChangeText={setValue}
-      style={{ flex: 1, minHeight: 34, textAlign: 'center', fontSize: 16, color: ink.text }} />
+      style={{ width: 48, minHeight: 32, textAlign: 'center', fontSize: 16, color: ink.text, borderRadius: 8, borderWidth: 1, borderColor: problem ? ink.accent : 'transparent' }} />
     {button(1, known && max !== undefined && number >= max)}
   </View>
 }

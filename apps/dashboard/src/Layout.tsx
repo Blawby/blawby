@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { Image, Platform, Pressable, ScrollView, Text, TextInput, View, type LayoutChangeEvent, type TextStyle, type ViewStyle } from 'react-native'
+import { Image, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View, type LayoutChangeEvent, type TextStyle, type ViewStyle } from 'react-native'
 import { Toggle } from './FormControls'
 import { icons } from './icons'
 import type { DashboardLayoutAction, DashboardLayoutNode, DashboardLayoutStyle, DashboardLayout } from '../../../shared/dashboard-layout'
@@ -8,6 +8,7 @@ import type { NotificationSheet } from '../../../shared/today-screen'
 import type { DashboardHost, DeviceSnapshot, DeviceCommand } from './host'
 import { fontStyle } from './fonts'
 import { WebsitePreview } from './WebsitePreview'
+import { MenuPopover } from './MenuPopover'
 
 type Ink = DashboardPresentation['light'] & { error: string }
 interface Props {
@@ -46,9 +47,16 @@ function textStyle(s: DashboardLayoutStyle, ink: Ink): TextStyle {
     textAlign: s.text_align === 'start' ? 'auto' : s.text_align === 'end' ? 'right' : s.text_align,
   }
 }
+/** The tab the arrow keys last chose, until it has drawn selected and taken the focus. */
+let keyedTab: string | undefined
 export function Layout(props: Props) {
   const { node, styles, ink, device, deviceStates, busy } = props
   const [width, setWidth] = useState(0)
+  const tab = useRef<React.ComponentRef<typeof Pressable>>(null)
+  // The tab the arrow keys chose draws again with the new document; it takes the focus once it has.
+  useEffect(() => {
+    if (node.role === 'tab' && node.selected && keyedTab === node.id) { keyedTab = undefined; tab.current?.focus() }
+  }, [node.role, node.selected, node.id])
   const s = node.style ? styles[node.style] : {}
   if (!s) throw new Error('Missing dashboard style ' + node.style)
   const frame = nativeStyle(s, ink)
@@ -121,41 +129,64 @@ export function Layout(props: Props) {
     // A listitem that opens a route keeps its list role on the item and carries the link inside it, so a screen reader announces both;
     // the item draws the box and the link inside it lays out the item's children.
     const nested = link && node.role === 'listitem'
-    const pressable = <Pressable {...(nested ? { testID: node.id, accessibilityLabel: node.accessibility_label } : aria)} {...anchor} role={nested ? 'link' : node.role ?? (link ? 'link' : 'button')} disabled={busy}
+    // Only the chosen tab is in the Tab order; the arrow keys move between tabs, as Vue's range toggle.
+    const roving = node.role === 'tab' && Platform.OS === 'web' ? { tabIndex: node.selected ? 0 : -1 } as object : undefined
+    const pressable = <Pressable ref={roving ? tab : undefined} {...(nested ? { testID: node.id, accessibilityLabel: node.accessibility_label } : aria)} {...anchor} {...roving} role={nested ? 'link' : node.role ?? (link ? 'link' : 'button')} disabled={busy}
       style={nested ? { flexDirection: layout[1].flexDirection, alignSelf: 'stretch', alignItems: frame.alignItems, justifyContent: frame.justifyContent, gap: frame.gap } : layout} onPress={event => { if (anchor) (event as { preventDefault?(): void }).preventDefault?.(); void props.action(action) }}>{children}</Pressable>
     return nested ? <View role="listitem" style={frame}>{pressable}</View> : pressable
   }
   if (node.kind === 'text') return <Text {...aria} style={[frame, label]}>{node.binding === 'device_detail' ? detail : node.binding === 'device_error' ? device?.error : node.text}</Text>
+  // The arrow keys, Home and End move between a tablist's tabs, as Vue's range toggle; only the chosen tab is in the Tab order.
+  const keys = node.role === 'tablist' && Platform.OS === 'web' ? { onKeyDown: (event: Parameters<NonNullable<React.ComponentProps<typeof View>['onKeyDown']>>[0]) => {
+    const tabs = (node.children ?? []).filter(child => child.role === 'tab' && child.action)
+    const at = tabs.findIndex(tab => tab.selected)
+    const to = ({ ArrowRight: at + 1, ArrowDown: at + 1, ArrowLeft: at - 1, ArrowUp: at - 1, Home: 0, End: tabs.length - 1 } as Record<string, number>)[event.nativeEvent.key]
+    if (to === undefined || !tabs.length) return
+    event.preventDefault()
+    const next = (to + tabs.length) % tabs.length
+    if (next === at) return
+    keyedTab = tabs[next]!.id
+    props.action(tabs[next]!.action!)
+  } } : undefined
   // On the web the scrollbar stays, so a mouse without a sideways wheel can still reach what overflows; a touch screen swipes.
-  if (s.scroll_x) return <ScrollView {...aria} horizontal showsHorizontalScrollIndicator={Platform.OS === 'web'} style={{ flexGrow: 0, width: frame.width, maxWidth: frame.maxWidth }}
+  if (s.scroll_x) return <ScrollView {...aria} {...keys} horizontal showsHorizontalScrollIndicator={Platform.OS === 'web'} style={{ flexGrow: 0, width: frame.width, maxWidth: frame.maxWidth }}
     contentContainerStyle={[frame, { flexDirection: 'row', width: undefined }]}>{children}</ScrollView>
-  return <View {...aria} style={layout}>{children}</View>
+  return <View {...aria} {...keys} style={layout}>{children}</View>
 }
 
+/**
+ * A button that opens its choices under its end, as Vue's dropdown: each with its icon, in the shared menu. The menu floats in its own layer, over
+ * whatever the document draws after the button, and a press outside it, Escape or the device's back closes it.
+ */
 function ActionDisclosure({ node, frame, ink, action, children }: Pick<Props, 'node' | 'ink' | 'action'> & {
   frame: ViewStyle; children: React.ReactNode
 }) {
-  const [expanded, setExpanded] = useState(false)
+  const [at, setAt] = useState<{ x: number; y: number; width: number; height: number }>()
+  const [height, setHeight] = useState(0)
+  const screen = useWindowDimensions()
   const trigger = useRef<React.ComponentRef<typeof Pressable>>(null)
+  const options = node.options ?? []
   function dismiss() {
-    setExpanded(false)
+    setAt(undefined)
+    setHeight(0)
     trigger.current?.focus()
   }
-  return <View style={{ alignItems: 'flex-end' }} onAccessibilityEscape={dismiss} {...(Platform.OS === 'web' && {
-    onKeyDown(event: Parameters<NonNullable<React.ComponentProps<typeof Pressable>['onKeyDown']>>[0]) {
-      if (expanded && event.nativeEvent.key === 'Escape') {
-        event.preventDefault()
-        event.stopPropagation()
-        dismiss()
-      }
-    },
-  })}>
-    <Pressable ref={trigger} testID={node.id} accessibilityLabel={node.accessibility_label} role="button"
-      accessibilityState={{ expanded }} style={frame} onPress={() => setExpanded(value => !value)}>{children}</Pressable>
-    {expanded && node.options?.map(option => <Pressable key={option.label} role="button"
-      onPress={() => { dismiss(); action(option.action) }} style={{ padding: 10, backgroundColor: ink.card }}>
-      <Text style={{ color: ink.text }}>{option.label}</Text></Pressable>)}
-  </View>
+  // A choice that opens a page is a link; one that opens a sheet or sends something stays a button.
+  const choices = options.map((option, index) => ({ id: String(index), label: option.label, icon: option.icon,
+    to: option.action.kind === 'route' && option.action.presentation === 'page' ? option.action.to : undefined }))
+  return <>
+    <Pressable ref={trigger} testID={node.id} accessibilityLabel={node.accessibility_label} role="button" aria-haspopup="menu"
+      aria-expanded={Boolean(at)} style={frame}
+      onPress={() => trigger.current?.measureInWindow((x, y, width, height) => setAt({ x, y, width, height }))}>{children}</Pressable>
+    {at ? <Modal transparent visible animationType="none" onRequestClose={dismiss}>
+      <Pressable accessible={false} onPress={dismiss} style={StyleSheet.absoluteFill} />
+      {/* Below the button where the choices fit, else above it; drawn once its height is known, so it never shows where it will not stay. */}
+      <View style={{ position: 'absolute', left: at.x, width: at.width, opacity: height ? 1 : 0,
+        top: !height || at.y + at.height + 4 + height <= screen.height - 8 ? at.y + at.height + 4 : Math.max(8, at.y - 4 - height) }}>
+        <MenuPopover ink={ink} choices={choices} testID={node.id} top={0} onLayout={event => setHeight(event.nativeEvent.layout.height)} choose={choice => { dismiss(); action(options[Number(choice.id)]!.action) }} />
+      </View>
+    </Modal> : null}
+  </>
 }
 
 /** A search field that replaces the screen's route with its query as the reader types. */

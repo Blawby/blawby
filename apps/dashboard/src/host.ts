@@ -90,7 +90,7 @@ export interface PickedPhoto { name: string; preview: string; file: unknown }
 export interface Failure { title: string; message: string; detail?: string; image: string; retry_label: string; retry(): void }
 
 export interface DashboardProps {
-  screen: 'today' | 'layout' | 'all_homes' | 'places' | 'insights' | 'form' | 'catalog' | 'business_calendar' | 'agreement_prepare' | 'agreement_sign' | 'search' | 'preview'
+  screen: 'today' | 'layout' | 'all_homes' | 'insights' | 'form' | 'catalog' | 'business_calendar' | 'agreement_prepare' | 'agreement_sign' | 'search' | 'preview'
   documentPath: string
   host: DashboardHost
   colorScheme?: 'light' | 'dark'

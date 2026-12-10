@@ -24,9 +24,9 @@ export function MenuPopover({ ink, choices, testID, top, choose, onLayout }: {
       return <Pressable key={choice.id} testID={`${testID}-${choice.id}`} role="menuitem" disabled={choice.disabled} aria-disabled={Boolean(choice.disabled)}
         {...(choice.to && !choice.disabled ? link(choice.to, () => choose(choice)) : { onPress: () => choose(choice) })}
         style={({ hovered }: { hovered?: boolean }) => ({ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 8, paddingVertical: 6, borderRadius: 4,
-          backgroundColor: hovered && !choice.disabled ? ink.muted : undefined, opacity: choice.disabled ? 0.5 : 1 })}>
-        {choice.icon ? <Picture name={choice.icon} size={16} color={ink.text} /> : null}
-        <Text numberOfLines={1} style={{ color: ink.text, fontSize: 14, lineHeight: 20, ...fontStyle('Poppins', 400) }}>{choice.label}</Text>
+          backgroundColor: hovered && !choice.disabled ? ink.muted : undefined })}>
+        {choice.icon ? <Picture name={choice.icon} size={16} color={choice.disabled ? ink.disabled : ink.text} /> : null}
+        <Text numberOfLines={1} style={{ color: choice.disabled ? ink.disabled : ink.text, fontSize: 14, lineHeight: 20, ...fontStyle('Poppins', 400) }}>{choice.label}</Text>
       </Pressable>
     })}
   </View>

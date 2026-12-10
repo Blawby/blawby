@@ -46,7 +46,7 @@ export function TextField({ ink, style, multiline, rows = 3, problem, suffix, on
   /** The unit after the value, inside the frame in the secondary colour, as Vue's trailing slot: a currency, kg or %. It is part of the field's name, so a reader hears "Per night (THB)". */
   suffix?: string }) {
   const [focused, setFocused] = useState(false)
-  const frame = [problem && { borderColor: ink.accent }, focused && focusRing(ink), props.editable === false && { opacity: 0.5 }]
+  const frame = [problem && { borderColor: ink.accent }, focused && focusRing(ink), props.editable === false && { borderColor: ink.disabled_fill, color: ink.disabled }]
   const input = <TextInput {...props} {...problemProps(problem, props.accessibilityHint)} multiline={multiline} placeholderTextColor={props.placeholderTextColor ?? ink.secondary}
     onFocus={event => { setFocused(true); onFocus?.(event) }} onBlur={event => { setFocused(false); onBlur?.(event) }}
     style={suffix ? [inputStyle(ink), { flex: 1, borderWidth: 0, paddingRight: 0, minHeight: 42 }, Platform.OS === 'web' && { outlineColor: 'transparent' }, style]
@@ -76,12 +76,12 @@ export function NumberStepper({ label, value, setValue, min, max, placeholder, d
   const known = number !== null && Number.isFinite(number)
   const step = (by: number) => setValue(String(Math.min(max ?? Infinity, Math.max(min ?? -Infinity, (known ? number : 0) + by))))
   const button = (by: number, off: boolean) => <Pressable accessibilityRole="button" accessibilityLabel={`${label} ${by > 0 ? '+' : '−'}`} disabled={disabled || off} onPress={() => step(by)}
-    style={{ width: 32, height: 32, borderRadius: 16, borderWidth: 1, borderColor: ink.border, alignItems: 'center', justifyContent: 'center', opacity: disabled || off ? 0.3 : 1 }}>
-    {by > 0 ? <Plus size={16} color={ink.text} /> : <Minus size={16} color={ink.text} />}</Pressable>
-  return <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, opacity: disabled ? 0.5 : 1 }}>
+    style={{ width: 32, height: 32, borderRadius: 16, borderWidth: 1, borderColor: ink.border, alignItems: 'center', justifyContent: 'center' }}>
+    {by > 0 ? <Plus size={16} color={disabled || off ? ink.disabled : ink.text} /> : <Minus size={16} color={disabled || off ? ink.disabled : ink.text} />}</Pressable>
+  return <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
     {button(-1, known && min !== undefined && number <= min)}
     <TextInput accessibilityLabel={label} {...problemProps(problem)} role="spinbutton" inputMode="decimal" editable={!disabled} value={value} placeholder={placeholder} placeholderTextColor={ink.secondary} onChangeText={setValue}
-      style={{ width: 48, minHeight: 32, textAlign: 'center', fontSize: 16, color: ink.text, borderRadius: 8, borderWidth: 1, borderColor: problem ? ink.accent : 'transparent' }} />
+      style={{ width: 48, minHeight: 32, textAlign: 'center', fontSize: 16, color: disabled ? ink.disabled : ink.text, borderRadius: 8, borderWidth: 1, borderColor: problem ? ink.accent : 'transparent' }} />
     {button(1, known && max !== undefined && number >= max)}
   </View>
 }
@@ -136,10 +136,10 @@ export function SelectField({ label, value, choices, setValue, placeholder, disa
   return <View ref={anchor}>
     <Pressable accessibilityRole="combobox" accessibilityLabel={label} accessibilityValue={{ text: chosen?.label ?? '' }} {...problemProps(problem)} accessibilityState={{ disabled: Boolean(disabled), expanded: open }}
       disabled={disabled} onPress={() => open ? close() : setOpen(true)} {...spacePresses(() => open ? close() : setOpen(true), disabled)}
-      style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: pill ? 40 : 44, paddingHorizontal: 12, ...fieldFrame(ink, open, Boolean(problem)), ...pill && { borderRadius: 999, paddingHorizontal: 11, gap: 8 }, opacity: disabled ? 0.5 : 1 }}>
-      {Icon ? <Icon size={20} color={ink.text} /> : null}
+      style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: pill ? 40 : 44, paddingHorizontal: 12, ...fieldFrame(ink, open, Boolean(problem)), ...pill && { borderRadius: 999, paddingHorizontal: 11, gap: 8 }, ...disabled && { borderColor: ink.disabled_fill } }}>
+      {Icon ? <Icon size={20} color={disabled ? ink.disabled : ink.text} /> : null}
       {/* A pill is Vue's: its text 40 px in from the edge, the chevron at the far end. */}
-      <Text numberOfLines={1} style={{ flexShrink: 1, flexGrow: 1, fontSize: 16, ...pill && { lineHeight: 20 }, color: chosen ? ink.text : ink.secondary }}>{chosen?.label ?? placeholder ?? ''}</Text>
+      <Text numberOfLines={1} style={{ flexShrink: 1, flexGrow: 1, fontSize: 16, ...pill && { lineHeight: 20 }, color: disabled ? ink.disabled : chosen ? ink.text : ink.secondary }}>{chosen?.label ?? placeholder ?? ''}</Text>
       <ChevronDown size={20} color={ink.text} />
     </Pressable>
     <Popover anchor={anchor} open={open && !disabled} close={close} ink={ink}>
@@ -183,7 +183,7 @@ export function Toggle({ label, value, setValue, disabled, problem, ink, testID 
   return <Pressable testID={testID} role="switch" accessibilityLabel={label} aria-checked={value} {...problemProps(problem)} accessibilityState={{ checked: value, disabled: Boolean(disabled) }} disabled={disabled}
     onPress={() => setValue(!value)} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)} hitSlop={11}
     {...spacePresses(() => setValue(!value), disabled)}
-    style={{ width: 40, height: 22, padding: 2, borderRadius: 11, backgroundColor: value ? ink.text : ink.field_border, opacity: disabled ? 0.75 : 1, ...problem && { borderWidth: 1, borderColor: ink.accent, padding: 1 },
+    style={{ width: 40, height: 22, padding: 2, borderRadius: 11, backgroundColor: disabled ? ink.disabled : value ? ink.text : ink.field_border, ...problem && { borderWidth: 1, borderColor: ink.accent, padding: 1 },
       ...focused && Platform.OS === 'web' && { outlineStyle: 'solid', outlineWidth: 2, outlineOffset: 2, outlineColor: ink.text } }}>
     <View style={{ width: 18, height: 18, borderRadius: 9, backgroundColor: ink.background, transform: [{ translateX: value ? 18 : 0 }],
       shadowColor: ink.shadow, shadowOpacity: 0.1, shadowRadius: 6, shadowOffset: { width: 0, height: 4 }, elevation: 2 }} />
@@ -218,14 +218,14 @@ export function Checkbox({ label, description, checked, setChecked, disabled, pr
   return <Pressable role="checkbox" aria-checked={checked} accessibilityLabel={label} accessibilityHint={description} {...problemProps(problem, description)} accessibilityState={{ checked, disabled: Boolean(disabled) }}
     disabled={disabled} onPress={() => setChecked(!checked)} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
     {...spacePresses(() => setChecked(!checked), disabled)}
-    style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 10, minHeight: 44, paddingVertical: 10, opacity: disabled ? 0.5 : 1 }}>
-    <View style={{ width: 18, height: 18, marginTop: 3, borderRadius: 4, borderWidth: checked ? 0 : 1, borderColor: problem ? ink.accent : ink.field_border, backgroundColor: checked ? ink.text : ink.background,
+    style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 10, minHeight: 44, paddingVertical: 10 }}>
+    <View style={{ width: 18, height: 18, marginTop: 3, borderRadius: 4, borderWidth: checked ? 0 : 1, borderColor: problem ? ink.accent : disabled ? ink.disabled : ink.field_border, backgroundColor: checked ? disabled ? ink.disabled : ink.text : ink.background,
       alignItems: 'center', justifyContent: 'center', ...focused && Platform.OS === 'web' && { outlineStyle: 'solid', outlineWidth: 2, outlineOffset: 2, outlineColor: ink.text } }}>
       {checked ? <Check size={14} color={ink.background} /> : null}
     </View>
     <View style={{ flex: 1, minWidth: 0 }}>
-      <Text style={{ color: ink.text, fontSize: 16, lineHeight: 24, ...fontStyle('Poppins', 500) }}>{label}</Text>
-      {description ? <Text style={{ color: ink.secondary, fontSize: 14, lineHeight: 20 }}>{description}</Text> : null}
+      <Text style={{ color: disabled ? ink.disabled : ink.text, fontSize: 16, lineHeight: 24, ...fontStyle('Poppins', 500) }}>{label}</Text>
+      {description ? <Text style={{ color: disabled ? ink.disabled : ink.secondary, fontSize: 14, lineHeight: 20 }}>{description}</Text> : null}
     </View>
   </Pressable>
 }
@@ -238,8 +238,8 @@ export function IconButton({ icon: Icon, label, onPress, disabled, soft, ink, te
 }) {
   return <Pressable testID={testID} accessibilityRole="button" accessibilityLabel={label} disabled={disabled} onPress={onPress} hitSlop={soft ? 6 : 2}
     style={({ hovered }: { hovered?: boolean }) => ({ width: soft ? 32 : 40, height: soft ? 32 : 40, borderRadius: soft ? 6 : 8, alignItems: 'center', justifyContent: 'center',
-      backgroundColor: soft || hovered && !disabled ? ink.muted : undefined, opacity: disabled ? 0.5 : 1 })}>
-    <Icon size={20} color={ink.text} />
+      backgroundColor: soft || hovered && !disabled ? ink.muted : undefined })}>
+    <Icon size={20} color={disabled ? ink.disabled : ink.text} />
   </Pressable>
 }
 
@@ -249,9 +249,9 @@ export function OutlineButton({ icon: Icon, label, onPress, disabled, ink, testI
 }) {
   return <Pressable testID={testID} accessibilityRole="button" disabled={disabled} onPress={onPress} hitSlop={2}
     style={({ hovered }: { hovered?: boolean }) => ({ alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 40, paddingHorizontal: 12,
-      borderRadius: 8, borderWidth: 1, borderColor: ink.field_border, backgroundColor: hovered && !disabled ? ink.muted : undefined, opacity: disabled ? 0.5 : 1 })}>
-    {Icon ? <Icon size={20} color={ink.text} /> : null}
-    <Text style={{ color: ink.text, fontSize: 16, lineHeight: 20, ...fontStyle('Poppins', 500) }}>{label}</Text>
+      borderRadius: 8, borderWidth: 1, borderColor: disabled ? ink.disabled_fill : ink.field_border, backgroundColor: hovered && !disabled ? ink.muted : undefined })}>
+    {Icon ? <Icon size={20} color={disabled ? ink.disabled : ink.text} /> : null}
+    <Text style={{ color: disabled ? ink.disabled : ink.text, fontSize: 16, lineHeight: 20, ...fontStyle('Poppins', 500) }}>{label}</Text>
   </Pressable>
 }
 

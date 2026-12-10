@@ -377,7 +377,7 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
   const scheduledTo = !data.personal && conversation.kind !== 'team' ? `/dashboard/${encodeURIComponent(data.org_slug!)}/messages/scheduled?${new URLSearchParams({ conversation_id: data.conversation_id })}` : null
   const text = { color: ink.text } as const
   const button = (label: string, onPress: () => void, disabled = false, testID?: string) => <Pressable accessibilityRole="button" accessibilityLabel={label} testID={testID} disabled={disabled} onPress={onPress}
-    style={{ paddingVertical: 10, paddingHorizontal: 16, borderRadius: 20, borderWidth: 1, borderColor: ink.border, backgroundColor: ink.card, opacity: disabled ? 0.4 : 1 }}><Text style={{ ...text, fontWeight: '600' }}>{label}</Text></Pressable>
+    style={{ paddingVertical: 10, paddingHorizontal: 16, borderRadius: 20, borderWidth: 1, borderColor: ink.border, backgroundColor: ink.card }}><Text style={{ color: disabled ? ink.disabled : ink.text, fontWeight: '600' }}>{label}</Text></Pressable>
 
   const renderRun = (row: Extract<Row, { type: 'run' }>) => {
     const first = row.runs[0]!
@@ -403,7 +403,7 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
           ? <Text accessibilityRole="link" style={{ textDecorationLine: 'underline' }} onPress={() => void host.openRoute({ to: entry.comment!.permalink!, presentation: 'external' })}>{` · ${L('cms.view_post')}`}</Text> : null}</Text> : null}
         {entry.checklist ? <ChecklistCard checklist={entry.checklist} sentAt={entry.sent_at} ink={ink} L={L} view={photo => setViewer({ photos: [photo.url], at: 0 })} />
           : entry.photos.length ? <ThreadPhotos photos={entry.photos} label={n => L('cms.open_photo_value_1_of_value_2_from_value_3', { value_1: n, value_2: entry.photos.length, value_3: entry.author })} open={at => setViewer({ photos: entry.photos.map(photo => photo.url), at })} ink={ink} /> : null}
-        {entry.body && !entry.checklist ? <View style={{ paddingHorizontal: 14, paddingVertical: 10, borderRadius: 18, backgroundColor: row.mine ? ink.text : ink.card, opacity: entry.id.startsWith('pending:') ? 0.6 : 1 }}>
+        {entry.body && !entry.checklist ? <View style={{ paddingHorizontal: 14, paddingVertical: 10, borderRadius: 18, backgroundColor: row.mine ? entry.id.startsWith('pending:') ? ink.secondary : ink.text : ink.card }}>
           <Text selectable style={{ color: row.mine ? ink.background : ink.text }}>{linkParts(entry.body).map((part, index) => part.link
             ? <Text key={index} accessibilityRole="link" style={{ textDecorationLine: 'underline' }} onPress={() => void host.openRoute({ to: part.text, presentation: 'external' })}>{part.text}</Text> : part.text)}</Text></View> : null}
         {entry.files.map(file => <Pressable key={file.id} testID="conversation-file" accessibilityRole="link" accessibilityLabel={file.name} onPress={() => void host.openRoute({ to: file.url, presentation: 'external' })}

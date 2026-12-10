@@ -83,8 +83,8 @@ export function Localization({ doc, host, ink, route, saved, header }: { doc: Ca
     } catch (cause) { setFailure(message(cause)) } finally { setSaving(false) }
   }
   const button = (label: string, onPress: () => void, off = false, primary = false) => <Pressable key={label} accessibilityRole="button" disabled={off} onPress={onPress}
-    style={{ padding: 12, borderRadius: 8, borderWidth: primary ? 0 : 1, borderColor: ink.border, backgroundColor: primary ? ink.text : undefined, opacity: off ? 0.4 : 1 }}>
-    <Text style={{ color: primary ? ink.background : ink.text }}>{label}</Text></Pressable>
+    style={{ padding: 12, borderRadius: 8, borderWidth: primary ? 0 : 1, borderColor: off ? ink.disabled_fill : ink.border, backgroundColor: primary ? off ? ink.disabled_fill : ink.text : undefined }}>
+    <Text style={{ color: off ? ink.disabled : primary ? ink.background : ink.text }}>{label}</Text></Pressable>
   return <>
     {!control.row_trigger && !header && labels ? <View style={{ alignSelf: 'flex-start' }}>{button(labels.open!, () => void mode({ editMode: 'translations' }), !control.resource_id)}</View> : null}
     {open && labels ? <Modal visible transparent animationType="fade" presentationStyle="overFullScreen" accessibilityLabel={labels.title!.replace('{label}', control.resource_label)} onRequestClose={close}>
@@ -119,7 +119,7 @@ export function Localization({ doc, host, ink, route, saved, header }: { doc: Ca
               {button(labels.cancel!, close, saving)}
               {saving ? <ActivityIndicator /> : null}
               <Pressable testID="localize-save" accessibilityRole="button" disabled={!locale || loading || !loaded || !dirty || saving} onPress={() => void save()}
-                style={{ padding: 12, borderRadius: 8, backgroundColor: ink.text, opacity: !locale || loading || !loaded || !dirty || saving ? 0.4 : 1 }}><Text style={{ color: ink.background }}>{labels.save}</Text></Pressable>
+                style={{ padding: 12, borderRadius: 8, backgroundColor: !locale || loading || !loaded || !dirty || saving ? ink.disabled_fill : ink.text }}><Text style={{ color: !locale || loading || !loaded || !dirty || saving ? ink.disabled : ink.background }}>{labels.save}</Text></Pressable>
             </View>
           </ScrollView>
         </View>

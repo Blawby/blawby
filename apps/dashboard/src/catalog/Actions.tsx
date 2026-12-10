@@ -83,8 +83,8 @@ export function InvitationPanel({ action, host, ink, cancel }: { action: Invitat
     {!!failure && <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure}</Text>}
     <View style={{ flexDirection: 'row', gap: 12 }}>
       <Pressable accessibilityRole="button" onPress={cancel} style={{ padding: 12 }}><Text style={{ color: ink.text }}>{action.cancel_label}</Text></Pressable>
-      <Pressable accessibilityRole="button" disabled={!source.trim()} onPress={join} style={{ padding: 12, borderRadius: 8, backgroundColor: ink.text, opacity: source.trim() ? 1 : 0.4 }}>
-        <Text style={{ color: ink.background }}>{action.submit_label}</Text></Pressable>
+      <Pressable accessibilityRole="button" disabled={!source.trim()} onPress={join} style={{ padding: 12, borderRadius: 8, backgroundColor: !source.trim() ? ink.disabled_fill : ink.text }}>
+        <Text style={{ color: !source.trim() ? ink.disabled : ink.background }}>{action.submit_label}</Text></Pressable>
     </View>
   </View>
 }

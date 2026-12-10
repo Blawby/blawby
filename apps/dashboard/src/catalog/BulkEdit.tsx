@@ -105,8 +105,8 @@ export function BulkEdit({ doc, bulk, host, ink, close, saved, announce }: { doc
           <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: 12 }}>
             <Pressable accessibilityRole="button" disabled={busy} onPress={() => setAsking(undefined)} style={{ padding: 12 }}><Text style={{ color: ink.text }}>{asking.cancel_label}</Text></Pressable>
             <Pressable testID="catalog-bulk-save" accessibilityRole="button" disabled={busy || !choice} onPress={() => void run(asking, asking.choices!.find(option => option.value === choice)!.body)}
-              style={{ padding: 12, borderRadius: 8, backgroundColor: ink.text, opacity: choice ? 1 : 0.4 }}>
-              {busy ? <ActivityIndicator color={ink.background} /> : <Text style={{ color: ink.background }}>{asking.save_label}</Text>}</Pressable>
+              style={{ padding: 12, borderRadius: 8, backgroundColor: !choice ? ink.disabled_fill : ink.text }}>
+              {busy ? <ActivityIndicator color={!choice ? ink.disabled : ink.background} /> : <Text style={{ color: !choice ? ink.disabled : ink.background }}>{asking.save_label}</Text>}</Pressable>
           </View>
         </View>
       </View>

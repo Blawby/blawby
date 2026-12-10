@@ -106,10 +106,10 @@ function Chart({ chart, ink, dark, go }: { chart: NonNullable<CatalogRow['chart'
   const full = chart.bars.some(bar => bar.label)
   // Zero sits at the chart's bottom unless a bar falls below it: what came in rises from the zero line, what went out hangs under it in the full accent.
   const zero = chart.zero ?? 100
-  const column = (bar: NonNullable<CatalogRow['chart']>['bars'][number]) => <View style={{ flex: 1, width: '100%', opacity: bar.muted ? 0.3 : 1 }}>
+  const column = (bar: NonNullable<CatalogRow['chart']>['bars'][number]) => <View style={{ flex: 1, width: '100%' }}>
     <View style={{ height: `${zero}%`, justifyContent: 'flex-end', ...(full ? { borderBottomWidth: 1, borderBottomColor: ink.border } : {}) }}>
       <View style={{ height: `${bar.height / zero * 100}%`, flexDirection: 'column-reverse', overflow: 'hidden', borderTopLeftRadius: full ? 6 : 2, borderTopRightRadius: full ? 6 : 2 }}>
-        {bar.segments.map((segment, part) => <View key={part} style={{ height: `${segment.height}%`, backgroundColor: dark ? segment.dark : segment.light }} />)}
+        {bar.segments.map((segment, part) => <View key={part} style={{ height: `${segment.height}%`, backgroundColor: bar.muted ? ink.disabled : dark ? segment.dark : segment.light }} />)}
       </View>
     </View>
     {zero < 100 ? <View style={{ height: `${100 - zero}%` }}>
@@ -126,8 +126,8 @@ function Chart({ chart, ink, dark, go }: { chart: NonNullable<CatalogRow['chart'
   const first = narrow ? Math.max(0, Math.min(chart.bars.length - 5, chosen - 3)) : 0
   const shown = narrow ? chart.bars.slice(first, first + 5) : chart.bars
   const step = (bar: NonNullable<CatalogRow['chart']>['bars'][number] | undefined, label: string | undefined, Glyph: typeof ChevronLeft) =>
-    <Pressable accessibilityRole="button" accessibilityLabel={label} disabled={!bar?.to} {...(bar?.to ? link(bar.to, () => go(bar.to!)) : {})} style={{ padding: 8, opacity: bar?.to ? 1 : 0.3 }}>
-      <Glyph size={20} color={ink.text} /></Pressable>
+    <Pressable accessibilityRole="button" accessibilityLabel={label} disabled={!bar?.to} {...(bar?.to ? link(bar.to, () => go(bar.to!)) : {})} style={{ padding: 8 }}>
+      <Glyph size={20} color={!bar?.to ? ink.disabled : ink.text} /></Pressable>
   return <View onLayout={event => setWidth(event.nativeEvent.layout.width)}><View style={{ flexDirection: 'row', gap: 12 }}>
     <View role="group" aria-label={chart.label} style={{ flex: 1, flexDirection: 'row', height: chart.height, gap: chart.gap }}>
       {shown.map((bar, index) => {

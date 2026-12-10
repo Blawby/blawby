@@ -116,8 +116,8 @@ export function EditableList({ doc, group, host, ink, go, saved, confirm }: {
   const choices = (active?.choices ?? []).filter(choice => (choice.label + ' ' + (choice.summary ?? '')).toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()))
   const button = (label: string, onPress: () => void, extra: { testID?: string; disabled?: boolean; solid?: boolean } = {}) =>
     <Pressable key={label} testID={extra.testID} accessibilityRole="button" accessibilityLabel={label} disabled={busy || extra.disabled} onPress={onPress}
-      style={{ paddingVertical: 8, paddingHorizontal: 12, borderRadius: 8, backgroundColor: extra.solid ? ink.text : ink.card, opacity: busy || extra.disabled ? 0.5 : 1 }}>
-      <Text style={{ color: extra.solid ? ink.background : ink.text }}>{label}</Text></Pressable>
+      style={{ paddingVertical: 8, paddingHorizontal: 12, borderRadius: 8, backgroundColor: busy || extra.disabled ? ink.disabled_fill : extra.solid ? ink.text : ink.card }}>
+      <Text style={{ color: busy || extra.disabled ? ink.disabled : extra.solid ? ink.background : ink.text }}>{label}</Text></Pressable>
   return <View testID={`menu-scope-${group.id}`} style={{ gap: doc.presentation.gap }}>
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
       <SectionHeading label={group.label} ink={ink} />
@@ -152,10 +152,10 @@ export function EditableList({ doc, group, host, ink, go, saved, confirm }: {
           {link ? <ChevronRight size={20} color={ink.secondary} /> : null}
         </Pressable>
         {!readOnly && editing && order ? <View style={{ flexDirection: 'row' }}>
-          <Pressable accessibilityRole="button" accessibilityLabel={`${order.labels.up ?? ''} ${row.label}`.trim()} disabled={busy || index === 0} onPress={() => reorder(row.id, -1)} style={{ padding: 8, opacity: index === 0 ? 0.4 : 1 }}>
-            <ArrowUp size={18} color={ink.text} /></Pressable>
-          <Pressable accessibilityRole="button" accessibilityLabel={`${order.labels.down ?? ''} ${row.label}`.trim()} disabled={busy || index === items.length - 1} onPress={() => reorder(row.id, 1)} style={{ padding: 8, opacity: index === items.length - 1 ? 0.4 : 1 }}>
-            <ArrowDown size={18} color={ink.text} /></Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel={`${order.labels.up ?? ''} ${row.label}`.trim()} disabled={busy || index === 0} onPress={() => reorder(row.id, -1)} style={{ padding: 8 }}>
+            <ArrowUp size={18} color={index === 0 ? ink.disabled : ink.text} /></Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel={`${order.labels.down ?? ''} ${row.label}`.trim()} disabled={busy || index === items.length - 1} onPress={() => reorder(row.id, 1)} style={{ padding: 8 }}>
+            <ArrowDown size={18} color={index === items.length - 1 ? ink.disabled : ink.text} /></Pressable>
         </View> : null}
       </View>
     }) : <EmptyPanel testID="list-editor-empty" title={list.empty_title} illustration={list.empty_illustration} size={doc.empty_image_size} ink={ink} />}
@@ -230,8 +230,8 @@ export function TargetPicker({ action, host, ink, cancel, done }: { action: Cata
           <Text style={{ color: ink.text }}>{action.labels.use_current}</Text></Pressable> : null}
         <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: 12 }}>
           <Pressable accessibilityRole="button" disabled={busy} onPress={cancel} style={{ padding: 12 }}><Text style={{ color: ink.text }}>{action.cancel_label}</Text></Pressable>
-          <Pressable accessibilityRole="button" disabled={busy || !target} onPress={() => void save()} style={{ padding: 12, borderRadius: 8, backgroundColor: ink.text, opacity: target ? 1 : 0.4 }}>
-            {busy ? <ActivityIndicator /> : <Text style={{ color: ink.background }}>{action.save_label}</Text>}</Pressable>
+          <Pressable accessibilityRole="button" disabled={busy || !target} onPress={() => void save()} style={{ padding: 12, borderRadius: 8, backgroundColor: !target ? ink.disabled_fill : ink.text }}>
+            {busy ? <ActivityIndicator /> : <Text style={{ color: !target ? ink.disabled : ink.background }}>{action.save_label}</Text>}</Pressable>
         </View>
       </View>
     </View>

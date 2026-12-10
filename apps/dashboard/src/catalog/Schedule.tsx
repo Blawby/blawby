@@ -101,7 +101,7 @@ function Photo({ control, record, host, ink, doc, save, put }: Part) {
   return <View style={{ gap: 12 }}>
     {photo ? <Image accessibilityLabel={control.labels.change} source={{ uri: photo }} style={{ width: size, height: size, borderRadius: size / 2 }} /> : null}
     <View style={{ flexDirection: 'row', gap: 12 }}>
-      {control.account_photo ? <Pressable accessibilityRole="button" disabled={!account} onPress={() => setPhoto(account)} style={{ padding: 12, opacity: account ? 1 : 0.4 }}><Text style={{ color: ink.text }}>{control.labels.use_account}</Text></Pressable> : null}
+      {control.account_photo ? <Pressable accessibilityRole="button" disabled={!account} onPress={() => setPhoto(account)} style={{ padding: 12 }}><Text style={{ color: !account ? ink.disabled : ink.text }}>{control.labels.use_account}</Text></Pressable> : null}
       {control.media_upload_path ? <LibraryButton host={host} uploadPath={control.media_upload_path} accept="image" disabled={false} ink={ink} pick={choice => setPhoto(choice.url)} /> : null}
       {photo ? <Pressable accessibilityRole="button" onPress={() => setPhoto(null)} style={{ padding: 12 }}><Text style={{ color: ink.accent }}>{control.labels.remove}</Text></Pressable> : null}
     </View>
@@ -205,8 +205,8 @@ function GoogleCalendar({ control, context, record, host, ink, route, close, wri
         <TextStep ink={ink} disabled={busy} label={control.cancel_label} onPress={close} /></SaveBar>}
     </> : <>
       {!record?.timezone ? <Text style={{ color: ink.secondary }}>{control.labels.timezone_required}</Text> : null}
-      <Pressable accessibilityRole="button" disabled={!record?.timezone || busy || linking} onPress={() => void connect()} style={{ padding: 14, borderRadius: 8, backgroundColor: ink.text, opacity: record?.timezone ? 1 : 0.4 }}>
-        {busy || linking ? <ActivityIndicator /> : <Text style={{ color: ink.background, textAlign: 'center' }}>{control.labels.connect}</Text>}</Pressable>
+      <Pressable accessibilityRole="button" disabled={!record?.timezone || busy || linking} onPress={() => void connect()} style={{ padding: 14, borderRadius: 8, backgroundColor: !record?.timezone ? ink.disabled_fill : ink.text }}>
+        {busy || linking ? <ActivityIndicator /> : <Text style={{ color: !record?.timezone ? ink.disabled : ink.background, textAlign: 'center' }}>{control.labels.connect}</Text>}</Pressable>
     </>}
     {callbackAccount ? <Pressable accessibilityRole="button" onPress={() => void commit().catch(() => undefined)}><Text style={{ color: ink.secondary }}>{control.labels.retry}</Text></Pressable> : null}
   </View>

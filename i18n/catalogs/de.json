@@ -603,6 +603,7 @@
   "cms.cancellations": "Stornierungen",
   "cms.cancelled": "Storniert",
   "cms.cancelled_blawby": "Storniert {'|'} Blawby",
+  "cms.upcoming_blawby": "Bevorstehend {'|'} Blawby",
   "cms.cancelled_visits_could_not_be_loaded": "Stornierte Besuche konnten nicht geladen werden",
   "cms.cancelling": "Wird storniert…",
   "cms.caption": "Bildunterschrift",

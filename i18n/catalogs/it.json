@@ -603,6 +603,7 @@
   "cms.cancellations": "Cancellazioni",
   "cms.cancelled": "Annullato",
   "cms.cancelled_blawby": "Annullate {'|'} Blawby",
+  "cms.upcoming_blawby": "In arrivo {'|'} Blawby",
   "cms.cancelled_visits_could_not_be_loaded": "Impossibile caricare le visite annullate",
   "cms.cancelling": "Annullamento…",
   "cms.caption": "Didascalia",

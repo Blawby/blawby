@@ -603,6 +603,7 @@
   "cms.cancellations": "取消政策",
   "cms.cancelled": "已取消",
   "cms.cancelled_blawby": "已取消 {'|'} Blawby",
+  "cms.upcoming_blawby": "即将到来 {'|'} Blawby",
   "cms.cancelled_visits_could_not_be_loaded": "无法加载已取消的到访",
   "cms.cancelling": "正在取消…",
   "cms.caption": "配文",

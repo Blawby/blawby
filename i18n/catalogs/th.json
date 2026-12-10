@@ -633,6 +633,7 @@
   "cms.cancellations": "การยกเลิก",
   "cms.cancelled": "ยกเลิกแล้ว",
   "cms.cancelled_blawby": "ยกเลิกแล้ว {'|'} Blawby",
+  "cms.upcoming_blawby": "ที่กำลังจะมาถึง {'|'} Blawby",
   "cms.cancelled_visits_could_not_be_loaded": "ไม่สามารถโหลดการเข้ารับบริการที่ยกเลิกได้",
   "cms.cancelling": "กำลังยกเลิก…",
   "cms.caption": "คำบรรยาย",

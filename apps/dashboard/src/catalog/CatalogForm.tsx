@@ -211,6 +211,23 @@ function PaletteControl({ field, value, setValue, disabled, ink, reset }: { fiel
   </View>
 }
 
+/** A yes-or-no answer as Vue's house rules: its label beside a round × and ✓, the chosen one filled; pressing it again leaves the answer unset. */
+function PairControl({ field, value, disabled, problem, choose, ink }: { field: CatalogField; value: string; disabled: boolean; problem: Problem | undefined; choose(value: string): void; ink: CatalogInk }) {
+  const none = field.pair!.none
+  return <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 24 }}>
+    <View style={{ flex: 1, gap: 2 }}>
+      <Text style={{ color: ink.text, fontSize: 16, lineHeight: 24 }}>{field.label}</Text>
+      {field.hint ? <Text style={{ color: ink.secondary, fontSize: 14, lineHeight: 20 }}>{field.hint}</Text> : null}
+    </View>
+    <View accessibilityRole="radiogroup" accessibilityLabel={field.label} {...problemProps(problem)} style={{ flexDirection: 'row', gap: 12 }}>
+      {(field.choices ?? []).filter(choice => choice.value !== none).map(choice => { const on = value === choice.value
+        return <Pressable key={choice.value} accessibilityRole="radio" accessibilityLabel={choice.label} aria-checked={on} disabled={disabled} onPress={() => choose(on ? none : choice.value)}
+          style={{ width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: on ? ink.text : problem ? ink.accent : ink.border, backgroundColor: on ? ink.text : 'transparent', opacity: disabled ? 0.5 : 1 }}>
+          {choice.icon ? <Picture name={choice.icon} size={20} color={on ? ink.background : ink.text} /> : null}</Pressable> })}
+    </View>
+  </View>
+}
+
 /** An editable catalog record — a section or a product's field — saved as one change and read back before it is reported saved. */
 export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsaved, waiting }: { doc: CatalogScreenDocument; host: DashboardHost; ink: CatalogInk; saved(): Promise<void>; go(to: string, replace?: boolean): void; announce(response: unknown, next: () => void): boolean; retitle?(title: string | undefined): void; unsaved?(unsaved: boolean): void; waiting?: ValuesWaiting }) {
   const commit = doc.commit?.kind === 'save_catalog_fields' || doc.commit?.kind === 'save_organization_settings' || doc.commit?.kind === 'submit_request' || doc.commit?.kind === 'start_checkout' ? doc.commit : undefined
@@ -480,7 +497,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
         </View>
       </View> : null}
       {/* A counter's label stands beside it on one line, as Airbnb's. */}
-      {field.kind === 'number' ? null : <FieldLabel label={field.label} required={!field.optional} hint={field.hint} ink={ink} />}
+      {field.kind === 'number' || field.pair ? null : <FieldLabel label={field.label} required={!field.optional} hint={field.hint} ink={ink} />}
       {field.max_length && field.remaining_label ? <Text style={{ color: ink.secondary, fontWeight: '600' }}>{field.max_length - (draft[field.key]?.length ?? 0)}/{field.max_length} {field.remaining_label}</Text> : null}
       {grouped(field, problem, field.kind === 'navigation' && field.navigation ? <NavigationControl field={field} value={draft[field.key] ?? field.value} setValue={next => setDraft(current => ({ ...current, [field.key]: next }))} disabled={busy || Boolean(field.disabled)} ink={ink} />
         : field.kind === 'palette' && field.palette ? <PaletteControl field={field} value={draft[field.key] ?? field.value} setValue={next => setDraft(current => ({ ...current, [field.key]: next }))} disabled={busy || Boolean(field.disabled)} ink={ink} reset={commit.kind === 'save_organization_settings' ? () => void resetPalette() : undefined} />
@@ -492,6 +509,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
         : field.kind === 'photos' && field.upload ? <PhotosControl field={field} values={lists[field.key] ?? []} setValues={next => setLists(current => ({ ...current, [field.key]: next }))} host={host} disabled={busy || Boolean(field.disabled)} ink={ink} />
         : field.kind === 'tags' && field.choices ? <ChoicePicker field={field} values={lists[field.key] ?? []} setValues={next => setLists(current => ({ ...current, [field.key]: next }))} disabled={busy || Boolean(field.disabled)} ink={ink} />
         : field.kind === 'tags' ? <Tags field={field} values={lists[field.key] ?? []} setValues={next => setLists(current => ({ ...current, [field.key]: next }))} disabled={busy || Boolean(field.disabled)} ink={ink} />
+        : field.kind === 'radio' && field.pair ? <PairControl field={field} value={draft[field.key] ?? ''} disabled={busy || Boolean(field.disabled)} problem={problem} choose={next => change(field, next)} ink={ink} />
         : field.kind === 'select' || field.kind === 'radio' ? <View style={{ gap: 8 }}>
           {field.kind === 'select' ? <SelectField label={field.label} value={draft[field.key] ?? ''} choices={field.choices ?? []} placeholder={field.placeholder} disabled={busy || Boolean(field.disabled)} problem={problem} setValue={next => change(field, next)} ink={ink} />
             : <View accessibilityRole="radiogroup" accessibilityLabel={field.label} {...problemProps(problem)} style={{ gap: 8 }}>

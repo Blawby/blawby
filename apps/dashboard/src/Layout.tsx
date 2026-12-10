@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { Image, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View, type LayoutChangeEvent, type TextStyle, type ViewStyle } from 'react-native'
+import { ActivityIndicator, Image, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View, type LayoutChangeEvent, type TextStyle, type ViewStyle } from 'react-native'
 import { Toggle } from './FormControls'
 import { icons } from './icons'
 import type { DashboardLayoutAction, DashboardLayoutNode, DashboardLayoutStyle, DashboardLayout } from '../../../shared/dashboard-layout'
@@ -19,9 +19,12 @@ interface Props {
   embeddingOrigin?: string
   deviceStates?: NotificationSheet['states']
   device?: DeviceSnapshot
-  busy: boolean
+  /** The nodes whose action is running: each is disabled, and a check inside it turns to a spinner, while the rest of the screen stays usable. */
+  acting: ReadonlySet<string>
+  /** Inside a node whose action is running. */
+  pending?: boolean
   suggestedReplies?: DashboardHost['suggestedReplies']
-  action(value: DashboardLayoutAction): void
+  action(value: DashboardLayoutAction, node?: string): void
   deviceAction(value: DeviceCommand): void
 }
 export const commands = {
@@ -50,7 +53,8 @@ function textStyle(s: DashboardLayoutStyle, ink: Ink): TextStyle {
 /** The tab the arrow keys last chose, until it has drawn selected and taken the focus. */
 let keyedTab: string | undefined
 export function Layout(props: Props) {
-  const { node, styles, ink, device, deviceStates, busy } = props
+  const { node, styles, ink, device, deviceStates, acting } = props
+  const busy = Boolean(props.pending) || acting.has(node.id)
   const [width, setWidth] = useState(0)
   const tab = useRef<React.ComponentRef<typeof Pressable>>(null)
   // The tab the arrow keys chose draws again with the new document; it takes the focus once it has.
@@ -66,12 +70,12 @@ export function Layout(props: Props) {
   if (node.condition === 'device_detail' && !detail) return null
   if (node.condition === 'device_error' && !device?.error) return null
 
-  const renderChild = (child: DashboardLayoutNode) => <Layout key={child.id} {...props} node={child} />
+  const renderChild = (child: DashboardLayoutNode) => <Layout key={child.id} {...props} pending={busy} node={child} />
   const aria = { testID: node.id, accessibilityLabel: node.accessibility_label, role: node.role,
     'aria-selected': node.selected, accessibilityState: node.selected === undefined ? undefined : { selected: node.selected } }
 
   if (node.binding === 'device_actions') return <>{current?.actions.map(action =>
-    <Pressable key={action.kind} testID={node.id} role="button" disabled={busy}
+    <Pressable key={action.kind} testID={node.id} role="button" disabled={acting.has('device')}
       onPress={() => props.deviceAction(commands[action.kind])} style={frame}><Text style={label}>{action.label}</Text></Pressable>)}</>
   if (node.kind === 'search') return <SearchField node={node} style={[frame, label]} origin={props.origin} action={props.action} />
   if (node.kind === 'toggle') {
@@ -89,7 +93,8 @@ export function Layout(props: Props) {
     if (!Icon) throw new Error('Unrecognized dashboard icon ' + node.icon)
     return <Icon size={s.width ?? s.font_size ?? 20} color={label.color as string} />
   }
-  if (node.kind === 'icon') return glyph()
+  // A pending action's check turns to a spinner of the same size, as Vue's card.
+  if (node.kind === 'icon') return props.pending ? <ActivityIndicator accessibilityLabel={node.accessibility_label} size={s.width ?? s.font_size ?? 20} color={label.color as string} /> : glyph()
   if (node.kind === 'preview') {
     const viewport = s.preview_viewport_width
     if (!viewport || !s.image_ratio) throw new Error('The website preview requires a viewport width and aspect ratio')
@@ -101,7 +106,7 @@ export function Layout(props: Props) {
       <WebsitePreview embeddingOrigin={props.embeddingOrigin ?? props.origin} url={new URL(node.url!, props.origin).href} label={node.accessibility_label} />
     </View>
     const previewStyle = [frame, { overflow: 'hidden' } as const]
-    if (node.action) return <Pressable {...aria} role="link" onLayout={onLayout} style={previewStyle} onPress={() => props.action(node.action!)}>
+    if (node.action) return <Pressable {...aria} role="link" onLayout={onLayout} style={previewStyle} onPress={() => props.action(node.action!, node.id)}>
       <View pointerEvents="none" style={{ flex: 1 }}>{preview}</View>
     </Pressable>
     return <View {...aria} style={previewStyle} onLayout={onLayout} pointerEvents="none">{preview}</View>
@@ -132,7 +137,7 @@ export function Layout(props: Props) {
     // Only the chosen tab is in the Tab order; the arrow keys move between tabs, as Vue's range toggle.
     const roving = node.role === 'tab' && Platform.OS === 'web' ? { tabIndex: node.selected ? 0 : -1 } as object : undefined
     const pressable = <Pressable ref={roving ? tab : undefined} {...(nested ? { testID: node.id, accessibilityLabel: node.accessibility_label } : aria)} {...anchor} {...roving} role={nested ? 'link' : node.role ?? (link ? 'link' : 'button')} disabled={busy}
-      style={nested ? { flexDirection: layout[1].flexDirection, alignSelf: 'stretch', alignItems: frame.alignItems, justifyContent: frame.justifyContent, gap: frame.gap } : layout} onPress={event => { if (anchor) (event as { preventDefault?(): void }).preventDefault?.(); void props.action(action) }}>{children}</Pressable>
+      style={nested ? { flexDirection: layout[1].flexDirection, alignSelf: 'stretch', alignItems: frame.alignItems, justifyContent: frame.justifyContent, gap: frame.gap } : layout} onPress={event => { if (anchor) (event as { preventDefault?(): void }).preventDefault?.(); void props.action(action, node.id) }}>{children}</Pressable>
     return nested ? <View role="listitem" style={frame}>{pressable}</View> : pressable
   }
   if (node.kind === 'text') return <Text {...aria} style={[frame, label]}>{node.binding === 'device_detail' ? detail : node.binding === 'device_error' ? device?.error : node.text}</Text>

@@ -38,7 +38,9 @@ const expectedFields: z.ZodType<ExpectedFields> = z.record(z.string().min(1), z.
 
 const layoutAction = z.discriminatedUnion('kind', [
   routeAction,
-  z.object({ kind: z.literal('submit'), method: z.enum(['POST', 'PATCH']), endpoint: z.string().startsWith('/api/'), body: z.record(z.string(), scalar), expect: expectedFields }),
+  z.object({ kind: z.literal('submit'), method: z.enum(['POST', 'PATCH']), endpoint: z.string().startsWith('/api/'), body: z.record(z.string(), scalar), expect: expectedFields,
+    /** What a refused or unconfirmed change says: its title over the server's reason, or over `unconfirmed` when the response does not carry the change. */
+    failure: z.object({ title: z.string(), unconfirmed: z.string() }) }),
   z.object({ kind: z.literal('append'), document: dashboardDocumentReferenceSchema, list_id: z.string(), control_id: z.string() }), z.object({ kind: z.literal('dismiss_notification_offer') }),
 ])
 export type DashboardLayoutAction = z.infer<typeof layoutAction>

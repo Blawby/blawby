@@ -78,7 +78,7 @@ export function businessTodayScreen(
         : { kind: 'route', to: site.action.to, presentation: 'external' } },
     ]))
   } else if (data.cards.length) {
-    content.push(title, { ...group('grid', 'today-list', 'grid', data.cards.map(agendaCard)), role: 'list' })
+    content.push(title, { ...group('grid', 'today-list', 'grid', data.cards.map(card => agendaCard(card, locale))), role: 'list' })
   } else {
     styles.empty_image = { width: 112, height: 112, image_fit: 'contain' }
     content.push(group('column', 'today-empty', 'empty', [{ id: 'today-empty-image', kind: 'image', url: '/images/empty-states/tasks.webp', style: 'empty_image' }, title]))
@@ -155,7 +155,8 @@ function agendaStyles(): DashboardLayout['styles'] {
   return styles
 }
 
-function agendaCard(card: TodayItem): DashboardLayoutNode {
+function agendaCard(card: TodayItem, locale: string): DashboardLayoutNode {
+  const failure = { title: platformText(locale, 'cms.the_task_could_not_be_updated'), unconfirmed: platformText(locale, 'cms.the_request_failed') }
   const children: Node[] = []
   const navigate: Route | undefined = card.to ? { ...route(card.to, card.destination?.native
     ?? (isOfferingSetupPath(card.to.split('?')[0]!) ? 'offering_onboarding' : 'dashboard_destination')),
@@ -166,10 +167,10 @@ function agendaCard(card: TodayItem): DashboardLayoutNode {
   if (card.claim) {
     const { path, version } = card.claim
     update = { kind: 'submit', method: 'PATCH', endpoint: path, body: { claim: true, version },
-      expect: { task: { id: taskId, version: version + 1, assignee: { you: true } } } }
+      expect: { task: { id: taskId, version: version + 1, assignee: { you: true } } }, failure }
   } else if (card.done) {
     update = { kind: 'submit', method: 'POST', endpoint: card.done.path, body: {},
-      expect: { task: { id: taskId, status: 'done' } } }
+      expect: { task: { id: taskId, status: 'done' } }, failure }
   }
   if (card.when) children.push(text('when:' + card.id, card.when, 'body_text'))
   // A photo is requested at twice the widest 4:3 column, not as its stored original.

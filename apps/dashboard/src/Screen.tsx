@@ -36,10 +36,11 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
   const [device, setDevice] = useState<DeviceSnapshot>()
   const [documentError, setDocumentError] = useState('')
   const [deviceError, setDeviceError] = useState('')
-  const [actionError, setActionError] = useState('')
+  const [actionError, setActionError] = useState<{ title?: string; detail: string } | null>(null)
   const [nativeDialogRoute, setNativeDialogRoute] = useState(route)
-  const [busy, setBusy] = useState(false)
-  const lock = useRef(false)
+  // Each running action holds its own node; another card on the screen stays usable meanwhile.
+  const [acting, setActing] = useState<ReadonlySet<string>>(new Set())
+  const running = useRef(new Set<string>())
   const latest = useRef(0)
   const seededScope = useRef(initialDocument === undefined || revalidate ? undefined : { host, path })
   const shownHost = useRef(host)
@@ -118,16 +119,16 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
     ? findDialog(document.screen.layout.header, routeKey(dialogRoute, host.apiBaseUrl), host.apiBaseUrl)
     : undefined
 
-  async function act(run: () => Promise<void>) {
-    if (lock.current) return
-    lock.current = true
-    setBusy(true)
-    setActionError('')
+  async function act(run: () => Promise<void>, node = 'screen', title?: string) {
+    if (running.current.has(node)) return
+    running.current.add(node)
+    setActing(new Set(running.current))
+    setActionError(null)
     try { await run() }
-    catch (cause) { setActionError(cause instanceof Error ? cause.message : String(cause)) }
-    finally { lock.current = false; setBusy(false) }
+    catch (cause) { setActionError({ title, detail: cause instanceof Error ? cause.message : String(cause) }) }
+    finally { running.current.delete(node); setActing(new Set(running.current)) }
   }
-  function perform(action: DashboardLayoutAction) {
+  function perform(action: DashboardLayoutAction, node?: string) {
     return act(async () => {
       if (action.kind === 'route') {
         // The apps draw another view of this agenda (Today, Upcoming) in its own pane; an agenda at another address is another screen.
@@ -139,7 +140,7 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
         } else await host.openRoute(action)
       } else if (action.kind === 'submit') {
         const response = await host.request(action.endpoint, action.method, action.body)
-        if (!matchesExpectedFields(response, action.expect)) throw new Error('The server did not confirm the requested change')
+        if (!matchesExpectedFields(response, action.expect)) throw new Error(action.failure.unconfirmed)
         await current.current.refresh()
       } else if (action.kind === 'append') {
         const first = document
@@ -153,7 +154,7 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
       } else if (action.kind === 'dismiss_notification_offer') {
         await updateDevice('dismissNotifications')
       }
-    })
+    }, node, action.kind === 'submit' ? action.failure.title : undefined)
   }
   async function updateDevice(command: DeviceCommand) {
     const revision = ++deviceRevision.current
@@ -162,7 +163,7 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
     else if (current.current.available) await current.current.readDevice()
   }
   function deviceAction(command: DeviceCommand) {
-    return act(() => updateDevice(command))
+    return act(() => updateDevice(command), 'device')
   }
   const screen = document?.screen
   async function closeDialog(returnTo: string | undefined, saved?: boolean) {
@@ -177,12 +178,12 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
     if (!screen || !ink) return null
     return <Layout key={node.id} node={node} styles={screen.layout.styles}
       ink={{ ...ink, error: ink.accent }} origin={host.apiBaseUrl} embeddingOrigin={host.embeddingOrigin} deviceStates={sheet?.states} device={device}
-      busy={busy} suggestedReplies={host.suggestedReplies} action={perform} deviceAction={deviceAction} />
+      acting={acting} suggestedReplies={host.suggestedReplies} action={perform} deviceAction={deviceAction} />
   }
   function onPaint(_width: number, height: number) {
     if (height <= 0 || painted.current) return
     painted.current = true
-    host.rendered?.().catch(cause => setActionError(cause instanceof Error ? cause.message : String(cause)))
+    host.rendered?.().catch(cause => setActionError({ detail: cause instanceof Error ? cause.message : String(cause) }))
   }
   const showSheet = available && !dialog && sheet && device && !device.dismissed && !device.registered && sheet.states[device.status].show_in_offer
   const alertStyle = { color: ink?.text, padding: 16 }
@@ -193,7 +194,9 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
     {!!deviceError && <Pressable accessibilityRole="button" onPress={() => void readDevice(true)}>
       <Text accessibilityRole="alert" style={alertStyle}>{deviceError}</Text>
     </Pressable>}
-    {!!actionError && <Text accessibilityRole="alert" style={alertStyle}>{actionError}</Text>}
+    {actionError && <View accessibilityRole="alert" style={{ padding: 16, gap: 2 }}>
+      {actionError.title ? <Text style={{ color: ink?.text, fontWeight: '600' }}>{actionError.title}</Text> : null}
+      <Text style={{ color: ink?.text }}>{actionError.detail}</Text></View>}
   </>
   return <View style={{ flex: 1, backgroundColor: ink?.background, minHeight: 0 }}>
     {!showSheet && alerts}
@@ -203,7 +206,7 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
       {renderNode(screen.layout.header)}
       {renderNode(screen.layout.body)}
     </ScrollView> : !documentError && <ActivityIndicator />}
-    {showSheet && sheet && ink && <DocumentSheet sheet={sheet} background={ink.card} foreground={ink.text} busy={busy}
+    {showSheet && sheet && ink && <DocumentSheet sheet={sheet} background={ink.card} foreground={ink.text} busy={acting.size > 0}
       dismiss={() => void perform(sheet.dismiss_action)}>
       {renderNode(sheet.content)}
       {alerts}

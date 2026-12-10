@@ -47,7 +47,7 @@ export async function readInboxScreen(event: H3Event, filters: Record<string, un
   if (!session || session.user.isAnonymous) throw new HTTPError({ statusCode: 401, statusMessage: 'Sign in to view your conversations' })
   const inbox = plan.read(auth.results ?? await executeBatch(env.DB, queries({ query: '?', params: [session.user.id] }), { operation: 'Read personal inbox' }), session.user.id)
   const page = guestThreadListPage(inbox, request.parsed)
-  return { screen: inboxScreen(null, request.values, page), has_unread: page.has_unread, session_id: session.session.id }
+  return { screen: inboxScreen(null, request.values, page, applicationLocale(event)), has_unread: page.has_unread, session_id: session.session.id }
 }
 
 /** A workspace's inbox, or its messaging settings, as a pane: the dashboard page's batch carries its statements. */
@@ -95,7 +95,7 @@ function inboxRequest(event: H3Event, filters: Record<string, unknown>) {
     read: async ({ rows, userId, organization, session }) => {
       const features = organizationFeaturesFromRow(rows[plan.queries.length]!.results[0] as Parameters<typeof organizationFeaturesFromRow>[0])
       const page = guestThreadListPage(plan.read(rows, userId), parsed)
-      return { screen: inboxScreen({ slug: organization.slug, vertical: organization.vertical, hosts_stays: features.includes('stays') }, values, page), has_unread: page.has_unread, session_id: session.session.id }
+      return { screen: inboxScreen({ slug: organization.slug, vertical: organization.vertical, hosts_stays: features.includes('stays') }, values, page, applicationLocale(event)), has_unread: page.has_unread, session_id: session.session.id }
     },
     // The first conversation opens beside the list, and what it opens beside it: each reads the list's first row, as the CTE `opened`, in the
     // list's batch.
@@ -149,7 +149,8 @@ function messagingSettings(slug: string, vertical: string | null, manage: boolea
   }
 }
 
-function inboxScreen(scope: Scope | null, values: InboxScreenQuery, page: InboxListPage): LayoutScreen {
+function inboxScreen(scope: Scope | null, values: InboxScreenQuery, page: InboxListPage, locale: string): LayoutScreen {
+  const failure = { title: platformText(locale, 'cms.the_conversation_could_not_be_updated'), unconfirmed: platformText(locale, 'cms.the_request_failed') }
   const slug = scope?.slug ?? null
   const base = inboxScreenLink(slug).to
   const current = (values.mailbox ?? 'current') === 'current'
@@ -204,8 +205,8 @@ function inboxScreen(scope: Scope | null, values: InboxScreenQuery, page: InboxL
       kind: 'menu', id: 'inbox-actions:' + id, icon: 'i-lucide-ellipsis', symbol: 'ellipsis',
       accessibility_label: 'Actions for ' + thread.title, style: 'action', options: [
       { label: thread.unread ? 'Mark as read' : 'Mark as unread', icon: thread.unread ? 'i-lucide-mail-open' : 'i-lucide-mail-plus', symbol: thread.unread ? 'envelope.open' : 'envelope.badge',
-        action: { kind: 'submit', method: 'POST', endpoint: actionBase + (thread.unread ? '/read' : '/unread'), body: {}, expect: {read:thread.unread} } },
-      ...(current && !values.q ? [{label:'Archive', icon:'i-lucide-archive', symbol:'archivebox', action:{kind:'submit' as const, method:'POST' as const, endpoint:actionBase + '/archive', body:{archived:true}, expect:{archived:true}}}] : []),
+        action: { kind: 'submit', method: 'POST', endpoint: actionBase + (thread.unread ? '/read' : '/unread'), body: {}, expect: {read:thread.unread}, failure } },
+      ...(current && !values.q ? [{label:'Archive', icon:'i-lucide-archive', symbol:'archivebox', action:{kind:'submit' as const, method:'POST' as const, endpoint:actionBase + '/archive', body:{archived:true}, expect:{archived:true}, failure}}] : []),
       ],
     })
     return row
@@ -312,7 +313,7 @@ export async function readScheduledMessagesScreen(event: H3Event, path: unknown)
     if (!conversationId && message.conversation_id) controls.push({ ...label('scheduled-open:' + id, 'Open conversation', 'action'), action: link(base + '/' + encodeURIComponent(message.conversation_id), 'conversation') })
     if (access.manage && message.template_id) controls.push({ ...label('scheduled-edit:' + id, 'Edit automatic message', 'action'), action: link(automaticMessagesLink(slug).to + '/' + encodeURIComponent(message.template_id) + '/schedule', 'automatic_message_editor') })
     const cancellable = message.status === 'pending' && (message.author_user_id === null ? access.manage : message.author_user_id === userId)
-    if (cancellable) controls.push({ ...label('scheduled-cancel:' + id, 'Cancel scheduled message', 'action'), action: { kind: 'submit', method: 'POST', endpoint: '/api/dashboard/scheduled-guest-messages/' + encodeURIComponent(id) + '/cancel?' + new URLSearchParams({ org: slug }), body: {}, expect: { message: { id, status: 'cancelled' } } } })
+    if (cancellable) controls.push({ ...label('scheduled-cancel:' + id, 'Cancel scheduled message', 'action'), action: { kind: 'submit', method: 'POST', endpoint: '/api/dashboard/scheduled-guest-messages/' + encodeURIComponent(id) + '/cancel?' + new URLSearchParams({ org: slug }), body: {}, expect: { message: { id, status: 'cancelled' } }, failure: { title: platformText(locale, 'cms.the_request_could_not_be_cancelled'), unconfirmed: platformText(locale, 'cms.the_request_failed') } } })
     if (controls.length) lines.push(group('row', 'scheduled-controls:' + id, 'controls', controls))
     const row = group('column', 'scheduled-message:' + id, 'body', lines)
     row.role = 'listitem'

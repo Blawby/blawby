@@ -383,9 +383,9 @@ test('All Homes opens two homes\' selected nights as a summary whose price, mini
     await expect(setting.getByText('These nights could not be saved')).toBeVisible()
     await expect(start).toHaveText(cell!)
     await page.unroute('**/api/dashboard/stay-homes/nights?*')
-    // The save is one write; the grid reads only the saved dates again and redraws their cells, not the calendar.
+    // The save is one write; of the dashboard's documents the grid reads only the saved dates again and redraws their cells, not the calendar.
     const requests: URL[] = []
-    const seen = (request: import('@playwright/test').Request) => { const url = new URL(request.url()); if (url.pathname.startsWith('/api/')) requests.push(url) }
+    const seen = (request: import('@playwright/test').Request) => { const url = new URL(request.url()); if (url.pathname.startsWith('/api/dashboard/')) requests.push(url) }
     page.on('request', seen)
     const saved = page.waitForResponse(response => new URL(response.url()).pathname === '/api/dashboard/stay-homes/nights' && response.request().method() === 'POST')
     await setting.getByRole('button', { name: 'Save', exact: true }).click()

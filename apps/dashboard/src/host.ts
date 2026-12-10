@@ -10,6 +10,7 @@ export type CatalogHead = Pick<CatalogScreenDocument, 'title' | 'lead' | 'auto_o
   /** The record can be translated: the header's button, with this label, opens its translations. */
   translate?: string }
 export type RouteAction = Extract<DashboardLayoutAction, { kind: 'route' }>
+export type PickedPhotos = { photos: PickedPhoto[]; refused: string[] }
 export type HostRoute = Omit<RouteAction, 'kind'>
 export type HttpMethod = 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE'
 export type DeviceCommand = 'notificationState' | 'enableNotifications' | 'dismissNotifications' | 'disableNotifications' | 'openSettings'
@@ -74,7 +75,8 @@ export interface DashboardHost {
    * Photos chosen on this device, up to `count` at once, or pasted where the device pastes them (`pasted`, given the paste event), made small enough to
    * send, then posted together with other form parts (a checklist's answers beside its photos). Nothing chosen is none.
    */
-  photos?: { pick(maxBytes: number, count: number): Promise<PickedPhoto[]>; pasted?(event: unknown, maxBytes: number, count: number): Promise<PickedPhoto[]>; post(path: string, fields: Record<string, string>, files: Array<[field: string, photo: PickedPhoto]>): Promise<unknown> }
+  /** Each picks or pastes photos: the ones it could use, and one sentence naming each it could not. */
+  photos?: { pick(maxBytes: number, count: number): Promise<PickedPhotos>; pasted?(event: unknown, maxBytes: number): Promise<PickedPhotos>; post(path: string, fields: Record<string, string>, files: Array<[field: string, photo: PickedPhoto]>): Promise<unknown> }
   /** A PDF the reader chooses on this device, held to be drawn and marked, then posted as the `file` of a form with its other parts. */
   pdf?: { pick(maxBytes: number): Promise<PickedPdf | undefined>; post(path: string, file: PickedPdf, fields: Record<string, string>): Promise<unknown> }
   /** The reader's appearance preference on this device. */
@@ -159,15 +161,29 @@ export interface ShellProps {
   initialDocuments?: Readonly<Record<string, unknown>>
 }
 
-/** A message a route writes for the screen it opens, as a Today card's welcome: handed over once, by the path it opens. */
-const routeDrafts = new Map<string, string>()
-export const handRouteDraft = (to: string, draft: string) => { routeDrafts.set(to.split('?')[0]!, draft) }
-export const takeRouteDraft = (route: string | undefined) => {
-  const path = (route ?? '').split('?')[0]!
-  const draft = routeDrafts.get(path)
-  routeDrafts.delete(path)
-  return draft
+/**
+ * A message a route writes for the conversation it opens, as a Today card's welcome. It travels with that one navigation: the host hands it over as
+ * it navigates, the conversation at that path takes it, even one already on screen, and the next navigation or a screen at another path drops it.
+ */
+let handed: { path: string; draft: string } | null = null
+const receivers = new Set<(path: string, draft: string) => boolean>()
+const pathOf = (route: string | undefined) => (route ?? '').split('?')[0]!
+export function handRouteDraft(to: string, draft: string | undefined) {
+  handed = null
+  if (!draft) return
+  for (const receive of receivers) if (receive(pathOf(to), draft)) return
+  handed = { path: pathOf(to), draft }
 }
+/** A conversation on screen at `route` takes the draft handed to its path, now or while it stays there. Returns the unsubscribe. */
+export function receiveRouteDraft(route: string | undefined, take: (draft: string) => void) {
+  const path = pathOf(route)
+  if (handed?.path === path) { const { draft } = handed; handed = null; take(draft) }
+  const receive = (to: string, draft: string) => { if (to !== path) return false; take(draft); return true }
+  receivers.add(receive)
+  return () => { receivers.delete(receive) }
+}
+/** A screen shown at another path than the draft's: the navigation that carried it went elsewhere, so nobody takes it. */
+export function settleRouteDraft(route: string | undefined) { if (handed && handed.path !== pathOf(route)) handed = null }
 
 /** The body key a refused request names, which the form shows its message under. */
 export const refusedField = (cause: unknown) => cause instanceof Error && 'field' in cause && typeof cause.field === 'string' ? cause.field : undefined

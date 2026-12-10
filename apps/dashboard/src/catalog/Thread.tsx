@@ -4,7 +4,7 @@ import type { CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import { FormSheet } from './CatalogScreen'
 import { accountReservationPath, bookingEditorPath, conversationDeliveryFailed, guestConversationPath, type ConversationEntriesPage, type ConversationEntry, type ConversationMessage, type ConversationPage } from '../../../../shared/messages-contract'
 import { threadLabel, type ThreadLabelKey } from '../../../../shared/thread-labels'
-import { takeRouteDraft, type DashboardHost, type PickedPhoto } from '../host'
+import { receiveRouteDraft, type DashboardHost, type PickedPhoto, type PickedPhotos } from '../host'
 import { DateTimeField } from '../DateTimeField'
 import { message, type CatalogInk } from './ink'
 import type { ChecklistPhoto, TaskChecklist } from '../../../../shared/turnover-checklist-types'
@@ -118,7 +118,8 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
   const [generationId, setGenerationId] = useState<string | null>(null)
   const [usedSuggestion, setUsedSuggestion] = useState<{ generation_id: string; index: number } | null>(null)
   const [suggesting, setSuggesting] = useState(false)
-  const [suggestFailed, setSuggestFailed] = useState(false)
+  // A suggestion's own failure, shown with its Retry; any other failure is not one Retry can fix.
+  const [suggestFailure, setSuggestFailure] = useState('')
   const [deliveryDetails, setDeliveryDetails] = useState<string | null>(null)
   const [sendAt, setSendAt] = useState<string | null>(null)
   const [scheduling, setScheduling] = useState<string | null>(null)
@@ -232,11 +233,16 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
   useEffect(() => { setSuggestions([]) }, [latestGuestMessage])
   useEffect(() => { if (!draft.trim()) setUsedSuggestion(null) }, [draft])
   // A card on Today opens the conversation with its message written; the owner reviews and sends it.
-  useEffect(() => {
-    if (data.personal) return
-    const written = takeRouteDraft(route)
-    if (written) setDraft(current => current.trim() ? current : written)
-  }, [data.conversation_id, data.personal, route])
+  useEffect(() => receiveRouteDraft(route, written => setDraft(current => current.trim() ? current : written)), [route])
+  // Chosen, pasted or picked, photos join up to the message's limit; any that do not fit, and any the device could not read, are said by name.
+  const photoLimit = channel === 'airbnb' ? L('cms.send_one_photo_at_a_time_to_airbnb') : L('cms.a_message_can_carry_at_most_10_photos')
+  const attach = useRef((_picked: PickedPhotos) => {})
+  attach.current = picked => {
+    const room = Math.max(0, maxPhotos - photos.length)
+    if (picked.photos.length) setPhotos(current => [...current, ...picked.photos.slice(0, room)])
+    const said = [...picked.refused, ...picked.photos.length > room ? [photoLimit] : []]
+    setFailure(said.join(' '))
+  }
   // Instagram and Facebook replies carry text only; every other conversation, a team's included, carries photos.
   const photosAllowed = Boolean(host.photos) && channel !== 'instagram' && channel !== 'facebook'
   const composer = useRef<React.ComponentRef<typeof TextInput>>(null)
@@ -246,29 +252,28 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
     const pasted = host.photos?.pasted
     if (!photosAllowed || !pasted || typeof node?.addEventListener !== 'function') return
     const onPaste = (event: Event) => {
-      void pasted(event, 10 * 1024 * 1024, maxPhotos).then(chosen => { if (chosen.length) setPhotos(current => [...current, ...chosen].slice(0, maxPhotos)) }, (cause: unknown) => setFailure(message(cause)))
+      void pasted(event, 10 * 1024 * 1024).then(attach.current, (cause: unknown) => setFailure(message(cause)))
     }
     node.addEventListener('paste', onPaste)
     return () => node.removeEventListener('paste', onPaste)
-  }, [host.photos, photosAllowed, maxPhotos])
+  }, [host.photos, photosAllowed])
   const guestPath = `/api/dashboard/organizations/${encodeURIComponent(conversation.organization_id)}/guest-threads/${encodeURIComponent(data.conversation_id)}`
   const suggest = async () => {
     if (!latestGuestMessage || suggesting) return
-    setSuggesting(true); setSuggestions([]); setFailure(''); setSuggestFailed(false)
+    setSuggesting(true); setSuggestions([]); setSuggestFailure('')
     try {
       const result = await host.request(`${guestPath}/suggested-reply`, 'POST')
       if (!isRecord(result) || typeof result.generation_id !== 'string' || !Array.isArray(result.suggestions) || !result.suggestions.every(option => typeof option === 'string')) throw new Error(L('cms.suggested_replies_could_not_be_generated'))
       setGenerationId(result.generation_id); setSuggestions(result.suggestions as string[])
-    } catch (cause) { setFailure(message(cause) || L('cms.suggested_replies_could_not_be_generated')); setSuggestFailed(true) } finally { setSuggesting(false) }
+    } catch (cause) { setSuggestFailure(message(cause) || L('cms.suggested_replies_could_not_be_generated')) } finally { setSuggesting(false) }
   }
   const useSuggestion = (option: string, index: number) => { setDraft(option); setUsedSuggestion(generationId ? { generation_id: generationId, index } : null); setSuggestions([]) }
   const addPhoto = async () => {
     setAdding(false); setFailure('')
     try {
       if (!host.photos) throw new Error(L('cms.the_photo_could_not_be_read'))
-      if (photos.length >= maxPhotos) throw new Error(channel === 'airbnb' ? L('cms.send_one_photo_at_a_time_to_airbnb') : L('cms.a_message_can_carry_at_most_10_photos'))
-      const chosen = await host.photos.pick(10 * 1024 * 1024, maxPhotos - photos.length)
-      setPhotos(current => [...current, ...chosen].slice(0, maxPhotos))
+      if (photos.length >= maxPhotos) throw new Error(photoLimit)
+      attach.current(await host.photos.pick(10 * 1024 * 1024, maxPhotos - photos.length))
     } catch (cause) { setFailure(message(cause)) }
   }
   const schedule = () => {
@@ -425,12 +430,13 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
         {entry.receipt && (conversationDeliveryFailed(entry.deliveries) || entry.id === newestBusinessId) ? <Text style={{ fontSize: 12, color: conversationDeliveryFailed(entry.deliveries) ? ink.accent : ink.secondary }}>
           {entry.receipt}{entry.retryable ? <Text accessibilityRole="button" style={{ textDecorationLine: 'underline' }} onPress={() => void retry(entry.id)}>{` · ${L('cms.try_again')}`}</Text> : null}</Text> : null}
         {team && entry.deliveries.some(delivery => delivery.status === 'failed') ? (() => {
-          // A teammate's message is saved whatever its notifications did; the details say why each one that failed did.
+          // A teammate's message is saved whatever its notifications did; the details say why, where a failure stored its reason.
           const failed = entry.deliveries.filter(delivery => delivery.status === 'failed')
+          const reasons = failed.flatMap(delivery => delivery.error ? [{ id: delivery.id, error: delivery.error }] : [])
           return <View style={{ alignItems: row.mine ? 'flex-end' : 'flex-start', gap: 2 }}>
             <Text style={{ fontSize: 12, color: ink.accent }}>{L('cms.message_saved_value_1', { value_1: failed.length === 1 ? L('cms.a_notification_failed') : L('cms.value_1_notifications_failed', { value_1: failed.length }) })}
-              <Text accessibilityRole="button" aria-expanded={deliveryDetails === entry.id} style={{ textDecorationLine: 'underline' }} onPress={() => setDeliveryDetails(deliveryDetails === entry.id ? null : entry.id)}>{` · ${L('cms.delivery_error_details')}`}</Text></Text>
-            {deliveryDetails === entry.id ? failed.map(delivery => <Text key={delivery.id} style={{ fontSize: 12, color: ink.secondary }}>{delivery.error ?? L('cms.a_notification_failed')}</Text>) : null}
+              {reasons.length ? <Text accessibilityRole="button" aria-expanded={deliveryDetails === entry.id} style={{ textDecorationLine: 'underline' }} onPress={() => setDeliveryDetails(deliveryDetails === entry.id ? null : entry.id)}>{` · ${L('cms.delivery_error_details')}`}</Text> : null}</Text>
+            {deliveryDetails === entry.id ? reasons.map(reason => <Text key={reason.id} style={{ fontSize: 12, color: ink.secondary }}>{reason.error}</Text>) : null}
           </View>
         })() : null}
       </View>)}
@@ -461,7 +467,8 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
     <View style={{ padding: 12, gap: 8 }}>
       {!!(failure || readError) && <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure || readError}</Text>}
       {readError ? button(L('cms.retry_read_receipt'), () => void readNewest()) : null}
-      {suggestFailed && failure ? <View style={{ flexDirection: 'row' }}>{button(L('cms.retry'), () => void suggest(), suggesting)}</View> : null}
+      {suggestFailure ? <View style={{ gap: 4 }}><Text accessibilityRole="alert" style={{ color: ink.accent }}>{suggestFailure}</Text>
+        <View style={{ flexDirection: 'row' }}>{button(L('cms.retry'), () => void suggest(), suggesting)}</View></View> : null}
       {notice ? <Text accessibilityRole="alert" style={{ color: ink.secondary }}>{notice}</Text> : null}
       {suggestions.length ? <View style={{ gap: 8 }}>
         <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}><Text style={{ ...text, fontWeight: '600' }}>{L('cms.content_1_suggested_replies', { content_1: '✦' })}</Text>

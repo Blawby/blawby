@@ -49,7 +49,8 @@ export function ChecklistSheet({ checklist, path, host, ink, L, view, close, don
   }
   const pick = (id: string) => attempt(async () => {
     if (!host.photos) throw new Error(L('cms.the_photo_could_not_be_read'))
-    const [chosen] = await host.photos.pick(10 * 1024 * 1024, 1)
+    const { photos: [chosen], refused } = await host.photos.pick(10 * 1024 * 1024, 1)
+    if (refused.length) throw new Error(refused.join(' '))
     if (chosen) setPhotos(current => ({ ...current, [id]: chosen }))
   })
   const submit = () => attempt(async () => {

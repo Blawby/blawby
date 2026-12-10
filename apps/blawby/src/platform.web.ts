@@ -10,7 +10,7 @@ import { loadPlatformCatalog, readPlatformCatalog } from '../../../shared/platfo
 import { dashboardOrganizationSlug } from '../../../utils/dashboard-path'
 import { announced, api, send } from './api'
 import { authClient } from './auth.web'
-import type { PickedFile, Platform } from './host'
+import type { Picked, PickedFile, Platform } from './host'
 import { readDashboardPage } from './page.web'
 import * as device from './web/device'
 import { businessChanged, createRealtime, createUnread, socketPath } from './web/realtime'
@@ -73,24 +73,30 @@ async function photoFile(chosen: File, maxBytes: number) {
   return picked(file, preview)
 }
 
+/** Each photo made small enough to send; one that cannot be is named with its reason, and the rest are kept. */
+async function photoFiles(chosen: File[], maxBytes: number): Promise<Picked> {
+  const made = await Promise.allSettled(chosen.map(file => photoFile(file, maxBytes)))
+  return {
+    files: made.flatMap(result => result.status === 'fulfilled' ? [result.value] : []),
+    refused: made.flatMap((result, at) => result.status === 'rejected' ? [`${chosen[at]!.name}: ${result.reason instanceof Error ? result.reason.message : String(result.reason)}`] : []),
+  }
+}
+
 /** The browser's chooser, for up to `count` files: each photo made small enough to send, any other file as it is. */
 function choose(kind: 'image' | 'pdf', maxBytes: number, photo = false, count = 1) {
-  return new Promise<PickedFile[]>((resolve, reject) => {
+  return new Promise<Picked>((resolve, reject) => {
     const input = document.createElement('input')
     input.type = 'file'
     input.accept = kind === 'pdf' ? 'application/pdf' : 'image/*'
     input.multiple = count > 1
     // The camera takes one photo; choosing several opens the library.
     if (photo && count === 1) input.setAttribute('capture', 'environment')
-    input.addEventListener('cancel', () => resolve([]))
+    input.addEventListener('cancel', () => resolve({ files: [], refused: [] }))
     input.addEventListener('change', () => {
-      const chosen = [...input.files ?? []].slice(0, count)
-      if (!photo) {
-        if (chosen.some(file => file.size > maxBytes)) reject(tooLarge(kind, false, maxBytes))
-        else resolve(chosen.map(file => picked(file, '')))
-        return
-      }
-      Promise.all(chosen.map(file => photoFile(file, maxBytes))).then(resolve, reject)
+      const chosen = [...input.files ?? []]
+      if (photo) { photoFiles(chosen, maxBytes).then(resolve, reject); return }
+      const fits = chosen.filter(file => file.size <= maxBytes)
+      resolve({ files: fits.map(file => picked(file, '')), refused: chosen.filter(file => file.size > maxBytes).map(file => `${file.name}: ${tooLarge(kind, false, maxBytes).message}`) })
     })
     input.click()
   })
@@ -110,7 +116,7 @@ export const platform: Platform = {
   embeddingOrigin: window.location.origin,
   pick: choose,
   // A paste into the page carries the images copied with it, as files.
-  pasted: (event, maxBytes, count) => Promise.all([...(event as ClipboardEvent).clipboardData?.files ?? []].filter(file => file.type.startsWith('image/')).slice(0, count).map(file => photoFile(file, maxBytes))),
+  pasted: (event, maxBytes) => photoFiles([...(event as ClipboardEvent).clipboardData?.files ?? []].filter(file => file.type.startsWith('image/')), maxBytes),
   device: device.device,
   subscribeDevice: device.subscribe,
   subscribeRefresh(fn) {

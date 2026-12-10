@@ -58,7 +58,11 @@ function connect({ hostId, apiBaseUrl, calendarModeSelection }: NativeProps) {
     apiBaseUrl,
     ...(Platform.OS === 'ios' && { async rendered() { await rpc('rendered') } }),
     request: (path, method = 'GET', body, signal) => rpc('request', { path: apiPath(path, apiBaseUrl), method, ...(body && { body }) }, signal),
-    async openRoute(action) { handRouteDraft(action.to, action.draft); await rpc('openRoute', { action }) },
+    // The draft also rides in the action, for a destination the native app draws itself; a navigation that failed hands nothing over.
+    async openRoute(action) {
+      handRouteDraft(action.to, action.draft)
+      try { await rpc('openRoute', { action }) } catch (cause) { handRouteDraft(action.to, undefined); throw cause }
+    },
     async dismiss(to) { await rpc('openRoute', { action: { to, presentation: 'page', replace: true } }) },
     selectCalendarMode: calendarModeSelection ? async (mode, date) => { await rpc('selectCalendarMode', { mode, date }) } : undefined,
     async device(command, retry) { return await rpc(command, retry ? { retry: true } : {}) as DeviceSnapshot },

@@ -230,7 +230,7 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
   const guestThread = conversation.kind !== 'team'
   const latestGuestMessage = guestThread && conversation.kind === 'guest' ? (() => { const last = page.entries.findLast(entry => entry.type === 'message'); return last?.type === 'message' && last.side === 'guest' ? last.id : null })() : null
   const suggestionsOn = host.suggestedReplies?.read() === true && Boolean(latestGuestMessage) && !data.personal
-  useEffect(() => { setSuggestions([]) }, [latestGuestMessage])
+  useEffect(() => { setSuggestions([]); setSuggestFailure('') }, [latestGuestMessage])
   useEffect(() => { if (!draft.trim()) setUsedSuggestion(null) }, [draft])
   // A card on Today opens the conversation with its message written; the owner reviews and sends it.
   useEffect(() => receiveRouteDraft(route, written => setDraft(current => current.trim() ? current : written)), [route])
@@ -252,7 +252,8 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
     const pasted = host.photos?.pasted
     if (!photosAllowed || !pasted || typeof node?.addEventListener !== 'function') return
     const onPaste = (event: Event) => {
-      void pasted(event, 10 * 1024 * 1024).then(attach.current, (cause: unknown) => setFailure(message(cause)))
+      // The photos join the composer as it is when they are ready, not as it was when the paste began.
+      void pasted(event, 10 * 1024 * 1024).then(picked => attach.current(picked), (cause: unknown) => setFailure(message(cause)))
     }
     node.addEventListener('paste', onPaste)
     return () => node.removeEventListener('paste', onPaste)
@@ -273,7 +274,8 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
     try {
       if (!host.photos) throw new Error(L('cms.the_photo_could_not_be_read'))
       if (photos.length >= maxPhotos) throw new Error(photoLimit)
-      attach.current(await host.photos.pick(10 * 1024 * 1024, maxPhotos - photos.length))
+      const picked = await host.photos.pick(10 * 1024 * 1024, maxPhotos - photos.length)
+      attach.current(picked)
     } catch (cause) { setFailure(message(cause)) }
   }
   const schedule = () => {
@@ -302,7 +304,9 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
         : await host.request(data.api_path, 'POST', { body, idempotency_key: current.key, ...suggestion })
       if (!isRecord(sent) || !isRecord(sent.message)) throw new Error(L('cms.failed_to_send_reply'))
       attempt.current = null
-      setDraft(''); setPhotos([]); setUsedSuggestion(null)
+      // A photo that finished joining while this was sending stays for the next message.
+      const sentPhotos = new Set(photos)
+      setDraft(''); setPhotos(current => current.filter(photo => !sentPhotos.has(photo))); setUsedSuggestion(null)
       if (requestingChange) setChangeSent(true)
       await refresh()
     } catch (cause) { setFailure(message(cause) || L('cms.failed_to_send_reply')) } finally { setSending(false) }
@@ -467,7 +471,7 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
     <View style={{ padding: 12, gap: 8 }}>
       {!!(failure || readError) && <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure || readError}</Text>}
       {readError ? button(L('cms.retry_read_receipt'), () => void readNewest()) : null}
-      {suggestFailure ? <View style={{ gap: 4 }}><Text accessibilityRole="alert" style={{ color: ink.accent }}>{suggestFailure}</Text>
+      {suggestFailure && suggestionsOn ? <View style={{ gap: 4 }}><Text accessibilityRole="alert" style={{ color: ink.accent }}>{suggestFailure}</Text>
         <View style={{ flexDirection: 'row' }}>{button(L('cms.retry'), () => void suggest(), suggesting)}</View></View> : null}
       {notice ? <Text accessibilityRole="alert" style={{ color: ink.secondary }}>{notice}</Text> : null}
       {suggestions.length ? <View style={{ gap: 8 }}>

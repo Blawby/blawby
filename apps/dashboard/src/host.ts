@@ -182,8 +182,8 @@ export function receiveRouteDraft(route: string | undefined, take: (draft: strin
   receivers.add(receive)
   return () => { receivers.delete(receive) }
 }
-/** A screen shown at another path than the draft's: the navigation that carried it went elsewhere, so nobody takes it. */
-export function settleRouteDraft(route: string | undefined) { if (handed && handed.path !== pathOf(route)) handed = null }
+/** A screen shown at another path than the draft's: the navigation that carried it went elsewhere, so nobody takes it. A tab drawn ahead has no path and settles nothing. */
+export function settleRouteDraft(route: string | undefined) { if (route !== undefined && handed && handed.path !== pathOf(route)) handed = null }
 
 /** The screen that approves the refund a refused request needs, when the server names one. */
 export const approvalRoute = (cause: unknown) => cause instanceof Error && 'financial_approval_url' in cause && typeof cause.financial_approval_url === 'string' ? cause.financial_approval_url : undefined

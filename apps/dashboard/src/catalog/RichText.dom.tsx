@@ -173,7 +173,7 @@ export default function RichText({ label, invalid, required, describedBy, value,
       {inserts.length ? <span aria-hidden style={{ width: 1, height: 20, margin: '0 4px', background: ink.border }} /> : null}
       {inserts.map(insert => button(insert.label, BLOCK_ICONS[insert.value], false, () => void split(insert.value), insert.label, boundary === null))}
     </div> : null}
-    {linking !== null ? <form onSubmit={event => { event.preventDefault(); applyLink() }} style={{ display: 'flex', gap: 8, padding: 8, borderBottom: `1px solid ${ink.border}` }}>
+    {editable && linking !== null ? <form onSubmit={event => { event.preventDefault(); applyLink() }} style={{ display: 'flex', gap: 8, padding: 8, borderBottom: `1px solid ${ink.border}` }}>
       <input autoFocus type="url" inputMode="url" aria-label={labels.link_url} placeholder="https://" value={linking} onChange={event => setLinking(event.target.value)}
         style={{ flex: 1, minWidth: 0, height: 32, padding: '0 8px', border: `1px solid ${ink.border}`, borderRadius: 6, background: ink.card, color: ink.text, font: 'inherit', fontSize: 16 }} />
       <button type="submit" style={{ height: 32, padding: '0 12px', border: 0, borderRadius: 6, background: ink.text, color: ink.card, font: 'inherit', fontSize: 14, cursor: 'pointer' }}>{labels.apply}</button>

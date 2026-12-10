@@ -256,6 +256,8 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
   // Rich text fields kept as their Markdown source, and those whose editor failed to start, by key.
   const [source, setSource] = useState<Set<string>>(new Set())
   const [broken, setBroken] = useState<Record<string, string>>({})
+  // Each document read afresh gets fresh editors: what one document's editor found says nothing about the next one's.
+  const [editors, setEditors] = useState(0)
   // What the server said of a field it refused, with the value it refused, shown until the reader changes that value.
   const [refused, setRefused] = useState<Record<string, { message: string; value: string }>>({})
   // The fields the reader has left or tried to save: each says why it cannot be saved from then on, edited or not.
@@ -285,6 +287,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
     pin(doc)
     setLists(initialLists(doc))
     setChecked(new Set())
+    if (!unchanged) { setSource(new Set()); setBroken({}); setEditors(count => count + 1) }
   }, [doc])
   if (!commit) return null
   // A rule on a list of choices holds while any of its chosen values is one the rule names.
@@ -520,7 +523,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
       {/* A counter's label stands beside it on one line, as Airbnb's. */}
       {field.kind === 'number' ? null : <FieldLabel label={field.label} required={!field.optional} hint={field.hint} ink={ink} />}
       {field.max_length && field.remaining_label ? <Text style={{ color: ink.secondary, fontWeight: '600' }}>{field.max_length - (draft[field.key]?.length ?? 0)}/{field.max_length} {field.remaining_label}</Text> : null}
-      {grouped(field, problem, field.kind === 'rich_text' && field.rich_text && !source.has(field.key) ? field.key in broken ? null : <EditorBoundary failed={cause => setBroken(current => ({ ...current, [field.key]: cause }))}>
+      {grouped(field, problem, field.kind === 'rich_text' && field.rich_text && !source.has(field.key) ? field.key in broken ? null : <EditorBoundary key={editors} failed={cause => setBroken(current => ({ ...current, [field.key]: cause }))}>
         <Suspense fallback={<ActivityIndicator style={{ minHeight: 170 }} />}>
           <RichText label={field.label} invalid={Boolean(problem)} required={!field.optional} describedBy={problem?.id} value={draft[field.key] ?? ''} placeholder={field.placeholder ?? ''} editable={!busy && !field.disabled} labels={field.rich_text.labels}
             ink={{ text: ink.text, secondary: ink.secondary, border: ink.field_border, accent: ink.accent, muted: ink.muted, card: ink.card }}

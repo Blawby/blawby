@@ -97,13 +97,13 @@ function openedLeafPane(event: H3Event, slug: string, productId: string): Member
 /**
  * For a home syncing with Airbnb, which AI assistants the reader connected to Blawby: one row, or none for any other product, which then has no
  * notice. Better Auth stores an OAuth client's `redirectUris` as a JSON array of strings (`string[]` on an adapter without arrays, read in the
- * installed `@better-auth/core` adapter factory); consent is the signed-in member's own. ChatGPT's connector redirects to chatgpt.com and
+ * installed `@better-auth/core` adapter factory); consent is the signed-in member's own, and names the client by its public `clientId` (Better Auth's `findConsent`). ChatGPT's connector redirects to chatgpt.com and
  * Claude's to claude.ai, or claude.com as its documentation says it may move to.
  */
 const connectedAssistants = (productId: string) => ({ query: `SELECT
-    EXISTS (SELECT 1 FROM oauthConsent k JOIN oauthClient c ON c.id = k.clientId AND c.disabled = 0, json_each(c.redirectUris) u
+    EXISTS (SELECT 1 FROM oauthConsent k JOIN oauthClient c ON c.clientId = k.clientId AND c.disabled = 0, json_each(c.redirectUris) u
       WHERE k.userId = (SELECT user_id FROM viewer) AND u.value LIKE 'https://chatgpt.com/%') AS chatgpt,
-    EXISTS (SELECT 1 FROM oauthConsent k JOIN oauthClient c ON c.id = k.clientId AND c.disabled = 0, json_each(c.redirectUris) u
+    EXISTS (SELECT 1 FROM oauthConsent k JOIN oauthClient c ON c.clientId = k.clientId AND c.disabled = 0, json_each(c.redirectUris) u
       WHERE k.userId = (SELECT user_id FROM viewer) AND (u.value LIKE 'https://claude.ai/%' OR u.value LIKE 'https://claude.com/%')) AS claude
   WHERE EXISTS (SELECT 1 FROM product_airbnb_listings l WHERE l.organization_id = (SELECT organization_id FROM viewer) AND l.product_id = ? AND l.enabled = 1)`, params: [productId] })
 /** Each assistant's chat, which takes a first message in `q`, and its browser extension in the Chrome Web Store. */

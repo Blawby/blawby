@@ -42,7 +42,8 @@ export function AirbnbNotice({ notice, entries, host, ink, done }: { notice: Non
   // The assistant is given only what this save changed, by the names its airbnb_finish uses.
   const prompt = notice.prompt.replace('{value_2}', [...new Set(entries.map(entry => entry.field))].join(', '))
   const button = (label: string, onPress: () => void) => <Pressable key={label} accessibilityRole="button" onPress={onPress} style={{ padding: 12, borderRadius: 8, borderWidth: 1, borderColor: ink.border }}><Text style={{ color: ink.text }}>{label}</Text></Pressable>
-  const link = (label: string, onPress: () => void) => <Text key={label} accessibilityRole="link" onPress={onPress} style={{ color: ink.text, textDecorationLine: 'underline' }}>{label}</Text>
+  // A Pressable, so Enter opens a link on the web as a click does.
+  const link = (label: string, onPress: () => void) => <Pressable key={label} accessibilityRole="link" onPress={onPress}><Text style={{ color: ink.text, textDecorationLine: 'underline' }}>{label}</Text></Pressable>
   return <View accessibilityRole="alert" style={{ gap: 8, padding: 14, borderRadius: 12, borderWidth: 1, borderColor: ink.border }}>
     <Text style={{ color: ink.text, fontWeight: '600' }}>{notice.title}</Text>
     <Text style={{ color: ink.secondary }}>{notice.body.replace('{value_1}', fields)}</Text>
@@ -50,7 +51,7 @@ export function AirbnbNotice({ notice, entries, host, ink, done }: { notice: Non
     {computer ? <>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>{notice.assistants.map(assistant => button(assistant.label, () => open(assistant.chat + encodeURIComponent(prompt))))}</View>
       <Text style={{ color: ink.secondary }}>{notice.review}</Text>
-      {extended ? null : <Text style={{ color: ink.secondary }}>{notice.extension.text} {notice.extension.links.map((store, index) => <React.Fragment key={store.url}>{index ? ' · ' : ''}{link(store.label, () => open(store.url))}</React.Fragment>)}</Text>}
+      {extended ? null : <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}><Text style={{ color: ink.secondary }}>{notice.extension.text}</Text>{notice.extension.links.map(store => link(store.label, () => open(store.url)))}</View>}
     </> : <Text style={{ color: ink.secondary }}>{notice.desktop_only}</Text>}
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12, alignItems: 'center' }}>
       {link(notice.diy_label, () => open(first.airbnb_url))}

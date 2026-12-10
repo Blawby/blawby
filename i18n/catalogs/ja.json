@@ -6276,7 +6276,7 @@
   "cms.closed_outside_value_1_s_hours": "休業：{value_1}の営業時間外",
   "cms.no_session_on_this_day": "この日のセッションはありません",
   "cms.count_booked_sessions": "予約済みセッション{count}件 | 予約済みセッション{count}件",
-  "cms.finish_on_airbnb_prompt_value_1_value_2": "Blawbyを使って私のAirbnbリスティングを更新してください。商品 {value_1} について、airbnb_finishに次の項目を指定してget_productを呼び出してください：{value_2}。各項目について、指定されたAirbnbエディターのページを開き、手順に従ってください。Airbnbに足りないものは追加し、Airbnbにすでにあるものを削除・置き換える前には、私に見せて確認してください。Airbnbで項目がロックされている場合は、先にリスティングの設定で解除してください。パスワードは入力せず、私に依頼してください。写真はURLからファイルとしてアップロードし、変更した内容を教えてください。",
+  "cms.finish_on_airbnb_prompt_value_1_value_2": "Blawbyを使って私のAirbnbリスティングを更新してください。商品 {value_1} について、airbnb_finishに次の項目を指定してget_productを呼び出してください：{value_2}。各項目について、指定されたAirbnbエディターのページを開き、手順に従ってください。Airbnbに足りないものは追加し、Airbnbにすでにあるものを削除・置き換える前には、私に見せて確認してください。Airbnbで項目がロックされている場合は、先にリスティングの設定で解除してください。パスワードは入力せず、私に入力を依頼してください。写真はURLからファイルとしてアップロードし、変更した内容を教えてください。",
   "cms.airbnb_needs_this_change_made_on_their_site": "この変更はAirbnbのサイトで行う必要があります",
   "cms.blawby_can_t_send_value_1_to_airbnb_directly_your_assistant_can_do_it_for_you_in_your_browser": "Blawbyは{value_1}をAirbnbへ直接送れません。アシスタントがブラウザで代わりに行えます。",
   "cms.update_with_value_1": "{value_1}で更新",

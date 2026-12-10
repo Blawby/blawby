@@ -18,6 +18,21 @@ export interface RichTextLabels {
 }
 export interface RichTextInk { text: string; secondary: string; border: string; accent: string; muted: string; card: string }
 
+/**
+ * TipTap writes every `&`, `<` and `>` of text as an HTML entity (core's `encodeHtmlEntities`), so "Fish & chips" typed here would be stored as "Fish &amp; chips". Text is
+ * written as typed instead: only what Markdown would read as an entity, a tag or an autolink, or a quote at the start of a line, is escaped. Code keeps its text as TipTap
+ * keeps it there, unchanged.
+ */
+const TypedMarkdown = Markdown.extend({
+  onBeforeCreate(event) {
+    this.parent?.(event)
+    const manager = this.editor.markdown as unknown as { encodeTextForMarkdown(text: string, node: unknown, parent: unknown): string; escapeMarkdownSyntax(text: string): string }
+    const encode = manager.encodeTextForMarkdown.bind(manager)
+    manager.encodeTextForMarkdown = (text, node, parent) => encode('&', node, parent) === '&' ? text
+      : manager.escapeMarkdownSyntax(text.replace(/&(?=#?[0-9A-Za-z]+;)/g, '&amp;').replace(/<(?=[A-Za-z/!?])/g, '&lt;').replace(/^>/, '&gt;'))
+  },
+})
+
 /** The block a writer can put at the cursor: the text after the cursor moves below it. */
 const BLOCK_ICONS: Record<SplitBlockType, LucideIcon> = { image: ImageIcon, faq: MessagesSquare, how_to: ListOrdered, subscribe: MailPlus }
 
@@ -69,7 +84,7 @@ export default function RichText({ label, invalid, required, describedBy, value,
       editable,
       editorProps: { attributes: attributes() },
       extensions: [
-        Markdown.configure({ markedOptions: { gfm: true } }),
+        TypedMarkdown.configure({ markedOptions: { gfm: true } }),
         StarterKit.configure({ heading: { levels: [2, 3] }, trailingNode: false, code: false, horizontalRule: false, dropcursor: { color: ink.accent, width: 2 }, link: { openOnClick: false } }),
         Code.extend({ excludes: 'code' }),
         HorizontalRule.extend({ renderHTML() { return ['div', mergeAttributes(this.options.HTMLAttributes, { 'data-type': this.name }), ['hr']] } }),

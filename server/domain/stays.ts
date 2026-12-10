@@ -29,7 +29,7 @@ import { parsePostalAddress, type PostalAddress } from '~/utils/postal-address'
 import { calculateMapUrl, coordinatesFailure } from '~/utils/location-map'
 import { visitRefundPaymentQuery, visitRefundQueries } from '~/server/domain/payments/visit-refund'
 import { cancelStayInstallments, settleInstallmentOutside } from '~/server/domain/payments/installments'
-import { enteredStayInstallments, monthlyRateTotal } from '~/shared/stay-installments'
+import { enteredStayInstallments, monthlyRatePeriods, monthlyRateTotal } from '~/shared/stay-installments'
 import { bookingDues, closedBookingPaymentTasksQuery, readStayMoney, type StayMoney, receiptsAre, stayMoneyTaskQueries, receiptsChanged, depositTaskQuery, stayMoney, stayMoneyColumns, stayPaymentTaskQueries, type StayMoneyRow } from '~/server/domain/unpaid'
 import { bookedPolicyFor, LONG_TERM_STAY_NIGHTS, stayCancellationRefund, type StayBookedPolicy, type StayCancellationInput } from '~/shared/stay-cancellation'
 import { executeRefund, requirePayment, type Payment } from '~/server/domain/payments'
@@ -2225,9 +2225,9 @@ function stayFields(input: Record<string, unknown>, home: Pick<StayHome, 'max_gu
   if (rate !== null && input.total_minor !== undefined && input.total_minor !== null && input.total_minor !== total) {
     fail(422, 'INVALID_STAY_FIELD', `A stay at a monthly rate costs what its months add up to (${total}); send monthly_rate_minor or total_minor, not both`, 'total_minor')
   }
-  // A month that comes to nothing cannot be owed or recorded as paid: the amount is refused, as a guest's checkout plan would be.
-  if (total > 0 && enteredStayInstallments({ owner: 'app', channel: 'direct', check_in_date: checkIn, check_out_date: checkOut, total_minor: total, monthly_rate_minor: rate }, false)?.some(month => month.amount_minor === 0)) {
-    fail(422, 'INVALID_STAY_FIELD', 'Each month of the stay must come to an amount; enter a higher amount', rate === null ? 'total_minor' : 'monthly_rate_minor')
+  // A rate whose part month rounds to nothing leaves a month that cannot be owed or recorded as paid.
+  if (rate !== null && monthlyRatePeriods({ check_in_date: checkIn, check_out_date: checkOut, monthly_rate_minor: rate }).some(month => month.amount_minor === 0)) {
+    fail(422, 'INVALID_STAY_FIELD', 'Each month of the stay must come to an amount; enter a higher monthly_rate_minor', 'monthly_rate_minor')
   }
   return {
     check_in_date: checkIn, check_out_date: checkOut, arrival_time: arrival, adults, children, infants, guest_name: guestName,

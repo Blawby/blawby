@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:c94bcc2e9de0172283eaec36d7fb313c7ad0f6d37b22205f85bf08429870b127",
-  "documentationFingerprint": "sha256:798fb37f5126f4311660680ce52f30779f89a95be6001e5d2f45ac564e90c992",
+  "fingerprint": "sha256:aedf01dc771400cb06bc1d42cbab678eb66b4bc65e8324d5101b65d5605999f5",
+  "documentationFingerprint": "sha256:5a70984b6f017cb1934fdef585f1384280d9597a09db05fb8e60b8de95613d59",
   "tools": [
     {
       "name": "add_google_ads_keywords",
@@ -47458,7 +47458,7 @@
     {
       "name": "delete_product",
       "title": "Delete product",
-      "description": "Delete a product and its public page. Booking history prevents deletion; pause bookings or withhold publication to retain it.",
+      "description": "Delete a product and its public page, or remove a home (Remove listing). A home first stops syncing with Airbnb: its Channex listing and property are disconnected, and the Airbnb listing then reads not imported until it is imported again. A home with past stays or guest conversations is kept so they stay readable, but leaves every list, calendar, picker, public page and billing count (deleted: false); one with none is deleted (deleted: true). A home with stays still to come is refused until they are cancelled or moved. Booking history prevents deleting any other product; pause bookings or withhold publication to retain it.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -47482,6 +47482,7 @@
         "description": "Success fields for this operation. A failure returns MCP isError: true with text content explaining the reason; execution errors may include status, code and recovery fields. Failed results do not use this success schema.",
         "properties": {
           "deleted": {
+            "description": "True when the product is gone; false for a home kept, removed, for its stays and conversations.",
             "type": "boolean"
           }
         },

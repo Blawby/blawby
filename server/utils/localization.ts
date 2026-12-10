@@ -5,7 +5,7 @@ import { HTTPError, type H3Event } from 'nitro'
 import { oncePerRequest } from '~/server/utils/request-scope'
 import { negotiatePlatformLocale, platformLocale, platformText } from '~/shared/platform-locales'
 import { parseSiteProductPath } from '~/utils/product-presentation'
-import { executeBatch, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
+import { executeBatch, presentProductSql, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import {
   createContentDocumentWithBlocks,
@@ -816,7 +816,7 @@ export async function getProductCatalogLocalization(
       LEFT JOIN ${RESOURCE_LOCALIZATIONS_SQL} rl
         ON rl.organization_id = p.organization_id
        AND rl.resource_type = 'product' AND rl.resource_id = p.id AND rl.locale = ?
-     WHERE p.organization_id = ?
+     WHERE p.organization_id = ? AND ${presentProductSql('p')}
      ORDER BY p.name, p.id
   `, [ locale, organizationId]), queryAll<{
     id: string

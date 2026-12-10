@@ -6276,6 +6276,8 @@
   "cms.closed_outside_value_1_s_hours": "Fermé : en dehors des horaires de {value_1}",
   "cms.no_session_on_this_day": "Aucune séance ce jour-là",
   "cms.count_booked_sessions": "{count} séance réservée | {count} séances réservées",
+  "cms.remove_listing": "Supprimer l’annonce",
+  "cms.remove_listing_detail": "La synchronisation avec Airbnb s’arrête et l’annonce quitte votre calendrier, catalogue, site web et facture. Les séjours passés et les conversations avec les voyageurs restent consultables. L’annonce reste sur Airbnb et vous pouvez l’importer à nouveau.",
   "cms.finish_on_airbnb_prompt_value_1_value_2": "Utilise Blawby pour mettre à jour mon annonce Airbnb. Appelle get_product pour le produit {value_1} avec airbnb_finish défini sur ces champs : {value_2}. Pour chacun, ouvre la page de l’éditeur Airbnb indiquée et suis ses étapes. Ajoute ce qui manque sur Airbnb ; avant de supprimer ou remplacer quoi que ce soit déjà sur Airbnb, montre-le-moi et demande-moi. Si Airbnb affiche un champ verrouillé, déverrouille-le d’abord dans les préférences de l’annonce. Ne saisis jamais de mot de passe ; demande-moi de le saisir. Importe les photos depuis leurs URL en tant que fichiers et dis-moi ce que tu as modifié.",
   "cms.airbnb_needs_this_change_made_on_their_site": "Cette modification doit être faite sur le site d’Airbnb",
   "cms.blawby_can_t_send_value_1_to_airbnb_directly_your_assistant_can_do_it_for_you_in_your_browser": "Blawby ne peut pas envoyer {value_1} directement à Airbnb. Votre assistant peut le faire pour vous dans votre navigateur.",

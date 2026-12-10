@@ -17,7 +17,7 @@ import { PRODUCT_LIMITS } from '~/shared/product-limits'
 import { formAnswersFingerprint, formAnswerSnapshotsSchema, formQuestionsRevision, parseStoredFormQuestions, type FormAnswerSnapshot, type FormQuestion } from '~/shared/form-questions'
 import { validateFormAnswers } from '~/server/domain/form-questions'
 import { MAX_STAY_NIGHTS, NIGHT_PRICE_CHANGE_PERCENT, STAY_CALENDAR_DAYS, stayPricingDiscount, STAY_GAP_NIGHTS, stayPushedCalendarRules, stayListingRules, changeNightPrice, parseStayCalendarRules, resolveStayNightPolicy, type StayCalendarRules, STAY_CHANNELS, STAY_CHANNEL_LABELS, isChannelManagedStay, STAY_PAYMENT_METHODS, stayGuestFirstName, type StayChannel, type StayPaymentMethod } from '~/shared/bookings'
-import { d1JsonStringSet, execute, executeBatch, MERGED_SET, mergeStatements, queryAll, queryFirst, withCte, type BatchQuery, type DbClient } from '~/server/db'
+import { d1JsonStringSet, execute, executeBatch, MERGED_SET, mergeStatements, presentProductSql, queryAll, queryFirst, withCte, type BatchQuery, type DbClient } from '~/server/db'
 import { agreementQueries, bookingAgreementFromRows } from '~/server/domain/agreements'
 import { assignedOperationsRoles, roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
 import { assertResponsibleMember, assertRoleAllows, BATCH_VIEWER, bookingOperationsScope, membershipByIdQuery, roleAllows, withViewer, type MemberAccessPrincipal } from '~/server/utils/member-access'
@@ -617,7 +617,7 @@ function stayHomeQueries(
       ${full ? `LEFT JOIN member assigned_member ON assigned_member.organizationId = b.organization_id AND assigned_member.id = b.assigned_member_id
       LEFT JOIN user assigned_user ON assigned_user.id = assigned_member.userId
       LEFT JOIN product_channel_mappings m ON m.organization_id = c.organization_id AND m.product_id = c.product_id AND m.provider = 'channex'` : ''}
-     WHERE c.organization_id = ${organization.query} ${target ? `AND c.product_id IN (${target.query})` : 'AND p.active = 1'} AND ${scope.sql}
+     WHERE c.organization_id = ${organization.query} AND ${presentProductSql('p')} ${target ? `AND c.product_id IN (${target.query})` : 'AND p.active = 1'} AND ${scope.sql}
      ORDER BY c.internal_name, p.id`,
     params: [...organization.params!, ...target?.params ?? [], ...scope.params],
   }, {
@@ -1623,7 +1623,7 @@ export function stayCalendarHomeIds(input: { productId: string | null; productId
   const products = productIds ? { sql: 'c.product_id IN (SELECT value FROM json_each(?))', params: [d1JsonStringSet(productIds)] }
     : productId ? { sql: 'c.product_id = ?', params: [productId] } : { sql: 'p.active = 1', params: [] }
   return { query: `SELECT c.product_id AS id FROM product_stay_configs c JOIN products p ON p.organization_id = c.organization_id AND p.id = c.product_id
-    WHERE c.organization_id = ${BATCH_VIEWER.organization} AND ${products.sql}
+    WHERE c.organization_id = ${BATCH_VIEWER.organization} AND ${presentProductSql('p')} AND ${products.sql}
     AND (${BATCH_VIEWER.organizationWide} = 1 OR ${stayHomeMemberScope('c', BATCH_VIEWER.member, BATCH_VIEWER.role!)})
     ${locationId ? 'AND c.location_id = ?' : ''}`, params: [...products.params, ...(locationId ? [locationId] : [])] }
 }

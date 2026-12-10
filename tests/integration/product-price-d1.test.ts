@@ -380,7 +380,7 @@ test('collections carry grouping and order without copying the product', { timeo
 })
 
 test('reconcile converges instead of duplicating, and deletion respects the canonical page', { timeout: 120_000 }, async () => {
-  const { runtime, db } = await boot()
+  const { runtime, db, env } = await boot()
   try {
     const rows = [{ product_id: 'src-1', kind: 'dish', name: 'Imported Pad Thai' }, { product_id: 'src-2', kind: 'dish', name: 'Imported Tom Yum' }]
     await reconcileProducts(db, { organizationId: ORG, products: rows, actor: ACTOR })
@@ -399,7 +399,7 @@ test('reconcile converges instead of duplicating, and deletion respects the cano
       VALUES ('doc-1', ?, 'page', 'root', 'en', 'src-1', 'One', '/one', 0, '{"page_type":"custom"}', ?, ?)`).bind(ORG, NOW, NOW).run()
     await db.prepare("INSERT INTO media_assets (id, organization_id, kind, provider, source) VALUES ('src-1-photo', ?, 'image', 'cloudflare_r2', 'uploaded')").bind(ORG).run()
     await db.prepare("INSERT INTO media_placements (id, organization_id, owner_type, owner_id, slot, asset_id) VALUES ('src-1-card', ?, 'product', 'src-1', 'social_card', 'src-1-photo')").bind(ORG).run()
-    await deleteProduct(db, { organizationId: ORG, productId: 'src-1' })
+    await deleteProduct(db, { organizationId: ORG, productId: 'src-1', env, actorId: ACTOR.actorId })
     assert.equal(await db.prepare("SELECT count(*) n FROM content_documents WHERE id='doc-1'").first<number>('n'),0)
     assert.equal(await db.prepare("SELECT count(*) n FROM media_placements WHERE owner_type='product' AND owner_id='src-1'").first<number>('n'), 0, 'its pictures went with it')
     assert.equal(await db.prepare("SELECT count(*) n FROM media_assets WHERE id='src-1-photo'").first<number>('n'), 1, 'the asset stays in the library')

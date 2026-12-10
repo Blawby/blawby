@@ -1,5 +1,5 @@
 import { parseDate } from '@internationalized/date'
-import type { BatchQuery } from '~/server/db'
+import { presentProductSql, type BatchQuery } from '~/server/db'
 import { HTTPError, type H3Event } from 'nitro'
 import { calendarMonthCells } from '~/shared/account-calendar'
 import { BUSINESS_CALENDAR_ENDPOINT, BUSINESS_CALENDAR_QUERY, businessCalendarLink } from '~/shared/business-calendar'
@@ -88,7 +88,7 @@ function productScope(productId: string) {
     query: `SELECT p.id, p.kind, COALESCE(h.internal_name, p.name) AS name FROM products p
       LEFT JOIN product_stay_configs h ON h.organization_id = p.organization_id AND h.product_id = p.id
       LEFT JOIN product_booking_configs b ON b.organization_id = p.organization_id AND b.product_id = p.id
-      WHERE p.organization_id = ${member.organization} AND p.id = ?
+      WHERE p.organization_id = ${member.organization} AND p.id = ? AND ${presentProductSql('p')}
         AND ((p.kind = 'stay' AND h.product_id IS NOT NULL AND (${manages} OR ${stayHomeMemberScope('h', member.member, member.role!)}))
           OR (p.kind IN ('experience', 'service') AND b.product_id IS NOT NULL AND (${edits} OR (${assigned} AND (${offering.sql})))))`,
     params: [productId],

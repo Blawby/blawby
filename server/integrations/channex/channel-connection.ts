@@ -808,6 +808,39 @@ export class ChannexConnection {
   }
 
   /**
+   * Let go of a home being removed: each Airbnb listing it syncs stops as
+   * Stop syncing does (its Channex mapping removed), its Channex property is
+   * deleted, and the statements that forget both mappings are returned for
+   * the removal's own batch. A listing still being imported or activated is
+   * refused. The listing stays on the Airbnb account, not imported, until the
+   * host imports it again.
+   */
+  async releaseHome(productId: string): Promise<BatchQuery[]> {
+    const listings = await queryAll<{ listing_id: string; import_stage: ImportStage }>(this.db,
+      `SELECT listing_id, import_stage FROM ${AIRBNB_MAPPINGS} WHERE organization_id = ? AND product_id = ?`, [this.organizationId, productId])
+    if (listings.some(listing => listing.import_stage !== 'complete' && listing.import_stage !== 'draft')) {
+      fail(409, 'IMPORT_IN_PROGRESS', 'This home is still being imported or activated from Airbnb. Remove it once that finishes.')
+    }
+    for (const listing of listings) await this.deactivate(listing.listing_id)
+    const inventory = await queryFirst<{ property_id: string | null }>(this.db,
+      "SELECT property_id FROM product_channel_mappings WHERE organization_id = ? AND product_id = ? AND provider = 'channex'", [this.organizationId, productId])
+    if (inventory?.property_id) {
+      const path = `/properties/${encodeURIComponent(inventory.property_id)}`
+      if (await this.present(path, 'property')) await channexRequest(this.env, `${path}?force=true`, 'DELETE')
+    }
+    // Its guest conversations name the mapping, so a home with any keeps the row with no Channex property; one with none loses it.
+    return [
+      { query: 'DELETE FROM product_airbnb_listings WHERE organization_id = ? AND product_id = ?', params: [this.organizationId, productId] },
+      { query: "DELETE FROM channel_night_pushes WHERE product_id = ? AND provider = 'channex'", params: [productId] },
+      { query: `UPDATE product_channel_mappings SET import_stage = 'property', property_id = NULL, room_type_id = NULL, rate_plan_id = NULL, import_property = NULL, enabled = 0, updated_at = ?
+        WHERE organization_id = ? AND product_id = ? AND provider = 'channex' AND EXISTS (SELECT 1 FROM channel_threads t WHERE t.product_id = product_channel_mappings.product_id AND t.provider = 'channex')`,
+      params: [now(), this.organizationId, productId] },
+      { query: `DELETE FROM product_channel_mappings WHERE organization_id = ? AND product_id = ? AND provider = 'channex'
+        AND NOT EXISTS (SELECT 1 FROM channel_threads t WHERE t.product_id = product_channel_mappings.product_id AND t.provider = 'channex')`, params: [this.organizationId, productId] },
+    ]
+  }
+
+  /**
    * The content stage again, for a home whose import is complete: one imported
    * before content was carried over, or whose Airbnb content changed. Same
    * work, same report, then the home's calendar is sent.

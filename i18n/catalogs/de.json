@@ -6276,6 +6276,8 @@
   "cms.closed_outside_value_1_s_hours": "Geschlossen: außerhalb der Öffnungszeiten von {value_1}",
   "cms.no_session_on_this_day": "Kein Termin an diesem Tag",
   "cms.count_booked_sessions": "{count} gebuchter Termin | {count} gebuchte Termine",
+  "cms.remove_listing": "Inserat entfernen",
+  "cms.remove_listing_detail": "Die Synchronisierung mit Airbnb endet, und das Inserat verschwindet aus Kalender, Katalog, Website und Abrechnung. Frühere Aufenthalte und Gästeunterhaltungen bleiben lesbar. Das Inserat bleibt auf Airbnb, und du kannst es erneut importieren.",
   "cms.finish_on_airbnb_prompt_value_1_value_2": "Nutze Blawby, um mein Airbnb-Inserat zu aktualisieren. Rufe get_product für das Produkt {value_1} auf, mit airbnb_finish auf diese Felder gesetzt: {value_2}. Öffne für jedes die genannte Seite des Airbnb-Editors und folge den Schritten. Ergänze, was auf Airbnb fehlt; bevor du etwas entfernst oder ersetzt, das schon auf Airbnb steht, zeig es mir und frag mich. Ist ein Feld auf Airbnb gesperrt, entsperre es zuerst in den Einstellungen des Inserats. Gib nie ein Passwort ein; bitte mich, es selbst einzugeben. Lade Fotos von ihren URLs als Dateien hoch und sag mir, was du geändert hast.",
   "cms.airbnb_needs_this_change_made_on_their_site": "Airbnb braucht diese Änderung auf der eigenen Website",
   "cms.blawby_can_t_send_value_1_to_airbnb_directly_your_assistant_can_do_it_for_you_in_your_browser": "Blawby kann {value_1} nicht direkt an Airbnb senden. Dein Assistent kann das in deinem Browser für dich erledigen.",

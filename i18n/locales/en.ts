@@ -2582,6 +2582,8 @@ export default {
     "add_each_signer_s_signature_and_date_then_drag_them_onto_the": "Add each signer's signature and date, then drag them onto the lines.",
     "page_value_1_of_value_2": "Page {value_1} of {value_2}",
     "remove_value_1": "Remove {value_1}",
+    "remove_listing": "Remove listing",
+    "remove_listing_detail": "It stops syncing with Airbnb and leaves your calendar, catalog, website and bill. Past stays and guest conversations stay where you read them. The listing stays on Airbnb, and you can import it again.",
     "previous_page": "Previous page",
     "next_page": "Next page",
     "zoom_in": "Zoom in",

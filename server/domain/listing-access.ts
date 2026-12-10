@@ -1,6 +1,6 @@
 import { APIError } from 'better-auth/api'
 import { z } from 'zod'
-import { queryAll, type BatchQuery, type DbClient } from '~/server/db'
+import { presentProductSql, queryAll, type BatchQuery, type DbClient } from '~/server/db'
 import {
   listingCalendarRoles, listingMessagingRoles, listingOperationsRoles, organizationRoleDefinitions, workspaceGuestMessagingRoles,
   roleMatchesSql, rolesForVertical, type OrganizationRole, type StoredListingAccess,
@@ -31,7 +31,7 @@ export function assertStaffRoles(vertical: string | null, role: string): Organiz
 export function staffListingsQuery(organizationSql: string, verticalSql: string): BatchQuery {
   return { query: `SELECT p.id AS listing_id, COALESCE(NULLIF(s.internal_name, ''), p.name) AS label
     FROM products p LEFT JOIN product_stay_configs s ON s.organization_id = p.organization_id AND s.product_id = p.id
-    WHERE p.organization_id = ${organizationSql} AND p.kind = json_extract('${JSON.stringify(listingKinds)}', '$.' || ${verticalSql})
+    WHERE p.organization_id = ${organizationSql} AND ${presentProductSql('p')} AND p.kind = json_extract('${JSON.stringify(listingKinds)}', '$.' || ${verticalSql})
     ORDER BY lower(label), p.id`, params: [] }
 }
 

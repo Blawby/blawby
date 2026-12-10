@@ -189,12 +189,12 @@ export function ariTask(result: Record<string, unknown>, refused: boolean): stri
 
 /**
  * One ARI call to a property, as channel_sync_log keeps it: the rate limit
- * counts these rows, and task_id is the task Channex created, which Channex's
+ * counts these rows by created_at against the Worker's clock, so the Worker's clock stamps them, and task_id is the task Channex created, which Channex's
  * certification and support ask for.
  */
 export async function logAriCall(db: DbClient, call: { organizationId: string; productId: string; propertyId: string; kind: 'availability' | 'restrictions'; status: 'pushed' | 'needs_review' | 'failed'; detail: string; taskId: string | null }): Promise<void> {
-  await execute(db, `INSERT INTO channel_sync_log (id, organization_id, product_id, provider, direction, kind, external_id, status, detail, task_id)
-    VALUES (?, ?, ?, 'channex', 'outbound', ?, ?, ?, ?, ?)`, [crypto.randomUUID(), call.organizationId, call.productId, call.kind, call.propertyId, call.status, call.detail, call.taskId])
+  await execute(db, `INSERT INTO channel_sync_log (id, organization_id, product_id, provider, direction, kind, external_id, status, detail, task_id, created_at)
+    VALUES (?, ?, ?, 'channex', 'outbound', ?, ?, ?, ?, ?, ?)`, [crypto.randomUUID(), call.organizationId, call.productId, call.kind, call.propertyId, call.status, call.detail, call.taskId, new Date().toISOString()])
 }
 
 async function connectedMapping(db: DbClient, env: ChannexEnv, organizationId: string, productId: string): Promise<Mapping | null> {

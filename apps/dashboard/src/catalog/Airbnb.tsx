@@ -49,6 +49,7 @@ export function AirbnbNotice({ notice, entries, host, ink, done }: { notice: Non
     {first.locked ? <Text style={{ color: ink.secondary }}>{notice.locked}</Text> : null}
     {computer ? <>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>{notice.assistants.map(assistant => button(assistant.label, () => open(assistant.chat + encodeURIComponent(prompt))))}</View>
+      <Text style={{ color: ink.secondary }}>{notice.review}</Text>
       {extended ? null : <Text style={{ color: ink.secondary }}>{notice.extension.text} {notice.extension.links.map((store, index) => <React.Fragment key={store.url}>{index ? ' · ' : ''}{link(store.label, () => open(store.url))}</React.Fragment>)}</Text>}
     </> : <Text style={{ color: ink.secondary }}>{notice.desktop_only}</Text>}
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12, alignItems: 'center' }}>

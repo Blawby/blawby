@@ -6295,5 +6295,6 @@
   "cms.airbnb_field_check_in_method": "cách nhận phòng",
   "cms.airbnb_field_wifi": "thông tin Wi‑Fi",
   "cms.airbnb_field_directions": "chỉ đường",
-  "cms.airbnb_field_house_manual": "hướng dẫn sử dụng nhà"
+  "cms.airbnb_field_house_manual": "hướng dẫn sử dụng nhà",
+  "cms.review_the_prompt_then_send_it": "Xem lại lời nhắc, rồi gửi đi."
 }

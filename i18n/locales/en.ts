@@ -3906,6 +3906,7 @@ export default {
     "finish_on_airbnb_prompt_value_1_value_2": "Use Blawby to update my Airbnb listing. Call get_product for product {value_1} and, in its airbnb_finish, take only these fields: {value_2}. For each, open the Airbnb editor page it names and follow its steps. Add what Airbnb is missing; before removing or replacing anything already on Airbnb, show me and ask. If Airbnb shows a field locked, unlock it in the listing's Preferences first. Never type a password; ask me to. Upload photos from their urls as files, and tell me what you changed.",
     "airbnb_needs_this_change_made_on_their_site": "Airbnb needs this change made on their site",
     "blawby_can_t_send_value_1_to_airbnb_directly_your_assistant_can_do_it_for_you_in_your_browser": "Blawby can’t send {value_1} to Airbnb directly. Your assistant can do it for you in your browser.",
+    "review_the_prompt_then_send_it": "Review the prompt, then send it.",
     "update_with_value_1": "Update with {value_1}",
     "first_time_add_the_chatgpt_or_claude_browser_extension": "First time? Add the ChatGPT or Claude browser extension.",
     "open_this_on_your_computer_to_update_airbnb": "Open this on your computer to update Airbnb",

@@ -6295,5 +6295,6 @@
   "cms.airbnb_field_check_in_method": "入住方式",
   "cms.airbnb_field_wifi": "Wi‑Fi 信息",
   "cms.airbnb_field_directions": "路线说明",
-  "cms.airbnb_field_house_manual": "房屋手册"
+  "cms.airbnb_field_house_manual": "房屋手册",
+  "cms.review_the_prompt_then_send_it": "先检查提示内容，再发送。"
 }

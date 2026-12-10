@@ -6295,5 +6295,6 @@
   "cms.airbnb_field_check_in_method": "체크인 방법",
   "cms.airbnb_field_wifi": "Wi‑Fi 정보",
   "cms.airbnb_field_directions": "길 안내",
-  "cms.airbnb_field_house_manual": "숙소 이용 안내"
+  "cms.airbnb_field_house_manual": "숙소 이용 안내",
+  "cms.review_the_prompt_then_send_it": "프롬프트를 확인한 다음 보내세요."
 }

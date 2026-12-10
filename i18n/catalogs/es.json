@@ -6295,5 +6295,6 @@
   "cms.airbnb_field_check_in_method": "el método de llegada",
   "cms.airbnb_field_wifi": "los datos del wifi",
   "cms.airbnb_field_directions": "las indicaciones",
-  "cms.airbnb_field_house_manual": "el manual de la casa"
+  "cms.airbnb_field_house_manual": "el manual de la casa",
+  "cms.review_the_prompt_then_send_it": "Revisa el mensaje y luego envíalo."
 }

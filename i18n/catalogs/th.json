@@ -6295,5 +6295,6 @@
   "cms.airbnb_field_check_in_method": "วิธีเช็คอิน",
   "cms.airbnb_field_wifi": "ข้อมูล Wi‑Fi",
   "cms.airbnb_field_directions": "เส้นทาง",
-  "cms.airbnb_field_house_manual": "คู่มือบ้าน"
+  "cms.airbnb_field_house_manual": "คู่มือบ้าน",
+  "cms.review_the_prompt_then_send_it": "ตรวจดูข้อความก่อน แล้วจึงกดส่ง"
 }

@@ -6295,5 +6295,6 @@
   "cms.airbnb_field_check_in_method": "le mode d’arrivée",
   "cms.airbnb_field_wifi": "les infos Wi‑Fi",
   "cms.airbnb_field_directions": "l’itinéraire",
-  "cms.airbnb_field_house_manual": "le guide de la maison"
+  "cms.airbnb_field_house_manual": "le guide de la maison",
+  "cms.review_the_prompt_then_send_it": "Relisez le message, puis envoyez-le."
 }

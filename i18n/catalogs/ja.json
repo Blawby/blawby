@@ -6295,5 +6295,6 @@
   "cms.airbnb_field_check_in_method": "チェックイン方法",
   "cms.airbnb_field_wifi": "Wi‑Fi情報",
   "cms.airbnb_field_directions": "道順",
-  "cms.airbnb_field_house_manual": "ハウスマニュアル"
+  "cms.airbnb_field_house_manual": "ハウスマニュアル",
+  "cms.review_the_prompt_then_send_it": "プロンプトを確認してから送信してください。"
 }

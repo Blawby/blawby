@@ -121,6 +121,7 @@ export function airbnbNotice(locale: string, productId: string, consents: unknow
     // The prompt names the fields of the save it follows, which the screen fills in as `{value_2}`.
     prompt: t('finish_on_airbnb_prompt_value_1_value_2', { value_1: productId, value_2: '{value_2}' }),
     assistants: (connected.length ? connected : ASSISTANTS).map(assistant => ({ label: t('update_with_value_1', { value_1: assistant.name }), chat: assistant.chat })),
+    review: t('review_the_prompt_then_send_it'),
     extension: { text: t('first_time_add_the_chatgpt_or_claude_browser_extension'), links: ASSISTANTS.map(assistant => ({ label: assistant.name, url: assistant.extension })) },
     desktop_only: t('open_this_on_your_computer_to_update_airbnb'), diy_label: t('or_do_it_yourself_on_airbnb'), help_label: t('how_to_do_it'), done_label: t('done') }
 }

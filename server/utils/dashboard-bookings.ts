@@ -10,7 +10,7 @@ import { assignedOperationsRoles, roleMatchesSql, rolesAllowing, workspaceManage
 import type { H3Event } from 'nitro'
 import { HTTPError } from 'nitro'
 import { getRouterParam } from 'nitro/h3'
-import { bound, executeBatch, mergeStatements, MERGED_SET, withCte, type BatchQuery } from '~/server/db'
+import { bound, executeBatch, mergeStatements, withCte, type BatchQuery } from '~/server/db'
 import { d1JsonStringSet } from '~/server/db/d1-limits'
 import { agreementQueries, bookingAgreementFromRows } from '~/server/domain/agreements'
 import { dashboardMemberQuery, dashboardOrganizationRequired, dashboardOrgQueryParam, readDashboardMemberResources, prepareOrganizationLocations, type DashboardOrganizationRow, type MemberResources } from '~/server/utils/dashboard-context'
@@ -110,11 +110,14 @@ const BOOKING_ACCESS_COLUMNS = ['booking_id', 'organization_id', 'unit', 'manage
 
 /**
  * The staff reservation in one round trip: the viewer's membership, then the access row and every fact as one merged statement that reads that
- * row once. D1 plans a CTE again at each reference, and the access row's membership and grants dominated the read.
+ * row once. D1 plans a CTE again at each reference, and the access row's membership and grants dominated the read; the parts read its columns
+ * from one row beside merged_set.
  */
 export function prepareDashboardBookingRead(booking: string | BatchQuery) {
   const access = bookingAccessQuery(booking)
-  const target = `(SELECT ${BOOKING_ACCESS_COLUMNS.map(column => `json_extract(id, '$.${column}') AS ${column}`).join(', ')} FROM ${MERGED_SET})`
+  // The access row is read once, a row beside merged_set, and each part reads its columns: a part that named a set of it planned that set again.
+  const accessRow = `access_row AS MATERIALIZED (SELECT ${BOOKING_ACCESS_COLUMNS.map(column => `json_extract(value, '$.${column}') AS ${column}`).join(', ')} FROM json_each((SELECT ids FROM merged_set)))`
+  const target = `(SELECT ${BOOKING_ACCESS_COLUMNS.map(column => `access_row.${column} AS ${column}`).join(', ')})`
   const reads = '(manages = 1 OR assigned = 1 OR granted = 1)'
   const readable = `SELECT * FROM ${target} target WHERE ${reads}`
   // One photos part serves every reader: a timed booking's product or table, a stay's home.
@@ -145,7 +148,7 @@ export function prepareDashboardBookingRead(booking: string | BatchQuery) {
   const facts = mergeStatements({
     query: `SELECT json_object(${BOOKING_ACCESS_COLUMNS.map(column => `'${column}', ${column}`).join(', ')}) AS id FROM (${access.query})`,
     params: access.params,
-  }, [{ query: `SELECT ${BOOKING_ACCESS_COLUMNS.join(', ')} FROM ${target} target` }, ...timed.queries, ...stayQueries, ...agreement])
+  }, [{ query: `SELECT ${BOOKING_ACCESS_COLUMNS.join(', ')} FROM ${target} target` }, ...timed.queries, ...stayQueries, ...agreement], [{ query: accessRow }], ['access_row'])
   // The statement reads the viewer through BATCH_VIEWER, whose membership the caller's batch reads; the access row is its first part.
   return {
     queries: [facts.query],

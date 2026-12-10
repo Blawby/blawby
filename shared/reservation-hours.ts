@@ -284,14 +284,23 @@ export function normalizeGoogleOpeningHours(periods: unknown): OpeningHours {
   }) })
 }
 
-export function locationAllowsBooking(session: { starts_at: string; ends_at: string }, location: { timezone: string | null; status: string; opening_hours: string | null; special_hours: string | null }): boolean {
-  if (location.status !== 'active' || !location.timezone || !isValidTimezone(location.timezone)) return false
-  const start = localPartsAt(new Date(session.starts_at), location.timezone), end = localPartsAt(new Date(session.ends_at), location.timezone)
-  const date = calendarDateOf(start), endDate = calendarDateOf(end)
-  const intervals = getDateIntervals(parseOpeningHours(location.opening_hours ? JSON.parse(location.opening_hours) : null), parseSpecialHours(location.special_hours ? JSON.parse(location.special_hours) : null), date)
-  // Unknown opening hours do not override an explicitly scheduled session.
-  if (intervals === null) return true
-  const firstMinute = start.hour * 60 + start.minute
-  const lastMinute = end.hour * 60 + end.minute + (Date.parse(`${endDate}T00:00:00Z`) - Date.parse(`${date}T00:00:00Z`)) / 60000
-  return intervals.some(interval => firstMinute >= interval.start && lastMinute <= interval.end)
+/**
+ * Whether a location takes a booking over a session's times: the check reads the location's hours once, and is asked of every session a
+ * read holds there. A location that is closed or has no valid timezone takes none.
+ */
+export function bookingHours(location: { timezone: string | null; status: string; opening_hours: string | null; special_hours: string | null }): (session: { starts_at: string; ends_at: string }) => boolean {
+  const timezone = location.timezone
+  if (location.status !== 'active' || !timezone || !isValidTimezone(timezone)) return () => false
+  const hours = parseOpeningHours(location.opening_hours ? JSON.parse(location.opening_hours) : null)
+  const special = parseSpecialHours(location.special_hours ? JSON.parse(location.special_hours) : null)
+  return (session) => {
+    const start = localPartsAt(new Date(session.starts_at), timezone), end = localPartsAt(new Date(session.ends_at), timezone)
+    const date = calendarDateOf(start), endDate = calendarDateOf(end)
+    const intervals = getDateIntervals(hours, special, date)
+    // Unknown opening hours do not override an explicitly scheduled session.
+    if (intervals === null) return true
+    const firstMinute = start.hour * 60 + start.minute
+    const lastMinute = end.hour * 60 + end.minute + (Date.parse(`${endDate}T00:00:00Z`) - Date.parse(`${date}T00:00:00Z`)) / 60000
+    return intervals.some(interval => firstMinute >= interval.start && lastMinute <= interval.end)
+  }
 }

@@ -13,14 +13,17 @@ export async function send(path: string, method: string, body: BodyInit | undefi
   })
   const isJson = response.headers.get('content-type')?.includes('application/json')
   if (!response.ok) {
-    const failure: Error & { statusCode: number; requestId: string | null; field?: string } = Object.assign(new Error(response.statusText || `HTTP ${response.status}`), { statusCode: response.status, requestId: response.headers.get('x-request-id') })
+    const failure: Error & { statusCode: number; requestId: string | null; field?: string; financial_approval_url?: string } = Object.assign(new Error(response.statusText || `HTTP ${response.status}`), { statusCode: response.status, requestId: response.headers.get('x-request-id') })
     if (isJson) {
-      const value = await response.json() as { message?: unknown; error?: unknown; field?: unknown; data?: { field?: unknown } } | null
+      const value = await response.json() as { message?: unknown; error?: unknown; field?: unknown; data?: { field?: unknown; financial_approval_url?: unknown } } | null
       const message = value?.message ?? value?.error
       if (typeof message === 'string' && message) failure.message = message
       // An HTTPError names the field in its data; a JSON response names it beside its error.
       const field = value?.data?.field ?? value?.field
       if (typeof field === 'string' && field) failure.field = field
+      // A refund the owner must approve first is refused with the screen that approves it.
+      const approval = value?.data?.financial_approval_url
+      if (typeof approval === 'string' && approval) failure.financial_approval_url = approval
     }
     throw failure
   }

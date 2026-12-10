@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState, useContext } from 'react'
 import { ActivityIndicator, Pressable, ScrollView, Text, useColorScheme, View } from 'react-native'
 import { catalogScreenDocumentSchema, type ActivationReview, type CatalogListEdit, type CatalogRow, type CatalogScreenAction, type CatalogScreenDocument, type DeleteCatalogSection } from '../../../../shared/catalog-screen'
-import type { DashboardHost, DashboardProps } from '../host'
+import { approvalRoute, type DashboardHost, type DashboardProps } from '../host'
 import { FailureCard } from '../FailureCard'
 import { dashboardPresentation } from '../../../../shared/dashboard-presentation'
 import { BusinessCalendarControls, calendarMain, useDateSelection } from './BusinessCalendar'
@@ -134,7 +134,12 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
     if (busy) return
     setBusy(true)
     setFailure('')
-    try { await run() } catch (cause) { setFailure(message(cause)) } finally { setBusy(false) }
+    try { await run() } catch (cause) {
+      // A request refused until its refund is approved opens the screen that approves it.
+      const approval = approvalRoute(cause)
+      if (approval) await host.openRoute({ to: approval, presentation: 'page' }).catch((opening: unknown) => setFailure(message(opening)))
+      else setFailure(message(cause))
+    } finally { setBusy(false) }
   }
   // A save Airbnb does not receive keeps its screen until the owner has read where to make the same change.
   const [notice, setNotice] = useState<{ entries: Unsynced[]; next(): void }>()

@@ -156,5 +156,7 @@ export interface ShellProps {
   initialDocuments?: Readonly<Record<string, unknown>>
 }
 
+/** The screen that approves the refund a refused request needs, when the server names one. */
+export const approvalRoute = (cause: unknown) => cause instanceof Error && 'financial_approval_url' in cause && typeof cause.financial_approval_url === 'string' ? cause.financial_approval_url : undefined
 /** The body key a refused request names, which the form shows its message under. */
 export const refusedField = (cause: unknown) => cause instanceof Error && 'field' in cause && typeof cause.field === 'string' ? cause.field : undefined

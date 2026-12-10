@@ -79,9 +79,11 @@ export function pageTasks(pages: ListedPage[], slug: string, locale: string): Ca
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
   const base = `/dashboard/${encodeURIComponent(slug)}/website/pages`
   return pages.flatMap((page): CatalogRow[] => {
-    if (page.section_count === 0) return [{ id: `task-empty-${page.id}`, group: 'tasks', label: t('add_content_value_1', { value_1: page.title }), summary: t('this_page_is_empty_add_sections_so_visitors_learn_about_your_practice_and_offerings'),
+    // A task names its page as the page's card does, so the home page is Home.
+    const title = page.path === '/' ? t('home') : page.title
+    if (page.section_count === 0) return [{ id: `task-empty-${page.id}`, group: 'tasks', label: t('add_content_value_1', { value_1: title }), summary: t('this_page_is_empty_add_sections_so_visitors_learn_about_your_practice_and_offerings'),
       value_detail: t('add_sections'), ...(page.image_url ? { image: page.image_url } : {}), to: `${base}/${encodeURIComponent(page.id)}` }]
-    if (!page.image_url && ['/', '/about', '/services', '/contact'].includes(page.path)) return [{ id: `task-photo-${page.id}`, group: 'tasks', label: t('add_photo_value_1', { value_1: page.title }),
+    if (!page.image_url && ['/', '/about', '/services', '/contact'].includes(page.path)) return [{ id: `task-photo-${page.id}`, group: 'tasks', label: t('add_photo_value_1', { value_1: title }),
       summary: t('pages_with_photos_build_client_trust_and_appear_in_search_result_previews'), value_detail: t('add_photo'), to: `${base}/${encodeURIComponent(page.id)}` }]
     return []
   })

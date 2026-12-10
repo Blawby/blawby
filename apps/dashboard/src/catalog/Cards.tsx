@@ -73,8 +73,8 @@ export function Tiles({ doc, ink, query, go }: { doc: CatalogScreenDocument; ink
   const needle = query.trim().toLocaleLowerCase()
   const cards = (doc.cards ?? []).filter(card => !needle || card.search_text?.toLocaleLowerCase().includes(needle))
   if (!cards.length) return doc.search && needle && doc.cards?.length ? <Text accessibilityRole="alert" style={{ color: ink.secondary }}>{doc.search.empty_label}</Text> : null
-  // Columns by the grid's own width, as Airbnb's listings: every tile the same size, the last row left as it falls.
-  const columns = width >= 1480 ? 5 : width >= 1100 ? 4 : width >= 720 ? 3 : 2
+  // Columns by the grid's own width, as Airbnb's listings: every tile the same size, the last row left as it falls. Portrait tiles are narrower, three across from a tablet's width as Vue's page cards.
+  const columns = layout.image_ratio < 1 ? (width >= 560 ? 3 : 2) : width >= 1480 ? 5 : width >= 1100 ? 4 : width >= 720 ? 3 : 2
   const size = (width - 24 * (columns - 1)) / columns
   return <View testID="catalog-grid" onLayout={event => setWidth(event.nativeEvent.layout.width)} style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 24 }}>
     {width ? cards.map(card => {

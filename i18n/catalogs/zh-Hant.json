@@ -6265,5 +6265,9 @@
   "cms.no_location": "無地點",
   "cms.closed_outside_value_1_s_hours": "已關閉：不在 {value_1} 的營業時間內",
   "cms.no_session_on_this_day": "這一天沒有場次",
-  "cms.count_booked_sessions": "{count} 個已預訂場次 | {count} 個已預訂場次"
+  "cms.count_booked_sessions": "{count} 個已預訂場次 | {count} 個已預訂場次",
+  "cms.change_dates_guests_and_price": "變更日期、房客和價格",
+  "cms.priced_by": "計價方式",
+  "cms.monthly_rate": "月租",
+  "cms.monthly_rate_due_on_the_1st": "適用於28晚以上的入住。租金於每月1日到期；首尾不滿一個月的部分按天折算。"
 }

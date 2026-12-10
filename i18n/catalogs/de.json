@@ -6265,5 +6265,9 @@
   "cms.no_location": "Kein Standort",
   "cms.closed_outside_value_1_s_hours": "Geschlossen: außerhalb der Öffnungszeiten von {value_1}",
   "cms.no_session_on_this_day": "Kein Termin an diesem Tag",
-  "cms.count_booked_sessions": "{count} gebuchter Termin | {count} gebuchte Termine"
+  "cms.count_booked_sessions": "{count} gebuchter Termin | {count} gebuchte Termine",
+  "cms.change_dates_guests_and_price": "Daten, Gäste und Preis ändern",
+  "cms.priced_by": "Preis nach",
+  "cms.monthly_rate": "Monatsmiete",
+  "cms.monthly_rate_due_on_the_1st": "Für Aufenthalte ab 28 Nächten. Die Miete ist jeweils am 1. des Monats fällig; angebrochene erste und letzte Monate werden tageweise anteilig berechnet."
 }

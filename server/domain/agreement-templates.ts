@@ -98,13 +98,13 @@ export async function saveAgreementPdf(db: DbClient, input: { organizationId: st
 
 type Facts = {
   kind: ProductKind; offering: string; business_name: string; starts_at: string; ends_at: string; timezone: string
-  total_minor: number | null; currency: string | null; deposit_minor: number | null; policy_json: string
+  total_minor: number | null; monthly_rate_minor: number | null; currency: string | null; deposit_minor: number | null; policy_json: string
   address: string | null; client_name: string | null; client_email: string | null; template_key: string | null
   owner: 'app' | 'channel'; channel: StayChannel; installments_json: string | null; paid_online: number
 }
 
 /** Everything a template can name, read in one statement with the template's own file. */
-const factsQuery = `SELECT p.kind, p.name AS offering, o.name AS business_name, b.starts_at, b.ends_at, b.timezone, b.total_minor, b.currency, b.deposit_minor, b.policy_json, b.owner, b.channel,
+const factsQuery = `SELECT p.kind, p.name AS offering, o.name AS business_name, b.starts_at, b.ends_at, b.timezone, b.total_minor, b.monthly_rate_minor, b.currency, b.deposit_minor, b.policy_json, b.owner, b.channel,
     (SELECT json_extract(price_snapshot_json, '$.installments') FROM payments WHERE organization_id = b.organization_id AND subject_type = 'booking' AND subject_id = b.id ORDER BY created_at, id LIMIT 1) AS installments_json,
     EXISTS (SELECT 1 FROM payments WHERE organization_id = b.organization_id AND subject_type = 'booking' AND subject_id = b.id) AS paid_online,
     l.address, COALESCE(json_extract(c.payload_json, '$.guest.name'), u.name) AS client_name, COALESCE(json_extract(c.payload_json, '$.guest.email'), u.email) AS client_email,
@@ -140,7 +140,7 @@ function paymentSchedule(facts: Facts, money: (minor: number | null) => string |
   const localDay = (at: string) => at.length === 10 ? at : localDateAt(new Date(at), facts.timezone)
   const months = facts.installments_json ? JSON.parse(facts.installments_json) as StayInstallment[]
     : facts.total_minor === null ? null
-    : enteredStayInstallments({ owner: facts.owner, channel: facts.channel, check_in_date: localDay(facts.starts_at), check_out_date: localDay(facts.ends_at), total_minor: facts.total_minor }, facts.paid_online === 1)
+    : enteredStayInstallments({ owner: facts.owner, channel: facts.channel, check_in_date: localDay(facts.starts_at), check_out_date: localDay(facts.ends_at), total_minor: facts.total_minor, monthly_rate_minor: facts.monthly_rate_minor }, facts.paid_online === 1)
   if (!months) return undefined
   return months.map(month => `${day(month.period_start, facts.timezone)}: ${money(month.amount_minor)}`).join('; ')
 }

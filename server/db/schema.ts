@@ -1208,6 +1208,11 @@ export const bookings = sqliteTable("bookings", {
 	policy_json: text().notNull(),
 	total_minor: integer(),
 	currency: text(),
+	// A stay of 28+ nights the host let at a monthly rate: rent due on the 1st,
+	// part months prorated by day (shared/stay-installments.ts). total_minor is
+	// computed from it and the dates, and recomputed when they change; NULL for
+	// a stay entered as a total.
+	monthly_rate_minor: integer(),
 	// The refundable deposit the business asks for on this booking, in the
 	// booking's currency or, for one paid later with no total, the business's:
 	// a stay's security deposit, a client's retainer held in trust.

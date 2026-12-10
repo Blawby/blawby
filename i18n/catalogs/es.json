@@ -6265,5 +6265,9 @@
   "cms.no_location": "Sin ubicación",
   "cms.closed_outside_value_1_s_hours": "Cerrado: fuera del horario de {value_1}",
   "cms.no_session_on_this_day": "No hay sesiones este día",
-  "cms.count_booked_sessions": "{count} sesión reservada | {count} sesiones reservadas"
+  "cms.count_booked_sessions": "{count} sesión reservada | {count} sesiones reservadas",
+  "cms.change_dates_guests_and_price": "Cambiar fechas, huéspedes y precio",
+  "cms.priced_by": "Precio por",
+  "cms.monthly_rate": "Tarifa mensual",
+  "cms.monthly_rate_due_on_the_1st": "Para estancias de 28 noches o más. El alquiler vence el día 1 de cada mes; el primer y el último mes parciales se prorratean por día."
 }

@@ -6265,5 +6265,9 @@
   "cms.no_location": "Không có địa điểm",
   "cms.closed_outside_value_1_s_hours": "Đóng cửa: ngoài giờ của {value_1}",
   "cms.no_session_on_this_day": "Không có buổi nào trong ngày này",
-  "cms.count_booked_sessions": "{count} buổi đã đặt | {count} buổi đã đặt"
+  "cms.count_booked_sessions": "{count} buổi đã đặt | {count} buổi đã đặt",
+  "cms.change_dates_guests_and_price": "Thay đổi ngày, khách và giá",
+  "cms.priced_by": "Tính giá theo",
+  "cms.monthly_rate": "Giá theo tháng",
+  "cms.monthly_rate_due_on_the_1st": "Dành cho kỳ lưu trú từ 28 đêm trở lên. Tiền thuê đến hạn vào ngày 1 mỗi tháng; tháng đầu và tháng cuối không trọn được tính theo ngày."
 }

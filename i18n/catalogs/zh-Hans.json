@@ -6278,5 +6278,7 @@
   "cms.no_location": "无地点",
   "cms.closed_outside_value_1_s_hours": "已关闭：不在 {value_1} 的营业时间内",
   "cms.no_session_on_this_day": "这一天没有场次",
-  "cms.count_booked_sessions": "{count} 个已预订场次 | {count} 个已预订场次"
+  "cms.count_booked_sessions": "{count} 个已预订场次 | {count} 个已预订场次",
+  "cms.remove_listing": "移除房源",
+  "cms.remove_listing_detail": "停止与 Airbnb 同步，并从日历、目录、网站和账单中移除。过往入住和房客对话仍可查看。房源仍保留在 Airbnb 上，你可以再次导入。"
 }

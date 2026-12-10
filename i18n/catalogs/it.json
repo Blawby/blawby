@@ -6278,5 +6278,7 @@
   "cms.no_location": "Nessuna sede",
   "cms.closed_outside_value_1_s_hours": "Chiuso: fuori dall'orario di {value_1}",
   "cms.no_session_on_this_day": "Nessuna sessione in questo giorno",
-  "cms.count_booked_sessions": "{count} sessione prenotata | {count} sessioni prenotate"
+  "cms.count_booked_sessions": "{count} sessione prenotata | {count} sessioni prenotate",
+  "cms.remove_listing": "Rimuovi annuncio",
+  "cms.remove_listing_detail": "Smette di sincronizzarsi con Airbnb ed esce da calendario, catalogo, sito web e fattura. I soggiorni passati e le conversazioni con gli ospiti restano consultabili. L’annuncio resta su Airbnb e puoi importarlo di nuovo."
 }

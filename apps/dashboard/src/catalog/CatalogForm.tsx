@@ -291,8 +291,8 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
   const [baseline, setBaseline] = useState(doc)
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState('')
-  /** The lines of a refusal the reader may override, while it stands. */
-  const [override, setOverride] = useState<string[] | null>(null)
+  /** The lines of a refusal the reader may override, with the values it refused: it stands, and may be overridden, only while none of them has changed. */
+  const [overridable, setOverride] = useState<{ lines: string[]; sent: string } | null>(null)
   // Rich text fields kept as their Markdown source, and those whose editor failed to start, by key.
   const [source, setSource] = useState<Set<string>>(new Set())
   const [broken, setBroken] = useState<Record<string, string>>({})
@@ -358,6 +358,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
   const valid = checkoutReady && !Object.keys(broken).length && doc.fields.filter(here).every(fieldValid)
   const current = (field: CatalogField) => field.kind === 'tags' || field.kind === 'photos' ? JSON.stringify(lists[field.key] ?? []) : draft[field.key] ?? ''
   const submission = () => JSON.stringify(baseline.fields.filter(shown).map(field => [field.key, current(field)]))
+  const override = overridable && overridable.sent === submission() ? overridable : null
   /** What a field says under it: the server's refusal of the value it still holds, or, once the reader has changed it, why it cannot be saved. */
   const fieldMessage = (field: CatalogField) => {
     // A stored value that could not be read is said in its field.
@@ -539,7 +540,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
       const refused = refusal(cause)
       if (commit.kind === 'submit_request' && commit.override && refused?.code === commit.override.code) {
         const items = refused.data[commit.override.items_key]
-        setOverride(Array.isArray(items) ? items.flatMap(item => isRecord(item) && typeof item.label === 'string' ? [item.label] : []) : [])
+        setOverride({ lines: Array.isArray(items) ? items.flatMap(item => isRecord(item) && typeof item.label === 'string' ? [item.label] : []) : [], sent: submission() })
         return false
       }
       const key = refusedField(cause)
@@ -654,7 +655,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
     {!!failure && <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure}</Text>}
     {override && commit.kind === 'submit_request' && commit.override ? <View testID="catalog-override" accessibilityRole="alert" style={{ gap: 6 }}>
       <Text style={{ color: ink.accent }}>{commit.override.detail}</Text>
-      {override.map(line => <Text key={line} style={{ color: ink.text }}>{line}</Text>)}
+      {override.lines.map(line => <Text key={line} style={{ color: ink.text }}>{line}</Text>)}
       {commit.override.label ? <View style={{ alignSelf: 'flex-start' }}><OutlineButton label={commit.override.label} disabled={busy} onPress={() => void save(false, undefined, true)} ink={ink} /></View> : null}
     </View> : null}
     {unfinishedRefresh && commit.kind === 'save_organization_settings' && commit.social_cards ? <View style={{ gap: 8 }}>

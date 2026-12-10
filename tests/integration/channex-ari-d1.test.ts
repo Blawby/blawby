@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import test from 'node:test'
+import test, { mock } from 'node:test'
 import { Miniflare } from 'miniflare'
 import { bindDatabaseEvents } from '../../server/db/index.ts'
 import { createProduct, getProduct, reconcileProducts, updateProduct } from '../../server/utils/product-management.ts'
@@ -26,6 +26,11 @@ const TZ = 'America/Denver'
 const AIRBNB_AVAILABILITY = { booking_lead_time: 24, max_days_notice: 90, allow_rtb_beyond_max_days_notice: false, default_max_nights: 700, allow_rtb_above_max_nights: false, turnover_days: 1, day_of_week_check_in: [true, true, true, true, true, false, false], day_of_week_check_out: [false, true, true, true, true, true, true] }
 const channexEnv = { CHANNEX_BASE_URL: 'https://channex.test/api/v1', CHANNEX_API_KEY: 'k', BETTER_AUTH_SECRET: 'stay-billing-proof-secret-long-enough-for-auth', BETTER_AUTH_URL: 'https://proof.example', STRIPE_SECRET_KEY: 'sk_test_no_provider_requests' }
 const manager: StayAccess = { organizationId: ORG, actorId: OWNER, manage: true }
+
+// The whole file runs at one instant, mid-day in the homes' timezone, so the nights seeded, the nights in
+// reach and the next night's roll are the same calendar for the fixture and the code under test.
+const NOW = Date.parse('2026-12-10T19:00:00.000Z')
+mock.timers.enable({ apis: ['Date'], now: NOW })
 
 /** When a home's calendar next gains a night: the daily wake's deadline once nothing waits on Channex. */
 function nextRoll(zone = TZ): number {
@@ -206,7 +211,7 @@ async function boot(airbnbConnected = true) {
   }
 }
 
-test('night changes on a connected home reach Channex, and what it took is on each night', async (t) => {
+test('night changes on a connected home reach Channex, and what it took is on each night', async () => {
   const { runtime, db, env, queue, connected, unpriced, local } = await boot()
   const channex = new FakeChannex()
   const realFetch = globalThis.fetch
@@ -219,11 +224,11 @@ test('night changes on a connected home reach Channex, and what it took is on ea
       const due = await deliver()
       assert(due !== null && due > Date.now())
       assert.deepEqual(channex.take(), [], 'an early wake respects the provider retry deadline')
-      t.mock.timers.enable({ apis: ['Date'], now: due })
+      mock.timers.setTime(due)
       try {
         assert.equal(await deliver(), nextRoll())
       } finally {
-        t.mock.timers.reset()
+        mock.timers.setTime(NOW)
       }
       // The following scenarios start in a separate provider rate window.
       await db.prepare("UPDATE channel_sync_log SET created_at = '2000-01-01T00:00:00.000Z' WHERE direction = 'outbound'").run()
@@ -430,11 +435,11 @@ test('night changes on a connected home reach Channex, and what it took is on ea
     channex.fullSyncs.length = 0
     // Channex no longer maps the second listing: its full sync is refused, and that home's nights say why.
     channex.missingMapping = '2'
-    t.mock.timers.enable({ apis: ['Date'], now: localDateTimeToInstant(day(2), '12:00', TZ, 'compatible').getTime() })
+    mock.timers.setTime(localDateTimeToInstant(day(2), '12:00', TZ, 'compatible').getTime())
     try {
       await assert.rejects(deliver(), /Airbnb rejected a listing’s calendar sync/)
     } finally {
-      t.mock.timers.reset()
+      mock.timers.setTime(NOW)
     }
     assert.deepEqual(channex.take().map(request => [request.path, request.values.filter(value => value.property_id === 'prop-1').map(value => [value.date_from, value.date_to])]).filter(([, nights]) => nights!.length),
       [['/restrictions', [[day(495), day(501)]]], ['/availability', [[day(495), day(501)]]]])
@@ -453,8 +458,9 @@ test('a home whose Airbnb listing is unlisted is one task on Today until it is l
   globalThis.fetch = channex.fetch as typeof fetch
   try {
     const owner = await taskViewer(memberAccessPrincipal({ userId: OWNER, role: 'owner', memberId: 'm-owner', organizationId: ORG } as never, { env }))
-    // The day's sync runs when the home's calendar has a night Channex was never sent.
+    // The day's sync runs when the home's calendar has a night Channex was never sent; each runs later than the last.
     const sync = async () => {
+      mock.timers.tick(60_000)
       await db.prepare("DELETE FROM channel_night_pushes WHERE organization_id = ? AND product_id = ? AND date = ?").bind(ORG, connected, day(499)).run()
       channex.fullSyncs.length = 0
       await deliverPendingChannelNights(env, ORG, Date.now())
@@ -479,6 +485,7 @@ test('a home whose Airbnb listing is unlisted is one task on Today until it is l
     channex.unlisted.clear()
     assert.deepEqual((await sync()).map(task => task.status), ['done', 'done'])
   } finally {
+    mock.timers.setTime(NOW)
     globalThis.fetch = realFetch
     await runtime.dispose()
   }

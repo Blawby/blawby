@@ -361,7 +361,7 @@ test('A stay on held nights is refused naming the stay there, added anyway by th
     const accepted = write()
     await warning.getByRole('button', { name: 'Add anyway', exact: true }).click()
     const response = await accepted
-    expect(response.status(), await response.text()).toBe(200)
+    expect(response.status(), await response.text()).toBe(201)
     expect(response.request().postDataJSON()).toMatchObject({ overbooking: true })
     const both = await stays()
     expect(both).toHaveLength(2)

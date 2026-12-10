@@ -1,12 +1,12 @@
 import { organizationTool, paginationInputSchema, pageInfoObject, type McpToolDefinition } from './shared'
 import { NOT_HANDLED, requiredString, type McpExecutorContext } from './execution'
 import { memberAccessPrincipal } from '~/server/utils/member-access'
-import { stayAccessFor, updateStayHome } from '~/server/domain/stays'
+import { airbnbFinish, stayAccessFor, updateStayHome } from '~/server/domain/stays'
 import { cancelScheduledGuestMessage, deleteMessageTemplate, guestThreadMessagingContext, listMessageTemplates, listScheduledGuestMessages, saveMessageTemplate } from '~/server/domain/guest-messaging'
 import { scheduleGuestReply } from '~/server/domain/scheduled-guest-messages'
 import { mcpPageInfo, mcpPageWindow } from '~/server/utils/mcp-pagination'
 import { CHANNEL_PUSH_SCHEMA } from '~/shared/channel-push'
-import { AIRBNB_UNSYNCED_SCHEMA, STAY_ARRIVAL_SCHEMA } from './stays'
+import { AIRBNB_FINISH_SCHEMA, AIRBNB_UNSYNCED_SCHEMA, STAY_ARRIVAL_SCHEMA } from './stays'
 
 const text = { type: 'string', minLength: 1 }, nullableText = { type: ['string', 'null'] }
 const scope = { product_ids: { type: 'array', minItems: 1, maxItems: 100, uniqueItems: true, items: { ...text, description: 'A canonical product ID of a home, experience, consultation or restaurant table product (list_products); never a provider property ID.' },
@@ -38,8 +38,8 @@ const arrivalGuideFields = {
 }
 const arrivalGuideResult = { type: 'object', properties: {
   product_id: text, guide: { type: 'object', properties: arrivalGuideFields, additionalProperties: false },
-  channel_push: CHANNEL_PUSH_SCHEMA, airbnb_unsynced: AIRBNB_UNSYNCED_SCHEMA,
-}, required: ['product_id', 'guide', 'channel_push', 'airbnb_unsynced'], additionalProperties: false }
+  channel_push: CHANNEL_PUSH_SCHEMA, airbnb_unsynced: AIRBNB_UNSYNCED_SCHEMA, airbnb_finish: AIRBNB_FINISH_SCHEMA,
+}, required: ['product_id', 'guide', 'channel_push', 'airbnb_unsynced', 'airbnb_finish'], additionalProperties: false }
 const messagingHome = { type: ['object', 'null'], properties: { product_id: text, name: text, timezone: text, ...arrivalGuideFields }, required: ['product_id', 'name', 'timezone', ...Object.keys(arrivalGuideFields)], additionalProperties: false }
 const messagingStay = { type: ['object', 'null'], properties: { id: text, product_id: text, status: text, check_in_date: text, check_out_date: text, guest_name: nullableText, adults: { type: 'integer' }, children: { type: 'integer' }, infants: { type: 'integer' } }, required: ['id', 'product_id', 'status', 'check_in_date', 'check_out_date', 'guest_name', 'adults', 'children', 'infants'], additionalProperties: false }
 
@@ -93,7 +93,8 @@ export async function handleGuestMessagingTools(ctx: McpExecutorContext): Promis
     case 'update_stay_arrival_guide': {
       const { product_id: _productId, ...guide } = args
       const saved = await updateStayHome(env, db, access, requiredString(args, 'product_id'), guide)
-      return { product_id: saved.home.product_id, guide: Object.fromEntries(Object.keys(guide).map(key => [key, saved.home[key as keyof typeof saved.home]])), channel_push: saved.channel_push, airbnb_unsynced: saved.airbnb_unsynced }
+      return { product_id: saved.home.product_id, guide: Object.fromEntries(Object.keys(guide).map(key => [key, saved.home[key as keyof typeof saved.home]])), channel_push: saved.channel_push, airbnb_unsynced: saved.airbnb_unsynced,
+        airbnb_finish: await airbnbFinish(db, env, saved.home, [...new Set(saved.airbnb_unsynced.map(entry => entry.field))]) }
     }
     case 'cancel_scheduled_guest_message': {
       const saved = await cancelScheduledGuestMessage(db, env, access, requiredString(args, 'scheduled_message_id'))

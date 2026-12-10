@@ -2,7 +2,7 @@ import React from 'react'
 import { Image, Pressable, Text, View, useWindowDimensions } from 'react-native'
 import type { CatalogRow, CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import { fontStyle } from '../fonts'
-import { icons } from '../icons'
+import { Picture } from '../Picture'
 import { useLink } from './link'
 import type { CatalogInk } from './ink'
 
@@ -17,23 +17,21 @@ export const toolbarActions = (doc: CatalogScreenDocument, headless = false): Ca
 /** A secondary action: an outlined button with its picture and label; compact, its picture alone, named for assistive technology. */
 export function ActionButton({ item, ink, go, compact = false }: { item: CatalogRow; ink: CatalogInk; go: Go; compact?: boolean }) {
   const link = useLink()
-  const Icon = item.icon ? icons[item.icon as keyof typeof icons] : undefined
-  const bare = compact && Icon
+  const bare = compact && item.icon
   return <Pressable testID={`catalog-${item.id}`} accessibilityLabel={item.label} disabled={!item.to} {...(item.to ? link(item.to, () => go(item.to!, item.replace)) : { role: 'button' as const })}
     style={({ hovered }: { hovered?: boolean }) => ({ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, minHeight: 40, ...bare ? { width: 40 } : { paddingHorizontal: 14 },
       borderRadius: 8, borderWidth: 1, borderColor: ink.border, backgroundColor: hovered ? ink.muted : ink.background })}>
-    {Icon ? <Icon size={bare ? 20 : 18} color={ink.text} /> : null}
+    {item.icon ? <Picture name={item.icon} size={bare ? 20 : 18} color={ink.text} /> : null}
     {bare ? null : <Text style={{ color: ink.text, fontSize: 16, lineHeight: 24, ...fontStyle('Poppins', 500) }}>{item.label}</Text>}</Pressable>
 }
 
 /** The document's floating action: a filled pill centred over the bottom of the pane, as the editor's View. */
 export function FloatingAction({ item, ink, go }: { item: CatalogRow; ink: CatalogInk; go: Go }) {
   const link = useLink()
-  const Icon = item.icon ? icons[item.icon as keyof typeof icons] : undefined
   return <View pointerEvents="box-none" style={{ position: 'absolute', left: 0, right: 0, bottom: FLOATING_INSET, alignItems: 'center' }}>
     <Pressable testID={`catalog-${item.id}`} accessibilityLabel={item.label} disabled={!item.to} {...(item.to ? link(item.to, () => go(item.to!, item.replace)) : { role: 'button' as const })}
       style={{ flexDirection: 'row', alignItems: 'center', gap: 8, height: FLOATING_HEIGHT, paddingHorizontal: 24, borderRadius: 999, backgroundColor: ink.text }}>
-      {Icon ? <Icon size={20} color={ink.background} /> : null}
+      {item.icon ? <Picture name={item.icon} size={20} color={ink.background} /> : null}
       <Text style={{ color: ink.background, fontSize: 16, lineHeight: 24, ...fontStyle('Poppins', 500) }}>{item.label}</Text></Pressable>
   </View>
 }
@@ -46,10 +44,9 @@ function Steps({ items, ink, go }: { items: CatalogRow[]; ink: CatalogInk; go: G
   const link = useLink()
   return <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
     {items.map(item => {
-      const Icon = item.icon ? icons[item.icon as keyof typeof icons] : undefined
       return <Pressable key={item.id} testID={`catalog-${item.id}`} accessibilityLabel={item.label} disabled={!item.to} {...(item.to ? link(item.to, () => go(item.to!, item.replace)) : { role: 'button' as const })}
-        style={({ hovered }: { hovered?: boolean }) => ({ minHeight: 40, ...Icon ? { width: 36 } : { minWidth: 40, paddingHorizontal: 12 }, borderRadius: 8, alignItems: 'center', justifyContent: 'center', backgroundColor: hovered ? ink.muted : undefined })}>
-        {Icon ? <Icon size={20} color={ink.text} /> : <Text style={{ color: ink.text, fontSize: 16, lineHeight: 24, ...fontStyle('Poppins', 500) }}>{item.label}</Text>}</Pressable>
+        style={({ hovered }: { hovered?: boolean }) => ({ minHeight: 40, ...item.icon ? { width: 36 } : { minWidth: 40, paddingHorizontal: 12 }, borderRadius: 8, alignItems: 'center', justifyContent: 'center', backgroundColor: hovered ? ink.muted : undefined })}>
+        {item.icon ? <Picture name={item.icon} size={20} color={ink.text} /> : <Text style={{ color: ink.text, fontSize: 16, lineHeight: 24, ...fontStyle('Poppins', 500) }}>{item.label}</Text>}</Pressable>
     })}
   </View>
 }

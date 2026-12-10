@@ -4,6 +4,7 @@ import { PageSheet } from '../FormControls'
 import type { CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import type { DashboardHost } from '../host'
 import { icons } from '../icons'
+import { Picture } from '../Picture'
 import { fontStyle } from '../fonts'
 import { message, type CatalogInk } from './ink'
 import { TileGrid } from './Rows'
@@ -68,10 +69,9 @@ export function BulkEdit({ doc, bulk, host, ink, close, saved, announce }: { doc
           <Text accessibilityRole="header" numberOfLines={1} style={title}>{count(bulk.count_label)}</Text>
           <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 4 }}>
             {bulk.actions.map(action => {
-              const Icon = icons[action.icon as keyof typeof icons]
               return <Pressable key={action.id} testID={`catalog-bulk-${action.id}`} accessibilityRole="button" accessibilityLabel={action.label} disabled={busy}
                 onPress={() => { if (action.choices) { setChoice(''); setAsking(action) } else void run(action) }} style={square(action.tone === 'error')}>
-                <Icon size={action.tone === 'error' ? 16 : 20} color={action.tone === 'error' ? ink.accent : ink.text} /></Pressable>
+                <Picture name={action.icon} size={action.tone === 'error' ? 16 : 20} color={action.tone === 'error' ? ink.accent : ink.text} /></Pressable>
             })}
           </View>
         </> : <>

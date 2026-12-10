@@ -112,7 +112,7 @@ function integrationsList(event: H3Event, slug: string, plan: string, connection
   const rows = connections.filter(row => row.plan === null || plan === 'all' || row.plan === plan)
     .map(({ plan: _plan, ...row }) => plan === 'all' || !row.to ? row : { ...row, to: `${row.to}${row.to.includes('?') ? '&' : '?'}${new URLSearchParams({ plan })}` })
   return {
-    title: platformText(locale, 'cms.connections'), presentation: dashboardPresentation, fields: [],
+    title: platformText(locale, 'cms.connections'), presentation: dashboardPresentation, fields: [], image_size: 48,
     intro: { rows: [{ id: 'about', label: platformText(locale, 'cms.connect_the_accounts_you_already_use_a_sync_keeps_both_sides_in') }] },
     groups: connectionGroups, rows, auto_open: rows[0]?.to,
     filter_label: platformText(locale, 'cms.plans'), active_filter: plan,

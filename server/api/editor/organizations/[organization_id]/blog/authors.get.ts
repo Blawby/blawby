@@ -1,12 +1,12 @@
 import { defineHandler } from 'nitro'
 import { getRouterParam } from 'nitro/h3'
 import { badRequest, jsonResponse } from '~/server/utils/api-response'
-import { listSiteAuthors } from '~/server/utils/content/publishing'
-import { requireWebsiteAccess } from '~/server/utils/tenant-pages-api'
+import { siteAuthorsQuery } from '~/server/utils/content/publishing'
+import { requireWebsiteAccess, websiteEditorOrganization } from '~/server/utils/tenant-pages-api'
 
 export default defineHandler(async (event) => {
   const organizationId = getRouterParam(event, 'organization_id')
   if (!organizationId) badRequest('Organization ID is required')
-  const { db } = await requireWebsiteAccess(event, organizationId)
-  return jsonResponse({ authors: await listSiteAuthors(db, organizationId) })
+  const { rows } = await requireWebsiteAccess(event, organizationId, [siteAuthorsQuery(websiteEditorOrganization)])
+  return jsonResponse({ authors: rows[0]!.results })
 })

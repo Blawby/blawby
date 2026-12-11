@@ -12,7 +12,7 @@ import { seed, seededTenant } from './seed/manifest'
 import { readLocalTenant } from './test-env'
 import { addLocalDays, calendarDayOffset } from '../../shared/calendar-date'
 import { ALL_HOMES_FIRST_WINDOW_DAYS, homeCalendarWindowSchema, placesCalendarWindowSchema } from '../../shared/home-calendar-viewport'
-import { localDateAt, localDateTimeToInstant } from '../../utils/timezone'
+import { formatCalendarDate, localDateAt, localDateTimeToInstant } from '../../utils/timezone'
 const WIDE = { width: 1440, height: 900 }
 const PHONE = { width: 390, height: 844 }
 const homeCalendarSelectionSchema = pick(homeCalendarWindowSchema, { homes: true })
@@ -414,6 +414,51 @@ test('A stay on held nights is refused naming the stay there, added anyway by th
       }
     } finally { await release() }
   }
+})
+
+test('the calendar of one home opens its year, month, night editor and booking list', async ({ page, baseURL }, testInfo) => {
+  const tenant = seededTenant('lodging')
+  const home = tenant.products['cabin-02']
+  if (!home) throw new Error('The lodging fixture is missing the home with an upcoming reservation')
+  await dismissPreviewToolbar(page)
+  await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
+  const today = new Date().toISOString().slice(0, 10)
+  const response = await page.request.get('/api/dashboard/bookings/calendar', { params: {
+    org: tenant.slug, view: 'all_homes', unit: 'nights', product_id: home.id, from: today, to: addLocalDays(today, 45),
+  } })
+  expect(response.status(), await response.text()).toBe(200)
+  const calendar = homeCalendarWindowSchema.parse(await response.json())
+  const night = calendar.homes[0]?.nights.find(item => item.date > today && item.available)
+  const stay = calendar.bookings.find(item => item.check_in_date >= today)
+  if (!night || !stay) throw new Error('The lodging fixture is missing an open night or an upcoming booking')
+  const path = `/dashboard/${tenant.slug}/calendar`
+  const month = night.date.slice(0, 7)
+  const route = (view: string, cursor: string) => `${path}?${new URLSearchParams({ product_id: home.id, view, month: cursor })}`
+  await page.setViewportSize(WIDE)
+  await open(page, `${route('homes', month)}&date=${night.date}`)
+  await page.getByRole('button', { name: 'View', exact: true }).click()
+  await page.getByRole('button', { name: 'Year', exact: true }).click()
+  await expect(page).toHaveURL(url => url.searchParams.get('view') === 'year')
+  const yearMonth = page.getByTestId(`month-${month}`)
+  await expect(yearMonth).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Pricing' })).toBeVisible()
+  await page.screenshot({ path: testInfo.outputPath('calendar-single-home-year.png') })
+  await yearMonth.getByTestId(`day-${night.date}`).click()
+  await expect(page).toHaveURL(url => url.searchParams.get('view') === 'month' && url.searchParams.get('date') === night.date)
+  const day = page.getByTestId(`month-${month}`).getByTestId(`day-${night.date}`)
+  await expect(day).toBeVisible()
+  await page.screenshot({ path: testInfo.outputPath('calendar-single-home-month.png') })
+  await day.getByRole('link').first().click()
+  await expect(page).toHaveURL(url => url.pathname === `${path}/nights` && url.searchParams.get('product_ids') === JSON.stringify([home.id]))
+  await expect(page.locator('#dashboard-panel-stay-nights').getByRole('heading', { name: 'Selected nights', exact: true })).toBeVisible()
+  await page.goBack()
+  await expect(page).toHaveURL(url => url.pathname === path && url.searchParams.get('view') === 'month')
+  await page.setViewportSize(PHONE)
+  await open(page, route('list', stay.check_in_date.slice(0, 7)))
+  const reservation = page.locator(`a[href*="/calendar/reservation/${stay.booking_id}"]`)
+  await expect(reservation).toBeVisible()
+  await expect(reservation).toContainText(`${formatCalendarDate(stay.check_in_date, 'en')} – ${formatCalendarDate(stay.check_out_date, 'en')}`)
+  await page.screenshot({ path: testInfo.outputPath('calendar-single-home-list.png') })
 })
 
 test('All Homes opens two homes\' selected nights as a summary whose price, minimum and reset screens each write both homes in one request', async ({ page, baseURL }, testInfo) => {

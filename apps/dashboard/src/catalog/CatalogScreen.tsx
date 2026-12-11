@@ -299,12 +299,13 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
       {raw && <BusinessCalendarControls doc={raw} host={host} ink={ink} go={go} saved={saved} selection={selection} route={route} headless={headless} />}
       <ViewBar doc={doc} ink={ink} go={go} headless={headless} />
       <Gallery doc={doc} ink={ink} />
-      <Intro doc={doc} ink={ink} go={go} />
+      {!(doc.date_grid && doc.intro?.layout === 'aside') && <Intro doc={doc} ink={ink} go={go} />}
       <SearchBox doc={doc} ink={ink} query={query} setQuery={setQuery} />
       <Tiles doc={doc} ink={ink} query={query} go={go} route={route} />
       <Cards doc={doc} ink={ink} go={go} />
       <InstallPrompt doc={doc} host={host} ink={ink} />
-      {doc.date_grid && <DateGrid grid={doc.date_grid} ink={ink} go={to => go(to)} activeDay={doc.business_calendar?.day} selection={selection} />}
+      {doc.date_grid && <DateGrid grid={doc.date_grid} ink={ink} go={to => go(to)} activeDay={doc.business_calendar?.day} selection={selection}
+        aside={doc.intro?.layout === 'aside' ? <Intro doc={doc} ink={ink} go={go} /> : undefined} />}
       <EmptyState doc={doc} ink={ink} go={go} />
       {doc.notification_control && <DeviceNotifications control={doc.notification_control} host={host} ink={ink} />}
       <CatalogForm doc={doc} host={host} ink={ink} saved={saved} go={go} announce={announce} retitle={setRetitled} unsaved={setUnsaved} waiting={valued?.waiting} reveal={reveal} />

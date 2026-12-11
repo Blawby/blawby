@@ -294,9 +294,9 @@ const catalogFieldSchema = z.object({
     asset_path: z.string().check(z.startsWith('/api/')),
     categories: z.array(z.object({ value: z.string(), label: z.string(), writable: z.boolean() })),
     asset_categories: z.record(z.string(), z.string()), default_category: z.string(), empty_illustration: z.string(),
-    video: z.object({ max_bytes: z.int().check(z.positive()), poster_bytes: z.int().check(z.positive()) }),
+    video: z.optional(z.object({ label: z.string(), max_bytes: z.int().check(z.positive()), poster_bytes: z.int().check(z.positive()) })),
     labels: z.object({ category: z.string(), all: z.string(), select: z.string(), done: z.string(), remove: z.string(),
-      empty: z.string(), no_matches: z.string(), video: z.string(), category_failed: z.string() }),
+      empty: z.string(), no_matches: z.string(), category_failed: z.string() }),
   })),
   /** A palette's value is its JSON: six roles in a light and a dark mode, each a #RRGGBB color. */
   palette: z.optional(z.object({

@@ -10,6 +10,7 @@ import { locationsScreenEndpoint, productCreatePath, type CatalogField, type Cat
 import { phoneFieldWords, platformText } from '~/shared/platform-locales'
 import { MAX_ORDERED_MEDIA_ASSETS, mediaStillUrl, WRITABLE_MEDIA_CATEGORIES } from '~/shared/media-placement-contract'
 import { MAX_IMAGE_BYTES, MAX_POSTER_BYTES, MAX_VIDEO_BYTES } from '~/server/utils/media-mime'
+import { cloudflareImagesConfigured } from '~/server/utils/cloudflare-images'
 import { photoCategories } from '~/utils/product-presentation'
 import { parseSpecialHours } from '~/shared/reservation-hours'
 import { exceptionLabel, exceptionSummary, type SpecialHoursEntry } from '~/lib/components/workspace/location/hours'
@@ -31,7 +32,7 @@ export function locationsScreenPane(event: H3Event, slug: string, leaf: string, 
   if (typeof locationSlug !== 'string' || !locationSlug) return { slug, statements: [], read: () => { throw new HTTPError({ statusCode: 400, message: 'Choose a location' }) } }
   const plan = prepareDashboardLocationOverview({ slug: locationSlug }, leaf === 'photos')
   const place = `/dashboard/${encodeURIComponent(slug)}/locations/${encodeURIComponent(locationSlug)}`
-  return { slug, statements: plan.queries, read: async ({ rows, organization }) => locationDocument(event, slug, leaf, query, plan.read(rows, organization), organization),
+  return { slug, statements: plan.queries, read: async ({ rows, organization, env }) => locationDocument(event, slug, leaf, query, plan.read(rows, organization), organization, cloudflareImagesConfigured(env)),
     // A wide screen opens the record's first row beside it, which depends on what the business shows (media first, when it has media), and hours
     // open their timezone; both are read in this batch.
     ...leaf === 'overview' ? { opens: () => openedLocationRow(event, slug, locationSlug) } : leaf === 'hours' ? { opens: `${place}/hours/timezone` } : {} }
@@ -40,9 +41,9 @@ export function locationsScreenPane(event: H3Event, slug: string, leaf: string, 
 /** The row a location's record opens beside it, drawn at the level the record's auto_open names: its leaf is that level's own. */
 function openedLocationRow(event: H3Event, slug: string, locationSlug: string): MemberPane<CatalogScreenDocument> {
   const plan = prepareDashboardLocationOverview({ slug: locationSlug }, true)
-  return { slug, statements: plan.queries, read: async ({ rows, organization }, at) => {
+  return { slug, statements: plan.queries, read: async ({ rows, organization, env }, at) => {
     const query = Object.fromEntries(new URL(at!, 'https://dashboard.local').searchParams)
-    return locationDocument(event, slug, String(query.leaf), query, plan.read(rows, organization), organization)
+    return locationDocument(event, slug, String(query.leaf), query, plan.read(rows, organization), organization, cloudflareImagesConfigured(env))
   } }
 }
 
@@ -82,7 +83,7 @@ function locationListDocument(event: H3Event, slug: string, leaf: string, index:
     }) }
 }
 
-function locationDocument(event: H3Event, slug: string, leaf: string, query: Record<string, unknown>, overview: ReturnType<ReturnType<typeof prepareDashboardLocationOverview>['read']>, organization: DashboardOrganizationRow): CatalogScreenDocument {
+function locationDocument(event: H3Event, slug: string, leaf: string, query: Record<string, unknown>, overview: ReturnType<ReturnType<typeof prepareDashboardLocationOverview>['read']>, organization: DashboardOrganizationRow, videoUpload: boolean): CatalogScreenDocument {
   const locale = applicationLocale(event)
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
   const org = `?${new URLSearchParams({ org: slug })}`
@@ -170,9 +171,9 @@ function locationDocument(event: H3Event, slug: string, leaf: string, query: Rec
         gallery: {
           asset_path: assetPath, categories, asset_categories: Object.fromEntries(media.map(asset => [asset.id, asset.category ?? 'other'])),
           default_category: 'other', empty_illustration: '/images/empty-states/photos.webp',
-          video: { max_bytes: MAX_VIDEO_BYTES, poster_bytes: MAX_POSTER_BYTES },
+          ...(videoUpload ? { video: { label: t('upload_a_file'), max_bytes: MAX_VIDEO_BYTES, poster_bytes: MAX_POSTER_BYTES } } : {}),
           labels: { category: t('category'), all: platformText(locale, 'site.photos.category_all'), select: t('select_media'), done: t('done'),
-            remove: t('remove_selected_photos'), empty: t('no_location_media_yet'), no_matches: t('no_results_found'), video: t('upload_a_file'), category_failed: t('failed_to_update_photo') },
+            remove: t('remove_selected_photos'), empty: t('no_location_media_yet'), no_matches: t('no_results_found'), category_failed: t('failed_to_update_photo') },
         },
         display_urls: Object.fromEntries(media.flatMap(asset => { const url = mediaStillUrl(asset); return url ? [[asset.id, url]] : [] })) }],
       save_label: t('save'), commit: { kind: 'submit_request', path: `/api/dashboard/locations/${encodeURIComponent(loc.id)}/photos${org}`, method: 'PUT', base: { from: media.map(asset => asset.id) }, return_to: place } })

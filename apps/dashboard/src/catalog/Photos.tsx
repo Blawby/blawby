@@ -14,6 +14,7 @@ import { mediaStillUrl } from '../../../../shared/media-placement-contract'
 export function PhotosControl({ field, values, setValues, host, disabled, ink }: { field: CatalogField; values: string[]; setValues(next: string[]): void; host: DashboardHost; disabled: boolean; ink: CatalogInk }) {
   const upload = field.upload!
   const gallery = field.gallery
+  const videoUpload = gallery?.video
   const [urls, setUrls] = useState<Record<string, string>>(field.display_urls ?? {})
   const [categories, setCategories] = useState(gallery?.asset_categories ?? {})
   const [filter, setFilter] = useState<string | null>(null)
@@ -42,12 +43,12 @@ export function PhotosControl({ field, values, setValues, host, disabled, ink }:
     try {
       const category = gallery && (gallery.categories.some(choice => choice.value === filter && choice.writable) ? filter! : gallery.default_category)
       const path = category ? `${upload.path}?${new URLSearchParams({ category })}` : upload.path
-      const uploadFile = video && gallery && host.uploadVideo ? () => host.uploadVideo!(path, gallery.video.max_bytes, gallery.video.poster_bytes)
+      const uploadFile = video && videoUpload && host.uploadVideo ? () => host.uploadVideo!(path, videoUpload.max_bytes, videoUpload.poster_bytes)
         : !video && host.upload ? () => host.upload!(path, upload.field, upload.max_bytes, upload.accept) : undefined
       if (!uploadFile) throw new Said(upload.unavailable_label ?? upload.choose_label)
       const response = await uploadFile()
       if (response === undefined) return
-      if (typeof response !== 'object' || response === null || typeof (response as { asset_id?: unknown }).asset_id !== 'string') throw new Error(upload.unverified_label ?? upload.choose_label)
+      if (typeof response !== 'object' || response === null || typeof (response as { asset_id?: unknown }).asset_id !== 'string') throw new Said(upload.unverified_label ?? upload.choose_label)
       const asset = response as { asset_id: string; kind?: string; thumbnail_url?: string; public_url?: string; url?: string }
       append(asset.asset_id, mediaStillUrl(asset) ?? asset.thumbnail_url ?? asset.url, category)
     } catch (cause) { setFailure(message(cause)) } finally { setBusy(false) }
@@ -109,7 +110,7 @@ export function PhotosControl({ field, values, setValues, host, disabled, ink }:
         alignItems: 'center', justifyContent: 'center' })}>
       {busy ? <ActivityIndicator color={disabled ? ink.disabled : ink.text} /> : <Images size={32} color={disabled ? ink.disabled : ink.text} />}
       <Text style={{ color: disabled ? ink.disabled : ink.text, fontSize: 16, lineHeight: 24, textAlign: 'center', ...fontStyle('Poppins', 600) }}>{values.length ? upload.replace_label : upload.choose_label}</Text></Pressable>}
-    {gallery && !full ? <OutlineButton icon={ArrowUp} ink={ink} label={gallery.labels.video} disabled={disabled || busy} onPress={() => { void add(true) }} /> : null}
+    {videoUpload && host.uploadVideo && !full ? <OutlineButton icon={ArrowUp} ink={ink} label={videoUpload.label} disabled={disabled || busy} onPress={() => { void add(true) }} /> : null}
     <LibraryButton host={host} uploadPath={upload.path} accept={upload.accept} includeVideo={Boolean(gallery)} disabled={disabled || busy || full} ink={ink}
       pick={choice => append(choice.asset_id, choice.url, choice.category)} />
     {!!failure && <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure}</Text>}

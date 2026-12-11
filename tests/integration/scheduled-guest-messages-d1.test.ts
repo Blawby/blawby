@@ -168,6 +168,15 @@ test('the business outbox sends due messages, leaves future ones pending and rec
     assert.deepEqual(await planned(ana.id, welcome.id), sent)
     assert.deepEqual((await db.prepare('PRAGMA foreign_key_check').all()).results, [])
 
+    const checkoutReview = await saveMessageTemplate(db, env, manager, null, {
+      title: 'Checkout review request', body: 'Thanks for staying. We would love your feedback.',
+      schedule: { trigger: 'check_out', offset_days: 1, local_time: '10:00', product_ids: [cabin.id], channels: ['direct'] },
+    })
+    const reviewDue = localDateTimeToInstant(day(6), '10:00', 'America/Denver').toISOString()
+    const reviewPlan = await planned(ana.id, checkoutReview.id)
+    assert.deepEqual([reviewPlan?.status, reviewPlan?.due_at, reviewPlan?.reason],
+      ['pending', reviewDue, null])
+
     const midStay = await saveMessageTemplate(db, env, manager, null, {
       title: 'During your stay', body: 'Let us know if you need anything.',
       schedule: { trigger: 'check_in', offset_days: 10, local_time: '10:00', product_ids: [cabin.id], channels: ['direct'] },
@@ -184,6 +193,14 @@ test('the business outbox sends due messages, leaves future ones pending and rec
     assert.equal((await planned(longStay.id, midStay.id))?.due_at, localDateTimeToInstant(day(50), '10:00', 'America/Denver').toISOString())
     assert.deepEqual((await listMessageTemplates(db, manager, { limit: 100, offset: 0 })).templates.find(template => template.id === midStay.id)?.schedule,
       { trigger: 'check_in', offset_days: 10, local_time: '10:00', product_ids: [cabin.id], channels: ['direct'] })
+
+    await sendDueOutbox(db, env, ORG, new Date(Date.parse(reviewDue) - 1).toISOString())
+    assert.equal((await planned(ana.id, checkoutReview.id))?.status, 'pending')
+    await sendDueOutbox(db, env, ORG, reviewDue)
+    const deliveredReview = await planned(ana.id, checkoutReview.id)
+    assert.equal(deliveredReview?.status, 'sent')
+    assert.deepEqual(await db.prepare('SELECT conversation_id, body FROM messages WHERE id = ?').bind(deliveredReview?.message_id).first(),
+      { conversation_id: ana.conversation_id, body: 'Thanks for staying. We would love your feedback.' })
 
   } finally {
     await runtime.dispose()

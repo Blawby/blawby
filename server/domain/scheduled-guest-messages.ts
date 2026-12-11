@@ -94,7 +94,7 @@ async function plan(db: DbClient, template: MessageTemplateRow, source: BookedRe
     validTimestamp(source.updated_at, 'source.updatedAt')
     const changedAt = [template.updated_at, source.updated_at].sort().at(-1)!
     const past = due <= changedAt && (!existing || existing.due_at !== due)
-    const checkout = source.unit === 'nights' ? bookedRecordWindow(source).end : null
+    const checkout = source.unit === 'nights' && schedule.trigger !== 'check_out' ? bookedRecordWindow(source).end : null
     const afterCheckout = checkout !== null && (source.actual_check_out_date !== null || checkout.instant === null
       ? localDateAt(new Date(due), source.timezone) >= (source.actual_check_out_date ?? checkout.date)
       : Date.parse(due) >= Date.parse(checkout.instant))

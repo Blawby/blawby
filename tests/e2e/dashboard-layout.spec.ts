@@ -71,7 +71,7 @@ test('Today hydrates its agenda and retains the task draft when a background rea
   await expect(title).toHaveCount(0)
 })
 
-test('leaving a saved task during readback keeps the new destination', async ({ page, baseURL }) => {
+test('leaving a saved task during readback keeps the new destination', async ({ page, baseURL }, testInfo) => {
   const tenant = seededTenant('agency')
   await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
   const pagePath = `/dashboard/${tenant.slug}`
@@ -108,6 +108,11 @@ test('leaving a saved task during readback keeps the new destination', async ({ 
     const persisted = await page.request.get(`${tasks}/${task.id}`)
     expect(persisted.status()).toBe(200)
     await expect(persisted.json()).resolves.toMatchObject({ task: { id: task.id, title: 'Review outstanding inquiries' } })
+    const taskPage = `${pagePath}/tasks/${task.id}`
+    await open(page, taskPage)
+    await expect(page).toHaveURL(new URL(taskPage, baseURL).href)
+    await expect(page.getByTestId('task-title')).toHaveText('Review outstanding inquiries')
+    await page.screenshot({ path: testInfo.outputPath('standalone-task-destination.png') })
   } finally {
     release()
     const done = await page.request.post(`${tasks}/${task.id}/complete`, { data: {} })

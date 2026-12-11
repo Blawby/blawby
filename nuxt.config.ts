@@ -296,6 +296,11 @@ export default defineNuxtConfig({
       })
       mountBookingRoutes(pages)
       mountFormQuestionRoutes(pages)
+      pages.push({
+        name: 'dashboard-org_slug-task-detail',
+        path: '/dashboard/:org_slug()/tasks/:task_id()',
+        file: resolve(import.meta.dirname, 'pages/dashboard/[org_slug]/index.vue'),
+      })
       // Captured here because this is where the resolved route tree exists. The
       // Worker needs it to answer "does anything already claim this path?" — see
       // build/claimed-public-routes.ts.

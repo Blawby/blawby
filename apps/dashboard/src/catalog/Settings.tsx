@@ -13,22 +13,22 @@ export function Settings({ doc, host, ink, saved, closed }: { doc: CatalogScreen
   const appearance = host.appearance && doc.selection === 'single' ? doc.rows.flatMap(row => row.action?.kind === 'set_device_appearance' ? [{ ...row, value: row.action.value }] : []) : []
   const toggles = doc.commit?.kind === 'save_notification_preferences' ? doc.fields.filter(field => field.kind === 'toggle') : []
   const stored = appearance.length ? host.appearance?.read() : undefined
-  const [choice, setChoice] = useState<Appearance | undefined>()
+  const [choice, setChoice] = useState<Appearance | undefined>(stored)
   useEffect(() => { setChoice(stored) }, [stored])
   const [draft, setDraft] = useState<Record<string, boolean>>(() => Object.fromEntries(toggles.map(field => [field.key, field.value === 'true'])))
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState('')
   useEffect(() => { setDraft(Object.fromEntries(toggles.map(field => [field.key, field.value === 'true']))) }, [doc])
   if (!appearance.length && !toggles.length) return null
-  const dirty = appearance.length ? choice !== stored : toggles.some(field => draft[field.key] !== (field.value === 'true'))
+  const dirty = appearance.length ? choice !== undefined && choice !== stored : toggles.some(field => draft[field.key] !== (field.value === 'true'))
   async function save() {
     if (busy || !dirty) return
     setBusy(true)
     setFailure('')
     try {
       const commit = doc.commit
-      if (appearance.length) {
-        host.appearance!.write(choice!)
+      if (appearance.length && choice !== undefined) {
+        host.appearance!.write(choice)
       } else if (commit?.kind === 'save_notification_preferences') {
         await host.request(commit.path, commit.method, { ...commit.body, ...draft })
       }

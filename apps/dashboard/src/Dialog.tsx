@@ -1,4 +1,4 @@
-import React, { useEffect, useLayoutEffect, useRef } from 'react'
+import React, { useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import { Modal as NativeModal, Platform, type ModalProps } from 'react-native'
 
 /**
@@ -28,12 +28,15 @@ export function Modal({ visible = true, onDismiss, ...props }: ModalProps) {
     const title = ((from.pane && document.getElementById(from.pane)) || panes[panes.length - 1])?.querySelector<HTMLElement>('[role="heading"][tabindex="-1"]')
     title?.focus()
   }
-  // Read before the modal takes focus for itself.
-  useLayoutEffect(() => {
-    if (Platform.OS !== 'web' || !visible) return
+  // Read before the modal's children commit, since a child can focus itself during that commit.
+  const beforeShow = useMemo(() => {
+    if (Platform.OS !== 'web' || !visible || typeof document === 'undefined') return
     const element = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null
-    opener.current = { element, pane: element?.closest<HTMLElement>('[data-shell-pane]')?.id || undefined }
+    return { element, pane: element?.closest<HTMLElement>('[data-shell-pane]')?.id || undefined }
   }, [visible])
+  useLayoutEffect(() => {
+    if (beforeShow) opener.current = beforeShow
+  }, [beforeShow])
   // A modal taken off the screen while open never reports its dismissal.
   useEffect(() => () => queueMicrotask(restore), [])
   return <NativeModal visible={visible} onDismiss={() => { restore(); onDismiss?.() }} {...props} />

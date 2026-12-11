@@ -154,7 +154,7 @@ function UploadControl({ field, value, setValue, host, disabled, ink }: { field:
     {preview && upload.accept === 'image' ? <Image accessibilityLabel={field.label} source={{ uri: preview }} style={{ width: 96, height: 96, borderRadius: 8 }} /> : null}
     {value && upload.accept === 'pdf' ? <Text style={{ color: ink.text }}>{name ?? field.label}</Text> : null}
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
-      {button(value ? upload.replace_label : upload.choose_label, () => { void choose() })}
+      {host.upload ? button(value ? upload.replace_label : upload.choose_label, () => { void choose() }) : null}
       <LibraryButton host={host} uploadPath={upload.path} accept={upload.accept} disabled={disabled || busy} ink={ink} pick={choice => { setValue(choice.asset_id); setShown({ url: choice.url, name: null }) }} />
       {value && field.optional ? button(upload.remove_label, () => { setValue(''); setShown({ url: null, name: null }) }) : null}
       {busy ? <ActivityIndicator color={ink.text} /> : null}
@@ -339,7 +339,6 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
     setChecked(new Set())
     if (!unchanged) { setSource(new Set()); setBroken({}); setEditors(count => count + 1) }
   }, [doc])
-  if (!commit) return null
   // A rule on a list of choices holds while any of its chosen values is one the rule names.
   const shown = (field: CatalogField) => field.visible_when?.every(rule => 'min_count' in rule ? (lists[rule.field] ?? []).length >= rule.min_count
     : (lists[rule.field] ?? [draft[rule.field] ?? '']).some(value => rule.values.includes(value))) ?? true
@@ -367,7 +366,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
   const valid = checkoutReady && !Object.keys(broken).length && doc.fields.filter(here).every(fieldValid)
   const current = (field: CatalogField) => field.kind === 'tags' || field.kind === 'photos' ? JSON.stringify(lists[field.key] ?? []) : draft[field.key] ?? ''
   const submission = () => JSON.stringify(baseline.fields.filter(shown).map(field => [field.key, current(field)]))
-  const override = overridable && overridable.sent === submission() ? overridable : null
+  const override = commit && overridable && overridable.sent === submission() ? overridable : null
   useEffect(() => {
     const view = refusalView.current
     if (!override || !view) return
@@ -375,6 +374,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
     if (Platform.OS === 'web') (view as unknown as HTMLElement).focus({ preventScroll: true })
     else { const node = findNodeHandle(view); if (node) AccessibilityInfo.setAccessibilityFocus(node) }
   }, [override])
+  if (!commit) return null
   /** What a field says under it: the server's refusal of the value it still holds, or, once the reader has changed it, why it cannot be saved. */
   const fieldMessage = (field: CatalogField) => {
     // A stored value that could not be read is said in its field.
@@ -606,8 +606,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
         : field.kind === 'palette' && field.palette ? <PaletteControl field={field} value={draft[field.key] ?? field.value} setValue={next => setDraft(current => ({ ...current, [field.key]: next }))} disabled={busy || Boolean(field.disabled)} ink={ink} reset={commit.kind === 'save_organization_settings' ? () => void resetPalette() : undefined} />
         : field.kind === 'records' && field.records ? <RecordsControl field={field} value={draft[field.key] ?? field.value} setValue={next => setDraft(current => ({ ...current, [field.key]: next }))} disabled={busy || Boolean(field.disabled)} ink={ink} />
         : field.kind === 'options' && field.goods_options ? <OptionsControl field={field} setValue={next => setDraft(current => ({ ...current, [field.key]: next }))} disabled={busy || Boolean(field.disabled)} ink={ink} />
-        // A host that can't choose a file draws no upload control.
-        : field.kind === 'upload' && field.upload ? host.upload ? <UploadControl field={field} value={draft[field.key] ?? field.value} setValue={next => setDraft(current => ({ ...current, [field.key]: next }))} host={host} disabled={busy || Boolean(field.disabled)} ink={ink} /> : null
+        : field.kind === 'upload' && field.upload ? <UploadControl field={field} value={draft[field.key] ?? field.value} setValue={next => setDraft(current => ({ ...current, [field.key]: next }))} host={host} disabled={busy || Boolean(field.disabled)} ink={ink} />
         : field.kind === 'pin' && field.pin ? <PinControl field={field} value={draft[field.pin.source ?? field.key] ?? ''} setValue={next => setDraft(current => ({ ...current, [field.key]: next }))} draft={draft} disabled={busy || Boolean(field.disabled)} ink={ink} />
         : field.kind === 'place' && field.place ? <PlaceControl field={field} value={draft[field.key] ?? ''} host={host} setValues={next => setDraft(current => ({ ...current, ...next }))} disabled={busy || Boolean(field.disabled)} ink={ink} />
         : field.kind === 'photos' && field.upload ? <PhotosControl field={field} values={lists[field.key] ?? []} setValues={next => setLists(current => ({ ...current, [field.key]: next }))} host={host} disabled={busy || Boolean(field.disabled)} ink={ink} />

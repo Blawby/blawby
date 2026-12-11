@@ -214,10 +214,17 @@ export function useHomeCalendar({ scope, operation, viewport, prefetch, read, re
   const aheadTo = prefetch?.to
   if (viewport && (!isValidCalendarDate(from) || !isValidCalendarDate(to) || from >= to)) throw new Error('Invalid calendar viewport dates.')
   const pending = useRef<{ window: CalendarWindow; controller: AbortController } | null>(null)
+  const savedReads = useRef<{ key: string; controller: AbortController; done: Promise<void> }>()
+  const [readingSavedDates, setReadingSavedDates] = useState<string>()
+  const [savedReadFailure, setSavedReadFailure] = useState<{ key: string; cause: unknown }>()
 
   useEffect(() => () => {
     pending.current?.controller.abort()
     pending.current = null
+    if (savedReads.current?.key === key) {
+      savedReads.current.controller.abort()
+      savedReads.current = undefined
+    }
   }, [key])
 
   useEffect(() => {
@@ -228,7 +235,7 @@ export function useHomeCalendar({ scope, operation, viewport, prefetch, read, re
       pending.current = null
     }
     // A failed read stops further reads until the user retries, wherever its dates are.
-    if (!visible || pending.current || active?.failure) return
+    if (!visible || pending.current || active?.failure || readingSavedDates === key) return
     const missing = firstMissingWindow(visible, active?.windows ?? [], maxDays) ??
       (active && firstMissingWindow(ahead!, active.windows, maxDays))
     if (!missing) return
@@ -252,19 +259,43 @@ export function useHomeCalendar({ scope, operation, viewport, prefetch, read, re
       }
     }
     void load(missing)
-  }, [active, aheadFrom, aheadTo, endpoint, from, key, maxDays, product, read, root, seeded, to])
+  }, [active, aheadFrom, aheadTo, endpoint, from, key, maxDays, product, read, readingSavedDates, root, seeded, to])
 
   // Nights a panel beside the grid saved: those dates are read again for every home and merged, so only the cells that changed redraw.
-  const reread = useCallback(async (window: CalendarWindow) => {
-    const payload = readCalendarPayload(await read(`${endpoint}&from=${window.from}&to=${window.to}`, new AbortController().signal), window, root, product)
-    setCache(previous => {
-      const base = previous?.key === key ? previous : seeded
-      const extent = [...base?.windows ?? [], window]
-      return extendCache(key, base, payload, { from: extent.reduce((from, entry) => entry.from < from ? entry.from : from, window.from), to: extent.reduce((to, entry) => entry.to > to ? entry.to : to, window.to) })
+  const reread = useCallback((window: CalendarWindow) => {
+    // Earlier viewport data cannot overwrite a save. Read saves in order because their date ranges can overlap.
+    pending.current?.controller.abort()
+    pending.current = null
+    const previous = savedReads.current?.key === key ? savedReads.current : undefined
+    const controller = previous?.controller ?? new AbortController()
+    async function load() {
+      if (controller.signal.aborted) return
+      try {
+        const response = await read(`${endpoint}&from=${window.from}&to=${window.to}`, controller.signal)
+        if (controller.signal.aborted) return
+        const payload = readCalendarPayload(response, window, root, product)
+        setCache(current => {
+          const base = current?.key === key ? current : seeded
+          const extent = [...base?.windows ?? [], window]
+          return extendCache(key, base, payload, { from: extent.reduce((from, entry) => entry.from < from ? entry.from : from, window.from), to: extent.reduce((to, entry) => entry.to > to ? entry.to : to, window.to) })
+        })
+        setSavedReadFailure(undefined)
+      } catch (cause) {
+        if (!controller.signal.aborted) setSavedReadFailure({ key, cause })
+      }
+    }
+    const done = previous ? previous.done.then(load) : load()
+    const saved = { key, controller, done }
+    savedReads.current = saved
+    setReadingSavedDates(key)
+    return done.finally(() => {
+      if (savedReads.current !== saved) return
+      savedReads.current = undefined
+      setReadingSavedDates(undefined)
     })
   }, [endpoint, key, product, read, root, seeded])
   const error = viewport && active?.failure ? active.failure : null
   const { rows, bookings, manage, can_create_stay, presentation } = active ?? emptyData
-  return { rows, bookings, manage, can_create_stay, presentation, error,
+  return { rows, bookings, manage, can_create_stay, presentation, error, savedReadFailure: savedReadFailure?.key === key ? savedReadFailure : undefined,
     loading: !!viewport && !error && !!firstMissingWindow(viewport, active?.windows ?? [], maxDays), reload, reread }
 }

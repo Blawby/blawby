@@ -386,7 +386,7 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
   // The panel saved: its dates are read again, so the cells it changed redraw and nothing else does. A failed read is the grid's to show.
   const { reread } = data
   useEffect(() => host.subscribeBeside?.(() => {
-    if (routed) reread({ from: routed.start, to: addLocalDays(routed.end, 1) }).catch((cause: unknown) => setActionError(message(cause)))
+    if (routed) void reread({ from: routed.start, to: addLocalDays(routed.end, 1) })
   }), [host, reread, routedKey])
   const rows = useMemo(() => {
     const term = search.trim().toLocaleLowerCase(document.locale)
@@ -769,8 +769,8 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
         </View>
       </View>
     </Modal>}
-    {(scopeError || data.error || actionError || searchWriteError) && <View style={styles.notice}>
-      <Text accessibilityRole="alert" style={{ color: colors.text }}>{scopeError || (data.error && message(data.error)) || actionError || searchWriteError?.message}</Text>
+    {(scopeError || data.error || data.savedReadFailure || actionError || searchWriteError) && <View style={styles.notice}>
+      <Text accessibilityRole="alert" style={{ color: colors.text }}>{scopeError || (data.error && message(data.error)) || (data.savedReadFailure && message(data.savedReadFailure.cause)) || actionError || searchWriteError?.message}</Text>
       {(scopeError || data.error) && <Control label={labels.retry} colors={colors} action={scopeError && retryScope ? retryScope : data.reload} />}
     </View>}
     {searchingBookings && <BookingSearch key={JSON.stringify([bookingSearch.endpoint, document.locale, searchQuery])}
@@ -831,6 +831,8 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
         const first = selectedRows[0]!
         // The calendar's own query rides along, so the grid beside the panel reads the document it shows; an open panel's selection does not: the new one replaces it, and its `from` is its first night.
         const calendar = Object.fromEntries([...(address?.searchParams ?? [])].filter(([name]) => !(NIGHTS_SELECTION as readonly string[]).includes(name)))
+        const gridFrom = !editing ? address?.searchParams.get('from') : null
+        if (gridFrom && !calendar.date) calendar.date = gridFrom
         void open(first.night_editor!.to, { ...calendar, from: selected.start, to: addLocalDays(selected.end, 1), product_ids: JSON.stringify(selectedRows.map(row => row.home.product_id)) })
       }} />
       {addStay && selected.ids.length === 1 && <Control label={labels.add_stay} colors={colors} action={() => {

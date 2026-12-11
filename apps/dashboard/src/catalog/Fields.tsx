@@ -41,19 +41,18 @@ function FieldEdit({ field, edit, host, ink, size, open, toggle, saved }: {
         {field.badge ? <Text style={{ color: ink.secondary }}>{field.badge.label}</Text> : null}
         {field.hint ? <Text style={{ color: ink.secondary }}>{field.hint}</Text> : null}
       </View>
-      {/* A host that can't choose a photo offers no photo change. */}
-      {edit.kind === 'upload_avatar' && !host.upload ? null : <Pressable accessibilityRole="button" disabled={pending} onPress={() => { setDraft(field.value); setVerifying(false); toggle() }}>
+      {edit.kind === 'upload_avatar' && !host.upload && !edit.remove ? null : <Pressable accessibilityRole="button" disabled={pending} onPress={() => { setDraft(field.value); setVerifying(false); toggle() }}>
         <Text style={{ color: ink.text, textDecorationLine: 'underline' }}>{open ? edit.cancel_label : edit.label}</Text></Pressable>}
     </View>
     {!!failure && <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure}</Text>}
     {open && edit.kind === 'upload_avatar' && <View style={{ gap: 12 }}>
-      {button(edit.label, () => void run(async () => {
+      {host.upload ? button(edit.label, () => void run(async () => {
         const response = await host.upload!(edit.path, edit.field, edit.max_bytes)
         if (response === undefined) return
         const warning = (response as { previous_image_cleanup_error?: unknown }).previous_image_cleanup_error
         if (typeof warning === 'string') setFailure(warning)
         await done()
-      }))}
+      })) : null}
       {edit.remove && <Pressable accessibilityRole="button" disabled={pending} onPress={() => void run(async () => {
         await host.request(edit.remove!.path, 'POST', { [edit.remove!.field]: null })
         await done()

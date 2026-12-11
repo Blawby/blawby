@@ -1,6 +1,6 @@
 import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, Animated, FlatList, Image, Platform, Pressable, ScrollView, StyleSheet, Text, View, useColorScheme, useWindowDimensions,  } from 'react-native'
-import { Modal } from '../Dialog'
+import { Modal, dialogOpen } from '../Dialog'
 import type { ListRenderItem, NativeScrollEvent, NativeSyntheticEvent } from 'react-native'
 import type { DashboardHost } from '../host'
 import { ArrowUp, ChevronDown, ChevronLeft, ChevronRight, List, Plus, Search, Settings, TriangleAlert, X } from '../Glyphs'
@@ -603,6 +603,8 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
   }, [])
   const keyDown = useCallback((event: GridKeyEvent, row: CalendarRow, day: string, stay?: CalendarStay) => {
     const { key, shiftKey } = event.nativeEvent
+    // Escape in a dialog over the grid closes that dialog, not the panel or the selection under it.
+    if (key === 'Escape' && dialogOpen()) return
     if (!shiftKey || key === 'Escape' || key === 'Tab') selectionAnchor.current = undefined
     if (key === 'Tab' || key === 'Escape') focused.current = undefined
     // Escape closes the panel when one is open, and otherwise clears the selection.

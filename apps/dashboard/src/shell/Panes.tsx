@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Image, Platform, Pressable, Text, View } from 'react-native'
-import { Modal } from '../Dialog'
+import { Modal, dialogOpen } from '../Dialog'
 import { isLeafLevel, resolveDashboardRoute, shownLevels, type DashboardLevel } from '../../../../shared/dashboard-route'
 import { dashboardPaneSplit, type DashboardPresentation } from '../../../../shared/dashboard-presentation'
 import { Dashboard } from '../Dashboard'
@@ -160,7 +160,7 @@ function Pane({ level, fromList, mode, leaf, sheet, aside, away, first, last, ba
   }, [target, mode])
   // A panel takes focus as it opens, so the keyboard is in it, and Escape closes it.
   useEffect(() => { if (Platform.OS === 'web' && aside) (title.current as unknown as { focus?(): void } | null)?.focus?.() }, [aside])
-  const escape = aside && exit && Platform.OS === 'web' ? { onKeyDown: (event: { nativeEvent: { key: string } }) => { if (event.nativeEvent.key === 'Escape') host.dismiss(exit).catch(report) } } : {}
+  const escape = aside && exit && Platform.OS === 'web' ? { onKeyDown: (event: { nativeEvent: { key: string } }) => { if (event.nativeEvent.key === 'Escape' && !dialogOpen()) host.dismiss(exit).catch(report) } } : {}
   // Focus comes back to the level a sheet covered.
   const previous = useRef(mode)
   useEffect(() => {

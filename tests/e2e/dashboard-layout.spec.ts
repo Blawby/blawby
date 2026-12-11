@@ -492,6 +492,13 @@ test('All Homes opens two homes\' selected nights as a summary whose price, mini
     for (const id of ids) expect(after[id]).toEqual({ price_minor: price * 10 ** digits, min_stay_arrival: 3, source: 'host' })
 
     await summary.getByTestId('catalog-custom').click()
+    // Escape closes the topmost layer only: the confirmation goes, the panel under it stays, and focus is back on Reset.
+    await setting.getByTestId('catalog-reset').click()
+    await expect(page.getByRole('dialog')).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await expect(setting.getByRole('heading', { name: 'Custom settings', exact: true })).toBeVisible()
+    await expect(setting.getByTestId('catalog-reset')).toBeFocused()
     await setting.getByTestId('catalog-reset').click()
     await page.getByRole('dialog').getByRole('button', { name: 'Reset all night settings', exact: true }).click()
     await expect.poll(async () => JSON.stringify(await edited())).toBe(JSON.stringify(Object.fromEntries(before.map(entry => [entry.id, { price_minor: before.find(other => other.id === entry.id)!.night.price_minor, min_stay_arrival: entry.night.min_stay_arrival, source: entry.night.source }]))))

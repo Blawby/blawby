@@ -16,7 +16,7 @@ import { airbnbUnlistedTaskQueries, readTurnoverHomes, TURNOVER_HOME_FROM, turno
 import { PRODUCT_LIMITS } from '~/shared/product-limits'
 import { formAnswersFingerprint, formAnswerSnapshotsSchema, formQuestionsRevision, parseStoredFormQuestions, type FormAnswerSnapshot, type FormQuestion } from '~/shared/form-questions'
 import { validateFormAnswers } from '~/server/domain/form-questions'
-import { MAX_STAY_NIGHTS, NIGHT_PRICE_CHANGE_PERCENT, STAY_CALENDAR_DAYS, stayPricingDiscount, STAY_GAP_NIGHTS, stayPushedCalendarRules, stayListingRules, changeNightPrice, parseStayCalendarRules, resolveStayNightPolicy, type StayCalendarRules, STAY_CHANNELS, STAY_CHANNEL_LABELS, isChannelManagedStay, STAY_PAYMENT_METHODS, stayGuestFirstName, type StayChannel, type StayPaymentMethod } from '~/shared/bookings'
+import { MAX_STAY_NIGHTS, NIGHT_PRICE_CHANGE_PERCENT, STAY_CALENDAR_DAYS, stayPricingDiscount, STAY_GAP_NIGHTS, stayPushedCalendarRules, stayListingRules, changeNightPrice, parseStayCalendarRules, StayCalendarRuleError, resolveStayNightPolicy, type StayCalendarRules, STAY_CHANNELS, STAY_CHANNEL_LABELS, isChannelManagedStay, STAY_PAYMENT_METHODS, stayGuestFirstName, type StayChannel, type StayPaymentMethod } from '~/shared/bookings'
 import { d1JsonStringSet, execute, executeBatch, MERGED_SET, mergeStatements, presentProductSql, queryAll, queryFirst, withCte, type BatchQuery, type DbClient } from '~/server/db'
 import { agreementQueries, bookingAgreementFromRows } from '~/server/domain/agreements'
 import { assignedOperationsRoles, roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
@@ -970,8 +970,8 @@ export function stayHomeInput(body: Record<string, unknown>): NewStayHome {
 function homeCalendarRules(value: unknown): StayCalendarRules | null {
   try { return parseStayCalendarRules(value) }
   catch (error) {
-    if (!(error instanceof TypeError)) throw error
-    fail(422, 'INVALID_DETAIL', error.message, 'calendar_rules')
+    if (!(error instanceof StayCalendarRuleError)) throw error
+    fail(422, 'INVALID_DETAIL', error.message, error.field)
   }
 }
 
@@ -2012,7 +2012,7 @@ export function touchesAirbnbSettings(patch: UpdateProductInput, previous: Updat
   return sections.booking || sections.cancellation || sections.availability || sections.discounts || sections.listing ? sections : null
 }
 
-type AirbnbHomeSettings = Pick<StayHome, 'check_in_time' | 'check_in_end_time' | 'check_out_time' | 'cancellation_policy' | 'long_term_cancellation_policy'>
+type AirbnbHomeSettings = Pick<StayHome, 'check_in_time' | 'check_in_end_time' | 'check_out_time' | 'cancellation_policy' | 'long_term_cancellation_policy' | 'calendar_rules'>
 
 /**
  * A home's Airbnb listing settings, or why one of its values cannot be one.
@@ -2023,6 +2023,14 @@ type AirbnbHomeSettings = Pick<StayHome, 'check_in_time' | 'check_in_end_time' |
  * Airbnb with the nightly calendar.
  */
 function airbnbListingSettings(home: AirbnbHomeSettings, details: Product['details'], sections: AirbnbSettingSections): { booking: Record<string, unknown> } | { refusal: string; field: string } {
+  if (sections.listing || sections.booking) {
+    const fees = home.calendar_rules?.standard_fees
+    const pet = fees?.PASS_THROUGH_PET_FEE
+    if (pet && details.pets_allowed !== true) return { refusal: 'Airbnb requires pets to be allowed before you can charge a pet fee.', field: 'calendar_rules.standard_fees.PASS_THROUGH_PET_FEE' }
+    const short = fees?.PASS_THROUGH_SHORT_TERM_CLEANING_FEE
+    const cleaning = fees?.PASS_THROUGH_CLEANING_FEE
+    if (short && cleaning !== undefined && short >= cleaning) return { refusal: 'Airbnb requires the short-stay cleaning fee to be lower than the cleaning fee.', field: 'calendar_rules.standard_fees.PASS_THROUGH_SHORT_TERM_CLEANING_FEE' }
+  }
   const hours = sections.booking ? airbnbBookingSettings(home, details) : {}
   if ('refusal' in hours) return hours as { refusal: string; field: string }
   const cancellation = sections.cancellation ? airbnbCancellationSettings(home) : {}

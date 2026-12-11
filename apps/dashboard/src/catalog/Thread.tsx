@@ -466,12 +466,12 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
 
   return <View style={{ flex: 1, minHeight: 0 }}>
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, padding: 12 }}>
-      {/* Airbnb's thread header: who is in it, what it is about, and one way into "In this conversation"; the session and Sent and upcoming are round buttons beside it. */}
+      {/* Airbnb's thread header: who is in it and one way into "In this conversation"; the session and Sent and upcoming are round buttons beside it. */}
       <Pressable accessibilityRole="button" accessibilityLabel={L('cms.in_this_conversation')} testID="conversation-header" onPress={() => setSheet(true)} style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
         <View style={{ flexDirection: 'row' }}>{headerPeople.map((person, index) => <View key={index} style={{ marginLeft: index ? -12 : 0 }}><Avatar name={person.name} image={person.image} ink={ink} support={conversation.kind === 'support'} /></View>)}</View>
         <View style={{ flex: 1, minWidth: 0 }}>
-          <Text numberOfLines={1} style={{ color: ink.text, fontSize: 20, lineHeight: 28, ...fontStyle('Poppins', 600) }}>{conversation.title}</Text>
-          {conversation.session ? <Text numberOfLines={1} style={{ color: ink.secondary, fontSize: 14 }}>{conversation.session.when}</Text> : null}
+          {/* The pane's own header names the conversation, so this line says what it is about or opens who is in it. */}
+          <Text numberOfLines={1} style={{ color: ink.secondary, fontSize: 14 }}>{conversation.session ? conversation.session.when : L('cms.in_this_conversation')}</Text>
         </View>
         <ChevronRight size={20} color={ink.secondary} />
       </Pressable>

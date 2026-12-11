@@ -122,6 +122,8 @@ const catalogChartSchema = z.object({
     label: z.string().optional(), spoken: z.string().optional(), selected: z.literal(true).optional(), muted: z.literal(true).optional(), below: chartPercent.optional(),
     to: z.string().optional(), document: dashboardDocumentReferenceSchema.optional(),
   })),
+  /** Lines drawn over the bars' periods, as Vue's earnings comparison: each a series of heights, a period with none (still to come) left out of its line. */
+  lines: z.array(z.object({ label: z.string(), points: z.array(chartPercent.nullable()), light: chartColor, dark: chartColor })).optional(),
 })
 const catalogDialogSchema = z.object({
   title: z.string(), steps: z.array(z.object({ label: z.string(), detail: z.string(), icon: z.string(), symbol: z.string() })),

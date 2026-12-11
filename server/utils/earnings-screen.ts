@@ -1,7 +1,7 @@
 import { HTTPError, type H3Event } from 'nitro'
 import { getQuery } from 'nitro/h3'
 import { applicationLocale } from '~/server/utils/localization'
-import { earningsChart, earningsSourceColor, monthsChart } from '~/server/utils/earnings-chart'
+import { comparisonChart, earningsChart, earningsSourceColor, monthsChart } from '~/server/utils/earnings-chart'
 import { paymentsHelp, stripeDashboardRow } from '~/server/utils/payments-screen'
 import { prepareDashboardBookingValue, prepareDashboardEarnings, prepareDashboardRefunds, prepareDashboardTransactions, prepareRefundAuthorization } from '~/server/utils/dashboard-earnings'
 import type { MemberPane } from '~/server/utils/dashboard-context'
@@ -146,10 +146,27 @@ async function readEarningsScreen(event: H3Event, slug: string, leaf: EarningsLe
       filters: periodFilters(month, false), filter_label: t('cms.month'), active_filter: month,
       cards: [{ id: 'year', label: t('cms.summary'), value: money(selected.total, data.currency), summary: t('cms.total_for_value_1_value_2', { value_1: monthTitle(month, { month: 'long' }), value_2: data.currency }), card_style: 'report',
         chart: monthsChart(data.months.map(row => ({ month: row.month, parts: earningsParts(row) })), { locale, currency: data.currency, selected: month, label: t('cms.earnings_by_month'), hidden: t('cms.future_value_hidden'), previous_label: t('cms.previous_month'), next_label: t('cms.next_month'),
-          open: next => route('performance', { month: next, year: String(year) }) }) }],
+          open: next => route('performance', { month: next, year: String(year) }) }) },
+        // Vue's earnings comparison: the two years as lines over the months, and the chosen month's amount for each, or "Not yet reported" for one still to come.
+        ...(data.comparison ? [(() => {
+          const comparison = data.comparison!
+          const index = data.months.findIndex(row => row.month === month)
+          const now = new Date().toISOString().slice(0, 7)
+          const amount = (row: { month: string; total: number } | undefined, currency: string) => !row || row.month > now ? t('cms.not_yet_reported') : money(row.total, currency)
+          const { light, dark } = dashboardPresentation
+          return { id: 'comparison', label: t('cms.earnings_comparison'), summary: t('cms.value_1_vs_value_2', { value_1: String(year), value_2: String(comparison.year) }), card_style: 'report' as const,
+            ...(comparison.currency !== data.currency ? { value: t('cms.these_years_use_different_currencies_and_cannot_be_compared_on_one_chart') } : {
+              chart: comparisonChart({ label: String(year), months: data.months }, { label: String(comparison.year), months: comparison.months }, { locale, currency: data.currency, selected: month,
+                label: t('cms.monthly_earnings_comparison_value_1_and_value_2', { value_1: String(year), value_2: String(comparison.year) }), previous_label: t('cms.previous_month'), next_label: t('cms.next_month'),
+                open: next => route('performance', { month: next, year: String(year) }) }),
+              columns: [
+                { label: `${monthTitle(month, { month: 'short' })} ${year}`, value: amount(data.months[index], data.currency), light: light.accent, dark: dark.accent },
+                { label: `${monthTitle(month, { month: 'short' })} ${comparison.year}`, value: amount(comparison.months[index], comparison.currency), light: light.comparison_accent, dark: dark.comparison_accent },
+              ] }) }
+        })()] : [])],
       groups: [{ id: 'months', label: t('cms.summary') }, { id: 'month', label: monthTitle(month) }, { id: 'stats', label: t('cms.performance_stats') },
         { id: 'items', label: t('cms.direct_payments_by_offering'), empty_label: t('cms.nothing_was_earned_in_value_1', { value_1: monthTitle(month) }) },
-        ...(data.comparison ? [{ id: 'comparison', label: t('cms.earnings_comparison') }] : []), ...(data.channel_reservations.length ? [{ id: 'channels', label: t('cms.channel_reservations') }] : [])],
+        ...(data.channel_reservations.length ? [{ id: 'channels', label: t('cms.channel_reservations') }] : [])],
       rows: [
         ...(year > 2000 ? [{ id: 'year-back', group: 'months', label: String(year - 1), ...route('performance', { month: `${year - 1}-${month.slice(5)}`, year: String(year - 1) }) }] : []),
         ...(year < now.getUTCFullYear() ? [{ id: 'year-next', group: 'months', label: String(year + 1), ...route('performance', { month: `${year + 1}-${month.slice(5)}`, year: String(year + 1) }) }] : []),
@@ -159,8 +176,6 @@ async function readEarningsScreen(event: H3Event, slug: string, leaf: EarningsLe
         ...data.statistics.map(row => ({ id: `stat-${row.key}`, group: 'stats', label: row.label, value: row.display })),
         // Each offering's part of the month, in words at the row's end and as a bar under its amount, as Vue's.
         ...data.items.map(item => ({ id: `item-${item.title}`, group: 'items', label: item.title, image: item.image_url, value: money(item.paid, data.currency), value_detail: `${share(item.paid)}%`, share: share(item.paid) })),
-        ...(data.comparison ? data.months.map((row, index) => ({ id: `compare-${row.month}`, group: 'comparison', label: monthTitle(row.month, { month: 'long' }),
-          lines: [`${year}: ${money(row.total, data.currency)}`, `${data.comparison!.year}: ${money(data.comparison!.months[index]!.total, data.comparison!.currency)}`] })) : []),
         ...data.channel_reservations.map(row => ({ id: `channel-${row.channel}-${row.currency}`, group: 'channels', label: CHANNELS[row.channel] ?? row.channel, value: money(row.amount, row.currency),
           summary: `${row.count} ${row.count === 1 ? t('cms.reservation') : t('cms.reservations')}` })),
       ] })

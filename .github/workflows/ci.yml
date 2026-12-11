@@ -116,6 +116,8 @@ jobs:
             test-results/**/inbox-desktop.png
             test-results/**/today-*.png
             test-results/**/calendar-phone.png
+            test-results/**/automatic-message-preview.png
+            test-results/**/home-price-and-fees.png
           retention-days: 14
           if-no-files-found: error
       # Wrangler's own log names why the local Worker stopped serving; run

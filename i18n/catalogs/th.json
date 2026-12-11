@@ -1220,6 +1220,7 @@
   "cms.ends_at": "สิ้นสุดเวลา",
   "cms.english": "อังกฤษ",
   "cms.enter_a_valid_price": "ระบุราคาที่ถูกต้อง",
+  "cms.blawby_couldn_t_be_reached_check_your_connection_then_try_again": "ไม่สามารถเชื่อมต่อ Blawby ได้ ตรวจสอบการเชื่อมต่อของคุณ แล้วลองอีกครั้ง",
   "cms.this_field_is_required": "ต้องระบุข้อมูลในช่องนี้",
   "cms.enter_a_valid_amount": "ระบุจำนวนเงินที่ถูกต้อง",
   "cms.enter_a_valid_link": "ระบุลิงก์ที่ขึ้นต้นด้วย https://",

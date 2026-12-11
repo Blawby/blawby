@@ -356,7 +356,7 @@ const calendarFilterSchema = z.object({
   label: z.string(), value: z.string(),
   choices: z.array(z.object({ ...calendarLink, value: z.string(), label: z.string(), image: z.string().nullable().optional() })),
 })
-const calendarDateChange = { path: z.string().startsWith('/api/dashboard/places/'), method: z.literal('PUT'), readback: z.string().startsWith('/api/'), location_id: z.string(), label: z.string() }
+const calendarDateChange = { path: z.string().startsWith('/api/dashboard/places/'), method: z.literal('PUT'), location_id: z.string(), label: z.string() }
 const businessCalendarSchema = z.object({
   view: z.enum(['list', 'month', 'year', 'homes', 'places', 'availability']), month: z.string(), date: z.string(), timezone: z.string(), day: z.string().optional(),
   organization_id: z.string(), location_hint: z.string().optional(), location_filter: calendarFilterSchema.optional(), kind_filter: calendarFilterSchema.optional(),
@@ -548,8 +548,12 @@ const catalogScreenSchema = z.object({
       id_key: z.string().optional(),
       /** A form of steps: the step's id goes under this key, and the response's `next_key` names the step that follows. */
       step_key: z.string().optional(), next_key: z.string().optional(), next_failed_label: z.string().optional(),
-      /** A refusal the reader may override: its `code`, the `detail` said with each line of the error's `items_key` list, and, for a reader allowed to, a button that sends the same answers with `base` added. */
-      override: z.object({ code: z.string(), detail: z.string(), items_key: z.string(), label: z.string().optional(), base: z.record(z.string(), z.unknown()) }).optional(),
+      /**
+       * A refusal the reader may override: its `code`, the `detail` said with each line of the error's `items_key` list, and, for a reader allowed to, a button that sends the same answers with `base` added.
+       * A line is the item's `label`; with `item_name` and `item_dates` it is that name and the two days it names, written as the reader's device writes a day.
+       */
+      override: z.object({ code: z.string(), detail: z.string(), items_key: z.string(), item_name: z.string().optional(), item_dates: z.tuple([z.string(), z.string()]).optional(),
+        label: z.string().optional(), base: z.record(z.string(), z.unknown()) }).optional(),
       /** A second button that sends the same answers as a different action, such as saving a guide's progress and leaving it. */
       exit: z.object({ label: z.string(), base: z.record(z.string(), z.unknown()),
         /** What the button reads while this field is still empty: leaving then saves nothing. */
@@ -557,7 +561,6 @@ const catalogScreenSchema = z.object({
     z.object({ kind: z.literal('save_catalog_fields'), resource: z.enum(['collection', 'product']),
       path: z.string().startsWith('/api/editor/organizations/'), method: z.enum(['POST', 'PATCH', 'PUT']),
       body: z.record(z.string(), z.union([z.string(), z.null()])).optional(), record_id: z.string().optional(),
-      readback_row: z.object({ collection: z.enum(['locations', 'publications']), key: z.enum(['location_id', 'organization_id']), id: z.string() }).optional(),
       return_path_template: z.string().startsWith('/dashboard/').optional(), return_document_template: dashboardDocumentReferenceSchema.optional(),
     }),
   ]).optional(),
@@ -583,6 +586,8 @@ const catalogScreenSchema = z.object({
   media_library: z.object({ label: z.string(), empty: z.string(), failed: z.string(), close: z.string() }).optional(),
   /** The words under a required field left empty, shared by every field of the screen. */
   required_label: z.string().optional(),
+  /** What a failure line says when a save or read never reached the server. */
+  unreachable_label: z.string().optional(),
   allow_unchanged: z.boolean().optional(),
   /** Run once when the screen opens, as a plan chosen on the pricing page starts its checkout. */
   auto_action: catalogScreenActionSchema.optional(),

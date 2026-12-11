@@ -40,7 +40,7 @@ export interface Platform {
   subscribeRefresh: DashboardHost['subscribeRefresh']
   subscribeConversation?: DashboardHost['subscribeConversation']
   /** A screen saved a change other screens may show. */
-  changed(): void
+  changed(scope?: 'beside'): void
   printItinerary: NonNullable<DashboardHost['printItinerary']>
   billing(organization: () => { id: string; slug: string }): NonNullable<DashboardHost['billing']>
   authorize?: NonNullable<DashboardHost['account']>['authorize']

@@ -175,6 +175,7 @@ export function finishCatalogDocument(event: H3Event, document: CatalogScreenDoc
   const locale = applicationLocale(event)
   document.media_library = { label: platformText(locale, 'cms.browse_your_media_library'), empty: platformText(locale, 'cms.no_photos_yet_upload_your_first_photo'), failed: platformText(locale, 'cms.failed_to_load_media_library'), close: platformText(locale, 'cms.close') }
   document.required_label = platformText(locale, 'cms.this_field_is_required')
+  document.unreachable_label = platformText(locale, 'cms.blawby_couldn_t_be_reached_check_your_connection_then_try_again')
   const invalid = {
     money: platformText(locale, 'cms.enter_a_valid_amount'), url: platformText(locale, 'cms.enter_a_valid_link'), number: platformText(locale, 'cms.enter_a_valid_number'),
     time: platformText(locale, 'cms.enter_a_valid_time'), datetime: platformText(locale, 'cms.enter_a_valid_time'), records: platformText(locale, 'cms.complete_every_row'),

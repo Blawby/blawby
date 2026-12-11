@@ -40,7 +40,10 @@ function selection(query: Record<string, unknown>) {
   if (weekdays && weekdays.some(day => !Number.isInteger(day) || day < 0 || day > 6)) throw new HTTPError({ statusCode: 422, message: 'Choose weekdays from Sunday to Saturday' })
   const concern = query.concern === undefined || query.concern === '' ? 'summary' : String(query.concern)
   if (!(CONCERNS as readonly string[]).includes(concern)) throw new HTTPError({ statusCode: 404, message: 'Night setting not found' })
-  return { slug, ids, from, to, weekdays, concern: concern as Concern, mode: query.mode === 'percent' ? 'percent' as const : 'set' as const }
+  // The calendar the selection was made in, by its own query alone, so the address of each screen keeps the grid beside it as it was.
+  const { from: _selection, ...beside } = Object.fromEntries(new URL(typeof query.calendar === 'string' && query.calendar ? query.calendar : '/', 'https://dashboard.local').searchParams)
+  const calendar = businessCalendarLink(slug, beside).to
+  return { slug, ids, from, to, weekdays, calendar, concern: concern as Concern, mode: query.mode === 'percent' ? 'percent' as const : 'set' as const }
 }
 
 /** The form for editing a selection of nights, as a pane: what changes is chosen, and one request writes every home. `query` is the document's own. */
@@ -55,7 +58,7 @@ export function stayNightsPane(event: H3Event, slug: string, query: Record<strin
   return { slug, statements: plan.queries, read: ({ env, organization, rows }) => stayNightsDocument(event, chosen, plan.read, { env, organization, rows }) }
 }
 
-async function stayNightsDocument(event: H3Event, { slug, ids, from, to, weekdays, concern, mode }: ReturnType<typeof selection>, readCalendar: ReturnType<typeof prepareStayCalendar>['read'],
+async function stayNightsDocument(event: H3Event, { slug, ids, from, to, weekdays, calendar: route, concern, mode }: ReturnType<typeof selection>, readCalendar: ReturnType<typeof prepareStayCalendar>['read'],
   { env, organization, rows }: Pick<MemberResources, 'env' | 'organization' | 'rows'>): Promise<CatalogScreenDocument> {
   const locale = applicationLocale(event)
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
@@ -69,7 +72,6 @@ async function stayNightsDocument(event: H3Event, { slug, ids, from, to, weekday
   // Every home is priced in its business's one currency.
   const currency = calendar.homes[0]!.home.currency
   const prices = access.manage && !access.operationalOnly
-  const route = `/dashboard/${encodeURIComponent(slug)}/calendar`
   const one = ids.length === 1 ? calendar.homes[0]!.home : undefined
   const editor = one && access.manage ? `/dashboard/${encodeURIComponent(slug)}/products/${encodeURIComponent(one.product_id)}` : undefined
   const minimums = new Set(calendar.homes.map(row => row.home.min_nights))
@@ -104,9 +106,10 @@ async function stayNightsDocument(event: H3Event, { slug, ids, from, to, weekday
     booked: Object.fromEntries(calendar.homes.map(row => [row.home.product_id, row.nights.map(dashboardCalendarNight).filter(night => night.booking_id).map(night => night.date)])) }
   const request = (label: string, body: Record<string, unknown>, confirm?: { title: string; detail: string; confirm_label: string; cancel_label: string }) =>
     ({ kind: 'request' as const, label, requests: [{ path: write, method: 'POST' as const, body: { ...base, ...(weekdays ? { weekdays } : {}), ...body } }], ...(confirm ? { confirm } : {}) })
-  const selected = { product_ids: JSON.stringify(ids), from, to, ...(weekdays ? { weekdays: weekdays.join(',') } : {}) }
-  const summary = `${route}/nights?${new URLSearchParams(selected)}`
-  const screen = (name: Concern, extra: Record<string, string> = {}) => `${route}/nights/${name}?${new URLSearchParams({ ...selected, ...extra })}`
+  const [calendarPath, calendarQuery = ''] = route.split('?') as [string, string?]
+  const selected = { ...Object.fromEntries(new URLSearchParams(calendarQuery)), product_ids: JSON.stringify(ids), from, to, ...(weekdays ? { weekdays: weekdays.join(',') } : {}) }
+  const summary = `${calendarPath}/nights?${new URLSearchParams(selected)}`
+  const screen = (name: Concern, extra: Record<string, string> = {}) => `${calendarPath}/nights/${name}?${new URLSearchParams({ ...selected, ...extra })}`
   const editable = access.manage && free.length > 0
   if (concern !== 'summary' && !editable || (concern === 'price' && !prices)) throw new HTTPError({ statusCode: 403, message: t('only_owners_and_admins_can_change_these_value_1', { value_1: nouns }) })
   const issues = channel.length ? { issues: [{ group: 'channel', title: t('airbnb'), detail: channel.join(' ') }] } : {}

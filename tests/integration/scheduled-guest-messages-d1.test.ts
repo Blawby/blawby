@@ -163,7 +163,7 @@ test('the business outbox sends due messages, leaves future ones pending and rec
     assert.deepEqual(await db.prepare('SELECT template_id, status FROM scheduled_guest_messages WHERE id = ?').bind(cyNote.id).first(), { template_id: null, status: 'cancelled' })
     assert.deepEqual((await publications()).slice(observed).map(event => 'conversation_id' in event ? event.conversation_id : null).sort(), [ana, dee, cy, eve].map(stay => stay.conversation_id).sort())
     // The constraint migration must preserve the linked delivery on an existing template.
-    const migration = readFileSync('migrations/0006_automatic_message_days.sql', 'utf8')
+    const migration = readFileSync('migrations/0007_automatic_message_days.sql', 'utf8')
     await db.batch(migration.split('--> statement-breakpoint').map(sql => db.prepare(sql)))
     assert.deepEqual(await planned(ana.id, welcome.id), sent)
     assert.deepEqual((await db.prepare('PRAGMA foreign_key_check').all()).results, [])

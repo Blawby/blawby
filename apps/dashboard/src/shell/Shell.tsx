@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
+import { message } from '../catalog/ink'
 import { ActivityIndicator, Image, Platform, Pressable, Text, useColorScheme, View } from 'react-native'
 import { dashboardPresentation } from '../../../../shared/dashboard-presentation'
 import { resolveDashboardLevels, type DashboardLevel } from '../../../../shared/dashboard-route'
@@ -108,7 +109,7 @@ export function DashboardShell({ host, url, levels, workspace, personal, covered
     const timer = setTimeout(ahead, 0)
     return () => clearTimeout(timer)
   }, [tabDocuments, store, opensBeside, active])
-  const go = (to: string) => { host.openRoute({ to, presentation: 'page' }).then(() => setNavigationError(''), (cause: unknown) => setNavigationError(cause instanceof Error ? cause.message : String(cause))) }
+  const go = (to: string) => { host.openRoute({ to, presentation: 'page' }).then(() => setNavigationError(''), (cause: unknown) => setNavigationError(message(cause))) }
   // Search reads the Menu of the workspace the reader is in; account screens are the personal one, even inside a business's shell.
   const searchDocument = chrome && (personal || path.startsWith('/dashboard/account') || !menu) ? chrome.account_menu : menu?.document.endpoint
   const searchHost = useMemo<DashboardHost>(() => ({ ...host, closed: () => setSearchOpen(false) }), [host])
@@ -191,7 +192,7 @@ export function DashboardShell({ host, url, levels, workspace, personal, covered
           if (!account) { setStopError('This host cannot change the account.'); return }
           setStopping(true)
           setStopError('')
-          account.stopImpersonating().catch((cause: unknown) => setStopError(cause instanceof Error ? cause.message : String(cause))).finally(() => setStopping(false))
+          account.stopImpersonating().catch((cause: unknown) => setStopError(message(cause))).finally(() => setStopping(false))
         }} style={{ flexDirection: 'row', gap: 6, paddingHorizontal: 10, paddingVertical: 4, borderRadius: 6, backgroundColor: ink.card, borderWidth: 1, borderColor: ink.border }}>
           {stopping ? <ActivityIndicator size="small" /> : null}
           <Text style={{ color: ink.text, fontSize: 12, fontWeight: '600' }}>{chrome.stop_impersonating_label}</Text></Pressable>

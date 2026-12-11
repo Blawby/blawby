@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react'
 import { Pressable, Text, View } from 'react-native'
 import type { CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import type { DashboardHost } from '../host'
-import { message, type CatalogInk } from './ink'
+import { message, Said, type CatalogInk } from './ink'
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 
@@ -17,7 +17,7 @@ export function OrganizationCalendar({ doc, host, ink, route, saved, confirm }: 
   const path = (route ?? '').split('?')[0]!
   const post = async (suffix: string, body?: Record<string, unknown>) => {
     const result = await host.request(`${data!.api_path}/${suffix}`, 'POST', body)
-    if (!isRecord(result) || result.success !== true) throw new Error(data!.labels.failure)
+    if (!isRecord(result) || result.success !== true) throw new Said(data!.labels.failure)
   }
   const run = async (work: () => Promise<void>) => {
     setBusy(true)

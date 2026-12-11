@@ -1190,6 +1190,7 @@
   "cms.ends_at": "Se termine à",
   "cms.english": "Anglais",
   "cms.enter_a_valid_price": "Saisissez un prix valide",
+  "cms.blawby_couldn_t_be_reached_check_your_connection_then_try_again": "Impossible de joindre Blawby. Vérifiez votre connexion, puis réessayez.",
   "cms.this_field_is_required": "Ce champ est obligatoire",
   "cms.enter_a_valid_amount": "Saisissez un montant valide",
   "cms.enter_a_valid_link": "Saisissez un lien commençant par https://",

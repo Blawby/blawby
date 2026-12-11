@@ -17,7 +17,7 @@
 import { createHash } from 'node:crypto'
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { register } from 'node:module'
-import { resolve } from 'node:path'
+import { basename, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import Database from 'better-sqlite3'
@@ -35,7 +35,6 @@ const [{ organizationRoles }, { PRODUCT_KINDS }] = await Promise.all([
 const DECLARED_ORGANIZATION_ROLES = new Set(Object.keys(organizationRoles))
 
 const MIGRATIONS_DIRECTORY = 'migrations'
-const PREVIOUS_EPOCH_DIRECTORIES = ['migrations-history/v31']
 const hash = value => createHash('sha256').update(value).digest('hex')
 const qi = value => `"${value.replaceAll('"', '""')}"`
 const assert = (condition, message) => { if (!condition) throw new Error(message) }
@@ -44,6 +43,20 @@ function migrationFiles(directory) {
   return readdirSync(resolve(directory))
     .filter(name => /^\d{4}_.+\.sql$/u.test(name))
     .sort()
+}
+
+function sourceMigrationChains(currentFiles) {
+  const v31 = 'migrations-history/v31'
+  const v31Staging = migrationFiles(v31).map(name => resolve(v31, name))
+  const hotfixes = resolve(v31, 'production-hotfixes')
+  const v31Hotfixes = migrationFiles(hotfixes).map(name => resolve(hotfixes, name))
+  // The production hotfixes were applied to both databases, after two extra
+  // migrations on staging. Keep the exact ledger and schema checks for both.
+  return [
+    currentFiles.map(name => resolve(MIGRATIONS_DIRECTORY, name)),
+    [...v31Staging.filter(file => basename(file) < '0012_'), ...v31Hotfixes],
+    [...v31Staging, ...v31Hotfixes],
+  ]
 }
 
 function migrationChainSql() {
@@ -471,12 +484,11 @@ export async function transferDatabaseExport(sourcePath, targetPath, { payloadPa
     const applied = new Set(ledger)
     assert(applied.size === ledger.length, 'Source migration ledger contains duplicate filenames')
     assert(ledger[0] === '0000_baseline.sql', 'Source migration ledger must start with 0000_baseline.sql')
-    const sourceChain = [MIGRATIONS_DIRECTORY, ...PREVIOUS_EPOCH_DIRECTORIES].find(directory => {
-      const migrations = migrationFiles(directory)
-      if (!ledger.every((name, index) => name === migrations[index])) return false
+    const sourceChain = sourceMigrationChains(files).find(migrations => {
+      if (ledger.length > migrations.length || !ledger.every((name, index) => name === basename(migrations[index]))) return false
       const candidate = new Database(':memory:')
       try {
-        candidate.exec(ledger.map(name => readFileSync(resolve(directory, name), 'utf8')).join('\n'))
+        candidate.exec(migrations.slice(0, ledger.length).map(file => readFileSync(file, 'utf8')).join('\n'))
         if (!sameSchema(source, candidate)) return false
         stage = candidate
         return true
@@ -495,7 +507,7 @@ export async function transferDatabaseExport(sourcePath, targetPath, { payloadPa
       for (const row of rows) insert.run(...tableColumns.map(name => row[name]))
       assert(digest(rows, tableColumns) === digest(stage.prepare(`SELECT * FROM ${qi(table)}`).all(), tableColumns), `${table}: copy differs`)
     }
-    const forward = migrationFiles(sourceChain).slice(ledger.length).map(name => resolve(sourceChain, name))
+    const forward = sourceChain.slice(ledger.length)
     for (const migration of forward) stage.exec(readFileSync(migration, 'utf8'))
     const unsupported = stage.prepare('SELECT organization_id, id, kind FROM products ORDER BY organization_id, id').all().filter(row => !PRODUCT_KINDS.includes(row.kind))
     assert(unsupported.length === 0, `Unsupported offerings: ${unsupported.map(row => `${row.organization_id}/${row.id} (${row.kind})`).join(', ')}; no rows were copied`)
@@ -508,7 +520,13 @@ export async function transferDatabaseExport(sourcePath, targetPath, { payloadPa
         // A column new in the target takes its declared default; every column the source has is copied.
         const stageColumns = columns(stage, table)
         const targetColumns = columns(target, table).filter(name => stageColumns.includes(name))
-        const rows = transferRows(stage, table, targetColumns.map(qi).join(','))
+        const projection = targetColumns.map(qi)
+        if (table === 'stay_nights' && !stageColumns.includes('held_order')) {
+          targetColumns.push('held_order')
+          projection.push(`(SELECT CAST(ROUND(unixepoch(COALESCE(b.nights_held_at, b.created_at), 'subsec') * 1000) AS INTEGER)
+            FROM bookings b WHERE b.organization_id = stay_nights.organization_id AND b.id = stay_nights.booking_id) AS held_order`)
+        }
+        const rows = transferRows(stage, table, projection.join(','))
         // v32: a translation is addressed by its source document, so it carries no slug or path of its own.
         if (table === 'content_documents') {
           const addressed = rows.filter(row => row.row_role === 'representation' && (row.slug !== null || row.path !== null))

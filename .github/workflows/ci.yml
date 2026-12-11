@@ -116,7 +116,7 @@ jobs:
           path: |
             test-results/**/inbox-desktop.png
             test-results/**/today-*.png
-            test-results/**/calendar-phone.png
+            test-results/**/calendar-*.png
             test-results/**/automatic-message-preview.png
             test-results/**/home-price-and-fees.png
           retention-days: 14

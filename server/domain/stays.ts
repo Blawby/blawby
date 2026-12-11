@@ -29,7 +29,7 @@ import { parsePostalAddress, type PostalAddress } from '~/utils/postal-address'
 import { calculateMapUrl, coordinatesFailure } from '~/utils/location-map'
 import { visitRefundPaymentQuery, visitRefundQueries } from '~/server/domain/payments/visit-refund'
 import { cancelStayInstallments, settleInstallmentOutside } from '~/server/domain/payments/installments'
-import { enteredStayInstallments, monthlyRateTotal } from '~/shared/stay-installments'
+import { enteredStayInstallments, monthlyRatePeriods, monthlyRateTotal } from '~/shared/stay-installments'
 import { bookingDues, closedBookingPaymentTasksQuery, readStayMoney, type StayMoney, receiptsAre, stayMoneyTaskQueries, receiptsChanged, depositTaskQuery, stayMoney, stayMoneyColumns, stayPaymentTaskQueries, type StayMoneyRow } from '~/server/domain/unpaid'
 import { bookedPolicyFor, LONG_TERM_STAY_NIGHTS, stayCancellationRefund, type StayBookedPolicy, type StayCancellationInput } from '~/shared/stay-cancellation'
 import { executeRefund, requirePayment, type Payment } from '~/server/domain/payments'
@@ -440,24 +440,22 @@ function amount(value: unknown, field: string, allowNegative = false): number {
   return value
 }
 
-/** A nights booking at its home, with its conversation's guest contact: `s` is the booking. */
-/** Which of two stays came first, and so holds the nights they share: the one created earlier, by id when created together. */
-const createdBeforeSql = (earlier: string, at: string, id: string) => `(${earlier}.created_at < ${at} OR (${earlier}.created_at = ${at} AND ${earlier}.id < ${id}))`
+/** Which claim on a shared night came first, by booking id when a historical timestamp ties. */
+const heldNightBeforeSql = (held: string, mine: string) => `(${held}.held_order, ${held}.booking_id) < (${mine}.held_order, ${mine}.booking_id)`
 
 /**
  * The one definition of an overbooked stay, which every reader uses: a stay is
- * overbooked while a stay created before it occupies its home on one of its
+ * overbooked while a stay that took its nights before it occupies its home on one of its
  * nights (occupied_stay_nights, what a stay write is refused on). A channel
  * booking that landed on held nights and a stay the host added anyway both
  * claim their nights, so cancelling or moving the earlier stay promotes the
  * later one with nothing to write. A stay moved to another home is judged in
  * the home it sleeps in.
  */
-export const overbookedStaySql = (stay: string) => `EXISTS (SELECT 1 FROM stay_nights mine
-  JOIN occupied_stay_nights held ON held.organization_id = mine.organization_id AND held.product_id = mine.product_id AND held.date = mine.date AND held.booking_id <> mine.booking_id
-  JOIN bookings earlier ON earlier.organization_id = held.organization_id AND earlier.id = held.booking_id
+export const overbookedStaySql = (stay: string) => `EXISTS (SELECT 1 FROM occupied_stay_nights mine
+  JOIN occupied_stay_nights held ON held.organization_id = mine.organization_id AND held.date = mine.date AND held.product_id = mine.product_id
   WHERE mine.organization_id = ${stay}.organization_id AND mine.booking_id = ${stay}.id
-    AND ${createdBeforeSql('earlier', `${stay}.created_at`, `${stay}.id`)})`
+    AND (${heldNightBeforeSql('held', 'mine')}))`
 
 const STAY_FROM = `bookings s JOIN product_stay_configs c ON c.organization_id = s.organization_id AND c.product_id = s.product_id
   JOIN conversations r ON r.organization_id = s.organization_id AND r.booking_id = s.id AND r.kind = 'booking'`
@@ -2125,7 +2123,8 @@ function reconcileNightsQueries(organizationId: string, stayId: string, written:
     organizationId, productId: written.product_id, checkIn: written.check_in_date, checkOut: written.check_out_date, exceptBookingId: stayId,
   })
   // Two writes from one version both name the next one: the stored time, home and ends say whose write committed.
-  const committed = 'EXISTS (SELECT 1 FROM bookings b WHERE b.organization_id = ? AND b.id = ? AND b.version = ? AND b.updated_at = ? AND b.product_id = ? AND b.starts_at = ? AND b.ends_at = ? AND b.actual_check_out_date IS ?'
+  const writtenBooking = 'b.organization_id = ? AND b.id = ? AND b.version = ? AND b.updated_at = ? AND b.product_id = ? AND b.starts_at = ? AND b.ends_at = ? AND b.actual_check_out_date IS ?'
+  const committed = `EXISTS (SELECT 1 FROM bookings b WHERE ${writtenBooking}`
   const guard = [organizationId, stayId, written.version, written.updated_at, written.product_id, written.starts_at, written.ends_at, written.actual_check_out_date ?? null]
   const claimsNights = `${committed} AND b.status <> 'cancelled')`
   // An app write is refused on another stay's nights unless the host chose to overbook them. This
@@ -2139,12 +2138,17 @@ function reconcileNightsQueries(organizationId: string, stayId: string, written:
               AND (b.status = 'cancelled' OR stay_nights.product_id <> ? OR stay_nights.date < ? OR stay_nights.date >= ?))`,
     params: [organizationId, stayId, ...guard, written.product_id, written.check_in_date, written.check_out_date],
   }, {
+    // Rank only the newly acquired dates, after any claims already in this batch's inventory.
     query: `WITH RECURSIVE night(d) AS (SELECT ? UNION ALL SELECT date(d, '+1 day') FROM night WHERE date(d, '+1 day') < ?)
-            INSERT INTO stay_nights (organization_id, product_id, date, booking_id)
-            SELECT ?, ?, d, ? FROM night
-             WHERE ${committed} AND b.product_id = ? AND b.status <> 'cancelled')
-               AND NOT EXISTS (SELECT 1 FROM stay_nights own WHERE own.organization_id = ? AND own.booking_id = ? AND own.date = night.d)`,
-    params: [written.check_in_date, written.check_out_date, organizationId, written.product_id, stayId, ...guard, written.product_id, organizationId, stayId],
+            INSERT INTO stay_nights (organization_id, product_id, date, booking_id, held_order)
+            SELECT b.organization_id, b.product_id, night.d, b.id, MAX(
+              CAST(ROUND(unixepoch('now', 'subsec') * 1000) AS INTEGER),
+              COALESCE((SELECT MAX(held.held_order) + 1 FROM occupied_stay_nights held
+                WHERE held.organization_id = b.organization_id AND held.date = night.d AND held.product_id IN (b.product_id, b.booked_product_id)), 0))
+            FROM night JOIN bookings b ON ${writtenBooking}
+            WHERE b.status <> 'cancelled'
+              AND NOT EXISTS (SELECT 1 FROM stay_nights own WHERE own.booking_id = b.id AND own.date = night.d)`,
+    params: [written.check_in_date, written.check_out_date, ...guard],
   }]
 }
 
@@ -2171,8 +2175,9 @@ async function refuseOverlap(db: DbClient, access: StayAccess, productId: string
   const conflicts = rows.map((row) => {
     const stay = { booking_id: row.booking_id, guest_name: row.guest_name, channel: row.channel,
       check_in_date: bookingDay(row.starts_at, row.timezone), check_out_date: row.actual_check_out_date ?? bookingDay(row.ends_at, row.timezone) }
-    // A guest's name and two days read the same in every language, so the line is the same for every reader.
-    return { ...stay, label: `${stay.guest_name ?? STAY_CHANNEL_LABELS[stay.channel]} · ${stay.check_in_date} → ${stay.check_out_date}` }
+    // `label` is the whole line for an assistant, its days as the API writes them; a screen writes `name` and the two days its reader's way.
+    const name = stay.guest_name ?? STAY_CHANNEL_LABELS[stay.channel]
+    return { ...stay, name, label: `${name} · ${stay.check_in_date} → ${stay.check_out_date}` }
   })
   // The stay that held them left between the refusal and this read: there is no one to name.
   if (!conflicts.length) return refuse()
@@ -2223,6 +2228,10 @@ function stayFields(input: Record<string, unknown>, home: Pick<StayHome, 'max_gu
   const total = rate === null ? amount(input.total_minor, 'total_minor') : monthlyRateTotal({ check_in_date: checkIn, check_out_date: checkOut, monthly_rate_minor: rate })
   if (rate !== null && input.total_minor !== undefined && input.total_minor !== null && input.total_minor !== total) {
     fail(422, 'INVALID_STAY_FIELD', `A stay at a monthly rate costs what its months add up to (${total}); send monthly_rate_minor or total_minor, not both`, 'total_minor')
+  }
+  // A rate whose part month rounds to nothing leaves a month that cannot be owed or recorded as paid.
+  if (rate !== null && monthlyRatePeriods({ check_in_date: checkIn, check_out_date: checkOut, monthly_rate_minor: rate }).some(month => month.amount_minor === 0)) {
+    fail(422, 'INVALID_STAY_FIELD', 'Each month of the stay must come to an amount; enter a higher monthly_rate_minor', 'monthly_rate_minor')
   }
   return {
     check_in_date: checkIn, check_out_date: checkOut, arrival_time: arrival, adults, children, infants, guest_name: guestName,
@@ -3626,11 +3635,6 @@ export async function applyChannelBooking(db: DbClient, env: GuestInboxPublicati
   const nights = reconcileNightsQueries(organizationId, id, {
     updated_at: now, version, product_id: landing, ...window, check_in_date: booking.check_in_date, check_out_date: occupiedCheckout, actual_check_out_date: released,
   }, 'channel')
-  // The stored flag follows the rule every reader derives: a stay added on these nights afterwards does not make this one overbooked.
-  const dates = { organizationId, checkIn: booking.check_in_date, checkOut: occupiedCheckout, bookingId: id }
-  const availability = stayNightsHeldFirst({ ...dates, productId: landing })
-  const bookedAvailability = bookedProductId === null ? { query: '1', params: [] }
-    : stayNightsHeldFirst({ ...dates, productId: bookedProductId })
   const metadata = {
     channel: booking.channel, provider: booking.provider, external_booking_id: booking.external_booking_id,
     revision_id: booking.revision_id, provider_updated_at: booking.provider_updated_at,
@@ -3660,12 +3664,12 @@ export async function applyChannelBooking(db: DbClient, env: GuestInboxPublicati
     params: [organizationId, id, landing, organizationId, existing?.id ?? null, previous?.product_id ?? null, booking.provider_updated_at],
   }, {
     query: `INSERT INTO bookings (id, organization_id, user_id, product_id, product_variant_id, location_id, starts_at, ends_at, timezone, party_size, adults, children, infants,
-              channel, owner, status, overbooked, policy_json, total_minor, currency, provider, external_booking_id, channel_booking_id, revision_id,
+              channel, owner, status, policy_json, total_minor, currency, provider, external_booking_id, channel_booking_id, revision_id,
               provider_updated_at, cancelled_at, received_at, version, created_at, updated_at, booked_product_id)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'channel', ?, CASE WHEN ? OR (${availability.query} AND ${bookedAvailability.query}) THEN 0 ELSE 1 END, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'channel', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)
             ON CONFLICT (provider, external_booking_id) WHERE external_booking_id IS NOT NULL DO UPDATE SET
               product_id = excluded.product_id, product_variant_id = excluded.product_variant_id, location_id = excluded.location_id, timezone = excluded.timezone,
-              starts_at = excluded.starts_at, ends_at = excluded.ends_at, actual_check_out_date = ?, channel = excluded.channel, status = excluded.status, overbooked = excluded.overbooked,
+              starts_at = excluded.starts_at, ends_at = excluded.ends_at, actual_check_out_date = ?, channel = excluded.channel, status = excluded.status,
               party_size = excluded.party_size, adults = excluded.adults, children = excluded.children, infants = excluded.infants,
               total_minor = excluded.total_minor, currency = excluded.currency, channel_booking_id = excluded.channel_booking_id,
               revision_id = excluded.revision_id, provider_updated_at = excluded.provider_updated_at,
@@ -3675,10 +3679,18 @@ export async function applyChannelBooking(db: DbClient, env: GuestInboxPublicati
               AND (bookings.provider_updated_at IS NULL OR bookings.provider_updated_at < excluded.provider_updated_at)
             RETURNING id`,
     params: [id, organizationId, guestUserId, landing, home.variant_id, home.location_id, window.starts_at, window.ends_at, home.timezone,
-      booking.adults + booking.children, booking.adults, booking.children, booking.infants, booking.channel, booking.cancelled ? 'cancelled' : 'confirmed', booking.cancelled ? 1 : 0, ...availability.params, ...bookedAvailability.params, policy,
+      booking.adults + booking.children, booking.adults, booking.children, booking.infants, booking.channel, booking.cancelled ? 'cancelled' : 'confirmed', policy,
       booking.total_minor, booking.currency, booking.provider, booking.external_booking_id, booking.channel_booking_id, booking.revision_id,
       // A booking received as it happened starts the new-reservation messages; the import's history never does. An update keeps the first answer.
       booking.provider_updated_at, booking.cancelled ? now : null, booking.imported || booking.cancelled ? null : now, now, now, bookedProductId, released, existing?.id ?? null, previous?.product_id ?? null, previous?.version ?? null],
+  },
+  ...nights,
+  {
+    // Record the same answer that readers derive, after this revision has acquired its nights in this batch.
+    query: `UPDATE bookings AS s SET overbooked = ${overbookedStaySql('s')}
+      WHERE organization_id = ? AND id = ? AND version = ? AND updated_at = ? AND revision_id = ?
+        AND NOT EXISTS (SELECT 1 FROM activity_entries WHERE organization_id = s.organization_id AND dedupe_key = ?)`,
+    params: [organizationId, id, version, now, booking.revision_id, revisionKey],
   },
   organizationEventQuery({ organizationId, locationId: home.location_id, actorId: null, eventType: existing ? 'stay.updated' : 'stay.created', entityType: 'stay', entityId: id,
     dedupeKey: revisionKey, onlyIfPreviousChangedOneRow: true, metadataQuery: {
@@ -3686,7 +3698,6 @@ export async function applyChannelBooking(db: DbClient, env: GuestInboxPublicati
         FROM bookings WHERE organization_id = ? AND id = ?`,
       params: [JSON.stringify(metadata), organizationId, id],
     } }),
-  ...nights,
   // The conversation the channel opened before the guest booked is the booking's; otherwise the booking opens its own.
   {
     query: `UPDATE conversations SET booking_id = b.id, user_id = b.user_id, location_id = b.location_id FROM bookings b JOIN channel_threads t
@@ -4055,18 +4066,17 @@ export function stayInventoryAvailable({ organizationId, productId, checkIn, che
 }
 
 /**
- * Whether no stay created before this one holds these nights: what makes a stay overbooked (overbookedStaySql), asked of a stay by its id.
- * A stay added on top of it later never counts against it; a stay not yet written is later than every stay there is.
+ * Whether no older claim holds any of these nights. A stay added later never counts against the guest's request.
  * `channelHolds` also counts a channel's reservation that arrived later: a guest's request is not approved onto nights a channel has sold.
  */
 export function stayNightsHeldFirst({ organizationId, productId, checkIn, checkOut, bookingId, channelHolds = false }: Omit<StayAvailability, 'exceptBookingId'> & { bookingId: string; channelHolds?: boolean }) {
   return {
-    query: `NOT EXISTS (SELECT 1 FROM occupied_stay_nights n
-      JOIN bookings earlier ON earlier.organization_id = n.organization_id AND earlier.id = n.booking_id
-      JOIN (SELECT COALESCE((SELECT s.created_at FROM bookings s WHERE s.organization_id = ? AND s.id = ?), '9999-12-31') AS created_at, ? AS id) mine
-      WHERE n.organization_id = ? AND n.product_id = ? AND n.date >= ? AND n.date < ? AND n.booking_id <> mine.id
-        AND (${createdBeforeSql('earlier', 'mine.created_at', 'mine.id')}${channelHolds ? " OR earlier.owner = 'channel'" : ''}))`,
-    params: [organizationId, bookingId, bookingId, organizationId, productId, checkIn, checkOut],
+    query: `NOT EXISTS (SELECT 1 FROM occupied_stay_nights held
+      LEFT JOIN occupied_stay_nights mine ON mine.booking_id = ? AND mine.date = held.date AND mine.organization_id = held.organization_id AND mine.product_id = held.product_id
+      ${channelHolds ? 'JOIN bookings b ON b.id = held.booking_id AND b.organization_id = held.organization_id' : ''}
+      WHERE held.organization_id = ? AND held.product_id = ? AND held.date >= ? AND held.date < ? AND held.booking_id <> ?
+        AND (mine.booking_id IS NULL OR (${heldNightBeforeSql('held', 'mine')})${channelHolds ? " OR b.owner = 'channel'" : ''}))`,
+    params: [bookingId, organizationId, productId, checkIn, checkOut, bookingId],
   }
 }
 

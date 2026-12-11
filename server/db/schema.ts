@@ -1510,14 +1510,15 @@ export const product_nights = sqliteTable("product_nights", {
 	check("product_nights_updated_at_check", sql`strftime('%Y-%m-%dT%H:%M:%fZ', updated_at, '+0 days') IS updated_at`),
 ]);
 
-// Each night occupied by a reservation. Multiple records for the same home and
-// date can only come from a channel confirmation. Blawby booking writes refuse
-// occupied nights, and cancellations remove that booking's rows.
+// Each night occupied by a reservation. Blawby refuses occupied nights unless an
+// owner explicitly accepts the conflict. Cancellations remove the stay's rows.
 export const stay_nights = sqliteTable("stay_nights", {
 	organization_id: text().notNull().references(() => organization.id, { onDelete: "cascade" }),
 	product_id: text().notNull(),
 	date: text().notNull(),
 	booking_id: text().notNull(),
+	// The order the claim took this night. New claims sort after existing ones, and retained claims keep their order.
+	held_order: integer(),
 }, (table) => [
 	primaryKey({ columns: [table.booking_id, table.date], name: "stay_nights_pk" }),
 	foreignKey({ columns: [table.organization_id, table.product_id, table.booking_id], foreignColumns: [bookings.organization_id, bookings.product_id, bookings.id], name: "stay_nights_booking_scope_fk" }).onDelete("cascade"),
@@ -1526,15 +1527,21 @@ export const stay_nights = sqliteTable("stay_nights", {
 ]);
 
 // A moved channel reservation also keeps its original listing unavailable.
+// A claim written by the old Worker while the migration deployed still has its original creation order.
 export const occupied_stay_nights = sqliteView('occupied_stay_nights', {
   organization_id: text().notNull(),
   product_id: text().notNull(),
   date: text().notNull(),
   booking_id: text().notNull(),
+  held_order: integer().notNull(),
 }).as(sql`
-  SELECT n.organization_id, n.product_id, n.date, n.booking_id FROM stay_nights n
+  SELECT n.organization_id, n.product_id, n.date, n.booking_id,
+    COALESCE(n.held_order, (SELECT CAST(ROUND(unixepoch(b.created_at, 'subsec') * 1000) AS INTEGER)
+      FROM bookings b WHERE b.organization_id = n.organization_id AND b.id = n.booking_id)) AS held_order
+  FROM stay_nights n
   UNION ALL
-  SELECT n.organization_id, b.booked_product_id, n.date, n.booking_id FROM bookings b
+  SELECT n.organization_id, b.booked_product_id, n.date, n.booking_id,
+    COALESCE(n.held_order, CAST(ROUND(unixepoch(b.created_at, 'subsec') * 1000) AS INTEGER)) AS held_order FROM bookings b
   JOIN stay_nights n ON n.organization_id = b.organization_id AND n.booking_id = b.id
   WHERE b.status = 'confirmed' AND b.booked_product_id IS NOT NULL AND b.booked_product_id <> n.product_id
 `)

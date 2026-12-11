@@ -76,11 +76,13 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
   // The scroll and the groups a shortcut row jumps to.
   const scroller = useRef<React.ComponentRef<typeof ScrollView>>(null)
   /** Scrolls the screen to one of its own views: a section a shortcut names, or a refusal that appeared under what the reader was looking at. */
-  const reveal = async (target: React.ComponentRef<typeof View>) => {
+  const reveal = (target: React.ComponentRef<typeof View>) => {
     const into = scrolled.current, scroll = scroller.current
-    if (!into || !scroll) throw new Error('This screen does not scroll.')
-    return new Promise<void>((resolve, reject) => target.measureLayout(into, (_x, y) => { scroll.scrollTo({ y, animated: true }); resolve() }, () => reject(new Error('The part of the screen to show could not be measured.'))))
+    // A screen with no scroller has nothing to scroll: what to show is already on it.
+    if (!into || !scroll) return
+    target.measureLayout(into, (_x, y) => scroll.scrollTo({ y, animated: true }), () => { throw new Error('measureLayout failed for a view inside its own screen') })
   }
+
   const scrolled = useRef<React.ComponentRef<typeof View>>(null)
   const anchors = useRef(new Map<string, React.ComponentRef<typeof View>>())
   const threaded = useRef(false)
@@ -201,7 +203,7 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
           // A shortcut scrolls to its section, as Vue's in-page links did.
           const target = anchors.current.get(row.jump)
           if (!target) throw new Error(`The section ${row.jump} is not on this screen.`)
-          await reveal(target)
+          reveal(target)
         } else if (row.external_url) await host.openRoute({ to: row.external_url, presentation: 'external' })
         else if (row.to) await host.openRoute({ to: row.to, presentation: 'page' })
         else if (row.copy_value && host.clipboard) await host.clipboard.write(row.copy_value)

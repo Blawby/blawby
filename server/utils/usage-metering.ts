@@ -41,16 +41,14 @@ export function usageEventInsert(input: UsageEventInput, meter?: {
   return {
     query: `INSERT INTO usage_events
       (id, organization_id, resource, source, provider, channel, session_id, quantity, unit, metadata_json, idempotency_key, created_at,
-       payment_id, billing_basis_json, provider_occurred_at, delivery_at)
-      SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE ${guard ? `EXISTS (${guard.query})` : 'true'}
+       payment_id, billing_basis_json, provider_occurred_at)
+      SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE ${guard ? `EXISTS (${guard.query})` : 'true'}
       ON CONFLICT DO NOTHING`,
     params: [
       crypto.randomUUID(), input.organizationId, input.resource, input.source, input.provider ?? null, input.channel ?? null,
       input.sessionId ?? null, input.quantity, input.unit, input.metadata ? JSON.stringify(input.metadata) : null,
       input.idempotencyKey, input.createdAt ?? new Date().toISOString(), meter?.paymentId ?? null,
       meter?.billingBasis == null ? null : JSON.stringify(meter.billingBasis), meter?.occurredAt ?? null,
-      // A rollback still runs the old reader against this schema.
-      meter ? new Date().toISOString() : null,
       ...(guard?.params ?? []),
     ],
   }

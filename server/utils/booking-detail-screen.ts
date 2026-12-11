@@ -155,7 +155,11 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
   const partySize = managed?.party_size ?? timed?.party_size ?? stayParty
   const host = place?.host ?? timed?.host
   if (host) add({ id: 'host', group: 'host', label: host.name, avatar: true, image: host.photo_url })
-  if (guestName) add({ id: 'guest', group: 'party', label: guestName, image: timed?.guest_image_url ?? (managed && 'guest_image_url' in managed ? managed.guest_image_url : null), avatar: true })
+  // The guest's circle carries the channel the stay was booked through on its corner and the rest of the party beside it, as Vue's reservation.
+  const others = partySize && partySize > 1 ? partySize - 1 : 0
+  if (guestName) add({ id: 'guest', group: 'party', label: guestName, image: timed?.guest_image_url ?? (managed && 'guest_image_url' in managed ? managed.guest_image_url : null), avatar: true,
+    ...(managed ? { avatar_mark: { url: `/images/channels/${managed.channel}.png`, label: t('booked_through_value_1', { value_1: managed.channel === 'direct' ? 'Blawby' : STAY_CHANNEL_LABELS[managed.channel] }) } } : {}),
+    ...(others ? { avatar_more: { text: `+${others}`, label: t('count_more_guest_count_more_guests', { count: others }) } } : {}) })
 
   // A request waiting on the business, and a change a guest or the business proposed.
   if (managed?.request_status === 'awaiting_approval' && actions.includes('confirm')) {
@@ -210,7 +214,7 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
   }
 
   // The people and the facts of the reservation.
-  const partyLine = stay ? `${partySize} ${partySize === 1 ? 'guest' : 'guests'}` : timed?.party_size != null ? resolveBookingPresentation(timed.product_kind!, timed.vertical, locale).formatCount(timed.party_size) : null
+  const partyLine = stay ? tx('cms_metadata.stay.value_guest_value_guests', { count: partySize, value: partySize }) : timed?.party_size != null ? resolveBookingPresentation(timed.product_kind!, timed.vertical, locale).formatCount(timed.party_size) : null
   if (partyLine) add({ id: 'party', group: 'party', label: partyLine, ...(managed?.channel === 'direct' || timed ? link('guest') : {}) })
   const conversation = managed?.conversation_id ?? timed?.conversation_id
   const canMessage = conversation && (!managed || managedRead?.can_message_guest)

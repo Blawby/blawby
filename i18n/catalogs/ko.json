@@ -921,6 +921,8 @@
   "cms.no_scheduled_messages_yet": "아직 예약된 메시지가 없습니다.",
   "cms.your_reply_sent_later": "나중에 보내는 답장",
   "cms.unavailable_offering_value_1": "이용할 수 없는 상품 ({value_1})",
+  "cms.booked_through_value_1": "{value_1}에서 예약됨",
+  "cms.count_more_guest_count_more_guests": "게스트 {count}명 더 | 게스트 {count}명 더",
   "cms.conversations_move_here_when_you_archive_them_or_once_they_have_been": "대화를 보관하면 여기로 이동합니다. 마지막 메시지 이후 30일 동안 조용하고 관련 숙박이나 예약이 모두 끝난 경우에도 이동합니다.",
   "cms.cop": "COP – $",
   "cms.copied": "복사됨",

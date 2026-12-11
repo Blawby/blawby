@@ -951,6 +951,8 @@
   "cms.no_scheduled_messages_yet": "Chưa có tin nhắn đã lên lịch.",
   "cms.your_reply_sent_later": "Câu trả lời gửi sau của bạn",
   "cms.unavailable_offering_value_1": "Dịch vụ không khả dụng ({value_1})",
+  "cms.booked_through_value_1": "Đặt qua {value_1}",
+  "cms.count_more_guest_count_more_guests": "Thêm {count} khách | Thêm {count} khách",
   "cms.conversations_move_here_when_you_archive_them_or_once_they_have_been": "Cuộc trò chuyện chuyển vào đây khi được lưu trữ, hoặc khi không có tin nhắn mới trong 30 ngày kể từ tin nhắn cuối và mọi kỳ lưu trú hay đặt chỗ đã kết thúc.",
   "cms.cop": "COP – $",
   "cms.copied": "Đã sao chép",

@@ -5572,6 +5572,8 @@ export default {
     "no_scheduled_messages_yet": "No scheduled messages yet.",
     "your_reply_sent_later": "Your reply sent later",
     "unavailable_offering_value_1": "Unavailable offering ({value_1})",
+    "booked_through_value_1": "Booked through {value_1}",
+    "count_more_guest_count_more_guests": "{count} more guest | {count} more guests",
     "conversations_move_here_when_you_archive_them_or_once_they_have_been": "Conversations move here when you archive them, or once they have been quiet for 30 days after the last message and any stay or booking has ended.",
     "your_conversations_with_businesses_will_appear_here": "Your conversations with businesses will appear here.",
     "when_a_value_1_writes_the_conversation_appears_here": "When a {value_1} writes, the conversation appears here.",

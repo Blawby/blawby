@@ -951,6 +951,8 @@
   "cms.no_scheduled_messages_yet": "ยังไม่มีข้อความที่ตั้งเวลาไว้",
   "cms.your_reply_sent_later": "คำตอบที่คุณส่งภายหลัง",
   "cms.unavailable_offering_value_1": "รายการที่ไม่พร้อมให้บริการ ({value_1})",
+  "cms.booked_through_value_1": "จองผ่าน {value_1}",
+  "cms.count_more_guest_count_more_guests": "แขกอีก {count} คน | แขกอีก {count} คน",
   "cms.conversations_move_here_when_you_archive_them_or_once_they_have_been": "บทสนทนาจะย้ายมาที่นี่เมื่อคุณเก็บถาวร หรือเมื่อไม่มีข้อความใหม่มา 30 วันหลังข้อความล่าสุดและการเข้าพักหรือการจองสิ้นสุดแล้ว",
   "cms.cop": "COP – $",
   "cms.copied": "คัดลอกแล้ว",

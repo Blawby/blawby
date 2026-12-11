@@ -49,6 +49,7 @@ function nativeStyle(s: DashboardLayoutStyle, ink: Ink): ViewStyle {
     flexWrap: s.wrap ? 'wrap' : undefined, width: s.fill_width ? '100%' : s.width, maxWidth: s.max_width,
     height: s.height, aspectRatio: s.image_ratio, borderRadius: s.radius, borderWidth: s.border_width,
     borderColor: s.border_color && ink[s.border_color], backgroundColor: s.background && ink[s.background],
+    ...(s.overlay && { position: 'absolute' as const, right: -4, ...(s.overlay === 'bottom_end' ? { bottom: -4 } : { top: -4 }) }),
     ...(s.shadow && { boxShadow: [{ offsetX: 0, offsetY: s.shadow.offset_y, blurRadius: s.shadow.blur, color: alpha(ink.shadow, s.shadow.opacity) }] }),
   }
 }
@@ -109,6 +110,7 @@ export function Layout(props: Props) {
   if (node.kind === 'image') return <Image {...aria} accessible={Boolean(node.accessibility_label)}
     source={{ uri: new URL(node.url!, props.origin).href }} resizeMode={s.image_fit} style={{
       width: frame.width, height: frame.height, aspectRatio: frame.aspectRatio, borderRadius: s.radius,
+      position: frame.position, right: frame.right, bottom: frame.bottom, top: frame.top, borderWidth: frame.borderWidth, borderColor: frame.borderColor,
     }} />
   const glyph = () => {
     const Icon = icons[node.icon as keyof typeof icons]

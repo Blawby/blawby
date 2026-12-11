@@ -125,6 +125,8 @@ const styles: DashboardLayout['styles'] = {
     photo: { width: 56, height: 56, radius: 12, image_fit: 'cover' },
     avatar: { width: 56, height: 56, radius: 28, align: 'center', justify: 'center', background: 'card', border_width: 1, border_color: 'border', text_align: 'center', foreground: 'text', font_family: 'Jost', font_size: 18, font_weight: 600, line_height: 24 },
     unread: { width: 8, height: 8, radius: 4, background: 'accent' }, read: { width: 8, height: 8 },
+    // The avatar's frame lets the channel's mark sit over its corner, as Vue's InboxAvatar.
+    avatar_frame: { width: 56, height: 56 }, channel_mark: { width: 22, height: 22, radius: 11, border_width: 2, border_color: 'background', overlay: 'bottom_end' },
     empty: { width: 112, height: 112, image_fit: 'contain' }, center: { fill_width: true, align: 'center', gap: p.gap }, icon: { width: 22, height: 22, foreground: 'text' },
   }
 function messagingSettings(slug: string, vertical: string | null, manage: boolean, locale: string): LayoutScreen {
@@ -193,14 +195,15 @@ function inboxScreen(scope: Scope | null, values: InboxScreenQuery, page: InboxL
     const portrait: Node = thread.image_url
       ? { kind: 'image', id: 'inbox-photo:' + id, url: thread.image_url, accessibility_label: thread.home ?? thread.title, style: 'photo' }
       : label('inbox-initial:' + id, thread.kind === 'support' ? 'Airbnb' : thread.avatar_initial, 'avatar')
-    if (thread.kind !== 'team' && !thread.image_url) {
-      const channel = { airbnb: 'Airbnb', instagram: 'Instagram', facebook: 'Facebook', direct: t('insights_direct') }[thread.channel]
-      summary.push(label('inbox-channel:' + id, channel, 'detail'))
-    }
+    // Where a guest wrote from: Airbnb's or Blawby's mark on the avatar's corner, as Vue's InboxAvatar; Instagram and Facebook are named under the name.
+    const marked = thread.kind !== 'team' && (thread.channel === 'airbnb' || thread.channel === 'direct')
+    if (thread.kind !== 'team' && !marked && !thread.image_url) summary.push(label('inbox-channel:' + id, { instagram: 'Instagram', facebook: 'Facebook' }[thread.channel as 'instagram' | 'facebook'], 'detail'))
+    const avatar = group('column', 'inbox-avatar:' + id, 'avatar_frame', [portrait,
+      ...marked ? [{ kind: 'image' as const, id: 'inbox-channel-mark:' + id, url: `/images/channels/${thread.channel}.png`, style: 'channel_mark', accessibility_label: thread.channel === 'airbnb' ? 'Airbnb' : t('insights_direct') }] : []])
     // Airbnb's unread dot before the row; a read row keeps its place.
     const content: Node = { ...group('row', 'inbox-open:' + id, 'thread', [
       group('column', 'inbox-unread:' + id, thread.unread ? 'unread' : 'read', []),
-      portrait,
+      avatar,
       group('column', 'inbox-summary:' + id, 'grow', summary),
     ]), accessibility_label: thread.unread ? t('value_1_unread', { value_1: thread.title }) : thread.title, action: open }
     const row = group('row', 'inbox-thread:' + id, 'line', [content])

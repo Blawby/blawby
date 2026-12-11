@@ -951,6 +951,8 @@
   "cms.no_scheduled_messages_yet": "予約メッセージはまだありません。",
   "cms.your_reply_sent_later": "後で送信する返信",
   "cms.unavailable_offering_value_1": "利用できない提供内容（{value_1}）",
+  "cms.booked_through_value_1": "{value_1}で予約",
+  "cms.count_more_guest_count_more_guests": "他{count}名のゲスト | 他{count}名のゲスト",
   "cms.conversations_move_here_when_you_archive_them_or_once_they_have_been": "会話をアーカイブするとここに移動します。また、最後のメッセージから30日が経過し、関連する滞在や予約が終了した会話もここに移動します。",
   "cms.cop": "COP – $",
   "cms.copied": "コピーしました",

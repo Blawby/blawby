@@ -345,11 +345,14 @@ test('the stay put onto held nights is the overbooked one, whichever was created
     const moved = await updateStay(db, env, manager, older.id, { version: older.version, check_in_date: day(20), check_out_date: day(22), overbooking: true })
     assert.deepEqual(await overbooked(older.id, newer.id), [true, false])
     assert.deepEqual((await readStayCalendar(db, manager, { productId: cabin.id, from: day(18), to: day(24) })).stays.filter(stay => stay.overbooked).map(stay => stay.booking_id), [older.id])
+    // Extending the holder onto a free night does not surrender the nights it already held.
+    const extended = await updateStay(db, env, manager, newer.id, { version: newer.version, check_out_date: day(23), overbooking: true })
+    assert.deepEqual(await overbooked(older.id, newer.id), [true, false])
     // A change that takes no new night keeps its place: shortened, it is still the one put there.
     const shortened = await updateStay(db, env, manager, older.id, { version: moved.version, check_out_date: day(21), overbooking: true })
     assert.deepEqual(await overbooked(older.id, newer.id), [true, false])
     // The holder cancelled, the moved stay holds the nights with nothing written to it.
-    await cancelStay(db, env, manager, newer.id, { version: newer.version, reason: 'Guest changed plans' })
+    await cancelStay(db, env, manager, newer.id, { version: extended.version, reason: 'Guest changed plans' })
     assert.deepEqual([(await getStay(db, manager, older.id)).version, ...(await overbooked(older.id))], [shortened.version, false])
 
     // A channel's older reservation revised onto a newer stay's nights is the overbooked one, stored and read.
@@ -390,6 +393,8 @@ test('a long stay switches between its total and a monthly rate, and a rate keep
     const small = await updateStay(db, env, manager, free.id, { version: free.version, total_minor: 30 })
     const longer = await updateStay(db, env, manager, free.id, { version: small.version, total_minor: 0, check_out_date: '2027-11-11' })
     assert.deepEqual([free.total_minor, small.total_minor, longer.total_minor, longer.check_out_date], [0, 30, 0, '2027-11-11'])
+    const readFree = await getStay(db, manager, free.id)
+    assert.deepEqual([readFree.total_minor, readFree.check_out_date], [0, '2027-11-11'])
     // The small total was one balance to pay, never a month; free again, nothing is left to pay.
     assert.deepEqual((await db.prepare('SELECT dedupe_key, status FROM tasks WHERE subject_id = ? AND kind = ?').bind(free.id, 'payment_due').all()).results, [{ dedupe_key: `payment:${free.id}:balance`, status: 'done' }])
     // With the total chosen, the hidden rate is not sent: the total replaces the rate.

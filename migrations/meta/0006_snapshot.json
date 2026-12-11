@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "1bc0fa43-08a0-4d78-86f8-19e384c0c664",
+  "id": "0ccae481-7fcb-4673-bd69-6b7530a765c3",
   "prevId": "8ec91bd2-830a-4e23-96ce-97cfc1424b29",
   "tables": {
     "account": {
@@ -1269,13 +1269,6 @@
         "monthly_rate_minor": {
           "name": "monthly_rate_minor",
           "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "nights_held_at": {
-          "name": "nights_held_at",
-          "type": "text",
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false
@@ -16101,6 +16094,13 @@
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false
+        },
+        "held_order": {
+          "name": "held_order",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
         }
       },
       "indexes": {
@@ -17828,11 +17828,18 @@
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false
+        },
+        "held_order": {
+          "name": "held_order",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
         }
       },
       "name": "occupied_stay_nights",
       "isExisting": false,
-      "definition": "\n  SELECT n.organization_id, n.product_id, n.date, n.booking_id FROM stay_nights n\n  UNION ALL\n  SELECT n.organization_id, b.booked_product_id, n.date, n.booking_id FROM bookings b\n  JOIN stay_nights n ON n.organization_id = b.organization_id AND n.booking_id = b.id\n  WHERE b.status = 'confirmed' AND b.booked_product_id IS NOT NULL AND b.booked_product_id <> n.product_id\n"
+      "definition": "\n  SELECT n.organization_id, n.product_id, n.date, n.booking_id,\n    COALESCE(n.held_order, (SELECT CAST(ROUND(unixepoch(b.created_at, 'subsec') * 1000) AS INTEGER)\n      FROM bookings b WHERE b.organization_id = n.organization_id AND b.id = n.booking_id)) AS held_order\n  FROM stay_nights n\n  UNION ALL\n  SELECT n.organization_id, b.booked_product_id, n.date, n.booking_id,\n    COALESCE(n.held_order, CAST(ROUND(unixepoch(b.created_at, 'subsec') * 1000) AS INTEGER)) AS held_order FROM bookings b\n  JOIN stay_nights n ON n.organization_id = b.organization_id AND n.booking_id = b.id\n  WHERE b.status = 'confirmed' AND b.booked_product_id IS NOT NULL AND b.booked_product_id <> n.product_id\n"
     },
     "search_character_folds": {
       "columns": {

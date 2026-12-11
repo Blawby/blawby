@@ -590,7 +590,7 @@ async function dashboardPathUrl(env: NotificationEnv, db: DbClient, organization
 type MemberNotificationTarget =
   | { kind: 'guest' | 'team'; conversation_id: string }
   | { kind: 'stay'; booking_id: string }
-  | { kind: 'task'; task_id: string }
+  | { kind: 'task'; task_id: string; url: string }
   | { kind: 'link'; url: string }
 
 /** Every member alert uses the same channel delivery and receipt implementation. */
@@ -2244,7 +2244,7 @@ async function notifyTaskPeople(env: NotificationEnv, db: DbClient, input: { org
       context: { conversationId: null, subject: { taskId: input.taskId } }, eventKey: input.kind === 'assigned' ? `${input.eventKey}:${userId}` : undefined,
       template: input.kind === 'assigned' ? 'task_assigned' : `task_starting:${input.day}`, pushTemplate: input.kind === 'assigned' ? 'task_assigned' : `task_starting:${input.day}`,
       whatsappTemplate: 'guest_thread_reply_whatsapp', payload: { task_id: input.taskId, deep_link: taskUrl }, message,
-      target: { kind: 'task', task_id: input.taskId },
+      target: { kind: 'task', task_id: input.taskId, url: taskUrl },
     })
     const outcomes = await Promise.allSettled(sends)
     raiseUnrecordedOwnerAlertFailures('notifyTaskPeople', `task ${input.taskId}`, outcomes.map(result => ({ result, task: 'taskAlert' })))

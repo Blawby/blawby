@@ -7,7 +7,7 @@ import { locationHoursScreens } from '~/server/utils/location-hours-screen'
 import { applicationLocale, translationControl } from '~/server/utils/localization'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { locationsScreenEndpoint, type CatalogField, type CatalogRow, type CatalogScreenDocument, type LocationLeaf } from '~/shared/catalog-screen'
-import { platformText } from '~/shared/platform-locales'
+import { phoneFieldWords, platformText } from '~/shared/platform-locales'
 import { mediaStillUrl } from '~/shared/media-placement-contract'
 import { parseSpecialHours } from '~/shared/reservation-hours'
 import { exceptionLabel, exceptionSummary, type SpecialHoursEntry } from '~/lib/components/workspace/location/hours'
@@ -135,7 +135,7 @@ function locationDocument(event: H3Event, slug: string, leaf: string, query: Rec
         { key: 'description', label: t('description'), kind: 'textarea', value: loc.description ?? '', trim: true, ...optional },
         text('price_level', t('price_level'), loc.price_level ?? null, optional)])
     case 'contact':
-      return form(t('contact'), [text('phone', t('phone'), loc.phone, { ...optional, kind: 'phone', placeholder: '+66812345678' }), text('email', t('email'), loc.email, optional),
+      return form(t('contact'), [text('phone', t('phone'), loc.phone, { ...optional, kind: 'phone', phone: phoneFieldWords(locale, loc.address?.regionCode) }), text('email', t('email'), loc.email, optional),
         { ...text('website_url', t('website'), loc.website_url, optional), kind: 'url' }, { ...text('maps_url', t('google_maps'), loc.maps_url, optional), kind: 'url' },
         { ...text('google_review_url', t('google_review_link'), loc.google_review_url, optional), kind: 'url' }])
     case 'address': {

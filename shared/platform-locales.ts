@@ -112,3 +112,9 @@ export function platformText(locale: string, key: string, values: Record<string,
   }
   return translate(key, values)
 }
+
+/** A phone field's country picker, in the reader's language, starting on `country` where the number names none. */
+export function phoneFieldWords(locale: string, country?: string | null) {
+  return { country_label: platformText(locale, 'booking.phone_country'), search_label: platformText(locale, 'booking.search_phone_countries'), code_label: platformText(locale, 'booking.phone_country_code'),
+    ...(country && /^[A-Z]{2}$/.test(country) ? { country } : {}) }
+}

@@ -244,6 +244,8 @@ const catalogFieldSchema = z.object({
   invalid_label: z.string().optional(),
   /** The unit after the value, inside the field: a money field's currency, or kg, cm or %. */
   suffix: z.string().optional(),
+  /** A phone field's country picker, as Vue's PhoneInput: its label, its search box's and its empty choice's names, and the country it starts on where the number names none. */
+  phone: z.object({ country_label: z.string(), search_label: z.string(), code_label: z.string(), country: z.string().length(2).optional() }).optional(),
   /** The screen's one figure, as Vue's nightly price: large, centred and semibold in its field. */
   prominent: z.literal(true).optional(),
   /** On a tags field picked from grouped choices: the first of the pills that narrow the list to one group. `empty_label` is what a search with no match says. */

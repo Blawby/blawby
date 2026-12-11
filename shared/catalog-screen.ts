@@ -159,6 +159,8 @@ const catalogRowSchema = z.object({
   card_style: z.optional(z.enum(['report', 'summary', 'banner', 'offer', 'tile'])), image_size: z.optional(z.number().check(z.positive())),
   chart: z.optional(catalogChartSchema), dialog: z.optional(catalogDialogSchema),
   avatar: z.optional(z.literal(true)), photos: z.optional(z.array(z.string())),
+  /** An avatar's corner mark, as the channel a stay was booked through, and the party beyond this person as "+N" beside it, as Vue's reservation. */
+  avatar_mark: z.optional(z.object({ url: z.string(), label: z.string() })), avatar_more: z.optional(z.object({ text: z.string(), label: z.string() })),
   /** A legend dot before the label, the colour of the row's part of the screen's chart in each scheme. */
   swatch: z.optional(z.object({ light: z.string(), dark: z.string() })),
   /** The row's part of its group's whole, 0 to 100, drawn as a bar under its words. */

@@ -4,7 +4,7 @@ import type { ThreadScreen } from '../../../../shared/catalog-screen'
 import type { ConversationDetails, ConversationPage, ConversationParticipant } from '../../../../shared/messages-contract'
 import type { DashboardHost } from '../host'
 import { message, type CatalogInk } from './ink'
-import type { ThreadWords } from './Thread'
+import { Avatar, type ThreadWords } from './Thread'
 import { SectionHeading } from '../FormControls'
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -13,7 +13,9 @@ type Move = 'archive' | 'unarchive' | 'report' | 'block' | 'unblock'
 type Group = { action: 'rename'; name: string | null } | { action: 'add'; member_user_ids: string[] } | { action: 'remove'; user_id: string } | { action: 'leave' }
 
 /** "In this conversation": who is in it, what the reader can do to it, support and its photos. Each change is the messages or team API's own request, read back from the thread. */
-export function ThreadSheet({ manageFirst, data, page, host, ink, L, close, changed, left, reservationTo }: { manageFirst: boolean; data: ThreadScreen; page: ConversationPage; host: DashboardHost; ink: CatalogInk; L: ThreadWords
+export function ThreadSheet({ manageFirst, data, page, host, ink, L, close, changed, left, reservationTo, view }: { manageFirst: boolean; data: ThreadScreen; page: ConversationPage; host: DashboardHost; ink: CatalogInk; L: ThreadWords
+  /** Opens the gallery's photos in the thread's own viewer, as Vue's, at the one pressed. */
+  view(photos: string[], at: number): void
   close(): void; changed(): Promise<void>; left(): void; reservationTo: string | null }) {
   const conversation = page.conversation
   const [details, setDetails] = useState<ConversationDetails | null>(null)
@@ -145,7 +147,7 @@ export function ThreadSheet({ manageFirst, data, page, host, ink, L, close, chan
           <View style={{ flexDirection: 'row', gap: 8 }}>{button(L('cms.remove'), () => void removeParticipant(), true)}{button(L('cms.cancel'), () => setRemoving(null))}</View>
         </View> : null}
       </View>)}
-      {conversation.kind === 'support' ? <Text style={{ ...text, paddingVertical: 12 }}>{L('cms.airbnb_support')}</Text> : null}
+      {conversation.kind === 'support' ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12 }}><Avatar name={L('cms.airbnb_support')} image={null} ink={ink} support /><Text style={{ ...text, fontSize: 16 }}>{L('cms.airbnb_support')}</Text></View> : null}
       {canManageGuests ? row(partyLabel('cms.content_1_manage_value_1'), () => { setManage(!manage); setRemoving(null) }) : null}
       {page.capabilities.can_manage_participants ? <View style={{ marginTop: 16, gap: 8 }}>
         {picking === null ? button(L('cms.add_people'), () => void loadMembers()) : <>
@@ -185,7 +187,7 @@ export function ThreadSheet({ manageFirst, data, page, host, ink, L, close, chan
         {details.photos.length ? <>
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>{heading(L('cms.gallery'))}
             {details.photos.length > 3 ? <Text accessibilityRole="button" style={{ ...text, fontWeight: '500' }} onPress={() => setAllPhotos(!allPhotos)}>{allPhotos ? L('cms.show_less') : L('cms.show_all')}</Text> : null}</View>
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>{photos.map((photo, at) => <Pressable key={photo.id} accessibilityRole="imagebutton" accessibilityLabel={L('cms.open_photo_value_1_of_value_2', { value_1: at + 1, value_2: details.photos.length })} onPress={() => open(photo.url)}>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>{photos.map((photo, at) => <Pressable key={photo.id} accessibilityRole="imagebutton" accessibilityLabel={L('cms.open_photo_value_1_of_value_2', { value_1: at + 1, value_2: details.photos.length })} onPress={() => view(details.photos.map(each => each.url), details.photos.indexOf(photo))}>
             <Image source={{ uri: photo.thumbnail_url }} style={{ width: 104, height: 104, borderRadius: 12, backgroundColor: ink.card }} /></Pressable>)}</View>
         </> : null}
       </> : null}

@@ -30,6 +30,8 @@ export const homeCalendarViewportSchema = z.object({
   presentation: calendarPresentationSchema,
   settings_to: z.optional(path),
   add_stay_to: z.optional(path),
+  /** One home's calendar goes back to every home. */
+  back_to: z.optional(path),
   labels: z.object({
     previous: z.string(), next: z.string(), today: z.string(), retry: z.string(), available: z.string(),
     blocked: z.string(), held: z.string(), overbooked: z.optional(z.string()), edit_selection: z.string(), cancel: z.string(), loading: z.string(),
@@ -40,6 +42,8 @@ export const homeCalendarViewportSchema = z.object({
     empty_image: z.optional(z.string()),
     /** A selection's words: "{value_1} selected" homes, its length in days, and why a member who cannot edit nights sees Edit disabled. */
     selected: z.optional(z.string()), one_day: z.optional(z.string()), days: z.optional(z.string()), cannot_edit: z.optional(z.string()),
+    /** One home's Back, and what a search of the homes says when none match. */
+    back: z.optional(z.string()), no_match: z.optional(z.string()),
   }),
 })
 

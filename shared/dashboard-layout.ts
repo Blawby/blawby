@@ -21,6 +21,8 @@ export const dashboardLayoutStyleSchema = z.strictObject({
   preview_viewport_width: z.optional(z.number().check(z.positive())),
   image_ratio: z.optional(z.number().check(z.positive())), image_fit: z.optional(z.enum(['cover', 'contain'])),
   min_column_width: z.optional(length), max_column_width: z.optional(length), single_column_below: z.optional(length),
+  /** Drawn over its parent's corner rather than in its flow, as a channel's mark on an avatar. */
+  overlay: z.optional(z.enum(['bottom_end', 'top_end'])),
 })
 export type DashboardLayoutStyle = z.infer<typeof dashboardLayoutStyleSchema>
 

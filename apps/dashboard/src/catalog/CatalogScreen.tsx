@@ -23,7 +23,7 @@ import { DateGrid } from './DateGrid'
 import { DeviceNotifications } from './DeviceNotifications'
 import { FieldEdits } from './Fields'
 import { oauthErrorMessage } from '../../../../shared/oauth-error'
-import { message, type CatalogInk } from './ink'
+import { message, Said, type CatalogInk } from './ink'
 import { CloseLabel, LinkOrigin } from './link'
 import { RowGroups } from './Rows'
 import { RowsFromState, useRowsFrom, useValuesFrom, withRowsFrom, withValuesFrom } from './RowsFrom'
@@ -63,6 +63,9 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
   const [failure, setFailure] = useState('')
   // What a request said once it succeeded, until the next action.
   const [succeeded, setSucceeded] = useState('')
+  // A read that failed keeps its cause, said while drawing: the server's sentence, the pane's own failure card when the request never reached
+  // the server, and anything else thrown to the framework's error boundary.
+  const [readFailure, setReadFailure] = useState<unknown>(null)
   const [retitled, setRetitled] = useState<string | undefined>()
   const [unsaved, setUnsaved] = useState(false)
   const [confirmation, setConfirmation] = useState<ConfirmationAction>()
@@ -77,6 +80,14 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
   const latest = useRef(0)
   // The scroll and the groups a shortcut row jumps to.
   const scroller = useRef<React.ComponentRef<typeof ScrollView>>(null)
+  /** Scrolls the screen to one of its own views: a section a shortcut names, or a refusal that appeared under what the reader was looking at. */
+  const reveal = (target: React.ComponentRef<typeof View>) => {
+    const into = scrolled.current, scroll = scroller.current
+    // A screen with no scroller has nothing to scroll: what to show is already on it.
+    if (!into || !scroll) return
+    target.measureLayout(into, (_x, y) => scroll.scrollTo({ y, animated: true }), () => { throw new Error('measureLayout failed for a view inside its own screen') })
+  }
+
   const scrolled = useRef<React.ComponentRef<typeof View>>(null)
   const anchors = useRef(new Map<string, React.ComponentRef<typeof View>>())
   const threaded = useRef(false)
@@ -106,15 +117,16 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
         const read = ++latest.current
         try {
           const parsed = catalogScreenDocumentSchema.parse(await host.request(endpoint))
-          if (latest.current === read) { setCurrent({ endpoint, document: parsed }); setFailure(''); setActivation(undefined) }
-        } catch (cause) { if (latest.current === read) setFailure(message(cause)) }
+          if (latest.current === read) { setCurrent({ endpoint, document: parsed }); setReadFailure(null); setActivation(undefined) }
+        } catch (cause) { if (latest.current === read) setReadFailure(cause) }
       } while (entry.again)
       if (reading.current === entry) reading.current = undefined
     })()
     return entry.done
   }, [host, endpoint])
   useEffect(() => { if (raw) read?.(raw) }, [raw, read])
-  useEffect(() => { failed?.(failure ? { message: failure, retry: () => void reload() } : undefined) }, [failure, failed, reload])
+  const unread = readFailure === null ? '' : message(readFailure, unreadable?.title)
+  useEffect(() => { failed?.(unread ? { message: unread, retry: () => void reload() } : undefined) }, [unread, failed, reload])
   // A save tells every open screen, this one included, then waits for this one's read: the one the announcement began, or its own where nothing reads on an announcement.
   const saved = useCallback(async () => { const after = ++marks.current; host.changed?.(); await reload(after) }, [reload, host])
   // The document the server rendered is the first read: a screen opened without one, or with one read earlier, reads on mount.
@@ -127,7 +139,7 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
     return () => { latest.current++; stop() }
   }, [host, reload])
   // Another document starts clean: nothing open on the last one can act on this one.
-  useEffect(() => { setRetitled(undefined); setFailure('') }, [endpoint])
+  useEffect(() => { setRetitled(undefined); setFailure(''); setReadFailure(null) }, [endpoint])
   useEffect(() => { setConfirmation(undefined); setTargets(undefined); setActivation(undefined); setInvitation(undefined); setEditing(false) }, [endpoint])
   useEffect(() => { setQuery(''); setShown(doc?.page_size ?? Number.POSITIVE_INFINITY) }, [doc?.page_size, endpoint])
   useEffect(() => { if (doc) host.titled?.({ title: retitled ?? doc.title, lead: doc.lead, auto_open: doc.auto_open, back_to: doc.back_to, back_style: doc.back_style, create_open: doc.create_open, header_actions: doc.header_actions, palette: doc.palette,
@@ -141,7 +153,7 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
       // A request refused until its refund is approved opens the screen that approves it.
       const approval = approvalRoute(cause)
       if (approval) await host.openRoute({ to: approval, presentation: 'page' }).catch((opening: unknown) => setFailure(message(opening)))
-      else setFailure(message(cause))
+      else setFailure(message(cause, raw?.unreachable_label))
     } finally { setBusy(false) }
   }
   // A save Airbnb does not receive keeps its screen until the owner has read where to make the same change.
@@ -162,19 +174,21 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
     const timer = setInterval(() => void reload(), refreshSeconds * 1000)
     return () => clearInterval(timer)
   }, [refreshSeconds, reload])
-  // A host without billing is not offered billing: the row is not drawn, so no dead button.
+  // A row whose action the host can't perform is not drawn, so there is no dead button: billing, the account, saving a file, printing.
   const BILLING_ACTIONS = ['start_checkout', 'restore_subscription', 'open_stripe_billing_portal']
-  const offered = (action: { kind: string } | undefined) => host.billing !== undefined || !action || !BILLING_ACTIONS.includes(action.kind)
+  const ACCOUNT_ACTIONS = ['sign_out', 'delete_account', 'delete_workspace', 'enter_organization', 'switch_workspace', 'link_login_provider', 'connect_integration', 'impersonate_user', 'revoke_login_session', 'request_password_reset', 'reauthenticate', 'open_billing_portal']
+  const offered = (action: { kind: string } | undefined) => !action || (host.billing !== undefined || !BILLING_ACTIONS.includes(action.kind))
+    && (host.account !== undefined || !ACCOUNT_ACTIONS.includes(action.kind))
+    && (action.kind !== 'download' || host.download !== undefined) && (action.kind !== 'print_itinerary' || host.printItinerary !== undefined)
   const billing = () => host.billing!
-  const account = () => { if (!host.account) throw new Error('This host cannot change the account.'); return host.account }
+  const account = () => host.account!
   const search = new URLSearchParams((route ?? '').split('?')[1] ?? '')
   // Picking is a mode of the screen in its URL: leaving it takes that screen's place in history.
   const unpick = () => { search.delete('select'); const rest = search.toString(); return host.openRoute({ to: `${(route ?? '').split('?')[0]}${rest ? `?${rest}` : ''}`, presentation: 'page', replace: true }) }
   const oauth = doc?.rows.some(row => row.action?.kind === 'link_login_provider' || row.action?.kind === 'connect_integration') ? oauthErrorMessage(search.get('error'), search.get('error_description')) : ''
   async function deleteSection(action: DeleteCatalogSection) {
     if (!await asking.confirm({ title: action.title, description: action.detail, confirmLabel: action.label, cancelLabel: action.cancel_label })) return
-    const result = await host.request(action.path, 'DELETE')
-    if (!isRecord(result) || result.success !== true || result.collection_id !== action.collection_id) throw new Error('The section could not be verified as deleted.')
+    await host.request(action.path, 'DELETE')
     if (action.return_to) { host.changed?.(); await host.openRoute({ to: action.return_to, presentation: 'page', replace: true }) } else await saved()
   }
   // A screen's own first step (a plan chosen on the pricing page) runs once, when it first opens.
@@ -184,16 +198,21 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
   const paged = doc?.rows.filter(row => offered(row.action) && (!row.group || !pinned.has(row.group))) ?? []
   const showing = new Set(paged.slice(0, shown).map(row => row.id))
   const visible = (row: CatalogRow) => offered(row.action) && (showing.has(row.id) || Boolean(row.group && pinned.has(row.group)))
-  function press(row: CatalogRow) {
+  async function press(row: CatalogRow) {
     const action = row.action
+    if (busy) return
+    // A confirmation is answered before the row turns busy: the row stays enabled, so the dialog returns focus to it when cancelled.
+    const question = action?.kind === 'remove_product_location' ? { title: action.title, description: action.detail, confirmLabel: action.label, cancelLabel: action.cancel_label }
+      : action?.kind === 'request' && action.confirm ? { title: action.confirm.title, description: action.confirm.detail, confirmLabel: action.confirm.confirm_label, cancelLabel: action.confirm.cancel_label }
+        : null
+    if (question && !await asking.confirm(question)) return
     return act(async () => {
       if (!action) {
         if (row.jump) {
           // A shortcut scrolls to its section, as Vue's in-page links did.
           const target = anchors.current.get(row.jump)
-          if (!target || !scrolled.current || !scroller.current) throw new Error(`The section ${row.jump} is not on this screen.`)
-          const into = scrolled.current, scroll = scroller.current
-          await new Promise<void>((resolve, reject) => target.measureLayout(into, (_x, y) => { scroll.scrollTo({ y, animated: true }); resolve() }, () => reject(new Error(`The section ${row.jump} could not be measured.`))))
+          if (!target) throw new Error(`The section ${row.jump} is not on this screen.`)
+          reveal(target)
         } else if (row.external_url) await host.openRoute({ to: row.external_url, presentation: 'external' })
         else if (row.append && row.append_group && row.document) {
           // Show more appends the next page's rows under this page's, in place, and takes that page's own Show more; the rest of the screen stays as read.
@@ -228,20 +247,14 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
           await reload()
         } else setTargets(action)
       } else if (action.kind === 'remove_product_location') {
-        if (!await asking.confirm({ title: action.title, description: action.detail, confirmLabel: action.label, cancelLabel: action.cancel_label })) return
-        const result = await host.request(action.path, 'DELETE')
-        const product = isRecord(result) && result.success === true && isRecord(result.product) ? result.product : undefined
-        if (!product || product.id !== action.product_id || !Array.isArray(product.locations) || !product.locations.every(entry => isRecord(entry) && entry.location_id !== action.location_id)) throw new Error('The location could not be verified as removed.')
+        await host.request(action.path, 'DELETE')
         host.changed?.()
         await host.openRoute({ to: action.return_to, presentation: 'page', replace: true })
       } else if (action.kind === 'request') {
-        if (action.confirm && !await asking.confirm({ title: action.confirm.title, description: action.confirm.detail, confirmLabel: action.confirm.confirm_label, cancelLabel: action.confirm.cancel_label })) return
         let response: unknown
         for (const request of action.requests) response = await host.request(request.path, request.method, request.body)
-        const target = action.open_response_url && isRecord(response) ? response[action.open_response_url] : undefined
         if (action.open_response_url) {
-          if (typeof target !== 'string') throw new Error(`The response had no ${action.open_response_url}.`)
-          await host.openRoute({ to: target, presentation: 'external' })
+          await host.openRoute({ to: (response as Record<string, string>)[action.open_response_url]!, presentation: 'external' })
           return
         }
         const to = action.return_to
@@ -252,8 +265,7 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
       else if (action.kind === 'restore_subscription') { await billing().restoreSubscription(); await reload() }
       else if (action.kind === 'open_stripe_billing_portal') await billing().openBillingPortal()
       else if (action.kind === 'download') {
-        if (!host.download || action.text === undefined && !action.path) throw new Error('This device cannot save the file.')
-        await host.download(action.filename, action.text !== undefined ? { text: action.text } : { path: action.path! })
+        await host.download!(action.filename, action.text !== undefined ? { text: action.text } : { path: action.path! })
       } else if (action.kind === 'delete_catalog_section') await deleteSection(action)
       else if (action.kind === 'link_login_provider') await account().linkProvider(action.provider, action.return_path)
       else if (action.kind === 'channex_setup') {
@@ -261,28 +273,28 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
         for (let attempt = 0; attempt < 8; attempt++) {
           const started = await host.request(action.start_path, 'POST', { product_id: action.product_id })
           if (isRecord(started) && typeof started.url === 'string' && started.url.startsWith('https://')) { await host.openRoute({ to: started.url, presentation: 'external' }); setSetup(action); return }
-          if (!isRecord(started) || started.preparing !== true) throw new Error(action.preparing)
+          if (!isRecord(started) || started.preparing !== true) throw new Said(action.preparing)
           await new Promise(resolve => setTimeout(resolve, 2000))
         }
-        throw new Error(action.preparing)
+        throw new Said(action.preparing)
       } else if (action.kind === 'connect_integration') await account().connectIntegration(action.provider, action.scopes, action.params, action.return_path)
       else if (action.kind === 'impersonate_user') await account().impersonate(action.user_id, action.organization_id)
       else if (action.kind === 'revoke_login_session') { await account().revokeSession(action.token); await reload() }
       else if (action.kind === 'request_password_reset') await account().navigate(action.to)
       else if (action.kind === 'reauthenticate') await account().reauthenticate(action.return_path)
       else if (action.kind === 'open_billing_portal') {
-        const { url } = await host.request(action.path, 'POST', { return_path: action.return_path }) as { url?: unknown }
-        if (typeof url !== 'string' || !url.startsWith('https://billing.stripe.com/')) throw new Error('The billing portal did not return a Stripe link.')
+        const { url } = await host.request(action.path, 'POST', { return_path: action.return_path }) as { url: string }
         await account().navigate(url)
       } else if (action.kind === 'print_itinerary') {
-        if (!doc?.itinerary || !host.printItinerary) throw new Error('This device cannot print the itinerary.')
-        host.printItinerary(doc.itinerary)
-      } else throw new Error(`This screen cannot ${action.kind.replaceAll('_', ' ')} yet.`)
+        if (!doc?.itinerary) throw new Error('A print_itinerary action came without its document\'s itinerary')
+        host.printItinerary!(doc.itinerary)
+      } else if (action.kind === 'set_device_appearance') throw new Error('set_device_appearance rows are drawn and pressed by Settings, not by the screen')
+      else { const unhandled: never = action; return unhandled }
     })
   }
   const content = (doc: CatalogScreenDocument, ink: CatalogInk) => <>
-      {!!(failure || oauth) && <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure || oauth}</Text>}
-      {!!succeeded && !failure && <Text accessibilityRole="alert" testID="catalog-succeeded" style={{ color: ink.success_accent }}>{succeeded}</Text>}
+      {!!(failure || unread || oauth) && <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure || unread || oauth}</Text>}
+      {!!succeeded && !(failure || unread || oauth) && <Text accessibilityRole="alert" testID="catalog-succeeded" style={{ color: ink.success_accent }}>{succeeded}</Text>}
       <Issues doc={doc} ink={ink} />
       {raw && <BusinessCalendarControls doc={raw} host={host} ink={ink} go={go} saved={saved} selection={selection} route={route} headless={headless} />}
       <ViewBar doc={doc} ink={ink} go={go} headless={headless} />
@@ -295,7 +307,7 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
       {doc.date_grid && <DateGrid grid={doc.date_grid} ink={ink} go={to => go(to)} activeDay={doc.business_calendar?.day} selection={selection} />}
       <EmptyState doc={doc} ink={ink} go={go} />
       {doc.notification_control && <DeviceNotifications control={doc.notification_control} host={host} ink={ink} />}
-      <CatalogForm doc={doc} host={host} ink={ink} saved={saved} go={go} announce={announce} retitle={setRetitled} unsaved={setUnsaved} waiting={valued?.waiting} />
+      <CatalogForm doc={doc} host={host} ink={ink} saved={saved} go={go} announce={announce} retitle={setRetitled} unsaved={setUnsaved} waiting={valued?.waiting} reveal={reveal} />
       {notice && doc.airbnb_notice ? <AirbnbNotice notice={doc.airbnb_notice} entries={notice.entries} host={host} ink={ink} done={() => { const next = notice.next; setNotice(undefined); next() }} /> : null}
       {doc.edit_label && doc.done_label ? <Pressable accessibilityRole="button" onPress={() => setEditing(!editing)} style={{ alignSelf: 'flex-start', padding: 12, borderRadius: 8, backgroundColor: ink.card }}>
         <Text style={{ color: ink.text }}>{editing ? doc.done_label : doc.edit_label}</Text></Pressable> : null}
@@ -321,7 +333,7 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
       {setup && <View role="group" style={{ gap: 12, padding: 16, borderWidth: 1, borderColor: ink.border, borderRadius: 12 }}>
         <Pressable accessibilityRole="button" disabled={busy} onPress={() => void act(async () => {
           const done = await host.request(setup.complete_path, 'POST', { product_id: setup.product_id })
-          if (!isRecord(done) || done.success !== true) throw new Error(setup.preparing)
+          if (!isRecord(done) || done.success !== true) throw new Said(setup.preparing)
           setSetup(undefined)
           await saved()
         })} style={{ padding: 12, borderRadius: 8, backgroundColor: ink.text }}><Text style={{ color: ink.background }}>{setup.done_label}</Text></Pressable></View>}
@@ -340,15 +352,15 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
   const inset = useContext(SurfaceInset)
   // A conversation whose read failed stays on what it showed and says so, with the read to try again.
   if (raw?.thread && ink) return <LinkOrigin.Provider value={host.apiBaseUrl}><View style={{ flex: 1, minHeight: 0, paddingHorizontal: inset, paddingBottom: inset, backgroundColor: ink.background }}>
-    {failure ? <Pressable accessibilityRole="button" onPress={() => void reload()} style={{ paddingHorizontal: 16, paddingVertical: 12 }}>
-      <Text accessibilityRole="alert" style={{ color: ink.accent }}>{unreadable?.retry_label ? `${failure} · ${unreadable.retry_label}` : failure}</Text>
+    {unread ? <Pressable accessibilityRole="button" onPress={() => void reload()} style={{ paddingHorizontal: 16, paddingVertical: 12 }}>
+      <Text accessibilityRole="alert" style={{ color: ink.accent }}>{unreadable?.retry_label ? `${unread} · ${unreadable.retry_label}` : unread}</Text>
     </Pressable> : null}
     <Thread doc={raw} host={host} ink={ink} route={route} /></View></LinkOrigin.Provider>
   return <LinkOrigin.Provider value={host.apiBaseUrl}><MediaLibraryLabels.Provider value={doc?.media_library}><View style={{ flex: fit ? undefined : 1, minHeight: 0, backgroundColor: ink?.background }}>
     {doc && ink ? fit ? <View style={{ gap: doc.presentation.gap, paddingHorizontal: inset, paddingBottom: inset }}>{content(doc, ink)}</View>
       : <ScrollView ref={scroller} keyboardShouldPersistTaps="handled" contentContainerStyle={{ flexGrow: 1, paddingHorizontal: inset, paddingBottom: doc.save_label ? 0 : doc.floating_action ? FLOATING_ROOM : inset }}>
-        <View ref={scrolled} style={{ flexGrow: 1, gap: doc.presentation.gap }}>{content(doc, ink)}</View></ScrollView> : failure && unreadable ? <View style={{ padding: 16, paddingHorizontal: inset || 16 }}><FailureCard failure={{ ...unreadable, message: failure, retry: () => void reload() }} ink={dashboardPresentation[scheme === 'dark' ? 'dark' : 'light']} origin={host.apiBaseUrl} /></View>
-        : failure ? <Text accessibilityRole="alert" style={{ padding: 16 }}>{failure}</Text> : <ActivityIndicator />}
+        <View ref={scrolled} style={{ flexGrow: 1, gap: doc.presentation.gap }}>{content(doc, ink)}</View></ScrollView> : unread && unreadable ? <View style={{ padding: 16, paddingHorizontal: inset || 16 }}><FailureCard failure={{ ...unreadable, message: unread, retry: () => void reload() }} ink={dashboardPresentation[scheme === 'dark' ? 'dark' : 'light']} origin={host.apiBaseUrl} /></View>
+        : unread ? <Text accessibilityRole="alert" style={{ padding: 16 }}>{unread}</Text> : <ActivityIndicator />}
     {doc?.floating_action && ink && !editing ? <FloatingAction item={doc.floating_action} ink={ink} go={go} /> : null}
   </View></MediaLibraryLabels.Provider></LinkOrigin.Provider>
 }

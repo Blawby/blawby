@@ -1,4 +1,5 @@
-import { z } from 'zod'
+import { z } from 'zod/mini'
+import './zod'
 import { dashboardPresentationSchema } from './dashboard-presentation'
 
 /** The Insights read contract web, iOS, Android and the MCP tool share: its pages and the documents they return. Wording lives in insights.ts. */
@@ -72,7 +73,7 @@ export function pageShown(page: InsightsPageDefinition, booked: readonly Insight
 }
 
 const text = z.string()
-const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
+const date = z.string().check(z.regex(/^\d{4}-\d{2}-\d{2}$/))
 
 /** GET /api/dashboard/insights: the sections and pages this member opens, in order, titled in the words of what the business books. */
 export const insightsIndexSchema = z.object({
@@ -100,9 +101,9 @@ export const insightsOverviewSchema = z.object({
   presentation: dashboardPresentationSchema,
   range: z.object({ start_date: date, end_date: date, label: text }),
   summary: z.array(overviewMetric),
-  sections: z.array(z.object({ id: text, title: text, metrics: z.array(overviewMetric), rating_counts: z.array(z.object({ label: text, count: z.number().int().nonnegative() })).optional() })),
-  recent_issues: z.array(z.object({ id: text, author: text, line: text, rating: z.number(), content: text.nullable(), page: z.string() })),
-  opportunities: z.array(z.object({ id: text, title: text, detail: text, path: text, progress: z.object({ completed: z.number().int().nonnegative(), total: z.number().int().positive(), label: text }).optional() })),
+  sections: z.array(z.object({ id: text, title: text, metrics: z.array(overviewMetric), rating_counts: z.optional(z.array(z.object({ label: text, count: z.int().check(z.nonnegative()) }))) })),
+  recent_issues: z.array(z.object({ id: text, author: text, line: text, rating: z.number(), content: z.nullable(text), page: z.string() })),
+  opportunities: z.array(z.object({ id: text, title: text, detail: text, path: text, progress: z.optional(z.object({ completed: z.int().check(z.nonnegative()), total: z.int().check(z.positive()), label: text })) })),
 })
 export type InsightsOverview = z.infer<typeof insightsOverviewSchema>
 
@@ -121,23 +122,23 @@ const rowsList = z.object({
  */
 export const insightsPageSchema = z.object({
   /** Stored metric pages include navigation from their business snapshot. Provider pages return to Performance. */
-  index: insightsIndexSchema.nullable(),
+  index: z.nullable(insightsIndexSchema),
   labels: insightsLabelsSchema,
   title: text,
   /** What the numbers cover when it is not every booking, such as "Website bookings". */
-  subtitle: text.nullable(),
+  subtitle: z.nullable(text),
   /** The menu note, the provider's note, or why the page cannot be read. */
-  note: text.nullable(),
+  note: z.nullable(text),
   /** Where to fix a page that cannot be read; the page then has no numbers. */
-  action: z.object({ label: text, to: text }).nullable(),
+  action: z.nullable(z.object({ label: text, to: text })),
   /** A Marketing page's numbers come from its provider: the request that reads them once the page is drawn, which answers with the page and its numbers. */
-  values: text.nullable(),
+  values: z.nullable(text),
   filters: z.object({
     /** One chip naming what is shown; it opens each choice the page offers ("kind", "location_id" in the query, "all" for none). */
-    offering: z.object({
+    offering: z.nullable(z.object({
       label: text,
       choices: z.array(z.object({ param: z.enum(['kind', 'location_id', 'currency']), legend: text, options: z.array(option), selected: z.string() })),
-    }).nullable(),
+    })),
     range: z.object({ start_date: date, end_date: date, start_label: text, end_label: text }),
   }),
   /** The headline numbers; a chartable one has a chart under its key. */
@@ -147,33 +148,33 @@ export const insightsPageSchema = z.object({
     /** Per chartable metric: the y-axis ticks bottom to top, and one point per date (null: nothing to measure that day). */
     charts: z.record(z.string(), z.object({
       axis: z.array(z.object({ value: z.number(), label: text })),
-      points: z.array(z.object({ value: z.number().nullable(), display: text })),
+      points: z.array(z.object({ value: z.nullable(z.number()), display: text })),
     })),
   }),
-  list: z.discriminatedUnion('kind', [
-    rowsList.extend({
+  list: z.nullable(z.discriminatedUnion('kind', [
+    z.extend(rowsList, {
       kind: z.literal('rows'),
       /** Further tables of the same page, such as orders by location under orders by source. */
-      also: z.array(rowsList).default([]),
+      also: z._default(z.array(rowsList), []),
     }),
     z.object({
       kind: z.literal('reviews'),
       reviews: z.array(z.object({
         id: z.string(),
         author: text,
-        rating: z.number().int().min(1).max(5),
+        rating: z.int().check(z.gte(1)).check(z.lte(5)),
         /** "Awaiting review", "Not published", "Private"; none once published. */
-        status: text.nullable(),
+        status: z.nullable(text),
         /** What was reviewed and the day it was written: "Pottery class · Nov 3, 2026". */
         line: text,
         /** "Atmosphere 3 · Food 5". */
-        categories: text.nullable(),
-        title: text.nullable(),
-        content: text.nullable(),
-        private_feedback: text.nullable(),
+        categories: z.nullable(text),
+        title: z.nullable(text),
+        content: z.nullable(text),
+        private_feedback: z.nullable(text),
       })),
       empty: text,
     }),
-  ]).nullable(),
+  ])),
 })
 export type InsightsPage = z.infer<typeof insightsPageSchema>

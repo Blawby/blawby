@@ -1,6 +1,6 @@
 import { Linking } from 'react-native'
 import { router, type Href } from 'expo-router'
-import { handRouteDraft, type DashboardHost, type ShellProps } from '@blawby/dashboard/host'
+import { handRouteDraft, Said, type DashboardHost, type ShellProps } from '@blawby/dashboard/host'
 import { buildLoginUrl } from '../../../shared/auth/return-target'
 import type { DashboardLevel } from '../../../shared/dashboard-route'
 import { MEMBER_BUSY_SCOPES } from '../../../shared/member-scheduling'
@@ -25,7 +25,7 @@ export interface ShellState {
 }
 
 /** The one file a single pick chose, or nothing when it was cancelled; a file it could not use is its error. */
-const one = (picked: Picked) => { if (picked.refused.length) throw new Error(picked.refused.join(' ')); return picked.files[0] }
+const one = (picked: Picked) => { if (picked.refused.length) throw new Said(picked.refused.join(' ')); return picked.files[0] }
 const photos = (picked: Picked) => ({ photos: picked.files.map(file => ({ name: file.name, preview: file.preview, file })), refused: picked.refused })
 
 /** What differs between the apps and the browser: their pickers, notifications, Stripe's pages, where a session change lands, and what the shell reads live. */
@@ -42,7 +42,7 @@ export interface Platform {
   connectivity: NonNullable<DashboardHost['connectivity']>
   subscribeConversation?: DashboardHost['subscribeConversation']
   /** A screen saved a change other screens may show. */
-  changed(): void
+  changed(scope?: 'beside'): void
   printItinerary: NonNullable<DashboardHost['printItinerary']>
   billing(organization: () => { id: string; slug: string }): NonNullable<DashboardHost['billing']>
   authorize?: NonNullable<DashboardHost['account']>['authorize']

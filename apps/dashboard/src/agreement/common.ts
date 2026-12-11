@@ -4,7 +4,8 @@ import { agreementScreenSchema, type AgreementScreen } from '../../../../shared/
 import { dashboardPresentation } from '../../../../shared/dashboard-presentation'
 import type { DashboardHost } from '../host'
 
-export const message = (cause: unknown) => cause instanceof Error ? cause.message : String(cause)
+import { message } from '../catalog/ink'
+export { message }
 
 /** The words a label holds are the server's: a missing one is a contract failure shown to the reader, never a fallback. */
 export function words(screen: AgreementScreen) {
@@ -23,19 +24,20 @@ export function useInk(colorScheme?: 'light' | 'dark') {
 /** The screen's server contract, read once and again whenever the host says something changed. */
 export function useAgreementScreen(host: DashboardHost, documentPath: string, mode: AgreementScreen['mode']) {
   const [screen, setScreen] = useState<AgreementScreen>()
-  const [failure, setFailure] = useState('')
+  const [failure, setFailure] = useState<unknown>(null)
   const read = useCallback(async () => {
     try {
       const parsed = agreementScreenSchema.parse(await host.request(documentPath))
       if (parsed.mode !== mode) throw new Error('The server answered with another agreement screen.')
       setScreen(parsed)
-      setFailure('')
-    } catch (cause) { setFailure(message(cause)) }
+      setFailure(null)
+    } catch (cause) { setFailure(cause) }
   }, [host, documentPath, mode])
   useEffect(() => { void read() }, [read])
   // The pane around the agreement is titled by it and leaves for the booking it belongs to.
   useEffect(() => { if (screen) host.titled?.({ title: screen.title, back_to: screen.back_to }) }, [host, screen?.title, screen?.back_to])
-  return { screen, failure, read }
+  // Read while drawing: a refusal says its sentence, anything else throws to the framework's error boundary.
+  return { screen, failure: failure === null ? '' : message(failure), read }
 }
 
 /** Leaving the screen: the booking's own screen is read again, then opened. */

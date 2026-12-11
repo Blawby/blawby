@@ -24,8 +24,7 @@ export function Confirmation({ action, host, ink, cancel }: { action: Confirmati
     setBusy(true)
     setFailure('')
     try {
-      const account = host.account
-      if (!account) throw new Error('This host cannot change the account.')
+      const account = host.account!
       if (action.kind === 'sign_out') await account.signOut()
       else if (action.kind === 'delete_workspace') {
         await account.deleteWorkspace(action.organization_id)

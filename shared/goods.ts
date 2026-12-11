@@ -5,13 +5,14 @@
  * selling to be made to order (`continue`); a location ships to zones of
  * countries at rates chosen by parcel weight or order subtotal.
  */
-import { z } from 'zod'
+import { z } from 'zod/mini'
+import './zod'
 
-export const cartLinesSchema = z.array(z.object({
-  location_id: z.string().min(1).optional(),
-  product_variant_id: z.string().min(1),
-  quantity: z.number().int().min(1).max(99),
-}).strict()).max(50).refine(lines => new Set(lines.map(line => line.product_variant_id)).size === lines.length, 'Each cart variant must appear once')
+export const cartLinesSchema = z.array(z.strictObject({
+  location_id: z.optional(z.string().check(z.minLength(1))),
+  product_variant_id: z.string().check(z.minLength(1)),
+  quantity: z.int().check(z.gte(1)).check(z.lte(99)),
+})).check(z.maxLength(50)).check(z.refine(lines => new Set(lines.map(line => line.product_variant_id)).size === lines.length, 'Each cart variant must appear once'))
 export type CartLine = z.infer<typeof cartLinesSchema>[number]
 
 export const PRODUCT_OPTION_LIMITS = { options: 3, values: 100, name: 50, value: 100, variants: 100 } as const
@@ -40,21 +41,21 @@ export function pickupOrderStatus(order: OrderFulfillment) {
   return 'shop.order_paid'
 }
 
-const trimmed = (max: number) => z.string().trim().min(1).max(max)
+const trimmed = (max: number) => z.string().check(z.trim()).check(z.minLength(1)).check(z.maxLength(max))
 
 /** A swatch's colours, as Shopify's option-value swatch: one colour, or two shown half and half (a glaze pair, a two-tone shirt). */
-export const swatchColorsSchema = z.array(z.string().regex(/^#[0-9a-f]{6}$/u, 'Use a colour such as #1f4e8c')).min(1).max(2)
+export const swatchColorsSchema = z.array(z.string().check(z.regex(/^#[0-9a-f]{6}$/u, 'Use a colour such as #1f4e8c'))).check(z.minLength(1)).check(z.maxLength(2))
 
-export const productOptionSchema = z.object({
+export const productOptionSchema = z.strictObject({
   name: trimmed(PRODUCT_OPTION_LIMITS.name),
-  values: z.array(trimmed(PRODUCT_OPTION_LIMITS.value)).min(1).max(PRODUCT_OPTION_LIMITS.values),
+  values: z.array(trimmed(PRODUCT_OPTION_LIMITS.value)).check(z.minLength(1)).check(z.maxLength(PRODUCT_OPTION_LIMITS.values)),
   /** A value's swatch, keyed by the value it shows. A value without one is shown by name. */
-  swatches: z.record(z.string(), swatchColorsSchema).optional(),
-}).strict()
+  swatches: z.optional(z.record(z.string(), swatchColorsSchema)),
+})
 export type ProductOption = z.infer<typeof productOptionSchema>
 
 /** A product's options: distinct names, distinct values within each. */
-export const productOptionsSchema = z.array(productOptionSchema).max(PRODUCT_OPTION_LIMITS.options).superRefine((options, ctx) => {
+export const productOptionsSchema = z.array(productOptionSchema).check(z.maxLength(PRODUCT_OPTION_LIMITS.options)).check(z.superRefine((options, ctx) => {
   const names = new Set<string>()
   options.forEach((option, index) => {
     const name = option.name.toLocaleLowerCase('en')
@@ -70,14 +71,14 @@ export const productOptionsSchema = z.array(productOptionSchema).max(PRODUCT_OPT
       if (!option.values.includes(value)) ctx.addIssue({ code: 'custom', path: [index, 'swatches', value], message: `"${value}" has a swatch but is not a value of ${option.name}` })
     }
   })
-})
+}))
 
 export function parseProductOptions(value: string | null | undefined): ProductOption[] {
   return productOptionsSchema.parse(JSON.parse(value || '[]'))
 }
 
 export function parseOptionValues(value: string | null | undefined): string[] {
-  return z.array(z.string()).max(PRODUCT_OPTION_LIMITS.options).parse(JSON.parse(value || '[]'))
+  return z.array(z.string()).check(z.maxLength(PRODUCT_OPTION_LIMITS.options)).parse(JSON.parse(value || '[]'))
 }
 
 /** Every combination of the options' values, in option order (Shopify's variant matrix). */
@@ -152,21 +153,21 @@ export function addBusinessDays(date: string, days: number): string {
 export const HS_CODE_PATTERN = /^\d{4}\.?\d{2}(?:\.?\d{2}){0,2}$/u
 export const HS_CODE_RULE = 'An HS code is 6, 8 or 10 digits, such as 6913.90'
 
-export const countryCodeSchema = z.string().trim().toUpperCase().regex(/^[A-Z]{2}$/u, 'Use a two-letter country code')
+export const countryCodeSchema = z.string().check(z.trim()).check(z.toUpperCase()).check(z.regex(/^[A-Z]{2}$/u, 'Use a two-letter country code'))
 
 /** Stripe's shipping details, which the PaymentIntent carries and the order keeps. */
-export const shippingDetailsSchema = z.object({
+export const shippingDetailsSchema = z.strictObject({
   name: trimmed(200),
-  phone: z.string().trim().max(40).nullable().optional().transform(value => value || null),
-  address: z.object({
+  phone: z.pipe(z.optional(z.nullable(z.string().check(z.trim()).check(z.maxLength(40)))), z.transform(value => value || null)),
+  address: z.strictObject({
     line1: trimmed(200),
-    line2: z.string().trim().max(200).nullable().optional().transform(value => value || null),
-    city: z.string().trim().max(100).nullable().optional().transform(value => value || null),
-    state: z.string().trim().max(100).nullable().optional().transform(value => value || null),
-    postal_code: z.string().trim().max(20).nullable().optional().transform(value => value || null),
+    line2: z.pipe(z.optional(z.nullable(z.string().check(z.trim()).check(z.maxLength(200)))), z.transform(value => value || null)),
+    city: z.pipe(z.optional(z.nullable(z.string().check(z.trim()).check(z.maxLength(100)))), z.transform(value => value || null)),
+    state: z.pipe(z.optional(z.nullable(z.string().check(z.trim()).check(z.maxLength(100)))), z.transform(value => value || null)),
+    postal_code: z.pipe(z.optional(z.nullable(z.string().check(z.trim()).check(z.maxLength(20)))), z.transform(value => value || null)),
     country: countryCodeSchema,
-  }).strict(),
-}).strict()
+  }),
+})
 export type ShippingDetails = z.infer<typeof shippingDetailsSchema>
 
 /** A business location's postal address on one line, as a pickup point is shown to its buyer (Shopify's local pickup prints it). */

@@ -2,7 +2,7 @@ import React, { useState } from 'react'
 import { ActivityIndicator, Image, Pressable, Text, View, useWindowDimensions } from 'react-native'
 import type { CatalogField } from '../../../../shared/catalog-screen'
 import type { DashboardHost } from '../host'
-import { message, type CatalogInk } from './ink'
+import { message, Said, type CatalogInk } from './ink'
 import { LibraryButton } from './MediaLibrary'
 import { IconButton, OutlineButton, SelectField } from '../FormControls'
 import { ArrowLeft, ArrowUp, Check, Images, X } from '../Glyphs'
@@ -44,7 +44,7 @@ export function PhotosControl({ field, values, setValues, host, disabled, ink }:
       const path = category ? `${upload.path}?${new URLSearchParams({ category })}` : upload.path
       const uploadFile = video && gallery && host.uploadVideo ? () => host.uploadVideo!(path, gallery.video.max_bytes, gallery.video.poster_bytes)
         : !video && host.upload ? () => host.upload!(path, upload.field, upload.max_bytes, upload.accept) : undefined
-      if (!uploadFile) throw new Error(upload.unavailable_label ?? upload.choose_label)
+      if (!uploadFile) throw new Said(upload.unavailable_label ?? upload.choose_label)
       const response = await uploadFile()
       if (response === undefined) return
       if (typeof response !== 'object' || response === null || typeof (response as { asset_id?: unknown }).asset_id !== 'string') throw new Error(upload.unverified_label ?? upload.choose_label)
@@ -57,7 +57,7 @@ export function PhotosControl({ field, values, setValues, host, disabled, ink }:
     setBusy(true); setFailure('')
     try {
       const response = await host.request(`${gallery.asset_path}/${encodeURIComponent(id)}`, 'PATCH', { category })
-      if (typeof response !== 'object' || response === null || !('updated' in response) || response.updated !== true) throw new Error(gallery.labels.category_failed)
+      if (typeof response !== 'object' || response === null || !('updated' in response) || response.updated !== true) throw new Said(gallery.labels.category_failed)
       setCategories(current => ({ ...current, [id]: category }))
       setEditing(undefined)
     } catch (cause) { setFailure(message(cause)) } finally { setBusy(false) }

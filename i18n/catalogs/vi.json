@@ -1277,6 +1277,7 @@
   "cms.ends_at": "Kết thúc lúc",
   "cms.english": "Tiếng Anh",
   "cms.enter_a_valid_price": "Nhập giá hợp lệ",
+  "cms.blawby_couldn_t_be_reached_check_your_connection_then_try_again": "Không thể kết nối với Blawby. Hãy kiểm tra kết nối rồi thử lại.",
   "cms.this_field_is_required": "Trường này là bắt buộc",
   "cms.enter_a_valid_amount": "Nhập số tiền hợp lệ",
   "cms.enter_a_valid_link": "Nhập liên kết bắt đầu bằng https://",

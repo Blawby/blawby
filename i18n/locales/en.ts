@@ -4575,6 +4575,7 @@ export default {
     "a_billed_home_has_no_billing_period": "A billed home has no billing period",
     "value_1_billed_on_your_next_invoice_on_value_2": "{value_1}, billed on your next invoice on {value_2}.",
     "enter_a_valid_price": "Enter a valid price",
+    "blawby_couldn_t_be_reached_check_your_connection_then_try_again": "Blawby couldn’t be reached. Check your connection, then try again.",
     "this_field_is_required": "This field is required",
     "enter_a_valid_amount": "Enter a valid amount",
     "enter_a_valid_link": "Enter a link starting with https://",

@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Image, Modal, Platform, Pressable, Text, View } from 'react-native'
-import { isLeafLevel, resolveDashboardRoute, shownLevels, type DashboardLevel } from '../../../../shared/dashboard-route'
+import { message } from '../catalog/ink'
+import { Image, Platform, Pressable, Text, View } from 'react-native'
+import { Modal, dialogOpen } from '../Dialog'
+import { dashboardAutoOpens, isLeafLevel, resolveDashboardRoute, shownLevels, type DashboardLevel } from '../../../../shared/dashboard-route'
 import { dashboardPaneSplit, type DashboardPresentation } from '../../../../shared/dashboard-presentation'
 import { Dashboard } from '../Dashboard'
 import type { CatalogHead, DashboardHost, ShellWorkspace } from '../host'
@@ -21,6 +23,8 @@ type Mode = 'index' | 'pair' | 'yield'
 
 /** A pane's widths when it stands alone: a single concern, a list read top to bottom, or a record's bounded summary. */
 const COLUMN = { leaf: 576, reading: 768, record: 504 } as const
+/** A panel beside the screen that opened it, as Airbnb's selected nights beside its calendar. */
+const ASIDE = 384
 const hidden = { position: 'absolute', width: 1, height: 1, overflow: 'hidden', opacity: 0 } as const
 
 /** A pane is one screen at one path: two products are two panes of the same name. */
@@ -66,6 +70,8 @@ interface PaneProps {
   leaf: boolean
   /** Drawn as a sheet over its index. */
   sheet: boolean
+  /** Drawn at a fixed width beside the screen that opened it, which keeps the rest of the frame. */
+  aside: boolean
   /** Stepped aside for the levels beside it: still mounted, so it reads again as the business changes and is current when the reader comes back. */
   away: boolean
   /** The first pane on screen carries Back; a pane beside it is reached from that one. */
@@ -89,13 +95,16 @@ interface PaneProps {
   initialDocument?: unknown
   /** `initialDocument` was held from an earlier read, not read for this page. */
   revalidate: boolean
+  arrivingDocument(path: string): Promise<unknown> | undefined
   titled(id: string, head: Head): void
   changed(id: string): void
+  /** Who to tell when the panel beside a screen saves: the screens beside it. */
+  beside: Set<() => void>
   openSearch(): void
 }
 
 /** One level of the chain: its header from the document it reads, and the screen itself. */
-function Pane({ level, fromList, mode, leaf, sheet, away, first, last, basis, up, exit, held, besideEditor, head, bp, host, url, ink, labels, colorScheme, initialDocument, revalidate, titled, changed, openSearch }: PaneProps) {
+function Pane({ level, fromList, mode, leaf, sheet, aside, away, first, last, basis, up, exit, held, besideEditor, head, bp, host, url, ink, labels, colorScheme, initialDocument, revalidate, arrivingDocument, titled, changed, beside, openSearch }: PaneProps) {
   const [failure, setFailure] = useState('')
   // A pane opens on the document it had when it opened, for the path it was read for; its screen reads from there.
   const [seed] = useState(() => ({ path: level.documentPath, document: initialDocument, revalidate }))
@@ -105,13 +114,21 @@ function Pane({ level, fromList, mode, leaf, sheet, away, first, last, basis, up
   // The head kept from an earlier visit of this level is the earlier document's: no row opens from it until this pane's screen reports its own.
   const reported = useRef(false)
   const title = useRef<React.ComponentRef<typeof Text>>(null)
-  const report = (cause: unknown) => setFailure(cause instanceof Error ? cause.message : String(cause))
+  const report = (cause: unknown) => setFailure(message(cause))
   const current = useRef({ leaf, exit })
   current.current = { leaf, exit }
   const key = keyOf(level)
   const documentPath = level.documentPath
+  const arrivalRead = useRef(level.thirdPane && level.org !== null ? level.documentPath : undefined)
   const paneHost = useMemo<DashboardHost>(() => ({
     ...host,
+    request: (path, method, body, signal) => {
+      if (path === arrivalRead.current && (method === undefined || method === 'GET') && !signal) {
+        arrivalRead.current = undefined
+        return arrivingDocument(path) ?? host.request(path, method, body, signal)
+      }
+      return host.request(path, method, body, signal)
+    },
     titled: screen => {
       reported.current = true
       const stale = heldHead.current
@@ -129,16 +146,19 @@ function Pane({ level, fromList, mode, leaf, sheet, away, first, last, basis, up
     closed: () => {
       if (current.current.leaf && current.current.exit) host.dismiss(current.current.exit).catch(report)
     },
-    changed: () => { host.changed?.(); changed(key) },
-  }), [host, key, documentPath, titled, changed])
+    // A panel's save is redrawn by the screen beside it, which is told; nothing else reads again.
+    changed: () => {
+      if (level.aside) { host.changed?.('beside'); for (const listener of beside) listener() } else host.changed?.()
+      changed(key)
+    },
+    subscribeBeside: listener => { beside.add(listener); return () => { beside.delete(listener) } },
+  }), [host, key, documentPath, titled, changed, beside, level.aside, arrivingDocument])
 
   const query = new URLSearchParams(url.split('?')[1] ?? '')
-  // A level in a mode its URL names (its translations, its preview) is that mode's screen; a filtered or searched list is the reader's own choice.
-  const chosen = query.has('editMode') || level.screen === 'layout' && (query.has('settings') || query.has('search'))
   // A third pane opens by itself where three fit, or when its row was not opened from the list beside it (a booking followed from Calendar).
   // Below three, a row opened from its list keeps the list beside it, so the third pane waits to be asked for.
   const opensBeside = (to: string) => bp.wide || !fromList || resolveDashboardRoute(to)?.thirdPane !== true
-  const target = head && reported.current && !head.stale ? head.create_open ?? (bp.known && bp.lg && !chosen && head.auto_open && opensBeside(head.auto_open) ? head.auto_open : undefined) : undefined
+  const target = head && reported.current && !head.stale ? head.create_open ?? (bp.known && bp.lg && dashboardAutoOpens(level, url) && head.auto_open && opensBeside(head.auto_open) ? head.auto_open : undefined) : undefined
   const been = useRef(false)
   if (mode !== 'index') been.current = true
   // A record being made opens its first step at every width; beside an empty pane an index opens the row its document names. Back still leaves the index.
@@ -147,6 +167,9 @@ function Pane({ level, fromList, mode, leaf, sheet, away, first, last, basis, up
     if (target.split('?')[0] === level.path) return
     host.openRoute({ to: target, presentation: 'page', replace: true }).catch(report)
   }, [target, mode])
+  // A panel takes focus as it opens, so the keyboard is in it, and Escape closes it.
+  useEffect(() => { if (Platform.OS === 'web' && aside) (title.current as unknown as { focus?(): void } | null)?.focus?.() }, [aside])
+  const escape = aside && exit && Platform.OS === 'web' ? { onKeyDown: (event: { nativeEvent: { key: string } }) => { if (event.nativeEvent.key === 'Escape' && !dialogOpen()) host.dismiss(exit).catch(report) } } : {}
   // Focus comes back to the level a sheet covered.
   const previous = useRef(mode)
   useEffect(() => {
@@ -189,15 +212,20 @@ function Pane({ level, fromList, mode, leaf, sheet, away, first, last, basis, up
     })}
   </View>
   const titleProps = { ref: title, role: 'heading' as const, 'aria-level': 1, tabIndex: -1 as const }
-  const back = backTo && labels && (first || !bp.lg) ? <Round ink={ink} label={labels.back_label} testID="dashboard-navbar-back" to={backTo}
-    onPress={() => void host.openRoute({ to: backTo, presentation: 'page' }).catch(report)}><ArrowLeft size={20} color={ink.text} /></Round> : null
+  const backControl = (to: string) => labels ? <Round ink={ink} label={labels.back_label} testID="dashboard-navbar-back" to={to}
+    onPress={() => void host.openRoute({ to, presentation: 'page' }).catch(report)}><ArrowLeft size={20} color={ink.text} /></Round> : null
+  const back = backTo && (first || !bp.lg) ? backControl(backTo) : null
   // A large title stands over its capped column, not against the pane's edge. The column's own gutter is inside it for a catalog and outside it otherwise.
   const columnTitle = maxWidth ? { width: '100%' as const, maxWidth: level.screen === 'catalog' ? maxWidth : maxWidth + 2 * gutter, alignSelf: 'center' as const } : null
+  const close = (sheet || aside) && labels && exit ? <Round ink={ink} label={labels.close_label} testID="dashboard-navbar-close" to={exit} onPress={() => void host.dismiss(exit).catch(report)}><X size={20} color={ink.text} /></Round> : null
+  // A sheet or panel one step into what it opened goes back to that step; Close still leaves it.
+  // Its own Back at every width: beside the screen that opened it a panel is not the first pane, and still steps back to the step before.
+  const stepBack = close && head?.back_to && head.back_to.split('?')[0] !== exit!.split('?')[0] ? backControl(head.back_to) : null
   const header = ownsHeader ? <Text {...titleProps} style={hidden}>{head?.title ?? ''}</Text>
     : leaf ? <View style={[{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: gutter, paddingTop: gutter, paddingBottom: 8 }, columnTitle]}>
-      {sheet && labels && exit ? <Round ink={ink} label={labels.close_label} testID="dashboard-navbar-close" to={exit} onPress={() => void host.dismiss(exit).catch(report)}><X size={20} color={ink.text} /></Round> : null}
+      {stepBack ?? close}
       <Text {...titleProps} style={[heading, { flex: 1, textAlign: 'center', fontSize: 16 }]}>{head?.title ?? ''}</Text>
-      {translate ?? (sheet ? <View style={{ width: 40 }} /> : null)}
+      {translate ?? (stepBack ? close : close ? <View style={{ width: 40 }} /> : null)}
     </View>
       // A pushed level centres its compact title between Back and its actions on one row; a record beside its parent starts the row with its title. A header stacks over
       // the content under it, so an action's menu opens over the page.
@@ -222,8 +250,8 @@ function Pane({ level, fromList, mode, leaf, sheet, away, first, last, basis, up
   const inside = level.screen === 'catalog' && padding > 0
   const name = level.name === undefined ? undefined : labels?.screen_names[level.name]
   const unreadable = labels && { title: name ? labels.load_failure_label.replace('{name}', name) : labels.page_failure_label, image: labels.load_failure_image, retry_label: labels.retry_label }
-  return <View nativeID={`dashboard-panel-${level.id}`} {...data({ shellPane: mode })} style={[{ minWidth: 0, minHeight: 0, backgroundColor: ink.background },
-    sheet ? { flex: 1 } : basis ? { flexBasis: basis, flexGrow: 0, flexShrink: 0 } : { flex: 1 }, !sheet && !last && { borderRightWidth: 1, borderRightColor: ink.border }, away && { display: 'none' }]}>
+  return <View nativeID={`dashboard-panel-${level.id}`} {...data({ shellPane: mode })} {...escape} {...aside && { role: 'complementary' as const, 'aria-label': head?.title }} style={[{ minWidth: 0, minHeight: 0, backgroundColor: ink.background },
+    sheet ? { flex: 1 } : aside ? { width: ASIDE, flexGrow: 0, flexShrink: 0 } : basis ? { flexBasis: basis, flexGrow: 0, flexShrink: 0 } : { flex: 1 }, !sheet && !last && { borderRightWidth: 1, borderRightColor: ink.border }, away && { display: 'none' }]}>
     {away ? null : header}
     {/* A catalog draws the pane's side and bottom padding inside its own scroll (SurfaceInset), so its form footer spans the pane. */}
     <View style={{ flex: 1, minHeight: 0, ...inside ? { paddingTop: padding } : { padding } }}>
@@ -257,7 +285,7 @@ function FormOverlay({ level, host, url, colorScheme, changed }: { level: Dashbo
 /** The levels the last drawn address showed, across every shell this app has mounted. */
 let lastShown: readonly string[] = []
 
-export function Panes({ host, url, levels: every, bp, ink, labels, colorScheme, initialDocuments, held, covered, menuTo, openSearch }: {
+export function Panes({ host, url, levels: every, bp, ink, labels, colorScheme, initialDocuments, held, arrivingDocument, covered, menuTo, openSearch }: {
   host: DashboardHost
   url: string
   levels: readonly DashboardLevel[]
@@ -268,6 +296,7 @@ export function Panes({ host, url, levels: every, bp, ink, labels, colorScheme, 
   initialDocuments?: Readonly<Record<string, unknown>>
   /** A document the shell already read for a path, drawn while the pane reads it again. */
   held(path: string): unknown
+  arrivingDocument(path: string): Promise<unknown> | undefined
   covered?: boolean
   /** The Menu a destination root exits to. */
   menuTo?: string
@@ -276,6 +305,7 @@ export function Panes({ host, url, levels: every, bp, ink, labels, colorScheme, 
   const [heads, setHeads] = useState<Record<string, Head>>({})
   const titled = useCallback((id: string, head: Head) => setHeads(all => ({ ...all, [id]: head })), [])
   // Every other pane's head was read before this change; it is not one to open a row from until it has read again.
+  const [beside] = useState(() => new Set<() => void>())
   const changed = useCallback((id: string) => setHeads(all => Object.fromEntries(Object.entries(all).map(([key, head]) => [key, key === id ? head : { ...head, stale: true }]))), [])
   // A form is drawn over the page that opened it and is no pane of its own.
   const levels = useMemo(() => every.filter(level => level.screen !== 'form'), [every])
@@ -293,7 +323,11 @@ export function Panes({ host, url, levels: every, bp, ink, labels, colorScheme, 
     const level = levels[at]!
     const scope = level.path.split('/').slice(0, 3).join('/')
     const path = level.back === 'menu' ? menuTo ?? null : level.back !== undefined ? (level.back ? `${scope}/${level.back}` : scope) : levels[at - 1]?.path ?? null
-    return path === null ? null : path + search
+    if (path === null) return null
+    // A panel's own query stays with it: the screen beside it is left as it was.
+    const kept = new URLSearchParams(search)
+    for (const key of level.aside ?? []) kept.delete(key)
+    return path + (kept.size ? `?${kept}` : '')
   }
   // Dismissing a step of a record being made leaves the making, for where its index's own Back goes.
   const headFor = (level: DashboardLevel) => {
@@ -309,14 +343,14 @@ export function Panes({ host, url, levels: every, bp, ink, labels, colorScheme, 
     const level = levels[at]!
     const below = end - at
     const served = initialDocuments?.[level.documentPath]
-    const earlier = served === undefined ? held(level.documentPath) : undefined
-    return <Pane key={keyOf(level)} level={level} fromList={at > 0 && arrival.current!.from.includes(levels[at - 1]!.path)} mode={modes[at]!} leaf={isLeafLevel(levels, at)} sheet={sheet} away={away} first={first} last={last}
-      basis={sheet || last ? undefined : third && below === 2 ? '24.3%' : third && below === 1 ? '51.4%' : `${dashboardPaneSplit[level.pane ?? 'pair']}%`} up={upOf(at)} exit={exitOf(at)}
+    const earlier = served === undefined && !(level.thirdPane && level.org !== null) ? held(level.documentPath) : undefined
+    return <Pane key={keyOf(level)} level={level} fromList={at > 0 && arrival.current!.from.includes(levels[at - 1]!.path)} mode={modes[at]!} leaf={isLeafLevel(levels, at)} sheet={sheet} aside={!sheet && Boolean(level.aside)} away={away} first={first} last={last}
+      basis={sheet || last || levels[at + 1]?.aside ? undefined : third && below === 2 ? '24.3%' : third && below === 1 ? '51.4%' : `${dashboardPaneSplit[level.pane ?? 'pair']}%`} up={upOf(at)} exit={exitOf(at)}
       held={at < end && isLeafLevel(levels, at + 1)} besideEditor={levels[at - 1]?.pane === 'editor'} head={headFor(level)} bp={bp} host={host} url={url} ink={ink} labels={labels} colorScheme={colorScheme}
-      initialDocument={served ?? earlier} revalidate={earlier !== undefined} titled={titled} changed={changed} openSearch={openSearch} />
+      initialDocument={served ?? earlier} revalidate={earlier !== undefined} arrivingDocument={arrivingDocument} titled={titled} changed={changed} beside={beside} openSearch={openSearch} />
   }
   const [failure, setFailure] = useState('')
-  const leave = (to: string | null) => { if (to) host.dismiss(to).catch((cause: unknown) => setFailure(cause instanceof Error ? cause.message : String(cause))) }
+  const leave = (to: string | null) => { if (to) host.dismiss(to).catch((cause: unknown) => setFailure(message(cause))) }
   const overlays = <>
     {failure ? <Text accessibilityRole="alert" style={{ position: 'absolute', top: 0, left: 0, right: 0, padding: 12, color: ink.accent, backgroundColor: ink.background }}>{failure}</Text> : null}
     {forms.map(level => <FormOverlay key={keyOf(level)} level={level} host={host} url={url} colorScheme={colorScheme} changed={changed} />)}
@@ -329,7 +363,7 @@ export function Panes({ host, url, levels: every, bp, ink, labels, colorScheme, 
       <LinkOrigin.Provider value={host.apiBaseUrl}>
         <Backdrop onPress={() => leave(exit)} color={ink.scrim} />
         {/* The sheet takes focus when it opens, as a dialog's content does, so no control inside it is drawn focused. */}
-        <View accessibilityViewIsModal tabIndex={-1} {...data({ shell: 'sheet' })} style={{ position: 'absolute', left: 0, right: 0, bottom: 0, top: 96, borderTopLeftRadius: 16, borderTopRightRadius: 16, overflow: 'hidden', backgroundColor: ink.background, outlineStyle: 'solid', outlineWidth: 0 }}>
+        <View accessibilityViewIsModal tabIndex={-1} role="dialog" aria-label={heads[keyOf(levels[end]!)]?.title} {...data({ shell: 'sheet' })} style={{ position: 'absolute', left: 0, right: 0, bottom: 0, top: 96, borderTopLeftRadius: 16, borderTopRightRadius: 16, overflow: 'hidden', backgroundColor: ink.background, outlineStyle: 'solid', outlineWidth: 0 }}>
           <View style={{ alignSelf: 'center', width: 48, height: 6, borderRadius: 3, marginTop: 16, backgroundColor: ink.border }} />
           {pane(end, true, true, true)}
         </View>

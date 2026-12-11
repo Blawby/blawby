@@ -1247,6 +1247,7 @@
   "cms.ends_at": "Termina alle",
   "cms.english": "Inglese",
   "cms.enter_a_valid_price": "Inserisci un prezzo valido",
+  "cms.blawby_couldn_t_be_reached_check_your_connection_then_try_again": "Impossibile raggiungere Blawby. Controlla la connessione, poi riprova.",
   "cms.this_field_is_required": "Questo campo è obbligatorio",
   "cms.enter_a_valid_amount": "Inserisci un importo valido",
   "cms.enter_a_valid_link": "Inserisci un link che inizi con https://",

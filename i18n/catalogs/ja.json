@@ -1277,6 +1277,7 @@
   "cms.ends_at": "終了時刻",
   "cms.english": "英語",
   "cms.enter_a_valid_price": "有効な価格を入力してください",
+  "cms.blawby_couldn_t_be_reached_check_your_connection_then_try_again": "Blawby に接続できませんでした。接続を確認してから、もう一度お試しください。",
   "cms.this_field_is_required": "この項目は必須です",
   "cms.enter_a_valid_amount": "有効な金額を入力してください",
   "cms.enter_a_valid_link": "https:// で始まるリンクを入力してください",

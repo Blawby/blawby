@@ -1,9 +1,10 @@
 import React, { createContext, useContext, useEffect, useState } from 'react'
 import { OutlineButton } from '../FormControls'
-import { ActivityIndicator, Image, Modal, Pressable, ScrollView, Text, View } from 'react-native'
+import { ActivityIndicator, Image, Pressable, ScrollView, Text, View } from 'react-native'
+import { Modal } from '../Dialog'
 import type { CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import type { DashboardHost } from '../host'
-import { message, type CatalogInk } from './ink'
+import { message, Said, type CatalogInk } from './ink'
 import { Backdrop } from '../Backdrop'
 
 /** The words of the media library, from the document the control sits in. */
@@ -28,7 +29,7 @@ export function LibraryButton({ host, uploadPath, upload, accept, includeVideo, 
     let current = true
     setAssets(undefined); setFailure('')
     host.request(`${listPath}?limit=100${includeVideo ? '' : '&kind=image'}`).then(value => {
-      if (!isAssets(value)) throw new Error(labels?.failed)
+      if (!isAssets(value)) throw new Said(labels?.failed)
       if (current) setAssets(value.media.filter(asset => asset.kind === 'image' || includeVideo && asset.kind === 'video'))
     }).catch(cause => { if (current) { setAssets([]); setFailure(message(cause)) } })
     return () => { current = false }

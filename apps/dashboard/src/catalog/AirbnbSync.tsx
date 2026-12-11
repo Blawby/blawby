@@ -3,7 +3,7 @@ import { ActivityIndicator, Pressable, Text, TextInput, View } from 'react-nativ
 import type { CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import { DETAIL_FIELD_TITLES, importStageTitle, isInterruptedStage, type DetailField, type ImportStage } from '../../../../shared/airbnb-import'
 import type { DashboardHost } from '../host'
-import { message, type CatalogInk } from './ink'
+import { message, Said, type CatalogInk } from './ink'
 import { Badge } from './Rows'
 import { SectionHeading } from '../FormControls'
 
@@ -67,7 +67,7 @@ export function AirbnbSync({ doc, host, ink, route, saved, confirm }: { doc: Cat
   const read = useCallback(async () => {
     if (!control) return
     const result = await host.request(`${api}/status?view=workspace`)
-    if (!isWorkspace(result)) throw new Error(text('read_connection'))
+    if (!isWorkspace(result)) throw new Said(text('read_connection'))
     setWorkspace(result)
     setChanges(undefined)
     setDetails(Object.fromEntries(result.listing_details.map(detail => [detail.id, detail])))
@@ -86,7 +86,7 @@ export function AirbnbSync({ doc, host, ink, route, saved, confirm }: { doc: Cat
     timer.current = setTimeout(async () => {
       try {
         const result = await host.request(`${api}/sync`)
-        if (!isChanges(result)) throw new Error(text('read_progress'))
+        if (!isChanges(result)) throw new Said(text('read_progress'))
         setChanges(result.listings)
         if (result.listings.some(job => job.status === 'queued' || job.status === 'running')) { follow(); return }
         await read()
@@ -100,9 +100,9 @@ export function AirbnbSync({ doc, host, ink, route, saved, confirm }: { doc: Cat
 
   // Returning from Airbnb: the sign-in names the token and channel to complete.
   const complete = async (success: string | null, token: string | null, channelId: string | null) => {
-    if (success !== 'true' || !token || !channelId) throw new Error(text('airbnb_declined'))
+    if (success !== 'true' || !token || !channelId) throw new Said(text('airbnb_declined'))
     const done = await host.request(`${api}/complete`, 'POST', { token, channel_id: channelId })
-    if (!isRecord(done) || done.connected !== true) throw new Error(text('airbnb_declined'))
+    if (!isRecord(done) || done.connected !== true) throw new Said(text('airbnb_declined'))
     await read()
     await saved()
   }
@@ -131,7 +131,7 @@ export function AirbnbSync({ doc, host, ink, route, saved, confirm }: { doc: Cat
       let known = details[listing.id]
       if (!known) {
         const result = await host.request(`${api}/listings/${encodeURIComponent(listing.id)}`)
-        if (!isDetails(result)) throw new Error(text('read_details'))
+        if (!isDetails(result)) throw new Said(text('read_details'))
         known = result
         setDetails(current => ({ ...current, [listing.id]: result }))
       }
@@ -140,7 +140,7 @@ export function AirbnbSync({ doc, host, ink, route, saved, confirm }: { doc: Cat
   }
   const submit = (body: { sync?: Array<Record<string, unknown>>; stop_listing_ids: string[] }) => run(async () => {
     const result = await host.request(`${api}/sync`, 'POST', body)
-    if (!isChanges(result)) throw new Error(text('start_change'))
+    if (!isChanges(result)) throw new Said(text('start_change'))
     setChanges(result.listings)
     follow()
   })
@@ -151,7 +151,7 @@ export function AirbnbSync({ doc, host, ink, route, saved, confirm }: { doc: Cat
     const adding = toSync.filter(listing => !syncing(listing)).length
     if (control?.quote_path && adding) {
       const quote = await host.request(`${control.quote_path}?${new URLSearchParams({ adding: String(adding), view: 'activation' })}`)
-      if (!isQuote(quote)) throw new Error(text('start_change'))
+      if (!isQuote(quote)) throw new Said(text('start_change'))
       if (!quote.review.submit_label) {
         if (await confirm({ title: quote.review.title, description: quote.review.detail, confirmLabel: quote.review.billing_label ?? text('billing'), cancelLabel: quote.review.cancel_label }) && control.billing_to) await host.openRoute({ to: control.billing_to, presentation: 'page' })
         return
@@ -167,13 +167,13 @@ export function AirbnbSync({ doc, host, ink, route, saved, confirm }: { doc: Cat
     if (listing.import.status !== 'imported') return
     setFullSync({ id: listing.id, note: '…' })
     const result = await host.request(`${api}/imports/${encodeURIComponent(listing.import.product_id)}/calendar`, 'POST')
-    if (!isRecord(result) || !isRecord(result.channel_push)) throw new Error(text('send_calendar'))
+    if (!isRecord(result) || !isRecord(result.channel_push)) throw new Said(text('send_calendar'))
     setFullSync({ id: listing.id, note: String(result.channel_push.detail ?? result.channel_push.state ?? '') })
   })
   const connect = () => run(async () => {
     const authorize = host.account!.authorize
     const started = await host.request(`${api}/start${authorize ? '' : '?client=web'}`, 'POST')
-    if (!isRecord(started) || typeof started.authorization_url !== 'string') throw new Error(text('airbnb_declined'))
+    if (!isRecord(started) || typeof started.authorization_url !== 'string') throw new Said(text('airbnb_declined'))
     if (!authorize) return host.account!.navigate(started.authorization_url)
     // The app's own callback, where Blawby sends an app-started sign-in.
     const returned = await authorize(started.authorization_url, 'krabiclaw://airbnb/callback')
@@ -183,7 +183,7 @@ export function AirbnbSync({ doc, host, ink, route, saved, confirm }: { doc: Cat
   })
   const disconnect = (account: Account & { channel_id: string }) => run(async () => {
     const result = await host.request(`${api}/disconnect`, 'POST', { channel_id: account.channel_id, retry: Boolean(account.disconnect_error) })
-    if (!isRecord(result) || typeof result.disconnected !== 'boolean') throw new Error(text('disconnect_failed'))
+    if (!isRecord(result) || typeof result.disconnected !== 'boolean') throw new Said(text('disconnect_failed'))
     await read()
     await saved()
   })

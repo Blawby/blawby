@@ -252,7 +252,8 @@ test('a host lists, pauses and unlists a priced place to stay', async ({ page, b
   const interruptedVisibility = page.waitForEvent('requestfailed', outgoing => outgoing.method() === 'PUT' && new URL(outgoing.url()).pathname === publicationEndpoint)
   await visibility.getByRole('button', { name: 'Save', exact: true }).click()
   expect((await interruptedVisibility).failure()).toEqual({ errorText: 'net::ERR_FAILED' })
-  await expect(visibility.getByText('Failed to fetch', { exact: false })).toBeVisible()
+  // A save that never reached the server is said in the document's own words, never the browser's.
+  await expect(visibility.getByRole('alert')).toHaveText('Blawby couldn’t be reached. Check your connection, then try again.')
   await expect(visibility.getByRole('radio', { name: /^Listed/ })).toBeChecked()
   await expect(visibility.getByRole('button', { name: 'Save', exact: true })).toBeEnabled()
   await expect(savedVisibility).toContainText('Publish listing')

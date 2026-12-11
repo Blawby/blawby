@@ -5,6 +5,8 @@ import type { CalendarCapabilities } from '../../../shared/calendar-capabilities
 import type { DashboardLevel } from '../../../shared/dashboard-route'
 import type { DashboardPresentation } from '../../../shared/dashboard-presentation'
 
+export { Said } from './catalog/ink'
+
 /** What the pane around a screen draws from its document: its title and lead, where Back leads, what it opens first, and its header's actions. A screen that draws its own header says so. */
 export type CatalogHead = Pick<CatalogScreenDocument, 'title' | 'lead' | 'auto_open' | 'back_to' | 'back_style' | 'create_open' | 'header_actions' | 'palette'> & { owns_header?: boolean
   /** The record can be translated: the header's button, with this label, opens its translations. */
@@ -23,7 +25,7 @@ export interface DeviceSnapshot {
 export interface DashboardHost {
   apiBaseUrl: string
   embeddingOrigin?: string
-  /** A refusal rejects with an Error carrying the server's message and, when the server names the body key it refused, that key as `field`. */
+  /** A refusal rejects with an Error carrying the server's message, its `statusCode` and, when the server names the body key it refused, that key as `field`; a request that never reached the server rejects with `unreachable: true`. */
   request(path: string, method?: HttpMethod, body?: Record<string, unknown>, signal?: AbortSignal): Promise<unknown>
   openRoute(action: HostRoute): Promise<void>
   /** Leaves a sheet or pane for `to`: back in history when that is where the reader came from, in its place otherwise. */
@@ -37,8 +39,11 @@ export interface DashboardHost {
   printItinerary?(itinerary: CatalogItinerary): void
   /** Each layout document the screen shows: its title, the row it opens first and whether a conversation is unread. */
   loaded?(document: Pick<LayoutDocument, 'screen' | 'has_unread'>): void
-  /** A catalog screen saved a change another screen of this host may show. */
-  changed?(): void
+  /** A catalog screen saved a change another screen of this host may show. `beside` is a panel's save that the screen beside it redraws
+   * itself (`subscribeBeside`): the host takes the business's echo of it as its own and reads nothing again. */
+  changed?(scope?: 'beside'): void
+  /** A panel beside this screen saved: the screen redraws what the panel changed. Only a screen with a panel beside it is told. */
+  subscribeBeside?(listener: () => void): () => void
   /** A catalog screen's title and the route it opens first or returns to, for a host that titles its panel. */
   titled?(screen: CatalogHead): void
   /** Better Auth owns these: the host that holds the session ends it, deletes the account or the workspace. */

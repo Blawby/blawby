@@ -5,7 +5,7 @@ import { pickupOrderStatus, shippingAddressLines, type OrderFulfillment } from '
 import { formatMinorAmount } from '../../../../shared/prices'
 import { formatCalendarDate } from '../../../../utils/timezone'
 import type { DashboardHost } from '../host'
-import { message, type CatalogInk } from './ink'
+import { message, Said, type CatalogInk } from './ink'
 import type { ThreadWords } from './Thread'
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -36,7 +36,7 @@ export function ThreadOrder({ data, host, ink, L, changed }: { data: ThreadScree
       const result = await host.request(`/api/dashboard/orders?${new URLSearchParams({ conversation_id: data.conversation_id })}`)
       // A fulfillment finished while this read was in flight: its answer is older than the saved order.
       if (fulfilled.current !== started) return
-      if (!isRecord(result) || !isRecord(result.capabilities)) throw new Error(L('cms.the_order_could_not_be_loaded'))
+      if (!isRecord(result) || !isRecord(result.capabilities)) throw new Said(L('cms.the_order_could_not_be_loaded'))
       const next = result.order as Order | null
       setOrder(next); setCapabilities(result.capabilities as unknown as Capabilities)
       if (!next) setError(L('cms.this_order_could_not_be_found'))
@@ -63,7 +63,7 @@ export function ThreadOrder({ data, host, ink, L, changed }: { data: ThreadScree
     try {
       const action = canMarkReady ? 'ready' : 'fulfill'
       const saved = await host.request(`/api/dashboard/orders/${encodeURIComponent(order.id)}/${action}`, 'POST', action === 'fulfill' ? { carrier: carrier.trim() || null, tracking_number: tracking.trim() || null, tracking_url: trackingUrl.trim() || null } : undefined)
-      if (!isRecord(saved) || !isRecord(saved.order)) throw new Error(L('cms.the_order_could_not_be_updated'))
+      if (!isRecord(saved) || !isRecord(saved.order)) throw new Said(L('cms.the_order_could_not_be_updated'))
       fulfilled.current++
       setOrder(saved.order as unknown as Order)
       if (isRecord(saved.capabilities)) setCapabilities(saved.capabilities as unknown as Capabilities)

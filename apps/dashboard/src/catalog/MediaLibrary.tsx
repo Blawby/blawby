@@ -4,7 +4,7 @@ import { ActivityIndicator, Image, Pressable, ScrollView, Text, View } from 'rea
 import { Modal } from '../Dialog'
 import type { CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import type { DashboardHost } from '../host'
-import { message, type CatalogInk } from './ink'
+import { message, Said, type CatalogInk } from './ink'
 import { Backdrop } from '../Backdrop'
 
 /** The words of the media library, from the document the control sits in. */
@@ -27,7 +27,7 @@ export function LibraryButton({ host, uploadPath, accept, disabled, ink, pick }:
     let current = true
     setAssets(undefined); setFailure('')
     host.request(`${listPath}?kind=image&limit=100`).then(value => {
-      if (!isAssets(value)) throw new Error(labels?.failed)
+      if (!isAssets(value)) throw new Said(labels?.failed)
       if (current) setAssets(value.media.filter(asset => asset.kind === 'image'))
     }).catch(cause => { if (current) { setAssets([]); setFailure(message(cause)) } })
     return () => { current = false }

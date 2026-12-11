@@ -2,7 +2,7 @@ import React, { useState } from 'react'
 import { ActivityIndicator, Image, Pressable, Text, View, useWindowDimensions } from 'react-native'
 import type { CatalogField } from '../../../../shared/catalog-screen'
 import type { DashboardHost } from '../host'
-import { message, type CatalogInk } from './ink'
+import { message, Said, type CatalogInk } from './ink'
 import { LibraryButton } from './MediaLibrary'
 import { IconButton } from '../FormControls'
 import { ArrowLeft, Images, X } from '../Glyphs'
@@ -22,10 +22,10 @@ export function PhotosControl({ field, values, setValues, host, disabled, ink }:
   async function add() {
     setBusy(true); setFailure('')
     try {
-      if (!host.upload) throw new Error(upload.unavailable_label ?? upload.choose_label)
+      if (!host.upload) throw new Said(upload.unavailable_label ?? upload.choose_label)
       const response = await host.upload(upload.path, upload.field, upload.max_bytes, upload.accept)
       if (response === undefined) return
-      if (typeof response !== 'object' || response === null || typeof (response as { asset_id?: unknown }).asset_id !== 'string') throw new Error(upload.unverified_label ?? upload.choose_label)
+      if (typeof response !== 'object' || response === null || typeof (response as { asset_id?: unknown }).asset_id !== 'string') throw new Said(upload.unverified_label ?? upload.choose_label)
       const { asset_id, thumbnail_url, url } = response as { asset_id: string; thumbnail_url?: unknown; url?: unknown }
       const shown = typeof thumbnail_url === 'string' ? thumbnail_url : typeof url === 'string' ? url : undefined
       if (shown) setUrls(current => ({ ...current, [asset_id]: shown }))

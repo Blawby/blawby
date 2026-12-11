@@ -23,7 +23,7 @@ export interface DeviceSnapshot {
 export interface DashboardHost {
   apiBaseUrl: string
   embeddingOrigin?: string
-  /** A refusal rejects with an Error carrying the server's message and, when the server names the body key it refused, that key as `field`. */
+  /** A refusal rejects with an Error carrying the server's message, its `statusCode` and, when the server names the body key it refused, that key as `field`; a request that never reached the server rejects with `unreachable: true`. */
   request(path: string, method?: HttpMethod, body?: Record<string, unknown>, signal?: AbortSignal): Promise<unknown>
   openRoute(action: HostRoute): Promise<void>
   /** Leaves a sheet or pane for `to`: back in history when that is where the reader came from, in its place otherwise. */

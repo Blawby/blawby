@@ -1,5 +1,5 @@
 import React, { Suspense, useCallback, useEffect, useRef, useState } from 'react'
-import { message } from './catalog/ink'
+import { message, Said } from './catalog/ink'
 import { ActivityIndicator, AppState, Platform, Pressable, ScrollView, Text, useColorScheme, View } from 'react-native'
 import { todayScreenResponseSchema, type TodayScreenResponse } from '../../../shared/today-screen'
 import { appendLayoutPage, layoutDocumentSchema, matchesExpectedFields, nextLayoutPage, type DashboardLayoutAction, type DashboardLayoutNode, type LayoutDocument } from '../../../shared/dashboard-layout'
@@ -154,7 +154,7 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
         }
       } else if (action.kind === 'submit') {
         const response = await host.request(action.endpoint, action.method, action.body)
-        if (!matchesExpectedFields(response, action.expect)) throw new Error(action.failure.unconfirmed)
+        if (!matchesExpectedFields(response, action.expect)) throw new Said(action.failure.unconfirmed)
         await current.current.refresh()
       } else if (action.kind === 'append') {
         const first = document

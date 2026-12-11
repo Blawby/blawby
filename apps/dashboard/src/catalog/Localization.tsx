@@ -3,7 +3,7 @@ import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, View } from 
 import { Modal } from '../Dialog'
 import type { CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import type { DashboardHost } from '../host'
-import { message, type CatalogInk } from './ink'
+import { message, Said, type CatalogInk } from './ink'
 import { Backdrop } from '../Backdrop'
 
 interface Language { locale: string; label: string | null; status: string; is_source: boolean | number }
@@ -46,9 +46,9 @@ export function Localization({ doc, host, ink, route, saved, header }: { doc: Ca
     let current = true
     setLanguages(undefined); setFailure('')
     host.request(`/api/editor/organizations/${control.organization_id}/locales`).then(value => {
-      if (!isLanguages(value)) throw new Error(labels?.failed_languages)
+      if (!isLanguages(value)) throw new Said(labels?.failed_languages)
       const sources = value.languages.filter(item => Boolean(item.is_source) && item.status === 'published')
-      if (sources.length !== 1 || !sources[0]!.label || value.languages.some(item => !item.is_source && !item.label)) throw new Error(labels?.failed_languages)
+      if (sources.length !== 1 || !sources[0]!.label || value.languages.some(item => !item.is_source && !item.label)) throw new Said(labels?.failed_languages)
       if (current) setLanguages(value.languages)
     }).catch(cause => { if (current) { setLanguages([]); setFailure(message(cause)) } })
     return () => { current = false }
@@ -61,7 +61,7 @@ export function Localization({ doc, host, ink, route, saved, header }: { doc: Ca
     setLoading(true)
     try {
       const response = await host.request(request({ locale }))
-      if (!isValues(response)) throw new Error(labels?.failed_load)
+      if (!isValues(response)) throw new Said(labels?.failed_load)
       if (read !== latest.current) return
       const values = Object.fromEntries(control.fields.map(field => [field.key, field.kind === 'string-list' ? response.values[field.key] ?? [] : response.values[field.key] ?? '']))
       setDraft(values); setBaseline(values); setRevision(response.revision); setLoaded(true)

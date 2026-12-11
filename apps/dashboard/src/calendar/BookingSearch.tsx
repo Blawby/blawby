@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
-import { message } from '../catalog/ink'
+import { message, Said } from '../catalog/ink'
 import { EmptyPanel } from '../catalog/Chrome'
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import {
@@ -43,7 +43,7 @@ export function BookingSearch({ query, revision, operation, read, colors, retry,
       if (offset) params.set('offset', String(offset))
       const page = homeCalendarBookingSearchSchema.parse(await read(path + '?' + params, controller.signal))
       if (page.pagination.next_offset !== null && page.pagination.next_offset <= offset) {
-        throw new Error(operation.error_label)
+        throw new Said(operation.error_label)
       }
       if (!controller.signal.aborted) setResult(current => ({
         bookings: offset ? [...current.bookings, ...page.bookings] : page.bookings,

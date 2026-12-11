@@ -2,7 +2,7 @@ import React, { useState } from 'react'
 import { ActivityIndicator, Image, Pressable, Text, View } from 'react-native'
 import type { CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import type { DashboardHost } from '../host'
-import { message, type CatalogInk } from './ink'
+import { message, Said, type CatalogInk } from './ink'
 import { dashboardPresentation } from '../../../../shared/dashboard-presentation'
 import { LibraryButton } from './MediaLibrary'
 
@@ -26,11 +26,11 @@ export function LogoEditor({ doc, host, ink, saved }: { doc: CatalogScreenDocume
   async function choose(logo: Draft) {
     setBusy(true); setFailure('')
     try {
-      if (!host.upload) throw new Error(labels.unavailable ?? logo.picker_title)
+      if (!host.upload) throw new Said(labels.unavailable ?? logo.picker_title)
       const response = await host.upload(edit!.upload.path, edit!.upload.field, edit!.upload.max_bytes, 'image')
       if (response === undefined) return
       const asset = response as { asset_id?: unknown; thumbnail_url?: unknown; url?: unknown }
-      if (typeof asset.asset_id !== 'string') throw new Error(logo.picker_title)
+      if (typeof asset.asset_id !== 'string') throw new Said(logo.picker_title)
       const url = typeof asset.url === 'string' ? asset.url : typeof asset.thumbnail_url === 'string' ? asset.thumbnail_url : null
       change(logo.slot, current => ({ ...current, asset_id: asset.asset_id as string, preview_url: url }))
     } catch (cause) { setFailure(message(cause)) } finally { setBusy(false) }

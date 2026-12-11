@@ -1178,6 +1178,7 @@
   "cms.ends_at": "종료 시간",
   "cms.english": "영어",
   "cms.enter_a_valid_price": "올바른 요금을 입력하세요",
+  "cms.blawby_couldn_t_be_reached_check_your_connection_then_try_again": "Blawby에 연결할 수 없습니다. 연결을 확인한 후 다시 시도하세요.",
   "cms.this_field_is_required": "필수 항목입니다",
   "cms.enter_a_valid_amount": "올바른 금액을 입력하세요",
   "cms.enter_a_valid_link": "https://로 시작하는 링크를 입력하세요",

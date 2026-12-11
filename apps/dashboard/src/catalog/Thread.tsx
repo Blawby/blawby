@@ -6,7 +6,7 @@ import { accountReservationPath, bookingEditorPath, conversationDeliveryFailed, 
 import { threadLabel, type ThreadLabelKey } from '../../../../shared/thread-labels'
 import { receiveRouteDraft, type DashboardHost, type PickedPhoto, type PickedPhotos } from '../host'
 import { DateTimeField } from '../DateTimeField'
-import { message, type CatalogInk } from './ink'
+import { message, Said, type CatalogInk } from './ink'
 import { Badge } from './Rows'
 import type { ChecklistPhoto, TaskChecklist } from '../../../../shared/turnover-checklist-types'
 import { ChecklistCard, ChecklistSheet } from './ThreadChecklist'
@@ -159,12 +159,12 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
       do {
         count = olderCount.current
         const first = await host.request(data.api_path)
-        if (!isPage(first)) throw new Error(L('cms.conversation_request_failed'))
+        if (!isPage(first)) throw new Said(L('cms.conversation_request_failed'))
         head = first; pages = []
         let cursor = head.page.before
         for (let remaining = count; cursor != null && remaining > 0; remaining--) {
           const previous = await host.request(`${data.api_path}?before=${cursor}`)
-          if (!isEntries(previous)) throw new Error(L('cms.loaded_messages_could_not_be_refreshed'))
+          if (!isEntries(previous)) throw new Said(L('cms.loaded_messages_could_not_be_refreshed'))
           pages.unshift(previous)
           cursor = previous.page.before
         }
@@ -190,7 +190,7 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
     const read = latest.current
     try {
       const previous = await host.request(`${data.api_path}?before=${before}`)
-      if (!isEntries(previous) || previous.conversation_id !== data.conversation_id) throw new Error(L('cms.older_messages_could_not_be_loaded'))
+      if (!isEntries(previous) || previous.conversation_id !== data.conversation_id) throw new Said(L('cms.older_messages_could_not_be_loaded'))
       // A refresh that started meanwhile has read the window afresh: this page may hold a message it dropped.
       if (latest.current !== read) return
       nearEnd.current = false
@@ -218,7 +218,7 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
     readThrough.current = newest.id
     try {
       const result = await host.request(`${data.api_path}/read`, 'POST', { message_id: newest.id })
-      if (!isRecord(result) || result.read !== true) throw new Error(L('cms.message_read_state_could_not_be_saved'))
+      if (!isRecord(result) || result.read !== true) throw new Said(L('cms.message_read_state_could_not_be_saved'))
       setReadError('')
     } catch (cause) { readThrough.current = null; setReadError(message(cause) || L('cms.message_read_state_could_not_be_saved')) }
   }, [newest?.id, page.page.read_through, host, data.api_path, data.viewer_user_id, L, visible])
@@ -265,7 +265,7 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
     setSuggesting(true); setSuggestions([]); setSuggestFailure('')
     try {
       const result = await host.request(`${guestPath}/suggested-reply`, 'POST')
-      if (!isRecord(result) || typeof result.generation_id !== 'string' || !Array.isArray(result.suggestions) || !result.suggestions.every(option => typeof option === 'string')) throw new Error(L('cms.suggested_replies_could_not_be_generated'))
+      if (!isRecord(result) || typeof result.generation_id !== 'string' || !Array.isArray(result.suggestions) || !result.suggestions.every(option => typeof option === 'string')) throw new Said(L('cms.suggested_replies_could_not_be_generated'))
       setGenerationId(result.generation_id); setSuggestions(result.suggestions as string[])
     } catch (cause) { setSuggestFailure(message(cause) || L('cms.suggested_replies_could_not_be_generated')) } finally { setSuggesting(false) }
   }
@@ -273,8 +273,8 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
   const addPhoto = async () => {
     setAdding(false); setFailure('')
     try {
-      if (!host.photos) throw new Error(L('cms.the_photo_could_not_be_read'))
-      if (photos.length >= maxPhotos) throw new Error(photoLimit)
+      if (!host.photos) throw new Said(L('cms.the_photo_could_not_be_read'))
+      if (photos.length >= maxPhotos) throw new Said(photoLimit)
       const picked = await host.photos.pick(10 * 1024 * 1024, maxPhotos - photos.length)
       attach.current(picked)
     } catch (cause) { setFailure(message(cause)) }
@@ -294,7 +294,7 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
     try {
       if (sendAt) {
         const scheduled = await host.request(`${guestPath}/send-later`, 'POST', { body, due_at: sendAt, ...suggestion })
-        if (!isRecord(scheduled) || !isRecord(scheduled.message)) throw new Error(L('cms.the_message_could_not_be_scheduled'))
+        if (!isRecord(scheduled) || !isRecord(scheduled.message)) throw new Said(L('cms.the_message_could_not_be_scheduled'))
         setDraft(''); setSendAt(null); setUsedSuggestion(null); setNotice(L('cms.message_scheduled'))
         return
       }
@@ -303,7 +303,7 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
       const sent = photos.length
         ? await host.photos!.post(data.api_path, { body, idempotency_key: current.key, ...(usedSuggestion ? { suggestion: JSON.stringify(usedSuggestion) } : {}) }, photos.map((photo): [string, PickedPhoto] => ['photos', photo]))
         : await host.request(data.api_path, 'POST', { body, idempotency_key: current.key, ...suggestion })
-      if (!isRecord(sent) || !isRecord(sent.message)) throw new Error(L('cms.failed_to_send_reply'))
+      if (!isRecord(sent) || !isRecord(sent.message)) throw new Said(L('cms.failed_to_send_reply'))
       attempt.current = null
       // A photo that finished joining while this was sending stays for the next message.
       const sentPhotos = new Set(photos)
@@ -323,7 +323,7 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
     setReportBusy(true); setFailure('')
     try {
       const result = await host.request(`/api/dashboard/team/threads/${encodeURIComponent(data.conversation_id)}/messages/${encodeURIComponent(reporting.id)}/report`, 'POST', { reason: reportReason.trim(), idempotency_key: key })
-      if (!isRecord(result) || !isRecord(result.report)) throw new Error(L('cms.the_report_could_not_be_sent'))
+      if (!isRecord(result) || !isRecord(result.report)) throw new Said(L('cms.the_report_could_not_be_sent'))
       reportKeys.current.delete(reporting.id)
       setReporting(null); setReportReason('')
     } catch (cause) { setFailure(message(cause) || L('cms.the_report_could_not_be_sent')) } finally { setReportBusy(false) }
@@ -348,7 +348,7 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
       // A turnover at a home with a checklist opens the checklist instead, read as the job stands now.
       const read = await host.request(path)
       const task = isRecord(read) && isRecord(read.task) && read.task.id === taskId ? read.task : null
-      if (!task || (task.checklist !== null && !(isRecord(task.checklist) && Array.isArray(task.checklist.items)))) throw new Error(L('cms.done_could_not_be_saved'))
+      if (!task || (task.checklist !== null && !(isRecord(task.checklist) && Array.isArray(task.checklist.items)))) throw new Said(L('cms.done_could_not_be_saved'))
       if (task.checklist) { setChecklist({ checklist: task.checklist as unknown as TaskChecklist, path: `${path}/complete` }); return }
       await host.request(`${path}/complete`, 'POST', {})
       await refresh()

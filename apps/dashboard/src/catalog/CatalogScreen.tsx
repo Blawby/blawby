@@ -23,7 +23,7 @@ import { DateGrid } from './DateGrid'
 import { DeviceNotifications } from './DeviceNotifications'
 import { FieldEdits } from './Fields'
 import { oauthErrorMessage } from '../../../../shared/oauth-error'
-import { message, type CatalogInk } from './ink'
+import { message, Said, type CatalogInk } from './ink'
 import { CloseLabel, LinkOrigin } from './link'
 import { RowGroups } from './Rows'
 import { RowsFromState, useRowsFrom, useValuesFrom, withRowsFrom, withValuesFrom } from './RowsFrom'
@@ -61,6 +61,9 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
   const [current, setCurrent] = useState<{ endpoint: string; document: CatalogScreenDocument } | undefined>(() => initialDocument === undefined ? undefined : { endpoint, document: parseCatalogScreenDocument(initialDocument) })
   const raw = current?.endpoint === endpoint ? current.document : undefined
   const [failure, setFailure] = useState('')
+  // A read that failed keeps its cause, said while drawing: the server's sentence, the pane's own failure card when the request never reached
+  // the server, and anything else thrown to the framework's error boundary.
+  const [readFailure, setReadFailure] = useState<unknown>(null)
   const [retitled, setRetitled] = useState<string | undefined>()
   const [unsaved, setUnsaved] = useState(false)
   const [confirmation, setConfirmation] = useState<ConfirmationAction>()
@@ -112,15 +115,16 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
         const read = ++latest.current
         try {
           const parsed = catalogScreenDocumentSchema.parse(await host.request(endpoint))
-          if (latest.current === read) { setCurrent({ endpoint, document: parsed }); setFailure(''); setActivation(undefined) }
-        } catch (cause) { if (latest.current === read) setFailure(message(cause)) }
+          if (latest.current === read) { setCurrent({ endpoint, document: parsed }); setReadFailure(null); setActivation(undefined) }
+        } catch (cause) { if (latest.current === read) setReadFailure(cause) }
       } while (entry.again)
       if (reading.current === entry) reading.current = undefined
     })()
     return entry.done
   }, [host, endpoint])
   useEffect(() => { if (raw) read?.(raw) }, [raw, read])
-  useEffect(() => { failed?.(failure ? { message: failure, retry: () => void reload() } : undefined) }, [failure, failed, reload])
+  const unread = readFailure === null ? '' : message(readFailure, unreadable?.title)
+  useEffect(() => { failed?.(unread ? { message: unread, retry: () => void reload() } : undefined) }, [unread, failed, reload])
   // A save tells every open screen, this one included, then waits for this one's read: the one the announcement began, or its own where nothing reads on an announcement.
   const saved = useCallback(async () => { const after = ++marks.current; host.changed?.(); await reload(after) }, [reload, host])
   // The document the server rendered is the first read: a screen opened without one, or with one read earlier, reads on mount.
@@ -133,7 +137,7 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
     return () => { latest.current++; stop() }
   }, [host, reload])
   // Another document starts clean: nothing open on the last one can act on this one.
-  useEffect(() => { setRetitled(undefined); setFailure('') }, [endpoint])
+  useEffect(() => { setRetitled(undefined); setFailure(''); setReadFailure(null) }, [endpoint])
   useEffect(() => { setConfirmation(undefined); setTargets(undefined); setActivation(undefined); setInvitation(undefined); setEditing(false) }, [endpoint])
   useEffect(() => { setQuery(''); setShown(doc?.page_size ?? Number.POSITIVE_INFINITY) }, [doc?.page_size, endpoint])
   useEffect(() => { if (doc) host.titled?.({ title: retitled ?? doc.title, lead: doc.lead, auto_open: doc.auto_open, back_to: doc.back_to, back_style: doc.back_style, create_open: doc.create_open, header_actions: doc.header_actions, palette: doc.palette,
@@ -146,7 +150,7 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
       // A request refused until its refund is approved opens the screen that approves it.
       const approval = approvalRoute(cause)
       if (approval) await host.openRoute({ to: approval, presentation: 'page' }).catch((opening: unknown) => setFailure(message(opening)))
-      else setFailure(message(cause))
+      else setFailure(message(cause, raw?.unreachable_label))
     } finally { setBusy(false) }
   }
   // A save Airbnb does not receive keeps its screen until the owner has read where to make the same change.
@@ -246,10 +250,10 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
         for (let attempt = 0; attempt < 8; attempt++) {
           const started = await host.request(action.start_path, 'POST', { product_id: action.product_id })
           if (isRecord(started) && typeof started.url === 'string' && started.url.startsWith('https://')) { await host.openRoute({ to: started.url, presentation: 'external' }); setSetup(action); return }
-          if (!isRecord(started) || started.preparing !== true) throw new Error(action.preparing)
+          if (!isRecord(started) || started.preparing !== true) throw new Said(action.preparing)
           await new Promise(resolve => setTimeout(resolve, 2000))
         }
-        throw new Error(action.preparing)
+        throw new Said(action.preparing)
       } else if (action.kind === 'connect_integration') await account().connectIntegration(action.provider, action.scopes, action.params, action.return_path)
       else if (action.kind === 'impersonate_user') await account().impersonate(action.user_id, action.organization_id)
       else if (action.kind === 'revoke_login_session') { await account().revokeSession(action.token); await reload() }
@@ -266,7 +270,7 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
     })
   }
   const content = (doc: CatalogScreenDocument, ink: CatalogInk) => <>
-      {!!(failure || oauth) && <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure || oauth}</Text>}
+      {!!(failure || unread || oauth) && <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure || unread || oauth}</Text>}
       <Issues doc={doc} ink={ink} />
       {raw && <BusinessCalendarControls doc={raw} host={host} ink={ink} go={go} saved={saved} selection={selection} route={route} headless={headless} />}
       <ViewBar doc={doc} ink={ink} go={go} headless={headless} />
@@ -305,7 +309,7 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
       {setup && <View role="group" style={{ gap: 12, padding: 16, borderWidth: 1, borderColor: ink.border, borderRadius: 12 }}>
         <Pressable accessibilityRole="button" disabled={busy} onPress={() => void act(async () => {
           const done = await host.request(setup.complete_path, 'POST', { product_id: setup.product_id })
-          if (!isRecord(done) || done.success !== true) throw new Error(setup.preparing)
+          if (!isRecord(done) || done.success !== true) throw new Said(setup.preparing)
           setSetup(undefined)
           await saved()
         })} style={{ padding: 12, borderRadius: 8, backgroundColor: ink.text }}><Text style={{ color: ink.background }}>{setup.done_label}</Text></Pressable></View>}
@@ -324,15 +328,15 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
   const inset = useContext(SurfaceInset)
   // A conversation whose read failed stays on what it showed and says so, with the read to try again.
   if (raw?.thread && ink) return <LinkOrigin.Provider value={host.apiBaseUrl}><View style={{ flex: 1, minHeight: 0, paddingHorizontal: inset, paddingBottom: inset, backgroundColor: ink.background }}>
-    {failure ? <Pressable accessibilityRole="button" onPress={() => void reload()} style={{ paddingHorizontal: 16, paddingVertical: 12 }}>
-      <Text accessibilityRole="alert" style={{ color: ink.accent }}>{unreadable?.retry_label ? `${failure} · ${unreadable.retry_label}` : failure}</Text>
+    {unread ? <Pressable accessibilityRole="button" onPress={() => void reload()} style={{ paddingHorizontal: 16, paddingVertical: 12 }}>
+      <Text accessibilityRole="alert" style={{ color: ink.accent }}>{unreadable?.retry_label ? `${unread} · ${unreadable.retry_label}` : unread}</Text>
     </Pressable> : null}
     <Thread doc={raw} host={host} ink={ink} route={route} /></View></LinkOrigin.Provider>
   return <LinkOrigin.Provider value={host.apiBaseUrl}><MediaLibraryLabels.Provider value={doc?.media_library}><View style={{ flex: fit ? undefined : 1, minHeight: 0, backgroundColor: ink?.background }}>
     {doc && ink ? fit ? <View style={{ gap: doc.presentation.gap, paddingHorizontal: inset, paddingBottom: inset }}>{content(doc, ink)}</View>
       : <ScrollView ref={scroller} keyboardShouldPersistTaps="handled" contentContainerStyle={{ flexGrow: 1, paddingHorizontal: inset, paddingBottom: doc.save_label ? 0 : doc.floating_action ? FLOATING_ROOM : inset }}>
-        <View ref={scrolled} style={{ flexGrow: 1, gap: doc.presentation.gap }}>{content(doc, ink)}</View></ScrollView> : failure && unreadable ? <View style={{ padding: 16, paddingHorizontal: inset || 16 }}><FailureCard failure={{ ...unreadable, message: failure, retry: () => void reload() }} ink={dashboardPresentation[scheme === 'dark' ? 'dark' : 'light']} origin={host.apiBaseUrl} /></View>
-        : failure ? <Text accessibilityRole="alert" style={{ padding: 16 }}>{failure}</Text> : <ActivityIndicator />}
+        <View ref={scrolled} style={{ flexGrow: 1, gap: doc.presentation.gap }}>{content(doc, ink)}</View></ScrollView> : unread && unreadable ? <View style={{ padding: 16, paddingHorizontal: inset || 16 }}><FailureCard failure={{ ...unreadable, message: unread, retry: () => void reload() }} ink={dashboardPresentation[scheme === 'dark' ? 'dark' : 'light']} origin={host.apiBaseUrl} /></View>
+        : unread ? <Text accessibilityRole="alert" style={{ padding: 16 }}>{unread}</Text> : <ActivityIndicator />}
     {doc?.floating_action && ink && !editing ? <FloatingAction item={doc.floating_action} ink={ink} go={go} /> : null}
   </View></MediaLibraryLabels.Provider></LinkOrigin.Provider>
 }

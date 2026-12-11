@@ -26,10 +26,11 @@ export async function send(path: string, method: string, body: BodyInit | undefi
 
 async function answer(path: string, method: string, body: BodyInit | undefined, json: boolean, signal?: AbortSignal): Promise<unknown> {
   const init = await requestInit()
+  // A request that never reached the server is marked so, in this one place: the dashboard says it in the document's own words.
   const response = await fetch(apiBaseUrl + apiPath(path, apiBaseUrl), {
     method, signal, body, credentials: init.credentials,
     headers: { accept: 'application/json', ...init.headers, ...(json && { 'content-type': 'application/json' }) },
-  })
+  }).catch((cause: unknown) => { throw signal?.aborted ? cause : Object.assign(new Error('The request did not reach the server', { cause }), { unreachable: true }) })
   const isJson = response.headers.get('content-type')?.includes('application/json')
   if (!response.ok) {
     const failure: Error & { statusCode: number; requestId: string | null; field?: string; financial_approval_url?: string; code?: string; data?: Record<string, unknown> } = Object.assign(new Error(response.statusText || `HTTP ${response.status}`), { statusCode: response.status, requestId: response.headers.get('x-request-id') })

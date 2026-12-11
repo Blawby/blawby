@@ -1178,6 +1178,7 @@
   "cms.ends_at": "Ende um",
   "cms.english": "Englisch",
   "cms.enter_a_valid_price": "Geben Sie einen gültigen Preis ein",
+  "cms.blawby_couldn_t_be_reached_check_your_connection_then_try_again": "Blawby war nicht erreichbar. Prüfe deine Verbindung und versuche es dann erneut.",
   "cms.this_field_is_required": "Dieses Feld ist erforderlich",
   "cms.enter_a_valid_amount": "Geben Sie einen gültigen Betrag ein",
   "cms.enter_a_valid_link": "Geben Sie einen Link ein, der mit https:// beginnt",

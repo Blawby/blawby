@@ -4,7 +4,7 @@ import { AccessibilityInfo, ActivityIndicator, findNodeHandle, Image, Platform, 
 import type { CatalogField, CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import { approvalRoute, refusal, refusedField, type DashboardHost } from '../host'
 import { paletteContrast, type SitePalette } from '../../../../shared/site-palette'
-import { message, type CatalogInk } from './ink'
+import { message, Said, type CatalogInk } from './ink'
 import { Picture } from '../Picture'
 import { WebsitePreview } from '../WebsitePreview'
 import { OptionsControl } from './Options'
@@ -422,7 +422,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
     setFailure('')
     setOverride(null)
     try {
-      if (split && commit.kind !== 'submit_request') throw new Error(split.field.rich_text!.labels.split_failed)
+      if (split && commit.kind !== 'submit_request') throw new Said(split.field.rich_text!.labels.split_failed)
       if (commit.kind === 'start_checkout') {
         if (!host.billing || !draft.plan) return false
         await host.billing.startCheckout(draft.plan, commit.service)
@@ -464,9 +464,9 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
         const insert = split?.field.rich_text?.split_insert
         const splitTo = split && insert?.choices.find(entry => entry.value === split.type)?.to
         if (split) {
-          if (!insert || !splitTo) throw new Error(split.field.rich_text!.labels.split_failed)
+          if (!insert || !splitTo) throw new Said(split.field.rich_text!.labels.split_failed)
           const list = getPath(body, insert.list)
-          if (!Array.isArray(list)) throw new Error(split.field.rich_text!.labels.split_failed)
+          if (!Array.isArray(list)) throw new Said(split.field.rich_text!.labels.split_failed)
           if (split.after) {
             const rest = structuredClone(insert.rest)
             setPath(rest, insert.rest_key, split.after)
@@ -482,7 +482,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
         if (commit.step_key && step && !lastStep && !leaving) {
           const following = isRecord(response) ? response[commit.next_key ?? 'next'] : undefined
           const index = doc.steps!.findIndex(entry => entry.id === following)
-          if (index < 0) throw new Error(commit.next_failed_label ?? commit.path)
+          if (index < 0) throw commit.next_failed_label ? new Said(commit.next_failed_label) : new Error(commit.path)
           const applied = step.apply && isRecord(response) ? response[step.apply.response_key] : undefined
           if (step.apply && typeof applied === 'string' && !draft[step.apply.field]) setDraft(current => ({ ...current, [step.apply!.field]: applied }))
           setVisited(current => [...current, step.id])
@@ -497,7 +497,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
         const named = commit.return_key && isRecord(response) ? response[commit.return_key] : undefined
         const createdOrganization = commit.created_organization_key && isRecord(response) ? response[commit.created_organization_key] : undefined
         if (typeof createdOrganization === 'string') host.organizationCreated?.(createdOrganization)
-        if (commit.return_key && typeof named !== 'string') throw new Error(commit.next_failed_label ?? commit.path)
+        if (commit.return_key && typeof named !== 'string') throw commit.next_failed_label ? new Said(commit.next_failed_label) : new Error(commit.path)
         const to = typeof named === 'string' ? named : (splitTo ?? commit.return_to)?.replace('{id}', typeof created === 'string' ? encodeURIComponent(created) : '{id}')
         if (!announce(response, () => { if (to) go(to, true) }) && to) go(to, true)
         return true
@@ -548,8 +548,8 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
       }
       const key = refusedField(cause)
       const field = key ? baseline.fields.find(entry => (entry.key === key || entry.submit?.key === key) && shown(entry)) : undefined
-      if (field) setRefused(previous => ({ ...previous, [field.key]: { message: message(cause), sent: submission() } }))
-      else setFailure(message(cause))
+      if (field) setRefused(previous => ({ ...previous, [field.key]: { message: message(cause, doc.unreachable_label), sent: submission() } }))
+      else setFailure(message(cause, doc.unreachable_label))
       return false
     } finally { setBusy(false) }
   }

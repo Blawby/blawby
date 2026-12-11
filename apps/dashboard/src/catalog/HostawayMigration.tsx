@@ -4,7 +4,7 @@ import { SelectField } from '../FormControls'
 import type { CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import { isMigrationPreview, isMigrationVerification, type MigrationListing, type MigrationPreview, type MigrationRules, type MigrationVerification } from '../../../../shared/stay-migration'
 import type { DashboardHost } from '../host'
-import { message, type CatalogInk } from './ink'
+import { message, Said, type CatalogInk } from './ink'
 
 const NOT_MOVING = '__not_moving__'
 
@@ -32,7 +32,7 @@ export function HostawayMigration({ doc, host, ink, saved }: { doc: CatalogScree
     try { await work() } catch (cause) { setFailure(message(cause)) } finally { setBusy(false) }
   }
   const answer = (result: unknown) => {
-    if (!isMigrationPreview(result)) throw new Error(text('the_migration_could_not_be_completed'))
+    if (!isMigrationPreview(result)) throw new Said(text('the_migration_could_not_be_completed'))
     if (active.current) { setPreview(result); setHomes(Object.fromEntries(result.listings.map(listing => [listing.listing_id, listing.product_id ?? '']))) }
     return result
   }
@@ -43,7 +43,7 @@ export function HostawayMigration({ doc, host, ink, saved }: { doc: CatalogScree
     while (active.current) {
       const result = answer(await host.request(`${control.api_path}/import`, 'POST', body()))
       if (!result.remaining) break
-      if (result.remaining >= left) throw new Error(text('the_migration_could_not_be_completed'))
+      if (result.remaining >= left) throw new Said(text('the_migration_could_not_be_completed'))
       left = result.remaining
     }
     await saved()
@@ -54,7 +54,7 @@ export function HostawayMigration({ doc, host, ink, saved }: { doc: CatalogScree
     const checked: MigrationVerification['homes'] = []
     for (let offset = 0; offset < ids.length && active.current; offset += 5) {
       const result = await host.request(`${control.api_path}/verify`, 'POST', { ...body(), product_ids: ids.slice(offset, offset + 5) })
-      if (!isMigrationVerification(result)) throw new Error(text('the_migration_could_not_be_completed'))
+      if (!isMigrationVerification(result)) throw new Said(text('the_migration_could_not_be_completed'))
       checked.push(...result.homes)
     }
     if (active.current) setVerification({ homes: checked })

@@ -2,7 +2,7 @@ import React, { useState } from 'react'
 import { Image, Pressable, ScrollView, Text, TextInput, View } from 'react-native'
 import type { ChecklistPhoto, ChecklistSubmissionView, TaskChecklist } from '../../../../shared/turnover-checklist-types'
 import type { DashboardHost, PickedPhoto } from '../host'
-import { message, type CatalogInk } from './ink'
+import { message, Said, type CatalogInk } from './ink'
 import type { ThreadWords } from './Thread'
 
 /** A submitted turnover checklist: progress, what is short first, each photo beside how it should look. */
@@ -48,13 +48,13 @@ export function ChecklistSheet({ checklist, path, host, ink, L, view, close, don
     try { await work() } catch (cause) { setError(message(cause)) } finally { setBusy(false) }
   }
   const pick = (id: string) => attempt(async () => {
-    if (!host.photos) throw new Error(L('cms.the_photo_could_not_be_read'))
+    if (!host.photos) throw new Said(L('cms.the_photo_could_not_be_read'))
     const { photos: [chosen], refused } = await host.photos.pick(10 * 1024 * 1024, 1)
-    if (refused.length) throw new Error(refused.join(' '))
+    if (refused.length) throw new Said(refused.join(' '))
     if (chosen) setPhotos(current => ({ ...current, [id]: chosen }))
   })
   const submit = () => attempt(async () => {
-    if (!host.photos) throw new Error(L('cms.the_photo_could_not_be_read'))
+    if (!host.photos) throw new Said(L('cms.the_photo_could_not_be_read'))
     const answered = checklist.items.flatMap(item => { const answer = answers[item.id]; return answer && (answer.confirmed !== undefined || answer.counted !== undefined) ? [{ id: item.id, ...answer }] : [] })
     const fields: Record<string, string> = { checklist: JSON.stringify({ items: answered }) }
     if (note.trim()) fields.note = note.trim()

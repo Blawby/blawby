@@ -3,7 +3,7 @@ import { ActivityIndicator, Image, Pressable, ScrollView, Text, TextInput, View 
 import type { ThreadScreen } from '../../../../shared/catalog-screen'
 import type { ConversationDetails, ConversationPage, ConversationParticipant } from '../../../../shared/messages-contract'
 import type { DashboardHost } from '../host'
-import { message, type CatalogInk } from './ink'
+import { message, Said, type CatalogInk } from './ink'
 import type { ThreadWords } from './Thread'
 import { SectionHeading } from '../FormControls'
 
@@ -41,7 +41,7 @@ export function ThreadSheet({ manageFirst, data, page, host, ink, L, close, chan
     let current = true
     host.request(`${data.api_path}/details`).then(answer => {
       if (!current) return
-      if (!isRecord(answer) || !Array.isArray(answer.photos) || !isRecord(answer.actions)) throw new Error(L('cms.conversation_details_request_failed'))
+      if (!isRecord(answer) || !Array.isArray(answer.photos) || !isRecord(answer.actions)) throw new Said(L('cms.conversation_details_request_failed'))
       setDetails(answer as unknown as ConversationDetails)
     }).catch(cause => { if (current) setError(message(cause) || L('cms.conversation_details_request_failed')) })
     return () => { current = false }
@@ -55,7 +55,7 @@ export function ThreadSheet({ manageFirst, data, page, host, ink, L, close, chan
   const operate = (operation: Group) => run(async () => {
     const identity = JSON.stringify(operation)
     const result = await host.request(`/api/dashboard/team/threads/${encodeURIComponent(data.conversation_id)}/operations`, 'POST', { ...operation, idempotency_key: key(identity) })
-    if (!isRecord(result) || result.conversation_id !== data.conversation_id || result.status !== (operation.action === 'leave' ? 'left' : 'updated')) throw new Error(L('cms.the_conversation_change_could_not_be_verified'))
+    if (!isRecord(result) || result.conversation_id !== data.conversation_id || result.status !== (operation.action === 'leave' ? 'left' : 'updated')) throw new Said(L('cms.the_conversation_change_could_not_be_verified'))
     keys.current.delete(identity)
     if (operation.action === 'leave') { left(); return }
     setSelected([]); setRemoving(null)
@@ -71,7 +71,7 @@ export function ThreadSheet({ manageFirst, data, page, host, ink, L, close, chan
     if (page.capabilities.can_manage_participants) return operate({ action: 'remove', user_id: id })
     return run(async () => {
       const result = await host.request(`${data.api_path}/participants/${encodeURIComponent(id)}`, 'DELETE')
-      if (!isRecord(result) || result.removed !== true) throw new Error(L('cms.the_guest_could_not_be_removed'))
+      if (!isRecord(result) || result.removed !== true) throw new Said(L('cms.the_guest_could_not_be_removed'))
       setRemoving(null)
       await changed()
     }, L('cms.the_guest_could_not_be_removed'))
@@ -80,10 +80,10 @@ export function ThreadSheet({ manageFirst, data, page, host, ink, L, close, chan
     if (transition === 'archive' || transition === 'unarchive') {
       const archived = transition === 'archive'
       const result = await host.request(`${data.api_path}/archive`, 'POST', { archived })
-      if (!isRecord(result) || result.archived !== archived) throw new Error(L('cms.the_conversation_could_not_be_moved'))
+      if (!isRecord(result) || result.archived !== archived) throw new Said(L('cms.the_conversation_could_not_be_moved'))
     } else {
       const result = await host.request(`${guestPath}/operations/${transition}`, 'POST', why === undefined ? { idempotency_key: key(`${transition}:`) } : { idempotency_key: key(`${transition}:${why}`), reason: why })
-      if (!isRecord(result)) throw new Error(L('cms.the_conversation_could_not_be_moved'))
+      if (!isRecord(result)) throw new Said(L('cms.the_conversation_could_not_be_moved'))
     }
     if (transition === 'archive' || transition === 'block') { left(); return }
     close()
@@ -91,22 +91,22 @@ export function ThreadSheet({ manageFirst, data, page, host, ink, L, close, chan
   }, transition === 'report' || transition === 'block' ? L('cms.the_report_could_not_be_sent') : L('cms.the_conversation_could_not_be_moved'))
   const markUnread = () => run(async () => {
     const result = await host.request(`${data.api_path}/unread`, 'POST')
-    if (!isRecord(result) || result.read !== false) throw new Error(L('cms.the_conversation_could_not_be_marked_as_unread'))
+    if (!isRecord(result) || result.read !== false) throw new Said(L('cms.the_conversation_could_not_be_marked_as_unread'))
     left()
   }, L('cms.the_conversation_could_not_be_marked_as_unread'))
   const loadMembers = () => run(async () => {
     const result = await host.request('/api/dashboard/team/members')
-    if (!isRecord(result) || !Array.isArray(result.members)) throw new Error(L('cms.workspace_members_could_not_be_loaded'))
+    if (!isRecord(result) || !Array.isArray(result.members)) throw new Said(L('cms.workspace_members_could_not_be_loaded'))
     setPicking((result.members as Array<{ id: string; name: string; email: string }>).filter(person => !conversation.participants.some(participant => participant.id === person.id)))
   }, L('cms.workspace_members_could_not_be_loaded'))
   const invite = () => run(async () => {
     setUrl(''); setCopied(false)
     const result = await host.request(`${data.api_path}/invite`, 'POST', { email: email.trim() })
-    if (!isRecord(result) || typeof result.url !== 'string') throw new Error(L('cms.the_invitation_link_could_not_be_created'))
+    if (!isRecord(result) || typeof result.url !== 'string') throw new Said(L('cms.the_invitation_link_could_not_be_created'))
     setUrl(result.url)
   }, L('cms.the_invitation_link_could_not_be_created'))
   const copy = () => run(async () => {
-    if (!host.clipboard) throw new Error(L('cms.the_invitation_link_could_not_be_copied'))
+    if (!host.clipboard) throw new Said(L('cms.the_invitation_link_could_not_be_copied'))
     await host.clipboard.write(url)
     setCopied(true)
   }, L('cms.the_invitation_link_could_not_be_copied'))

@@ -391,6 +391,12 @@ export function paintedLevels(levels: readonly DashboardLevel[], wide: boolean):
   return panes.filter((_, at) => inline.includes(at) || at === sheet)
 }
 
+/** Editing, searching, or opening settings takes priority over the row a screen opens beside itself. */
+export function dashboardAutoOpens(level: DashboardLevel, url: string) {
+  const query = new URL(url, 'https://dashboard.local').searchParams
+  return !(query.has('editMode') || level.screen === 'layout' && (query.has('settings') || query.has('search')))
+}
+
 /** The leaf of a dashboard URL's levels: the screen and document it draws. */
 export function resolveDashboardRoute(url: string): DashboardLevel | undefined {
   return resolveDashboardLevels(url).at(-1)

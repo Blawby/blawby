@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Image, Modal, Platform, Pressable, Text, View } from 'react-native'
-import { isLeafLevel, resolveDashboardRoute, shownLevels, type DashboardLevel } from '../../../../shared/dashboard-route'
+import { dashboardAutoOpens, isLeafLevel, resolveDashboardRoute, shownLevels, type DashboardLevel } from '../../../../shared/dashboard-route'
 import { dashboardPaneSplit, type DashboardPresentation } from '../../../../shared/dashboard-presentation'
 import { Dashboard } from '../Dashboard'
 import type { CatalogHead, DashboardHost, ShellWorkspace } from '../host'
@@ -89,13 +89,14 @@ interface PaneProps {
   initialDocument?: unknown
   /** `initialDocument` was held from an earlier read, not read for this page. */
   revalidate: boolean
+  arrivingDocument(path: string): Promise<unknown> | undefined
   titled(id: string, head: Head): void
   changed(id: string): void
   openSearch(): void
 }
 
 /** One level of the chain: its header from the document it reads, and the screen itself. */
-function Pane({ level, fromList, mode, leaf, sheet, away, first, last, basis, up, exit, held, besideEditor, head, bp, host, url, ink, labels, colorScheme, initialDocument, revalidate, titled, changed, openSearch }: PaneProps) {
+function Pane({ level, fromList, mode, leaf, sheet, away, first, last, basis, up, exit, held, besideEditor, head, bp, host, url, ink, labels, colorScheme, initialDocument, revalidate, arrivingDocument, titled, changed, openSearch }: PaneProps) {
   const [failure, setFailure] = useState('')
   // A pane opens on the document it had when it opened, for the path it was read for; its screen reads from there.
   const [seed] = useState(() => ({ path: level.documentPath, document: initialDocument, revalidate }))
@@ -109,8 +110,16 @@ function Pane({ level, fromList, mode, leaf, sheet, away, first, last, basis, up
   const current = useRef({ leaf, exit })
   current.current = { leaf, exit }
   const key = keyOf(level)
+  const arrivalRead = useRef(level.thirdPane && level.org !== null ? level.documentPath : undefined)
   const paneHost = useMemo<DashboardHost>(() => ({
     ...host,
+    request: (path, method, body, signal) => {
+      if (path === arrivalRead.current && (method === undefined || method === 'GET') && !signal) {
+        arrivalRead.current = undefined
+        return arrivingDocument(path) ?? host.request(path, method, body, signal)
+      }
+      return host.request(path, method, body, signal)
+    },
     titled: screen => {
       reported.current = true
       const stale = heldHead.current
@@ -129,15 +138,13 @@ function Pane({ level, fromList, mode, leaf, sheet, away, first, last, basis, up
       if (current.current.leaf && current.current.exit) host.dismiss(current.current.exit).catch(report)
     },
     changed: () => { host.changed?.(); changed(key) },
-  }), [host, key, titled, changed])
+  }), [host, key, titled, changed, arrivingDocument])
 
   const query = new URLSearchParams(url.split('?')[1] ?? '')
-  // A level in a mode its URL names (its translations, its preview) is that mode's screen; a filtered or searched list is the reader's own choice.
-  const chosen = query.has('editMode') || level.screen === 'layout' && (query.has('settings') || query.has('search'))
   // A third pane opens by itself where three fit, or when its row was not opened from the list beside it (a booking followed from Calendar).
   // Below three, a row opened from its list keeps the list beside it, so the third pane waits to be asked for.
   const opensBeside = (to: string) => bp.wide || !fromList || resolveDashboardRoute(to)?.thirdPane !== true
-  const target = head && reported.current && !head.stale ? head.create_open ?? (bp.known && bp.lg && !chosen && head.auto_open && opensBeside(head.auto_open) ? head.auto_open : undefined) : undefined
+  const target = head && reported.current && !head.stale ? head.create_open ?? (bp.known && bp.lg && dashboardAutoOpens(level, url) && head.auto_open && opensBeside(head.auto_open) ? head.auto_open : undefined) : undefined
   const been = useRef(false)
   if (mode !== 'index') been.current = true
   // A record being made opens its first step at every width; beside an empty pane an index opens the row its document names. Back still leaves the index.
@@ -256,7 +263,7 @@ function FormOverlay({ level, host, url, colorScheme, changed }: { level: Dashbo
 /** The levels the last drawn address showed, across every shell this app has mounted. */
 let lastShown: readonly string[] = []
 
-export function Panes({ host, url, levels: every, bp, ink, labels, colorScheme, initialDocuments, held, covered, menuTo, openSearch }: {
+export function Panes({ host, url, levels: every, bp, ink, labels, colorScheme, initialDocuments, held, arrivingDocument, covered, menuTo, openSearch }: {
   host: DashboardHost
   url: string
   levels: readonly DashboardLevel[]
@@ -267,6 +274,7 @@ export function Panes({ host, url, levels: every, bp, ink, labels, colorScheme, 
   initialDocuments?: Readonly<Record<string, unknown>>
   /** A document the shell already read for a path, drawn while the pane reads it again. */
   held(path: string): unknown
+  arrivingDocument(path: string): Promise<unknown> | undefined
   covered?: boolean
   /** The Menu a destination root exits to. */
   menuTo?: string
@@ -304,11 +312,11 @@ export function Panes({ host, url, levels: every, bp, ink, labels, colorScheme, 
     const level = levels[at]!
     const below = end - at
     const served = initialDocuments?.[level.documentPath]
-    const earlier = served === undefined ? held(level.documentPath) : undefined
+    const earlier = served === undefined && !(level.thirdPane && level.org !== null) ? held(level.documentPath) : undefined
     return <Pane key={keyOf(level)} level={level} fromList={at > 0 && arrival.current!.from.includes(levels[at - 1]!.path)} mode={modes[at]!} leaf={isLeafLevel(levels, at)} sheet={sheet} away={away} first={first} last={last}
       basis={sheet || last ? undefined : third && below === 2 ? '24.3%' : third && below === 1 ? '51.4%' : `${dashboardPaneSplit[level.pane ?? 'pair']}%`} up={upOf(at)} exit={exitOf(at)}
       held={at < end && isLeafLevel(levels, at + 1)} besideEditor={levels[at - 1]?.pane === 'editor'} head={heads[keyOf(level)]} bp={bp} host={host} url={url} ink={ink} labels={labels} colorScheme={colorScheme}
-      initialDocument={served ?? earlier} revalidate={earlier !== undefined} titled={titled} changed={changed} openSearch={openSearch} />
+      initialDocument={served ?? earlier} revalidate={earlier !== undefined} arrivingDocument={arrivingDocument} titled={titled} changed={changed} openSearch={openSearch} />
   }
   const [failure, setFailure] = useState('')
   const leave = (to: string | null) => { if (to) host.dismiss(to).catch((cause: unknown) => setFailure(cause instanceof Error ? cause.message : String(cause))) }

@@ -1,7 +1,7 @@
 import type { H3Event } from 'nitro/h3'
 import { setHeader } from 'nitro/h3'
 import { accountScreenView } from '~/shared/account-screen'
-import { dashboardRedirect, paintedLevels, resolveDashboardLevels, type DashboardLevel } from '~/shared/dashboard-route'
+import { dashboardAutoOpens, dashboardRedirect, paintedLevels, resolveDashboardLevels, type DashboardLevel } from '~/shared/dashboard-route'
 import type { DashboardFirstPaint } from '~/shared/dashboard-first-paint'
 import { authorizePayments } from '~/server/domain/payments'
 import { paymentTransactionDestination } from '~/server/domain/payments/earnings'
@@ -71,7 +71,6 @@ export async function readDashboardAnswer(event: H3Event): Promise<DashboardAnsw
   if (!levels.length) return { notFound: true, context }
 
   async function readLevel(level: DashboardLevel): Promise<unknown> {
-    if (!drawnHere(level)) return undefined
     const painted = paintedPanes(event)
     const kept = painted.get(level.documentPath)
     if (kept) {
@@ -97,7 +96,7 @@ export async function readDashboardAnswer(event: H3Event): Promise<DashboardAnsw
 
   const documents: Record<string, unknown> = {}
   const read = async (panes: DashboardLevel[]) => {
-    const fresh = panes.filter(level => level.screen !== 'form' && !(level.documentPath in documents))
+    const fresh = panes.filter(level => readsOnArrival(level) && !(level.documentPath in documents))
     // Each document's read is a phase of the request's timing, named by its endpoint.
     const values = await Promise.all(fresh.map(level => timeRequestPhase(event, `paint${new URL(level.documentPath, event.url.origin).pathname.replace(/^\/api|\/(screen)$/g, '').replace(/\W+/g, '_')}`, () => readLevel(level))))
     fresh.forEach((level, at) => { if (values[at] !== undefined) documents[level.documentPath] = values[at] })
@@ -170,7 +169,7 @@ export function prepareDashboardPanes(event: H3Event, slug: string, url: string)
   // A third pane (a conversation's reservation) is read by its own request, which the shell sends beside the page's: the page reads the list and
   // the conversation only.
   const panesAt = (at: string) => paintedLevels(resolveDashboardLevels(at), desktopRequest(event)).flatMap(level => {
-    const pane = level.screen === 'form' || level.thirdPane ? undefined : memberPaneOf(event, level)
+    const pane = readsOnArrival(level) ? memberPaneOf(event, level) : undefined
     return pane && pane.slug === slug ? [{ level, pane }] : []
   })
   const panes = panesAt(url)
@@ -178,7 +177,7 @@ export function prepareDashboardPanes(event: H3Event, slug: string, url: string)
   // the panes of the rows the screen's rows choose. Only the URL's deepest screen opens one, and only when first paint would follow its auto_open.
   const deepest = resolveDashboardLevels(url).filter(level => level.screen !== 'form').at(-1)
   const last = panes.at(-1)
-  const opens = desktopRequest(event) && deepest && last?.level.documentPath === deepest.documentPath && autoOpens(deepest, url) ? last.pane.opens : undefined
+  const opens = desktopRequest(event) && deepest && last?.level.documentPath === deepest.documentPath && dashboardAutoOpens(deepest, url) ? last.pane.opens : undefined
   const opener = panes.length - 1
   const unread = (at: string) => panesAt(at).filter(opened => !panes.some(pane => pane.level.documentPath === opened.level.documentPath))
   if (typeof opens === 'string') panes.push(...unread(opens))
@@ -214,9 +213,9 @@ export function prepareDashboardPanes(event: H3Event, slug: string, url: string)
     },
   }
 }
-
-/** The levels whose documents the server draws: the rest are read by the browser once the shell mounts them. */
-const drawnHere = (level: DashboardLevel) => level.screen === 'today' || level.screen === 'layout' || level.screen === 'catalog' || level.screen === 'business_calendar' || level.screen === 'insights'
+/** A workspace conversation's reservation starts its own read in the shell, even when the URL names the reservation. */
+const readsOnArrival = (level: DashboardLevel) => !(level.org !== null && level.thirdPane)
+  && (level.screen === 'today' || level.screen === 'layout' || level.screen === 'catalog' || level.screen === 'business_calendar' || level.screen === 'insights')
 
 /** A screen of the reader's own account whose statements the account page's batch can carry: its settings, calendar, Today and businesses. */
 function accountPaneOf(event: H3Event, level: DashboardLevel): AccountPane | undefined {
@@ -269,14 +268,14 @@ function readAccountShell(event: H3Event) {
 export function prepareAccountPage(event: H3Event, url: string) {
   const desktop = desktopRequest(event)
   const panesAt = (at: string) => paintedLevels(resolveDashboardLevels(at), desktop).flatMap(level => {
-    const pane = drawnHere(level) ? accountPaneOf(event, level) : undefined
+    const pane = readsOnArrival(level) ? accountPaneOf(event, level) : undefined
     return pane ? [{ path: level.documentPath, pane }] : []
   })
   const drawn = panesAt(url)
   // A deepest screen opens a row beside it only where first paint would follow its auto_open, as many hops as first paint follows.
   const opening = (at: string, last: string | undefined) => {
     const deepest = resolveDashboardLevels(at).filter(level => level.screen !== 'form').at(-1)
-    return Boolean(desktop && deepest && last === deepest.documentPath && autoOpens(deepest, at))
+    return Boolean(desktop && deepest && last === deepest.documentPath && dashboardAutoOpens(deepest, at))
   }
   const shell = accountShellPane(event)
   return (user: string | BatchQuery) => {
@@ -312,12 +311,6 @@ export function prepareAccountPage(event: H3Event, url: string) {
 function openedFrom(level: DashboardLevel, document: unknown, at: string, desktop: boolean, autoOnly = false): string | undefined {
   if (!isRecord(document)) return undefined
   const head = level.screen === 'layout' && isRecord(document.screen) ? document.screen : document
-  const target = !autoOnly && typeof head.create_open === 'string' ? head.create_open : desktop && autoOpens(level, at) && typeof head.auto_open === 'string' ? head.auto_open : undefined
+  const target = !autoOnly && typeof head.create_open === 'string' ? head.create_open : desktop && dashboardAutoOpens(level, at) && typeof head.auto_open === 'string' ? head.auto_open : undefined
   return target && target.split('?')[0] !== level.path ? target : undefined
-}
-
-/** Whether a screen opens its auto_open row at this URL: not while editing, nor while an index's search or settings is open. */
-function autoOpens(level: DashboardLevel, at: string) {
-  const query = new URL(at, 'https://dashboard.local').searchParams
-  return !(query.has('editMode') || level.screen === 'layout' && (query.has('settings') || query.has('search')))
 }

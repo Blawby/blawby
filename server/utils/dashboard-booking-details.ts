@@ -460,7 +460,7 @@ async function composeBookingDetails(
 /** A session paid by a deposit (#2179), read as a stay's money is; the guest reads the amounts, never the team's receipts. */
 function depositBalance(row: BookingRow & { total_minor: number }, guest: boolean): ReturnType<typeof sessionBalance> {
   if (row.total_currency === null || row.offline_payments_json === null || row.online_payments_json === null) throw new Error(`Booking ${row.booking_id} has a total without its currency or payments`)
-  const balance = sessionBalance({ ...row, currency: row.total_currency, offline_payments_json: row.offline_payments_json, online_payments_json: row.online_payments_json,
+  const balance = sessionBalance({ ...row, monthly_rate_minor: null, currency: row.total_currency, offline_payments_json: row.offline_payments_json, online_payments_json: row.online_payments_json,
     check_in_date: bookingDay(row.starts_at, row.timezone), check_out_date: bookingDay(row.ends_at, row.timezone) })
   return guest ? { ...balance, payments: [] } : balance
 }

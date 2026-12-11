@@ -30,7 +30,7 @@ export const homeCalendarViewportSchema = z.object({
   add_stay_to: path.optional(),
   labels: z.object({
     previous: z.string(), next: z.string(), today: z.string(), retry: z.string(), available: z.string(),
-    blocked: z.string(), held: z.string(), edit_selection: z.string(), cancel: z.string(), loading: z.string(),
+    blocked: z.string(), held: z.string(), overbooked: z.string().optional(), edit_selection: z.string(), cancel: z.string(), loading: z.string(),
     load_error: z.string(), empty: z.string(), no_price: z.string(), select_nights: z.string(),
     search_homes: z.string(), add_stay: z.string(), close: z.string(), minimum_nights: z.string(),
     month: z.string(), previous_year: z.string(), next_year: z.string(), view: z.string(), places: z.string(),
@@ -67,7 +67,7 @@ const calendarStay = z.object({
   unit: z.literal('nights'), booking_id: z.string().min(1), product_id: z.string().min(1),
   status: z.string(), guest_name: z.string().nullable(), adults: amount, children: amount,
   check_in_date: calendarDate, check_out_date: calendarDate,
-  guest_count_label: z.string(), channel: z.enum(STAY_CHANNELS).optional(), owed_minor: amount.optional(), to: path.optional(),
+  guest_count_label: z.string(), channel: z.enum(STAY_CHANNELS).optional(), overbooked: z.literal(true).optional(), owed_minor: amount.optional(), to: path.optional(),
 })
 
 const calendarHomeRow = z.object({

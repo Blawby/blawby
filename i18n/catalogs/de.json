@@ -3467,6 +3467,10 @@
   "cms.value_1_choose_from_the_value_2_s_own_hours_instead_of": "{value_1} wählen aus den eigenen Arbeitszeiten von {value_2} statt aus dem Wochenplan.",
   "cms.value_1_colour": "Farbe für {value_1}",
   "cms.value_1_confirmed_this_stay_on_nights_another_stay_holds_cancel_this": "{value_1} hat diesen Aufenthalt für Nächte bestätigt, die bereits durch einen anderen Aufenthalt belegt sind. Stornieren Sie diesen Aufenthalt bei {value_2} oder den anderen Aufenthalt dort, wo er gebucht wurde.",
+  "cms.this_stay_is_on_nights_another_stay_holds_change_or_cancel": "Dieser Aufenthalt liegt auf Nächten, die ein anderer Aufenthalt belegt. Ändern Sie die Daten eines der beiden oder stornieren Sie einen.",
+  "cms.these_nights_are_already_held_by_this_stay_would_be_overbooked": "Diese Nächte sind bereits durch die folgenden Aufenthalte belegt. Wird trotzdem gespeichert, ist dieser Aufenthalt überbucht, bis einer davon verschoben oder storniert wird.",
+  "cms.save_anyway": "Trotzdem speichern",
+  "cms.add_anyway": "Trotzdem hinzufügen",
   "cms.value_1_could_not_be_loaded": "{value_1} konnte nicht geladen werden",
   "cms.value_1_could_not_be_opened": "{value_1} konnte nicht geöffnet werden",
   "cms.value_1_could_not_be_read_as_a_photo": "{value_1} konnte nicht als Foto gelesen werden",
@@ -6028,5 +6032,9 @@
   "forms.files_hint": "PDF oder Word, bis zu 3 Dateien mit je 10 MB.",
   "forms.choose_files": "Dateien auswählen",
   "forms.remove_file": "{name} entfernen",
-  "forms.files_invalid": "Hängen Sie bis zu 3 PDF- oder Word-Dateien mit höchstens 10 MB an."
+  "forms.files_invalid": "Hängen Sie bis zu 3 PDF- oder Word-Dateien mit höchstens 10 MB an.",
+  "cms.change_dates_guests_and_price": "Daten, Gäste und Preis ändern",
+  "cms.priced_by": "Preis nach",
+  "cms.monthly_rate": "Monatsmiete",
+  "cms.monthly_rate_due_on_the_1st": "Für Aufenthalte ab 28 Nächten. Der erste angebrochene Monat ist beim Check-in fällig, danach die Miete jeweils am 1. des Monats; angebrochene erste und letzte Monate werden tageweise anteilig berechnet."
 }

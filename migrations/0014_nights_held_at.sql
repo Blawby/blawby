@@ -1,0 +1,1 @@
+ALTER TABLE `bookings` ADD `nights_held_at` text;

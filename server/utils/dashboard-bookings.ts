@@ -498,7 +498,7 @@ export async function readCalendarPlacePresence(event: H3Event, query: CalendarS
       settings_label: locale === 'en' ? calendarPresentation.settings_label : text('settings') },
     labels: {
       previous: text('previous_day'), next: text('next_day'), today: text('today'), retry: text('try_again'),
-      available: text('available'), blocked: text('blocked'), held: text('reserved'), edit_selection: text('edit_selected_nights'),
+      available: text('available'), blocked: text('blocked'), held: text('reserved'), overbooked: text('overbooked'), edit_selection: text('edit_selected_nights'),
       cancel: text('cancel'), loading: text('loading_calendar'), load_error: text('the_calendar_could_not_be_loaded'),
       empty: text('nothing_scheduled'), no_price: text('no_price'), select_nights: text('select_nights'),
       search_homes: text('search_homes'), add_stay: text('add_stay'), close: text('close'),

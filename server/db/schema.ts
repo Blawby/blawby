@@ -1161,7 +1161,9 @@ export const product_sessions = sqliteTable("product_sessions", {
 //   booking says so (a stay's party is adults + children; infants are extra).
 // Channel fields apply to every kind: `owner` 'channel' bookings arrive from a
 //   connected channel and change only through its revision feed. `overbooked`
-//   records that the channel confirmed a reservation over dates held by another booking.
+//   records that a channel reservation arrived over held dates; it is read only for that
+//   arrival's notification. Whether a stay is overbooked now is overbookedStaySql; the column
+//   goes at the next schema epoch.
 // booked_product_id: the listing a channel reservation was booked on when the
 //   host moved the guest to another home; NULL when they use what they booked.
 // Money: total_minor in `currency` is what a nights booking costs (its quoted
@@ -1206,6 +1208,13 @@ export const bookings = sqliteTable("bookings", {
 	policy_json: text().notNull(),
 	total_minor: integer(),
 	currency: text(),
+	// A stay of 28+ nights the host let at a monthly rate: rent due on the 1st,
+	// part months prorated by day (shared/stay-installments.ts). total_minor is
+	// computed from it and the dates, and recomputed when they change; NULL for
+	// a stay entered as a total.
+	monthly_rate_minor: integer(),
+	// When the stay last took a night it did not hold, or another home: the order stays hold shared nights in. NULL reads as created_at.
+	nights_held_at: text(),
 	// The refundable deposit the business asks for on this booking, in the
 	// booking's currency or, for one paid later with no total, the business's:
 	// a stay's security deposit, a client's retainer held in trust.

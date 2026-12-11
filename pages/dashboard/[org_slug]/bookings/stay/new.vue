@@ -1,6 +1,6 @@
 <template>
-  <DashboardLeafPanel id="new-stay" :title="title" :save-label="action" :saving="saving" :disabled="Boolean(loadError) || Boolean(formError)" :error="actionError || loadError || ''" @cancel="reset" @save="commit">
-    <UForm v-if="!loadError" :state="draft" :disabled="saving || Boolean(draft.attempt)" class="space-y-6" @submit="commit">
+  <DashboardLeafPanel id="new-stay" :title="title" :save-label="action" :saving="saving" :disabled="Boolean(loadError) || Boolean(formError)" :error="actionError || loadError || ''" @cancel="reset" @save="commit()">
+    <UForm v-if="!loadError" :state="draft" :disabled="saving || Boolean(draft.attempt)" class="space-y-6" @submit="commit()">
       <fieldset class="space-y-5">
         <p v-if="suppliedHome && home" class="text-base text-highlighted">{{ home.internal_name }} · {{ home.timezone }}</p>
         <UFormField v-else :label="$t('cms.home')" name="product_id" required>
@@ -28,7 +28,10 @@
       </fieldset>
       <fieldset v-if="home" class="space-y-5">
         <legend class="mb-5 text-lg font-semibold text-highlighted">{{ $t('cms.total') }}</legend>
-        <UFormField :label="$t('cms.stay_total_value_1', { value_1: home.currency })" name="total" required><UInput v-model="draft.total" inputmode="decimal" class="w-full" /></UFormField>
+        <!-- A total, or for a stay of 28 nights or more a monthly rate whose total is computed. -->
+        <URadioGroup v-model="draft.pricing" :legend="$t('cms.priced_by')" :items="[{ value: 'total', label: $t('payment.stay_total') }, { value: 'monthly', label: $t('cms.monthly_rate') }]" orientation="horizontal" color="neutral" data-testid="stay-pricing" />
+        <UFormField v-if="draft.pricing === 'total'" :label="$t('cms.stay_total_value_1', { value_1: home.currency })" name="total" required><UInput v-model="draft.total" inputmode="decimal" class="w-full" /></UFormField>
+        <UFormField v-else :label="`${$t('cms.monthly_rate')} (${home.currency})`" name="monthly_rate" :help="$t('cms.monthly_rate_due_on_the_1st')" required><UInput v-model="draft.monthly_rate" inputmode="decimal" class="w-full" data-testid="stay-monthly-rate-input" /></UFormField>
         <UFormField :label="$t('cms.private_note')" name="private_notes" :help="$t('cms.only_your_team_sees_this')"><UTextarea v-model="draft.private_notes" :maxlength="2000" class="w-full" /></UFormField>
         <USwitch v-model="draft.record_payment" :label="$t('cms.record_a_payment_already_received')" />
         <template v-if="draft.record_payment">
@@ -41,6 +44,13 @@
       </fieldset>
       <p v-if="formError" role="status" class="text-sm text-error">{{ formError }}</p>
     </UForm>
+    <!-- Held nights refuse the save and name the stays on them; the host may keep it, overbooked. -->
+    <UAlert v-if="overlap" ref="overlapAlert" tabindex="-1" class="mt-5" color="warning" variant="soft" icon="i-lucide-triangle-alert" data-testid="stay-overlap" :title="$t('cms.these_nights_are_already_held_by_this_stay_would_be_overbooked')">
+      <template #description>
+        <ul class="list-disc pl-5"><li v-for="held in overlap" :key="held">{{ held }}</li></ul>
+        <UButton class="mt-3" color="warning" :label="$t('cms.add_anyway')" :loading="saving" @click="commit(true)" />
+      </template>
+    </UAlert>
   </DashboardLeafPanel>
 </template>
 
@@ -87,7 +97,7 @@ function initialDraft() {
   return {
     product_id: suppliedHome, check_in_date: suppliedCheckIn, check_out_date: suppliedCheckOut, arrival_time: '',
     guest_name: '', guest_email: '', guest_phone: '', adults: 1 as number | undefined, children: 0 as number | undefined, infants: 0 as number | undefined,
-    total: '', private_notes: '', record_payment: false, payment_amount: '', payment_method: undefined as StayPaymentMethod | undefined, payment_date: '', payment_reference: '',
+    pricing: 'total' as 'total' | 'monthly', total: '', monthly_rate: '', private_notes: '', record_payment: false, payment_amount: '', payment_method: undefined as StayPaymentMethod | undefined, payment_date: '', payment_reference: '',
     key: crypto.randomUUID(), attempt: null as Record<string, unknown> | null,
   }
 }
@@ -114,7 +124,8 @@ const validation = computed<{ home: string | null; dates: string | null; guest: 
     : value.guest_phone.trim() && !toE164(value.guest_phone.trim()) ? 'Use an international phone number with its country calling code.' : null
   let total: string | null = null
   try {
-    if (!value.total.trim()) total = 'Enter the stay total.'
+    if (value.pricing === 'monthly') { if (!value.monthly_rate.trim() || amount(value.monthly_rate) <= 0) total = 'Enter the monthly rate.' }
+    else if (!value.total.trim()) total = 'Enter the stay total.'
     else amount(value.total)
     if (value.record_payment) {
       if (amount(value.payment_amount) <= 0) total = 'Enter an amount received greater than zero.'
@@ -127,16 +138,28 @@ const validation = computed<{ home: string | null; dates: string | null; guest: 
 const formError = computed(() => Object.values(validation.value).find(Boolean) ?? null)
 const saving = ref(false)
 const actionError = ref('')
-function reset() { draft.value = initialDraft(); actionError.value = '' }
-async function commit() {
+const overlap = ref<string[] | null>(null)
+// The refusal appears under the form's last field: it is brought into view and read, and its override is the next control.
+const overlapAlert = useTemplateRef<{ $el: HTMLElement }>('overlapAlert')
+watch(overlap, async (held) => {
+  if (!held) return
+  await nextTick()
+  overlapAlert.value?.$el.scrollIntoView({ block: 'center' })
+  overlapAlert.value?.$el.focus({ preventScroll: true })
+})
+function reset() { draft.value = initialDraft(); actionError.value = ''; overlap.value = null }
+// The refusal named the stays on the nights it was sent with: other nights or another home withdraw it and Add anyway.
+watch(() => [draft.value.product_id, draft.value.check_in_date, draft.value.check_out_date], () => { overlap.value = null })
+async function commit(overbooking = false) {
   if (saving.value || loadError.value || formError.value) return
   saving.value = true
   actionError.value = ''
+  overlap.value = null
   try {
     draft.value.attempt ??= {
       product_id: draft.value.product_id, check_in_date: draft.value.check_in_date, check_out_date: draft.value.check_out_date, arrival_time: draft.value.arrival_time || null,
       adults: draft.value.adults, children: draft.value.children, infants: draft.value.infants, guest_name: draft.value.guest_name.trim(),
-      guest_email: draft.value.guest_email.trim() || null, guest_phone: draft.value.guest_phone.trim() || null, total_minor: amount(draft.value.total), private_notes: draft.value.private_notes.trim() || null, idempotency_key: draft.value.key,
+      guest_email: draft.value.guest_email.trim() || null, guest_phone: draft.value.guest_phone.trim() || null, ...(draft.value.pricing === 'monthly' ? { monthly_rate_minor: amount(draft.value.monthly_rate) } : { total_minor: amount(draft.value.total) }), private_notes: draft.value.private_notes.trim() || null, idempotency_key: draft.value.key,
       ...(draft.value.record_payment ? { payment: { amount_minor: amount(draft.value.payment_amount), method: draft.value.payment_method, paid_on: draft.value.payment_date, reference: draft.value.payment_reference.trim() || null } } : {}),
     }
     const { payment, idempotency_key: _key, arrival_time, ...fields } = draft.value.attempt
@@ -145,7 +168,7 @@ async function commit() {
     const startsAt = arrival ? localDateTimeToInstant(draft.value.check_in_date, arrival, selectedHome.timezone, 'reject').toISOString() : draft.value.check_in_date
     const expected = { ...fields, guest_phone: draft.value.guest_phone.trim() ? toE164(draft.value.guest_phone.trim()) : null }
     const result = await api('/api/dashboard/bookings', {
-      method: 'POST', body: draft.value.attempt, signal: mutation.signal,
+      method: 'POST', body: overbooking ? { ...draft.value.attempt, overbooking: true } : draft.value.attempt, signal: mutation.signal,
       validate: (value): value is { booking: NonNullable<typeof realtime.savedReservation.value> } => isNightBooking(value)
         && value.booking.status === 'confirmed' && value.booking.starts_at === startsAt
         && Object.entries(expected).every(([field, wanted]) => Reflect.get(value.booking, field) === wanted)
@@ -158,7 +181,8 @@ async function commit() {
     await navigateTo(`/dashboard/${encodeURIComponent(orgSlug)}/bookings/${encodeURIComponent(result.booking.booking_id)}`, { replace: true })
     clearNuxtState(draftKey, { reset: true })
   } catch (cause) {
-    actionError.value = getErrorMessage(cause, t('cms.the_stay_could_not_be_created'))
+    overlap.value = stayOverlap(cause, locale.value)
+    if (!overlap.value) actionError.value = getErrorMessage(cause, t('cms.the_stay_could_not_be_created'))
     if (cause instanceof ApiClientError && cause.statusCode >= 400 && cause.statusCode < 500 && cause.code !== 'IDEMPOTENCY_CONFLICT') draft.value.attempt = null
   } finally { saving.value = false }
 }

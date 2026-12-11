@@ -27,7 +27,7 @@ import { organizationEventQuery } from '~/server/utils/organization-events'
 import { conversationTaskQueries } from '~/server/domain/guest-threads/repository'
 import { depositTaskQuery, stayMoney, stayPaymentTaskQueries } from '~/server/domain/unpaid'
 import { bookingDay, stayRequestConfirmationKey } from '~/server/domain/requests'
-import { checkoutStayChangedEvent, isStayNightConflict, stayFromCheckoutQueries, type CheckoutHome } from '~/server/domain/stays'
+import { checkoutStayChangedEvent, stayFromCheckoutQueries, type CheckoutHome } from '~/server/domain/stays'
 import { sessionConversationQueries } from '~/server/domain/conversation-participants'
 
 export interface CheckoutHold {
@@ -124,7 +124,7 @@ export async function reconcilePaymentIntent(db:DbClient,stripe:Stripe,payment:P
         const { bookingId } = await saveCheckoutBooking(db, env, payment, hold, snapshot, now)
         hold = { ...hold, status: 'converted', converted_booking_id: bookingId }
       } catch (error) {
-        if (!isStayNightConflict(error) && !bookingBatchWriteRefused(error) && !(error instanceof CapacityUnavailableError)) throw error
+        if (!bookingBatchWriteRefused(error) && !(error instanceof CapacityUnavailableError)) throw error
         const current = await readCheckoutHold(db, payment)
         if (current?.status === 'converted') hold = current
         else {
@@ -249,7 +249,7 @@ export async function reconcilePaymentIntent(db:DbClient,stripe:Stripe,payment:P
       conversion = await saveCheckoutBooking(db, env, payment, hold, snapshot, new Date(charge.created * 1000).toISOString(), captureQueries, receiptQueries, capturedVisit, guard)
       bookingId = conversion.bookingId
     } catch (error) {
-      if (!isStayNightConflict(error) && !bookingBatchWriteRefused(error) && !(error instanceof CapacityUnavailableError)) throw error
+      if (!bookingBatchWriteRefused(error) && !(error instanceof CapacityUnavailableError)) throw error
       if (hold.session_id) {
         // A schedule edit can also invalidate the prepared visit. Re-read
         // those facts before deciding that the paid visit needs a refund.
@@ -390,7 +390,7 @@ async function saveCheckoutBooking(db: DbClient, env: CloudflareEnv, payment: Pa
   const total=charge&&charge.due_now_minor<charge.total_minor?{minor:charge.total_minor,currency:payment.currency}:null
   if(total){
    if(!hold.timezone)throw new Error('Deposit hold has no session timezone')
-   const ledger={owner:'app' as const,channel:'direct' as const,check_in_date:bookingDay(hold.starts_at,hold.timezone),check_out_date:bookingDay(hold.ends_at,hold.timezone),total_minor:total.minor,timezone:hold.timezone}
+   const ledger={owner:'app' as const,channel:'direct' as const,check_in_date:bookingDay(hold.starts_at,hold.timezone),check_out_date:bookingDay(hold.ends_at,hold.timezone),total_minor:total.minor,monthly_rate_minor:null,timezone:hold.timezone}
    owed.push(...stayPaymentTaskQueries({organizationId:payment.organization_id,now,stay:{...ledger,id:bookingId,product_id:hold.product_id,status:'confirmed'},
     money:stayMoney(ledger,{offline_payments_json:'[]',online_payments_json:JSON.stringify([{period_start:null,captured_minor:payment.amount,refunded_minor:0}]),installments_json:null}),
     guard:{query:"EXISTS (SELECT 1 FROM bookings WHERE id=? AND status='confirmed')",params:[bookingId]}}))
@@ -408,7 +408,7 @@ async function saveCheckoutBooking(db: DbClient, env: CloudflareEnv, payment: Pa
   if(!isStayPurchase(purchase)||purchase.product_id!==hold.product_id||!isStayInstallments(snapshot.installments)||stayCheckoutAmount(purchase,snapshot.installments)!==payment.amount)throw new Error('Stay payment has no valid stay purchase')
   const buyerUserId=payment.buyer_user_id??hold.buyer_user_id
   if(!buyerUserId)throw new Error('Stay payment has no guest account')
-  const ledger={owner:'app' as const,channel:'direct' as const,check_in_date:purchase.check_in_date,check_out_date:purchase.check_out_date,total_minor:purchase.total_minor,timezone:purchase.timezone}
+  const ledger={owner:'app' as const,channel:'direct' as const,check_in_date:purchase.check_in_date,check_out_date:purchase.check_out_date,total_minor:purchase.total_minor,monthly_rate_minor:null,timezone:purchase.timezone}
   owed.push(...stayPaymentTaskQueries({organizationId:payment.organization_id,now,stay:{...ledger,id:bookingId,product_id:purchase.product_id,status:'confirmed'},
    money:stayMoney(ledger,{offline_payments_json:'[]',online_payments_json:JSON.stringify([{period_start:null,captured_minor:payment.amount,refunded_minor:0}]),installments_json:snapshot.installments?JSON.stringify(snapshot.installments):null})}))
   if (approval) {

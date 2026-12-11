@@ -3467,6 +3467,10 @@
   "cms.value_1_choose_from_the_value_2_s_own_hours_instead_of": "{value_1}從{value_2}自己的工作時間中選擇，而非使用每週時間表。",
   "cms.value_1_colour": "{value_1}顏色",
   "cms.value_1_confirmed_this_stay_on_nights_another_stay_holds_cancel_this": "{value_1}確認的此住宿占用了另一住宿已預訂的晚數。請在{value_2}取消此住宿，或在另一住宿的預訂通路取消另一住宿。",
+  "cms.this_stay_is_on_nights_another_stay_holds_change_or_cancel": "此住宿所在的晚數已被另一住宿佔用。請更改其中一個的日期，或取消其中一個。",
+  "cms.these_nights_are_already_held_by_this_stay_would_be_overbooked": "這些晚數已被下列住宿佔用。仍然儲存的話，在其中一個被改期或取消之前，此住宿將處於超額預訂狀態。",
+  "cms.save_anyway": "仍然儲存",
+  "cms.add_anyway": "仍然新增",
   "cms.value_1_could_not_be_loaded": "無法載入{value_1}",
   "cms.value_1_could_not_be_opened": "無法開啟{value_1}",
   "cms.value_1_could_not_be_read_as_a_photo": "無法將{value_1}讀取為照片",
@@ -6028,5 +6032,9 @@
   "forms.files_hint": "PDF 或 Word，最多 3 個檔案，每個 10 MB。",
   "forms.choose_files": "選擇檔案",
   "forms.remove_file": "移除 {name}",
-  "forms.files_invalid": "最多附加 3 個 PDF 或 Word 檔案，每個不超過 10 MB。"
+  "forms.files_invalid": "最多附加 3 個 PDF 或 Word 檔案，每個不超過 10 MB。",
+  "cms.change_dates_guests_and_price": "變更日期、房客和價格",
+  "cms.priced_by": "計價方式",
+  "cms.monthly_rate": "月租",
+  "cms.monthly_rate_due_on_the_1st": "適用於28晚以上的入住。首個不滿一個月的部分在入住時支付，之後租金於每月1日到期；首尾不滿一個月的部分按天折算。"
 }

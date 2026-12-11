@@ -3467,6 +3467,10 @@
   "cms.value_1_choose_from_the_value_2_s_own_hours_instead_of": "{value_1} eligen entre las horas propias de {value_2} en lugar del horario semanal.",
   "cms.value_1_colour": "Color de {value_1}",
   "cms.value_1_confirmed_this_stay_on_nights_another_stay_holds_cancel_this": "{value_1} confirmó esta estancia en noches ocupadas por otra. Cancela esta estancia en {value_2} o cancela la otra donde se reservó.",
+  "cms.this_stay_is_on_nights_another_stay_holds_change_or_cancel": "Esta estancia está en noches que ocupa otra estancia. Cambia las fechas de una de ellas o cancela una.",
+  "cms.these_nights_are_already_held_by_this_stay_would_be_overbooked": "Estas noches ya están ocupadas por las estancias de abajo. Si la guardas de todos modos, esta estancia queda sobrerreservada hasta que una de ellas se mueva o se cancele.",
+  "cms.save_anyway": "Guardar de todos modos",
+  "cms.add_anyway": "Añadir de todos modos",
   "cms.value_1_could_not_be_loaded": "No se pudo cargar {value_1}",
   "cms.value_1_could_not_be_opened": "No se pudo abrir {value_1}",
   "cms.value_1_could_not_be_read_as_a_photo": "No se pudo leer {value_1} como una foto",
@@ -6028,5 +6032,9 @@
   "forms.files_hint": "PDF o Word, hasta 3 archivos de 10 MB cada uno.",
   "forms.choose_files": "Elegir archivos",
   "forms.remove_file": "Quitar {name}",
-  "forms.files_invalid": "Adjunta hasta 3 archivos PDF o Word de 10 MB o menos."
+  "forms.files_invalid": "Adjunta hasta 3 archivos PDF o Word de 10 MB o menos.",
+  "cms.change_dates_guests_and_price": "Cambiar fechas, huéspedes y precio",
+  "cms.priced_by": "Precio por",
+  "cms.monthly_rate": "Tarifa mensual",
+  "cms.monthly_rate_due_on_the_1st": "Para estancias de 28 noches o más. El primer mes parcial se paga al llegar y después el alquiler vence el día 1 de cada mes; el primer y el último mes parciales se prorratean por día."
 }

@@ -42,7 +42,7 @@ export const stayMoneyColumns = (alias: string, when = '1') => `
     ) END AS online_payments_json`
 
 /** The facts of a stay its money is measured against. */
-export interface LedgerStay { owner: 'app' | 'channel'; channel: StayChannel; check_in_date: string; check_out_date: string; total_minor: number; timezone: string }
+export interface LedgerStay { owner: 'app' | 'channel'; channel: StayChannel; check_in_date: string; check_out_date: string; total_minor: number; monthly_rate_minor: number | null; timezone: string }
 
 export interface StayMoney {
   payments: StayPayment[]
@@ -121,6 +121,7 @@ export interface DueBooking {
   ends_at: string
   created_at: string
   total_minor: number | null
+  monthly_rate_minor: number | null
   deposit_minor: number | null
   deposit_received_minor: number
 }
@@ -170,7 +171,7 @@ export function bookingDues(booking: DueBooking, money: StayMoneyRow | null, now
 
 function ledgerStay(booking: DueBooking): LedgerStay & { status: DueBooking['status'] } {
   if (booking.total_minor === null) throw new Error(`Booking ${booking.id} has no total`)
-  return { owner: booking.owner, channel: booking.channel, status: booking.status, total_minor: booking.total_minor, timezone: booking.timezone,
+  return { owner: booking.owner, channel: booking.channel, status: booking.status, total_minor: booking.total_minor, monthly_rate_minor: booking.monthly_rate_minor, timezone: booking.timezone,
     check_in_date: bookingDay(booking.starts_at, booking.timezone), check_out_date: bookingDay(booking.ends_at, booking.timezone) }
 }
 
@@ -240,7 +241,7 @@ export type StayMoneyFacts = LedgerStay & StayMoneyRow & { id: string; product_i
 /** One booking's money by its id: a stay, or a session paid by a deposit; null for a booking with no total. */
 export async function readStayMoney(db: DbClient, organizationId: string, bookingId: string): Promise<StayMoneyFacts | null> {
   const [rows] = await executeBatch(db, [{
-    query: `SELECT b.id, b.product_id, b.status, b.owner, b.channel, b.timezone, b.starts_at, b.ends_at, b.total_minor, b.currency, ${stayMoneyColumns('b')}
+    query: `SELECT b.id, b.product_id, b.status, b.owner, b.channel, b.timezone, b.starts_at, b.ends_at, b.total_minor, b.monthly_rate_minor, b.currency, ${stayMoneyColumns('b')}
       FROM bookings b WHERE b.organization_id = ? AND b.id = ? AND b.total_minor IS NOT NULL`,
     params: [organizationId, bookingId],
   }], { operation: 'Read stay money' })
@@ -323,7 +324,7 @@ export function unpaidQuery(organization: { sql: string; params?: unknown[] }, b
   return {
     query: `SELECT b.id, b.status, b.owner, b.channel, CASE WHEN b.product_session_id IS NULL THEN 'nights' ELSE 'slot' END AS unit, b.product_id, p.kind AS product_kind,
         COALESCE(sc.internal_name, p.name) AS product_name, COALESCE(b.location_id, sc.location_id) AS location_id, l.title AS location_title,
-        b.starts_at, b.ends_at, b.timezone, b.created_at, b.total_minor, COALESCE(b.currency, org.default_currency) AS currency, b.deposit_minor,
+        b.starts_at, b.ends_at, b.timezone, b.created_at, b.total_minor, b.monthly_rate_minor, COALESCE(b.currency, org.default_currency) AS currency, b.deposit_minor,
         ${depositReceivedSql('b.organization_id', 'b.id')} AS deposit_received_minor,
         json_extract(r.payload_json, '$.guest.name') AS guest_name, r.id AS conversation_id, ${stayMoneyColumns('b')}
       FROM bookings b

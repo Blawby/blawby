@@ -92,6 +92,27 @@
       "when": 1796722407684,
       "tag": "0012_listings_are_their_own_home",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "6",
+      "when": 1796889615420,
+      "tag": "0013_monthly_rate",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "6",
+      "when": 1796891538671,
+      "tag": "0014_nights_held_at",
+      "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "6",
+      "when": 1796891539621,
+      "tag": "0015_host_stays_may_be_overbooked",
+      "breakpoints": true
     }
   ]
 }

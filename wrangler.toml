@@ -422,6 +422,102 @@ enabled = true
 
 # Built local Worker used by Playwright. It shares the local D1/KV identities
 # prepared by e2e:local:prepare and has its own in-process Durable Object.
+[env.staging2]
+name = "blawby-staging2"
+routes = [
+  { pattern = "staging2.blawby.com/*", zone_name = "blawby.com" }
+]
+
+[env.staging2.placement]
+mode = "targeted"
+region = "gcp:us-west2"
+
+[env.staging2.triggers]
+crons = []
+
+[env.staging2.vars]
+ANDROID_APP_LINKS_CERT_SHA256 = "A4:2B:C2:F4:62:88:A9:88:98:27:7E:1B:72:D5:43:25:C7:38:FD:D5:65:80:20:62:A0:13:83:99:3F:D1:27:7D"
+IOS_MINIMUM_VERSION = "1.9.2 (65)"
+STRIPE_BILLING_METER_MIGRATION = "true"
+CHANNEX_BASE_URL = "https://staging.channex.io/api/v1"
+APPLE_APP_BUNDLE_ID = "com.krabiclaw.app"
+APPLE_SERVICES_ID = "com.krabiclaw.web"
+GOOGLE_IOS_CLIENT_ID = "799728932262-q966lhbncjn84gt85fgbscki6t9ruvpg.apps.googleusercontent.com"
+APNS_KEY_ID = "M6MMSR6BM3"
+APNS_TEAM_ID = "WDXU8XZ7J6"
+APNS_BUNDLE_ID = "com.krabiclaw.app"
+NUXT_PUBLIC_VAPID_PUBLIC_KEY = "BK_xrjKKq-juVkp961DdsBtXYnf38NvPsSHUN0gESru1OCtvWjXukSFzDZTY2qDIV4RtDpl4_qvoNfcc0fwaMTo"
+CF_CUSTOM_HOSTNAMES_ZONE_ID = "cdde6f2a8040e76dd081c08c18ad41dd"
+CF_CUSTOM_HOSTNAMES_TEST_SUFFIX = "blawby-staging-test.paulchrisluke.com"
+CF_SAAS_CNAME_TARGET = "customers.blawby.com"
+BETTER_AUTH_URL = "https://staging2.blawby.com"
+NUXT_PUBLIC_PLATFORM_DOMAIN = "https://staging2.blawby.com"
+MEDIA_BASE_URL = "https://staging2.blawby.com/__media"
+NUXT_PUBLIC_FREE_ORGANIZATION_DOMAIN = "https://blawby.com"
+NUXT_PUBLIC_APP_NAME = "Blawby"
+NUXT_PUBLIC_SITE_URL = "https://staging2.blawby.com"
+NUXT_PUBLIC_HELP_URL = "https://staging2.blawby.com/help"
+NUXT_PUBLIC_WHATSAPP_NUMBER = "16197200000"
+ZARAZ_ANALYTICS = "absent"
+EMAIL_DELIVERY_MODE = "log_only"
+EMAIL_FROM = "Blawby <hello@blawby.com>"
+EMAIL_REPLY_DOMAIN = "reply.blawby.com"
+WHATSAPP_DELIVERY_MODE = "log_only"
+E2E_ALLOW_DEV_ROUTES = "true"
+
+[[env.staging2.d1_databases]]
+binding = "DB"
+database_name = "blawby-staging-v31"
+database_id = "2e855e0e-19c4-45ec-bfb7-d7e50e591588"
+migrations_dir = "migrations"
+remote = false
+
+[[env.staging2.durable_objects.bindings]]
+name = "GUEST_INBOX_HUBS"
+class_name = "GuestInboxHubObject"
+
+[[env.staging2.migrations]]
+tag = "v1_guest_inbox_hub"
+new_sqlite_classes = ["GuestInboxHubObject"]
+
+[[env.staging2.queues.producers]]
+binding = "EVENTS"
+queue = "blawby-events-staging2-verify"
+
+[[env.staging2.queues.producers]]
+binding = "AIRBNB_SYNC"
+queue = "blawby-airbnb-sync-staging2-verify"
+
+[[env.staging2.r2_buckets]]
+binding = "MEDIA_BUCKET"
+bucket_name = "blawby-media-staging"
+remote = false
+
+[[env.staging2.r2_buckets]]
+binding = "PRIVATE_MEDIA_BUCKET"
+bucket_name = "blawby-media-private-staging"
+remote = false
+
+[[env.staging2.kv_namespaces]]
+binding = "ORGANIZATION_CACHE"
+id = "9e829557fd2b46dba4148f2ed27a5c0b"
+remote = false
+
+[env.staging2.ai]
+binding = "AI"
+remote = true
+
+[env.staging2.images]
+binding = "IMAGES"
+
+[env.staging2.observability]
+enabled = true
+
+[env.staging2.observability.traces]
+enabled = true
+
+
+
 [env.e2e]
 routes = []
 

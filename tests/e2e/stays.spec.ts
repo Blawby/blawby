@@ -476,8 +476,8 @@ test('a stay on held nights is refused under the form naming the stay there, and
 
   await page.goto(`/dashboard/${slug}/bookings/stay/new?product_id=${productId}&check_in_date=${from}&check_out_date=${to}`)
   await waitForNuxtHydration(page)
-  await page.getByRole('textbox', { name: 'Name', exact: true }).fill('Second Guest')
-  await page.getByRole('textbox', { name: /^Stay total/ }).fill('400')
+  await page.getByRole('textbox', { name: 'Name*', exact: true }).fill('Second Guest')
+  await page.getByRole('textbox', { name: 'Stay total (THB)*', exact: true }).fill('400')
   const refused = page.waitForResponse(response => new URL(response.url()).pathname === '/api/dashboard/bookings' && response.request().method() === 'POST')
   await page.getByRole('button', { name: 'Create stay', exact: true }).click()
   expect((await refused).status()).toBe(409)

@@ -204,12 +204,12 @@ async function readEarningsScreen(event: H3Event, slug: string, leaf: EarningsLe
       summary: words[row.status] ? t(words[row.status]!) : row.status.replace(/_/g, ' '),
       // The record the payment paid for, from the subject the refund's own read carries: the booking, or the purchase itself.
       to: paymentTransactionPath(slug, row.payment_id, row.subject_type === 'booking' ? row.subject_id : null) })
-    return withHelp({ title: t('cms.refunds_and_disputes'), groups: [{ id: 'refunds', label: t('cms.refunds'), empty_label: t('cms.no_refunds_yet') }, { id: 'disputes', label: t('cms.disputes'), empty_label: t('cms.no_disputes') }],
+    return withHelp({ title: t('cms.refunds_and_disputes'), groups: [{ id: 'refunds', label: t('cms.refunds'), empty_label: t('cms.no_refunds_yet'), empty_illustration: '/images/empty-states/payments.webp' }, { id: 'disputes', label: t('cms.disputes'), empty_label: t('cms.no_disputes'), empty_illustration: '/images/empty-states/payments.webp' }],
       rows: [
         ...refunds.rows.map(row => entry(row, 'refunds', REFUND_STATUS)),
-        ...(refunds.next_cursor ? [{ id: 'refunds-more', group: 'refunds', label: t('cms.show_more'), ...route('refunds', { refunds_after: refunds.next_cursor, disputes_after: disputesAfter }) }] : []),
+        ...(refunds.next_cursor ? [{ id: 'refunds-more', group: 'refunds', label: t('cms.show_more'), append: true as const, append_group: 'refunds', ...route('refunds', { refunds_after: refunds.next_cursor, disputes_after: disputesAfter }) }] : []),
         ...disputes.rows.map(row => entry(row, 'disputes', DISPUTE_STATUS)),
-        ...(disputes.next_cursor ? [{ id: 'disputes-more', group: 'disputes', label: t('cms.show_more'), ...route('refunds', { refunds_after: refundsAfter, disputes_after: disputes.next_cursor }) }] : []),
+        ...(disputes.next_cursor ? [{ id: 'disputes-more', group: 'disputes', label: t('cms.show_more'), append: true as const, append_group: 'disputes', ...route('refunds', { refunds_after: refundsAfter, disputes_after: disputes.next_cursor }) }] : []),
       ] })
   }
 

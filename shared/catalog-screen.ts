@@ -463,6 +463,8 @@ const catalogScreenSchema = z.object({
       save_label: z.string().optional(), cancel_label: z.string().optional(), confirm: confirmationSchema.optional() })) }).optional(),
   groups: z.array(z.object({
     id: z.string(), label: z.string(), pinned: z.boolean().optional(),
+    /** The picture over a group's `empty_label` when it has no rows, as Vue's empty states. */
+    empty_illustration: z.string().optional(),
     /** Where the heading leads, as a calendar list's day opens that day. */
     to: z.string().optional(),
     /** Said under the heading while the group has no rows; a group without it is left out. */

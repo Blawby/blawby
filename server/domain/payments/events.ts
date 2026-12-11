@@ -16,10 +16,10 @@ import { processStripeWebhookEvent } from '~/server/utils/stripe-webhook-events'
 import { paymentsStripe, platformLivemode } from '~/server/utils/stripe-connect'
 import { approvedStayBooking, executeRefund, reconcileRefundState, requirePayment, assertMinorAmount, type Payment } from './index'
 import { chargePaymentMethod, notifyPaymentFinancialEvent, publishPaymentNotification, reconcilePayoutEvent } from './notifications'
-import { checkoutWebsiteSource, recordPaymentPaid } from '~/server/domain/booking-analytics'
+import { checkoutWebsiteSource, recordPaymentPaid, recordPaymentsVolumeBilled } from '~/server/domain/booking-analytics'
 import { notifyOrderPlaced, notifyStayBooked, raiseSettledFailures } from '~/server/utils/notifications'
 import { paymentsBillingBasis } from './fx'
-import { deliverPaymentsUsage, paymentUsageEventQuery } from './usage'
+import { recordPaymentUsage } from './usage'
 import { isStayPurchase } from './checkout'
 import { cancelRefundedOrderQueries, cancelUncapturedOrderQueries, OrderStockUnavailableError, releaseOrderQuery, saveCheckoutOrder } from '~/server/domain/goods'
 import { TURNOVER_HOME_FROM } from '~/server/domain/tasks'
@@ -190,7 +190,6 @@ export async function reconcilePaymentIntent(db:DbClient,stripe:Stripe,payment:P
   if (payment.captured_amount && !matchesCapture(payment)) throw new Error('Stored capture does not match Stripe')
   const captureQueries: BatchQuery[] = []
   if (payment.captured_amount === 0) {
-    const billingBasis = paymentsBillingBasis(intent.amount_received, payment.currency, snapshot.billing_fx)
     // The tax inside the captured amount is Stripe Tax's calculation the intent carried; Stripe records its transaction.
     const taxCalculation=intent.hooks?.inputs?.tax?.calculation
     const calculation=taxCalculation?await stripe.tax.calculations.retrieve(taxCalculation,{},{stripeAccount:payment.stripe_account_id}):null
@@ -204,12 +203,7 @@ export async function reconcilePaymentIntent(db:DbClient,stripe:Stripe,payment:P
            (SELECT (${checkoutHoldSql}) FROM payments p WHERE p.id=payments.id AND p.organization_id=payments.organization_id) AS checkout_hold`,
       params: [charge.id, charge.receipt_url, (intent as Stripe.PaymentIntent & { amount_details?: { surcharge?: { amount?: number } } }).amount_details?.surcharge?.amount ?? 0,
         intent.amount_received, taxAmount, now, payment.id, payment.organization_id] },
-      // Usage is billed in the platform's mode only: a demo's test-mode capture on a live platform is never billable volume.
-      ...(Boolean(payment.livemode) === platformLivemode(env) ? [paymentUsageEventQuery({
-        organizationId: payment.organization_id, paymentId: payment.id, kind: 'captured_volume', currency: payment.currency,
-        amount: intent.amount_received, billingBasis, sourceId: `capture:${payment.stripe_account_id}:${payment.livemode}:${intent.id}`,
-        occurredAt: new Date(charge.created * 1000).toISOString(), createdAt: now,
-      }, { query: 'SELECT 1 WHERE changes()=1', params: [] })] : []),
+
     )
   }
   let conversion: Awaited<ReturnType<typeof saveCheckoutBooking>> | undefined
@@ -337,7 +331,20 @@ export async function notifyRecordedPayment(env: CloudflareEnv, event: Extract<D
   const capture = async () => {
     const method = event.saved_method_id ? await stripe.paymentMethods.retrieve(event.saved_method_id, {}, { stripeAccount: payment.stripe_account_id }) : null
     await recordPaymentPaid(db, payment, event.notice.nativeId, Boolean(method && method.created < event.intent_created))
-    await deliverPaymentsUsage(db, env, event.organization_id)
+    if (Boolean(payment.livemode) !== platformLivemode(env)) return
+    if (!payment.stripe_charge_id || !payment.stripe_payment_intent_id || !payment.captured_amount) throw new Error('Captured payment has no Stripe charge')
+    const snapshot: unknown = JSON.parse(payment.price_snapshot_json)
+    if (!isRecord(snapshot)) throw new Error('Captured payment has no pricing snapshot')
+    const sourceId = `capture:${payment.stripe_account_id}:${payment.livemode}:${payment.stripe_payment_intent_id}`
+    const basis = paymentsBillingBasis(payment.captured_amount, payment.currency, snapshot.billing_fx)
+    const occurredAt = snapshot.invoice_id
+      ? payment.created_at
+      : new Date((await stripe.charges.retrieve(payment.stripe_charge_id, {}, { stripeAccount: payment.stripe_account_id })).created * 1000).toISOString()
+    await recordPaymentUsage(db, env, {
+      organizationId: payment.organization_id, paymentId: payment.id, kind: 'captured_volume', currency: payment.currency,
+      amount: payment.captured_amount, billingBasis: basis, sourceId, occurredAt,
+    })
+    await recordPaymentsVolumeBilled(db, { organizationId: payment.organization_id, paymentId: payment.id, volumeMinor: basis.amount, currency: basis.currency })
   }
   const confirm = async () => {
     const { booking } = event

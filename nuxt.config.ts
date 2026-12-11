@@ -288,9 +288,11 @@ export default defineNuxtConfig({
       if (typeof nitroConfig.errorHandler !== 'string') throw new Error('Nuxt must provide one native error handler')
       nitroConfig.alias = { ...nitroConfig.alias, '#nuxt-native-error-handler': nitroConfig.errorHandler }
       nitroConfig.errorHandler = resolve(import.meta.dirname, 'server/error-handler.ts')
+      // A route's handler loads with its first request, as the app's own do: the modules' (robots.txt, the sitemaps) were evaluated at every
+      // isolate's startup, so a dashboard request paid for public-site setup on a cold isolate. Middleware runs on every request and stays.
       nitroConfig.handlers = nitroConfig.handlers?.filter(
         handler => handler.route !== '/api/_nuxt_icon/:collection',
-      )
+      ).map(handler => handler.middleware ? handler : { ...handler, lazy: true })
     },
     'nitro:init'(nitro) {
       // Nitro always mounts the project's assets/ folder as server storage. Here that

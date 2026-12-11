@@ -6,6 +6,9 @@ import { authClient } from '../src/auth'
 import { useDashboardFonts } from '../src/fonts'
 import { DashboardScreen } from './dashboard/[...path]'
 
+// A defect anywhere in the app is the framework's error screen, never a sentence of the app's own.
+export { ErrorBoundary } from 'expo-router'
+
 const web = Platform.OS === 'web'
 
 export default function Layout() {

@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { message } from '../catalog/ink'
 import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Text, View, useColorScheme, useWindowDimensions } from 'react-native'
 import type { DashboardHost } from '../host'
 import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight } from '../Glyphs'
@@ -19,7 +20,7 @@ export function PlacesScreen({ host, endpoint, config, colorScheme }: Props) {
   const scheme = useColorScheme()
   // The week and month steps share a phone's header with Today; the month jumps join them where there is room, as Vue's did.
   const wide = useWindowDimensions().width >= 640
-  const [state, setState] = useState<{ path: string; window: ReturnType<typeof placesCalendarWindowSchema.parse> } | { path: string; failure: string }>()
+  const [state, setState] = useState<{ path: string; window: ReturnType<typeof placesCalendarWindowSchema.parse> } | { path: string; failure: unknown }>()
   const [attempt, setAttempt] = useState(0)
   const [selected, select] = useState<Selected | null>(null)
   const [anchor, setAnchor] = useState<{ row: string; date: string } | null>(null)
@@ -35,7 +36,7 @@ export function PlacesScreen({ host, endpoint, config, colorScheme }: Props) {
       try {
         const window = placesCalendarWindowSchema.parse(await host.request(endpoint, 'GET', undefined, controller.signal))
         if (!controller.signal.aborted) { select(null); setAnchor(null); keyAnchor.current = undefined; dragStart.current = null; setState({ path: endpoint, window }) }
-      } catch (cause) { if (!controller.signal.aborted) setState({ path: endpoint, failure: cause instanceof Error ? cause.message : String(cause) }) }
+      } catch (cause) { if (!controller.signal.aborted) setState({ path: endpoint, failure: cause }) }
     })()
     return () => controller.abort()
   }, [host, endpoint, attempt])
@@ -50,7 +51,7 @@ export function PlacesScreen({ host, endpoint, config, colorScheme }: Props) {
   const dates = useMemo(() => current && 'window' in current ? Array.from({ length: Math.max(0, Math.round((Date.parse(current.window.to) - Date.parse(current.window.from)) / 86_400_000)) }, (_, index) => addLocalDays(current.window.from, index)) : [], [current])
   if (!current || !('window' in current)) {
     return <View style={styles.notice}>{current && 'failure' in current
-      ? <><Text accessibilityRole="alert">{current.failure}</Text><Pressable accessibilityRole="button" onPress={retry}><Text>↻</Text></Pressable></>
+      ? <><Text accessibilityRole="alert">{message(current.failure)}</Text><Pressable accessibilityRole="button" onPress={retry}><Text>↻</Text></Pressable></>
       : <ActivityIndicator />}</View>
   }
   const { labels, step, edit_to: editTo, presentation } = config

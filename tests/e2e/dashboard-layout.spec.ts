@@ -493,10 +493,12 @@ test('All Homes opens two homes\' selected nights as a summary whose price, mini
 
     await summary.getByTestId('catalog-custom').click()
     // Escape closes the topmost layer only: the confirmation goes, the panel under it stays, and focus is back on Reset.
+    // The night panel is a dialog too: the confirmation is the one that offers the reset.
+    const confirmation = page.getByRole('dialog').filter({ has: page.getByRole('button', { name: 'Reset all night settings', exact: true }) })
     await setting.getByTestId('catalog-reset').click()
-    await expect(page.getByRole('dialog')).toBeVisible()
+    await expect(confirmation).toBeVisible()
     await page.keyboard.press('Escape')
-    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await expect(confirmation).toHaveCount(0)
     await expect(setting.getByRole('heading', { name: 'Custom settings', exact: true })).toBeVisible()
     await expect(setting.getByTestId('catalog-reset')).toBeFocused()
     await setting.getByTestId('catalog-reset').click()

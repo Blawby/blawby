@@ -1,4 +1,5 @@
 import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { message } from '../catalog/ink'
 import { ActivityIndicator, Animated, FlatList, Image, Platform, Pressable, ScrollView, StyleSheet, Text, View, useColorScheme, useWindowDimensions,  } from 'react-native'
 import { Modal, dialogOpen } from '../Dialog'
 import type { ListRenderItem, NativeScrollEvent, NativeSyntheticEvent } from 'react-native'
@@ -58,7 +59,7 @@ function ReadAllHomes({ host, documentPath, initialDocument, colorScheme, route 
   const [document, setDocument] = useState<ReturnType<typeof descriptor> & {
     host: DashboardHost; path: string; revision: number
   }>()
-  const [failure, setFailure] = useState<{ host: DashboardHost; path: string; revision: number; message: string }>()
+  const [failure, setFailure] = useState<{ host: DashboardHost; path: string; revision: number; cause: unknown }>()
   const [attempt, setAttempt] = useState(0)
   const retry = useCallback(() => setAttempt(n => n + 1), [])
   useEffect(() => host.subscribeRefresh(retry), [host, retry])
@@ -71,7 +72,7 @@ function ReadAllHomes({ host, documentPath, initialDocument, colorScheme, route 
         if (!controller.signal.aborted) setDocument({ host, path: documentPath, revision: attempt, ...calendar })
       } catch (cause) {
         if (!controller.signal.aborted) {
-          setFailure({ host, path: documentPath, revision: attempt, message: cause instanceof Error ? cause.message : String(cause) })
+          setFailure({ host, path: documentPath, revision: attempt, cause })
         }
       }
     }
@@ -79,7 +80,7 @@ function ReadAllHomes({ host, documentPath, initialDocument, colorScheme, route 
     return () => controller.abort()
   }, [host, documentPath, attempt, initialDocument])
   const error = failure?.host === host && failure.path === documentPath && failure.revision === attempt
-    ? failure.message : undefined
+    ? message(failure.cause) : undefined
   if (document?.host !== host || document.path !== documentPath) {
     return error ? <View style={styles.notice}><Text accessibilityRole="alert">{error}</Text><Pressable accessibilityRole="button" accessibilityLabel="Retry" onPress={retry}><Text>↻</Text></Pressable></View> : <ActivityIndicator />
   }
@@ -304,7 +305,7 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
         if (committedSearch.current === write) {
           committedSearch.current = undefined
           if (mounted.current && !openingResult.current) {
-            setSearchWriteError({ to, message: cause instanceof Error ? cause.message : String(cause) })
+            setSearchWriteError({ to, message: message(cause) })
           }
         }
       }
@@ -385,7 +386,7 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
   // The panel saved: its dates are read again, so the cells it changed redraw and nothing else does. A failed read is the grid's to show.
   const { reread } = data
   useEffect(() => host.subscribeBeside?.(() => {
-    if (routed) reread({ from: routed.start, to: addLocalDays(routed.end, 1) }).catch((cause: unknown) => setActionError(cause instanceof Error ? cause.message : String(cause)))
+    if (routed) reread({ from: routed.start, to: addLocalDays(routed.end, 1) }).catch((cause: unknown) => setActionError(message(cause)))
   }), [host, reread, routedKey])
   const rows = useMemo(() => {
     const term = search.trim().toLocaleLowerCase(document.locale)
@@ -523,7 +524,7 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
       }
     } catch (cause) {
       if (returnTo === saved) returnTo = undefined
-      if (mounted.current) setActionError(cause instanceof Error ? cause.message : String(cause))
+      if (mounted.current) setActionError(message(cause))
     } finally {
       if (reveal) openingResult.current = false
     }
@@ -608,7 +609,7 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
     if (!shiftKey || key === 'Escape' || key === 'Tab') selectionAnchor.current = undefined
     if (key === 'Tab' || key === 'Escape') focused.current = undefined
     // Escape closes the panel when one is open, and otherwise clears the selection.
-    if (key === 'Escape') { if (calendarTo) void host.dismiss(calendarTo).catch((cause: unknown) => setActionError(cause instanceof Error ? cause.message : String(cause))); else select(null); return }
+    if (key === 'Escape') { if (calendarTo) void host.dismiss(calendarTo).catch((cause: unknown) => setActionError(message(cause))); else select(null); return }
     const directions: Record<string, [number, number]> = { ArrowLeft: [0, -1], ArrowRight: [0, 1], ArrowUp: [-1, 0], ArrowDown: [1, 0] }
     const direction = directions[key]
     if (!direction) return
@@ -692,7 +693,7 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
     try {
       await host.selectCalendarMode(mode, firstDay)
     } catch (cause) {
-      if (mounted.current) setActionError(cause instanceof Error ? cause.message : String(cause))
+      if (mounted.current) setActionError(message(cause))
     }
   }
   const monthPickerStart = String(pickerYear).padStart(4, '0')
@@ -769,7 +770,7 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
       </View>
     </Modal>}
     {(scopeError || data.error || actionError || searchWriteError) && <View style={styles.notice}>
-      <Text accessibilityRole="alert" style={{ color: colors.text }}>{scopeError || data.error?.message || actionError || searchWriteError?.message}</Text>
+      <Text accessibilityRole="alert" style={{ color: colors.text }}>{scopeError || (data.error && message(data.error)) || actionError || searchWriteError?.message}</Text>
       {(scopeError || data.error) && <Control label={labels.retry} colors={colors} action={scopeError && retryScope ? retryScope : data.reload} />}
     </View>}
     {searchingBookings && <BookingSearch key={JSON.stringify([bookingSearch.endpoint, document.locale, searchQuery])}

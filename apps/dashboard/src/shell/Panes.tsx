@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { message } from '../catalog/ink'
 import { Image, Platform, Pressable, Text, View } from 'react-native'
 import { Modal, dialogOpen } from '../Dialog'
 import { isLeafLevel, resolveDashboardRoute, shownLevels, type DashboardLevel } from '../../../../shared/dashboard-route'
@@ -112,7 +113,7 @@ function Pane({ level, fromList, mode, leaf, sheet, aside, away, first, last, ba
   // The head kept from an earlier visit of this level is the earlier document's: no row opens from it until this pane's screen reports its own.
   const reported = useRef(false)
   const title = useRef<React.ComponentRef<typeof Text>>(null)
-  const report = (cause: unknown) => setFailure(cause instanceof Error ? cause.message : String(cause))
+  const report = (cause: unknown) => setFailure(message(cause))
   const current = useRef({ leaf, exit })
   current.current = { leaf, exit }
   const key = keyOf(level)
@@ -336,7 +337,7 @@ export function Panes({ host, url, levels: every, bp, ink, labels, colorScheme, 
       initialDocument={served ?? earlier} revalidate={earlier !== undefined} titled={titled} changed={changed} beside={beside} openSearch={openSearch} />
   }
   const [failure, setFailure] = useState('')
-  const leave = (to: string | null) => { if (to) host.dismiss(to).catch((cause: unknown) => setFailure(cause instanceof Error ? cause.message : String(cause))) }
+  const leave = (to: string | null) => { if (to) host.dismiss(to).catch((cause: unknown) => setFailure(message(cause))) }
   const overlays = <>
     {failure ? <Text accessibilityRole="alert" style={{ position: 'absolute', top: 0, left: 0, right: 0, padding: 12, color: ink.accent, backgroundColor: ink.background }}>{failure}</Text> : null}
     {forms.map(level => <FormOverlay key={keyOf(level)} level={level} host={host} url={url} colorScheme={colorScheme} changed={changed} />)}

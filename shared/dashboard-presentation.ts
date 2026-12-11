@@ -1,16 +1,16 @@
-import { z } from 'zod'
+import { z } from './zod'
 
 export const dashboardDocumentReferenceSchema = z.object({
   kind: z.enum(['catalog_screen', 'agenda', 'layout']),
-  endpoint: z.string().startsWith('/api/'),
-  refresh_interval_seconds: z.number().int().positive().optional(),
+  endpoint: z.string().check(z.startsWith('/api/')),
+  refresh_interval_seconds: z.optional(z.int().check(z.positive())),
 })
 export type DashboardDocumentReference = z.infer<typeof dashboardDocumentReferenceSchema>
 export interface DashboardDocumentLink { to: string; document: DashboardDocumentReference }
 
 export const dashboardButtonSchema = z.object({
-  corner_radius: z.number().nonnegative(), min_height: z.number().positive(),
-  horizontal_padding: z.number().nonnegative(), label_size: z.number().positive(),
+  corner_radius: z.number().check(z.nonnegative()), min_height: z.number().check(z.positive()),
+  horizontal_padding: z.number().check(z.nonnegative()), label_size: z.number().check(z.positive()),
 })
 export const dashboardButton: z.infer<typeof dashboardButtonSchema> = {
   corner_radius: 8, min_height: 48, horizontal_padding: 16, label_size: 15,
@@ -55,7 +55,7 @@ export type DashboardPresentation = z.infer<typeof dashboardPresentationSchema>
 export const dashboardPaneSplit = { editor: 39, pair: 50 } as const
 export type DashboardPaneKind = keyof typeof dashboardPaneSplit
 
-const positiveDimension = z.int().positive()
+const positiveDimension = z.int().check(z.positive())
 export const calendarPresentationSchema = z.object({
   title: z.string(), settings_label: z.string(), row_height: positiveDimension, home_column_width: positiveDimension,
   day_column_width: positiveDimension, day_header_height: positiveDimension,

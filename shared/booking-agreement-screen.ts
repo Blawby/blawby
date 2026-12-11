@@ -1,15 +1,15 @@
-import { z } from 'zod'
+import { z } from './zod'
 
 const signerSchema = z.object({ key: z.string(), name: z.string(), role: z.enum(['guest', 'host']) })
-const fieldSchema = z.object({ signer_key: z.string(), kind: z.enum(['signature', 'date']), page: z.number().int().positive(), x: z.number(), y: z.number(), width: z.number().positive(), height: z.number().positive() })
+const fieldSchema = z.object({ signer_key: z.string(), kind: z.enum(['signature', 'date']), page: z.int().check(z.positive()), x: z.number(), y: z.number(), width: z.number().check(z.positive()), height: z.number().check(z.positive()) })
 export type AgreementPlacedField = z.infer<typeof fieldSchema>
 const agreementSchema = z.object({
-  label: z.string(), document_id: z.string(), source: z.enum(['listing', 'booking']), file_name: z.string(), url: z.string(), signed_url: z.string().nullable(),
-  status: z.enum(['stored', 'signing', 'signed']), completed_at: z.string().nullable(),
-  signers: z.array(signerSchema.extend({ signed_at: z.string().nullable(), signed_name: z.string().nullable() })),
-  fields: z.array(fieldSchema), viewer_signer_key: z.string().nullable(), can_sign: z.boolean(), can_manage: z.boolean(),
+  label: z.string(), document_id: z.string(), source: z.enum(['listing', 'booking']), file_name: z.string(), url: z.string(), signed_url: z.nullable(z.string()),
+  status: z.enum(['stored', 'signing', 'signed']), completed_at: z.nullable(z.string()),
+  signers: z.array(z.extend(signerSchema, { signed_at: z.nullable(z.string()), signed_name: z.nullable(z.string()) })),
+  fields: z.array(fieldSchema), viewer_signer_key: z.nullable(z.string()), can_sign: z.boolean(), can_manage: z.boolean(),
 })
-const sizeSchema = z.object({ width: z.number().positive(), height: z.number().positive() })
+const sizeSchema = z.object({ width: z.number().check(z.positive()), height: z.number().check(z.positive()) })
 
 /**
  * The two PDF screens of a booking's agreement: the business preparing a document for signing, and a signer reviewing and signing it.
@@ -24,18 +24,18 @@ export const agreementScreenSchema = z.object({
   back_to: z.string(),
   labels: z.record(z.string(), z.string()),
   /** The largest PDF the server takes. */
-  max_bytes: z.number().int().positive(),
+  max_bytes: z.int().check(z.positive()),
   endpoints: z.object({ generate: z.string(), send: z.string(), sign: z.string(), store: z.string() }),
-  prepare: z.object({
+  prepare: z.optional(z.object({
     signers: z.array(signerSchema), template: z.boolean(),
-    term: z.array(z.object({ label: z.string(), value: z.string(), detail: z.string().nullable() })),
-    deposit: z.object({ label: z.string(), line: z.string(), to: z.string() }).nullable(),
+    term: z.array(z.object({ label: z.string(), value: z.string(), detail: z.nullable(z.string()) })),
+    deposit: z.nullable(z.object({ label: z.string(), line: z.string(), to: z.string() })),
     field_sizes: z.object({ signature: sizeSchema, date: sizeSchema }),
-  }).optional(),
-  sign: z.object({
+  })),
+  sign: z.optional(z.object({
     agreement: agreementSchema,
     default_name: z.string(),
-  }).optional(),
+  })),
 })
 export type AgreementScreen = z.infer<typeof agreementScreenSchema>
 

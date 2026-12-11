@@ -1,12 +1,12 @@
-import { z } from 'zod'
+import { z } from './zod'
 
 /** The business's selected provider resources. Contacts and consent stay in Resend. */
 export const newsletterSettingsSchema = z.object({
-  domain_id: z.string().uuid(),
-  segment_id: z.string().uuid().nullable(),
-  topic_id: z.string().uuid().nullable(),
-  from_email: z.string().email(),
-  revision: z.string().uuid(),
+  domain_id: z.uuid(),
+  segment_id: z.nullable(z.uuid()),
+  topic_id: z.nullable(z.uuid()),
+  from_email: z.email(),
+  revision: z.uuid(),
 })
 export type NewsletterSettings = z.infer<typeof newsletterSettingsSchema>
 

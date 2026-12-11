@@ -1,13 +1,13 @@
 import { platformText } from '~/shared/platform-locales'
-import { z } from 'zod'
+import { z } from './zod'
 import type { AgendaItem } from '~/server/utils/dashboard-agenda'
 import { formatTimestamp, localDateAt } from '~/utils/timezone'
 import type { TaskPerson } from '~/server/domain/tasks'
 
 /** One of the visits a guest account has booked, as the account's Today lists it. The business's Today is `TodayItem`. */
 export const todayCardSchema = z.object({
-  id: z.string(), to: z.string(), eyebrow: z.string(), headline: z.string(), description: z.string().nullable(),
-  image_url: z.string().nullable(), image_icon: z.string(),
+  id: z.string(), to: z.string(), eyebrow: z.string(), headline: z.string(), description: z.nullable(z.string()),
+  image_url: z.nullable(z.string()), image_icon: z.string(),
 })
 export type TodayCard = z.infer<typeof todayCardSchema>
 export const todayFeedSchema = z.object({ cards: z.array(todayCardSchema), resolved_at: z.string() })

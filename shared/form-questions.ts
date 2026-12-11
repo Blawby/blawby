@@ -1,4 +1,4 @@
-import { z } from 'zod'
+import { z } from './zod'
 
 /**
  * A tenant's own questions, asked beside the platform's required fields on an
@@ -33,22 +33,22 @@ export function isChoiceQuestionType(type: FormQuestionType): type is 'single_ch
 }
 
 const ID_PATTERN = /^[a-z0-9][a-z0-9_-]{0,63}$/
-const idSchema = z.string().regex(ID_PATTERN, 'IDs use lowercase letters, digits, hyphens and underscores, up to 64 characters')
-const labelSchema = (max: number) => z.string().trim().min(1).max(max)
+const idSchema = z.string().check(z.regex(ID_PATTERN, 'IDs use lowercase letters, digits, hyphens and underscores, up to 64 characters'))
+const labelSchema = (max: number) => z.string().check(z.trim()).check(z.minLength(1)).check(z.maxLength(max))
 
-export const formQuestionChoiceSchema = z.object({ id: idSchema, label: labelSchema(FORM_QUESTION_LIMITS.choiceLabel) }).strict()
+export const formQuestionChoiceSchema = z.strictObject({ id: idSchema, label: labelSchema(FORM_QUESTION_LIMITS.choiceLabel) })
 
 /** `new` and `copy` are the segments that open the editor's creation and copy screens beside a form's questions, so no question is called either. */
 const RESERVED_QUESTION_IDS = ['new', 'copy']
 
-export const formQuestionSchema = z.object({
-  id: idSchema.refine(id => !RESERVED_QUESTION_IDS.includes(id), 'new and copy are reserved; choose another question ID'),
+export const formQuestionSchema = z.strictObject({
+  id: idSchema.check(z.refine(id => !RESERVED_QUESTION_IDS.includes(id), 'new and copy are reserved; choose another question ID')),
   label: labelSchema(FORM_QUESTION_LIMITS.label),
   type: z.enum(FORM_QUESTION_TYPES),
   required: z.boolean(),
-  help_text: labelSchema(FORM_QUESTION_LIMITS.helpText).nullable(),
-  choices: z.array(formQuestionChoiceSchema).max(FORM_QUESTION_LIMITS.choices),
-}).strict().superRefine((question, context) => {
+  help_text: z.nullable(labelSchema(FORM_QUESTION_LIMITS.helpText)),
+  choices: z.array(formQuestionChoiceSchema).check(z.maxLength(FORM_QUESTION_LIMITS.choices)),
+}).check(z.superRefine((question, context) => {
   if (isChoiceQuestionType(question.type)) {
     if (question.choices.length < 2) context.addIssue({ code: 'custom', path: ['choices'], message: 'A choice question needs at least two choices' })
   } else if (question.choices.length > 0) {
@@ -56,12 +56,12 @@ export const formQuestionSchema = z.object({
   }
   const ids = question.choices.map(choice => choice.id)
   if (new Set(ids).size !== ids.length) context.addIssue({ code: 'custom', path: ['choices'], message: 'Choice IDs must be unique within a question' })
-})
+}))
 
-export const formQuestionsSchema = z.array(formQuestionSchema).max(FORM_QUESTION_LIMITS.questions).superRefine((questions, context) => {
+export const formQuestionsSchema = z.array(formQuestionSchema).check(z.maxLength(FORM_QUESTION_LIMITS.questions)).check(z.superRefine((questions, context) => {
   const ids = questions.map(question => question.id)
   if (new Set(ids).size !== ids.length) context.addIssue({ code: 'custom', message: 'Question IDs must be unique' })
-})
+}))
 
 export type FormQuestionChoice = z.infer<typeof formQuestionChoiceSchema>
 export type FormQuestion = z.infer<typeof formQuestionSchema>
@@ -112,7 +112,7 @@ function slugId(label: string, prefix: string, taken: Set<string>): string {
   return candidate
 }
 
-function issueMessage(error: z.ZodError): { message: string; field: string } {
+function issueMessage(error: z.core.$ZodError): { message: string; field: string } {
   const issue = error.issues[0]!
   const field = ['questions', ...issue.path.map(String)].join('.')
   return { message: `${field}: ${issue.message}`, field }
@@ -184,11 +184,11 @@ export function formQuestionsRevision(questions: readonly FormQuestion[]): strin
  * the owner's resource localization stores it. Absent entries keep the source
  * wording; a question's meaning (type, required, choices) is never translated.
  */
-export const formQuestionLocalizationSchema = z.record(idSchema, z.object({
-  label: labelSchema(FORM_QUESTION_LIMITS.label).optional(),
-  help_text: labelSchema(FORM_QUESTION_LIMITS.helpText).optional(),
-  choices: z.record(idSchema, labelSchema(FORM_QUESTION_LIMITS.choiceLabel)).optional(),
-}).strict())
+export const formQuestionLocalizationSchema = z.record(idSchema, z.strictObject({
+  label: z.optional(labelSchema(FORM_QUESTION_LIMITS.label)),
+  help_text: z.optional(labelSchema(FORM_QUESTION_LIMITS.helpText)),
+  choices: z.optional(z.record(idSchema, labelSchema(FORM_QUESTION_LIMITS.choiceLabel))),
+}))
 export type FormQuestionLocalization = z.infer<typeof formQuestionLocalizationSchema>
 
 export function localizeFormQuestions(questions: readonly FormQuestion[], localization: FormQuestionLocalization | null | undefined): FormQuestion[] {
@@ -213,15 +213,15 @@ export type FormAnswerValue = string | string[] | boolean
 export interface FormAnswerInput { question_id: string; value: FormAnswerValue }
 
 /** What is stored with a submission: the answer and the wording it answered. */
-export const formAnswerSnapshotSchema = z.object({
+export const formAnswerSnapshotSchema = z.strictObject({
   question_id: idSchema,
-  label: z.string().min(1),
+  label: z.string().check(z.minLength(1)),
   type: z.enum(FORM_QUESTION_TYPES),
-  help_text: z.string().nullable(),
+  help_text: z.nullable(z.string()),
   value: z.union([z.string(), z.array(z.string()), z.boolean()]),
   selected_choices: z.array(formQuestionChoiceSchema),
-}).strict()
-export const formAnswerSnapshotsSchema = z.array(formAnswerSnapshotSchema).max(FORM_QUESTION_LIMITS.questions)
+})
+export const formAnswerSnapshotsSchema = z.array(formAnswerSnapshotSchema).check(z.maxLength(FORM_QUESTION_LIMITS.questions))
 export type FormAnswerSnapshot = z.infer<typeof formAnswerSnapshotSchema>
 
 export function formAnswerSnapshotsJsonSchema() {

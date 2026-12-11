@@ -1,13 +1,13 @@
-import { z } from 'zod'
+import { z } from './zod'
 import { STAY_CHANNELS } from './stay-channels.ts'
 import { isValidCalendarDate } from './calendar-date.ts'
 import { calendarPresentationSchema } from './dashboard-presentation.ts'
 import { calendarCapabilitiesSchema } from './calendar-capabilities.ts'
 
-const calendarDate = z.string().refine(isValidCalendarDate)
-const path = z.string().regex(/^\/(?!\/)/)
-const positive = z.int().positive()
-const amount = z.int().nonnegative()
+const calendarDate = z.string().check(z.refine(isValidCalendarDate))
+const path = z.string().check(z.regex(/^\/(?!\/)/))
+const positive = z.int().check(z.positive())
+const amount = z.int().check(z.nonnegative())
 const calendarWindow = z.object({ from: calendarDate, to: calendarDate })
 
 const calendarOperation = z.object({
@@ -15,53 +15,53 @@ const calendarOperation = z.object({
 })
 
 export const homeCalendarViewportSchema = z.object({
-  organization_id: z.string().min(1),
-  timezone: z.string().min(1),
-  locale: z.string().min(1),
+  organization_id: z.string().check(z.minLength(1)),
+  timezone: z.string().check(z.minLength(1)),
+  locale: z.string().check(z.minLength(1)),
   today: calendarDate,
-  search: z.string().optional(),
+  search: z.optional(z.string()),
   booking_search: z.object({
     endpoint: path, label: z.string(), results_label: z.string(), loading_label: z.string(),
-    empty_label: z.string(), empty_image: z.string().optional(), error_label: z.string(), more_label: z.string(),
+    empty_label: z.string(), empty_image: z.optional(z.string()), error_label: z.string(), more_label: z.string(),
   }),
-  airbnb_setup: z.object({ to: path, label: z.string() }).optional(),
+  airbnb_setup: z.optional(z.object({ to: path, label: z.string() })),
   viewport: calendarOperation,
   presentation: calendarPresentationSchema,
-  settings_to: path.optional(),
-  add_stay_to: path.optional(),
+  settings_to: z.optional(path),
+  add_stay_to: z.optional(path),
   labels: z.object({
     previous: z.string(), next: z.string(), today: z.string(), retry: z.string(), available: z.string(),
-    blocked: z.string(), held: z.string(), overbooked: z.string().optional(), edit_selection: z.string(), cancel: z.string(), loading: z.string(),
+    blocked: z.string(), held: z.string(), overbooked: z.optional(z.string()), edit_selection: z.string(), cancel: z.string(), loading: z.string(),
     load_error: z.string(), empty: z.string(), no_price: z.string(), select_nights: z.string(),
     search_homes: z.string(), add_stay: z.string(), close: z.string(), minimum_nights: z.string(),
     month: z.string(), previous_year: z.string(), next_year: z.string(), view: z.string(), places: z.string(),
     /** The empty grid's picture. */
-    empty_image: z.string().optional(),
+    empty_image: z.optional(z.string()),
     /** A selection's words: "{value_1} selected" homes, its length in days, and why a member who cannot edit nights sees Edit disabled. */
-    selected: z.string().optional(), one_day: z.string().optional(), days: z.string().optional(), cannot_edit: z.string().optional(),
+    selected: z.optional(z.string()), one_day: z.optional(z.string()), days: z.optional(z.string()), cannot_edit: z.optional(z.string()),
   }),
 })
 
 export const homeCalendarBookingSearchSchema = z.object({
   bookings: z.array(z.object({
-    booking_id: z.string().min(1), product_id: z.string().min(1), unit: z.enum(['nights', 'slot']), guest_name: z.string().nullable(),
-    product_name: z.string(), status: z.string(), status_label: z.string().nullable(), day: calendarDate, to: path,
+    booking_id: z.string().check(z.minLength(1)), product_id: z.string().check(z.minLength(1)), unit: z.enum(['nights', 'slot']), guest_name: z.nullable(z.string()),
+    product_name: z.string(), status: z.string(), status_label: z.nullable(z.string()), day: calendarDate, to: path,
   })),
-  pagination: z.object({ next_offset: amount.nullable() }),
+  pagination: z.object({ next_offset: z.nullable(amount) }),
 })
 
 const calendarHome = z.object({
-  product_id: z.string().min(1), name: z.string(), internal_name: z.string(), timezone: z.string().min(1),
-  currency: z.string().regex(/^[A-Z]{3}$/), base_price_minor: amount.nullable(), min_nights: positive,
-  address: z.object({ address: z.string(), city: z.string().nullable() }).nullable(),
-  photos: z.array(z.object({ url: z.string(), alt_text: z.string().nullable() })),
+  product_id: z.string().check(z.minLength(1)), name: z.string(), internal_name: z.string(), timezone: z.string().check(z.minLength(1)),
+  currency: z.string().check(z.regex(/^[A-Z]{3}$/)), base_price_minor: z.nullable(amount), min_nights: positive,
+  address: z.nullable(z.object({ address: z.string(), city: z.nullable(z.string()) })),
+  photos: z.array(z.object({ url: z.string(), alt_text: z.nullable(z.string()) })),
 })
 
 const calendarNight = z.object({
-  date: calendarDate, available: z.boolean(), booking_id: z.string().nullable(), closed: z.boolean(),
-  price_minor: amount.nullable(), min_stay_arrival: positive, max_stay: positive.nullable(),
-  closed_to_arrival: z.boolean(), closed_to_departure: z.boolean(), source: z.enum(['host', 'import']).nullable(),
-  channel: z.object({ state: z.enum(['pending', 'pushed', 'needs_review']), detail: z.string().nullable() }).nullable(),
+  date: calendarDate, available: z.boolean(), booking_id: z.nullable(z.string()), closed: z.boolean(),
+  price_minor: z.nullable(amount), min_stay_arrival: positive, max_stay: z.nullable(positive),
+  closed_to_arrival: z.boolean(), closed_to_departure: z.boolean(), source: z.nullable(z.enum(['host', 'import'])),
+  channel: z.nullable(z.object({ state: z.enum(['pending', 'pushed', 'needs_review']), detail: z.nullable(z.string()) })),
 })
 
 const nightEditor = z.object({
@@ -69,22 +69,22 @@ const nightEditor = z.object({
 })
 
 const calendarStay = z.object({
-  unit: z.literal('nights'), booking_id: z.string().min(1), product_id: z.string().min(1),
-  status: z.string(), guest_name: z.string().nullable(), adults: amount, children: amount,
+  unit: z.literal('nights'), booking_id: z.string().check(z.minLength(1)), product_id: z.string().check(z.minLength(1)),
+  status: z.string(), guest_name: z.nullable(z.string()), adults: amount, children: amount,
   check_in_date: calendarDate, check_out_date: calendarDate,
-  guest_count_label: z.string(), channel: z.enum(STAY_CHANNELS).optional(), overbooked: z.literal(true).optional(), owed_minor: amount.optional(), to: path.optional(),
+  guest_count_label: z.string(), channel: z.optional(z.enum(STAY_CHANNELS)), overbooked: z.optional(z.literal(true)), owed_minor: z.optional(amount), to: z.optional(path),
 })
 
 const calendarHomeRow = z.object({
-  home: calendarHome, currency_fraction_digits: z.int().min(0).max(3), nights: z.array(calendarNight), to: path, night_editor: nightEditor.optional(),
+  home: calendarHome, currency_fraction_digits: z.int().check(z.gte(0)).check(z.lte(3)), nights: z.array(calendarNight), to: path, night_editor: z.optional(nightEditor),
 })
 
-const calendarPriceLabel = z.object({ visible: z.string().min(1), spoken: z.string().min(1) })
+const calendarPriceLabel = z.object({ visible: z.string().check(z.minLength(1)), spoken: z.string().check(z.minLength(1)) })
 
-export const homeCalendarWindowSchema = calendarWindow.extend({
+export const homeCalendarWindowSchema = z.extend(calendarWindow, {
   homes: z.array(calendarHomeRow), bookings: z.array(calendarStay), manage: z.boolean(),
   calendar: z.object({ can_create_stay: z.boolean() }), presentation: calendarPresentationSchema,
-  price_labels: z.record(z.string().regex(/^[A-Z]{3}$/), z.record(z.string().regex(/^\d+$/), calendarPriceLabel)),
+  price_labels: z.record(z.string().check(z.regex(/^[A-Z]{3}$/)), z.record(z.string().check(z.regex(/^\d+$/)), calendarPriceLabel)),
 })
 
 /** The upper bound is exclusive. */
@@ -93,7 +93,7 @@ export const homeCalendarWindowSchema = calendarWindow.extend({
 export const ALL_HOMES_FIRST_WINDOW_DAYS = 42
 
 export const homeCalendarScopeSchema = z.object({
-  session_id: z.string().min(1), all_homes: homeCalendarViewportSchema, all_homes_window: homeCalendarWindowSchema, calendar: calendarCapabilitiesSchema,
+  session_id: z.string().check(z.minLength(1)), all_homes: homeCalendarViewportSchema, all_homes_window: homeCalendarWindowSchema, calendar: calendarCapabilitiesSchema,
 })
 
 export type CalendarWindow = z.infer<typeof calendarWindow>
@@ -109,8 +109,7 @@ export type CalendarPresentation = z.infer<typeof calendarPresentationSchema>
 export type NightEditor = z.infer<typeof nightEditor>
 
 // One atomic write takes at most eight statements per home, and a D1 batch holds 900.
-const editorHomeIds = z.array(z.string().min(1).refine(id => id.trim() === id)).min(1).max(100)
-  .refine(ids => new Set(ids).size === ids.length)
+const editorHomeIds = z.array(z.string().check(z.minLength(1)).check(z.refine(id => id.trim() === id))).check(z.minLength(1)).check(z.maxLength(100)).check(z.refine(ids => new Set(ids).size === ids.length))
 
 /** The editor route transports the exact selected home IDs as a single query value. */
 export function parseCalendarEditorHomeIds(value: unknown): string[] | null {
@@ -122,13 +121,13 @@ export function parseCalendarEditorHomeIds(value: unknown): string[] | null {
 }
 
 const placeDay = z.object({
-  date: calendarDate, closed: z.boolean(), held: z.object({ kind: z.enum(['booked', 'hours', 'inactive', 'unscheduled']), text: z.string() }).nullable(),
-  booked: amount, free: amount.nullable(), places_left: amount.nullable(),
+  date: calendarDate, closed: z.boolean(), held: z.nullable(z.object({ kind: z.enum(['booked', 'hours', 'inactive', 'unscheduled']), text: z.string() })),
+  booked: amount, free: z.nullable(amount), places_left: z.nullable(amount),
 })
-const calendarPlace = z.object({ kind: z.enum(['location', 'offering']), id: z.string().min(1), name: z.string(), detail: z.string() })
+const calendarPlace = z.object({ kind: z.enum(['location', 'offering']), id: z.string().check(z.minLength(1)), name: z.string(), detail: z.string() })
 
 /** The places grid's window: each location and offering with the days it shows. */
-export const placesCalendarWindowSchema = calendarWindow.extend({
-  places: z.array(z.object({ place: calendarPlace.passthrough(), days: z.array(placeDay) })), manage: z.boolean(),
-}).passthrough()
+export const placesCalendarWindowSchema = z.looseObject((z.extend(calendarWindow, {
+  places: z.array(z.object({ place: z.looseObject((calendarPlace).shape), days: z.array(placeDay) })), manage: z.boolean(),
+})).shape)
 export type PlacesCalendarWindow = z.infer<typeof placesCalendarWindowSchema>

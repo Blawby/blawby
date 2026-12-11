@@ -22,21 +22,25 @@ test('the migration chain applies from zero and builds every table the schema de
   }
 })
 
-test('transfers from both v31 histories keep the night holder when an older stay moved onto its night', async () => {
+test('transfers keep the recorded order of existing night claims', async () => {
   const { transferDatabaseExport } = await import('../../scripts/transfer-database-export.mjs')
   const archive = 'migrations-history/v31'
   const archived = readdirSync(archive).filter(name => name.endsWith('.sql')).sort()
   const hotfixes = readdirSync(`${archive}/production-hotfixes`).filter(name => name.endsWith('.sql')).sort()
+  const v32BeforeNightOrder = readdirSync('migrations').filter(name => /^000[0-5]_.*\.sql$/.test(name)).sort()
+  const v31Hotfixes = hotfixes.map(name => `${archive}/production-hotfixes/${name}`)
+  const histories = [
+    ['v31 production', [...archived.filter(name => name < '0012_').map(name => `${archive}/${name}`), ...v31Hotfixes]],
+    ['v31 staging', [...archived.map(name => `${archive}/${name}`), ...v31Hotfixes]],
+    ['v32 before night order', v32BeforeNightOrder.map(name => `migrations/${name}`)],
+  ] as const
   const directory = mkdtempSync(join(tmpdir(), 'blawby-night-order-transfer-'))
   try {
-    for (const environment of ['production', 'staging'] as const) {
+    for (const [environment, history] of histories) {
       const sourcePath = join(directory, `${environment}-source.sqlite`)
       const targetPath = join(directory, `${environment}-target.sqlite`)
       const source = new Database(sourcePath)
-      const history = [
-        ...(environment === 'production' ? archived.filter(name => name < '0012_') : archived).map(name => `${archive}/${name}`),
-        ...hotfixes.map(name => `${archive}/production-hotfixes/${name}`),
-      ]
+      const recordedMove = environment.startsWith('v31')
       try {
         for (const file of history) source.exec(readFileSync(file, 'utf8'))
         source.exec('CREATE TABLE d1_migrations (id INTEGER PRIMARY KEY, name TEXT NOT NULL)')
@@ -45,21 +49,26 @@ test('transfers from both v31 histories keep the night holder when an older stay
           INSERT INTO organization (id, name, slug, default_currency, timezone) VALUES ('org', 'Cabins', 'cabins', 'USD', 'UTC');
           INSERT INTO business_locations (id, organization_id, slug, title, timezone) VALUES ('location', 'org', 'location', 'Cabins', 'UTC');
           INSERT INTO products (id, organization_id, kind, name, slug, created_by, updated_by) VALUES ('cabin', 'org', 'stay', 'Cabin', 'cabin', 'fixture', 'fixture');
+          INSERT INTO product_locations (organization_id, product_id, location_id, created_by, updated_by) VALUES ('org', 'cabin', 'location', 'fixture', 'fixture');
           INSERT INTO product_stay_configs (product_id, organization_id, location_id, created_by, updated_by) VALUES ('cabin', 'org', 'location', 'fixture', 'fixture');
           INSERT INTO product_variants (id, organization_id, product_id, name, created_by, updated_by) VALUES ('night', 'org', 'cabin', 'Night', 'fixture', 'fixture');
-          INSERT INTO bookings (id, organization_id, product_id, product_variant_id, location_id, starts_at, ends_at, timezone, party_size, policy_json, total_minor, currency, created_at, nights_held_at) VALUES
-            ('moved', 'org', 'cabin', 'night', 'location', '2099-01-05', '2099-01-06', 'UTC', 1, '{}', 1000, 'USD', '2026-01-01T00:00:00.000Z', '2026-01-03T00:00:00.000Z'),
-            ('holder', 'org', 'cabin', 'night', 'location', '2099-01-05', '2099-01-06', 'UTC', 1, '{}', 1000, 'USD', '2026-01-02T00:00:00.000Z', NULL);
+          INSERT INTO bookings (id, organization_id, product_id, product_variant_id, location_id, starts_at, ends_at, timezone, party_size, policy_json, total_minor, currency, created_at) VALUES
+            ('moved', 'org', 'cabin', 'night', 'location', '2099-01-05', '2099-01-06', 'UTC', 1, '{}', 1000, 'USD', '2026-01-01T00:00:00.000Z'),
+            ('holder', 'org', 'cabin', 'night', 'location', '2099-01-05', '2099-01-06', 'UTC', 1, '{}', 1000, 'USD', '2026-01-02T00:00:00.000Z');
           INSERT INTO stay_nights (organization_id, product_id, date, booking_id) VALUES ('org', 'cabin', '2099-01-05', 'moved'), ('org', 'cabin', '2099-01-05', 'holder');
         `)
+        if (recordedMove) source.exec("UPDATE bookings SET nights_held_at = '2026-01-03T00:00:00.000Z' WHERE id = 'moved'")
       } finally { source.close() }
       await transferDatabaseExport(sourcePath, targetPath)
       const target = new Database(targetPath, { readonly: true, fileMustExist: true })
       try {
-        assert.deepEqual(target.prepare('SELECT booking_id AS id, held_order FROM occupied_stay_nights ORDER BY held_order').all(), [
+        assert.deepEqual(target.prepare('SELECT booking_id AS id, held_order FROM occupied_stay_nights ORDER BY held_order').all(), recordedMove ? [
           { id: 'holder', held_order: Date.parse('2026-01-02T00:00:00.000Z') },
           { id: 'moved', held_order: Date.parse('2026-01-03T00:00:00.000Z') },
-        ])
+        ] : [
+          { id: 'moved', held_order: Date.parse('2026-01-01T00:00:00.000Z') },
+          { id: 'holder', held_order: Date.parse('2026-01-02T00:00:00.000Z') },
+        ], environment)
       } finally { target.close() }
     }
   } finally { rmSync(directory, { recursive: true, force: true }) }

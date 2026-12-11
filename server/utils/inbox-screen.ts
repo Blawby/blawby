@@ -31,6 +31,8 @@ type Scope = { slug: string; vertical: string | null; hosts_stays: boolean }
 type Link = Extract<Action, { kind: 'route' }>
 const link = (to: string, native: string, presentation: Link['presentation'] = 'page'): Link => ({ kind: 'route', to, native, presentation })
 const label = (id: string, text: string, style = 'text'): Node => ({ id, kind: 'text', text, style })
+/** The reader's words for a `cms.` key, as every dashboard screen reads them. */
+const words = (locale: string) => (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
 const group = (kind: 'row' | 'column', id: string, style: string, children: Node[]): Node => ({ kind, id, style, children })
 
 type InboxDocument = { screen: LayoutScreen; has_unread?: boolean; session_id: string }
@@ -78,7 +80,7 @@ function inboxRequest(event: H3Event, filters: Record<string, unknown>) {
     if (settings !== '1' || typeof org !== 'string') throw bad('Messaging settings require a workspace')
     const pane: MemberPane<InboxDocument> = { slug: org, statements: [], read: async ({ organization, session }) => {
       const manage = await roleAllows({ organizationId: organization.id, role: organization.role, permissions: { operations: ['update'] } })
-      return { screen: messagingSettings(organization.slug, organization.vertical, manage), session_id: session.session.id }
+      return { screen: messagingSettings(organization.slug, organization.vertical, manage, applicationLocale(event)), session_id: session.session.id }
     } }
     return { pane }
   }
@@ -125,24 +127,25 @@ const styles: DashboardLayout['styles'] = {
     unread: { width: 8, height: 8, radius: 4, background: 'accent' }, read: { width: 8, height: 8 },
     empty: { width: 112, height: 112, image_fit: 'contain' }, center: { fill_width: true, align: 'center', gap: p.gap }, icon: { width: 22, height: 22, foreground: 'text' },
   }
-function messagingSettings(slug: string, vertical: string | null, manage: boolean): LayoutScreen {
-  const title = 'Messaging settings'
+function messagingSettings(slug: string, vertical: string | null, manage: boolean, locale: string): LayoutScreen {
+  const t = words(locale)
+  const title = t('messaging_settings')
   const base = inboxScreenLink(slug).to
   const links: Node[] = []
-  if (manage) links.push({ ...label('messaging-automatic', 'Automatic messages', 'action'), action: { kind: 'route', presentation: 'page', ...automaticMessagesLink(slug) } })
+  if (manage) links.push({ ...label('messaging-automatic', t('automatic_messages'), 'action'), action: { kind: 'route', presentation: 'page', ...automaticMessagesLink(slug) } })
   links.push(
-    { ...label('messaging-scheduled', 'Sent and upcoming', 'action'), action: link(base + '/scheduled', 'scheduled_messages') },
-    { ...label('messaging-blocked', 'Blocked ' + getVerticalCopy(vertical).guestsLabelPlural, 'action'),
+    { ...label('messaging-scheduled', t('sent_and_upcoming'), 'action'), action: link(base + '/scheduled', 'scheduled_messages') },
+    { ...label('messaging-blocked', t('blocked_value_1', { value_1: getVerticalCopy(vertical, locale).guestsLabelPlural }), 'action'),
       action: { kind: 'route', presentation: 'page', ...inboxScreenLink(slug, { mailbox: 'blocked' }) } },
   )
   return {
-    title, dismiss_label: 'Done', presentation: p,
+    title, dismiss_label: t('done'), presentation: p,
     layout: {
       styles,
       header: group('column', 'messaging-settings-header', 'header', [{ ...label('messaging-settings-title', title, 'heading'), role: 'heading' }]),
       body: group('column', 'messaging-settings-body', 'body', [
-        { id: 'messaging-suggestions', kind: 'toggle', binding: 'suggested_replies', text: 'Suggested replies', accessibility_label: 'Suggested replies', style: 'bold' },
-        label('messaging-suggestions-detail', 'Draft a reply to a guest message and edit it before sending.', 'detail'),
+        { id: 'messaging-suggestions', kind: 'toggle', binding: 'suggested_replies', text: t('suggested_replies'), accessibility_label: t('suggested_replies'), style: 'bold' },
+        label('messaging-suggestions-detail', t('draft_a_reply_to_a_guest_message_and_edit_it_before_sending'), 'detail'),
         ...links,
       ]),
     },
@@ -154,26 +157,27 @@ function inboxScreen(scope: Scope | null, values: InboxScreenQuery, page: InboxL
   const slug = scope?.slug ?? null
   const base = inboxScreenLink(slug).to
   const current = (values.mailbox ?? 'current') === 'current'
-  const copy = scope && getVerticalCopy(scope.vertical)
-  const title = values.q || current ? 'Messages' : values.mailbox === 'blocked' ? 'Blocked ' + copy!.guestsLabelPlural : 'Past conversations'
+  const t = words(locale)
+  const copy = scope && getVerticalCopy(scope.vertical, locale)
+  const title = values.q || current ? t('messages') : values.mailbox === 'blocked' ? t('blocked_value_1', { value_1: copy!.guestsLabelPlural }) : t('past_conversations')
   const target = (patch: Partial<Record<keyof InboxScreenQuery, string | undefined>>): Link => {
     const next = Object.fromEntries(Object.entries({ ...values, offset: undefined, ...patch }).filter(([,value]) => value !== undefined))
     return { kind: 'route', presentation: 'page', replace: true, ...inboxScreenLink(slug, next) }
   }
   const searchOpen = Boolean(values.q || values.search)
   const headerLine: Node[] = [{ ...label('inbox-title', title, 'heading'), role: 'heading' },
-    { id: 'inbox-search-toggle', kind: 'icon', style: 'icon', icon: 'i-lucide-search', symbol: 'magnifyingglass', accessibility_label: searchOpen ? 'Close search' : 'Search messages', action: target({ search: searchOpen ? undefined : '1', q: undefined }) }]
+    { id: 'inbox-search-toggle', kind: 'icon', style: 'icon', icon: 'i-lucide-search', symbol: 'magnifyingglass', accessibility_label: searchOpen ? t('close_search') : t('search_messages'), action: target({ search: searchOpen ? undefined : '1', q: undefined }) }]
   if (scope) headerLine.push({ kind: 'icon', id: 'inbox-settings', style: 'icon', icon: 'i-lucide-settings', symbol: 'gearshape',
-    accessibility_label: 'Messaging settings', action: { ...target({ settings: '1' }), presentation: 'dialog', return_to: target({}).to } })
-  if (scope) headerLine.push({ kind: 'icon', id: 'inbox-compose', style: 'icon', icon: 'i-lucide-square-pen', symbol: 'square.and.pencil', accessibility_label: 'Message your team', action: link(base + '/new', 'message_team') })
+    accessibility_label: t('messaging_settings'), action: { ...target({ settings: '1' }), presentation: 'dialog', return_to: target({}).to } })
+  if (scope) headerLine.push({ kind: 'icon', id: 'inbox-compose', style: 'icon', icon: 'i-lucide-square-pen', symbol: 'square.and.pencil', accessibility_label: t('message_your_team'), action: link(base + '/new', 'message_team') })
   const header = [group('row', 'inbox-heading', 'line', headerLine)]
-  if (searchOpen) header.push({ kind: 'search', id: 'inbox-search', style: 'search', accessibility_label: 'Search messages', text: values.q ?? '', input_key: 'q', action: target({ search: '1', q: undefined }) })
+  if (searchOpen) header.push({ kind: 'search', id: 'inbox-search', style: 'search', accessibility_label: t('search_messages'), text: values.q ?? '', input_key: 'q', action: target({ search: '1', q: undefined }) })
   if (scope) {
-    const kinds = [{ label: 'All', value: undefined }, { label: scope.vertical === 'service' ? 'Clients' : 'Guests', value: 'guests' },
-      ...(scope.hosts_stays ? [{ label: 'Airbnb Support', value: 'support' }] : []), { label: 'Team', value: 'team' }]
+    const kinds = [{ label: t('all'), value: undefined }, { label: t(scope.vertical === 'service' ? 'clients' : 'guests'), value: 'guests' },
+      ...(scope.hosts_stays ? [{ label: t('airbnb_support'), value: 'support' }] : []), { label: t('team'), value: 'team' }]
     header.push(group('row', 'inbox-filters', 'filters', [
       ...kinds.map(({value, label: name}) => ({ ...label('inbox-filter-' + (value ?? 'all'), name, value === values.kind ? 'selected' : 'action'), selected: value === values.kind, action: target({kind:value}) })),
-      { ...label('inbox-unread', 'Unread', values.unread === '1' ? 'selected' : 'action'), selected: values.unread === '1', action: target({unread: values.unread === '1' ? undefined : '1'}) },
+      { ...label('inbox-unread', t('unread'), values.unread === '1' ? 'selected' : 'action'), selected: values.unread === '1', action: target({unread: values.unread === '1' ? undefined : '1'}) },
     ]))
   }
   const threads: Node[] = page.threads.map(thread => {
@@ -190,7 +194,7 @@ function inboxScreen(scope: Scope | null, values: InboxScreenQuery, page: InboxL
       ? { kind: 'image', id: 'inbox-photo:' + id, url: thread.image_url, accessibility_label: thread.home ?? thread.title, style: 'photo' }
       : label('inbox-initial:' + id, thread.kind === 'support' ? 'Airbnb' : thread.avatar_initial, 'avatar')
     if (thread.kind !== 'team' && !thread.image_url) {
-      const channel = { airbnb: 'Airbnb', instagram: 'Instagram', facebook: 'Facebook', direct: 'Direct' }[thread.channel]
+      const channel = { airbnb: 'Airbnb', instagram: 'Instagram', facebook: 'Facebook', direct: t('insights_direct') }[thread.channel]
       summary.push(label('inbox-channel:' + id, channel, 'detail'))
     }
     // Airbnb's unread dot before the row; a read row keeps its place.
@@ -198,15 +202,15 @@ function inboxScreen(scope: Scope | null, values: InboxScreenQuery, page: InboxL
       group('column', 'inbox-unread:' + id, thread.unread ? 'unread' : 'read', []),
       portrait,
       group('column', 'inbox-summary:' + id, 'grow', summary),
-    ]), accessibility_label: thread.unread ? thread.title + ', unread' : thread.title, action: open }
+    ]), accessibility_label: thread.unread ? t('value_1_unread', { value_1: thread.title }) : thread.title, action: open }
     const row = group('row', 'inbox-thread:' + id, 'line', [content])
     row.role = 'listitem'
     if (scope) row.children!.push({
       kind: 'menu', id: 'inbox-actions:' + id, icon: 'i-lucide-ellipsis', symbol: 'ellipsis',
-      accessibility_label: 'Actions for ' + thread.title, style: 'action', options: [
-      { label: thread.unread ? 'Mark as read' : 'Mark as unread', icon: thread.unread ? 'i-lucide-mail-open' : 'i-lucide-mail-plus', symbol: thread.unread ? 'envelope.open' : 'envelope.badge',
+      accessibility_label: t('actions_for_value_1', { value_1: thread.title }), style: 'action', options: [
+      { label: t(thread.unread ? 'mark_as_read' : 'mark_as_unread'), icon: thread.unread ? 'i-lucide-mail-open' : 'i-lucide-mail-plus', symbol: thread.unread ? 'envelope.open' : 'envelope.badge',
         action: { kind: 'submit', method: 'POST', endpoint: actionBase + (thread.unread ? '/read' : '/unread'), body: {}, expect: {read:thread.unread}, failure } },
-      ...(current && !values.q ? [{label:'Archive', icon:'i-lucide-archive', symbol:'archivebox', action:{kind:'submit' as const, method:'POST' as const, endpoint:actionBase + '/archive', body:{archived:true}, expect:{archived:true}, failure}}] : []),
+      ...(current && !values.q ? [{label:t('archive'), icon:'i-lucide-archive', symbol:'archivebox', action:{kind:'submit' as const, method:'POST' as const, endpoint:actionBase + '/archive', body:{archived:true}, expect:{archived:true}, failure}}] : []),
       ],
     })
     return row
@@ -214,13 +218,13 @@ function inboxScreen(scope: Scope | null, values: InboxScreenQuery, page: InboxL
   const body: Node[] = [{...group('column','inbox-list','list',threads), role:'list'}]
   if (!threads.length) {
     const filtered = Boolean(values.q || values.kind || values.unread === '1')
-    const empty = values.q ? 'No results for “' + values.q + '”' : filtered ? 'No conversations match' : 'No conversations yet.'
-    const detail = values.q ? null : values.mailbox === 'past' ? 'Conversations move here when you archive them, or once they have been quiet for 30 days after the last message and any stay or booking has ended.'
-      : values.mailbox === 'blocked' ? 'Guests you block appear here until you unblock them.' : copy ? `When a ${copy.guestLabel} writes, the conversation appears here.` : 'Your conversations with businesses will appear here.'
+    const empty = values.q ? t('no_results_for_value_1', { value_1: values.q }) : filtered ? t('no_conversations_match') : t('no_conversations_yet')
+    const detail = values.q ? null : values.mailbox === 'past' ? t('conversations_move_here_when_you_archive_them_or_once_they_have_been')
+      : values.mailbox === 'blocked' ? t('guests_you_block_appear_here_until_you_unblock_them') : copy ? t('when_a_value_1_writes_the_conversation_appears_here', { value_1: copy.guestLabel }) : t('your_conversations_with_businesses_will_appear_here')
     body.push(group('column','inbox-empty','center',[{kind:'image', id:'inbox-empty-image', style:'empty',url: filtered ? '/images/empty-states/search-empty.webp' : '/images/empty-states/messages.webp'}, label('inbox-empty-title',empty,'bold'), ...(detail ? [label('inbox-empty-detail',detail,'detail')] : [])]))
   }
-  if (page.pagination.has_more && page.pagination.next_offset !== null) body.push({...label('inbox-more','Load more conversations','action'), action:{kind:'append', list_id:'inbox-list',control_id:'inbox-more',document:inboxScreenLink(slug,{...values,offset:String(page.pagination.next_offset)}).document}})
-  if (!values.q) body.push({...label('inbox-mailbox',current ? 'Past conversations' : 'Current conversations','action'),action:target({mailbox:current ? 'past' : 'current'})})
+  if (page.pagination.has_more && page.pagination.next_offset !== null) body.push({...label('inbox-more',t('load_more_conversations'),'action'), action:{kind:'append', list_id:'inbox-list',control_id:'inbox-more',document:inboxScreenLink(slug,{...values,offset:String(page.pagination.next_offset)}).document}})
+  if (!values.q) body.push({...label('inbox-mailbox',t(current ? 'past_conversations' : 'current_conversations'),'action'),action:target({mailbox:current ? 'past' : 'current'})})
   const first = threads[0]?.children?.[0]?.action
   return { title, ...(first?.kind === 'route' ? { auto_open: first.to } : {}), presentation:p, layout:{styles, header:group('column','inbox-header','header',header),body:group('column','inbox-body','body',body)} }
 }
@@ -244,9 +248,10 @@ export async function readAutomaticMessagesScreen(event: H3Event, path: unknown)
     ...link(base + '/' + encodeURIComponent(id) + (productId ? '?' + new URLSearchParams({ product_id: productId }) : ''), 'automatic_message_editor'),
     query: { ...(id !== 'new' && { template_id: id }), ...(productId && { product_id: productId }) },
   })
-  const title = 'Automatic messages'
+  const t = words(applicationLocale(event))
+  const title = t('automatic_messages')
   const heading: Node[] = [{ ...label('automatic-title', title, 'heading'), role: 'heading' }]
-  if (access.manage) heading.push({ kind: 'icon', id: 'automatic-new', icon: 'i-lucide-plus', symbol: 'plus', style: 'icon', accessibility_label: 'New automatic message', action: detail('new') })
+  if (access.manage) heading.push({ kind: 'icon', id: 'automatic-new', icon: 'i-lucide-plus', symbol: 'plus', style: 'icon', accessibility_label: t('new_automatic_message'), action: detail('new') })
   const items = templates.map(template => {
     const row = group('column', 'automatic-message:' + template.id, 'body', [
       label('automatic-name:' + template.id, template.title, 'bold'),
@@ -263,17 +268,17 @@ export async function readAutomaticMessagesScreen(event: H3Event, path: unknown)
   const body: Node[] = [{ ...group('column', 'automatic-list', 'list', items), role: 'list' }]
   if (!items.length) body.push(group('column', 'automatic-empty', 'center', [
     { kind: 'image', id: 'automatic-empty-image', style: 'empty', url: '/images/empty-states/messages.webp' },
-    label('automatic-empty-title', 'No automatic messages yet.', 'bold'),
+    label('automatic-empty-title', t('no_automatic_messages_yet'), 'bold'),
   ]))
-  if (pagination.next_offset !== null) body.push({ ...label('automatic-more', 'More automatic messages', 'action'), action: {
+  if (pagination.next_offset !== null) body.push({ ...label('automatic-more', t('more_automatic_messages'), 'action'), action: {
     kind: 'append', list_id: 'automatic-list', control_id: 'automatic-more', document: automaticMessagesLink(slug, productId, pagination.next_offset).document,
   } })
-  body.push({ ...label('automatic-outbox', 'Sent and upcoming', 'action'),
+  body.push({ ...label('automatic-outbox', t('sent_and_upcoming'), 'action'),
     action: { ...link(outbox, 'scheduled_messages'), query: productId ? { product_id: productId } : undefined } })
   return { session_id: session.session.id, screen: { title, presentation: p, layout: { styles, header: group('row', 'automatic-header', 'headerLine', heading), body: group('column', 'automatic-body', 'body', body) } } }
 }
 
-const scheduledStatus = { pending: 'Scheduled', sending: 'Sending', sent: 'Sent', failed: 'Failed', needs_review: 'Needs review', cancelled: 'Cancelled', skipped: 'Skipped' } as const
+const scheduledStatus = { pending: 'cms.scheduled', sending: 'cms_metadata.messages.sending', sent: 'cms_metadata.messages.sent', failed: 'cms.failed', needs_review: 'cms.needs_review', cancelled: 'cms.cancelled', skipped: 'cms.skipped' } as const
 
 /** The outbox: automatic messages for managers and each member's own send-later replies, with cancel on the pending ones. */
 export async function readScheduledMessagesScreen(event: H3Event, path: unknown): Promise<{ screen: LayoutScreen; session_id: string }> {
@@ -288,6 +293,7 @@ export async function readScheduledMessagesScreen(event: H3Event, path: unknown)
   if (productId !== null && (!productId.trim() || productId.trim() !== productId)) throw bad('Choose one product')
   const page = parseMessageListQuery({ limit: '25', offset: url.searchParams.get('offset') ?? '0' })
   const locale = applicationLocale(event)
+  const t = words(locale)
   const list = prepareScheduledGuestMessages(page, conversationId, productId)
   const { db, env, organization, session, userId, rows } = await readDashboardMemberResources(event, { slug }, [list.statement])
   const principal = memberAccessPrincipal(organization, { env, event })
@@ -303,34 +309,34 @@ export async function readScheduledMessagesScreen(event: H3Event, path: unknown)
     const id = message.id
     const failing = message.status === 'failed' || message.status === 'needs_review'
     const lines: Node[] = [
-      group('row', 'scheduled-head:' + id, 'line', [label('scheduled-title:' + id, message.template_title ?? 'Your reply sent later', 'bold'), label('scheduled-status:' + id, scheduledStatus[message.status], failing ? 'bold' : 'detail')]),
+      group('row', 'scheduled-head:' + id, 'line', [label('scheduled-title:' + id, message.template_title ?? t('your_reply_sent_later'), 'bold'), label('scheduled-status:' + id, platformText(locale, scheduledStatus[message.status]), failing ? 'bold' : 'detail')]),
     ]
     if (message.due_at) lines.push(label('scheduled-due:' + id, at(message.due_at, message.timezone) + (message.timezone ? ' · ' + message.timezone : ''), 'detail'))
     lines.push(label('scheduled-body:' + id, message.body))
-    if (message.sent_at) lines.push(label('scheduled-sent:' + id, 'Sent ' + at(message.sent_at, message.timezone), 'detail'))
+    if (message.sent_at) lines.push(label('scheduled-sent:' + id, t('sent_value_1', { value_1: at(message.sent_at, message.timezone) }), 'detail'))
     if (message.reason) lines.push(label('scheduled-reason:' + id, message.reason, failing ? 'bold' : 'detail'))
     const controls: Node[] = []
-    if (!conversationId && message.conversation_id) controls.push({ ...label('scheduled-open:' + id, 'Open conversation', 'action'), action: link(base + '/' + encodeURIComponent(message.conversation_id), 'conversation') })
-    if (access.manage && message.template_id) controls.push({ ...label('scheduled-edit:' + id, 'Edit automatic message', 'action'), action: link(automaticMessagesLink(slug).to + '/' + encodeURIComponent(message.template_id) + '/schedule', 'automatic_message_editor') })
+    if (!conversationId && message.conversation_id) controls.push({ ...label('scheduled-open:' + id, t('open_conversation'), 'action'), action: link(base + '/' + encodeURIComponent(message.conversation_id), 'conversation') })
+    if (access.manage && message.template_id) controls.push({ ...label('scheduled-edit:' + id, t('edit_automatic_message'), 'action'), action: link(automaticMessagesLink(slug).to + '/' + encodeURIComponent(message.template_id) + '/schedule', 'automatic_message_editor') })
     const cancellable = message.status === 'pending' && (message.author_user_id === null ? access.manage : message.author_user_id === userId)
-    if (cancellable) controls.push({ ...label('scheduled-cancel:' + id, 'Cancel scheduled message', 'action'), action: { kind: 'submit', method: 'POST', endpoint: '/api/dashboard/scheduled-guest-messages/' + encodeURIComponent(id) + '/cancel?' + new URLSearchParams({ org: slug }), body: {}, expect: { message: { id, status: 'cancelled' } }, failure: { title: platformText(locale, 'cms.the_request_could_not_be_cancelled'), unconfirmed: platformText(locale, 'cms.the_request_failed'), dismiss: platformText(locale, 'cms.dismiss') } } })
+    if (cancellable) controls.push({ ...label('scheduled-cancel:' + id, t('cancel_scheduled_message'), 'action'), action: { kind: 'submit', method: 'POST', endpoint: '/api/dashboard/scheduled-guest-messages/' + encodeURIComponent(id) + '/cancel?' + new URLSearchParams({ org: slug }), body: {}, expect: { message: { id, status: 'cancelled' } }, failure: { title: platformText(locale, 'cms.the_request_could_not_be_cancelled'), unconfirmed: platformText(locale, 'cms.the_request_failed'), dismiss: platformText(locale, 'cms.dismiss') } } })
     if (controls.length) lines.push(group('row', 'scheduled-controls:' + id, 'controls', controls))
     const row = group('column', 'scheduled-message:' + id, 'body', lines)
     row.role = 'listitem'
     return row
   })
-  const title = 'Sent and upcoming'
+  const title = t('sent_and_upcoming')
   const body: Node[] = []
-  if (conversationId) body.push({ ...label('scheduled-back', 'Back to conversation', 'action'), action: { ...link(base + '/' + encodeURIComponent(conversationId), 'conversation'), replace: true } })
+  if (conversationId) body.push({ ...label('scheduled-back', t('back_to_conversation'), 'action'), action: { ...link(base + '/' + encodeURIComponent(conversationId), 'conversation'), replace: true } })
   body.push({ ...group('column', 'scheduled-list', 'list', items), role: 'list' })
   if (!items.length) body.push(group('column', 'scheduled-empty', 'center', [
     { kind: 'image', id: 'scheduled-empty-image', style: 'empty', url: '/images/empty-states/messages.webp' },
-    label('scheduled-empty-title', 'No scheduled messages yet.', 'bold'),
+    label('scheduled-empty-title', t('no_scheduled_messages_yet'), 'bold'),
   ]))
   if (pagination.next_offset !== null) {
     const next = new URLSearchParams(scope)
     next.set('offset', String(pagination.next_offset))
-    body.push({ ...label('scheduled-more', 'More scheduled messages', 'action'), action: { kind: 'append', list_id: 'scheduled-list', control_id: 'scheduled-more', document: scheduledMessagesLink(slug, next).document } })
+    body.push({ ...label('scheduled-more', t('more_scheduled_messages'), 'action'), action: { kind: 'append', list_id: 'scheduled-list', control_id: 'scheduled-more', document: scheduledMessagesLink(slug, next).document } })
   }
   return { session_id: session.session.id, screen: { title, presentation: p, layout: { styles, header: group('row', 'scheduled-header', 'headerLine', [{ ...label('scheduled-title-text', title, 'heading'), role: 'heading' }]), body: group('column', 'scheduled-body', 'body', body) } } }
 }
@@ -348,7 +354,7 @@ export async function readMessageTemplateScreen(event: H3Event, slug: string, te
       body: group('column', 'automatic-detail', 'body', [
         label('automatic-content', template.body),
         label('automatic-schedule', messageScheduleLabel(template.schedule, organization.vertical), 'detail'),
-        ...template.schedule.product_ids.map(id => label('automatic-offering:' + id, names.get(id) ?? 'Unavailable offering (' + id + ')')),
+        ...template.schedule.product_ids.map(id => label('automatic-offering:' + id, names.get(id) ?? platformText(applicationLocale(event), 'cms.unavailable_offering_value_1', { value_1: id }))),
       ]),
     },
   } }

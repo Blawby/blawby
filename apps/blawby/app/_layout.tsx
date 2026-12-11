@@ -4,6 +4,7 @@ import { Slot, Stack } from 'expo-router'
 import { buildLoginUrl } from '../../../shared/auth/return-target'
 import { authClient } from '../src/auth'
 import { useDashboardFonts } from '../src/fonts'
+import { usePushTap } from '../src/use-push-tap'
 import { DashboardScreen } from './dashboard/[...path]'
 
 // A defect anywhere in the app is the framework's error screen, never a sentence of the app's own.
@@ -16,6 +17,7 @@ export default function Layout() {
   const [fontsReady, fontError] = useDashboardFonts()
   const dark = useColorScheme() === 'dark'
   const signedIn = Boolean(session.data)
+  usePushTap(session.data?.user.id, session.data?.session.id, fontsReady && !session.isPending && !session.error)
   // The browser signs in on Blawby's own sign-in page, which returns to the address it was sent from.
   const signedOut = web && !session.isPending && !session.error && !signedIn
   useEffect(() => {

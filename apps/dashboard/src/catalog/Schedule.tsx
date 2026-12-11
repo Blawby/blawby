@@ -102,7 +102,8 @@ function Photo({ control, record, host, ink, doc, save, put }: Part) {
     {photo ? <Image accessibilityLabel={control.labels.change} source={{ uri: photo }} style={{ width: size, height: size, borderRadius: size / 2 }} /> : null}
     <View style={{ flexDirection: 'row', gap: 12 }}>
       {control.account_photo ? <Pressable accessibilityRole="button" disabled={!account} onPress={() => setPhoto(account)} style={{ padding: 12 }}><Text style={{ color: !account ? ink.disabled : ink.text }}>{control.labels.use_account}</Text></Pressable> : null}
-      {control.media_upload_path ? <LibraryButton host={host} uploadPath={control.media_upload_path} accept="image" disabled={false} ink={ink} pick={choice => setPhoto(choice.url)} /> : null}
+      {control.media_upload ? <LibraryButton host={host} uploadPath={control.media_upload.path} accept="image" disabled={false} ink={ink} pick={choice => setPhoto(choice.public_url)}
+        upload={{ maxBytes: control.media_upload.max_bytes, label: control.labels.add!, unavailable: control.labels.unavailable!, failed: control.labels.failed!, notReady: control.labels.not_ready! }} /> : null}
       {photo ? <Pressable accessibilityRole="button" onPress={() => setPhoto(null)} style={{ padding: 12 }}><Text style={{ color: ink.accent }}>{control.labels.remove}</Text></Pressable> : null}
     </View>
     {save(control.save_label, () => run(put({ public_photo_url: photo })), photo !== (record?.public_photo_url ?? null))}

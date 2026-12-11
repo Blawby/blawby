@@ -180,8 +180,10 @@ export function websiteScreenPane(event: H3Event, slug: string, screen: string):
       case 'brand/color': {
         if (!settings.palette) return form(t('colors'), brand, [], { lead: t('blawby_s_own_site_keeps_its_colors'), save_label: undefined, cancel_label: undefined })
         return form(t('colors'), brand, [field('palette', t('colors'), JSON.stringify(settings.palette), 'palette', { palette: {
-          roles: SITE_PALETTE_ROLES.map(entry => ({ ...entry })), modes: [...SITE_PALETTE_MODES],
-          starters: STARTER_PALETTES.map(starter => ({ id: starter.id, label: starter.label, palette: { light: { ...starter.palette.light }, dark: { ...starter.palette.dark } } })),
+          roles: SITE_PALETTE_ROLES.map(entry => ({ role: entry.role, label: t(`palette_${entry.role}`), rule: t(`palette_${entry.role}_rule`) })), modes: [...SITE_PALETTE_MODES],
+          mode_labels: Object.fromEntries(SITE_PALETTE_MODES.map(mode => [mode, t(`palette_${mode}`)])),
+          starters: STARTER_PALETTES.map(starter => ({ id: starter.id, label: t(`palette_${starter.id}`), palette: { light: { ...starter.palette.light }, dark: { ...starter.palette.dark } } })),
+          preview: { label: t('preview'), heading: settings.name ?? t('welcome_in'), detail: settings.brand_description, action: t('contact_us') },
           labels: { starters: t('start_from_a_palette'), starters_hint: t('each_sets_light_and_dark_colors_together_you_can_adjust_any_of'), colors: t('your_colors'), role: t('role'),
             use_starter: platformText(locale, 'cms.use_the_value_1_palette', { value_1: '{role}' }), color: platformText(locale, 'cms.value_1_value_2_hex_color', { value_1: '{role}', value_2: '{mode}' }),
             below: platformText(locale, 'cms.below_value_1_1', { value_1: '{minimum}' }), note: t('borders_tints_and_hover_states_are_made_from_these_ratios_are_wcag') },
@@ -284,8 +286,15 @@ export function websiteScreenPane(event: H3Event, slug: string, screen: string):
               action: { kind: 'request' as const, label: t('add_a_language'), requests: [{ path: `${base}/${encodeURIComponent(catalog.locale)}/add`, method: 'POST' as const }] } })),
           ] }
       }
-      case 'brand/font': return form(t('website_font'), brand, [field('font_preset', t('website_font'), settings.font_preset, 'radio',
-        { choices: organizationFontOptions(locale).filter(option => settings.font_choices.some(choice => choice.value === option.value)).map(option => ({ value: option.value, label: option.label })) })])
+      case 'brand/font': {
+        const choices = organizationFontOptions(locale).filter(option => settings.font_choices.some(choice => choice.value === option.value))
+        const template = settings.palette ? 'tenant' : 'platform'
+        return form(t('website_font'), brand, [field('font_preset', t('website_font'), settings.font_preset, 'select', {
+          choices: [...choices], choice_preview: { previews: Object.fromEntries(choices.map(({ value, label }) => [value, {
+            document: '/api/dashboard/website/font-sample?' + new URLSearchParams({ font_preset: value, template }), caption: label,
+          }])) },
+        })])
+      }
       case 'brand/announcement/visibility': return form(t('show_announcement'), announcementPath, [
         field('announcement.enabled', t('show_announcement'), String(announcement.enabled), 'toggle', { hint: t('an_alert_shown_to_visitors_on_your_website') }),
         field('announcement.format', t('display_format'), announcementBase.announcement.format, 'radio', { visible_when: [{ field: 'announcement.enabled', values: ['true'] }],

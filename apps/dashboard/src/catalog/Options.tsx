@@ -2,12 +2,16 @@ import React, { useState } from 'react'
 import { Image, Pressable, Text, View } from 'react-native'
 import type { CatalogField } from '../../../../shared/catalog-screen'
 import { optionCombinations, variantTitle, type ProductOption } from '../../../../shared/goods'
+import { DEFAULT_SITE_PALETTE, STARTER_PALETTES } from '../../../../shared/site-palette'
 import type { CatalogInk } from './ink'
 import { TextField, ToggleRow } from '../FormControls'
+import { ColorField } from '../ColorField'
 
 interface OptionDraft { name: string; values: string; swatches: Record<string, string[]> }
 interface Row { key: string; id: string | null; option_values: string[]; title: string; price: string; price_id: string | null; opened_price: string; sku: string; available: string; media_asset_id: string | null }
 const HEX = /^#[0-9a-f]{6}$/i
+const SWATCH_CHOICES = [DEFAULT_SITE_PALETTE.light.ground, DEFAULT_SITE_PALETTE.dark.ground,
+  ...STARTER_PALETTES.flatMap(({ palette }) => [palette.light.action, palette.light.accent])]
 const valuesOf = (option: OptionDraft) => [...new Set(option.values.split(',').map(value => value.trim()).filter(Boolean))]
 const fill = (template: string, values: Record<string, string>) => template.replace(/\{(\w+)\}/g, (_, key: string) => values[key] ?? '')
 
@@ -106,12 +110,18 @@ export function OptionsControl({ field, setValue, disabled, ink }: { field: Cata
         <Text style={{ color: ink.secondary }}>{l.separate_values}</Text>
         {valuesOf(option).length ? <View style={{ gap: 8 }}>
           <Text style={{ color: ink.secondary }}>{l.swatches_note}</Text>
-          {valuesOf(option).map(value => <View key={value} style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
-            {dot(option.swatches[value])}
-            <Text style={{ color: ink.text, flex: 1 }} numberOfLines={1}>{value}</Text>
-            <TextField accessibilityLabel={fill(l.swatch_color_of!, { value_1: value })} editable={!disabled} autoCapitalize="none" placeholder="#1f4e8c" value={option.swatches[value]?.[0] ?? ''} onChangeText={color => swatch(option, index, value, 0, color)} style={{ width: 100 }} ink={ink} />
-            <TextField accessibilityLabel={fill(l.swatch_second_color_of!, { value_1: value })} editable={!disabled} autoCapitalize="none" placeholder="#ffffff" value={option.swatches[value]?.[1] ?? ''} onChangeText={color => swatch(option, index, value, 1, color)} style={{ width: 100 }} ink={ink} />
-            {option.swatches[value] ? <Pressable accessibilityRole="button" accessibilityLabel={fill(l.remove_swatch!, { value_1: value })} disabled={disabled} onPress={() => setOption(index, { swatches: Object.fromEntries(Object.entries(option.swatches).filter(([key]) => key !== value)) })}><Text style={{ color: ink.text }}>✕</Text></Pressable> : null}
+          {valuesOf(option).map(value => <View key={value} style={{ gap: 8 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              {dot(option.swatches[value])}
+              <Text style={{ color: ink.text, flex: 1 }} numberOfLines={1}>{value}</Text>
+              {option.swatches[value] ? <Pressable accessibilityRole="button" accessibilityLabel={fill(l.remove_swatch!, { value_1: value })} disabled={disabled} onPress={() => setOption(index, { swatches: Object.fromEntries(Object.entries(option.swatches).filter(([key]) => key !== value)) })}><Text style={{ color: ink.text }}>✕</Text></Pressable> : null}
+            </View>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+              <ColorField label={fill(l.swatch_color_of!, { value_1: value })} disabled={disabled} choices={SWATCH_CHOICES}
+                value={option.swatches[value]?.[0] ?? ''} setValue={color => swatch(option, index, value, 0, color)} ink={ink} />
+              <ColorField label={fill(l.swatch_second_color_of!, { value_1: value })} disabled={disabled} choices={SWATCH_CHOICES}
+                value={option.swatches[value]?.[1] ?? ''} setValue={color => swatch(option, index, value, 1, color)} ink={ink} />
+            </View>
           </View>)}
         </View> : null}
       </View>)}

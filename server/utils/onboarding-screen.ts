@@ -81,6 +81,21 @@ export async function discardAbandonedOnboardingDraft(env: CloudflareEnv, row: A
 const STEP_PATH = '/api/dashboard/onboarding/step'
 const key = (name: string) => `answers.${name}`
 
+const STEP_FIELDS: Record<OnboardingStepId, string[]> = {
+  type: ['vertical'], business: ['name', 'place_query', 'subdomain'], location: ['country', 'street_address', 'address_line_2', 'city', 'region', 'postal_code'],
+  timezone: ['timezone'], language: ['source_locale'], currency: ['currency'], booking: ['confirmation_mode'],
+}
+
+function onboardingSteps(flow: OnboardingFlow, locale: string): NonNullable<CatalogScreenDocument['steps']> {
+  const t = (name: string, values?: Record<string, string | number>) => platformText(locale, `cms.${name}`, values)
+  return flow.steps.map(({ id, action }, index) => ({
+    id, title: t(STEP_TITLES[id]), ...(id === 'booking' ? { detail: t('you_can_change_this_anytime') } : {}),
+    progress: t('step_value_1_of_value_2', { value_1: index + 1, value_2: flow.steps.length }),
+    next_label: t(action === 'commit' ? 'finish' : id === 'type' ? 'continue' : 'next'), fields: STEP_FIELDS[id].map(key),
+    ...(id === 'location' ? { apply: { response_key: 'proposed_currency', field: key('currency') } } : {}),
+  }))
+}
+
 /** Website setup as one form in steps. The answers go under `answers`; the server checks each step before the next opens and saves the draft when the owner exits or finishes. */
 export async function readOnboardingScreen(env: CloudflareEnv, locale: string, userId: string, found: ActiveDraft | null, returnTo?: string): Promise<CatalogScreenDocument> {
   const t = (name: string, values?: Record<string, string | number>) => platformText(locale, `cms.${name}`, values)
@@ -129,20 +144,10 @@ export async function readOnboardingScreen(env: CloudflareEnv, locale: string, u
     { key: key('confirmation_mode'), label: t(STEP_TITLES.booking), kind: 'radio', value: answers.confirmationMode ?? '',
       choices: lodgingBookingChoices(locale).map(({ value, label, description, icon }) => ({ value, label, description, icon })) },
   ]
-  const stepFields: Record<OnboardingStepId, string[]> = {
-    type: ['vertical'], business: ['name', 'place_query', 'subdomain'], location: ['country', 'street_address', 'address_line_2', 'city', 'region', 'postal_code'],
-    timezone: ['timezone'], language: ['source_locale'], currency: ['currency'], booking: ['confirmation_mode'],
-  }
-  const steps = ONBOARDING_STEP_IDS.map((id, index): NonNullable<CatalogScreenDocument['steps']>[number] => ({
-    id, title: t(STEP_TITLES[id]), ...id === 'booking' ? { detail: t('you_can_change_this_anytime') } : {}, progress: t('step_value_1_of_value_2', { value_1: index + 1, value_2: ONBOARDING_STEP_IDS.length }),
-    next_label: t(id === 'type' ? 'continue' : id === 'booking' ? 'finish' : 'next'), fields: stepFields[id].map(key),
-    ...(id === 'location' ? { apply: { response_key: 'proposed_currency', field: key('currency') } } : {}),
-    ...(id === 'currency' ? { finish: { label: t('finish'), when: [{ field: key('vertical'), values: ALL_VERTICALS.filter(vertical => vertical !== 'lodging') }] } } : {}),
-  }))
   return {
-    title: t(STEP_TITLES[flow.resumeStep]), presentation: dashboardPresentation, rows: [], fields, steps, active_step: flow.resumeStep,
+    title: t(STEP_TITLES[flow.resumeStep]), presentation: dashboardPresentation, rows: [], fields, steps: onboardingSteps(flow, locale), active_step: flow.resumeStep,
     save_label: t('finish'), back_step_label: t('back'),
-    commit: { kind: 'submit_request', path: STEP_PATH, method: 'POST', step_key: 'step', next_key: 'next', return_key: 'to', created_organization_key: 'organization_id',
+    commit: { kind: 'submit_request', path: STEP_PATH, method: 'POST', step_key: 'step', next_key: 'next', steps_key: 'steps', return_key: 'to', created_organization_key: 'organization_id',
       next_failed_label: t('the_server_did_not_return_a_setup_destination'),
       base: { ...(row ? { draft_id: row.id, revision: row.updated_at } : {}), ...(returnTo ? { return_to: returnTo } : {}) },
       exit: { label: t('save_and_exit'), base: { action: 'exit' }, empty: { field: key('vertical'), label: t('exit') } } },
@@ -192,14 +197,15 @@ export async function submitOnboardingStep(event: H3Event, env: CloudflareEnv, d
   const current = flow.steps.find(entry => entry.id === step)
   const finishing = !exiting && current?.action === 'commit'
 
-  const t = (name: string) => platformText(applicationLocale(event), `cms.${name}`)
+  const locale = applicationLocale(event)
+  const t = (name: string) => platformText(locale, `cms.${name}`)
   if (!exiting) {
     if (current ? !current.canAdvance : step !== 'timezone') invalid(t(flow.subdomainError === 'taken' ? 'that_website_address_is_taken_choose_another'
       : flow.subdomainError === 'invalid' ? 'start_and_end_with_a_letter_or_number' : 'answer_this_question_to_continue'))
     if (!finishing) {
       const following = ONBOARDING_STEP_IDS.slice(ONBOARDING_STEP_IDS.indexOf(step) + 1).find(id => flow.steps.some(entry => entry.id === id))
       if (!following) invalid(t('there_is_no_step_after_this_one'))
-      return { next: following, proposed_currency: flow.proposedCurrency }
+      return { next: following, proposed_currency: flow.proposedCurrency, steps: onboardingSteps(flow, locale) }
     }
     if (!flow.canFinish) invalid(t('finish_the_earlier_questions_first'))
   }

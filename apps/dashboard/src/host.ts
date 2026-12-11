@@ -71,6 +71,8 @@ export interface DashboardHost {
   download?(filename: string, source: { path: string } | { text: string }): Promise<void>
   /** The device's photo or PDF chooser: the chosen file is posted as `field` to `path`; nothing chosen resolves undefined. */
   upload?(path: string, field: string, maxBytes: number, accept?: 'image' | 'pdf', fields?: Record<string, string>): Promise<unknown | undefined>
+  /** A video and its poster sent together to the media upload operation. */
+  uploadVideo?(path: string, videoBytes: number, posterBytes: number): Promise<unknown | undefined>
   /**
    * Photos chosen on this device, up to `count` at once, or pasted where the device pastes them (`pasted`, given the paste event), made small enough to
    * send, then posted together with other form parts (a checklist's answers beside its photos). Nothing chosen is none.

@@ -31,8 +31,9 @@ const photos = (picked: Picked) => ({ photos: picked.files.map(file => ({ name: 
 /** What differs between the apps and the browser: their pickers, notifications, Stripe's pages, where a session change lands, and what the shell reads live. */
 export interface Platform {
   embeddingOrigin?: string
-  /** The device's photo or PDF chooser, for up to `count` files; `photo` makes each picture small enough to send. Nothing chosen resolves none. */
-  pick(kind: 'image' | 'pdf', maxBytes: number, photo?: boolean, count?: number): Promise<Picked>
+  /** The device's file chooser; `photo` makes each image small enough to send. Nothing chosen resolves none. */
+  pick(kind: 'image' | 'video' | 'pdf', maxBytes: number, photo?: boolean, count?: number): Promise<Picked>
+  videoPoster?(video: PickedFile): Promise<PickedFile>
   /** The images a paste event carries, up to `count`, each made small enough to send, where the device pastes files. */
   pasted?(event: unknown, maxBytes: number): Promise<Picked>
   device: DashboardHost['device']
@@ -119,6 +120,16 @@ export function createHost(context: { org: string | null; organizationId: string
       if (!file) return undefined
       const body = form(fields)
       body.append(field, file.part, file.name)
+      return await send(path, 'POST', body, false)
+    },
+    async uploadVideo(path, videoBytes, posterBytes) {
+      const video = one(await platform.pick('video', videoBytes))
+      if (!video) return undefined
+      const poster = platform.videoPoster ? await platform.videoPoster(video) : one(await platform.pick('image', posterBytes))
+      if (!poster) return undefined
+      const body = new FormData()
+      body.append('video', video.part, video.name)
+      body.append('thumbnail', poster.part, poster.name)
       return await send(path, 'POST', body, false)
     },
     photos: {

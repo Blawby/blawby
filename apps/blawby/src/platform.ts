@@ -101,15 +101,16 @@ const reachable = (state: Network.NetworkState) => Boolean(state.isConnected && 
 
 export const platform: Platform = {
   async pick(kind, maxBytes, _photo, count = 1) {
-    const limit = `${kind === 'pdf' ? 'PDFs' : 'Images'} must be ${maxBytes / 1024 / 1024}MB or smaller.`
+    const limit = `${kind === 'pdf' ? 'PDFs' : kind === 'video' ? 'Videos' : 'Images'} must be ${maxBytes / 1024 / 1024}MB or smaller.`
     let files: Array<{ uri: string; name: string; type: string }>
     let refused: string[] = []
-    if (kind === 'pdf') {
-      const result = await DocumentPicker.getDocumentAsync({ type: 'application/pdf', copyToCacheDirectory: true })
+    if (kind !== 'image') {
+      const type = kind === 'pdf' ? 'application/pdf' : 'video/*'
+      const result = await DocumentPicker.getDocumentAsync({ type, copyToCacheDirectory: true })
       const asset = result.assets?.[0]
       if (result.canceled || !asset) return { files: [], refused: [] }
       if (asset.size !== undefined && asset.size > maxBytes) return { files: [], refused: [`${asset.name}: ${limit}`] }
-      files = [{ uri: asset.uri, name: asset.name, type: 'application/pdf' }]
+      files = [{ uri: asset.uri, name: asset.name, type: asset.mimeType ?? (kind === 'pdf' ? type : 'application/octet-stream') }]
     } else {
       const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.8, allowsMultipleSelection: count > 1, selectionLimit: count })
       if (result.canceled) return { files: [], refused: [] }

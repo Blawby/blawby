@@ -27,9 +27,9 @@ import { catalogProductDocument, listingScreenEndpoint, type CatalogRow, type Ca
  * `locationId`'s scope. The product, and for the guide its home, in one batch.
  */
 export function stayIndexScreenPane(event: H3Event, slug: string, productId: string, screen: string, locationId: string | null = null): MemberPane<CatalogScreenDocument> | null {
-  if (screen !== 'index' && screen !== 'arrival') return null
+  if (screen !== 'index' && screen !== 'arrival' && screen !== 'arrival-preview') return null
   const listing = prepareDashboardProductRead(productId)
-  const plan = screen === 'arrival' ? prepareStayHomeCore(productId) : null
+  const plan = screen === 'index' ? null : prepareStayHomeCore(productId)
   // Whether the home is linked to an Airbnb listing: removing one stops its sync, removing any other only leaves Blawby.
   const linked = { query: `SELECT EXISTS (SELECT 1 FROM product_airbnb_listings WHERE organization_id = ${BATCH_VIEWER.organization} AND product_id = ?) AS linked`, params: [productId] }
   return { slug, statements: [...listing.queries, ...plan?.queries ?? [], linked], read: async resources => {
@@ -40,12 +40,12 @@ export function stayIndexScreenPane(event: H3Event, slug: string, productId: str
     }
     const plans = listing.queries.length + (plan?.queries.length ?? 0)
     const airbnbLinked = Number((resources.rows[plans]!.results[0] as { linked: number }).linked) === 1
-    return stayIndexScreen(event, slug, productId, read, resources, plan ? plan.read(resources.rows.slice(listing.queries.length, plans)) : null, airbnbLinked)
+    return stayIndexScreen(event, slug, productId, read, resources, plan ? plan.read(resources.rows.slice(listing.queries.length, plans)) : null, airbnbLinked, screen === 'arrival-preview')
   } }
 }
 
 async function stayIndexScreen(event: H3Event, slug: string, productId: string, { product, locations, collections, preview_url, host_profile_published, assigned_member_name }: Awaited<ReturnType<ReturnType<typeof prepareDashboardProductRead>['read']>>,
-  { env, organization }: MemberResources, home: ReturnType<ReturnType<typeof prepareStayHomeCore>['read']> | null, airbnbLinked: boolean): Promise<CatalogScreenDocument> {
+  { env, organization }: MemberResources, home: ReturnType<ReturnType<typeof prepareStayHomeCore>['read']> | null, airbnbLinked: boolean, showArrivalPreview: boolean): Promise<CatalogScreenDocument> {
   const locale = applicationLocale(event)
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
   const stay = product.stay
@@ -91,7 +91,26 @@ async function stayIndexScreen(event: H3Event, slug: string, productId: string, 
       row('turnover-checklist', t('turnover_checklist'), home.turnover_checklist_items ? count(home.turnover_checklist_items, t('item_4a33ea'), t('items_5f3c4f')) : add, { placeholder: !home.turnover_checklist_items }),
       { id: 'automatic-messages', label: t('automatic_messages'), summary: t('messages_every_guest_gets_on_their_own_such_as_check_in_details'), icon: 'i-lucide-message-square-text', ...automaticMessagesLink(slug, productId) },
     ]
-    return { ...frame, rows: items, auto_open: firstLeaf(items) }
+    const { labels } = catalogPreview(locale, t('arrival_guide'), null, true)
+    const detail = (id: string, label: string, summary: string | null): CatalogRow[] => summary ? [{ id, label, summary }] : []
+    const steps = home.checkout_instructions.map(entry => [stayCheckoutTasks(locale)[entry.task].label, entry.details].filter(Boolean).join(' · '))
+    const arrivalPreview: CatalogRow[] = showArrivalPreview ? [
+      { id: 'team-preview', label: product.name, heading: true, summary: t('private_preview_for_your_team') },
+      { id: 'arrival-time', label: t('check_in_checkout'), summary: arrivalSummary },
+      ...detail('directions', t('directions'), home.directions),
+      ...detail('check-in-method', t('check_in_method'), home.check_in_method ? stayCheckInMethods(locale)[home.check_in_method].label : null),
+      ...detail('check-in-instructions', t('check_in_instructions'), home.check_in_instructions),
+      ...detail('wifi-network', t('wifi_network'), home.wifi_network),
+      ...detail('wifi-password', t('wifi_password'), home.wifi_password),
+      ...detail('house-manual', t('house_manual'), home.house_manual),
+      ...detail('house-rules', t('house_rules'), houseRules.join('\n')),
+      ...detail('guest-safety', t('guest_safety'), [...staySafetyLines(product.details, undefined, locale), ...stayAlarmLines(stay.amenity_answers, product.details, undefined, locale)].join('\n')),
+      ...detail('checkout-instructions', t('checkout_instructions'), steps.join('\n')),
+    ] : []
+    return { ...frame, rows: items, auto_open: firstLeaf(items),
+      preview: { title: t('arrival_guide'), url: null, labels, ...(showArrivalPreview ? { rows: arrivalPreview } : {}) },
+      floating_action: { id: 'view', label: t('view'), icon: 'i-lucide-eye', to: `${base}?guide=arrival&editMode=preview&previewViewport=desktop` },
+    }
   }
 
   const photos = uniqueMediaAssets([...(product.image ? [product.image] : []), ...product.gallery])

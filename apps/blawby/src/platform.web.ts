@@ -49,7 +49,7 @@ realtime.subscribe((signal) => {
 })
 
 const picked = (file: File, preview: string): PickedFile => ({ name: file.name, part: file, preview, bytes: async () => new Uint8Array(await file.arrayBuffer()) })
-const tooLarge = (kind: 'image' | 'pdf', photo: boolean, maxBytes: number) => new Error(`${kind === 'pdf' ? 'PDFs' : photo ? 'Photos' : 'Images'} must be ${maxBytes / 1024 / 1024}MB or smaller.`)
+const tooLarge = (kind: Parameters<Platform['pick']>[0], photo: boolean, maxBytes: number) => new Error(`${kind === 'pdf' ? 'PDFs' : kind === 'video' ? 'Videos' : photo ? 'Photos' : 'Images'} must be ${maxBytes / 1024 / 1024}MB or smaller.`)
 
 /** A photo made at most 1600px on its long side, as JPEG, with a data URL that lives and dies with the draft; its caller names the file it refuses. */
 async function photoFile(chosen: File, maxBytes: number) {
@@ -83,11 +83,11 @@ async function photoFiles(chosen: File[], maxBytes: number): Promise<Picked> {
 }
 
 /** The browser's chooser, for up to `count` files: each photo made small enough to send, any other file as it is. */
-function choose(kind: 'image' | 'pdf', maxBytes: number, photo = false, count = 1) {
+function choose(kind: Parameters<Platform['pick']>[0], maxBytes: number, photo = false, count = 1) {
   return new Promise<Picked>((resolve, reject) => {
     const input = document.createElement('input')
     input.type = 'file'
-    input.accept = kind === 'pdf' ? 'application/pdf' : 'image/*'
+    input.accept = kind === 'pdf' ? 'application/pdf' : `${kind}/*`
     input.multiple = count > 1
     // The camera takes one photo; choosing several opens the library.
     if (photo && count === 1) input.setAttribute('capture', 'environment')
@@ -115,6 +115,10 @@ const sessionUser = () => (authClient.$store.atoms.session?.get() as { data?: { 
 export const platform: Platform = {
   embeddingOrigin: window.location.origin,
   pick: choose,
+  async videoPoster(video) {
+    const { generateVideoThumbnail } = await import('../../../utils/video-thumbnail')
+    return picked(await generateVideoThumbnail(video.part as File), '')
+  },
   // A paste into the page carries the images copied with it, as files.
   pasted: (event, maxBytes) => photoFiles([...(event as ClipboardEvent).clipboardData?.files ?? []].filter(file => file.type.startsWith('image/')), maxBytes),
   device: device.device,

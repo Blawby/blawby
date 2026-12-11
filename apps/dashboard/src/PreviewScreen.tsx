@@ -1,11 +1,12 @@
 import React, { useEffect, useState } from 'react'
-import { Pressable, Text, useColorScheme, useWindowDimensions, View } from 'react-native'
+import { Pressable, ScrollView, Text, useColorScheme, useWindowDimensions, View } from 'react-native'
 import { PageSheet } from './FormControls'
 import { catalogScreenDocumentSchema, type CatalogScreenDocument } from '../../../shared/catalog-screen'
 import type { DashboardProps } from './host'
 import { X } from './Glyphs'
 import { WebsitePreview } from './WebsitePreview'
 import { message } from './catalog/ink'
+import { RowGroups } from './catalog/Rows'
 
 const VIEWPORTS = ['desktop', 'mobile'] as const
 const MOBILE_WIDTH = 390
@@ -40,6 +41,7 @@ export function PreviewScreen({ host, documentPath, colorScheme, route }: Dashbo
     return host.openRoute({ to: path + (target.size ? `?${target}` : ''), presentation: 'page', replace: true })
   }
   const close = () => { void go({ editMode: undefined, previewViewport: undefined }).catch(cause => setFailure(message(cause))) }
+  const openRow = (to: string) => { void host.openRoute({ to, presentation: 'page', replace: true }).catch(cause => setFailure(message(cause))) }
   const error = failure || preview?.error || (preview && !viewport ? preview.labels.choose_device : '')
   const text = { color: ink?.text }
   return <PageSheet label={preview?.title} background={ink?.background} close={close}>
@@ -59,7 +61,12 @@ export function PreviewScreen({ host, documentPath, colorScheme, route }: Dashbo
       <View style={{ flex: 1, alignItems: 'center', backgroundColor: ink?.card }}>
         {error ? <Text accessibilityRole="alert" style={{ ...text, padding: 24 }}>{error}</Text>
           : preview?.url ? <WebsitePreview interactive testID="content-preview-frame" embeddingOrigin={host.embeddingOrigin ?? host.apiBaseUrl} url={new URL(preview.url, host.apiBaseUrl).href} label={preview.title}
-            maxWidth={viewport === 'mobile' ? MOBILE_WIDTH : undefined} /> : null}
+            maxWidth={viewport === 'mobile' ? MOBILE_WIDTH : undefined} />
+          : doc && ink && preview?.rows ? <ScrollView style={{ width: '100%', maxWidth: viewport === 'mobile' ? MOBILE_WIDTH : 768 }}
+            contentContainerStyle={{ padding: 24 }}>
+            <RowGroups doc={{ ...doc, rows: preview.rows, groups: undefined, row_style: undefined }} ink={ink} visible={() => true} valueFor={row => row.value}
+              busy={false} go={openRow} press={row => { if (row.to) openRow(row.to) }} />
+          </ScrollView> : null}
       </View>
     </View>
   </PageSheet>

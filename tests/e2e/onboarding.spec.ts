@@ -74,13 +74,11 @@ test('a new owner builds a draft and creates a site through the routed flow', as
 
   const name = `E2E Wizard ${Date.now().toString(36)}`
 
-  // Each step shows its place in the setup, so waiting on it means "that step
-  // is rendered", which the URL alone does not say. The steps are, in order:
-  // type, business, location, timezone, language, currency, booking.
-  const step = (position: number) => page.getByText(`Step ${position} of 7`, { exact: true })
-  const advance = async (label: string, next: number) => {
+  // Restaurant setup has six steps when the reader picks a zone and five when the country sets it.
+  const step = (position: number, total = 6) => page.getByText(`Step ${position} of ${total}`, { exact: true })
+  const advance = async (label: string, next: number, total = 6) => {
     await page.getByRole('button', { name: label, exact: true }).click()
-    await expect(step(next)).toBeVisible()
+    await expect(step(next, total)).toBeVisible()
   }
   const choice = (name: string | RegExp) => page.getByRole('radio', { name, exact: typeof name === 'string' })
   // A select field shows its chosen label and opens its list of options.
@@ -106,11 +104,11 @@ test('a new owner builds a draft and creates a site through the routed flow', as
     await page.getByRole('button', { name: 'Save & exit', exact: true }).click()
     await expect(page).toHaveURL(`${baseURL}${WEBSITE_ONBOARDING_EXIT_PATH}`)
   }
-  const continueSetup = async (next: number) => {
+  const continueSetup = async (next: number, total = 6) => {
     const action = page.getByRole('link', { name: 'Continue website setup', exact: true })
     await expect(action).toHaveAttribute('href', /^\/dashboard\/onboarding(?:\?|$)/)
     await action.click()
-    await expect(step(next)).toBeVisible()
+    await expect(step(next, total)).toBeVisible()
   }
   await exitSetup()
   const typeDraft = await page.request.get('/api/dashboard/onboarding/drafts/active')
@@ -160,9 +158,13 @@ test('a new owner builds a draft and creates a site through the routed flow', as
   await expect(select('Country')).toHaveText('Thailand')
   await page.getByRole('textbox', { name: 'City or town' }).fill('Ao Nang')
   await exitSetup()
-  await continueSetup(3)
+  await continueSetup(3, 5)
   await expect(select('Country')).toHaveText('Thailand')
   await expect(page.getByRole('textbox', { name: 'City or town' })).toHaveValue('Ao Nang')
+  await advance('Next', 4, 5)
+  await expect(choice('English')).toBeVisible()
+  await expect(select('Time zone')).toHaveCount(0)
+  await advance('Back', 3, 5)
   await page.getByRole('textbox', { name: 'City or town' }).clear()
   await pick('Country', 'United States')
   await advance('Next', 4)

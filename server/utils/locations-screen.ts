@@ -6,9 +6,11 @@ import { prepareDashboardLocationOverview } from '~/server/utils/dashboard-edito
 import { locationHoursScreens } from '~/server/utils/location-hours-screen'
 import { applicationLocale, translationControl } from '~/server/utils/localization'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
-import { locationsScreenEndpoint, type CatalogField, type CatalogRow, type CatalogScreenDocument, type LocationLeaf } from '~/shared/catalog-screen'
+import { locationsScreenEndpoint, productCreatePath, type CatalogField, type CatalogRow, type CatalogScreenDocument, type LocationLeaf } from '~/shared/catalog-screen'
 import { phoneFieldWords, platformText } from '~/shared/platform-locales'
-import { mediaStillUrl } from '~/shared/media-placement-contract'
+import { MAX_ORDERED_MEDIA_ASSETS, mediaStillUrl, WRITABLE_MEDIA_CATEGORIES } from '~/shared/media-placement-contract'
+import { MAX_IMAGE_BYTES, MAX_POSTER_BYTES, MAX_VIDEO_BYTES } from '~/server/utils/media-mime'
+import { photoCategories } from '~/utils/product-presentation'
 import { parseSpecialHours } from '~/shared/reservation-hours'
 import { exceptionLabel, exceptionSummary, type SpecialHoursEntry } from '~/lib/components/workspace/location/hours'
 import { listPhoneCountries } from '~/utils/phone'
@@ -88,12 +90,13 @@ function locationDocument(event: H3Event, slug: string, leaf: string, query: Rec
   const link = (to: string, endpoint: string) => ({ to, document: { kind: 'catalog_screen' as const, endpoint } })
   const loc = overview.location.location
   const place = `${root}/${encodeURIComponent(loc.slug)}`
+  const returnTo = leaf === 'address' && query.from_new === 'true' ? productCreatePath(slug, query) : place
   const endpoint = (target: LocationLeaf, params: Record<string, string> = {}) => locationsScreenEndpoint(slug, target, { location_slug: loc.slug, ...params })
   const to = (suffix: string, target: LocationLeaf, params: Record<string, string> = {}) => link(`${place}${suffix}`, endpoint(target, params))
   const patch = `/api/dashboard/locations/${encodeURIComponent(loc.id)}${org}`
-  const screen = (title: string, extra: Partial<CatalogScreenDocument> = {}): CatalogScreenDocument => ({ title, presentation: dashboardPresentation, fields: [], rows: [], back_to: place, ...extra })
+  const screen = (title: string, extra: Partial<CatalogScreenDocument> = {}): CatalogScreenDocument => ({ title, presentation: dashboardPresentation, fields: [], rows: [], back_to: returnTo, ...extra })
   const form = (title: string, fields: CatalogField[], base: Record<string, unknown> = {}, extra: Partial<CatalogScreenDocument> = {}) => screen(title, { fields, save_label: t('save'),
-    commit: { kind: 'submit_request', path: patch, method: 'PATCH', ...(Object.keys(base).length ? { base } : {}), return_to: place }, ...extra })
+    commit: { kind: 'submit_request', path: patch, method: 'PATCH', ...(Object.keys(base).length ? { base } : {}), return_to: returnTo }, ...extra })
   const text = (key: string, label: string, value: string | null, extra: Partial<CatalogField> = {}): CatalogField => ({ key, label, kind: 'text', value: value ?? '', trim: true, ...extra })
   const optional = { optional: true, empty_as_null: true } as const
 
@@ -151,14 +154,26 @@ function locationDocument(event: H3Event, slug: string, leaf: string, query: Rec
         text('address.postalCode', t('postal_code'), a?.postalCode ?? '', { optional: true }),
         { key: 'address.regionCode', label: t('country'), kind: 'select', value: a?.regionCode ?? '', placeholder: t('select_country'), choices: listPhoneCountries().map(country => ({ value: country.code, label: country.name })) }],
       { updated_at: loc.updated_at }, a ? { rows: [{ id: 'clear', label: t('clear_address'),
-        action: { kind: 'request', label: t('clear_address'), return_to: place, requests: [{ path: patch, method: 'PATCH', body: { address: null, updated_at: loc.updated_at } }] } }] } : {})
+        action: { kind: 'request', label: t('clear_address'), return_to: returnTo, requests: [{ path: patch, method: 'PATCH', body: { address: null, updated_at: loc.updated_at } }] } }] } : {})
     }
     case 'photos': {
       const media = (overview.gallery?.media ?? []) as MediaAsset[]
-      const upload = { path: `/api/editor/organizations/${encodeURIComponent(organization.id)}/media/upload`, field: 'image' as const, accept: 'image' as const, max_bytes: 20 * 1024 * 1024,
+      const assetPath = `/api/editor/organizations/${encodeURIComponent(organization.id)}/media`
+      const upload = { path: `${assetPath}/upload`, field: 'image' as const, accept: 'image' as const, max_bytes: MAX_IMAGE_BYTES,
         choose_label: t('add_photos'), replace_label: t('add_more_photos'), remove_label: t('remove_photo'),
         move_earlier_label: t('move_photo_earlier'), unavailable_label: t('this_device_cannot_choose_a_file_here'), unverified_label: t('the_upload_could_not_be_verified') }
-      return screen(t('media'), { fields: [{ key: 'to', label: t('media'), kind: 'photos', value: '', optional: true, values: media.map(asset => asset.id), upload,
+      const categories = photoCategories(organization.vertical, media.map(asset => asset.category)).map(({ id }) => {
+        const writable = (WRITABLE_MEDIA_CATEGORIES as readonly string[]).includes(id)
+        return { value: id, label: writable ? platformText(locale, `site.photos.category_${id}`) : t(id), writable }
+      })
+      return screen(t('media'), { fields: [{ key: 'to', label: t('media'), kind: 'photos', value: '', optional: true, values: media.map(asset => asset.id), max_items: MAX_ORDERED_MEDIA_ASSETS, upload,
+        gallery: {
+          asset_path: assetPath, categories, asset_categories: Object.fromEntries(media.map(asset => [asset.id, asset.category ?? 'other'])),
+          default_category: 'other', empty_illustration: '/images/empty-states/photos.webp',
+          video: { max_bytes: MAX_VIDEO_BYTES, poster_bytes: MAX_POSTER_BYTES },
+          labels: { category: t('category'), all: platformText(locale, 'site.photos.category_all'), select: t('select_media'), done: t('done'),
+            remove: t('remove_selected_photos'), empty: t('no_location_media_yet'), no_matches: t('no_results_found'), video: t('upload_a_file'), category_failed: t('failed_to_update_photo') },
+        },
         display_urls: Object.fromEntries(media.flatMap(asset => { const url = mediaStillUrl(asset); return url ? [[asset.id, url]] : [] })) }],
       save_label: t('save'), commit: { kind: 'submit_request', path: `/api/dashboard/locations/${encodeURIComponent(loc.id)}/photos${org}`, method: 'PUT', base: { from: media.map(asset => asset.id) }, return_to: place } })
     }

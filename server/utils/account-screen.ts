@@ -38,6 +38,7 @@ import { isNewSalePlan } from '~/shared/billing-model'
 import { organizationRoleLabel, roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
 import { describeWorkspace, personalWorkspace } from '~/server/utils/workspace-description'
 import { finishCatalogDocument } from '~/server/utils/dashboard-catalog'
+import { MAX_IMAGE_BYTES } from '~/server/utils/media-mime'
 
 /** Where the account settings open their personal information, beside them on a wide screen. */
 const ACCOUNT_PERSONAL_PATH = `${ACCOUNT_SETTINGS_DESTINATION.to}/personal`
@@ -127,8 +128,12 @@ export function accountAvailabilityScreen(
     }, { lead, max_length: concern === 'name' ? 100 : 2000 })
     if (concern === 'photo') return { ...control(profileLabels.photo, 'photo', {
       use_account: 'Use your account photo', choose: 'Select profile photo', change: 'Change photo', add: 'Add a photo', remove: 'Remove photo',
-    // Your own account photo is yours to use; another member's photo comes from the workspace's media library.
-    }, { lead, ...organization.own ? { account_photo: true } : { media_upload_path: `/api/editor/organizations/${encodeURIComponent(context.organization_id)}/media/upload` } }), image_size: 64 }
+      unavailable: platformText(locale, 'cms.this_device_cannot_choose_a_file_here'),
+      failed: platformText(locale, 'cms.the_photo_could_not_be_uploaded'),
+      not_ready: platformText(locale, 'cms.this_photo_is_not_ready_yet'),
+    }, { lead, ...organization.own ? { account_photo: true } : { media_upload: {
+      path: `/api/editor/organizations/${encodeURIComponent(context.organization_id)}/media/upload`, max_bytes: MAX_IMAGE_BYTES,
+    } } }), image_size: 64 }
     if (concern === 'published' && context.can_manage) return control(profileLabels.published, 'published', { input: profileLabels.published }, {
       lead: platformText(locale, 'cms.publish_this_name_photo_and_bio_on_the_offerings_you_host'),
     })

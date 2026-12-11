@@ -1,13 +1,15 @@
 import React, { Suspense, lazy, useEffect, useId, useRef, useState } from 'react'
 import { newRequestId } from '../requestId'
 import { ActivityIndicator, Image, Platform, Pressable, Text, TextInput, View, ScrollView } from 'react-native'
-import type { CatalogField, CatalogScreenDocument } from '../../../../shared/catalog-screen'
+import { catalogStepsSchema, type CatalogField, type CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import { approvalRoute, refusal, refusedField, type DashboardHost } from '../host'
 import { paletteContrast, type SitePalette } from '../../../../shared/site-palette'
+import { getOptimalForeground } from '../../../../utils/color-utils'
 import { message, type CatalogInk } from './ink'
 import { Picture } from '../Picture'
 import { WebsitePreview } from '../WebsitePreview'
 import { OptionsControl } from './Options'
+import { ColorField } from '../ColorField'
 import { NavigationControl, navigationValid, navigationValue } from './Navigation'
 import { PhotosControl } from './Photos'
 import { LibraryButton } from './MediaLibrary'
@@ -20,6 +22,7 @@ import { SaveBar, TextStep } from '../SaveBar'
 import { FieldError, FieldLabel, NumberStepper, OutlineButton, type Problem, SelectField, TextField, ToggleRow, fieldFrame, focusRing, problemProps } from '../FormControls'
 import { Button } from '../agreement/ui'
 import type { ValuesWaiting } from './RowsFrom'
+import { useLink } from './link'
 import { fontStyle } from '../fonts'
 
 // TipTap is its own chunk: only a screen with a rich text field loads it.
@@ -189,7 +192,7 @@ const ROLE_PAIRS: Record<string, string[]> = {
 }
 const fill = (template: string, values: Record<string, string>) => template.replace(/\{(\w+)\}/g, (_, key: string) => values[key] ?? '')
 
-/** A site's six colors in a light and a dark mode: starter palettes, hex fields and the contrast each role is judged by. */
+/** A site's starter palettes, colour controls, and live light and dark previews. */
 function PaletteControl({ field, value, setValue, disabled, ink, reset }: { field: CatalogField; value: string; setValue(next: string): void; disabled: boolean; ink: CatalogInk; reset?: () => void }) {
   const control = field.palette!
   const palette = JSON.parse(value) as Record<string, Record<string, string>>
@@ -217,22 +220,37 @@ function PaletteControl({ field, value, setValue, disabled, ink, reset }: { fiel
         <Text style={{ color: ink.text, fontWeight: '500' }}>{entry.label}</Text>
         <Text style={{ color: ink.secondary }}>{entry.rule}</Text>
         {control.modes.map(mode => {
+          const modeLabel = control.mode_labels[mode]!
           const color = palette[mode]?.[entry.role] ?? ''
+          const choices = [...new Set(control.starters.map(starter => starter.palette[mode]![entry.role]!))]
           const relevant = checks.filter(check => check.mode === mode && (ROLE_PAIRS[entry.role] ?? []).includes(check.pair))
           const worst = relevant.length ? relevant.reduce((low, check) => check.ratio / check.minimum < low.ratio / low.minimum ? check : low) : undefined
           return <View key={mode} style={{ gap: 4 }}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-              <View style={{ width: 32, height: 32, borderRadius: 6, borderWidth: 1, borderColor: ink.border, backgroundColor: HEX.test(color) ? color : undefined }} />
-              <Text style={{ color: ink.secondary, width: 48 }}>{mode}</Text>
-              <TextInput accessibilityLabel={fill(control.labels.color, { role: entry.label, mode })} editable={!disabled} maxLength={7} value={color} autoCapitalize="none"
-                onChangeText={next => set(mode, entry.role, next)} style={{ color: ink.text, borderColor: ink.border, borderWidth: 1, borderRadius: 8, padding: 8, width: 120 }} />
-            </View>
+            <Text style={{ color: ink.secondary }}>{modeLabel}</Text>
+            <ColorField label={fill(control.labels.color, { role: entry.label, mode: modeLabel })} value={color}
+              setValue={next => set(mode, entry.role, next)} choices={choices} disabled={disabled} ink={ink} />
             {worst ? <Text style={{ color: worst.ratio >= worst.minimum ? ink.secondary : ink.accent }}>{worst.ratio}:1{worst.ratio < worst.minimum ? ' ' + fill(control.labels.below, { minimum: String(worst.minimum) }) : ''}</Text> : null}
           </View>
         })}
       </View>)}
       <Text style={{ color: ink.secondary }}>{control.labels.note}</Text>
     </View>
+    {complete ? <View style={{ gap: 8 }}>
+      <Text accessibilityRole="header" style={{ color: ink.text, fontWeight: '600' }}>{control.preview.label}</Text>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>
+        {control.modes.map(mode => {
+          const colors = (palette as unknown as SitePalette)[mode as keyof SitePalette]
+          return <View key={mode} testID={`palette-preview-${mode}`} style={{ flexGrow: 1, flexBasis: 216, gap: 10, padding: 16, borderRadius: 12, backgroundColor: colors.ground }}>
+            <Text style={{ color: colors.muted, fontSize: 13 }}>{control.mode_labels[mode]}</Text>
+            <View style={{ gap: 8, padding: 12, borderRadius: 8, borderLeftWidth: 3, borderColor: colors.accent, backgroundColor: colors.surface }}>
+              <Text style={{ color: colors.text, fontSize: 22, fontWeight: '600' }}>{control.preview.heading}</Text>
+              {control.preview.detail ? <Text style={{ color: colors.text }}>{control.preview.detail}</Text> : null}
+              <Text style={{ alignSelf: 'flex-start', borderRadius: 8, paddingHorizontal: 12, paddingVertical: 6, overflow: 'hidden', color: getOptimalForeground(colors.action), backgroundColor: colors.action }}>{control.preview.action}</Text>
+            </View>
+          </View>
+        })}
+      </View>
+    </View> : null}
     {reset && control.reset ? <Pressable accessibilityRole="button" disabled={disabled} onPress={reset} style={{ alignSelf: 'flex-start', padding: 12, borderRadius: 8, borderWidth: 1, borderColor: ink.border }}>
       <Text style={{ color: ink.text }}>{control.reset.label}</Text></Pressable> : null}
   </View>
@@ -278,6 +296,7 @@ function ChoiceGroups({ field, value, disabled, problem, choose, ink }: { field:
 
 /** An editable catalog record — a section or a product's field — saved as one change and read back before it is reported saved. */
 export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsaved, waiting }: { doc: CatalogScreenDocument; host: DashboardHost; ink: CatalogInk; saved(): Promise<void>; go(to: string, replace?: boolean): void; announce(response: unknown, next: () => void): boolean; retitle?(title: string | undefined): void; unsaved?(unsaved: boolean): void; waiting?: ValuesWaiting }) {
+  const link = useLink()
   const commit = doc.commit?.kind === 'save_catalog_fields' || doc.commit?.kind === 'save_organization_settings' || doc.commit?.kind === 'submit_request' || doc.commit?.kind === 'start_checkout' ? doc.commit : undefined
   const initial = (source: CatalogScreenDocument) => Object.fromEntries(source.fields.map(field => [field.key, field.value]))
   // An end set on another day than the form's date keeps that day: it is pinned until its day is set to the form's date again.
@@ -293,13 +312,14 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
   // A radio choice may name the screen it opens: the title, the Save label and the labels of its fields follow it.
   const chosen = doc.fields.flatMap(field => field.kind === 'radio' ? field.choices?.filter(choice => choice.value === draft[field.key]) ?? [] : []).find(choice => choice.title || choice.save_label || choice.labels)
   const [lists, setLists] = useState<Record<string, string[]>>(() => initialLists(doc))
+  const [steps, setSteps] = useState(doc.steps)
   const [stepId, setStepId] = useState(doc.active_step ?? doc.steps?.[0]?.id)
   // The steps the reader came through: Back returns to them, so a step the server skipped is skipped again.
   const [visited, setVisited] = useState<string[]>([])
-  const stepIndex = Math.max(0, doc.steps?.findIndex(entry => entry.id === stepId) ?? 0)
-  const step = doc.steps?.[stepIndex]
+  const stepIndex = Math.max(0, steps?.findIndex(entry => entry.id === stepId) ?? 0)
+  const step = steps?.[stepIndex]
   const finishing = step?.finish?.when.every(rule => rule.values.includes(draft[rule.field] ?? '')) ?? false
-  const lastStep = !doc.steps || stepIndex === doc.steps.length - 1 || finishing
+  const lastStep = !steps || stepIndex === steps.length - 1 || finishing
   useEffect(() => { retitle?.(chosen?.title ?? step?.title) }, [retitle, chosen?.title, step?.title])
   const [baseline, setBaseline] = useState(doc)
   const [busy, setBusy] = useState(false)
@@ -459,6 +479,14 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
           const parent = field.key.split('.').slice(0, -1).join('.')
           for (const [key, value] of Object.entries(field.choices?.find(choice => choice.value === draft[field.key])?.body ?? {})) setPath(body, parent ? `${parent}.${key}` : key, value)
         }
+        for (const entry of sent) {
+          const copy = baseline.fields.find(field => field.key === entry.key)?.submit?.copy
+          for (const [target, source] of Object.entries(copy ?? {})) {
+            const value = getPath(body, source)
+            if (value === undefined) throw new Error(`The form's request is missing ${source}`)
+            setPath(body, target, value)
+          }
+        }
         // A block put at the cursor: the text after it is saved as the next block, and the chosen block's form opens between the two.
         const insert = split?.field.rich_text?.split_insert
         const splitTo = split && insert?.choices.find(entry => entry.value === split.type)?.to
@@ -480,12 +508,16 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
         // A step that is not the last is sent to be checked; the response names the step that follows.
         if (commit.step_key && step && !lastStep && !leaving) {
           const following = isRecord(response) ? response[commit.next_key ?? 'next'] : undefined
-          const index = doc.steps!.findIndex(entry => entry.id === following)
-          if (index < 0) throw new Error(commit.next_failed_label ?? commit.path)
+          const planned = commit.steps_key ? catalogStepsSchema.safeParse(isRecord(response) ? response[commit.steps_key] : undefined) : undefined
+          if (planned && !planned.success) throw new Error(commit.next_failed_label ?? commit.path)
+          const nextPlan = planned?.data ?? steps!
+          const next = nextPlan.find(entry => entry.id === following)
+          if (!next) throw new Error(commit.next_failed_label ?? commit.path)
           const applied = step.apply && isRecord(response) ? response[step.apply.response_key] : undefined
           if (step.apply && typeof applied === 'string' && !draft[step.apply.field]) setDraft(current => ({ ...current, [step.apply!.field]: applied }))
-          setVisited(current => [...current, step.id])
-          setStepId(doc.steps![index]!.id)
+          setSteps(nextPlan)
+          setVisited(current => [...current, step.id].filter(id => nextPlan.some(entry => entry.id === id)))
+          setStepId(next.id)
           return true
         }
         // The block is saved: the field holds the text before the cursor from here, whether or not the reload below succeeds.
@@ -588,13 +620,17 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
   })
   // A form that is the whole screen keeps its footer at the foot of the pane, however few its fields. Its fields stand 24 px apart, each label 4 px above its control, as Vue's.
   return <View style={{ gap: 24, flexGrow: doc.save_label && !doc.rows.length ? 1 : 0 }}>
-    {step && doc.steps ? <Text style={{ color: ink.secondary }}>{step.progress + (step.detail ? ` · ${step.detail}` : '')}</Text> : null}
+    {step ? <Text style={{ color: ink.secondary }}>{step.progress + (step.detail ? ` · ${step.detail}` : '')}</Text> : null}
     {toggles.length ? <View>{toggles.map((field, index) => <ToggleRow key={field.key} label={field.label} hint={field.hint} last={index === toggles.length - 1} disabled={busy || field.disabled} problem={problemOf(field)}
       value={draft[field.key] === 'true'} setValue={on => setDraft(current => ({ ...current, [field.key]: String(on) }))} ink={ink} />)}</View> : null}
     {fields.map(field => { const problem = problemOf(field); const example = field.choice_preview && (field.choice_preview.previews[draft[field.key] ?? ''] ?? field.choice_preview.empty)
+      const choiceLink = following(field)?.link
       return <View key={field.key} style={{ gap: 4 }}>
       {/* The example a choice stands for, as a framed screenshot on a tinted band above the choices. */}
-      {example ? <View style={{ alignItems: 'center', backgroundColor: ink.muted, paddingHorizontal: 32, paddingVertical: 24, marginBottom: 20 }}>
+      {example && 'document' in example ? <View style={{ height: 235, overflow: 'hidden', borderRadius: 12, borderWidth: 1, borderColor: ink.border }}>
+        <WebsitePreview staticDocument interactive testID="choice-document-preview" url={new URL(example.document, host.apiBaseUrl).href}
+          embeddingOrigin={host.embeddingOrigin ?? host.apiBaseUrl} label={example.caption} />
+      </View> : example ? <View style={{ alignItems: 'center', backgroundColor: ink.muted, paddingHorizontal: 32, paddingVertical: 24, marginBottom: 20 }}>
         <View style={{ width: '100%', maxWidth: 432, padding: 8, borderRadius: 16, backgroundColor: ink.card, shadowColor: ink.shadow, shadowOpacity: 0.15, shadowRadius: 24, shadowOffset: { width: 0, height: 12 } }}>
           <Image source={{ uri: new URL(example.image, host.apiBaseUrl).href }} accessibilityIgnoresInvertColors style={{ width: '100%', aspectRatio: 3 / 2, borderRadius: 12 }} resizeMode="cover" />
           <Text accessibilityLiveRegion="polite" numberOfLines={1} style={{ color: ink.text, fontSize: 14, fontWeight: '600', paddingHorizontal: 8, paddingVertical: 10 }}>{example.caption}</Text>
@@ -677,6 +713,9 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
             onChangeText={next => change(field, next)} onBlur={() => check(field.key)} suffix={field.suffix} problem={problem} ink={ink}
             style={field.prominent ? { fontSize: 36, lineHeight: 40, paddingVertical: 24, textAlign: 'center', ...fontStyle('Poppins', 600) } : undefined} />)}
       {following(field)?.note ?? field.note ? <Text style={{ color: ink.secondary, fontSize: 14, lineHeight: 20 }}>{following(field)?.note ?? field.note}</Text> : null}
+      {choiceLink ? <Pressable {...link(choiceLink.to, () => go(choiceLink.to))} style={{ alignSelf: 'flex-start' }}>
+        <Text style={{ color: ink.text, textDecorationLine: 'underline' }}>{choiceLink.label}</Text>
+      </Pressable> : null}
       <FieldError problem={problem} ink={ink} />
       {waiting?.failure && waiting.fields.includes(field.key) ? <View style={{ alignSelf: 'flex-start' }}><OutlineButton label={waiting.retry_label} onPress={waiting.retry} ink={ink} /></View> : null}
     </View> })}
@@ -693,7 +732,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
     </View> : null}
     {doc.save_label ? <SaveBar ink={ink} sticky save={<Button testID="catalog-save" ink={ink} primary danger={doc.save_destructive} commit disabled={Boolean(waiting) || !sends && !dirty && !failure || Boolean(Object.keys(broken).length)} busy={busy} onPress={() => void save()}
       label={chosen?.save_label ?? (finishing ? step?.finish?.label : step && !lastStep ? step.next_label : undefined) ?? doc.save_label} />}>
-      {step && stepIndex > 0 && doc.back_step_label ? <TextStep testID="catalog-back" ink={ink} disabled={busy} label={doc.back_step_label} onPress={() => { setFailure(''); setStepId(visited.at(-1) ?? doc.steps![stepIndex - 1]!.id); setVisited(current => current.slice(0, -1)) }} /> : null}
+      {step && stepIndex > 0 && doc.back_step_label ? <TextStep testID="catalog-back" ink={ink} disabled={busy} label={doc.back_step_label} onPress={() => { setFailure(''); setStepId(visited.at(-1) ?? steps![stepIndex - 1]!.id); setVisited(current => current.slice(0, -1)) }} /> : null}
       {commit.kind === 'submit_request' && commit.exit ? <TextStep testID="catalog-exit" ink={ink} disabled={busy} label={commit.exit.empty && !draft[commit.exit.empty.field] ? commit.exit.empty.label : commit.exit.label} onPress={() => void save(true)} /> : null}
       {doc.cancel_label ? <TextStep ink={ink} disabled={busy} label={doc.cancel_label} onPress={() => { reset(); host.closed?.() }} /> : null}
     </SaveBar> : null}

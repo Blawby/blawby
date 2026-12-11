@@ -57,6 +57,7 @@ function chrome(locale: string): WorkspaceDescription['chrome'] {
     impersonating_label: platformText(locale, 'cms.impersonating_content_1', { content_1: '{name}' }), stop_impersonating_label: platformText(locale, 'cms.stop_impersonating'),
     load_failure_label: platformText(locale, 'cms.value_1_could_not_be_loaded', { value_1: '{name}' }), page_failure_label: platformText(locale, 'cms.page_could_not_be_loaded'),
     load_failure_image: '/images/empty-states/error.webp',
+    offline: { status: platformText(locale, 'cms.offline.status'), title: platformText(locale, 'cms.offline.title'), detail: platformText(locale, 'cms.offline.description'), image: '/images/empty-states/offline.webp' },
     screen_names: Object.fromEntries(DASHBOARD_SCREENS.flatMap(screen => screen.name ? [[screen.name, screen.name.startsWith('cms.') ? platformText(locale, screen.name) : screen.name]] : [])),
   }
 }

@@ -1,49 +1,60 @@
 import { SCHEDULE_LIMITS, type GuestMessageSchedule } from '~/server/domain/guest-message-schedule'
 import { platformText } from '~/shared/platform-locales'
-import { resolveAggregateBookingPresentation } from '~/utils/booking-presentation'
+
+type Words = 'stay' | 'consultation' | 'reservation' | 'booking'
 
 /**
- * The words a schedule is described with. A place to stay checks in and out
- * in its home's time zone; anything else is the booking's own noun
- * (consultation, reservation, booking) starting and ending: a restaurant's
- * bookings are mostly its tables, so it says reservation.
+ * Which words a business's schedules use: a place to stay checks in and out in its home's time zone; anything else is its booking's own noun
+ * (a legal practice's consultation, a restaurant's reservation, a booking) starting and ending.
  */
-export function scheduleVocabulary(vertical: string | null) {
-  if (vertical === 'lodging') return { received: 'a new reservation', check_in: 'check-in', check_out: 'checkout', start_label: 'Check-in', end_label: 'Checkout', checkInDay: 'On check-in day', checkOutDay: 'On checkout day', zone: 'home’s time zone', scope: 'Homes' }
-  const { noun } = resolveAggregateBookingPresentation([{ kind: vertical === 'restaurant' ? 'table' : 'experience', vertical }])
-  return { received: `a new ${noun}`, check_in: `the ${noun} starts`, check_out: `the ${noun} ends`, start_label: `${noun.charAt(0).toUpperCase() + noun.slice(1)} start`, end_label: `${noun.charAt(0).toUpperCase() + noun.slice(1)} end`,
-    checkInDay: `On the day the ${noun} starts`, checkOutDay: `On the day the ${noun} ends`, zone: `${noun}’s time zone`, scope: vertical === 'restaurant' ? 'Tables and experiences' : vertical === 'service' ? 'Consultations' : 'Experiences' }
+function scheduleWords(vertical: string | null): Words {
+  return vertical === 'lodging' ? 'stay' : vertical === 'service' ? 'consultation' : vertical === 'restaurant' ? 'reservation' : 'booking'
 }
 
-export function messageScheduleLabel(schedule: GuestMessageSchedule, vertical: string | null): string {
-  const words = scheduleVocabulary(vertical)
-  if (schedule.trigger === 'booking_received') return `5 minutes after ${words.received}`
-  const event = words[schedule.trigger]
-  const count = (amount: number, unit: string) => `${Math.abs(amount)} ${unit}${Math.abs(amount) === 1 ? '' : 's'} ${amount < 0 ? 'before' : 'after'} ${event}`
-  if ('offset_hours' in schedule) return schedule.offset_hours ? count(schedule.offset_hours, 'hour') : `When ${event}`
-  return `${schedule.offset_days ? count(schedule.offset_days, 'day') : schedule.trigger === 'check_in' ? words.checkInDay : words.checkOutDay} at ${schedule.local_time} · ${words.zone}`
+/**
+ * The words a schedule is described with, in the reader's language. Each is a whole phrase from the catalog, so a schedule reads as its parts side by side
+ * ("Check-in · 2 days before · At 15:00 · Home’s time zone") rather than English joined around translated words.
+ */
+export function scheduleVocabulary(vertical: string | null, locale: string) {
+  const words = scheduleWords(vertical)
+  const t = (key: string) => platformText(locale, `cms.schedule_${words}_${key}`)
+  return { received: t('received'), check_in: t('start_label'), check_out: t('end_label'), zone: t('zone'), scope: t('scope') }
 }
 
-/** The moments a message can follow and how far from each, in the vertical's words. */
+/** How far from its moment a message is sent: "2 days before", "1 hour after", or the moment itself. */
+function offsetLabel(unit: 'day' | 'hour', locale: string) {
+  const duration = new Intl.NumberFormat(locale, { style: 'unit', unit, unitDisplay: 'long' })
+  return (value: number) => value === 0
+    ? platformText(locale, unit === 'day' ? 'cms.automatic_offset_on_day' : 'cms.automatic_offset_at_event')
+    : platformText(locale, value < 0 ? 'cms.automatic_offset_before' : 'cms.automatic_offset_after', { value_1: duration.format(Math.abs(value)) })
+}
+
+export function messageScheduleLabel(schedule: GuestMessageSchedule, vertical: string | null, locale: string): string {
+  const words = scheduleVocabulary(vertical, locale)
+  if (schedule.trigger === 'booking_received') return words.received
+  const moment = words[schedule.trigger]
+  if ('offset_hours' in schedule) return [moment, offsetLabel('hour', locale)(schedule.offset_hours)].join(' · ')
+  return [moment, offsetLabel('day', locale)(schedule.offset_days), platformText(locale, 'cms.schedule_at_value_1', { value_1: schedule.local_time }), words.zone].join(' · ')
+}
+
+/** The moments a message can follow and how far from each, in the vertical's words and the reader's language. */
 export function scheduleChoices(vertical: string | null, locale: string) {
-  const words = scheduleVocabulary(vertical)
-  const offsets = (unit: 'day' | 'hour', maximum: number, zero: string) => {
-    const duration = new Intl.NumberFormat(locale, { style: 'unit', unit, unitDisplay: 'long' })
+  const words = scheduleVocabulary(vertical, locale)
+  const offsets = (unit: 'day' | 'hour', maximum: number) => {
+    const label = offsetLabel(unit, locale)
     return Array.from({ length: 2 * maximum + 1 }, (_, index) => {
       const value = index - maximum
-      const label = value === 0 ? platformText(locale, zero) : platformText(locale,
-        value < 0 ? 'cms.automatic_offset_before' : 'cms.automatic_offset_after', { value_1: duration.format(Math.abs(value)) })
-      return { value, label }
+      return { value, label: label(value) }
     })
   }
   return {
     scope: words.scope,
     triggers: [
-      { id: 'booking_received', label: `5 minutes after ${words.received}` },
-      { id: 'check_in', label: words.start_label },
-      { id: 'check_out', label: words.end_label },
+      { id: 'booking_received', label: words.received },
+      { id: 'check_in', label: words.check_in },
+      { id: 'check_out', label: words.check_out },
     ] as const,
-    days: offsets('day', SCHEDULE_LIMITS.days, 'cms.automatic_offset_on_day'),
-    hours: offsets('hour', SCHEDULE_LIMITS.hours, 'cms.automatic_offset_at_event'),
+    days: offsets('day', SCHEDULE_LIMITS.days),
+    hours: offsets('hour', SCHEDULE_LIMITS.hours),
   }
 }

@@ -91,7 +91,9 @@ const catalogScreenActionSchema = z.discriminatedUnion('kind', [
     /** Where to go once they succeed, for a request that removes the screen it was made from. */
     return_to: z.optional(z.string().check(z.startsWith('/dashboard/'))),
     /** The key of a URL in the last response to open once they succeed: a payment page the server just created. */
-    open_response_url: z.optional(z.string()) }),
+    open_response_url: z.optional(z.string()),
+    /** What the screen says once they succeed, as Vue's billing services said who will be in touch. */
+    success_label: z.optional(z.string()) }),
   /** A file the reader saves: a CSV the server wrote (`text`) or one an endpoint answers with (`path`). */
   z.object({ kind: z.literal('download'), label: z.string(), filename: z.string(), path: z.optional(z.string().check(z.startsWith('/api/'))), text: z.optional(z.string()) }),
   /** Better Auth Stripe's subscription calls, made by the host that holds the session: checkout (a plan change), restoring a cancelled plan, Stripe's billing portal. */
@@ -121,6 +123,8 @@ const catalogChartSchema = z.object({
     label: z.optional(z.string()), spoken: z.optional(z.string()), selected: z.optional(z.literal(true)), muted: z.optional(z.literal(true)), below: z.optional(chartPercent),
     to: z.optional(z.string()), document: z.optional(dashboardDocumentReferenceSchema),
   })),
+  /** Lines drawn over the bars' periods, as Vue's earnings comparison: each a series of heights, a period with none (still to come) left out of its line. */
+  lines: z.optional(z.array(z.object({ label: z.string(), points: z.array(z.nullable(chartPercent)), light: chartColor, dark: chartColor }))),
 })
 const catalogDialogSchema = z.object({
   title: z.string(), steps: z.array(z.object({ label: z.string(), detail: z.string(), icon: z.string(), symbol: z.string() })),
@@ -222,13 +226,15 @@ const catalogFieldSchema = z.object({
   kind: z.enum(['text', 'email', 'phone', 'textarea', 'number', 'money', 'time', 'toggle', 'select', 'radio', 'url', 'tags', 'photos', 'pin', 'place', 'photo', 'upload', 'date', 'datetime', 'order', 'palette', 'navigation', 'options', 'records', 'rich_text']),
   /** A yes-or-no answer drawn as a round × and ✓ beside its label, the choices other than `none` in order; pressing the chosen one again chooses `none`. */
   pair: z.optional(z.object({ none: z.string() })),
-  choices: z.optional(z.array(z.object({ value: z.string(), label: z.string(), group: z.optional(z.string()), description: z.optional(z.string()), icon: z.optional(z.string()), image: z.optional(z.nullable(z.string())), body: z.optional(formBodySchema), title: z.optional(z.string()), save_label: z.optional(z.string()), labels: z.optional(z.record(z.string(), z.string())),
+  choices: z.optional(z.array(z.object({ value: z.string(), label: z.string(), group: z.optional(z.string()), description: z.optional(z.string()),
+    /** A plan card’s price and included features. */
+    price: z.optional(z.string()), features: z.optional(z.array(z.string())), icon: z.optional(z.string()), image: z.optional(z.nullable(z.string())), body: z.optional(formBodySchema), title: z.optional(z.string()), save_label: z.optional(z.string()), labels: z.optional(z.record(z.string(), z.string())),
     /** Choosing this fills these other fields: a month of a ledger fills the amount still due. */
     sets: z.optional(z.record(z.string(), z.string())) }))),
   /** Each rule another field must meet for this one to show: one of `values` chosen there, or at least `min_count` of its list chosen, as a group conversation's name once two teammates are in it. */
   visible_when: z.optional(z.array(z.union([z.object({ field: z.string(), values: z.array(z.string()).check(z.minLength(1)) }), z.object({ field: z.string(), min_count: z.int().check(z.positive()) })]))),
   /** The body key the value is sent under, where it is not the field's own key; `local_end_of_day` sends a date as the end of that day on the reader's device. */
-  submit: z.optional(z.object({ key: z.string(), format: z.enum(['text', 'local_end_of_day']) })),
+  submit: z.optional(z.object({ key: z.string(), format: z.enum(['text', 'local_end_of_day']), copy: z.optional(z.record(z.string(), z.string())) })),
   values: z.optional(z.array(z.string())), max_items: z.optional(z.int().check(z.positive())),
   optional: z.optional(z.boolean()), disabled: z.optional(z.boolean()), min: z.optional(z.number()), max: z.optional(z.number()), minor_digits: z.optional(z.int().check(z.gte(0)).check(z.lte(4))), max_length: z.optional(z.int().check(z.positive())), trim: z.optional(z.literal(true)),
   empty_as_null: z.optional(z.literal(true)), section: z.optional(z.literal('details')), placeholder: z.optional(z.string()), remaining_label: z.optional(z.string()), display_url: z.optional(z.nullable(z.string())),
@@ -241,6 +247,8 @@ const catalogFieldSchema = z.object({
   invalid_label: z.optional(z.string()),
   /** The unit after the value, inside the field: a money field's currency, or kg, cm or %. */
   suffix: z.optional(z.string()),
+  /** A phone field's country picker, as Vue's PhoneInput: its label, its search box's and its empty choice's names, and the country it starts on where the number names none. */
+  phone: z.optional(z.object({ country_label: z.string(), search_label: z.string(), code_label: z.string(), country: z.optional(z.string().check(z.length(2))) })),
   /** The screen's one figure, as Vue's nightly price: large, centred and semibold in its field. */
   prominent: z.optional(z.literal(true)),
   /** On a tags field picked from grouped choices: the first of the pills that narrow the list to one group. `empty_label` is what a search with no match says. */
@@ -253,13 +261,18 @@ const catalogFieldSchema = z.object({
   not_before: z.optional(z.object({ field: z.string(), days: z.int().check(z.nonnegative()) })),
   /** A date field's today: the day it is where its dates are, by the server's clock. Its calendar opens on that month and rings that day. */
   today: z.optional(z.string()),
-  /** What follows another field's choice, by the value chosen there: the note under this control and its today, for a place that has its own zone. */
-  per_choice: z.optional(z.object({ field: z.string(), values: z.record(z.string(), z.object({ note: z.optional(z.string()), today: z.optional(z.string()) })) })),
+  /** What follows another field's choice, by the value chosen there: its note, today and related record. */
+  per_choice: z.optional(z.object({ field: z.string(), values: z.record(z.string(), z.object({ note: z.optional(z.string()), today: z.optional(z.string()),
+    link: z.optional(z.object({ label: z.string(), to: z.string().check(z.startsWith('/dashboard/')) })),
+  })) })),
   display_value: z.optional(z.string()), empty_label: z.optional(z.string()), badge: z.optional(catalogBadgeSchema),
   /** A choice field's map: what each choice would show guests, so the owner sees the pin or area before saving. */
   map_preview: z.optional(z.object({ previews: z.record(z.string(), z.object({ embed_url: z.nullable(z.url()), title: z.string(), caption: z.string() })), empty: z.string() })),
-  /** A choice field's picture: the example each choice stands for, drawn above the choices, and `empty` while none is chosen. */
-  choice_preview: z.optional(z.object({ previews: z.record(z.string(), z.object({ image: z.string(), caption: z.string() })), empty: z.object({ image: z.string(), caption: z.string() }) })),
+  /** The example each choice stands for, with an optional picture to draw while none is selected. */
+  choice_preview: z.optional(z.object({
+    previews: z.record(z.string(), z.union([z.object({ image: z.string(), caption: z.string() }), z.object({ document: z.string().check(z.startsWith('/api/')), caption: z.string() })])),
+    empty: z.optional(z.object({ image: z.string(), caption: z.string() })),
+  })),
   /** An options field's value is the body the product save takes: its options, the variants they multiply into and the stock counts changed, one request. */
   goods_options: z.optional(z.object({
     currency: z.string(), minor_digits: z.int().check(z.gte(0)).check(z.lte(4)),
@@ -276,11 +289,23 @@ const catalogFieldSchema = z.object({
     choose_label: z.string(), replace_label: z.string(), remove_label: z.string(), file_name: z.optional(z.string()),
     /** The words of a photos field: moving a photo earlier, and the two ways choosing a file fails. */
     move_earlier_label: z.optional(z.string()), unavailable_label: z.optional(z.string()), unverified_label: z.optional(z.string()) })),
+  /** Gallery tools belonging to an ordered media field. Category changes save on the asset, independently of its placement. */
+  gallery: z.optional(z.object({
+    asset_path: z.string().check(z.startsWith('/api/')),
+    categories: z.array(z.object({ value: z.string(), label: z.string(), writable: z.boolean() })),
+    asset_categories: z.record(z.string(), z.string()), default_category: z.string(), empty_illustration: z.string(),
+    video: z.optional(z.object({ label: z.string(), max_bytes: z.int().check(z.positive()), poster_bytes: z.int().check(z.positive()) })),
+    labels: z.object({ category: z.string(), all: z.string(), select: z.string(), done: z.string(), remove: z.string(),
+      empty: z.string(), no_matches: z.string(), category_failed: z.string() }),
+  })),
   /** A palette's value is its JSON: six roles in a light and a dark mode, each a #RRGGBB color. */
   palette: z.optional(z.object({
     roles: z.array(z.object({ role: z.string(), label: z.string(), rule: z.string() })), modes: z.array(z.string()),
+    /** Each mode's name in the reader's language, over its preview card and beside its colours. */
+    mode_labels: z.record(z.string(), z.string()),
     starters: z.array(z.object({ id: z.string(), label: z.string(), palette: z.record(z.string(), z.record(z.string(), z.string())) })),
     labels: z.object({ starters: z.string(), starters_hint: z.string(), colors: z.string(), role: z.string(), use_starter: z.string(), color: z.string(), below: z.string(), note: z.string() }),
+    preview: z.object({ label: z.string(), heading: z.string(), detail: z.nullable(z.string()), action: z.string() }),
     reset: z.optional(z.object({ label: z.string(), path: z.string() })),
   })),
   /**
@@ -406,6 +431,13 @@ const threadSchema = z.object({
 })
 export type ThreadScreen = z.infer<typeof threadSchema>
 
+/** The ordered steps and their display text, used in the first document and when an answer changes the rest of the plan. */
+export const catalogStepsSchema = z.array(z.object({
+  id: z.string(), title: z.string(), progress: z.string(), detail: z.optional(z.string()), next_label: z.optional(z.string()), fields: z.array(z.string()),
+  finish: z.optional(z.object({ label: z.string(), when: z.array(z.object({ field: z.string(), values: z.array(z.string()).check(z.minLength(1)) })).check(z.minLength(1)) })),
+  apply: z.optional(z.object({ response_key: z.string(), field: z.string() })),
+})).check(z.minLength(1))
+
 const catalogScreenSchema = z.object({
   date_grid: z.optional(dateGridSchema), business_calendar: z.optional(businessCalendarSchema), thread: z.optional(threadSchema),
   title: z.string(), availability_context: z.optional(z.object({
@@ -416,15 +448,15 @@ const catalogScreenSchema = z.object({
     lead: z.optional(z.string()), labels: z.record(z.string(), z.string()),
     save_label: z.string(), cancel_label: z.string(), scheduling_path: z.string(),
     calendar_path: z.optional(z.string()), authorization_path: z.optional(z.string()), billing_to: z.optional(z.string()),
-    /** A photo control offers the signed-in account's photo, or a pick from the workspace media library at this upload path. */
-    account_photo: z.optional(z.literal(true)), media_upload_path: z.optional(z.string().check(z.endsWith('/media/upload'))),
+    /** A photo control offers the signed-in account’s photo or a workspace image to upload or pick from the library. */
+    account_photo: z.optional(z.literal(true)), media_upload: z.optional(z.object({ path: z.string().check(z.endsWith('/media/upload')), max_bytes: z.int().check(z.positive()) })),
     default_start: z.optional(z.string()), default_end: z.optional(z.string()),
     /** Today where the member's schedule is, by the server's clock: time off's calendar opens on it. Present once the schedule has a time zone. */
     today: z.optional(z.string()),
     weekday: z.optional(z.int().check(z.gte(0)).check(z.lte(6))), max_length: z.optional(z.number().check(z.positive())),
     options: z.optional(z.array(z.object({ value: z.string(), label: z.string() }))),
-  })), /** The guest page this record shows to visitors, in a full-screen frame: the signed URL (or why there is none), the title, and the words of its controls. */
-  preview: z.optional(z.object({ url: z.nullable(z.string()), title: z.string(), error: z.optional(z.string()),
+  })), /** A preview in a full-screen frame: a signed website, or rows of private content or choices from its document. */
+  preview: z.optional(z.object({ url: z.nullable(z.string()), title: z.string(), error: z.optional(z.string()), rows: z.optional(z.array(catalogRowSchema)),
     labels: z.object({ close: z.string(), desktop: z.string(), mobile: z.string(), device: z.string(), choose_device: z.string() }) })),
   destination: z.optional(z.object({ view: z.string(), query: z.record(z.string(), z.string()) })),
   toolbar: z.optional(z.array(catalogRowSchema)),
@@ -460,6 +492,8 @@ const catalogScreenSchema = z.object({
       save_label: z.optional(z.string()), cancel_label: z.optional(z.string()), confirm: z.optional(confirmationSchema) })) })),
   groups: z.optional(z.array(z.object({
     id: z.string(), label: z.string(), pinned: z.optional(z.boolean()),
+    /** The picture over a group’s empty label when it has no rows. */
+    empty_illustration: z.optional(z.string()),
     /** Where the heading leads, as a calendar list's day opens that day. */
     to: z.optional(z.string()),
     /** Said under the heading while the group has no rows; a group without it is left out. */
@@ -483,10 +517,7 @@ const catalogScreenSchema = z.object({
     prompt: z.string(), review: z.string(), assistants: z.array(z.object({ label: z.string(), chat: z.string() })), extension: z.object({ text: z.string(), links: z.array(z.object({ label: z.string(), url: z.string() })) }),
     desktop_only: z.string(), diy_label: z.string(), help_label: z.string(), done_label: z.string() })),
   /** A form in steps: each step shows the named fields and is sent before the next opens. `apply` copies a response value into an empty field. */
-  steps: z.optional(z.array(z.object({ id: z.string(), title: z.string(), progress: z.string(), detail: z.optional(z.string()), next_label: z.optional(z.string()), fields: z.array(z.string()),
-    /** The step ends the form, whatever follows it in the list, while these field values hold: its button reads `label`. */
-    finish: z.optional(z.object({ label: z.string(), when: z.array(z.object({ field: z.string(), values: z.array(z.string()).check(z.minLength(1)) })).check(z.minLength(1)) })),
-    apply: z.optional(z.object({ response_key: z.string(), field: z.string() })) })).check(z.minLength(1))),
+  steps: z.optional(catalogStepsSchema),
   active_step: z.optional(z.string()),
   back_step_label: z.optional(z.string()),
   /** A screen with nothing to show opens this dashboard path in its place. */
@@ -544,7 +575,7 @@ const catalogScreenSchema = z.object({
       /** The response path (dotted) naming the record the request made, for `{id}` in `return_to` when the response is not shaped `{id}` or `{product: {id}}`. */
       id_key: z.optional(z.string()),
       /** A form of steps: the step's id goes under this key, and the response's `next_key` names the step that follows. */
-      step_key: z.optional(z.string()), next_key: z.optional(z.string()), next_failed_label: z.optional(z.string()),
+      step_key: z.optional(z.string()), next_key: z.optional(z.string()), steps_key: z.optional(z.string()), next_failed_label: z.optional(z.string()),
       /**
        * A refusal the reader may override: its `code`, the `detail` said with each line of the error's `items_key` list, and, for a reader allowed to, a button that sends the same answers with `base` added.
        * A line is the item's `label`; with `item_name` and `item_dates` it is that name and the two days it names, written as the reader's device writes a day.
@@ -684,6 +715,16 @@ export function purchaseScreenEndpoint(slug: string, paymentId: string, leaf: st
 /** The form that creates a product, for the kind, location and collection the catalog named. */
 export function productCreateEndpoint(slug: string, query: Record<string, string | undefined>) {
   return '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'product_create', ...Object.fromEntries(Object.entries(query).filter((entry): entry is [string, string] => entry[1] !== undefined)) })
+}
+
+/** The creation screen and its selected location's address editor share the same draft scope. */
+export function productCreatePath(slug: string, query: Record<string, unknown>, address?: string) {
+  const params = new URLSearchParams()
+  for (const key of ['kind', 'location_id', 'collection_id']) {
+    const value = query[key]
+    if (typeof value === 'string' && value) params.set(key, value)
+  }
+  return `/dashboard/${encodeURIComponent(slug)}/products/new${address ? '/address/' + encodeURIComponent(address) : ''}${params.size ? '?' + params : ''}`
 }
 
 /** The guided setup of a first home, one form in steps. */

@@ -10,30 +10,49 @@ import { Backdrop } from '../Backdrop'
 /** The words of the media library, from the document the control sits in. */
 export const MediaLibraryLabels = createContext<CatalogScreenDocument['media_library']>(undefined)
 
-interface Asset { id: string; kind: string; thumbnail_url?: string | null; public_url?: string; file_name?: string; alt_text?: string }
-export interface LibraryChoice { asset_id: string; url: string | null }
+interface Asset { id: string; kind: string; thumbnail_url?: string | null; public_url?: string; category?: string | null; file_name?: string; alt_text?: string }
+export interface LibraryChoice { asset_id: string; url: string | null; public_url: string | null; category?: string | null }
+type LibraryUpload = { maxBytes: number; label: string; unavailable: string; failed: string; notReady: string }
 const isAssets = (value: unknown): value is { media: Asset[] } => typeof value === 'object' && value !== null && Array.isArray((value as { media?: unknown }).media)
   && (value as { media: unknown[] }).media.every(item => typeof item === 'object' && item !== null && typeof (item as { id?: unknown }).id === 'string')
 
 /** Choose a photo already in the business's library, through the media list the upload beside it adds to: shared by every photo field. */
-export function LibraryButton({ host, uploadPath, accept, disabled, ink, pick }: { host: DashboardHost; uploadPath: string; accept: 'image' | 'pdf'; disabled: boolean; ink: CatalogInk; pick(choice: LibraryChoice): void }) {
+export function LibraryButton({ host, uploadPath, upload, accept, includeVideo, disabled, ink, pick }: { host: DashboardHost; uploadPath: string; upload?: LibraryUpload; accept: 'image' | 'pdf'; includeVideo?: boolean; disabled: boolean; ink: CatalogInk; pick(choice: LibraryChoice): void }) {
   const labels = useContext(MediaLibraryLabels)
   const [open, setOpen] = useState(false)
   const [assets, setAssets] = useState<Asset[]>()
   const [failure, setFailure] = useState('')
+  const [uploading, setUploading] = useState(false)
   const listPath = uploadPath.endsWith('/media/upload') ? uploadPath.slice(0, -'/upload'.length) : undefined
   useEffect(() => {
     if (!open || !listPath) return
     let current = true
     setAssets(undefined); setFailure('')
-    host.request(`${listPath}?kind=image&limit=100`).then(value => {
+    host.request(`${listPath}?limit=100${includeVideo ? '' : '&kind=image'}`).then(value => {
       if (!isAssets(value)) throw new Said(labels?.failed)
-      if (current) setAssets(value.media.filter(asset => asset.kind === 'image'))
+      if (current) setAssets(value.media.filter(asset => asset.kind === 'image' || includeVideo && asset.kind === 'video'))
     }).catch(cause => { if (current) { setAssets([]); setFailure(message(cause)) } })
     return () => { current = false }
-  }, [open, host, listPath, labels?.failed])
+  }, [open, host, listPath, labels?.failed, includeVideo])
   if (!labels || !listPath || accept !== 'image') return null
-  const close = () => setOpen(false)
+  const close = () => { if (!uploading) setOpen(false) }
+  function choose(choice: LibraryChoice) {
+    if (upload && !choice.public_url) { setFailure(upload.notReady); return }
+    pick(choice)
+    setOpen(false)
+  }
+  async function add(config: LibraryUpload) {
+    setUploading(true)
+    setFailure('')
+    try {
+      if (!host.upload) throw new Error(config.unavailable)
+      const response = await host.upload(uploadPath, 'image', config.maxBytes, 'image')
+      if (response === undefined) return
+      const uploaded = response as { asset_id?: unknown; public_url?: unknown; thumbnail_url?: unknown } | null
+      if (typeof uploaded?.asset_id !== 'string' || typeof uploaded.public_url !== 'string') throw new Error(config.failed)
+      choose({ asset_id: uploaded.asset_id, public_url: uploaded.public_url, url: typeof uploaded.thumbnail_url === 'string' ? uploaded.thumbnail_url : uploaded.public_url })
+    } catch (cause) { setFailure(message(cause)) } finally { setUploading(false) }
+  }
   return <>
     <OutlineButton label={labels.label} disabled={disabled} onPress={() => setOpen(true)} ink={ink} />
     {open ? <Modal visible transparent animationType="fade" presentationStyle="overFullScreen" accessibilityLabel={labels.label} onRequestClose={close}>
@@ -42,18 +61,20 @@ export function LibraryButton({ host, uploadPath, accept, disabled, ink, pick }:
         <View accessibilityViewIsModal testID="media-library" style={{ backgroundColor: ink.background, width: 640, maxWidth: '96%', maxHeight: '88%', borderRadius: 12, overflow: 'hidden' }}>
           <ScrollView contentContainerStyle={{ padding: 16, gap: 12 }}>
             <Text accessibilityRole="header" style={{ color: ink.text, fontSize: 18, fontWeight: '600' }}>{labels.label}</Text>
+            {upload ? <OutlineButton label={upload.label} disabled={uploading} onPress={() => { void add(upload) }} ink={ink} /> : null}
+            {uploading ? <ActivityIndicator /> : null}
             {!assets ? <ActivityIndicator /> : null}
             {assets && !assets.length && !failure ? <Text style={{ color: ink.secondary }}>{labels.empty}</Text> : null}
             {failure ? <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure}</Text> : null}
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
               {assets?.map(asset => {
-                const url = asset.thumbnail_url ?? asset.public_url ?? null
-                return <Pressable key={asset.id} accessibilityRole="button" accessibilityLabel={asset.alt_text || asset.file_name || asset.id}
-                  onPress={() => { pick({ asset_id: asset.id, url }); close() }} style={{ width: 96, height: 96, borderRadius: 8, overflow: 'hidden', backgroundColor: ink.card }}>
+                const url = asset.thumbnail_url ?? (asset.kind === 'image' ? asset.public_url ?? null : null)
+                return <Pressable key={asset.id} accessibilityRole="button" disabled={uploading} accessibilityLabel={asset.alt_text || asset.file_name || asset.id}
+                  onPress={() => choose({ asset_id: asset.id, url, public_url: asset.public_url ?? null, category: asset.category })} style={{ width: 96, height: 96, borderRadius: 8, overflow: 'hidden', backgroundColor: ink.card }}>
                   {url ? <Image source={{ uri: url }} accessibilityLabel="" resizeMode="cover" style={{ width: '100%', height: '100%' }} /> : null}</Pressable>
               })}
             </View>
-            <Pressable accessibilityRole="button" onPress={close} style={{ alignSelf: 'flex-end', padding: 12 }}><Text style={{ color: ink.text }}>{labels.close}</Text></Pressable>
+            <Pressable accessibilityRole="button" disabled={uploading} onPress={close} style={{ alignSelf: 'flex-end', padding: 12 }}><Text style={{ color: ink.text }}>{labels.close}</Text></Pressable>
           </ScrollView>
         </View>
       </View>

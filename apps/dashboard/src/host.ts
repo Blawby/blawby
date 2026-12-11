@@ -5,6 +5,8 @@ import type { CalendarCapabilities } from '../../../shared/calendar-capabilities
 import type { DashboardLevel } from '../../../shared/dashboard-route'
 import type { DashboardPresentation } from '../../../shared/dashboard-presentation'
 
+export { Said } from './catalog/ink'
+
 /** What the pane around a screen draws from its document: its title and lead, where Back leads, what it opens first, and its header's actions. A screen that draws its own header says so. */
 export type CatalogHead = Pick<CatalogScreenDocument, 'title' | 'lead' | 'auto_open' | 'back_to' | 'back_style' | 'create_open' | 'header_actions' | 'palette'> & { owns_header?: boolean
   /** The record can be translated: the header's button, with this label, opens its translations. */
@@ -74,6 +76,8 @@ export interface DashboardHost {
   download?(filename: string, source: { path: string } | { text: string }): Promise<void>
   /** The device's photo or PDF chooser: the chosen file is posted as `field` to `path`; nothing chosen resolves undefined. */
   upload?(path: string, field: string, maxBytes: number, accept?: 'image' | 'pdf', fields?: Record<string, string>): Promise<unknown | undefined>
+  /** A video and its poster sent together to the media upload operation. */
+  uploadVideo?(path: string, videoBytes: number, posterBytes: number): Promise<unknown | undefined>
   /**
    * Photos chosen on this device, up to `count` at once, or pasted where the device pastes them (`pasted`, given the paste event), made small enough to
    * send, then posted together with other form parts (a checklist's answers beside its photos). Nothing chosen is none.
@@ -87,6 +91,8 @@ export interface DashboardHost {
   /** The reader's suggested-replies preference on this device. */
   suggestedReplies?: { read(): boolean; write(value: boolean): void }
   subscribeRefresh(listener: () => void): () => void
+  /** Whether the device reaches the internet, told as soon as the host knows it and at each change: the shell's one offline state reads it. A host inside another app's own offline state (the frozen apps' screens) leaves it out. */
+  connectivity?: { subscribe(listener: (online: boolean) => void): () => void }
   /** A message in this conversation was written or changed, or the live connection came back: read it again. A host without a live connection leaves this out and reads on return. */
   subscribeConversation?(conversationId: string, listener: () => void): () => void
   subscribeDevice(listener: () => void): () => void
@@ -128,7 +134,7 @@ export interface WorkspaceTabsDescription {
 /** The part of the server's workspace description the shell draws (`utils/workspace-description.ts`). */
 export interface ShellWorkspace extends WorkspaceTabsDescription {
   chrome: { wordmark: string; home_label: string; back_label: string; close_label: string; search_label: string; account_label: string; account_to: string; account_menu: string; mark: string
-    retry_label: string; impersonating_label: string; stop_impersonating_label: string; load_failure_label: string; page_failure_label: string; load_failure_image: string; screen_names: Record<string, string> }
+    retry_label: string; impersonating_label: string; stop_impersonating_label: string; load_failure_label: string; page_failure_label: string; load_failure_image: string; offline: { status: string; title: string; detail: string; image: string }; screen_names: Record<string, string> }
   sections: Array<WorkspaceTabsDescription['sections'][number] & { document: { endpoint: string } }>
 }
 export interface ShellProps {
@@ -152,7 +158,6 @@ export interface ShellProps {
   /** The person an administrator is signed in as. */
   impersonating?: string
   /** A background read of the shell failed while what it had is still on screen. */
-  notice?: { title: string; retry(): void }
   /** The shell could not be read at all. */
   failure?: Failure
   /** The address names no screen: said where its panes would be, under the workspace's own tabs. */

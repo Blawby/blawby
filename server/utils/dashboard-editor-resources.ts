@@ -43,7 +43,7 @@ import { catalogLabel, catalogSummary, presentationForProduct } from '~/utils/pr
 import { tenantOrganizationOrigin } from '~/utils/tenant-organization-origin'
 import { resolveOrganizationCmsCapabilities } from '~/server/utils/cms-capabilities'
 
-import { catalogPath, locationEditorPath } from '~/server/utils/dashboard-links'
+import { catalogPath, locationEditorPath, productEditorPath } from '~/server/utils/dashboard-links'
 import { formatPostalAddress, parsePostalAddress, type PostalAddress } from '~/utils/postal-address'
 import { formatPhone } from '~/utils/phone'
 import { isValidTimezone } from '~/utils/timezone'
@@ -380,6 +380,17 @@ function prepareDashboardProductMetadata(organizationId: { sql: string }, produc
         }
       }
       const unplacedDish = product.kind === 'dish' && locationId === null && canPreview
+      const previewLocale = context.locale ?? 'en'
+      const editorPath = productEditorPath(organization.slug, productId)
+      const dishPlaces = unplacedDish ? (details?.locations ?? []).filter(place => place.status === 'active' && product.locations.some(binding => binding.location_id === place.id)) : []
+      const dishPreviewRows: CatalogRow[] | undefined = !unplacedDish ? undefined : dishPlaces.length ? [
+        { id: 'choose-location', heading: true, label: platformText(previewLocale, 'cms.choose_a_location_to_preview') },
+        ...dishPlaces.map(place => ({ id: place.id, label: place.title, to: `${productEditorPath(organization.slug, productId, place.id)}&editMode=preview&previewViewport=desktop` })),
+      ] : [
+        { id: 'no-locations', heading: true, label: platformText(previewLocale, 'cms.this_dish_has_no_locations'),
+          summary: platformText(previewLocale, 'cms.add_the_dish_to_a_location_to_preview_its_menu_page') },
+        { id: 'locations', label: platformText(previewLocale, 'cms.locations'), to: `${editorPath}/locations` },
+      ]
       return { success: true as const, product: hydrated!,
         ...(template ? { agreement_template_text: await template.read(env, rows.at(-1)!),
           ...agreementTemplatePresentation(product.kind),
@@ -391,9 +402,7 @@ function prepareDashboardProductMetadata(organizationId: { sql: string }, produc
         public_url: publicUrl, public_urls: publicUrls, preview_url: previewUrl, host_profile_published: hostProfilePublished,
         offering: details?.offering ? { ...details.offering,
           preview: { ...catalogPreview(context.locale ?? 'en', product.kind === 'service' ? platformText(context.locale ?? 'en', 'cms.legal_services_preview') : platformText(context.locale ?? 'en', 'cms.value_1_preview', { value_1: presentationForProduct(product, organization.theme_id).itemLabel }), previewUrl ?? null, canPreview),
-            // A dish is previewed on one location's menu: opened from the Catalog it names none, so its View says to choose one, or that it has none.
-            ...(unplacedDish ? { error: product.locations.length ? platformText(context.locale ?? 'en', 'cms.choose_a_location_to_preview')
-              : `${platformText(context.locale ?? 'en', 'cms.this_dish_has_no_locations')}\n${platformText(context.locale ?? 'en', 'cms.add_the_dish_to_a_location_to_preview_its_menu_page')}` } : {}) },
+            ...(unplacedDish ? { error: undefined, rows: dishPreviewRows } : {}) },
           ...(previewUrl || unplacedDish ? { floating_action: { id: 'view', label: platformText(context.locale ?? 'en', 'cms.view'), icon: 'i-lucide-eye', to: `/dashboard/${encodeURIComponent(organization.slug)}/products/${encodeURIComponent(productId)}?editMode=preview&previewViewport=desktop` } } : {}) } : null }
     },
   }

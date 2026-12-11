@@ -8,7 +8,21 @@ import { dashboardOrgQueryParam, readDashboardMemberResources, getDashboardConte
 import { BATCH_VIEWER, assertOrganizationWideAccess, memberAccessPrincipal } from '~/server/utils/member-access'
 import { roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
 import { stripeConnectedAccountFromRow, stripeConnectedAccountQuery } from '~/server/utils/stripe-connect'
-import type { EarningsOverview } from '~/shared/earnings-display'
+import type { EarningsOverview, TransactionRow } from '~/shared/earnings-display'
+import { paymentStateLabel } from '~/shared/payment-display'
+import { minorAmountToMajor } from '~/shared/prices'
+import type { CurrencyCode } from '~/shared/currencies'
+import { platformText } from '~/shared/platform-locales'
+import { applicationLocale } from '~/server/utils/localization'
+
+/** A period's payments as a spreadsheet, every one of them, with the screen's columns in the reader's language. A buyer writes their own name, so text a spreadsheet would run as a formula is kept as text. */
+function transactionsCsv(rows: TransactionRow[], locale: string) {
+  const t = (key: string) => platformText(locale, key)
+  const cell = (value: string | number) => `"${(typeof value === 'string' && /^[=+\-@\t\r]/.test(value) && !/^-\d+(?:\.\d+)?$/.test(value) ? `'${value}` : String(value)).replace(/"/g, '""')}"`
+  return [[t('cms.date'), t('cms.status'), t('cms.buyer'), t('cms.item'), t('cms.paid'), t('cms.refunded'), t('cms.insights_currency'), t('cms.payment_id')],
+    ...rows.map(row => [row.created_at.slice(0, 10), paymentStateLabel(row, locale), row.buyer_name ?? '', row.title, minorAmountToMajor(row.captured_amount, row.currency as CurrencyCode), minorAmountToMajor(row.refunded_amount, row.currency as CurrencyCode), row.currency, row.id])]
+    .map(line => line.map(cell).join(',')).join('\n')
+}
 
 export async function readDashboardEarnings(event: H3Event, query: { year?: unknown; month?: unknown; comparison?: unknown }, orgSlug?: string) {
   const slug = orgSlug ?? dashboardOrgQueryParam(event)
@@ -89,6 +103,7 @@ export function prepareDashboardTransactions(event: H3Event, query: Record<strin
     from: query.from as string | undefined ?? new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)).toISOString(),
     to: query.to as string | undefined ?? now.toISOString(), after: query.after as string | undefined,
     limit, location_id: query.location_id as string | undefined, earnings_type: query.earnings_type as 'paid' | 'refunded' | undefined,
+    ...query.view === 'transactions_export' ? { all: true as const } : {},
   })
   const locations = prepareDashboardLocationsResource({ sql: BATCH_VIEWER.organization })
   return { queries: [...plan.queries, ...locations.queries], async read({ db, env, organization, userId, rows }: Pick<MemberResources, 'db' | 'env' | 'organization' | 'userId' | 'rows'>) {
@@ -133,6 +148,10 @@ export function prepareDashboardRefunds(after: { refunds?: string; disputes?: st
 /** The Earnings and Payments reads behind `/api/dashboard/payments` and the screens that show them, by `view`. Returns a Response only for the CSV export. */
 export async function readPaymentsView(event: H3Event, query: Record<string, unknown>): Promise<unknown> {
  if(query.view==='transactions' && typeof query.payment_id!=='string')return (await readDashboardTransactions(event,query))
+ if(query.view==='transactions_export'){
+  const data=await readDashboardTransactions(event,query)
+  return new Response(transactionsCsv(data.payments,applicationLocale(event)),{headers:{'content-type':'text/csv; charset=utf-8','cache-control':'private, no-store'}})
+ }
  if(query.view==='booking_value')return (await readDashboardBookingValue(event,query))
  if(query.view==='overview')return (await readDashboardEarningsOverview(event,query))
  if(query.view==='performance' && typeof query.payment_id!=='string' && (query.after===undefined || (typeof query.after==='string' && query.after))) return (await readDashboardEarnings(event,query))

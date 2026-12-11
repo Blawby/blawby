@@ -38,7 +38,7 @@ export interface PayoutDetail { created:number; id:string; amount:number; curren
 
 /** One line of the business's transactions list. */
 export interface TransactionRow { id:string; created_at:string; currency:string; amount:number; captured_amount:number; refunded_amount:number; title:string; image_url:string|null; buyer_name:string|null; starts_at:string|null; ends_at:string|null; timezone:string|null; to:string }
-export type TransactionsScreen = { payments: TransactionRow[]; next_cursor: string | null; locations: Array<{ id: string; title: string; image_url: string | null }> }
+export type TransactionsScreen = { payments: TransactionRow[]; next_cursor: string | null; totals: Array<{ currency: string; net: number }>; locations: Array<{ id: string; title: string; image_url: string | null }> }
 
 /** Agreed booking values by the visit's local month, distinct from collections and payouts. */
 export interface BookingValueReport {

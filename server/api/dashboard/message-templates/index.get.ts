@@ -7,6 +7,7 @@ import { memberAccessPrincipal } from '~/server/utils/member-access'
 import { stayAccessFor } from '~/server/domain/stays'
 import { listMessageTemplates } from '~/server/domain/guest-messaging'
 import { messageScheduleLabel } from '~/utils/message-schedule-presentation'
+import { applicationLocale } from '~/server/utils/localization'
 import { messagingError, parseMessageListQuery } from '~/server/domain/guest-message-schedule'
 
 export default defineHandler(async (event) => {
@@ -26,6 +27,6 @@ export default defineHandler(async (event) => {
   return jsonResponse({
     ...page,
     can_manage: access.manage,
-    templates: page.templates.map(template => ({ ...template, schedule_label: messageScheduleLabel(template.schedule, organization.vertical) })),
+    templates: page.templates.map(template => ({ ...template, schedule_label: messageScheduleLabel(template.schedule, organization.vertical, applicationLocale(event)) })),
   })
 })

@@ -8,6 +8,7 @@ import { alpha, type CatalogInk } from './ink'
 import { useLink } from './link'
 import { fontStyle } from '../fonts'
 import { Picture } from '../Picture'
+import { EmptyPanel } from './Chrome'
 
 export const tones = (ink: CatalogInk) => ({ success: ink.rating_accent, neutral: ink.secondary, warning: ink.warning_accent, error: ink.accent })
 
@@ -283,7 +284,7 @@ export function RowGroups({ doc, ink, valueFor, route, busy, editing, visible, p
   /** Each shown group's view by its id, for a row that jumps to it. */
   anchor?(id: string, view: React.ComponentRef<typeof View> | null): void
 }) {
-  const groups: { id?: string; label?: string; empty_label?: string; to?: string }[] = doc.groups?.filter(group => !group.list) ?? [{}]
+  const groups: { id?: string; label?: string; empty_label?: string; empty_illustration?: string; to?: string }[] = doc.groups?.filter(group => !group.list) ?? [{}]
   const link = useLink()
   const heading = (group: (typeof groups)[number]) => !group.label ? null : group.to
     ? <Pressable {...link(group.to, () => go(group.to!))} style={{ alignSelf: 'flex-start' }}><SectionHeading label={group.label} ink={ink} style={{ paddingTop: 8, paddingBottom: 4 }} /></Pressable>
@@ -309,7 +310,8 @@ export function RowGroups({ doc, ink, valueFor, route, busy, editing, visible, p
     const rows = doc.rows.filter(row => visible(row) && (!doc.groups || row.group === group.id) && !(doc.add_detail_label && row.optional_detail))
     if (!rows.length && group.empty_label) return <View key={group.id}>
       {heading(group)}
-      <Text style={{ color: ink.secondary, paddingVertical: 8 }}>{group.empty_label}</Text></View>
+      {group.empty_illustration ? <EmptyPanel title={group.empty_label} illustration={group.empty_illustration} ink={ink} />
+        : <Text style={{ color: ink.secondary, paddingVertical: 8 }}>{group.empty_label}</Text>}</View>
     const tiles = doc.row_style === 'grid' ? rows.filter(row => row.image) : []
     return rows.length ? <View key={group.id ?? 'screen'} ref={group.id && anchor ? view => anchor(group.id!, view) : undefined}>
       {heading(group)}

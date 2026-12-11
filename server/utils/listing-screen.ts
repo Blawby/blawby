@@ -218,7 +218,13 @@ function productLeaf(event: H3Event, slug: string, productId: string, screen: st
       const chosen = stay.amenities.map(code => ({ code, ...amenities[code] })).sort((left, right) => left.label.localeCompare(right.label))
       return { title: t('amenities'), lead: t('you_ve_added_these_to_your_listing_so_far'), presentation: dashboardPresentation, fields: [], back_to: base,
         groups: [{ id: 'chosen', label: '' }, { id: 'more', label: '' }], empty_group: 'chosen', empty_title: t('no_amenities_added_yet'), empty_illustration: '/images/empty-states/homes.webp', rows: [
-          ...chosen.map((amenity): CatalogRow => ({ id: amenity.code, label: amenity.label, icon: amenity.icon, symbol: amenity.symbol, group: 'chosen', ...'description' in amenity ? { summary: amenity.description } : {} })),
+          // Each amenity's ••• edits the list or takes this one off it, as Vue's amenities list; the removal is the home's own save, read back.
+          ...chosen.map((amenity): CatalogRow => ({ id: amenity.code, label: amenity.label, icon: amenity.icon, symbol: amenity.symbol, group: 'chosen', ...'description' in amenity ? { summary: amenity.description } : {},
+            menu_label: t('options_for_value_1', { value_1: amenity.label }), menu: [
+              { id: 'edit', label: t('edit'), icon: 'i-lucide-square-pen', to: `${base}/amenities/add` },
+              { id: 'remove', label: t('remove_value_1', { value_1: amenity.label }), icon: 'i-lucide-trash-2', action: { kind: 'request' as const, label: t('remove_value_1', { value_1: amenity.label }),
+                requests: [{ path: `/api/editor/organizations/${encodeURIComponent(product.organization_id)}/products/${encodeURIComponent(productId)}`, method: 'PATCH' as const,
+                  body: { updated_at: product.updated_at, 'stay.amenities': stay.amenities.filter(code => code !== amenity.code) } }] } }] })),
           { ...link('add', t('add_amenity'), '', `${base}/amenities/add`), icon: 'i-lucide-plus', group: 'more' },
           { ...link('unavailable', t('not_available'), missing || t('none'), `${base}/amenities/unavailable`), group: 'more' }] }
     }

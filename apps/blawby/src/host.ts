@@ -1,6 +1,6 @@
 import { Linking } from 'react-native'
 import { router, type Href } from 'expo-router'
-import { handRouteDraft, type DashboardHost, type ShellProps } from '@blawby/dashboard/host'
+import { handRouteDraft, Said, type DashboardHost, type ShellProps } from '@blawby/dashboard/host'
 import { buildLoginUrl } from '../../../shared/auth/return-target'
 import type { DashboardLevel } from '../../../shared/dashboard-route'
 import { MEMBER_BUSY_SCOPES } from '../../../shared/member-scheduling'
@@ -25,19 +25,21 @@ export interface ShellState {
 }
 
 /** The one file a single pick chose, or nothing when it was cancelled; a file it could not use is its error. */
-const one = (picked: Picked) => { if (picked.refused.length) throw new Error(picked.refused.join(' ')); return picked.files[0] }
+const one = (picked: Picked) => { if (picked.refused.length) throw new Said(picked.refused.join(' ')); return picked.files[0] }
 const photos = (picked: Picked) => ({ photos: picked.files.map(file => ({ name: file.name, preview: file.preview, file })), refused: picked.refused })
 
 /** What differs between the apps and the browser: their pickers, notifications, Stripe's pages, where a session change lands, and what the shell reads live. */
 export interface Platform {
   embeddingOrigin?: string
-  /** The device's photo or PDF chooser, for up to `count` files; `photo` makes each picture small enough to send. Nothing chosen resolves none. */
-  pick(kind: 'image' | 'pdf', maxBytes: number, photo?: boolean, count?: number): Promise<Picked>
+  /** The device's file chooser; `photo` makes each image small enough to send. Nothing chosen resolves none. */
+  pick(kind: 'image' | 'video' | 'pdf', maxBytes: number, photo?: boolean, count?: number): Promise<Picked>
+  videoPoster?(video: PickedFile): Promise<PickedFile>
   /** The images a paste event carries, up to `count`, each made small enough to send, where the device pastes files. */
   pasted?(event: unknown, maxBytes: number): Promise<Picked>
   device: DashboardHost['device']
   subscribeDevice: DashboardHost['subscribeDevice']
   subscribeRefresh: DashboardHost['subscribeRefresh']
+  connectivity: NonNullable<DashboardHost['connectivity']>
   subscribeConversation?: DashboardHost['subscribeConversation']
   /** A screen saved a change other screens may show. */
   changed(scope?: 'beside'): void
@@ -108,6 +110,7 @@ export function createHost(context: { org: string | null; organizationId: string
     device: platform.device,
     subscribeDevice: platform.subscribeDevice,
     subscribeRefresh: platform.subscribeRefresh,
+    connectivity: platform.connectivity,
     ...platform.subscribeConversation && { subscribeConversation: platform.subscribeConversation },
     changed: platform.changed,
     printItinerary: platform.printItinerary,
@@ -117,6 +120,16 @@ export function createHost(context: { org: string | null; organizationId: string
       if (!file) return undefined
       const body = form(fields)
       body.append(field, file.part, file.name)
+      return await send(path, 'POST', body, false)
+    },
+    async uploadVideo(path, videoBytes, posterBytes) {
+      const video = one(await platform.pick('video', videoBytes))
+      if (!video) return undefined
+      const poster = platform.videoPoster ? await platform.videoPoster(video) : one(await platform.pick('image', posterBytes))
+      if (!poster) return undefined
+      const body = new FormData()
+      body.append('video', video.part, video.name)
+      body.append('thumbnail', poster.part, poster.name)
       return await send(path, 'POST', body, false)
     },
     photos: {

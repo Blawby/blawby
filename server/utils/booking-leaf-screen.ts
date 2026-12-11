@@ -4,7 +4,7 @@ import { bookingEditorPath } from '~/shared/messages-contract'
 import { applicationLocale } from '~/server/utils/localization'
 import { bookingChangeSessionsFrom, bookingChangeSlotRead, type BookingChangeSlots } from '~/server/utils/dashboard-booking-details'
 import { prepareStayHomeCores, stayAccessFor, type StayHomeCore } from '~/server/domain/stays'
-import { platformText } from '~/shared/platform-locales'
+import { phoneFieldWords, platformText } from '~/shared/platform-locales'
 import { isValidCalendarDate } from '~/shared/calendar-date'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { bookingPane, bookingScreenBase, type BookingDraw } from '~/server/utils/booking-detail-screen'
@@ -98,7 +98,7 @@ function bookingLeafDocument(event: H3Event, slug: string, bookingId: string, le
       return form(t('guest'), [
         text('guest_name', t('name'), night.guest_name ?? '', { max_length: 200 }),
         { key: 'guest_email', label: t('email'), kind: 'text', value: night.guest_email ?? '', trim: true, optional: true, empty_as_null: true, max_length: 254, ...(night.guest_email ? {} : { hint: t('optional') }) },
-        { key: 'guest_phone', label: t('phone'), kind: 'phone', value: night.guest_phone ?? '', trim: true, optional: true, empty_as_null: true, max_length: 40, hint: t('optional') },
+        { key: 'guest_phone', label: t('phone'), kind: 'phone', phone: phoneFieldWords(locale), value: night.guest_phone ?? '', trim: true, optional: true, empty_as_null: true, max_length: 40, hint: t('optional') },
       ], { kind: 'submit_request', path: `${path}?org=${org}`, method: 'PATCH', base: { version: night.version }, return_to: back },
       { ...(night.guest_email ? {} : { lead: t('add_the_guest_s_email_to_message_them_from_blawby') }) })
     }
@@ -383,7 +383,7 @@ function stayNewDocument(locale: string, t: Text, slug: string, query: Record<st
       { key: 'arrival_time', label: t('arrival_time'), kind: 'time', value: '', optional: true, empty_as_null: true },
       { key: 'guest_name', label: t('name'), kind: 'text', value: '', trim: true, max_length: 200 },
       { key: 'guest_email', label: t('email'), kind: 'text', value: '', trim: true, optional: true, empty_as_null: true, max_length: 254, hint: t('optional') },
-      { key: 'guest_phone', label: t('phone'), kind: 'phone', value: '', trim: true, optional: true, empty_as_null: true, max_length: 40 },
+      { key: 'guest_phone', label: t('phone'), kind: 'phone', phone: phoneFieldWords(locale), value: '', trim: true, optional: true, empty_as_null: true, max_length: 40 },
       ...counted('adults', t('adults'), '1', 1),
       ...counted('children', t('children'), '0', 0, true),
       { key: 'infants', label: t('infants'), kind: 'number', value: '0', min: 0, max: 99 },
@@ -468,7 +468,7 @@ export function bookingNewPane(event: H3Event, slug: string, query: Record<strin
       { key: 'party_size', label: words.partyLabel, kind: 'number', value: '1', min: 1, max: 99 },
       { key: 'guest_name', label: t('name'), kind: 'text', value: '', trim: true, max_length: 100 },
       { key: 'guest_email', label: t('email'), kind: 'text', value: '', trim: true, max_length: 254 },
-      { key: 'guest_phone', label: t('phone'), kind: 'phone', value: '', trim: true, max_length: 30, ...(offering.kind === 'table' ? {} : { optional: true, omit_empty: true }) },
+      { key: 'guest_phone', label: t('phone'), kind: 'phone', phone: phoneFieldWords(locale), value: '', trim: true, max_length: 30, ...(offering.kind === 'table' ? {} : { optional: true, omit_empty: true }) },
       { key: 'notes', label: t('note'), kind: 'textarea', value: '', trim: true, max_length: 1000, optional: true, omit_empty: true },
       { key: 'guest_acknowledgement', label: t('send_the_value_1_a_confirmation_email', { value_1: words.counterpartyNoun }), kind: 'toggle', value: 'true' },
     ],

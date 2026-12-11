@@ -6,6 +6,7 @@ import { dashboardAutoOpens, resolveDashboardLevels, type DashboardLevel } from 
 import { Dashboard } from '../Dashboard'
 import { preloadScreen } from '../screens'
 import { FailureCard } from '../FailureCard'
+import { EmptyPanel } from '../catalog/Chrome'
 import type { DashboardHost, ShellProps } from '../host'
 import { CircleAlert, Menu, X } from '../Glyphs'
 import { fontStyle } from '../fonts'
@@ -36,7 +37,7 @@ function Avatar({ name, image, size, ink }: { name: string; image: string | null
  * URL's panes, the Menu beside them, search, and what the shell has to say about the session. Everything it draws comes from the server's workspace
  * description and the documents the panes read.
  */
-export function DashboardShell({ host, url, levels, workspace, personal, covered, scopeKnown, account, unread, impersonating, notice, failure, missing, alert, colorScheme, initialDocuments }: ShellProps) {
+export function DashboardShell({ host, url, levels, workspace, personal, covered, scopeKnown, account, unread, impersonating, failure, missing, alert, colorScheme, initialDocuments }: ShellProps) {
   const bp = useBreakpoints()
   const systemScheme = useColorScheme()
   const scheme = (colorScheme ?? systemScheme) === 'dark' ? 'dark' : 'light'
@@ -44,6 +45,10 @@ export function DashboardShell({ host, url, levels, workspace, personal, covered
   const link = useLink(host.apiBaseUrl)
   const web = Platform.OS === 'web'
   const [searchOpen, setSearchOpen] = useState(false)
+  // Whether the device reaches the internet, as the host last said; nothing offline is drawn until it has said.
+  const [online, setOnline] = useState<boolean>()
+  useEffect(() => host.connectivity?.subscribe(setOnline), [host])
+  const offline = online === false
   const [stopping, setStopping] = useState(false)
   const [stopError, setStopError] = useState('')
   const [navigationError, setNavigationError] = useState('')
@@ -182,15 +187,15 @@ export function DashboardShell({ host, url, levels, workspace, personal, covered
   </View> : null
 
   return <LinkOrigin.Provider value={host.apiBaseUrl}><CloseLabel.Provider value={chrome?.close_label}><View {...data({ shell: 'root' })} style={{ flex: 1, minHeight: 0, backgroundColor: ink.background }}>
-    {notice ? <View testID="dashboard-status-banner" accessibilityRole="alert" style={{ height: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 12, paddingHorizontal: gutter, backgroundColor: ink.accent }}>
-      <CircleAlert size={18} color={ink.background} />
-      <Text numberOfLines={1} style={{ color: ink.background, fontSize: 14, fontWeight: '600', flexShrink: 1 }}>{notice.title}</Text>
-      {chrome ? <Pressable accessibilityRole="button" onPress={notice.retry} style={{ paddingHorizontal: 10, paddingVertical: 4, borderRadius: 6, borderWidth: 1, borderColor: ink.background }}>
-        <Text style={{ color: ink.background, fontSize: 13 }}>{chrome.retry_label}</Text></Pressable> : null}
+    {/* The one offline state, as Bumble's: a dark bar over the app while the device cannot reach the internet; the content under it is one centred state. */}
+    {offline && chrome ? <View testID="dashboard-offline" accessibilityRole="alert" style={{ minHeight: 40, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', paddingHorizontal: gutter, paddingVertical: 8, backgroundColor: ink.text }}>
+      <Text numberOfLines={1} style={{ color: ink.background, fontSize: 14, lineHeight: 20, ...fontStyle('Poppins', 600) }}>{chrome.offline.status}</Text>
     </View> : null}
     {topNav}
     {navigationError ? <Text accessibilityRole="alert" style={{ color: ink.accent, padding: 12 }}>{navigationError}</Text> : null}
-    {levels.length ? <Panes host={host} url={url} levels={levels} bp={bp} ink={ink} labels={chrome} colorScheme={scheme} initialDocuments={initialDocuments} held={store.held} arrivingDocument={arrivingDocument}
+    {offline && chrome ? <View testID="dashboard-offline-state" style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 }}>
+      <EmptyPanel title={chrome.offline.title} detail={chrome.offline.detail} illustration={chrome.offline.image} ink={ink} />
+    </View> : levels.length ? <Panes host={host} url={url} levels={levels} bp={bp} ink={ink} labels={chrome} colorScheme={scheme} initialDocuments={initialDocuments} held={store.held} arrivingDocument={arrivingDocument}
       covered={covered} menuTo={menu?.to} openSearch={() => setSearchOpen(true)} /> : <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 }}>
       {missing ? <Text accessibilityRole="alert" style={{ color: ink.text, fontSize: 16, textAlign: 'center' }}>{missing}</Text> : null}
     </View>}

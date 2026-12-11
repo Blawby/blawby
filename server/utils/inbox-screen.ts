@@ -261,7 +261,7 @@ export async function readAutomaticMessagesScreen(event: H3Event, path: unknown)
     const row = group('column', 'automatic-message:' + template.id, 'body', [
       label('automatic-name:' + template.id, template.title, 'bold'),
       label('automatic-body:' + template.id, template.body),
-      label('automatic-schedule:' + template.id, messageScheduleLabel(template.schedule, organization.vertical), 'detail'),
+      label('automatic-schedule:' + template.id, messageScheduleLabel(template.schedule, organization.vertical, applicationLocale(event)), 'detail'),
     ])
     row.role = 'listitem'
     const editor = detail(template.id)
@@ -347,6 +347,7 @@ export async function readScheduledMessagesScreen(event: H3Event, path: unknown)
 }
 
 export async function readMessageTemplateScreen(event: H3Event, slug: string, templateId: string): Promise<{ screen: LayoutScreen; session_id: string }> {
+  const locale = applicationLocale(event)
   const statement = messageTemplateQuery({ sql: BATCH_VIEWER.organization }, templateId)
   const { env, organization, rows, session } = await readDashboardMemberResources(event, { slug }, [statement, messageOfferingsQuery({ sql: BATCH_VIEWER.organization })])
   await stayAccessFor(memberAccessPrincipal(organization, { env, event }))
@@ -358,9 +359,9 @@ export async function readMessageTemplateScreen(event: H3Event, slug: string, te
       header: { ...label('automatic-name', template.title, 'heading'), role: 'heading' },
       body: group('column', 'automatic-detail', 'body', [
         label('automatic-content', template.body),
-        label('automatic-schedule', messageScheduleLabel(template.schedule, organization.vertical), 'detail'),
-        ...(template.schedule.channels ? [label('automatic-channels', new Intl.ListFormat(applicationLocale(event)).format(template.schedule.channels.map(channel => messageChannelLabel(applicationLocale(event), channel))), 'detail')] : []),
-        ...template.schedule.product_ids.map(id => label('automatic-offering:' + id, names.get(id) ?? platformText(applicationLocale(event), 'cms.unavailable_offering_value_1', { value_1: id }))),
+        label('automatic-schedule', messageScheduleLabel(template.schedule, organization.vertical, locale), 'detail'),
+        ...(template.schedule.channels ? [label('automatic-channels', new Intl.ListFormat(locale).format(template.schedule.channels.map(channel => messageChannelLabel(locale, channel))), 'detail')] : []),
+        ...template.schedule.product_ids.map(id => label('automatic-offering:' + id, names.get(id) ?? platformText(locale, 'cms.unavailable_offering_value_1', { value_1: id }))),
       ]),
     },
   } }

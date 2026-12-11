@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { Image, Pressable, ScrollView, Text, TextInput, View } from 'react-native'
 import { Modal } from '../Dialog'
+import Svg, { Polyline } from 'react-native-svg'
 import type { CatalogRow, CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import type { DashboardHost } from '../host'
 import { Picture } from '../Picture'
@@ -144,6 +145,12 @@ function Chart({ chart, ink, dark, go }: { chart: NonNullable<CatalogRow['chart'
       <Glyph size={20} color={!bar?.to ? ink.disabled : ink.text} /></Pressable>
   return <View onLayout={event => setWidth(event.nativeEvent.layout.width)}><View style={{ flexDirection: 'row', gap: 12 }}>
     <View role="group" aria-label={chart.label} style={{ flex: 1, flexDirection: 'row', height: chart.height, gap: chart.gap }}>
+      {/* A comparison's lines run over the shown periods' columns, from each period's middle; a period still to come breaks its line. */}
+      {chart.lines ? <Svg pointerEvents="none" aria-hidden width="100%" height={chart.height - LABEL} viewBox={`0 0 ${shown.length * 100} 100`} preserveAspectRatio="none" style={{ position: 'absolute', left: 0, top: 0 }}>
+        {chart.lines.map(line => line.points.slice(first, first + shown.length).map((point, index) => point === null ? null : `${index * 100 + 50},${100 - point}`)
+          .reduce<string[][]>((runs, point) => { if (point === null) runs.push([]); else runs.at(-1)!.push(point); return runs }, [[]]).filter(run => run.length > 1)
+          .map((run, index) => <Polyline key={`${line.label}-${index}`} points={run.join(' ')} fill="none" stroke={dark ? line.dark : line.light} strokeWidth={3} vectorEffect="non-scaling-stroke" strokeLinejoin="round" />))}
+      </Svg> : null}
       {shown.map((bar, index) => {
         const nav = bar.to ? link(bar.to, () => go(bar.to!)) : {}
         return <Pressable key={index} accessibilityLabel={bar.spoken ?? bar.label} aria-pressed={Boolean(bar.selected)} disabled={!bar.to} {...nav} style={{ flex: 1, minWidth: 0, alignItems: 'center' }}>
@@ -202,6 +209,14 @@ export function Cards({ doc, ink, go }: { doc: CatalogScreenDocument; ink: Catal
       const edge = { borderRadius: p.corner_radius, backgroundColor: ink.card, borderWidth: p.card_border_width, borderColor: ink.card_border,
         boxShadow: [{ offsetX: 0, offsetY: p.shadow_offset_y, blurRadius: p.shadow_radius, color: alpha(ink.shadow, p.shadow_opacity) }] }
       const dark = ink.background === p.dark.background
+      // A card's legend: each line led by a dot in its part's colour, with its amount at the end.
+      const legend = (margin: number) => card.columns?.length ? <View style={{ marginVertical: margin, gap: 12 }}>{card.columns.map(column => <View key={column.label} style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flexShrink: 1 }}>
+            <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: (dark ? column.dark : column.light) ?? 'transparent' }} />
+            <Text style={{ color: ink.secondary, fontSize: 14, lineHeight: 20, ...fontStyle('Poppins', 400) }}>{column.label}</Text>
+          </View>
+          <Text style={{ color: ink.text, fontSize: 14, lineHeight: 20, ...fontStyle('Poppins', 600) }}>{column.value}</Text>
+        </View>)}</View> : null
       if (card.card_style === 'summary') return <View key={card.id} testID={`dashboard-menu-${card.id}`} style={{ width: '100%', padding: p.card_padding, ...edge }}>
         <Text accessibilityRole="header" style={{ textAlign: 'center', color: ink.text, fontSize: 14, lineHeight: 20, ...fontStyle('Poppins', 600) }}>{card.label}</Text>
         {card.value ? <Text style={{ marginTop: 12, textAlign: 'center', color: ink.text, fontSize: 36, lineHeight: 40, letterSpacing: -0.9, ...fontStyle('Poppins', 600) }}>{card.value}</Text> : null}
@@ -209,13 +224,7 @@ export function Cards({ doc, ink, go }: { doc: CatalogScreenDocument; ink: Catal
         {card.chart ? <View style={{ marginTop: 20, alignSelf: 'center', alignItems: 'center', width: 176, paddingBottom: 8, borderBottomWidth: 1, borderBottomColor: ink.border }}>
           <View style={{ width: 64 }}><Chart chart={card.chart} ink={ink} dark={dark} go={go} /></View>
         </View> : null}
-        {card.columns?.length ? <View style={{ marginVertical: 20, gap: 12 }}>{card.columns.map(column => <View key={column.label} style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flexShrink: 1 }}>
-            <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: (dark ? column.dark : column.light) ?? 'transparent' }} />
-            <Text style={{ color: ink.secondary, fontSize: 14, lineHeight: 20, ...fontStyle('Poppins', 400) }}>{column.label}</Text>
-          </View>
-          <Text style={{ color: ink.text, fontSize: 14, lineHeight: 20, ...fontStyle('Poppins', 600) }}>{column.value}</Text>
-        </View>)}</View> : null}
+        {legend(20)}
         {card.open_label && card.to ? <Pressable testID={`dashboard-menu-${card.id}-open`} {...link(card.to, () => go(card.to!))}
           style={{ alignItems: 'center', paddingVertical: 8, borderRadius: 8, backgroundColor: ink.muted }}>
           <Text style={{ color: ink.text, fontSize: 14, lineHeight: 20, ...fontStyle('Poppins', 500) }}>{card.open_label}</Text>
@@ -229,7 +238,7 @@ export function Cards({ doc, ink, go }: { doc: CatalogScreenDocument; ink: Catal
         <View>
           {/* A card's total sits under its summary and over its chart, as Vue's did; without a total its photos, chart, picture or icon follow the summary. */}
           {card.value ? <Text style={{ color: ink.text, fontWeight: '600', fontSize: doc.presentation.value_size }}>{card.value}</Text> : null}
-          {card.chart ? <View style={{ marginTop: card.value ? 16 : 0 }}><Chart chart={card.chart} ink={ink} dark={dark} go={go} /></View>
+          {card.chart ? <View style={{ marginTop: card.value ? 16 : 0 }}><Chart chart={card.chart} ink={ink} dark={dark} go={go} />{legend(12)}</View>
             : card.value ? null : card.photos?.length && doc.card_image_size ? <View style={{ flexDirection: 'row' }}>
               {card.photos.slice(0, 3).map((photo, index) => <Image key={photo + index} accessibilityIgnoresInvertColors source={{ uri: photo }}
                 style={{ width: doc.card_image_size, height: doc.card_image_size, borderRadius: 12, marginLeft: index ? -12 : 0, borderWidth: 2, borderColor: ink.card }} />)}

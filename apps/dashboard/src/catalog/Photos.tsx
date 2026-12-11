@@ -4,14 +4,23 @@ import type { CatalogField } from '../../../../shared/catalog-screen'
 import type { DashboardHost } from '../host'
 import { message, Said, type CatalogInk } from './ink'
 import { LibraryButton } from './MediaLibrary'
-import { IconButton } from '../FormControls'
-import { ArrowLeft, Images, X } from '../Glyphs'
+import { IconButton, OutlineButton, SelectField } from '../FormControls'
+import { ArrowLeft, ArrowUp, Check, Images, X } from '../Glyphs'
 import { fontStyle } from '../fonts'
+import { EmptyPanel } from './Chrome'
+import { mediaStillUrl } from '../../../../shared/media-placement-contract'
 
 /** Photos chosen on the device and posted one at a time: the field holds their asset ids in order, the first being the cover. */
 export function PhotosControl({ field, values, setValues, host, disabled, ink }: { field: CatalogField; values: string[]; setValues(next: string[]): void; host: DashboardHost; disabled: boolean; ink: CatalogInk }) {
   const upload = field.upload!
+  const gallery = field.gallery
+  const videoUpload = gallery?.video
   const [urls, setUrls] = useState<Record<string, string>>(field.display_urls ?? {})
+  const [categories, setCategories] = useState(gallery?.asset_categories ?? {})
+  const [filter, setFilter] = useState<string | null>(null)
+  const [selecting, setSelecting] = useState(false)
+  const [selected, setSelected] = useState<string[]>([])
+  const [editing, setEditing] = useState<string>()
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState('')
   const full = field.max_items !== undefined && values.length >= field.max_items
@@ -19,40 +28,91 @@ export function PhotosControl({ field, values, setValues, host, disabled, ink }:
   const [width, setWidth] = useState(0)
   const columns = useWindowDimensions().width >= 640 ? 3 : 2
   const tile = (width - 16 * (columns - 1)) / columns
-  async function add() {
+  const shown = filter ? values.filter(id => (categories[id] ?? gallery?.default_category) === filter) : values
+  const append = (id: string, url?: string | null, category?: string | null) => {
+    if (url) setUrls(current => ({ ...current, [id]: url }))
+    if (category) setCategories(current => ({ ...current, [id]: category }))
+    if (!values.includes(id)) setValues([...values, id])
+  }
+  const remove = (ids: string[]) => {
+    setValues(values.filter(id => !ids.includes(id)))
+    if (editing && ids.includes(editing)) setEditing(undefined)
+  }
+  async function add(video = false) {
     setBusy(true); setFailure('')
     try {
-      if (!host.upload) throw new Said(upload.unavailable_label ?? upload.choose_label)
-      const response = await host.upload(upload.path, upload.field, upload.max_bytes, upload.accept)
+      const category = gallery && (gallery.categories.some(choice => choice.value === filter && choice.writable) ? filter! : gallery.default_category)
+      const path = category ? `${upload.path}?${new URLSearchParams({ category })}` : upload.path
+      const uploadFile = video && videoUpload && host.uploadVideo ? () => host.uploadVideo!(path, videoUpload.max_bytes, videoUpload.poster_bytes)
+        : !video && host.upload ? () => host.upload!(path, upload.field, upload.max_bytes, upload.accept) : undefined
+      if (!uploadFile) throw new Said(upload.unavailable_label ?? upload.choose_label)
+      const response = await uploadFile()
       if (response === undefined) return
       if (typeof response !== 'object' || response === null || typeof (response as { asset_id?: unknown }).asset_id !== 'string') throw new Said(upload.unverified_label ?? upload.choose_label)
-      const { asset_id, thumbnail_url, url } = response as { asset_id: string; thumbnail_url?: unknown; url?: unknown }
-      const shown = typeof thumbnail_url === 'string' ? thumbnail_url : typeof url === 'string' ? url : undefined
-      if (shown) setUrls(current => ({ ...current, [asset_id]: shown }))
-      if (!values.includes(asset_id)) setValues([...values, asset_id])
+      const asset = response as { asset_id: string; kind?: string; thumbnail_url?: string; public_url?: string; url?: string }
+      append(asset.asset_id, mediaStillUrl(asset) ?? asset.thumbnail_url ?? asset.url, category)
+    } catch (cause) { setFailure(message(cause)) } finally { setBusy(false) }
+  }
+  async function updateCategory(id: string, category: string) {
+    if (!gallery || category === categories[id]) return
+    setBusy(true); setFailure('')
+    try {
+      const response = await host.request(`${gallery.asset_path}/${encodeURIComponent(id)}`, 'PATCH', { category })
+      if (typeof response !== 'object' || response === null || !('updated' in response) || response.updated !== true) throw new Said(gallery.labels.category_failed)
+      setCategories(current => ({ ...current, [id]: category }))
+      setEditing(undefined)
     } catch (cause) { setFailure(message(cause)) } finally { setBusy(false) }
   }
   return <View style={{ gap: 20 }}>
-    {values.length ? <View onLayout={event => setWidth(event.nativeEvent.layout.width)} style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 16 }}>
-      {width ? values.map((id, index) => <View key={id} style={{ width: index === 0 ? width : tile, aspectRatio: index === 0 ? 2 : 1, borderRadius: 12, borderWidth: 1, borderColor: ink.border, overflow: 'hidden', backgroundColor: ink.muted }}>
-        {urls[id] ? <Image accessibilityLabel={`${field.label} ${index + 1}`} source={{ uri: urls[id] }} style={{ width: '100%', height: '100%' }} />
-          : <Text style={{ color: ink.text, padding: 12 }}>{`${field.label} ${index + 1}`}</Text>}
+    {gallery ? <View style={{ gap: 12 }}>
+      <View accessibilityRole="radiogroup" accessibilityLabel={gallery.labels.category} style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+        {[{ value: null, label: gallery.labels.all }, ...gallery.categories].map(choice => <Pressable key={choice.value ?? 'all'} accessibilityRole="radio" accessibilityState={{ checked: choice.value === filter }}
+          onPress={() => { setFilter(choice.value); setSelected([]); setEditing(undefined) }}
+          style={{ paddingHorizontal: 12, paddingVertical: 8, borderRadius: 20, borderWidth: 1, borderColor: choice.value === filter ? ink.text : ink.border }}>
+          <Text style={{ color: ink.text }}>{choice.label}</Text>
+        </Pressable>)}
+      </View>
+      {shown.length ? <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+        <OutlineButton ink={ink} label={selecting ? gallery.labels.done : gallery.labels.select} disabled={disabled || busy}
+          onPress={() => { setSelecting(value => !value); setSelected([]); setEditing(undefined) }} />
+        {selecting ? <OutlineButton ink={ink} label={gallery.labels.remove} disabled={disabled || busy || !selected.length}
+          onPress={() => { remove(selected); setSelected([]); setSelecting(false) }} /> : null}
+      </View> : null}
+    </View> : null}
+    {shown.length ? <View onLayout={event => setWidth(event.nativeEvent.layout.width)} style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 16 }}>
+      {width ? shown.map(id => {
+        const index = values.indexOf(id)
+        const label = `${field.label} ${index + 1}`
+        const picture = urls[id] ? <Image accessibilityLabel={label} source={{ uri: urls[id] }} style={{ width: '100%', height: '100%' }} />
+          : <Text style={{ color: ink.text, padding: 12 }}>{label}</Text>
+        const marked = selected.includes(id)
+        return <View key={id} style={{ width: index === 0 ? width : tile, aspectRatio: index === 0 ? 2 : 1, borderRadius: 12, borderWidth: 1, borderColor: marked ? ink.text : ink.border, overflow: 'hidden', backgroundColor: ink.muted }}>
+        {gallery ? <Pressable accessibilityRole={selecting ? 'checkbox' : 'button'} accessibilityLabel={label}
+          accessibilityState={selecting ? { checked: marked } : { expanded: editing === id }} disabled={disabled || busy}
+          onPress={() => selecting ? setSelected(items => marked ? items.filter(item => item !== id) : [...items, id]) : setEditing(open => open === id ? undefined : id)}
+          style={{ flex: 1 }}>
+          {picture}
+          {marked ? <View style={{ position: 'absolute', bottom: 8, left: 8, borderRadius: 12, padding: 4, backgroundColor: ink.card }}><Check color={ink.text} size={16} /></View> : null}
+        </Pressable> : picture}
+        {!selecting ? (
         <View style={{ position: 'absolute', top: 8, right: 8, flexDirection: 'row', gap: 8 }}>
           {index > 0 ? <IconButton soft icon={ArrowLeft} label={upload.move_earlier_label ?? upload.remove_label} disabled={disabled || busy} ink={ink}
             onPress={() => setValues([...values.slice(0, index - 1), values[index]!, values[index - 1]!, ...values.slice(index + 1)])} /> : null}
-          <IconButton soft icon={X} label={upload.remove_label} disabled={disabled || busy} ink={ink} onPress={() => setValues(values.filter(entry => entry !== id))} />
-        </View>
-      </View>) : null}
-    </View> : null}
+          <IconButton soft icon={X} label={upload.remove_label} disabled={disabled || busy} ink={ink} onPress={() => remove([id])} />
+        </View>) : null}
+      </View> }) : null}
+    </View> : gallery ? <EmptyPanel title={values.length ? gallery.labels.no_matches : gallery.labels.empty} illustration={gallery.empty_illustration} ink={ink} /> : null}
+    {gallery && editing ? <SelectField label={gallery.labels.category} value={categories[editing] ?? gallery.default_category}
+      choices={gallery.categories.filter(choice => choice.writable)} disabled={disabled || busy} ink={ink}
+      setValue={category => { void updateCategory(editing, category) }} /> : null}
     {full ? null : <Pressable accessibilityRole="button" disabled={disabled || busy} onPress={() => void add()}
-      style={({ hovered }: { hovered?: boolean }) => ({ minHeight: values.length ? undefined : 320, padding: 40, gap: 12, borderRadius: 12, borderWidth: 2, borderStyle: 'dashed', borderColor: hovered ? ink.field_border : ink.border,
+      style={({ hovered }: { hovered?: boolean }) => ({ minHeight: values.length || gallery ? undefined : 320, padding: gallery ? 16 : 40, gap: 12, borderRadius: 12, borderWidth: 2, borderStyle: 'dashed', borderColor: hovered ? ink.field_border : ink.border,
         alignItems: 'center', justifyContent: 'center' })}>
       {busy ? <ActivityIndicator color={disabled ? ink.disabled : ink.text} /> : <Images size={32} color={disabled ? ink.disabled : ink.text} />}
       <Text style={{ color: disabled ? ink.disabled : ink.text, fontSize: 16, lineHeight: 24, textAlign: 'center', ...fontStyle('Poppins', 600) }}>{values.length ? upload.replace_label : upload.choose_label}</Text></Pressable>}
-    <LibraryButton host={host} uploadPath={upload.path} accept={upload.accept} disabled={disabled || busy || full} ink={ink} pick={choice => {
-      if (choice.url) setUrls(current => ({ ...current, [choice.asset_id]: choice.url! }))
-      if (!values.includes(choice.asset_id)) setValues([...values, choice.asset_id])
-    }} />
+    {videoUpload && host.uploadVideo && !full ? <OutlineButton icon={ArrowUp} ink={ink} label={videoUpload.label} disabled={disabled || busy} onPress={() => { void add(true) }} /> : null}
+    <LibraryButton host={host} uploadPath={upload.path} accept={upload.accept} includeVideo={Boolean(gallery)} disabled={disabled || busy || full} ink={ink}
+      pick={choice => append(choice.asset_id, choice.url, choice.category)} />
     {!!failure && <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure}</Text>}
   </View>
 }

@@ -61,6 +61,8 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
   const [current, setCurrent] = useState<{ endpoint: string; document: CatalogScreenDocument } | undefined>(() => initialDocument === undefined ? undefined : { endpoint, document: parseCatalogScreenDocument(initialDocument) })
   const raw = current?.endpoint === endpoint ? current.document : undefined
   const [failure, setFailure] = useState('')
+  // What a request said once it succeeded, until the next action.
+  const [succeeded, setSucceeded] = useState('')
   // A read that failed keeps its cause, said while drawing: the server's sentence, the pane's own failure card when the request never reached
   // the server, and anything else thrown to the framework's error boundary.
   const [readFailure, setReadFailure] = useState<unknown>(null)
@@ -146,6 +148,7 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
     if (busy) return
     setBusy(true)
     setFailure('')
+    setSucceeded('')
     try { await run() } catch (cause) {
       // A request refused until its refund is approved opens the screen that approves it.
       const approval = approvalRoute(cause)
@@ -211,6 +214,25 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
           if (!target) throw new Error(`The section ${row.jump} is not on this screen.`)
           reveal(target)
         } else if (row.external_url) await host.openRoute({ to: row.external_url, presentation: 'external' })
+        else if (row.append && row.append_group && row.document) {
+          // Show more appends the next page's rows under this page's, in place, and takes that page's own Show more; the rest of the screen stays as read.
+          const group = row.append_group
+          const page = catalogScreenDocumentSchema.parse(await host.request(row.document.endpoint))
+          setCurrent(previous => {
+            if (!previous) return previous
+            const rows = previous.document.rows.filter(entry => entry.id !== row.id)
+            const seen = new Set(rows.map(entry => entry.id))
+            const added = page.rows.filter(entry => entry.group === group && !seen.has(entry.id))
+            const next = page.rows.find(entry => entry.append && entry.append_group === group)
+            const last = rows.map(entry => entry.group).lastIndexOf(group)
+            const at = last < 0 ? rows.length : last + 1
+            const before = rows.slice(0, at), after = rows.slice(at)
+            const more = next ? (() => { const index = previous.document.rows.indexOf(row); return { index, next } })() : undefined
+            const merged = [...before, ...added, ...after]
+            if (more) merged.splice(Math.min(more.index + added.length, merged.length), 0, more.next)
+            return { ...previous, document: { ...previous.document, rows: merged } }
+          })
+        }
         else if (row.to) await host.openRoute({ to: row.to, presentation: 'page' })
         else if (row.copy_value && host.clipboard) await host.clipboard.write(row.copy_value)
       } else if (isConfirmation(action)) setConfirmation(action)
@@ -238,6 +260,7 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
         const to = action.return_to
         const leave = async () => { if (to) { host.changed?.(); await host.openRoute({ to, presentation: 'page', replace: true }) } else await saved() }
         if (!announce(response, () => void act(leave))) await leave()
+        if (action.success_label) setSucceeded(action.success_label)
       } else if (action.kind === 'start_checkout') await billing().startCheckout(action.plan, action.service)
       else if (action.kind === 'restore_subscription') { await billing().restoreSubscription(); await reload() }
       else if (action.kind === 'open_stripe_billing_portal') await billing().openBillingPortal()
@@ -271,6 +294,7 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
   }
   const content = (doc: CatalogScreenDocument, ink: CatalogInk) => <>
       {!!(failure || unread || oauth) && <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure || unread || oauth}</Text>}
+      {!!succeeded && !(failure || unread || oauth) && <Text accessibilityRole="alert" testID="catalog-succeeded" style={{ color: ink.success_accent }}>{succeeded}</Text>}
       <Issues doc={doc} ink={ink} />
       {raw && <BusinessCalendarControls doc={raw} host={host} ink={ink} go={go} saved={saved} selection={selection} route={route} headless={headless} />}
       <ViewBar doc={doc} ink={ink} go={go} headless={headless} />

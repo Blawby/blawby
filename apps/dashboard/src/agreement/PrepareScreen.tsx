@@ -6,6 +6,7 @@ import { bytesFromBase64 } from './pdf'
 import { leave, message, useAgreementScreen, useInk, words } from './common'
 import { Button, Card, Failure, paper, type Ink } from './ui'
 import { Checkbox, PageSheet, TextField } from '../FormControls'
+import { Said } from '../catalog/ink'
 
 // pdf.js is large: it is read when a PDF is first shown, not with the dashboard.
 const PdfPages = lazy(() => import('./PdfPages').then(module => ({ default: module.PdfPages })))
@@ -35,7 +36,7 @@ function StoreCopy({ host, screen, ink }: Parts) {
     setBusy(true)
     setError('')
     try {
-      if (!host.upload) throw new Error(t('the_signed_copy_could_not_be_added'))
+      if (!host.upload) throw new Said(t('the_signed_copy_could_not_be_added'))
       if (await host.upload(screen.endpoints.store, 'file', screen.max_bytes, 'pdf') !== undefined) await leave(host, screen.back_to)
     } catch (cause) { setError(message(cause)) } finally { setBusy(false) }
   }
@@ -67,7 +68,7 @@ function Prepare({ host, screen, ink }: Parts) {
   const choose = async () => {
     setError('')
     try {
-      if (!host.pdf) throw new Error(t('the_pages_could_not_be_shown'))
+      if (!host.pdf) throw new Said(t('the_pages_could_not_be_shown'))
       const picked = await host.pdf.pick(screen.max_bytes)
       if (!picked) return
       filled.current = false
@@ -81,7 +82,7 @@ function Prepare({ host, screen, ink }: Parts) {
     setError('')
     try {
       const answer = await host.request(screen.endpoints.generate, 'POST', { signers: chosen }) as { file_name?: unknown; pdf_base64?: unknown; fields?: unknown }
-      if (typeof answer.file_name !== 'string' || typeof answer.pdf_base64 !== 'string' || !Array.isArray(answer.fields)) throw new Error(t('the_template_could_not_be_filled_from_this_booking'))
+      if (typeof answer.file_name !== 'string' || typeof answer.pdf_base64 !== 'string' || !Array.isArray(answer.fields)) throw new Said(t('the_template_could_not_be_filled_from_this_booking'))
       filled.current = true
       setFile({ name: answer.file_name, bytes: bytesFromBase64(answer.pdf_base64) })
       setFields((answer.fields as AgreementPlacedField[]).map(field => ({ ...field, id: next.current++ })))
@@ -92,7 +93,7 @@ function Prepare({ host, screen, ink }: Parts) {
     setBusy('store')
     setError('')
     try {
-      if (!host.upload) throw new Error(t('the_signed_copy_could_not_be_added'))
+      if (!host.upload) throw new Said(t('the_signed_copy_could_not_be_added'))
       if (await host.upload(screen.endpoints.store, 'file', screen.max_bytes, 'pdf') !== undefined) await leave(host, screen.back_to)
     } catch (cause) { fail(cause) } finally { setBusy(undefined) }
   }

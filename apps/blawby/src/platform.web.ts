@@ -8,7 +8,7 @@ import { flattenLocaleManifest } from '../../../shared/platform-locale-catalog'
 import { reconcileAnalyticsConsent } from '../../../shared/zaraz-consent-mode'
 import { loadPlatformCatalog, readPlatformCatalog } from '../../../shared/platform-catalogs.browser'
 import { dashboardOrganizationSlug } from '../../../utils/dashboard-path'
-import { announced, api, send } from './api'
+import { afterWrites, announced, api, send } from './api'
 import { authClient } from './auth.web'
 import type { Picked, PickedFile, Platform } from './host'
 import { readDashboardPage } from './page.web'
@@ -121,8 +121,13 @@ export const platform: Platform = {
   subscribeDevice: device.subscribe,
   subscribeRefresh(fn) {
     refreshers.add(fn)
+    let listening = true
     const stop = realtime.subscribe((signal) => {
-      if ((signal.kind === 'event' && signal.event.type !== 'access.changed' && businessChanged(signal.event) && !echoes.has(signal.event.event_id)) || (signal.kind === 'reconnect' && signal.epoch > 0)) fn()
+      if (signal.kind === 'reconnect' && signal.epoch > 0) return fn()
+      if (signal.kind !== 'event' || signal.event.type === 'access.changed' || !businessChanged(signal.event)) return
+      const id = signal.event.event_id
+      // This tab's own write is already drawn by the screen that made it; its event is known by the id that write's response named.
+      afterWrites(() => { if (listening && !echoes.has(id)) fn() })
     })
     // Coming back re-reads what the screen showed before it left; the focus a page gets as it loads is not a return.
     let away = document.visibilityState === 'hidden'
@@ -135,6 +140,7 @@ export const platform: Platform = {
     window.addEventListener('online', fn)
     document.addEventListener('visibilitychange', visibility)
     return () => {
+      listening = false
       refreshers.delete(fn)
       stop()
       window.removeEventListener('blur', leave)
@@ -152,10 +158,10 @@ export const platform: Platform = {
       if (event.type === 'access.changed' || ((event.type === 'MESSAGE_CREATE' || event.type === 'MESSAGE_UPDATE') && !event.scheduled && event.conversation_id === conversationId)) fn()
     })
   },
-  changed() {
+  changed(scope) {
     documents = undefined
     echoes = new Set(announced.splice(0))
-    refresh()
+    if (scope !== 'beside') refresh()
   },
   async printItinerary(itinerary) {
     const locale = document.documentElement.lang || 'en'

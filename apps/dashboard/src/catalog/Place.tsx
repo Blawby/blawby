@@ -3,7 +3,7 @@ import { ActivityIndicator, Pressable, Text, TextInput, View } from 'react-nativ
 import type { CatalogField } from '../../../../shared/catalog-screen'
 import type { DashboardHost } from '../host'
 import { newRequestId } from '../requestId'
-import { message, type CatalogInk } from './ink'
+import { message, Said, type CatalogInk } from './ink'
 
 type Suggestion = { google_place_id: string; name: string; address_label: string }
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -39,7 +39,7 @@ export function PlaceControl({ field, value, host, setValues, disabled, ink }: {
     token.current ??= newRequestId()
     try {
       const response = await host.request(place.autocomplete_path, 'POST', { input, session_token: token.current, purpose: place.purpose })
-      if (!isRecord(response) || !Array.isArray(response.suggestions)) throw new Error(place.search_failed_label)
+      if (!isRecord(response) || !Array.isArray(response.suggestions)) throw new Said(place.search_failed_label)
       if (request === latest.current) setSuggestions(response.suggestions as Suggestion[])
     } catch (cause) { if (request === latest.current) setFailure(message(cause)) } finally { if (request === latest.current) setBusy(false) }
   }
@@ -52,9 +52,9 @@ export function PlaceControl({ field, value, host, setValues, disabled, ink }: {
     setSuggestions([]); setFailure(''); setBusy(true); setText(suggestion.name)
     try {
       const details = await host.request(place.details_path, 'POST', { google_place_id: suggestion.google_place_id, session_token: session, purpose: place.purpose })
-      if (!isRecord(details)) throw new Error(place.details_failed_label)
+      if (!isRecord(details)) throw new Said(place.details_failed_label)
       const address = details.address
-      if (!isRecord(address) || typeof address.regionCode !== 'string' || !Array.isArray(address.addressLines)) throw new Error(place.no_address_label)
+      if (!isRecord(address) || typeof address.regionCode !== 'string' || !Array.isArray(address.addressLines)) throw new Said(place.no_address_label)
       const t = place.targets
       const fill: Record<string, string> = { [field.key]: suggestion.name }
       if (t.country) fill[t.country] = address.regionCode

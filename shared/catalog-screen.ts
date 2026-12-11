@@ -353,7 +353,7 @@ const calendarFilterSchema = z.object({
   label: z.string(), value: z.string(),
   choices: z.array(z.object({ ...calendarLink, value: z.string(), label: z.string(), image: z.optional(z.nullable(z.string())) })),
 })
-const calendarDateChange = { path: z.string().check(z.startsWith('/api/dashboard/places/')), method: z.literal('PUT'), readback: z.string().check(z.startsWith('/api/')), location_id: z.string(), label: z.string() }
+const calendarDateChange = { path: z.string().check(z.startsWith('/api/dashboard/places/')), method: z.literal('PUT'), location_id: z.string(), label: z.string() }
 const businessCalendarSchema = z.object({
   view: z.enum(['list', 'month', 'year', 'homes', 'places', 'availability']), month: z.string(), date: z.string(), timezone: z.string(), day: z.optional(z.string()),
   organization_id: z.string(), location_hint: z.optional(z.string()), location_filter: z.optional(calendarFilterSchema), kind_filter: z.optional(calendarFilterSchema),
@@ -545,8 +545,12 @@ const catalogScreenSchema = z.object({
       id_key: z.optional(z.string()),
       /** A form of steps: the step's id goes under this key, and the response's `next_key` names the step that follows. */
       step_key: z.optional(z.string()), next_key: z.optional(z.string()), next_failed_label: z.optional(z.string()),
-      /** A refusal the reader may override: its `code`, the `detail` said with each line of the error's `items_key` list, and, for a reader allowed to, a button that sends the same answers with `base` added. */
-      override: z.optional(z.object({ code: z.string(), detail: z.string(), items_key: z.string(), label: z.optional(z.string()), base: z.record(z.string(), z.unknown()) })),
+      /**
+       * A refusal the reader may override: its `code`, the `detail` said with each line of the error's `items_key` list, and, for a reader allowed to, a button that sends the same answers with `base` added.
+       * A line is the item's `label`; with `item_name` and `item_dates` it is that name and the two days it names, written as the reader's device writes a day.
+       */
+      override: z.optional(z.object({ code: z.string(), detail: z.string(), items_key: z.string(), item_name: z.optional(z.string()), item_dates: z.optional(z.tuple([z.string(), z.string()])),
+        label: z.optional(z.string()), base: z.record(z.string(), z.unknown()) })),
       /** A second button that sends the same answers as a different action, such as saving a guide's progress and leaving it. */
       exit: z.optional(z.object({ label: z.string(), base: z.record(z.string(), z.unknown()),
         /** What the button reads while this field is still empty: leaving then saves nothing. */
@@ -554,7 +558,6 @@ const catalogScreenSchema = z.object({
     z.object({ kind: z.literal('save_catalog_fields'), resource: z.enum(['collection', 'product']),
       path: z.string().check(z.startsWith('/api/editor/organizations/')), method: z.enum(['POST', 'PATCH', 'PUT']),
       body: z.optional(z.record(z.string(), z.union([z.string(), z.null()]))), record_id: z.optional(z.string()),
-      readback_row: z.optional(z.object({ collection: z.enum(['locations', 'publications']), key: z.enum(['location_id', 'organization_id']), id: z.string() })),
       return_path_template: z.optional(z.string().check(z.startsWith('/dashboard/'))), return_document_template: z.optional(dashboardDocumentReferenceSchema),
     }),
   ])),
@@ -580,6 +583,8 @@ const catalogScreenSchema = z.object({
   media_library: z.optional(z.object({ label: z.string(), empty: z.string(), failed: z.string(), close: z.string() })),
   /** The words under a required field left empty, shared by every field of the screen. */
   required_label: z.optional(z.string()),
+  /** What a failure line says when a save or read never reached the server. */
+  unreachable_label: z.optional(z.string()),
   allow_unchanged: z.optional(z.boolean()),
   /** Run once when the screen opens, as a plan chosen on the pricing page starts its checkout. */
   auto_action: z.optional(catalogScreenActionSchema),

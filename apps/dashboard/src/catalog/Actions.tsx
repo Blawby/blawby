@@ -1,11 +1,11 @@
 import React, { useRef, useState } from 'react'
-import { ActivityIndicator, Modal, Pressable, Text, TextInput, View } from 'react-native'
+import { ActivityIndicator, Pressable, Text, TextInput, View } from 'react-native'
+import { Modal } from '../Dialog'
 import { activationReviewSchema, type ActivationReview, type CatalogScreenAction } from '../../../../shared/catalog-screen'
 import type { DashboardHost } from '../host'
 import { message, type CatalogInk } from './ink'
 import { useLink } from './link'
 
-const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 interface Ask { title: string; description: string; confirmLabel: string; cancelLabel: string }
 
 /** A yes-or-no question the screen awaits: resolves true on the confirm button, false on cancel. */
@@ -42,9 +42,7 @@ export function ActivationPanel({ action, review, host, ink, cancel, done }: { a
     setBusy(true)
     setFailure('')
     try {
-      const result = await host.request(action.submit_path, 'POST', { product_ids: ids, terms: review.terms })
-      if (!isRecord(result) || typeof result.sync_requested !== 'boolean' || !Array.isArray(result.product_ids)
-        || result.product_ids.length !== ids.length || !result.product_ids.every((id, index) => id === ids[index])) throw new Error('The listings could not be verified as turned on.')
+      const result = await host.request(action.submit_path, 'POST', { product_ids: ids, terms: review.terms }) as { sync_requested: boolean }
       await done(result.sync_requested)
     } catch (cause) { setFailure(message(cause)) } finally { setBusy(false) }
   }
@@ -89,7 +87,4 @@ export function InvitationPanel({ action, host, ink, cancel }: { action: Invitat
   </View>
 }
 
-export const parseActivationReview = (value: unknown): ActivationReview => {
-  if (!isRecord(value)) throw new Error('The activation review could not be read.')
-  return activationReviewSchema.parse(value.review)
-}
+export const parseActivationReview = (value: unknown): ActivationReview => activationReviewSchema.parse((value as { review: unknown }).review)

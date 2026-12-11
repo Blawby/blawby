@@ -1,10 +1,10 @@
 import React, { Suspense, lazy, useEffect, useId, useRef, useState } from 'react'
 import { newRequestId } from '../requestId'
-import { ActivityIndicator, Image, Platform, Pressable, Text, TextInput, View, ScrollView } from 'react-native'
+import { AccessibilityInfo, ActivityIndicator, findNodeHandle, Image, Platform, Pressable, Text, TextInput, View, ScrollView } from 'react-native'
 import type { CatalogField, CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import { approvalRoute, refusal, refusedField, type DashboardHost } from '../host'
 import { paletteContrast, type SitePalette } from '../../../../shared/site-palette'
-import { message, type CatalogInk } from './ink'
+import { message, Said, type CatalogInk } from './ink'
 import { Picture } from '../Picture'
 import { WebsitePreview } from '../WebsitePreview'
 import { OptionsControl } from './Options'
@@ -51,9 +51,6 @@ function getPath(source: Record<string, unknown>, path: string): unknown {
   return path.split('.').reduce<unknown>((node, key) => typeof node === 'object' && node !== null ? (node as Record<string, unknown>)[key] : undefined, source)
 }
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
-/** Key order differs between what was sent and what the server stores; colors differ in hex case. */
-const sameJson = (a: unknown, b: unknown) => JSON.stringify(a, (_, v: unknown) => isRecord(v) ? Object.fromEntries(Object.entries(v).sort(([x], [y]) => x.localeCompare(y))) : v).toLowerCase()
-  === JSON.stringify(b, (_, v: unknown) => isRecord(v) ? Object.fromEntries(Object.entries(v).sort(([x], [y]) => x.localeCompare(y))) : v).toLowerCase()
 const httpsUrl = (text: string) => { try { return new URL(text).protocol === 'https:' } catch { return false } }
 /** The last moment of a `YYYY-MM-DD` day where the reader's device is, as an instant. */
 function endOfLocalDay(day: string) {
@@ -146,12 +143,10 @@ function UploadControl({ field, value, setValue, host, disabled, ink }: { field:
   async function choose() {
     setBusy(true); setFailure('')
     try {
-      if (!host.upload) throw new Error('This device cannot choose a file here.')
-      const response = await host.upload(upload.path, upload.field, upload.max_bytes, upload.accept)
+      const response = await host.upload!(upload.path, upload.field, upload.max_bytes, upload.accept) as { asset_id: string; thumbnail_url?: string; url?: string; file_name?: string } | undefined
       if (response === undefined) return
-      if (!isRecord(response) || typeof response.asset_id !== 'string') throw new Error('The upload could not be verified.')
       setValue(response.asset_id)
-      setShown({ url: typeof response.thumbnail_url === 'string' ? response.thumbnail_url : typeof response.url === 'string' ? response.url : null, name: typeof response.file_name === 'string' ? response.file_name : null })
+      setShown({ url: response.thumbnail_url ?? response.url ?? null, name: response.file_name ?? null })
     } catch (cause) { setFailure(message(cause)) } finally { setBusy(false) }
   }
   const button = (label: string, onPress: () => void) => <OutlineButton label={label} onPress={onPress} disabled={disabled || busy} ink={ink} />
@@ -159,7 +154,7 @@ function UploadControl({ field, value, setValue, host, disabled, ink }: { field:
     {preview && upload.accept === 'image' ? <Image accessibilityLabel={field.label} source={{ uri: preview }} style={{ width: 96, height: 96, borderRadius: 8 }} /> : null}
     {value && upload.accept === 'pdf' ? <Text style={{ color: ink.text }}>{name ?? field.label}</Text> : null}
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
-      {button(value ? upload.replace_label : upload.choose_label, () => { void choose() })}
+      {host.upload ? button(value ? upload.replace_label : upload.choose_label, () => { void choose() }) : null}
       <LibraryButton host={host} uploadPath={upload.path} accept={upload.accept} disabled={disabled || busy} ink={ink} pick={choice => { setValue(choice.asset_id); setShown({ url: choice.url, name: null }) }} />
       {value && field.optional ? button(upload.remove_label, () => { setValue(''); setShown({ url: null, name: null }) }) : null}
       {busy ? <ActivityIndicator color={ink.text} /> : null}
@@ -276,7 +271,7 @@ function ChoiceGroups({ field, value, disabled, problem, choose, ink }: { field:
 }
 
 /** An editable catalog record — a section or a product's field — saved as one change and read back before it is reported saved. */
-export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsaved, waiting }: { doc: CatalogScreenDocument; host: DashboardHost; ink: CatalogInk; saved(): Promise<void>; go(to: string, replace?: boolean): void; announce(response: unknown, next: () => void): boolean; retitle?(title: string | undefined): void; unsaved?(unsaved: boolean): void; waiting?: ValuesWaiting }) {
+export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsaved, waiting, reveal }: { reveal(target: React.ComponentRef<typeof View>): void; doc: CatalogScreenDocument; host: DashboardHost; ink: CatalogInk; saved(): Promise<void>; go(to: string, replace?: boolean): void; announce(response: unknown, next: () => void): boolean; retitle?(title: string | undefined): void; unsaved?(unsaved: boolean): void; waiting?: ValuesWaiting }) {
   const commit = doc.commit?.kind === 'save_catalog_fields' || doc.commit?.kind === 'save_organization_settings' || doc.commit?.kind === 'submit_request' || doc.commit?.kind === 'start_checkout' ? doc.commit : undefined
   const initial = (source: CatalogScreenDocument) => Object.fromEntries(source.fields.map(field => [field.key, field.value]))
   // An end set on another day than the form's date keeps that day: it is pinned until its day is set to the form's date again.
@@ -305,6 +300,8 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
   const [failure, setFailure] = useState('')
   /** The lines of a refusal the reader may override, with the values it refused: it stands, and may be overridden, only while none of them has changed. */
   const [overridable, setOverride] = useState<{ lines: string[]; sent: string } | null>(null)
+  // The refusal appears under the form's last field: it is brought into view and read, and its override is the next control.
+  const refusalView = useRef<React.ComponentRef<typeof View>>(null)
   // Rich text fields kept as their Markdown source, and those whose editor failed to start, by key.
   const [source, setSource] = useState<Set<string>>(new Set())
   const [broken, setBroken] = useState<Record<string, string>>({})
@@ -342,7 +339,6 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
     setChecked(new Set())
     if (!unchanged) { setSource(new Set()); setBroken({}); setEditors(count => count + 1) }
   }, [doc])
-  if (!commit) return null
   // A rule on a list of choices holds while any of its chosen values is one the rule names.
   const shown = (field: CatalogField) => field.visible_when?.every(rule => 'min_count' in rule ? (lists[rule.field] ?? []).length >= rule.min_count
     : (lists[rule.field] ?? [draft[rule.field] ?? '']).some(value => rule.values.includes(value))) ?? true
@@ -370,7 +366,15 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
   const valid = checkoutReady && !Object.keys(broken).length && doc.fields.filter(here).every(fieldValid)
   const current = (field: CatalogField) => field.kind === 'tags' || field.kind === 'photos' ? JSON.stringify(lists[field.key] ?? []) : draft[field.key] ?? ''
   const submission = () => JSON.stringify(baseline.fields.filter(shown).map(field => [field.key, current(field)]))
-  const override = overridable && overridable.sent === submission() ? overridable : null
+  const override = commit && overridable && overridable.sent === submission() ? overridable : null
+  useEffect(() => {
+    const view = refusalView.current
+    if (!override || !view) return
+    reveal(view)
+    if (Platform.OS === 'web') (view as unknown as HTMLElement).focus({ preventScroll: true })
+    else { const node = findNodeHandle(view); if (node) AccessibilityInfo.setAccessibilityFocus(node) }
+  }, [override])
+  if (!commit) return null
   /** What a field says under it: the server's refusal of the value it still holds, or, once the reader has changed it, why it cannot be saved. */
   const fieldMessage = (field: CatalogField) => {
     // A stored value that could not be read is said in its field.
@@ -394,8 +398,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
   async function finishSocialCards(path: string, refreshId: string) {
     let next: unknown
     do {
-      const batch = await host.request(path, 'POST', { refresh_id: refreshId })
-      if (!isRecord(batch) || !isRecord(batch.refresh) || batch.refresh.id !== refreshId) throw new Error('The social card refresh could not be verified.')
+      const batch = await host.request(path, 'POST', { refresh_id: refreshId }) as { refresh: { status: string }; next_cursor?: unknown }
       next = batch.refresh.status === 'pending' ? batch.next_cursor : null
     } while (next)
   }
@@ -404,8 +407,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
     if (!control || busy) return
     setBusy(true); setFailure('')
     try {
-      const response = await host.request(control.path, 'PATCH', { palette: null })
-      if (!isRecord(response) || response.success !== true || !isRecord(response.settings) || response.settings.palette_source !== 'default') throw new Error('The default colors could not be verified.')
+      await host.request(control.path, 'PATCH', { palette: null })
       await saved()
     } catch (cause) { setFailure(message(cause)) } finally { setBusy(false) }
   }
@@ -420,7 +422,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
     setFailure('')
     setOverride(null)
     try {
-      if (split && commit.kind !== 'submit_request') throw new Error(split.field.rich_text!.labels.split_failed)
+      if (split && commit.kind !== 'submit_request') throw new Said(split.field.rich_text!.labels.split_failed)
       if (commit.kind === 'start_checkout') {
         if (!host.billing || !draft.plan) return false
         await host.billing.startCheckout(draft.plan, commit.service)
@@ -462,9 +464,9 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
         const insert = split?.field.rich_text?.split_insert
         const splitTo = split && insert?.choices.find(entry => entry.value === split.type)?.to
         if (split) {
-          if (!insert || !splitTo) throw new Error(split.field.rich_text!.labels.split_failed)
+          if (!insert || !splitTo) throw new Said(split.field.rich_text!.labels.split_failed)
           const list = getPath(body, insert.list)
-          if (!Array.isArray(list)) throw new Error(split.field.rich_text!.labels.split_failed)
+          if (!Array.isArray(list)) throw new Said(split.field.rich_text!.labels.split_failed)
           if (split.after) {
             const rest = structuredClone(insert.rest)
             setPath(rest, insert.rest_key, split.after)
@@ -480,7 +482,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
         if (commit.step_key && step && !lastStep && !leaving) {
           const following = isRecord(response) ? response[commit.next_key ?? 'next'] : undefined
           const index = doc.steps!.findIndex(entry => entry.id === following)
-          if (index < 0) throw new Error(commit.next_failed_label ?? commit.path)
+          if (index < 0) throw commit.next_failed_label ? new Said(commit.next_failed_label) : new Error(commit.path)
           const applied = step.apply && isRecord(response) ? response[step.apply.response_key] : undefined
           if (step.apply && typeof applied === 'string' && !draft[step.apply.field]) setDraft(current => ({ ...current, [step.apply!.field]: applied }))
           setVisited(current => [...current, step.id])
@@ -495,22 +497,15 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
         const named = commit.return_key && isRecord(response) ? response[commit.return_key] : undefined
         const createdOrganization = commit.created_organization_key && isRecord(response) ? response[commit.created_organization_key] : undefined
         if (typeof createdOrganization === 'string') host.organizationCreated?.(createdOrganization)
-        if (commit.return_key && typeof named !== 'string') throw new Error(commit.next_failed_label ?? commit.path)
+        if (commit.return_key && typeof named !== 'string') throw commit.next_failed_label ? new Said(commit.next_failed_label) : new Error(commit.path)
         const to = typeof named === 'string' ? named : (splitTo ?? commit.return_to)?.replace('{id}', typeof created === 'string' ? encodeURIComponent(created) : '{id}')
-        if (to?.includes('{id}')) throw new Error('The server did not return the created record.')
         if (!announce(response, () => { if (to) go(to, true) }) && to) go(to, true)
         return true
       }
       if (commit.kind === 'save_organization_settings') {
         const body: Record<string, unknown> = structuredClone(commit.base ?? {})
         for (const field of sent) setPath(body, field.key, field.value)
-        const response = await host.request(commit.path, commit.method, body)
-        const settings = isRecord(response) && response.success === true && isRecord(response.settings) ? response.settings : undefined
-        if (!settings) throw new Error('The server did not confirm the change.')
-        if (!sent.every(field => {
-          const actual = getPath(settings, field.key)
-          return typeof field.value === 'object' && field.value !== null ? sameJson(actual, field.value) : (actual ?? '') === (field.value ?? '')
-        })) throw new Error('The saved changes could not be verified.')
+        const { settings } = await host.request(commit.path, commit.method, body) as { settings: Record<string, unknown> }
         const refresh = settings.social_card_refresh
         if (commit.social_cards && isRecord(refresh) && refresh.status !== 'complete' && typeof refresh.id === 'string') {
           setUnfinishedRefresh(refresh.id)
@@ -526,19 +521,8 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
       const details = Object.fromEntries(sent.filter(field => field.section === 'details').map(field => [field.key, field.value]))
       if (Object.keys(details).length) body.details = details
       for (const field of sent) if (!field.section) body[field.key] = field.value
-      const response = await host.request(commit.path, commit.method, body)
-      if (!isRecord(response) || response.success !== true) throw new Error('The server did not confirm the change.')
-      const record = response[commit.resource]
-      if (!isRecord(record) || typeof record.id !== 'string' || !/^[a-zA-Z0-9_-]+$/.test(record.id) || (commit.record_id && record.id !== commit.record_id)) throw new Error('The saved record could not be verified.')
-      const target = commit.readback_row
-      const rows = target ? record[target.collection] : undefined
-      const found = target ? Array.isArray(rows) && rows.find(row => isRecord(row) && row[target.key] === target.id) : record
-      if (!isRecord(found) || !sent.every(field => {
-        const values = field.section ? found[field.section] : found
-        if (!isRecord(values)) return false
-        const actual = values[field.key] ?? null
-        return Array.isArray(field.value) ? Array.isArray(actual) && JSON.stringify(actual) === JSON.stringify(field.value) : actual === field.value
-      })) throw new Error('The saved changes could not be verified.')
+      const response = await host.request(commit.path, commit.method, body) as Record<string, { id: string }>
+      const record = response[commit.resource]!
       await saved()
       const to = commit.return_path_template?.replace('{record_id}', record.id)
       if (to) go(to, true)
@@ -552,13 +536,20 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
       const refused = refusal(cause)
       if (commit.kind === 'submit_request' && commit.override && refused?.code === commit.override.code) {
         const items = refused.data[commit.override.items_key]
-        setOverride({ lines: Array.isArray(items) ? items.flatMap(item => isRecord(item) && typeof item.label === 'string' ? [item.label] : []) : [], sent: submission() })
+        const { item_name: name, item_dates: dates } = commit.override
+        const day = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' })
+        setOverride({ lines: Array.isArray(items) ? items.flatMap((item) => {
+          if (!isRecord(item)) return []
+          const [from, to] = dates ? [item[dates[0]], item[dates[1]]] : []
+          if (name && typeof item[name] === 'string' && typeof from === 'string' && typeof to === 'string') return [`${item[name]} · ${day.format(new Date(`${from}T00:00:00Z`))} – ${day.format(new Date(`${to}T00:00:00Z`))}`]
+          return typeof item.label === 'string' ? [item.label] : []
+        }) : [], sent: submission() })
         return false
       }
       const key = refusedField(cause)
       const field = key ? baseline.fields.find(entry => (entry.key === key || entry.submit?.key === key) && shown(entry)) : undefined
-      if (field) setRefused(previous => ({ ...previous, [field.key]: { message: message(cause), sent: submission() } }))
-      else setFailure(message(cause))
+      if (field) setRefused(previous => ({ ...previous, [field.key]: { message: message(cause, doc.unreachable_label), sent: submission() } }))
+      else setFailure(message(cause, doc.unreachable_label))
       return false
     } finally { setBusy(false) }
   }
@@ -670,7 +661,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
       {waiting?.failure && waiting.fields.includes(field.key) ? <View style={{ alignSelf: 'flex-start' }}><OutlineButton label={waiting.retry_label} onPress={waiting.retry} ink={ink} /></View> : null}
     </View> })}
     {!!failure && <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure}</Text>}
-    {override && commit.kind === 'submit_request' && commit.override ? <View testID="catalog-override" accessibilityRole="alert" style={{ gap: 6 }}>
+    {override && commit.kind === 'submit_request' && commit.override ? <View ref={refusalView} testID="catalog-override" accessibilityRole="alert" tabIndex={-1} style={{ gap: 6 }}>
       <Text style={{ color: ink.accent }}>{commit.override.detail}</Text>
       {override.lines.map(line => <Text key={line} style={{ color: ink.text }}>{line}</Text>)}
       {commit.override.label ? <View style={{ alignSelf: 'flex-start' }}><OutlineButton label={commit.override.label} disabled={busy} onPress={() => void save(false, undefined, true)} ink={ink} /></View> : null}

@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Response } from '@playwright/test'
 import { openTenantPage, waitForNuxtHydration } from './helpers'
 import { loginAs } from './helpers/auth'
 import { mcpData, mcpRequest } from './helpers/mcp'
@@ -399,6 +399,15 @@ test('the article editor and MCP share tenant-scoped public author attribution',
   expect(post).toMatchObject({ status: 'draft', site_author_id: null, author_name: null })
   const editPath = `/dashboard/${tenant.slug}/website/blog/${post.id}`
   const publicUrl = new URL(post.public_path, seededSiteURL('legal')).href
+  const articleSchema = async (response: Response | null) => {
+    expect(response?.status()).toBe(200)
+    const html = await response!.text()
+    const schema = html.match(/<script[^>]+type="application\/ld\+json"[^>]*data-nuxt-schema-org="true"[^>]*>([\s\S]*?)<\/script>/)
+    expect(schema).not.toBeNull()
+    const article = JSON.parse(schema![1]!)['@graph'].find((node: Record<string, unknown>) => node['@type'] === 'BlogPosting')
+    expect(article).toBeDefined()
+    return article
+  }
   try {
     await page.setViewportSize({ width: 1440, height: 900 })
     expect((await page.goto(editPath))?.status()).toBe(200)
@@ -434,26 +443,22 @@ test('the article editor and MCP share tenant-scoped public author attribution',
 
     const receipt = await call('publish_blog_post', { post_id: post.id, updated_at: preserved.updated_at }, tenant.organizationId, publisher)
     expect(mcpData(receipt)).toMatchObject({ changed: true, post: { status: 'published' } })
-    expect((await guest.goto(publicUrl))?.status()).toBe(200)
-    await expect(guest.getByText('Morgan Reyes', { exact: true })).toBeVisible()
     const authorTag = guest.locator('meta[property="article:author"]')
-    const schema = guest.locator('script[type="application/ld+json"]').filter({ hasText: '"BlogPosting"' })
+    expect(await articleSchema(await guest.goto(publicUrl))).toMatchObject({ author: { name: 'Morgan Reyes' } })
+    await expect(guest.getByText('Morgan Reyes', { exact: true })).toBeVisible()
     await expect(authorTag).toHaveAttribute('content', 'Morgan Reyes')
-    await expect(schema).toContainText('"name":"Morgan Reyes"')
 
     const replacement = mcpData<{ author: { id: string } }>(await call('create_blog_author', { name: 'Brett Rivera' }))
     expect(readPost(await call('update_blog_post', { post_id: post.id, site_author_id: replacement.author.id }))).toMatchObject({ author_name: 'Brett Rivera' })
-    expect((await guest.reload())?.status()).toBe(200)
+    expect(await articleSchema(await guest.reload())).toMatchObject({ author: { name: 'Brett Rivera' } })
     await expect(authorTag).toHaveAttribute('content', 'Brett Rivera')
-    await expect(schema).toContainText('"name":"Brett Rivera"')
     await expect(guest.getByText('Morgan Reyes', { exact: true })).toHaveCount(0)
     await guest.screenshot({ path: testInfo.outputPath('article-with-author.png') })
 
     expect(readPost(await call('update_blog_post', { post_id: post.id, site_author_id: null }))).toMatchObject({ status: 'published', site_author_id: null, author_name: null })
-    expect((await guest.reload())?.status()).toBe(200)
+    expect(await articleSchema(await guest.reload())).not.toHaveProperty('author')
     await expect(guest.getByRole('heading', { level: 1, name: title })).toBeVisible()
     await expect(authorTag).toHaveCount(0)
-    await expect(schema).not.toContainText('"author"')
     await expect(guest.getByText('Brett Rivera', { exact: true })).toHaveCount(0)
     await expect(guest.locator('.blog-article header .size-11')).toHaveCount(0)
     await guest.screenshot({ path: testInfo.outputPath('article-without-author.png') })

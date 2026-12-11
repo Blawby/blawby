@@ -1201,11 +1201,6 @@ export async function findVerifiedAuthUserByPhone(
 
 export type AuthUserIdentity = Pick<ReturnType<typeof createAuth>['$Infer']['Session']['user'], 'id' | 'name' | 'image'>
 
-// content_documents stores author_id as a plain
-// reference — that's fine, it's just a foreign-looking string, not a query.
-// The name/image shown next to an author is Better Auth's data, so it must be
-// read through Better Auth's own adapter (findMany, batched by id) rather than
-// a raw SQL join against the user table.
 export async function findAuthUsersByIds(env: CloudflareEnv, userIds: Array<string | null | undefined>): Promise<Map<string, AuthUserIdentity>> {
   const uniqueIds = Array.from(new Set(userIds.filter((id): id is string => Boolean(id))))
   if (uniqueIds.length === 0) return new Map()

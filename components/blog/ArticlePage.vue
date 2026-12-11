@@ -23,7 +23,6 @@
           :updated-at="post.updated_at"
           :author-name="authorName"
           :author-image="post.author?.image ?? null"
-          :organization-name="organizationName"
           :blocks="post.content_blocks"
           :site="site.slug"
         >

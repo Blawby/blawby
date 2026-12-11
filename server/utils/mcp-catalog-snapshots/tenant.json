@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:08a82a4ce12f3f6982ac9dde1f8803e1d602a6bb6f8a3f3dbce78243fc86bf7c",
-  "documentationFingerprint": "sha256:1ebbd3cd58499d9901718ef0c7dccff7e1703e38db63e7b6e07c1a73c358a874",
+  "fingerprint": "sha256:caf18d1ee581e8bc33a6c2c57c87e25e20637fe6342e62f538b509303883595a",
+  "documentationFingerprint": "sha256:5eeabf302af96b89b39fcdc9df5a39e92aed840f32ca7cd55399c8ca47725f71",
   "tools": [
     {
       "name": "add_google_ads_keywords",
@@ -15967,6 +15967,84 @@
       "uiResourceUri": null
     },
     {
+      "name": "create_blog_author",
+      "title": "Create blog author",
+      "description": "Add a public author profile to this site without creating a CMS login or assigning it to any article.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "organization_id": {
+            "description": "Internal organization ID from get_workspace_context or list_organizations. If omitted, uses the accessible organization saved by set_workspace_context, or the only accessible organization when no saved selection applies. Otherwise the call fails and requires a selection. Read get_workspace_context before relying on the default. A URL, domain, slug or business name is not an ID.",
+            "minLength": 1,
+            "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "$defs": {},
+        "additionalProperties": false,
+        "description": "Success fields for this operation. A failure returns MCP isError: true with text content explaining the reason; execution errors may include status, code and recovery fields. Failed results do not use this success schema.",
+        "properties": {
+          "author": {
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "image": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "image"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "author"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Create blog author"
+      },
+      "securitySchemes": [
+        {
+          "scopes": [
+            "tenant"
+          ],
+          "type": "oauth2"
+        }
+      ],
+      "domain": "blog",
+      "minimumRole": "admin",
+      "requiredEntitlement": null,
+      "fileParams": [],
+      "uiResourceUri": null
+    },
+    {
       "name": "create_blog_post",
       "title": "Create blog post",
       "description": "Create a draft blog or documentation article with ordered content_blocks. It stays private until published. Creating a draft completes any accepted task to create an article. A category in the selected collection is required for publication. Use a new idempotency_key for each article; retrying the same key returns the same article. The preview_url allows draft review. When linking to dashboard settings in markdown copy, use /dashboard/app/<path> (e.g. /dashboard/app/products) so the link dynamically resolves to the reader's active organization.",
@@ -17503,6 +17581,13 @@
           "seo_keywords": {
             "description": "SEO keywords metadata. Omit to leave unchanged; null clears the value.",
             "maxLength": 500,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "site_author_id": {
+            "description": "Author ID from list_blog_authors. Null means No author. If omitted on creation, the article has no author.",
             "type": [
               "string",
               "null"
@@ -19604,6 +19689,12 @@
             "additionalProperties": false,
             "properties": {
               "admin_edit_url": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "author_name": {
                 "type": [
                   "string",
                   "null"
@@ -21781,6 +21872,12 @@
                   "null"
                 ]
               },
+              "site_author_id": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "slug": {
                 "type": "string"
               },
@@ -21823,6 +21920,8 @@
               "category",
               "sort_order",
               "seo_keywords",
+              "site_author_id",
+              "author_name",
               "published",
               "published_at",
               "status",
@@ -50551,6 +50650,12 @@
                   "null"
                 ]
               },
+              "author_name": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "category": {
                 "additionalProperties": false,
                 "properties": {
@@ -52723,6 +52828,12 @@
                   "null"
                 ]
               },
+              "site_author_id": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "slug": {
                 "type": "string"
               },
@@ -52765,6 +52876,8 @@
               "category",
               "sort_order",
               "seo_keywords",
+              "site_author_id",
+              "author_name",
               "published",
               "published_at",
               "status",
@@ -76060,6 +76173,81 @@
       "uiResourceUri": null
     },
     {
+      "name": "list_blog_authors",
+      "title": "List blog authors",
+      "description": "List the author profiles available for this site’s articles.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "organization_id": {
+            "description": "Internal organization ID from get_workspace_context or list_organizations. If omitted, uses the accessible organization saved by set_workspace_context, or the only accessible organization when no saved selection applies. Otherwise the call fails and requires a selection. Read get_workspace_context before relying on the default. A URL, domain, slug or business name is not an ID.",
+            "minLength": 1,
+            "pattern": "^[\\s\\S]*\\S[\\s\\S]*$",
+            "type": "string"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "outputSchema": {
+        "$defs": {},
+        "additionalProperties": false,
+        "description": "Success fields for this operation. A failure returns MCP isError: true with text content explaining the reason; execution errors may include status, code and recovery fields. Failed results do not use this success schema.",
+        "properties": {
+          "authors": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "image": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "name": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "image"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "authors"
+        ],
+        "type": "object"
+      },
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true,
+        "title": "List blog authors"
+      },
+      "securitySchemes": [
+        {
+          "scopes": [
+            "tenant"
+          ],
+          "type": "oauth2"
+        }
+      ],
+      "domain": "blog",
+      "minimumRole": "admin",
+      "requiredEntitlement": null,
+      "fileParams": [],
+      "uiResourceUri": null
+    },
+    {
       "name": "list_blog_posts",
       "title": "List blog posts",
       "description": "List draft and published long-form articles in the selected site’s blog or documentation collection. Results are paginated in public display order. Short website posts are listed separately by list_posts.",
@@ -76128,6 +76316,12 @@
               "additionalProperties": false,
               "properties": {
                 "admin_edit_url": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "author_name": {
                   "type": [
                     "string",
                     "null"
@@ -76271,6 +76465,12 @@
                     "null"
                   ]
                 },
+                "site_author_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
                 "slug": {
                   "type": "string"
                 },
@@ -76313,6 +76513,8 @@
                 "category",
                 "sort_order",
                 "seo_keywords",
+                "site_author_id",
+                "author_name",
                 "published",
                 "published_at",
                 "status",
@@ -103372,6 +103574,12 @@
                     "null"
                   ]
                 },
+                "author_name": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
                 "category": {
                   "additionalProperties": false,
                   "properties": {
@@ -103510,6 +103718,12 @@
                     "null"
                   ]
                 },
+                "site_author_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
                 "slug": {
                   "type": "string"
                 },
@@ -103552,6 +103766,8 @@
                 "category",
                 "sort_order",
                 "seo_keywords",
+                "site_author_id",
+                "author_name",
                 "published",
                 "published_at",
                 "status",
@@ -120662,11 +120878,6 @@
           },
           {
             "required": [
-              "seo_keywords"
-            ]
-          },
-          {
-            "required": [
               "collection"
             ]
           },
@@ -120677,17 +120888,27 @@
           },
           {
             "required": [
+              "site_author_id"
+            ]
+          },
+          {
+            "required": [
+              "seo_keywords"
+            ]
+          },
+          {
+            "required": [
+              "visibility"
+            ]
+          },
+          {
+            "required": [
               "slug"
             ]
           },
           {
             "required": [
               "content_blocks"
-            ]
-          },
-          {
-            "required": [
-              "visibility"
             ]
           }
         ],
@@ -121535,6 +121756,13 @@
           "seo_keywords": {
             "description": "SEO keywords metadata. Omit to leave unchanged; null clears the value.",
             "maxLength": 500,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "site_author_id": {
+            "description": "Author ID from list_blog_authors. Null means No author. Omit to leave the current author unchanged.",
             "type": [
               "string",
               "null"
@@ -123639,6 +123867,12 @@
             "additionalProperties": false,
             "properties": {
               "admin_edit_url": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "author_name": {
                 "type": [
                   "string",
                   "null"
@@ -125816,6 +126050,12 @@
                   "null"
                 ]
               },
+              "site_author_id": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "slug": {
                 "type": "string"
               },
@@ -125858,6 +126098,8 @@
               "category",
               "sort_order",
               "seo_keywords",
+              "site_author_id",
+              "author_name",
               "published",
               "published_at",
               "status",

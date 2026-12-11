@@ -11,11 +11,13 @@
         the latest edition's: an update replaces the publication date rather
         than sitting beside it. The site's own name is not repeated on its own site.
       -->
-      <div v-if="showMeta && (authorName || authorImage || publishedAt || $slots.author || $slots.share)" class="mt-7 flex flex-wrap items-center justify-between gap-4 border-y border-current/15 py-4">
+      <div v-if="showMeta && (authorName || publishedAt || $slots.author || $slots.share)" class="mt-7 flex flex-wrap items-center justify-between gap-4 border-y border-current/15 py-4">
         <slot name="author">
           <div class="flex items-center gap-3">
-            <img v-if="authorImage" :src="authorImage" :alt="authorName || t('cms.authoring_author')" class="size-11 shrink-0 rounded-full object-cover">
-            <span v-else class="grid size-11 shrink-0 place-items-center rounded-full bg-current/10 text-sm font-semibold">{{ authorInitials }}</span>
+            <template v-if="authorName">
+              <img v-if="authorImage" :src="authorImage" alt="" class="size-11 shrink-0 rounded-full object-cover">
+              <span v-else aria-hidden="true" class="grid size-11 shrink-0 place-items-center rounded-full bg-current/10 text-sm font-semibold">{{ authorInitials }}</span>
+            </template>
             <div>
               <p v-if="authorName" class="font-semibold">{{ authorName }}</p>
               <p class="flex flex-wrap items-center gap-x-2 text-sm opacity-65">
@@ -252,17 +254,16 @@ const props = withDefaults(defineProps<{
   updatedAt?: string | null
   authorName?: string | null
   authorImage?: string | null
-  organizationName?: string | null
   editable?: boolean
   site?: 'tenant' | 'platform'
   showHeader?: boolean
   showMeta?: boolean
 }>(), {
-  excerpt: null, publishedAt: null, updatedAt: null, authorName: null, authorImage: null, organizationName: null,
+  excerpt: null, publishedAt: null, updatedAt: null, authorName: null, authorImage: null,
   editable: false, site: 'tenant', showHeader: true, showMeta: true,
 })
 const emit = defineEmits<{ 'update:title': [value: string]; 'update:block': [index: number, block: BlogEditorBlock]; 'insert-block': [index: number, cursorPosition: number]; 'insert-block-type': [index: number, type: string]; 'move-block': [index: number, delta: -1 | 1]; 'merge-block': [index: number, direction: 'back' | 'forward']; 'split-insert': [index: number, payload: { after: string; blockType: 'image' | 'faq' | 'how_to' | 'subscribe'; editorMode: 'rich' | 'source' }] }>()
-const authorInitials = computed(() => String(props.authorName || props.organizationName || 'A').split(/\s+/).map(part => part[0]).join('').slice(0, 2).toUpperCase())
+const authorInitials = computed(() => (props.authorName ?? '').split(/\s+/).map(part => part[0]).join('').slice(0, 2).toUpperCase())
 provideMediaPreviews(ref(false))
 const reducedMotion = usePreferredReducedMotion()
 const hasCover = computed(() => props.blocks[0]?.type === 'image')

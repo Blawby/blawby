@@ -1,10 +1,11 @@
+import { articleAuthorJoinSql } from '~/server/utils/content/publishing'
 import { instantDate } from '~/utils/timezone'
 import { useRuntimeConfig } from 'nitro/runtime-config'
 import { HTTPError } from 'nitro';
 import type { H3Event } from 'nitro';
 import { getRequestHost, getRequestProtocol } from 'nitro/h3';
 import { queryAll, type DbClient } from '../db/index.ts'
-import { findAuthUsersByIds, type CloudflareEnv } from './auth.ts'
+import { type CloudflareEnv } from './auth.ts'
 import { collectionArticlePath } from '../../utils/article-collections.ts'
 import { tenantBlogPostPath } from '../../utils/tenant-blog-route.ts'
 import { blockVideo, youTubeVideoId, youTubeWatchUrl } from '../../shared/youtube-video.ts'
@@ -301,22 +302,18 @@ export async function listPublishedPlatformBlogPostsForLlm(db: DbClient, env: Cl
   return listPublishedTenantBlogPostsForLlm(db, (await getPlatformOrganization(db)).id, env, 'blog')
 }
 
-export async function listPublishedTenantBlogPostsForLlm(db: DbClient, organizationId: string, env: CloudflareEnv, collection?: 'blog' | 'docs') {
-  const posts = await queryAll<TenantLlmBlogSummary & { author_id: string | null }>(
+export async function listPublishedTenantBlogPostsForLlm(db: DbClient, organizationId: string, _env: CloudflareEnv, collection?: 'blog' | 'docs') {
+  return queryAll<TenantLlmBlogSummary>(
     db,
     `SELECT
-      p.id, p.title, p.slug, p.summary AS excerpt, ${articleCategoryNameSql('p.id')} AS category, p.published_at, p.updated_at, p.author_id
+      p.id, p.title, p.slug, p.summary AS excerpt, ${articleCategoryNameSql('p.id')} AS category, p.published_at, p.updated_at, a.name AS author_name
      FROM content_documents p
+     ${articleAuthorJoinSql('p')}
      WHERE p.kind = 'article' AND p.row_role = 'root' AND p.status = 'published' AND p.organization_id = ? AND p.visibility = 'listed'
        ${collection ? "AND (p.metadata_json ->> '$.collection') = ?" : ''}
      ORDER BY p.published_at DESC, p.updated_at DESC`,
     collection ? [organizationId, collection] : [organizationId],
   )
-  const authors = await findAuthUsersByIds(env, posts.map(post => post.author_id))
-  return posts.map(({ author_id: authorId, ...post }) => ({
-    ...post,
-    author_name: (authorId ? authors.get(authorId)?.name : null) ?? null,
-  }))
 }
 
 export async function getPublishedDocBySlug(db: DbClient, organizationId: string, slug: string, env: CloudflareEnv, locale?: string): Promise<PlatformLlmDocDetail | null> {

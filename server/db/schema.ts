@@ -2586,8 +2586,6 @@ export const usage_events = sqliteTable("usage_events", {
 	payment_id: text().references(() => payments.id, { onDelete: "restrict" }),
 	billing_basis_json: text(),
 	provider_occurred_at: text(),
-	delivery_at: text(),
-	error: text(),
 	resource: text().notNull(),
 	source: text().notNull(),
 	provider: text(),
@@ -2605,9 +2603,8 @@ export const usage_events = sqliteTable("usage_events", {
 	index("usage_events_organization_resource_created_idx").on(table.organization_id, table.resource, table.created_at),
 	index("usage_events_org_created_idx").on(table.created_at),
 	index("usage_events_activity_org_idx").on(table.activity_organization_id),
-	index("usage_events_pending_meter_idx").on(table.organization_id, table.created_at).where(sql`provider_occurred_at IS NOT NULL AND delivery_at IS NULL`),
 	uniqueIndex("usage_events_meter_key_unique").on(table.idempotency_key).where(sql`provider_occurred_at IS NOT NULL`),
-	check("usage_events_meter_check", sql`(provider_occurred_at IS NULL AND payment_id IS NULL AND billing_basis_json IS NULL AND delivery_at IS NULL AND error IS NULL)
+	check("usage_events_meter_check", sql`(provider_occurred_at IS NULL AND payment_id IS NULL AND billing_basis_json IS NULL)
 	  OR (provider_occurred_at IS NOT NULL AND resource IN ('captured_volume', 'stripe_cost', 'stripe_cost_adjustment', 'ad_spend') AND length(unit) = 3 AND unit = upper(unit))`),
 ]);
 
@@ -3295,19 +3292,8 @@ export const stripe_connected_customers = sqliteTable("stripe_connected_customer
  stripe_customer_id: text().notNull(),
  created_at: text().notNull(),
 }, t => [primaryKey({ columns: [t.user_id, t.stripe_account_id, t.livemode] })]);
-// Provider report progress and attributable cost snapshots support late correction;
+// Attributable cost snapshots support late correction;
 // Stripe remains the financial record authority. Unattributed fees are never billed.
-export const payment_fee_reports = sqliteTable("payment_fee_reports", {
- id: text().primaryKey(),
- stripe_report_id: text(),
- livemode: integer({mode:"boolean"}).notNull(),
- interval_start: integer().notNull(),
- interval_end: integer().notNull(),
- status: text().notNull(),
- error: text(),
- created_at: text().notNull(),
- updated_at: text().notNull(),
-});
 export const payment_cost_snapshots = sqliteTable("payment_cost_snapshots", {
  source_id: text().primaryKey(),
  organization_id: text(),

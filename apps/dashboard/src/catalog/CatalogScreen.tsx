@@ -192,6 +192,25 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
           const into = scrolled.current, scroll = scroller.current
           await new Promise<void>((resolve, reject) => target.measureLayout(into, (_x, y) => { scroll.scrollTo({ y, animated: true }); resolve() }, () => reject(new Error(`The section ${row.jump} could not be measured.`))))
         } else if (row.external_url) await host.openRoute({ to: row.external_url, presentation: 'external' })
+        else if (row.append && row.append_group && row.document) {
+          // Show more appends the next page's rows under this page's, in place, and takes that page's own Show more; the rest of the screen stays as read.
+          const group = row.append_group
+          const page = catalogScreenDocumentSchema.parse(await host.request(row.document.endpoint))
+          setCurrent(previous => {
+            if (!previous) return previous
+            const rows = previous.document.rows.filter(entry => entry.id !== row.id)
+            const seen = new Set(rows.map(entry => entry.id))
+            const added = page.rows.filter(entry => entry.group === group && !seen.has(entry.id))
+            const next = page.rows.find(entry => entry.append && entry.append_group === group)
+            const last = rows.map(entry => entry.group).lastIndexOf(group)
+            const at = last < 0 ? rows.length : last + 1
+            const before = rows.slice(0, at), after = rows.slice(at)
+            const more = next ? (() => { const index = previous.document.rows.indexOf(row); return { index, next } })() : undefined
+            const merged = [...before, ...added, ...after]
+            if (more) merged.splice(Math.min(more.index + added.length, merged.length), 0, more.next)
+            return { ...previous, document: { ...previous.document, rows: merged } }
+          })
+        }
         else if (row.to) await host.openRoute({ to: row.to, presentation: 'page' })
         else if (row.copy_value && host.clipboard) await host.clipboard.write(row.copy_value)
       } else if (isConfirmation(action)) setConfirmation(action)

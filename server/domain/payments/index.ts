@@ -157,7 +157,7 @@ export async function readPaymentDetails(db:DbClient,organizationId:string,payme
  return {payment:visiblePayment(recorded),refunds:refundRows,disputes:disputeRows,visit:booking?.conversation_id?{kind:recorded.subject_type,conversation_id:booking.conversation_id}:null}
 }
 export type PaymentsEarningsType = 'paid' | 'refunded'
-export interface PaymentListInput { from: string; to: string; after?: string; limit?: number; location_id?: string; earnings_type?: PaymentsEarningsType; newestFirst?: boolean }
+export interface PaymentListInput { from: string; to: string; after?: string; limit?: number; /** Every payment of the period, as its CSV export reads them. */ all?: true; location_id?: string; earnings_type?: PaymentsEarningsType; newestFirst?: boolean }
 export function preparePaymentList(organization: string | { sql: string }, input: PaymentListInput) {
   const from = new Date(input.from), to = new Date(input.to)
   if (!Number.isFinite(from.getTime()) || !Number.isFinite(to.getTime()) || from >= to) throw new HTTPError({ statusCode: 400, statusMessage: 'Valid UTC period is required', data: { code: 'INVALID_EARNINGS_PERIOD', field: 'from' } })
@@ -169,12 +169,17 @@ export function preparePaymentList(organization: string | { sql: string }, input
   const cursor = input.newestFirst
     ? { sql: `(? IS NULL OR (created_at,id) < (SELECT created_at,id FROM payments WHERE organization_id=${org} AND id=?))`, params: [input.after ?? null, ...orgParams, input.after ?? null] }
     : { sql: 'id > ?', params: [input.after ?? ''] }
-  const query: BatchQuery = { query: `SELECT * FROM payments WHERE organization_id = ${org} AND created_at >= ? AND created_at < ? AND ${cursor.sql} AND NOT (subject_type = 'order' AND captured_amount = 0) AND (? IS NULL OR location_id = ?) AND (? IS NULL OR (CASE WHEN ? = 'refunded' THEN refunded_amount > 0 ELSE refunded_amount < captured_amount END)) ORDER BY ${input.newestFirst ? 'created_at DESC,id DESC' : 'id'} LIMIT ?`,
-    params: [...orgParams, from.toISOString(), to.toISOString(), ...cursor.params, input.location_id ?? null, input.location_id ?? null, input.earnings_type ?? null, input.earnings_type ?? null, limit + 1] }
+  // One period's payments, as the list and its totals both read them: the totals cover the whole period, never only the page on screen.
+  const period = { sql: `organization_id = ${org} AND created_at >= ? AND created_at < ? AND NOT (subject_type = 'order' AND captured_amount = 0) AND (? IS NULL OR location_id = ?) AND (? IS NULL OR (CASE WHEN ? = 'refunded' THEN refunded_amount > 0 ELSE refunded_amount < captured_amount END))`,
+    params: [...orgParams, from.toISOString(), to.toISOString(), input.location_id ?? null, input.location_id ?? null, input.earnings_type ?? null, input.earnings_type ?? null] }
+  const query: BatchQuery = { query: `SELECT * FROM payments WHERE ${period.sql} AND ${cursor.sql} ORDER BY ${input.newestFirst ? 'created_at DESC,id DESC' : 'id'}${input.all ? '' : ' LIMIT ?'}`,
+    params: [...period.params, ...cursor.params, ...input.all ? [] : [limit + 1]] }
+  const totals: BatchQuery = { query: `SELECT currency, SUM(captured_amount - refunded_amount) AS net FROM payments WHERE ${period.sql} GROUP BY currency ORDER BY currency`, params: period.params }
 
-  return { query, read(result: D1Result, organizationId: string) {
+  return { query, totals, read(result: D1Result, organizationId: string) {
     const rows = result.results as unknown as Payment[]
-    return { organization_id: organizationId, timezone: 'UTC', from: from.toISOString(), to: to.toISOString(), payments: rows.slice(0, limit).map(visiblePayment), next_cursor: rows.length > limit ? rows[limit - 1]!.id : null }
+    const shown = input.all ? rows : rows.slice(0, limit)
+    return { organization_id: organizationId, timezone: 'UTC', from: from.toISOString(), to: to.toISOString(), payments: shown.map(visiblePayment), next_cursor: !input.all && rows.length > limit ? rows[limit - 1]!.id : null }
   } }
 }
 export async function listPayments(db: DbClient, principal: FinancialPrincipal, input: PaymentListInput) {

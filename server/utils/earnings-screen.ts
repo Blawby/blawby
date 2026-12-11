@@ -9,8 +9,6 @@ import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { earningsScreenEndpoint, type CatalogRow, type CatalogScreenDocument, type EarningsLeaf } from '~/shared/catalog-screen'
 import { earningsParts, type BookingValueReport, type EarningsOverview, type EarningsPerformance, type TransactionRow, type TransactionsScreen } from '~/shared/earnings-display'
 import { paymentMoney, paymentStateLabel, paymentTransactionPath } from '~/shared/payment-display'
-import { minorAmountToMajor } from '~/shared/prices'
-import type { CurrencyCode } from '~/shared/currencies'
 import { platformText } from '~/shared/platform-locales'
 import { formatCalendarDate, formatTimestamp } from '~/utils/timezone'
 
@@ -223,7 +221,8 @@ async function readEarningsScreen(event: H3Event, slug: string, leaf: EarningsLe
       save_label: t(button), save_destructive: true, commit: { kind: 'submit_request', path: `/api/dashboard/payments/refund?${new URLSearchParams({ org: slug })}`, method: 'POST', base: { action: 'approve', authorization_id: approval.id }, return_to: `${base}/refunds` } }
   }
 
-  const { locationId, type, months, from, through } = transactionsPeriod(event, now)
+  const { locationId, type, months, from, through, view: period } = transactionsPeriod(event, now)
+  const { after: _page, ...whole } = period
   const data = await view<TransactionsScreen>()
   const filters = { from, through, location_id: locationId, earnings_type: type }
   const when = (row: TransactionRow) => {
@@ -232,13 +231,6 @@ async function readEarningsScreen(event: H3Event, slug: string, leaf: EarningsLe
     const first = format(row.starts_at), last = row.ends_at ? format(row.ends_at) : first
     return `${row.title} · ${first === last ? first : `${first}–${last}`}`
   }
-  // A buyer writes their own name, so text a spreadsheet would run as a formula is kept as text.
-  const cell = (value: string | number) => `"${(typeof value === 'string' && /^[=+\-@\t\r]/.test(value) && !/^-\d+(?:\.\d+)?$/.test(value) ? `'${value}` : String(value)).replace(/"/g, '""')}"`
-  const csv = (rows: TransactionRow[]) => [[t('cms.date'), t('cms.status'), t('cms.buyer'), t('cms.item'), t('cms.paid'), t('cms.refunded'), t('cms.insights_currency'), t('cms.payment_id')],
-    ...rows.map(row => [row.created_at.slice(0, 10), paymentStateLabel(row, locale), row.buyer_name ?? '', row.title, minorAmountToMajor(row.captured_amount, row.currency as CurrencyCode), minorAmountToMajor(row.refunded_amount, row.currency as CurrencyCode), row.currency, row.id])]
-    .map(line => line.map(cell).join(',')).join('\n')
-  const totals = new Map<string, number>()
-  for (const row of data.payments) totals.set(row.currency, (totals.get(row.currency) ?? 0) + row.captured_amount - row.refunded_amount)
   return withHelp({ title: t('cms.transactions'),
     filters: [
       { value: 'all', label: t('cms.last_12_months'), ...route('transactions', { ...filters, from: undefined, through: undefined }) },
@@ -254,8 +246,10 @@ async function readEarningsScreen(event: H3Event, slug: string, leaf: EarningsLe
       ...data.payments.map(row => ({ id: row.id, group: 'transactions', image: row.image_url, label: `${paymentStateLabel(row, locale)} ${formatTimestamp(row.created_at, locale, 'UTC', { month: 'short', day: 'numeric' })}`,
         lines: [row.buyer_name ?? '', when(row)].filter(Boolean), value: money(row.captured_amount - row.refunded_amount, row.currency),
         value_detail: row.refunded_amount > 0 ? t('cms.refunded_value_1', { value_1: money(row.refunded_amount, row.currency) }) : row.currency, to: row.to })),
-      ...(data.next_cursor ? [{ id: 'more', group: 'total', label: t('cms.show_more'), ...route('transactions', { ...filters, after: data.next_cursor }) }] : []),
-      ...[...totals].map(([currency, amount]) => ({ id: `total-${currency}`, group: 'total', label: currency, value: money(amount, currency) })),
-      ...(data.payments.length ? [{ id: 'export', group: 'total', label: t('cms.export_csv'), action: { kind: 'download' as const, label: t('cms.export_csv'), filename: `transactions-${slug}-${from ?? 'last-12-months'}.csv`, text: csv(data.payments) } }] : []),
+      // The next page is appended under these rows in place; the totals and the export are the whole period's.
+      ...(data.next_cursor ? [{ id: 'more', group: 'total', label: t('cms.show_more'), append: true as const, append_group: 'transactions', ...route('transactions', { ...filters, after: data.next_cursor }) }] : []),
+      ...data.totals.map(total => ({ id: `total-${total.currency}`, group: 'total', label: total.currency, value: money(total.net, total.currency) })),
+      ...(data.payments.length ? [{ id: 'export', group: 'total', label: t('cms.export_csv'), action: { kind: 'download' as const, label: t('cms.export_csv'), filename: `transactions-${slug}-${from ?? 'last-12-months'}.csv`,
+        path: '/api/dashboard/payments?' + new URLSearchParams({ ...whole, view: 'transactions_export', org: slug }) } }] : []),
     ] })
 }

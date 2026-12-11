@@ -1,19 +1,21 @@
 import { HTTPError, type H3Event } from 'nitro'
-import { getRouterParam } from 'nitro/h3'
+import { getQuery, getRouterParam } from 'nitro/h3'
 import { requireOrganizationMembership } from '~/server/utils/location-access'
 import { memberAccessPrincipal } from '~/server/utils/member-access'
 import { closeTask, getTask, taskViewer } from '~/server/domain/tasks'
 import { MAX_MESSAGE_PHOTOS, type MessagePhoto } from '~/server/domain/guest-threads/attachments'
 import { jsonResponse, readStrictBody } from '~/server/utils/api-response'
 import { MAX_IMAGE_BYTES } from '~/server/utils/media-mime'
+import { dashboardPresentation } from '~/shared/dashboard-presentation'
+import type { LayoutDocument } from '~/shared/dashboard-layout'
 
 /** The organization a task route names, and the caller as its domain reads them. */
 export async function taskRouteContext(event: H3Event) {
   const organizationId = getRouterParam(event, 'organization_id')
   if (!organizationId) throw new HTTPError({ statusCode: 400, message: 'organization_id is required', data: { code: 'ORGANIZATION_REQUIRED', field: 'organization_id' } })
-  const { db, env, organization } = await requireOrganizationMembership(event, organizationId)
+  const { db, env, session, organization } = await requireOrganizationMembership(event, organizationId)
   const principal = memberAccessPrincipal(organization.membership, { env, event })
-  return { db, env, principal, viewer: () => taskViewer(principal) }
+  return { db, env, session, principal, viewer: () => taskViewer(principal) }
 }
 
 export function routeId(event: H3Event, name: 'task_id'): string {
@@ -23,8 +25,32 @@ export function routeId(event: H3Event, name: 'task_id'): string {
 }
 
 export async function taskReadResponse(event: H3Event) {
-  const { db, viewer } = await taskRouteContext(event)
-  return jsonResponse({ task: await getTask(db, await viewer(), routeId(event, 'task_id')) }, { headers: { 'cache-control': 'private, no-store' } })
+  const { db, session, viewer } = await taskRouteContext(event)
+  const task = await getTask(db, await viewer(), routeId(event, 'task_id'))
+  const headers = { 'cache-control': 'private, no-store' }
+  if (getQuery(event).document !== 'true') return jsonResponse({ task }, { headers })
+  const document: LayoutDocument = {
+    session_id: session.session.id,
+    screen: {
+      title: task.title,
+      presentation: dashboardPresentation,
+      layout: {
+        styles: {
+          content: { padding_x: 24, padding_y: 24, gap: 12, fill_width: true },
+          title: { font_family: 'Jost', font_weight: 600, font_size: 26 },
+          detail: { font_family: 'Poppins', font_size: 14 },
+        },
+        header: { id: 'task-heading', kind: 'column', style: 'content', children: [
+          { id: 'task-title', kind: 'text', role: 'heading', style: 'title', text: task.title },
+        ] },
+        body: { id: 'task-body', kind: 'column', style: 'content', children: [
+          ...Object.entries({ status: task.status_line, window: task.when, detail: task.detail, notes: task.notes === task.detail ? null : task.notes })
+            .flatMap(([id, value]) => value ? [{ id, kind: 'text' as const, style: 'detail', text: value }] : []),
+        ] },
+      },
+    },
+  }
+  return jsonResponse(document, { headers })
 }
 
 /**

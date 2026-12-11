@@ -325,6 +325,19 @@ test('a host lists, pauses and unlists a priced place to stay', async ({ page, b
   await expectStatus(resumedLocationRead, 200)
   expect((await resumedLocationRead.json()).location).toMatchObject({ id: location.id, status: 'active' })
 
+  await page.goto(`/dashboard/${slug}/products/${productId}/photo`)
+  await expect(page.getByRole('heading', { name: 'Photo tour', exact: true })).toBeVisible()
+  const arrivalTab = page.getByRole('tab', { name: 'Arrival guide', exact: true })
+  await arrivalTab.click()
+  await expect(arrivalTab).toHaveAttribute('aria-selected', 'true')
+  await previewLink.click()
+  const arrivalPreview = page.getByRole('dialog', { name: 'Arrival guide', exact: true })
+  await expect(arrivalPreview).toContainText('Private preview for your team')
+  await expect(arrivalPreview.locator('iframe')).toHaveCount(0)
+  await arrivalPreview.getByRole('button', { name: 'Close', exact: true }).click()
+  await expect(arrivalPreview).toBeHidden()
+  await expect(page).toHaveURL(url => url.searchParams.get('guide') === 'arrival' && !url.searchParams.has('editMode'))
+
   const anonymousListing = await browser.newContext({ viewport: { width: 1440, height: 900 } })
   try {
     const guest = await anonymousListing.newPage()

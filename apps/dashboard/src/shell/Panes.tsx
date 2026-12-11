@@ -16,7 +16,7 @@ import { SurfaceInset } from '../SaveBar'
 
 export type Ink = DashboardPresentation['light']
 export type PaneLabels = Pick<ShellWorkspace['chrome'], 'back_label' | 'close_label' | 'search_label' | 'retry_label' | 'load_failure_label' | 'page_failure_label' | 'load_failure_image' | 'screen_names'>
-type Head = CatalogHead & { /** Read before a change made elsewhere: not a head to open a row from. */ stale?: boolean }
+type Head = CatalogHead & { documentPath: string; /** Read before a change made elsewhere: not a head to open a row from. */ stale?: boolean }
 type Mode = 'index' | 'pair' | 'yield'
 
 /** A pane's widths when it stands alone: a single concern, a list read top to bottom, or a record's bounded summary. */
@@ -109,19 +109,20 @@ function Pane({ level, fromList, mode, leaf, sheet, away, first, last, basis, up
   const current = useRef({ leaf, exit })
   current.current = { leaf, exit }
   const key = keyOf(level)
+  const documentPath = level.documentPath
   const paneHost = useMemo<DashboardHost>(() => ({
     ...host,
     titled: screen => {
       reported.current = true
       const stale = heldHead.current
       heldHead.current = false
-      titled(key, { ...screen, stale })
+      titled(key, { ...screen, documentPath, stale })
     },
     loaded: document => {
       reported.current = true
       const stale = heldHead.current
       heldHead.current = false
-      titled(key, { title: document.screen.title, auto_open: document.screen.auto_open, owns_header: true, stale })
+      titled(key, { title: document.screen.title, auto_open: document.screen.auto_open, owns_header: true, documentPath, stale })
       host.loaded?.(document)
     },
     // A leaf that saved or was dismissed leaves for its index.
@@ -129,7 +130,7 @@ function Pane({ level, fromList, mode, leaf, sheet, away, first, last, basis, up
       if (current.current.leaf && current.current.exit) host.dismiss(current.current.exit).catch(report)
     },
     changed: () => { host.changed?.(); changed(key) },
-  }), [host, key, titled, changed])
+  }), [host, key, documentPath, titled, changed])
 
   const query = new URLSearchParams(url.split('?')[1] ?? '')
   // A level in a mode its URL names (its translations, its preview) is that mode's screen; a filtered or searched list is the reader's own choice.
@@ -295,7 +296,11 @@ export function Panes({ host, url, levels: every, bp, ink, labels, colorScheme, 
     return path === null ? null : path + search
   }
   // Dismissing a step of a record being made leaves the making, for where its index's own Back goes.
-  const exitOf = (at: number) => at > 0 && heads[keyOf(levels[at - 1]!)]?.create_open ? upOf(at - 1) ?? upOf(at) : upOf(at)
+  const headFor = (level: DashboardLevel) => {
+    const head = heads[keyOf(level)]
+    return head?.documentPath === level.documentPath ? head : undefined
+  }
+  const exitOf = (at: number) => at > 0 && headFor(levels[at - 1]!)?.create_open ? upOf(at - 1) ?? upOf(at) : upOf(at)
   const end = levels.length - 1
   const lastLeaf = end >= 0 && isLeafLevel(levels, end)
   // Three panes share the width; a pair halves it.
@@ -307,7 +312,7 @@ export function Panes({ host, url, levels: every, bp, ink, labels, colorScheme, 
     const earlier = served === undefined ? held(level.documentPath) : undefined
     return <Pane key={keyOf(level)} level={level} fromList={at > 0 && arrival.current!.from.includes(levels[at - 1]!.path)} mode={modes[at]!} leaf={isLeafLevel(levels, at)} sheet={sheet} away={away} first={first} last={last}
       basis={sheet || last ? undefined : third && below === 2 ? '24.3%' : third && below === 1 ? '51.4%' : `${dashboardPaneSplit[level.pane ?? 'pair']}%`} up={upOf(at)} exit={exitOf(at)}
-      held={at < end && isLeafLevel(levels, at + 1)} besideEditor={levels[at - 1]?.pane === 'editor'} head={heads[keyOf(level)]} bp={bp} host={host} url={url} ink={ink} labels={labels} colorScheme={colorScheme}
+      held={at < end && isLeafLevel(levels, at + 1)} besideEditor={levels[at - 1]?.pane === 'editor'} head={headFor(level)} bp={bp} host={host} url={url} ink={ink} labels={labels} colorScheme={colorScheme}
       initialDocument={served ?? earlier} revalidate={earlier !== undefined} titled={titled} changed={changed} openSearch={openSearch} />
   }
   const [failure, setFailure] = useState('')

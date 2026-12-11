@@ -14,7 +14,7 @@ export default defineHandler(event => {
   }
   const samples = ['en', 'th'].map(locale => {
     const heading = platformText(locale, 'cms.welcome_123')
-    const body = platformText(locale, 'cms.book_a_table_browse_the_menu_or_send_us_a_message')
+    const body = platformText(locale, 'cms.contact_us')
     return `<section lang="${locale}"><p class="heading">${escape(heading)}</p><p>${escape(body)}</p></section>`
   }).join('')
   return new Response(`<!doctype html><html lang="en"><head><meta charset="utf-8">

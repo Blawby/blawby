@@ -436,7 +436,7 @@ test('the article editor and MCP share tenant-scoped public author attribution',
     expect((await guest.goto(publicUrl))?.status()).toBe(200)
     await expect(guest.getByText('Morgan Reyes', { exact: true })).toBeVisible()
     const authorTag = guest.locator('meta[property="article:author"]')
-    const schema = guest.locator('script[type="application/ld+json"]').filter({ hasText: '"Article"' })
+    const schema = guest.locator('script[type="application/ld+json"]').filter({ hasText: '"BlogPosting"' })
     await expect(authorTag).toHaveAttribute('content', 'Morgan Reyes')
     await expect(schema).toContainText('"name":"Morgan Reyes"')
 

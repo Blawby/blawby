@@ -754,7 +754,7 @@ export async function getPublishedBlogPost(
  */
 export async function createBlogPost(
   db: D1Database,
-  authorId: string,
+  actorId: string,
   input: PlatformBlogCreateInput & { idempotency_key?: string },
   scope: BlogScope = {},
   env?: CloudflareEnv,
@@ -775,7 +775,7 @@ export async function createBlogPost(
     if (record.requestHash !== requestHash) throw new HTTPError({ statusCode: 409, statusMessage: 'This idempotency_key was already used for a different article' })
     const existing = await queryFirst<{ id: string }>(db, "SELECT id FROM content_documents WHERE id = ? AND kind = 'article' AND row_role = 'root'", [record.entityId])
     if (!existing) throw new HTTPError({ statusCode: 410, statusMessage: 'The article this idempotency_key created has been deleted; it is not created again' })
-    await refreshSocialCard({ db, env, owner: { owner_type: 'content_document', owner_id: record.entityId }, actorId: authorId })
+    await refreshSocialCard({ db, env, owner: { owner_type: 'content_document', owner_id: record.entityId }, actorId })
     return await createdArticleResult(db, record.entityId, organizationId, env)
   }
   const earlier = await replay()
@@ -797,7 +797,7 @@ export async function createBlogPost(
     additionalQueriesAfter = [
       ...(article.category_id === undefined ? [] : [await articleCategoryMembershipQuery(db, { organizationId, articleId: id, collection, categoryId: article.category_id })]),
       ...await contentBlockPlacementQueries(db, canonicalBlocks, placementScope, now),
-      organizationEventQuery({ organizationId, actorId: authorId, eventType: 'article.created', entityType: 'article', entityId: id,
+      organizationEventQuery({ organizationId, actorId, eventType: 'article.created', entityType: 'article', entityId: id,
         metadata: { request_hash: requestHash, evidence_basis: 'persisted_change', public_visibility: 'unverified' }, dedupeKey }),
     ]
   } catch (error) {
@@ -815,10 +815,10 @@ export async function createBlogPost(
       await createContentDocumentWithBlocks(db, {
         id, rowRole: 'root', locale: await getSourceLocale(db, organizationId), kind: 'article', organizationId,
         title: article.title, slug, summary: article.excerpt ?? null, status: 'draft', visibility: article.visibility ?? 'listed',
-        createdBy: authorId, updatedBy: authorId, site_author_id: article.site_author_id, seoKeywords: article.seo_keywords,
+        createdBy: actorId, updatedBy: actorId, site_author_id: article.site_author_id, seoKeywords: article.seo_keywords,
         metadata: { collection },
       }, canonicalBlocks, { bodyMarkdown: canonicalBody, additionalQueriesAfter })
-      await refreshSocialCard({ db, env, owner: { owner_type: 'content_document', owner_id: id }, actorId: authorId })
+      await refreshSocialCard({ db, env, owner: { owner_type: 'content_document', owner_id: id }, actorId })
       return await createdArticleResult(db, id, organizationId, env)
     } catch (err) {
       if (/UNIQUE constraint failed: activity_entries\.dedupe_key/.test(String(err))) {

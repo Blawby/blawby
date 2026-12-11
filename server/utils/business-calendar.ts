@@ -8,11 +8,14 @@ import type { BusinessCalendarScreen, CatalogRow, CatalogScreenDocument } from '
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { bookingEditorPath, calendarReservationPath } from '~/shared/messages-contract'
 import { platformText } from '~/shared/platform-locales'
+import { formatMinorAmount } from '~/shared/prices'
 import { closureOnDate, datedHours, getDateIntervals, parseOpeningHours, parseSpecialHours, WEEKDAYS } from '~/shared/reservation-hours'
 import { matchesSearch } from '~/shared/search'
+import { STAY_CHANNEL_LABELS } from '~/shared/stay-channels'
+import { stayCancellationPolicies, stayLongTermCancellationPolicies } from '~/shared/stay-listing'
 import { calendarLocationAccessSql } from '~/server/domain/places'
 import { prepareMemberSchedulingList } from '~/server/domain/member-scheduling'
-import { stayAccessFor, stayHomeMemberScope } from '~/server/domain/stays'
+import { prepareStayCalendar, stayAccessFor, stayHomeMemberScope } from '~/server/domain/stays'
 import { rolesAllowing, roleMatchesSql } from '~/utils/organization-access'
 import { addLocalDays, formatCalendarDate, formatTimestamp, isValidCalendarDate, isValidTimezone, localDateAt } from '~/utils/timezone'
 import { getVerticalCopy } from '~/utils/vertical-copy'
@@ -130,6 +133,12 @@ function prepareBusinessCalendar(event: H3Event, path: unknown, requestedOrg?: u
   const latestMonth = implicit ? addLocalDays(utcDate, 1).slice(0, 7) : approximateMonth
   const first = earliestMonth === approximateMonth ? approximate.from : rangeFor(requestedView ?? 'month', earliestMonth).from
   const last = latestMonth === approximateMonth ? approximate.to : rangeFor(requestedView ?? 'month', latestMonth).to
+  // Explicit Month, Year and List views of a home use its own stays and nights. The grid's older, unqualified URLs keep their inventory view.
+  const homeView = params.product_id && !day && (requestedView === 'month' || requestedView === 'year' || requestedView === 'list') ? prepareStayCalendar({
+    productId: params.product_id, locationId: params.location_id, coverPhotoOnly: true,
+    from: requestedView === 'list' ? earliestMonth.slice(0, 4) + '-01-01' : first,
+    to: requestedView === 'list' ? parseDate(latestMonth.slice(0, 4) + '-01-01').add({ years: 1 }).toString() : addLocalDays(last, 1),
+  }) : null
   const agenda = !params.product_id && (day || params.location_id || !['availability', 'homes', 'places'].includes(requestedView ?? '')) ? prepareAgenda({ organizationId: organizationScope }, {
     from: day ?? first, to: day ?? last, organizationSlug: slug, locationId: params.location_id, assignedMemberId: params.assigned_member_id, kinds,
   }, null, {}) : null
@@ -143,7 +152,7 @@ function prepareBusinessCalendar(event: H3Event, path: unknown, requestedOrg?: u
   const people = !params.product_id && !day && !['availability', 'homes', 'places'].includes(requestedView ?? '') ? prepareMemberSchedulingList(organizationScope, member) : null
   // Whether the page draws the homes grid is known once the batch has read the capabilities and the offering, so the grid's scope and
   // first window ride in the same batch whenever the page may draw it.
-  const homes = params.product_id || !day && (requestedView === undefined || requestedView === 'homes') ? prepareCalendarPlacePresence(event, {
+  const homes = !homeView && (params.product_id || !day && (requestedView === undefined || requestedView === 'homes')) ? prepareCalendarPlacePresence(event, {
     org: slug, product_id: params.product_id, from: params.from ?? params.date, location_id: params.location_id,
   }, slug) : null
   // An offering's scheduled times over every window the page may draw; a stay's calendar is its homes grid instead.
@@ -161,9 +170,9 @@ function prepareBusinessCalendar(event: H3Event, path: unknown, requestedOrg?: u
     ...(params.product_id ? [productScope(params.product_id), ...productPlacement(params.product_id)] : []),
     ...(agenda?.queries ?? []), ...(people?.queries ?? []), ...(search ? [search.query] : []), ...(operations?.queries ?? []),
   ]
-  return { slug, day, params, requestedView, kinds, locale, text, now, agenda, calendar, operations, search, people, homes, slots, pages: page.length, slotCount: slotStatements.length,
+  return { slug, day, params, requestedView, kinds, locale, text, now, agenda, calendar, operations, search, people, homes, homeView, slots, pages: page.length, slotCount: slotStatements.length,
     // The grid's last statement is the calendar's capabilities, which the page reads first; the batch reads them once.
-    statements: [...page, ...slotStatements, ...(homes?.statements.slice(0, -1) ?? [])] }
+    statements: [...page, ...slotStatements, ...(homes?.statements.slice(0, -1) ?? []), ...(homeView?.queries ?? [])] }
 }
 
 /** The calendar screen as a pane: the dashboard page's batch carries its statements. */
@@ -172,7 +181,7 @@ export function businessCalendarPane(event: H3Event, path: unknown, requestedOrg
   return { slug: prepared.slug, statements: prepared.statements, read: source => presentBusinessCalendar(event, prepared, source) }
 }
 
-async function presentBusinessCalendar(event: H3Event, { slug, day, params, requestedView, kinds, locale, text, now, agenda, calendar, operations, search, people, homes, slots, pages, slotCount }: ReturnType<typeof prepareBusinessCalendar>,
+async function presentBusinessCalendar(event: H3Event, { slug, day, params, requestedView, kinds, locale, text, now, agenda, calendar, operations, search, people, homes, homeView, slots, pages, slotCount }: ReturnType<typeof prepareBusinessCalendar>,
   source: MemberResources): Promise<CatalogScreenDocument> {
   const { env, organization } = source
   const rows = source.rows.slice(0, pages)
@@ -187,7 +196,7 @@ async function presentBusinessCalendar(event: H3Event, { slug, day, params, requ
   if (params.product_id && !product) throw new HTTPError({ statusCode: 404, message: 'This offering calendar is not available in this workspace' })
   if (requestedView === 'homes' && !capabilities.modes.some(mode => mode.id === 'all_homes') && product?.kind !== 'stay' ||
     requestedView === 'places' && !capabilities.has_places) throw new HTTPError({ statusCode: 404, message: 'This calendar view is unavailable for the workspace' })
-  const view: View = product?.kind === 'stay' ? 'homes' : requestedView ?? (!day && !product && capabilities.default_mode === 'all_homes' ? 'homes' : 'month')
+  const view: View = product?.kind === 'stay' && !homeView ? 'homes' : requestedView ?? (!day && !product && capabilities.default_mode === 'all_homes' ? 'homes' : 'month')
   const timezone = organization.timezone
   const today = localDateAt(now, timezone)
   const month = day?.slice(0, 7) ?? params.month ?? (params.date ?? params.from ?? today).slice(0, 7)
@@ -234,7 +243,7 @@ async function presentBusinessCalendar(event: H3Event, { slug, day, params, requ
   const dateTo = (date: string) => to({ month: date.slice(0, 7), q: undefined, offset: undefined }, date)
   const standardViews: View[] = ['list', 'month', 'year']
   const viewChoices = [...standardViews,
-    ...(!product && capabilities.modes.some(mode => mode.id === 'all_homes') ? ['homes' as const] : []),
+    ...(product?.kind === 'stay' || !product && capabilities.modes.some(mode => mode.id === 'all_homes') ? ['homes' as const] : []),
     ...(!product && capabilities.has_places ? ['places' as const] : []),
     ...(!product && capabilities.modes.some(mode => mode.id === 'availability') ? ['availability' as const] : []),
   ]
@@ -249,14 +258,14 @@ async function presentBusinessCalendar(event: H3Event, { slug, day, params, requ
     if (mode === 'places' && params.q) query.set('q', params.q)
     return BUSINESS_CALENDAR_ENDPOINT + '?' + query
   }
-  const homesScope = product?.kind === 'stay' || !day && view === 'homes' ? bookingOperation('homes') : undefined
+  const homesScope = !day && view === 'homes' || Boolean(day && product?.kind === 'stay') ? bookingOperation('homes') : undefined
   // The grid's scope and first dates are part of this document, so the calendar is drawn from the one read.
   if (homesScope && !homes) throw new Error('The homes grid was drawn without its scope in the calendar batch')
   const read = homesScope ? await homes!.read({ ...source, rows: [...source.rows.slice(pages + slotCount), rows[0]!] }) : undefined
   const scope = read?.all_homes === undefined ? undefined : read
   // A month before or after the grid's first day, the day clamped to that month's length.
   const monthFrom = (months: -1 | 1) => { const from = parseDate(anchor).add({ months }).toString(); return root({ from, date: undefined, month: from.slice(0, 7) }).to }
-  const operation: BusinessCalendarScreen['operation'] = product?.kind === 'stay' || !day && (view === 'homes' || view === 'places')
+  const operation: BusinessCalendarScreen['operation'] = homesScope || !day && view === 'places'
     ? { kind: 'inventory', mode: view === 'places' ? 'places' : 'homes', endpoint: bookingOperation(view === 'places' ? 'places' : 'homes'),
         location_id: params.location_id, product_id: product?.id, ...(scope ? { scope } : {}),
         ...(view === 'places' ? { labels: { blocked: text('blocked'), available: text('available') }, places: {
@@ -319,7 +328,7 @@ async function presentBusinessCalendar(event: H3Event, { slug, day, params, requ
     ...(agendaFilters && (params.kinds || params.assigned_member_id || params.location_id) ? {
       clear_filters: { label: text('clear'), ...to({ kinds: undefined, assigned_member_id: undefined, location_id: undefined }) },
     } : {}),
-    ...(!day && view !== 'availability' && view !== 'homes' ? { search: { label: text(view === 'places' ? 'search_places' : 'search_bookings'), empty_label: text('no_results_for_value_1', { value_1: params.q ?? '' }),
+    ...(!day && view !== 'availability' && view !== 'homes' && product?.kind !== 'stay' ? { search: { label: text(view === 'places' ? 'search_places' : 'search_bookings'), empty_label: text('no_results_for_value_1', { value_1: params.q ?? '' }),
       value: params.q ?? '', input_key: 'q', path_parameter: 'path', ...root({ q: undefined, offset: undefined }) } } : {}),
   }
 
@@ -334,12 +343,13 @@ async function presentBusinessCalendar(event: H3Event, { slug, day, params, requ
   }
   const toolbar: CatalogRow[] = []
   screen.toolbar = toolbar
-  const periodTitle = view === 'year' ? String(window.first.year) : formatCalendarDate(month + '-01', locale, { month: 'long', year: 'numeric' })
+  const stepsByYear = view === 'year' || view === 'list' && product?.kind === 'stay'
+  const periodTitle = stepsByYear ? String(window.first.year) : formatCalendarDate(month + '-01', locale, { month: 'long', year: 'numeric' })
   // The places grid steps its own weeks and months under its dates, as Vue's did, so the document draws no second stepper over it.
   if (!operation && view !== 'availability') {
     const step = (delta: -1 | 1) => day ? dateTo(addLocalDays(day, delta))
-      : root({ month: window.first.add(view === 'year' ? { years: delta } : { months: delta }).toString().slice(0, 7), date: undefined, from: undefined })
-    const unit = day ? 'day' : view === 'year' ? 'year' : 'month'
+      : root({ month: window.first.add(stepsByYear ? { years: delta } : { months: delta }).toString().slice(0, 7), date: undefined, from: undefined })
+    const unit = day ? 'day' : stepsByYear ? 'year' : 'month'
     toolbar.push(
       { id: 'previous', label: text(`previous_${unit}`), icon: 'i-lucide-chevron-left', symbol: 'chevron.left', replace: true, ...step(-1) },
       { id: 'today', label: text('today'), replace: true, ...(day ? dateTo(today) : root({ month: today.slice(0, 7), date: undefined, from: undefined })) },
@@ -362,6 +372,73 @@ async function presentBusinessCalendar(event: H3Event, { slug, day, params, requ
     to: `/dashboard/${encodeURIComponent(slug)}/bookings/new`, document: { kind: 'catalog_screen', endpoint: '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'booking_new' }) } })
   if (!product && !day) toolbar.push({ id: 'settings', label: text('settings'), icon: 'i-lucide-settings', symbol: 'gear',
     ...calendarSettingsLink(slug, { ...params, view, month, settings_location_id: location?.id }) })
+  if (product?.kind === 'stay' && homeView) {
+    const access = await stayAccessFor(principal)
+    const { homes: listed, stays, records } = homeView.read(source.rows.slice(pages + slotCount), access.manage)
+    const current = listed[0]
+    if (!current) throw new HTTPError({ statusCode: 404, message: 'That place to stay is not in this workspace calendar' })
+    const { home, nights, can_edit_nights: canEditNights } = current
+    const homeToday = localDateAt(now, home.timezone)
+    const nightsByDate = new Map(nights.map(night => [night.date, night]))
+    const staysById = new Map(stays.map(stay => [stay.booking_id, stay]))
+    const readable = new Set(records.filter(record => record.viewer_can_read_details).map(record => record.id))
+    const year = month.slice(0, 4)
+    const yearStart = year + '-01-01'
+    const nextYear = parseDate(yearStart).add({ years: 1 }).toString()
+    const yearStays = stays.filter(stay => stay.check_in_date < nextYear && stay.check_out_date > yearStart)
+    const route = `/dashboard/${encodeURIComponent(slug)}`
+    const calendarQuery = root().to.split('?')[1] ?? ''
+    if (capabilities.can_create_stay) screen.header_actions = [{ id: 'add-stay', label: text('add_stay'), icon: 'i-lucide-plus', symbol: 'plus', to: `${route}/calendar/stays/new?${calendarQuery}`, native: 'create_stay' }]
+    if (access.manage && !access.operationalOnly) {
+      const listing = `${route}/products/${encodeURIComponent(home.product_id)}`
+      const cancellations = [home.cancellation_policy && stayCancellationPolicies(locale)[home.cancellation_policy].label,
+        home.long_term_cancellation_policy && stayLongTermCancellationPolicies(locale)[home.long_term_cancellation_policy].label].filter(Boolean).join(' · ')
+      screen.intro = { ...(view !== 'list' ? { layout: 'aside' } : {}), rows: [
+        { id: 'pricing', label: text('pricing'), summary: home.base_price_minor === null ? text('no_base_nightly_price_set') : formatMinorAmount(home.base_price_minor, home.currency, locale), to: `${listing}/price` },
+        { id: 'availability', label: text('availability'), summary: text('value_1_night_minimum', { value_1: home.min_nights }), to: `${listing}/availability` },
+        { id: 'cancellations', label: text('cancellations'), summary: cancellations || undefined, to: `${listing}/cancellation` },
+      ] }
+    }
+    if (view === 'list') {
+      screen.row_style = 'cards'
+      screen.groups = [{ id: year, label: year }]
+      screen.rows = yearStays.map(stay => ({ id: stay.booking_id, group: year, label: stay.guest_name ?? text('guest_name_not_provided'),
+        summary: [`${formatCalendarDate(stay.check_in_date, locale)} – ${formatCalendarDate(stay.check_out_date, locale)}`,
+          stay.channel === 'direct' ? text('direct_booking_channel') : stay.channel ? STAY_CHANNEL_LABELS[stay.channel] : undefined].filter(Boolean).join(' · '),
+        badge: stay.owed_minor && stay.owed_minor > 0 ? { label: text('payment_overdue'), tone: 'error' } : undefined,
+        ...(readable.has(stay.booking_id) ? { to: reservation(stay.booking_id) } : {}),
+      }))
+      if (!screen.rows.length) {
+        screen.empty_title = text('nothing_scheduled_in_value_1', { value_1: year })
+        screen.empty_illustration = '/images/empty-states/calendar.webp'
+        screen.empty_image_size = 112
+      }
+      return screen
+    }
+    screen.date_grid = {
+      title: periodTitle, weekdays: WEEKDAYS.map(weekday => text(weekday)),
+      months: window.grids.map(({ date, cells }) => {
+        const key = date.toString().slice(0, 7)
+        return { key, label: formatCalendarDate(date.toString(), locale, { month: 'long' }), ...root({ view: 'month', month: key, date: undefined, from: undefined }),
+          days: cells.map(cell => {
+            const night = nightsByDate.get(cell.key)
+            if (!night) throw new Error('The home calendar is missing a night in its date window')
+            const booking = night.booking_id ? staysById.get(night.booking_id) : undefined
+            const entries = booking ? [booking.guest_name ?? text('reserved')] : []
+            const detail = view === 'month' ? night.price_minor === null ? text('no_price') : formatMinorAmount(night.price_minor, home.currency, locale) : undefined
+            const minimum = view === 'month' && night.min_stay_arrival !== home.min_nights ? text('value_1_night_minimum', { value_1: night.min_stay_arrival }) : undefined
+            const sync = night.channel?.state === 'needs_review' ? text('needs_attention') : night.channel?.state === 'pending' ? text('pending') : undefined
+            const nightLink = view === 'year' ? root({ view: 'month', month: cell.key.slice(0, 7), from: undefined, date: cell.key })
+              : canEditNights && cell.key >= homeToday ? { to: `${route}/calendar/nights?${new URLSearchParams({ ...Object.fromEntries(new URLSearchParams(calendarQuery)), date: cell.key, from: cell.key, to: addLocalDays(cell.key, 1), product_ids: JSON.stringify([home.product_id]) })}` }
+              : booking && readable.has(booking.booking_id) ? { to: reservation(booking.booking_id) } : {}
+            return { date: cell.key, label: String(cell.number), in_month: cell.inMonth, today: cell.key === homeToday, unavailable: !night.available,
+              entries, detail, note: [minimum, sync].filter(Boolean).join(' · ') || undefined, ...nightLink,
+              accessibility_label: [formatCalendarDate(cell.key, locale, dateLabel), ...entries, night.closed ? text('blocked') : undefined, detail, minimum, sync].filter(Boolean).join(', ') }
+          }) }
+      }),
+    }
+    return screen
+  }
   if (location && !product) {
     if (!location.updated_at) throw new Error('The calendar location revision could not be read')
     const datePath = `/api/dashboard/places/location/${encodeURIComponent(location.id)}/dates?${new URLSearchParams({ org: slug })}`

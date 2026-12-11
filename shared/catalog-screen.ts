@@ -369,9 +369,10 @@ const calendarLink = { to: z.string(), document: dashboardDocumentReferenceSchem
 const dateGridSchema = z.object({
   title: z.string(), weekdays: z.array(z.string()).check(z.length(7)),
   months: z.array(z.object({ ...calendarLink, key: z.string(), label: z.string(),
-    days: z.array(z.object({ ...calendarLink, date: z.string(), label: z.string(), accessibility_label: z.string(),
+    days: z.array(z.object({ to: z.optional(z.string()), document: z.optional(dashboardDocumentReferenceSchema), date: z.string(), label: z.string(), accessibility_label: z.string(),
       in_month: z.boolean(), today: z.boolean(), entries: z.array(z.string()),
-      unavailable: z.optional(z.boolean()), entry_rows: z.optional(z.array(catalogRowSchema)), overflow_label: z.optional(z.string()) })),
+      unavailable: z.optional(z.boolean()), entry_rows: z.optional(z.array(catalogRowSchema)), overflow_label: z.optional(z.string()),
+      detail: z.optional(z.string()), note: z.optional(z.string()) })),
   })),
 })
 const calendarFilterSchema = z.object({
@@ -460,7 +461,7 @@ const catalogScreenSchema = z.object({
     labels: z.object({ close: z.string(), desktop: z.string(), mobile: z.string(), device: z.string(), choose_device: z.string() }) })),
   destination: z.optional(z.object({ view: z.string(), query: z.record(z.string(), z.string()) })),
   toolbar: z.optional(z.array(catalogRowSchema)),
-  intro: z.optional(z.object({ title: z.optional(z.string()), rows: z.array(catalogRowSchema) })),
+  intro: z.optional(z.object({ title: z.optional(z.string()), layout: z.optional(z.literal('aside')), rows: z.array(catalogRowSchema) })),
   /** Photos shown across the top, one to a page. */
   /** The photos the screen opens with, one to a page, with what its previous and next buttons are called. */
   gallery: z.optional(z.object({ label: z.string(), urls: z.array(z.string()), previous_label: z.string(), next_label: z.string() })),

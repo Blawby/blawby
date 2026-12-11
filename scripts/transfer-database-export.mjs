@@ -499,7 +499,8 @@ export async function transferDatabaseExport(sourcePath, targetPath, { payloadPa
     for (const migration of forward) stage.exec(readFileSync(migration, 'utf8'))
     const unsupported = stage.prepare('SELECT organization_id, id, kind FROM products ORDER BY organization_id, id').all().filter(row => !PRODUCT_KINDS.includes(row.kind))
     assert(unsupported.length === 0, `Unsupported offerings: ${unsupported.map(row => `${row.organization_id}/${row.id} (${row.kind})`).join(', ')}; no rows were copied`)
-    const names = tableNames(stage)
+    // The archived v30 chain still declares this retired Stripe retry table.
+    const names = tableNames(stage).filter(table => table !== 'payment_fee_reports')
     const count = (db, table) => db.prepare(`SELECT count(*) AS n FROM ${qi(table)}`).get().n
     target.exec(schemaSql)
     target.pragma('foreign_keys = OFF')

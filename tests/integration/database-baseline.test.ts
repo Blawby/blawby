@@ -22,6 +22,40 @@ test('the migration chain applies from zero and builds every table the schema de
   }
 })
 
+test('a v30 export carries Stripe usage receipts into the current schema', async () => {
+  const { transferDatabaseExport } = await import('../../scripts/transfer-database-export.mjs')
+  const directory = mkdtempSync(join(tmpdir(), 'blawby-meter-transfer-'))
+  const sourcePath = join(directory, 'source.sqlite')
+  const targetPath = join(directory, 'target.sqlite')
+  try {
+    const source = new Database(sourcePath)
+    try {
+      source.exec(readFileSync('migrations-history/v30/0000_baseline.sql', 'utf8'))
+      source.exec(`
+        CREATE TABLE d1_migrations (id INTEGER PRIMARY KEY, name TEXT NOT NULL);
+        INSERT INTO d1_migrations VALUES (1, '0000_baseline.sql');
+        INSERT INTO usage_events
+          (id, organization_id, provider_occurred_at, resource, source, provider, quantity, unit, idempotency_key, delivery_at)
+        VALUES ('receipt', 'workspace', '2026-12-01T00:00:00.000Z', 'stripe_cost', 'payments', 'stripe', 124, 'USD', 'posted-debit', '2026-12-01T01:00:00.000Z');
+      `)
+    } finally {
+      source.close()
+    }
+    await transferDatabaseExport(sourcePath, targetPath)
+    const target = new Database(targetPath, { readonly: true })
+    try {
+      assert.deepEqual(target.prepare('SELECT id, organization_id, quantity, unit, idempotency_key FROM usage_events').all(), [
+        { id: 'receipt', organization_id: 'workspace', quantity: 124, unit: 'USD', idempotency_key: 'posted-debit' },
+      ])
+      assert.deepEqual(target.prepare("SELECT name FROM sqlite_schema WHERE name = 'payment_fee_reports'").all(), [])
+    } finally {
+      target.close()
+    }
+  } finally {
+    rmSync(directory, { recursive: true, force: true })
+  }
+})
+
 test('snapshot payload preserves destination auth for refreshes and carries source auth for replacements', async () => {
   const { writePayload } = await import('../../scripts/transfer-database-export.mjs')
   const directory = mkdtempSync(join(tmpdir(), 'blawby-signing-transfer-'))

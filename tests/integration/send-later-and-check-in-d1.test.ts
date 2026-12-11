@@ -196,21 +196,21 @@ test('check-in instructions reach every confirmed stay, and send-later replies g
     // Automatic schedule changes reach the outbox for their conversation.
     const threadChanges = (events: DashboardInvalidation[]) => events.flatMap(event => event.type === 'MESSAGE_UPDATE' && event.scheduled ? [event.conversation_id] : [])
     let beforeChange = (await publications()).length
-    const automatic = await saveMessageTemplate(db, env, manager, null, { title: 'After your stay', body: 'Thanks for staying.',
-      schedule: { trigger: 'check_out', offset_days: 7, local_time: '09:00', product_ids: [cabin.id] } })
+    const automatic = await saveMessageTemplate(db, env, manager, null, { title: 'Before you leave', body: 'Thanks for staying.',
+      schedule: { trigger: 'check_out', offset_days: -1, local_time: '09:00', product_ids: [cabin.id] } })
     const automaticRow = await db.prepare('SELECT id, status FROM scheduled_guest_messages WHERE booking_id = ? AND template_id = ?').bind(cy.id, automatic.id).first<{ id: string; status: string }>()
     assert.equal(automaticRow?.status, 'pending')
     assert.ok(threadChanges((await publications()).slice(beforeChange)).includes(cy.conversation_id))
     beforeChange = (await publications()).length
-    const updatedAutomatic = await saveMessageTemplate(db, env, manager, automatic.id, { title: 'After your stay', body: 'Thank you for visiting.', version: automatic.version,
-      schedule: { trigger: 'check_out', offset_days: 7, local_time: '09:00', product_ids: [cabin.id] } })
+    const updatedAutomatic = await saveMessageTemplate(db, env, manager, automatic.id, { title: 'Before you leave', body: 'Thank you for visiting.', version: automatic.version,
+      schedule: { trigger: 'check_out', offset_days: -1, local_time: '09:00', product_ids: [cabin.id] } })
     assert.equal(await db.prepare('SELECT body FROM scheduled_guest_messages WHERE id = ?').bind(automaticRow!.id).first('body'), 'Thank you for visiting.')
     assert.ok(threadChanges((await publications()).slice(beforeChange)).includes(cy.conversation_id))
     // One outbox: the owner's own reply in Cy's conversation is listed beside the automatic message, through the one list.
     const cyReply = await scheduleGuestReply(db, owner, cy.conversation_id!, { body: 'Your hot tub is ready.', due_at: minutes(90) })
     const cyCheckIn = (await checkIn(cy.id))!.id!
     assert.deepEqual((await outbox(db, owner, cy.conversation_id!)).filter(message => message.status === 'pending').map(message => [message.id, message.author_user_id, message.template_title]).sort(),
-      [[automaticRow!.id, null, 'After your stay'], [cyCheckIn, null, 'Check-in instructions'], [cyReply.id, OWNER, null]].sort())
+      [[automaticRow!.id, null, 'Before you leave'], [cyCheckIn, null, 'Check-in instructions'], [cyReply.id, OWNER, null]].sort())
     const firstOutboxPage = await listScheduledGuestMessages(db, owner, { limit: 2, offset: 0 }, cy.conversation_id!)
     assert.equal(firstOutboxPage.pagination.next_offset, 2)
     const nextOutboxPage = await listScheduledGuestMessages(db, owner, { limit: 2, offset: 2 }, cy.conversation_id!)
@@ -241,7 +241,7 @@ test('check-in instructions reach every confirmed stay, and send-later replies g
 
     // When the note is due it goes out through each stay's own conversation: Ana's, Bo's and Cy's.
     const afterCheckout = await saveMessageTemplate(db, env, manager, null, { title: 'After checkout', body: 'We hope you enjoyed your stay.',
-      schedule: { trigger: 'check_out', offset_days: 7, local_time: '11:00', product_ids: [cabin.id] } })
+      schedule: { trigger: 'check_out', offset_days: -1, local_time: '11:00', product_ids: [cabin.id] } })
     assert.partialDeepStrictEqual(await sendDueOutbox(db, env, ORG, `${day(18)}T23:59:00.000Z`), { sent: 3, failed: 0, needs_review: 0 })
     const cySent = await db.prepare('SELECT status, message_id FROM scheduled_guest_messages WHERE booking_id = ? AND template_id = ?').bind(cy.id, afterCheckout.id).first<{ status: string; message_id: string }>()
     assert.equal(cySent?.status, 'sent')

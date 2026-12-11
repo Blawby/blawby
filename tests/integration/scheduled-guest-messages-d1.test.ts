@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { appendMessage } from '../../server/domain/conversations.ts'
 import test from 'node:test'
 import { Miniflare } from 'miniflare'
 import { createProduct } from '../../server/utils/product-management.ts'
 import { createStay, type StayAccess } from '../../server/domain/stays.ts'
-import { cancelScheduledGuestMessage, deleteMessageTemplate, saveMessageTemplate } from '../../server/domain/guest-messaging.ts'
-import { sendDueOutbox } from '../../server/domain/scheduled-guest-messages.ts'
+import { cancelScheduledGuestMessage, deleteMessageTemplate, listMessageTemplates, saveMessageTemplate } from '../../server/domain/guest-messaging.ts'
+import { planSourceMessages, sendDueOutbox } from '../../server/domain/scheduled-guest-messages.ts'
 import { prepareToday } from '../../server/domain/today.ts'
 import { listTasks, parseTaskListQuery, taskViewer } from '../../server/domain/tasks.ts'
 import { joinedMemberPrincipal } from '../../server/utils/member-access.ts'
@@ -15,6 +16,7 @@ import type { DashboardInvalidation } from '../../shared/dashboard-invalidations
 import { bindDatabaseEvents, executeBatch } from '../../server/db/index.ts'
 import { captureEvents } from './support/events.ts'
 import { applySchema } from './support/schema.ts'
+import { localDateTimeToInstant } from '../../utils/timezone.ts'
 
 // The business alarm sends what its plan made due, through each conversation's
 // own address, and records every outcome on the scheduled message itself.
@@ -59,9 +61,9 @@ test('the business outbox sends due messages, leaves future ones pending and rec
 
     // Saved before the stays arrive: a welcome five minutes after each new direct
     // reservation, and an arrival note at noon on check-in day.
-    const welcome = await saveMessageTemplate(db, env, manager, null, { title: 'Welcome', body: 'Thanks for booking the cabin.', schedule: { trigger: 'booking_received', delay_minutes: 5, product_ids: [cabin.id] } })
+    const welcome = await saveMessageTemplate(db, env, manager, null, { title: 'Welcome', body: 'Hey {{guest_first_name}}, thanks for booking.', schedule: { trigger: 'booking_received', delay_minutes: 5, product_ids: [cabin.id] } })
     const arrival = await saveMessageTemplate(db, env, manager, null, { title: 'Arrival', body: 'See you today.', schedule: { trigger: 'check_in', offset_days: 0, local_time: '12:00', product_ids: [cabin.id] } })
-    const ana = await createStay(db, env, manager, { product_id: cabin.id, idempotency_key: 'ana', check_in_date: day(3), check_out_date: day(5), adults: 2, guest_name: 'Ana', guest_email: 'ana@example.test', total_minor: 30_000 })
+    const ana = await createStay(db, env, manager, { product_id: cabin.id, idempotency_key: 'ana', check_in_date: day(3), check_out_date: day(5), adults: 2, guest_name: 'Ana Example', guest_email: 'ana@example.test', total_minor: 30_000 })
     const dee = await createStay(db, env, manager, { product_id: cabin.id, idempotency_key: 'dee', check_in_date: day(10), check_out_date: day(11), adults: 1, guest_name: 'Dee', guest_email: 'dee@example.test', guest_phone: '+61491570151', total_minor: 15_000 })
     // Seed the contact as stored on a stay created before email was required.
     await db.prepare("UPDATE conversations SET payload_json = json_set(payload_json, '$.guest.email', NULL) WHERE id = ?").bind(dee.conversation_id).run()
@@ -111,7 +113,7 @@ test('the business outbox sends due messages, leaves future ones pending and rec
     assert.equal(sent.status, 'sent')
     assert.ok(sent.sent_at && sent.message_id)
     assert.deepEqual(await db.prepare('SELECT e.conversation_id, e.author_kind, e.author_user_id, e.event_name, e.body, d.channel, d.purpose, d.status FROM messages e JOIN guest_thread_deliveries d ON d.message_id = e.id WHERE e.id = ?').bind(sent.message_id).first(), {
-      conversation_id: ana.conversation_id, author_kind: PLATFORM_MESSAGE_AUTHOR_KIND, author_user_id: null, event_name: 'thread.scheduled_message', body: 'Thanks for booking the cabin.', channel: 'email', purpose: 'scheduled_message', status: 'sent',
+      conversation_id: ana.conversation_id, author_kind: PLATFORM_MESSAGE_AUTHOR_KIND, author_user_id: null, event_name: 'thread.scheduled_message', body: 'Hey Ana, thanks for booking.', channel: 'email', purpose: 'scheduled_message', status: 'sent',
     })
     // Phone alone, with no email and no Blawby account, is nowhere to send: the failure is recorded with its own facts.
     const failed = (await planned(dee.id, welcome.id))!
@@ -160,6 +162,29 @@ test('the business outbox sends due messages, leaves future ones pending and rec
     assert.equal(await db.prepare('SELECT count(*) FROM message_templates WHERE id = ?').bind(lateNote.id).first('count(*)'), 0)
     assert.deepEqual(await db.prepare('SELECT template_id, status FROM scheduled_guest_messages WHERE id = ?').bind(cyNote.id).first(), { template_id: null, status: 'cancelled' })
     assert.deepEqual((await publications()).slice(observed).map(event => 'conversation_id' in event ? event.conversation_id : null).sort(), [ana, dee, cy, eve].map(stay => stay.conversation_id).sort())
+    // The constraint migration must preserve the linked delivery on an existing template.
+    const migration = readFileSync('migrations/0007_automatic_message_days.sql', 'utf8')
+    await db.batch(migration.split('--> statement-breakpoint').map(sql => db.prepare(sql)))
+    assert.deepEqual(await planned(ana.id, welcome.id), sent)
+    assert.deepEqual((await db.prepare('PRAGMA foreign_key_check').all()).results, [])
+
+    const midStay = await saveMessageTemplate(db, env, manager, null, {
+      title: 'During your stay', body: 'Let us know if you need anything.',
+      schedule: { trigger: 'check_in', offset_days: 10, local_time: '10:00', product_ids: [cabin.id], channels: ['direct'] },
+    })
+    const tooLate = await planned(ana.id, midStay.id)
+    assert.deepEqual([tooLate?.status, tooLate?.reason], ['skipped', 'This message would be due at or after checkout.'])
+    const longStay = await createStay(db, env, manager, { product_id: cabin.id, idempotency_key: 'long-stay', check_in_date: day(40), check_out_date: day(55), adults: 1, guest_name: 'Dana Example', guest_email: 'dana@example.test', total_minor: 225_000 })
+    const imported = await createStay(db, env, manager, { product_id: cabin.id, idempotency_key: 'hostaway:airbnb-stay', check_in_date: day(60), check_out_date: day(75), adults: 1, guest_name: 'Alex Example', guest_email: 'alex@example.test', total_minor: 225_000 },
+      { imported: { source: 'hostaway', source_id: 'airbnb-stay', channel: 'airbnb', channel_booking_id: 'airbnb-stay' } })
+    await planSourceMessages(db, ORG, longStay.id)
+    await planSourceMessages(db, ORG, imported.id)
+    assert.equal(await planned(imported.id, midStay.id), null)
+    assert.equal((await planned(longStay.id, midStay.id))?.status, 'pending')
+    assert.equal((await planned(longStay.id, midStay.id))?.due_at, localDateTimeToInstant(day(50), '10:00', 'America/Denver').toISOString())
+    assert.deepEqual((await listMessageTemplates(db, manager, { limit: 100, offset: 0 })).templates.find(template => template.id === midStay.id)?.schedule,
+      { trigger: 'check_in', offset_days: 10, local_time: '10:00', product_ids: [cabin.id], channels: ['direct'] })
+
   } finally {
     await runtime.dispose()
   }

@@ -1,8 +1,8 @@
 import { HTTPError } from 'nitro'
 import { execute, executeBatch, queryAllPages, queryFirst, type DbClient } from '~/server/db'
 import { messageDeliveryTaskQueries } from './tasks'
-import { isValidInstant } from '~/utils/timezone'
-import { guestMessageDueAt, messageText, messagingError, type ScheduleAnchor } from './guest-message-schedule'
+import { isValidInstant, localDateAt } from '~/utils/timezone'
+import { guestMessageDueAt, messageText, messagingError, type GuestMessageSchedule, type ScheduleAnchor } from './guest-message-schedule'
 import { scheduledGuestMessage, SCHEDULED_MESSAGE_VIEW_SQL, templateSchedule, type MessageTemplateRow, type ScheduledGuestMessageRow } from './guest-messaging'
 import { guestReplyDestination, operationDedupeKey, sendScheduledGuestReply, type OperationOutcome } from './guest-threads/operations'
 import { appendChatMessage, assertConversationAccess, findMessageByDedupeKey, readConversation } from './conversations'
@@ -13,6 +13,7 @@ import { BOOKING_RECORDS_SQL, bookedRecordGuard, bookedRecordWindow, getGuestReq
 import { memberAccessPrincipal, resolveMembership, type MemberAccessPrincipal } from '~/server/utils/member-access'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import { sendTaskSend } from './cleaner-jobs'
+import { readGuestMessageBooking, hasGuestMessageVariables, renderGuestMessage } from './guest-message-variables'
 
 type Plan = Pick<ScheduledGuestMessageRow, 'due_at' | 'status' | 'reason' | 'error_code' | 'error_field'>
 
@@ -44,20 +45,24 @@ async function plan(db: DbClient, template: MessageTemplateRow, source: BookedRe
   // A class or experience date's start and end are one message to everyone booked into it, in its conversation.
   // A date this offering's bookings have all left (cancelled or moved) is sent nothing.
   await cancelEmptySessionPlans(db, source.organization_id, { templateId: template.id, productId: source.product_id }, now)
+  const schedule = templateSchedule(template)
+  // Channel-scoped or personalized messages belong in each guest's own conversation.
+  const shared = schedule !== null && schedule.trigger !== 'booking_received'
+    && schedule.channels === undefined && !hasGuestMessageVariables(template.body) ? schedule : null
   if (source.session_conversation_id !== null) {
-    await planSessionMessage(db, template, source, source.session_conversation_id, now)
-    if (templateSchedule(template)?.trigger !== 'booking_received') return
+    const delivered = await planSessionMessage(db, template, source, source.session_conversation_id, now, shared)
+    if (shared || (delivered && schedule?.trigger !== 'booking_received')) return
   }
   const existing = await queryFirst<ScheduledGuestMessageRow>(db, 'SELECT * FROM scheduled_guest_messages WHERE template_id = ? AND booking_id = ?', [template.id, source.id])
   if (existing && existing.status !== 'pending') return
-  const schedule = templateSchedule(template)
   const covered = schedule !== null && schedule.product_ids.includes(source.offering_id)
+  const channelMatches = covered && (schedule.channels === undefined || schedule.channels.includes(source.channel))
   const guard = bookedRecordGuard(source)
-  if (!covered || source.status === 'cancelled') {
+  if (!channelMatches || source.status === 'cancelled') {
     if (existing) await execute(db, `UPDATE scheduled_guest_messages SET status = 'cancelled', reason = ?, updated_at = ?
       WHERE id = ? AND status = 'pending' AND updated_at = ?
         AND EXISTS (SELECT 1 FROM message_templates WHERE id = ? AND organization_id = ? AND version = ?) AND ${guard.query}`,
-    [source.status === 'cancelled' ? `The ${bookingNoun(source)} was cancelled.` : 'The automatic message no longer includes this offering.', now, existing.id, existing.updated_at,
+    [source.status === 'cancelled' ? `The ${bookingNoun(source)} was cancelled.` : covered ? 'The automatic message no longer includes this booking channel.' : 'The automatic message no longer includes this offering.', now, existing.id, existing.updated_at,
       template.id, template.organization_id, template.version, ...guard.params])
     return
   }
@@ -78,7 +83,7 @@ async function plan(db: DbClient, template: MessageTemplateRow, source: BookedRe
       }
       validTimestamp(receivedAt, 'receivedAt')
       if (template.schedule_enabled_at === null) messagingError(500, 'INVALID_MESSAGE_TEMPLATE', 'The schedule has no activation timestamp', 'scheduleEnabledAt')
-      if (receivedAt <= template.schedule_enabled_at) {
+      if (receivedAt <= template.schedule_enabled_at && !existing) {
         values = { due_at: null, status: 'skipped', reason: `The ${bookingNoun(source)} was received before this schedule was activated. No new-${bookingNoun(source)} message will be sent.`, error_code: null, error_field: null }
         await savePlan(db, template, source, existing, values, now)
         return
@@ -89,7 +94,13 @@ async function plan(db: DbClient, template: MessageTemplateRow, source: BookedRe
     validTimestamp(source.updated_at, 'source.updatedAt')
     const changedAt = [template.updated_at, source.updated_at].sort().at(-1)!
     const past = due <= changedAt && (!existing || existing.due_at !== due)
-    values = { due_at: due, status: past ? 'skipped' : 'pending', reason: past ? `This event was already in the past when the schedule or ${bookingNoun(source)} changed.` : null, error_code: null, error_field: null }
+    const checkout = source.unit === 'nights' ? bookedRecordWindow(source).end : null
+    const afterCheckout = checkout !== null && (source.actual_check_out_date !== null || checkout.instant === null
+      ? localDateAt(new Date(due), source.timezone) >= (source.actual_check_out_date ?? checkout.date)
+      : Date.parse(due) >= Date.parse(checkout.instant))
+    const reason = afterCheckout ? 'This message would be due at or after checkout.'
+      : past ? `This event was already in the past when the schedule or ${bookingNoun(source)} changed.` : null
+    values = { due_at: due, status: reason ? 'skipped' : 'pending', reason, error_code: null, error_field: null }
   } catch (error) {
     if (!(error instanceof HTTPError) || !error.data || typeof error.data !== 'object'
       || !('code' in error.data) || typeof error.data.code !== 'string' || !('field' in error.data) || typeof error.data.field !== 'string') throw error
@@ -119,22 +130,20 @@ async function cancelEmptySessionPlans(db: DbClient, organizationId: string, sco
  * A booking's own row for it from before is cancelled: the date's guests read
  * it together. Only a pending plan changes.
  */
-async function planSessionMessage(db: DbClient, template: MessageTemplateRow, source: BookedRecord, conversationId: string, now: string): Promise<void> {
-  const schedule = templateSchedule(template)
+async function planSessionMessage(db: DbClient, template: MessageTemplateRow, source: BookedRecord, conversationId: string, now: string, schedule: Exclude<GuestMessageSchedule, { trigger: 'booking_received' }> | null): Promise<boolean> {
   const [existing, booked] = await Promise.all([
     queryFirst<ScheduledGuestMessageRow>(db, 'SELECT * FROM scheduled_guest_messages WHERE template_id = ? AND conversation_id = ? AND booking_id IS NULL', [template.id, conversationId]),
     queryFirst(db, `SELECT 1 FROM conversations c JOIN bookings b ON b.organization_id = c.organization_id AND b.product_session_id = c.product_session_id
       WHERE c.id = ? AND c.organization_id = ? AND b.status = 'confirmed'`, [conversationId, source.organization_id]),
   ])
-  const together = schedule !== null && schedule.trigger !== 'booking_received'
-  if (together) await execute(db, `UPDATE scheduled_guest_messages SET status = 'cancelled', reason = ?, updated_at = ? WHERE template_id = ? AND booking_id = ? AND status = 'pending'`,
+  if (schedule) await execute(db, `UPDATE scheduled_guest_messages SET status = 'cancelled', reason = ?, updated_at = ? WHERE template_id = ? AND booking_id = ? AND status = 'pending'`,
     ['Everyone booked into this date reads it together in its conversation.', now, template.id, source.id])
-  if (existing && existing.status !== 'pending') return
+  if (existing && existing.status !== 'pending') return ['sending', 'sent', 'failed', 'needs_review'].includes(existing.status)
   const templateGuard = { query: 'EXISTS (SELECT 1 FROM message_templates WHERE id = ? AND organization_id = ? AND version = ?)', params: [template.id, template.organization_id, template.version] }
-  if (!together || !schedule.product_ids.includes(source.offering_id) || !booked) {
+  if (!schedule || !schedule.product_ids.includes(source.offering_id) || !booked) {
     if (existing) await execute(db, `UPDATE scheduled_guest_messages SET status = 'cancelled', reason = ?, updated_at = ? WHERE id = ? AND status = 'pending' AND updated_at = ? AND ${templateGuard.query}`,
-      [booked ? 'The automatic message no longer includes this offering.' : EMPTY_SESSION_REASON, now, existing.id, existing.updated_at, ...templateGuard.params])
-    return
+      [!booked ? EMPTY_SESSION_REASON : !schedule ? 'The automatic message is now sent in each booking’s own conversation.' : 'The automatic message no longer includes this offering.', now, existing.id, existing.updated_at, ...templateGuard.params])
+    return false
   }
   let values: Plan
   try {
@@ -148,7 +157,7 @@ async function planSessionMessage(db: DbClient, template: MessageTemplateRow, so
     values = { due_at: null, status: 'failed', reason: error.message, error_code: error.data.code, error_field: error.data.field }
   }
   if (existing && existing.template_version === template.version && existing.template_title === template.title && existing.body === template.body && existing.product_id === source.product_id && existing.timezone === source.timezone
-    && (Object.keys(values) as (keyof Plan)[]).every(key => existing[key] === values[key])) return
+    && (Object.keys(values) as (keyof Plan)[]).every(key => existing[key] === values[key])) return false
   const id = existing?.id ?? crypto.randomUUID()
   await executeBatch(db, [existing ? {
     query: `UPDATE scheduled_guest_messages SET product_id = ?, template_title = ?, template_version = ?, body = ?, due_at = ?, timezone = ?, status = ?, reason = ?, error_code = ?, error_field = ?, updated_at = ?
@@ -162,6 +171,7 @@ async function planSessionMessage(db: DbClient, template: MessageTemplateRow, so
     params: [id, source.organization_id, source.product_id, conversationId, template.id, template.title, template.version,
       template.body, values.due_at, source.timezone, values.status, values.reason, values.error_code, values.error_field, now, now, ...templateGuard.params],
   }, ...messageDeliveryTaskQueries(id, now)], { operation: 'Plan a session’s scheduled message' })
+  return false
 }
 
 async function savePlan(db: DbClient, template: MessageTemplateRow, source: BookedRecord, existing: ScheduledGuestMessageRow | null, values: Plan, now: string): Promise<void> {
@@ -265,15 +275,16 @@ export async function planSourceMessages(db: DbClient, organizationId: string, b
   for (const template of templates) await plan(db, template, row, now)
 }
 
-/** Every record the template names that can still be due (ended at most nine days ago), and every one it has pending. */
+/** Every record the template names that can still be due, and every one it has pending. */
 export async function planTemplateMessages(db: DbClient, template: MessageTemplateRow, now = new Date().toISOString()): Promise<void> {
   const schedule = templateSchedule(template)
+  const offset = !schedule || schedule.trigger === 'booking_received' ? 0 : 'offset_days' in schedule ? schedule.offset_days : Math.ceil(schedule.offset_hours / 24)
   const rows = await queryAllPages<BookedRecord>(db, `SELECT br.* FROM ${BOOKING_RECORDS_SQL} br WHERE br.organization_id = ?
-    AND ((br.offering_id IN (SELECT value FROM json_each(?)) AND br.ends_at >= strftime('%Y-%m-%d', ?, '-10 days'))
+    AND ((br.offering_id IN (SELECT value FROM json_each(?)) AND br.ends_at >= strftime('%Y-%m-%d', ?, CASE WHEN br.unit = 'nights' THEN '-1 day' ELSE ? END))
       OR EXISTS (SELECT 1 FROM scheduled_guest_messages m WHERE m.template_id = ? AND m.status = 'pending' AND m.booking_id = br.id)
       OR EXISTS (SELECT 1 FROM scheduled_guest_messages m WHERE m.template_id = ? AND m.status = 'pending' AND m.booking_id IS NULL AND m.conversation_id = br.session_conversation_id))
     ORDER BY br.id`,
-  [template.organization_id, JSON.stringify(schedule?.product_ids ?? []), now, template.id, template.id])
+  [template.organization_id, JSON.stringify(schedule?.product_ids ?? []), now, `-${Math.max(0, offset) + 1} days`, template.id, template.id])
   for (const row of rows) await plan(db, template, row, now)
 }
 
@@ -408,13 +419,19 @@ async function sendScheduledGuestMessage(db: DbClient, env: SendEnv, row: Pick<S
   // A booking's reply operation records a send-later reply's own outcome; a session's send is recorded here.
   const session = await readConversation(db, sending.organization_id, conversationId)
   try {
+    let body = sending.body
+    if (sending.template_id !== null && hasGuestMessageVariables(body)) {
+      const context = await readGuestMessageBooking(db, sending.organization_id, { query: 'br.id = ?', params: [sending.booking_id] })
+      if (!context) messagingError(422, 'MESSAGE_VARIABLE_BOOKING_REQUIRED', 'This automatic message has no booking conversation', 'body')
+      body = renderGuestMessage(body, context.booking, context.locale)
+    }
     if (session?.kind === 'session') {
-      const outcome = await deliverSessionReply(db, { conversation: session, actorUserId: sending.author_user_id, body: sending.body, photos: [], idempotencyKey, env }, appendChatMessage)
+      const outcome = await deliverSessionReply(db, { conversation: session, actorUserId: sending.author_user_id, body, photos: [], idempotencyKey, env }, appendChatMessage)
       if (outcome.ok) await publishConversationEvent(env, db, { conversationId, type: 'MESSAGE_CREATE', message: { id: outcome.message.id, sequence: outcome.message.sequence } })
       sent = outcome.ok ? { outcome: { ok: true, status: 200, message: outcome.message }, messageId: outcome.message.id }
         : { outcome, messageId: (await findMessageByDedupeKey(db, operationDedupeKey({ threadId: conversationId, idempotencyKey })))?.id ?? null }
     } else {
-      sent = await sendScheduledGuestReply(db, { threadId: conversationId, organizationId: sending.organization_id, body: sending.body, idempotencyKey,
+      sent = await sendScheduledGuestReply(db, { threadId: conversationId, organizationId: sending.organization_id, body, idempotencyKey,
         ...(sending.author_user_id === null ? {} : { actorUserId: sending.author_user_id }), env })
     }
   } catch (error) {

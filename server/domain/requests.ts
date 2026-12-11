@@ -12,7 +12,7 @@ import { ownedBuyerRequest } from '~/server/domain/payments/buyer'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import { recordBookingCancelled } from '~/server/domain/booking-analytics'
 import { executeBatch, queryFirst, schema, tableColumnsSql, type BatchQuery, type DbClient } from '~/server/db'
-import { isBookingComplete, type BookingStatus } from '~/shared/bookings'
+import { isBookingComplete, type BookingStatus, type StayChannel } from '~/shared/bookings'
 import { isValidInstant, isValidTimezone, localDateAt, localDateTimeToInstant } from '~/utils/timezone'
 import { noticeDuration, outsideNotice } from '~/shared/availability-settings'
 import { publicResourceCacheInvalidationQuery } from '~/server/utils/public-resource-cache'
@@ -235,12 +235,12 @@ export async function validateGuestRequest(db: DbClient, row: Record<string, unk
 export const BOOKING_RECORDS_SQL = `(
     SELECT b.id, (SELECT conv.id FROM conversations conv WHERE conv.booking_id = b.id AND conv.kind = 'booking') AS conversation_id,
            (SELECT sconv.id FROM conversations sconv WHERE sconv.organization_id = b.organization_id AND sconv.kind = 'session' AND sconv.product_session_id = b.product_session_id) AS session_conversation_id,
-           b.organization_id, b.status, b.party_size, b.party_size_is_minimum, b.starts_at, b.ends_at, b.timezone,
+           b.organization_id, b.status, b.channel, b.actual_check_out_date, b.party_size, b.party_size_is_minimum, b.starts_at, b.ends_at, b.timezone,
            b.location_id, b.product_id, CASE WHEN b.product_session_id IS NULL THEN 'nights' ELSE 'slot' END AS unit,
            p.kind AS product_kind, b.product_id AS offering_id, p.name AS product_name, sc.internal_name AS product_internal_name, c.assigned_member_id, b.user_id,
            b.created_at, b.received_at, b.updated_at, b.version, ${stayRequestRespondBySql('b')} AS respond_by,
            json_extract(b.policy_json, '$.advance_notice_minutes') AS advance_notice_minutes,
-           json_array(b.version, b.status, b.product_id, b.product_session_id, b.starts_at, b.ends_at, b.timezone, b.updated_at) AS fingerprint
+           json_array(b.version, b.status, b.product_id, b.product_session_id, b.starts_at, b.ends_at, b.timezone, b.channel, b.actual_check_out_date, b.updated_at) AS fingerprint
       FROM bookings b
       JOIN products p ON p.id = b.product_id AND p.organization_id = b.organization_id
       LEFT JOIN product_booking_configs c ON c.product_id = b.product_id AND c.organization_id = b.organization_id
@@ -253,6 +253,8 @@ export interface BookedRecord extends Omit<ThreadOperationalRecord, 'review_id' 
   /** The conversation of the class or experience date it is booked into. */
   session_conversation_id: string | null
   offering_id: string
+  channel: StayChannel
+  actual_check_out_date: string | null
   created_at: string
   received_at: string | null
   updated_at: string

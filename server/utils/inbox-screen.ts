@@ -251,7 +251,7 @@ export async function readAutomaticMessagesScreen(event: H3Event, path: unknown)
     const row = group('column', 'automatic-message:' + template.id, 'body', [
       label('automatic-name:' + template.id, template.title, 'bold'),
       label('automatic-body:' + template.id, template.body),
-      label('automatic-schedule:' + template.id, messageScheduleLabel(template.schedule, organization.vertical), 'detail'),
+      label('automatic-schedule:' + template.id, messageScheduleLabel(template.schedule, organization.vertical, applicationLocale(event)), 'detail'),
     ])
     row.role = 'listitem'
     const editor = detail(template.id)
@@ -347,7 +347,7 @@ export async function readMessageTemplateScreen(event: H3Event, slug: string, te
       header: { ...label('automatic-name', template.title, 'heading'), role: 'heading' },
       body: group('column', 'automatic-detail', 'body', [
         label('automatic-content', template.body),
-        label('automatic-schedule', messageScheduleLabel(template.schedule, organization.vertical), 'detail'),
+        label('automatic-schedule', messageScheduleLabel(template.schedule, organization.vertical, applicationLocale(event)), 'detail'),
         ...template.schedule.product_ids.map(id => label('automatic-offering:' + id, names.get(id) ?? 'Unavailable offering (' + id + ')')),
       ]),
     },
@@ -368,7 +368,7 @@ export async function readMessageTemplateForm(event: H3Event, slug: string, temp
   const { offerings } = readMessageOfferings(rows[0]!.results as MessageOfferingRow[])
   const template = creating ? null : messageTemplate(requireMessageTemplate(rows[1]!.results[0] as MessageTemplateRow | undefined))
   const schedule = template?.schedule ?? { trigger: 'check_in' as const, offset_days: -1, local_time: '10:00', product_ids: [] as string[] }
-  const choices = scheduleChoices(organization.vertical)
+  const choices = scheduleChoices(organization.vertical, applicationLocale(event))
   const moment = ['check_in', 'check_out']
   const timings = [
     ...choices.days.filter(offset => offset.value < 0).map(offset => ({ value: 'd:' + offset.value, label: offset.label, body: { 'schedule.offset_days': offset.value } })),

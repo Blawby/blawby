@@ -385,7 +385,9 @@ test('A stay on held nights is refused naming the stay there, added anyway by th
     await below.scrollIntoViewIfNeeded()
     await testInfo.attach('overbooked-stays-row', { body: await page.screenshot(), contentType: 'image/png' })
     await below.click()
-    await expect(page).toHaveURL(url => url.pathname.endsWith(`/bookings/${later.booking_id}`))
+    await expect(page).toHaveURL(`${path}/reservation/${later.booking_id}`)
+    await expect(page.getByTestId('all-homes-grid')).toBeVisible()
+    await expect(page.locator('#dashboard-panel-booking-details').getByRole('heading', { name: home.name, exact: true })).toBeVisible()
   } finally {
     try {
       if (added) {

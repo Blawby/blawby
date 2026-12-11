@@ -1,7 +1,7 @@
 import { currencyFractionDigits } from '../../shared/currencies.ts'
 import { parseCalendarEditorHomeIds, type HomeCalendarViewport, type HomeCalendarWindow, ALL_HOMES_FIRST_WINDOW_DAYS } from '~/shared/home-calendar-viewport'
 import { platformText } from '~/shared/platform-locales'
-import { bookingEditorPath, calendarReservationPath } from '~/shared/messages-contract'
+import { calendarReservationPath } from '~/shared/messages-contract'
 import { applicationLocale } from '~/server/utils/localization'
 import { localizedCalendarPresentation, prepareCalendarCapabilities } from '~/server/utils/dashboard-context-service'
 import { ChannexConnection, prepareChannexStatus } from '~/server/integrations/channex/channel-connection'
@@ -300,7 +300,7 @@ export function prepareDashboardBookingSearch(query: { q?: unknown; limit?: unkn
       bookings: items.map(record => ({
         booking_id: record.id, unit: record.unit, status: record.status, product_id: record.product_id, product_kind: record.product_kind, product_name: record.product_name,
         status_label: record.status === 'confirmed' ? null : platformText(input.locale, record.status === 'pending' ? 'cms_metadata.registry.pending_331551' : 'cms.cancelled'),
-        to: bookingEditorPath(input.slug, record.id),
+        to: calendarReservationPath(input.slug, record.id),
         location_title: record.location_title,
         // A member who looks after a home reads its guest by first name, as its turnover does.
         guest_name: record.unit === 'nights' && !input.manage ? stayGuestFirstName(record.guest_name) : record.guest_name,

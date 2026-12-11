@@ -111,6 +111,7 @@ function billingScreen(event: H3Event, slug: string, leaf: BillingLeaf, document
       : t('cms.value_1_added_to_your_plan_s_invoice', { value_1: `${registry.price[0]!.toUpperCase()}${registry.price.slice(1)}` })
     const since = leaf === 'strategy' ? state.services.strategy?.since : state.services.managed_ads?.agreed_at
     const toggle: CatalogScreenAction = { kind: 'request', label: on ? t('cms.turn_off') : t('cms.agree_and_turn_on'),
+      success_label: t(leaf === 'strategy' ? on ? 'cms.the_strategy_service_is_off' : 'cms.the_strategy_service_is_on_julia_will_be_in_touch_to_set_up_your_weekly_meeting' : on ? 'cms.managed_ads_is_off' : 'cms.managed_ads_is_on_chris_will_be_in_touch_to_set_up_your_weekly_meeting'),
       requests: [{ path: `/api/dashboard/services?${new URLSearchParams({ org: slug })}`, method: 'POST', body: { service: key, action: on ? 'end' : 'agree', ...(leaf === 'strategy' ? { attempt: crypto.randomUUID() } : {}) } }] }
     return { title: registry.name, presentation: dashboardPresentation, fields: [],
       groups: [{ id: 'about', label: registry.name }, { id: 'requirements', label: t('cms.service_requirements') }, { id: 'state', label: t('cms.on') }],

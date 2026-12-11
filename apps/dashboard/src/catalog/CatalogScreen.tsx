@@ -61,6 +61,8 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
   const [current, setCurrent] = useState<{ endpoint: string; document: CatalogScreenDocument } | undefined>(() => initialDocument === undefined ? undefined : { endpoint, document: parseCatalogScreenDocument(initialDocument) })
   const raw = current?.endpoint === endpoint ? current.document : undefined
   const [failure, setFailure] = useState('')
+  // What a request said once it succeeded, until the next action.
+  const [succeeded, setSucceeded] = useState('')
   const [retitled, setRetitled] = useState<string | undefined>()
   const [unsaved, setUnsaved] = useState(false)
   const [confirmation, setConfirmation] = useState<ConfirmationAction>()
@@ -134,6 +136,7 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
     if (busy) return
     setBusy(true)
     setFailure('')
+    setSucceeded('')
     try { await run() } catch (cause) {
       // A request refused until its refund is approved opens the screen that approves it.
       const approval = approvalRoute(cause)
@@ -244,6 +247,7 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
         const to = action.return_to
         const leave = async () => { if (to) { host.changed?.(); await host.openRoute({ to, presentation: 'page', replace: true }) } else await saved() }
         if (!announce(response, () => void act(leave))) await leave()
+        if (action.success_label) setSucceeded(action.success_label)
       } else if (action.kind === 'start_checkout') await billing().startCheckout(action.plan, action.service)
       else if (action.kind === 'restore_subscription') { await billing().restoreSubscription(); await reload() }
       else if (action.kind === 'open_stripe_billing_portal') await billing().openBillingPortal()
@@ -278,6 +282,7 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
   }
   const content = (doc: CatalogScreenDocument, ink: CatalogInk) => <>
       {!!(failure || oauth) && <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure || oauth}</Text>}
+      {!!succeeded && !failure && <Text accessibilityRole="alert" testID="catalog-succeeded" style={{ color: ink.success_accent }}>{succeeded}</Text>}
       <Issues doc={doc} ink={ink} />
       {raw && <BusinessCalendarControls doc={raw} host={host} ink={ink} go={go} saved={saved} selection={selection} route={route} headless={headless} />}
       <ViewBar doc={doc} ink={ink} go={go} headless={headless} />

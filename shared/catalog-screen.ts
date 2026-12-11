@@ -90,7 +90,9 @@ const catalogScreenActionSchema = z.discriminatedUnion('kind', [
     /** Where to go once they succeed, for a request that removes the screen it was made from. */
     return_to: z.string().startsWith('/dashboard/').optional(),
     /** The key of a URL in the last response to open once they succeed: a payment page the server just created. */
-    open_response_url: z.string().optional() }),
+    open_response_url: z.string().optional(),
+    /** What the screen says once they succeed, as Vue's billing services said who will be in touch. */
+    success_label: z.string().optional() }),
   /** A file the reader saves: a CSV the server wrote (`text`) or one an endpoint answers with (`path`). */
   z.object({ kind: z.literal('download'), label: z.string(), filename: z.string(), path: z.string().startsWith('/api/').optional(), text: z.string().optional() }),
   /** Better Auth Stripe's subscription calls, made by the host that holds the session: checkout (a plan change), restoring a cancelled plan, Stripe's billing portal. */

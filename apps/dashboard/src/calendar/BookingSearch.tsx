@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
+import { message, Said } from '../catalog/ink'
 import { EmptyPanel } from '../catalog/Chrome'
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import {
@@ -10,7 +11,7 @@ type SearchState = {
   bookings: SearchPage['bookings']
   nextOffset: number | null
   loading: boolean
-  failure?: { offset: number; message: string }
+  failure?: { offset: number; cause: unknown }
 }
 
 export function BookingSearch({ query, revision, operation, read, colors, retry, fill, inventoryLoading, dayLabel, open }: {
@@ -42,7 +43,7 @@ export function BookingSearch({ query, revision, operation, read, colors, retry,
       if (offset) params.set('offset', String(offset))
       const page = homeCalendarBookingSearchSchema.parse(await read(path + '?' + params, controller.signal))
       if (page.pagination.next_offset !== null && page.pagination.next_offset <= offset) {
-        throw new Error(operation.error_label)
+        throw new Said(operation.error_label)
       }
       if (!controller.signal.aborted) setResult(current => ({
         bookings: offset ? [...current.bookings, ...page.bookings] : page.bookings,
@@ -53,7 +54,7 @@ export function BookingSearch({ query, revision, operation, read, colors, retry,
       if (!controller.signal.aborted) setResult(current => ({
         ...current,
         loading: false,
-        failure: { offset, message: cause instanceof Error ? cause.message : String(cause) },
+        failure: { offset, cause },
       }))
     } finally {
       if (pending.current === controller) pending.current = null
@@ -88,7 +89,7 @@ export function BookingSearch({ query, revision, operation, read, colors, retry,
       </View>}
       {failure && <View style={styles.state}>
         <Text accessibilityRole="alert" style={{ color: colors.text }}>
-          {failure.message === operation.error_label ? operation.error_label : operation.error_label + ' — ' + failure.message}
+          {operation.error_label} — {message(failure.cause)}
         </Text>
         <Pressable accessibilityRole="button" onPress={() => { void load(failure.offset) }} style={styles.action}>
           <Text style={[styles.resultTitle, { color: colors.text }]}>{retry}</Text>

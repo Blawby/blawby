@@ -1,5 +1,6 @@
 import React, { useRef, type ReactNode } from 'react'
-import { Modal, Platform, Pressable, ScrollView, View, useWindowDimensions } from 'react-native'
+import { Platform, Pressable, ScrollView, View, useWindowDimensions } from 'react-native'
+import { Modal } from './Dialog'
 import { X } from './Glyphs'
 import type { NotificationSheet } from '../../../shared/today-screen'
 import { Backdrop } from './Backdrop'

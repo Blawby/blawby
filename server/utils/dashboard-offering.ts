@@ -181,7 +181,6 @@ export function prepareDashboardOffering(organizationId: string | { sql: string 
       hint: t(service ? 'clients_can_find_this_offering_on_your_website' : 'customers_can_find_this_offering_on_your_website'),
     }], t(service ? 'choose_whether_clients_can_see_this_offering_on_your_website' : 'choose_whether_customers_can_see_this_offering_on_your_website'), {
       path: endpoint + '/publication', method: 'PUT', body: undefined,
-      readback_row: { collection: 'publications', key: 'organization_id', id: organization.id },
     }, false)
     if (!service || booking) field_documents['publication/availability'] = form(availabilityLabel, [{
       key: 'active', label: availabilityLabel, kind: 'toggle', value: String(product.active),
@@ -215,7 +214,6 @@ export function prepareDashboardOffering(organizationId: string | { sql: string 
           { key: 'active', label: t(service ? 'available_at_this_office' : 'accept_at_this_location'), kind: 'toggle', value: String(placement?.active === true) },
         ], placeLead, {
           method: 'PUT', path: endpoint + '/locations/' + encodeURIComponent(place.id), body: undefined,
-          readback_row: { collection: 'locations', key: 'location_id', id: place.id },
         }, false)
         if (placement) {
           const label = t(service ? 'remove_from_this_office' : 'remove_from_this_location')

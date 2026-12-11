@@ -1,4 +1,5 @@
 import React, { Suspense, useCallback, useEffect, useRef, useState } from 'react'
+import { message, Said } from './catalog/ink'
 import { ActivityIndicator, AppState, Platform, Pressable, ScrollView, Text, useColorScheme, View } from 'react-native'
 import { todayScreenResponseSchema, type TodayScreenResponse } from '../../../shared/today-screen'
 import { appendLayoutPage, layoutDocumentSchema, matchesExpectedFields, nextLayoutPage, type DashboardLayoutAction, type DashboardLayoutNode, type LayoutDocument } from '../../../shared/dashboard-layout'
@@ -34,8 +35,9 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
     initialDocument === undefined ? undefined : parse(kind, initialDocument))
   const pages = useRef(1)
   const [device, setDevice] = useState<DeviceSnapshot>()
-  const [documentError, setDocumentError] = useState('')
-  const [deviceError, setDeviceError] = useState('')
+  // A failed read keeps its cause: drawn, a refusal says its sentence and anything else throws to the framework's error boundary.
+  const [documentError, setDocumentError] = useState<unknown>(null)
+  const [deviceError, setDeviceError] = useState<unknown>(null)
   const [actionError, setActionError] = useState<{ detail: string } | null>(null)
   const [failures, setFailures] = useState<ReadonlyMap<string, ItemFailure>>(new Map())
   const [nativeDialogRoute, setNativeDialogRoute] = useState(route)
@@ -63,13 +65,13 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
         if (!next) break
         parsed = appendLayoutPage(parsed, layoutDocumentSchema.parse(await host.request(next.document.endpoint)), next)
       }
-      if (latest.current === read) { setDocument(parsed); setDocumentError('') }
+      if (latest.current === read) { setDocument(parsed); setDocumentError(null) }
     } catch (cause) {
       if (latest.current === read) {
         if (cause instanceof Error && 'statusCode' in cause && (cause.statusCode === 401 || cause.statusCode === 403 || cause.statusCode === 404)) {
           setDocument(undefined)
         }
-        setDocumentError(cause instanceof Error ? cause.message : String(cause))
+        setDocumentError(cause)
       }
     } finally { if (refreshing.current === read) refreshing.current = 0 }
   }, [host, kind, path])
@@ -100,17 +102,17 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
     const read = ++deviceRevision.current
     try {
       const snapshot = await host.device('notificationState', retry)
-      if (read === deviceRevision.current) { setDevice(snapshot); setDeviceError('') }
+      if (read === deviceRevision.current) { setDevice(snapshot); setDeviceError(null) }
     } catch (cause) {
       if (read === deviceRevision.current) {
         setDevice(undefined)
-        setDeviceError(cause instanceof Error ? cause.message : String(cause))
+        setDeviceError(cause)
       }
     }
   }, [host])
   useEffect(() => { current.current = { refresh, readDevice, available } }, [refresh, readDevice, available])
   useEffect(() => {
-    if (!available) { setDevice(undefined); setDeviceError(''); return }
+    if (!available) { setDevice(undefined); setDeviceError(null); return }
     const unsubscribe = host.subscribeDevice(() => void readDevice())
     void readDevice()
     return () => { deviceRevision.current++; unsubscribe() }
@@ -132,7 +134,7 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
     else setActionError(null)
     try { await run() }
     catch (cause) {
-      const detail = cause instanceof Error ? cause.message : String(cause)
+      const detail = message(cause)
       if (failure) setFailures(current => new Map(current).set(failure.item, { title: failure.title, detail, dismiss: failure.dismiss }))
       else setActionError({ detail })
     }
@@ -152,7 +154,7 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
         }
       } else if (action.kind === 'submit') {
         const response = await host.request(action.endpoint, action.method, action.body)
-        if (!matchesExpectedFields(response, action.expect)) throw new Error(action.failure.unconfirmed)
+        if (!matchesExpectedFields(response, action.expect)) throw new Said(action.failure.unconfirmed)
         await current.current.refresh()
       } else if (action.kind === 'append') {
         const first = document
@@ -174,7 +176,7 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
   async function updateDevice(command: DeviceCommand) {
     const revision = ++deviceRevision.current
     const snapshot = await host.device(command, command === 'notificationState')
-    if (deviceRevision.current === revision) { setDevice(snapshot); setDeviceError('') }
+    if (deviceRevision.current === revision) { setDevice(snapshot); setDeviceError(null) }
     else if (current.current.available) await current.current.readDevice()
   }
   function deviceAction(command: DeviceCommand) {
@@ -198,16 +200,16 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
   function onPaint(_width: number, height: number) {
     if (height <= 0 || painted.current) return
     painted.current = true
-    host.rendered?.().catch(cause => setActionError({ detail: cause instanceof Error ? cause.message : String(cause) }))
+    host.rendered?.().catch(cause => setActionError({ detail: message(cause) }))
   }
   const showSheet = available && !dialog && sheet && device && !device.dismissed && !device.registered && sheet.states[device.status].show_in_offer
   const alertStyle = { color: ink?.text, padding: 16 }
   const alerts = <>
-    {!!documentError && <Pressable accessibilityRole="button" onPress={() => void refresh()}>
-      <Text accessibilityRole="alert" style={alertStyle}>{documentError}</Text>
+    {documentError !== null && <Pressable accessibilityRole="button" onPress={() => void refresh()}>
+      <Text accessibilityRole="alert" style={alertStyle}>{message(documentError)}</Text>
     </Pressable>}
-    {!!deviceError && <Pressable accessibilityRole="button" onPress={() => void readDevice(true)}>
-      <Text accessibilityRole="alert" style={alertStyle}>{deviceError}</Text>
+    {deviceError !== null && <Pressable accessibilityRole="button" onPress={() => void readDevice(true)}>
+      <Text accessibilityRole="alert" style={alertStyle}>{message(deviceError)}</Text>
     </Pressable>}
     {!!actionError && <Text accessibilityRole="alert" style={alertStyle}>{actionError.detail}</Text>}
   </>
@@ -218,7 +220,7 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
     {screen && ink ? <ScrollView style={{ flex: 1 }} contentContainerStyle={{ alignItems: 'center' }} keyboardShouldPersistTaps="handled" onContentSizeChange={onPaint}>
       {renderNode(screen.layout.header)}
       {renderNode(screen.layout.body)}
-    </ScrollView> : !documentError && <ActivityIndicator />}
+    </ScrollView> : documentError === null && <ActivityIndicator />}
     {showSheet && sheet && ink && <DocumentSheet sheet={sheet} background={ink.card} foreground={ink.text} scrim={ink.scrim} busy={acting.size > 0}
       dismiss={() => void perform(sheet.dismiss_action)}>
       {renderNode(sheet.content)}

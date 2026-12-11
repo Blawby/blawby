@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react'
 import { ActivityIndicator, Pressable, Text, TextInput, View } from 'react-native'
 import type { CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import type { DashboardHost } from '../host'
-import { message, type CatalogInk } from './ink'
+import { message, Said, type CatalogInk } from './ink'
 
 interface Suggestion { google_place_id: string; name: string; address_label: string }
 const isSuggestions = (value: unknown): value is { suggestions: Suggestion[] } => typeof value === 'object' && value !== null && Array.isArray((value as { suggestions?: unknown }).suggestions)
@@ -28,7 +28,7 @@ export function PlaceSearch({ doc, host, ink, saved }: { doc: CatalogScreenDocum
       session.current ??= uuid()
       try {
         const response = await host.request(control.autocomplete_path, 'POST', { input: input.trim(), session_token: session.current })
-        if (!isSuggestions(response)) throw new Error(control.failure)
+        if (!isSuggestions(response)) throw new Said(control.failure)
         if (request === latest.current) setSuggestions(response.suggestions)
       } catch (cause) { if (request === latest.current) { setSuggestions([]); setFailure(message(cause)) } }
     }, 300)
@@ -42,7 +42,7 @@ export function PlaceSearch({ doc, host, ink, saved }: { doc: CatalogScreenDocum
     session.current = undefined
     try {
       const result = await host.request(control!.sync_path, 'POST', { organization_id: control!.organization_id, location_id: control!.location_id, google_place_id: place.google_place_id, session_token: token })
-      if (typeof result !== 'object' || result === null || (result as { success?: unknown }).success !== true) throw new Error(control!.failure)
+      if (typeof result !== 'object' || result === null || (result as { success?: unknown }).success !== true) throw new Said(control!.failure)
       await saved()
     } catch (cause) { setFailure(message(cause)) } finally { setBusy(false) }
   }

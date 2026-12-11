@@ -1190,6 +1190,7 @@
   "cms.ends_at": "結束時間",
   "cms.english": "英語",
   "cms.enter_a_valid_price": "請輸入有效價格",
+  "cms.blawby_couldn_t_be_reached_check_your_connection_then_try_again": "無法連線至 Blawby。請檢查網路連線，然後再試一次。",
   "cms.this_field_is_required": "此欄位為必填",
   "cms.enter_a_valid_amount": "請輸入有效金額",
   "cms.enter_a_valid_link": "請輸入以 https:// 開頭的連結",

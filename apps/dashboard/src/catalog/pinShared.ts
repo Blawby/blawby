@@ -1,5 +1,6 @@
 import type { CatalogField } from '../../../../shared/catalog-screen'
 import type { CatalogInk } from './ink'
+import { Said } from './ink'
 
 export interface PinProps { field: CatalogField; value: string; setValue(next: string): void; draft: Record<string, string>; disabled: boolean; ink: CatalogInk }
 export type Coordinates = { latitude: number; longitude: number }
@@ -17,13 +18,13 @@ export async function findTown(city: string, region: string, country: string, fa
   const url = new URL('https://photon.komoot.io/api/')
   url.search = new URLSearchParams({ q: [city, region].filter(Boolean).join(', '), countrycode: country, limit: '1' }).toString()
   const result = await fetch(url)
-  if (!result.ok) throw new Error(failed)
+  if (!result.ok) throw new Said(failed)
   const { features } = await result.json() as { features?: { geometry?: { coordinates?: unknown[] } }[] }
-  if (!Array.isArray(features)) throw new Error(failed)
+  if (!Array.isArray(features)) throw new Said(failed)
   const coordinates = features[0]?.geometry?.coordinates
   if (!features.length) return undefined
   if (typeof coordinates?.[0] === 'number' && typeof coordinates[1] === 'number') return [coordinates[0], coordinates[1]]
-  throw new Error(failed)
+  throw new Said(failed)
 }
 
 /** Where the map first looks: the saved pin, else the town the address names, else the world. */

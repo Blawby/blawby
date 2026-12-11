@@ -229,6 +229,8 @@ export interface CloudflareEnv {
   RESEND_PRODUCT_NEWS_TOPIC_ID?: string
   EMAIL_FROM?: string
   EMAIL_DELIVERY_MODE?: string
+  /** The organization ID and user ID joined by a colon. */
+  AIRBNB_PUSH_FIRST_PILOT?: string
   EMAIL_REPLY_DOMAIN?: string
   EMAIL_REPLY_SECRET?: string
   MEDIA_BUCKET?: R2Bucket

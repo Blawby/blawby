@@ -342,6 +342,7 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           BLAWBY_ZARAZ_RUNTIME_API_TOKEN: ${{ secrets.BLAWBY_ZARAZ_RUNTIME_API_TOKEN }}
           OPENAI_APPS_CHALLENGE_BLAWBY_B64: ${{ secrets.OPENAI_APPS_CHALLENGE_BLAWBY_B64 }}
+          AIRBNB_PUSH_FIRST_PILOT: ${{ secrets.AIRBNB_PUSH_FIRST_PILOT }}
         shell: bash
         run: |
           set -euo pipefail
@@ -352,7 +353,8 @@ jobs:
             env.BLAWBY_ZARAZ_RUNTIME_API_TOKEN as $zaraz |
             env.OPENAI_APPS_CHALLENGE_BLAWBY_B64 as $challenge |
             select(($zaraz | length) > 0 and ($challenge | length) > 0) |
-            {CLOUDFLARE_API_TOKEN: $zaraz, OPENAI_APPS_CHALLENGE_BLAWBY_B64: $challenge}
+            {CLOUDFLARE_API_TOKEN: $zaraz, OPENAI_APPS_CHALLENGE_BLAWBY_B64: $challenge} +
+            (env.AIRBNB_PUSH_FIRST_PILOT | if length > 0 then {AIRBNB_PUSH_FIRST_PILOT: .} else {} end)
           ' > "$binding_file"
           node -e '
             const b64 = process.env.OPENAI_APPS_CHALLENGE_BLAWBY_B64;

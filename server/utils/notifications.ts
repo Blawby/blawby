@@ -60,7 +60,7 @@ import { insightsPath, reviewEditorPath } from '~/server/utils/dashboard-links'
 import { shippingAddressLines } from '~/shared/goods'
 import { PLATFORM_MESSAGE_AUTHOR_KIND, isPlatformMessageAuthor, bookingConversationOrRecordPath } from '~/shared/messages-contract'
 import { createDeliveryReceipt, deliverReceiptEmail, getDeliveryById, isDeliverySent, recordDeliveryOutcome, type DeliverySubject } from '~/server/domain/guest-threads/deliveries'
-import { GUEST_NOTE_EVENT, appendMessage, findMessageByDedupeKey, getMessage, guestConversationMemberSql, parseMessagePayload, type ConversationRow, type MessageRow } from '~/server/domain/conversations'
+import { GUEST_NOTE_EVENT, MIRRORED_EVENT, appendMessage, findMessageByDedupeKey, getMessage, guestConversationMemberSql, parseMessagePayload, type ConversationRow, type MessageRow } from '~/server/domain/conversations'
 import { listMessagePhotos, messagePreview } from '~/server/domain/guest-threads/attachments'
 import { publishConversationEvent } from '~/server/cloudflare/guest-inbox-events'
 import type { GuestThreadDeliveryPurpose, GuestThreadDeliveryRow } from '~/server/domain/guest-threads/types'
@@ -590,12 +590,28 @@ function memberNotificationSends(
     message: MemberAlertMessage
     target: MemberNotificationTarget
     eventKey?: string
+    pushFirst?: boolean
   },
 ): Array<Promise<unknown>> {
-  const sends: Array<Promise<unknown>> = []
+  const pushSends = recipient.pushDevices.map(device => sendPushThreadNotification(env, db, {
+    userId: recipient.userId, device,
+    delivery: threadDelivery(input.context, 'owner_alert', 'push', input.pushTemplate, device.kind === 'fcm' ? device : device.token, input.eventKey),
+    alert: {
+      title: input.message.title, body: input.message.preheader,
+      image: input.message.quote?.photos[0]?.imageUrl ?? null,
+      url: async () => input.message.primaryAction.url,
+      threadId: input.target.kind === 'guest' || input.target.kind === 'team' ? input.target.conversation_id : null,
+      data: { organization_id: input.organizationId, user_id: recipient.userId, ...input.target },
+    },
+  }))
+  const sends: Array<Promise<unknown>> = [...pushSends]
   if (recipient.email) {
     const to = recipient.email
     sends.push((async () => {
+      if (input.pushFirst && pushSends.length > 0) {
+        const results = await Promise.allSettled(pushSends)
+        if (results.some(result => result.status === 'fulfilled')) return
+      }
       const rendered = await renderNotificationEmail(input.message, {
         platformDomain: getPlatformDomain(env),
         preferencesUrl: `https://${getPlatformDomain(env)}/dashboard/account/profile/notifications`,
@@ -640,17 +656,6 @@ function memberNotificationSends(
       }
     })())
   }
-  sends.push(...recipient.pushDevices.map(device => sendPushThreadNotification(env, db, {
-    userId: recipient.userId, device,
-    delivery: threadDelivery(input.context, 'owner_alert', 'push', input.pushTemplate, device.kind === 'fcm' ? device : device.token, input.eventKey),
-    alert: {
-      title: input.message.title, body: input.message.preheader,
-      image: input.message.quote?.photos[0]?.imageUrl ?? null,
-      url: async () => input.message.primaryAction.url,
-      threadId: input.target.kind === 'guest' || input.target.kind === 'team' ? input.target.conversation_id : null,
-      data: { organization_id: input.organizationId, user_id: recipient.userId, ...input.target },
-    },
-  })))
   return sends
 }
 
@@ -1757,6 +1762,8 @@ export async function notifyGuestThreadReply(
 
   const results = await Promise.allSettled(recipients.flatMap(recipient => memberNotificationSends(env, db, recipient, {
     ...opts, organizationName: business, context: threadContext,
+    pushFirst: entry.author_kind === 'guest' && entry.event_name === MIRRORED_EVENT && entry.channel === 'airbnb' && opts.inboundChannel === 'airbnb'
+      && env.AIRBNB_PUSH_FIRST_PILOT === `${thread.organization_id}:${recipient.userId}`,
     template: 'guest_thread_reply_email', pushTemplate: 'guest_thread_reply_push',
     whatsappTemplate: 'guest_thread_reply_whatsapp', payload, message: ownerMessage,
     target: { kind: 'guest', conversation_id: opts.threadId },

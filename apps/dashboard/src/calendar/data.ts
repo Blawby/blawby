@@ -214,7 +214,7 @@ export function useHomeCalendar({ scope, operation, viewport, prefetch, read, re
   const aheadTo = prefetch?.to
   if (viewport && (!isValidCalendarDate(from) || !isValidCalendarDate(to) || from >= to)) throw new Error('Invalid calendar viewport dates.')
   const pending = useRef<{ window: CalendarWindow; controller: AbortController } | null>(null)
-  const savedReads = useRef<{ key: string; controller: AbortController; done: Promise<void> }>()
+  const savedReads = useRef<{ key: string; controller: AbortController; done: Promise<void> } | undefined>(undefined)
   const [readingSavedDates, setReadingSavedDates] = useState<string>()
   const [savedReadFailure, setSavedReadFailure] = useState<{ key: string; cause: unknown }>()
 

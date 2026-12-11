@@ -1,4 +1,5 @@
-import { z } from './zod'
+import { z } from 'zod/mini'
+import './zod'
 
 const count = z.int().check(z.nonnegative())
 

@@ -1,4 +1,5 @@
-import { z } from './zod'
+import { z } from 'zod/mini'
+import './zod'
 import { dashboardPresentationSchema } from './dashboard-presentation'
 
 /** The Insights read contract web, iOS, Android and the MCP tool share: its pages and the documents they return. Wording lives in insights.ts. */

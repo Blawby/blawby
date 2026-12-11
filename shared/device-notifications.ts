@@ -1,4 +1,5 @@
-import { z } from './zod'
+import { z } from 'zod/mini'
+import './zod'
 import { dashboardButtonSchema, dashboardPresentationSchema } from './dashboard-presentation'
 
 const deviceNotificationActionSchema = z.enum([

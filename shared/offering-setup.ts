@@ -1,4 +1,5 @@
-import { z } from './zod'
+import { z } from 'zod/mini'
+import './zod'
 import { validatedInternalPath } from '~/shared/auth/return-target'
 
 export function isOfferingSetupPath(pathname: string) {

@@ -1,4 +1,5 @@
-import { z } from './zod'
+import { z } from 'zod/mini'
+import './zod'
 import { homeCalendarScopeSchema } from './home-calendar-viewport'
 import { calendarPresentationSchema, dashboardDocumentReferenceSchema, dashboardPresentationSchema, type DashboardDocumentLink } from './dashboard-presentation'
 import { notificationControlSchema } from './device-notifications'

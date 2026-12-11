@@ -1,4 +1,5 @@
-import { z } from './zod'
+import { z } from 'zod/mini'
+import './zod'
 
 const signerSchema = z.object({ key: z.string(), name: z.string(), role: z.enum(['guest', 'host']) })
 const fieldSchema = z.object({ signer_key: z.string(), kind: z.enum(['signature', 'date']), page: z.int().check(z.positive()), x: z.number(), y: z.number(), width: z.number().check(z.positive()), height: z.number().check(z.positive()) })

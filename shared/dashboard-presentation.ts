@@ -1,4 +1,5 @@
-import { z } from './zod'
+import { z } from 'zod/mini'
+import './zod'
 
 export const dashboardDocumentReferenceSchema = z.object({
   kind: z.enum(['catalog_screen', 'agenda', 'layout']),

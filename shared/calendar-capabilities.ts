@@ -1,4 +1,5 @@
-import { z } from './zod'
+import { z } from 'zod/mini'
+import './zod'
 
 export const calendarIndexModeIds = ['bookings', 'availability', 'all_homes', 'homes'] as const
 export const calendarCapabilitiesSchema = z.object({

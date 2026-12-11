@@ -1,5 +1,6 @@
 import { platformText } from '~/shared/platform-locales'
-import { z } from './zod'
+import { z } from 'zod/mini'
+import './zod'
 import type { AgendaItem } from '~/server/utils/dashboard-agenda'
 import { formatTimestamp, localDateAt } from '~/utils/timezone'
 import type { TaskPerson } from '~/server/domain/tasks'

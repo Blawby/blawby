@@ -1,4 +1,5 @@
-import { z } from './zod'
+import { z } from 'zod/mini'
+import './zod'
 import { STAY_CHANNELS } from './stay-channels.ts'
 import { isValidCalendarDate } from './calendar-date.ts'
 import { calendarPresentationSchema } from './dashboard-presentation.ts'

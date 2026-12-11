@@ -1,4 +1,5 @@
-import { z } from './zod'
+import { z } from 'zod/mini'
+import './zod'
 import { dashboardDocumentReferenceSchema, dashboardPresentationSchema } from './dashboard-presentation'
 
 const length = z.number().check(z.nonnegative())

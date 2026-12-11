@@ -1,4 +1,5 @@
-import { z } from './zod'
+import { z } from 'zod/mini'
+import './zod'
 
 export interface WorkingHours { weekday: number; start: string; end: string }
 export interface SchedulingInterval { start: string; end: string }

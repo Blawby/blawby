@@ -1,7 +1,5 @@
 import { z } from 'zod/mini'
 
-// The contracts' schemas, in zod/mini: its functions leave out what the dashboard's first scripts never use. It speaks no language until told;
-// a refused field reads zod's English, as it did before.
+// zod/mini speaks no language until told; a refused field reads zod's English, as it did with classic zod. Each contract imports `z` from
+// zod/mini itself and this module beside it: the Worker's bundler initialises a library's schemas only for a module that imports them.
 z.config(z.locales.en())
-
-export { z }

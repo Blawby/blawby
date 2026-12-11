@@ -1,7 +1,8 @@
 import { changeNightPrice } from './bookings'
 import { majorAmountToMinor } from './prices'
 import type { CurrencyCode } from './currencies'
-import { z } from './zod'
+import { z } from 'zod/mini'
+import './zod'
 
 export const STAY_WEEKEND_ADJUSTMENT_MIN = -99
 export const STAY_WEEKEND_ADJUSTMENT_MAX = 999

@@ -1,4 +1,5 @@
-import { z } from './zod'
+import { z } from 'zod/mini'
+import './zod'
 
 /**
  * A tenant's own questions, asked beside the platform's required fields on an

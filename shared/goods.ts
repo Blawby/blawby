@@ -5,7 +5,8 @@
  * selling to be made to order (`continue`); a location ships to zones of
  * countries at rates chosen by parcel weight or order subtotal.
  */
-import { z } from './zod'
+import { z } from 'zod/mini'
+import './zod'
 
 export const cartLinesSchema = z.array(z.strictObject({
   location_id: z.optional(z.string().check(z.minLength(1))),

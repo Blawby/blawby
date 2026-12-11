@@ -1,4 +1,5 @@
-import { z } from './zod'
+import { z } from 'zod/mini'
+import './zod'
 import type { DashboardDocumentLink } from './dashboard-presentation'
 
 export const unreadMailboxesSchema = z.object({

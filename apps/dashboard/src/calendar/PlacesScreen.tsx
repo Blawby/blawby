@@ -59,6 +59,7 @@ export function PlacesScreen({ host, endpoint, config, colorScheme }: Props) {
   const today = new URL(step.today, 'https://blawby.invalid').searchParams.get('from')
   const stepButton = (label: string, to: string, Glyph: typeof ChevronLeft) => <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={() => go(to)} style={styles.step}><Glyph size={20} color={colors.text} /></Pressable>
   const placeLink = (place: { kind: string; id: string }) => `${step.today.split('?')[0]}?${new URLSearchParams(place.kind === 'location' ? { location_id: place.id } : { product_id: place.id })}`
+  const dayLink = (place: { kind: string; id: string }, date: string) => placeLink(place).replace('?', `/${date}?`)
   const go = (to: string, replace = true) => void host.openRoute({ to, presentation: 'page', replace })
   const rows = current.window.places.map(entry => ({ id: `${entry.place.kind}:${entry.place.id}`, ...entry }))
   const selectRange = (start: Position, target: Position) => {
@@ -124,9 +125,11 @@ export function PlacesScreen({ host, endpoint, config, colorScheme }: Props) {
       } : {})}
       accessibilityLabel={`${row.place.name} · ${format.year(day.date)} · ${day.held ? day.held.text : day.closed ? labels.blocked : text}`}
       onPress={() => choose(row.id, day.date)}
-      style={[styles.cell, { width: presentation.day_column_width, minHeight: presentation.row_height, borderColor: colors.border, backgroundColor: marked ? colors.accent : day.closed || day.held ? colors.card : colors.background }]}>
+      style={[styles.cell, { width: presentation.day_column_width, minHeight: presentation.row_height, borderColor: colors.border, backgroundColor: marked ? colors.accent : day.closed || day.held ? colors.card : day.date === today ? colors.today_fill : colors.background }]}>
       <Text style={{ color: marked ? colors.background : day.closed || day.held ? colors.secondary : colors.text, fontSize: 12, textDecorationLine: day.closed && !day.held ? 'line-through' : 'none' }}>{text}</Text>
-      {day.booked > 0 && <Text style={{ color: marked ? colors.background : colors.accent, fontSize: 11 }}>{labels.booked.replace('{value_1}', String(day.booked))}</Text>}
+      {/* What is booked opens that day at this place, as Vue's bar did. */}
+      {day.booked > 0 && <Pressable accessibilityRole="link" {...(Platform.OS === 'web' ? { href: dayLink(row.place, day.date) } : {})} onPress={() => go(dayLink(row.place, day.date), false)}>
+        <Text style={{ color: marked ? colors.background : colors.accent, fontSize: 11, textDecorationLine: 'underline' }}>{labels.booked.replace('{value_1}', String(day.booked))}</Text></Pressable>}
     </Pressable>
   }
   return <View style={[styles.screen, { backgroundColor: colors.background }]}>
@@ -143,7 +146,7 @@ export function PlacesScreen({ host, endpoint, config, colorScheme }: Props) {
         <View>
           <View style={styles.row}>
             <View style={{ width: presentation.home_column_width, height: presentation.day_header_height }} />
-            {dates.map(date => <View key={date} style={{ width: presentation.day_column_width, height: presentation.day_header_height, alignItems: 'center', justifyContent: 'center' }}>
+            {dates.map(date => <View key={date} style={{ width: presentation.day_column_width, height: presentation.day_header_height, alignItems: 'center', justifyContent: 'center', backgroundColor: date === today ? colors.today_fill : undefined }}>
               <Text style={{ color: colors.secondary, fontSize: 12 }}>{date.endsWith('-01') || date === dates[0] ? format.month(date) : format.weekday(date)}</Text>
               <Text style={{ color: date === today ? colors.accent : colors.text, fontSize: 12, fontWeight: '600' }}>{Number(date.slice(-2))}</Text></View>)}
           </View>

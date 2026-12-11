@@ -1,0 +1,171 @@
+name: Deploy staging2
+
+# staging2.blawby.com is the second staging Worker (#2296): a branch is deployed there to be walked or timed while `staging` holds the
+# release gate. A deploy from a runner keeps an agent's upload bandwidth out of the path. It builds and deploys as the staging job in
+# ci.yml does; `database` only chooses which D1 database staging2's `DB` binds, and no migration is applied here.
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch or commit to deploy
+        required: true
+      database:
+        description: The D1 database staging2 binds
+        type: choice
+        default: blawby-staging-v32g
+        options:
+          - blawby-staging-v32g
+          - blawby-staging-v32f
+          - blawby-staging-v31
+      reload_v32g:
+        description: Reload blawby-staging-v32g from staging's live database (blawby-staging-v32f) first
+        type: boolean
+        default: false
+
+# Two dispatches queue: one deploy replaces the other only after it finished.
+concurrency:
+  group: staging2
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  # The repository's reload, run where the 200 MB payload uploads in seconds: rows read from v32f a page at a time (no export lock on
+  # staging), transferred into the current migration chain, written to v32g as one import, and every table's count checked against the
+  # transfer's manifest.
+  reload-v32g:
+    name: Reload blawby-staging-v32g from blawby-staging-v32f
+    if: inputs.reload_v32g
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment: staging
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: "24.18.1"
+      - run: corepack enable
+      - name: Restore Yarn package cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ~/.yarn/berry/cache
+          key: yarn-${{ runner.os }}-${{ hashFiles('yarn.lock') }}
+          restore-keys: yarn-${{ runner.os }}-
+      - run: corepack yarn install --immutable
+      - name: Read v32f into the current chain
+        run: node --experimental-strip-types scripts/pull-production-snapshot.ts --out "$RUNNER_TEMP/v32g.sqlite" --source blawby-staging-v32f
+      - name: Name v32g for wrangler
+        run: |
+          cat > "$RUNNER_TEMP/v32g.toml" <<EOF
+          name = "v32g-reload"
+          compatibility_date = "2024-11-01"
+          [[d1_databases]]
+          binding = "DB"
+          database_name = "blawby-staging-v32g"
+          database_id = "03bda42f-f07b-4a03-bd73-7d2bfe9e02f0"
+          migrations_dir = "$GITHUB_WORKSPACE/migrations"
+          EOF
+      - name: Bring v32g to the current migration chain
+        run: CI=1 corepack yarn wrangler d1 migrations apply blawby-staging-v32g --remote --config "$RUNNER_TEMP/v32g.toml"
+      - name: Load the rows
+        run: |
+          out="$(corepack yarn wrangler d1 execute blawby-staging-v32g --remote --config "$RUNNER_TEMP/v32g.toml" --file "$RUNNER_TEMP/v32g.sqlite.payload.sql" --json -y)"
+          printf '%s' "$out" | node -e 'const t = require("fs").readFileSync(0, "utf8"); const r = JSON.parse(t.slice(t.indexOf("["))); if (!Array.isArray(r) || !r.length || r.some(x => x.success !== true)) { console.error(t.slice(-2000)); process.exit(1) } console.log(JSON.stringify(r[0].results[0]))'
+      - name: Every table holds the rows the transfer wrote
+        run: |
+          node --input-type=module -e '
+            import { readFileSync } from "node:fs"
+            const manifest = JSON.parse(readFileSync(process.env.RUNNER_TEMP + "/v32g.sqlite.manifest.json", "utf8"))
+            const url = `https://api.cloudflare.com/client/v4/accounts/${process.env.CLOUDFLARE_ACCOUNT_ID}/d1/database/03bda42f-f07b-4a03-bd73-7d2bfe9e02f0/query`
+            const counts = new Map()
+            for (let at = 0; at < manifest.tables.length; at += 20) {
+              const sql = manifest.tables.slice(at, at + 20).map(({ table }) => `SELECT \x27${table}\x27 AS t, count(*) AS n FROM "${table}"`).join(";")
+              const response = await fetch(url, { method: "POST", headers: { authorization: `Bearer ${process.env.CLOUDFLARE_API_TOKEN}`, "content-type": "application/json" }, body: JSON.stringify({ sql }) })
+              const body = await response.json()
+              if (!body.success) throw new Error(JSON.stringify(body.errors))
+              for (const result of body.result) counts.set(result.results[0].t, result.results[0].n)
+            }
+            const differ = manifest.tables.filter(({ table, target_rows }) => counts.get(table) !== target_rows)
+            const rows = manifest.tables.reduce((total, { target_rows }) => total + target_rows, 0)
+            console.log(`${manifest.tables.length} tables, ${rows} rows expected; ${differ.length} differ`)
+            for (const { table, target_rows } of differ) console.log(`  ${table}: expected ${target_rows}, v32g holds ${counts.get(table)}`)
+            if (differ.length) process.exit(1)
+          '
+
+  deploy:
+    name: Deploy ${{ inputs.ref }} to staging2 on ${{ inputs.database }}
+    needs: reload-v32g
+    if: ${{ !cancelled() && (needs.reload-v32g.result == 'success' || needs.reload-v32g.result == 'skipped') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: staging
+    env:
+      STRIPE_SECRET_KEY: ${{ secrets.STRIPE_SECRET_KEY_TEST }}
+      STRIPE_WEBHOOK_SECRET: ${{ secrets.STRIPE_WEBHOOK_SECRET_STAGING }}
+      NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: ${{ secrets.NUXT_PUBLIC_STRIPE_PUBLISHABLE_KEY }}
+      NUXT_PUBLIC_PLATFORM_DOMAIN: https://staging2.blawby.com
+      NUXT_PUBLIC_FREE_ORGANIZATION_DOMAIN: https://blawby.com
+      NUXT_PUBLIC_APP_NAME: Blawby
+      NUXT_PUBLIC_SITE_URL: https://staging2.blawby.com
+      NUXT_PUBLIC_HELP_URL: https://staging2.blawby.com/help
+      NUXT_PUBLIC_WHATSAPP_NUMBER: "16197200000"
+      BETTER_AUTH_URL: https://staging2.blawby.com
+      MCP_BASE_URL: https://staging2.blawby.com
+      CLOUDFLARE_ENV: staging2
+      DATABASE: ${{ inputs.database }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          ref: ${{ inputs.ref }}
+      # A ref cut before staging2 existed (a main-based hotfix) takes staging2's environment from the staging branch.
+      - name: Give the ref staging2's environment
+        run: |
+          if ! grep -q '^\[env\.staging2\]' wrangler.toml; then
+            git show origin/staging:wrangler.toml | awk '
+              /^\[\[?env\.staging2[].]/ { inside = 1 }
+              /^\[/ && !/^\[\[?env\.staging2[].]/ { inside = 0 }
+              inside' >> wrangler.toml
+          fi
+      - name: Bind staging2 to the chosen database
+        run: |
+          case "$DATABASE" in
+            blawby-staging-v32g) id=03bda42f-f07b-4a03-bd73-7d2bfe9e02f0 ;;
+            blawby-staging-v32f) id=0756099e-ad6c-44b9-9b6b-0a05bdc66482 ;;
+            blawby-staging-v31) id=2e855e0e-19c4-45ec-bfb7-d7e50e591588 ;;
+            *) echo "Unknown database $DATABASE" >&2; exit 1 ;;
+          esac
+          awk -v name="$DATABASE" -v id="$id" '
+            /^\[\[env\.staging2\.d1_databases\]\]/ { block = 1 }
+            /^\[/ && !/^\[\[env\.staging2\.d1_databases\]\]/ { block = 0 }
+            block && /^database_name = / { $0 = "database_name = \"" name "\"" }
+            block && /^database_id = / { $0 = "database_id = \"" id "\"" }
+            { print }' wrangler.toml > wrangler.toml.next
+          mv wrangler.toml.next wrangler.toml
+          grep -A3 '^\[\[env\.staging2\.d1_databases\]\]' wrangler.toml
+          grep -q "database_id = \"$id\"" wrangler.toml
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: "24.18.1"
+      - run: corepack enable
+      - name: Restore Yarn package cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ~/.yarn/berry/cache
+          key: yarn-${{ runner.os }}-${{ hashFiles('yarn.lock') }}
+          restore-keys: yarn-${{ runner.os }}-
+      - run: corepack yarn install --immutable
+      - name: Build staging2 Worker
+        run: corepack yarn build
+      - name: Deploy staging2 Worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: corepack yarn wrangler deploy --env staging2 --strict

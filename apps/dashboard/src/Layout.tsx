@@ -50,6 +50,7 @@ function nativeStyle(s: DashboardLayoutStyle, ink: Ink): ViewStyle {
     flexWrap: s.wrap ? 'wrap' : undefined, width: s.fill_width ? '100%' : s.width, maxWidth: s.max_width,
     height: s.height, aspectRatio: s.image_ratio, borderRadius: s.radius, borderWidth: s.border_width,
     borderColor: s.border_color && ink[s.border_color], backgroundColor: s.background && ink[s.background],
+    ...(s.overlay && { position: 'absolute' as const, right: -4, ...(s.overlay === 'bottom_end' ? { bottom: -4 } : { top: -4 }) }),
     ...(s.shadow && { boxShadow: [{ offsetX: 0, offsetY: s.shadow.offset_y, blurRadius: s.shadow.blur, color: alpha(ink.shadow, s.shadow.opacity) }] }),
   }
 }
@@ -110,6 +111,7 @@ export function Layout(props: Props) {
   if (node.kind === 'image') return <Image {...aria} accessible={Boolean(node.accessibility_label)}
     source={{ uri: new URL(node.url!, props.origin).href }} resizeMode={s.image_fit} style={{
       width: frame.width, height: frame.height, aspectRatio: frame.aspectRatio, borderRadius: s.radius,
+      position: frame.position, right: frame.right, bottom: frame.bottom, top: frame.top, borderWidth: frame.borderWidth, borderColor: frame.borderColor,
     }} />
   const glyph = () => {
     const Icon = icons[node.icon as keyof typeof icons]
@@ -185,6 +187,11 @@ export function Layout(props: Props) {
   // A failed change stays under its item's content; a row's content keeps its row above it.
   if (failure) return <View {...aria} {...keys} style={[frame, { flexDirection: 'column' }]}>
     {node.kind === 'row' ? <View style={{ flexDirection: 'row', alignItems: frame.alignItems, justifyContent: frame.justifyContent, gap: frame.gap }}>{children}</View> : children}{note(failure)}</View>
+  // A list row whose menu leads with a change, as an inbox row's Mark as read, offers it the way each device does: an envelope on a mouse's hover, a swipe on touch.
+  const quick = node.role === 'listitem' ? node.children?.find(child => child.kind === 'menu')?.options?.[0] : undefined
+  const menuId = node.children?.find(child => child.kind === 'menu')?.id
+  if (quick && quick.action.kind === 'submit') return <RowGestures label={quick.label} icon={quick.icon} ink={ink} busy={busy} run={() => props.action(quick.action, menuId, item)}>
+    <View {...aria} {...keys} style={layout}>{children}</View></RowGestures>
   return <View {...aria} {...keys} style={layout}>{children}</View>
 
   function note(said: ItemFailure | undefined) {
@@ -194,6 +201,33 @@ export function Layout(props: Props) {
       <Pressable accessibilityRole="button" accessibilityLabel={said.dismiss} onPress={() => props.dismissFailure(node.id)}><Text style={{ color: ink.secondary, fontSize: 18 }}>×</Text></Pressable>
     </View>
   }
+}
+
+/** Vue's MessageRowActions: past 88 px a touch swipe to the right runs the row's first choice and springs back; a mouse's hover shows it as a round button at the row's end. */
+function RowGestures({ label, icon, ink, busy, run, children }: { label: string; icon: string; ink: DashboardPresentation['light']; busy: boolean; run(): void; children: React.ReactNode }) {
+  const [hovered, setHovered] = useState(false)
+  const [offset, setOffset] = useState(0)
+  const start = useRef<{ x: number; y: number } | null>(null)
+  const swiped = useRef(false)
+  const Icon = icons[icon as keyof typeof icons]
+  if (!Icon) throw new Error('Unrecognized dashboard icon ' + icon)
+  const touch = (event: { nativeEvent: { touches?: ArrayLike<{ pageX: number; pageY: number }> } }) => event.nativeEvent.touches?.[0]
+  return <View style={{ position: 'relative', overflow: 'hidden', borderRadius: 12 }}
+    {...(Platform.OS === 'web' ? { onPointerEnter: (event: { nativeEvent: { pointerType: string } }) => setHovered(event.nativeEvent.pointerType === 'mouse'), onPointerLeave: () => setHovered(false) } : {})}
+    onTouchStart={event => { const at = touch(event); start.current = at ? { x: at.pageX, y: at.pageY } : null; swiped.current = false }}
+    onTouchMove={event => { const at = touch(event); if (!start.current || !at) return
+      const dx = at.pageX - start.current.x, dy = Math.abs(at.pageY - start.current.y)
+      if (dx > 12 && dx > dy) { swiped.current = true; setOffset(Math.min(dx, 180)) } }}
+    onTouchEnd={() => { if (offset >= 88 && !busy) run(); setOffset(0); start.current = null }}
+    onTouchCancel={() => { setOffset(0); start.current = null }}
+    onClickCapture={(event: { stopPropagation(): void; preventDefault(): void }) => { if (swiped.current) { event.stopPropagation(); event.preventDefault(); swiped.current = false } }}>
+    {offset > 0 ? <View aria-hidden style={{ position: 'absolute', top: 0, bottom: 0, left: 0, width: offset, alignItems: 'center', justifyContent: 'center', backgroundColor: ink.accent, borderRadius: 12 }}>
+      <Icon size={24} color={ink.on_accent} /></View> : null}
+    <View style={offset ? { transform: [{ translateX: offset }] } : undefined}>{children}</View>
+    {hovered ? <Pressable role="button" accessibilityLabel={label} disabled={busy} onPress={run}
+      style={{ position: 'absolute', right: 56, top: '50%', marginTop: -18, width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: ink.border, backgroundColor: ink.background }}>
+      <Icon size={18} color={ink.text} /></Pressable> : null}
+  </View>
 }
 
 /**

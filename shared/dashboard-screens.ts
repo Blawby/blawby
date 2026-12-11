@@ -51,7 +51,8 @@ const member = (path: string, section: string, extra: Partial<DashboardScreen> =
 
 /**
  * A reservation's screens. They open at `bookings/:booking_type/:record_id` (an order or a payment), at `bookings/:record_id` (a reservation),
- * and beside a conversation at `messages/:conversation_id/reservation/:record_id`, where the record is the third pane.
+ * beside a conversation at `messages/:conversation_id/reservation/:record_id`, where the record is the third pane, and under the Calendar at
+ * `calendar/reservation/:record_id`.
  */
 const BOOKING_LEAVES: ReadonlyArray<[path: string, leaf: string, extra?: Partial<DashboardScreen>]> = [
   ['agreement', 'agreement', { index: true }], ['agreement/prepare', 'prepare', { component: 'agreement' }], ['agreement/sign', 'sign', { component: 'agreement' }],
@@ -68,6 +69,7 @@ const BOOKING_SCREENS: readonly DashboardScreen[] = [
   ...bookingScreens('bookings/:booking_type/:record_id', { validate: { param: 'booking_type', values: ['order', 'payment'] }, meta: { tab: 'today', back: '' } }),
   ...bookingScreens('bookings/:record_id', { validate: { param: 'record_id', values: ['order', 'payment', 'stay'], not: true }, meta: { tab: 'today', back: '' } }),
   ...bookingScreens('messages/:conversation_id/reservation/:record_id', { meta: { thirdPane: true } }),
+  ...bookingScreens('calendar/reservation/:record_id', {}),
 ]
 
 export const DASHBOARD_SCREENS: readonly DashboardScreen[] = [
@@ -92,6 +94,7 @@ export const DASHBOARD_SCREENS: readonly DashboardScreen[] = [
   { path: 'products/first-experience', id: 'offering-setup', ...OFFERING_SETUP, take: OFFERING_SETUP.take.filter(key => key !== 'product_id') },
   { path: 'products/first-menu', id: 'offering-setup', ...OFFERING_SETUP, take: OFFERING_SETUP.take.filter(key => key !== 'product_id') },
   { path: 'bookings/stay/new', id: 'new-stay', view: 'stay_new', take: ['?product_id', '?check_in_date', '?check_out_date'], meta: { tab: 'today', back: '' } },
+  { path: 'calendar/stays/new', id: 'new-stay', view: 'stay_new', with: { from: 'calendar' }, take: ['?product_id', '?check_in_date', '?check_out_date'] },
   { path: 'bookings/new', id: 'new-booking', view: 'booking_new', take: ['?product_id'], meta: { tab: 'calendar' } },
 
   { path: 'integrations', id: 'organization-integrations', view: 'integrations', take: ['?plan'], index: true, name: 'cms.connections', title: 'cms.connections_blawby_dashboard', blank: true, meta: { tab: 'menu', back: 'menu' } },

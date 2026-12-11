@@ -8,6 +8,7 @@ import { receiveRouteDraft, type DashboardHost, type PickedPhoto, type PickedPho
 import { DateTimeField } from '../DateTimeField'
 import { message, Said, type CatalogInk } from './ink'
 import { Badge } from './Rows'
+import { CalendarDays, ChevronRight, Clock } from '../Glyphs'
 import type { ChecklistPhoto, TaskChecklist } from '../../../../shared/turnover-checklist-types'
 import { ChecklistCard, ChecklistSheet } from './ThreadChecklist'
 import { ThreadOrder } from './ThreadOrder'
@@ -77,7 +78,10 @@ const initialOf = (name: string) => [...name.trim()][0]?.toUpperCase() ?? '?'
 /** A web link in a message opens: text is split around https:// addresses, never rendered as markup. */
 const linkParts = (text: string) => text.split(/(https:\/\/[^\s]+)/u).filter(Boolean).map(part => ({ text: part, link: part.startsWith('https://') }))
 
-export function Avatar({ name, image, ink, size = 32 }: { name: string; image: string | null; ink: CatalogInk; size?: number }) {
+/** A person's circle, as Vue's InboxAvatar: their photo or initial; an Airbnb Support case is Airbnb's own mark, its name on the inverted ground. */
+export function Avatar({ name, image, ink, size = 32, support = false }: { name: string; image: string | null; ink: CatalogInk; size?: number; support?: boolean }) {
+  if (support) return <View accessibilityLabel={name} style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: ink.text, borderWidth: 2, borderColor: ink.background, alignItems: 'center', justifyContent: 'center' }}>
+    <Text style={{ color: ink.background, fontWeight: '600', fontSize: Math.round(size * 0.28) }}>Airbnb</Text></View>
   return image ? <Image accessibilityLabel={name} source={{ uri: image }} style={{ width: size, height: size, borderRadius: size / 2 }} />
     : <View accessibilityLabel={name} style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: ink.muted, borderWidth: 2, borderColor: ink.background, alignItems: 'center', justifyContent: 'center' }}>
       <Text style={{ color: ink.text, fontWeight: '600' }}>{initialOf(name)}</Text></View>
@@ -377,6 +381,8 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
     ? `/dashboard/${encodeURIComponent(data.org_slug!)}/calendar/sessions/${encodeURIComponent(conversation.session.id)}?${new URLSearchParams({ date: conversation.session.date, product_id: conversation.session.product_id })}` : null
   const scheduledTo = !data.personal && conversation.kind !== 'team' ? `/dashboard/${encodeURIComponent(data.org_slug!)}/messages/scheduled?${new URLSearchParams({ conversation_id: data.conversation_id })}` : null
   const text = { color: ink.text } as const
+  const round = (label: string, Glyph: typeof Clock, onPress: () => void) => <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress}
+    style={{ width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: ink.card }}><Glyph size={20} color={ink.text} /></Pressable>
   const button = (label: string, onPress: () => void, disabled = false, testID?: string) => <Pressable accessibilityRole="button" accessibilityLabel={label} testID={testID} disabled={disabled} onPress={onPress}
     style={{ paddingVertical: 10, paddingHorizontal: 16, borderRadius: 20, borderWidth: 1, borderColor: ink.border, backgroundColor: ink.card }}><Text style={{ color: disabled ? ink.disabled : ink.text, fontWeight: '600' }}>{label}</Text></Pressable>
 
@@ -402,9 +408,10 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
         {page.job_actions?.[entry.id] ? button(L('cms.done'), () => void done(entry.id), closing, 'conversation-job-done') : null}
       </View>
       : <Text key={entry.id} style={{ color: ink.secondary, textAlign: 'center' }}>{entry.body}</Text>)}</View>
-    return <View key={row.key} style={{ alignSelf: row.mine ? 'flex-end' : 'flex-start', alignItems: row.mine ? 'flex-end' : 'flex-start', maxWidth: '76%', gap: 2, marginTop: 8 }}>
+    // Another person's run carries their circle at its foot, beside the last message, as Vue's and Airbnb's.
+    return <View key={row.key} style={{ alignSelf: row.mine ? 'flex-end' : 'flex-start', alignItems: row.mine ? 'flex-end' : 'flex-start', maxWidth: '76%', gap: 2, marginTop: 8, ...row.mine ? {} : { paddingLeft: 40 } }}>
+      {!row.mine && <View style={{ position: 'absolute', left: 0, bottom: 0 }}><Avatar name={first.author} image={person?.image ?? null} ink={ink} size={32} support={conversation.kind === 'support'} /></View>}
       <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center' }}>
-        {!row.mine && <Avatar name={first.author} image={person?.image ?? null} ink={ink} size={24} />}
         <Text style={{ color: ink.secondary, fontSize: 12 }}><Text style={{ ...text, fontWeight: '600' }}>{[first.author, first.side === 'business' ? person?.title : null].filter(Boolean).join(' · ')}</Text> {first.time}</Text>
       </View>
       {row.runs.map(entry => <View key={entry.id} style={{ alignItems: row.mine ? 'flex-end' : 'flex-start', gap: 2 }}>
@@ -458,14 +465,17 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
 
   return <View style={{ flex: 1, minHeight: 0 }}>
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, padding: 12 }}>
-      <Pressable accessibilityRole="button" accessibilityLabel={L('cms.in_this_conversation')} testID="conversation-header" onPress={() => setSheet(true)} style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-        <View style={{ flexDirection: 'row' }}>{headerPeople.map((person, index) => <View key={index} style={{ marginLeft: index ? -12 : 0 }}><Avatar name={person.name} image={person.image} ink={ink} /></View>)}</View>
-        <View style={{ flex: 1 }}>
-          <Text numberOfLines={1} style={{ color: ink.secondary }}>{conversation.session ? conversation.session.when : L('cms.in_this_conversation')}</Text>
+      {/* Airbnb's thread header: who is in it and one way into "In this conversation"; the session and Sent and upcoming are round buttons beside it. */}
+      <Pressable accessibilityRole="button" accessibilityLabel={L('cms.in_this_conversation')} testID="conversation-header" onPress={() => setSheet(true)} style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+        <View style={{ flexDirection: 'row' }}>{headerPeople.map((person, index) => <View key={index} style={{ marginLeft: index ? -12 : 0 }}><Avatar name={person.name} image={person.image} ink={ink} support={conversation.kind === 'support'} /></View>)}</View>
+        <View style={{ flex: 1, minWidth: 0 }}>
+          {/* The pane's own header names the conversation, so this line says what it is about or opens who is in it. */}
+          <Text numberOfLines={1} style={{ color: ink.secondary, fontSize: 14 }}>{conversation.session ? conversation.session.when : L('cms.in_this_conversation')}</Text>
         </View>
+        <ChevronRight size={20} color={ink.secondary} />
       </Pressable>
-      {sessionTo ? button(L('cms.open_the_session'), () => open(sessionTo)) : null}
-      {scheduledTo ? button(L('cms.sent_and_upcoming'), () => open(scheduledTo)) : null}
+      {sessionTo ? round(L('cms.open_the_session'), CalendarDays, () => open(sessionTo)) : null}
+      {scheduledTo ? round(L('cms.sent_and_upcoming'), Clock, () => open(scheduledTo)) : null}
     </View>
     {!data.personal && conversation.order_id ? <ThreadOrder key={conversation.order_id} data={data} host={host} ink={ink} L={L} changed={refresh} /> : null}
     <ScrollView ref={scroller} style={{ flex: 1 }} contentContainerStyle={{ padding: 16, gap: 4 }} keyboardShouldPersistTaps="handled" scrollEventThrottle={64}
@@ -514,7 +524,7 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
       </View> : null}
     </View>
     {opened ? <FormSheet key={opened} host={host} endpoint={opened} close={async (_path, saved) => { setOpened(current => current === opened ? null : current); if (saved) await refresh() }} /> : null}
-    {sheet ? <ThreadSheet manageFirst={manageIntent} data={data} page={page} host={host} ink={ink} L={L} close={() => setSheet(false)} changed={refresh} left={left} reservationTo={reservationTo} /> : null}
+    {sheet ? <ThreadSheet manageFirst={manageIntent} data={data} page={page} host={host} ink={ink} L={L} close={() => setSheet(false)} changed={refresh} left={left} reservationTo={reservationTo} view={(photos, at) => setViewer({ photos, at })} /> : null}
     {checklist ? <ChecklistSheet checklist={checklist.checklist} path={checklist.path} host={host} ink={ink} L={L} view={(photo: ChecklistPhoto) => setViewer({ photos: [photo.url], at: 0 })} close={() => setChecklist(null)} done={() => { setChecklist(null); void refresh() }} /> : null}
     {viewer ? <PhotoViewer photos={viewer.photos} at={viewer.at} L={L} ink={ink} close={() => setViewer(null)} /> : null}
     {reporting ? <View accessibilityRole="alert" style={{ position: 'absolute', left: 0, right: 0, bottom: 0, padding: 16, gap: 12, backgroundColor: ink.background, borderTopWidth: 1, borderColor: ink.border }}>

@@ -3,6 +3,7 @@ import { Image, Pressable, ScrollView, Text, TextInput, View } from 'react-nativ
 import type { ChecklistPhoto, ChecklistSubmissionView, TaskChecklist } from '../../../../shared/turnover-checklist-types'
 import type { DashboardHost, PickedPhoto } from '../host'
 import { message, Said, type CatalogInk } from './ink'
+import { tones } from './Rows'
 import type { ThreadWords } from './Thread'
 
 /** A submitted turnover checklist: progress, what is short first, each photo beside how it should look. */
@@ -11,22 +12,28 @@ export function ChecklistCard({ checklist, sentAt, ink, L, view }: { checklist: 
   const taken = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(new Date(sentAt))
   const result = (item: ChecklistSubmissionView['items'][number]) => item.type === 'confirm'
     ? (item.confirmed ? L('cms.done') : L('cms.not_done'))
-    : `${item.counted} / ${item.required}${item.shortage ? ` · ${L('cms.short_by_value_1', { value_1: item.shortage })}` : ''}`
+    : `${L('cms.value_1_of_value_2', { value_1: item.counted ?? 0, value_2: item.required ?? 0 })}${item.shortage ? ` · ${L('cms.short_by_value_1', { value_1: item.shortage })}` : ''}`
+  const complete = done === checklist.items.length
   return <View testID="turnover-checklist-card" style={{ width: '100%', maxWidth: 448, padding: 16, borderRadius: 24, backgroundColor: ink.card, gap: 8 }}>
-    <Text style={{ color: ink.secondary }}>{checklist.arrival_label}</Text>
+    <Text style={{ color: ink.secondary }}>{L('cms.turnover_checklist_value_1', { value_1: checklist.arrival_label })}</Text>
     <Text style={{ color: ink.text, fontWeight: '600', fontSize: 16 }}>{checklist.summary}</Text>
-    <Text style={{ color: ink.secondary }}>{`${done} / ${checklist.items.length}`}</Text>
+    {/* Vue's progress: what is done of the list, green once all of it is, amber while anything is short. */}
+    <View accessibilityRole="progressbar" accessibilityValue={{ min: 0, max: checklist.items.length, now: done }} style={{ height: 6, borderRadius: 3, backgroundColor: ink.muted, overflow: 'hidden', marginTop: 4 }}>
+      <View style={{ width: `${checklist.items.length ? done / checklist.items.length * 100 : 0}%`, height: 6, borderRadius: 3, backgroundColor: complete ? tones(ink).success : tones(ink).warning }} /></View>
     {checklist.items.map(item => <View key={item.id} style={{ gap: 6, paddingVertical: 8 }}>
       <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 12 }}>
         <Text style={{ color: ink.text, fontWeight: '500', flex: 1 }}>{item.title}</Text>
         <Text style={{ color: item.flagged ? ink.accent : ink.secondary }}>{result(item)}</Text>
       </View>
       {item.photo || item.reference_photo ? <View style={{ flexDirection: 'row', gap: 8 }}>
-        {item.photo ? <View style={{ flex: 1 }}>
-          <Pressable accessibilityRole="imagebutton" accessibilityLabel={item.title} onPress={() => view(item.photo!)}><Image source={{ uri: item.photo.thumbnail_url }} style={{ width: '100%', aspectRatio: 1, borderRadius: 12 }} /></Pressable>
-          <Text style={{ color: ink.secondary, fontSize: 12 }}>{taken}</Text></View> : null}
-        {item.reference_photo ? <View style={{ flex: 1 }}>
-          <Pressable accessibilityRole="imagebutton" accessibilityLabel={item.title} onPress={() => view(item.reference_photo!)}><Image source={{ uri: item.reference_photo.thumbnail_url }} style={{ width: '100%', aspectRatio: 1, borderRadius: 12 }} /></Pressable></View> : null}
+        {/* The photo taken, or Vue's muted "No photo" square where none was, beside how it should look. */}
+        <View style={{ flex: 1, gap: 4 }}>
+          {item.photo ? <Pressable accessibilityRole="imagebutton" accessibilityLabel={item.title} onPress={() => view(item.photo!)}><Image source={{ uri: item.photo.thumbnail_url }} style={{ width: '100%', aspectRatio: 1, borderRadius: 12, backgroundColor: ink.muted }} /></Pressable>
+            : <View style={{ width: '100%', aspectRatio: 1, borderRadius: 12, backgroundColor: ink.muted, alignItems: 'center', justifyContent: 'center' }}><Text style={{ color: ink.secondary, fontSize: 12 }}>{L('cms.no_photo_a13be0')}</Text></View>}
+          {item.photo ? <Text style={{ color: ink.secondary, fontSize: 12 }}>{L('cms.taken_value_1', { value_1: taken })}</Text> : null}</View>
+        {item.reference_photo ? <View style={{ flex: 1, gap: 4 }}>
+          <Pressable accessibilityRole="imagebutton" accessibilityLabel={item.title} onPress={() => view(item.reference_photo!)}><Image source={{ uri: item.reference_photo.thumbnail_url }} style={{ width: '100%', aspectRatio: 1, borderRadius: 12, backgroundColor: ink.muted }} /></Pressable>
+          <Text style={{ color: ink.secondary, fontSize: 12 }}>{L('cms.reference')}</Text></View> : null}
       </View> : null}
     </View>)}
     {checklist.note ? <Text style={{ color: ink.text }}>{checklist.note}</Text> : null}
@@ -70,7 +77,7 @@ export function ChecklistSheet({ checklist, path, host, ink, L, view, close, don
     <Text style={{ color: selected ? ink.background : ink.text }}>{label}</Text></Pressable>
   return <View testID="turnover-checklist-sheet" style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: ink.background }}>
     <View style={{ flexDirection: 'row', alignItems: 'center', padding: 16, gap: 12 }}>
-      <Text accessibilityRole="header" style={{ color: ink.text, flex: 1, fontSize: 18, fontWeight: '600' }}>{checklist.arrival_label}</Text>
+      <Text accessibilityRole="header" style={{ color: ink.text, flex: 1, fontSize: 18, fontWeight: '600' }}>{L('cms.turnover_checklist')}</Text>
       <Pressable accessibilityRole="button" disabled={busy} onPress={close} style={{ padding: 12, borderRadius: 8, backgroundColor: ink.card }}><Text style={{ color: ink.text }}>{L('cms.cancel')}</Text></Pressable>
     </View>
     <ScrollView contentContainerStyle={{ padding: 16, gap: 16 }} keyboardShouldPersistTaps="handled">
@@ -93,7 +100,7 @@ export function ChecklistSheet({ checklist, path, host, ink, L, view, close, don
           <View style={{ marginLeft: 'auto', flexDirection: 'row', alignItems: 'center', gap: 8 }}>
             {photos[item.id] ? <Image source={{ uri: photos[item.id]!.preview }} style={{ width: 48, height: 48, borderRadius: 8 }} /> : null}
             <Pressable accessibilityRole="button" disabled={busy} onPress={() => void pick(item.id)} style={{ padding: 10, borderRadius: 8, borderWidth: 1, borderColor: item.photo_required && !photos[item.id] ? ink.accent : ink.border }}>
-              <Text style={{ color: ink.text }}>{L('cms.photo')}</Text></Pressable>
+              <Text style={{ color: ink.text }}>{L(photos[item.id] ? 'cms.replace_photo' : item.photo_required ? 'cms.add_photo' : 'cms.photo')}</Text></Pressable>
           </View>
         </View>
       </View>)}

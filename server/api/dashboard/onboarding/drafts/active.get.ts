@@ -5,7 +5,7 @@ import { cloudflareEnv, jsonResponse } from '~/server/utils/api-response'
 import { getAuthSession, dashboardSessionUserQuery, type DashboardAuthRead } from '~/server/utils/auth'
 import { executeBatch } from '~/server/db'
 import { getDraftMedia, parseStoredOnboardingDraftPayload, prepareActiveOnboardingDraft } from '~/server/utils/onboarding-drafts'
-import { createPreviewToken, PREVIEW_TOKEN_TTL_MS, previewSecretOf } from '~/server/utils/preview-token'
+import { createPreviewToken, previewSecretOf } from '~/server/utils/preview-token'
 import { defineHandler } from 'nitro'
 import { discardAbandonedOnboardingDraft } from '~/server/utils/onboarding-screen'
 import { WEBSITE_ONBOARDING_RESUME_ACTION } from '~/shared/onboarding-flow'
@@ -36,11 +36,9 @@ export default defineHandler(async (event) => {
 
   const organization = row.resolved_organization_id ? { id: row.resolved_organization_id, subdomain: row.resolved_subdomain } : null
 
-  // A draft older than the token's lifetime is still resumable; the token is
-  // minted fresh on every read rather than stored with the draft.
   const previewSecret = previewSecretOf(env)
   const previewToken = organization?.subdomain && previewSecret
-    ? await createPreviewToken(previewSecret, organization.id, Date.now() + PREVIEW_TOKEN_TTL_MS)
+    ? await createPreviewToken(previewSecret, organization.id)
     : null
 
   return jsonResponse({

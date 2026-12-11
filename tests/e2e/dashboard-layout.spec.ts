@@ -1085,7 +1085,7 @@ test.describe('dashboard pane hierarchy', () => {
       expect(product.page).toMatchObject({ title: name })
       expect(product.page?.path).toMatch(/^\/services\/e2e-service-/)
       pageId = product.page!.id
-      const bound = (await (await page.request.get(`${editor}/pages/${pageId}`)).json() as { page: { product_id: string | null } }).page
+      const { page: bound, preview_token: pagePreviewToken } = await (await page.request.get(`${editor}/pages/${pageId}`)).json() as { page: { product_id: string | null }; preview_token: string }
       expect(bound.product_id).toBe(productId)
       const cards = page.locator('#dashboard-panel-product')
       await expect(page.locator('#dashboard-panel-product').getByRole('heading', { name: 'Legal Services editor', exact: true })).toBeVisible()
@@ -1209,12 +1209,18 @@ test.describe('dashboard pane hierarchy', () => {
       // The signed preview renders the saved practice area. A visitor without
       // the preview token still cannot load the unpublished page.
       const publicURL = new URL((await frame.getAttribute('src'))!)
+      const signedURL = new URL(publicURL)
+      expect(Boolean(pagePreviewToken) && signedURL.searchParams.get('preview_token') === pagePreviewToken).toBe(true)
       publicURL.searchParams.delete('preview_token')
       const anonymous = await playwright.request.newContext()
       try {
         const response = await readLocalTenant(anonymous, legal.subdomain, publicURL)
         expect(response.status()).toBe(404)
         expect(await response.text()).not.toContain(renamed)
+        const signed = await readLocalTenant(anonymous, legal.subdomain, signedURL)
+        expect(signed.status()).toBe(200)
+        expect(await signed.text()).toContain(renamed)
+        expect(signed.headers()['cache-control']).toContain('no-store')
       } finally {
         await anonymous.dispose()
       }

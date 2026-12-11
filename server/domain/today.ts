@@ -20,7 +20,7 @@ import { addLocalDays, formatCalendarDate, formatCalendarRange, formatTimestamp,
 import type { CloudflareEnv } from '~/server/utils/auth'
 import { tenantOrganizationOrigin } from '~/utils/tenant-organization-origin'
 import { prepareStayHomesDocument, stayHomesPresenceQuery } from '~/server/domain/stays'
-import { createPreviewToken, PREVIEW_TOKEN_QUERY, PREVIEW_TOKEN_TTL_MS, previewSecretOf, PUBLIC_WEBSITE_QUERY } from '~/server/utils/preview-token'
+import { createPreviewToken, PREVIEW_TOKEN_QUERY, previewSecretOf, PUBLIC_WEBSITE_QUERY } from '~/server/utils/preview-token'
 import { isDemoOrganization } from '~/shared/demo'
 import { notificationCategoryLabels } from '~/shared/notification-categories'
 import { configuredNotificationPlatforms } from '~/server/utils/device-notifications'
@@ -467,7 +467,7 @@ async function presentToday(
       const preview = new URL(address)
       const secret = previewSecretOf(presentation.env)
       if (!secret) throw new HTTPError({ statusCode: 500, message: 'Website preview signing is unavailable', data: { code: 'TODAY_WEBSITE_PREVIEW_UNAVAILABLE', field: 'website.preview_url' } })
-      preview.searchParams.set(PREVIEW_TOKEN_QUERY, await createPreviewToken(secret, viewer.organization_id, now.getTime() + PREVIEW_TOKEN_TTL_MS))
+      preview.searchParams.set(PREVIEW_TOKEN_QUERY, await createPreviewToken(secret, viewer.organization_id))
       website = {
         address, preview_url: preview.toString(), preview_label: platformText(locale, 'cms_metadata.today.website_preview'), status_label: privateSite ? platformText(locale, 'cms_metadata.today.private') : platformText(locale, 'cms.live'),
         action: privateSite

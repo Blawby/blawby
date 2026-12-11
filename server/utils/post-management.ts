@@ -16,7 +16,7 @@ import { loadExactPublicLocalizations, projectLocalizedMediaAlt, type ExactPubli
 import { listPublicLocaleRepresentations } from '~/server/utils/public-locale-representations'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import { SOCIAL_POSTS_BLOCK_DEFAULT } from '~/utils/tenant-page-blocks'
-import { createPreviewToken, PREVIEW_TOKEN_QUERY, PREVIEW_TOKEN_TTL_MS, previewSecretOf } from '~/server/utils/preview-token'
+import { createPreviewToken, PREVIEW_TOKEN_QUERY, previewSecretOf } from '~/server/utils/preview-token'
 import { mcpPageInfo, type McpPageInfo } from '~/server/utils/mcp-pagination'
 import { publicTenantVisibilitySql } from '~/server/utils/public-base'
 import { tenantOrganizationOrigin } from '~/utils/tenant-organization-origin'
@@ -249,7 +249,7 @@ async function attachPostFields(env: CloudflareEnv, rows: PostRow[], domain: Pos
   const previewSecret = previewSecretOf(env)
   if (rows.some(row => row.status === 'draft') && !previewSecret) throw new HTTPError({ statusCode: 500, statusMessage: 'Preview signing is not configured' })
   const previewToken = rows.some(row => row.status === 'draft') && previewSecret
-    ? await createPreviewToken(previewSecret, organizationId, Date.now() + PREVIEW_TOKEN_TTL_MS)
+    ? await createPreviewToken(previewSecret, organizationId)
     : null
   return await Promise.all(rows.map(async (row) => {
     const publicPath = postPublicPath(row.slug)

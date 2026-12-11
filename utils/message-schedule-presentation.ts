@@ -1,4 +1,5 @@
 import { SCHEDULE_LIMITS, type GuestMessageSchedule } from '~/server/domain/guest-message-schedule'
+import { platformText } from '~/shared/platform-locales'
 import { resolveAggregateBookingPresentation } from '~/utils/booking-presentation'
 
 /**
@@ -24,13 +25,17 @@ export function messageScheduleLabel(schedule: GuestMessageSchedule, vertical: s
 }
 
 /** The moments a message can follow and how far from each, in the vertical's words. */
-export function scheduleChoices(vertical: string | null) {
+export function scheduleChoices(vertical: string | null, locale: string) {
   const words = scheduleVocabulary(vertical)
-  const offsets = (unit: 'day' | 'hour', maximum: number, zero: string) => Array.from({ length: 2 * maximum + 1 }, (_, index) => {
-    const value = index - maximum
-    const amount = Math.abs(value)
-    return { value, label: value === 0 ? zero : `${amount} ${unit}${amount === 1 ? '' : 's'} ${value < 0 ? 'before' : 'after'}` }
-  })
+  const offsets = (unit: 'day' | 'hour', maximum: number, zero: string) => {
+    const duration = new Intl.NumberFormat(locale, { style: 'unit', unit, unitDisplay: 'long' })
+    return Array.from({ length: 2 * maximum + 1 }, (_, index) => {
+      const value = index - maximum
+      const label = value === 0 ? platformText(locale, zero) : platformText(locale,
+        value < 0 ? 'cms.automatic_offset_before' : 'cms.automatic_offset_after', { value_1: duration.format(Math.abs(value)) })
+      return { value, label }
+    })
+  }
   return {
     scope: words.scope,
     triggers: [
@@ -38,7 +43,7 @@ export function scheduleChoices(vertical: string | null) {
       { id: 'check_in', label: words.start_label },
       { id: 'check_out', label: words.end_label },
     ] as const,
-    days: offsets('day', SCHEDULE_LIMITS.days, 'On the day'),
-    hours: offsets('hour', SCHEDULE_LIMITS.hours, 'At the event'),
+    days: offsets('day', SCHEDULE_LIMITS.days, 'cms.automatic_offset_on_day'),
+    hours: offsets('hour', SCHEDULE_LIMITS.hours, 'cms.automatic_offset_at_event'),
   }
 }

@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { message } from '../catalog/ink'
 import { ActivityIndicator, Image, Platform, Pressable, Text, useColorScheme, View } from 'react-native'
 import { dashboardPresentation } from '../../../../shared/dashboard-presentation'
-import { resolveDashboardLevels, type DashboardLevel } from '../../../../shared/dashboard-route'
+import { dashboardAutoOpens, resolveDashboardLevels, type DashboardLevel } from '../../../../shared/dashboard-route'
 import { Dashboard } from '../Dashboard'
 import { preloadScreen } from '../screens'
 import { FailureCard } from '../FailureCard'
@@ -85,18 +85,32 @@ export function DashboardShell({ host, url, levels, workspace, personal, covered
   // Beside an empty pane a wide screen opens the row a document names (Panes), and that row the one its own document names (a conversation, then
   // its reservation), so each of those documents is read ahead with it.
   const opensBeside = bp.known && bp.lg
+  /** Reads ahead the rows a document opens beside it, as many as Panes follows; one the page already drew is not read again. */
+  const follow = async (level: DashboardLevel, value: unknown, at: string, drawn: Readonly<Record<string, unknown>> = {}) => {
+    for (let hop = 0; opensBeside && hop < 3 && dashboardAutoOpens(level, at); hop++) {
+      const opens = autoOpen(value)
+      if (!opens || opens.split('?')[0] === level.path) return
+      const beside = resolveDashboardLevels(opens).at(-1)
+      if (!beside || beside.thirdPane && !bp.wide) return
+      value = drawn[beside.documentPath] ?? await store.prefetch(beside.documentPath, FRESH_MS)
+      level = beside
+      at = opens
+    }
+  }
+  // A page's documents open what they name beside them as the page arrives: a conversation's reservation is its own request, not part of the
+  // page's, and goes out with the page's first draw rather than after the conversation has drawn.
+  useEffect(() => {
+    const deepest = levels.at(-1)
+    const served = deepest && initialDocuments?.[deepest.documentPath]
+    if (deepest && served !== undefined) void follow(deepest, served, url, initialDocuments)
+  }, [opensBeside, bp.wide])
   // A tab's code downloads beside its document, so it draws on the click without waiting for either; it is drawn ahead once both are here.
   const readAhead = (level: DashboardLevel) => Promise.all([store.prefetch(level.documentPath, FRESH_MS), preloadScreen(level.screen)]).then(async ([value]) => {
     if (web && value !== undefined && !drawnAhead.current.has(level.documentPath) && !shownPaths.current.has(level.documentPath)) {
       drawnAhead.current.add(level.documentPath)
       setDrawingAhead(drawing => [...drawing, { level, document: value }])
     }
-    for (let hop = 0, document = value; opensBeside && hop < 3; hop++) {
-      const opens = autoOpen(document)
-      const beside = opens && resolveDashboardLevels(opens).at(-1)?.documentPath
-      if (!beside) return
-      document = await store.prefetch(beside, FRESH_MS)
-    }
+    await follow(level, value, level.path)
   })
   const intent = (to: string) => { const level = tabDocuments.get(to); if (level && level.tab !== activeTab.current) void readAhead(level) }
   useEffect(() => {
@@ -108,7 +122,8 @@ export function DashboardShell({ host, url, levels, workspace, personal, covered
     }
     const timer = setTimeout(ahead, 0)
     return () => clearTimeout(timer)
-  }, [tabDocuments, store, opensBeside, active])
+  }, [tabDocuments, store, opensBeside, bp.wide, active])
+  const arrivingDocument = useMemo(() => (path: string) => store.arriving(path, FRESH_MS), [store])
   const go = (to: string) => { host.openRoute({ to, presentation: 'page' }).then(() => setNavigationError(''), (cause: unknown) => setNavigationError(message(cause))) }
   // Search reads the Menu of the workspace the reader is in; account screens are the personal one, even inside a business's shell.
   const searchDocument = chrome && (personal || path.startsWith('/dashboard/account') || !menu) ? chrome.account_menu : menu?.document.endpoint
@@ -175,7 +190,7 @@ export function DashboardShell({ host, url, levels, workspace, personal, covered
     </View> : null}
     {topNav}
     {navigationError ? <Text accessibilityRole="alert" style={{ color: ink.accent, padding: 12 }}>{navigationError}</Text> : null}
-    {levels.length ? <Panes host={host} url={url} levels={levels} bp={bp} ink={ink} labels={chrome} colorScheme={scheme} initialDocuments={initialDocuments} held={store.held}
+    {levels.length ? <Panes host={host} url={url} levels={levels} bp={bp} ink={ink} labels={chrome} colorScheme={scheme} initialDocuments={initialDocuments} held={store.held} arrivingDocument={arrivingDocument}
       covered={covered} menuTo={menu?.to} openSearch={() => setSearchOpen(true)} /> : <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 }}>
       {missing ? <Text accessibilityRole="alert" style={{ color: ink.text, fontSize: 16, textAlign: 'center' }}>{missing}</Text> : null}
     </View>}

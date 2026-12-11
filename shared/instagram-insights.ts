@@ -1,6 +1,7 @@
-import { z } from 'zod'
+import { z } from 'zod/mini'
+import './zod'
 
-const metric = z.number().int().nonnegative().nullable()
+const metric = z.nullable(z.int().check(z.nonnegative()))
 
 /**
  * The connected Instagram professional account's insights for a date range,
@@ -18,14 +19,14 @@ export const instagramInsightsSchema = z.discriminatedUnion('status', [
     }),
     media: z.array(z.object({
       id: z.string(),
-      permalink: z.string().nullable(),
-      caption: z.string().nullable(),
+      permalink: z.nullable(z.string()),
+      caption: z.nullable(z.string()),
       mediaType: z.string(),
-      productType: z.string().nullable(),
+      productType: z.nullable(z.string()),
       postedAt: z.string(),
-      thumbnailUrl: z.string().nullable(),
-      insights: z.object({ views: metric, reach: metric, likes: metric, comments: metric, shares: metric, saved: metric, total_interactions: metric }).nullable(),
-      unavailableReason: z.string().nullable(),
+      thumbnailUrl: z.nullable(z.string()),
+      insights: z.nullable(z.object({ views: metric, reach: metric, likes: metric, comments: metric, shares: metric, saved: metric, total_interactions: metric })),
+      unavailableReason: z.nullable(z.string()),
     })),
     moreMedia: z.boolean(),
   }),

@@ -69,7 +69,7 @@ export const guestRequestSchema = z.discriminatedUnion('kind', [
     suggested_summary: z.string().nullable().optional(), agent_metadata: z.unknown().optional(),
     career_application: z.object({ job_id: z.string(), slug: z.string(), title: z.string() }).strict().optional(),
     // Answers to the organization's inquiry questions; a message may be empty when they say it all.
-    answers: formAnswerSnapshotsSchema.default([]),
+    answers: z._default(formAnswerSnapshotsSchema, []),
     // A keyed submission's replay record: the same key and details return this thread.
     submission: z.object({ idempotency_key: z.string(), fingerprint: z.string(), actor_user_id: z.string().nullable(), source: z.string(), followups_completed: z.boolean() }).optional(),
   }) }),

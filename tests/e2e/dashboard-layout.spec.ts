@@ -989,6 +989,65 @@ test.describe('dashboard pane hierarchy', () => {
     expect((await list()).some(template => template.id === created!.id)).toBe(false)
   })
 
+  test('a host previews a personalized direct-booking message and edits a home fee', async ({ page, baseURL }, testInfo) => {
+    test.skip(!['localhost', '127.0.0.1'].includes(new URL(baseURL!).hostname), 'Writes only to the isolated E2E fixture')
+    const tenant = seededTenant('lodging')
+    const home = tenant.products['cabin-02']
+    if (!home) throw new Error('The lodging fixture is missing a home with an upcoming reservation')
+    const release = await acquireTenantMutationLock(testInfo, tenant.organizationId)
+    const templates = '/api/dashboard/message-templates'
+    const homeApi = `/api/dashboard/stay-homes/${home.id}?org=${tenant.slug}`
+    const title = 'Stay reminder'
+    let created: { id: string; version: number } | undefined
+    let restoreFees: { calendar_rules: unknown } | undefined
+    try {
+      await page.setViewportSize(PHONE)
+      const automatic = `/dashboard/${tenant.slug}/messages/automatic`
+      await open(page, `${automatic}/new?product_id=${home.id}`)
+      const form = page.getByRole('dialog', { name: 'Automatic message', exact: true })
+      await form.getByRole('textbox', { name: 'Name', exact: true }).fill(title)
+      await form.getByRole('textbox', { name: 'Message', exact: true }).fill('Hey {{guest_first_name}}')
+      await form.getByRole('checkbox', { name: 'Direct', exact: true }).click()
+      await form.getByRole('combobox', { name: 'Timing', exact: true }).click()
+      await page.getByRole('option', { name: '10 days after', exact: true }).click()
+      await form.getByRole('button', { name: 'Preview', exact: true }).click()
+      await expect(form.getByRole('textbox', { name: 'Preview', exact: true })).toHaveValue('Hey Niran')
+      await page.screenshot({ path: testInfo.outputPath('automatic-message-preview.png') })
+      await form.getByRole('button', { name: 'Create', exact: true }).click()
+      await expect(form).toBeHidden()
+      const list = await page.request.get(templates, { params: { org: tenant.slug, limit: '100', offset: '0' } })
+      expect(list.status()).toBe(200)
+      const { templates: entries } = await list.json() as { templates: Array<{ id: string; version: number; title: string; body: string; schedule: unknown }> }
+      created = entries.find(entry => entry.title === title)
+      expect(created).toMatchObject({ body: 'Hey {{guest_first_name}}', schedule: { product_ids: [home.id], channels: ['direct'], offset_days: 10 } })
+
+      const fees = `/dashboard/${tenant.slug}/products/${home.id}/price`
+      const readHome = async () => {
+        const response = await page.request.get(homeApi)
+        expect(response.status()).toBe(200)
+        return (await response.json() as { home: { calendar_rules: unknown } }).home
+      }
+      await page.setViewportSize({ width: WIDE.width, height: 1050 })
+      await open(page, fees)
+      await expect(page.getByRole('heading', { name: 'Price & fees', exact: true })).toBeVisible()
+      await page.getByRole('spinbutton', { name: 'Cleaning fee', exact: true }).fill('25')
+      restoreFees = { calendar_rules: (await readHome()).calendar_rules }
+      const saving = page.waitForResponse(response => response.request().method() === 'PATCH' && new URL(response.url()).pathname === new URL(homeApi, baseURL).pathname)
+      await page.getByTestId('catalog-save').click()
+      const saved = await saving
+      expect(saved.status(), await saved.text()).toBe(200)
+      expect(await readHome()).toMatchObject({ calendar_rules: { standard_fees: { PASS_THROUGH_CLEANING_FEE: 25 } } })
+      await open(page, fees)
+      await expect(page.getByRole('spinbutton', { name: 'Cleaning fee', exact: true })).toHaveValue('25')
+      await page.screenshot({ path: testInfo.outputPath('home-price-and-fees.png') })
+    } finally {
+      try {
+        if (created) expect((await page.request.delete(`${templates}/${created.id}`, { params: { org: tenant.slug }, data: { version: created.version } })).status()).toBe(200)
+        if (restoreFees) expect((await page.request.patch(homeApi, { data: restoreFees })).status()).toBe(200)
+      } finally { await release() }
+    }
+  })
+
   test('task creation uses one form and team messaging names its recipients', async ({ page }, testInfo) => {
     const tenant = seededTenant('restaurant')
     const permissionSheet = page.getByTestId('notification-offer')
@@ -1085,7 +1144,7 @@ test.describe('dashboard pane hierarchy', () => {
       expect(product.page).toMatchObject({ title: name })
       expect(product.page?.path).toMatch(/^\/services\/e2e-service-/)
       pageId = product.page!.id
-      const bound = (await (await page.request.get(`${editor}/pages/${pageId}`)).json() as { page: { product_id: string | null } }).page
+      const { page: bound, preview_token: pagePreviewToken } = await (await page.request.get(`${editor}/pages/${pageId}`)).json() as { page: { product_id: string | null }; preview_token: string }
       expect(bound.product_id).toBe(productId)
       const cards = page.locator('#dashboard-panel-product')
       await expect(page.locator('#dashboard-panel-product').getByRole('heading', { name: 'Legal Services editor', exact: true })).toBeVisible()
@@ -1209,12 +1268,18 @@ test.describe('dashboard pane hierarchy', () => {
       // The signed preview renders the saved practice area. A visitor without
       // the preview token still cannot load the unpublished page.
       const publicURL = new URL((await frame.getAttribute('src'))!)
+      const signedURL = new URL(publicURL)
+      expect(Boolean(pagePreviewToken) && signedURL.searchParams.get('preview_token') === pagePreviewToken).toBe(true)
       publicURL.searchParams.delete('preview_token')
       const anonymous = await playwright.request.newContext()
       try {
         const response = await readLocalTenant(anonymous, legal.subdomain, publicURL)
         expect(response.status()).toBe(404)
         expect(await response.text()).not.toContain(renamed)
+        const signed = await readLocalTenant(anonymous, legal.subdomain, signedURL)
+        expect(signed.status()).toBe(200)
+        expect(await signed.text()).toContain(renamed)
+        expect(signed.headers()['cache-control']).toContain('no-store')
       } finally {
         await anonymous.dispose()
       }

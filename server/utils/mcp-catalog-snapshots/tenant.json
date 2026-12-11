@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:bf65666c270b4c08599f357bc0c770cb65376b57c801ba7bd0c76ee3064daf7e",
-  "documentationFingerprint": "sha256:dd959e03113ec5c8d59e4abd20f8e546de153ac1e4346c7d5d54ca1bf2f33fbd",
+  "fingerprint": "sha256:d85e207427178a2cc1df1503a84466130b9dca0a0aa59c90ec0203447bb4c572",
+  "documentationFingerprint": "sha256:fb93780f88fef2f41deef7c6b13350d8f0c44380ae614ccec3e6128818fd1c48",
   "tools": [
     {
       "name": "add_google_ads_keywords",
@@ -23463,6 +23463,7 @@
         "additionalProperties": false,
         "properties": {
           "body": {
+            "description": "Plain text with optional booking variables: {{guest_first_name}}, {{guest_name}}, {{address}}, {{nights}}, {{checkin_date}}, {{checkin_time}}, {{checkout_date}}, {{checkout_time}}.",
             "maxLength": 5000,
             "minLength": 1,
             "type": "string"
@@ -23479,6 +23480,21 @@
                 "additionalProperties": false,
                 "description": "Five minutes after Blawby receives a new booking.",
                 "properties": {
+                  "channels": {
+                    "description": "The booking channels whose bookings get this message. Omit to include all channels.",
+                    "items": {
+                      "enum": [
+                        "airbnb",
+                        "vrbo",
+                        "booking_com",
+                        "direct"
+                      ],
+                      "type": "string"
+                    },
+                    "minItems": 1,
+                    "type": "array",
+                    "uniqueItems": true
+                  },
                   "delay_minutes": {
                     "const": 5
                   },
@@ -23509,13 +23525,28 @@
                 "additionalProperties": false,
                 "description": "A number of days before or after the start or end, at a local time in the booking’s own timezone (the home’s, location’s, or an online consultation’s attorney’s).",
                 "properties": {
+                  "channels": {
+                    "description": "The booking channels whose bookings get this message. Omit to include all channels.",
+                    "items": {
+                      "enum": [
+                        "airbnb",
+                        "vrbo",
+                        "booking_com",
+                        "direct"
+                      ],
+                      "type": "string"
+                    },
+                    "minItems": 1,
+                    "type": "array",
+                    "uniqueItems": true
+                  },
                   "local_time": {
                     "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
                     "type": "string"
                   },
                   "offset_days": {
-                    "maximum": 7,
-                    "minimum": -7,
+                    "maximum": 365,
+                    "minimum": -365,
                     "type": "integer"
                   },
                   "product_ids": {
@@ -23551,6 +23582,21 @@
                 "additionalProperties": false,
                 "description": "A number of hours before (negative) or after (positive) the start or end itself. A home needs its check-in or checkout time.",
                 "properties": {
+                  "channels": {
+                    "description": "The booking channels whose bookings get this message. Omit to include all channels.",
+                    "items": {
+                      "enum": [
+                        "airbnb",
+                        "vrbo",
+                        "booking_com",
+                        "direct"
+                      ],
+                      "type": "string"
+                    },
+                    "minItems": 1,
+                    "type": "array",
+                    "uniqueItems": true
+                  },
                   "offset_hours": {
                     "maximum": 72,
                     "minimum": -72,
@@ -23627,6 +23673,21 @@
                     "additionalProperties": false,
                     "description": "Five minutes after Blawby receives a new booking.",
                     "properties": {
+                      "channels": {
+                        "description": "The booking channels whose bookings get this message. Omit to include all channels.",
+                        "items": {
+                          "enum": [
+                            "airbnb",
+                            "vrbo",
+                            "booking_com",
+                            "direct"
+                          ],
+                          "type": "string"
+                        },
+                        "minItems": 1,
+                        "type": "array",
+                        "uniqueItems": true
+                      },
                       "delay_minutes": {
                         "const": 5
                       },
@@ -23657,13 +23718,28 @@
                     "additionalProperties": false,
                     "description": "A number of days before or after the start or end, at a local time in the booking’s own timezone (the home’s, location’s, or an online consultation’s attorney’s).",
                     "properties": {
+                      "channels": {
+                        "description": "The booking channels whose bookings get this message. Omit to include all channels.",
+                        "items": {
+                          "enum": [
+                            "airbnb",
+                            "vrbo",
+                            "booking_com",
+                            "direct"
+                          ],
+                          "type": "string"
+                        },
+                        "minItems": 1,
+                        "type": "array",
+                        "uniqueItems": true
+                      },
                       "local_time": {
                         "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
                         "type": "string"
                       },
                       "offset_days": {
-                        "maximum": 7,
-                        "minimum": -7,
+                        "maximum": 365,
+                        "minimum": -365,
                         "type": "integer"
                       },
                       "product_ids": {
@@ -23699,6 +23775,21 @@
                     "additionalProperties": false,
                     "description": "A number of hours before (negative) or after (positive) the start or end itself. A home needs its check-in or checkout time.",
                     "properties": {
+                      "channels": {
+                        "description": "The booking channels whose bookings get this message. Omit to include all channels.",
+                        "items": {
+                          "enum": [
+                            "airbnb",
+                            "vrbo",
+                            "booking_com",
+                            "direct"
+                          ],
+                          "type": "string"
+                        },
+                        "minItems": 1,
+                        "type": "array",
+                        "uniqueItems": true
+                      },
                       "offset_hours": {
                         "maximum": 72,
                         "minimum": -72,
@@ -79893,6 +79984,21 @@
                       "additionalProperties": false,
                       "description": "Five minutes after Blawby receives a new booking.",
                       "properties": {
+                        "channels": {
+                          "description": "The booking channels whose bookings get this message. Omit to include all channels.",
+                          "items": {
+                            "enum": [
+                              "airbnb",
+                              "vrbo",
+                              "booking_com",
+                              "direct"
+                            ],
+                            "type": "string"
+                          },
+                          "minItems": 1,
+                          "type": "array",
+                          "uniqueItems": true
+                        },
                         "delay_minutes": {
                           "const": 5
                         },
@@ -79923,13 +80029,28 @@
                       "additionalProperties": false,
                       "description": "A number of days before or after the start or end, at a local time in the booking’s own timezone (the home’s, location’s, or an online consultation’s attorney’s).",
                       "properties": {
+                        "channels": {
+                          "description": "The booking channels whose bookings get this message. Omit to include all channels.",
+                          "items": {
+                            "enum": [
+                              "airbnb",
+                              "vrbo",
+                              "booking_com",
+                              "direct"
+                            ],
+                            "type": "string"
+                          },
+                          "minItems": 1,
+                          "type": "array",
+                          "uniqueItems": true
+                        },
                         "local_time": {
                           "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
                           "type": "string"
                         },
                         "offset_days": {
-                          "maximum": 7,
-                          "minimum": -7,
+                          "maximum": 365,
+                          "minimum": -365,
                           "type": "integer"
                         },
                         "product_ids": {
@@ -79965,6 +80086,21 @@
                       "additionalProperties": false,
                       "description": "A number of hours before (negative) or after (positive) the start or end itself. A home needs its check-in or checkout time.",
                       "properties": {
+                        "channels": {
+                          "description": "The booking channels whose bookings get this message. Omit to include all channels.",
+                          "items": {
+                            "enum": [
+                              "airbnb",
+                              "vrbo",
+                              "booking_com",
+                              "direct"
+                            ],
+                            "type": "string"
+                          },
+                          "minItems": 1,
+                          "type": "array",
+                          "uniqueItems": true
+                        },
                         "offset_hours": {
                           "maximum": 72,
                           "minimum": -72,
@@ -130958,6 +131094,7 @@
         "additionalProperties": false,
         "properties": {
           "body": {
+            "description": "Plain text with optional booking variables: {{guest_first_name}}, {{guest_name}}, {{address}}, {{nights}}, {{checkin_date}}, {{checkin_time}}, {{checkout_date}}, {{checkout_time}}.",
             "maxLength": 5000,
             "minLength": 1,
             "type": "string"
@@ -130974,6 +131111,21 @@
                 "additionalProperties": false,
                 "description": "Five minutes after Blawby receives a new booking.",
                 "properties": {
+                  "channels": {
+                    "description": "The booking channels whose bookings get this message. Omit to include all channels.",
+                    "items": {
+                      "enum": [
+                        "airbnb",
+                        "vrbo",
+                        "booking_com",
+                        "direct"
+                      ],
+                      "type": "string"
+                    },
+                    "minItems": 1,
+                    "type": "array",
+                    "uniqueItems": true
+                  },
                   "delay_minutes": {
                     "const": 5
                   },
@@ -131004,13 +131156,28 @@
                 "additionalProperties": false,
                 "description": "A number of days before or after the start or end, at a local time in the booking’s own timezone (the home’s, location’s, or an online consultation’s attorney’s).",
                 "properties": {
+                  "channels": {
+                    "description": "The booking channels whose bookings get this message. Omit to include all channels.",
+                    "items": {
+                      "enum": [
+                        "airbnb",
+                        "vrbo",
+                        "booking_com",
+                        "direct"
+                      ],
+                      "type": "string"
+                    },
+                    "minItems": 1,
+                    "type": "array",
+                    "uniqueItems": true
+                  },
                   "local_time": {
                     "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
                     "type": "string"
                   },
                   "offset_days": {
-                    "maximum": 7,
-                    "minimum": -7,
+                    "maximum": 365,
+                    "minimum": -365,
                     "type": "integer"
                   },
                   "product_ids": {
@@ -131046,6 +131213,21 @@
                 "additionalProperties": false,
                 "description": "A number of hours before (negative) or after (positive) the start or end itself. A home needs its check-in or checkout time.",
                 "properties": {
+                  "channels": {
+                    "description": "The booking channels whose bookings get this message. Omit to include all channels.",
+                    "items": {
+                      "enum": [
+                        "airbnb",
+                        "vrbo",
+                        "booking_com",
+                        "direct"
+                      ],
+                      "type": "string"
+                    },
+                    "minItems": 1,
+                    "type": "array",
+                    "uniqueItems": true
+                  },
                   "offset_hours": {
                     "maximum": 72,
                     "minimum": -72,
@@ -131132,6 +131314,21 @@
                     "additionalProperties": false,
                     "description": "Five minutes after Blawby receives a new booking.",
                     "properties": {
+                      "channels": {
+                        "description": "The booking channels whose bookings get this message. Omit to include all channels.",
+                        "items": {
+                          "enum": [
+                            "airbnb",
+                            "vrbo",
+                            "booking_com",
+                            "direct"
+                          ],
+                          "type": "string"
+                        },
+                        "minItems": 1,
+                        "type": "array",
+                        "uniqueItems": true
+                      },
                       "delay_minutes": {
                         "const": 5
                       },
@@ -131162,13 +131359,28 @@
                     "additionalProperties": false,
                     "description": "A number of days before or after the start or end, at a local time in the booking’s own timezone (the home’s, location’s, or an online consultation’s attorney’s).",
                     "properties": {
+                      "channels": {
+                        "description": "The booking channels whose bookings get this message. Omit to include all channels.",
+                        "items": {
+                          "enum": [
+                            "airbnb",
+                            "vrbo",
+                            "booking_com",
+                            "direct"
+                          ],
+                          "type": "string"
+                        },
+                        "minItems": 1,
+                        "type": "array",
+                        "uniqueItems": true
+                      },
                       "local_time": {
                         "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
                         "type": "string"
                       },
                       "offset_days": {
-                        "maximum": 7,
-                        "minimum": -7,
+                        "maximum": 365,
+                        "minimum": -365,
                         "type": "integer"
                       },
                       "product_ids": {
@@ -131204,6 +131416,21 @@
                     "additionalProperties": false,
                     "description": "A number of hours before (negative) or after (positive) the start or end itself. A home needs its check-in or checkout time.",
                     "properties": {
+                      "channels": {
+                        "description": "The booking channels whose bookings get this message. Omit to include all channels.",
+                        "items": {
+                          "enum": [
+                            "airbnb",
+                            "vrbo",
+                            "booking_com",
+                            "direct"
+                          ],
+                          "type": "string"
+                        },
+                        "minItems": 1,
+                        "type": "array",
+                        "uniqueItems": true
+                      },
                       "offset_hours": {
                         "maximum": 72,
                         "minimum": -72,

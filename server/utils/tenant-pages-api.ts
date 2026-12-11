@@ -4,7 +4,7 @@ import type { CloudflareEnv } from '~/server/utils/auth'
 import { prepareTenantPageEditorSnapshot } from '~/server/utils/content/pages'
 import { readDashboardMemberResources, type DashboardOrganizationRow } from '~/server/utils/dashboard-context'
 import { BATCH_VIEWER, isOrganizationWideRole } from '~/server/utils/member-access'
-import { createPreviewToken, PREVIEW_TOKEN_TTL_MS, previewSecretOf } from '~/server/utils/preview-token'
+import { createPreviewToken, previewSecretOf } from '~/server/utils/preview-token'
 import { roleMatchesSql, workspaceManagementRoles } from '~/utils/organization-access'
 import { tenantOrganizationOrigin } from '~/utils/tenant-organization-origin'
 
@@ -32,7 +32,7 @@ export function prepareTenantPageEditor(variantId: string) {
       return {
         page: snapshot.page,
         public_url: origin && snapshot.publicPath ? new URL(snapshot.publicPath, origin).href : null,
-        preview_token: secret ? await createPreviewToken(secret, organization.id, Date.now() + PREVIEW_TOKEN_TTL_MS) : null,
+        preview_token: secret ? await createPreviewToken(secret, organization.id) : null,
       }
     },
   }

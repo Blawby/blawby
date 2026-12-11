@@ -22,23 +22,31 @@ export function scheduleVocabulary(vertical: string | null, locale: string) {
 }
 
 /** How far from its moment a message is sent: "2 days before", "1 hour after", or the moment itself. */
-function offsetLabel(unit: 'day' | 'hour', value: number, locale: string) {
-  if (value === 0) return platformText(locale, unit === 'day' ? 'cms.schedule_on_the_day' : 'cms.schedule_at_the_event')
-  return platformText(locale, `cms.schedule_count_${unit}_${value < 0 ? 'before' : 'after'}`, { count: Math.abs(value) })
+function offsetLabel(unit: 'day' | 'hour', locale: string) {
+  const duration = new Intl.NumberFormat(locale, { style: 'unit', unit, unitDisplay: 'long' })
+  return (value: number) => value === 0
+    ? platformText(locale, unit === 'day' ? 'cms.automatic_offset_on_day' : 'cms.automatic_offset_at_event')
+    : platformText(locale, value < 0 ? 'cms.automatic_offset_before' : 'cms.automatic_offset_after', { value_1: duration.format(Math.abs(value)) })
 }
 
 export function messageScheduleLabel(schedule: GuestMessageSchedule, vertical: string | null, locale: string): string {
   const words = scheduleVocabulary(vertical, locale)
   if (schedule.trigger === 'booking_received') return words.received
   const moment = words[schedule.trigger]
-  if ('offset_hours' in schedule) return [moment, offsetLabel('hour', schedule.offset_hours, locale)].join(' · ')
-  return [moment, offsetLabel('day', schedule.offset_days, locale), platformText(locale, 'cms.schedule_at_value_1', { value_1: schedule.local_time }), words.zone].join(' · ')
+  if ('offset_hours' in schedule) return [moment, offsetLabel('hour', locale)(schedule.offset_hours)].join(' · ')
+  return [moment, offsetLabel('day', locale)(schedule.offset_days), platformText(locale, 'cms.schedule_at_value_1', { value_1: schedule.local_time }), words.zone].join(' · ')
 }
 
 /** The moments a message can follow and how far from each, in the vertical's words and the reader's language. */
 export function scheduleChoices(vertical: string | null, locale: string) {
   const words = scheduleVocabulary(vertical, locale)
-  const offsets = (unit: 'day' | 'hour', maximum: number) => Array.from({ length: 2 * maximum + 1 }, (_, index) => ({ value: index - maximum, label: offsetLabel(unit, index - maximum, locale) }))
+  const offsets = (unit: 'day' | 'hour', maximum: number) => {
+    const label = offsetLabel(unit, locale)
+    return Array.from({ length: 2 * maximum + 1 }, (_, index) => {
+      const value = index - maximum
+      return { value, label: label(value) }
+    })
+  }
   return {
     scope: words.scope,
     triggers: [

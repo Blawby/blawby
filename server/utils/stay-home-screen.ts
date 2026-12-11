@@ -7,7 +7,7 @@ import { MAP_STYLE } from '~/server/utils/stay-setup-screen'
 import { prepareStayHomeCore, stayAccessFor, type StayAccess } from '~/server/domain/stays'
 import { stayCheckoutTasks, stayCheckInMethods, type StayCheckoutTask } from '~/shared/stay-listing'
 import { STAY_CHECKOUT_DETAILS_LIMIT, isStayCheckoutTask, STAY_ARRIVAL_TEXT_LIMITS } from '~/shared/stay-arrival'
-import { STAY_PRICING_RULE_LABELS, STAY_PRICING_RULE_TYPES } from '~/shared/bookings'
+import { STAY_PRICING_RULE_LABELS, STAY_PRICING_RULE_TYPES, STAY_STANDARD_FEE_TYPES, type StayStandardFeeType } from '~/shared/bookings'
 import { currencyFractionDigits, isCurrencyCode } from '~/shared/currencies'
 import { projectPublicLocation } from '~/shared/location-sharing'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
@@ -136,10 +136,18 @@ export function stayPriceScreen(event: H3Event, slug: string, productId: string,
   const digits = currencyFractionDigits(price.currency)
   const major = (minor: number | null | undefined) => minor === null || minor === undefined ? '' : (minor / 10 ** digits).toFixed(digits)
   const rules = price.calendar_rules
-  return form(t('nightly_price'), base, [
+  const wholeAmount = (key: string, label: string, value: number | undefined, currency?: string): CatalogField => ({
+    key: `calendar_rules.${key}`, label, kind: 'number', value: value === undefined ? '' : String(value), optional: true,
+    ...(currency ? { hint: currency, min: 0 } : { min: 1, max: 99 }),
+  })
+  return form(t('price_and_fees'), base, [
     { key: 'base_price_minor', label: platformText(locale, 'cms.per_night'), kind: 'money', prominent: true, suffix: price.currency, value: major(price.base_price_minor), optional: true, minor_digits: digits },
     { key: 'calendar_rules.weekend_price_minor', label: platformText(locale, 'cms.weekend_price'), kind: 'money', suffix: price.currency, value: major(rules?.weekend_price_minor), optional: true, minor_digits: digits,
       hint: t('friday_and_saturday_nights'), placeholder: t('same_as_base_price') },
+    ...(Object.keys(STAY_STANDARD_FEE_TYPES) as StayStandardFeeType[]).map(type =>
+      wholeAmount(`standard_fees.${type}`, t(type.toLowerCase()), rules?.standard_fees?.[type], price.currency)),
+    wholeAmount('guests_included', t('guests_included'), rules?.guests_included),
+    wholeAmount('price_per_extra_person', t('price_per_extra_person'), rules?.price_per_extra_person, price.currency),
     { key: 'calendar_rules.pricing_rules', label: STAY_PRICING_RULE_LABELS.list, kind: 'records', optional: true,
       hint: Object.values(STAY_PRICING_RULE_TYPES).map(rule => `${rule.label}: ${rule.detail}.`).join(' '),
       value: JSON.stringify((rules?.pricing_rules ?? []).map(rule => ({ rule_type: rule.rule_type, threshold_one: String(rule.threshold_one), price_change: String(rule.price_change) }))),
@@ -150,5 +158,5 @@ export function stayPriceScreen(event: H3Event, slug: string, productId: string,
       ] } },
   ], { rows: [{ id: 'open-nightly-calendar', label: t('open_nightly_calendar'), summary: '', to: `/dashboard/${encodeURIComponent(slug)}/calendar?product_id=${encodeURIComponent(productId)}` }] },
   // The rules this form does not edit ride in its write, so saving prices keeps them.
-  (() => { const { weekend_price_minor: _weekend, pricing_rules: _discounts, ...kept } = rules ?? {}; return Object.keys(kept).length ? { calendar_rules: kept } : undefined })())
+  (() => { const { weekend_price_minor: _weekend, pricing_rules: _discounts, standard_fees: _fees, guests_included: _guests, price_per_extra_person: _extra, ...kept } = rules ?? {}; return Object.keys(kept).length ? { calendar_rules: kept } : undefined })())
 }

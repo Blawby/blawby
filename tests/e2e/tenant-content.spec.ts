@@ -95,7 +95,7 @@ test('tenant blog search opens an article from its body and excludes another ten
   await expect(otherSite.json()).resolves.toMatchObject({ results: [] })
 })
 
-test('MCP publication makes a listed legal article without a cover public', async ({ request, playwright, baseURL }) => {
+test('MCP publication makes a listed legal article without a cover public', async ({ request, playwright, browser, baseURL }, testInfo) => {
   await loginAs(request, baseURL!, 'user-e2e-ncls-owner')
   const tenant = seededTenant('legal')
   const call = async (toolName: string, args: Record<string, unknown>) => {
@@ -123,10 +123,45 @@ test('MCP publication makes a listed legal article without a cover public', asyn
   const { post } = mcpData<{ post: { id: string; updated_at: string; public_path: string; preview_url: string; public_url: null; cover: null } }>(draft)
   expect(post.cover).toBeNull()
   expect(post.public_url).toBeNull()
-  expect(new URL(post.preview_url).searchParams.get('preview_token')).toBeTruthy()
   expect(draft.result.content[0].text).toContain(`[Preview article](<${post.preview_url}>)`)
+  const signed = new URL(post.preview_url)
+  const token = signed.searchParams.get('preview_token')!
+  expect(/^[\w-]{43}$/.test(token)).toBe(true)
+  const unsigned = new URL(post.public_path, signed)
+  const openedAt = Date.now()
+  for (const hours of [0, 12, 30 * 24]) {
+    const reviewer = await browser.newPage()
+    try {
+      await reviewer.clock.setFixedTime(openedAt + hours * 60 * 60 * 1000)
+      const response = await reviewer.goto(signed.href)
+      expect(response?.status()).toBe(200)
+      expect(response?.headers()['cache-control']).toContain('no-store')
+      expect(response?.headers()['x-robots-tag']).toContain('noindex')
+      expect(response?.headers()['referrer-policy']).toBe('no-referrer')
+      await expect(reviewer.getByRole('heading', { name: title, exact: true })).toBeVisible()
+      await expect(reviewer.getByText(body, { exact: true })).toBeVisible()
+      expect((await reviewer.context().cookies()).find(cookie => cookie.name === 'kc_preview')?.expires).toBe(-1)
+      expect((await reviewer.goto(unsigned.href))?.status()).toBe(200)
+      await expect(reviewer.getByRole('heading', { name: title, exact: true })).toBeVisible()
+      if (hours === 30 * 24) {
+        await reviewer.screenshot({ path: testInfo.outputPath('signed-article-preview.png') })
+      }
+    } finally {
+      await reviewer.close()
+    }
+  }
   const guest = await playwright.request.newContext({ baseURL: seededSiteURL('legal'), extraHTTPHeaders: seededSiteHeaders('legal') })
   try {
+    const altered = `${token[0] === 'A' ? 'B' : 'A'}${token.slice(1)}`
+    for (const [params, headers] of [
+      [{ preview_token: altered }, seededSiteHeaders('legal')],
+      [{ preview_token: token }, seededSiteHeaders('restaurant')],
+    ] as const) {
+      const denied = await guest.get(post.public_path, { params, headers })
+      expect(denied.status()).toBe(404)
+      expect(await denied.text()).not.toContain(body)
+      expect(denied.headers()['set-cookie'] ?? '').not.toContain('kc_preview=')
+    }
     const initialIndex = await guest.get('/blog')
     expect(initialIndex.status()).toBe(200)
     expect(await initialIndex.text()).not.toContain(post.public_path)
@@ -158,7 +193,7 @@ test('MCP publication makes a listed legal article without a cover public', asyn
   }
 })
 
-test('MCP post publication keeps the website link when a social destination is disconnected', async ({ request, baseURL }) => {
+test('MCP post publication keeps the website link when a social destination is disconnected', async ({ request, playwright, baseURL }) => {
   await loginAs(request, baseURL!, 'user-e2e-ncls-owner')
   const tenant = seededTenant('legal')
   const body = 'Our Raleigh office is taking legal consultation requests.'
@@ -170,6 +205,16 @@ test('MCP post publication keeps the website link when a social destination is d
   const draftResult = await draft.json()
   const { post } = mcpData<{ post: { id: string; updated_at: string; preview_url: string } }>(draftResult)
   expect(draftResult.result.content[0].text).toContain(`[Preview post](<${post.preview_url}>)`)
+  const preview = new URL(post.preview_url)
+  const reviewer = await playwright.request.newContext({ baseURL: seededSiteURL('legal'), extraHTTPHeaders: seededSiteHeaders('legal') })
+  try {
+    expect((await reviewer.get(preview.pathname)).status()).toBe(404)
+    const signedPost = await reviewer.get(preview.pathname + preview.search)
+    expect(signedPost.status()).toBe(200)
+    expect(await signedPost.text()).toContain(body)
+  } finally {
+    await reviewer.dispose()
+  }
 
   const published = await mcpRequest(request, baseURL!, {
     method: 'tools/call', toolName: 'publish_post', args: {

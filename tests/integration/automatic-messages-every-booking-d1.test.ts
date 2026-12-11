@@ -131,6 +131,16 @@ test('consultations, classes and table bookings are sent their automatic message
     assert.deepEqual(choices('schedule.product_ids').map(({ value, label }) => ({ value, label })), [{ value: consultation, label: 'Initial consultation' }])
     assert.deepEqual(choices('trigger').map(trigger => trigger.label), ['5 minutes after a new consultation', 'Consultation start', 'Consultation end'])
     assert.deepEqual(choices('timing').find(offset => offset.value === 'h:-2'), { value: 'h:-2', label: '2 hours before', body: { 'schedule.offset_hours': -2 } })
+    for (const [value, label] of [['h:0', 'At the event'], ['h:72', '72 hours after'], ['d:0', 'On the day'], ['d:-365', '365 days before'], ['d:365', '365 days after']]) {
+      assert.equal(choices('timing').find(offset => offset.value === value)?.label, label)
+    }
+    const scopedForm = await read(`/new?org=${law.organizationId}&view=form&product_id=${consultation}`)
+    const fields = Object.fromEntries(scopedForm.fields.map((field: { key: string }) => [field.key, field]))
+    assert.deepEqual(fields['schedule.product_ids'].values, [consultation])
+    assert.deepEqual(fields['schedule.channels'].values, [])
+    assert.equal(fields.trigger.value, 'check_in')
+    assert.equal(fields.timing.value, 'd:-1')
+    assert.equal(fields['schedule.local_time'].value, '10:00')
     for (const [org, productId, template, label] of [
       [law, consultation, prepare, 'Consultation start · 2 hours before'],
       [studio, wheel, reminder, 'Booking start · 1 day before · At 09:00 · Booking’s time zone'],
@@ -141,7 +151,7 @@ test('consultations, classes and table bookings are sent their automatic message
       assert.deepEqual(page.templates.find((row: { id: string }) => row.id === template.id), { ...template, schedule_label: label })
     }
     const translated = await read(`?org=${law.organizationId}&limit=100&offset=0&product_id=${consultation}`, 'th')
-    assert.deepEqual(translated.templates.find((row: { id: string }) => row.id === prepare.id), { ...prepare, schedule_label: 'เริ่มการปรึกษา · 2 ชั่วโมงก่อน' })
+    assert.deepEqual(translated.templates.find((row: { id: string }) => row.id === prepare.id), { ...prepare, schedule_label: 'เริ่มการปรึกษา · ก่อน 2 ชั่วโมง' })
     const otherWorkspace = await read(`?org=${law.organizationId}&limit=100&offset=0&product_id=${wheel}`)
     assert.deepEqual(otherWorkspace.templates, [])
 

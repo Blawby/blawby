@@ -94,10 +94,11 @@ function accountBookingScreen(event: H3Event, activityId: string, { owned, guest
     add({ id: 'agreement', group: 'agreement', label: agreement.label ?? agreementLabel(kind, false, locale), icon: 'i-lucide-file-text', value: agreementStatusLine(agreement, locale), external_url: agreement.signed_url ?? agreement.url })
     if (agreement.can_sign) add({ id: 'sign', group: 'agreement', label: t('sign'), icon: 'i-lucide-pen-line', to: `${base}/agreement/sign` })
   }
-  const labels: Record<string, string> = { changes: '', when: '', shortcuts: '', actions: '', checking_out: t('checkout_instructions'), details: t('reservation_details'), agreement: '', getting_there: t('getting_there'), checking_in: t('checking_in'), rules: t('rules_and_instructions'), host: '', party: t('who_s_coming'), payments: t('payment_info'), support: t('get_support_anytime') }
-  const finish = (gallery: string[], itinerary: CatalogItinerary | null, party: { count: number; label: string } | null): CatalogScreenDocument => {
+  const labels: Record<string, string> = { changes: '', when: '', shortcuts: '', actions: '', checking_out: t('checkout_instructions'), details: t('reservation_details'), agreement: '', getting_there: t('getting_there'), checking_in: t('checking_in'), rules: t('rules_and_instructions'), host: '', party: t('who_s_coming'), payments: t('payment_info'), support: t('contact_your_host') }
+  const finish = (gallery: string[], itinerary: CatalogItinerary | null, party: { count: number; label: string } | null, phone: string | null): CatalogScreenDocument => {
     if (itinerary) add({ id: 'itinerary', group: 'actions', label: t('get_a_pdf_for_visa_purposes'), icon: 'i-lucide-file-text', action: { kind: 'print_itinerary', label: t('get_a_pdf_for_visa_purposes') } })
-    add({ id: 'help', group: 'support', label: t('visit_the_help_center'), icon: 'i-lucide-circle-help', to: '/help' })
+    if (messages) add({ id: 'message', group: 'support', label: tx('stay.message_host'), icon: 'i-lucide-message-circle', to: messages })
+    if (phone) add({ id: 'call', group: 'support', label: t('call_value_1', { value_1: tx('vertical.host_noun') }), icon: 'i-lucide-phone', external_url: `tel:${phone}` })
     const hostName = rows.find(row => row.id === 'host')?.label
     labels.host = hostName ? t('hosted_by_value_1', { value_1: hostName }) : ''
     // The title says who hosts, as the host section's heading does, and shows who is coming: the guest's picture, then how many more.
@@ -112,7 +113,7 @@ function accountBookingScreen(event: H3Event, activityId: string, { owned, guest
     shortcut('checking_in', t('how_to_get_inside'), 'i-lucide-key-round', t('easy_check_in_details'), 'checking_in')
     shortcut('rules', t('house_rules'), 'i-lucide-book-open', t('smooth_stay_details'), 'rules')
     shortcut('checking_out', t('checkout_details'), 'i-lucide-door-open', t('how_to_check_out'), 'checking_out')
-    shortcut('support', t('get_help'), 'i-lucide-life-buoy', t('contact_support'), 'support')
+    shortcut('support', t('get_help'), 'i-lucide-life-buoy', undefined, 'support')
     return { title: t('reservation_b456e6'), presentation: dashboardPresentation, fields: [], rows, ...(itinerary ? { itinerary } : {}), ...(gallery.length ? { gallery: { label: t('photos'), urls: gallery, previous_label: t('previous_photo'), next_label: t('next_photo') } } : {}),
       groups: ['summary', 'changes', 'when', 'shortcuts', 'actions', 'party', 'details', 'agreement', 'getting_there', 'checking_in', 'checking_out', 'rules', 'host', 'payments', 'support'].map(id => ({ id, label: labels[id] ?? '' })),
       back_to: ACCOUNT_ACTIVITY_PATH }
@@ -184,8 +185,6 @@ function accountBookingScreen(event: H3Event, activityId: string, { owned, guest
     if (home.safety.length) add({ id: 'safety', group: 'rules', label: t('safety_and_property'), lines: home.safety })
     if (home.host?.bio) add({ id: 'host_bio', group: 'host', label: t('about_your_host'), value: home.host.bio })
     for (const coHost of home.co_hosts) add({ id: `co-${coHost.name}`, group: 'host', label: t('co_host'), value: coHost.name, ...(coHost.bio ? { lines: [coHost.bio] } : {}) })
-    if (messages) add({ id: 'message', group: 'host', label: tx('stay.message_host'), icon: 'i-lucide-message-circle', to: messages })
-    if (home.contact_phone) add({ id: 'call', group: 'host', label: t('call_value_1', { value_1: tx('vertical.host_noun') }), icon: 'i-lucide-phone', external_url: `tel:${home.contact_phone}` })
     const channel = stay.channel
     add({ id: 'total', group: 'payments', label: t('total'), value: money(stay.total_minor) })
     if (channel === 'direct') {
@@ -196,7 +195,7 @@ function accountBookingScreen(event: H3Event, activityId: string, { owned, guest
       summary: t('due_value_1', { value_1: day(period.period_start) }), value: period.status === 'partial' ? t('value_1_of_value_2', { value_1: money(period.paid_minor), value_2: money(period.amount_minor) }) : money(period.amount_minor),
       badge: { label: t(period.status), tone: period.status === 'paid' ? 'success' : period.status === 'partial' ? 'warning' : period.status === 'overdue' ? 'error' : 'neutral' } })
     for (const online of stay.online_payments.filter(entry => entry.receipt_url)) add({ id: online.payment_id, group: 'payments', label: t('receipt_value_1', { value_1: formatTimestamp(online.created_at, locale, 'UTC', { dateStyle: 'medium' }) }), icon: 'i-lucide-receipt-text', external_url: online.receipt_url })
-    return finish(home.photo_urls, stay.status === 'confirmed' && stay.owner === 'app' ? stayItinerary(stay, home, stay.channel_booking_id ?? stay.id.slice(0, 8).toUpperCase()) : null, { count: guests, label: partyLabel })
+    return finish(home.photo_urls, stay.status === 'confirmed' && stay.owner === 'app' ? stayItinerary(stay, home, stay.channel_booking_id ?? stay.id.slice(0, 8).toUpperCase()) : null, { count: guests, label: partyLabel }, home.contact_phone)
   }
 
   if (!record || !record.product_kind || record.type !== 'booking') throw new Error('The booking has no product')
@@ -247,8 +246,6 @@ function accountBookingScreen(event: H3Event, activityId: string, { owned, guest
   if (record.location_address) add({ id: 'address', group: 'getting_there', label: record.location_address, icon: 'i-lucide-copy', copy_value: record.location_address, value: t('copy_address') })
   if (record.location_maps_url) add({ id: 'directions_link', group: 'getting_there', label: t('get_directions'), icon: 'i-lucide-map-pin', external_url: record.location_maps_url })
   if (record.host?.bio) add({ id: 'host_bio', group: 'host', label: t('about_your_host'), value: record.host.bio })
-  if (messages) add({ id: 'message', group: 'host', label: tx('stay.message_host'), icon: 'i-lucide-message-circle', to: messages })
-  if (record.contact_phone) add({ id: 'call', group: 'host', label: t('call_value_1', { value_1: tx('vertical.host_noun') }), icon: 'i-lucide-phone', external_url: `tel:${record.contact_phone}` })
   const methods = stayPaymentMethodLabels(locale)
   const balance = record.balance
   if (balance && isCurrencyCode(balance.currency)) {
@@ -262,5 +259,5 @@ function accountBookingScreen(event: H3Event, activityId: string, { owned, guest
     add({ id: entry.payment.id, group: 'payments', label: paymentStateLabel(entry.payment, locale), icon: 'i-lucide-receipt-text' })
     rows.push(...paymentRows(entry, locale))
   }
-  return finish(record.resource_photo_urls, record.vertical === 'service' ? null : timedItinerary(record, owned.booking_id.slice(0, 8).toUpperCase()), party)
+  return finish(record.resource_photo_urls, record.vertical === 'service' ? null : timedItinerary(record, owned.booking_id.slice(0, 8).toUpperCase()), party, record.contact_phone)
 }

@@ -49,7 +49,7 @@ import { prepareOrganizationReviews } from '~/server/utils/organization-reviews'
 import { preparePublicLocationDocument } from '~/server/utils/public-route'
 import { preparePublicAuthoredPage, prepareRecentlyViewedProducts } from '~/server/utils/public-tenant-pages'
 import { preparePublicInquiryForm } from '~/server/domain/form-questions'
-import { blogPostCategoriesQuery, prepareBlogList, prepareBlogPost } from '~/server/utils/content/publishing'
+import { blogPostCategoriesQuery, prepareBlogList, prepareBlogPost, siteAuthorsQuery } from '~/server/utils/content/publishing'
 import { articleCategoriesQuery, readArticleCategories } from '~/server/utils/content/article-categories'
 import { isArticleCollection } from '~/utils/article-collections'
 import { dashboardOrigin } from '~/server/utils/dashboard-notification-links'
@@ -433,6 +433,7 @@ function prepareDashboardTenant(event: H3Event, db: D1Database, env: ReturnType<
   const postConnections = postId ? prepareSocialConnections(websiteEditorOrganization, postScope) : null
   const articleId = websiteBlogPost(panel) || (postId === 'new' && typeof query.article_id === 'string' ? query.article_id : null)
   const article = articleId && articleId !== 'new' ? prepareBlogPost(articleId, websiteEditorOrganization) : null
+  const authors = websiteBlogPost(panel) ? siteAuthorsQuery(websiteEditorOrganization) : null
   const categoryId = /^\/website\/blog\/categories\/([^/]+)/.exec(panel)?.[1]
   const categoryIndex = /^\/website\/blog\/categories(?:\/|$)/.test(panel)
   const categories = categoryIndex ? articleCategoriesQuery(websiteEditorOrganization, categoryId
@@ -500,6 +501,7 @@ function prepareDashboardTenant(event: H3Event, db: D1Database, env: ReturnType<
     ...(websiteEditor?.queries.map(query => withViewer(membership, query)) ?? []),
     ...(article?.queries.map(query => withViewer(membership, query)) ?? []),
     ...(categories ? [withViewer(membership, categories)] : []),
+    ...(authors ? [withViewer(membership, authors)] : []),
     ...(locales?.queries.map(query => withViewer(membership, query)) ?? []),
     ...(domains?.queries.map(query => withViewer(membership, query)) ?? []),
     ...[...(post?.queries ?? []), ...(postLocations?.queries ?? []), ...(postConnections?.queries ?? [])].map(query => withViewer(membership, query)),
@@ -582,6 +584,7 @@ function prepareDashboardTenant(event: H3Event, db: D1Database, env: ReturnType<
         offset += article.queries.length
       }
       if (categories) content.set('blog/categories', { categories: readArticleCategories(panelRows[offset++]!.results) })
+      if (authors) content.set('blog/authors', { authors: panelRows[offset++]!.results })
       if (post) {
         const saved = await post.read(panelRows.slice(offset, offset + post.queries.length), env)
         if (saved) content.set(`posts/${encodeURIComponent(postId!)}`, { success: true, post: saved })

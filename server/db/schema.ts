@@ -2654,6 +2654,15 @@ export const user_workspace_state = sqliteTable("user_workspace_state", {
 	check("user_workspace_state_whatsapp_pending_check", sql`whatsapp_pending_confirmation IS NULL OR (json_valid(whatsapp_pending_confirmation) AND json_type(whatsapp_pending_confirmation) IS 'object')`),
 ]);
 
+export const site_authors = sqliteTable("site_authors", {
+	id: text().primaryKey(),
+	organization_id: text().notNull().references(() => organization.id, { onDelete: "cascade" }),
+	name: text().notNull(),
+	image: text(),
+}, (table) => [
+	index("site_authors_organization_idx").on(table.organization_id, table.name),
+]);
+
 export const content_documents = sqliteTable("content_documents", {
 	id: text().primaryKey(),
 	organization_id: text().notNull().references(() => organization.id, { onDelete: "cascade" }),
@@ -2684,6 +2693,7 @@ export const content_documents = sqliteTable("content_documents", {
 	sort_order: integer().default(0).notNull(),
 	source: text(),
 	author_id: text().references(() => user.id, { onDelete: "set null" }),
+	site_author_id: text().references(() => site_authors.id, { onDelete: "set null" }),
 	created_by: text(),
 	updated_by: text(),
 	published_at: text(),

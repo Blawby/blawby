@@ -32,6 +32,18 @@
       <UFormField v-if="newArticle" :label="$t('cms.seo_keywords')" name="seo_keywords">
         <UInput v-model="form.seo_keywords" :aria-label="$t('cms.seo_keywords')" :maxlength="500" :disabled="saving || unconfirmedCreation" class="w-full" />
       </UFormField>
+      <UFormField :label="$t('cms.authoring_author')" name="site_author_id">
+        <div class="flex items-center gap-2">
+          <USelect v-model="form.site_author_id" :aria-label="$t('cms.authoring_author')" :items="authorOptions" :disabled="!!authorsError || unconfirmedCreation" class="w-full" />
+          <UButton color="neutral" variant="outline" :label="$t('cms.add_author')" :disabled="!!authorsError || unconfirmedCreation" @click="addingAuthor = !addingAuthor" />
+        </div>
+        <div v-if="addingAuthor" class="mt-2 flex items-center gap-2">
+          <UInput v-model="authorName" :aria-label="$t('cms.author_name')" :maxlength="200" :disabled="creatingAuthor" class="w-full" @keydown.enter.prevent="addAuthor" />
+          <UButton :label="$t('cms.add_author')" :loading="creatingAuthor" :disabled="!authorName.trim()" @click="addAuthor" />
+        </div>
+        <p v-if="authorsError" role="alert" class="mt-2 text-sm text-error">{{ getErrorMessage(authorsError, $t('cms.authors_could_not_be_loaded')) }}</p>
+        <p v-if="authorError" role="alert" class="mt-2 text-sm text-error">{{ authorError }}</p>
+      </UFormField>
       <div class="overflow-hidden rounded-lg bg-[var(--editor-canvas,#fff)] text-[var(--editor-ink,#1f2937)]" :style="editorCanvasStyle" :inert="unconfirmedCreation || undefined">
         <div class="mx-auto max-w-4xl px-4 py-10 sm:px-6 sm:py-14 lg:px-8">
           <BlogArticleRenderer
@@ -95,7 +107,7 @@ type SettingsSection = typeof SETTINGS_SECTIONS[number]
 
 /** The post's draft and what its leaves show beside their one field. */
 export interface BlogEditor {
-  form: Reactive<{ title: string; slug: string; collection: ArticleCollection; category_id: string; excerpt: string; seo_keywords: string; visibility: 'listed' | 'unlisted' }>
+  form: Reactive<{ title: string; slug: string; collection: ArticleCollection; category_id: string; site_author_id: string; excerpt: string; seo_keywords: string; visibility: 'listed' | 'unlisted' }>
   post: Ref<BlogPost | null>
   loadError: Ref<string>
   actionError: Ref<string>
@@ -139,9 +151,10 @@ const post = ref<BlogPost | null>(null)
 const persistedPostId = computed(() => post.value?.id || postId.value)
 if (newArticle && route.query.collection !== undefined && !isArticleCollection(route.query.collection)) throw createError({ statusCode: 400, get statusMessage() { return t('cms.choose_an_article_collection') } })
 const initialCollection = isArticleCollection(route.query.collection) ? route.query.collection : 'blog'
+const noAuthor = 'no-author'
 const draftKey = `blog-create:${props.organizationId}:${initialCollection}`
 const blankDraft = () => ({
-  form: { title: '', slug: '', collection: initialCollection as ArticleCollection, category_id: '', excerpt: '', seo_keywords: '', visibility: 'listed' as 'listed' | 'unlisted' },
+  form: { title: '', slug: '', collection: initialCollection as ArticleCollection, category_id: '', site_author_id: noAuthor, excerpt: '', seo_keywords: '', visibility: 'listed' as 'listed' | 'unlisted' },
   blocks: initialBlogEditorBlocks() as BlogEditorBlock[],
   idempotency_key: crypto.randomUUID(),
     submitted: false,
@@ -166,7 +179,46 @@ const section = computed<SettingsSection | null>(() => {
 })
 
 const form = reactive(draft.value.form)
-const saving = computed(() => savingExplicitly.value || publishing.value || saveState.value === 'saving')
+const creatingAuthor = ref(false)
+const addingAuthor = ref(false)
+const authorName = ref('')
+const authorError = ref('')
+const authorsEndpoint = `/api/editor/organizations/${props.organizationId}/blog/authors`
+type AuthorChoice = { id: string; name: string }
+const isAuthor = (value: unknown): value is AuthorChoice => isRecord(value)
+  && typeof value.id === 'string' && typeof value.name === 'string'
+const { data: authors, error: authorsError } = await useWebsiteIndexData(
+  () => `article-authors:${props.organizationId}`,
+  async () => (await dashboardApi(authorsEndpoint, {
+    validate: (value: unknown): value is { authors: AuthorChoice[] } =>
+      isRecord(value) && Array.isArray(value.authors) && value.authors.every(isAuthor),
+  })).authors,
+)
+const authorOptions = computed(() => [
+  { label: t('cms.no_author'), value: noAuthor },
+  ...(authors.value ?? []).map(author => ({ label: author.name, value: author.id })),
+])
+async function addAuthor() {
+  if (creatingAuthor.value || !authorName.value.trim()) return
+  creatingAuthor.value = true
+  authorError.value = ''
+  try {
+    const { author } = await dashboardApi(authorsEndpoint, {
+      method: 'POST',
+      body: { name: authorName.value.trim() },
+      validate: (value: unknown): value is { author: AuthorChoice } => isRecord(value) && isAuthor(value.author),
+    })
+    authors.value = [...(authors.value ?? []), author]
+    form.site_author_id = author.id
+    authorName.value = ''
+    addingAuthor.value = false
+  } catch (error) {
+    authorError.value = getErrorMessage(error, t('cms.author_could_not_be_added'))
+  } finally {
+    creatingAuthor.value = false
+  }
+}
+const saving = computed(() => creatingAuthor.value || savingExplicitly.value || publishing.value || saveState.value === 'saving')
 const unconfirmedCreation = computed(() => newArticle && draft.value.submitted && !post.value)
 if (newArticle) {
   onBeforeRouteLeave(to => !saving.value || Boolean(post.value && to.path === props.repository.editUrl(post.value.id)))
@@ -335,7 +387,7 @@ function applyLoadedPost(loaded: BlogPost) {
   if (!loaded.content_document) throw new Error(t('cms.blog_content_document_is_missing'))
   syncServerVersion(loaded)
   post.value = loaded
-  Object.assign(form, { title: loaded.title, slug: loaded.slug, collection: loaded.collection ?? 'blog', category_id: loaded.category?.id ?? '', excerpt: loaded.excerpt || '', seo_keywords: loaded.seo_keywords ?? '', visibility: loaded.visibility || 'listed' })
+  Object.assign(form, { title: loaded.title, slug: loaded.slug, collection: loaded.collection ?? 'blog', category_id: loaded.category?.id ?? '', site_author_id: loaded.site_author_id ?? noAuthor, excerpt: loaded.excerpt || '', seo_keywords: loaded.seo_keywords ?? '', visibility: loaded.visibility || 'listed' })
   blocks.value = cloneEditorBlocks(loaded.content_document.blocks || [])
   ensureTrailingTextBlock()
   savedSignature.value = JSON.stringify(buildSavePayload())
@@ -364,7 +416,7 @@ function savedBlocks() {
   return cloneEditorBlocks(blocks.value).filter(isSavable)
 }
 function buildSavePayload(): BlogPostUpdateInput {
-  return { title: form.title, ...(post.value ? { slug: form.slug } : {}), collection: form.collection, category_id: form.category_id || undefined, excerpt: form.excerpt || null, seo_keywords: form.seo_keywords || null, visibility: form.visibility, content_blocks: savedBlocks() }
+  return { title: form.title, ...(post.value ? { slug: form.slug } : {}), collection: form.collection, category_id: form.category_id || undefined, site_author_id: form.site_author_id === noAuthor ? null : form.site_author_id, excerpt: form.excerpt || null, seo_keywords: form.seo_keywords || null, visibility: form.visibility, content_blocks: savedBlocks() }
 }
 function lifecycleVersionInput() {
   if (!serverPostUpdatedAt) throw new Error(t('cms.blog_lifecycle_version_is_unavailable_reload_the_editor'))

@@ -2,7 +2,7 @@ import type { McpToolDefinition } from './shared'
 import { articleCategoryObject, blogPostMutationResultObject, blogPostObject, blogPostSummaryObject, contentBlockMediaInputRef, contentBlockTypeBranches, contentBlockUpdatedAtInput, pageInfoObject, paginationInputSchema, organizationTool } from './shared'
 import { PUBLICATION_CONTENT_BLOCK_TYPES, contentBlockDataSchema } from '~/shared/content-registries'
 import type { McpExecutorContext } from './execution'
-import { BLOG_UPDATE_MUTATION_FIELDS, createBlogPost, deleteBlogPost, getBlogPost, listBlogPosts, reorderArticles, updateBlogLifecycle, updateBlogPost } from '~/server/utils/content/publishing'
+import { BLOG_UPDATE_MUTATION_FIELDS, createBlogPost, createSiteAuthor, deleteBlogPost, getBlogPost, listBlogPosts, listSiteAuthors, reorderArticles, updateBlogLifecycle, updateBlogPost } from '~/server/utils/content/publishing'
 import { renderStructuredResponse, withMcpLink } from '~/server/utils/mcp-render'
 import { isArticleCollection, type ArticleCollection } from '~/utils/article-collections'
 import { mcpProtocolError, MCP_ERROR } from '~/server/utils/mcp-protocol'
@@ -58,7 +58,29 @@ const articlePublicationResult = {
   additionalProperties: false,
 } as const
 
+const siteAuthorSchema = {
+  type: 'object', properties: { id: { type: 'string' }, name: { type: 'string' }, image: { type: ['string', 'null'] } },
+  required: ['id', 'name', 'image'], additionalProperties: false,
+} as const
+
 export const BLOG_TOOLS: McpToolDefinition[] = [
+  organizationTool({
+    name: 'list_blog_authors',
+    description: 'List the author profiles available for this site’s articles.',
+    domain: 'blog',
+    minimumRole: 'admin',
+    inputSchema: {},
+    outputSchema: { type: 'object', properties: { authors: { type: 'array', items: siteAuthorSchema } }, required: ['authors'], additionalProperties: false },
+  }),
+  organizationTool({
+    name: 'create_blog_author',
+    description: 'Add a public author profile to this site without creating a CMS login or assigning it to any article.',
+    domain: 'blog',
+    minimumRole: 'admin',
+    inputSchema: { name: { type: 'string', minLength: 1, maxLength: 200 } },
+    required: ['name'],
+    outputSchema: { type: 'object', properties: { author: siteAuthorSchema }, required: ['author'], additionalProperties: false },
+  }),
   organizationTool({
       name: 'list_blog_posts',
       description: "List draft and published long-form articles in the selected site’s blog or documentation collection. Results are paginated in public display order. Short website posts are listed separately by list_posts.",
@@ -100,6 +122,7 @@ export const BLOG_TOOLS: McpToolDefinition[] = [
         excerpt: { type: 'string' },
         seo_keywords: { type: ['string', 'null'], maxLength: 500, description: 'SEO keywords metadata. Omit to leave unchanged; null clears the value.' },
         collection: { type: 'string', enum: ['blog', 'docs'], description: "Which of the site's collections the article belongs to: its blog, or its documentation. Defaults to the blog." },
+        site_author_id: { type: ['string', 'null'], description: 'Author ID from list_blog_authors. Null means No author. If omitted on creation, the article has no author.' },
         category_id: { type: 'string', description: "The article's category: the id of one of its collection's categories (list_article_categories). Required before publish_blog_post. To use a category that does not exist yet, create it with create_article_category first." },
         content_blocks: { type: 'array', minItems: 1, description: 'The article, in order. Any number of blocks of any type, images wherever they belong. The first block, when it is an image, is the cover.', items: blogContentBlockSchema },
         visibility: { type: 'string', enum: ['listed', 'unlisted'], description: 'Unlisted posts work by direct URL but are excluded from indexes, search, feeds, and sitemap.' },
@@ -118,12 +141,13 @@ export const BLOG_TOOLS: McpToolDefinition[] = [
         excerpt: { type: 'string' },
         seo_keywords: { type: ['string', 'null'], maxLength: 500, description: 'SEO keywords metadata. Omit to leave unchanged; null clears the value.' },
         collection: { type: 'string', enum: ['blog', 'docs'], description: "Move the article to the site's blog or its documentation. Omit to leave it where it is." },
+        site_author_id: { type: ['string', 'null'], description: 'Author ID from list_blog_authors. Null means No author. Omit to leave the current author unchanged.' },
         category_id: { type: 'string', description: "The article's category: the id of one of its collection's categories (list_article_categories). Required before publish_blog_post. To use a category that does not exist yet, create it with create_article_category first." },
         content_blocks: { type: 'array', minItems: 1, description: 'The whole article, in order, replacing every block. Blocks read back keep their id. The first block, when it is an image, is the cover.', items: blogContentBlockSchema },
         updated_at: { type: 'string', description: 'Required with content_blocks. Use updated_at returned by get_blog_post; stale tokens are rejected with a conflict.' },
         slug: { type: 'string', description: 'URL slug for the article. Changing it on a published article automatically creates a 301 redirect from the old URL.' },
         visibility: { type: 'string', enum: ['listed', 'unlisted'] },
-        anyOf: ['title', 'excerpt', 'seo_keywords', 'collection', 'category_id', 'slug', 'content_blocks', 'visibility'].map(field => ({ required: [field] })),
+        anyOf: BLOG_UPDATE_MUTATION_FIELDS.map(field => ({ required: [field] })),
         allOf: [{ if: { required: ['content_blocks'] }, then: { required: ['updated_at'] } }],
       },
       required: ['post_id'],
@@ -400,6 +424,8 @@ function toBlogPostSummary(post: Record<string, unknown>, organization: McpExecu
     category: toCategoryRef(post.category),
     sort_order: responseInteger(post.sort_order, 'post.sort_order'),
     seo_keywords: responseNullableString(post.seo_keywords, 'post.seo_keywords'),
+    site_author_id: responseNullableString(post.site_author_id, 'post.site_author_id'),
+    author_name: responseNullableString(post.author_name, 'post.author_name'),
     published: responseBoolean(post.published, 'post.published'),
     published_at: responseNullableString(post.published_at, 'post.published_at'),
     status: responseEnumString(post.status, 'post.status', BLOG_POST_STATUSES),
@@ -428,6 +454,10 @@ export function projectBlogPostForMcp(post: Record<string, unknown>, organizatio
 export async function handleBlogTools(ctx: McpExecutorContext): Promise<unknown> {
   const { toolName, args, organization } = ctx
   switch (toolName) {
+    case 'list_blog_authors':
+      return { authors: await listSiteAuthors(organization.db, organization.organizationId) }
+    case 'create_blog_author':
+      return { author: await createSiteAuthor(organization.db, organization.organizationId, args.name) }
     case "list_blog_posts":
       {
         const status = optionalString(args, "status");

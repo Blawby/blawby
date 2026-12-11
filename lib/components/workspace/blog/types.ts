@@ -9,7 +9,7 @@ export interface BlogPost {
   collection?: ArticleCollection | null
   category?: { id: string; name: string; slug: string } | null
   /** Its place in its collection, from 1; 0 until the collection is ordered with it in it. */
-  author_id?: string | null
+  site_author_id?: string | null
   author_name?: string | null
   author?: { id: string; name?: string | null } | null
   sort_order: number
@@ -54,6 +54,7 @@ export interface BlogPostCreateInput {
   excerpt?: string | null
   collection?: ArticleCollection | null
   category_id?: string
+  site_author_id?: string | null
   seo_keywords?: string | null
   visibility?: 'listed' | 'unlisted'
   /** Made once per new article, so a retried create makes one. */
@@ -66,6 +67,7 @@ export interface BlogPostUpdateInput {
   excerpt?: string | null
   collection?: ArticleCollection | null
   category_id?: string
+  site_author_id?: string | null
   seo_keywords?: string | null
   visibility?: 'listed' | 'unlisted'
   content_blocks?: BlogEditorBlock[]

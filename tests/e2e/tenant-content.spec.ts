@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Response } from '@playwright/test'
 import { openTenantPage, waitForNuxtHydration } from './helpers'
 import { loginAs } from './helpers/auth'
 import { mcpData, mcpRequest } from './helpers/mcp'
@@ -368,6 +368,105 @@ test('Blawby Support sends an escalated chat to the platform inbox', async ({ pa
     await expect(inbox.locator('[data-message]').first()).toContainText(message)
   } finally {
     await owner.close()
+  }
+})
+
+test('the article editor and MCP share tenant-scoped public author attribution', async ({ page, browser, playwright, baseURL }, testInfo) => {
+  test.setTimeout(90_000)
+  test.skip(Boolean(process.env.PLAYWRIGHT_PREVIEW_URL), 'Authoring writes require local D1.')
+  const tenant = seededTenant('legal')
+  const publisher = await playwright.request.newContext()
+  const guest = await browser.newPage()
+  await loginAs(page.request, baseURL!, 'user-e2e-ncls-owner')
+  await loginAs(publisher, baseURL!)
+  const call = async (toolName: string, args: Record<string, unknown> = {}, organizationId = tenant.organizationId, request = page.request) => {
+    const response = await mcpRequest(request, baseURL!, {
+      method: 'tools/call', toolName, args: { organization_id: organizationId, ...args },
+    })
+    expect(response.status()).toBe(200)
+    return response.json()
+  }
+  type Post = { id: string; updated_at: string; public_path: string; status: string; site_author_id: string | null; author_name: string | null }
+  const readPost = (result: Parameters<typeof mcpData>[0]) => mcpData<{ post: Post }>(result).post
+  const { categories } = mcpData<{ categories: Array<{ id: string; name: string }> }>(await call('list_article_categories', { collection: 'blog' }))
+  const category = categories.find(row => row.name === 'Client guides')
+  expect(category).toBeDefined()
+  const title = 'Preparing documents for a legal consultation'
+  const post = readPost(await call('create_blog_post', {
+    title, category_id: category!.id, idempotency_key: crypto.randomUUID(),
+    content_blocks: [{ type: 'markdown', data: { markdown: 'Bring your letters and related documents.', editor_mode: 'rich' } }],
+  }))
+  expect(post).toMatchObject({ status: 'draft', site_author_id: null, author_name: null })
+  const editPath = `/dashboard/${tenant.slug}/website/blog/${post.id}`
+  const publicUrl = new URL(post.public_path, seededSiteURL('legal')).href
+  const articleSchema = async (response: Response | null) => {
+    expect(response?.status()).toBe(200)
+    const html = await response!.text()
+    const schema = html.match(/<script[^>]+type="application\/ld\+json"[^>]*data-nuxt-schema-org="true"[^>]*>([\s\S]*?)<\/script>/)
+    expect(schema).not.toBeNull()
+    const article = JSON.parse(schema![1]!)['@graph'].find((node: Record<string, unknown>) => node['@type'] === 'BlogPosting')
+    expect(article).toBeDefined()
+    return article
+  }
+  try {
+    await page.setViewportSize({ width: 1440, height: 900 })
+    expect((await page.goto(editPath))?.status()).toBe(200)
+    await waitForNuxtHydration(page)
+    const authorField = page.getByRole('combobox', { name: 'Author', exact: true })
+    await expect(authorField).toBeEnabled()
+    await expect(authorField).toHaveText('No author')
+    await page.getByRole('button', { name: 'Add author', exact: true }).click()
+    await page.getByRole('textbox', { name: 'Author name', exact: true }).fill('Morgan Reyes')
+    await page.getByRole('button', { name: 'Add author', exact: true }).last().click()
+    await expect(authorField).toHaveText('Morgan Reyes')
+    await authorField.click()
+    await page.getByRole('option', { name: 'No author', exact: true }).click()
+    await expect(authorField).toHaveText('No author')
+    await authorField.click()
+    await page.getByRole('option', { name: 'Morgan Reyes', exact: true }).click()
+    const saved = page.waitForResponse(response => response.request().method() === 'PATCH' && new URL(response.url()).pathname.endsWith(`/blog/${post.id}`))
+    await page.locator('#dashboard-panel-organization-blog-post').getByRole('button', { name: 'Save', exact: true }).click()
+    expect((await saved).status()).toBe(200)
+    const assigned = readPost(await call('get_blog_post', { post_id: post.id }))
+    expect(assigned).toMatchObject({ status: 'draft', site_author_id: expect.any(String), author_name: 'Morgan Reyes' })
+    const roster = mcpData<{ authors: Array<{ id: string; name: string }> }>(await call('list_blog_authors'))
+    expect(roster.authors).toContainEqual(expect.objectContaining({ id: assigned.site_author_id, name: 'Morgan Reyes' }))
+    await page.screenshot({ path: testInfo.outputPath('author-picker.png') })
+
+    const foreign = mcpData<{ author: { id: string } }>(await call('create_blog_author', { name: 'A different site’s author' }, seededTenant('restaurant').organizationId, publisher))
+    const rejected = await call('update_blog_post', { post_id: post.id, site_author_id: foreign.author.id })
+    expect(rejected.result.isError).toBe(true)
+    expect(JSON.parse(rejected.result.content[0].text)).toMatchObject({ status: 400 })
+    const preserved = readPost(await call('update_blog_post', { post_id: post.id, seo_keywords: 'legal consultation' }))
+    expect(preserved).toMatchObject({ status: 'draft', site_author_id: assigned.site_author_id, author_name: 'Morgan Reyes' })
+    expect((await openTenantPage(guest, publicUrl, seededSiteHeaders('legal')))?.status()).toBe(404)
+
+    const receipt = await call('publish_blog_post', { post_id: post.id, updated_at: preserved.updated_at }, tenant.organizationId, publisher)
+    expect(mcpData(receipt)).toMatchObject({ changed: true, post: { status: 'published' } })
+    const authorTag = guest.locator('meta[property="article:author"]')
+    expect(await articleSchema(await guest.goto(publicUrl))).toMatchObject({ author: { name: 'Morgan Reyes' } })
+    await expect(guest.getByText('Morgan Reyes', { exact: true })).toBeVisible()
+    await expect(authorTag).toHaveAttribute('content', 'Morgan Reyes')
+
+    const replacement = mcpData<{ author: { id: string } }>(await call('create_blog_author', { name: 'Brett Rivera' }))
+    expect(readPost(await call('update_blog_post', { post_id: post.id, site_author_id: replacement.author.id }))).toMatchObject({ author_name: 'Brett Rivera' })
+    expect(await articleSchema(await guest.reload())).toMatchObject({ author: { name: 'Brett Rivera' } })
+    await expect(authorTag).toHaveAttribute('content', 'Brett Rivera')
+    await expect(guest.getByText('Morgan Reyes', { exact: true })).toHaveCount(0)
+    await guest.screenshot({ path: testInfo.outputPath('article-with-author.png') })
+
+    expect(readPost(await call('update_blog_post', { post_id: post.id, site_author_id: null }))).toMatchObject({ status: 'published', site_author_id: null, author_name: null })
+    expect(await articleSchema(await guest.reload())).not.toHaveProperty('author')
+    await expect(guest.getByRole('heading', { level: 1, name: title })).toBeVisible()
+    await expect(authorTag).toHaveCount(0)
+    await expect(guest.getByText('Brett Rivera', { exact: true })).toHaveCount(0)
+    await expect(guest.locator('.blog-article header .size-11')).toHaveCount(0)
+    await guest.screenshot({ path: testInfo.outputPath('article-without-author.png') })
+  } finally {
+    const removed = await page.request.delete(`/api/editor/organizations/${tenant.organizationId}/blog/${post.id}`)
+    expect(removed.status()).toBe(200)
+    await guest.close()
+    await publisher.dispose()
   }
 })
 

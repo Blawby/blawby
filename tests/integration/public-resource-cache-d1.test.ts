@@ -79,7 +79,7 @@ test('article evidence attributes meaningful persisted changes and excludes unch
   const category = await createArticleCategory(db, { organizationId: 'platform', collection: 'blog', name: 'News', actorId: 'author' })
   const { document } = await createContentDocumentWithBlocks(db, {
     id: 'evidence-article', organizationId: 'platform', kind: 'article', rowRole: 'root', locale: 'en',
-    title: 'Original', slug: 'evidence-article', status: 'draft', visibility: 'listed', authorId: 'author', metadata: { collection: 'blog' },
+    title: 'Original', slug: 'evidence-article', status: 'draft', visibility: 'listed', createdBy: 'author', metadata: { collection: 'blog' },
   }, [{ id: 'evidence-body', type: 'markdown', data: { markdown: 'Useful copy', editor_mode: 'rich' } }], {
     additionalQueriesAfter: [await articleCategoryMembershipQuery(db, { organizationId: 'platform', collection: 'blog', articleId: 'evidence-article', categoryId: category.id })],
   })
@@ -95,10 +95,10 @@ test('article evidence attributes meaningful persisted changes and excludes unch
 
   const edited = await updateBlogPost(db, document.id, { title: 'Revised', updated_at: document.updated_at }, 'platform', 'editor', env)
   assert.equal(edited.changed, true)
-  const stored = await db.prepare('SELECT title, updated_at, updated_by, author_id FROM content_documents WHERE id = ?').bind(document.id).first<{ title: string; updated_at: string; updated_by: string; author_id: string }>()
+  const stored = await db.prepare('SELECT title, updated_at, updated_by, created_by FROM content_documents WHERE id = ?').bind(document.id).first<{ title: string; updated_at: string; updated_by: string; created_by: string }>()
   assert.equal(stored?.title, 'Revised')
   assert.equal(stored?.updated_by, 'editor')
-  assert.equal(stored?.author_id, 'author')
+  assert.equal(stored?.created_by, 'author')
   assert.notEqual(stored?.updated_at, document.updated_at)
   const edits = (await db.prepare("SELECT id, actor_user_id, payload_json FROM activity_entries WHERE event_name = 'article.updated'").all<{ id: string; actor_user_id: string; payload_json: string }>()).results
   assert.equal(edits.length, 1)

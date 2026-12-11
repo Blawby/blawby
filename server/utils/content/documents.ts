@@ -56,7 +56,7 @@ export type ContentDocumentInput = ContentDocumentInputFields & (
   | { rowRole: 'representation'; rootId: string; locale: string }
   | { rowRole: 'root'; locale: string; locationId?: string | null; productId?: string | null; scopePath?: string | null;
       status?: string | null; visibility?: string | null; sortOrder?: number; source?: string | null;
-      authorId?: string | null; publishedAt?: string | null; firstPublishedAt?: string | null }
+      site_author_id?: string | null; publishedAt?: string | null; firstPublishedAt?: string | null }
 )
 
 export interface ContentBlockRow {
@@ -109,7 +109,7 @@ type ContentBlockWriteInput = Omit<ContentBlockSnapshot, 'id'> & { id?: string; 
 
 export type ContentDocumentChanges = Partial<Pick<typeof content_documents.$inferInsert,
   'title' | 'slug' | 'path' | 'summary' | 'seo_keywords'
-  | 'status' | 'visibility' | 'sort_order' | 'location_id' | 'source' | 'scope_path' | 'published_at' | 'first_published_at' | 'updated_by'
+  | 'status' | 'visibility' | 'site_author_id' | 'sort_order' | 'location_id' | 'source' | 'scope_path' | 'published_at' | 'first_published_at' | 'updated_by'
 >> & { metadata?: Record<string, unknown> }
 
 interface ContentDocumentWriteOptions {
@@ -399,7 +399,7 @@ function buildDocumentWriteBatch(
 
   const assignments = ['updated_at = ?']
   const values: unknown[] = [now]
-  const changedColumns = ['title', 'slug', 'path', 'summary', 'seo_keywords', 'status', 'visibility', 'sort_order', 'location_id', 'source', 'scope_path',
+  const changedColumns = ['title', 'slug', 'path', 'summary', 'seo_keywords', 'status', 'visibility', 'site_author_id', 'sort_order', 'location_id', 'source', 'scope_path',
     'published_at', 'first_published_at', 'updated_by'] as const
   for (const column of changedColumns) {
     if (opts.changes?.[column] !== undefined) {
@@ -483,7 +483,7 @@ export function prepareContentDocumentWithBlocks(
     query: `INSERT INTO content_documents
       (id, organization_id, kind, row_role, root_id, root_role, locale, title, slug, path, summary,
        seo_keywords, metadata_json, created_by, updated_by,
-       location_id, product_id, scope_path, status, visibility, sort_order, source, author_id, published_at, first_published_at,
+       location_id, product_id, scope_path, status, visibility, sort_order, source, site_author_id, published_at, first_published_at,
        created_at, updated_at)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     params: [document.id, input.organizationId, input.kind, input.rowRole, document.root_id,
@@ -492,7 +492,7 @@ export function prepareContentDocumentWithBlocks(
       input.seoKeywords ?? null, JSON.stringify(input.metadata ?? {}),
       input.createdBy ?? null, input.updatedBy ?? null,
       root?.locationId ?? null, root?.productId ?? null, root?.scopePath ?? null, root?.status ?? null, root?.visibility ?? null,
-      root?.sortOrder ?? 0, root?.source ?? null, root?.authorId ?? null,
+      root?.sortOrder ?? 0, root?.source ?? null, root?.site_author_id ?? null,
       root?.publishedAt ?? null, root?.firstPublishedAt ?? null, now, now],
   }
 

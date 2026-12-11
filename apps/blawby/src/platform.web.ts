@@ -119,6 +119,16 @@ export const platform: Platform = {
   pasted: (event, maxBytes) => photoFiles([...(event as ClipboardEvent).clipboardData?.files ?? []].filter(file => file.type.startsWith('image/')), maxBytes),
   device: device.device,
   subscribeDevice: device.subscribe,
+  // The browser's own reading of the connection, and its online and offline events.
+  connectivity: {
+    subscribe(listener) {
+      listener(navigator.onLine)
+      const online = () => listener(true), offline = () => listener(false)
+      window.addEventListener('online', online)
+      window.addEventListener('offline', offline)
+      return () => { window.removeEventListener('online', online); window.removeEventListener('offline', offline) }
+    },
+  },
   subscribeRefresh(fn) {
     refreshers.add(fn)
     const stop = realtime.subscribe((signal) => {

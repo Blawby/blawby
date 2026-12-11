@@ -23,7 +23,7 @@ const navigationSchema = z.object({
 const chromeSchema = z.object({
   wordmark: z.string().min(1), home_label: z.string().min(1), back_label: z.string().min(1), close_label: z.string().min(1), search_label: z.string().min(1),
   account_label: z.string().includes('{name}'), account_to: z.string().startsWith('/dashboard/'), account_menu: z.string().startsWith('/api/'), mark: z.string().startsWith('/'), retry_label: z.string().min(1), impersonating_label: z.string().includes('{name}'), stop_impersonating_label: z.string().min(1),
-  load_failure_label: z.string().includes('{name}'), page_failure_label: z.string().min(1), load_failure_image: z.string().startsWith('/'), screen_names: z.record(z.string(), z.string().min(1)),
+  load_failure_label: z.string().includes('{name}'), page_failure_label: z.string().min(1), load_failure_image: z.string().startsWith('/'), offline: z.object({ status: z.string().min(1), title: z.string().min(1), detail: z.string().min(1), image: z.string().startsWith('/') }), screen_names: z.record(z.string(), z.string().min(1)),
 })
 
 export const workspaceDescriptionSchema = z.object({

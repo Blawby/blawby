@@ -38,6 +38,7 @@ export interface Platform {
   device: DashboardHost['device']
   subscribeDevice: DashboardHost['subscribeDevice']
   subscribeRefresh: DashboardHost['subscribeRefresh']
+  connectivity: NonNullable<DashboardHost['connectivity']>
   subscribeConversation?: DashboardHost['subscribeConversation']
   /** A screen saved a change other screens may show. */
   changed(): void
@@ -108,6 +109,7 @@ export function createHost(context: { org: string | null; organizationId: string
     device: platform.device,
     subscribeDevice: platform.subscribeDevice,
     subscribeRefresh: platform.subscribeRefresh,
+    connectivity: platform.connectivity,
     ...platform.subscribeConversation && { subscribeConversation: platform.subscribeConversation },
     changed: platform.changed,
     printItinerary: platform.printItinerary,

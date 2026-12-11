@@ -84,6 +84,8 @@ export interface DashboardHost {
   /** The reader's suggested-replies preference on this device. */
   suggestedReplies?: { read(): boolean; write(value: boolean): void }
   subscribeRefresh(listener: () => void): () => void
+  /** Whether the device reaches the internet, told as soon as the host knows it and at each change: the shell's one offline state reads it. A host inside another app's own offline state (the frozen apps' screens) leaves it out. */
+  connectivity?: { subscribe(listener: (online: boolean) => void): () => void }
   /** A message in this conversation was written or changed, or the live connection came back: read it again. A host without a live connection leaves this out and reads on return. */
   subscribeConversation?(conversationId: string, listener: () => void): () => void
   subscribeDevice(listener: () => void): () => void
@@ -125,7 +127,7 @@ export interface WorkspaceTabsDescription {
 /** The part of the server's workspace description the shell draws (`utils/workspace-description.ts`). */
 export interface ShellWorkspace extends WorkspaceTabsDescription {
   chrome: { wordmark: string; home_label: string; back_label: string; close_label: string; search_label: string; account_label: string; account_to: string; account_menu: string; mark: string
-    retry_label: string; impersonating_label: string; stop_impersonating_label: string; load_failure_label: string; page_failure_label: string; load_failure_image: string; screen_names: Record<string, string> }
+    retry_label: string; impersonating_label: string; stop_impersonating_label: string; load_failure_label: string; page_failure_label: string; load_failure_image: string; offline: { status: string; title: string; detail: string; image: string }; screen_names: Record<string, string> }
   sections: Array<WorkspaceTabsDescription['sections'][number] & { document: { endpoint: string } }>
 }
 export interface ShellProps {
@@ -149,7 +151,6 @@ export interface ShellProps {
   /** The person an administrator is signed in as. */
   impersonating?: string
   /** A background read of the shell failed while what it had is still on screen. */
-  notice?: { title: string; retry(): void }
   /** The shell could not be read at all. */
   failure?: Failure
   /** The address names no screen: said where its panes would be, under the workspace's own tabs. */

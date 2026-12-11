@@ -15,6 +15,7 @@ import '@formatjs/intl-listformat/locale-data/zh-Hans.js'
 import '@formatjs/intl-listformat/locale-data/zh-Hant.js'
 import { useState } from 'react'
 import { AppState, Linking, Platform as System, Share, useColorScheme } from 'react-native'
+import * as Network from 'expo-network'
 import { getIosPushNotificationServiceEnvironmentAsync } from 'expo-application'
 import * as Notifications from 'expo-notifications'
 import * as SecureStore from 'expo-secure-store'
@@ -95,6 +96,9 @@ async function hosted(url: string | null | undefined) {
 }
 
 /** The iOS and Android device: its pickers, push registration, share sheet and Stripe's hosted pages in an auth session. */
+/** Whether the internet is reachable: a network the device joined but that reaches nothing is offline. */
+const reachable = (state: Network.NetworkState) => Boolean(state.isConnected && state.isInternetReachable !== false)
+
 export const platform: Platform = {
   async pick(kind, maxBytes, _photo, count = 1) {
     const limit = `${kind === 'pdf' ? 'PDFs' : 'Images'} must be ${maxBytes / 1024 / 1024}MB or smaller.`
@@ -132,9 +136,21 @@ export const platform: Platform = {
     const subscription = AppState.addEventListener('change', state => { if (state === 'active') fn() })
     return () => { devices.delete(fn); subscription.remove() }
   },
+  // Expo's reading of the device's network: online once the internet is reachable, as the app's offline state asks.
+  connectivity: {
+    subscribe(listener) {
+      let stopped = false
+      void Network.getNetworkStateAsync().then(state => { if (!stopped) listener(reachable(state)) })
+      const subscription = Network.addNetworkStateListener(state => listener(reachable(state)))
+      return () => { stopped = true; subscription.remove() }
+    },
+  },
   subscribeRefresh(fn) {
     const subscription = AppState.addEventListener('change', state => { if (state === 'active') fn() })
-    return () => subscription.remove()
+    // Back online, the screen reads again rather than keeping the failure it met offline, as the browser's does.
+    let was: boolean | undefined
+    const network = Network.addNetworkStateListener(state => { const now = reachable(state); if (now && was === false) fn(); was = now })
+    return () => { subscription.remove(); network.remove() }
   },
   async printItinerary(itinerary) {
     const when = itinerary.schedule.unit === 'nights'

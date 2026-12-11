@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import { pick } from 'zod/mini'
 import { dismissPreviewToolbar, embeddedDashboardDocument } from './helpers'
 import { loginAs } from './helpers/auth'
 import { mcpData, mcpRequest } from './helpers/mcp'
@@ -14,6 +15,7 @@ import { ALL_HOMES_FIRST_WINDOW_DAYS, homeCalendarWindowSchema, placesCalendarWi
 import { localDateAt, localDateTimeToInstant } from '../../utils/timezone'
 const WIDE = { width: 1440, height: 900 }
 const PHONE = { width: 390, height: 844 }
+const homeCalendarSelectionSchema = pick(homeCalendarWindowSchema, { homes: true })
 
 /** The panes on screen, left to right, by the id of the level each one draws. */
 async function visiblePanes(page: Page): Promise<string[]> {
@@ -274,7 +276,7 @@ test('All Homes draws its first dates from the calendar document and returns to 
     async function readPastNight() {
       const response = await page.request.get(readback, { params: pastRange })
       expect(response.status()).toBe(200)
-      const inventory = homeCalendarWindowSchema.pick({ homes: true }).parse(await response.json())
+      const inventory = homeCalendarSelectionSchema.parse(await response.json())
       expect(inventory.homes.map(row => row.home.product_id)).toEqual([cabin.id])
       const night = inventory.homes[0]?.nights.find(night => night.date === pastRange.from)
       if (!night) throw new Error('The signed calendar did not return the past night')
@@ -410,7 +412,7 @@ test('All Homes opens two homes\' selected nights as a summary whose price, mini
   const read = async (window: { from: string; to: string }) => {
     const response = await page.request.get('/api/dashboard/bookings/calendar', { params: { org: tenant.slug, unit: 'nights', product_ids: JSON.stringify(ids), ...window } })
     expect(response.status(), await response.text()).toBe(200)
-    return homeCalendarWindowSchema.pick({ homes: true }).parse(await response.json()).homes
+    return homeCalendarSelectionSchema.parse(await response.json()).homes
   }
   // A night both homes leave open, after today in both homes' timezones.
   const first = (await read({ from: addLocalDays(new Date().toISOString().slice(0, 10), 2), to: addLocalDays(new Date().toISOString().slice(0, 10), 40) }))

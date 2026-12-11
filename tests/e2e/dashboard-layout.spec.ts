@@ -929,7 +929,7 @@ test.describe('dashboard pane hierarchy', () => {
     const release = await acquireTenantMutationLock(testInfo, tenant.organizationId)
     const templates = '/api/dashboard/message-templates'
     const homeApi = `/api/dashboard/stay-homes/${home.id}?org=${tenant.slug}`
-    const title = 'Before your arrival'
+    const title = 'Stay reminder'
     let created: { id: string; version: number } | undefined
     let restoreFees: { calendar_rules: unknown } | undefined
     try {
@@ -940,6 +940,8 @@ test.describe('dashboard pane hierarchy', () => {
       await form.getByRole('textbox', { name: 'Name', exact: true }).fill(title)
       await form.getByRole('textbox', { name: 'Message', exact: true }).fill('Hey {{guest_first_name}}')
       await form.getByRole('checkbox', { name: 'Direct', exact: true }).click()
+      await form.getByRole('combobox', { name: 'Timing', exact: true }).click()
+      await page.getByRole('option', { name: '10 days after', exact: true }).click()
       await form.getByRole('button', { name: 'Preview', exact: true }).click()
       await expect(form.getByRole('textbox', { name: 'Preview', exact: true })).toHaveValue('Hey Niran')
       await page.screenshot({ path: testInfo.outputPath('automatic-message-preview.png') })
@@ -949,7 +951,7 @@ test.describe('dashboard pane hierarchy', () => {
       expect(list.status()).toBe(200)
       const { templates: entries } = await list.json() as { templates: Array<{ id: string; version: number; title: string; body: string; schedule: unknown }> }
       created = entries.find(entry => entry.title === title)
-      expect(created).toMatchObject({ body: 'Hey {{guest_first_name}}', schedule: { product_ids: [home.id], channels: ['direct'] } })
+      expect(created).toMatchObject({ body: 'Hey {{guest_first_name}}', schedule: { product_ids: [home.id], channels: ['direct'], offset_days: 10 } })
 
       const fees = `/dashboard/${tenant.slug}/products/${home.id}/price`
       const readHome = async () => {

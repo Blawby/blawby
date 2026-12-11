@@ -7,7 +7,9 @@ import { applicationLocale } from '~/server/utils/localization'
 import { automaticMessageReader, automaticMessagesLink, scheduledMessagesLink, inboxScreenFilters, inboxScreenLink, type InboxScreenQuery } from '~/shared/inbox-screen'
 import type { InboxListPage } from '~/server/domain/guest-threads/types'
 import { messageTemplate, messageTemplateQuery, messageOfferingsQuery, prepareMessageTemplates, readMessageOfferings, requireMessageTemplate, type MessageTemplateRow, type MessageOfferingRow } from '~/server/domain/guest-messaging'
-import { parseMessageListQuery } from '~/server/domain/guest-message-schedule'
+import { GUEST_MESSAGE_VARIABLES } from '~/server/domain/guest-message-variables'
+import { STAY_CHANNELS, STAY_CHANNEL_LABELS, type StayChannel } from '~/shared/stay-channels'
+import { messagingError, parseMessageListQuery } from '~/server/domain/guest-message-schedule'
 import { prepareScheduledGuestMessages } from '~/server/domain/guest-messaging'
 import { assertConversationAccess } from '~/server/domain/conversations'
 import { messageScheduleLabel, scheduleChoices } from '~/utils/message-schedule-presentation'
@@ -357,10 +359,15 @@ export async function readMessageTemplateScreen(event: H3Event, slug: string, te
       body: group('column', 'automatic-detail', 'body', [
         label('automatic-content', template.body),
         label('automatic-schedule', messageScheduleLabel(template.schedule, organization.vertical), 'detail'),
+        ...(template.schedule.channels ? [label('automatic-channels', new Intl.ListFormat(applicationLocale(event)).format(template.schedule.channels.map(channel => messageChannelLabel(applicationLocale(event), channel))), 'detail')] : []),
         ...template.schedule.product_ids.map(id => label('automatic-offering:' + id, names.get(id) ?? platformText(applicationLocale(event), 'cms.unavailable_offering_value_1', { value_1: id }))),
       ]),
     },
   } }
+}
+
+function messageChannelLabel(locale: string, channel: StayChannel): string {
+  return channel === 'direct' ? platformText(locale, 'cms.direct_booking_channel') : STAY_CHANNEL_LABELS[channel]
 }
 
 /** Creating or editing an automatic message is one form; its offerings, moments and timing come from the workspace. */
@@ -376,8 +383,10 @@ export async function readMessageTemplateForm(event: H3Event, slug: string, temp
   if (!access.manage) throw new HTTPError({ statusCode: 403, message: 'Only workspace managers can change automatic messages', data: { code: 'MESSAGING_ROLE_REQUIRED' } })
   const { offerings } = readMessageOfferings(rows[0]!.results as MessageOfferingRow[])
   const template = creating ? null : messageTemplate(requireMessageTemplate(rows[1]!.results[0] as MessageTemplateRow | undefined))
-  const schedule = template?.schedule ?? { trigger: 'check_in' as const, offset_days: -1, local_time: '10:00', product_ids: [] as string[] }
-  const choices = scheduleChoices(organization.vertical)
+  const scopedOffering = productId ? offerings.find(offering => offering.id === productId) : undefined
+  if (productId && !scopedOffering) messagingError(404, 'MESSAGE_OFFERING_NOT_FOUND', 'This offering is not bookable in the workspace', 'product_id')
+  const schedule = template?.schedule ?? { trigger: 'check_in' as const, offset_days: -1, local_time: '10:00', product_ids: scopedOffering ? [scopedOffering.id] : [], channels: undefined }
+  const choices = scheduleChoices(organization.vertical, locale)
   const moment = ['check_in', 'check_out']
   const timings = [
     ...choices.days.filter(offset => offset.value < 0).map(offset => ({ value: 'd:' + offset.value, label: offset.label, body: { 'schedule.offset_days': offset.value } })),
@@ -389,30 +398,51 @@ export async function readMessageTemplateForm(event: H3Event, slug: string, temp
   const path = '/api/dashboard/message-templates' + (creating ? '' : '/' + encodeURIComponent(templateId)) + '?org=' + encodeURIComponent(slug)
   const returnTo = automaticMessagesLink(slug, productId).to
   const remove = text('delete_automatic_message')
+  const title = template?.title ?? text('automatic_message')
+  const save = text(creating ? 'create' : 'save')
+  const preview = text('preview')
+  const homes = offerings.filter(offering => offering.kind === 'stay')
+  const fields = [
+    field('title', text('name'), 'text', template?.title ?? '', { trim: true, max_length: 100 }),
+    field('body', text('message'), 'textarea', template?.body ?? '', { trim: true, max_length: 5000, clears: ['preview'], hint: GUEST_MESSAGE_VARIABLES.map(key => '{{' + key + '}}').join(' ') }),
+    field('trigger', text('when_to_send'), 'select', schedule.trigger, {
+      choices: choices.triggers.map(trigger => ({ value: trigger.id, label: trigger.label,
+        body: { 'schedule.trigger': trigger.id, ...(trigger.id === 'booking_received' ? { 'schedule.delay_minutes': 5 } : {}) } })),
+    }),
+    field('schedule.product_ids', choices.scope, 'tags', '', {
+      values: [...schedule.product_ids],
+      choices: offerings.map(offering => ({ value: offering.id, label: offering.name, ...(offering.timezone ? { description: offering.timezone } : {}) })),
+    }),
+    field('schedule.channels', text('booking_channels'), 'tags', '', {
+      values: schedule.channels ?? [], optional: true, empty_as_null: true, omit_empty: true,
+      hint: text('all_booking_channels_when_none_selected'),
+      choices: STAY_CHANNELS.map(value => ({ value, label: messageChannelLabel(locale, value) })),
+    }),
+    field('timing', text('timing'), 'select', 'offset_hours' in schedule ? 'h:' + schedule.offset_hours : 'offset_days' in schedule ? 'd:' + schedule.offset_days : '', {
+      choices: timings, visible_when: [{ field: 'trigger', values: moment }],
+    }),
+    field('schedule.local_time', text('local_time'), 'time', 'local_time' in schedule ? schedule.local_time : '09:00', {
+      visible_when: [{ field: 'trigger', values: moment }, { field: 'timing', values: dayValues }],
+    }),
+  ]
+  const steps: CatalogScreenDocument['steps'] = homes.length ? [
+    { id: 'edit', title, progress: '', next_label: preview, fields: [...fields.map(field => field.key), 'product_id'],
+      apply: { response_key: 'preview', field: 'preview' }, finish: { label: save, when: [{ field: 'product_id', values: [''] }] } },
+    { id: 'preview', title, progress: '', fields: ['preview'] },
+  ] : undefined
+  if (steps) fields.push(
+    field('product_id', text('home_for_message_preview'), 'select', scopedOffering?.kind === 'stay' ? scopedOffering.id : '', {
+      choices: [{ value: '', label: text('no_message_preview') }, ...homes.map(home => ({ value: home.id, label: home.name }))],
+      optional: true, omit_empty: true, clears: ['preview'],
+    }),
+    field('preview', preview, 'textarea', '', { optional: true, disabled: true, display_only: true }),
+  )
   return finishCatalogDocument(event, {
-    title: creating ? text('automatic_message') : template!.title, presentation: dashboardPresentation,
-    save_label: creating ? text('create') : text('save'), cancel_label: text('cancel'),
-    fields: [
-      field('title', text('name'), 'text', template?.title ?? '', { trim: true, max_length: 100 }),
-      field('body', text('message'), 'textarea', template?.body ?? '', { trim: true, max_length: 5000 }),
-      field('trigger', text('when_to_send'), 'select', schedule.trigger, {
-        choices: choices.triggers.map(trigger => ({ value: trigger.id, label: trigger.label,
-          body: { 'schedule.trigger': trigger.id, ...(trigger.id === 'booking_received' ? { 'schedule.delay_minutes': 5 } : {}) } })),
-      }),
-      field('schedule.product_ids', choices.scope, 'tags', '', {
-        values: [...schedule.product_ids],
-        choices: offerings.map(offering => ({ value: offering.id, label: offering.name, ...(offering.timezone ? { description: offering.timezone } : {}) })),
-      }),
-      field('timing', text('timing'), 'select', 'offset_hours' in schedule ? 'h:' + schedule.offset_hours : 'offset_days' in schedule ? 'd:' + schedule.offset_days : '', {
-        choices: timings, visible_when: [{ field: 'trigger', values: moment }],
-      }),
-      field('schedule.local_time', text('local_time'), 'time', 'local_time' in schedule ? schedule.local_time : '09:00', {
-        visible_when: [{ field: 'trigger', values: moment }, { field: 'timing', values: dayValues }],
-      }),
-    ],
+    title, presentation: dashboardPresentation, save_label: save, cancel_label: text('cancel'), fields,
+    ...(steps && { steps, back_step_label: text('back') }),
     rows: template ? [{ id: 'delete', label: remove, status: 'error',
       action: { kind: 'request', label: remove, return_to: returnTo, requests: [{ path, method: 'DELETE', body: { version: template.version } }],
         confirm: { title: remove, detail: text('its_pending_messages_are_cancelled_messages_already_sent_stay_in_each_conversation'), confirm_label: remove, cancel_label: text('cancel') } } }] : [],
-    commit: { kind: 'submit_request', path, method: creating ? 'POST' : 'PUT', base: creating ? {} : { version: template!.version }, return_to: returnTo },
+    commit: { kind: 'submit_request', path, method: creating ? 'POST' : 'PUT', base: template ? { version: template.version } : {}, return_to: returnTo, ...(steps && { step_key: 'step', next_failed_label: text('message_preview_failed') }) },
   })
 }

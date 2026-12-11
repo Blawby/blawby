@@ -363,9 +363,8 @@ async function presentBusinessCalendar(event: H3Event, { slug, day, params, requ
   if (location && !product) {
     if (!location.updated_at) throw new Error('The calendar location revision could not be read')
     const datePath = `/api/dashboard/places/location/${encodeURIComponent(location.id)}/dates?${new URLSearchParams({ org: slug })}`
-    const readback = BUSINESS_CALENDAR_ENDPOINT + '?' + new URLSearchParams({ org: slug, unit: 'slot', location_id: location.id, place_kind: 'location' })
     if (!day && view === 'month' && canSetDates && location.status === 'active') control.selection = {
-      label: text('select_dates'), path: datePath, method: 'PUT', readback, location_id: location.id, updated_at: location.updated_at,
+      label: text('select_dates'), path: datePath, method: 'PUT', location_id: location.id, updated_at: location.updated_at,
       locale, labels: { cancel: text('cancel'), block: text('block'), open: text('open_dates'), block_days: text('block_value_1', { value_1: '{value_1}' }), open_days: text('open_value_1', { value_1: '{value_1}' }),
         selected: text('select_dates'), one_day: text('1_day'), days: text('value_1_days', { value_1: '{value_1}' }), choose_start: text('choose_a_start_date'), start_hint: text('tap_a_day_to_start'),
         choose_end: text('value_1_choose_an_end_date_or_block_this_day', { value_1: '{value_1}' }), selected_days: text('value_1_selected', { value_1: '{value_1}' }) },
@@ -384,7 +383,7 @@ async function presentBusinessCalendar(event: H3Event, { slug, day, params, requ
         availability.action = { kind: 'route', label: text('edit_hours'), ...calendarSettingsLink(slug, { ...params, view, month, calendar_day: day, settings_location_id: location.id }, '/availability/hours') }
       }
       if (location.status === 'active' && canSetDates && (!closed || manual)) {
-        availability.action = { kind: 'submit', label: text(closed ? 'open_date' : 'block_date'), method: 'PUT', path: datePath, readback, location_id: location.id,
+        availability.action = { kind: 'submit', label: text(closed ? 'open_date' : 'block_date'), method: 'PUT', path: datePath, location_id: location.id,
           body: { from: day, to: addLocalDays(day, 1), closed: !closed, updated_at: location.updated_at } }
       }
       control.availability = availability

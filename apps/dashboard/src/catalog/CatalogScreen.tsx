@@ -167,19 +167,21 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
     const timer = setInterval(() => void reload(), refreshSeconds * 1000)
     return () => clearInterval(timer)
   }, [refreshSeconds, reload])
-  // A host without billing is not offered billing: the row is not drawn, so no dead button.
+  // A row whose action the host can't perform is not drawn, so there is no dead button: billing, the account, saving a file, printing.
   const BILLING_ACTIONS = ['start_checkout', 'restore_subscription', 'open_stripe_billing_portal']
-  const offered = (action: { kind: string } | undefined) => host.billing !== undefined || !action || !BILLING_ACTIONS.includes(action.kind)
+  const ACCOUNT_ACTIONS = ['sign_out', 'delete_account', 'delete_workspace', 'enter_organization', 'switch_workspace', 'link_login_provider', 'connect_integration', 'impersonate_user', 'revoke_login_session', 'request_password_reset', 'reauthenticate', 'open_billing_portal']
+  const offered = (action: { kind: string } | undefined) => !action || (host.billing !== undefined || !BILLING_ACTIONS.includes(action.kind))
+    && (host.account !== undefined || !ACCOUNT_ACTIONS.includes(action.kind))
+    && (action.kind !== 'download' || host.download !== undefined) && (action.kind !== 'print_itinerary' || host.printItinerary !== undefined)
   const billing = () => host.billing!
-  const account = () => { if (!host.account) throw new Error('This host cannot change the account.'); return host.account }
+  const account = () => host.account!
   const search = new URLSearchParams((route ?? '').split('?')[1] ?? '')
   // Picking is a mode of the screen in its URL: leaving it takes that screen's place in history.
   const unpick = () => { search.delete('select'); const rest = search.toString(); return host.openRoute({ to: `${(route ?? '').split('?')[0]}${rest ? `?${rest}` : ''}`, presentation: 'page', replace: true }) }
   const oauth = doc?.rows.some(row => row.action?.kind === 'link_login_provider' || row.action?.kind === 'connect_integration') ? oauthErrorMessage(search.get('error'), search.get('error_description')) : ''
   async function deleteSection(action: DeleteCatalogSection) {
     if (!await asking.confirm({ title: action.title, description: action.detail, confirmLabel: action.label, cancelLabel: action.cancel_label })) return
-    const result = await host.request(action.path, 'DELETE')
-    if (!isRecord(result) || result.success !== true || result.collection_id !== action.collection_id) throw new Error('The section could not be verified as deleted.')
+    await host.request(action.path, 'DELETE')
     if (action.return_to) { host.changed?.(); await host.openRoute({ to: action.return_to, presentation: 'page', replace: true }) } else await saved()
   }
   // A screen's own first step (a plan chosen on the pricing page) runs once, when it first opens.
@@ -219,18 +221,14 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
           await reload()
         } else setTargets(action)
       } else if (action.kind === 'remove_product_location') {
-        const result = await host.request(action.path, 'DELETE')
-        const product = isRecord(result) && result.success === true && isRecord(result.product) ? result.product : undefined
-        if (!product || product.id !== action.product_id || !Array.isArray(product.locations) || !product.locations.every(entry => isRecord(entry) && entry.location_id !== action.location_id)) throw new Error('The location could not be verified as removed.')
+        await host.request(action.path, 'DELETE')
         host.changed?.()
         await host.openRoute({ to: action.return_to, presentation: 'page', replace: true })
       } else if (action.kind === 'request') {
         let response: unknown
         for (const request of action.requests) response = await host.request(request.path, request.method, request.body)
-        const target = action.open_response_url && isRecord(response) ? response[action.open_response_url] : undefined
         if (action.open_response_url) {
-          if (typeof target !== 'string') throw new Error(`The response had no ${action.open_response_url}.`)
-          await host.openRoute({ to: target, presentation: 'external' })
+          await host.openRoute({ to: (response as Record<string, string>)[action.open_response_url]!, presentation: 'external' })
           return
         }
         const to = action.return_to
@@ -240,8 +238,7 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
       else if (action.kind === 'restore_subscription') { await billing().restoreSubscription(); await reload() }
       else if (action.kind === 'open_stripe_billing_portal') await billing().openBillingPortal()
       else if (action.kind === 'download') {
-        if (!host.download || action.text === undefined && !action.path) throw new Error('This device cannot save the file.')
-        await host.download(action.filename, action.text !== undefined ? { text: action.text } : { path: action.path! })
+        await host.download!(action.filename, action.text !== undefined ? { text: action.text } : { path: action.path! })
       } else if (action.kind === 'delete_catalog_section') await deleteSection(action)
       else if (action.kind === 'link_login_provider') await account().linkProvider(action.provider, action.return_path)
       else if (action.kind === 'channex_setup') {
@@ -259,13 +256,13 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
       else if (action.kind === 'request_password_reset') await account().navigate(action.to)
       else if (action.kind === 'reauthenticate') await account().reauthenticate(action.return_path)
       else if (action.kind === 'open_billing_portal') {
-        const { url } = await host.request(action.path, 'POST', { return_path: action.return_path }) as { url?: unknown }
-        if (typeof url !== 'string' || !url.startsWith('https://billing.stripe.com/')) throw new Error('The billing portal did not return a Stripe link.')
+        const { url } = await host.request(action.path, 'POST', { return_path: action.return_path }) as { url: string }
         await account().navigate(url)
       } else if (action.kind === 'print_itinerary') {
-        if (!doc?.itinerary || !host.printItinerary) throw new Error('This device cannot print the itinerary.')
-        host.printItinerary(doc.itinerary)
-      } else throw new Error(`This screen cannot ${action.kind.replaceAll('_', ' ')} yet.`)
+        if (!doc?.itinerary) throw new Error('A print_itinerary action came without its document\'s itinerary')
+        host.printItinerary!(doc.itinerary)
+      } else if (action.kind === 'set_device_appearance') throw new Error('set_device_appearance rows are drawn and pressed by Settings, not by the screen')
+      else { const unhandled: never = action; return unhandled }
     })
   }
   const content = (doc: CatalogScreenDocument, ink: CatalogInk) => <>

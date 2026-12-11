@@ -51,9 +51,6 @@ function getPath(source: Record<string, unknown>, path: string): unknown {
   return path.split('.').reduce<unknown>((node, key) => typeof node === 'object' && node !== null ? (node as Record<string, unknown>)[key] : undefined, source)
 }
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
-/** Key order differs between what was sent and what the server stores; colors differ in hex case. */
-const sameJson = (a: unknown, b: unknown) => JSON.stringify(a, (_, v: unknown) => isRecord(v) ? Object.fromEntries(Object.entries(v).sort(([x], [y]) => x.localeCompare(y))) : v).toLowerCase()
-  === JSON.stringify(b, (_, v: unknown) => isRecord(v) ? Object.fromEntries(Object.entries(v).sort(([x], [y]) => x.localeCompare(y))) : v).toLowerCase()
 const httpsUrl = (text: string) => { try { return new URL(text).protocol === 'https:' } catch { return false } }
 /** The last moment of a `YYYY-MM-DD` day where the reader's device is, as an instant. */
 function endOfLocalDay(day: string) {
@@ -146,12 +143,10 @@ function UploadControl({ field, value, setValue, host, disabled, ink }: { field:
   async function choose() {
     setBusy(true); setFailure('')
     try {
-      if (!host.upload) throw new Error('This device cannot choose a file here.')
-      const response = await host.upload(upload.path, upload.field, upload.max_bytes, upload.accept)
+      const response = await host.upload!(upload.path, upload.field, upload.max_bytes, upload.accept) as { asset_id: string; thumbnail_url?: string; url?: string; file_name?: string } | undefined
       if (response === undefined) return
-      if (!isRecord(response) || typeof response.asset_id !== 'string') throw new Error('The upload could not be verified.')
       setValue(response.asset_id)
-      setShown({ url: typeof response.thumbnail_url === 'string' ? response.thumbnail_url : typeof response.url === 'string' ? response.url : null, name: typeof response.file_name === 'string' ? response.file_name : null })
+      setShown({ url: response.thumbnail_url ?? response.url ?? null, name: response.file_name ?? null })
     } catch (cause) { setFailure(message(cause)) } finally { setBusy(false) }
   }
   const button = (label: string, onPress: () => void) => <OutlineButton label={label} onPress={onPress} disabled={disabled || busy} ink={ink} />
@@ -403,8 +398,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
   async function finishSocialCards(path: string, refreshId: string) {
     let next: unknown
     do {
-      const batch = await host.request(path, 'POST', { refresh_id: refreshId })
-      if (!isRecord(batch) || !isRecord(batch.refresh) || batch.refresh.id !== refreshId) throw new Error('The social card refresh could not be verified.')
+      const batch = await host.request(path, 'POST', { refresh_id: refreshId }) as { refresh: { status: string }; next_cursor?: unknown }
       next = batch.refresh.status === 'pending' ? batch.next_cursor : null
     } while (next)
   }
@@ -413,8 +407,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
     if (!control || busy) return
     setBusy(true); setFailure('')
     try {
-      const response = await host.request(control.path, 'PATCH', { palette: null })
-      if (!isRecord(response) || response.success !== true || !isRecord(response.settings) || response.settings.palette_source !== 'default') throw new Error('The default colors could not be verified.')
+      await host.request(control.path, 'PATCH', { palette: null })
       await saved()
     } catch (cause) { setFailure(message(cause)) } finally { setBusy(false) }
   }
@@ -506,20 +499,13 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
         if (typeof createdOrganization === 'string') host.organizationCreated?.(createdOrganization)
         if (commit.return_key && typeof named !== 'string') throw new Error(commit.next_failed_label ?? commit.path)
         const to = typeof named === 'string' ? named : (splitTo ?? commit.return_to)?.replace('{id}', typeof created === 'string' ? encodeURIComponent(created) : '{id}')
-        if (to?.includes('{id}')) throw new Error('The server did not return the created record.')
         if (!announce(response, () => { if (to) go(to, true) }) && to) go(to, true)
         return true
       }
       if (commit.kind === 'save_organization_settings') {
         const body: Record<string, unknown> = structuredClone(commit.base ?? {})
         for (const field of sent) setPath(body, field.key, field.value)
-        const response = await host.request(commit.path, commit.method, body)
-        const settings = isRecord(response) && response.success === true && isRecord(response.settings) ? response.settings : undefined
-        if (!settings) throw new Error('The server did not confirm the change.')
-        if (!sent.every(field => {
-          const actual = getPath(settings, field.key)
-          return typeof field.value === 'object' && field.value !== null ? sameJson(actual, field.value) : (actual ?? '') === (field.value ?? '')
-        })) throw new Error('The saved changes could not be verified.')
+        const { settings } = await host.request(commit.path, commit.method, body) as { settings: Record<string, unknown> }
         const refresh = settings.social_card_refresh
         if (commit.social_cards && isRecord(refresh) && refresh.status !== 'complete' && typeof refresh.id === 'string') {
           setUnfinishedRefresh(refresh.id)
@@ -535,19 +521,8 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
       const details = Object.fromEntries(sent.filter(field => field.section === 'details').map(field => [field.key, field.value]))
       if (Object.keys(details).length) body.details = details
       for (const field of sent) if (!field.section) body[field.key] = field.value
-      const response = await host.request(commit.path, commit.method, body)
-      if (!isRecord(response) || response.success !== true) throw new Error('The server did not confirm the change.')
-      const record = response[commit.resource]
-      if (!isRecord(record) || typeof record.id !== 'string' || !/^[a-zA-Z0-9_-]+$/.test(record.id) || (commit.record_id && record.id !== commit.record_id)) throw new Error('The saved record could not be verified.')
-      const target = commit.readback_row
-      const rows = target ? record[target.collection] : undefined
-      const found = target ? Array.isArray(rows) && rows.find(row => isRecord(row) && row[target.key] === target.id) : record
-      if (!isRecord(found) || !sent.every(field => {
-        const values = field.section ? found[field.section] : found
-        if (!isRecord(values)) return false
-        const actual = values[field.key] ?? null
-        return Array.isArray(field.value) ? Array.isArray(actual) && JSON.stringify(actual) === JSON.stringify(field.value) : actual === field.value
-      })) throw new Error('The saved changes could not be verified.')
+      const response = await host.request(commit.path, commit.method, body) as Record<string, { id: string }>
+      const record = response[commit.resource]!
       await saved()
       const to = commit.return_path_template?.replace('{record_id}', record.id)
       if (to) go(to, true)
@@ -631,7 +606,8 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
         : field.kind === 'palette' && field.palette ? <PaletteControl field={field} value={draft[field.key] ?? field.value} setValue={next => setDraft(current => ({ ...current, [field.key]: next }))} disabled={busy || Boolean(field.disabled)} ink={ink} reset={commit.kind === 'save_organization_settings' ? () => void resetPalette() : undefined} />
         : field.kind === 'records' && field.records ? <RecordsControl field={field} value={draft[field.key] ?? field.value} setValue={next => setDraft(current => ({ ...current, [field.key]: next }))} disabled={busy || Boolean(field.disabled)} ink={ink} />
         : field.kind === 'options' && field.goods_options ? <OptionsControl field={field} setValue={next => setDraft(current => ({ ...current, [field.key]: next }))} disabled={busy || Boolean(field.disabled)} ink={ink} />
-        : field.kind === 'upload' && field.upload ? <UploadControl field={field} value={draft[field.key] ?? field.value} setValue={next => setDraft(current => ({ ...current, [field.key]: next }))} host={host} disabled={busy || Boolean(field.disabled)} ink={ink} />
+        // A host that can't choose a file draws no upload control.
+        : field.kind === 'upload' && field.upload ? host.upload ? <UploadControl field={field} value={draft[field.key] ?? field.value} setValue={next => setDraft(current => ({ ...current, [field.key]: next }))} host={host} disabled={busy || Boolean(field.disabled)} ink={ink} /> : null
         : field.kind === 'pin' && field.pin ? <PinControl field={field} value={draft[field.pin.source ?? field.key] ?? ''} setValue={next => setDraft(current => ({ ...current, [field.key]: next }))} draft={draft} disabled={busy || Boolean(field.disabled)} ink={ink} />
         : field.kind === 'place' && field.place ? <PlaceControl field={field} value={draft[field.key] ?? ''} host={host} setValues={next => setDraft(current => ({ ...current, ...next }))} disabled={busy || Boolean(field.disabled)} ink={ink} />
         : field.kind === 'photos' && field.upload ? <PhotosControl field={field} values={lists[field.key] ?? []} setValues={next => setLists(current => ({ ...current, [field.key]: next }))} host={host} disabled={busy || Boolean(field.disabled)} ink={ink} />

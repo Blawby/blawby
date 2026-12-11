@@ -14,7 +14,6 @@ import { useBreakpoints } from '../shell/breakpoints'
 type Control = BusinessCalendarScreen
 type Filter = NonNullable<Control['location_filter']>
 type Go = (to: string, replace?: boolean) => void
-const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 
 /** The document as the calendar shows it: booking-search rows and the append control belong to the search results, not the grid. */
 export function calendarMain(doc: CatalogScreenDocument): CatalogScreenDocument {
@@ -110,25 +109,12 @@ export function BusinessCalendarControls({ doc, host, ink, go, saved, selection,
       setAppended(page.toolbar?.find(row => row.append && row.append_group === action.append_group) ?? null)
     } catch (cause) { setFailure(message(cause)) } finally { setAppending(false) }
   }
-  async function save(action: { path: string; method: 'PUT'; readback: string; location_id: string; body: { from: string; to: string; closed: boolean; updated_at: string } }) {
+  async function save(action: { path: string; method: 'PUT'; body: { from: string; to: string; closed: boolean; updated_at: string } }) {
     if (saving) return
     setSaving(true)
     setFailure('')
     try {
-      const days = Array.from({ length: Math.round((Date.parse(action.body.to) - Date.parse(action.body.from)) / 86_400_000) }, (_, index) => addLocalDays(action.body.from, index))
-      const valid = (value: unknown): value is { place: { id: string }; days: { date: string; closed: boolean }[] } => {
-        if (!isRecord(value) || !isRecord(value.place) || value.place.id !== action.location_id || !Array.isArray(value.days)) return false
-        const actual = new Map(value.days.flatMap(day => isRecord(day) && typeof day.date === 'string' ? [[day.date, day] as const] : []))
-        return days.every(date => {
-          const day = actual.get(date)
-          if (!day) return false
-          if (action.body.closed) return day.closed === true
-          return day.closed === false || (isRecord(day.held) && day.held.kind === 'hours')
-        })
-      }
-      if (!valid(await host.request(action.path, action.method, action.body))) throw new Error('The change could not be verified.')
-      const readback = await host.request(action.readback + (action.readback.includes('?') ? '&' : '?') + new URLSearchParams({ from: action.body.from, to: action.body.to }))
-      if (!isRecord(readback) || !Array.isArray(readback.places) || !readback.places.some(valid)) throw new Error('The saved dates could not be verified.')
+      await host.request(action.path, action.method, action.body)
       await saved()
       selection.stop()
     } catch (cause) { setFailure(message(cause)) } finally { setSaving(false) }

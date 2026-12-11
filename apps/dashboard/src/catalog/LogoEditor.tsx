@@ -39,9 +39,7 @@ export function LogoEditor({ doc, host, ink, saved }: { doc: CatalogScreenDocume
     setBusy(true); setFailure('')
     try {
       const media = drafts.map(logo => ({ asset_id: logo.asset_id, slot: logo.slot, presentation: logo.asset_id ? logo.presentation : null }))
-      const response = await host.request(edit!.path, 'PATCH', { media }) as { success?: unknown; settings?: { media?: Array<{ slot: string; asset_id: string }> } }
-      if (response.success !== true || !Array.isArray(response.settings?.media)) throw new Error(labels.save ?? '')
-      if (!drafts.every(logo => response.settings!.media!.find(item => item.slot === logo.slot)?.asset_id === (logo.asset_id ?? undefined))) throw new Error('The saved logo could not be verified.')
+      await host.request(edit!.path, 'PATCH', { media })
       await saved()
     } catch (cause) { setFailure(message(cause)) } finally { setBusy(false) }
   }

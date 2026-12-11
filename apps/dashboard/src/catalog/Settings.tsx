@@ -9,7 +9,8 @@ type Appearance = 'system' | 'light' | 'dark'
 
 /** A settings leaf saved as one change: this device's appearance, or a notification category's channels. */
 export function Settings({ doc, host, ink, saved, closed }: { doc: CatalogScreenDocument; host: DashboardHost; ink: CatalogInk; saved(): Promise<void>; closed(): void }) {
-  const appearance = doc.selection === 'single' ? doc.rows.flatMap(row => row.action?.kind === 'set_device_appearance' ? [{ ...row, value: row.action.value }] : []) : []
+  // A host that can't keep an appearance draws no appearance choices.
+  const appearance = host.appearance && doc.selection === 'single' ? doc.rows.flatMap(row => row.action?.kind === 'set_device_appearance' ? [{ ...row, value: row.action.value }] : []) : []
   const toggles = doc.commit?.kind === 'save_notification_preferences' ? doc.fields.filter(field => field.kind === 'toggle') : []
   const stored = appearance.length ? host.appearance?.read() : undefined
   const [choice, setChoice] = useState<Appearance | undefined>()
@@ -27,11 +28,9 @@ export function Settings({ doc, host, ink, saved, closed }: { doc: CatalogScreen
     try {
       const commit = doc.commit
       if (appearance.length) {
-        if (!host.appearance || !choice || !appearance.some(option => option.value === choice)) throw new Error('Choose an available appearance.')
-        host.appearance.write(choice)
+        host.appearance!.write(choice!)
       } else if (commit?.kind === 'save_notification_preferences') {
-        const response = await host.request(commit.path, commit.method, { ...commit.body, ...draft })
-        if (!response || typeof response !== 'object' || !('preferences' in response) || !('labels' in response)) throw new Error('The server did not confirm the notification settings.')
+        await host.request(commit.path, commit.method, { ...commit.body, ...draft })
       }
       await saved()
       if (doc.close_on_save) closed()

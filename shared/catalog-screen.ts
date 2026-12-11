@@ -354,7 +354,7 @@ const calendarFilterSchema = z.object({
   label: z.string(), value: z.string(),
   choices: z.array(z.object({ ...calendarLink, value: z.string(), label: z.string(), image: z.string().nullable().optional() })),
 })
-const calendarDateChange = { path: z.string().startsWith('/api/dashboard/places/'), method: z.literal('PUT'), readback: z.string().startsWith('/api/'), location_id: z.string(), label: z.string() }
+const calendarDateChange = { path: z.string().startsWith('/api/dashboard/places/'), method: z.literal('PUT'), location_id: z.string(), label: z.string() }
 const businessCalendarSchema = z.object({
   view: z.enum(['list', 'month', 'year', 'homes', 'places', 'availability']), month: z.string(), date: z.string(), timezone: z.string(), day: z.string().optional(),
   organization_id: z.string(), location_hint: z.string().optional(), location_filter: calendarFilterSchema.optional(), kind_filter: calendarFilterSchema.optional(),
@@ -559,7 +559,6 @@ const catalogScreenSchema = z.object({
     z.object({ kind: z.literal('save_catalog_fields'), resource: z.enum(['collection', 'product']),
       path: z.string().startsWith('/api/editor/organizations/'), method: z.enum(['POST', 'PATCH', 'PUT']),
       body: z.record(z.string(), z.union([z.string(), z.null()])).optional(), record_id: z.string().optional(),
-      readback_row: z.object({ collection: z.enum(['locations', 'publications']), key: z.enum(['location_id', 'organization_id']), id: z.string() }).optional(),
       return_path_template: z.string().startsWith('/dashboard/').optional(), return_document_template: dashboardDocumentReferenceSchema.optional(),
     }),
   ]).optional(),

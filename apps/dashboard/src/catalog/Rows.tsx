@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react'
-import { Image, Pressable, Text, useWindowDimensions, View, type TextStyle } from 'react-native'
+import { Image, Platform, Pressable, Text, useWindowDimensions, View, type TextStyle } from 'react-native'
 import { SectionHeading, ToggleRow } from '../FormControls'
 import type { CatalogRow, CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import { Check, ChevronRight, Ellipsis, ImageIcon, ImagePlus } from '../Glyphs'
@@ -70,7 +70,7 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
       ? { flexDirection: 'row', alignItems: 'center', gap: 16, padding: 20, marginBottom: 16, borderRadius: 12, borderWidth: 2, borderColor: active ? ink.secondary : 'transparent',
         backgroundColor: row.status ? ink.muted : ink.card, ...(row.status ? {} : { shadowColor: ink.shadow, shadowOpacity: 0.08, shadowRadius: 24, shadowOffset: { width: 0, height: 8 }, elevation: 3 }) }
       : { flexDirection: 'row', alignItems: 'center', gap: doc.presentation.gap, minHeight: 56, paddingVertical: 12, ...overflow ? { flex: 1 } : cut ? {} : line, backgroundColor: active ? ink.card : undefined }}>
-    {doc.image_size || row.avatar ? row.avatar ? <Avatar image={row.image} label={row.label} size={doc.image_size ?? 40} ink={ink} />
+    {doc.image_size || row.avatar ? row.avatar ? <Avatar image={row.image} label={row.label} size={doc.image_size ?? 40} ink={ink} mark={row.avatar_mark} more={row.avatar_more} />
       : row.image ? <Image accessibilityIgnoresInvertColors source={{ uri: row.image }} resizeMode={row.image_fit ?? 'cover'} style={{ width: doc.image_size ?? 40, height: doc.image_size ?? 40, borderRadius: 12 }} />
         // A record without a picture keeps the picture's footprint: its icon, if any, on a muted tile, so rows with and without one line up.
         : row.icon || row.image === null ? <View style={{ width: doc.image_size ?? 40, height: doc.image_size ?? 40, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: ink.muted }}>
@@ -119,8 +119,15 @@ export function Badge({ badge, ink }: { badge: NonNullable<CatalogRow['badge']>;
 }
 
 /** A person's round picture over their name's first letter, as Vue's `UAvatar`: the letter shows while the picture loads, and in its place if it cannot. */
-function Avatar({ image, label, size, ink }: { image?: string | null; label: string; size: number; ink: CatalogInk }) {
+function Avatar({ image, label, size, ink, mark, more }: { image?: string | null; label: string; size: number; ink: CatalogInk; mark?: CatalogRow['avatar_mark']; more?: CatalogRow['avatar_more'] }) {
   const [failed, setFailed] = useState<string>()
+  // The channel's mark sits over the circle's corner and the rest of the party overlaps its side, as Vue's reservation.
+  if (mark || more) return <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+    <View><Avatar image={image} label={label} size={size} ink={ink} />
+      {mark ? <Image accessibilityLabel={mark.label} source={{ uri: mark.url }} style={{ position: 'absolute', right: -4, bottom: -4, width: 22, height: 22, borderRadius: 11, borderWidth: 2, borderColor: ink.background }} /> : null}</View>
+    {more ? <View accessibilityLabel={more.label} style={{ marginLeft: -8, width: 32, height: 32, borderRadius: 16, borderWidth: 2, borderColor: ink.background, backgroundColor: ink.muted, alignItems: 'center', justifyContent: 'center' }}>
+      <Text style={{ color: ink.text, fontSize: 12, ...fontStyle('Poppins', 700) }}>{more.text}</Text></View> : null}
+  </View>
   return <View style={{ width: size, height: size, borderRadius: size / 2, overflow: 'hidden', alignItems: 'center', justifyContent: 'center', backgroundColor: ink.muted }}>
     <Text style={{ color: ink.text, ...fontStyle('Poppins', 600) }}>{label.slice(0, 1).toUpperCase()}</Text>
     {image && failed !== image ? <Image accessibilityIgnoresInvertColors source={{ uri: image }} onError={() => setFailed(image)} resizeMode="cover"
@@ -167,8 +174,9 @@ function Clamped({ text, lines, open, measured, style }: { text: string; lines: 
   const settle = (key: 'shown' | 'full', height: number) => { heights.current[key] = height; if (heights.current.shown && heights.current.full) measured(heights.current.full > heights.current.shown + 1) }
   return <View>
     <Text numberOfLines={open ? undefined : lines} onLayout={event => settle('shown', event.nativeEvent.layout.height)} style={style}>{text}</Text>
+    {/* The measuring copy is laid out and never shown: hidden on the web, so the page's text, search and copy read the words once. */}
     {open ? null : <Text aria-hidden importantForAccessibility="no-hide-descendants" pointerEvents="none" onLayout={event => settle('full', event.nativeEvent.layout.height)}
-      style={[style, { position: 'absolute', left: 0, right: 0, top: 0, opacity: 0 }]}>{text}</Text>}
+      style={[style, { position: 'absolute', left: 0, right: 0, top: 0 }, Platform.OS === 'web' ? { visibility: 'hidden' } as TextStyle : { opacity: 0 }]}>{text}</Text>}
   </View>
 }
 

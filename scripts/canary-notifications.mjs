@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { createHash, randomUUID } from 'node:crypto'
+import { environmentTenantAliasHostname, STAGING_PLATFORM_HOST } from '../server/utils/tenant-hosts.ts'
 import { spawnYarn } from './utils/spawn-yarn.mjs'
 
 function required(name) {
@@ -11,12 +12,17 @@ function required(name) {
 const quote = value => `'${value.replace(/'/g, "''")}'`
 const recipientHash = value => createHash('sha256').update(value.toLowerCase().trim()).digest('hex')
 
+const environment = process.env.CANARY_NOTIFICATION_ENV ?? 'staging'
+if (environment !== 'staging' && environment !== 'production') throw new Error('CANARY_NOTIFICATION_ENV must be staging or production')
+const staging = environment === 'staging'
+const databaseEnvironment = staging ? ['--env', 'staging'] : []
+
 function read(sql) {
-  const result = spawnYarn(['wrangler', 'd1', 'execute', 'DB', '--remote', '--json', '--command', sql], {
+  const result = spawnYarn(['wrangler', 'd1', 'execute', 'DB', ...databaseEnvironment, '--remote', '--json', '--command', sql], {
     stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8',
   })
   if (result.error) throw result.error
-  if (result.status !== 0) throw new Error('Production canary database read failed', { cause: result.stderr || result.stdout })
+  if (result.status !== 0) throw new Error(`${environment} canary database read failed`, { cause: result.stderr || result.stdout })
   const [response] = JSON.parse(result.stdout)
   if (!response?.success || !Array.isArray(response.results)) throw new Error('Unexpected production canary database response')
   return response.results
@@ -33,14 +39,14 @@ async function request(url, expectedStatus, options) {
 
 async function main() {
   const organization = required('CANARY_ORG_ID')
-  const email = required('CANARY_NOTIFICATION_EMAIL')
+  const email = required(staging ? 'CANARY_LOGIN_EMAIL' : 'CANARY_NOTIFICATION_EMAIL')
   const phone = required('CANARY_NOTIFICATION_PHONE_E164')
   if (!/^\+[1-9]\d{7,14}$/.test(phone)) throw new Error('The canary phone must be in E.164 format')
 
   // Resolve the public origin from the explicitly configured canary organization.
   // The platform/auth base URL is not necessarily the tenant that accepts bookings.
   const [target] = read(`
-    SELECT d.domain,
+    SELECT o.subdomain, d.domain,
       EXISTS (SELECT 1 FROM member m JOIN user u ON u.id = m.userId
         WHERE m.organizationId = o.id AND m.role IN ('owner','admin')
           AND u.phoneNumberVerified = 1 AND u.phoneNumber = ${quote(phone)}) AS verified_phone
@@ -48,8 +54,12 @@ async function main() {
       ON d.organization_id = o.id AND d.role = 'canonical' AND d.status = 'active'
     WHERE o.id = ${quote(organization)} AND o.status = 'active'
   `)
-  if (!target?.domain || !target.verified_phone) throw new Error('The canary workspace or its verified WhatsApp recipient could not be resolved')
-  const origin = new URL(`https://${target.domain}`)
+  if (!target?.domain) throw new Error('The canary workspace could not be resolved')
+  if (!staging && !target.verified_phone) throw new Error('The production canary has no verified WhatsApp recipient')
+  if (staging && !target.subdomain) throw new Error('The canary workspace has no registered subdomain')
+  const hostname = staging ? environmentTenantAliasHostname(STAGING_PLATFORM_HOST, target.subdomain) : target.domain
+  if (!hostname) throw new Error(`The canary workspace has no ${environment} hostname`)
+  const origin = new URL(`https://${hostname}`)
   // The canary books a table: a booking of the location's table product, which a party of two books without paying.
   const tables = read(`
     SELECT p.slug, pl.location_id FROM products p
@@ -101,20 +111,24 @@ async function main() {
       FROM guest_thread_deliveries d JOIN messages m ON m.id = d.message_id
       WHERE m.organization_id = ${quote(organization)} AND m.conversation_id IN (${quote(contact.conversation_id)}, ${quote(reservation.conversation_id)})
     `)
-    const evidence = Object.fromEntries(requiredReceipts.map(([label, conversationId, channel, provider, purpose, template, recipient]) => {
+    if (staging && rows.some(row => row.channel === 'email' && row.provider !== 'log_only')) {
+      throw new Error('The staging canary recorded an email on a real provider')
+    }
+    const evidence = Object.fromEntries(requiredReceipts.filter(([, , channel]) => !staging || channel === 'email').map(([label, conversationId, channel, provider, purpose, template, recipient]) => {
       const suffix = `:${purpose}:${channel}:${template}:${recipientHash(recipient)}`
-      return [label, rows.find(row => row.conversation_id === conversationId && row.provider === provider
+      return [label, rows.find(row => row.conversation_id === conversationId && row.provider === (staging ? 'log_only' : provider)
         && ['accepted', 'sent', 'delivered', 'read'].includes(row.status)
-        && row.provider_message_id && row.id.endsWith(suffix))?.provider_message_id]
+        && row.provider_message_id && row.id.endsWith(suffix)
+        && row.provider_message_id.startsWith('log-only:') === staging)?.provider_message_id]
     }))
     missing = Object.keys(evidence).filter(label => !evidence[label])
     if (!missing.length) {
-      console.log(JSON.stringify({ status: 'pass', contact_id: contact.conversation_id, reservation_id: reservation.conversation_id, provider_message_ids: evidence }, null, 2))
+      console.log(JSON.stringify({ status: 'pass', environment, contact_id: contact.conversation_id, reservation_id: reservation.conversation_id, provider_message_ids: evidence }, null, 2))
       return
     }
     await new Promise(resolve => setTimeout(resolve, 1500))
   } while (Date.now() < deadline)
-  throw new Error(`No provider acceptance receipt for: ${missing.join(', ')}`)
+  throw new Error(`Missing ${environment} notification receipts for: ${missing.join(', ')}`)
 }
 
 main().catch(error => {

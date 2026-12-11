@@ -1,7 +1,7 @@
 import { currencyFractionDigits } from '../../shared/currencies.ts'
 import { parseCalendarEditorHomeIds, type HomeCalendarViewport, type HomeCalendarWindow, ALL_HOMES_FIRST_WINDOW_DAYS } from '~/shared/home-calendar-viewport'
 import { platformText } from '~/shared/platform-locales'
-import { bookingEditorPath } from '~/shared/messages-contract'
+import { calendarReservationPath } from '~/shared/messages-contract'
 import { applicationLocale } from '~/server/utils/localization'
 import { localizedCalendarPresentation, prepareCalendarCapabilities } from '~/server/utils/dashboard-context-service'
 import { ChannexConnection, prepareChannexStatus } from '~/server/integrations/channex/channel-connection'
@@ -300,7 +300,7 @@ export function prepareDashboardBookingSearch(query: { q?: unknown; limit?: unkn
       bookings: items.map(record => ({
         booking_id: record.id, unit: record.unit, status: record.status, product_id: record.product_id, product_kind: record.product_kind, product_name: record.product_name,
         status_label: record.status === 'confirmed' ? null : platformText(input.locale, record.status === 'pending' ? 'cms_metadata.registry.pending_331551' : 'cms.cancelled'),
-        to: bookingEditorPath(input.slug, record.id),
+        to: calendarReservationPath(input.slug, record.id),
         location_title: record.location_title,
         // A member who looks after a home reads its guest by first name, as its turnover does.
         guest_name: record.unit === 'nights' && !input.manage ? stayGuestFirstName(record.guest_name) : record.guest_name,
@@ -393,7 +393,7 @@ function prepareHomesCalendar(event: H3Event, window: BookingWindow & { coverPho
     const stays = calendar.stays.map(stay => {
       const count = stay.adults + stay.children
       return { ...stay, guest_count_label: platformText(locale, 'cms_metadata.stay.value_guest_value_guests', { count, value: count }),
-        ...(readable.has(stay.booking_id) ? { to: bookingEditorPath(slug, stay.booking_id) } : {}) }
+        ...(readable.has(stay.booking_id) ? { to: calendarReservationPath(slug, stay.booking_id) } : {}) }
     })
     const inventory = { calendar: capabilities.read(rows.at(-1)!), from: window.from, to: window.to, homes, places: [],
       manage: access.manage, presentation: localizedCalendarPresentation(locale),
@@ -543,9 +543,12 @@ export function prepareCalendarPlacePresence(event: H3Event, query: CalendarScop
         empty_image: '/images/empty-states/homes.webp',
         selected: platformText(locale, 'cms.value_1_selected', { value_1: '{value_1}' }), one_day: text('1_day'), days: platformText(locale, 'cms.value_1_days', { value_1: '{value_1}' }),
         cannot_edit: platformText(locale, 'cms.only_owners_and_admins_can_change_these_value_1', { value_1: text('nights') }),
+        back: text('back'), no_match: platformText(locale, 'cms.no_results_for_value_1', { value_1: '{value_1}' }),
       },
       ...(access.manage ? { settings_to: route + '/settings' + (settings.size ? '?' + settings : '') } : {}),
-      ...(calendar.can_create_stay ? { add_stay_to: `/dashboard/${encodeURIComponent(slug)}/bookings/stay/new` } : {}),
+      // One home's calendar is that home's, as Vue's: its name, Back to every home, and Add stay for it.
+      ...(productId ? { back_to: route + (locationId ? '?' + new URLSearchParams({ location_id: locationId }) : '') } : {}),
+      ...(calendar.can_create_stay ? { add_stay_to: `${route}/stays/new${productId ? '?' + new URLSearchParams({ product_id: productId }) : ''}` } : {}),
     } satisfies HomeCalendarViewport
     const window = await first.read(all.slice(scopeQueries.length), { env, organization, userId })
     if (!('price_labels' in window)) throw new Error('The first All Homes window is not a nights window')

@@ -289,7 +289,7 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
       <Gallery doc={doc} ink={ink} />
       <Intro doc={doc} ink={ink} go={go} />
       <SearchBox doc={doc} ink={ink} query={query} setQuery={setQuery} />
-      <Tiles doc={doc} ink={ink} query={query} go={go} />
+      <Tiles doc={doc} ink={ink} query={query} go={go} route={route} />
       <Cards doc={doc} ink={ink} go={go} />
       <InstallPrompt doc={doc} host={host} ink={ink} />
       {doc.date_grid && <DateGrid grid={doc.date_grid} ink={ink} go={to => go(to)} activeDay={doc.business_calendar?.day} selection={selection} />}

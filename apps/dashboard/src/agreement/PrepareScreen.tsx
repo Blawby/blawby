@@ -211,15 +211,29 @@ function Workspace({ ink, t, screen, file, signers, fields, setFields, next, sen
           style={{ paddingHorizontal: 12, paddingVertical: 8, borderRadius: 8, borderWidth: 1, borderColor: ink.border }}>
           <Text style={{ color: ink.text, fontSize: 14 }}>{signer.role === 'host' ? t('your_fields') : t('value_1_s_fields', { value_1: first(signer) })} · {kindLabel(kind)}</Text></Pressable>))}
       </ScrollView>
-      <ScrollView style={{ flex: 1, backgroundColor: ink.border }} contentContainerStyle={{ padding: 16 }}>
-        <ScrollView horizontal contentContainerStyle={{ flexGrow: 1, justifyContent: 'center' }}>
-          <View style={{ width: base * zoom }}>
-            <Suspense fallback={null}><PdfPages source={source} only={shown} scale={1.5 * zoom} maxWidth={4000} onCount={count => { setPages(count); setPage(current => current || count) }} onError={fail}
-              overlay={current => fields.filter(field => field.page === current).map(field => <FieldBox key={field.id} field={field} label={fieldLabel(field)} remove={t('remove_value_1', { value_1: fieldLabel(field) })}
-                move={(x, y) => setFields(all => all.map(entry => entry.id === field.id ? { ...entry, x, y } : entry))} drop={() => setFields(all => all.filter(entry => entry.id !== field.id))} />)} /></Suspense>
-          </View>
+      <View style={{ flex: 1, flexDirection: 'row' }}>
+        {/* On a wide screen the pages are a rail of thumbnails beside the page, as Vue's: the open one ringed, any one opened by a tap. */}
+        {width >= 768 && pages > 1 ? <ScrollView testID="agreement-pages-rail" style={{ width: 200, flexGrow: 0, borderRightWidth: 1, borderRightColor: ink.border }} contentContainerStyle={{ padding: 12, gap: 12 }}>
+          <Text accessibilityRole="header" style={{ color: ink.text, fontSize: 14, fontWeight: '600' }}>{t('pages')}</Text>
+          {Array.from({ length: pages }, (_, index) => index + 1).map(number => <Pressable key={number} accessibilityRole="button" accessibilityLabel={t('page_value_1_of_value_2', { value_1: number, value_2: pages })}
+            aria-selected={number === shown} onPress={() => setPage(number)}
+            style={{ flexDirection: 'row', gap: 8, padding: 6, borderRadius: 8, borderWidth: 2, borderColor: number === shown ? ink.text : 'transparent' }}>
+            <Text style={{ width: 16, color: ink.secondary, fontSize: 12 }}>{number}</Text>
+            <View pointerEvents="none" style={{ flex: 1, borderWidth: 1, borderColor: ink.border, borderRadius: 4, overflow: 'hidden' }}>
+              <Suspense fallback={null}><PdfPages source={source} only={number} scale={0.4} maxWidth={160} onError={fail} /></Suspense>
+            </View>
+          </Pressable>)}
+        </ScrollView> : null}
+        <ScrollView style={{ flex: 1, backgroundColor: ink.border }} contentContainerStyle={{ padding: 16 }}>
+          <ScrollView horizontal contentContainerStyle={{ flexGrow: 1, justifyContent: 'center' }}>
+            <View style={{ width: base * zoom }}>
+              <Suspense fallback={null}><PdfPages source={source} only={shown} scale={1.5 * zoom} maxWidth={4000} onCount={count => { setPages(count); setPage(current => current || count) }} onError={fail}
+                overlay={current => fields.filter(field => field.page === current).map(field => <FieldBox key={field.id} field={field} label={fieldLabel(field)} remove={t('remove_value_1', { value_1: fieldLabel(field) })}
+                  move={(x, y) => setFields(all => all.map(entry => entry.id === field.id ? { ...entry, x, y } : entry))} drop={() => setFields(all => all.filter(entry => entry.id !== field.id))} />)} /></Suspense>
+            </View>
+          </ScrollView>
         </ScrollView>
-      </ScrollView>
+      </View>
       <View style={{ flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 12, padding: 8 }}>
         {control(t('previous_page'), () => setPage(shown - 1), shown <= 1, '‹')}
         <Text style={{ color: ink.secondary, fontSize: 13 }}>{t('page_value_1_of_value_2', { value_1: shown, value_2: pages })}</Text>

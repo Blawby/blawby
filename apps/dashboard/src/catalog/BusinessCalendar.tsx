@@ -94,10 +94,6 @@ export function BusinessCalendarControls({ doc, host, ink, go, saved, selection,
     const action = control!.date_picker
     if (action && /^\d{4}-\d{2}$/.test(value) && isValidCalendarDate(`${value}-01`)) go(withValue(action.to, action.input_key, value), true)
   }
-  async function openFound(row: CatalogRow) {
-    const anchor = row.query?.calendar_to
-    if (anchor && row.to) { go(anchor, true); go(row.to) } else if (row.to) go(row.to)
-  }
   async function loadMore() {
     const action = append
     if (!action?.document || !action.append_group || appending) return
@@ -176,7 +172,7 @@ export function BusinessCalendarControls({ doc, host, ink, go, saved, selection,
       write={(closed: boolean) => chosen && void save({ ...picking, body: { from: chosen.from, to: addLocalDays(chosen.to, 1), closed, updated_at: picking.updated_at } })} /> : null}
     {control.search?.value ? <View testID="calendar-booking-search" style={{ gap: 8 }}>
       {!searchRows.length ? <Text accessibilityRole="alert" style={{ color: ink.secondary }}>{control.search.empty_label}</Text>
-        : searchRows.map(row => <Pressable key={row.id} testID={`calendar-booking-result-${row.id.slice('search:'.length)}`} accessibilityLabel={row.label} {...link(row.to, () => void openFound(row))}
+        : searchRows.map(row => <Pressable key={row.id} testID={`calendar-booking-result-${row.id.slice('search:'.length)}`} accessibilityLabel={row.label} {...link(row.to, () => row.to && go(row.to))}
           style={{ padding: 12, borderBottomWidth: 1, borderBottomColor: ink.border }}>
           <Text style={{ color: ink.text, fontWeight: '500' }} numberOfLines={1}>{row.label}</Text>
           {row.summary ? <Text style={{ color: ink.secondary, fontSize: 12 }} numberOfLines={1}>{row.summary}</Text> : null}

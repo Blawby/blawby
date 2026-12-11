@@ -256,8 +256,6 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
   const [selected, select] = useState<Selected | null>(restored?.selected ?? null)
   const [actionError, setActionError] = useState('')
   const [searchWriteError, setSearchWriteError] = useState<{ to: string; message: string }>()
-  // The stay the reader returned from is put in the address once; the dates they move to afterwards are theirs.
-  const revealing = useRef(Boolean(restored?.reveal))
   useEffect(() => {
     if (routeSearch === undefined || webRoute === observedSearch.current.route) return
     const previous = observedSearch.current.query
@@ -271,21 +269,13 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
     if (!webRoute || openingResult.current) return
     const url = new URL(webRoute, host.apiBaseUrl)
     if (!url.pathname.endsWith('/calendar') && !url.pathname.endsWith('/calendar/')) return
-    const reveal = revealing.current ? restored?.reveal : undefined
-    if (!reveal && searchQuery === routeSearch) return
+    if (searchQuery === routeSearch) return
     if (searchQuery) url.searchParams.set('q', searchQuery)
     else url.searchParams.delete('q')
-    if (reveal) {
-      url.searchParams.delete('from')
-      url.searchParams.set('date', reveal)
-      url.searchParams.set('month', reveal.slice(0, 7))
-    }
     const to = url.pathname + url.search + url.hash
-    if (to === webRoute) revealing.current = false
     if (to === webRoute || to === searchWriteError?.to) return
     const timer = setTimeout(async () => {
       if (openingResult.current || committedSearch.current) return
-      if (reveal) revealing.current = false
       const write = { to }
       committedSearch.current = write
       try {
@@ -298,9 +288,9 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
           }
         }
       }
-    }, reveal ? 0 : 250)
+    }, 250)
     return () => clearTimeout(timer)
-  }, [host, restored?.reveal, routeSearch, searchQuery, searchWriteError?.to, webRoute])
+  }, [host, routeSearch, searchQuery, searchWriteError?.to, webRoute])
   const [layout, setLayout] = useState({ width: 0, height: 0 })
   // The grid needs its frame's size. A browser gives it before the first paint, so the dates and homes draw in the frame the screen opens in; the
   // apps learn it from onLayout.
@@ -486,6 +476,21 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
     try {
       const url = new URL(to, host.apiBaseUrl)
       for (const [name, value] of Object.entries(query ?? {})) url.searchParams.set(name, value)
+      if (webRoute) {
+        const calendar = new URL(webRoute, host.apiBaseUrl)
+        if (url.pathname.startsWith(calendar.pathname.replace(/\/$/, '') + '/reservation/')) {
+          if (reveal) {
+            calendar.searchParams.delete('q')
+            calendar.searchParams.delete('from')
+            calendar.searchParams.delete('offset')
+            calendar.searchParams.set('date', reveal.date)
+            calendar.searchParams.set('month', reveal.date.slice(0, 7))
+            // The browser history entry under the reservation reveals the matching stay.
+            await host.openRoute({ to: calendar.pathname + calendar.search, presentation: 'page', replace: true })
+          }
+          url.search = calendar.search
+        }
+      }
       await host.openRoute({ to: url.pathname + url.search, presentation: 'page' })
       if (reveal && Platform.OS !== 'web' && mounted.current) {
         previousSearch.current = ''
@@ -501,7 +506,7 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
     } finally {
       if (reveal) openingResult.current = false
     }
-  }, [documentPath, host, jump, routeSearch, scope, search, selected])
+  }, [documentPath, host, jump, routeSearch, scope, search, selected, webRoute])
   const selectRange = useCallback((anchor: GridPosition, target: GridPosition) => {
     const first = rows.findIndex(row => row.home.product_id === anchor.home)
     const last = rows.findIndex(row => row.home.product_id === target.home)

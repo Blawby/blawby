@@ -258,8 +258,7 @@ test('a new owner builds a draft and creates a site through the routed flow', as
   // A private site leads its owner's empty Today. Publishing is an explicit action.
   const website = page.getByTestId('today-website')
   await expect(website).toBeVisible()
-  const websitePreview = website.getByRole('link', { name: 'Website preview', exact: true })
-  await expect(websitePreview).toBeVisible()
+  await expect(website.getByRole('link', { name: 'Website preview', exact: true })).toBeVisible()
   await expect(website.getByTestId('site-action')).toContainText(/publish/i)
   await expect(page.getByTestId('today-list')).toHaveCount(0)
   const stillPrivate = await readLocalTenant(request, subdomain, '/')
@@ -267,8 +266,7 @@ test('a new owner builds a draft and creates a site through the routed flow', as
   expect(await stillPrivate.text()).not.toContain(name)
   const reviewer = await browser.newPage()
   try {
-    const address = await websitePreview.getAttribute('href')
-    expect(Boolean(address)).toBe(true)
+    const address = await website.locator('iframe[title="Website preview"]').getAttribute('src')
     expect((await reviewer.goto(address!))?.status()).toBe(200)
     await expect(reviewer.getByRole('heading', { name: 'Fresh from the Andaman, every morning' })).toBeVisible()
   } finally {

@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:caf18d1ee581e8bc33a6c2c57c87e25e20637fe6342e62f538b509303883595a",
-  "documentationFingerprint": "sha256:5eeabf302af96b89b39fcdc9df5a39e92aed840f32ca7cd55399c8ca47725f71",
+  "fingerprint": "sha256:56d61ce86c959c781bc5f208ac1255a8ee6267b0bd1172b8bfccb874d9f1dad3",
+  "documentationFingerprint": "sha256:7c67d906be09856ee70eab8128200e4fee5d431d3721f534bf720065f999efbc",
   "tools": [
     {
       "name": "add_google_ads_keywords",
@@ -59070,16 +59070,12 @@
                 },
                 "kind": {
                   "type": "string"
-                },
-                "pending_delivery": {
-                  "type": "integer"
                 }
               },
               "required": [
                 "currency",
                 "kind",
-                "amount",
-                "pending_delivery"
+                "amount"
               ],
               "type": "object"
             },

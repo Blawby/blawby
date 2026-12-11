@@ -32,8 +32,6 @@ export async function enqueueOutstandingWork(env: CloudflareEnv): Promise<void> 
         FROM organization_services s JOIN organization_integrations i
           ON i.organization_id=s.organization_id AND i.provider IN ('google_ads', 'meta_ads') AND i.status IS NOT 'setting_up'
         WHERE s.service='managed_ads' AND (s.ended_at IS NULL OR s.ended_at > i.created_at)
-        UNION SELECT organization_id FROM usage_events WHERE resource='ad_spend'
-          AND provider_occurred_at IS NOT NULL AND delivery_at IS NULL
       )
     ), projections AS MATERIALIZED (
       SELECT DISTINCT organization_id, 'site' AS kind

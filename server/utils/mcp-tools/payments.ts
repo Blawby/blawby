@@ -22,7 +22,7 @@ const payment = { type: 'object', properties: { id: string, created_at: string, 
 const readInfo = { organization_id: string, source: string, refreshed_at: nullableString, dashboard_url: string }
 const summaryResult = { type: 'object', properties: { ...readInfo, timezone: { const: 'UTC' }, from: string, to: string, usage_status: string,
   amounts: { type: 'array', items: { type: 'object', properties: { currency: string, captured_amount: integer, refunded_amount: integer, disputed_amount: integer }, required: ['currency', 'captured_amount', 'refunded_amount', 'disputed_amount'] } },
-  usage: { type: 'array', items: { type: 'object', properties: { currency: string, kind: string, amount: integer, pending_delivery: integer }, required: ['currency', 'kind', 'amount', 'pending_delivery'] } },
+  usage: { type: 'array', items: { type: 'object', properties: { currency: string, kind: string, amount: integer }, required: ['currency', 'kind', 'amount'] } },
 }, required: ['organization_id', 'timezone', 'from', 'to', 'amounts', 'usage', 'source', 'refreshed_at', 'dashboard_url'], additionalProperties: false }
 const paymentPageResult = { type: 'object', properties: { organization_id: string, timezone: { const: 'UTC' }, from: string, to: string, payments: { type: 'array', items: payment }, next_cursor: nullableString, dashboard_url: string }, required: ['organization_id', 'payments', 'next_cursor', 'dashboard_url'], additionalProperties: false }
 const paymentResult = { type: 'object', properties: { organization_id: string, payment, dashboard_url: string,

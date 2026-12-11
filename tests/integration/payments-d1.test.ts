@@ -28,7 +28,7 @@ import { conversationPageFor } from './support/conversation-page.ts'
 import { archiveConversation, listConversations } from '../../server/domain/guest-threads/repository.ts'
 import { sendConversationMessage } from '../../server/domain/send-conversation-message.ts'
 import { retainPaymentsForTenantDeletion } from '../../server/domain/payments/retention.ts'
-import { deliverPaymentsUsage } from '../../server/domain/payments/usage.ts'
+import { recordPaymentUsage } from '../../server/domain/payments/usage.ts'
 import { storeIntegration, readIntegration } from '../../server/utils/organization-integrations.ts'
 import { releaseIntegration } from '../../server/utils/integration-release.ts'
 import { hashPassword, symmetricEncrypt } from 'better-auth/crypto'
@@ -458,7 +458,7 @@ test('MCP financial reads return bounded reports and authenticated detail links 
   await payable(db,'report')
   await db.prepare("UPDATE payments SET captured_amount=10000,refunded_amount=1000,price_snapshot_json=? WHERE id='report'").bind(JSON.stringify({title:'Original consultation',quantity:1,price:{unit_amount:10000,currency:'USD',type:'one_time',tax_behavior:'exclusive',provider_secret:'private-provider-value'},buyer_email:'private-buyer@example.test'})).run()
   await db.prepare("INSERT INTO payment_refunds(id,payment_id,idempotency_key,amount,reason,note,status,error,created_by,created_at,updated_at) VALUES('report-refund','report','private-retry-key',1000,'requested_by_customer','private-guest-note','succeeded','private-refund-diagnostic','other',?,?)").bind(NOW,NOW).run()
-  await db.prepare("INSERT INTO usage_events(id,organization_id,payment_id,resource,unit,quantity,idempotency_key,provider_occurred_at,error,created_at,source) VALUES('report-usage',?,'report','stripe_cost','USD',100,'private-provider-source',?,'private-usage-diagnostic',?,'payments')").bind(ORG,NOW,NOW).run()
+  await db.prepare("INSERT INTO usage_events(id,organization_id,payment_id,resource,unit,quantity,idempotency_key,provider_occurred_at,created_at,source) VALUES('report-usage',?,'report','stripe_cost','USD',100,'private-provider-source',?,?,'payments')").bind(ORG,NOW,NOW).run()
   await db.prepare("INSERT INTO stripe_connected_accounts(id,organization_id,stripe_account_id,livemode,country,status,created_at,updated_at) VALUES('report-connected',?,'acct_seller',0,'US','ready',?,?)").bind(ORG,NOW,NOW).run()
   const env = { ...await runtime.getBindings<CloudflareEnv>(), BETTER_AUTH_URL:'https://proof.example', BETTER_AUTH_SECRET:'local-proof-secret-long-enough-for-auth', NUXT_PUBLIC_PLATFORM_DOMAIN:'https://proof.example', STRIPE_SECRET_KEY:'sk_test_local_boundary' }
   const membership = await resolveOrganizationMembership(env,{organizationId:ORG,userId:'verified'})
@@ -535,23 +535,52 @@ test('MCP financial reads return bounded reports and authenticated detail links 
   assert.deepEqual(await Promise.all(tables.map(async table => (await db.prepare(`SELECT * FROM ${table} ORDER BY id`).all()).results)),before)
  } finally { await runtime.dispose() }
 })
-test('Stripe cost report replay and correction bill attributable deltas while conflicting tenant mappings remain unbilled', {timeout:120000},async()=>{
- const {db,runtime}=await boot();try{
-  await payable(db,'cost');await db.prepare("UPDATE payments SET stripe_charge_id='ch:cost' WHERE id='cost'").run()
+test('Stripe fee reports bill the posted payout debit once to its connected workspace and retain signed cost revisions', { timeout: 120000 }, async t => {
+ const { db, runtime, env: bootEnv } = await boot()
+ try {
+  const env = stripeEnv(bootEnv)
+  await payable(db, 'cost')
+  await db.prepare("UPDATE payments SET stripe_charge_id='ch_cost' WHERE id='cost'").run()
   await db.prepare("INSERT INTO stripe_connected_accounts(id,organization_id,stripe_account_id,livemode,country,status,created_at,updated_at) VALUES('connected',?,'acct_seller',0,'US','ready',?,?)").bind(ORG,NOW,NOW).run()
-  await db.prepare("INSERT INTO payment_servicing_tenants(organization_id,stripe_account_id,livemode,retained_at) VALUES('deleted-other-tenant','acct_seller',0,?)").bind(NOW).run()
-  const csv=(amount:string)=>`fee_transaction_id,incurred_by,currency,amount,tax,incurred_at\nfee1,ch:cost,usd,${amount},0.20,2026-10-01T00:00:00Z\n,ch:cost,usd,0.600000000000000000,0.000000000000000000,2026-10-01T00:00:00Z\n,ch:cost,usd,0.343000000000000000,0.041160000000000000,2026-10-01T00:00:00Z\nfee2,unknown,usd,5.00,0,2026-10-01T00:00:00Z\nfee3,acct_seller,usd,1.00,0,2026-10-01T00:00:00Z\n`
-  await ingestStripeFeeReport(db,false,csv('3.00'));await ingestStripeFeeReport(db,false,csv('3.00'));await ingestStripeFeeReport(db,false,csv('2.00'))
-  // Stripe leaves fee_transaction_id blank for a card processing fee netted inside the charge, and itemizes below a cent; those rows share one identity, are summed exactly and rounded once (0.60 + 0.38416 = 0.98416 → 98).
-  const events=(await db.prepare("SELECT quantity AS amount,resource AS kind FROM usage_events WHERE provider_occurred_at IS NOT NULL ORDER BY kind,amount").all()).results
-  assert.deepEqual(events,[{amount:98,kind:'stripe_cost'},{amount:320,kind:'stripe_cost'},{amount:-100,kind:'stripe_cost_adjustment'}])
-  assert.equal(await db.prepare('SELECT COUNT(*) n FROM payment_cost_snapshots WHERE organization_id IS NULL').first('n'),2)
-  assert.equal(await db.prepare("SELECT organization_id FROM payment_cost_snapshots WHERE incurred_by='acct_seller'").first('organization_id'),null)
-  assert.equal(stripeFeeMinor(stripeFeeScaled('-0.003000000000000000')+stripeFeeScaled('-0.001160000000000000'),'USD'),0)
-  assert.equal(stripeFeeMinor(stripeFeeScaled('0.005'),'USD'),1)
-  assert.equal(stripeFeeMinor(stripeFeeScaled('1.5'),'JPY'),2)
-  assert.throws(()=>stripeFeeScaled('1,20'), /exact decimal/u)
- }finally{await runtime.dispose()}
+  const calls: number[] = []
+  const fetch = globalThis.fetch
+  t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+   const url = new URL(input instanceof Request ? input.url : String(input))
+   if (url.hostname !== 'api.stripe.com') return fetch(input, init)
+   if (url.pathname.startsWith('/v1/payouts/')) {
+    assert.equal(new Headers(init?.headers).get('stripe-account'), 'acct_seller')
+    return Response.json({ object: 'payout', id: url.pathname.split('/').at(-1), livemode: false })
+   }
+   if (url.pathname === '/v1/balance_transactions/txn_payout_fee') {
+    assert.equal(new Headers(init?.headers).get('stripe-account'), null)
+    return Response.json({ object: 'balance_transaction', id: 'txn_payout_fee', net: -522, currency: 'usd', created: 1790812800, reporting_category: 'fee' })
+   }
+   assert.equal(url.pathname, '/v1/billing/meter_events')
+   const form = new URLSearchParams(String(init?.body))
+   assert.equal(form.get('event_name'), 'krabiclaw_stripe_cost')
+   assert.equal(form.get('payload[stripe_customer_id]'), 'cus_operating')
+   assert.equal(form.get('identifier'), new Headers(init?.headers).get('idempotency-key'))
+   calls.push(Number(form.get('payload[value]')))
+   return Response.json({ object: 'billing.meter_event', timestamp: 1 })
+  })
+  const stripe = new Stripe(env.STRIPE_SECRET_KEY!, { httpClient: Stripe.createFetchHttpClient() })
+  const csv = (amount: string) => `fee_transaction_id,balance_transaction_id,incurred_by,currency,amount,tax,incurred_at
+fee1,txn_card,ch_cost,usd,${amount},0.20,2026-10-01T00:00:00Z
+fee2,txn_payout_fee,po_first,usd,2.601,0,2026-10-01T00:00:00Z
+fee2,txn_payout_fee,po_second,usd,2.611,0,2026-10-01T00:00:00Z
+fee3,txn_other,unknown,usd,5.00,0,2026-10-01T00:00:00Z
+`
+  await ingestStripeFeeReport(db, false, csv('3.00'), stripe, env)
+  await ingestStripeFeeReport(db, false, csv('3.00'), stripe, env)
+  await ingestStripeFeeReport(db, false, csv('2.00'), stripe, env)
+  assert.deepEqual(calls, [522, 320, -100])
+  assert.deepEqual(await db.prepare("SELECT organization_id,SUM(amount) AS amount FROM payment_cost_snapshots WHERE incurred_by='txn_payout_fee' GROUP BY organization_id").first(), { organization_id: ORG, amount: 522 })
+  assert.equal(await db.prepare('SELECT COUNT(*) n FROM payment_cost_snapshots WHERE organization_id IS NULL').first('n'), 1)
+  assert.equal(stripeFeeMinor(stripeFeeScaled('-0.003000000000000000') + stripeFeeScaled('-0.001160000000000000'), 'USD'), 0)
+  assert.equal(stripeFeeMinor(stripeFeeScaled('0.005'), 'USD'), 1)
+  assert.equal(stripeFeeMinor(stripeFeeScaled('1.5'), 'JPY'), 2)
+  assert.throws(() => stripeFeeScaled('1,20'), /exact decimal/u)
+ } finally { await runtime.dispose() }
 })
 
 test('Checkout proof attaches ownership without exposing merchant financial data or transferring an authenticated purchase', {timeout:120000},async t=>{
@@ -796,72 +825,34 @@ test('tenant deletion retains its connected account for servicing before any cap
  }finally{await runtime.dispose()}
 })
 
-test('Payments usage reaches its Stripe meters once, a correction as a negative value, and a rejected event keeps Stripe’s reason without holding back the others', {timeout:120000},async(t)=>{
- const {db,runtime}=await boot();try{
-  await payable(db,'billable')
-  const events=[
-   ['volume','billable','captured_volume','USD',10000,'capture:billable'],
-   ['cost',null,'stripe_cost','USD',320,'fee:txn_1:revision:1'],
-   ['correction',null,'stripe_cost_adjustment','USD',-30,'fee:txn_1:revision:2'],
-   ['ads',null,'ad_spend','USD',50000,'google_ads:1234567890:2026-09-30'],
-  ] as const
-  await db.batch(events.map(([id,payment,kind,currency,amount,source],index)=>db.prepare("INSERT INTO usage_events(id,organization_id,payment_id,resource,unit,quantity,idempotency_key,provider_occurred_at,created_at,source) VALUES(?,?,?,?,?,?,?,?,?,'payments')").bind(id,ORG,payment,kind,currency,amount,source,NOW,new Date(Date.parse(NOW)+index*1000).toISOString())))
-  const sent:Array<{event_name:string|null;customer:string|null;value:string|null;identifier:string|null;key:string|null}>=[]
-  let answer:'ok'|'unavailable'|'invalid'='unavailable'
-  const originalFetch=globalThis.fetch
-  t.mock.method(globalThis,'fetch',async(input:RequestInfo|URL,init?:RequestInit)=>{
-   const url=new URL(input instanceof Request?input.url:String(input))
-   if(url.origin!=='https://api.stripe.com')return originalFetch(input,init)
-   assert.equal(url.pathname,'/v1/billing/meter_events')
-   const body=new URLSearchParams(String(init?.body))
-   sent.push({event_name:body.get('event_name'),customer:body.get('payload[stripe_customer_id]'),value:body.get('payload[value]'),identifier:body.get('identifier'),key:new Headers(init?.headers).get('idempotency-key')})
-   if(answer==='unavailable')return Response.json({error:{type:'api_error',message:'Meter events are unavailable at the test boundary'}},{status:500,headers:{'stripe-should-retry':'false'}})
-   if(answer==='invalid'&&body.get('event_name')==='krabiclaw_ad_spend')return Response.json({error:{type:'invalid_request_error',message:'No active meter was found for event_name krabiclaw_ad_spend'}},{status:400})
-   return Response.json({object:'billing.meter_event',event_name:body.get('event_name'),identifier:body.get('identifier'),payload:{},timestamp:1,created:1,livemode:false})
+test('a rejected Stripe meter submission leaves no metered usage and a source replay uses the same idempotency key', { timeout: 120000 }, async t => {
+ const { db, runtime, env: bootEnv } = await boot()
+ try {
+  const env = stripeEnv(bootEnv)
+  const event = { organizationId: ORG, kind: 'ad_spend', currency: 'USD', amount: 50000, sourceId: 'google_ads:1234567890:2026-09-30', occurredAt: NOW } as const
+  const keys: Array<string | null> = []
+  let unavailable = true
+  const fetch = globalThis.fetch
+  t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+   const url = new URL(input instanceof Request ? input.url : String(input))
+   if (url.hostname !== 'api.stripe.com') return fetch(input, init)
+   assert.equal(url.pathname, '/v1/billing/meter_events')
+   const form = new URLSearchParams(String(init?.body))
+   assert.equal(form.get('payload[stripe_customer_id]'), 'cus_operating')
+   assert.equal(form.get('payload[value]'), '50000')
+   keys.push(new Headers(init?.headers).get('idempotency-key'))
+   if (unavailable) return Response.json({ error: { type: 'api_error', message: 'Meter events are unavailable at the test boundary' } }, { status: 500, headers: { 'stripe-should-retry': 'false' } })
+   return Response.json({ object: 'billing.meter_event', timestamp: 1 })
   })
-  const env={DB:db,STRIPE_SECRET_KEY:'sk_test_meter_boundary'} as CloudflareEnv
-  // Stripe unavailable: every event is sent, each keeps the reason and stays deliverable.
-  await assert.rejects(()=>deliverPaymentsUsage(db,env,ORG),/Stripe did not take 4 of 4 usage events.*unavailable at the test boundary/u)
-  assert.equal(sent.length,4)
-  assert.equal(await db.prepare("SELECT COUNT(*) n FROM usage_events WHERE provider_occurred_at IS NOT NULL AND delivery_at IS NULL AND error='Meter events are unavailable at the test boundary'").first('n'),4)
-  // Delivered: each to its meter, the correction negative, the repeat of each under the same identifier and key.
-  answer='ok'
-  assert.deepEqual(await deliverPaymentsUsage(db,env,ORG),{delivered:4})
-  assert.deepEqual(sent.slice(4).map(({identifier,key,...row})=>row),[
-   {event_name:'krabiclaw_captured_volume',customer:'cus_operating',value:'10000'},
-   {event_name:'krabiclaw_stripe_cost',customer:'cus_operating',value:'320'},
-   {event_name:'krabiclaw_stripe_cost',customer:'cus_operating',value:'-30'},
-   {event_name:'krabiclaw_ad_spend',customer:'cus_operating',value:'50000'},
-  ])
-  assert.deepEqual(sent.slice(4).map(row=>row.identifier),sent.slice(0,4).map(row=>row.identifier))
-  assert.equal(sent[4]!.key,sent[4]!.identifier)
-  assert.equal(sent[4]!.identifier,`payments:${await tokenHash('capture:billable')}`)
-  assert.equal(new Set(sent.slice(4).map(row=>row.identifier)).size,4)
-  assert.equal(await db.prepare('SELECT COUNT(*) n FROM usage_events WHERE provider_occurred_at IS NOT NULL AND delivery_at IS NOT NULL AND error IS NULL').first('n'),4)
-  assert.equal(await db.prepare("SELECT COUNT(*) n FROM analytics_events WHERE organization_id='platform' AND payload_json->>'$.event_name'='payments_volume_billed' AND payload_json->>'$.properties.volume_minor'=10000").first('n'),1)
-  assert.deepEqual(await deliverPaymentsUsage(db,env,ORG),{delivered:0})
-  assert.equal(sent.length,8)
-  // Stripe refuses one meter outright: that event keeps Stripe’s reason and fails every delivery until Stripe takes it; a later event on another meter is still billed.
-  answer='invalid'
-  await db.prepare("INSERT INTO usage_events(id,organization_id,resource,unit,quantity,idempotency_key,provider_occurred_at,created_at,source) VALUES('late',?,'ad_spend','USD',100,'google_ads:1234567890:2026-10-01',?,?,'payments'),('later',?,'stripe_cost','USD',45,'fee:txn_2:revision:1',?,?,'payments')").bind(ORG,NOW,NOW,ORG,NOW,new Date(Date.parse(NOW)+60_000).toISOString()).run()
-  await assert.rejects(()=>deliverPaymentsUsage(db,env,ORG),/Stripe did not take 1 of 2 usage events.*No active meter/u)
-  assert.deepEqual(await db.prepare("SELECT id,delivery_at IS NOT NULL AS delivered,error FROM usage_events WHERE id IN ('late','later') ORDER BY id").all().then(result=>result.results),[
-   {id:'late',delivered:0,error:'No active meter was found for event_name krabiclaw_ad_spend'},
-   {id:'later',delivered:1,error:null},
-  ])
-  await assert.rejects(()=>deliverPaymentsUsage(db,env,ORG),/No active meter/u)
-  assert.equal(sent.length,11)
-  answer='ok'
-  assert.deepEqual(await deliverPaymentsUsage(db,env,ORG),{delivered:1})
-  assert.equal(sent.length,12)
-  assert.deepEqual(await db.prepare("SELECT delivery_at IS NOT NULL AS delivered,error FROM usage_events WHERE id='late'").first(),{delivered:1,error:null})
-  // A business with no Stripe customer has nothing to bill usage to: the delivery fails with that reason on the event.
-  await db.prepare('UPDATE organization SET "stripeCustomerId"=NULL WHERE id=?').bind(ORG).run()
-  await db.prepare("INSERT INTO usage_events(id,organization_id,resource,unit,quantity,idempotency_key,provider_occurred_at,created_at,source) VALUES('orphaned',?,'ad_spend','USD',100,'google_ads:1234567890:2026-10-02',?,?,'payments')").bind(ORG,NOW,NOW).run()
-  await assert.rejects(()=>deliverPaymentsUsage(db,env,ORG),/no Stripe customer to bill this usage to/u)
-  assert.deepEqual(await db.prepare("SELECT delivery_at,error FROM usage_events WHERE id='orphaned'").first(),{delivery_at:null,error:'The business has no Stripe customer to bill this usage to'})
-  assert.equal(sent.length,12)
- }finally{await runtime.dispose()}
+  await assert.rejects(() => recordPaymentUsage(db, env, event), /unavailable at the test boundary/u)
+  assert.equal(await db.prepare('SELECT COUNT(*) AS n FROM usage_events WHERE provider_occurred_at IS NOT NULL').first('n'), 0)
+  unavailable = false
+  await recordPaymentUsage(db, env, event)
+  await recordPaymentUsage(db, env, event)
+  const key = `payments:${await tokenHash(event.sourceId)}`
+  assert.deepEqual(keys, [key, key])
+  assert.deepEqual(await db.prepare('SELECT organization_id,quantity FROM usage_events WHERE idempotency_key=?').bind(event.sourceId).first(), { organization_id: ORG, quantity: 50000 })
+ } finally { await runtime.dispose() }
 })
 
 test('a stay purchase claim cancels Stripe before releasing only its checkout record, and a replay does not cancel twice', { timeout: 120_000 }, async t => {
@@ -1897,7 +1888,7 @@ test('the Stripe renewal closes the old meter before delivering usage held for i
    ] },
   }
   await db.prepare("INSERT INTO subscription(id,plan,referenceId,stripeCustomerId,stripeSubscriptionId,status,seats) VALUES('sub-row','business',?,'cus_operating','sub_meter_renewal','active',1)").bind(ORG).run()
-  await db.prepare("INSERT INTO usage_events(id,organization_id,resource,unit,quantity,idempotency_key,provider_occurred_at,created_at,source) VALUES('during-renewal',?,'ad_spend','USD',125,'ads:renewing',?,?,'payments')").bind(ORG,NOW,NOW).run()
+  const usage = { organizationId: ORG, kind: 'ad_spend', currency: 'USD', amount: 125, sourceId: 'ads:renewing', occurredAt: NOW } as const
   const realFetch = globalThis.fetch
   const reported: string[] = []
   let changes = 0
@@ -1943,8 +1934,8 @@ test('the Stripe renewal closes the old meter before delivering usage held for i
    throw new Error(`Unexpected Stripe request ${init?.method} ${url.pathname}`)
   })
 
-  await assert.rejects(() => deliverPaymentsUsage(db, env, ORG), /not yet activated the replacement meter/)
-  assert.equal(await db.prepare("SELECT delivery_at FROM usage_events WHERE id='during-renewal'").first('delivery_at'), null)
+  await assert.rejects(() => recordPaymentUsage(db, env, usage), /not yet activated the replacement meter/)
+  assert.equal(await db.prepare('SELECT quantity FROM usage_events WHERE idempotency_key=?').bind(usage.sourceId).first(), null)
   const payload = JSON.stringify({ id: 'evt_meter_invoice', object: 'event', type: 'invoice.finalized', data: { object: {
    id: 'in_renewed', customer: 'cus_operating', billing_reason: 'subscription_cycle', period_end: renewal,
    parent: { subscription_details: { subscription: contract.id, metadata: { ...metadata } } },
@@ -1957,19 +1948,15 @@ test('the Stripe renewal closes the old meter before delivering usage held for i
    }))
    assert.equal(response.status, 200, await response.text())
   }
-  const delivered = await db.prepare("SELECT delivery_at, error FROM usage_events WHERE id='during-renewal'").first()
-  assert.ok(delivered?.delivery_at)
-  assert.equal(delivered.error, null)
-  assert.deepEqual(reported, ['krabiclaw_ad_spend', 'krabiclaw_ad_spend', 'blawby_ad_spend'])
+  await recordPaymentUsage(db, env, usage)
+  assert.equal(await db.prepare('SELECT quantity FROM usage_events WHERE idempotency_key=?').bind(usage.sourceId).first('quantity'), 125)
+  assert.deepEqual(reported, ['blawby_ad_spend'])
   assert.equal(changes, 1)
 
-  // A subscription sold on the replacement price has no renewal marker.
   delete metadata.blawby_meter_renewal
   delete metadata.blawby_meter_renewed
-  await db.prepare("INSERT INTO usage_events(id,organization_id,resource,unit,quantity,idempotency_key,provider_occurred_at,created_at,source) VALUES('new-contract',?,'ad_spend','USD',125,'ads:new-contract',?,?,'payments')").bind(ORG,NOW,NOW).run()
-  assert.deepEqual(await deliverPaymentsUsage(db, env, ORG), { delivered: 1 })
-  assert.ok(await db.prepare("SELECT delivery_at FROM usage_events WHERE id='new-contract'").first('delivery_at'))
-  assert.deepEqual(reported.slice(3), ['blawby_ad_spend'])
+  await recordPaymentUsage(db, env, { ...usage, sourceId: 'ads:new-contract' })
+  assert.deepEqual(reported, ['blawby_ad_spend', 'blawby_ad_spend'])
  } finally { await runtime.dispose() }
 })
 

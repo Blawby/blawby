@@ -2,12 +2,10 @@ import { LONG_TERM_STAY_NIGHTS } from './stay-cancellation.ts'
 import { isChannelManagedStay, type StayChannel } from './bookings.ts'
 
 /**
- * How a long stay is paid (#1907): as Airbnb bills stays of 28 nights or more,
- * monthly. Each period runs from a monthly anniversary of check-in to the next
- * (a check-in on the 31st falls on each month's last day), and its amount is
- * the nightly prices of its own nights, so the payments add up exactly to the
- * stay's total. The first is paid at checkout; each later one is due on its
- * period's first day.
+ * How a long stay is paid (#1907): by calendar month. The nights from check-in
+ * to the end of its month are the first part, paid at checkout or due on
+ * check-in; each later month is due on its 1st. A part's amount is the prices
+ * of its own nights, so the payments add up exactly to the stay's total.
  */
 export interface StayInstallment {
   /** First night of the period, YYYY-MM-DD. */
@@ -17,26 +15,16 @@ export interface StayInstallment {
   amount_minor: number
 }
 
-function addMonths(date: string, months: number, day: number): string {
-  const [year, month] = date.split('-').map(Number) as [number, number]
-  const target = new Date(Date.UTC(year, month - 1 + months, 1))
-  const last = new Date(Date.UTC(target.getUTCFullYear(), target.getUTCMonth() + 1, 0)).getUTCDate()
-  target.setUTCDate(Math.min(day, last))
-  return target.toISOString().slice(0, 10)
+/** The stay's nights by calendar month, each part the prices of its own nights. */
+function byMonth(stay: { check_in_date: string; check_out_date: string }, nightly: ReadonlyArray<{ date: string; price_minor: number }>): StayInstallment[] {
+  return calendarMonths(stay.check_in_date, stay.check_out_date).map(month => ({ period_start: month.period_start, period_end: month.period_end,
+    amount_minor: nightly.filter(night => night.date >= month.period_start && night.date < month.period_end).reduce((sum, night) => sum + night.price_minor, 0) }))
 }
 
 /** The stay's monthly payments, or null when it is shorter than a long stay and is paid at once. */
 export function stayInstallments(stay: { check_in_date: string; check_out_date: string; nightly: ReadonlyArray<{ date: string; price_minor: number }> }): StayInstallment[] | null {
   if (stay.nightly.length < LONG_TERM_STAY_NIGHTS) return null
-  const day = Number(stay.check_in_date.slice(8, 10))
-  const periods: StayInstallment[] = []
-  for (let index = 0, start = stay.check_in_date; start < stay.check_out_date; index++) {
-    const next = addMonths(stay.check_in_date, index + 1, day)
-    const end = next < stay.check_out_date ? next : stay.check_out_date
-    const amount = stay.nightly.filter(night => night.date >= start && night.date < end).reduce((sum, night) => sum + night.price_minor, 0)
-    periods.push({ period_start: start, period_end: end, amount_minor: amount })
-    start = end
-  }
+  const periods = byMonth(stay, stay.nightly)
   const total = stay.nightly.reduce((sum, night) => sum + night.price_minor, 0)
   if (periods.reduce((sum, period) => sum + period.amount_minor, 0) !== total) throw new Error('A stay’s monthly payments do not add up to its total')
   // A stay that fits in one month, or has a month with nothing to charge, is paid at once.
@@ -99,8 +87,7 @@ export function enteredStayInstallments(stay: { owner: 'app' | 'channel'; channe
   const nights = nightsFromTotal(stay)
   if (nights.length < LONG_TERM_STAY_NIGHTS) return null
   const periods = stay.monthly_rate_minor !== null ? monthlyRatePeriods({ ...stay, monthly_rate_minor: stay.monthly_rate_minor })
-    : calendarMonths(stay.check_in_date, stay.check_out_date).map(month => ({ period_start: month.period_start, period_end: month.period_end,
-      amount_minor: nights.filter(night => night.date >= month.period_start && night.date < month.period_end).reduce((sum, night) => sum + night.price_minor, 0) }))
+    : byMonth(stay, nights)
   return periods.length < 2 ? null : periods
 }
 

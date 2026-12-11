@@ -162,6 +162,13 @@ test('a host lists, pauses and unlists a priced place to stay', async ({ page, b
   const scoped = await request.get(`/api/dashboard/catalog?org=${slug}&kind=stay&location_id=${location.id}`)
   await expectStatus(scoped, 200)
   expect(await scoped.json()).toMatchObject({ screen: { rows: [{ id: productId, label: 'North Cliff Cabin' }] } })
+  // This home has no Airbnb listing, so removing it says nothing about Airbnb.
+  const listingScreen = await request.get(`/api/dashboard/catalog?${new URLSearchParams({ org: slug, document: 'true', view: 'listing', product_id: productId, screen: 'index' })}`)
+  await expectStatus(listingScreen, 200)
+  const { rows: listingRows } = await listingScreen.json() as { rows: Array<{ id: string; action?: { confirm?: { title: string; detail: string; confirm_label: string } } }> }
+  expect(listingRows.find(row => row.id === 'remove')!.action!.confirm).toEqual({ title: 'Remove North Cliff Cabin',
+    detail: 'It leaves your calendar, catalog, website and bill. Past stays and guest conversations stay where you read them. This can’t be undone.',
+    confirm_label: 'Remove North Cliff Cabin', cancel_label: 'Cancel' })
   // The guest page is the one the editor previews, without the preview token.
   await page.goto(`/dashboard/${slug}/products/${productId}`)
   await previewLink.click()

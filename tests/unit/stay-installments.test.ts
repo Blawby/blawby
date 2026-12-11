@@ -9,12 +9,15 @@ function nights(from: string, count: number, price = (_: string) => 5_000) {
   })
 }
 
-test('a long stay is paid monthly from its check-in anniversaries, adding up to its total', () => {
+test('a long stay booked by its guest is paid by calendar month, each part its own nights, adding up to its total', () => {
   assert.equal(stayInstallments({ check_in_date: '2026-12-01', check_out_date: '2026-12-28', nightly: nights('2026-12-01', 27) }), null)
-  // Jan 31 falls on Feb 28 then Mar 31; a weekend surcharge stays in the month it belongs to.
-  const stay = { check_in_date: '2027-01-31', check_out_date: '2027-04-15', nightly: nights('2027-01-31', 74, date => new Date(`${date}T00:00:00Z`).getUTCDay() === 6 ? 7_000 : 5_000) }
+  // 28 nights or more inside one month have nothing later to bill.
+  assert.equal(stayInstallments({ check_in_date: '2027-01-01', check_out_date: '2027-01-31', nightly: nights('2027-01-01', 30) }), null)
+  // The first part runs to the end of January; a weekend surcharge stays in the month it belongs to.
+  const stay = { check_in_date: '2027-01-17', check_out_date: '2027-03-10', nightly: nights('2027-01-17', 52, date => new Date(`${date}T00:00:00Z`).getUTCDay() === 6 ? 7_000 : 5_000) }
   const plan = stayInstallments(stay)!
-  assert.deepEqual(plan.map(period => [period.period_start, period.period_end]), [['2027-01-31', '2027-02-28'], ['2027-02-28', '2027-03-31'], ['2027-03-31', '2027-04-15']])
+  assert.deepEqual(plan.map(period => [period.period_start, period.period_end, period.amount_minor]),
+    [['2027-01-17', '2027-02-01', 15 * 5_000 + 2 * 2_000], ['2027-02-01', '2027-03-01', 28 * 5_000 + 4 * 2_000], ['2027-03-01', '2027-03-10', 9 * 5_000 + 1 * 2_000]])
   assert.equal(plan.reduce((sum, period) => sum + period.amount_minor, 0), stay.nightly.reduce((sum, night) => sum + night.price_minor, 0))
 })
 

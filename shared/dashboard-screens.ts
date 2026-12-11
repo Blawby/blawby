@@ -24,6 +24,7 @@ export interface DashboardScreen {
   column?: 'reading' | 'record' | 'leaf'
   /** The i18n key of the name a screen's panel carries, and of its document title. */
   name?: string
+  /** The page's title: a `cms.` message key, read in the reader's language. */
   title?: string
   /** A default child with nothing in it, as a directory's `index.vue` is: the screen is named by it and shows its own list when nothing is open. */
   blank?: true
@@ -176,14 +177,14 @@ export const DASHBOARD_SCREENS: readonly DashboardScreen[] = [
   content('reviews/:review_id', 'organization-review-record', 'review', { take: ['review_id', '?location_id'] }),
 
   account('menu', 'account-menu', { index: true, column: 'leaf', title: 'cms.menu_blawby', meta: { tab: 'menu' } }),
-  account('activity', 'account-activity', { index: true, title: 'Past activity | Blawby', blank: true, meta: { tab: 'menu', back: 'menu' } }),
+  account('activity', 'account-activity', { index: true, title: 'cms.past_activity_blawby', blank: true, meta: { tab: 'menu', back: 'menu' } }),
   account('activity/:kind/:id', 'account-booking-details', { index: true, column: 'record', validate: { param: 'kind', values: ['booking', 'stay', 'payment'] } }),
   account('activity/:kind/:id/agreement/sign', 'account-agreement-sign-panel', { component: 'agreement-sign' }),
-  account('activity/cancelled', 'account-activity-cancelled', { index: true, title: 'Cancelled | Blawby', meta: { dashboardFrame: true } }),
-  account('activity/upcoming', 'account-activity-upcoming', { index: true, title: 'Upcoming | Blawby', meta: { dashboardFrame: true } }),
+  account('activity/cancelled', 'account-activity-cancelled', { index: true, title: 'cms.cancelled_blawby', meta: { dashboardFrame: true } }),
+  account('activity/upcoming', 'account-activity-upcoming', { index: true, title: 'cms.upcoming_blawby', meta: { dashboardFrame: true } }),
   account('calendar', 'account-calendar', { index: true, column: 'record', blank: true, endpoint: '/api/account/agenda', take: ['path=@fullpath'], meta: { tab: 'calendar' } }),
   account('calendar/:day', 'account-calendar-day', { index: true, column: 'leaf', endpoint: '/api/account/agenda', take: ['path=@fullpath'] }),
-  account('profile', 'account-profile', { index: true, title: 'Account settings | Blawby Dashboard', blank: true, meta: { tab: 'menu', back: 'menu' } }),
+  account('profile', 'account-profile', { index: true, title: 'cms.account_settings_blawby_dashboard', blank: true, meta: { tab: 'menu', back: 'menu' } }),
   account('profile/organizations', 'account-organizations'),
   account('profile/appearance', 'account-appearance'),
   account('profile/calendar', 'availability-organizations', { index: true }),
@@ -195,10 +196,10 @@ export const DASHBOARD_SCREENS: readonly DashboardScreen[] = [
   account('profile/calendar/:organization_id/profile/:concern', 'member-profile-field'),
   account('profile/calendar/:organization_id/time-off', 'member-time-off'),
   account('profile/login', 'account-login'),
-  account('profile/notifications', 'account-notifications', { index: true, title: 'Notifications | Blawby Dashboard', blank: true }),
+  account('profile/notifications', 'account-notifications', { index: true, title: 'cms.notifications_blawby_dashboard', blank: true }),
   account('profile/notifications/:category', 'account-notification-category'),
-  account('profile/organizations/:organization_id/delete', 'organization-delete', { title: 'Delete organization | Blawby', under: 'profile' }),
-  account('profile/payments', 'account-payments', { title: 'Payments | Blawby' }),
+  account('profile/organizations/:organization_id/delete', 'organization-delete', { title: 'cms.delete_organization_blawby', under: 'profile' }),
+  account('profile/payments', 'account-payments', { title: 'cms.payments_blawby' }),
   account('profile/personal', 'account-personal'),
   account('invitations/:invitation_id', 'account-invitation', { endpoint: '/api/account/invitation', take: ['id=invitation_id'] }),
 ]

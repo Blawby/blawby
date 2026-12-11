@@ -463,3 +463,40 @@ test('a host lists, pauses and unlists a priced place to stay', async ({ page, b
     await anonymousListing.close()
   }
 })
+
+test('a stay on held nights is refused under the form naming the stay there, and the owner adds it anyway', async ({ page, baseURL }) => {
+  test.setTimeout(180_000)
+  test.skip(!['localhost', '127.0.0.1'].includes(new URL(baseURL!).hostname), 'Creates an organization; requires isolated local D1')
+  const { request, headers, slug, productId, api } = await createStayHome(page, baseURL!)
+  const day = (offset: number) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10)
+  const [heldFrom, heldTo, from, to] = [day(40), day(48), day(41), day(43)]
+  const held = await request.post(api('bookings'), { headers, data: { product_id: productId, check_in_date: heldFrom, check_out_date: heldTo, adults: 1, children: 0, infants: 0,
+    guest_name: 'Held Guest', guest_email: null, guest_phone: null, total_minor: 1_000_000, private_notes: null, idempotency_key: crypto.randomUUID() } })
+  await expectStatus(held, 201)
+
+  await page.goto(`/dashboard/${slug}/bookings/stay/new?product_id=${productId}&check_in_date=${from}&check_out_date=${to}`)
+  await waitForNuxtHydration(page)
+  await page.getByRole('textbox', { name: 'Name', exact: true }).fill('Second Guest')
+  await page.getByRole('textbox', { name: /^Stay total/ }).fill('400')
+  const refused = page.waitForResponse(response => new URL(response.url()).pathname === '/api/dashboard/bookings' && response.request().method() === 'POST')
+  await page.getByRole('button', { name: 'Create stay', exact: true }).click()
+  expect((await refused).status()).toBe(409)
+  // The refusal is said under the form, in view and focused, with the stay on those nights in the reader's days; the panel's own error line stays empty.
+  const alert = page.getByTestId('stay-overlap')
+  await expect(alert).toBeFocused()
+  await expect(alert).toBeInViewport()
+  const range = new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric', timeZone: 'UTC' }).formatRange(new Date(`${heldFrom}T00:00:00Z`), new Date(`${heldTo}T00:00:00Z`))
+  await expect(alert.getByRole('listitem')).toHaveText([`Held Guest · ${range}`])
+  await expect(page.getByText('Another stay already holds one of these nights')).toHaveCount(0)
+
+  const overbooked = page.waitForResponse(response => new URL(response.url()).pathname === '/api/dashboard/bookings' && response.request().method() === 'POST')
+  await alert.getByRole('button', { name: 'Add anyway', exact: true }).click()
+  const saved = await overbooked
+  expect(saved.status()).toBe(201)
+  expect(saved.request().postDataJSON()).toMatchObject({ overbooking: true, check_in_date: from, check_out_date: to })
+  const bookingId = (await saved.json() as { booking: { booking_id: string } }).booking.booking_id
+  await expect(page).toHaveURL(url => url.pathname === `/dashboard/${slug}/bookings/${bookingId}`)
+  const readBack = await request.get(api(`bookings/${bookingId}`))
+  await expectStatus(readBack, 200)
+  expect((await readBack.json() as { booking: { guest_name: string; status: string } }).booking).toMatchObject({ guest_name: 'Second Guest', status: 'confirmed' })
+})

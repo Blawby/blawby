@@ -1,3 +1,6 @@
+import { STAY_CHANNELS } from '~/shared/stay-channels'
+import { SCHEDULE_LIMITS } from '~/server/domain/guest-message-schedule'
+import { GUEST_MESSAGE_VARIABLES } from '~/server/domain/guest-message-variables'
 import { organizationTool, paginationInputSchema, pageInfoObject, type McpToolDefinition } from './shared'
 import { NOT_HANDLED, requiredString, type McpExecutorContext } from './execution'
 import { memberAccessPrincipal } from '~/server/utils/member-access'
@@ -10,17 +13,18 @@ import { AIRBNB_FINISH_SCHEMA, AIRBNB_UNSYNCED_SCHEMA, STAY_ARRIVAL_SCHEMA } fro
 
 const text = { type: 'string', minLength: 1 }, nullableText = { type: ['string', 'null'] }
 const scope = { product_ids: { type: 'array', minItems: 1, maxItems: 100, uniqueItems: true, items: { ...text, description: 'A canonical product ID of a home, experience, consultation or restaurant table product (list_products); never a provider property ID.' },
-  description: 'The offerings whose bookings get this message.' } }
+  description: 'The offerings whose bookings get this message.' },
+  channels: { type: 'array', minItems: 1, uniqueItems: true, items: { type: 'string', enum: STAY_CHANNELS }, description: 'The booking channels whose bookings get this message. Omit to include all channels.' } }
 const event = { type: 'string', enum: ['check_in', 'check_out'], description: 'check_in is when the booking starts: a stay’s check-in, or a consultation’s, class’s or table booking’s start time. check_out is when it ends.' }
 const schedule = { oneOf: [
   { type: 'object', description: 'Five minutes after Blawby receives a new booking.', properties: { trigger: { const: 'booking_received' }, delay_minutes: { const: 5 }, ...scope }, required: ['trigger', 'delay_minutes', 'product_ids'], additionalProperties: false },
-  { type: 'object', description: 'A number of days before or after the start or end, at a local time in the booking’s own timezone (the home’s, location’s, or an online consultation’s attorney’s).', properties: { trigger: event, offset_days: { type: 'integer', minimum: -7, maximum: 7 }, local_time: { type: 'string', pattern: '^([01]\\d|2[0-3]):[0-5]\\d$' }, ...scope }, required: ['trigger', 'offset_days', 'local_time', 'product_ids'], additionalProperties: false },
+  { type: 'object', description: 'A number of days before or after the start or end, at a local time in the booking’s own timezone (the home’s, location’s, or an online consultation’s attorney’s).', properties: { trigger: event, offset_days: { type: 'integer', minimum: -SCHEDULE_LIMITS.days, maximum: SCHEDULE_LIMITS.days }, local_time: { type: 'string', pattern: '^([01]\\d|2[0-3]):[0-5]\\d$' }, ...scope }, required: ['trigger', 'offset_days', 'local_time', 'product_ids'], additionalProperties: false },
   { type: 'object', description: 'A number of hours before (negative) or after (positive) the start or end itself. A home needs its check-in or checkout time.', properties: { trigger: event, offset_hours: { type: 'integer', minimum: -72, maximum: 72 }, ...scope }, required: ['trigger', 'offset_hours', 'product_ids'], additionalProperties: false },
 ] }
 const templateFields = { id: text, organization_id: text, title: text, body: text, schedule, version: { type: 'integer', minimum: 1 }, created_at: text, updated_at: text }
 const templateObject = { type: 'object', properties: templateFields, required: Object.keys(templateFields) }
 const templateResult = { type: 'object', properties: { template: templateObject }, required: ['template'] }
-const templateInput = { title: { ...text, maxLength: 100 }, body: { ...text, maxLength: 5000 }, schedule }
+const templateInput = { title: { ...text, maxLength: 100 }, body: { ...text, maxLength: 5000, description: `Plain text with optional booking variables: ${GUEST_MESSAGE_VARIABLES.map(key => '{{' + key + '}}').join(', ')}.` }, schedule }
 const messageFields = { id: text, organization_id: text, product_id: nullableText, booking_id: { ...nullableText, description: 'The booking an automatic message is about, a stay’s included; null for a send-later reply.' }, conversation_id: nullableText,
   author_user_id: { ...nullableText, description: 'The member whose own send-later reply this is; null for an automatic message the business sends.' }, template_id: nullableText, template_title: { ...nullableText, description: 'The automatic message’s title; null for a send-later reply.' },
   template_version: { type: ['integer', 'null'], minimum: 1 }, body: text, due_at: nullableText, timezone: { ...nullableText, description: 'The booking’s timezone for an automatic message; null for a send-later reply.' },

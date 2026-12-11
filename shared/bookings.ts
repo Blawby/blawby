@@ -104,10 +104,18 @@ export interface StayCalendarRules {
   last_minute_min_nights?: number
 }
 
+export class StayCalendarRuleError extends TypeError {
+  readonly field: string
+  constructor(message: string, field: string) {
+    super(message)
+    this.field = field
+  }
+}
+
 /** Validate the one persisted listing-policy representation at every write/read boundary. */
 export function parseStayCalendarRules(value: unknown): StayCalendarRules | null {
   if (value === null) return null
-  const invalid = (message: string): never => { throw new TypeError(`calendar_rules ${message}`) }
+  const invalid = (message: string, field = 'calendar_rules'): never => { throw new StayCalendarRuleError(field === 'calendar_rules' ? `calendar_rules ${message}` : message, field) }
   if (typeof value !== 'object' || Array.isArray(value)) invalid('must be an object or null')
   const rules = value as Record<string, unknown>
   const extra = Object.keys(rules).find(key => !['day_of_week_min_nights', 'weekend_price_minor', ...STAY_LISTING_SETTING_FIELDS, 'gap_nights', 'last_minute_days', 'last_minute_min_nights'].includes(key as never))
@@ -162,12 +170,12 @@ export function parseStayCalendarRules(value: unknown): StayCalendarRules | null
     result.allow_rtb_below_booking_lead_time = rules.allow_rtb_below_booking_lead_time as boolean
   }
   if (rules.guests_included !== undefined && rules.guests_included !== null) {
-    if (!whole(rules.guests_included, 1, 99)) invalid('guests_included must be a whole number from 1 to 99')
+    if (!whole(rules.guests_included, 1, 99)) invalid('Guests included must be a whole number from 1 to 99', 'calendar_rules.guests_included')
     result.guests_included = rules.guests_included as number
   }
   if (rules.price_per_extra_person !== undefined && rules.price_per_extra_person !== null) {
     const price = rules.price_per_extra_person
-    if (price !== 0 && !whole(price, STAY_EXTRA_PERSON_PRICE.min, STAY_EXTRA_PERSON_PRICE.max)) invalid(`price_per_extra_person must be 0 or a whole number from ${STAY_EXTRA_PERSON_PRICE.min} to ${STAY_EXTRA_PERSON_PRICE.max}`)
+    if (price !== 0 && !whole(price, STAY_EXTRA_PERSON_PRICE.min, STAY_EXTRA_PERSON_PRICE.max)) invalid(`Airbnb requires the extra-guest price to be 0 or a whole amount from ${STAY_EXTRA_PERSON_PRICE.min} to ${STAY_EXTRA_PERSON_PRICE.max}.`, 'calendar_rules.price_per_extra_person')
     result.price_per_extra_person = price as number
   }
   if (rules.standard_fees !== undefined && rules.standard_fees !== null) {
@@ -176,7 +184,7 @@ export function parseStayCalendarRules(value: unknown): StayCalendarRules | null
     const entries = Object.entries(fees as Record<string, unknown>).filter(([, amount]) => amount !== null && amount !== undefined)
     for (const [type, amount] of entries) {
       if (!Object.hasOwn(STAY_STANDARD_FEE_TYPES, type)) invalid(`standard_fees has an unknown fee: ${type}`)
-      if (!whole(amount, 0, 100_000)) invalid(`standard_fees ${type} must be a whole number from 0 to 100000`)
+      if (!whole(amount, 0, 100_000)) invalid(`${STAY_STANDARD_FEE_TYPES[type as StayStandardFeeType]} must be a whole number from 0 to 100000`, `calendar_rules.standard_fees.${type}`)
     }
     if (entries.length) result.standard_fees = Object.fromEntries(entries) as StayCalendarRules['standard_fees']
   }

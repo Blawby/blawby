@@ -1,3 +1,4 @@
+import { guestMessageVariables } from './guest-message-variables'
 import { HTTPError } from 'nitro'
 import { executeBatch, queryAll, queryAllPages, queryFirst, type DbClient } from '~/server/db'
 import { d1JsonStringSet } from '~/server/db/d1-limits'
@@ -151,6 +152,7 @@ export async function saveMessageTemplate(db: DbClient, env: GuestInboxPublicati
   }
   const input = value as Record<string, unknown>
   const title = messageText(input.title, 'title', 100), body = messageText(input.body, 'body', 5000)
+  guestMessageVariables(body)
   if (title.trim() === CHECK_IN_MESSAGE_TITLE) messagingError(422, 'MESSAGE_TITLE_RESERVED', `“${CHECK_IN_MESSAGE_TITLE}” is the built-in message every stay is sent; choose another name`, 'title')
   const schedule = parseGuestMessageSchedule(input.schedule)!
   const current = templateId === null ? null : await getMessageTemplate(db, access.organizationId, templateId)
@@ -167,6 +169,7 @@ export async function saveMessageTemplate(db: DbClient, env: GuestInboxPublicati
   const previous = current === null ? null : templateSchedule(current)
   const sameReceivedScope = schedule.trigger === 'booking_received' && previous?.trigger === 'booking_received'
     && [...schedule.product_ids].sort().join('\n') === [...previous.product_ids].sort().join('\n')
+    && JSON.stringify(schedule.channels) === JSON.stringify(previous.channels)
   const enabledAt = sameReceivedScope && current !== null ? current.schedule_enabled_at : now
   const id = current === null ? crypto.randomUUID() : current.id
   const write = current === null ? {

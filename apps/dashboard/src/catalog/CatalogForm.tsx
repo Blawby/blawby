@@ -633,8 +633,16 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
                   style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 12, padding: 16, borderRadius: 8, borderWidth: on ? 2 : 1, margin: on ? 0 : 1, borderColor: on ? ink.text : problem ? ink.accent : ink.border }}>
                   <View style={{ width: 20, height: 20, marginTop: 1, borderRadius: 10, borderWidth: on ? 6 : 1.5, borderColor: on ? ink.text : ink.border }} />
                   <View style={{ flex: 1, gap: 2 }}>
-                    <Text style={{ color: ink.text, fontSize: 16, fontWeight: '500' }}>{choice.label}</Text>
+                    <View style={{ flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: 8 }}>
+                      <Text style={{ flexShrink: 1, color: ink.text, fontSize: choice.price ? 20 : 16, ...fontStyle('Poppins', choice.price ? 600 : 500) }}>{choice.label}</Text>
+                      {choice.price ? <Text style={{ color: ink.text, fontSize: 16, ...fontStyle('Poppins', 600) }}>{choice.price}</Text> : null}
+                    </View>
                     {choice.description ? <Text style={{ color: ink.secondary, fontSize: 14 }}>{choice.description}</Text> : null}
+                    {choice.features?.length || (choice.image && choice.price) ? <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginTop: 12, minHeight: 80 }}>
+                      <View style={{ flex: 1, gap: 6 }}>{choice.features?.map(feature => <View key={feature} style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 8 }}>
+                        <Check size={16} color={ink.secondary} /><Text style={{ flex: 1, color: ink.text, fontSize: 14 }}>{feature}</Text></View>)}</View>
+                      {choice.image ? <Image accessibilityIgnoresInvertColors source={{ uri: choice.image }} resizeMode="contain" style={{ width: 72, height: 72 }} /> : null}
+                    </View> : null}
                   </View>
                 </Pressable>
               })}

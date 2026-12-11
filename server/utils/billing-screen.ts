@@ -88,7 +88,7 @@ function billingScreen(event: H3Event, slug: string, leaf: BillingLeaf, document
       const plans = [GROWTH_PLAN_ID, BUSINESS_PLAN_ID]
       return { title: t('cms.choose_a_plan'), lead: stripeNote, presentation: dashboardPresentation, ...(service ? { back_to: `${base}/${service}` } : {}),
         fields: [{ key: 'plan', label: t('cms.plans'), kind: 'radio', value: query.plan === BUSINESS_PLAN_ID ? BUSINESS_PLAN_ID : GROWTH_PLAN_ID, disabled: !canUpdate,
-          choices: plans.map(id => ({ value: id, label: nameOf(id), description: [monthly(PAID_PLAN_PRICES[id].monthly), ...features(id)].join(' · ') })) }],
+          choices: plans.map(id => ({ value: id, label: nameOf(id), price: monthly(PAID_PLAN_PRICES[id].monthly), features: features(id), image: `/images/offers/${id}-plan.webp` })) }],
         rows: notice, ...(canUpdate ? { save_label: t('cms.continue_to_stripe'), commit: { kind: 'start_checkout' as const, ...(service ? { service } : {}) } } : {}) }
     }
     return { title: t('cms.upgrade_to_business'), presentation: dashboardPresentation, fields: [], ...(service ? { back_to: `${base}/${service}` } : {}),

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Alert } from 'react-native'
+import { Alert, Platform } from 'react-native'
 import * as Notifications from 'expo-notifications'
 import { router, useRootNavigationState, type Href } from 'expo-router'
 import { api } from './api'
@@ -25,7 +25,7 @@ export function usePushTap(userId: string | undefined, sessionId: string | undef
 
   useEffect(() => {
     if (!ready || !userId || !sessionId || !navigationKey || !response) return
-    const { identifier, content } = response.notification.request
+    const { identifier, content, trigger } = response.notification.request
     if (handled.current === identifier) return
     const request = new AbortController()
     const current = () => !request.signal.aborted && authClient.$store.atoms.session.get()?.data?.session.id === sessionId
@@ -37,10 +37,13 @@ export function usePushTap(userId: string | undefined, sessionId: string | undef
     }
     const open = async () => {
       try {
-        if (!content.data) throw new Error('The notification has no destination data.')
+        // Expo puts direct APNs userInfo in the push trigger. Its iOS content.data reads the Expo Push Service's body envelope.
+        const apns = trigger && 'type' in trigger && trigger.type === 'push' ? trigger.payload : undefined
+        const data = Platform.OS === 'ios' ? apns : content.data
+        if (!data) throw new Error('The notification has no destination data.')
         const { organizations } = await api('/api/account/organizations', 'GET', undefined, request.signal) as { organizations: PushWorkspace[] }
         if (!current()) return
-        const path = pushDestination(content.data, userId, organizations, apiBaseUrl)
+        const path = pushDestination(data, userId, organizations, apiBaseUrl)
         finish()
         router.navigate(path as Href)
       } catch (error) {

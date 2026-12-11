@@ -339,7 +339,9 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
   const [unfinishedRefresh, setUnfinishedRefresh] = useState('')
   const previous = useRef(doc)
   const dirtyRef = useRef(false)
-  const dirty = baseline.fields.some(field => field.kind === 'tags' ? JSON.stringify(lists[field.key]) !== JSON.stringify(field.values) : draft[field.key] !== field.value)
+  const dirty = baseline.fields.some(field => field.kind === 'tags' || field.kind === 'photos'
+    ? JSON.stringify(lists[field.key] ?? []) !== JSON.stringify(field.values ?? [])
+    : draft[field.key] !== field.value)
   dirtyRef.current = dirty
   useEffect(() => { unsaved?.(dirty) }, [unsaved, dirty])
   useEffect(() => {

@@ -2,7 +2,7 @@ import { defineHandler, HTTPError } from 'nitro'
 import { readBody } from 'nitro/h3'
 import { cloudflareEnv, jsonResponse } from '~/server/utils/api-response'
 import { getAuthSession } from '~/server/utils/auth'
-import { createPreviewToken, PREVIEW_TOKEN_TTL_MS, previewSecretOf } from '~/server/utils/preview-token'
+import { createPreviewToken, previewSecretOf } from '~/server/utils/preview-token'
 import { saveOnboardingDraft } from '~/server/utils/onboarding-apply'
 import type { OnboardingDraftInput } from '~/server/utils/onboarding-drafts'
 
@@ -17,7 +17,7 @@ export default defineHandler(async (event) => {
   const { row, payload } = await saveOnboardingDraft(env, env.DB, session.user.id, input)
   if (!payload.partial && !row.organization_id) throw new Error('Saved website draft has no organization')
   const previewToken = secret && row.organization_id
-    ? await createPreviewToken(secret, row.organization_id, Date.now() + PREVIEW_TOKEN_TTL_MS)
+    ? await createPreviewToken(secret, row.organization_id)
     : null
   return jsonResponse({
     success: true, draft_id: row.id, updated_at: row.updated_at, name: row.name, organization_id: row.organization_id,

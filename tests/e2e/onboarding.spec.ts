@@ -258,12 +258,22 @@ test('a new owner builds a draft and creates a site through the routed flow', as
   // A private site leads its owner's empty Today. Publishing is an explicit action.
   const website = page.getByTestId('today-website')
   await expect(website).toBeVisible()
-  await expect(website.getByRole('link', { name: 'Website preview', exact: true })).toBeVisible()
+  const websitePreview = website.getByRole('link', { name: 'Website preview', exact: true })
+  await expect(websitePreview).toBeVisible()
   await expect(website.getByTestId('site-action')).toContainText(/publish/i)
   await expect(page.getByTestId('today-list')).toHaveCount(0)
   const stillPrivate = await readLocalTenant(request, subdomain, '/')
   expect(stillPrivate.status()).toBe(404)
   expect(await stillPrivate.text()).not.toContain(name)
+  const reviewer = await browser.newPage()
+  try {
+    const address = await websitePreview.getAttribute('href')
+    expect(Boolean(address)).toBe(true)
+    expect((await reviewer.goto(address!))?.status()).toBe(200)
+    await expect(reviewer.getByRole('heading', { name: 'Fresh from the Andaman, every morning' })).toBeVisible()
+  } finally {
+    await reviewer.close()
+  }
   // The domain page offers the plan that includes a custom domain.
   await page.goto(`/dashboard/${created!.slug}/website/preferences/domains`)
   await expect(page.getByRole('link', { name: 'View plans' })).toHaveAttribute('href', /\/billing\/upgrade\?plan=growth$/)
@@ -375,7 +385,20 @@ test('Today resumes the activated restaurant menu without borrowing another busi
     details: { name, country: 'TH', timezone: 'Asia/Bangkok', source_locale: 'en', currency: 'THB' },
   } })
   expect(saved.status(), await saved.text()).toBe(200)
-  const draft = await saved.json() as { draft_id: string; updated_at: string }
+  const draft = await saved.json() as { draft_id: string; updated_at: string; preview_token: string; subdomain_candidate: string }
+  expect(/^[\w-]{43}$/.test(draft.preview_token)).toBe(true)
+  const activeDraft = await request.get('/api/dashboard/onboarding/drafts/active')
+  expect(activeDraft.status()).toBe(200)
+  expect((await activeDraft.json()).draft.preview_token === draft.preview_token).toBe(true)
+  const reviewer = await playwright.request.newContext()
+  try {
+    expect((await readLocalTenant(reviewer, draft.subdomain_candidate, '/')).status()).toBe(404)
+    const website = await readLocalTenant(reviewer, draft.subdomain_candidate, '/', { preview_token: draft.preview_token })
+    expect(website.status()).toBe(200)
+    expect(await website.text()).toContain(name)
+  } finally {
+    await reviewer.dispose()
+  }
   const activation = await request.post(`/api/dashboard/onboarding/drafts/${draft.draft_id}/activate`, { data: { updated_at: draft.updated_at } })
   expect(activation.status(), await activation.text()).toBe(200)
   const created = await activation.json() as { organization_id: string; organization_slug: string; location_id: string; next_url: string }

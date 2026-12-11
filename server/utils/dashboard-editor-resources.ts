@@ -38,7 +38,7 @@ import { hydrateProductMedia, prepareOrganizationProduct, prepareProductPublicPr
 import { requireWebsiteAccess } from '~/server/utils/tenant-pages-api'
 import { prepareBlogList } from '~/server/utils/content/publishing'
 import { isArticleCollection } from '~/utils/article-collections'
-import { createPreviewToken, PREVIEW_TOKEN_QUERY, PREVIEW_TOKEN_TTL_MS } from '~/server/utils/preview-token'
+import { createPreviewToken, PREVIEW_TOKEN_QUERY } from '~/server/utils/preview-token'
 import { catalogLabel, catalogSummary, presentationForProduct } from '~/utils/product-presentation'
 import { tenantOrganizationOrigin } from '~/utils/tenant-organization-origin'
 import { resolveOrganizationCmsCapabilities } from '~/server/utils/cms-capabilities'
@@ -54,7 +54,7 @@ async function editorPreviewToken(secret: unknown, organizationId: string) {
   if (typeof secret !== 'string' || !secret) {
     throw new HTTPError({ statusCode: 500, statusMessage: 'PREVIEW_SECRET is required for editor previews' })
   }
-  return await createPreviewToken(secret, organizationId, Date.now() + PREVIEW_TOKEN_TTL_MS)
+  return await createPreviewToken(secret, organizationId)
 }
 
 export async function saveDashboardQa(event: H3Event) {

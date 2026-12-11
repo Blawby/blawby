@@ -46,7 +46,7 @@ import { findAuthUsersByIds, type CloudflareEnv } from '~/server/utils/auth'
 import { assertPublicOrganizationLanguage } from '~/server/utils/localization'
 import { refreshSocialCard } from '~/server/utils/social-card'
 import { loadPublicSocialMedia } from '~/server/utils/public-social-image'
-import { createPreviewToken, PREVIEW_TOKEN_QUERY, PREVIEW_TOKEN_TTL_MS } from '~/server/utils/preview-token'
+import { createPreviewToken, PREVIEW_TOKEN_QUERY } from '~/server/utils/preview-token'
 import { publicResourceCacheInvalidationQuery } from '~/server/utils/public-resource-cache'
 import { getPublishedTenantPage } from '~/server/utils/content/pages'
 import { publicTenantVisibilitySql } from '~/server/utils/public-base'
@@ -343,7 +343,7 @@ async function contentReviewUrls(
   let previewUrl: string | null = null
   if (!publicUrl && publicPath) {
     if (!env?.PREVIEW_SECRET) throw new HTTPError({ statusCode: 500, statusMessage: 'Preview signing is not configured' })
-    const token = await createPreviewToken(env.PREVIEW_SECRET, organizationId, Date.now() + PREVIEW_TOKEN_TTL_MS)
+    const token = await createPreviewToken(env.PREVIEW_SECRET, organizationId)
     previewUrl = `${publicPath}?${PREVIEW_TOKEN_QUERY}=${encodeURIComponent(token)}`
   }
 

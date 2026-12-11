@@ -32,6 +32,12 @@ it. Record the impact, the waived checks and the post-deploy verification in the
 promotion pull request. An override never waives a known reproducible failure,
 migration safeguards or production data protections.
 
+At the signed preview link cutover, previously shared preview links and their
+browser cookies stop authorizing previews. Reopen the draft from its editor or
+retrieve it through MCP to get the current preview link, then share that link
+with reviewers. They can reopen it in a fresh browser while the draft stays
+private.
+
 ## iOS API compatibility
 
 Keep routes and response fields used by supported iOS builds working while

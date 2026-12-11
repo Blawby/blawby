@@ -5,7 +5,7 @@ import { HTTPError } from 'nitro';
 import type { H3Event } from 'nitro';
 import { getRequestHost, getRequestProtocol } from 'nitro/h3';
 import { queryAll, type DbClient } from '../db/index.ts'
-import { type CloudflareEnv } from './auth.ts'
+import type { CloudflareEnv } from './auth.ts'
 import { collectionArticlePath } from '../../utils/article-collections.ts'
 import { tenantBlogPostPath } from '../../utils/tenant-blog-route.ts'
 import { blockVideo, youTubeVideoId, youTubeWatchUrl } from '../../shared/youtube-video.ts'

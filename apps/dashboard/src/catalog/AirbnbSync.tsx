@@ -4,6 +4,7 @@ import type { CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import { DETAIL_FIELD_TITLES, importStageTitle, isInterruptedStage, type DetailField, type ImportStage } from '../../../../shared/airbnb-import'
 import type { DashboardHost } from '../host'
 import { message, type CatalogInk } from './ink'
+import { Badge } from './Rows'
 import { SectionHeading } from '../FormControls'
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -198,6 +199,12 @@ export function AirbnbSync({ doc, host, ink, route, saved, confirm }: { doc: Cat
     {control.billing_to ? <Pressable accessibilityRole="button" onPress={() => void host.openRoute({ to: control.billing_to!, presentation: 'page' })}><Text style={{ color: ink.accent, textDecorationLine: 'underline' }}>{text('billing')}</Text></Pressable> : null}</View>
 
   const open = panel && listings.find(listing => listing.id === panel)
+  // A listing's state as Vue's checklist named it: waiting or syncing, not syncing, or needing attention when its last change failed or its setup did not finish.
+  const statusOf = (listing: Listing, job: Change | undefined): { label: string; tone: 'success' | 'neutral' | 'warning' | 'error' } =>
+    job && (job.status === 'queued' || job.status === 'running') ? { label: text('status_waiting'), tone: 'neutral' }
+      : job?.status === 'failed' || interrupted(listing) ? { label: text('status_attention'), tone: 'error' }
+        : syncing(listing) ? { label: text('status_syncing'), tone: 'success' } : { label: text('status_not_syncing'), tone: 'neutral' }
+  const backup = (listing: Listing) => /backup/i.test(listing.title) || listings.find(other => other.title === listing.title)?.id !== listing.id
   const rowFor = (listing: Listing) => {
     const job = jobs.find(candidate => candidate.listing_id === listing.id)
     const subtitle = [listing.city, listing.country_code].filter(Boolean).join(', ')
@@ -216,9 +223,14 @@ export function AirbnbSync({ doc, host, ink, route, saved, confirm }: { doc: Cat
       <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: checked.includes(listing.id), disabled: busy || pending }} disabled={busy || pending} onPress={() => void toggle(listing)} style={{ flexDirection: 'row', gap: 12, alignItems: 'center' }}>
         <View style={{ width: 24, height: 24, borderRadius: 6, borderWidth: 1, borderColor: ink.border, alignItems: 'center', justifyContent: 'center', backgroundColor: checked.includes(listing.id) ? ink.text : undefined }}>
           {checked.includes(listing.id) ? <Text style={{ color: ink.background }}>✓</Text> : null}</View>
-        <View style={{ flex: 1 }}><Text style={{ color: ink.text, fontWeight: '500' }}>{listing.title}</Text>
+        <View style={{ flex: 1 }}>
+          {/* An imported listing's title opens its home, as Vue's; a listing that repeats an earlier title or says Backup is named as one. */}
+          {listing.import.status === 'imported' ? <Text accessibilityRole="link" onPress={() => void host.openRoute({ to: `${control.products_to}/${(listing.import as { product_id: string }).product_id}`, presentation: 'page' })}
+            style={{ color: ink.text, fontWeight: '500', textDecorationLine: 'underline' }}>{listing.title}</Text> : <Text style={{ color: ink.text, fontWeight: '500' }}>{listing.title}</Text>}
           {subtitle ? <Text style={{ color: ink.secondary }}>{subtitle}</Text> : null}
-          {note ? <Text style={{ color: job?.status === 'failed' || interrupted(listing) ? ink.accent : ink.secondary }}>{note}</Text> : null}</View>
+          {note ? <Text style={{ color: job?.status === 'failed' || interrupted(listing) ? ink.accent : ink.secondary }}>{note}</Text>
+            : backup(listing) ? <Text style={{ color: ink.secondary }}>{text('backup')}</Text> : null}</View>
+        <Badge badge={statusOf(listing, job)} ink={ink} />
       </Pressable>
       {actions.length ? <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingLeft: 36 }}>{actions.map(([label, onPress]) => button(label, onPress))}</View> : null}
     </View>
@@ -240,7 +252,8 @@ export function AirbnbSync({ doc, host, ink, route, saved, confirm }: { doc: Cat
         : failed[0] ? <Text style={{ color: ink.accent }}>{text('needs_attention', failed[0].error?.message ?? '')}</Text>
           : <Text style={{ color: ink.secondary }}>{text('syncing_count', listings.filter(syncing).length, listings.length)}</Text>}
       {failed.length && !pending ? button(text('retry'), () => void retryFailed()) : null}
-      {listings.length > 1 && !pending ? <View style={{ flexDirection: 'row', gap: 8 }}>{button(text('select_all'), () => setChecked(listings.map(listing => listing.id)))}{button(text('select_none'), () => setChecked([]))}</View> : null}
+      {listings.length > 1 && !pending ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>{button(text('select_all'), () => setChecked(listings.map(listing => listing.id)))}{button(text('select_none'), () => setChecked([]))}
+        <Text style={{ color: ink.secondary }}>{text('selected_count', checked.length, listings.length)}</Text></View> : null}
       {listings.length ? listings.map(rowFor) : <Text style={{ color: ink.secondary }}>{text('empty')}</Text>}
       {workspace.inventory?.missing_listings.length ? <View style={{ gap: 6 }}>{heading(text('missing_title'))}<Text style={{ color: ink.secondary }}>{text('missing_detail')}</Text>
         {workspace.inventory.missing_listings.map(listing => <View key={listing.listing_id} style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>

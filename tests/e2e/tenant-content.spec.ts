@@ -404,6 +404,7 @@ test('the article editor and MCP share tenant-scoped public author attribution',
     expect((await page.goto(editPath))?.status()).toBe(200)
     await waitForNuxtHydration(page)
     const authorField = page.getByRole('combobox', { name: 'Author', exact: true })
+    await expect(authorField).toBeEnabled()
     await expect(authorField).toHaveText('No author')
     await page.getByRole('button', { name: 'Add author', exact: true }).click()
     await page.getByRole('textbox', { name: 'Author name', exact: true }).fill('Morgan Reyes')

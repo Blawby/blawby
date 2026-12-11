@@ -518,8 +518,18 @@ function articleAuthor(row: ApiRecord) {
     : null
 }
 
+export function siteAuthorsQuery(organizationId: string | { sql: string }): BatchQuery {
+  return {
+    query: `SELECT id, name, image FROM site_authors
+      WHERE organization_id = ${typeof organizationId === 'string' ? '?' : organizationId.sql}
+      ORDER BY name COLLATE NOCASE, id`,
+    params: typeof organizationId === 'string' ? [organizationId] : [],
+  }
+}
+
 export function listSiteAuthors(db: DbClient, organizationId: string) {
-  return queryAll<SiteAuthor>(db, 'SELECT id, name, image FROM site_authors WHERE organization_id = ? ORDER BY name COLLATE NOCASE, id', [organizationId])
+  const { query, params } = siteAuthorsQuery(organizationId)
+  return queryAll<SiteAuthor>(db, query, params)
 }
 
 export async function createSiteAuthor(db: DbClient, organizationId: string, value: unknown): Promise<SiteAuthor> {

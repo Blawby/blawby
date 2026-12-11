@@ -353,8 +353,11 @@ jobs:
             env.BLAWBY_ZARAZ_RUNTIME_API_TOKEN as $zaraz |
             env.OPENAI_APPS_CHALLENGE_BLAWBY_B64 as $challenge |
             select(($zaraz | length) > 0 and ($challenge | length) > 0) |
-            {CLOUDFLARE_API_TOKEN: $zaraz, OPENAI_APPS_CHALLENGE_BLAWBY_B64: $challenge} +
-            (env.AIRBNB_PUSH_FIRST_PILOT | if length > 0 then {AIRBNB_PUSH_FIRST_PILOT: .} else {} end)
+            {
+              CLOUDFLARE_API_TOKEN: $zaraz,
+              OPENAI_APPS_CHALLENGE_BLAWBY_B64: $challenge,
+              AIRBNB_PUSH_FIRST_PILOT: (env.AIRBNB_PUSH_FIRST_PILOT | if length > 0 then . else "disabled" end)
+            }
           ' > "$binding_file"
           node -e '
             const b64 = process.env.OPENAI_APPS_CHALLENGE_BLAWBY_B64;

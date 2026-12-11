@@ -349,6 +349,8 @@ function stayPricing(t: Text, value: 'total' | 'monthly'): CatalogField[] {
 
 function stayNewDocument(locale: string, t: Text, slug: string, query: Record<string, unknown>, homes: StayHomeCore[], mayOverbook: boolean): CatalogScreenDocument {
   const supplied = typeof query.product_id === 'string' ? query.product_id : ''
+  // A stay added from the Calendar opens under it once saved; its Back follows its route, to the Calendar or to Today.
+  const root = query.from === 'calendar' ? `/dashboard/${encodeURIComponent(slug)}/calendar/reservation` : `/dashboard/${encodeURIComponent(slug)}/bookings`
   if (supplied && !homes.some(home => home.product_id === supplied)) throw notFound(t('that_home_is_not_available_in_this_organization'))
   if (!homes.length) throw notFound(t('add_a_home_in_catalog_before_recording_a_stay'))
   const chosen = homes.find(home => home.product_id === supplied) ?? homes[0]!
@@ -397,8 +399,7 @@ function stayNewDocument(locale: string, t: Text, slug: string, query: Record<st
     ],
     // A home the link supplied is shown, not edited, so the write carries it.
     commit: { kind: 'submit_request', path: `/api/dashboard/bookings?org=${encodeURIComponent(slug)}`, method: 'POST', ...(supplied ? { base: { product_id: supplied } } : {}), idempotency_key: 'idempotency_key', id_key: 'booking.booking_id',
-      return_to: `/dashboard/${encodeURIComponent(slug)}/bookings/{id}`, override: overlapOverride(t, mayOverbook && t('add_anyway')) },
-    back_to: `/dashboard/${encodeURIComponent(slug)}`,
+      return_to: `${root}/{id}`, override: overlapOverride(t, mayOverbook && t('add_anyway')) },
   }
 }
 

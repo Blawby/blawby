@@ -365,13 +365,16 @@ items a clean must leave, in order, each confirmed or counted (a count may follo
 the guests arriving next) and some with a photo and a reference photo. Done on
 that home's turnover asks for it, and only owners and admins close past it.
 
-A stay opens at `bookings/:bookingId`. A host-created stay records offline
+A stay opens at `bookings/:bookingId`, beside its conversation at
+`messages/:conversationId/reservation/:bookingId`, and from the Calendar at
+`calendar/reservation/:bookingId`, so the tab that opened it stays lit and Back
+returns there. A host-created stay records offline
 payments and is not blocked by closed nights or minimum stays. A channel stay
 is read-only. A published place to stay takes enquiries without online
 payments; with them, guests pay in full on the pay page while a checkout hold
 claims the nights (and closes them on connected channels). A lapsed hold
-releases them. Today and Calendar open the same manual-stay form at
-`O/bookings/stay/new`.
+releases them. Today opens the manual-stay form at `O/bookings/stay/new` and
+the Calendar at `O/calendar/stays/new`; a saved stay opens under the same tab.
 
 ### Organizations
 

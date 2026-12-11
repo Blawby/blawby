@@ -42,6 +42,11 @@ export function bookingEditorPath(orgSlug: string, bookingId: string): string {
   return `/dashboard/${encodeURIComponent(orgSlug)}/bookings/${encodeURIComponent(bookingId)}`
 }
 
+/** A reservation opened from the Calendar is a screen under it: the Calendar stays the lit tab, and Back and Close return to it. */
+export function calendarReservationPath(orgSlug: string, bookingId: string): string {
+  return `/dashboard/${encodeURIComponent(orgSlug)}/calendar/reservation/${encodeURIComponent(bookingId)}`
+}
+
 /** A scheduling role can read a reservation without having a seat in its conversation. */
 export function bookingConversationOrRecordPath(orgSlug: string, bookingId: string, readableConversationId: string | null): string {
   return readableConversationId === null ? bookingEditorPath(orgSlug, bookingId) : guestConversationPath(orgSlug, readableConversationId)

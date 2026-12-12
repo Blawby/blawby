@@ -9,7 +9,7 @@ on:
         type: boolean
         default: false
       run_notification_canary:
-        description: "Check contact, booking, and cancellation notification receipts"
+        description: "Check log-only contact and booking in staging or one contact in production"
         required: true
         type: boolean
         default: false

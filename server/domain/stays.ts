@@ -536,20 +536,27 @@ async function stayHomesWhere(db: DbClient, organizationId: string, productId: s
   return plan.read(await executeBatch(db, plan.queries, { operation: 'Read homes and their media' }))
 }
 
-/** The same complete home read serves the domain, API and private document. */
-function prepareStayHomesRead(organizationId: string | { sql: string }, productId: string | BatchQuery | null, scope: { sql: string; params: string[] }, coverPhotoOnly = false) {
+function prepareStayHomeSelection(organizationId: string | { sql: string }, productId: string | BatchQuery | null, scope: { sql: string; params: string[] }, coverPhotoOnly = false) {
   const organization = typeof organizationId === 'string' ? { query: '?', params: [organizationId] } : { query: organizationId.sql, params: [] }
   const homes = stayHomeQueries(organization, productId, scope)
   const ids = { query: `SELECT product_id FROM (${homes[0].query})`, params: homes[0].params }
   const photos = mediaPlacementsQuery({ organizationId, ownerType: 'product', owners: coverPhotoOnly
     ? stayCoverPlacementIds(organization, ids) : { sql: ids.query, params: ids.params } })
-  const rooms = prepareStayPhotoRooms(organizationId, ids)
-  const accessibility = prepareStayHomeAccessibility(organizationId, ids)
-  return { queries: [...homes, photos, ...rooms.queries, ...accessibility.queries], read([rows, prices, photoRows, ...rest]: D1Result[]): StayHome[] {
-    const homes = homesWithPhotosFrom([rows!, prices!, photoRows!], stayHomeDetailsFrom)
+  return { ids, queries: [...homes, photos], read: (rows: D1Result[]) => homesWithPhotosFrom(rows, stayHomeDetailsFrom) }
+}
+
+/** The same complete home read serves the domain, API and private document. */
+function prepareStayHomesRead(organizationId: string | { sql: string }, productId: string | BatchQuery | null, scope: { sql: string; params: string[] }) {
+  const selection = prepareStayHomeSelection(organizationId, productId, scope)
+  const rooms = prepareStayPhotoRooms(organizationId, selection.ids)
+  const accessibility = prepareStayHomeAccessibility(organizationId, selection.ids)
+  return { queries: [...selection.queries, ...rooms.queries, ...accessibility.queries], read(rows: D1Result[]): StayHome[] {
+    const homes = selection.read(rows)
     const productIds = homes.map(home => home.product_id)
-    const photoRooms = rooms.read(rest.slice(0, rooms.queries.length), productIds)
-    const access = accessibility.read(rest.slice(rooms.queries.length), productIds)
+    const roomsStart = selection.queries.length
+    const accessStart = roomsStart + rooms.queries.length
+    const photoRooms = rooms.read(rows.slice(roomsStart, accessStart), productIds)
+    const access = accessibility.read(rows.slice(accessStart), productIds)
     return homes.map(home => ({ ...home, photo_rooms: photoRooms.get(home.product_id)!, accessibility: access.get(home.product_id)! }))
   } }
 }
@@ -557,8 +564,12 @@ function prepareStayHomesRead(organizationId: string | { sql: string }, productI
 const viewerHomes = (locationId?: string) => ({ sql: `(${roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ operations: ['update'] }))}
     OR ${stayHomeMemberScope('c', BATCH_VIEWER.member, BATCH_VIEWER.role!)})${locationId ? ' AND c.location_id = ?' : ''}`, params: locationId ? [locationId] : [] })
 
-export function prepareStayHomesDocument(productId: string | BatchQuery | null, locationId?: string, coverPhotoOnly = false) {
-  return prepareStayHomesRead({ sql: BATCH_VIEWER.organization }, productId, viewerHomes(locationId), coverPhotoOnly)
+export function prepareStayHomesDocument(productId: string | BatchQuery | null, locationId?: string) {
+  return prepareStayHomesRead({ sql: BATCH_VIEWER.organization }, productId, viewerHomes(locationId))
+}
+
+export function prepareStayHomeCards() {
+  return prepareStayHomeSelection({ sql: BATCH_VIEWER.organization }, null, viewerHomes(), true)
 }
 
 /** The viewer's homes' settings and nightly offers for a screen's batch, without the photos, rooms and accessibility it doesn't show. */

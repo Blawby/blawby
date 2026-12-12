@@ -1128,15 +1128,16 @@ export function prepareTaskList(query: TaskListQuery, now = new Date()) {
   return { queries: [...queries, ...context.queries], read: ([read, ...rows]: D1Result[], viewer: TaskViewer) => presentTaskList([read!, ...context.read(rows)], viewer, query, now) }
 }
 
-/** One task in a screen's authorization and data batch, scoped as the list is. */
-export function prepareTask(taskId: string, now = new Date()) {
+/** One task in the viewer's authorization and data batch, scoped as the list is. */
+export function prepareTask(taskId: string, { includeChecklistConversation = true, now = new Date() } = {}) {
   const listed = { sql: `SELECT t.* FROM tasks t WHERE t.organization_id = ${BATCH_VIEWER.organization} AND t.id = ?
+    AND ${roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ task: ['read'] }))}
     AND ${taskScopeSql('t', () => ({ ...BATCH_VIEWER, organizationWide: roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ task: ['assign'] })) }))}`, params: [taskId] }
   const context = taskContextQueries({ sql: BATCH_VIEWER.organization }, listed, { sql: BATCH_VIEWER.user })
   const queries = [{
-    query: `SELECT t.*, CASE WHEN t.kind = 'turnover' AND t.status = 'open'
+    query: includeChecklistConversation ? `SELECT t.*, CASE WHEN t.kind = 'turnover' AND t.status = 'open'
       THEN (${jobConversationSql('t', jobBookingIdSql('t'), BATCH_VIEWER.user)}) END AS checklist_conversation_id
-      FROM (${listed.sql}) t`,
+      FROM (${listed.sql}) t` : listed.sql,
     params: listed.params,
   }, ...context.queries]
   return { queries, read: async ([read, ...rows]: D1Result[], viewer: TaskViewer): Promise<TaskView> => {
@@ -1144,7 +1145,7 @@ export function prepareTask(taskId: string, now = new Date()) {
     const row = read!.results[0] as (TaskRow & { checklist_conversation_id: string | null }) | undefined
     if (!row) fail(404, 'TASK_NOT_FOUND', 'Task not found')
     const task = present(row, viewer, await taskContext(viewer.principal.env, viewer.principal.organizationId, [row], related), now)
-    return task.checklist ? { ...task, conversation_id: row.checklist_conversation_id } : task
+    return includeChecklistConversation && task.checklist ? { ...task, conversation_id: row.checklist_conversation_id } : task
   } }
 }
 

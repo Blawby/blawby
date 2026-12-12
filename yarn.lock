@@ -1012,15 +1012,15 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@better-auth/cimd@npm:1.7.15":
-  version: 1.7.15
-  resolution: "@better-auth/cimd@npm:1.7.15"
+"@better-auth/cimd@npm:1.7.18":
+  version: 1.7.18
+  resolution: "@better-auth/cimd@npm:1.7.18"
   peerDependencies:
-    "@better-auth/core": ^1.7.15
-    "@better-auth/oauth-provider": ^1.7.15
-    better-auth: ^1.7.15
-    better-call: 1.4.4
-  checksum: 10c0/1bfc4a5e5a55eb4034bd81ceaf381515e292fe2c77e979a054a4bddd25ef95555b36c77cbc1a36c779f34fcb8d752c3d742d56c44ca9354d9abcb996136ebfdc
+    "@better-auth/core": ^1.7.18
+    "@better-auth/oauth-provider": ^1.7.18
+    better-auth: ^1.7.18
+    better-call: 1.4.5
+  checksum: 10c0/b9e38b2014d5929dca96d073549a6b779d6de3182a576dbc5b208fb72775df28269e4958c6f3207c8ca22866bbda8feaf76e224016571b7d3f632cf25b51dd8d
   languageName: node
   linkType: hard
 
@@ -1045,6 +1045,27 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@better-auth/core@npm:1.7.18":
+  version: 1.7.18
+  resolution: "@better-auth/core@npm:1.7.18"
+  dependencies:
+    "@standard-schema/spec": "npm:^1.1.0"
+    zod: "npm:^4.5.4"
+  peerDependencies:
+    "@better-auth/utils": ^0.4.2 || ^0.5.0
+    "@better-fetch/fetch": 1.3.3
+    "@opentelemetry/api": ^1.9.0
+    better-call: 1.4.5
+    jose: ^6.1.0
+    kysely: ^0.28.5 || ^0.29.0
+    nanostores: ^1.0.1
+  peerDependenciesMeta:
+    "@opentelemetry/api":
+      optional: true
+  checksum: 10c0/4e7c525182699100e174b5163408db5128c35f452a58fb0f222eb8e08c0a324c5bbda59a6e357a7013a6f329716445ffc04efc450bb41fe0704f1b0b66090449
+  languageName: node
+  linkType: hard
+
 "@better-auth/drizzle-adapter@npm:1.7.15":
   version: 1.7.15
   resolution: "@better-auth/drizzle-adapter@npm:1.7.15"
@@ -1059,16 +1080,16 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@better-auth/expo@npm:1.7.15":
-  version: 1.7.15
-  resolution: "@better-auth/expo@npm:1.7.15"
+"@better-auth/expo@npm:1.7.18":
+  version: 1.7.18
+  resolution: "@better-auth/expo@npm:1.7.18"
   dependencies:
     "@better-fetch/fetch": "npm:1.3.3"
-    better-call: "npm:1.4.4"
+    better-call: "npm:1.4.5"
     zod: "npm:^4.5.4"
   peerDependencies:
-    "@better-auth/core": ^1.7.15
-    better-auth: ^1.7.15
+    "@better-auth/core": ^1.7.18
+    better-auth: ^1.7.18
     expo-constants: ">=17.0.0"
     expo-linking: ">=7.0.0"
     expo-network: ">=8.0.7"
@@ -1085,7 +1106,7 @@ __metadata:
       optional: true
     expo-web-browser:
       optional: true
-  checksum: 10c0/efc450acf187d82fa86133ef5ea37b74c77858f0956027b5497e61b8412f600a3f6f319cde9960f94b5a19a9e78ee5bdc0dea719639dacfe86e6a2e42cbd9ee9
+  checksum: 10c0/af7d518f7a7b8f299c9908068e19891025b488d132246e633f471d3e680287a69d22d7bb0c039df9bb6b501775af6eb945919730ea3f28f335ae33e86240c58f
   languageName: node
   linkType: hard
 
@@ -1176,18 +1197,18 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@better-auth/stripe@npm:1.7.15":
-  version: 1.7.15
-  resolution: "@better-auth/stripe@npm:1.7.15"
+"@better-auth/stripe@npm:1.7.18":
+  version: 1.7.18
+  resolution: "@better-auth/stripe@npm:1.7.18"
   dependencies:
     defu: "npm:^6.1.5"
     zod: "npm:^4.5.4"
   peerDependencies:
-    "@better-auth/core": ^1.7.15
-    better-auth: ^1.7.15
-    better-call: 1.4.4
+    "@better-auth/core": ^1.7.18
+    better-auth: ^1.7.18
+    better-call: 1.4.5
     stripe: ^18 || ^19 || ^20 || ^21 || ^22 || ^23
-  checksum: 10c0/8e707b8dac8b98e77bb32bbdb8e87004e50d25e0694548a5a1e34744994fb2e814de846dc6e1d7cc2d84bb337e39a40660643fb0e9e810e2a1272c9eb8d45979
+  checksum: 10c0/a65c31e498a4cb110289e3cdd18d09ae4d634c81bb6f7aaf13402b72eced3d6616229e0fb97f46e79d051cc2a1c1c12dc24a389f49b31909c163edae7272cf87
   languageName: node
   linkType: hard
 
@@ -1238,8 +1259,8 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@blawby/app@workspace:apps/blawby"
   dependencies:
-    "@better-auth/expo": "npm:1.7.15"
-    "@better-auth/stripe": "npm:1.7.15"
+    "@better-auth/expo": "npm:1.7.18"
+    "@better-auth/stripe": "npm:1.7.18"
     "@blawby/dashboard": "workspace:*"
     "@expo-google-fonts/jost": "npm:^0.4.0"
     "@expo-google-fonts/poppins": "npm:^0.4.0"
@@ -9603,6 +9624,23 @@ __metadata:
   languageName: node
   linkType: hard
 
+"better-call@npm:1.4.5":
+  version: 1.4.5
+  resolution: "better-call@npm:1.4.5"
+  dependencies:
+    "@better-auth/utils": "npm:^0.5.0"
+    "@better-fetch/fetch": "npm:^1.3.1"
+    rou3: "npm:^0.9.1"
+    set-cookie-parser: "npm:^3.1.2"
+  peerDependencies:
+    zod: ^4.0.0
+  peerDependenciesMeta:
+    zod:
+      optional: true
+  checksum: 10c0/f6d855dc325ba3c71b8f2ae70042054457abf59e981bab635c3ff56d2edb1e5af965e85ea0ab5a30c51387cdec9268e012aabeaf8ba96ce7596aac1e31043a64
+  languageName: node
+  linkType: hard
+
 "better-sqlite3@npm:^12.11.1":
   version: 12.11.1
   resolution: "better-sqlite3@npm:12.11.1"
@@ -16225,11 +16263,11 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "nuxt-app@workspace:."
   dependencies:
-    "@better-auth/cimd": "npm:1.7.15"
-    "@better-auth/core": "npm:1.7.15"
-    "@better-auth/expo": "npm:1.7.15"
+    "@better-auth/cimd": "npm:1.7.18"
+    "@better-auth/core": "npm:1.7.18"
+    "@better-auth/expo": "npm:1.7.18"
     "@better-auth/oauth-provider": "patch:@better-auth/oauth-provider@npm%3A1.7.15#~/patches/better-auth-oauth-provider-npm-1.7.15.patch"
-    "@better-auth/stripe": "npm:1.7.15"
+    "@better-auth/stripe": "npm:1.7.18"
     "@better-auth/utils": "npm:0.5.1"
     "@better-fetch/fetch": "npm:1.3.3"
     "@block65/webcrypto-web-push": "npm:2.0.0"

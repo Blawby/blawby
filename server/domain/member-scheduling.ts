@@ -41,33 +41,48 @@ function weeklyHours(value: unknown): WorkingHours[] {
   return { weekday: slot.weekday, start: slot.start, end: slot.end }
  })
 }
+/** Reuse local-date conversions when the openings and availability checks overlap. */
+export function workingWindowReader(timezone: string, weekly: WorkingHours[]) {
+ if (!isValidTimezone(timezone)) throw new HTTPError({ statusCode: 400, message: 'Choose an IANA timezone' })
+ const hours = weeklyHours(weekly)
+ const byDate = new Map<string, SchedulingInterval[]>()
+ return ({ from, until }: { from: Date; until: Date }): SchedulingInterval[] => {
+  const intervals: SchedulingInterval[] = []
+  const first = addLocalDays(localDateAt(from, timezone), -1)
+  const last = addLocalDays(localDateAt(until, timezone), 1)
+  for (let date = first; date <= last; date = addLocalDays(date, 1)) {
+   let day = byDate.get(date)
+   if (!day) {
+    day = []
+    const weekday = new Date(`${date}T12:00:00Z`).getUTCDay()
+    for (const slot of hours) {
+     if (slot.weekday !== weekday) continue
+     try {
+      const start = localDateTimeToInstant(date, slot.start, timezone, 'reject').toISOString()
+      const end = localDateTimeToInstant(date, slot.end, timezone, 'reject').toISOString()
+      if (end > start) day.push({ start, end })
+     } catch {
+      throw new HTTPError({ statusCode: 400, message: `On ${date}, the clocks change during these hours. Choose a different start or end time.`, data: { code: 'INVALID_MEMBER_HOURS' } })
+     }
+    }
+    byDate.set(date, day)
+   }
+   intervals.push(...day)
+  }
+  // Merge adjacent/overlapping hours: a Session may span both working windows.
+  const merged: SchedulingInterval[] = []
+  for (const interval of intervals.sort((a,b)=>a.start.localeCompare(b.start))) {
+   const previous=merged.at(-1)
+   if (previous && previous.end>=interval.start) previous.end=previous.end>interval.end?previous.end:interval.end
+   else merged.push({...interval})
+  }
+  return merged
+ }
+}
+
 /** The member's working hours as instants, for every local day the span touches. */
 export function workingWindows(timezone: string, weekly: WorkingHours[], span: { from: Date; until: Date }): SchedulingInterval[] {
- if (!isValidTimezone(timezone)) throw new HTTPError({ statusCode: 400, message: 'Choose an IANA timezone' })
- weekly = weeklyHours(weekly)
- const intervals: SchedulingInterval[] = []
- const from = addLocalDays(localDateAt(span.from, timezone), -1)
- const last = addLocalDays(localDateAt(span.until, timezone), 1)
- for (let date = from; date <= last; date = addLocalDays(date, 1)) {
-  const weekday = new Date(`${date}T12:00:00Z`).getUTCDay()
-  for (const slot of weekly.filter(slot => slot.weekday === weekday)) {
-   try {
-    const start = localDateTimeToInstant(date, slot.start, timezone, 'reject').toISOString()
-    const end = localDateTimeToInstant(date, slot.end, timezone, 'reject').toISOString()
-    if (end > start) intervals.push({ start, end })
-   } catch {
-    throw new HTTPError({ statusCode: 400, message: `On ${date}, the clocks change during these hours. Choose a different start or end time.`, data: { code: 'INVALID_MEMBER_HOURS' } })
-   }
-  }
- }
- // Merge adjacent/overlapping hours: a Session may span both working windows.
- const merged: SchedulingInterval[] = []
- for (const interval of intervals.sort((a,b)=>a.start.localeCompare(b.start))) {
-  const previous=merged.at(-1)
-  if (previous && previous.end>=interval.start) previous.end=previous.end>interval.end?previous.end:interval.end
-  else merged.push({...interval})
- }
- return merged
+ return workingWindowReader(timezone, weekly)(span)
 }
 function validIntervals(value: unknown): SchedulingInterval[] {
  if (!Array.isArray(value) || value.length > 100) throw new HTTPError({ statusCode: 400, message: 'At most 100 time-off intervals are allowed' })

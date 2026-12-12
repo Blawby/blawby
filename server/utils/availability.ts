@@ -8,7 +8,7 @@ import { creationRequestHash, isUniqueDedupeConflict, organizationEventQuery, re
 import { d1JsonValue, MAX_D1_BATCH_STATEMENTS } from '~/server/db/d1-limits'
 import { bookingHours, getDateIntervals, parseOpeningHours, parseSpecialHours, toTimeString } from '~/shared/reservation-hours'
 import { providerAvailabilityParams, providerMemberSql, providerUnavailableSql } from '~/server/utils/provider-allocation'
-import { memberAvailabilityJson, workingWindows } from '~/server/domain/member-scheduling'
+import { memberAvailabilityJson, workingWindowReader } from '~/server/domain/member-scheduling'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import { PUBLISHED_PROFILE_SQL, type SchedulingInterval, type WorkingHours } from '~/shared/member-scheduling'
 import { outsideNotice } from '~/shared/availability-settings'
@@ -480,15 +480,16 @@ function resolvedDuration(config: ProductBookingConfigRecord): number {
 
 type InstantRange = { fromInstant: string; toInstant: string }
 type ProviderHours = { member_id: string; timezone: string; weekly_json: string; time_off_json: string }
+type ReadWorkingWindows = ReturnType<typeof workingWindowReader>
 
-function providerHoursSlots(config: ProductBookingConfigRecord, provider: ProviderHours, range: InstantRange, now: string) {
+function providerHoursSlots(config: ProductBookingConfigRecord, provider: ProviderHours, range: InstantRange, now: string, readWindows: ReadWorkingWindows) {
   const duration = resolvedDuration(config) * 60_000
   const from = new Date(range.fromInstant)
   const until = new Date(range.toInstant)
   if (until <= from) return []
   const slots: Array<{ starts_at: string; ends_at: string }> = []
   const timeOff = JSON.parse(provider.time_off_json) as Array<{ start: string; end: string }>
-  for (const window of workingWindows(provider.timezone, JSON.parse(provider.weekly_json) as WorkingHours[], { from, until })) {
+  for (const window of readWindows({ from, until })) {
     const anchor = Date.parse(window.start)
     const first = anchor + Math.max(0, Math.ceil((from.getTime() - anchor) / duration)) * duration
     for (let start = first; start < until.getTime() && start + duration <= Date.parse(window.end); start += duration) {
@@ -869,7 +870,7 @@ function locationHours() {
   return (location: SessionLocation) => read.get(location.id) ?? read.set(location.id, bookingHours(location)).get(location.id)!
 }
 
-function projectOpenings(schedule: SlotSchedule, input: SlotRange, now: string): ScheduledOpening[] {
+function projectOpenings(schedule: SlotSchedule, input: SlotRange, now: string, readWindows: ReadWorkingWindows): ScheduledOpening[] {
   const { config, locations, rules, provider } = schedule
   if (config.duration_minutes === null) return []
   const result: ScheduledOpening[] = []
@@ -900,7 +901,7 @@ function projectOpenings(schedule: SlotSchedule, input: SlotRange, now: string):
   }
   if (config.scheduling_mode === 'provider' && !provider) return []
   if (config.held_online && provider && input.locationId == null) {
-    for (const slot of providerHoursSlots(config, provider, rangeIn(provider.timezone), now)) {
+    for (const slot of providerHoursSlots(config, provider, rangeIn(provider.timezone), now, readWindows)) {
       add(slot, null, provider.timezone, `hours:${provider.member_id}:${slot.starts_at}`, config.default_capacity)
     }
   }
@@ -1145,25 +1146,30 @@ export function slotCalendars(read: SlotWindow, results: Array<{ results: unknow
     const range: SlotRange = { organizationId: config.organization_id, productId, locationId: read.locationId, fromInstant: read.fromInstant, toInstant: read.toInstant }
     const own = sessions.filter(row => row.product_id === productId)
     const scoped = own.filter(row => read.locationId === undefined || row.location_id === read.locationId)
-    const openings = mergeOpenings(range, schedule, projectOpenings(schedule, range, read.now), scoped)
+    const provider = schedule.provider
+    let windows: ReadWorkingWindows | undefined
+    const readWindows: ReadWorkingWindows = span => provider
+      ? (windows ??= workingWindowReader(provider.timezone, JSON.parse(provider.weekly_json) as WorkingHours[]))(span)
+      : []
+    const openings = mergeOpenings(range, schedule, projectOpenings(schedule, range, read.now, readWindows), scoped)
     let placed: SlotPlaces | undefined
     const sale = new Set<string | null>(onSale ? placements.filter(row => row.product_id === productId && row.active === 1 && row.published === 1 && allLocations.get(row.location_id)?.status === 'active').map(row => row.location_id) : [])
     if (onSale && config.held_online && schedule.provider) sale.add(null)
     calendars.set(productId, {
       schedule, openings, onSale: sale, stored: own.filter(row => row.starts_at >= read.fromInstant && row.starts_at < read.toInstant),
-      places: () => placed ??= slotPlaces(schedule, openings, own, read, allLocations, commitments),
+      places: () => placed ??= slotPlaces(schedule, openings, own, read, allLocations, commitments, readWindows),
     })
   }
   return calendars
 }
 
 function slotPlaces(schedule: SlotSchedule, openings: ScheduledOpening[], own: Array<ProductSession & SessionClaims>, read: SlotWindow,
-  locations: Map<string, SessionLocation>, commitments: ProviderCommitment[]): SlotPlaces {
+  locations: Map<string, SessionLocation>, commitments: ProviderCommitment[], readWindows: ReadWorkingWindows): SlotPlaces {
   const { config, kind, provider } = schedule
   const member = config.scheduling_mode === 'provider' ? config.assigned_member_id : null
   const busy = provider ? JSON.parse(provider.busy_json) as SchedulingInterval[] : []
   const span = { from: new Date(Date.parse(read.fromInstant) - 86_400_000), until: new Date(Date.parse(read.toInstant) + 86_400_000) }
-  const windows = provider ? workingWindows(provider.timezone, JSON.parse(provider.weekly_json) as WorkingHours[], span) : []
+  const windows = readWindows(span)
   const timeOff = provider ? JSON.parse(provider.time_off_json) as SchedulingInterval[] : []
   const overlaps = (interval: { start: string; end: string }, session: SessionFacts) => interval.start < session.ends_at && interval.end > session.starts_at
   // The provider rule `providerUnavailableSql` guards a write with, applied to the rows this read holds.

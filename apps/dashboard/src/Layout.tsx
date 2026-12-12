@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react'
+import React, { useEffect, useImperativeHandle, useRef, useState } from 'react'
 import { ActivityIndicator, Image, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View, type LayoutChangeEvent, type TextStyle, type ViewStyle } from 'react-native'
 import { Modal } from './Dialog'
 import { Toggle } from './FormControls'
@@ -13,6 +13,8 @@ import { WebsitePreview } from './WebsitePreview'
 import { MenuPopover } from './MenuPopover'
 
 type Ink = DashboardPresentation['light'] & { error: string }
+type OpenMenu = (focus: () => void) => void
+type RowMenu = { open: React.RefObject<OpenMenu | null>; hold: OpenMenu; touch: boolean }
 interface Props {
   node: DashboardLayoutNode
   styles: DashboardLayout['styles']
@@ -35,6 +37,7 @@ interface Props {
   suggestedReplies?: DashboardHost['suggestedReplies']
   action(value: DashboardLayoutAction, node?: string, item?: string): void
   deviceAction(value: DeviceCommand): void
+  rowMenu?: RowMenu
 }
 export const commands = {
   enable: 'enableNotifications', retry_enable: 'enableNotifications', disable: 'disableNotifications',
@@ -79,10 +82,10 @@ export function Layout(props: Props) {
   const item = node.role === 'listitem' ? node.id : props.item
   const failure = node.role === 'listitem' ? props.failures.get(node.id) : undefined
   const [width, setWidth] = useState(0)
-  const tab = useRef<React.ComponentRef<typeof Pressable>>(null)
+  const control = useRef<React.ComponentRef<typeof Pressable>>(null)
   // The tab the arrow keys chose draws again with the new document; it takes the focus once it has.
   useEffect(() => {
-    if (node.role === 'tab' && node.selected && keyedTab === node.id) { keyedTab = undefined; tab.current?.focus() }
+    if (node.role === 'tab' && node.selected && keyedTab === node.id) { keyedTab = undefined; control.current?.focus() }
   }, [node.role, node.selected, node.id])
   const s = node.style ? styles[node.style] : {}
   if (!s) throw new Error('Missing dashboard style ' + node.style)
@@ -94,7 +97,7 @@ export function Layout(props: Props) {
   if (node.condition === 'device_detail' && !detail) return null
   if (node.condition === 'device_error' && !device?.error) return null
 
-  const renderChild = (child: DashboardLayoutNode) => <Layout key={child.id} {...props} item={item} pending={busy && child.kind === 'icon'} node={child} />
+  const renderChild = (child: DashboardLayoutNode, rowMenu?: RowMenu) => <Layout key={child.id} {...props} item={item} pending={busy && child.kind === 'icon'} node={child} rowMenu={rowMenu} />
   const aria = { testID: node.id, accessibilityLabel: node.accessibility_label, role: node.role,
     'aria-selected': node.selected, accessibilityState: node.selected === undefined ? undefined : { selected: node.selected } }
 
@@ -145,12 +148,18 @@ export function Layout(props: Props) {
     return <View {...aria} onLayout={e => setWidth(e.nativeEvent.layout.width)} style={[frame, { flexDirection: 'row', flexWrap: 'wrap' }]}>
       {node.children?.map(child => <View key={child.id} style={{ width: cellWidth || '100%' }}>{renderChild(child)}</View>)}</View>
   }
+  const layout = [frame, { flexDirection: node.kind === 'row' ? 'row' : 'column' } as const]
+  const menu = node.role === 'listitem' && !node.action && !failure ? node.children?.find(child => child.kind === 'menu') : undefined
+  const quick = menu?.options?.[0]
+  if (menu && quick?.action.kind === 'submit') return <RowGestures label={quick.label} icon={quick.icon} ink={ink} busy={busy || acting.has(menu.id)}
+    run={() => props.action(quick.action, menu.id, item)}>{rowMenu =>
+      <View {...aria} style={layout}>{node.children?.map(child => renderChild(child, rowMenu))}</View>}
+  </RowGestures>
   const children = node.kind === 'text'
     ? <Text style={label}>{node.binding === 'device_detail' ? detail : node.binding === 'device_error' ? device?.error : node.text}</Text>
-    : node.children?.map(renderChild)
-  const layout = [frame, { flexDirection: node.kind === 'row' ? 'row' : 'column' } as const]
+    : node.children?.map(child => renderChild(child))
   // A row's menu runs its choice as that row's own action: the menu's icon spins, and a failure is said on the row.
-  if (node.kind === 'menu') return <ActionDisclosure node={node} frame={frame} ink={ink} busy={busy} action={value => props.action(value, node.id, item)}>{node.icon && !node.children?.length
+  if (node.kind === 'menu') return <ActionDisclosure node={node} frame={frame} ink={ink} busy={busy} menuRef={props.rowMenu?.open} action={value => props.action(value, node.id, item)}>{node.icon && !node.children?.length
     ? busy ? <ActivityIndicator accessibilityLabel={node.accessibility_label} size={s.width ?? s.font_size ?? 20} color={label.color as string} /> : glyph() : children}</ActionDisclosure>
   if (node.action) {
     const action = node.action
@@ -164,7 +173,18 @@ export function Layout(props: Props) {
     const opensHereLink = link && props.here !== undefined && (() => { const path = target!.pathname; return props.here === path || props.here!.startsWith(path + '/') })()
     // Only the chosen tab is in the Tab order; the arrow keys move between tabs, as Vue's range toggle.
     const roving = node.role === 'tab' && Platform.OS === 'web' ? { tabIndex: node.selected ? 0 : -1 } as object : undefined
-    const pressable = <Pressable ref={roving ? tab : undefined} {...(nested ? { testID: node.id, accessibilityLabel: node.accessibility_label } : aria)} aria-current={opensHereLink ? 'page' : undefined} {...anchor} {...roving} role={nested ? 'link' : node.role ?? (link ? 'link' : 'button')} disabled={busy}
+    const rowMenu = link ? props.rowMenu : undefined
+    const focusRow = () => control.current?.focus()
+    const gestures = rowMenu ? {
+      // React Native Web Pressable treats a held mouse button as a long press too. Only touch takes that path here.
+      onLongPress: Platform.OS !== 'web' || rowMenu.touch ? () => rowMenu.hold(focusRow) : undefined,
+      ...(Platform.OS === 'web' ? { onContextMenu: (event: React.MouseEvent) => {
+        if (event.defaultPrevented) return
+        event.preventDefault()
+        rowMenu.open.current?.(focusRow)
+      } } : {}),
+    } : undefined
+    const pressable = <Pressable ref={roving || rowMenu ? control : undefined} {...(nested ? { testID: node.id, accessibilityLabel: node.accessibility_label } : aria)} aria-current={opensHereLink ? 'page' : undefined} {...anchor} {...roving} {...gestures} role={nested ? 'link' : node.role ?? (link ? 'link' : 'button')} disabled={busy}
       style={nested ? { flexDirection: layout[1].flexDirection, alignSelf: 'stretch', alignItems: frame.alignItems, justifyContent: frame.justifyContent, gap: frame.gap } : layout} onPress={event => { if (anchor) (event as { preventDefault?(): void }).preventDefault?.(); void props.action(action, node.id, item) }}>{children}</Pressable>
     return nested ? <View role="listitem" style={frame}>{pressable}{note(failure)}</View> : pressable
   }
@@ -187,11 +207,6 @@ export function Layout(props: Props) {
   // A failed change stays under its item's content; a row's content keeps its row above it.
   if (failure) return <View {...aria} {...keys} style={[frame, { flexDirection: 'column' }]}>
     {node.kind === 'row' ? <View style={{ flexDirection: 'row', alignItems: frame.alignItems, justifyContent: frame.justifyContent, gap: frame.gap }}>{children}</View> : children}{note(failure)}</View>
-  // A list row whose menu leads with a change, as an inbox row's Mark as read, offers it the way each device does: an envelope on a mouse's hover, a swipe on touch.
-  const quick = node.role === 'listitem' ? node.children?.find(child => child.kind === 'menu')?.options?.[0] : undefined
-  const menuId = node.children?.find(child => child.kind === 'menu')?.id
-  if (quick && quick.action.kind === 'submit') return <RowGestures label={quick.label} icon={quick.icon} ink={ink} busy={busy} run={() => props.action(quick.action, menuId, item)}>
-    <View {...aria} {...keys} style={layout}>{children}</View></RowGestures>
   return <View {...aria} {...keys} style={layout}>{children}</View>
 
   function note(said: ItemFailure | undefined) {
@@ -204,26 +219,43 @@ export function Layout(props: Props) {
 }
 
 /** Vue's MessageRowActions: past 88 px a touch swipe to the right runs the row's first choice and springs back; a mouse's hover shows it as a round button at the row's end. */
-function RowGestures({ label, icon, ink, busy, run, children }: { label: string; icon: string; ink: DashboardPresentation['light']; busy: boolean; run(): void; children: React.ReactNode }) {
+function RowGestures({ label, icon, ink, busy, run, children }: { label: string; icon: string; ink: DashboardPresentation['light']; busy: boolean; run(): void; children(menu: RowMenu): React.ReactNode }) {
   const [hovered, setHovered] = useState(false)
+  const [touchPress, setTouchPress] = useState(false)
   const [offset, setOffset] = useState(0)
+  const menu = useRef<OpenMenu>(null)
+  const held = useRef<(() => void) | null>(null)
   const start = useRef<{ x: number; y: number } | null>(null)
   const swiped = useRef(false)
   const Icon = icons[icon as keyof typeof icons]
   if (!Icon) throw new Error('Unrecognized dashboard icon ' + icon)
   const touch = (event: { nativeEvent: { touches?: ArrayLike<{ pageX: number; pageY: number }> } }) => event.nativeEvent.touches?.[0]
   return <View style={{ position: 'relative', overflow: 'hidden', borderRadius: 12 }}
-    {...(Platform.OS === 'web' ? { onPointerEnter: (event: { nativeEvent: { pointerType: string } }) => setHovered(event.nativeEvent.pointerType === 'mouse'), onPointerLeave: () => setHovered(false) } : {})}
-    onTouchStart={event => { const at = touch(event); start.current = at ? { x: at.pageX, y: at.pageY } : null; swiped.current = false }}
+    {...(Platform.OS === 'web' ? {
+      onPointerDown: (event: { nativeEvent: { pointerType: string } }) => setTouchPress(event.nativeEvent.pointerType === 'touch'),
+      onPointerEnter: (event: { nativeEvent: { pointerType: string } }) => setHovered(event.nativeEvent.pointerType === 'mouse'), onPointerLeave: () => setHovered(false),
+    } : {})}
+    onTouchStart={event => { const at = touch(event); start.current = at ? { x: at.pageX, y: at.pageY } : null; held.current = null; swiped.current = false }}
     onTouchMove={event => { const at = touch(event); if (!start.current || !at) return
       const dx = at.pageX - start.current.x, dy = Math.abs(at.pageY - start.current.y)
+      if (Math.abs(dx) > 12 || dy > 12) held.current = null
       if (dx > 12 && dx > dy) { swiped.current = true; setOffset(Math.min(dx, 180)) } }}
-    onTouchEnd={() => { if (offset >= 88 && !busy) run(); setOffset(0); start.current = null }}
-    onTouchCancel={() => { setOffset(0); start.current = null }}
+    onTouchEnd={() => {
+      const focus = held.current
+      held.current = null
+      // The popup takes the responder after the press that opened it has finished.
+      if (focus && !busy) {
+        swiped.current = true
+        requestAnimationFrame(() => menu.current?.(focus))
+      } else if (offset >= 88 && !busy) run()
+      setOffset(0)
+      start.current = null
+    }}
+    onTouchCancel={() => { held.current = null; setOffset(0); start.current = null }}
     onClickCapture={(event: { stopPropagation(): void; preventDefault(): void }) => { if (swiped.current) { event.stopPropagation(); event.preventDefault(); swiped.current = false } }}>
     {offset > 0 ? <View aria-hidden style={{ position: 'absolute', top: 0, bottom: 0, left: 0, width: offset, alignItems: 'center', justifyContent: 'center', backgroundColor: ink.accent, borderRadius: 12 }}>
       <Icon size={24} color={ink.on_accent} /></View> : null}
-    <View style={offset ? { transform: [{ translateX: offset }] } : undefined}>{children}</View>
+    <View style={offset ? { transform: [{ translateX: offset }] } : undefined}>{children({ open: menu, hold: focus => { held.current = focus }, touch: touchPress })}</View>
     {hovered ? <Pressable role="button" accessibilityLabel={label} disabled={busy} onPress={run}
       style={{ position: 'absolute', right: 56, top: '50%', marginTop: -18, width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: ink.border, backgroundColor: ink.background }}>
       <Icon size={18} color={ink.text} /></Pressable> : null}
@@ -234,18 +266,30 @@ function RowGestures({ label, icon, ink, busy, run, children }: { label: string;
  * A button that opens its choices under its end, as Vue's dropdown: each with its icon, in the shared menu. The menu floats in its own layer, over
  * whatever the document draws after the button, and a press outside it, Escape or the device's back closes it.
  */
-function ActionDisclosure({ node, frame, ink, action, busy, children }: Pick<Props, 'node' | 'ink'> & {
-  frame: ViewStyle; busy: boolean; action(value: DashboardLayoutAction): void; children: React.ReactNode
+function ActionDisclosure({ node, frame, ink, action, busy, menuRef, children }: Pick<Props, 'node' | 'ink'> & {
+  frame: ViewStyle; busy: boolean; action(value: DashboardLayoutAction): void; menuRef?: React.Ref<OpenMenu>; children: React.ReactNode
 }) {
   const [at, setAt] = useState<{ x: number; y: number; width: number; height: number }>()
   const [height, setHeight] = useState(0)
   const screen = useWindowDimensions()
   const trigger = useRef<React.ComponentRef<typeof Pressable>>(null)
+  const opener = useRef<() => void>(undefined)
   const options = node.options ?? []
+  const focusTrigger = () => trigger.current?.focus()
+  function reveal(focus = focusTrigger) {
+    if (busy) return
+    trigger.current?.measureInWindow((x, y, width, height) => {
+      opener.current = focus
+      focus()
+      setAt({ x, y, width, height })
+    })
+  }
+  useImperativeHandle(menuRef, () => reveal)
   function dismiss() {
     setAt(undefined)
     setHeight(0)
-    trigger.current?.focus()
+    opener.current?.()
+    opener.current = undefined
   }
   // A choice that opens a page is a link; one that opens a sheet or sends something stays a button.
   const choices = options.map((option, index) => ({ id: String(index), label: option.label, icon: option.icon,
@@ -253,7 +297,7 @@ function ActionDisclosure({ node, frame, ink, action, busy, children }: Pick<Pro
   return <>
     <Pressable ref={trigger} testID={node.id} accessibilityLabel={node.accessibility_label} role="button" aria-haspopup="menu"
       aria-expanded={Boolean(at)} disabled={busy} style={frame}
-      onPress={() => trigger.current?.measureInWindow((x, y, width, height) => setAt({ x, y, width, height }))}>{children}</Pressable>
+      onPress={() => reveal()}>{children}</Pressable>
     {at ? <Modal transparent visible animationType="none" onRequestClose={dismiss}>
       <Pressable accessible={false} onPress={dismiss} style={StyleSheet.absoluteFill} />
       {/* Below the button where the choices fit, else above it; drawn once its height is known, so it never shows where it will not stay. */}

@@ -8,7 +8,7 @@
     :footer="Boolean(applyLabel)"
     :save-label="applyLabel"
     :saving="applying"
-    :disabled="pending || resolving.size > 0"
+    :disabled="pending || disconnecting || resolving.size > 0"
     @save="apply"
   >
     <!-- The sync is Business. A connection made under a lapsed plan, in whatever state, can still be disconnected. -->
@@ -20,13 +20,13 @@
       :state="connection ? 'connected' : 'not_connected'"
       :connection="connection"
       :connecting="starting"
-      :disconnecting="disconnecting"
+      :show-disconnect="false"
       :items="connected ? rows : null"
       :items-lead="$t('cms.checked_listings_keep_their_calendar_prices_and_guest_messages_in_sync_with')"
       :items-loading="listingsPending"
       :items-empty="$t('cms.airbnb_returned_no_listings_for_this_account_check_that_you_connected_your')"
       :items-status="itemsStatus"
-      :applying="applying || pending"
+      :applying="applying || pending || disconnecting"
       @connect="startConnection"
       @choose="choose"
       @act="actOnListing"
@@ -39,9 +39,21 @@
           <div v-for="account in connectedAccounts" :key="account.channel_id" class="flex items-center gap-3.5">
             <UAvatar :alt="accountsListingName(account.channel_id)" aria-hidden="true" :ui="{ root: 'size-14 text-xl' }" />
             <div class="min-w-0 flex-1">
-              <p class="truncate text-[17px] font-semibold text-highlighted">{{ accountsListingName(account.channel_id) }}</p>
+              <p :id="`airbnb-account-${account.channel_id}`" class="truncate text-[17px] font-semibold text-highlighted">{{ accountsListingName(account.channel_id) }}</p>
               <p class="text-sm text-muted">{{ $t('cms.value_1_linked', { value_1: account.listing_count }) }}<template v-if="connection?.note"> · <span class="text-warning">{{ connection.note }}</span></template></p>
               <p v-if="account.disconnect_error" class="text-sm text-error">{{ account.disconnect_error }}</p>
+              <UButton
+                v-if="canManage"
+                color="neutral"
+                variant="link"
+                class="px-0 text-start underline underline-offset-4"
+                :aria-describedby="`airbnb-account-${account.channel_id}`"
+                :loading="account.status === 'disconnecting'"
+                :disabled="disconnecting || applying || pending || account.status === 'disconnecting'"
+                @click="disconnect(account)"
+              >
+                {{ account.disconnect_error ? $t('cms.retry_disconnecting') : $t('cms.disconnect_airbnb_account') }}
+              </UButton>
             </div>
           </div>
           <UButton v-if="canManage && entitled" icon="i-lucide-plus" color="neutral" variant="soft" :loading="starting" @click="startConnection">
@@ -65,23 +77,6 @@
           </div>
         </section>
       </template>
-      <!-- Disconnect is each linked account's own text link. -->
-      <template #disconnect>
-        <div v-if="canManage" class="flex flex-col items-start gap-2">
-          <UButton
-            v-for="account in connectedAccounts"
-            :key="account.channel_id"
-            color="neutral"
-            variant="link"
-            class="px-0 font-semibold text-highlighted underline underline-offset-4"
-            :loading="account.status === 'disconnecting'"
-            :disabled="disconnecting || applying || pending"
-            @click="disconnect(account)"
-          >
-            {{ account.disconnect_error ? $t('cms.retry_disconnecting') : $t('cms.disconnect') }} {{ connectedAccounts.length > 1 ? accountsListingName(account.channel_id) : $t('cms.airbnb') }}
-          </UButton>
-        </div>
-      </template>
     </IntegrationLeaf>
   </DashboardLeafPanel>
 </template>
@@ -89,6 +84,7 @@
 <script setup lang="ts">
 import IntegrationLeaf, { type IntegrationLeafConnection, type IntegrationLeafItem, type IntegrationLeafItemsStatus } from '~/components/dashboard/IntegrationLeaf.vue'
 import AirbnbListingDetailsDialog, { type AirbnbListingDetails } from '~/components/dashboard/AirbnbListingDetailsDialog.vue'
+import DashboardConfirmDialog from '~/components/dashboard/DashboardConfirmDialog.vue'
 import OfferCard from '~/components/dashboard/OfferCard.vue'
 import { integrationDefinition, itemsApplyLabel, itemsCount } from '~/shared/integrations'
 import { IMPORT_STAGES, importStageTitle, isInterruptedStage, type ImportStage } from '~/shared/airbnb-import'
@@ -148,6 +144,7 @@ const canManage = computed(() => dashboard.organization.value?.role.split(',').s
 }) ?? false)
 const api = `/api/organizations/${integrations.organizationId}/integrations/airbnb`
 const detailsDialog = useOverlay().create(AirbnbListingDetailsDialog)
+const disconnectDialog = useOverlay().create(DashboardConfirmDialog)
 
 const isStage = (value: unknown): value is ImportStage => typeof value === 'string' && (IMPORT_STAGES as readonly string[]).includes(value)
 const isAccount = (value: unknown): value is AirbnbAccount =>
@@ -273,12 +270,17 @@ const rows = computed<IntegrationLeafItem[]>(() => listings.value.map((listing) 
     const note = job.action === 'stop' ? 'Stopping sync…' : job.status === 'queued' ? 'Waiting to sync' : job.stage ? importStageTitle(job.stage) : 'Preparing your home…'
     return { id: listing.id, title: listing.title, subtitle, status: 'pending', note, to }
   }
-  const actions = fullSyncProduct(listing) ? [{ id: 'full_sync', label: t('cms_semantics.sync_full_calendar') }] : []
+  const actions: NonNullable<IntegrationLeafItem['actions']> = []
+  if (fullSyncProduct(listing)) actions.push({ id: 'full_sync', label: t('cms_semantics.sync_full_calendar') })
+  if (canManage.value && syncing(listing) && checked.value.includes(listing.id)) actions.push({ id: 'stop_sync', label: t('cms.stop_syncing'), variant: 'outline' })
+  if (canManage.value && to && listing.import.status === 'imported' && listing.import.stage === 'draft') {
+    actions.push({ id: 'booking_settings', label: t('cms.airbnb_listing_booking_settings'), to: `${to}/publication/availability`, variant: 'outline' })
+  }
   if (actions.some(action => action.id === 'full_sync') && fullSyncStatus.value?.id === listing.id) return { title: listing.title, subtitle, to, actions, ...fullSyncStatus.value }
   if (job?.status === 'failed') return { id: listing.id, title: listing.title, subtitle, status: 'attention', note: job.error!.message, to, actions }
   if (interrupted(listing)) return { id: listing.id, title: listing.title, subtitle, status: 'attention', note: 'Setup didn’t finish · it finishes when you apply', to }
   if (needsDetails(listing)) return { id: listing.id, title: listing.title, subtitle, status: 'not_syncing', note: null, actions: [{ id: 'add_details', label: t('cms.add_details') }] }
-  return { id: listing.id, title: listing.title, subtitle, status: syncing(listing) ? 'syncing' : 'not_syncing', note: listing.import.status === 'imported' && listing.import.stage === 'draft' ? t('cms.draft') : null, to, actions }
+  return { id: listing.id, title: listing.title, subtitle, status: syncing(listing) ? 'syncing' : 'not_syncing', to, actions }
 }))
 
 /** Listings whose details are still being read or asked for: nothing applies until each is settled. */
@@ -366,6 +368,10 @@ async function actOnListing(id: string, action: string) {
   const listing = listings.value.find(candidate => candidate.id === id)
   if (!listing) return
   if (action === 'add_details') { await addDetails(id); return }
+  if (action === 'stop_sync') {
+    checked.value = checked.value.filter(value => value !== id)
+    return
+  }
   if (action !== 'full_sync') throw new Error(`Unsupported Airbnb listing action: ${action}`)
   const productId = fullSyncProduct(listing)
   if (!productId) return
@@ -520,6 +526,17 @@ onMounted(async () => {
 })
 
 async function disconnect(account: AirbnbAccount & { channel_id: string }) {
+  if (!await disconnectDialog.open({
+    title: t('cms.disconnect_airbnb_account'),
+    description: t('cms.disconnect_airbnb_account_detail', {
+      account: accountsListingName(account.channel_id),
+      listings: itemsCount(integrationDefinition('airbnb', registryLocale.value).items!, account.listing_count, registryLocale.value),
+    }),
+    confirmLabel: t('cms.disconnect_airbnb_account'),
+    cancelLabel: t('cms.cancel'),
+  })) return
+  if (disconnecting.value || applying.value || pending.value) return
+  disconnecting.value = true
   failure.value = ''
   try {
     const result = await dashboardApi(`${api}/disconnect`, {
@@ -530,6 +547,8 @@ async function disconnect(account: AirbnbAccount & { channel_id: string }) {
   } catch (cause) {
     failure.value = getErrorMessage(cause, t('cms.could_not_disconnect_airbnb'))
     await refreshWorkspace()
+  } finally {
+    disconnecting.value = false
   }
 }
 

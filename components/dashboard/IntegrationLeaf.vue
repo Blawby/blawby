@@ -5,7 +5,7 @@
       <span class="flex min-w-0 flex-1 items-center gap-3.5">
         <UAvatar :src="item.image ?? undefined" :alt="item.title" aria-hidden="true" :ui="{ root: ['size-11 shrink-0 text-base', one ? '' : 'rounded-lg'].join(' ') }" />
         <span class="min-w-0 flex-1">
-          <span class="block break-words font-medium text-highlighted">{{ item.title }}</span>
+          <span :id="`integration-item-title-${item.id}`" class="block break-words font-medium text-highlighted">{{ item.title }}</span>
           <span v-if="item.subtitle" class="block text-sm text-muted">{{ item.subtitle }}</span>
           <span class="flex items-center gap-1.5 text-sm text-muted"><span class="size-2 shrink-0 rounded-full" :class="statusDot(item.status)" aria-hidden="true" />{{ statusLabel(item.status) }}</span>
           <span v-if="item.note" class="block text-sm" :class="item.status === 'attention' ? 'text-error' : 'text-muted'">{{ item.note }}</span>
@@ -93,7 +93,9 @@
             >
               <template #label><ReuseRow :item="item" /></template>
             </UCheckbox>
-            <UButton v-for="action in item.actions ?? []" :key="action.id" color="neutral" variant="soft" size="sm" class="shrink-0" :disabled="applying" @click="emit('act', item.id, action.id)">{{ action.label }}</UButton>
+            <div v-if="item.actions?.length" class="flex max-w-[45%] shrink-0 flex-col items-end gap-1 xl:flex-row xl:flex-wrap xl:items-center xl:justify-end">
+              <UButton v-for="action in item.actions" :key="action.id" :to="action.to" color="neutral" :variant="action.variant ?? 'soft'" size="sm" class="max-w-full whitespace-normal text-end" :aria-describedby="`integration-item-title-${item.id}`" :disabled="applying" @click="!action.to && emit('act', item.id, action.id)">{{ action.label }}</UButton>
+            </div>
             <NuxtLink v-if="item.to" :to="item.to" class="group -me-1 flex size-8 shrink-0 items-center justify-center rounded-full hover:bg-elevated" :aria-label="$t('cms.open_value_1', { value_1: item.title })">
               <UIcon name="i-lucide-chevron-right" class="size-5 text-muted transition-transform group-hover:translate-x-0.5" />
             </NuxtLink>
@@ -126,7 +128,7 @@
 
     <slot v-if="state === 'connected'" name="connected" />
 
-    <slot v-if="state === 'connected'" name="disconnect">
+    <slot v-if="state === 'connected' && showDisconnect" name="disconnect">
       <div>
         <UButton color="neutral" variant="link" class="px-0 font-semibold text-highlighted underline underline-offset-4" :loading="disconnecting" :disabled="applying" @click="emit('disconnect')">{{ $t('cms.disconnect_value_1', { value_1: integrationShortName(definition) }) }}</UButton>
       </div>
@@ -190,7 +192,7 @@ export interface IntegrationLeafItem {
   /** Its detail here, when it has one: an imported listing's home. */
   to?: string
   /** Steps the host takes on this row, each emitted through `act` with its label. */
-  actions?: Array<{ id: string; label: string }>
+  actions?: Array<{ id: string; label: string; variant?: 'outline'; to?: string }>
 }
 
 export type IntegrationLeafState = 'not_connected' | 'choosing' | 'connected'
@@ -205,6 +207,7 @@ const props = withDefaults(defineProps<{
   connectLabel?: string | null
   connecting?: boolean
   disconnecting?: boolean
+  showDisconnect?: boolean
   items?: IntegrationLeafItem[] | null
   itemsStatus?: IntegrationLeafItemsStatus | null
   itemsTitle?: string
@@ -220,7 +223,7 @@ const props = withDefaults(defineProps<{
   busyItem?: string | null
   /** While a change applies, the list is read-only. */
   applying?: boolean
-}>(), { connection: null, connectLabel: undefined, connecting: false, disconnecting: false, items: null, itemsStatus: null, itemsTitle: undefined, itemsLead: '', itemsLoading: false, itemsError: null, itemsEmpty: 'Nothing to choose from yet.', selectable: true, changeable: true, busyItem: null, applying: false })
+}>(), { connection: null, connectLabel: undefined, connecting: false, disconnecting: false, showDisconnect: true, items: null, itemsStatus: null, itemsTitle: undefined, itemsLead: '', itemsLoading: false, itemsError: null, itemsEmpty: 'Nothing to choose from yet.', selectable: true, changeable: true, busyItem: null, applying: false })
 
 /** The ids the host has chosen; the page compares them with what is in use today. */
 const selected = defineModel<string[]>('selected', { default: () => [] })

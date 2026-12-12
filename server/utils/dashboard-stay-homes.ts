@@ -16,7 +16,7 @@ import { prepareStayHomeSetupDraft } from '~/server/utils/stay-home-setup-draft'
 
 // The places to stay this caller may see, with their stay rules and base price.
 export async function readDashboardStayHomes(event: H3Event, orgSlug?: string, calendar = false) {
-  const plan = prepareDashboardStayHomes(calendar, applicationLocale(event))
+  const plan = prepareDashboardStayHomes({ calendar, locale: applicationLocale(event) })
   const slug = orgSlug ?? dashboardOrgQueryParam(event)
   if (!slug) throw new HTTPError({ statusCode: 400, message: 'Choose a workspace', data: { code: 'ORGANIZATION_REQUIRED', field: 'org' } })
   const { env, organization, userId, rows } = await readDashboardMemberResources(event, { slug }, plan.queries)
@@ -24,8 +24,9 @@ export async function readDashboardStayHomes(event: H3Event, orgSlug?: string, c
   return plan.read(rows, organization, { env, userId })
 }
 
-export function prepareDashboardStayHomes(calendar = false, locale = 'en') {
-  const homes = prepareStayHomesDocument(null)
+export function prepareDashboardStayHomes({ calendar = false, locale = 'en', coverPhotoOnly = false }:
+  { calendar?: boolean; locale?: string; coverPhotoOnly?: boolean } = {}) {
+  const homes = prepareStayHomesDocument(null, undefined, coverPhotoOnly)
   const draft = prepareStayHomeSetupDraft({ sql: BATCH_VIEWER.organization }, { sql: BATCH_VIEWER.member })
   const connection = calendar ? prepareChannexStatus({ sql: BATCH_VIEWER.organization }) : null
   const capabilities = calendar ? prepareCalendarCapabilities({ query: BATCH_VIEWER.organization, params: [] }, { sql: BATCH_VIEWER.user }, locale) : null

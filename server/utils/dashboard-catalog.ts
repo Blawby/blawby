@@ -624,7 +624,7 @@ export function prepareDashboardCatalog(scope: { organizationId: string | { sql:
   const locationRead = prepareDashboardLocations(scope.organizationId, scope.assignedUserId, true)
   const assignment = scope.assignedUserId ? assignedOfferingCondition(scope.assignedUserId) : null
   const org = typeof scope.organizationId === 'string' ? '?' : scope.organizationId.sql
-  const homes = prepareDashboardStayHomes()
+  const homes = prepareDashboardStayHomes({ coverPhotoOnly: query.document === 'true' })
   const kitchenOrganization = `CASE WHEN ${roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ menu: ['read'] }))} THEN ${BATCH_VIEWER.organization} END`
   const kitchenPlaces = `SELECT DISTINCT pl.location_id FROM product_locations pl JOIN products p ON p.organization_id = pl.organization_id AND p.id = pl.product_id
     WHERE pl.organization_id = ${kitchenOrganization} AND p.kind = 'table' AND ${listingGrantSql('pl.organization_id', 'pl.product_id', BATCH_VIEWER.member, 'task')}`

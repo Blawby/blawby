@@ -537,11 +537,12 @@ async function stayHomesWhere(db: DbClient, organizationId: string, productId: s
 }
 
 /** The same complete home read serves the domain, API and private document. */
-function prepareStayHomesRead(organizationId: string | { sql: string }, productId: string | BatchQuery | null, scope: { sql: string; params: string[] }) {
+function prepareStayHomesRead(organizationId: string | { sql: string }, productId: string | BatchQuery | null, scope: { sql: string; params: string[] }, coverPhotoOnly = false) {
   const organization = typeof organizationId === 'string' ? { query: '?', params: [organizationId] } : { query: organizationId.sql, params: [] }
   const homes = stayHomeQueries(organization, productId, scope)
   const ids = { query: `SELECT product_id FROM (${homes[0].query})`, params: homes[0].params }
-  const photos = mediaPlacementsQuery({ organizationId, ownerType: 'product', owners: { sql: ids.query, params: ids.params } })
+  const photos = mediaPlacementsQuery({ organizationId, ownerType: 'product', owners: coverPhotoOnly
+    ? stayCoverPlacementIds(organization, ids) : { sql: ids.query, params: ids.params } })
   const rooms = prepareStayPhotoRooms(organizationId, ids)
   const accessibility = prepareStayHomeAccessibility(organizationId, ids)
   return { queries: [...homes, photos, ...rooms.queries, ...accessibility.queries], read([rows, prices, photoRows, ...rest]: D1Result[]): StayHome[] {
@@ -556,8 +557,8 @@ function prepareStayHomesRead(organizationId: string | { sql: string }, productI
 const viewerHomes = (locationId?: string) => ({ sql: `(${roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ operations: ['update'] }))}
     OR ${stayHomeMemberScope('c', BATCH_VIEWER.member, BATCH_VIEWER.role!)})${locationId ? ' AND c.location_id = ?' : ''}`, params: locationId ? [locationId] : [] })
 
-export function prepareStayHomesDocument(productId: string | BatchQuery | null, locationId?: string) {
-  return prepareStayHomesRead({ sql: BATCH_VIEWER.organization }, productId, viewerHomes(locationId))
+export function prepareStayHomesDocument(productId: string | BatchQuery | null, locationId?: string, coverPhotoOnly = false) {
+  return prepareStayHomesRead({ sql: BATCH_VIEWER.organization }, productId, viewerHomes(locationId), coverPhotoOnly)
 }
 
 /** The viewer's homes' settings and nightly offers for a screen's batch, without the photos, rooms and accessibility it doesn't show. */
@@ -1650,6 +1651,16 @@ export function stayCalendarHomeIds(input: { productId: string | null; productId
     ${locationId ? 'AND c.location_id = ?' : ''}`, params: [...products.params, ...(locationId ? [locationId] : [])] }
 }
 
+/** A home's cover, or its first active gallery photo, by the placement index. */
+function stayCoverPlacementIds(organization: BatchQuery, homes: BatchQuery) {
+  const firstInSlot = (slot: 'image' | 'gallery') => `(SELECT p.id FROM media_placements p
+    JOIN media_assets asset ON asset.organization_id = p.organization_id AND asset.id = p.asset_id AND asset.status = 'active'
+    WHERE p.owner_type = 'product' AND p.owner_id = home.product_id AND p.organization_id = ${organization.query}
+      AND p.slot = '${slot}' AND p.status = 'active' ORDER BY p.sort_order LIMIT 1)`
+  return { placementIds: `SELECT COALESCE(${firstInSlot('image')}, ${firstInSlot('gallery')}) FROM (${homes.query}) home`,
+    params: [...organization.params ?? [], ...organization.params ?? [], ...homes.params ?? []] }
+}
+
 /** Read the authorized homes, their offers, bookings and nights in the caller's membership batch. */
 export function prepareStayCalendar(
   input: { from: string; to: string; productId: string | null; productIds?: string[]; locationId?: string; cancelled?: boolean; includeTimed?: boolean; coverPhotoOnly?: boolean; explainMinimumGaps?: boolean },
@@ -1661,15 +1672,7 @@ export function prepareStayCalendar(
   const bookings = bookedRecordsInRange(BATCH_VIEWER, { ...input, includeAssignedStays: true, includeCalendarGrants: true, includePayments: true, calendarHomes: { ...shown, includeTimed: input.includeTimed } })
   // Nights grow with homes × days, so they stay their own results rather than one merged value D1 caps at 2 MB.
   const nightQueries = homeNightsQueries(organization, homes, input.from, input.to, true)
-  // The grid needs one photo per home. Resolve the cover, or the first active
-  // gallery photo, through the placement index before loading the media asset.
-  const firstInSlot = (slot: 'image' | 'gallery') => `(SELECT p.id FROM media_placements p
-    JOIN media_assets asset ON asset.organization_id = p.organization_id AND asset.id = p.asset_id AND asset.status = 'active'
-    WHERE p.owner_type = 'product' AND p.owner_id = home.product_id AND p.organization_id = ${organization.query}
-      AND p.slot = '${slot}' AND p.status = 'active' ORDER BY p.sort_order LIMIT 1)`
-  const photoOwners = input.coverPhotoOnly
-    ? { placementIds: `SELECT COALESCE(${firstInSlot('image')}, ${firstInSlot('gallery')}) FROM (${shown.query}) home`, params: [] }
-    : { sql: shown.query, params: [] }
+  const photoOwners = input.coverPhotoOnly ? stayCoverPlacementIds(organization, shown) : { sql: shown.query, params: [] }
   const homeQueries = [
     ...stayHomeQueries(organization, shown, { sql: '1', params: [] }, 'calendar'),
     mediaPlacementsQuery({ organizationId: { sql: organization.query }, ownerType: 'product', owners: photoOwners }),

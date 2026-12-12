@@ -99,14 +99,15 @@ export async function notifyDomainLifecycle(
   // After a removal, the domain being back with no alert since means its reconnection repeated what was told before.
   const reconnected = domains.length && latest?.told?.status === 'deleted' && earlier?.told
     && (!opts.added || Date.now() - Date.parse(latest.created_at) < RECONNECT_WINDOW_MS)
-  const lastTold = (reconnected ? earlier.told : latest?.told) ?? (opts.before?.length ? describe(opts.before).told : null)
+  const lastNotification = reconnected ? earlier.told : latest?.told
+  const lastTold = lastNotification ?? (opts.before?.length ? describe(opts.before).told : null)
 
   const current = domains.length
     ? describe(domains)
     : { errors: [], records: [], apexNote: null, told: { hostnames: latest?.told?.hostnames ?? [opts.domain], status: 'deleted', needs: [] } satisfies DomainTold }
   const { told } = current
   const failed = told.status === 'failed' || told.status === 'blocked'
-  const news = (failed || told.status === 'active') && told.status !== lastTold?.status
+  const news = (failed || told.status === 'active') && told.status !== lastNotification?.status
     || told.needs.some(need => !lastTold?.needs.includes(need))
   if (!news) return
 

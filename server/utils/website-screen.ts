@@ -211,9 +211,12 @@ export function websiteScreenPane(event: H3Event, slug: string, screen: string):
         return { title: t('logo'), presentation: dashboardPresentation, rows: [], fields: [], back_to: brand, logo_edit: { organization_id: settings.id, path: settingsPath, labels, upload: { path: `/api/editor/organizations/${settings.id}/media/upload`, field: 'image', max_bytes: 20 * 1024 * 1024 },
           logos: [logo('logo', t('logo'), t('shown_in_the_header_and_footer'), t('logo')), logo('logo_dark', t('logo_for_dark_backgrounds'), t('optional_shown_instead_in_dark_mode_for_a_logo_that_is_dark'), t('logo_for_dark_backgrounds'))] } }
       }
-      case 'preferences/reviews': return { title: t('review_settings'), presentation: dashboardPresentation, fields: [], back_to: preferences, rows: [
+      case 'preferences/reviews': return form(t('review_settings'), preferences, [
+        field('automatic_review_requests', t('automatic_review_requests'), String(settings.automatic_review_requests), 'toggle'),
+      ], { back_to: preferences, rows: [
         { id: 'mode', label: t('guest_reviews'), summary: t('guest_reviews_submitted_for_publication_require_approval_reviews_imported_from_google_maps') },
-        { id: 'reviews', label: t('manage_reviews'), to: `${website}/reviews` }] }
+        { id: 'reviews', label: t('manage_reviews'), to: `${website}/reviews` },
+      ] })
       case 'preferences/redirects': {
         const redirects = extraRows[0]!.results as SiteRedirect[]
         const type = (behavior: string, status: number) => t(behavior === 'gone' ? '410_gone' : `${status}_${status === 301 || status === 308 ? 'permanent' : 'temporary'}`)

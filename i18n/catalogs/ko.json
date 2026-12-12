@@ -482,6 +482,7 @@
   "cms.automatic_messages_could_not_be_loaded": "자동 메시지를 불러오지 못했습니다",
   "cms.automatic_messages_could_not_be_reviewed_do_not_create_the_reply_again": "자동 메시지를 검토하지 못했습니다. 결과를 확인할 수 있을 때까지 답장을 다시 생성하지 마세요.",
   "cms.automatic_messages_request_failed": "자동 메시지 요청 실패",
+  "cms.automatic_review_requests": "예약 이용이 끝난 뒤 게스트에게 후기 요청 이메일 보내기",
   "cms.availability": "예약 가능 시간",
   "cms.available": "예약 가능",
   "cms.available_at_this_office": "이 법률사무소에서 제공",

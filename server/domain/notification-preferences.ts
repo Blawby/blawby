@@ -173,13 +173,24 @@ export async function wantsNotification(
   channel: NotificationChannel,
 ): Promise<boolean> {
   if (channel === 'email' && isMandatoryEmailCategory(category)) return true
+  const { setting } = await resolveNotificationPreference(db, userId, category)
+  return setting[channel]
+}
+
+export async function resolveNotificationPreference(db: DbClient, userId: string, category: NotificationCategory) {
   const row = await queryFirst<PreferenceRow>(
     db,
     'SELECT category, email_enabled, whatsapp_enabled, push_enabled FROM user_notification_preferences WHERE user_id = ? AND category = ?',
     [userId, category],
   )
-  if (!row) return NOTIFICATION_CATEGORY_DEFAULTS[category][channel]
-  return Boolean({ email: row.email_enabled, whatsapp: row.whatsapp_enabled, push: row.push_enabled }[channel])
+  return {
+    setting: row ? {
+      email: isMandatoryEmailCategory(category) || Boolean(row.email_enabled),
+      whatsapp: Boolean(row.whatsapp_enabled),
+      push: Boolean(row.push_enabled),
+    } : NOTIFICATION_CATEGORY_DEFAULTS[category],
+    emailExplicitlyEnabled: Boolean(row?.email_enabled),
+  }
 }
 
 /**

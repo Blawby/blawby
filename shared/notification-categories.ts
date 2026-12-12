@@ -58,7 +58,7 @@ export const NOTIFICATION_CATEGORY_DEFAULTS = {
   reservations_bookings: { email: true, whatsapp: true, push: true },
   messages: { email: true, whatsapp: true, push: true },
   tasks: { email: true, whatsapp: false, push: true },
-  reviews: { email: true, whatsapp: false, push: false },
+  reviews: { email: true, whatsapp: false, push: true },
   review_requests: { email: true, whatsapp: false, push: false },
   organization_and_billing: { email: true, whatsapp: false, push: false },
   product_news: { email: true, whatsapp: false, push: false },

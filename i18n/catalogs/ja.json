@@ -512,6 +512,7 @@
   "cms.automatic_messages_could_not_be_loaded": "自動メッセージを読み込めませんでした",
   "cms.automatic_messages_could_not_be_reviewed_do_not_create_the_reply_again": "自動メッセージを確認できませんでした。結果を確認できるまで同じ返信を再作成しないでください。",
   "cms.automatic_messages_request_failed": "自動メッセージのリクエストに失敗しました",
+  "cms.automatic_review_requests": "予約の利用後にゲストへレビュー依頼をメールで送信する",
   "cms.availability": "予約枠",
   "cms.available": "予約可能",
   "cms.available_at_this_office": "この事務所で提供",

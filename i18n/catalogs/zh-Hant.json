@@ -482,6 +482,7 @@
   "cms.automatic_messages_could_not_be_loaded": "無法載入自動訊息",
   "cms.automatic_messages_could_not_be_reviewed_do_not_create_the_reply_again": "無法檢查自動訊息。在能夠查看結果前，請勿再次建立回覆。",
   "cms.automatic_messages_request_failed": "自動訊息請求失敗",
+  "cms.automatic_review_requests": "預訂結束後向房客寄送評價邀請郵件",
   "cms.availability": "可用時間",
   "cms.available": "可預約",
   "cms.available_at_this_office": "在此辦公室提供",

@@ -110,8 +110,8 @@ test('a stale domain result changes nothing and permanent subdomain reservations
     assert.equal(otherDomain?.status, 'pending')
     const auditCount = async (eventName: string) => (await db.prepare("SELECT count(*) AS n FROM activity_entries WHERE organization_id='audit' AND event_name=?").bind(eventName).first())?.n
     assert.equal(await auditCount('domain_state_changed'), 1)
-    // Connecting told the owner once; the check that followed found nothing new to tell.
-    assert.equal(await auditCount('owner.alerted'), 1)
+    // A hostname still verifying without any DNS records to act on produces no alert.
+    assert.equal(await auditCount('owner.alerted'), 0)
 
     const app = new H3()
     const webhookPath = '/api/integrations/cloudflare/custom-hostnames/webhook'
@@ -141,7 +141,7 @@ test('a stale domain result changes nothing and permanent subdomain reservations
     assert.equal(await auditCount('domain.verified'), 0)
     assert.equal(events.take('domain.check_requested'), undefined)
     assert.equal(beforeCutover?.error_message, 'custom hostname does not CNAME to this zone.')
-    assert.equal(await auditCount('owner.alerted'), 1)
+    assert.equal(await auditCount('owner.alerted'), 0)
     providerAvailable = false
     dnsCutover = true
     assert.ok(beforeCutover)
@@ -163,10 +163,10 @@ test('a stale domain result changes nothing and permanent subdomain reservations
     assert.equal(await auditCount('domain.verified'), 1)
     assert.equal(events.take('domain.check_requested'), undefined)
     // Going live is told once, however often the unchanged domain is checked again.
-    assert.equal(await auditCount('owner.alerted'), 2)
+    assert.equal(await auditCount('owner.alerted'), 1)
     await checkDashboardDomainGroup(dashboardEnv, db, actor, active!)
     await events.runNext(dashboardEnv, 'domain.check_requested')
-    assert.equal(await auditCount('owner.alerted'), 2)
+    assert.equal(await auditCount('owner.alerted'), 1)
 
     providerStatus = 'blocked'
     zarazAvailable = false
@@ -180,9 +180,13 @@ test('a stale domain result changes nothing and permanent subdomain reservations
     await events.runNext(dashboardEnv, 'domain.check_requested')
     assert.ok(zarazReads > readsBeforeDeactivationRetry)
     assert.equal(await auditCount('domain.failed'), 1)
-    assert.equal(await auditCount('owner.alerted'), 3)
-    // Each alert reached the owner once.
-    assert.equal(await db.prepare("SELECT count(*) AS n FROM guest_thread_deliveries d JOIN activity_entries a ON a.id = d.activity_entry_id WHERE a.organization_id='audit' AND a.event_name='owner.alerted'").first('n'), 3)
+    assert.equal(await auditCount('owner.alerted'), 2)
+    // Only the live and blocked notices reached the owner, once each.
+    const emails = (await db.prepare(`SELECT json_extract(a.payload_json, '$.metadata.told.status') AS status
+      FROM guest_thread_deliveries d JOIN activity_entries a ON a.id = d.activity_entry_id
+      WHERE a.organization_id='audit' AND a.event_name='owner.alerted' AND d.channel='email' AND d.status='sent'
+      ORDER BY status`).all()).results
+    assert.deepEqual(emails, [{ status: 'active' }, { status: 'blocked' }])
 
     const domainChanges = await auditCount('domain_state_changed')
     providerMode = 'stale'

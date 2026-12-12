@@ -1680,7 +1680,7 @@ export function prepareStayCalendar(
   const homes = stayCalendarHomeIds(input)
   // Every part reads the homes the viewer may see; that set is selected once (mergeStatements) rather than planned again in each part.
   const shown: BatchQuery = { query: `SELECT id AS product_id FROM ${MERGED_SET}`, params: [] }
-  const bookings = bookedRecordsInRange(BATCH_VIEWER, { ...input, includeAssignedStays: true, includeCalendarGrants: true, includePayments: true, calendarHomes: { ...shown, includeTimed: input.includeTimed } })
+  const bookings = bookedRecordsInRange(BATCH_VIEWER, { ...input, includeAssignedStays: true, includeCalendarGrants: true, includePayments: true, includeOverbooking: true, calendarHomes: { ...shown, includeTimed: input.includeTimed } })
   // Nights grow with homes × days, so they stay their own results rather than one merged value D1 caps at 2 MB.
   const nightQueries = homeNightsQueries(organization, homes, input.from, input.to, true)
   const photoOwners = input.coverPhotoOnly ? stayCoverPlacementIds(organization, shown) : { sql: shown.query, params: [] }

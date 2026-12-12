@@ -286,7 +286,7 @@ export async function dashboardBookingList(event: H3Event, query: BookingListQue
     ? { query: 'SELECT value FROM json_each(?)', params: [d1JsonStringSet(window.productIds)] }
     : undefined
   const { env, organization, rows: [booked, ...placeRows] } = await readDashboardMemberResources(event, { slug }, [
-    bookedRecordsInRange(BATCH_VIEWER, { ...window, calendarHomes, cancelled: window.includeCancelled, includeAssignedStays: true, includePayments: true }),
+    bookedRecordsInRange(BATCH_VIEWER, { ...window, calendarHomes, cancelled: window.includeCancelled, includeAssignedStays: true, includePayments: true, includeOverbooking: window.unit !== 'slot' }),
     ...locations.queries, capabilities.query,
   ])
   const access = await stayAccessFor(memberAccessPrincipal(organization, { env, event }))

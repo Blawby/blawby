@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react'
+import React, { startTransition, useEffect, useMemo, useRef, useState } from 'react'
 import { message } from '../catalog/ink'
 import { ActivityIndicator, Image, Platform, Pressable, Text, useColorScheme, View } from 'react-native'
 import { dashboardPresentation } from '../../../../shared/dashboard-presentation'
@@ -121,7 +121,7 @@ export function DashboardShell({ host, url, levels, workspace, personal, covered
   ]).then(async ([value]) => {
     if (web && value !== undefined && !drawnAhead.current.has(level.documentPath) && !shownPaths.current.has(level.documentPath)) {
       drawnAhead.current.add(level.documentPath)
-      setDrawingAhead(drawing => [...drawing, { level, document: value }])
+      startTransition(() => setDrawingAhead(drawing => [...drawing, { level, document: value }]))
     }
     await follow(level, value, level.path)
   })

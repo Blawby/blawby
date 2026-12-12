@@ -21,19 +21,13 @@ export function InsightsScreen({ host, documentPath, colorScheme, route, initial
   const url = useMemo(() => new URL(documentPath, host.apiBaseUrl), [documentPath, host.apiBaseUrl])
   const overview = url.pathname === '/api/dashboard/insights/overview'
   const slug = url.searchParams.get('org')
-  const [days, setDays] = useState<(typeof RANGES)[number]>(7)
   // The page's first paint drew the document at its own path; it is read again only when the path, the range or a refresh changes it.
   const [reading, setReading] = useState<{ path: string; value: Reading } | undefined>(() => initialDocument === undefined ? undefined
     : { path: url.pathname + url.search, value: overview ? { overview: insightsOverviewSchema.parse(initialDocument) } : { page: insightsPageSchema.parse(initialDocument) } })
   const [failure, setFailure] = useState<{ path: string; cause: unknown }>()
   const [attempt, setAttempt] = useState(0)
   const retry = useCallback(() => setAttempt(count => count + 1), [])
-  const path = useMemo(() => {
-    const read = new URL(url)
-    // Seven days is the overview's own range, so its document path reads it.
-    if (overview && days !== 7) read.searchParams.set('days', String(days))
-    return read.pathname + read.search
-  }, [url, overview, days])
+  const path = url.pathname + url.search
   useEffect(() => host.subscribeRefresh(retry), [host, retry])
   const served = useRef(initialDocument === undefined ? undefined : url.pathname + url.search)
   useEffect(() => {
@@ -76,17 +70,27 @@ export function InsightsScreen({ host, documentPath, colorScheme, route, initial
   useEffect(() => { if (performance) host.titled?.({ title: performance }) }, [host, performance])
   const base = `/dashboard/${encodeURIComponent(slug ?? '')}/insights`
   const open = (to: string) => host.openRoute({ to, presentation: 'page' })
+  const days = Number(url.searchParams.get('days') ?? 7)
+  const overviewDays = overview ? url.searchParams.get('days') : route ? new URL(route, url).searchParams.get('days') : null
+  const overviewTo = overviewDays ? `${base}?${new URLSearchParams({ days: overviewDays })}` : base
   const pageLink = (id: string) => {
     const query = new URLSearchParams()
-    for (const name of ['start_date', 'end_date']) { const value = url.searchParams.get(name); if (value) query.set(name, value) }
+    const range = shown && 'overview' in shown ? shown.overview.range : undefined
+    for (const name of ['start_date', 'end_date'] as const) {
+      const value = range?.[name] ?? url.searchParams.get(name)
+      if (value) query.set(name, value)
+    }
+    if (overviewDays) query.set('days', overviewDays)
     return `${base}/${id}${query.size ? `?${query}` : ''}`
   }
   if (!slug) throw new Error('Insights needs the organization in its document path')
   return <ScrollView style={{ flex: 1, backgroundColor: colors.background }} contentContainerStyle={[styles.content, overview && { maxWidth: 896, paddingTop: 24 }]}>
     {error ? <Notice colors={colors} message={error} retry={retry} /> : !shown ? <ActivityIndicator /> : 'overview'
-      in shown ? <Overview data={shown.overview} days={days} setDays={setDays} open={open} pageLink={pageLink} colors={colors} />
+      in shown ? <Overview data={shown.overview} days={days}
+        setDays={next => { if (next !== days) void host.openRoute({ to: next === 7 ? base : `${base}?days=${next}`, presentation: 'page', replace: true }) }}
+        open={open} pageLink={pageLink} colors={colors} />
         : <PageView key={path} data={read?.page ?? shown.page} numbers={read && !read.page ? { failure: read.failure === undefined ? undefined : message(read.failure), retry: () => setNumbersAttempt(count => count + 1) } : undefined}
-          url={url} base={base} route={route} open={open} pageLink={pageLink} colors={colors} />}
+          url={url} base={base} route={route} open={open} pageLink={pageLink} colors={colors} back={() => host.dismiss(overviewTo)} />}
   </ScrollView>
 }
 
@@ -232,7 +236,7 @@ function Overview({ data, days, setDays, open, pageLink, colors }: { data: Insig
 }
 
 /** `numbers` is a Marketing page's provider read while it is outstanding, or why it failed. */
-function PageView({ data, numbers, url, base, route, open, pageLink, colors }: { data: InsightsPage; numbers?: { failure?: string; retry(): void }; url: URL; base: string; route?: string; colors: Colors } & Navigation) {
+function PageView({ data, numbers, url, base, route, open, pageLink, colors, back }: { data: InsightsPage; numbers?: { failure?: string; retry(): void }; url: URL; base: string; route?: string; colors: Colors; back(): Promise<void> } & Navigation) {
   const wide = useWindowDimensions().width >= 768
   const [listOpen, setListOpen] = useState(false)
   const [rangeOpen, setRangeOpen] = useState(false)
@@ -248,6 +252,8 @@ function PageView({ data, numbers, url, base, route, open, pageLink, colors }: {
   const filterLink = (changes: Record<string, string | undefined>) => {
     const next = new URLSearchParams()
     for (const name of ['kind', 'location_id', 'currency', 'start_date', 'end_date']) { const value = url.searchParams.get(name); if (value) next.set(name, value) }
+    const days = query.get('days')
+    if (days) next.set('days', days)
     for (const [name, value] of Object.entries(changes)) { if (value === undefined || value === 'all') next.delete(name); else next.set(name, value) }
     return `${url.pathname.replace('/api/dashboard/insights', base)}${next.size ? `?${next}` : ''}`
   }
@@ -271,7 +277,7 @@ function PageView({ data, numbers, url, base, route, open, pageLink, colors }: {
     {wide && data.index ? <View style={styles.aside}><PageList index={data.index} current={url.pathname.split('/').slice(-2).join('/')} colors={colors} open={open} pageLink={pageLink} /></View> : null}
     <View style={[styles.column, { flex: 1, minWidth: 0 }]}>
       <View style={styles.row}>
-        <Link colors={colors} label={data.labels.performance} onPress={() => void open(base)} />
+        <Link colors={colors} label={data.labels.performance} onPress={() => void back()} />
         {!wide && data.index ? <Link colors={colors} label={data.labels.pages} onPress={() => setListOpen(!listOpen)} /> : null}
       </View>
       {listOpen && data.index ? <PageList index={data.index} current={url.pathname.split('/').slice(-2).join('/')} colors={colors} open={open} pageLink={pageLink} /> : null}

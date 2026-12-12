@@ -2123,6 +2123,7 @@
   "cms.minimum_age": "Età minima",
   "cms.minimum_nights": "Numero minimo di notti",
   "cms.minimum_nights_on_arrival": "Numero minimo di notti all'arrivo",
+  "cms.minimum_gap_explanation": "Rimane solo {count} notte libera tra le prenotazioni. La prima data di arrivo richiede almeno {minimum} notti. | Rimangono solo {count} notti libere tra le prenotazioni. La prima data di arrivo richiede almeno {minimum} notti.",
   "cms.minimum_nights_presets": "Valori predefiniti del numero minimo di notti",
   "cms.missing_from_airbnb": "Non presenti su Airbnb",
   "cms.mixed": "Diversi",

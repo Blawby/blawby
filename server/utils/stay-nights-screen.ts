@@ -54,7 +54,7 @@ export function stayNightsPane(event: H3Event, slug: string, query: Record<strin
   } catch (error) {
     return { slug, statements: [], read: () => Promise.reject(error) }
   }
-  const plan = prepareStayCalendar({ from: chosen.from, to: chosen.to, productId: null, productIds: chosen.ids })
+  const plan = prepareStayCalendar({ from: chosen.from, to: chosen.to, productId: null, productIds: chosen.ids, explainMinimumGaps: true })
   return { slug, statements: plan.queries, read: ({ env, organization, rows }) => stayNightsDocument(event, chosen, plan.read, { env, organization, rows }) }
 }
 
@@ -67,7 +67,7 @@ async function stayNightsDocument(event: H3Event, { slug, ids, from, to, weekday
   if (calendar.homes.length !== ids.length || calendar.homes.some(row => !row.can_edit_nights)) {
     throw new HTTPError({ statusCode: 404, message: 'A selected home is not available in this workspace calendar', data: { code: 'PRODUCT_NOT_FOUND' } })
   }
-  const chosen = calendar.homes.flatMap(row => row.nights.map(dashboardCalendarNight).filter(night => !weekdays || weekdays.includes(weekdayOf(night.date))).map(night => ({ home: row.home, night })))
+  const chosen = calendar.homes.flatMap(row => row.nights.map(night => dashboardCalendarNight(night, locale)).filter(night => !weekdays || weekdays.includes(weekdayOf(night.date))).map(night => ({ home: row.home, night })))
   const free = chosen.filter(entry => !entry.night.booking_id)
   // Every home is priced in its business's one currency.
   const currency = calendar.homes[0]!.home.currency
@@ -103,7 +103,7 @@ async function stayNightsDocument(event: H3Event, { slug, ids, from, to, weekday
   // Every screen writes the selection in one request; the nights booked when it opened are left out of it.
   const write = `${NIGHTS_PATH}?${new URLSearchParams({ org: slug })}`
   const base = { product_ids: ids, from, to,
-    booked: Object.fromEntries(calendar.homes.map(row => [row.home.product_id, row.nights.map(dashboardCalendarNight).filter(night => night.booking_id).map(night => night.date)])) }
+    booked: Object.fromEntries(calendar.homes.map(row => [row.home.product_id, row.nights.filter(night => night.booking_id).map(night => night.date)])) }
   const request = (label: string, body: Record<string, unknown>, confirm?: { title: string; detail: string; confirm_label: string; cancel_label: string }) =>
     ({ kind: 'request' as const, label, requests: [{ path: write, method: 'POST' as const, body: { ...base, ...(weekdays ? { weekdays } : {}), ...body } }], ...(confirm ? { confirm } : {}) })
   const [calendarPath, calendarQuery = ''] = route.split('?') as [string, string?]
@@ -112,8 +112,12 @@ async function stayNightsDocument(event: H3Event, { slug, ids, from, to, weekday
   const screen = (name: Concern, extra: Record<string, string> = {}) => `${calendarPath}/nights/${name}?${new URLSearchParams({ ...selected, ...extra })}`
   const editable = access.manage && free.length > 0
   if (concern !== 'summary' && !editable || (concern === 'price' && !prices)) throw new HTTPError({ statusCode: 403, message: t('only_owners_and_admins_can_change_these_value_1', { value_1: nouns }) })
-  const issues = channel.length ? { issues: [{ group: 'channel', title: t('airbnb'), detail: channel.join(' ') }] } : {}
-  const page = { presentation: dashboardPresentation, lead, ...issues, save_label: t('save'), cancel_label: t('cancel'), desktop_cancel: true as const }
+  const gap = one ? chosen[0]?.night.minimum_gap : undefined
+  const issues = [
+    ...(channel.length ? [{ group: 'channel', title: t('airbnb'), detail: channel.join(' ') }] : []),
+    ...(gap && from >= gap.from && to <= gap.to ? [{ group: 'availability', title: t('minimum_nights'), detail: gap.detail }] : []),
+  ]
+  const page = { presentation: dashboardPresentation, lead, ...(issues.length ? { issues } : {}), save_label: t('save'), cancel_label: t('cancel'), desktop_cancel: true as const }
   // A setting's screen saves the selection's nights and returns to its summary.
   const form = (title: string, fields: CatalogField[], rows: CatalogScreenDocument['rows'] = [], extra: Partial<CatalogScreenDocument> = {}) => finishCatalogDocument(event, {
     ...page, title, fields: [...fields, { key: 'weekdays', label: t('apply_to_weekdays'), kind: 'tags', value: '', values: weekdays?.map(String) ?? [], optional: true, empty_as_null: true as const,

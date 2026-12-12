@@ -160,7 +160,7 @@ const NightCell = memo(function NightCell({ row, bookings, date, label, today, a
     : !night ? '…' : price?.visible ?? blockedLabel ?? labels.no_price
   return <Pressable nativeID={nightId(home.product_id, date)} testID={nightId(home.product_id, date)}
     accessibilityRole="button" accessibilityLabel={[home.internal_name, label, minimum,
-      price?.spoken ?? value, price ? blockedLabel : undefined, channel?.detail].filter(Boolean).join(', ')}
+      price?.spoken ?? value, price ? blockedLabel : undefined, channel?.detail, night?.minimum_gap?.detail].filter(Boolean).join(', ')}
     aria-selected={active} accessibilityState={{ disabled: !night }}
     disabled={!night} onPress={() => press(row, date)}
     {...(Platform.OS === 'web' ? {
@@ -383,6 +383,8 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
     return term ? data.rows.filter(({ home }) => [home.internal_name, home.name, home.address?.address, home.address?.city].join(' ').toLocaleLowerCase(document.locale).includes(term)) : data.rows
   }, [data.rows, search, document.locale])
   const selectedRows = selected ? data.rows.filter(row => selected.ids.includes(row.home.product_id) && row.night_editor) : []
+  const gap = selected?.ids.length === 1 ? selectedRows[0]?.nights.get(selected.start)?.minimum_gap : undefined
+  const selectedGap = gap && selected && selected.end < gap.to ? gap : undefined
   // The selection the panel beside the grid already shows needs no Edit; another one made while it is open replaces it.
   const shown = editing && selected !== null && address!.searchParams.get('from') === selected.start && address!.searchParams.get('to') === addLocalDays(selected.end, 1)
     && address!.searchParams.get('product_ids') === JSON.stringify(selectedRows.map(row => row.home.product_id))
@@ -707,6 +709,14 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
     <Control label={labels.today} colors={colors} size={controlSize} action={() => pickDate(document.today)} />
     <Control label={labels.next} icon={ChevronRight} colors={colors} size={controlSize} action={() => pickDate(addLocalDays(firstDay, dayCount))} />
   </View>
+  function editNights(to: string, from: string, until: string) {
+    // Keep the visible grid's query, replacing the editor's selection with the dates being opened.
+    const calendar = Object.fromEntries([...(address?.searchParams ?? [])].filter(([name]) => !(NIGHTS_SELECTION as readonly string[]).includes(name)))
+    const gridFrom = !editing ? address?.searchParams.get('from') : null
+    if (gridFrom && !calendar.date) calendar.date = gridFrom
+    void open(to, { ...calendar, from, to: until, product_ids: JSON.stringify(selectedRows.map(row => row.home.product_id)) })
+  }
+
   return <View style={[styles.screen, { backgroundColor: colors.background }]}
     onPointerDown={() => { focused.current = undefined; selectionAnchor.current = undefined }}
     onPointerUp={finishDrag} onPointerCancel={finishDrag} onPointerLeave={finishDrag}>
@@ -833,15 +843,12 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
       <View style={{ flexShrink: 1, minWidth: 0, paddingHorizontal: 8 }}>
         <Text style={{ color: colors.text, fontSize: 14, lineHeight: 20, ...fontStyle('Poppins', 500) }}>{selectionLabel(selected)}</Text>
         {selectedRows.length !== selected.ids.length && labels.cannot_edit ? <Text style={{ color: colors.secondary, fontSize: 12, lineHeight: 16, ...fontStyle('Poppins', 400) }}>{labels.cannot_edit}</Text> : null}
+        {selectedGap ? <Text style={{ color: colors.text, fontSize: 12, lineHeight: 16, ...fontStyle('Poppins', 400) }}>{selectedGap.detail}</Text> : null}
       </View>
-      <Control label={labels.edit_selection} colors={colors} disabled={selectedRows.length !== selected.ids.length} action={() => {
-        const first = selectedRows[0]!
-        // The calendar's own query rides along, so the grid beside the panel reads the document it shows; an open panel's selection does not: the new one replaces it, and its `from` is its first night.
-        const calendar = Object.fromEntries([...(address?.searchParams ?? [])].filter(([name]) => !(NIGHTS_SELECTION as readonly string[]).includes(name)))
-        const gridFrom = !editing ? address?.searchParams.get('from') : null
-        if (gridFrom && !calendar.date) calendar.date = gridFrom
-        void open(first.night_editor!.to, { ...calendar, from: selected.start, to: addLocalDays(selected.end, 1), product_ids: JSON.stringify(selectedRows.map(row => row.home.product_id)) })
-      }} />
+      <Control label={labels.edit_selection} colors={colors} disabled={selectedRows.length !== selected.ids.length}
+        action={() => editNights(selectedRows[0]!.night_editor!.to, selected.start, addLocalDays(selected.end, 1))} />
+      {selectedGap && labels.change_minimum_nights ? <Control label={labels.change_minimum_nights} colors={colors}
+        action={() => editNights(selectedRows[0]!.night_editor!.to + '/minimum', selectedGap.from, selectedGap.to)} /> : null}
       {addStay && selected.ids.length === 1 && <Control label={labels.add_stay} colors={colors} action={() => {
         void open(addStay, { product_id: selected.ids[0]!, check_in_date: selected.start, check_out_date: addLocalDays(selected.end, 1) })
       }} />}

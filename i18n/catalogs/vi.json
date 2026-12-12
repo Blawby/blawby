@@ -2153,6 +2153,7 @@
   "cms.minimum_age": "Độ tuổi tối thiểu",
   "cms.minimum_nights": "Số đêm tối thiểu",
   "cms.minimum_nights_on_arrival": "Số đêm tối thiểu khi đến",
+  "cms.minimum_gap_explanation": "Chỉ còn {count} đêm trống giữa hai lượt đặt chỗ. Nếu nhận phòng vào ngày đầu tiên, khách phải ở ít nhất {minimum} đêm. | Chỉ còn {count} đêm trống giữa hai lượt đặt chỗ. Nếu nhận phòng vào ngày đầu tiên, khách phải ở ít nhất {minimum} đêm.",
   "cms.minimum_nights_presets": "Mức đặt sẵn số đêm tối thiểu",
   "cms.missing_from_airbnb": "Không còn trên Airbnb",
   "cms.mixed": "Khác nhau",

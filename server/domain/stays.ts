@@ -368,6 +368,8 @@ export interface StayNight {
   closed_to_arrival: boolean
   closed_to_departure: boolean
   source: 'host' | 'import' | null
+  /** Open nights bounded by bookings, too short for every effective arrival minimum. */
+  minimum_gap?: { from: string; to: string; nights: number; first_minimum: number }
   /** Delivery status for this night, including a mismatch with current settings. Null when there is no recorded push. */
   channel: { state: 'pending' | 'pushed' | 'needs_review'; detail: string | null } | null
 }
@@ -1650,7 +1652,7 @@ export function stayCalendarHomeIds(input: { productId: string | null; productId
 
 /** Read the authorized homes, their offers, bookings and nights in the caller's membership batch. */
 export function prepareStayCalendar(
-  input: { from: string; to: string; productId: string | null; productIds?: string[]; locationId?: string; cancelled?: boolean; includeTimed?: boolean; coverPhotoOnly?: boolean },
+  input: { from: string; to: string; productId: string | null; productIds?: string[]; locationId?: string; cancelled?: boolean; includeTimed?: boolean; coverPhotoOnly?: boolean; explainMinimumGaps?: boolean },
 ) {
   const organization: BatchQuery = { query: BATCH_VIEWER.organization, params: [] }
   const homes = stayCalendarHomeIds(input)
@@ -1679,7 +1681,7 @@ export function prepareStayCalendar(
       const [bookingRows, ...rows] = merged.read(mergedRow!)
       const records = bookingRows!.results as BookedRecordInRange[]
       const listed = homesWithPhotosFrom(rows, (home, row) => ({ ...home, can_edit_nights: manage || Number(row.can_edit_nights) === 1 }))
-      const nights = homeNightsFrom(listed, nightRows, window.from, window.to) as StayNight[][]
+      const nights = homeNightsFrom(listed, nightRows, window.from, window.to, input.explainMinimumGaps) as StayNight[][]
       const shown = new Set(listed.map(home => home.product_id))
       // The first morning includes the end of a stay that checks out that day.
       const stays = calendarStays(records, manage, { from: addLocalDays(window.from, -1), to: window.to },
@@ -1771,7 +1773,7 @@ async function homesNights(db: DbClient, organizationId: string, homes: readonly
 }
 
 /** The effective nights and claims at each home, with the channel status when requested. */
-function homeNightsFrom(homes: ReadonlyArray<Pick<StayHomeCore, 'product_id' | 'min_nights' | 'base_price_minor' | 'calendar_rules' | 'timezone'>>, results: Array<{ results: unknown[] }>, from: string, to: string): Array<Array<Omit<StayNight, 'channel'> & Partial<Pick<StayNight, 'channel'>>>> {
+function homeNightsFrom(homes: ReadonlyArray<Pick<StayHomeCore, 'product_id' | 'min_nights' | 'base_price_minor' | 'calendar_rules' | 'timezone'>>, results: Array<{ results: unknown[] }>, from: string, to: string, explainMinimumGaps = false): Array<Array<Omit<StayNight, 'channel'> & Partial<Pick<StayNight, 'channel'>>>> {
   if (!homes.length) return []
   const dates = nightDates([[from, to]])
   const [overrides, claims = [], pushes] = results.map(result => result.results) as [
@@ -1782,14 +1784,20 @@ function homeNightsFrom(homes: ReadonlyArray<Pick<StayHomeCore, 'product_id' | '
   const pushByNight = pushes && new Map(pushes.map(row => [`${row.product_id} ${row.date}`, row]))
   const overrideByNight = new Map(overrides.map(row => [`${String(row.product_id)} ${String(row.date)}`, row]))
   const bookingByNight = new Map(claims.map(row => [`${row.product_id} ${row.date}`, row.booking_id]))
+  const bookedDates = explainMinimumGaps ? new Map<string, Set<string>>() : undefined
+  if (bookedDates) for (const { product_id, date } of claims) {
+    const booked = bookedDates.get(product_id)
+    if (booked) booked.add(date)
+    else bookedDates.set(product_id, new Set([date]))
+  }
   return homes.map((home) => {
     const nights: Array<Omit<StayNight, 'channel'> & Partial<Pick<StayNight, 'channel'>>> = []
-    const today = pushByNight?.size ? homeToday(home.timezone) : null
     const reach = home.calendar_rules?.gap_nights
-    const lastMinute = home.calendar_rules?.last_minute_days === undefined ? null
-      : { through: addLocalDays(homeToday(home.timezone), home.calendar_rules.last_minute_days), nights: home.calendar_rules.last_minute_min_nights! }
-    const firstNight = reach || lastMinute ? homeToday(home.timezone) : ''
-    const free = (date: string) => date >= firstNight && !bookingByNight.has(`${home.product_id} ${date}`) && Number(overrideByNight.get(`${home.product_id} ${date}`)?.closed ?? 0) !== 1
+    const lastMinuteDays = home.calendar_rules?.last_minute_days
+    const today = explainMinimumGaps || pushByNight?.size || reach || lastMinuteDays !== undefined ? homeToday(home.timezone) : ''
+    const lastMinute = lastMinuteDays === undefined ? null
+      : { through: addLocalDays(today, lastMinuteDays), nights: home.calendar_rules!.last_minute_min_nights! }
+    const free = (date: string) => date >= today && !bookingByNight.has(`${home.product_id} ${date}`) && Number(overrideByNight.get(`${home.product_id} ${date}`)?.closed ?? 0) !== 1
     /** The free nights around this one, when a booking, a block or today ends them on both sides within the home's reach. */
     const gap = (night: string): number | null => {
       let length = 1
@@ -1799,11 +1807,7 @@ function homeNightsFrom(homes: ReadonlyArray<Pick<StayHomeCore, 'product_id' | '
       }
       return length
     }
-    for (const night of dates) {
-      const key = `${home.product_id} ${night}`
-      const row = overrideByNight.get(key)
-      const stayId = bookingByNight.get(key) ?? null
-      const closed = Number(row?.closed ?? 0) === 1
+    const policyFor = (night: string, row: Record<string, unknown> | undefined) => {
       const policy = resolveStayNightPolicy(home, night, {
         price_minor: row?.price_minor == null ? null : Number(row.price_minor),
         min_stay_arrival: row?.min_stay_arrival == null ? null : Number(row.min_stay_arrival),
@@ -1814,13 +1818,40 @@ function homeNightsFrom(homes: ReadonlyArray<Pick<StayHomeCore, 'product_id' | '
         if (length !== null && length < policy.min_stay_arrival) policy.min_stay_arrival = 1
       }
       // So does one an arrival this soon takes, when the home's last-minute minimum is shorter.
-      if (lastMinute && row?.min_stay_arrival == null && night >= firstNight && night <= lastMinute.through && lastMinute.nights < policy.min_stay_arrival) policy.min_stay_arrival = lastMinute.nights
+      if (lastMinute && row?.min_stay_arrival == null && night >= today && night <= lastMinute.through && lastMinute.nights < policy.min_stay_arrival) policy.min_stay_arrival = lastMinute.nights
+      return policy
+    }
+    // Explain only complete gaps, using the occupied nights and overrides already in this read.
+    const occupied = bookedDates?.get(home.product_id)
+    const minimumGaps = occupied ? new Map<string, NonNullable<StayNight['minimum_gap']>>() : undefined
+    const booked = occupied ? [...occupied].sort() : []
+    for (let i = 1; i < booked.length; i++) {
+      const start = addLocalDays(booked[i - 1]!, 1), end = booked[i]!
+      const length = days(start, end)
+      if (start < today || start >= to || end <= from || length < 1 || !free(start)) continue
+      const firstMinimum = policyFor(start, overrideByNight.get(`${home.product_id} ${start}`)).min_stay_arrival
+      if (firstMinimum <= length) continue
+      const gapDates = nightDates([[start, end]])
+      const tooShort = gapDates.every((night, offset) => offset === 0 || (free(night) &&
+        policyFor(night, overrideByNight.get(`${home.product_id} ${night}`)).min_stay_arrival > length - offset))
+      if (tooShort) {
+        const detail = { from: start, to: end, nights: length, first_minimum: firstMinimum }
+        for (const night of gapDates) if (night >= from && night < to) minimumGaps?.set(night, detail)
+      }
+    }
+    for (const night of dates) {
+      const key = `${home.product_id} ${night}`
+      const row = overrideByNight.get(key)
+      const stayId = bookingByNight.get(key) ?? null
+      const closed = Number(row?.closed ?? 0) === 1
       const push = pushByNight?.get(key)
-      const minimumDiffers = push && today !== null && night >= today
+      const policy = policyFor(night, row)
+      const minimumDiffers = push && night >= today
         && typeof push.sent_minimum === 'number' && push.sent_minimum !== policy.min_stay_arrival
       const channel: StayNight['channel'] = push ? minimumDiffers
         ? { state: 'needs_review', detail: `Blawby has a ${policy.min_stay_arrival}-night minimum. Channex last confirmed a ${push.sent_minimum}-night minimum.` }
         : { state: push.state, detail: push.detail } : null
+      const minimumGap = minimumGaps?.get(night)
       nights.push({
         date: night, available: !closed && stayId === null, booking_id: stayId, closed,
         ...policy,
@@ -1829,6 +1860,7 @@ function homeNightsFrom(homes: ReadonlyArray<Pick<StayHomeCore, 'product_id' | '
         closed_to_departure: Number(row?.closed_to_departure ?? 0) === 1,
         source: row ? row.source as 'host' | 'import' : null,
         ...(pushByNight ? { channel } : {}),
+        ...(minimumGap ? { minimum_gap: minimumGap } : {}),
       })
     }
     return nights

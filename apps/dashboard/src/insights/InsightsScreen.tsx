@@ -1,8 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { alpha, message } from '../catalog/ink'
-import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useColorScheme, useWindowDimensions } from 'react-native'
+import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Text, View, useColorScheme, useWindowDimensions } from 'react-native'
 import type { DashboardHost } from '../host'
 import { ChevronRight } from '../Glyphs'
+import { DateTimeField, dateTimeValid } from '../DateTimeField'
+import { OutlineButton } from '../FormControls'
 import { dashboardPresentation } from '../../../../shared/dashboard-presentation'
 import { insightsOverviewSchema, insightsPageSchema, type InsightsIndex, type InsightsOverview, type InsightsPage } from '../../../../shared/insights-contract'
 
@@ -226,9 +228,22 @@ function PageView({ data, numbers, url, base, route, open, pageLink, colors }: {
     for (const [name, value] of Object.entries(changes)) { if (value === undefined || value === 'all') next.delete(name); else next.set(name, value) }
     return `${url.pathname.replace('/api/dashboard/insights', base)}${next.size ? `?${next}` : ''}`
   }
-  const [start, setStart] = useState(data.filters.range.start_date)
-  const [end, setEnd] = useState(data.filters.range.end_date)
-  const valid = /^\d{4}-\d{2}-\d{2}$/.test(start) && /^\d{4}-\d{2}-\d{2}$/.test(end) && start <= end
+  const range = data.filters.range
+  const [start, setStart] = useState(range.start_date)
+  const [end, setEnd] = useState(range.end_date)
+  const customRange = url.searchParams.has('start_date') || url.searchParams.has('end_date')
+  const valid = dateTimeValid('date', start) && dateTimeValid('date', end) && start <= end
+  function toggleRange() {
+    if (!rangeOpen) {
+      setStart(range.start_date)
+      setEnd(range.end_date)
+    }
+    setRangeOpen(!rangeOpen)
+  }
+  function applyRange(changes: { start_date?: string; end_date?: string }) {
+    setRangeOpen(false)
+    void open(filterLink({ start_date: changes.start_date, end_date: changes.end_date }))
+  }
   return <View style={[styles.row, { alignItems: 'flex-start' }]} testID={`insights-${url.pathname.split('/').slice(-2).join('-')}`}>
     {wide && data.index ? <View style={styles.aside}><PageList index={data.index} current={url.pathname.split('/').slice(-2).join('/')} colors={colors} open={open} pageLink={pageLink} /></View> : null}
     <View style={[styles.column, { flex: 1, minWidth: 0 }]}>
@@ -241,17 +256,29 @@ function PageView({ data, numbers, url, base, route, open, pageLink, colors }: {
       {data.subtitle ? <Text style={{ color: colors.secondary }}>{data.subtitle}</Text> : null}
       <View style={styles.row}>
         {data.filters.offering ? <Link colors={colors} label={data.filters.offering.label} testID="insights-offering-pill" onPress={() => setOfferingOpen(!offeringOpen)} /> : null}
-        <Link colors={colors} label={`${data.filters.range.start_label} → ${data.filters.range.end_label}`} testID="insights-date-range-pill" onPress={() => setRangeOpen(!rangeOpen)} />
+        <Link colors={colors} label={`${data.filters.range.start_label} → ${data.filters.range.end_label}`} testID="insights-date-range-pill" onPress={toggleRange} />
       </View>
       {offeringOpen && data.filters.offering ? data.filters.offering.choices.map(choice => <View key={choice.param} style={styles.column}>
         <Text style={{ color: colors.secondary }}>{choice.legend}</Text>
         <View style={styles.row}>{choice.options.map(option => <Link key={option.value} colors={colors} label={option.label} selected={choice.selected === option.value}
           onPress={() => void open(filterLink({ [choice.param]: option.value }))} />)}</View>
       </View>) : null}
-      {rangeOpen ? <View style={styles.row}>
-        <TextInput accessibilityLabel={data.labels.start_date} value={start} onChangeText={setStart} style={[styles.input, { color: colors.text, borderColor: colors.border }]} />
-        <TextInput accessibilityLabel={data.labels.end_date} value={end} onChangeText={setEnd} style={[styles.input, { color: colors.text, borderColor: colors.border }]} />
-        <Link colors={colors} label={data.labels.apply} onPress={() => { if (valid) void open(filterLink({ start_date: start, end_date: end })) }} />
+      {rangeOpen ? <View role="group" accessibilityLabel={data.labels.performance_date_range} style={styles.column}>
+        <View style={styles.row}>
+          <View style={styles.dateField}>
+            <Text style={{ color: colors.secondary }}>{data.labels.start_date}</Text>
+            <DateTimeField kind="date" today={range.today} max={end} label={data.labels.start_date} value={start} setValue={setStart} ink={colors} />
+          </View>
+          <View style={styles.dateField}>
+            <Text style={{ color: colors.secondary }}>{data.labels.end_date}</Text>
+            <DateTimeField kind="date" today={range.today} min={start} label={data.labels.end_date} value={end} setValue={setEnd} ink={colors} />
+          </View>
+        </View>
+        <View style={styles.row}>
+          {customRange ? <OutlineButton ink={colors} label={data.labels.reset} onPress={() => applyRange({})} /> : null}
+          <OutlineButton ink={colors} label={data.labels.cancel} onPress={() => setRangeOpen(false)} />
+          <OutlineButton ink={colors} label={data.labels.apply} disabled={!valid} onPress={() => applyRange({ start_date: start, end_date: end })} />
+        </View>
       </View> : null}
       {data.note && !data.action ? <Text style={{ color: colors.secondary }}>{data.note}</Text> : null}
       {data.action ? <View style={styles.row}>
@@ -339,7 +366,7 @@ const styles = StyleSheet.create({
   link: { paddingHorizontal: 14, paddingVertical: 8, borderRadius: 999, minHeight: 36, justifyContent: 'center' },
   card: { borderRadius: 16, borderWidth: 1, padding: 16, gap: 12 },
   aside: { width: 240, paddingEnd: 16 },
-  input: { borderWidth: 1, borderRadius: 8, paddingHorizontal: 10, paddingVertical: 6, minWidth: 120 },
+  dateField: { flexGrow: 1, minWidth: 146, gap: 4 },
   review: { borderBottomWidth: 1, paddingVertical: 12, gap: 4 },
   tableRow: { flexDirection: 'row', borderBottomWidth: 1, paddingVertical: 8, gap: 8 },
   cell: { flex: 1 },

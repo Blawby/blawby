@@ -2,8 +2,18 @@ import React, { Suspense, useEffect } from 'react'
 import { settleRouteDraft, type DashboardProps } from './host'
 import { AgreementPrepareScreen, AgreementSignScreen, AllHomesScreen, BusinessCalendarScreen, CatalogScreen, FormSheet, InsightsScreen, PreviewScreen, Screen, SearchScreen } from './screens'
 
-// A calendar's filters, search and month jumps change its document while the reader types, so they keep one screen mounted.
-const catalogKey = (documentPath: string) => documentPath.startsWith('/api/dashboard/bookings/calendar?') ? '/api/dashboard/bookings/calendar' : documentPath
+// Calendar filters and report periods keep the current screen's interactions while its document changes.
+function catalogKey(documentPath: string) {
+  if (documentPath.startsWith('/api/dashboard/bookings/calendar?')) return '/api/dashboard/bookings/calendar'
+  const [path, search] = documentPath.split('?')
+  if (path !== '/api/dashboard/catalog') return documentPath
+  const query = new URLSearchParams(search)
+  const leaf = query.get('leaf')
+  if (query.get('view') === 'earnings' && (leaf === 'performance' || leaf === 'booking-value')) {
+    return `${path}:${query.get('org')}:${leaf}`
+  }
+  return documentPath
+}
 
 /** A screen by its kind. The browser downloads each screen's code the first time it draws it, and draws nothing in its place until then. */
 export function Dashboard(props: DashboardProps) {

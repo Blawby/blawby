@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:d85e207427178a2cc1df1503a84466130b9dca0a0aa59c90ec0203447bb4c572",
-  "documentationFingerprint": "sha256:fb93780f88fef2f41deef7c6b13350d8f0c44380ae614ccec3e6128818fd1c48",
+  "fingerprint": "sha256:f36495da480d3f2acc1cd8a40357422713322060b2bb051dc15681653be02fb6",
+  "documentationFingerprint": "sha256:97f1e0592764a2bf7460a22b3f3ed472b60148d644d151f39ff9f17877948344",
   "tools": [
     {
       "name": "add_google_ads_keywords",
@@ -57591,9 +57591,14 @@
                   },
                   "start_label": {
                     "type": "string"
+                  },
+                  "today": {
+                    "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                    "type": "string"
                   }
                 },
                 "required": [
+                  "today",
                   "start_date",
                   "end_date",
                   "start_label",
@@ -57699,6 +57704,9 @@
               "apply": {
                 "type": "string"
               },
+              "cancel": {
+                "type": "string"
+              },
               "end_date": {
                 "type": "string"
               },
@@ -57738,6 +57746,9 @@
               "recent_issues": {
                 "type": "string"
               },
+              "reset": {
+                "type": "string"
+              },
               "show_all": {
                 "type": "string"
               },
@@ -57752,6 +57763,8 @@
               "performance",
               "pages",
               "apply",
+              "cancel",
+              "reset",
               "start_date",
               "end_date",
               "private_feedback",
@@ -149307,7 +149320,7 @@
       "toolContracts": {
         "create_post": "sha256:a2a95f5e752b47a10f2d42dfaaca0caca19afd2a4110adc3fd97dad2eb8a763a",
         "get_conversation": "sha256:b0da81e73c18e216396459dc2ca6aff858c7924d5b18c7544dda4e1d4ac90cfd",
-        "get_organization_analytics": "sha256:6b1c5d103ad23aa98536716969f1e3691a23726933975570c0d6bebb5a491280",
+        "get_organization_analytics": "sha256:e8513b4973e83b21f09409e60eb6cee8e3cdde62ed4a0c36dad62bffbe24aab6",
         "get_product": "sha256:485f2cf7ee291e14fa732fd8c8cd611791493da2642ef1288fa2dbf4fb645c7e",
         "get_workspace_context": "sha256:e8760a2ee1dccde4719c76a07115d3fffd324972c6aa981e567f4934b19a550c",
         "list_conversations": "sha256:548aedc73057f872da670c08cbbba07d83eebb5544ef04dc6b5f0efc81749918",

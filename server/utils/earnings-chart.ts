@@ -8,7 +8,7 @@ import type { CatalogRow } from '~/shared/catalog-screen'
 
 type Chart = NonNullable<CatalogRow['chart']>
 /** A period's sources; `null` hides a month still to come. */
-type Period = { month: string; parts: Array<{ key: string; amount: number }> | null }
+type Period = { month: string; parts: Array<{ key: string; amount: number }> | null; summary?: string; total?: number }
 
 const { light, dark } = dashboardPresentation
 const tint = (accent: string, card: string, percent: number) => '#' + [1, 3, 5].map(offset => {
@@ -57,19 +57,22 @@ export function earningsChart(months: EarningsMonth[], height = 40): Chart {
  * The months as Vue's earnings chart: each month's bar over its short name, the chosen month's name filled, months still to come faded, and the axis in compact money
  * down the right edge. Each bar opens its month.
  */
-export function monthsChart(periods: Period[], { locale, currency, selected, label, hidden, previous_label, next_label, open }: {
-  locale: string; currency: string; selected: string; label: string; hidden: string; previous_label: string; next_label: string; open(month: string): { to: string; document: DashboardDocumentReference }
+export function monthsChart(periods: Period[], { locale, currency, selected, label, hidden, previous_label, next_label, table, open }: {
+  locale: string; currency: string; selected: string; label: string; hidden: string; previous_label: string; next_label: string; table?: Chart['table']; open(month: string): { to: string; document: DashboardDocumentReference }
 }): Chart {
   const current = new Date().toISOString().slice(0, 7)
   const { top, bottom, drawn } = bars(periods)
   const range = top - bottom
   const compact = (amount: number) => new Intl.NumberFormat(locale, { style: 'currency', currency, notation: 'compact', maximumFractionDigits: 0 })
     .format(Math.sign(amount) * Number(minorAmountToMajor(Math.abs(Math.round(amount)), currency as CurrencyCode)))
-  return { height: 224, gap: 8, label, previous_label, next_label, ticks: [top, top - range / 3, top - range * 2 / 3, bottom].map(compact), ...(drawn.zero === undefined ? {} : { zero: drawn.zero }),
+  return { height: 224, gap: 8, label, previous_label, next_label, table, ticks: [top, top - range / 3, top - range * 2 / 3, bottom].map(compact), ...(drawn.zero === undefined ? {} : { zero: drawn.zero }),
     bars: drawn.bars.map((bar, index) => {
       const period = periods[index]!
-      const name = formatCalendarDate(`${period.month}-01`, locale, { month: 'short' })
-      return { ...bar, label: name, spoken: `${name} ${period.parts === null ? hidden : paymentMoney(net(period), currency, locale)}`,
+      const date = `${period.month}-01`
+      const name = formatCalendarDate(date, locale, { month: 'short' })
+      const amount = period.parts === null ? hidden : paymentMoney(net(period), currency, locale)
+      return { ...bar, label: name, spoken: `${name} ${amount}`,
+        ...(table && period.parts !== null ? { table: { period: formatCalendarDate(date, locale, { month: 'long' }), amount: period.total === undefined ? amount : paymentMoney(period.total, currency, locale), detail: period.summary } } : {}),
         ...(period.month === selected ? { selected: true as const } : {}), ...(period.month > current ? { muted: true as const } : {}), ...open(period.month) }
     }) }
 }

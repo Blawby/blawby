@@ -173,7 +173,8 @@ function locationDocument(event: H3Event, slug: string, leaf: string, query: Rec
           default_category: 'other', empty_illustration: '/images/empty-states/photos.webp',
           ...(videoUpload ? { video: { label: t('upload_a_file'), max_bytes: MAX_VIDEO_BYTES, poster_bytes: MAX_POSTER_BYTES } } : {}),
           labels: { category: t('category'), all: platformText(locale, 'site.photos.category_all'), select: t('select_media'), done: t('done'),
-            remove: t('remove_selected_photos'), empty: t('no_location_media_yet'), no_matches: t('no_results_found'), category_failed: t('failed_to_update_photo') },
+            remove: t('remove_selected_photos'), empty: t('no_location_media_yet'), no_matches: t('no_results_found'), category_failed: t('failed_to_update_photo'),
+            cancel: t('cancel'), save: t('save') },
         },
         display_urls: Object.fromEntries(media.flatMap(asset => { const url = mediaStillUrl(asset); return url ? [[asset.id, url]] : [] })) }],
       save_label: t('save'), allow_unchanged: false, commit: { kind: 'submit_request', path: `/api/dashboard/locations/${encodeURIComponent(loc.id)}/photos${org}`, method: 'PUT', base: { from: media.map(asset => asset.id) }, return_to: place } })

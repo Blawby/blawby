@@ -6,6 +6,8 @@ import { message, Said, type CatalogInk } from './ink'
 import { LibraryButton } from './MediaLibrary'
 import { IconButton, OutlineButton, SelectField } from '../FormControls'
 import { ArrowLeft, ArrowUp, Check, Images, X } from '../Glyphs'
+import { Backdrop } from '../Backdrop'
+import { Modal } from '../Dialog'
 import { fontStyle } from '../fonts'
 import { EmptyPanel } from './Chrome'
 import { mediaStillUrl } from '../../../../shared/media-placement-contract'
@@ -20,9 +22,10 @@ export function PhotosControl({ field, values, setValues, host, disabled, ink }:
   const [filter, setFilter] = useState<string | null>(null)
   const [selecting, setSelecting] = useState(false)
   const [selected, setSelected] = useState<string[]>([])
-  const [editing, setEditing] = useState<string>()
+  const [editing, setEditing] = useState<{ id: string; category: string }>()
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState('')
+  const editingLabel = editing ? `${field.label} ${values.indexOf(editing.id) + 1}` : undefined
   const full = field.max_items !== undefined && values.length >= field.max_items
   // Vue's grid: two columns, three from 640 px, 16 apart; the cover spans the row at 2:1 and the rest are square.
   const [width, setWidth] = useState(0)
@@ -36,7 +39,7 @@ export function PhotosControl({ field, values, setValues, host, disabled, ink }:
   }
   const remove = (ids: string[]) => {
     setValues(values.filter(id => !ids.includes(id)))
-    if (editing && ids.includes(editing)) setEditing(undefined)
+    if (editing && ids.includes(editing.id)) setEditing(undefined)
   }
   async function add(video = false) {
     setBusy(true); setFailure('')
@@ -53,8 +56,11 @@ export function PhotosControl({ field, values, setValues, host, disabled, ink }:
       append(asset.asset_id, mediaStillUrl(asset) ?? asset.thumbnail_url ?? asset.url, category)
     } catch (cause) { setFailure(message(cause)) } finally { setBusy(false) }
   }
-  async function updateCategory(id: string, category: string) {
-    if (!gallery || category === categories[id]) return
+  const closeCategory = () => { if (!busy) { setEditing(undefined); setFailure('') } }
+  async function saveCategory() {
+    if (!gallery || !editing || busy || disabled) return
+    const { id, category } = editing
+    if (category === (categories[id] ?? gallery.default_category)) return
     setBusy(true); setFailure('')
     try {
       const response = await host.request(`${gallery.asset_path}/${encodeURIComponent(id)}`, 'PATCH', { category })
@@ -88,8 +94,11 @@ export function PhotosControl({ field, values, setValues, host, disabled, ink }:
         const marked = selected.includes(id)
         return <View key={id} style={{ width: index === 0 ? width : tile, aspectRatio: index === 0 ? 2 : 1, borderRadius: 12, borderWidth: 1, borderColor: marked ? ink.text : ink.border, overflow: 'hidden', backgroundColor: ink.muted }}>
         {gallery ? <Pressable accessibilityRole={selecting ? 'checkbox' : 'button'} accessibilityLabel={label}
-          accessibilityState={selecting ? { checked: marked } : { expanded: editing === id }} disabled={disabled || busy}
-          onPress={() => selecting ? setSelected(items => marked ? items.filter(item => item !== id) : [...items, id]) : setEditing(open => open === id ? undefined : id)}
+          accessibilityState={selecting ? { checked: marked } : { expanded: editing?.id === id }} disabled={disabled || busy}
+          onPress={() => {
+            if (selecting) setSelected(items => marked ? items.filter(item => item !== id) : [...items, id])
+            else { setFailure(''); setEditing({ id, category: categories[id] ?? gallery.default_category }) }
+          }}
           style={{ flex: 1 }}>
           {picture}
           {marked ? <View style={{ position: 'absolute', bottom: 8, left: 8, borderRadius: 12, padding: 4, backgroundColor: ink.card }}><Check color={ink.text} size={16} /></View> : null}
@@ -102,9 +111,25 @@ export function PhotosControl({ field, values, setValues, host, disabled, ink }:
         </View>) : null}
       </View> }) : null}
     </View> : gallery ? <EmptyPanel title={values.length ? gallery.labels.no_matches : gallery.labels.empty} illustration={gallery.empty_illustration} ink={ink} /> : null}
-    {gallery && editing ? <SelectField label={gallery.labels.category} value={categories[editing] ?? gallery.default_category}
-      choices={gallery.categories.filter(choice => choice.writable)} disabled={disabled || busy} ink={ink}
-      setValue={category => { void updateCategory(editing, category) }} /> : null}
+    {gallery && editing ? <Modal visible transparent animationType="fade" presentationStyle="overFullScreen" onRequestClose={closeCategory}>
+      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
+        <Backdrop onPress={closeCategory} color={ink.scrim} disabled={busy} />
+        <View role="dialog" accessibilityViewIsModal accessibilityLabel={editingLabel}
+          style={{ width: 440, maxWidth: '96%', padding: 20, gap: 16, borderRadius: 16, backgroundColor: ink.background }}>
+          <Text accessibilityRole="header" style={{ color: ink.text, fontSize: 20, fontWeight: '600' }}>{editingLabel}</Text>
+          {urls[editing.id] ? <Image accessibilityIgnoresInvertColors source={{ uri: urls[editing.id] }} resizeMode="contain"
+            style={{ width: '100%', height: 144, backgroundColor: ink.muted, borderRadius: 8 }} /> : null}
+          <SelectField label={gallery.labels.category} value={editing.category} choices={gallery.categories.filter(choice => choice.writable)} disabled={disabled || busy} ink={ink}
+            setValue={category => { setEditing({ id: editing.id, category }); setFailure('') }} />
+          {failure ? <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure}</Text> : null}
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, justifyContent: 'flex-end' }}>
+            <OutlineButton ink={ink} label={gallery.labels.cancel} onPress={closeCategory} disabled={busy} />
+            <OutlineButton ink={ink} label={gallery.labels.save} onPress={() => void saveCategory()}
+              disabled={disabled || busy || editing.category === (categories[editing.id] ?? gallery.default_category)} />
+          </View>
+        </View>
+      </View>
+    </Modal> : null}
     {full ? null : <Pressable accessibilityRole="button" disabled={disabled || busy} onPress={() => void add()}
       style={({ hovered }: { hovered?: boolean }) => ({ minHeight: values.length || gallery ? undefined : 320, padding: gallery ? 16 : 40, gap: 12, borderRadius: 12, borderWidth: 2, borderStyle: 'dashed', borderColor: hovered ? ink.field_border : ink.border,
         alignItems: 'center', justifyContent: 'center' })}>
@@ -113,6 +138,6 @@ export function PhotosControl({ field, values, setValues, host, disabled, ink }:
     {videoUpload && host.uploadVideo && !full ? <OutlineButton icon={ArrowUp} ink={ink} label={videoUpload.label} disabled={disabled || busy} onPress={() => { void add(true) }} /> : null}
     <LibraryButton host={host} uploadPath={upload.path} accept={upload.accept} includeVideo={Boolean(gallery)} disabled={disabled || busy || full} ink={ink}
       pick={choice => append(choice.asset_id, choice.url, choice.category)} />
-    {!!failure && <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure}</Text>}
+    {!editing && !!failure && <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure}</Text>}
   </View>
 }

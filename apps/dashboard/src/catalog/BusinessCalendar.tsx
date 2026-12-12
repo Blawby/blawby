@@ -8,7 +8,8 @@ import { useLink } from './link'
 import { SearchField, SelectField, TextField } from '../FormControls'
 import { ArrowLeft, MapPin } from '../Glyphs'
 import { fontStyle } from '../fonts'
-import { ActionButton, toolbarActions } from './Chrome'
+import { ActionButton, EmptyPanel, toolbarActions } from './Chrome'
+import { Badge } from './Rows'
 import { useBreakpoints } from '../shell/breakpoints'
 
 type Control = BusinessCalendarScreen
@@ -81,6 +82,7 @@ export function BusinessCalendarControls({ doc, host, ink, go, saved, selection,
   const filters = [control.location_filter, control.kind_filter, control.assignee_filter]
     .filter((filter): filter is Filter => !!filter && filter.choices.length > (control.day && filter === control.location_filter ? 2 : 1))
   const searchRows = [...doc.rows.filter(row => row.group === 'booking-search'), ...extra]
+  const searchIllustration = doc.groups?.find(group => group.id === 'booking-search')?.empty_illustration
   const append = appended === undefined ? doc.toolbar?.find(row => row.append) : appended
   function type(value: string) {
     const action = control!.search
@@ -157,11 +159,18 @@ export function BusinessCalendarControls({ doc, host, ink, go, saved, selection,
     {selection.selecting && picking ? <SelectionFooter picking={picking} selection={selection} ink={ink} button={button}
       write={(closed: boolean) => chosen && void save({ ...picking, body: { from: chosen.from, to: addLocalDays(chosen.to, 1), closed, updated_at: picking.updated_at } })} /> : null}
     {control.search?.value ? <View testID="calendar-booking-search" style={{ gap: 8 }}>
-      {!searchRows.length ? <Text accessibilityRole="alert" style={{ color: ink.secondary }}>{control.search.empty_label}</Text>
-        : searchRows.map(row => <Pressable key={row.id} testID={`calendar-booking-result-${row.id.slice('search:'.length)}`} accessibilityLabel={row.label} {...link(row.to, () => row.to && go(row.to))}
-          style={{ padding: 12, borderBottomWidth: 1, borderBottomColor: ink.border }}>
-          <Text style={{ color: ink.text, fontWeight: '500' }} numberOfLines={1}>{row.label}</Text>
-          {row.summary ? <Text style={{ color: ink.secondary, fontSize: 12 }} numberOfLines={1}>{row.summary}</Text> : null}
+      {!searchRows.length ? <View accessibilityRole="alert">
+        {searchIllustration ? <EmptyPanel title={control.search.empty_label} illustration={new URL(searchIllustration, host.apiBaseUrl).href} ink={ink} />
+          : <Text style={{ color: ink.secondary }}>{control.search.empty_label}</Text>}
+      </View>
+        : searchRows.map(row => <Pressable key={row.id} testID={`calendar-booking-result-${row.id.slice('search:'.length)}`}
+          accessibilityLabel={[row.label, row.summary, row.badge?.label].filter(Boolean).join(', ')} {...link(row.to, () => row.to && go(row.to))}
+          style={{ flexDirection: 'row', alignItems: 'center', gap: 12, padding: 12, borderBottomWidth: 1, borderBottomColor: ink.border }}>
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Text style={{ color: ink.text, fontWeight: '500' }} numberOfLines={1}>{row.label}</Text>
+            {row.summary ? <Text style={{ color: ink.secondary, fontSize: 12 }} numberOfLines={1}>{row.summary}</Text> : null}
+          </View>
+          {row.badge ? <Badge badge={row.badge} ink={ink} /> : null}
         </Pressable>)}
       {append ? button(append.label, () => void loadMore(), { disabled: appending }) : null}
     </View> : null}

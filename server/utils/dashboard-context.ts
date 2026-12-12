@@ -20,6 +20,12 @@ import { publicLocationProtectedSql } from '~/server/utils/public-location-priva
 import { mediaStillUrl, resolveOwnerPicture } from '~/shared/media-placement-contract'
 import type { StayMapSharing } from '~/shared/stay-listing'
 
+/** Use client hints where available, and the user agent for browsers without them. */
+export function desktopDashboardRequest(event: H3Event) {
+  const hint = event.req.headers.get('sec-ch-ua-mobile')
+  return hint ? hint !== '?1' : !/Mobi/.test(event.req.headers.get('user-agent') ?? '')
+}
+
 /**
  * The tenant's own configuration, read from the `organization` row.
  *

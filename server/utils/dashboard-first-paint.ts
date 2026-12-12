@@ -13,7 +13,7 @@ import { accountTodayPane } from '~/server/utils/dashboard-agenda'
 import { readInvitationScreen } from '~/server/utils/invitation-screen'
 import { dashboardMenuPane } from '~/server/utils/dashboard-menu'
 import { catalogDocumentPane, readDashboardCatalogDocument } from '~/server/utils/dashboard-catalog'
-import { getDashboardContext, readAccountPane, readDashboardAccount, readDashboardSession, readMemberPane, type AccountPane, type AccountSession, type MemberPane, type MemberResources } from '~/server/utils/dashboard-context'
+import { desktopDashboardRequest, getDashboardContext, readAccountPane, readDashboardAccount, readDashboardSession, readMemberPane, type AccountPane, type AccountSession, type MemberPane, type MemberResources } from '~/server/utils/dashboard-context'
 import { loadDashboardContext } from '~/server/utils/dashboard-context-service'
 import { readDashboardTodayDocument } from '~/server/utils/dashboard-today'
 import { inboxScreenPane, readInboxScreen } from '~/server/utils/inbox-screen'
@@ -102,7 +102,7 @@ export async function readDashboardAnswer(event: H3Event): Promise<DashboardAnsw
     fresh.forEach((level, at) => { if (values[at] !== undefined) documents[level.documentPath] = values[at] })
   }
   // Only the levels on screen at this width are drawn; a level stepped aside reads its own document once the shell mounts it.
-  const desktop = desktopRequest(event)
+  const desktop = desktopDashboardRequest(event)
   let panes = paintedLevels(levels, desktop)
   const [session, account, , accountShell] = await Promise.all([readDashboardSession(event), readDashboardAccount(event), read(panes),
     slug ? undefined : readAccountShell(event)])
@@ -124,15 +124,6 @@ export async function readDashboardAnswer(event: H3Event): Promise<DashboardAnsw
     documents, ...accountShell && { account_shell: accountShell },
   }
   return { paint: finalizeRequestMetrics(event, 'dashboard-first-paint', paint), context }
-}
-
-/**
- * Whether the request is from a wide screen, as the panes open rows beside them: a phone is told by its client hint, or by the User-Agent's
- * mobile token from browsers that send no hint (Safari, Firefox, in-app web views).
- */
-const desktopRequest = (event: H3Event) => {
-  const hint = event.req.headers.get('sec-ch-ua-mobile')
-  return hint ? hint !== '?1' : !/Mobi/.test(event.req.headers.get('user-agent') ?? '')
 }
 
 /** A workspace pane whose statements the dashboard page's batch can carry: the inbox, the calendar and its nights and dates forms, the catalog's screens and a scheduled time's form. */
@@ -168,7 +159,8 @@ const paintedPanes = (event: H3Event) => (event.context[PAINTED_PANES] ??= new M
 export function prepareDashboardPanes(event: H3Event, slug: string, url: string) {
   // A third pane (a conversation's reservation) is read by its own request, which the shell sends beside the page's: the page reads the list and
   // the conversation only.
-  const panesAt = (at: string) => paintedLevels(resolveDashboardLevels(at), desktopRequest(event)).flatMap(level => {
+  const desktop = desktopDashboardRequest(event)
+  const panesAt = (at: string) => paintedLevels(resolveDashboardLevels(at), desktop).flatMap(level => {
     const pane = readsOnArrival(level) ? memberPaneOf(event, level) : undefined
     return pane && pane.slug === slug ? [{ level, pane }] : []
   })
@@ -177,7 +169,7 @@ export function prepareDashboardPanes(event: H3Event, slug: string, url: string)
   // the panes of the rows the screen's rows choose. Only the URL's deepest screen opens one, and only when first paint would follow its auto_open.
   const deepest = resolveDashboardLevels(url).filter(level => level.screen !== 'form').at(-1)
   const last = panes.at(-1)
-  const opens = desktopRequest(event) && deepest && last?.level.documentPath === deepest.documentPath && dashboardAutoOpens(deepest, url) ? last.pane.opens : undefined
+  const opens = desktop && deepest && last?.level.documentPath === deepest.documentPath && dashboardAutoOpens(deepest, url) ? last.pane.opens : undefined
   const opener = panes.length - 1
   const unread = (at: string) => panesAt(at).filter(opened => !panes.some(pane => pane.level.documentPath === opened.level.documentPath))
   if (typeof opens === 'string') panes.push(...unread(opens))
@@ -186,7 +178,7 @@ export function prepareDashboardPanes(event: H3Event, slug: string, url: string)
   const chosen: MemberPane[] = []
   for (let next = typeof opens === 'function' ? opens() : undefined; next; next = typeof next.opens === 'function' ? next.opens() : undefined) chosen.push(next)
   // The catalog list is read in the page's batch, by its own level's query, when it is on screen: an editor takes the frame, so beside one it is not.
-  const first = paintedLevels(resolveDashboardLevels(url), desktopRequest(event))[0]
+  const first = paintedLevels(resolveDashboardLevels(url), desktop)[0]
   const listed = first && new URL(first.documentPath, 'https://dashboard.local')
   return {
     list: listed?.pathname === '/api/dashboard/catalog' && !listed.searchParams.has('view') ? Object.fromEntries(listed.searchParams) : undefined,
@@ -266,7 +258,7 @@ function readAccountShell(event: H3Event) {
  * each pane's rows, so it draws them instead of reading them again.
  */
 export function prepareAccountPage(event: H3Event, url: string) {
-  const desktop = desktopRequest(event)
+  const desktop = desktopDashboardRequest(event)
   const panesAt = (at: string) => paintedLevels(resolveDashboardLevels(at), desktop).flatMap(level => {
     const pane = readsOnArrival(level) ? accountPaneOf(event, level) : undefined
     return pane ? [{ path: level.documentPath, pane }] : []

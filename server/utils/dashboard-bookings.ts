@@ -1,5 +1,5 @@
 import { currencyFractionDigits } from '../../shared/currencies.ts'
-import { parseCalendarEditorHomeIds, type HomeCalendarViewport, type HomeCalendarWindow, ALL_HOMES_FIRST_WINDOW_DAYS } from '~/shared/home-calendar-viewport'
+import { parseCalendarEditorHomeIds, type HomeCalendarViewport, type HomeCalendarWindow, ALL_HOMES_FIRST_WINDOW_DAYS, ALL_HOMES_PHONE_FIRST_WINDOW_DAYS } from '~/shared/home-calendar-viewport'
 import { platformText } from '~/shared/platform-locales'
 import { calendarReservationPath } from '~/shared/messages-contract'
 import { applicationLocale } from '~/server/utils/localization'
@@ -13,7 +13,7 @@ import { getRouterParam } from 'nitro/h3'
 import { bound, executeBatch, mergeStatements, withCte, type BatchQuery } from '~/server/db'
 import { d1JsonStringSet } from '~/server/db/d1-limits'
 import { agreementQueries, bookingAgreementFromRows } from '~/server/domain/agreements'
-import { dashboardMemberQuery, dashboardOrganizationRequired, dashboardOrgQueryParam, readDashboardMemberResources, prepareOrganizationLocations, type DashboardOrganizationRow, type MemberResources } from '~/server/utils/dashboard-context'
+import { dashboardMemberQuery, dashboardOrganizationRequired, dashboardOrgQueryParam, desktopDashboardRequest, readDashboardMemberResources, prepareOrganizationLocations, type DashboardOrganizationRow, type MemberResources } from '~/server/utils/dashboard-context'
 import { readRequiredBody } from '~/server/utils/api-response'
 import { requestNow } from '~/server/utils/request-scope'
 import { assignedMemberSql, BATCH_VIEWER, memberAccessPrincipal, roleAllows, withViewer } from '~/server/utils/member-access'
@@ -499,9 +499,10 @@ export function prepareCalendarPlacePresence(event: H3Event, query: CalendarScop
   const location = !productId && locationId ? calendarLocationQuery(locationId) : null
   const setup = ids ? null : calendarAirbnbSetupQuery()
   // The grid's first dates come in the same batch. The workspace's today is known only once the batch is read, so the dates start a day before
-  // UTC's today, which covers today in every timezone, and run past the widest grid.
+  // UTC's today, which covers today in every timezone, and run past the request's initial grid.
   const firstFrom = from ?? addLocalDays(localDateAt(new Date(), 'UTC'), -1)
-  const first = prepareHomesCalendar(event, { unit: 'nights', from: firstFrom, to: addLocalDays(firstFrom, ALL_HOMES_FIRST_WINDOW_DAYS), productId, locationId,
+  const firstDays = desktopDashboardRequest(event) ? ALL_HOMES_FIRST_WINDOW_DAYS : ALL_HOMES_PHONE_FIRST_WINDOW_DAYS
+  const first = prepareHomesCalendar(event, { unit: 'nights', from: firstFrom, to: addLocalDays(firstFrom, firstDays), productId, locationId,
     productIds: undefined, includeCancelled: false, coverPhotoOnly: true }, slug)
   const scopeQueries = [
     ...(ids ? [{ query: `SELECT 1 FROM (${ids.query}) LIMIT 1`, params: ids.params }] : []),

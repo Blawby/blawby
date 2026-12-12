@@ -29,7 +29,7 @@ export function routeId(event: H3Event, name: 'task_id'): string {
 
 export async function taskReadResponse(event: H3Event) {
   const organizationId = taskOrganizationId(event)
-  const plan = prepareTask(routeId(event, 'task_id'), { includeChecklistConversation: false })
+  const plan = prepareTask(routeId(event, 'task_id'), { includeOutcomeConversation: false })
   const { env, organization, rows } = await readDashboardMemberResources(event, organizationId, plan.queries, {
     databaseUnavailable: () => new HTTPError({ statusCode: 500, message: 'Database not available', data: { code: 'DATABASE_UNAVAILABLE', field: 'DB' } }),
     organizationNotFound: () => new HTTPError({ statusCode: 404, message: 'Not found or access denied', data: { code: 'ORGANIZATION_NOT_FOUND', field: 'organizationId' } }),

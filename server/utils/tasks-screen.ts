@@ -1,9 +1,11 @@
 import { HTTPError, type H3Event } from 'nitro'
+import { MAX_MESSAGE_PHOTOS } from '~/server/domain/guest-threads/attachments'
 import { isJobTask, JOB_NOTES_MAX, maintenanceAssignees, parseTaskListQuery, prepareTask, prepareTaskList, TASK_NOTES_MAX, taskAssignees, taskAssigneesQuery, taskStatusLabelKey, taskViewer, type TaskListQuery } from '~/server/domain/tasks'
 import type { MemberPane, MemberResources } from '~/server/utils/dashboard-context'
 import { guestConversationPath } from '~/server/utils/dashboard-links'
 import { applicationLocale } from '~/server/utils/localization'
 import { BATCH_VIEWER, memberAccessPrincipal } from '~/server/utils/member-access'
+import { MAX_IMAGE_BYTES } from '~/server/utils/media-mime'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { platformText } from '~/shared/platform-locales'
 import { taskCollectionPath } from '~/shared/task-form'
@@ -58,7 +60,7 @@ export function tasksScreenPane(event: H3Event, slug: string, query: Record<stri
   }
   if (!(LEAVES as readonly string[]).includes(leaf)) throw new HTTPError({ statusCode: 404, message: 'Task screen not found' })
   if (typeof query.task_id !== 'string' || !query.task_id) throw new HTTPError({ statusCode: 400, message: 'Choose a task' })
-  const plan = prepareTask(query.task_id)
+  const plan = prepareTask(query.task_id, { includeOutcomeConversation: leaf === 'task' || leaf === 'complete' || leaf === 'skip' })
   const history = query.range === 'history' || query.back !== undefined ? parseTaskListQuery(query) : undefined
   const back = history && (historyBack(base, history, query.back) ?? history)
   const backTo = back ? historyPath(base, back) : base
@@ -66,7 +68,8 @@ export function tasksScreenPane(event: H3Event, slug: string, query: Record<stri
   const assigners = { sql: `CASE WHEN ${roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ task: ['assign'] }))} THEN ${BATCH_VIEWER.organization} END` }
   return { slug, statements: [...plan.queries, ...leaf === 'edit' ? [taskAssigneesQuery(assigners)] : []], read: async resources => {
     const task = await plan.read(resources.rows.slice(0, plan.queries.length), await taskViewer(memberAccessPrincipal(resources.organization, { env: resources.env, event })))
-    return readTask(event, slug, task, leaf as TaskLeaf, resources, leaf === 'edit' ? resources.rows[plan.queries.length]!.results : [], backTo)
+    const outcomeConversationId = task.kind === 'maintenance' || task.booking_id ? plan.outcomeConversationId(resources.rows) : null
+    return readTask(event, slug, task, leaf as TaskLeaf, resources, leaf === 'edit' ? resources.rows[plan.queries.length]!.results : [], backTo, outcomeConversationId)
   } }
 }
 
@@ -110,7 +113,7 @@ function taskList(event: H3Event, slug: string, list: TaskListQuery, { sections,
   }
 }
 
-async function readTask(event: H3Event, slug: string, task: Awaited<ReturnType<ReturnType<typeof prepareTask>['read']>>, leaf: TaskLeaf, { organization, userId }: MemberResources, members: unknown[], backTo: string): Promise<CatalogScreenDocument> {
+async function readTask(event: H3Event, slug: string, task: Awaited<ReturnType<ReturnType<typeof prepareTask>['read']>>, leaf: TaskLeaf, { organization, userId }: MemberResources, members: unknown[], backTo: string, outcomeConversationId: string | null): Promise<CatalogScreenDocument> {
   const locale = applicationLocale(event)
   const t: Text = (key, values) => platformText(locale, `cms.${key}`, values)
   const api = `${taskCollectionPath(organization.id)}/${encodeURIComponent(task.id)}`
@@ -122,19 +125,23 @@ async function readTask(event: H3Event, slug: string, task: Awaited<ReturnType<R
   })
   const note = (label: string): CatalogField => ({ key: 'note', label, kind: 'textarea', value: '', trim: true, optional: true, omit_empty: true, max_length: JOB_NOTES_MAX })
   const dismissLabel = task.dismiss?.label === 'Dismiss' ? t('dismiss') : t('skip')
-  const conversation = task.conversation_id ? guestConversationPath(slug, task.conversation_id) : null
+  const outcomeConversation = outcomeConversationId ? guestConversationPath(slug, outcomeConversationId) : null
+  const conversation = task.checklist ? outcomeConversation : task.conversation_id ? guestConversationPath(slug, task.conversation_id) : null
 
-  if (leaf === 'complete') {
-    if (!task.can.complete) throw unavailable()
-    if (task.checklist) {
-      if (!conversation) throw new HTTPError({ statusCode: 409, message: `${t('conversation')} · ${t('pending')}`, data: { code: 'JOB_CONVERSATION_PENDING' } })
-      return { title: task.title, presentation: dashboardPresentation, rows: [], fields: [], redirect_to: conversation }
+  if (leaf === 'complete' || leaf === 'skip') {
+    if (!task.can[leaf]) throw unavailable()
+    if (leaf === 'complete' && task.checklist) {
+      if (!outcomeConversation) throw new HTTPError({ statusCode: 409, message: `${t('conversation')} · ${t('pending')}`, data: { code: 'JOB_CONVERSATION_PENDING' } })
+      return { title: task.title, presentation: dashboardPresentation, rows: [], fields: [], redirect_to: outcomeConversation }
     }
-    return form(task.title, platformText(locale, 'cms_metadata.today.mark_as_done'), [note(t('note'))], 'POST', `${api}/complete`)
-  }
-  if (leaf === 'skip') {
-    if (!task.can.skip) throw unavailable()
-    return form(dismissLabel, dismissLabel, [note(t('note'))], 'POST', `${api}/skip`)
+    const title = leaf === 'complete' ? task.title : dismissLabel
+    const label = leaf === 'complete' ? platformText(locale, 'cms_metadata.today.mark_as_done') : dismissLabel
+    const document = form(title, label, outcomeConversation ? [note(t('note'))] : [], 'POST', `${api}/${leaf}`)
+    if (outcomeConversation && document.commit?.kind === 'submit_request') document.commit.photo_parts = {
+      field: 'photos', max_files: MAX_MESSAGE_PHOTOS, max_bytes: MAX_IMAGE_BYTES, add_label: t('add_photos'), remove_label: t('remove_photo'),
+      limit_label: t('a_message_can_carry_at_most_10_photos'),
+    }
+    return document
   }
   if (leaf === 'decline') {
     if (!task.can.decline) throw unavailable()
@@ -168,7 +175,6 @@ async function readTask(event: H3Event, slug: string, task: Awaited<ReturnType<R
     task.confirmation.declined.forEach((entry, index) => info(`declined-${index}`, t('value_1_declined', { value_1: entry.name }), entry.reason ? { summary: entry.reason } : {}))
   }
   if (task.outcome?.closed_by) info('closed-by', t('closed_by_value_1', { value_1: task.outcome.closed_by }))
-  if (task.outcome?.photos.length) info('photos', t('photos_5e3147'), { photos: task.outcome.photos.map(photo => photo.thumbnail_url) })
 
   const link = (id: string, label: string, to: string) => items.push({ id, label, group: 'links', to })
   if (task.path) link('record', task.action?.type === 'open' ? task.action.label : t('open'), task.path)
@@ -186,7 +192,7 @@ async function readTask(event: H3Event, slug: string, task: Awaited<ReturnType<R
     // A turnover with a checklist is done from its conversation, where each item's answer and photo are taken.
     const label = platformText(locale, 'cms_metadata.today.mark_as_done')
     if (!task.checklist) leafRow('complete', label)
-    else if (conversation) act('complete', label, { to: conversation })
+    else if (outcomeConversation) act('complete', label, { to: outcomeConversation })
     else act('complete', label, { summary: `${t('conversation')} · ${t('pending')}` })
   }
   if (task.can.edit || task.can.assign) leafRow('edit', t('edit_task'))
@@ -196,6 +202,8 @@ async function readTask(event: H3Event, slug: string, task: Awaited<ReturnType<R
 
   return {
     title: task.title, presentation: dashboardPresentation, fields: [], rows: items,
+    ...(task.outcome?.photos.length ? { gallery: { label: t('photos_5e3147'), urls: task.outcome.photos.map(photo => photo.url),
+      previous_label: t('previous_photo'), next_label: t('next_photo') } } : {}),
     lead: [...new Set([task.sheet.heading, task.sheet.date, task.when].filter((part): part is string => Boolean(part)))].join(' · '),
     groups: [{ id: 'details', label: t('details') }, { id: 'links', label: t('open') }, { id: 'actions', label: t('manage') }],
     back_to: backTo,

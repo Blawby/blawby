@@ -26,12 +26,15 @@ import { router, type Href } from 'expo-router'
 import type { DeviceSnapshot } from '@blawby/dashboard/host'
 import { classifyStripePlanChange } from '../../../shared/stripe-ga4'
 import { announced, api } from './api'
-import { authClient } from './auth'
+import { apiBaseUrl, authClient } from './auth'
 import type { Platform } from './host'
 
 const dismissedKey = 'blawby.notifications.dismissed'
 const registeredKey = 'blawby.notifications.registered'
 const devices = new Set<() => void>()
+
+// SecureStore permits ASCII letters and digits, periods, hyphens, and underscores. Reserve periods for scope boundaries.
+const secureStoreScope = (id: string) => id.replace(/[^A-Za-z0-9-]/g, character => '_' + character.charCodeAt(0).toString(16).padStart(4, '0'))
 
 /** What names this device to the push endpoint: an APNs token, or a Firebase installation ID. */
 interface Registration { device: { token: string } | { kind: 'fcm'; fid: string }; session_id: string }
@@ -202,7 +205,19 @@ export const platform: Platform = {
   // The apps sell no plan: a business opens at its start.
   async entered(slug, target) { await platform.land(target.redirect ?? `/dashboard/${encodeURIComponent(slug)}`) },
   async openExternal(url) { await WebBrowser.openBrowserAsync(url) },
-  extras: {},
+  extras({ userId, organizationId }) {
+    if (!userId || !organizationId) return {}
+    const key = `blawby.suggested-replies.${secureStoreScope(new URL(apiBaseUrl).origin)}.${secureStoreScope(userId)}.${secureStoreScope(organizationId)}`
+    return {
+      suggestedReplies: {
+        read() {
+          const value = SecureStore.getItem(key)
+          return value === null || value === 'true'
+        },
+        write: value => SecureStore.setItem(key, String(value)),
+      },
+    }
+  },
   // A screen reads again when the app returns to the foreground.
   // The app listens for no echo, so what a write announced is let go.
   changed() { announced.length = 0 },

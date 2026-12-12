@@ -1,5 +1,5 @@
 import { HTTPError, type H3Event } from 'nitro'
-import { isJobTask, JOB_NOTES_MAX, maintenanceAssignees, parseTaskListQuery, prepareTask, prepareTaskList, TASK_NOTES_MAX, taskAssignees, taskAssigneesQuery, taskViewer } from '~/server/domain/tasks'
+import { isJobTask, JOB_NOTES_MAX, maintenanceAssignees, parseTaskListQuery, prepareTask, prepareTaskList, TASK_NOTES_MAX, taskAssignees, taskAssigneesQuery, taskStatusLabelKey, taskViewer } from '~/server/domain/tasks'
 import type { MemberPane, MemberResources } from '~/server/utils/dashboard-context'
 import { guestConversationPath } from '~/server/utils/dashboard-links'
 import { applicationLocale } from '~/server/utils/localization'
@@ -9,13 +9,22 @@ import { platformText } from '~/shared/platform-locales'
 import { taskCollectionPath } from '~/shared/task-form'
 import type { CatalogField, CatalogRow, CatalogScreenDocument } from '~/shared/catalog-screen'
 import { roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
-import { formatCalendarDate } from '~/utils/timezone'
+import { formatCalendarDate, formatTimestamp } from '~/utils/timezone'
 
 type Text = (key: string, values?: Record<string, string | number>) => string
 const LEAVES = ['task', 'complete', 'skip', 'decline', 'edit'] as const
 type TaskLeaf = typeof LEAVES[number]
 
 const endpoint = (slug: string, query: Record<string, string>) => '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'tasks', ...query })
+type TaskList = Awaited<ReturnType<ReturnType<typeof prepareTaskList>['read']>>
+
+function historyParams(list: ReturnType<typeof parseTaskListQuery>, after = list.after): Record<string, string> {
+  return {
+    range: 'history', ...(list.assignee !== 'all' ? { assignee: list.assignee } : {}),
+    ...(list.location_id ? { location_id: list.location_id } : {}), ...(list.status ? { status: list.status } : {}),
+    ...(list.kind ? { kind: list.kind } : {}), ...(after ? { after } : {}),
+  }
+}
 
 /** The workspace's tasks: the list Today draws as cards, one task, and the forms that close, skip, decline or edit it, over the tasks API; one batch each. */
 export function tasksScreenPane(event: H3Event, slug: string, query: Record<string, unknown>): MemberPane<CatalogScreenDocument> {
@@ -24,20 +33,21 @@ export function tasksScreenPane(event: H3Event, slug: string, query: Record<stri
     const list = parseTaskListQuery(query)
     const plan = prepareTaskList(list)
     return { slug, statements: plan.queries, read: async ({ env, organization, rows }) =>
-      taskList(event, slug, list, (await plan.read(rows, await taskViewer(memberAccessPrincipal(organization, { env, event })))).sections) }
+      taskList(event, slug, list, await plan.read(rows, await taskViewer(memberAccessPrincipal(organization, { env, event })))) }
   }
   if (!(LEAVES as readonly string[]).includes(leaf)) throw new HTTPError({ statusCode: 404, message: 'Task screen not found' })
   if (typeof query.task_id !== 'string' || !query.task_id) throw new HTTPError({ statusCode: 400, message: 'Choose a task' })
   const plan = prepareTask(query.task_id)
+  const fromHistory = query.range === 'history' ? '?' + new URLSearchParams(historyParams(parseTaskListQuery(query))) : ''
   // Only someone who can assign work reads who it can go to.
   const assigners = { sql: `CASE WHEN ${roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ task: ['assign'] }))} THEN ${BATCH_VIEWER.organization} END` }
   return { slug, statements: [...plan.queries, ...leaf === 'edit' ? [taskAssigneesQuery(assigners)] : []], read: async resources => {
     const task = await plan.read(resources.rows.slice(0, plan.queries.length), await taskViewer(memberAccessPrincipal(resources.organization, { env: resources.env, event })))
-    return readTask(event, slug, task, leaf as TaskLeaf, resources, leaf === 'edit' ? resources.rows[plan.queries.length]!.results : [])
+    return readTask(event, slug, task, leaf as TaskLeaf, resources, leaf === 'edit' ? resources.rows[plan.queries.length]!.results : [], fromHistory)
   } }
 }
 
-function taskList(event: H3Event, slug: string, list: ReturnType<typeof parseTaskListQuery>, sections: Awaited<ReturnType<ReturnType<typeof prepareTaskList>['read']>>['sections']): CatalogScreenDocument {
+function taskList(event: H3Event, slug: string, list: ReturnType<typeof parseTaskListQuery>, { sections, next_cursor }: TaskList): CatalogScreenDocument {
   const locale = applicationLocale(event)
   const t: Text = (key, values) => platformText(locale, `cms.${key}`, values)
   const base = `/dashboard/${encodeURIComponent(slug)}/tasks`
@@ -45,22 +55,35 @@ function taskList(event: H3Event, slug: string, list: ReturnType<typeof parseTas
     const search = new URLSearchParams(params)
     return { value, label, to: search.size ? `${base}?${search}` : base, document: { kind: 'catalog_screen' as const, endpoint: endpoint(slug, { leaf: 'index', ...params }) } }
   }
+  const history = list.range === 'history'
+  const context = history ? historyParams(list) : {}
+  const suffix = history ? '?' + new URLSearchParams(context) : ''
   const groups = sections.map(section => ({ id: section.id,
-    label: section.id === 'open' ? t('today') : section.id === 'done' ? t('done') : formatCalendarDate(section.id, locale, { weekday: 'long', month: 'short', day: 'numeric' }) }))
-  const items: CatalogRow[] = sections.flatMap(section => section.tasks.map(task => ({
-    id: task.id, label: task.title, group: section.id, image: task.image_url,
-    summary: [...new Set([task.when, task.place, task.status_line].filter((part): part is string => Boolean(part)))].join(' · '),
-    to: `${base}/${encodeURIComponent(task.id)}`, document: { kind: 'catalog_screen' as const, endpoint: endpoint(slug, { leaf: 'task', task_id: task.id }) },
-  })))
+    label: section.id === 'history' ? '' : section.id === 'open' ? t('today') : section.id === 'done' ? t('done') : formatCalendarDate(section.id, locale, { weekday: 'long', month: 'short', day: 'numeric' }) }))
+  const items: CatalogRow[] = sections.flatMap(section => section.tasks.map(task => {
+    const summary = history
+      ? [t(taskStatusLabelKey(task)), formatTimestamp(task.outcome!.closed_at, locale, task.timezone, { dateStyle: 'medium', timeStyle: 'short' }), task.sheet.heading, task.place]
+      : [task.when, task.place, task.status_line]
+    return {
+      id: task.id, label: task.title, group: section.id, image: task.image_url,
+      summary: [...new Set(summary.filter(Boolean))].join(' · '),
+      to: `${base}/${encodeURIComponent(task.id)}${suffix}`, document: { kind: 'catalog_screen', endpoint: endpoint(slug, { leaf: 'task', task_id: task.id, ...context }) },
+    }
+  }))
+  if (next_cursor) {
+    const next = filter('history', t('show_more'), historyParams(list, next_cursor))
+    items.push({ id: 'tasks-history-more', label: next.label, group: 'history', append: true, append_group: 'history', to: next.to, document: next.document })
+  }
   return {
     title: platformText(locale, 'cms_metadata.notifications.tasks'), presentation: dashboardPresentation, fields: [], rows: items, groups, back_to: `/dashboard/${encodeURIComponent(slug)}`,
-    filters: [filter('today', t('today'), {}), filter('upcoming', t('upcoming'), { range: 'upcoming' }), filter('mine', t('assigned_to_me'), { assignee: 'me' })],
-    filter_label: t('view'), active_filter: list.assignee === 'me' ? 'mine' : list.range,
+    filters: [filter('today', t('today'), {}), filter('upcoming', t('upcoming'), { range: 'upcoming' }), filter('mine', t('assigned_to_me'), { assignee: 'me' }),
+      filter('history', t('closed'), { range: 'history' })],
+    filter_label: t('view'), active_filter: history ? 'history' : list.assignee === 'me' ? 'mine' : list.range,
     ...(items.length ? {} : { empty_title: t('no_tasks_here'), empty_illustration: '/images/empty-states/tasks.webp' }),
   }
 }
 
-async function readTask(event: H3Event, slug: string, task: Awaited<ReturnType<ReturnType<typeof prepareTask>['read']>>, leaf: TaskLeaf, { organization, userId }: MemberResources, members: unknown[]): Promise<CatalogScreenDocument> {
+async function readTask(event: H3Event, slug: string, task: Awaited<ReturnType<ReturnType<typeof prepareTask>['read']>>, leaf: TaskLeaf, { organization, userId }: MemberResources, members: unknown[], fromHistory: string): Promise<CatalogScreenDocument> {
   const locale = applicationLocale(event)
   const t: Text = (key, values) => platformText(locale, `cms.${key}`, values)
   const api = `${taskCollectionPath(organization.id)}/${encodeURIComponent(task.id)}`
@@ -142,6 +165,6 @@ async function readTask(event: H3Event, slug: string, task: Awaited<ReturnType<R
     title: task.title, presentation: dashboardPresentation, fields: [], rows: items,
     lead: [...new Set([task.sheet.heading, task.sheet.date, task.when].filter((part): part is string => Boolean(part)))].join(' · '),
     groups: [{ id: 'details', label: t('details') }, { id: 'links', label: t('open') }, { id: 'actions', label: t('manage') }],
-    back_to: `/dashboard/${encodeURIComponent(slug)}/tasks`,
+    back_to: `/dashboard/${encodeURIComponent(slug)}/tasks${fromHistory}`,
   }
 }

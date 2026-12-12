@@ -117,12 +117,12 @@ export async function loadDashboardCatalog(event: H3Event, organizationSlug?: st
 }
 
 /** A catalog document read as a pane, when its screen is one: the dashboard page's batch carries its statements. */
-export function catalogDocumentPane(event: H3Event, slug: string, query: Record<string, unknown>, readMode: 'page' | 'standalone' = 'page'): MemberPane<CatalogScreenDocument> | undefined {
+export function catalogDocumentPane(event: H3Event, slug: string, query: Record<string, unknown>, readMode: 'page' | 'standalone' = 'page', timedBookingDetail = false): MemberPane<CatalogScreenDocument> | undefined {
   // A pane's screen reads its values as the document names them, on first paint as when the browser reads it.
   event = documentEvent(event, query)
   const pane = query.view === 'website' && typeof query.screen === 'string' ? websiteScreenPane(event, slug, query.screen)
     : query.view === 'content' && typeof query.leaf === 'string' ? contentScreenPane(event, slug, query.leaf, query)
-    : query.view === 'booking' && typeof query.booking === 'string' && typeof query.leaf === 'string' ? query.leaf === 'detail' ? bookingDetailPane(event, slug, query.booking) : bookingLeafPane(event, slug, query.booking, query.leaf, readMode)
+    : query.view === 'booking' && typeof query.booking === 'string' && typeof query.leaf === 'string' ? query.leaf === 'detail' ? bookingDetailPane(event, slug, query.booking, timedBookingDetail) : bookingLeafPane(event, slug, query.booking, query.leaf, readMode)
     : query.view === 'purchase' && typeof query.booking === 'string' && typeof query.leaf === 'string'
       ? purchaseScreenPane(event, slug, query.booking, query.leaf, new URLSearchParams(Object.entries(query).flatMap(([key, value]) => typeof value === 'string' ? [[key, value]] : [])))
     : query.view === 'stay_new' ? stayNewPane(event, slug, query)

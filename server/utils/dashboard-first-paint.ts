@@ -127,7 +127,7 @@ export async function readDashboardAnswer(event: H3Event): Promise<DashboardAnsw
 }
 
 /** A workspace pane whose statements the dashboard page's batch can carry: the inbox, the calendar and its nights and dates forms, the catalog's screens and a scheduled time's form. */
-function memberPaneOf(event: H3Event, level: DashboardLevel): MemberPane | undefined {
+function memberPaneOf(event: H3Event, level: DashboardLevel, opened?: DashboardLevel): MemberPane | undefined {
   if (level.org === null) return undefined
   const target = new URL(level.documentPath, event.url.origin)
   const query = Object.fromEntries(target.searchParams)
@@ -140,7 +140,11 @@ function memberPaneOf(event: H3Event, level: DashboardLevel): MemberPane | undef
     const menu = dashboardMenuPane(event, level.org, query.native === '1')
     return { ...menu, read: async resources => (await menu.read(resources)).screen }
   }
-  if (target.pathname === '/api/dashboard/catalog') return catalogDocumentPane(event, level.org, query)
+  if (target.pathname === '/api/dashboard/catalog') {
+    // The detail beside Change shares its timed booking read. Staying on the detail itself still reads either kind.
+    const timedBookingDetail = level.id === 'booking-details' && opened?.id === 'booking-change' && opened.path === `${level.path}/change`
+    return catalogDocumentPane(event, level.org, query, 'page', timedBookingDetail)
+  }
   if (target.pathname === '/api/dashboard/stay-homes/nights') return stayNightsPane(event, level.org, query)
   if (target.pathname === '/api/dashboard/places/dates') return placeDatesPane(event, level.org, query)
   if (target.pathname.startsWith('/api/dashboard/insights/')) return insightsPane(level.org, cloudflareEnv(event).DB, applicationLocale(event), target.pathname, target.searchParams)
@@ -160,10 +164,14 @@ export function prepareDashboardPanes(event: H3Event, slug: string, url: string)
   // A third pane (a conversation's reservation) is read by its own request, which the shell sends beside the page's: the page reads the list and
   // the conversation only.
   const desktop = desktopDashboardRequest(event)
-  const panesAt = (at: string) => paintedLevels(resolveDashboardLevels(at), desktop).flatMap(level => {
-    const pane = readsOnArrival(level) ? memberPaneOf(event, level) : undefined
-    return pane && pane.slug === slug ? [{ level, pane }] : []
-  })
+  const panesAt = (at: string) => {
+    const levels = paintedLevels(resolveDashboardLevels(at), desktop)
+    const opened = levels.at(-1)
+    return levels.flatMap(level => {
+      const pane = readsOnArrival(level) ? memberPaneOf(event, level, opened) : undefined
+      return pane && pane.slug === slug ? [{ level, pane }] : []
+    })
+  }
   const panes = panesAt(url)
   // What a screen opens beside it on a wide screen is read with it, as first paint follows it: the row's own panes when its path is known, else
   // the panes of the rows the screen's rows choose. Only the URL's deepest screen opens one, and only when first paint would follow its auto_open.

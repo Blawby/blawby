@@ -34,6 +34,11 @@ import { bookingScreenEndpoint, purchaseScreenEndpoint, type CatalogItinerary, t
 
 type Text = (key: string, values?: Record<string, string | number>) => string
 
+/** Give a comparison's visible columns a single spoken label. */
+export function bookingColumns(row: Omit<CatalogRow, 'label'> & { columns: NonNullable<CatalogRow['columns']> }): CatalogRow {
+  return { ...row, label: row.columns.map(column => `${column.label}: ${column.value.replaceAll('\n', ', ')}`).join(' · ') }
+}
+
 /** What a confirmed stay prints on its travel itinerary. */
 export function stayItinerary(stay: { check_in_date: string; check_out_date: string; adults: number; children: number; infants: number; paid_minor: number; currency: string }, home: Pick<StayReservationHome, 'name' | 'organization_name' | 'location' | 'photo_urls' | 'host' | 'check_in_time' | 'check_out_time' | 'arrival_guide' | 'house_rules'>, code: string): CatalogItinerary {
   return { title: home.name, organization_name: home.organization_name, address: home.location?.address ? formatPostalAddress(home.location.address) : null, photo_url: home.photo_urls[0] ?? null,
@@ -71,8 +76,8 @@ export interface BookingDraw { read: Awaited<ReturnType<typeof dashboardBookingD
  * are the screen's own reads beside it. The detail and a leaf open together share the booking's statements, so the page's batch reads them once
  * and both draw from one staff read of those rows.
  */
-export function bookingPane<T>(event: H3Event, slug: string, booking: string | BatchQuery, draw: (screen: BookingDraw) => T | Promise<T>, statements: BatchQuery[] = []): MemberPane<T> {
-  const plan = prepareDashboardBookingRead(booking, requestNow(event).toISOString())
+export function bookingPane<T>(event: H3Event, slug: string, booking: string | BatchQuery, draw: (screen: BookingDraw) => T | Promise<T>, statements: BatchQuery[] = [], timedOnly = false): MemberPane<T> {
+  const plan = prepareDashboardBookingRead(booking, requestNow(event).toISOString(), timedOnly)
   return { slug, statements: [...plan.queries, ...statements], read: async ({ rows, ...member }, at) => {
     const own = rows.slice(0, plan.queries.length)
     let read = staffReads.get(own[0]!)
@@ -93,8 +98,8 @@ export function bookingPane<T>(event: H3Event, slug: string, booking: string | B
 const staffReads = new WeakMap<D1Result, Promise<{ bookingId: string; details: BookingDraw['read'] }>>()
 
 /** A reservation's detail as a pane; it goes back to the page its document path names. */
-export const bookingDetailPane = (event: H3Event, slug: string, booking: string | BatchQuery): MemberPane<CatalogScreenDocument> =>
-  bookingPane(event, slug, booking, ({ read, bookingId, query }) => bookingDetailDocument(event, slug, bookingId, read as DashboardBooking, query.get('back') ?? undefined))
+export const bookingDetailPane = (event: H3Event, slug: string, booking: string | BatchQuery, timedOnly = false): MemberPane<CatalogScreenDocument> =>
+  bookingPane(event, slug, booking, ({ read, bookingId, query }) => bookingDetailDocument(event, slug, bookingId, read as DashboardBooking, query.get('back') ?? undefined), [], timedOnly)
 
 function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, read: DashboardBooking, back: unknown = getQuery(event).back): CatalogScreenDocument {
   const locale = applicationLocale(event)
@@ -168,28 +173,37 @@ function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, 
     add({ id: 'decline', group: 'summary', label: tx('stay.decline_request'), icon: 'i-lucide-x', action: decide('reject', tx('stay.decline_request')) })
   }
   for (const change of managed ? managed.pending_changes : []) {
-    const terms = (label: string, side: typeof change.before) => ({ id: `${change.id}-${label}`, group: 'changes', label,
-      lines: [side.dates, `${tx('stay.guests')} · ${side.guests}`, `${tx('booking.change_total')} · ${side.total}`] })
+    const terms = (label: string, side: typeof change.before) => ({ label,
+      value: [side.dates, `${tx('stay.guests')} · ${side.guests}`, `${tx('booking.change_total')} · ${side.total}`].join('\n') })
     if (change.requested_by === 'guest') add({ id: `${change.id}-lead`, group: 'changes', label: tx('booking.change_requested_by_guest', { guest: managed?.guest_name ?? '', channel: 'Airbnb' }) })
-    add(terms(tx('booking.change_before'), change.before))
-    add(terms(tx('booking.change_proposed'), change.after))
+    add(bookingColumns({ id: `${change.id}-terms`, group: 'changes', columns: [
+      terms(tx('booking.change_before'), change.before),
+      terms(tx('booking.change_proposed'), change.after),
+    ] }))
     add({ id: `${change.id}-waiting`, group: 'changes', label: tx(change.requested_by === 'guest' ? 'booking.change_guest_waiting' : 'booking.change_host_waiting', { channel: 'Airbnb' }) })
     if (change.requested_by === 'guest') {
       for (const decision of ['accept', 'decline'] as const) add({ id: `${change.id}-${decision}`, group: 'changes', label: tx(`booking.change_${decision}`), icon: decision === 'accept' ? 'i-lucide-check' : 'i-lucide-x',
         action: { kind: 'request', label: tx(`booking.change_${decision}`), requests: requests({ path: `${path}/${decision}_change?org=${org}`, body: { message_id: change.id } }) } })
     }
   }
-  if (timed?.pending_change) {
-    for (const [label, terms] of [[tx('booking.change_before'), timed.pending_change.before], [tx('booking.change_proposed'), timed.pending_change.after]] as const) {
-      add({ id: `pending-${label}`, group: 'changes', label, lines: [terms.when_label, terms.location_title, `${terms.party_size} ${terms.party_size === 1 ? copy?.guestLabel : copy?.guestsLabelPlural}`, terms.assigned_member_name ?? tx('booking.change_unassigned')] })
-    }
+  const pendingChange = timed?.pending_change
+  if (pendingChange) {
+    const terms = (label: string, side: typeof pendingChange.before) => ({ label,
+      value: [side.when_label, side.location_title, `${side.party_size} ${side.party_size === 1 ? copy?.guestLabel : copy?.guestsLabelPlural}`, side.assigned_member_name ?? tx('booking.change_unassigned')].join('\n') })
+    add(bookingColumns({ id: 'pending-terms', group: 'changes', columns: [
+      terms(tx('booking.change_before'), pendingChange.before),
+      terms(tx('booking.change_proposed'), pendingChange.after),
+    ] }))
     add({ id: 'pending-waiting', group: 'changes', label: t('waiting_for_value_1_to_respond', { value_1: first }) })
   }
 
   // When it happens.
   if (stay) {
-    add({ id: 'check_in', group: 'when', label: t('check_in'), value: day(stay.check_in_date), value_detail: home?.check_in_time ? formatTime(home.check_in_time, locale) : undefined })
-    add({ id: 'check_out', group: 'when', label: t('checkout'), value: day(stay.check_out_date), value_detail: home?.check_out_time ? formatTime(home.check_out_time, locale) : undefined })
+    const when = (date: string, time?: string | null) => time ? `${day(date)}\n${formatTime(time, locale)}` : day(date)
+    add(bookingColumns({ id: 'stay-dates', group: 'when', columns: [
+      { label: t('check_in'), value: when(stay.check_in_date, home?.check_in_time) },
+      { label: t('checkout'), value: when(stay.check_out_date, home?.check_out_time) },
+    ] }))
     // When the guest said they arrive, where that differs from the home's check-in clock.
     const arrival = isBookingDay(stay.starts_at) ? null : dateTimeFormat('en-GB', { timeZone: stay.timezone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(stay.starts_at))
     if (arrival && arrival !== home?.check_in_time) add({ id: 'arrival', group: 'when', label: t('arriving_value_1', { value_1: formatTime(arrival, locale) }) })

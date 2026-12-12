@@ -140,7 +140,7 @@ export function prepareDashboardBookingChangeRead(bookingId: string) {
 }
 
 /** The staff reservation in one round trip: membership, the access row and every reservation fact. */
-export function prepareDashboardBookingRead(booking: string | BatchQuery, now: string) {
+export function prepareDashboardBookingRead(booking: string | BatchQuery, now: string, timedOnly = false) {
   const { target, readable, photos, merge } = bookingDetailReadParts(booking)
   const timed = prepareStaffBookingDetails({ query: `${readable} AND unit = 'slot'` }, photos, now)
   // A readable stay supplies its record and home to the member who looks after it; only a managed stay supplies its conversation.
@@ -148,10 +148,10 @@ export function prepareDashboardBookingRead(booking: string | BatchQuery, now: s
   const managed = `SELECT * FROM ${target} target WHERE unit = 'nights' AND (manages = 1 OR (operates = 1 AND (assigned = 1 OR granted = 1)))`
   const organizationId = { sql: '(SELECT organization_id FROM reservation)' }
   const conversationId = { sql: '(SELECT conversation_id FROM reservation)' }
-  const home = prepareStayReservationHome({
+  const home = timedOnly ? undefined : prepareStayReservationHome({
     organizationId, productId: { sql: '(SELECT product_id FROM reservation)' },
   })
-  const stayQueries = [
+  const stayQueries = home ? [
     ...[stayDetailSelection({ query: organizationId.sql }, { query: '(SELECT booking_id FROM reservation)' }, true), home.queries[0]!]
       .map(query => ({ query: `WITH reservation AS (${readableStay}) ${query.query}`, params: query.params })),
     ...[guestRequestQuery(conversationId, organizationId, 'booking'),
@@ -161,7 +161,7 @@ export function prepareDashboardBookingRead(booking: string | BatchQuery, now: s
     threadOperationalRecordQuery(conversationId, undefined, now),
     pendingStayChangesQuery({ bookingId: { sql: '(SELECT booking_id FROM reservation)' }, conversationId, organizationId, userId: { sql: BATCH_VIEWER.user } }),
     ].map(query => ({ query: `WITH reservation AS (${managed}) ${query.query}`, params: query.params })),
-  ]
+  ] : []
   // The booking's agreement rides in the same round trip, for any booking the viewer may read.
   const agreement = agreementQueries({ booking: { sql: '(SELECT booking_id FROM readable)', params: [] }, organization: { sql: '(SELECT organization_id FROM readable)', params: [] } }, true)
     .map(query => ({ query: `WITH readable AS (${readable}) ${query.query}`, params: query.params }))
@@ -196,6 +196,7 @@ export async function dashboardBookingDetailsFrom(
     const canReadPayments = await roleAllows({ ...organization, permissions: { payments: ['read'] } })
     return { booking: { ...await plan.timed.read(db, env, facts, canReadPayments, applicationLocale(event)), ...await agreementOf() }, manage: access.manage }
   }
+  if (!plan.home) throw new HTTPError({ statusCode: 404, message: 'This booking cannot be changed' })
   const [stayRows, houseRows, threadRows, mapping, channelRows, accountRows, operations, changes] = rows.slice(plan.stayOffset, plan.agreementOffset)
   if (!access.manage) {
     const house = houseRows!.results[0] as TurnoverBookingHome | undefined

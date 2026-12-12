@@ -1677,14 +1677,14 @@ export function prepareStayCalendar(
   const merged = mergeStatements(homes, [bookings, ...homeQueries])
   return {
     homes, queries: [merged.query, ...nightQueries],
-    read([mergedRow, ...nightRows]: D1Result[], manage: boolean, window: { from: string; to: string } = input) {
+    read([mergedRow, ...nightRows]: D1Result[], manage: boolean) {
       const [bookingRows, ...rows] = merged.read(mergedRow!)
       const records = bookingRows!.results as BookedRecordInRange[]
       const listed = homesWithPhotosFrom(rows, (home, row) => ({ ...home, can_edit_nights: manage || Number(row.can_edit_nights) === 1 }))
-      const nights = homeNightsFrom(listed, nightRows, window.from, window.to, input.explainMinimumGaps) as StayNight[][]
+      const nights = homeNightsFrom(listed, nightRows, input.from, input.to, input.explainMinimumGaps) as StayNight[][]
       const shown = new Set(listed.map(home => home.product_id))
       // The first morning includes the end of a stay that checks out that day.
-      const stays = calendarStays(records, manage, { from: addLocalDays(window.from, -1), to: window.to },
+      const stays = calendarStays(records, manage, { from: addLocalDays(input.from, -1), to: input.to },
         record => shown.has(record.product_id)).map(({ name: _name, ...stay }) => stay)
       return {
         homes: listed.map((home, index) => ({ home: Object.fromEntries(STAY_CALENDAR_HOME_FIELDS.map(field => [field, home[field]])) as StayCalendarHome, nights: nights[index]!, can_edit_nights: home.can_edit_nights })),
@@ -1743,10 +1743,12 @@ function homeNightsQueries(organization: BatchQuery, products: BatchQuery, from:
   const org = organization.query, ids = products.query
   // A gap is known by the bookings and blocks on both sides of it, so those are read a gap's reach past each end.
   const around = [addLocalDays(from, -GAP_REACH), addLocalDays(to, GAP_REACH)]
+  // Gap rules need neighboring restrictions. Only the requested nights need a price lookup.
   const overrides = {
     query: `SELECT n.product_id, n.date, n.closed, n.min_stay_arrival, n.max_stay, n.closed_to_arrival, n.closed_to_departure, n.source,
-      ${STAY_NIGHT_PRICE_SQL} AS price_minor FROM product_nights n WHERE n.organization_id = ${org} AND n.product_id IN (${ids}) AND n.date >= ? AND n.date < ?`,
-    params: [...organization.params!, ...products.params!, ...around],
+      CASE WHEN n.date >= ? AND n.date < ? THEN ${STAY_NIGHT_PRICE_SQL} END AS price_minor
+      FROM product_nights n WHERE n.organization_id = ${org} AND n.product_id IN (${ids}) AND n.date >= ? AND n.date < ?`,
+    params: [from, to, ...organization.params!, ...products.params!, ...around],
   }
   if (!checkInventory) return [overrides]
   return [overrides, {

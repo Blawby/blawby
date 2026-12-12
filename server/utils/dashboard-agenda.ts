@@ -247,13 +247,16 @@ export function prepareAgenda(
   const postOwners = queries[postIndex]
   const locationOwners = queries[locationIndex]
   const mediaIndex = queries.length
-  // A buyer can have visits with several businesses. Read pictures for the exact
-  // (business, owner type, owner) triples produced by the same authorized agenda.
+  // Find placements by the authorized owner triples so D1 can seek by owner type and id.
+  const fallbackOrganization = scope.buyerUserId ? 'SELECT organization_id FROM agenda_picture_owners' : `SELECT ${org}`
   const media = mediaPlacementsQuery({
     organizationId: scope.organizationId ?? { sql: 'mp.organization_id' }, ownerType: { sql: 'mp.owner_type' },
-    owners: { sql: `SELECT owner_id FROM agenda_picture_owners WHERE organization_id = mp.organization_id AND owner_type = mp.owner_type
-      ${scope.buyerUserId ? "UNION ALL SELECT organization_id FROM agenda_picture_owners WHERE organization_id = mp.organization_id AND mp.owner_type = 'organization' AND mp.slot = 'social_share'" : ''}` },
-    includeOrganizationFallback: Boolean(scope.organizationId),
+    owners: { placementIds: `
+      SELECT p.id FROM (SELECT DISTINCT organization_id, owner_type, owner_id FROM agenda_picture_owners) owner
+      JOIN media_placements p ON p.owner_type = owner.owner_type AND p.owner_id = owner.owner_id AND p.organization_id = owner.organization_id
+      UNION ALL SELECT p.id FROM media_placements p
+      WHERE p.owner_type = 'organization' AND p.owner_id = p.organization_id AND p.slot = 'social_share'
+        AND p.organization_id IN (${fallbackOrganization})`, params: orgParams },
   })
   queries.push({
     query: `WITH agenda_picture_owners(organization_id, owner_type, owner_id) AS MATERIALIZED (

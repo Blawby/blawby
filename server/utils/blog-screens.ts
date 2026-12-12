@@ -209,7 +209,7 @@ function articleDocument(event: H3Event, slug: string, organization: DashboardOr
     save_label: post ? t('save') : t('save_draft'),
     commit: post
       ? { kind: 'submit_request', path: `${api}/${encodeURIComponent(postId)}`, method: 'PATCH', ...added.length || at !== null ? { return_to: tail({}) } : {}, base: { updated_at: post.updated_at, collection, content_blocks: blocks.map(own) } }
-      : { kind: 'submit_request', path: `${api}/posts`, method: 'POST', idempotency_key: 'idempotency_key', id_key: 'id', return_to: tail({}, createdPath), base: { collection, content_blocks: blocks.map(own) } },
+      : { kind: 'submit_request', path: `${api}/posts`, method: 'POST', idempotency_key: 'idempotency_key', id_key: 'id', return_to: createdPath, base: { collection, content_blocks: blocks.map(own) } },
     ...post ? { preview: catalogPreview(locale, t('value_1_preview', { value_1: post.title || t('article') }), view, true),
       localization: { ...translationControl(locale, slug), organization_id: organization.id, resource_type: 'content_document' as const, resource_id: post.id, resource_label: post.title || t('article'),
         settings_path: `/dashboard/${encodeURIComponent(slug)}/website/preferences/localization`,

@@ -112,7 +112,13 @@ export function DashboardShell({ host, url, levels, workspace, personal, covered
     if (deepest && served !== undefined) void follow(deepest, served, url, initialDocuments)
   }, [opensBeside, bp.wide])
   // A tab's code downloads beside its document, so it draws on the click without waiting for either; it is drawn ahead once both are here.
-  const readAhead = (level: DashboardLevel) => Promise.all([store.prefetch(level.documentPath, FRESH_MS), preloadScreen(level.screen)]).then(async ([value]) => {
+  const readAhead = (level: DashboardLevel) => Promise.all([
+    store.prefetch(level.documentPath, FRESH_MS).then(async value => {
+      if (level.screen === 'business_calendar' && value !== undefined) await preloadScreen(level.screen, value)
+      return value
+    }),
+    preloadScreen(level.screen),
+  ]).then(async ([value]) => {
     if (web && value !== undefined && !drawnAhead.current.has(level.documentPath) && !shownPaths.current.has(level.documentPath)) {
       drawnAhead.current.add(level.documentPath)
       setDrawingAhead(drawing => [...drawing, { level, document: value }])

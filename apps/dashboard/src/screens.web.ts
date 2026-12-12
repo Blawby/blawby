@@ -1,4 +1,5 @@
 import { lazy, type ComponentType } from 'react'
+import { carriesAllHomes } from '../../../shared/dashboard-first-paint'
 
 // The browser downloads a screen's code when it first draws that screen or reads its document ahead (shell/Shell.tsx), not with the page: the first
 // screen's own chunk is named in the page the server sends (server/routes/dashboard).
@@ -8,6 +9,7 @@ const loaders = {
   business_calendar: () => import('./calendar/BusinessCalendarScreen').then(module => module.BusinessCalendarScreen),
   form: () => import('./catalog/CatalogScreen').then(module => module.FormSheet),
   catalog: () => import('./catalog/CatalogScreen').then(module => module.CatalogScreen),
+  catalog_document: () => import('./catalog/CatalogScreen').then(module => module.CatalogDocumentView),
   insights: () => import('./insights/InsightsScreen').then(module => module.InsightsScreen),
   agreement_prepare: () => import('./agreement/PrepareScreen').then(module => module.AgreementPrepareScreen),
   search: () => import('./SearchScreen').then(module => module.SearchScreen),
@@ -43,6 +45,7 @@ export const AllHomesScreen = screen(loaders.all_homes)
 export const BusinessCalendarScreen = screen(loaders.business_calendar)
 export const FormSheet = screen(loaders.form)
 export const CatalogScreen = screen(loaders.catalog)
+export const CatalogDocumentView = screen(loaders.catalog_document)
 export const InsightsScreen = screen(loaders.insights)
 export const AgreementPrepareScreen = screen(loaders.agreement_prepare)
 export const SearchScreen = screen(loaders.search)
@@ -50,6 +53,8 @@ export const PreviewScreen = screen(loaders.preview)
 export const AgreementSignScreen = screen(loaders.agreement_sign)
 
 /** Downloads a screen's code, as its document is read ahead; a screen with no code of its own draws as Today does. */
-export function preloadScreen(kind: string): Promise<unknown> {
-  return load(loaders[kind as keyof typeof loaders] ?? loaders.today)
+export function preloadScreen(kind: string, document?: unknown): Promise<unknown> {
+  const code = load(loaders[kind as keyof typeof loaders] ?? loaders.today)
+  return kind === 'business_calendar' && document !== undefined && !carriesAllHomes(document)
+    ? Promise.all([code, load(loaders.catalog_document)]) : code
 }

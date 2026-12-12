@@ -2,7 +2,7 @@
 export { Screen } from './Screen'
 export { AllHomesScreen } from './calendar/AllHomesScreen'
 export { BusinessCalendarScreen } from './calendar/BusinessCalendarScreen'
-export { CatalogScreen, FormSheet } from './catalog/CatalogScreen'
+export { CatalogDocumentView, CatalogScreen, FormSheet } from './catalog/CatalogScreen'
 export { InsightsScreen } from './insights/InsightsScreen'
 export { AgreementPrepareScreen } from './agreement/PrepareScreen'
 export { SearchScreen } from './SearchScreen'
@@ -10,6 +10,6 @@ export { PreviewScreen } from './PreviewScreen'
 export { AgreementSignScreen } from './agreement/SignScreen'
 
 /** The apps carry every screen in their one bundle. */
-export function preloadScreen(_screen: string): Promise<unknown> {
+export function preloadScreen(_screen: string, _document?: unknown): Promise<unknown> {
   return Promise.resolve()
 }

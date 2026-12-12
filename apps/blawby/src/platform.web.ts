@@ -32,7 +32,7 @@ let documents = paint?.documents
 const arrival = paint ? [paint.url, ...paint.opened] : []
 // Their screens' code is run before the app first draws, as the page downloads it beside the app's own: a pane that opens on arrival then draws on
 // the render that opens it instead of waiting for its code (React holds a screen that waits for code for up to 300ms).
-for (const level of arrival.flatMap(url => resolveDashboardLevels(url))) void preloadScreen(level.screen)
+for (const level of arrival.flatMap(url => resolveDashboardLevels(url))) void preloadScreen(level.screen, documents?.[level.documentPath])
 const paintSession = (paint?.session as { session?: { id?: string } } | null | undefined)?.session?.id
 let arrived = -1
 function arrive(url: string, sessionId: string | undefined) {

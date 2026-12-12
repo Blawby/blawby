@@ -4,6 +4,7 @@ import { ActivityIndicator, Image, Platform, Pressable, Text, useColorScheme, Vi
 import { dashboardPresentation } from '../../../../shared/dashboard-presentation'
 import { dashboardAutoOpens, resolveDashboardLevels, type DashboardLevel } from '../../../../shared/dashboard-route'
 import { Dashboard } from '../Dashboard'
+import { DialogsHidden } from '../Dialog'
 import { preloadScreen } from '../screens'
 import { FailureCard } from '../FailureCard'
 import { EmptyPanel } from '../catalog/Chrome'
@@ -54,6 +55,7 @@ export function DashboardShell({ host, url, levels, workspace, personal, covered
   const [navigationError, setNavigationError] = useState('')
   const path = url.split('?')[0]!
   const chrome = workspace?.chrome
+  const hideContent = offline && Boolean(chrome)
   // The tabs' documents, read ahead so opening a tab draws its content at once.
   const latestHost = useRef(host)
   latestHost.current = host
@@ -186,19 +188,23 @@ export function DashboardShell({ host, url, levels, workspace, personal, covered
     </View>
   </View> : null
 
-  return <LinkOrigin.Provider value={host.apiBaseUrl}><CloseLabel.Provider value={chrome?.close_label}><View {...data({ shell: 'root' })} style={{ flex: 1, minHeight: 0, backgroundColor: ink.background }}>
+  return <LinkOrigin.Provider value={host.apiBaseUrl}><CloseLabel.Provider value={chrome?.close_label}><DialogsHidden.Provider value={hideContent}><View {...data({ shell: 'root' })} style={{ flex: 1, minHeight: 0, backgroundColor: ink.background }}>
     {/* The one offline state, as Bumble's: a dark bar over the app while the device cannot reach the internet; the content under it is one centred state. */}
     {offline && chrome ? <View testID="dashboard-offline" accessibilityRole="alert" style={{ minHeight: 40, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', paddingHorizontal: gutter, paddingVertical: 8, backgroundColor: ink.text }}>
       <Text numberOfLines={1} style={{ color: ink.background, fontSize: 14, lineHeight: 20, ...fontStyle('Poppins', 600) }}>{chrome.offline.status}</Text>
     </View> : null}
     {topNav}
     {navigationError ? <Text accessibilityRole="alert" style={{ color: ink.accent, padding: 12 }}>{navigationError}</Text> : null}
-    {offline && chrome ? <View testID="dashboard-offline-state" style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 }}>
+    {hideContent && chrome ? <View testID="dashboard-offline-state" style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 }}>
       <EmptyPanel title={chrome.offline.title} detail={chrome.offline.detail} illustration={chrome.offline.image} ink={ink} />
-    </View> : levels.length ? <Panes host={host} url={url} levels={levels} bp={bp} ink={ink} labels={chrome} colorScheme={scheme} initialDocuments={initialDocuments} held={store.held} arrivingDocument={arrivingDocument}
-      covered={covered} menuTo={menu?.to} openSearch={() => setSearchOpen(true)} /> : <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 }}>
-      {missing ? <Text accessibilityRole="alert" style={{ color: ink.text, fontSize: 16, textAlign: 'center' }}>{missing}</Text> : null}
-    </View>}
+    </View> : null}
+    {/* Keep open screens and their refresh subscriptions alive while the offline state covers their content. */}
+    <View style={{ flex: 1, minHeight: 0, display: hideContent ? 'none' : 'flex' }}>
+      {levels.length ? <Panes host={host} url={url} levels={levels} bp={bp} ink={ink} labels={chrome} colorScheme={scheme} initialDocuments={initialDocuments} held={store.held}
+        arrivingDocument={arrivingDocument} covered={covered} menuTo={menu?.to} openSearch={() => setSearchOpen(true)} /> : <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 }}>
+        {missing ? <Text accessibilityRole="alert" style={{ color: ink.text, fontSize: 16, textAlign: 'center' }}>{missing}</Text> : null}
+      </View>}
+    </View>
     {tabs.length && workspace && !bp.md ? <WorkspaceTabs workspace={workspace} active={active} unread={unread} colorScheme={scheme} select={go} intent={intent} /> : null}
 
     {impersonating && chrome ? <View pointerEvents="box-none" style={{ position: 'absolute', left: 0, right: 0, bottom: 0, alignItems: 'center', paddingHorizontal: bp.sm ? 0 : 16 }}>
@@ -234,5 +240,5 @@ export function DashboardShell({ host, url, levels, workspace, personal, covered
       {drawingAhead.map(({ level, document }) => <Dashboard key={level.documentPath} screen={level.screen} documentPath={level.documentPath} host={aheadHost}
         initialDocument={document} colorScheme={scheme} />)}
     </View> : null}
-  </View></CloseLabel.Provider></LinkOrigin.Provider>
+  </View></DialogsHidden.Provider></CloseLabel.Provider></LinkOrigin.Provider>
 }

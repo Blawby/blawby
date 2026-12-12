@@ -55,9 +55,16 @@ test('a signed-in reader sees an empty inbox until a message arrives and loses w
       const listRow = page.getByTestId(`inbox-open:${conversationId}`)
       await expect(listRow).toContainText(message)
       await page.screenshot({ path: testInfo.outputPath('inbox-desktop.png') })
+      const composer = page.getByRole('textbox', { name: 'Message your team' })
+      await composer.fill('An unsent draft')
+      const offline = page.getByTestId('dashboard-offline-state')
       const offlineClosed = socket.waitForEvent('close')
       await page.context().setOffline(true)
       await offlineClosed
+      await expect(offline).toBeVisible()
+      await expect(composer).toBeHidden()
+      await expect(page.getByTestId('dashboard-top-nav')).toBeVisible()
+      await page.screenshot({ path: testInfo.outputPath('inbox-offline.png') })
       await expect(page.getByTestId('dashboard-status-banner')).toHaveCount(0)
       const missed = await owner.post(`/api/messages/${conversationId}`, {
         headers, data: { body: missedMessage, idempotency_key: crypto.randomUUID() },
@@ -67,11 +74,34 @@ test('a signed-in reader sees an empty inbox until a message arrives and loses w
       await page.context().setOffline(false)
       const activeSocket = await reconnected
       await expect(listRow).toContainText(missedMessage)
+      await expect(offline).toBeHidden()
+      await expect(composer).toHaveValue('An unsent draft')
+      await page.screenshot({ path: testInfo.outputPath('inbox-reconnected.png') })
       await expect(page.getByTestId('dashboard-status-banner')).toHaveCount(0)
+
+      await page.setViewportSize({ width: 390, height: 844 })
+      await page.emulateMedia({ colorScheme: 'dark' })
+      await composer.fill('An unsent mobile draft')
+      const mobileClosed = activeSocket.waitForEvent('close')
+      await page.context().setOffline(true)
+      await mobileClosed
+      await expect(offline).toBeVisible()
+      await expect(composer).toBeHidden()
+      await expect(page.getByTestId('dashboard-mobile-nav')).toBeVisible()
+      await page.screenshot({ path: testInfo.outputPath('inbox-offline-mobile.png') })
+      const mobileReconnected = page.waitForEvent('websocket', { predicate: socket => new URL(socket.url()).pathname === '/api/dashboard/guest-inbox/socket' })
+      await page.context().setOffline(false)
+      const resumedSocket = await mobileReconnected
+      await expect(offline).toBeHidden()
+      await expect(composer).toHaveValue('An unsent mobile draft')
+      await page.screenshot({ path: testInfo.outputPath('inbox-reconnected-mobile.png') })
+      await page.emulateMedia({ colorScheme: null })
+      await page.setViewportSize({ width: 1280, height: 900 })
+
       const nav = page.getByTestId('dashboard-top-nav')
       await nav.getByRole('link', { name: 'Calendar', exact: true }).click()
       await expect(listRow).toHaveCount(0)
-      const closed = activeSocket.waitForEvent('close')
+      const closed = resumedSocket.waitForEvent('close')
       const revoked = await owner.post('/api/auth/organization/remove-member', { headers, data: { organizationId, memberIdOrEmail: member.id } })
       expect(revoked.status(), await revoked.text()).toBe(200)
       await closed

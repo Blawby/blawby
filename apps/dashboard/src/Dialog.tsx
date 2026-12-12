@@ -1,4 +1,4 @@
-import React, { useEffect, useLayoutEffect, useMemo, useRef } from 'react'
+import React, { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import { Modal as NativeModal, Platform, type ModalProps } from 'react-native'
 
 /**
@@ -8,8 +8,11 @@ import { Modal as NativeModal, Platform, type ModalProps } from 'react-native'
 /** The dialogs showing now. Escape belongs to the topmost layer: a pane or grid under an open dialog leaves it alone. */
 const showing = new Set<object>()
 export const dialogOpen = () => showing.size > 0
+export const DialogsHidden = createContext(false)
 
-export function Modal({ visible = true, onDismiss, ...props }: ModalProps) {
+export function Modal({ visible: requested = true, onDismiss, ...props }: ModalProps) {
+  const hidden = useContext(DialogsHidden)
+  const visible = requested && !hidden
   const opener = useRef<{ element: HTMLElement | null; pane: string | undefined }>(undefined)
   const self = useRef({}).current
   useLayoutEffect(() => {

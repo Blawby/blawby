@@ -586,18 +586,18 @@ function taskContextQueries(organizationId: string | { sql: string }, listedTask
   // a set, a row beside the tasks' own: D1 plans a set's definition again wherever a part names it, and the three nest, so a part reads its set
   // as a column of that row (`booking_set.ids`), each by the key its rows are found by.
   const organization = typeof organizationId === 'string' ? { sql: '?', params: [organizationId] } : { ...organizationId, params: [] }
+  const user = typeof userId === 'string' ? { sql: '?', params: [userId] } : { ...userId, params: [] }
+  const org = '(SELECT organization_id FROM scope)'
   const set = (name: string) => `(SELECT value FROM json_each((SELECT ids FROM ${name})))`
-  const named = contextIdSets('context_listed', '(SELECT organization_id FROM context_scope)', set('booking_set'), set('stay_set'))
+  const named = contextIdSets('listed', org, set('booking_set'), set('stay_set'))
   const sets: BatchQuery[] = [
-    { query: 'context_listed AS (SELECT t.* FROM tasks t WHERE t.id IN (SELECT value FROM json_each((SELECT ids FROM merged_set))))' },
-    { query: `context_scope(organization_id) AS (SELECT ${organization.sql})`, params: organization.params },
+    { query: 'listed AS (SELECT t.* FROM tasks t WHERE t.id IN (SELECT value FROM json_each((SELECT ids FROM merged_set))))' },
+    { query: `scope(organization_id, user_id) AS (SELECT ${organization.sql}, ${user.sql})`, params: [...organization.params, ...user.params] },
     { query: `booking_ids(id) AS ${named.bookings}, booking_set AS MATERIALIZED (SELECT json_group_array(id) AS ids FROM booking_ids)` },
     { query: `stay_ids(id) AS ${named.stays}, stay_set AS MATERIALIZED (SELECT json_group_array(id) AS ids FROM stay_ids)` },
     { query: `product_ids(id) AS (${named.products}), product_set AS MATERIALIZED (SELECT json_group_array(id) AS ids FROM product_ids)` },
   ]
-  const beside = (name: string) => `(SELECT value FROM json_each(${name}.ids))`
-  const parts = taskContextParts(organizationId, { sql: 'SELECT * FROM context_listed', params: [] }, userId,
-    { bookings: beside('booking_set'), stays: beside('stay_set'), products: 'SELECT value FROM json_each(product_set.ids)' })
+  const parts = taskContextParts(org)
   const merged = mergeStatements({ query: `SELECT id FROM (${listedTasks.sql})`, params: listedTasks.params }, parts, sets, ['booking_set', 'stay_set', 'product_set'])
   return { queries: [merged.query], read: ([combined]: D1Result[]): D1Result[] => merged.read(combined!) }
 }
@@ -628,17 +628,13 @@ function contextIdSets(listed: string, org: string, bookingSet: string, staySet:
   return { bookings, stays, products }
 }
 
-function taskContextParts(organizationId: string | { sql: string }, listed: { sql: string; params: unknown[] }, userId: string | { sql: string },
-  { bookings: bookingIds, stays: stayIds, products: productIds }: { bookings: string; stays: string; products: string }): BatchQuery[] {
-  const organization = typeof organizationId === 'string' ? { sql: '?', params: [organizationId] } : { ...organizationId, params: [] }
-  const user = typeof userId === 'string' ? { sql: '?', params: [userId] } : { ...userId, params: [] }
-  const prefix = `WITH listed AS (${listed.sql}), scope(organization_id, user_id) AS (SELECT ${organization.sql}, ${user.sql})`
-  const query = (select: string): BatchQuery => ({ query: `${prefix} ${select}`, params: [...listed.params, ...organization.params, ...user.params] })
-  const org = '(SELECT organization_id FROM scope)'
+function taskContextParts(org: string): BatchQuery[] {
+  const query = (query: string): BatchQuery => ({ query })
+  const bookingIds = '(SELECT value FROM json_each(booking_set.ids))'
+  const productIds = 'SELECT value FROM json_each(product_set.ids)'
   const subjects = (type: string) => `(SELECT subject_id FROM listed WHERE subject_type = '${type}')`
-  const stays = "bookings s JOIN conversations r ON r.organization_id = s.organization_id AND r.booking_id = s.id AND r.kind = 'booking'"
   // Only the slot a card's picture comes from: a home's gallery is hundreds of rows the card never shows.
-  const pictures = mediaPlacementsQuery({ organizationId, ownerType: 'product', owners: { sql: productIds }, slot: OWNER_PICTURE_SLOT.product })
+  const pictures = mediaPlacementsQuery({ organizationId: { sql: org }, ownerType: 'product', owners: { sql: productIds }, slot: OWNER_PICTURE_SLOT.product })
   const closure = `SELECT t.id AS task_id, m.id AS message_id, m.body FROM listed t
       JOIN messages m ON m.organization_id = t.organization_id AND m.dedupe_key = 'task-closed:' || t.id || ':' || t.version
       JOIN conversations c ON c.organization_id = m.organization_id AND c.id = m.conversation_id
@@ -646,7 +642,7 @@ function taskContextParts(organizationId: string | { sql: string }, listed: { sq
         AND json_extract(m.payload_json, '$.task_outcome') = 1`
   const outcomePhotos = messagePhotoRowsSql("mp.owner_type = 'message' AND mp.owner_id IN (SELECT message_id FROM closure)", '', ', mp.sort_order')
   return [
-    query('SELECT slug, vertical FROM organization WHERE id = (SELECT organization_id FROM scope)'),
+    query(`SELECT slug, vertical FROM organization WHERE id = ${org}`),
     query(`SELECT m.id, m.userId, u.name FROM member m JOIN user u ON u.id = m.userId WHERE m.organizationId = ${org}
       AND (m.id IN (SELECT assigned_member_id FROM listed) OR m.userId IN (SELECT closed_by_user_id FROM listed))`),
     query(`SELECT id, title FROM business_locations WHERE organization_id = ${org} AND id IN (SELECT location_id FROM listed WHERE kind <> 'turnover')`),
@@ -658,18 +654,21 @@ function taskContextParts(organizationId: string | { sql: string }, listed: { sq
       WHERE candidate.organization_id = ${org} AND candidate.id IN ${subjects('product_session')}`),
     query(`SELECT br.id, br.starts_at, br.ends_at, br.timezone, br.product_kind, br.unit, br.conversation_id FROM ${BOOKING_RECORDS_SQL} br
       WHERE br.organization_id = ${org} AND br.id IN ${bookingIds}`),
-    query(`SELECT ${STAY_FACTS} FROM ${stays} WHERE s.organization_id = ${org} AND s.product_session_id IS NULL AND s.id IN ${stayIds}`),
+    query(`SELECT ${STAY_FACTS} FROM json_each(stay_set.ids) selected
+      CROSS JOIN bookings s ON s.id = selected.value
+      JOIN conversations r ON r.organization_id = s.organization_id AND r.booking_id = s.id AND r.kind = 'booking'
+      WHERE s.organization_id = ${org} AND s.product_session_id IS NULL`),
     query(`SELECT id, json_extract(payload_json, '$.guest.name') AS guest_name, json_extract(payload_json, '$.participant.title') AS participant
       FROM conversations WHERE organization_id = ${org} AND kind = 'booking' AND booking_id IN ${bookingIds}`),
     query(`SELECT p.id, p.kind, CASE WHEN p.kind = 'stay' THEN c.internal_name ELSE p.name END AS name, ${checklistColumnsSql('c')}
       FROM products p LEFT JOIN product_stay_configs c ON c.organization_id = p.organization_id AND c.product_id = p.id
       WHERE p.organization_id = ${org} AND p.id IN (${productIds})`),
-    { query: `${prefix} ${pictures.query}`, params: [...listed.params, ...organization.params, ...user.params, ...pictures.params!] },
-    { query: `${prefix}, closure AS (${closure})
+    pictures,
+    query(`WITH closure AS (${closure})
       SELECT closure.task_id, closure.message_id, closure.body, photos.owner_id, photos.id, photos.kind, photos.provider, photos.cloudflare_image_id,
         photos.public_url, photos.thumbnail_url, photos.alt_text, photos.width, photos.height, photos.sort_order
       FROM closure LEFT JOIN (${outcomePhotos}) photos ON photos.owner_id = closure.message_id
-      ORDER BY closure.task_id, photos.sort_order`, params: [...listed.params, ...organization.params, ...user.params] },
+      ORDER BY closure.task_id, photos.sort_order`),
     query(`SELECT m.id, m.body, m.conversation_id, json_extract(c.payload_json, '$.guest.name') AS guest_name, json_extract(c.payload_json, '$.participant.title') AS participant
       FROM messages m JOIN conversations c ON c.organization_id = m.organization_id AND c.id = m.conversation_id
       WHERE m.organization_id = ${org} AND m.id IN ${subjects('message')}`),

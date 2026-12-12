@@ -62,7 +62,7 @@ export function dateKind(kind: 'date' | 'time' | 'datetime', today: string | und
  * a month to pick a day from and a list of times to pick one from, floating over the form from the field. The same control on web, iOS and Android.
  */
 export function DateTimeField(props: {
-  label: string; value: string; setValue(next: string): void; placeholder?: string; disabled?: boolean; optional?: boolean
+  label: string; value: string; setValue(next: string): void; placeholder?: string; disabled?: boolean; optional?: boolean; clearable?: boolean
   /** The form cannot save this value: a required field left empty, or the server refused it. */
   problem?: Problem
   /** The first and last days that can be chosen. */
@@ -73,7 +73,7 @@ export function DateTimeField(props: {
   /** Today where the field's dates are, from the server: the month the calendar opens on and the day it rings. A time alone has none. */
   { kind: 'date' | 'datetime'; today: string } | { kind: 'time'; today?: undefined }
 )) {
-  const { kind, label, value, setValue, placeholder, disabled, optional, problem, min, max, dateFrom, ink } = props
+  const { kind, label, value, setValue, placeholder, disabled, optional, clearable = optional, problem, min, max, dateFrom, ink } = props
   const [open, setOpen] = useState(false)
   const [day, setDay] = useState('')
   const anchor = useRef<React.ComponentRef<typeof View>>(null)
@@ -108,7 +108,7 @@ export function DateTimeField(props: {
         <Text numberOfLines={1} style={{ flex: 1, fontSize: 16, color: disabled ? ink.disabled : shown ? ink.text : ink.secondary }}>{shown || placeholder || (value && !valid ? value : hint(kind))}</Text>
         <Icon size={20} color={disabled ? ink.disabled : ink.text} />
       </Pressable>
-      {optional && value && !disabled ? <Pressable accessibilityRole="button" accessibilityLabel={`${label} ×`} onPress={() => { setValue(''); close() }} hitSlop={8}
+      {clearable && value && !disabled ? <Pressable accessibilityRole="button" accessibilityLabel={`${label} ×`} onPress={() => { setValue(''); close() }} hitSlop={8}
         style={{ paddingHorizontal: 12, minHeight: 42, justifyContent: 'center' }}><X size={18} color={ink.secondary} /></Pressable> : null}
     </View>
     <Popover anchor={anchor} open={open && !disabled} close={close} width={width} ink={ink}>

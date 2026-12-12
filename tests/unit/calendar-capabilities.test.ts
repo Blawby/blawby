@@ -10,8 +10,8 @@ test('calendar capability modes and presentation are localized across all platfo
   const payload = JSON.stringify({
     can_open: 1,
     manages: 1,
-    vertical: 'lodging',
     has_homes: 1,
+    defaults_to_homes: 1,
     has_sessions: 1,
     has_places: 1,
   })

@@ -14,10 +14,9 @@ import { isOrganizationWideRole, organizationAdapter } from '~/server/utils/memb
 import { createAuth, type CloudflareEnv } from '~/server/utils/auth'
 import { measurementOutcome, originatingOwnerId, recordAndDeliverConversion } from '~/server/utils/organization-conversions'
 import { getPlatformOrganization } from '~/server/utils/platform-organization'
-import { platformOperatorEmails } from '~/server/utils/domain-notifications'
 import { getPlatformDomain } from '~/server/utils/dashboard-notification-links'
 import { hashEmail, sendEmail } from '~/server/utils/email-delivery'
-import { onboardingCompletedMessage, ownerWelcomeMessage } from '~/server/notifications/events'
+import { ownerWelcomeMessage } from '~/server/notifications/events'
 import { HTTPError } from 'nitro'
 import { isAPIError } from 'better-auth/api'
 import { isRecord } from '~/utils/api-clients'
@@ -26,7 +25,7 @@ import { ONBOARDING_ORGANIZATION_MARKER, onboardingDraftWriteGuard, type SavedOn
 // Modules only some paths use, loaded by the path that needs one.
 const loadEmailRender = () => import('~/server/emails/render')
 
-type SetupEnv = CloudflareEnv & { PLATFORM_OWNER_EMAILS?: string }
+type SetupEnv = CloudflareEnv
 
 interface ExistingSubdomainRow {
   id: string
@@ -188,21 +187,16 @@ export async function activateOrganization(db: D1Database, organizationId: strin
 }
 
 /**
- * A new business finished setup: record the onboarding conversion and email the
- * Blawby operator. Neither waits on or hides the other, and neither fails
- * the activation that already committed; each outcome is reported.
+ * Record the onboarding conversion and send the business owner a welcome.
+ * Return both outcomes to the caller after activation has committed.
  */
 export async function completeOnboarding(env: SetupEnv, db: D1Database, organizationId: string, origin: { headers: Headers } | null) {
-  const [measurement, operatorEmail, ownerWelcomeEmail] = await Promise.allSettled([
+  const [measurement, ownerWelcomeEmail] = await Promise.allSettled([
     recordOnboardingComplete(env, db, organizationId, origin),
-    emailOperatorOnboardingComplete(env, db, organizationId),
     emailOwnerWelcome(env, db, organizationId),
   ])
   return {
     measurement: measurementOutcome(measurement),
-    operator_email: operatorEmail.status === 'fulfilled'
-      ? { status: 'sent' as const }
-      : { status: 'failed' as const, reason: operatorEmail.reason instanceof Error ? operatorEmail.reason.message : String(operatorEmail.reason) },
     owner_welcome_email: ownerWelcomeEmail.status === 'fulfilled'
       ? { status: 'sent' as const }
       : { status: 'failed' as const, reason: ownerWelcomeEmail.reason instanceof Error ? ownerWelcomeEmail.reason.message : String(ownerWelcomeEmail.reason) },
@@ -221,44 +215,6 @@ async function recordOnboardingComplete(env: SetupEnv, db: D1Database, organizat
     entityType: 'organization', entityId: organizationId,
     metadata: { originating_user_id: await originatingOwnerId(db, platformOrganizationId, organizationId) },
   })
-}
-
-/** Email operators; the provider suppresses retries only within its key retention window. */
-async function emailOperatorOnboardingComplete(env: SetupEnv, db: D1Database, organizationId: string): Promise<void> {
-  const platformOrganizationId = (await getPlatformOrganization(db)).id
-  if (organizationId === platformOrganizationId) return
-  // One mailbox is one recipient, however its address is cased.
-  const recipients = platformOperatorEmails(env).filter((email, index, all) => all.findIndex(other => hashEmail(other) === hashEmail(email)) === index)
-  if (!recipients.length) throw new Error('PLATFORM_OWNER_EMAILS is not configured')
-
-  const ownerId = await originatingOwnerId(db, platformOrganizationId, organizationId)
-  if (!ownerId) throw new Error(`Organization ${organizationId} has no owner`)
-  const [business, owner, platform, siteUrl] = await Promise.all([
-    queryFirst<{ name: string; status: string }>(db, 'SELECT name, status FROM organization WHERE id = ?', [organizationId]),
-    queryFirst<{ name: string; email: string }>(db, 'SELECT name, email FROM user WHERE id = ?', [ownerId]),
-    queryFirst<{ slug: string }>(db, 'SELECT slug FROM organization WHERE id = ?', [platformOrganizationId]),
-    organizationPublicUrl(env, db, organizationId),
-  ])
-  if (!business || !owner || !platform) throw new Error(`Onboarding email for ${organizationId} is missing its business, owner or platform organization`)
-  if (!siteUrl) throw new Error(`Organization ${organizationId} has no active site address`)
-
-  const platformDomain = getPlatformDomain(env)
-  const query = new URLSearchParams({ user: ownerId, organization: organizationId })
-  const message = onboardingCompletedMessage({
-    organizationName: business.name,
-    ownerName: owner.name,
-    ownerEmail: owner.email,
-    siteUrl,
-    privateSite: business.status === 'inactive',
-    viewCustomerUrl: `https://${platformDomain}/dashboard/${platform.slug}/platform-accounts?${query}`,
-  })
-  const email = await (await loadEmailRender()).renderNotificationEmail(message, { platformDomain })
-
-  const results = await Promise.all(recipients.map(to => sendEmail(env, {
-    to, subject: message.title, ...email, idempotencyKey: `onboarding-complete:${organizationId}:${hashEmail(to)}`,
-  })))
-  const failures = results.flatMap(result => result.status === 'sent' ? [] : [result.error])
-  if (failures.length) throw new Error(`Operator onboarding email failed: ${failures.join('; ')}`)
 }
 
 /** Email a personal founder welcome to the business owner; the provider suppresses retries within its key retention window. */

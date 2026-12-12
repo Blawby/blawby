@@ -274,13 +274,13 @@ test('a guest who wrote before booking keeps one conversation: the reservation\'
   } finally { globalThis.fetch = realFetch; await runtime.dispose() }
 })
 
-test('an Airbnb push-first pilot waits for push acceptance before skipping email', async t => {
+test('routine guest messages wait for push acceptance and honor a saved email preference', async t => {
   const { runtime, db, env } = await boot()
   const provider = new Provider()
   const signingKey = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify'])
   const privateKey = Buffer.from(await crypto.subtle.exportKey('pkcs8', signingKey.privateKey)).toString('base64')
-  const pilotEnv = {
-    ...env, AIRBNB_PUSH_FIRST_PILOT: `${ORG}:${OWNER}`,
+  const pushEnv = {
+    ...env,
     APNS_KEY_ID: 'PILOTKEY01', APNS_TEAM_ID: 'PROOFTEAM1', APNS_BUNDLE_ID: 'com.krabiclaw.app',
     APNS_PRIVATE_KEY: `-----BEGIN PRIVATE KEY-----\n${privateKey}\n-----END PRIVATE KEY-----\n`,
   }
@@ -294,19 +294,28 @@ test('an Airbnb push-first pilot waits for push acceptance before skipping email
   try {
     await db.prepare("INSERT INTO session (id, expiresAt, token, userId) VALUES ('pilot-session', unixepoch() + 3600, 'pilot-session-token', ?)").bind(OWNER).run()
     await registerDevice(db, { userId: OWNER, sessionId: 'pilot-session', kind: 'apns', token: 'ab'.repeat(32), environment: 'sandbox' })
-    await mirrorChannexThread(db, pilotEnv, 'thread', 'property')
+    await mirrorChannexThread(db, pushEnv, 'thread', 'property')
 
     for (const [id, sender, accepted, expected] of [
       ['routine', 'guest', true, [{ channel: 'push', status: 'sent' }]],
       ['support', 'agent', true, [{ channel: 'email', status: 'sent' }, { channel: 'push', status: 'sent' }]],
       ['no-push', 'guest', false, [{ channel: 'email', status: 'sent' }, { channel: 'push', status: 'failed' }]],
+      ['email-preferred', 'guest', true, [{ channel: 'email', status: 'sent' }, { channel: 'push', status: 'sent' }]],
+      ['no-device', 'guest', true, [{ channel: 'email', status: 'sent' }]],
     ] as const) {
       pushAvailable = accepted
+      if (id === 'email-preferred') {
+        await db.prepare("INSERT INTO user_notification_preferences (user_id, category, email_enabled, whatsapp_enabled, push_enabled) VALUES (?, 'messages', 1, 0, 1)").bind(OWNER).run()
+      }
+      if (id === 'no-device') {
+        await db.prepare("DELETE FROM user_notification_preferences WHERE user_id = ? AND category = 'messages'").bind(OWNER).run()
+        await db.prepare("DELETE FROM session WHERE id = 'pilot-session'").run()
+      }
       const message = provider.message(id, sender, id)
       provider.messages.push(sender === 'agent' ? {
         ...message, attributes: { ...message.attributes, meta: { role: 'AGENT' } },
       } : message)
-      await mirrorChannexMessageEvent(db, pilotEnv, { event: 'message', property_id: 'property', payload: { id, property_id: 'property', message_thread_id: 'thread' } })
+      await mirrorChannexMessageEvent(db, pushEnv, { event: 'message', property_id: 'property', payload: { id, property_id: 'property', message_thread_id: 'thread' } })
       const { results } = await db.prepare(`SELECT d.channel, d.status FROM guest_thread_deliveries d JOIN messages m ON m.id = d.message_id
         WHERE m.dedupe_key = ? AND d.purpose = 'owner_alert' ORDER BY d.channel`).bind(`channex-message:${id}`).all()
       assert.deepEqual(results, expected)

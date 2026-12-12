@@ -93,30 +93,6 @@ export function organizationInviteMessage(input: {
   }
 }
 
-export function organizationInvitationAcceptedMessage(input: {
-  organizationName: string
-  inviteeEmail: string
-  teamSettingsUrl: string
-}): NotificationMessage {
-  return {
-    subject: `${input.inviteeEmail} has accepted your invitation to join "${input.organizationName}" on Blawby`,
-    title: `${input.inviteeEmail} has accepted your invitation`,
-    preheader: 'Visit your Team and security settings to review access',
-    hero: null,
-    intro: `This is a notification that ${input.inviteeEmail} has accepted your invitation to join ${input.organizationName} on Blawby.`,
-    body: `Visit your [Team and security settings](${input.teamSettingsUrl}) at any time to review your team's access to your account. If this was not expected or if you have any questions, please reach out to Blawby Support.\n\n— The Blawby team`,
-    facts: facts(
-      fact('member', 'Member', input.inviteeEmail),
-      fact('organization', 'Organization', input.organizationName),
-    ),
-    primaryAction: { url: input.teamSettingsUrl, label: 'View team settings' },
-    emailPurpose: 'transactional',
-    emailReason: `You received this email because you manage team members for ${input.organizationName}.`,
-    category: 'account_security',
-    organizationName: input.organizationName,
-  }
-}
-
 export interface GuestBookingInput {
   locale?: string
   guestName: string

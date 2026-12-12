@@ -666,16 +666,6 @@ export function domainUpdateMessage(input: DomainEventInput): MemberAlertMessage
   }
 }
 
-export interface OnboardingCompletedInput {
-  privateSite?: boolean
-  organizationName: string
-  ownerName: string
-  ownerEmail: string
-  siteUrl: string
-  viewCustomerUrl: string
-}
-
-/** Tells the Blawby operator a new business finished onboarding and is live. */
 export interface ContentReportedInput {
   organizationName: string
   reporter: string
@@ -703,24 +693,6 @@ export function contentReportedMessage(input: ContentReportedInput): MemberAlert
     category: 'account_security',
     emailPurpose: 'transactional',
     emailReason: 'You received this email because you handle content reports for Blawby.',
-  }
-}
-
-export function onboardingCompletedMessage(input: OnboardingCompletedInput): MemberAlertMessage {
-  return {
-    title: input.privateSite ? `${input.organizationName} finished setup on Blawby` : `${input.organizationName} is live on Blawby`,
-    preheader: `${input.ownerName} finished onboarding`,
-    hero: null,
-    facts: facts(
-      fact('business', 'Business', input.organizationName, true),
-      fact('owner', 'Owner', `${input.ownerName} (${input.ownerEmail})`, true),
-      fact('site', 'Site', input.siteUrl),
-    ),
-    primaryAction: { url: input.viewCustomerUrl, label: 'View customer' },
-    secondaryAction: input.privateSite ? undefined : { url: input.siteUrl, label: 'Open site' },
-    category: 'organization_and_billing',
-    emailPurpose: 'transactional',
-    emailReason: `You received this email because ${input.organizationName} completed setup and you receive Blawby business onboarding alerts.`,
   }
 }
 

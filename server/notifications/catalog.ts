@@ -15,7 +15,6 @@ import {
   stayCancelledMessage,
   stayTurnoverAlert,
   domainUpdateMessage,
-  onboardingCompletedMessage,
   ownerWelcomeMessage,
   contentReportedMessage,
   inquiryReceivedMessage,
@@ -38,7 +37,6 @@ import {
   guestThreadReplyMessage,
   guestThreadStatusMessage,
   organizationInviteMessage,
-  organizationInvitationAcceptedMessage,
   resetPasswordMessage,
   reviewRequestMessage,
   verifyEmailMessage,
@@ -453,17 +451,6 @@ export const NOTIFICATION_CATALOG: CatalogEntry[] = [
   },
 
   {
-    id: 'onboarding-completed',
-    audience: 'owner',
-    title: 'Operator — a business finished onboarding',
-    message: onboardingCompletedMessage({
-      organizationName: studio, ownerName: 'Priya Shah', ownerEmail: 'priya@example.com',
-      siteUrl: 'https://www.potteryhousekrabi.com/',
-      viewCustomerUrl: 'https://blawby.com/dashboard/platform/platform-accounts?user=preview-user&organization=preview-organization',
-    }),
-  },
-
-  {
     id: 'owner-welcome-experience',
     audience: 'owner',
     title: 'Owner — founder welcome (Experience)',
@@ -530,7 +517,6 @@ export const NOTIFICATION_CATALOG: CatalogEntry[] = [
   { id: 'auth-verify', audience: 'guest', title: 'Sign-up — verify your email', message: verifyEmailMessage({ verificationUrl: 'https://blawby.com/api/auth/verify-email?token=preview' }) },
   { id: 'auth-reset', audience: 'guest', title: 'Sign-in — reset your password', message: resetPasswordMessage({ resetUrl: 'https://blawby.com/reset-password?token=preview' }) },
   { id: 'organization-invite', audience: 'guest', title: 'Invitee — organization invitation', message: organizationInviteMessage({ organizationName: studio, inviterName: 'Priya Shah', role: 'Admin', inviteUrl: 'https://blawby.com/accept-invitation/preview', expires: 'Nov 8, 2026, 2:00 PM UTC' }) },
-  { id: 'organization-invite-accepted', audience: 'owner', title: 'Inviter — organization invitation accepted', message: organizationInvitationAcceptedMessage({ organizationName: studio, inviteeEmail: 'writemail2gitesh@gmail.com', teamSettingsUrl: 'https://blawby.com/team' }) },
   { id: 'guest-reservation-received', audience: 'guest', title: 'Guest — table reservation confirmed', message: guestBookingReceivedMessage({ ...guestVisit, productTitle: 'Main Dining Room table', status: 'confirmed', wording: 'reservation' }) },
   { id: 'guest-reservation-cancelled', audience: 'guest', title: 'Guest — table reservation cancelled', message: guestBookingCancelledMessage({ ...guestVisit, productTitle: 'Main Dining Room table', wasConfirmed: true, wording: 'reservation' }) },
   { id: 'guest-booking-received', audience: 'guest', title: 'Guest — booking request sent', message: guestBookingReceivedMessage({ ...guestVisit, guestName: 'Mina Park', organizationName: studio, productTitle: 'Pottery Wheel Class', date: 'Mon, Jul 20, 2026', time: '10:00 AM', status: 'pending', wording: 'booking' }) },

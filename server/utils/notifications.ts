@@ -14,7 +14,7 @@ import { hasOrganizationEntitlement } from '~/server/utils/billing'
 import { getWhatsAppDeliveryMode } from '~/server/utils/whatsapp-delivery'
 import { buildReplyToAddress, type ReplyAs } from '~/server/utils/reply-address'
 import { assignedMemberSql, listOrganizationNotificationMembers } from '~/server/utils/member-access'
-import { wantsNotification } from '~/server/domain/notification-preferences'
+import { resolveNotificationPreference } from '~/server/domain/notification-preferences'
 import { listUserDevices, retireDevice, type UserDevice } from '~/server/domain/devices'
 import type { ApnsAlert, ApnsEnv } from '~/server/utils/apns'
 import { unreadBadge } from '~/server/domain/guest-threads/repository'
@@ -32,7 +32,6 @@ import {
   guestContactReceivedMessage,
   guestStayConfirmedMessage,
   organizationInviteMessage,
-  organizationInvitationAcceptedMessage,
   reviewRequestMessage, guestOrderConfirmedMessage, guestOrderShippedMessage, guestOrderCancelledMessage 
 } from '~/server/notifications/guest-events'
 import type { BookingChangeAssignment, BookingChangeEventInput, ConversationRecord } from '~/server/notifications/events'
@@ -59,7 +58,7 @@ import { insightsPath, reviewEditorPath } from '~/server/utils/dashboard-links'
 import { shippingAddressLines } from '~/shared/goods'
 import { PLATFORM_MESSAGE_AUTHOR_KIND, isPlatformMessageAuthor, bookingConversationOrRecordPath } from '~/shared/messages-contract'
 import { createDeliveryReceipt, deliverReceiptEmail, getDeliveryById, isDeliverySent, recordDeliveryOutcome, type DeliverySubject } from '~/server/domain/guest-threads/deliveries'
-import { GUEST_NOTE_EVENT, MIRRORED_EVENT, appendMessage, findMessageByDedupeKey, getMessage, guestConversationMemberSql, parseMessagePayload, type ConversationRow, type MessageRow } from '~/server/domain/conversations'
+import { GUEST_NOTE_EVENT, appendMessage, findMessageByDedupeKey, getMessage, guestConversationMemberSql, parseMessagePayload, type ConversationRow, type MessageRow } from '~/server/domain/conversations'
 import { listMessagePhotos, messagePreview } from '~/server/domain/guest-threads/attachments'
 import { publishConversationEvent } from '~/server/cloudflare/guest-inbox-events'
 import type { GuestThreadDeliveryPurpose, GuestThreadDeliveryRow } from '~/server/domain/guest-threads/types'
@@ -335,6 +334,7 @@ async function buildOwnerReviewsUrl(
 export interface NotificationRecipient {
   userId: string
   email: string | null
+  emailExplicitlyEnabled: boolean
   phone: string | null
   /** The footer link a person clicks. */
   unsubscribeUrl: string | null
@@ -365,6 +365,7 @@ async function resolveOwnerRecipients(
     organizationId: string
     category: NotificationCategory
     emailPurpose: NotificationMessage['emailPurpose']
+    emailOptInOnly?: boolean
     /** The team member a booking is assigned to hears about it alongside the owners. */
     assignedMemberId?: string | null
     memberIds?: string[]
@@ -377,17 +378,15 @@ async function resolveOwnerRecipients(
     hasOrganizationEntitlement(env, opts.organizationId, 'messaging'),
   ])
   const recipients = await Promise.all(members.map(async (member) => {
-    const [wantsEmail, wantsWhatsApp, pushDevices] = await Promise.all([
-      wantsNotification(db, member.userId, opts.category, 'email'),
-      messagingEnabled && member.phone ? wantsNotification(db, member.userId, opts.category, 'whatsapp') : Promise.resolve(false),
-      wantsNotification(db, member.userId, opts.category, 'push')
-        .then(wantsPush => wantsPush ? listUserDevices(db, member.userId) : []),
-    ])
+    const { setting, emailExplicitlyEnabled } = await resolveNotificationPreference(db, member.userId, opts.category)
+    const wantsEmail = setting.email && (!opts.emailOptInOnly || emailExplicitlyEnabled)
+    const pushDevices = setting.push ? await listUserDevices(db, member.userId) : []
     const unsubscribe = wantsEmail ? await buildUnsubscribeUrls(env, { userId: member.userId, category: opts.category }, opts.emailPurpose) : null
     return {
       userId: member.userId,
       email: wantsEmail ? member.email : null,
-      phone: wantsWhatsApp ? member.phone : null,
+      emailExplicitlyEnabled,
+      phone: messagingEnabled && setting.whatsapp ? member.phone : null,
       unsubscribeUrl: unsubscribe?.pageUrl ?? null,
       unsubscribeOneClickUrl: unsubscribe?.oneClickUrl ?? null,
       pushDevices,
@@ -611,7 +610,12 @@ function memberNotificationSends(
     pushFirst?: boolean
   },
 ): Array<Promise<unknown>> {
-  const pushSends = recipient.pushDevices.map(device => sendPushThreadNotification(env, db, {
+  // A registered native token does not identify the installed build. Older iOS
+  // builds can accept task and link payloads without opening their destinations.
+  const devices = input.pushFirst && input.target.kind === 'link'
+    ? recipient.pushDevices.filter(device => device.kind === 'web')
+    : recipient.pushDevices
+  const pushSends = devices.map(device => sendPushThreadNotification(env, db, {
     userId: recipient.userId, device,
     delivery: threadDelivery(input.context, 'owner_alert', 'push', input.pushTemplate, device.kind === 'fcm' ? device : device.token, input.eventKey),
     alert: {
@@ -623,11 +627,14 @@ function memberNotificationSends(
     },
   }))
   const sends: Array<Promise<unknown>> = [...pushSends]
+  const verifiedPushSends = input.target.kind === 'task'
+    ? pushSends.filter((_, index) => devices[index]?.kind === 'web')
+    : pushSends
   if (recipient.email) {
     const to = recipient.email
     sends.push((async () => {
-      if (input.pushFirst && pushSends.length > 0) {
-        const results = await Promise.allSettled(pushSends)
+      if (input.pushFirst && !recipient.emailExplicitlyEnabled && verifiedPushSends.length > 0) {
+        const results = await Promise.allSettled(verifiedPushSends)
         if (results.some(result => result.status === 'fulfilled')) return
       }
       const rendered = await (await loadEmailRender()).renderNotificationEmail(input.message, {
@@ -798,6 +805,8 @@ export async function notifyOwner(
      * two channels cannot describe the event differently.
      */
     message: MemberAlertMessage
+    emailOptInOnly?: boolean
+    pushFirst?: boolean
     /** The approved template the same facts are mapped onto. */
     whatsappTemplate?: WhatsAppTemplate
     submissionType?: 'contact' | 'booking' | 'invitation' | null
@@ -867,6 +876,7 @@ export async function notifyOwner(
     organizationId: opts.organizationId,
     category: opts.message.category,
     emailPurpose: opts.message.emailPurpose,
+    emailOptInOnly: opts.emailOptInOnly,
     assignedMemberId: assigned?.assigned_member_id ?? null,
     memberIds: opts.memberIds ?? [],
     requestId: threadContext?.conversationId ?? opts.responsibleRequestId,
@@ -930,6 +940,7 @@ export async function notifyFinancialNotification(
     organizationId: string | null
     eventKey: string
     ownerMessage?: MemberAlertMessage
+    ownerEmailOptInOnly?: boolean
     guest?: { email: string | null; message: NotificationMessage }
     /** The payment's message in its booking's conversation. */
     source?: { conversationId: string; messageId: string } | null
@@ -955,6 +966,7 @@ export async function notifyFinancialNotification(
       title: input.ownerMessage.subject ?? input.ownerMessage.title,
       payload: { deep_link: input.deepLink ?? input.ownerMessage.primaryAction.url },
       message: input.ownerMessage,
+      emailOptInOnly: input.ownerEmailOptInOnly,
       source: input.source ?? undefined,
       idempotencyKey: `${input.eventKey}:owner`,
       entity: input.entity,
@@ -1085,6 +1097,7 @@ export async function notifyReviewReceived(
   await notifyOwner(env, db, {
     ...opts,
     template: 'new_review',
+    pushFirst: true,
     // A guest retrying a submission whose alert failed re-sends it; the
     // dashboard's notification is still one per review.
     idempotencyKey: `notification:review:${opts.reviewId}:new_review`,
@@ -1780,8 +1793,7 @@ export async function notifyGuestThreadReply(
 
   const results = await Promise.allSettled(recipients.flatMap(recipient => memberNotificationSends(env, db, recipient, {
     ...opts, organizationName: business, context: threadContext,
-    pushFirst: entry.author_kind === 'guest' && entry.event_name === MIRRORED_EVENT && entry.channel === 'airbnb' && opts.inboundChannel === 'airbnb'
-      && env.AIRBNB_PUSH_FIRST_PILOT === `${thread.organization_id}:${recipient.userId}`,
+    pushFirst: !support,
     template: 'guest_thread_reply_email', pushTemplate: 'guest_thread_reply_push',
     whatsappTemplate: 'guest_thread_reply_whatsapp', payload, message: ownerMessage,
     target: { kind: 'guest', conversation_id: opts.threadId },
@@ -1828,6 +1840,7 @@ export async function notifySessionGuestMessage(env: NotificationEnv, db: DbClie
   const results = await Promise.allSettled(recipients.flatMap(recipient => memberNotificationSends(env, db, recipient, {
     organizationId: conversation.organization_id, locationId: conversation.location_id, organizationName: business,
     context: { conversationId: conversation.id, subject: { messageId: message.id } },
+    pushFirst: true,
     template: 'guest_thread_reply_email', pushTemplate: 'guest_thread_reply_push', whatsappTemplate: 'guest_thread_reply_whatsapp',
     payload: { request_id: conversation.id, submission_type: 'session', submission_id: conversation.id, participant_label: opts.guestName, inbound_channel: opts.inboundChannel, deep_link: replyUrl ?? '' },
     message: ownerMessage, target: { kind: 'guest', conversation_id: conversation.id },
@@ -1986,7 +1999,7 @@ export async function notifyTeamMessage(env: NotificationEnv, db: DbClient, inpu
   const context: DeliveryAnchor = { conversationId: input.threadId, subject: { messageId: input.messageId }, publishWithMessage: true }
   const results = await Promise.allSettled(recipients.flatMap(recipient => memberNotificationSends(env, db, recipient, {
     organizationId: input.organizationId, organizationName: organization.name,
-    context, template: 'team_message', pushTemplate: 'team_message',
+    context, pushFirst: true, template: 'team_message', pushTemplate: 'team_message',
     whatsappTemplate: 'guest_thread_reply_whatsapp', payload: { team_thread_id: input.threadId }, message,
     target: { kind: 'team', conversation_id: input.threadId },
   })))
@@ -2062,9 +2075,8 @@ export async function notifyOrganizationInvitationAccepted(
     inviteeEmail: string
   }
 ) {
-  const inviter = await queryFirst<{ email: string }>(db, 'SELECT email FROM user WHERE id = ?', [opts.inviterUserId])
-  if (!inviter?.email) return
-  const platformDomain = getPlatformDomain(env)
+  const inviter = await queryFirst<{ userId: string }>(db, 'SELECT userId FROM member WHERE organizationId = ? AND userId = ?', [opts.organizationId, opts.inviterUserId])
+  if (!inviter) return
   const teamSettingsUrl = `${dashboardOrigin(env, { orgSlug: opts.organizationSlug, locationSlug: null })}/team`
   const eventKey = `organization-invitation-accepted:${opts.organizationId}:${opts.invitationId}`
   const audit = organizationEventQuery({
@@ -2081,36 +2093,24 @@ export async function notifyOrganizationInvitationAccepted(
   const entry = await queryFirst<{ id: string }>(db, 'SELECT id FROM activity_entries WHERE dedupe_key = ? AND organization_id = ?', [eventKey, opts.organizationId])
   if (!entry) throw new Error('Invitation acceptance delivery has no organization receipt')
 
-  const message = organizationInvitationAcceptedMessage({
-    organizationName: opts.organizationName,
-    inviteeEmail: opts.inviteeEmail,
-    teamSettingsUrl,
-  })
-  const rendered = await (await loadEmailRender()).renderNotificationEmail(message, { platformDomain })
-
-  await sendEmailNotification(env, db, {
-    organizationId: opts.organizationId,
-    organizationName: opts.organizationName,
-    to: inviter.email,
-    template: 'organization_invitation_accepted',
-    title: message.subject ?? message.title,
-    delivery: {
-      conversationId: null,
-      subject: { activityEntryId: entry.id },
-      purpose: 'status_update',
-      idempotencyKey: `organization-invitation-accepted-email:${opts.invitationId}`,
+  const { setting } = await resolveNotificationPreference(db, inviter.userId, 'organization_and_billing')
+  if (!setting.push) return
+  const devices = (await listUserDevices(db, inviter.userId)).filter(device => device.kind === 'web')
+  const context = { conversationId: null, subject: { activityEntryId: entry.id } }
+  const results = await Promise.allSettled(devices.map(device => sendPushThreadNotification(env, db, {
+    userId: inviter.userId,
+    device,
+    delivery: threadDelivery(context, 'status_update', 'push', 'organization_invitation_accepted', device.token),
+    alert: {
+      title: `${opts.inviteeEmail} accepted your invitation`,
+      body: `Review their access in ${opts.organizationName} team settings.`,
+      threadId: null,
+      image: null,
+      url: async () => teamSettingsUrl,
+      data: { organization_id: opts.organizationId, user_id: inviter.userId, kind: 'link', url: teamSettingsUrl },
     },
-    payload: {
-      invitation_id: opts.invitationId,
-      invitee_email: opts.inviteeEmail,
-      organization_name: opts.organizationName,
-      deep_link: teamSettingsUrl,
-    },
-    email: {
-      subject: sanitizeEmailHeaderValue(message.subject ?? message.title),
-      ...rendered,
-    },
-  })
+  })))
+  raiseUnrecordedOwnerAlertFailures('notifyOrganizationInvitationAccepted', opts.invitationId, results.map(result => ({ result, task: 'invitationAccepted' })))
 }
 
 /**
@@ -2244,6 +2244,7 @@ async function notifyTaskPeople(env: NotificationEnv, db: DbClient, input: { org
       context: { conversationId: null, subject: { taskId: input.taskId } }, eventKey: input.kind === 'assigned' ? `${input.eventKey}:${userId}` : undefined,
       template: input.kind === 'assigned' ? 'task_assigned' : `task_starting:${input.day}`, pushTemplate: input.kind === 'assigned' ? 'task_assigned' : `task_starting:${input.day}`,
       whatsappTemplate: 'guest_thread_reply_whatsapp', payload: { task_id: input.taskId, deep_link: taskUrl }, message,
+      pushFirst: true,
       target: { kind: 'task', task_id: input.taskId, url: taskUrl },
     })
     const outcomes = await Promise.allSettled(sends)

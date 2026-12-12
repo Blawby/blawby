@@ -24,7 +24,7 @@ function read(sql) {
   if (result.error) throw result.error
   if (result.status !== 0) throw new Error(`${environment} canary database read failed`, { cause: result.stderr || result.stdout })
   const [response] = JSON.parse(result.stdout)
-  if (!response?.success || !Array.isArray(response.results)) throw new Error('Unexpected production canary database response')
+  if (!response?.success || !Array.isArray(response.results)) throw new Error(`Unexpected ${environment} canary database response`)
   return response.results
 }
 
@@ -40,90 +40,87 @@ async function request(url, expectedStatus, options) {
 async function main() {
   const organization = required('CANARY_ORG_ID')
   const email = required(staging ? 'CANARY_LOGIN_EMAIL' : 'CANARY_NOTIFICATION_EMAIL')
-  const phone = required('CANARY_NOTIFICATION_PHONE_E164')
-  if (!/^\+[1-9]\d{7,14}$/.test(phone)) throw new Error('The canary phone must be in E.164 format')
-
-  // Resolve the public origin from the explicitly configured canary organization.
-  // The platform/auth base URL is not necessarily the tenant that accepts bookings.
   const [target] = read(`
-    SELECT o.subdomain, d.domain,
-      EXISTS (SELECT 1 FROM member m JOIN user u ON u.id = m.userId
-        WHERE m.organizationId = o.id AND m.role IN ('owner','admin')
-          AND u.phoneNumberVerified = 1 AND u.phoneNumber = ${quote(phone)}) AS verified_phone
+    SELECT o.subdomain, d.domain
     FROM organization o JOIN organization_domains d
       ON d.organization_id = o.id AND d.role = 'canonical' AND d.status = 'active'
     WHERE o.id = ${quote(organization)} AND o.status = 'active'
   `)
   if (!target?.domain) throw new Error('The canary workspace could not be resolved')
-  if (!staging && !target.verified_phone) throw new Error('The production canary has no verified WhatsApp recipient')
   if (staging && !target.subdomain) throw new Error('The canary workspace has no registered subdomain')
   const hostname = staging ? environmentTenantAliasHostname(STAGING_PLATFORM_HOST, target.subdomain) : target.domain
   if (!hostname) throw new Error(`The canary workspace has no ${environment} hostname`)
   const origin = new URL(`https://${hostname}`)
-  // The canary books a table: a booking of the location's table product, which a party of two books without paying.
-  const tables = read(`
-    SELECT p.slug, pl.location_id FROM products p
-      JOIN product_booking_configs c ON c.product_id = p.id AND c.organization_id = p.organization_id
-      JOIN product_publications pub ON pub.product_id = p.id AND pub.organization_id = p.organization_id AND pub.published = 1
-      JOIN product_locations pl ON pl.product_id = p.id AND pl.organization_id = p.organization_id AND pl.active = 1 AND pl.published = 1
-     WHERE p.organization_id = ${quote(organization)} AND p.kind = 'table' AND p.active = 1
-       AND (c.online_payment_required = 0 OR c.payment_min_party_size > 2) ORDER BY p.slug, pl.location_id
-  `)
-  let available
-  for (const { slug, location_id } of tables) {
-    const url = new URL(`/api/public/products/${encodeURIComponent(slug)}/availability`, origin)
-    url.search = new URLSearchParams({ location_id }).toString()
-    const { sessions } = await request(url, 200)
-    const session = sessions.find(session => !session.is_full && (session.remaining === null || session.remaining >= 2)
-      && Date.parse(session.starts_at) > Date.now() + 7 * 86_400_000)
-    if (session) { available = { slug, product_session_id: session.id }; break }
-  }
-  if (!available) throw new Error('The canary workspace has no table a party of two can book without paying')
-
   const post = (path, body, status) => request(new URL(path, origin), status, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
   })
   const key = randomUUID()
   const name = `Notification canary ${key.slice(0, 8)}`
   const contact = await post('/api/public/contact', { name, email, message: 'Dedicated notification delivery check.' }, 201)
-  const reservation = await post(`/api/public/products/${encodeURIComponent(available.slug)}/book`, {
-    product_session_id: available.product_session_id, party_size: 2, guest_name: name, guest_email: email, guest_phone: phone, idempotency_key: key,
-  }, 201)
-  if (!reservation.conversation_id || !reservation.cancellation_token) throw new Error('The canary table booking did not return its cancellation capability')
-  const cancelled = await request(new URL(`/api/public/booking-requests/${encodeURIComponent(reservation.conversation_id)}/cancel`, origin), 200, {
-    method: 'POST', headers: { authorization: `Bearer ${reservation.cancellation_token}` },
-  })
-  if (cancelled.success !== true || cancelled.kind !== 'booking') throw new Error('The canary table booking did not confirm cancellation')
   if (!contact.conversation_id) throw new Error('The canary contact did not return its conversation ID')
-
   const requiredReceipts = [
-    ['contact_email', contact.conversation_id, 'email', 'resend', 'guest_acknowledgement', 'contact_customer_received', email],
-    ['reservation_email', reservation.conversation_id, 'email', 'resend', 'guest_acknowledgement', 'booking_customer_received', email],
-    ['reservation_whatsapp', reservation.conversation_id, 'whatsapp', 'meta', 'owner_alert', 'new_reservation', phone],
-    ['cancellation_email', reservation.conversation_id, 'email', 'resend', 'status_update', 'booking_customer_cancelled', email],
-    ['cancellation_whatsapp', reservation.conversation_id, 'whatsapp', 'meta', 'owner_alert', 'reservation_cancelled', phone],
+    ['contact_email', contact.conversation_id, 'guest_acknowledgement', 'contact_customer_received'],
   ]
+  let reservationId
+  if (staging) {
+    const phone = required('CANARY_NOTIFICATION_PHONE_E164')
+    if (!/^\+[1-9]\d{7,14}$/.test(phone)) throw new Error('The canary phone must be in E.164 format')
+    // The canary books a table: a booking of the location's table product, which a party of two books without paying.
+    const tables = read(`
+      SELECT p.slug, pl.location_id FROM products p
+        JOIN product_booking_configs c ON c.product_id = p.id AND c.organization_id = p.organization_id
+        JOIN product_publications pub ON pub.product_id = p.id AND pub.organization_id = p.organization_id AND pub.published = 1
+        JOIN product_locations pl ON pl.product_id = p.id AND pl.organization_id = p.organization_id AND pl.active = 1 AND pl.published = 1
+       WHERE p.organization_id = ${quote(organization)} AND p.kind = 'table' AND p.active = 1
+         AND (c.online_payment_required = 0 OR c.payment_min_party_size > 2) ORDER BY p.slug, pl.location_id
+    `)
+    let available
+    for (const { slug, location_id } of tables) {
+      const url = new URL(`/api/public/products/${encodeURIComponent(slug)}/availability`, origin)
+      url.search = new URLSearchParams({ location_id }).toString()
+      const { sessions } = await request(url, 200)
+      const session = sessions.find(session => !session.is_full && (session.remaining === null || session.remaining >= 2)
+        && Date.parse(session.starts_at) > Date.now() + 7 * 86_400_000)
+      if (session) { available = { slug, product_session_id: session.id }; break }
+    }
+    if (!available) throw new Error('The canary workspace has no table a party of two can book without paying')
+
+    const reservation = await post(`/api/public/products/${encodeURIComponent(available.slug)}/book`, {
+      product_session_id: available.product_session_id, party_size: 2, guest_name: name, guest_email: email, guest_phone: phone, idempotency_key: key,
+    }, 201)
+    if (!reservation.conversation_id || !reservation.cancellation_token) throw new Error('The canary table booking did not return its cancellation capability')
+    const cancelled = await request(new URL(`/api/public/booking-requests/${encodeURIComponent(reservation.conversation_id)}/cancel`, origin), 200, {
+      method: 'POST', headers: { authorization: `Bearer ${reservation.cancellation_token}` },
+    })
+    if (cancelled.success !== true || cancelled.kind !== 'booking') throw new Error('The canary table booking did not confirm cancellation')
+    reservationId = reservation.conversation_id
+    requiredReceipts.push(
+      ['reservation_email', reservationId, 'guest_acknowledgement', 'booking_customer_received'],
+      ['cancellation_email', reservationId, 'status_update', 'booking_customer_cancelled'],
+    )
+  }
+  const conversationIds = [contact.conversation_id, ...(reservationId ? [reservationId] : [])]
   const deadline = Date.now() + 45_000
   let missing
   do {
     const rows = read(`
       SELECT d.id, m.conversation_id, d.channel, d.provider, d.purpose, d.status, d.provider_message_id
       FROM guest_thread_deliveries d JOIN messages m ON m.id = d.message_id
-      WHERE m.organization_id = ${quote(organization)} AND m.conversation_id IN (${quote(contact.conversation_id)}, ${quote(reservation.conversation_id)})
+      WHERE m.organization_id = ${quote(organization)} AND m.conversation_id IN (${conversationIds.map(quote).join(', ')})
     `)
     if (staging && rows.some(row => row.channel === 'email' && row.provider !== 'log_only')) {
       throw new Error('The staging canary recorded an email on a real provider')
     }
-    const evidence = Object.fromEntries(requiredReceipts.filter(([, , channel]) => !staging || channel === 'email').map(([label, conversationId, channel, provider, purpose, template, recipient]) => {
-      const suffix = `:${purpose}:${channel}:${template}:${recipientHash(recipient)}`
-      return [label, rows.find(row => row.conversation_id === conversationId && row.provider === (staging ? 'log_only' : provider)
+    const evidence = Object.fromEntries(requiredReceipts.map(([label, conversationId, purpose, template]) => {
+      const suffix = `:${purpose}:email:${template}:${recipientHash(email)}`
+      return [label, rows.find(row => row.conversation_id === conversationId && row.channel === 'email' && row.provider === (staging ? 'log_only' : 'resend')
         && ['accepted', 'sent', 'delivered', 'read'].includes(row.status)
         && row.provider_message_id && row.id.endsWith(suffix)
         && row.provider_message_id.startsWith('log-only:') === staging)?.provider_message_id]
     }))
     missing = Object.keys(evidence).filter(label => !evidence[label])
     if (!missing.length) {
-      console.log(JSON.stringify({ status: 'pass', environment, contact_id: contact.conversation_id, reservation_id: reservation.conversation_id, provider_message_ids: evidence }, null, 2))
+      console.log(JSON.stringify({ status: 'pass', environment, contact_id: contact.conversation_id, reservation_id: reservationId, provider_message_ids: evidence }, null, 2))
       return
     }
     await new Promise(resolve => setTimeout(resolve, 1500))

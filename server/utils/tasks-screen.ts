@@ -155,7 +155,7 @@ async function readTask(event: H3Event, slug: string, task: Awaited<ReturnType<R
   const items: CatalogRow[] = []
   const info = (id: string, label: string, extra: Partial<CatalogRow> = {}) => items.push({ id, label, group: 'details', ...extra })
   for (const side of [task.sheet.checkout, task.sheet.checkin]) if (side) info(side.label, [side.label, side.time, side.guest].filter(Boolean).join(' · '))
-  const said = [...new Set([task.status_line, task.detail, task.notes, task.note, task.outcome?.note].filter((part): part is string => Boolean(part)))]
+  const said = [...new Set([task.status_line, task.detail, task.notes, task.outcome?.note ?? task.note].filter((part): part is string => Boolean(part)))]
   said.forEach((line, index) => info(`line-${index}`, line))
   if (task.assignee) info('assignee', t('assigned_to_value_1', { value_1: task.assignee.name }))
   if (task.error) info('error', task.error, { status: 'error' })

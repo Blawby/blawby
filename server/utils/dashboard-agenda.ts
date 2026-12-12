@@ -230,7 +230,7 @@ export function prepareAgenda(
   const readBookings = wants('booking') || (wants('stay') && !query.assignedMemberId)
   const booked = bookedRecordsInRange({ ...BATCH_VIEWER, organizationWide: wide ?? BATCH_VIEWER.organizationWide }, {
     from: query.from, to: query.to, guest: Boolean(scope.buyerUserId),
-    includeAssignedStays: true, includeCalendarGrants: true,
+    includeAssignedStays: true, includeCalendarGrants: true, includeOverbooking: true,
     organizationId: query.organizationId, timedLocationId: query.locationId, assignedMemberId: query.assignedMemberId,
   })
   const bookingIndex = readBookings ? queries.push(visibleItems(document ? booked : withViewer(viewer, booked))) - 1 : -1

@@ -136,12 +136,16 @@ function articleDocument(event: H3Event, slug: string, organization: DashboardOr
   const trail = (id: string | null): string[] => { const category = id ? byId.get(id) : undefined; return category ? [...trail(category.parent_id), category.name] : [] }
   const here = `${base}/${encodeURIComponent(postId)}`
   const link = (to: string, extra: Record<string, string>) => ({ to, document: { kind: 'catalog_screen' as const, endpoint: contentScreenEndpoint(slug, 'article', { post_id: postId, ...collectionParam ? { collection: collectionParam } : {}, ...extra }) } })
-  const tail = (extra: Record<string, string>) => `${here}?${new URLSearchParams({ ...collectionParam ? { collection: collectionParam } : {}, ...extra })}`
+  const tail = (extra: Record<string, string>, path = here) => {
+    const query = new URLSearchParams({ ...collectionParam ? { collection: collectionParam } : {}, ...extra })
+    return query.size ? `${path}?${query}` : path
+  }
+  const createdPath = `${base}/{id}`
 
   const fields: CatalogField[] = [
     { key: 'title', label: t('title'), kind: 'text', value: post?.title ?? '', trim: true },
     ...blocks.flatMap((block, index) => blockFields(locale, block, `content_blocks.${index}`, index + 1, upload, platform, { split: { list: 'content_blocks', index,
-      rest: structuredClone(NEW_BLOCKS.markdown!) as unknown as Record<string, unknown>, to: type => `${base}/${creating ? '{id}' : encodeURIComponent(postId)}?${new URLSearchParams({ ...collectionParam ? { collection: collectionParam } : {}, add: type, at: String(index) })}` } })),
+      rest: structuredClone(NEW_BLOCKS.markdown!) as unknown as Record<string, unknown>, to: type => tail({ add: type, at: String(index) }, creating ? createdPath : here) } })),
     { key: 'category_id', label: t('category'), hint: t('choose_a_category_before_publishing'), kind: 'select', value: post?.category?.id ?? '', optional: true, omit_empty: true,
       choices: [{ value: '', label: t('no_category') }, ...tree.map(category => ({ value: category.id, label: trail(category.id).join(' › ') }))] },
     { key: 'excerpt', label: t('excerpt'), kind: 'textarea', value: post?.excerpt ?? '', optional: true, trim: true },
@@ -151,6 +155,8 @@ function articleDocument(event: H3Event, slug: string, organization: DashboardOr
       choices: [{ value: 'listed', label: t('listed') }, { value: 'unlisted', label: t('unlisted') }] },
   ]
 
+  // A block change reloads the form from its saved article.
+  const needsSaved = t('save_changes')
   const requests = (body: Record<string, unknown>) => [{ path: `${api}/${encodeURIComponent(postId)}`, method: 'PATCH' as const, body: { updated_at: post!.updated_at, ...body } }]
   const blockRows = (index: number): CatalogRow[] => {
     if (!post) return []
@@ -159,15 +165,15 @@ function articleDocument(event: H3Event, slug: string, organization: DashboardOr
       if (target < 0 || target >= saved_blocks.length) return []
       const next = [...saved_blocks]
       ;[next[index], next[target]] = [next[target]!, next[index]!]
-      return [{ id: `block-${index}-${direction < 0 ? 'up' : 'down'}`, group: 'blocks', label: `${registry[saved_blocks[index]!.type as keyof typeof registry]?.label ?? saved_blocks[index]!.type} ${placed(index) + 1}: ${t(direction < 0 ? 'move_up' : 'move_down')}`,
+      return [{ id: `block-${index}-${direction < 0 ? 'up' : 'down'}`, group: 'blocks', label: `${registry[saved_blocks[index]!.type as keyof typeof registry]?.label ?? saved_blocks[index]!.type} ${placed(index) + 1}: ${t(direction < 0 ? 'move_up' : 'move_down')}`, needs_saved: needsSaved,
         action: { kind: 'request', label: t(direction < 0 ? 'move_up' : 'move_down'), requests: requests({ content_blocks: next }) } }]
     }
     const remaining = saved_blocks.filter((_, at) => at !== index)
     const name = registry[saved_blocks[index]!.type as keyof typeof registry]?.label ?? saved_blocks[index]!.type
-    return [...move(-1), ...move(1), { id: `block-${index}-remove`, group: 'blocks', label: `${name} ${placed(index) + 1}: ${t('remove')}`,
+    return [...move(-1), ...move(1), { id: `block-${index}-remove`, group: 'blocks', label: `${name} ${placed(index) + 1}: ${t('remove')}`, needs_saved: needsSaved,
       action: { kind: 'request', label: t('remove'), requests: requests({ content_blocks: remaining }) } }]
   }
-  const addRows: CatalogRow[] = Object.keys(NEW_BLOCKS).map(type => ({ id: `add-${type}`, group: 'add', label: t('add_value_1', { value_1: registry[type as keyof typeof registry].label }),
+  const addRows: CatalogRow[] = Object.keys(NEW_BLOCKS).map(type => ({ id: `add-${type}`, group: 'add', label: t('add_value_1', { value_1: registry[type as keyof typeof registry].label }), needs_saved: needsSaved,
     icon: registry[type as keyof typeof registry].icon.replace(/^i-lucide-/, ''), ...link(tail({ add: [...added, type].join(','), ...at === null ? {} : { at: String(at) } }), { add: [...added, type].join(','), ...at === null ? {} : { at: String(at) } }) }))
 
   const origin = organization.public_url
@@ -202,8 +208,8 @@ function articleDocument(event: H3Event, slug: string, organization: DashboardOr
       ...publishRows],
     save_label: post ? t('save') : t('save_draft'),
     commit: post
-      ? { kind: 'submit_request', path: `${api}/${encodeURIComponent(postId)}`, method: 'PATCH', base: { updated_at: post.updated_at, collection, content_blocks: blocks.map(own) } }
-      : { kind: 'submit_request', path: `${api}/posts`, method: 'POST', idempotency_key: 'idempotency_key', id_key: 'id', return_to: `${base}/{id}`, base: { collection, content_blocks: blocks.map(own) } },
+      ? { kind: 'submit_request', path: `${api}/${encodeURIComponent(postId)}`, method: 'PATCH', ...added.length || at !== null ? { return_to: tail({}) } : {}, base: { updated_at: post.updated_at, collection, content_blocks: blocks.map(own) } }
+      : { kind: 'submit_request', path: `${api}/posts`, method: 'POST', idempotency_key: 'idempotency_key', id_key: 'id', return_to: createdPath, base: { collection, content_blocks: blocks.map(own) } },
     ...post ? { preview: catalogPreview(locale, t('value_1_preview', { value_1: post.title || t('article') }), view, true),
       localization: { ...translationControl(locale, slug), organization_id: organization.id, resource_type: 'content_document' as const, resource_id: post.id, resource_label: post.title || t('article'),
         settings_path: `/dashboard/${encodeURIComponent(slug)}/website/preferences/localization`,

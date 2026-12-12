@@ -53,7 +53,7 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
   const waiting = Boolean(unsaved && row.needs_saved)
   const shown = editing ? row.remove?.label : waiting ? row.needs_saved : value ?? row.value ?? row.summary
   const pressed = () => press(editing ? { ...row, action: undefined, external_url: undefined, to } : row)
-  const href = to ?? (!editing ? row.external_url : undefined)
+  const href = waiting ? undefined : to ?? (!editing ? row.external_url : undefined)
   const nav = href && !(row.action && !editing) ? link(href, pressed) : { role: 'button' as const, onPress: pressed }
   // A row's own ••• holds what is done to it, as removing a member or resending an invitation; the row itself still opens.
   const overflow = Boolean(row.menu?.length && row.menu_label && !menu && !editing && !card)

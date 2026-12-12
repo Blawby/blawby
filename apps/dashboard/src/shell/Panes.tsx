@@ -108,7 +108,8 @@ function Pane({ level, fromList, mode, leaf, sheet, aside, away, first, last, ba
   const [failure, setFailure] = useState('')
   // A pane opens on the document it had when it opened, for the path it was read for; its screen reads from there.
   const [seed] = useState(() => ({ path: level.documentPath, document: initialDocument, revalidate }))
-  const seeded = seed.path === level.documentPath
+  // A first-paint seed expires when the host stops supplying it. A held document is always revalidated.
+  const seeded = seed.path === level.documentPath && (seed.revalidate || seed.document === initialDocument)
   // A head drawn from a document read ahead may name a row that is no longer first: no row opens from it until the screen's own read answers.
   const heldHead = useRef(seeded && seed.revalidate)
   // The head kept from an earlier visit of this level is the earlier document's: no row opens from it until this pane's screen reports its own.

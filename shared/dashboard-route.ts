@@ -281,8 +281,10 @@ function tableRoute(entry: DashboardScreen, context: RouteContext, slug: string 
   const here = { ...context, params }
   if (entry.component === 'insights') {
     const query = new URLSearchParams({ org: slug! })
-    for (const name of ['kind', 'location_id', 'currency', 'start_date', 'end_date']) if (context.query[name]) query.set(name, context.query[name]!)
-    return { screen: 'insights', org: slug, documentPath: `/api/dashboard/insights/${params.section && params.page ? `${params.section}/${params.page}` : 'overview'}?${query}` }
+    const page = params.section && params.page ? `${params.section}/${params.page}` : 'overview'
+    const keys = page === 'overview' ? ['days'] : ['kind', 'location_id', 'currency', 'start_date', 'end_date']
+    for (const name of keys) if (context.query[name]) query.set(name, context.query[name]!)
+    return { screen: 'insights', org: slug, documentPath: `/api/dashboard/insights/${page}?${query}` }
   }
   if (entry.component === 'agreement-sign') return { screen: 'agreement_sign', org: slug, documentPath: '/api/account/screen?' + new URLSearchParams({ path: context.path }) }
   if (entry.component === 'agreement') return { screen: entry.leaf === 'prepare' ? 'agreement_prepare' : 'agreement_sign', org: slug, documentPath: agreementScreenEndpoint(slug!, params.record_id!, entry.leaf as 'prepare' | 'sign', entry.leaf === 'prepare' ? context.query.intent : undefined) }

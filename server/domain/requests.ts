@@ -289,11 +289,10 @@ export function bookedRecordGuard(record: Pick<BookedRecord, 'organization_id' |
 
 type ThreadOperationalRow = Omit<ThreadOperationalRecord, 'party_size_is_minimum' | 'payment_processing'> & { party_size_is_minimum: number; payment_processing: number }
 
-export function threadOperationalRecordQuery(requestId: string | { sql: string }, authorized?: Pick<ConversationRow, 'kind' | 'booking_id' | 'organization_id'>): BatchQuery {
+export function threadOperationalRecordQuery(requestId: string | { sql: string }, authorized?: Pick<ConversationRow, 'kind' | 'booking_id' | 'organization_id'>, now = new Date().toISOString()): BatchQuery {
   const requestSql = typeof requestId === 'string' ? '?' : requestId.sql
   const conversationRef = authorized ? requestSql : 'owner.id'
   const requestParams = typeof requestId === 'string' ? [requestId] : []
-  const now = new Date().toISOString()
   return { query: `
     SELECT br.unit, br.id, br.status, br.party_size, br.party_size_is_minimum, br.starts_at, br.ends_at, br.timezone, br.location_id, br.product_id, br.product_kind, br.product_name, br.product_internal_name,
            br.assigned_member_id, br.organization_id, br.user_id, br.version, br.respond_by, ${stayRequestPayBySql(conversationRef)} AS pay_by,

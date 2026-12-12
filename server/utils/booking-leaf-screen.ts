@@ -2,11 +2,12 @@ import { HTTPError, type H3Event } from 'nitro'
 import { getQuery } from 'nitro/h3'
 import { bookingEditorPath } from '~/shared/messages-contract'
 import { applicationLocale } from '~/server/utils/localization'
-import { bookingChangeSessionsFrom, bookingChangeSlotRead, type BookingChangeSlots } from '~/server/utils/dashboard-booking-details'
+import { bookingChangeSessionsFrom, bookingChangeSlotRead, type BookingChangeFacts, type BookingChangeSlots } from '~/server/utils/dashboard-booking-details'
 import { prepareStayHomeCores, stayAccessFor, type StayHomeCore } from '~/server/domain/stays'
 import { phoneFieldWords, platformText } from '~/shared/platform-locales'
 import { isValidCalendarDate } from '~/shared/calendar-date'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
+import { prepareDashboardBookingChangeRead } from '~/server/utils/dashboard-bookings'
 import { bookingPane, bookingScreenBase, type BookingDraw } from '~/server/utils/booking-detail-screen'
 import type { MemberPane } from '~/server/utils/dashboard-context'
 import { BOOKING_HORIZON_DAYS, STAY_PAYMENT_METHODS, isChannelManagedStay, stayGuestFirstName, stayPaymentMethodLabels } from '~/shared/bookings'
@@ -31,10 +32,9 @@ const notFound = (message: string) => new HTTPError({ statusCode: 404, message }
 
 /**
  * The small forms of a reservation — its dates, guest, private note, a payment recorded or a refund sent — as panes of the business's page.
- * Each draws from the one reservation read the detail screen reads and writes through the same endpoint the app calls; the version read goes back
- * with the write. A change reads the times the booking can move to in the same batch.
+ * First paint shares its reservation read with the detail pane. When read on its own, Change fetches its displayed booking fields and times in one batch.
  */
-export function bookingLeafPane(event: H3Event, slug: string, bookingId: string, leaf: string): MemberPane<CatalogScreenDocument> {
+export function bookingLeafPane(event: H3Event, slug: string, bookingId: string, leaf: string, readMode: 'page' | 'standalone' = 'page'): MemberPane<CatalogScreenDocument> {
   // The days a change offers are thirty from the booking's own day, or from a later day the address names (`from`), never before today;
   // local midnight anywhere falls within two days of an instant in UTC.
   const later = leaf === 'change' ? changeWindowStart(getQuery(event).from) : null
@@ -44,6 +44,12 @@ export function bookingLeafPane(event: H3Event, slug: string, bookingId: string,
     to: { query: `strftime('%Y-%m-%dT00:00:00.000Z', ${starts}, '+32 days')`, params: [bookingId, later ?? ''] },
   }, [{ query: `SELECT (${roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ operations: ['update'] }))}) OR EXISTS (SELECT 1 FROM bookings b WHERE b.organization_id = ${BATCH_VIEWER.organization} AND b.id = ?
       AND ${bookingListingScopeSql('b.organization_id', 'b.product_id', BATCH_VIEWER.member, BATCH_VIEWER.role!, 'update')}) AS may_move`, params: [bookingId] }]) : null
+  if (change && readMode === 'standalone') {
+    const booking = prepareDashboardBookingChangeRead(bookingId)
+    const query = new URLSearchParams(Object.entries(getQuery(event)).flatMap(([key, value]) => typeof value === 'string' ? [[key, value]] : []))
+    return { slug, statements: [booking.query, change.query], read: async member =>
+      bookingLeafDocument(event, slug, bookingId, leaf, { booking: await booking.read(event, member, member.rows[0]!) }, query, change.read(member.rows[1]!)) }
+  }
   return bookingPane(event, slug, bookingId, ({ read, query, rows }) => bookingLeafDocument(event, slug, bookingId, leaf, read, query, change ? change.read(rows[0]!) : null), change ? [change.query] : [])
 }
 
@@ -57,7 +63,7 @@ function changeWindowStart(from: unknown) {
 
 const refuseWindow = () => new HTTPError({ statusCode: 400, message: `Choose a day within ${BOOKING_HORIZON_DAYS} days of today`, data: { code: 'CHANGE_WINDOW_OUT_OF_RANGE', field: 'from' } })
 
-function bookingLeafDocument(event: H3Event, slug: string, bookingId: string, leaf: string, read: BookingDraw['read'], query: URLSearchParams, change: { parts: D1Result[]; slots: BookingChangeSlots } | null): CatalogScreenDocument {
+function bookingLeafDocument(event: H3Event, slug: string, bookingId: string, leaf: string, read: BookingDraw['read'] | { booking: BookingChangeFacts | null }, query: URLSearchParams, change: { parts: D1Result[]; slots: BookingChangeSlots } | null): CatalogScreenDocument {
   const locale = applicationLocale(event)
   const t: Text = (key, values) => platformText(locale, `cms.${key}`, values)
   const org = encodeURIComponent(slug)
@@ -66,6 +72,50 @@ function bookingLeafDocument(event: H3Event, slug: string, bookingId: string, le
   const form = (title: string, fields: CatalogField[], commit: Extract<NonNullable<CatalogScreenDocument['commit']>, { kind: 'submit_request' }>, extra: Partial<CatalogScreenDocument> = {}): CatalogScreenDocument =>
     ({ title, presentation: dashboardPresentation, rows: [], fields, save_label: t('save'), cancel_label: t('cancel'), back_to: back, commit, ...extra })
   const text = (key: string, label: string, value: string, more: Partial<CatalogField> = {}): CatalogField => ({ key, label, kind: 'text', value, trim: true, ...more })
+  if (leaf === 'change' && change) {
+    const timed = read.booking?.unit === 'slot' && read.booking.type === 'booking' ? read.booking : null
+    const { parts: [moves], slots } = change
+    // A visit that has ended is not moved, as its detail offers no change and the move refuses it: by its end time, so a request still pending
+    // after its visit is refused too (complete is only a confirmed visit's).
+    if (!timed || (timed.ends_at !== null && timed.ends_at <= new Date().toISOString()) || !timed.booking_id || timed.version === null || !timed.product_id || !timed.available_actions.includes('move')) throw notFound('This booking cannot be changed')
+    // Moving a booking is for whoever may change it: an operations role, or the member its listing names for updates.
+    if (!(moves!.results[0] as { may_move: number } | undefined)?.may_move) throw new HTTPError({ statusCode: 404, message: 'Conversation not found or access denied', data: { code: 'THREAD_NOT_FOUND', field: 'bookingId' } })
+    // Thirty days at a time from the booking's own day to the booking horizon: Later times opens the next thirty, Earlier times the thirty before.
+    const horizon = addLocalDays(localNow(timed.timezone).date, BOOKING_HORIZON_DAYS)
+    const requested = query.get('from')
+    if (requested !== null && (requested < timed.booking_date || requested >= horizon)) throw refuseWindow()
+    const from = requested ?? timed.booking_date
+    const window = { from, to: addLocalDays(from, 30) < horizon ? addLocalDays(from, 30) : horizon }
+    const changeAt = (day: string) => `${bookingEditorPath(slug, bookingId)}/change?${new URLSearchParams({ from: day, ...query.get('back') ? { back: query.get('back')! } : {} })}`
+    const earlier = addLocalDays(from, -30) > timed.booking_date ? addLocalDays(from, -30) : timed.booking_date
+    const booked = { product_id: timed.product_id, location_id: timed.location_id, timezone: timed.timezone, location_title: timed.location_title, product_session_id: timed.product_session_id, party_size: timed.party_size }
+    const here = bookingChangeSessionsFrom(slots, booked, window)
+    // A table may move to the business's tables at another of its locations.
+    const elsewhere = timed.product_kind === 'table' ? timed.locations.filter(location => location.id !== timed.location_id) : []
+    const others = elsewhere.map(location => bookingChangeSessionsFrom(slots, booked, { ...window, locationId: location.id }))
+    const sessions = [...here, ...others.flat()]
+    const choices = sessions.map(row => {
+      const day = formatTimestamp(row.starts_at, locale, row.timezone, { weekday: 'long', month: 'long', day: 'numeric' })
+      return { value: row.id, label: formatTimestamp(row.starts_at, locale, row.timezone, { hour: 'numeric', minute: '2-digit' }),
+        group: elsewhere.length ? `${row.location_title} · ${day}` : day, body: { product_session_id: row.id, product_id: row.product_id } }
+    })
+    const noun = resolveBookingPresentation(timed.product_kind!, timed.vertical, locale).noun
+    const cancellation = timed.policy?.items.find(item => item.id === 'cancellation')?.text
+    // A consultation changes only when the client accepts; any other booking moves when the business moves it.
+    const apply = timed.product_kind !== 'service'
+    return form(t('what_do_you_want_to_change'), [
+      { key: 'product_session_id', label: t('time'), kind: 'radio', value: timed.product_session_id ?? '', choices, empty_label: t('no_open_times_on_this_day') },
+      { key: 'party_size', label: getVerticalCopy(timed.vertical, locale).guestsLabelPlural.replace(/^./u, letter => letter.toUpperCase()), kind: 'number', value: String(timed.party_size ?? 1), min: 1, max: 99 },
+    ], { kind: 'submit_request', path: `${path}/move?org=${org}`, method: 'POST', base: { apply, version: timed.version }, idempotency_key: 'idempotency_key', return_to: back },
+    { rows: [
+      ...from > timed.booking_date ? [{ id: 'earlier', label: t('earlier_times'), summary: formatCalendarRange(earlier, addLocalDays(from, -1), locale), icon: 'i-lucide-chevron-left', to: changeAt(earlier) }] : [],
+      ...window.to < horizon ? [{ id: 'later', label: t('later_times'), icon: 'i-lucide-chevron-right', to: changeAt(window.to),
+        summary: formatCalendarRange(window.to, addLocalDays(window.to, 30) < horizon ? addLocalDays(window.to, 29) : addLocalDays(horizon, -1), locale) }] : []],
+      save_label: t(apply ? 'move' : 'send_request'), allow_unchanged: false, intro: { title: t('value_1_details', { value_1: noun.replace(/^./u, letter => letter.toUpperCase()) }), rows: [{ id: 'booked', label: timed.name, image: timed.resource_photo_urls[0] ?? timed.locations.find(location => location.id === timed.location_id)?.image_url ?? null }] },
+      lead: [apply ? '' : (guestFirst => guestFirst ? t('nothing_changes_until_value_1_accepts', { value_1: guestFirst }) : t('nothing_changes_until_they_accept'))(stayGuestFirstName(timed.guest_name)), cancellation].filter(Boolean).join(' ') })
+  }
+
+  if (!('manage' in read)) throw notFound('Booking screen not found')
   // The business's own stay, or its timed booking: the two reads a reservation has for the people who run it.
   const record = read.booking
   const night = record.unit === 'nights' && 'available_actions' in record && 'version' in record ? record : null
@@ -280,47 +330,6 @@ function bookingLeafDocument(event: H3Event, slug: string, bookingId: string, le
     { save_label: cancelLabel, cancel_label: keepLabel, lead, desktop_cancel: true })
   }
 
-  if (leaf === 'change' && change) {
-    const { parts: [moves], slots } = change
-    // A visit that has ended is not moved, as its detail offers no change and the move refuses it: by its end time, so a request still pending
-    // after its visit is refused too (complete is only a confirmed visit's).
-    if (!timed || (timed.ends_at !== null && timed.ends_at <= new Date().toISOString()) || !timed.booking_id || timed.version === null || !timed.product_id || !timed.available_actions.includes('move')) throw notFound('This booking cannot be changed')
-    // Moving a booking is for whoever may change it: an operations role, or the member its listing names for updates.
-    if (!(moves!.results[0] as { may_move: number } | undefined)?.may_move) throw new HTTPError({ statusCode: 404, message: 'Conversation not found or access denied', data: { code: 'THREAD_NOT_FOUND', field: 'bookingId' } })
-    // Thirty days at a time from the booking's own day to the booking horizon: Later times opens the next thirty, Earlier times the thirty before.
-    const horizon = addLocalDays(localNow(timed.timezone).date, BOOKING_HORIZON_DAYS)
-    const requested = query.get('from')
-    if (requested !== null && (requested < timed.booking_date || requested >= horizon)) throw refuseWindow()
-    const from = requested ?? timed.booking_date
-    const window = { from, to: addLocalDays(from, 30) < horizon ? addLocalDays(from, 30) : horizon }
-    const changeAt = (day: string) => `${bookingEditorPath(slug, bookingId)}/change?${new URLSearchParams({ from: day, ...query.get('back') ? { back: query.get('back')! } : {} })}`
-    const earlier = addLocalDays(from, -30) > timed.booking_date ? addLocalDays(from, -30) : timed.booking_date
-    const booked = { product_id: timed.product_id, location_id: timed.location_id, timezone: timed.timezone, location_title: timed.location_title, product_session_id: timed.product_session_id, party_size: timed.party_size }
-    const here = bookingChangeSessionsFrom(slots, booked, window)
-    // A table may move to the business's tables at another of its locations.
-    const elsewhere = timed.product_kind === 'table' ? timed.locations.filter(location => location.id !== timed.location_id) : []
-    const others = elsewhere.map(location => bookingChangeSessionsFrom(slots, booked, { ...window, locationId: location.id }))
-    const sessions = [...here, ...others.flat()]
-    const choices = sessions.map(row => {
-      const day = formatTimestamp(row.starts_at, locale, row.timezone, { weekday: 'long', month: 'long', day: 'numeric' })
-      return { value: row.id, label: formatTimestamp(row.starts_at, locale, row.timezone, { hour: 'numeric', minute: '2-digit' }),
-        group: elsewhere.length ? `${row.location_title} · ${day}` : day, body: { product_session_id: row.id, product_id: row.product_id } }
-    })
-    const noun = resolveBookingPresentation(timed.product_kind!, timed.vertical, locale).noun
-    const cancellation = timed.policy?.items.find(item => item.id === 'cancellation')?.text
-    // A consultation changes only when the client accepts; any other booking moves when the business moves it.
-    const apply = timed.product_kind !== 'service'
-    return form(t('what_do_you_want_to_change'), [
-      { key: 'product_session_id', label: t('time'), kind: 'radio', value: timed.product_session_id ?? '', choices, empty_label: t('no_open_times_on_this_day') },
-      { key: 'party_size', label: getVerticalCopy(timed.vertical, locale).guestsLabelPlural.replace(/^./u, letter => letter.toUpperCase()), kind: 'number', value: String(timed.party_size ?? 1), min: 1, max: 99 },
-    ], { kind: 'submit_request', path: `${path}/move?org=${org}`, method: 'POST', base: { apply, version: timed.version }, idempotency_key: 'idempotency_key', return_to: back },
-    { rows: [
-      ...from > timed.booking_date ? [{ id: 'earlier', label: t('earlier_times'), summary: formatCalendarRange(earlier, addLocalDays(from, -1), locale), icon: 'i-lucide-chevron-left', to: changeAt(earlier) }] : [],
-      ...window.to < horizon ? [{ id: 'later', label: t('later_times'), icon: 'i-lucide-chevron-right', to: changeAt(window.to),
-        summary: formatCalendarRange(window.to, addLocalDays(window.to, 30) < horizon ? addLocalDays(window.to, 29) : addLocalDays(horizon, -1), locale) }] : []],
-      save_label: t(apply ? 'move' : 'send_request'), allow_unchanged: false, intro: { title: t('value_1_details', { value_1: noun.replace(/^./u, letter => letter.toUpperCase()) }), rows: [{ id: 'booked', label: timed.name, image: timed.resource_photo_urls[0] ?? timed.locations.find(location => location.id === timed.location_id)?.image_url ?? null }] },
-      lead: [apply ? '' : (guestFirst => guestFirst ? t('nothing_changes_until_value_1_accepts', { value_1: guestFirst }) : t('nothing_changes_until_they_accept'))(stayGuestFirstName(timed.guest_name)), cancellation].filter(Boolean).join(' ') })
-  }
 
   throw notFound('Booking screen not found')
 }

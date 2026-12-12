@@ -23,6 +23,7 @@ import { formatMinorAmount } from '~/shared/prices'
 import { paymentRows } from '~/shared/payment-display'
 import { cloudflareEnv } from '~/server/utils/api-response'
 import { tenantOrganizationOrigin } from '~/utils/tenant-organization-origin'
+import { requestNow } from '~/server/utils/request-scope'
 import { STAY_PRESENTATION } from '~/utils/product-presentation'
 import { isBookingDay } from '~/server/domain/requests'
 import { formatPostalAddress } from '~/utils/postal-address'
@@ -71,7 +72,7 @@ export interface BookingDraw { read: Awaited<ReturnType<typeof dashboardBookingD
  * and both draw from one staff read of those rows.
  */
 export function bookingPane<T>(event: H3Event, slug: string, booking: string | BatchQuery, draw: (screen: BookingDraw) => T | Promise<T>, statements: BatchQuery[] = []): MemberPane<T> {
-  const plan = prepareDashboardBookingRead(booking)
+  const plan = prepareDashboardBookingRead(booking, requestNow(event).toISOString())
   return { slug, statements: [...plan.queries, ...statements], read: async ({ rows, ...member }, at) => {
     const own = rows.slice(0, plan.queries.length)
     let read = staffReads.get(own[0]!)

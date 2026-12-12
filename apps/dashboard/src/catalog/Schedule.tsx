@@ -14,111 +14,159 @@ import { Button } from '../agreement/ui'
 
 type Control = NonNullable<CatalogScreenDocument['schedule_control']>
 type Context = NonNullable<CatalogScreenDocument['availability_context']>
-interface Props { doc: CatalogScreenDocument; control: Control; context: Context; host: DashboardHost; ink: CatalogInk; route?: string; saved(): Promise<void>; close(): void }
+interface Props { doc: CatalogScreenDocument; control: Control; context: Context; host: DashboardHost; ink: CatalogInk; route?: string; saved(): Promise<void>; close(): void; readSchedule(record: Context['scheduling']): void }
+type SchedulePatch = Partial<Pick<MemberSchedulingSettings, 'timezone' | 'weekly' | 'time_off' | 'public_name' | 'public_bio' | 'public_photo_url'>> & { public_approved?: boolean }
+type Attempt = SchedulePatch & { updated_at: string | null }
+type Recovery = { attempt: Attempt } | { conflict: true }
 
 /** A member's schedule written through its own scheduling endpoint, one concern at a time, as the server's document names it. */
 export function Schedule(props: Props) {
-  const { control, context, host, ink, saved } = props
-  const record = context.scheduling
+  const { control, context, host, ink, saved, readSchedule } = props
+  const [baseline, setBaseline] = useState<Context['scheduling']>()
+  const record = baseline === undefined ? context.scheduling : baseline
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState('')
+  const [recovery, setRecovery] = useState<Recovery>()
   const label = (key: string) => control.labels[key] ?? ''
-  async function write(path: string, method: 'PUT' | 'POST', body: Record<string, unknown>) {
+  const begin = () => {
+    setBaseline(record)
+    if (recovery && 'attempt' in recovery) { setRecovery(undefined); setFailure('') }
+  }
+  async function act(action: () => Promise<void>) {
     if (busy) return
     setBusy(true)
     setFailure('')
-    try {
-      memberSchedulingResponseSchema.parse(await host.request(path, method, body))
-      await saved()
-    } catch (cause) { setFailure(message(cause)); throw cause } finally { setBusy(false) }
+    try { await action() } catch (cause) { setFailure(message(cause)); throw cause } finally { setBusy(false) }
   }
-  const put = (body: Record<string, unknown>) => write(control.scheduling_path, 'PUT', { updated_at: record?.updated_at ?? null, ...body })
+  function received(schedule: Context['scheduling']) {
+    readSchedule(schedule)
+    setBaseline(undefined)
+    setRecovery(undefined)
+  }
+  async function submit(attempt: Attempt) {
+    let schedule: Context['scheduling']
+    try {
+      schedule = memberSchedulingResponseSchema.parse(await host.request(control.scheduling_path, 'PUT', attempt)).scheduling
+    } catch (cause) {
+      const status = cause instanceof Error && 'statusCode' in cause ? cause.statusCode : undefined
+      if (status === 409) setRecovery({ conflict: true })
+      else if (typeof status !== 'number' || status >= 500) setRecovery({ attempt })
+      throw cause
+    }
+    received(schedule)
+    await saved()
+  }
+  const read = async () => memberSchedulingResponseSchema.parse(await host.request(`${control.scheduling_path}?view=settings`)).scheduling
+  const put = (patch: SchedulePatch) => act(() => submit({ updated_at: record?.updated_at ?? null, ...patch }))
+  const retry = (attempt: Attempt) => act(async () => {
+    const { updated_at, public_approved, ...patch } = attempt
+    const schedule = await read()
+    if ((schedule?.updated_at ?? null) === updated_at) { await submit(attempt); return }
+    if (schedule && (public_approved === undefined || Boolean(schedule.public_approved) === public_approved)
+      && Object.entries(patch).every(([key, value]) => JSON.stringify(schedule[key as keyof typeof patch]) === JSON.stringify(value))) {
+      received(schedule)
+      await saved()
+      return
+    }
+    setRecovery({ conflict: true })
+    setFailure(label('changed'))
+  })
+  const write = (path: string, method: 'POST', body: Record<string, unknown>) => act(async () => {
+    memberSchedulingResponseSchema.parse(await host.request(path, method, body))
+    await saved()
+  })
   // Each concern saves from the form's commit bar: Cancel at its start, Save filled at its end.
   const save = (text: string, onPress: () => void, enabled = true) => <SaveBar ink={ink} sticky
-    save={<Button testID="catalog-save" ink={ink} primary commit disabled={!enabled} busy={busy} label={text} onPress={onPress} />}>
+    save={<Button testID="catalog-save" ink={ink} primary commit disabled={!enabled || Boolean(recovery)} busy={busy} label={text} onPress={onPress} />}>
     <TextStep ink={ink} disabled={busy} label={control.cancel_label} onPress={props.close} /></SaveBar>
-  const body = control.kind === 'timezone' ? <Timezone {...props} record={record} save={save} put={put} />
-    : control.kind === 'weekly' ? (record?.timezone ? <Weekly {...props} record={record} save={save} put={put} /> : <Text style={{ color: ink.secondary }}>{label('not_set')}</Text>)
-    : control.kind === 'time_off' ? <TimeOff {...props} record={record} put={put} busy={busy} setFailure={setFailure} />
-    : control.kind === 'name' || control.kind === 'bio' ? <Text_ {...props} record={record} save={save} put={put} />
-    : control.kind === 'photo' ? <Photo {...props} record={record} save={save} put={put} />
-    : control.kind === 'published' ? <Published {...props} record={record} save={save} put={put} />
+  const editor = { ...props, record, save, put, begin }
+  const body = control.kind === 'timezone' ? <Timezone {...editor} />
+    : control.kind === 'weekly' ? (record?.timezone ? <Weekly {...editor} record={record} /> : <Text style={{ color: ink.secondary }}>{label('not_set')}</Text>)
+    : control.kind === 'time_off' ? <TimeOff {...editor} busy={busy} recovering={Boolean(recovery)} setFailure={setFailure} discard={() => { setBaseline(undefined); setRecovery(undefined); setFailure('') }} />
+    : control.kind === 'name' || control.kind === 'bio' ? <Text_ {...editor} />
+    : control.kind === 'photo' ? <Photo {...editor} />
+    : control.kind === 'published' ? <Published {...editor} />
     : control.kind === 'google_calendar' ? <GoogleCalendar {...props} record={record} write={write} busy={busy} setFailure={setFailure} />
     : null
   return <View style={{ gap: doc_gap(props) }}>
     {control.lead ? <Text style={{ color: ink.secondary }}>{control.lead}</Text> : null}
-    {body}
+    <React.Fragment key={control.kind === 'google_calendar' ? control.kind : record?.updated_at ?? 'unset'}>{body}</React.Fragment>
     {!!failure && <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure}</Text>}
+    {recovery && ('conflict' in recovery
+      ? <OutlineButton ink={ink} disabled={busy} label={label('use_saved')} onPress={() => run(act(async () => received(await read())))} />
+      : <OutlineButton ink={ink} disabled={busy} label={label('retry')} onPress={() => run(retry(recovery.attempt))} />)}
   </View>
 }
 const doc_gap = (props: Props) => props.doc.presentation.gap
 type Base = Props & { record: MemberSchedulingSettings | null }
-type Part = Base & { save(text: string, onPress: () => void, enabled?: boolean): React.ReactElement; put(body: Record<string, unknown>): Promise<void> }
+type Part = Base & { save(text: string, onPress: () => void, enabled?: boolean): React.ReactElement; put(body: SchedulePatch): Promise<void>; begin(): void }
 const run = (work: Promise<void>) => { work.catch(() => undefined) }
 
-function Timezone({ control, record, ink, save, put }: Part) {
+function Timezone({ control, record, ink, save, put, begin }: Part) {
   const [value, setValue] = useState(record?.timezone ?? '')
   return <View style={{ gap: 12 }}>
-    <SelectField label={control.labels.input!} value={value} choices={control.options ?? []} placeholder={control.labels.input} searchLabel={control.labels.search} setValue={setValue} ink={ink} />
+    <SelectField label={control.labels.input!} value={value} choices={control.options ?? []} placeholder={control.labels.input} searchLabel={control.labels.search} setValue={value => { begin(); setValue(value) }} ink={ink} />
     {save(control.save_label, () => run(put({ timezone: value, ...(record?.timezone ? {} : { weekly: [], time_off: [] }) })), Boolean(value) && value !== record?.timezone)}
   </View>
 }
 
-function Weekly({ control, record, ink, save, put }: Part & { record: MemberSchedulingSettings }) {
+function Weekly({ control, record, ink, save, put, begin }: Part & { record: MemberSchedulingSettings }) {
   const weekday = control.weekday!
   const [slots, setSlots] = useState<WorkingHours[]>(() => (record.weekly ?? []).filter(slot => slot.weekday === weekday).map(slot => ({ ...slot })))
   const changed = JSON.stringify(slots) !== JSON.stringify((record.weekly ?? []).filter(slot => slot.weekday === weekday))
-  const add = () => setSlots(current => [...current, { weekday, start: control.default_start ?? '09:00', end: control.default_end ?? '17:00' }])
+  const change = (update: React.SetStateAction<WorkingHours[]>) => { begin(); setSlots(update) }
+  const add = () => change(current => [...current, { weekday, start: control.default_start ?? '09:00', end: control.default_end ?? '17:00' }])
   return <View style={{ gap: 12 }}>
-    <ToggleRow label={control.labels.available} value={slots.length > 0} setValue={on => on ? add() : setSlots([])} last ink={ink} />
+    <ToggleRow label={control.labels.available} value={slots.length > 0} setValue={on => on ? add() : change([])} last ink={ink} />
     {slots.map((slot, index) => <View key={index} style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 12 }}>
       {(['start', 'end'] as const).map(edge => <View key={edge} style={{ flex: 1, gap: 4 }}>
         <Text style={{ color: ink.text }}>{control.labels[edge]}</Text>
-        <DateTimeField kind="time" label={control.labels[edge]!} value={slot[edge]} setValue={text => setSlots(current => current.map((item, at) => at === index ? { ...item, [edge]: text } : item))} ink={ink} />
+        <DateTimeField kind="time" label={control.labels[edge]!} value={slot[edge]} setValue={text => change(current => current.map((item, at) => at === index ? { ...item, [edge]: text } : item))} ink={ink} />
       </View>)}
-      <IconButton icon={Trash2} label={control.labels.remove!} onPress={() => setSlots(current => current.filter((_, at) => at !== index))} ink={ink} />
+      <IconButton icon={Trash2} label={control.labels.remove!} onPress={() => change(current => current.filter((_, at) => at !== index))} ink={ink} />
     </View>)}
     {slots.length ? <OutlineButton icon={Plus} label={control.labels.add!} onPress={add} ink={ink} /> : null}
     {save(control.save_label, () => run(put({ weekly: [...(record.weekly ?? []).filter(slot => slot.weekday !== weekday), ...slots] })), changed)}
   </View>
 }
 
-function Text_({ control, record, ink, save, put }: Part) {
+function Text_({ control, record, ink, save, put, begin }: Part) {
   const key = control.kind === 'name' ? 'public_name' : 'public_bio'
   const [value, setValue] = useState(record?.[key] ?? '')
   const limit = control.max_length ?? 2000
   return <View style={{ gap: 8 }}>
     <Text style={{ color: ink.secondary }}>{`${limit - value.length}/${limit} ${control.labels.available}`}</Text>
-    <TextField accessibilityLabel={control.labels.input} multiline={control.kind === 'bio'} maxLength={limit} value={value} onChangeText={setValue} ink={ink} />
+    <TextField accessibilityLabel={control.labels.input} multiline={control.kind === 'bio'} maxLength={limit} value={value} onChangeText={value => { begin(); setValue(value) }} ink={ink} />
     {save(control.save_label, () => run(put({ [key]: (control.kind === 'name' ? value.trim() : value) || null })), value !== (record?.[key] ?? ''))}
   </View>
 }
 
-function Photo({ control, record, host, ink, doc, save, put }: Part) {
+function Photo({ control, record, host, ink, doc, save, put, begin }: Part) {
   const account = host.account?.image() ?? null
   const [photo, setPhoto] = useState(record?.public_photo_url ?? null)
+  const change = (value: string | null) => { begin(); setPhoto(value) }
   const size = doc.image_size ?? 64
   return <View style={{ gap: 12 }}>
     {photo ? <Image accessibilityLabel={control.labels.change} source={{ uri: photo }} style={{ width: size, height: size, borderRadius: size / 2 }} /> : null}
     <View style={{ flexDirection: 'row', gap: 12 }}>
-      {control.account_photo ? <Pressable accessibilityRole="button" disabled={!account} onPress={() => setPhoto(account)} style={{ padding: 12 }}><Text style={{ color: !account ? ink.disabled : ink.text }}>{control.labels.use_account}</Text></Pressable> : null}
-      {control.media_upload ? <LibraryButton host={host} uploadPath={control.media_upload.path} accept="image" disabled={false} ink={ink} pick={choice => setPhoto(choice.public_url)}
+      {control.account_photo ? <Pressable accessibilityRole="button" disabled={!account} onPress={() => change(account)} style={{ padding: 12 }}><Text style={{ color: !account ? ink.disabled : ink.text }}>{control.labels.use_account}</Text></Pressable> : null}
+      {control.media_upload ? <LibraryButton host={host} uploadPath={control.media_upload.path} accept="image" disabled={false} ink={ink} pick={choice => change(choice.public_url)}
         upload={{ maxBytes: control.media_upload.max_bytes, label: control.labels.add!, unavailable: control.labels.unavailable!, failed: control.labels.failed!, notReady: control.labels.not_ready! }} /> : null}
-      {photo ? <Pressable accessibilityRole="button" onPress={() => setPhoto(null)} style={{ padding: 12 }}><Text style={{ color: ink.accent }}>{control.labels.remove}</Text></Pressable> : null}
+      {photo ? <Pressable accessibilityRole="button" onPress={() => change(null)} style={{ padding: 12 }}><Text style={{ color: ink.accent }}>{control.labels.remove}</Text></Pressable> : null}
     </View>
     {save(control.save_label, () => run(put({ public_photo_url: photo })), photo !== (record?.public_photo_url ?? null))}
   </View>
 }
 
-function Published({ control, record, ink, save, put }: Part) {
+function Published({ control, record, ink, save, put, begin }: Part) {
   const [on, setOn] = useState(Boolean(record?.public_approved))
   return <View style={{ gap: 12 }}>
-    <ToggleRow label={control.labels.input} value={on} setValue={setOn} last ink={ink} />
+    <ToggleRow label={control.labels.input} value={on} setValue={value => { begin(); setOn(value) }} last ink={ink} />
     {save(control.save_label, () => run(put({ public_approved: on })), on !== Boolean(record?.public_approved))}
   </View>
 }
 
-function TimeOff({ control, record, ink, put, busy, setFailure }: Base & { put(body: Record<string, unknown>): Promise<void>; busy: boolean; setFailure(value: string): void }) {
+function TimeOff({ control, record, ink, put, begin, busy, recovering, setFailure, discard }: Part & { busy: boolean; recovering: boolean; setFailure(value: string): void; discard(): void }) {
   const zone = record?.timezone
   const [editing, setEditing] = useState<number | null | undefined>()
   const [start, setStart] = useState('')
@@ -136,7 +184,8 @@ function TimeOff({ control, record, ink, put, busy, setFailure }: Base & { put(b
   if (!today) throw new Error('Time off names its today')
   const list = record.time_off
   function open(index: number | null) {
-    if (busy) return
+    if (busy || recovering) return
+    begin()
     const interval = index === null ? undefined : list[index]
     setStart(interval ? local(interval.start) : control.default_start ? local(control.default_start) : '')
     setEnd(interval ? local(interval.end) : control.default_end ? local(control.default_end) : '')
@@ -151,22 +200,22 @@ function TimeOff({ control, record, ink, put, busy, setFailure }: Base & { put(b
     {editing !== undefined && <View accessibilityLabel={control.labels.add} role="group" style={{ gap: 12, padding: 16, borderWidth: 1, borderColor: ink.border, borderRadius: 12 }}>
       {([['start', start, setStart], ['end', end, setEnd]] as const).map(([edge, value, set]) => <View key={edge} style={{ gap: 4 }}>
         <Text style={{ color: ink.text }}>{control.labels[edge]}</Text>
-        <DateTimeField kind="datetime" today={today} label={control.labels[edge]!} value={value} setValue={set} dateFrom={edge === 'end' ? start.slice(0, 10) : undefined} ink={ink} />
+        <DateTimeField kind="datetime" today={today} label={control.labels[edge]!} value={value} setValue={value => { begin(); set(value) }} dateFrom={edge === 'end' ? start.slice(0, 10) : undefined} ink={ink} />
       </View>)}
-      <SurfaceInset.Provider value={0}><SaveBar ink={ink} save={<Button testID="catalog-save" ink={ink} primary commit disabled={!start || !end} busy={busy} label={control.save_label} onPress={() => {
+      <SurfaceInset.Provider value={0}><SaveBar ink={ink} save={<Button testID="catalog-save" ink={ink} primary commit disabled={!start || !end || recovering} busy={busy} label={control.save_label} onPress={() => {
         try {
           const interval = { start: instant(start), end: instant(end) }
           commit(editing === null ? [...list, interval] : list.map((item, at) => at === editing ? interval : item))
         } catch (cause) { setFailure(message(cause)) }
       }} />}>
-        <TextStep ink={ink} disabled={busy} label={control.cancel_label} onPress={() => setEditing(undefined)} />
-        {editing !== null ? <TextStep ink={ink} disabled={busy} label={control.labels.remove!} onPress={() => commit(list.filter((_, at) => at !== editing))} /> : null}
+        <TextStep ink={ink} disabled={busy} label={control.cancel_label} onPress={() => { setEditing(undefined); discard() }} />
+        {editing !== null ? <TextStep ink={ink} disabled={busy || recovering} label={control.labels.remove!} onPress={() => commit(list.filter((_, at) => at !== editing))} /> : null}
       </SaveBar></SurfaceInset.Provider>
     </View>}
   </View>
 }
 
-function GoogleCalendar({ control, context, record, host, ink, route, close, write, busy, setFailure }: Base & { write(path: string, method: 'PUT' | 'POST', body: Record<string, unknown>): Promise<void>; busy: boolean; setFailure(value: string): void }) {
+function GoogleCalendar({ control, context, record, host, ink, route, close, write, busy, setFailure }: Base & { write(path: string, method: 'POST', body: Record<string, unknown>): Promise<void>; busy: boolean; setFailure(value: string): void }) {
   const query = new URLSearchParams((route ?? '').split('?')[1] ?? '')
   const callbackAccount = query.get('account_id') ?? undefined
   const [enabled, setEnabled] = useState(Boolean(record?.calendar_ids.length) || Boolean(callbackAccount && !record?.calendar_account_id))

@@ -70,11 +70,7 @@ export function ChecklistSheet({ checklist, path, host, ink, L, view, close, don
     if (refused.length) throw new Said(refused.join(' '))
     if (chosen) setPhotos(current => ({ ...current, [id]: chosen }))
   })
-  const remove = (id: string) => setPhotos(current => {
-    const next = { ...current }
-    delete next[id]
-    return next
-  })
+  const remove = (id: string) => setPhotos(current => Object.fromEntries(Object.entries(current).filter(([key]) => key !== id)))
   const submit = () => attempt(async () => {
     if (!host.photos) throw new Said(L('cms.the_photo_could_not_be_read'))
     const answered = checklist.items.flatMap(item => { const answer = answers[item.id]; return answer && (answer.confirmed !== undefined || answer.counted !== undefined) ? [{ id: item.id, ...answer }] : [] })

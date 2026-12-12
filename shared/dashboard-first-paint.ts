@@ -28,8 +28,14 @@ export interface DashboardPage {
 /** The element of a dashboard page's HTML that carries its `DashboardPage`. */
 export const DASHBOARD_PAYLOAD_ELEMENT = 'dashboard-payload'
 
-/** A Calendar whose document already carries the homes grid needs no catalog renderer. */
-export function carriesAllHomes(document: unknown): boolean {
+export function calendarHomesOperation(document: unknown) {
   const operation = (document as Pick<CatalogScreenDocument, 'business_calendar'> | null | undefined)?.business_calendar?.operation
-  return operation?.kind === 'inventory' && operation.mode === 'homes' && operation.scope != null
+  return operation?.kind === 'inventory' && operation.mode === 'homes' ? operation : undefined
+}
+
+/** A Calendar whose document already carries the homes grid draws it without the catalog renderer. */
+export function calendarDocumentRenderers(document: unknown): readonly ('all_homes' | 'catalog_document')[] {
+  const homes = calendarHomesOperation(document)
+  if (!homes) return ['catalog_document']
+  return homes.scope == null ? ['all_homes', 'catalog_document'] : ['all_homes']
 }

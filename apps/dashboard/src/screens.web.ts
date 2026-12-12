@@ -1,5 +1,5 @@
 import { lazy, type ComponentType } from 'react'
-import { carriesAllHomes } from '../../../shared/dashboard-first-paint'
+import { calendarDocumentRenderers } from '../../../shared/dashboard-first-paint'
 
 // The browser downloads a screen's code when it first draws that screen or reads its document ahead (shell/Shell.tsx), not with the page: the first
 // screen's own chunk is named in the page the server sends (server/routes/dashboard).
@@ -55,6 +55,6 @@ export const AgreementSignScreen = screen(loaders.agreement_sign)
 /** Downloads a screen's code, as its document is read ahead; a screen with no code of its own draws as Today does. */
 export function preloadScreen(kind: string, document?: unknown): Promise<unknown> {
   const code = load(loaders[kind as keyof typeof loaders] ?? loaders.today)
-  return kind === 'business_calendar' && document !== undefined && !carriesAllHomes(document)
-    ? Promise.all([code, load(loaders.catalog_document)]) : code
+  return kind === 'business_calendar' && document !== undefined
+    ? Promise.all([code, ...calendarDocumentRenderers(document).map(renderer => load(loaders[renderer]))]) : code
 }

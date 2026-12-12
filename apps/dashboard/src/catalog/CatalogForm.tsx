@@ -3,7 +3,7 @@ import * as z from 'zod/mini'
 import { newRequestId } from '../requestId'
 import { AccessibilityInfo, ActivityIndicator, findNodeHandle, Image, Platform, Pressable, Text, TextInput, View, ScrollView } from 'react-native'
 import { catalogStepsSchema, type CatalogField, type CatalogScreenDocument } from '../../../../shared/catalog-screen'
-import { approvalRoute, refusal, refusedField, type DashboardHost } from '../host'
+import { approvalRoute, refusal, refusedField, type DashboardHost, type PickedPhoto } from '../host'
 import { paletteContrast, type SitePalette } from '../../../../shared/site-palette'
 import { getOptimalForeground } from '../../../../utils/color-utils'
 import { localDateTimeToInstant, localNow } from '../../../../utils/timezone'
@@ -21,7 +21,7 @@ import { RecordsControl, recordsValid, recordsValue } from './Records'
 import { DateTimeField, dateKind, dateTimeValid } from '../DateTimeField'
 import { Check, Plus, Search, X } from '../Glyphs'
 import { SaveBar, TextStep } from '../SaveBar'
-import { FieldError, FieldLabel, NumberStepper, OutlineButton, type Problem, SelectField, TextField, ToggleRow, fieldFrame, focusRing, problemProps } from '../FormControls'
+import { FieldError, FieldLabel, IconButton, NumberStepper, OutlineButton, type Problem, SelectField, TextField, ToggleRow, fieldFrame, focusRing, problemProps } from '../FormControls'
 import { Button } from '../agreement/ui'
 import type { ValuesWaiting } from './RowsFrom'
 import { useLink } from './link'
@@ -314,6 +314,8 @@ function ChoiceGroups({ field, value, disabled, problem, choose, ink }: { field:
 export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsaved, waiting, reveal }: { reveal(target: React.ComponentRef<typeof View>): void; doc: CatalogScreenDocument; host: DashboardHost; ink: CatalogInk; saved(): Promise<void>; go(to: string, replace?: boolean): void; announce(response: unknown, next: () => void): boolean; retitle?(title: string | undefined): void; unsaved?(unsaved: boolean): void; waiting?: ValuesWaiting }) {
   const link = useLink()
   const commit = doc.commit?.kind === 'save_catalog_fields' || doc.commit?.kind === 'save_organization_settings' || doc.commit?.kind === 'submit_request' || doc.commit?.kind === 'start_checkout' ? doc.commit : undefined
+  const photoParts = commit?.kind === 'submit_request' ? commit.photo_parts : undefined
+  const photoPath = commit?.kind === 'submit_request' && photoParts ? commit.path : undefined
   const initial = (source: CatalogScreenDocument) => Object.fromEntries(source.fields.map(field => [field.key, field.value]))
   // An end set on another day than the form's date keeps that day: it is pinned until its day is set to the form's date again.
   const pinned = useRef(new Set<string>())
@@ -342,6 +344,10 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
   const [baseline, setBaseline] = useState(doc)
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState('')
+  const [photoDraft, setPhotoDraft] = useState<{ path: string; photos: PickedPhoto[] } | null>(null)
+  const pendingPhotos = photoDraft && photoDraft.path === photoPath ? photoDraft.photos : []
+  const activePhotoPath = useRef(photoPath)
+  activePhotoPath.current = photoPath
   /** The lines of a refusal the reader may override, with the values it refused: it stands, and may be overridden, only while none of them has changed. */
   const [overridable, setOverride] = useState<{ lines: string[]; sent: string } | null>(null)
   // The refusal appears under the form's last field: it is brought into view and read, and its override is the next control.
@@ -361,7 +367,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
   const [unfinishedRefresh, setUnfinishedRefresh] = useState('')
   const previous = useRef(doc)
   const dirtyRef = useRef(false)
-  const dirty = baseline.fields.some(field => field.kind === 'tags' || field.kind === 'photos'
+  const dirty = pendingPhotos.length > 0 || baseline.fields.some(field => field.kind === 'tags' || field.kind === 'photos'
     ? JSON.stringify(lists[field.key] ?? []) !== JSON.stringify(field.values ?? [])
     : draft[field.key] !== field.value)
   dirtyRef.current = dirty
@@ -373,15 +379,18 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
     // A refresh of the record being edited keeps the reader's unsaved words.
     const sameRecord = next?.kind === 'save_catalog_fields' && old?.kind === 'save_catalog_fields' && Boolean(next.record_id) && next.record_id === old.record_id && next.path === old.path
     const sameSettings = next?.kind === 'save_organization_settings' && old?.kind === 'save_organization_settings' && next.path === old.path && next.return_to === old.return_to
+    const oldPhotoPath = old?.kind === 'submit_request' && old.photo_parts ? old.path : undefined
+    const samePhotoForm = Boolean(photoPath) && photoPath === oldPhotoPath
     // A refresh that reads the same values as the document being edited has nothing to say about the reader's words.
-    const unchanged = doc.fields.length === before.fields.length && doc.fields.every((field, index) => field.key === before.fields[index]!.key && field.value === before.fields[index]!.value
+    const unchanged = photoPath === oldPhotoPath && doc.fields.length === before.fields.length && doc.fields.every((field, index) => field.key === before.fields[index]!.key && field.value === before.fields[index]!.value
       && JSON.stringify(field.values) === JSON.stringify(before.fields[index]!.values))
     if (before !== doc && (sameRecord || sameSettings || unchanged)
-      && doc.fields.map(field => field.key).join(':') === before.fields.map(field => field.key).join(':') && dirtyRef.current && !busy) return
+      && doc.fields.map(field => field.key).join(':') === before.fields.map(field => field.key).join(':') && dirtyRef.current && (!busy || samePhotoForm)) return
     setBaseline(doc)
     setDraft(initial(doc))
     resetDateFields(doc)
     setLists(initialLists(doc))
+    setPhotoDraft(null)
     setChecked(new Set())
     if (!unchanged) { setSource(new Set()); setBroken({}); setEditors(count => count + 1) }
   }, [doc])
@@ -439,7 +448,22 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
     return empty && !field.optional ? doc.required_label : field.invalid_label
   }
   const problemOf = (field: CatalogField): Problem | undefined => { const words = fieldMessage(field); return words ? { id: `${formId}-${field.key}-error`, message: words } : undefined }
-  const reset = () => { setBaseline(doc); setDraft(initial(doc)); resetDateFields(doc); setLists(initialLists(doc)); setFailure(''); setRefused({}); setChecked(new Set()) }
+  const reset = () => { setBaseline(doc); setDraft(initial(doc)); resetDateFields(doc); setLists(initialLists(doc)); setPhotoDraft(null); setFailure(''); setRefused({}); setChecked(new Set()) }
+  async function pickPhotos() {
+    if (!photoPath || !photoParts || !host.photos || busy) return
+    const remaining = photoParts.max_files - pendingPhotos.length
+    if (remaining <= 0) return
+    setBusy(true)
+    setFailure('')
+    try {
+      const picked = await host.photos.pick(photoParts.max_bytes, remaining)
+      if (activePhotoPath.current !== photoPath) return
+      if (picked.photos.length) setPhotoDraft({ path: photoPath, photos: [...pendingPhotos, ...picked.photos.slice(0, remaining)] })
+      setFailure([...picked.refused, ...picked.photos.length > remaining ? [photoParts.limit_label] : []].join(' '))
+    } catch (cause) {
+      if (activePhotoPath.current === photoPath) setFailure(message(cause, doc.unreachable_label))
+    } finally { setBusy(false) }
+  }
   /** A saved name leaves the social cards to regenerate; they are run to their end, and a failure keeps the retry in view. */
   async function finishSocialCards(path: string, refreshId: string) {
     let next: unknown
@@ -531,7 +555,17 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
         if (commit.step_key && step) body[commit.step_key] = step.id
         if (leaving && commit.exit) Object.assign(body, commit.exit.base)
         if (overriding && commit.override) Object.assign(body, commit.override.base)
-        const response = await host.request(commit.path, commit.method, body)
+        let response: unknown
+        if (photoParts && pendingPhotos.length) {
+          if (commit.method !== 'POST' || !host.photos) throw new Error('Photo parts require a POST and a photo transport')
+          const fields: Record<string, string> = {}
+          for (const [key, value] of Object.entries(body)) {
+            if (typeof value !== 'string') throw new Error('A multipart photo form needs text fields')
+            fields[key] = value
+          }
+          response = await host.photos.post(commit.path, fields, pendingPhotos.map(photo => [photoParts.field, photo]))
+          setPhotoDraft(current => current?.path === commit.path ? null : current)
+        } else response = await host.request(commit.path, commit.method, body)
         // A step that is not the last is sent to be checked; the response names the step that follows.
         if (commit.step_key && step && !lastStep && !leaving) {
           const following = isRecord(response) ? response[commit.next_key ?? 'next'] : undefined
@@ -750,6 +784,18 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
       <FieldError problem={problem} ink={ink} />
       {waiting?.failure && waiting.fields.includes(field.key) ? <View style={{ alignSelf: 'flex-start' }}><OutlineButton label={waiting.retry_label} onPress={waiting.retry} ink={ink} /></View> : null}
     </View> })}
+    {photoParts && host.photos ? <>
+      {pendingPhotos.length > 0 && <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+        {pendingPhotos.map((photo, index) => <View key={photo.preview + index} style={{ gap: 4 }}>
+          <Image accessibilityLabel={photo.name} source={{ uri: photo.preview }} style={{ width: 64, height: 64, borderRadius: 8 }} />
+          <IconButton icon={X} ink={ink} label={photoParts.remove_label} disabled={busy} onPress={() => {
+            setPhotoDraft(current => current && { ...current, photos: current.photos.filter((_, at) => at !== index) })
+            setFailure('')
+          }} />
+        </View>)}
+      </View>}
+      <OutlineButton icon={Plus} ink={ink} label={photoParts.add_label} disabled={busy || pendingPhotos.length >= photoParts.max_files} onPress={() => void pickPhotos()} />
+    </> : null}
     {!!failure && <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure}</Text>}
     {override && commit.kind === 'submit_request' && commit.override ? <View ref={refusalView} testID="catalog-override" accessibilityRole="alert" tabIndex={-1} style={{ gap: 6 }}>
       <Text style={{ color: ink.accent }}>{commit.override.detail}</Text>

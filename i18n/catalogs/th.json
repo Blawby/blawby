@@ -512,6 +512,7 @@
   "cms.automatic_messages_could_not_be_loaded": "ไม่สามารถโหลดข้อความอัตโนมัติได้",
   "cms.automatic_messages_could_not_be_reviewed_do_not_create_the_reply_again": "ไม่สามารถตรวจสอบข้อความอัตโนมัติได้ อย่าสร้างคำตอบซ้ำจนกว่าจะตรวจสอบผลได้",
   "cms.automatic_messages_request_failed": "คำขอข้อความอัตโนมัติล้มเหลว",
+  "cms.automatic_review_requests": "ส่งอีเมลขอรีวิวจากผู้เข้าพักหลังสิ้นสุดการจอง",
   "cms.availability": "เวลาว่าง",
   "cms.available": "ว่าง",
   "cms.available_at_this_office": "ให้บริการที่สำนักงานนี้",

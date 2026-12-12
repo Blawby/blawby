@@ -52,6 +52,7 @@ export interface OrganizationSettings extends SiteRecipe {
 }
 
 export interface UpdateOrganizationSettingsRequest extends SiteRecipe {
+  automatic_review_requests?: boolean
   lodging_booking?: Pick<LodgingBookingPolicy, 'confirmation_mode'> & Partial<Pick<LodgingBookingPolicy, 'online_payment_required'>>
   name?: string
   /**

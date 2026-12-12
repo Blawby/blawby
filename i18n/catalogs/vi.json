@@ -512,6 +512,7 @@
   "cms.automatic_messages_could_not_be_loaded": "Không thể tải tin nhắn tự động",
   "cms.automatic_messages_could_not_be_reviewed_do_not_create_the_reply_again": "Không thể xem lại tin nhắn tự động. Đừng tạo câu trả lời lần nữa cho đến khi có thể xem kết quả.",
   "cms.automatic_messages_request_failed": "Yêu cầu tin nhắn tự động thất bại",
+  "cms.automatic_review_requests": "Gửi email mời khách đánh giá sau khi hoàn tất đặt chỗ",
   "cms.availability": "Thời gian trống",
   "cms.available": "Khả dụng",
   "cms.available_at_this_office": "Có tại văn phòng này",

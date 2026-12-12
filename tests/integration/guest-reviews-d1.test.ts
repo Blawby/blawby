@@ -8,6 +8,7 @@ import { getGuestRequest, requestInsertQueries, threadPayloadForGuest } from '..
 import { nameConversationBooking } from './support/booking-state.ts'
 import { getReviewBookingContext, getReviewRequestByToken } from '../../server/utils/review-requests.ts'
 import { appendMessage } from '../../server/domain/conversations.ts'
+import { updateOrganizationSettingsFields } from '../../server/utils/organization-settings.ts'
 import { sendDueReviewInvitations, sendReviewRequestForBooking } from '../../server/utils/review-request-delivery.ts'
 import { readInsightsPage } from '../../server/domain/insights.ts'
 import { listOrganizationReviews, setReviewStatus } from '../../server/utils/organization-reviews.ts'
@@ -147,6 +148,10 @@ test('guest reviews: invitations for every kind of visit, no-show, consent and w
     await appendMessage(db, { conversationId: T.absent!, authorKind: 'member', authorUserId: 'owner',
       eventName: 'reservation.no_show', body: 'Marked as a no-show', occurredAt: at(-HOUR) })
     const sendDue = (bindings = env) => sendDueReviewInvitations(bindings, 'org', Date.now())
+    assert.deepEqual(await sendDue(), { next: null })
+    assert.equal(await db.prepare('SELECT count(*) AS total FROM review_requests').first('total'), 0)
+    const saved = await updateOrganizationSettingsFields(db, env, 'org', { automatic_review_requests: true }, 'owner')
+    assert.equal(saved.status, 200)
     const run = await sendDue()
     assert.equal(run.next, Date.parse((await db.prepare("SELECT ends_at FROM bookings WHERE id = 'early-record'").first<string>('ends_at'))!) + 24 * HOUR, 'the early visit sets the next deadline')
     // Read back through the bookings each invitation names.

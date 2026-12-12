@@ -14,7 +14,7 @@ on:
         type: boolean
         default: false
       notification_environment:
-        description: "Staging checks log-only email. Production sends real email and WhatsApp."
+        description: "Staging checks log-only email. Production sends a contact canary."
         required: true
         type: choice
         default: staging

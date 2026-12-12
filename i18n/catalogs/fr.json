@@ -482,6 +482,7 @@
   "cms.automatic_messages_could_not_be_loaded": "Les messages automatiques n’ont pas pu être chargés",
   "cms.automatic_messages_could_not_be_reviewed_do_not_create_the_reply_again": "Les messages automatiques n’ont pas pu être vérifiés. Ne recréez pas la réponse avant de pouvoir consulter le résultat.",
   "cms.automatic_messages_request_failed": "Échec de la demande de messages automatiques",
+  "cms.automatic_review_requests": "Envoyer aux clients une demande d’avis par e-mail après leur réservation",
   "cms.availability": "Disponibilité",
   "cms.available": "Disponible",
   "cms.available_at_this_office": "Disponible dans ce cabinet",

@@ -4,6 +4,9 @@ import { wantsNotification } from '~/server/domain/notification-preferences'
 import { reviewSubject, type ReviewSubject } from '~/shared/review-questions'
 import type { ProductKind } from '~/shared/product-details'
 
+export const automaticReviewRequestsSql = (organization: string) =>
+  `json_type(${organization}.settings_json, '$.automatic_review_requests') IS 'true'`
+
 /** A submitted request and its review share the booking's ID. */
 export function submittedReviewRequestSql(review: string): string {
   return `(SELECT rr.id FROM review_requests rr WHERE rr.organization_id = ${review}.organization_id

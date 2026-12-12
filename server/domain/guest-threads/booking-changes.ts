@@ -693,8 +693,8 @@ async function proposalView(db: DbClient, thread: GuestThreadRow, proposal: z.in
  * The booking record's pending change, read in its caller's batch: the conversation's latest proposal with its state, then what its
  * presentation reads. `conversation` is SQL for the conversation's id.
  */
-export function pendingBookingChangeQueries(conversation: string): BatchQuery[] {
-  const proposal = (columns: string) => latestBookingChangeQuery(conversation, columns)
+export function pendingBookingChangeQueries(conversation: string, now: string): BatchQuery[] {
+  const proposal = (columns: string) => latestBookingChangeQuery(conversation, columns, now)
   const input = proposal(`owner.organization_id, json_extract(owner.payload_json, '$.guest.locale') AS guest_locale, json_extract(proposal.payload_json, '$.before.productId') AS product_id,
     json_extract(proposal.payload_json, '$.after.product_session_id') AS after_session_id, json_extract(proposal.payload_json, '$.afterLocationId') AS after_location_id,
     json_extract(proposal.payload_json, '$.before.locationId') AS before_location_id, json_extract(proposal.payload_json, '$.before.assignedMemberId') AS before_member_id,

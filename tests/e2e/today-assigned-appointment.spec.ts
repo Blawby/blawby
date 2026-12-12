@@ -10,6 +10,8 @@ import type { BusinessToday } from '../../shared/dashboard-today'
 import type { TaskSection, TaskView } from '../../server/domain/tasks'
 import type { ConversationPage } from '../../shared/messages-contract'
 import type { DashboardBookingDetails } from '../../server/utils/dashboard-booking-details'
+import { catalogScreenDocumentSchema } from '../../shared/catalog-screen'
+import { resolveDashboardLevels } from '../../shared/dashboard-route'
 
 const SLUG = 'harbor-legal-aid'
 const DASHBOARD = `/dashboard/${SLUG}`
@@ -236,6 +238,17 @@ test('an assigned staff member reviews a consultation from Calendar while Today 
     await expect(times.first()).toHaveAttribute('aria-checked', 'true')
     await expect(change.getByRole('spinbutton', { name: 'Clients', exact: true })).toHaveValue('1')
     await expect(change.getByRole('button', { name: 'Send request', exact: true })).toBeDisabled()
+    const changeUrl = new URL(memberPage.url())
+    const changePath = changeUrl.pathname + changeUrl.search
+    const changeLevel = resolveDashboardLevels(changePath, ORGANIZATION).find(level => level.id === 'booking-change')
+    if (!changeLevel) throw new Error('The Change route has no booking-change pane')
+    const changeDocumentPath = changeLevel.documentPath
+    const changePage = await memberContext.request.get(changeUrl.href)
+    expect(changePage.status()).toBe(200)
+    const paintedChange = await embeddedDashboardDocument(memberPage, await changePage.text(), changePath, 'booking-change', ORGANIZATION)
+    const changeDocument = await memberContext.request.get(changeDocumentPath)
+    expect(changeDocument.headers()['x-d1-batch-count']).toBe('1')
+    expect(catalogScreenDocumentSchema.parse(await body(changeDocument, 200))).toEqual(paintedChange)
     await change.getByRole('button', { name: 'Cancel', exact: true }).click()
     await expect(memberPage).toHaveURL(new URL(reservationPath, baseURL!).toString())
     const confirmed = memberPage.waitForResponse(response => new URL(response.url()).pathname.endsWith(`/bookings/${bookingId}/confirm`))
@@ -304,6 +317,7 @@ test('an assigned staff member reviews a consultation from Calendar while Today 
     const reassigned = await body<{ booking: DashboardBookingDetails }>(
       await page.request.get(`/api/dashboard/bookings/${bookingId}`, { params: { org: SLUG } }), 200)
     expect(reassigned.booking.assigned_member_id).toBe(owner.id)
+    expect(await body(await memberContext.request.get(changeDocumentPath), 404)).not.toHaveProperty('fields')
     expect(await followUps(actor.id), 'The previous attorney’s filter no longer includes the follow-up').toEqual([])
     expect(await followUps(owner.id)).toMatchObject([{
       id: followUp!.id, status: 'open', version: followUp!.version + 1, due_at: followUp!.due_at, assignee: { id: owner.id },

@@ -448,6 +448,7 @@ import type { StoredSiteNavigation } from '~/utils/site-navigation'
 export interface OrganizationSettingsForm {
   name: string
   brand_description: string
+  automatic_review_requests: boolean
   announcementEnabled: boolean
   announcementAssetId: string | null
   announcementHeadline: string
@@ -487,6 +488,7 @@ export interface OrganizationSettingsResponse {
   name: string
   social_card_refresh: OrganizationSocialCardRefresh | null
   brand_description?: string | null
+  automatic_review_requests: boolean
   announcement: { headline: string; description: string | null; cta_label: string | null; cta_url: string | null; dismissible: boolean; enabled: boolean; format?: 'modal' | 'banner' | null } | null
   media: Array<{ asset_id: string; slot: string; public_url: string | null; thumbnail_url: string | null; kind: string | null; presentation?: LogoPresentation | null }>
   contact_email?: string | null
@@ -647,6 +649,7 @@ const isSettingsResponse = (value: unknown): value is { success: boolean; settin
     && (item.thumbnail_url === null || typeof item.thumbnail_url === 'string')
     && (item.kind === null || typeof item.kind === 'string'))
   && (value.settings.social_card_refresh === null || isOrganizationSocialCardRefresh(value.settings.social_card_refresh))
+  && typeof value.settings.automatic_review_requests === 'boolean'
   && (value.settings.announcement === null || (isRecord(value.settings.announcement) && typeof value.settings.announcement.headline === 'string'))
   && Array.isArray(value.settings.font_choices) && value.settings.font_choices.every(item => isRecord(item) && isOrganizationFontPreset(item.value) && typeof item.label === 'string')
   && (value.settings.consultation_choices === null || (Array.isArray(value.settings.consultation_choices) && value.settings.consultation_choices.every(item => isRecord(item) && ['native', 'native_disabled', 'external_url'].includes(String(item.value)) && typeof item.label === 'string' && typeof item.description === 'string')))
@@ -679,6 +682,7 @@ const paletteSource = computed(() => loadedSettings.value?.palette_source ?? nul
 const originalSignature = ref('')
 const form = reactive<OrganizationSettingsForm>({
   name: '', brand_description: '',
+  automatic_review_requests: false,
   announcementEnabled: true, announcementAssetId: null, announcementHeadline: '', announcementDescription: '', announcementCtaLabel: '', announcementCtaUrl: '', announcementDismissible: true, announcementFormat: 'modal',
   logoAssetId: null, logoPresentation: ORIGINAL_LOGO_PRESENTATION, logoDarkAssetId: null, logoDarkPresentation: ORIGINAL_LOGO_PRESENTATION,
   faviconAssetId: null, socialShareAssetId: null, contact_email: '', palette: null, font_preset: 'default',
@@ -874,6 +878,7 @@ function editorSignature(key: string | null) {
     case 'font': return JSON.stringify(form.font_preset)
     case 'contact': return JSON.stringify(form.contact_email)
     case 'currency': return JSON.stringify(form.default_currency)
+    case 'reviews': return JSON.stringify(form.automatic_review_requests)
     case 'status': return JSON.stringify(form.status)
     case 'search': return JSON.stringify([form.seo_title, form.seo_description])
     case 'booking': return JSON.stringify([form.consultation_mode, form.stay_confirmation_mode])
@@ -919,6 +924,7 @@ const saveDisabled = computed(() => {
 function fillForm(settings: OrganizationSettingsResponse) {
   form.name = settings.name ?? ''
   form.brand_description = settings.brand_description ?? ''
+  form.automatic_review_requests = settings.automatic_review_requests
   form.announcementEnabled = settings.announcement?.enabled ?? false
   form.announcementAssetId = settings.media?.find(item => item.slot === 'announcement')?.asset_id ?? null
   form.announcementHeadline = settings.announcement?.headline ?? ''
@@ -1075,6 +1081,7 @@ async function saveCurrentEditor() {
         await patchSettings({ default_currency: form.default_currency })
         break
       }
+      case 'reviews': await patchSettings({ automatic_review_requests: form.automatic_review_requests }); break
       case 'status': await patchSettings({ status: form.status }); break
       case 'search': await patchSettings({ seo_title: form.seo_title.trim() || null, seo_description: form.seo_description.trim() || null }); break
       case 'booking': {

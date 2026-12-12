@@ -3848,6 +3848,7 @@ export default {
     "keep_redirect": "Keep redirect",
     "the_redirect_could_not_be_deleted": "The redirect could not be deleted",
     "review_settings": "Review settings",
+    "automatic_review_requests": "Email guests a review request after their booking",
     "guest_reviews": "Guest reviews",
     "manage_reviews": "Manage reviews",
     "suspended": "Suspended",

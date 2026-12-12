@@ -1,5 +1,7 @@
 import { websiteSettingsDisplay } from '~/shared/organization-settings'
 import { HTTPError } from 'nitro'
+import { publishEvent } from '~/server/events'
+import { automaticReviewRequestsSql } from '~/server/utils/review-requests'
 import { websiteContentEditors } from '~/config/cms-registry'
 import { isLodgingConfirmationMode, lodgingBookingChoices } from '~/shared/lodging-booking'
 import { LODGING_BOOKING_POLICY_COLUMNS, lodgingBookingPolicy } from '~/server/utils/lodging-booking-policy'
@@ -51,6 +53,7 @@ interface FullOrganizationRow extends OrganizationSettingsRow {
   default_currency: CurrencyCode
   timezone: string
   brand_description: string | null
+  automatic_review_requests: number
   announcement_json: string | null
   navigation_json: string | null
   consultation_settings_json: string | null
@@ -176,6 +179,7 @@ export function prepareSettingsPayload(organizationId: string | { sql: string },
     SELECT o.id, subdomain, o.status,
            (SELECT 'https://' || domain FROM organization_domains WHERE organization_id = o.id AND role = 'canonical' AND status = 'active') AS public_url, COALESCE((SELECT status FROM organization_domains WHERE organization_id = o.id AND type = 'custom' AND status <> 'disabled' ORDER BY role = 'canonical' DESC, created_at, id LIMIT 1), 'none') AS custom_domain_status, default_currency, timezone,
            name, brand_description,
+           ${automaticReviewRequestsSql('o')} AS automatic_review_requests,
            json_extract(o.settings_json, '$.config.announcement') AS announcement_json,
            json_extract(o.settings_json, '$.config.navigation') AS navigation_json,
            ${CONFIG_COLUMNS},
@@ -238,6 +242,7 @@ export function prepareSettingsPayload(organizationId: string | { sql: string },
       name: updatedOrganization.name,
       social_card_refresh: organizationSocialCardRefresh(refresh!.results[0] as Parameters<typeof organizationSocialCardRefresh>[0]),
       brand_description: updatedOrganization.brand_description,
+      automatic_review_requests: updatedOrganization.automatic_review_requests === 1,
       announcement: updatedOrganization.announcement_json ? { format: 'modal', ...JSON.parse(updatedOrganization.announcement_json) } : null,
       media: media.filter(item => ['announcement', 'favicon', 'social_share', ...LOGO_SLOTS].includes(item.slot)).map(item => ({
         asset_id: item.asset_id,
@@ -374,6 +379,7 @@ async function attemptOrganizationUpdate(
   const socialCardRefresh = nameChanged ? queueOrganizationSocialCardRefresh(organizationId) : null
 
   const settingsPatch: Record<string, unknown> = {}
+  if (updates.automatic_review_requests !== undefined) settingsPatch.automatic_review_requests = updates.automatic_review_requests
   if (updates.lodging_booking) {
     settingsPatch.lodging_booking = { confirmation_mode: updates.lodging_booking.confirmation_mode }
   }
@@ -623,6 +629,12 @@ async function attemptOrganizationUpdate(
   if (updates.name !== undefined && (settings.name !== updates.name.trim() || (socialCardRefresh && settings.social_card_refresh?.id !== socialCardRefresh.id))) {
     return { status: 409, data: { error: 'A newer change superseded this brand name. Read the current organization settings.' } }
   }
+  if (updates.automatic_review_requests !== undefined && settings.automatic_review_requests !== updates.automatic_review_requests) {
+    return { status: 409, data: { error: 'Review settings changed while saving. Read them again.' } }
+  }
+  if (updates.automatic_review_requests === true) {
+    await publishEvent(env, { type: 'business.wake', organization_id: organizationId, kind: 'reviews', due_at: Date.now() })
+  }
   return {
     status: 200,
     data: {
@@ -659,6 +671,10 @@ export async function updateOrganizationSettingsFields(
       status: 404,
       data: { error: 'Organization not found or access denied' },
     }
+  }
+
+  if (updates.automatic_review_requests !== undefined && typeof updates.automatic_review_requests !== 'boolean') {
+    return { status: 400, data: { error: 'automatic_review_requests must be a boolean' } }
   }
 
   if (updates.lodging_booking !== undefined) {

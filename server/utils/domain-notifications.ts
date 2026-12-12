@@ -60,9 +60,8 @@ function describe(domains: DomainRecord[]) {
  * Tells the owner where a site's custom domain stands, as one alert for the
  * hostname and its www twin: every member who wants organization-and-billing
  * messages hears on each channel they chose. It sends only news: a status the
- * owner was not last told, or an error or DNS record they have not been asked
- * to act on. Verification starting is not news by itself. Operators are copied
- * when the domain goes live or cannot be set up.
+ * owner needs to act on, new DNS instructions, or a domain going live.
+ * Operators are copied when the domain cannot be set up.
  */
 export async function notifyDomainLifecycle(
   env: DomainNotificationEnv,
@@ -100,15 +99,16 @@ export async function notifyDomainLifecycle(
   // After a removal, the domain being back with no alert since means its reconnection repeated what was told before.
   const reconnected = domains.length && latest?.told?.status === 'deleted' && earlier?.told
     && (!opts.added || Date.now() - Date.parse(latest.created_at) < RECONNECT_WINDOW_MS)
-  const lastTold = (reconnected ? earlier.told : latest?.told) ?? (opts.before?.length ? describe(opts.before).told : null)
+  const lastNotification = reconnected ? earlier.told : latest?.told
+  const lastTold = lastNotification ?? (opts.before?.length ? describe(opts.before).told : null)
 
   const current = domains.length
     ? describe(domains)
     : { errors: [], records: [], apexNote: null, told: { hostnames: latest?.told?.hostnames ?? [opts.domain], status: 'deleted', needs: [] } satisfies DomainTold }
   const { told } = current
-  const news = !lastTold
-    || told.needs.some(need => !lastTold.needs.includes(need))
-    || (told.status !== lastTold.status && (told.status !== 'verifying' || opts.added))
+  const failed = told.status === 'failed' || told.status === 'blocked'
+  const news = (failed || told.status === 'active') && told.status !== lastNotification?.status
+    || told.needs.some(need => !lastTold?.needs.includes(need))
   if (!news) return
 
   const dashboardUrl = buildDashboardUrl({ env, organizationId: opts.organizationId, organizationSlug }, 'organization.domains')
@@ -127,6 +127,6 @@ export async function notifyDomainLifecycle(
     idempotencyKey: `${alertKey}${told.status}:${latest?.id ?? 'first'}`,
     auditMetadata: { told },
     entity: { type: 'domain', id: domains[0]?.id ?? root },
-    operatorEmails: ['active', 'failed', 'blocked'].includes(told.status) ? platformOperatorEmails(env) : [],
+    operatorEmails: failed ? platformOperatorEmails(env) : [],
   })
 }

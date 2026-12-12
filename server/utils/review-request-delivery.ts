@@ -11,6 +11,7 @@ import { notifyReviewRequest } from '~/server/utils/notifications'
 import { appendMessage } from '~/server/domain/conversations'
 import { publishConversationEvent } from '~/server/cloudflare/guest-inbox-events'
 import {
+  automaticReviewRequestsSql,
   createReviewRequest,
   getReviewBookingContext,
   historicalNoShowSql,
@@ -114,7 +115,9 @@ export async function sendDueReviewInvitations(env: CloudflareEnv, organizationI
     WITH eligible AS (
       SELECT b.id AS booking_id, b.ends_at, json_extract(r.payload_json, '$.guest.email') AS guest_email
       FROM bookings b JOIN conversations r ON r.booking_id = b.id AND r.organization_id = b.organization_id AND r.kind = 'booking'
-      WHERE b.organization_id = ? AND b.channel = 'direct' AND b.status = 'confirmed'
+      JOIN organization o ON o.id = b.organization_id
+      WHERE b.organization_id = ? AND ${automaticReviewRequestsSql('o')}
+        AND b.channel = 'direct' AND b.status = 'confirmed'
         AND NOT ${historicalNoShowSql('r')} AND length(b.ends_at) > 10 AND b.ends_at > ?
         AND NOT EXISTS (SELECT 1 FROM reviews rv WHERE rv.organization_id = b.organization_id AND rv.booking_id = b.id)
         AND NOT EXISTS (SELECT 1 FROM review_requests rr WHERE rr.booking_id = b.id

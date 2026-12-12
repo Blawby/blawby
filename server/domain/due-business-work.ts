@@ -5,7 +5,7 @@ import { runScheduledManagedAdSpend } from '~/server/domain/payments/ad-spend'
 import { cleanupMcpToolCallEvents, MCP_AUDIT_RETENTION_DAYS, MCP_DIAGNOSTIC_RETENTION_DAYS } from '~/server/utils/mcp-telemetry'
 import { expireStripeGa4Intents, STRIPE_GA4_CONSUMED_RETENTION_DAYS } from '~/server/utils/stripe-ga4-intents'
 import { sendDueReviewInvitations } from '~/server/utils/review-request-delivery'
-import { REVIEW_REQUEST_TTL_DAYS } from '~/server/utils/review-requests'
+import { automaticReviewRequestsSql, REVIEW_REQUEST_TTL_DAYS } from '~/server/utils/review-requests'
 import { CACHE_INVALIDATION_TERMINAL_RETENTION_DAYS } from '~/server/utils/public-resource-cache'
 import { SOCIAL_CARD_REFRESH_PREFIX } from '~/server/utils/social-card'
 
@@ -20,8 +20,9 @@ export async function enqueueOutstandingWork(env: CloudflareEnv): Promise<void> 
     | { kind: Extract<DomainEvent, { type: 'business.wake' }>['kind'] | 'site' | 'calendar' | 'calendar_cleanup'; job_id: null }
   )>(env.DB, `
     WITH deadlines AS MATERIALIZED (
-      SELECT DISTINCT organization_id, 'reviews' AS kind
-      FROM bookings WHERE channel = 'direct' AND status = 'confirmed' AND length(ends_at) > 10 AND ends_at > ?
+      SELECT DISTINCT b.organization_id, 'reviews' AS kind
+      FROM bookings b JOIN organization o ON o.id = b.organization_id
+      WHERE ${automaticReviewRequestsSql('o')} AND b.channel = 'direct' AND b.status = 'confirmed' AND length(b.ends_at) > 10 AND b.ends_at > ?
       UNION ALL SELECT DISTINCT organization_id, 'checkout'
       FROM bookings WHERE status = 'pending' AND product_session_id IS NULL
         AND owner = 'app' AND channel = 'direct' AND json_type(policy_json, '$.stay_request.respond_by') = 'text'

@@ -493,6 +493,7 @@
   "cms.automatic_messages_could_not_be_loaded": "No se pudieron cargar los mensajes automáticos",
   "cms.automatic_messages_could_not_be_reviewed_do_not_create_the_reply_again": "No se pudieron revisar los mensajes automáticos. No vuelvas a crear la respuesta hasta que puedas revisar el resultado.",
   "cms.automatic_messages_request_failed": "Falló la solicitud de mensajes automáticos",
+  "cms.automatic_review_requests": "Enviar a los huéspedes una solicitud de reseña por correo después de su reserva",
   "cms.availability": "Disponibilidad",
   "cms.available": "Disponible",
   "cms.available_at_this_office": "Disponible en este despacho",

@@ -1733,12 +1733,13 @@ test('native Google unlink and full-user deletion require canonical Ads disconne
  } finally { await runtime.dispose() }
 })
 
-test('a payout sent and a payout failed are emailed to the business owner and administrator once each', { timeout: 120_000 }, async t => {
+test('payout failures email owners and admins while successful payouts require a saved email preference', { timeout: 120_000 }, async t => {
  const { db, runtime, env: bootEnv } = await boot()
  try {
   const env = resendEnv(stripeEnv(bootEnv))
   await db.prepare("INSERT INTO stripe_connected_accounts(id,organization_id,stripe_account_id,livemode,country,status,created_at,updated_at) VALUES('connected',?,'acct_seller',0,'US','ready',?,?)").bind(ORG, NOW, NOW).run()
   await ownersAndAdmins(db)
+  await db.prepare("INSERT INTO user_notification_preferences (user_id, category, email_enabled, whatsapp_enabled, push_enabled) VALUES ('owner', 'organization_and_billing', 1, 0, 0)").run()
   const emails = resendOutbox(t)
   fakeStripe(t, (url) => {
    const payout = /^\/v1\/payouts\/po_(paid|failed)$/u.exec(url.pathname)?.[1]
@@ -1754,8 +1755,8 @@ test('a payout sent and a payout failed are emailed to the business owner and ad
   const mail = sentMail(emails)
   assert.deepEqual(mail.map(sent => [sent.subject, String(sent.to)]).sort(), [
    ['Your $250.00 USD payout for Payments failed', 'admin@mail-fixture.blawby.com'], ['Your $250.00 USD payout for Payments failed', 'owner@mail-fixture.blawby.com'],
-   ['Your $250.00 USD payout for Payments is on the way', 'admin@mail-fixture.blawby.com'], ['Your $250.00 USD payout for Payments is on the way', 'owner@mail-fixture.blawby.com'],
-  ], 'owners and admins hear; the business\'s member does not')
+   ['Your $250.00 USD payout for Payments is on the way', 'owner@mail-fixture.blawby.com'],
+  ])
   for (const sent of mail) {
    assert.match(sent.html, /\$250\.00 USD/u)
    assert.match(sent.html, /href="https:\/\/proof\.example\/dashboard\/payments\/earnings\/payouts"/u)
@@ -1767,7 +1768,6 @@ test('a payout sent and a payout failed are emailed to the business owner and ad
   assert.deepEqual(receipts, [
    { provider: 'resend', status: 'sent', subject: 'Your $250.00 USD payout for Payments failed', recipient: 'admin@mail-fixture.blawby.com' },
    { provider: 'resend', status: 'sent', subject: 'Your $250.00 USD payout for Payments failed', recipient: 'owner@mail-fixture.blawby.com' },
-   { provider: 'resend', status: 'sent', subject: 'Your $250.00 USD payout for Payments is on the way', recipient: 'admin@mail-fixture.blawby.com' },
    { provider: 'resend', status: 'sent', subject: 'Your $250.00 USD payout for Payments is on the way', recipient: 'owner@mail-fixture.blawby.com' },
   ])
  } finally { await runtime.dispose() }

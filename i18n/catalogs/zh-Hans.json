@@ -493,6 +493,7 @@
   "cms.automatic_messages_could_not_be_loaded": "无法加载自动消息",
   "cms.automatic_messages_could_not_be_reviewed_do_not_create_the_reply_again": "无法检查自动消息。在能够查看结果前，请勿再次创建回复。",
   "cms.automatic_messages_request_failed": "自动消息请求失败",
+  "cms.automatic_review_requests": "预订结束后向客人发送评价邀请邮件",
   "cms.availability": "可用时间",
   "cms.available": "可预约",
   "cms.available_at_this_office": "在此办公室提供",

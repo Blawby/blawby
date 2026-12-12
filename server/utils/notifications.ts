@@ -609,14 +609,14 @@ function memberNotificationSends(
     },
   }))
   const sends: Array<Promise<unknown>> = [...pushSends]
-  const verifiedPushSends = input.target.kind === 'task'
+  const emailReplacementPushes = input.target.kind === 'task'
     ? pushSends.filter((_, index) => devices[index]?.kind === 'web')
     : pushSends
   if (recipient.email) {
     const to = recipient.email
     sends.push((async () => {
-      if (input.pushFirst && !recipient.emailExplicitlyEnabled && verifiedPushSends.length > 0) {
-        const results = await Promise.allSettled(verifiedPushSends)
+      if (input.pushFirst && !recipient.emailExplicitlyEnabled && emailReplacementPushes.length > 0) {
+        const results = await Promise.allSettled(emailReplacementPushes)
         if (results.some(result => result.status === 'fulfilled')) return
       }
       const rendered = await renderNotificationEmail(input.message, {

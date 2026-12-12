@@ -1,11 +1,23 @@
 <template>
-  <DashboardLeafPanel id="organization-website-reviews" :title="$t('cms.review_settings')" :footer="false">
+  <DashboardLeafPanel
+    id="organization-website-reviews"
+    :title="$t('cms.review_settings')"
+    :saving="editor.saving.value"
+    :disabled="editor.saveDisabled.value"
+    :error="editor.editorError.value ?? ''"
+    @cancel="editor.revert"
+    @save="editor.save"
+  >
+    <SettingRow v-model="editor.form.automatic_review_requests" :label="$t('cms.automatic_review_requests')" />
     <EditorNavigationList :groups="[{ id: 'reviews', items }]" />
   </DashboardLeafPanel>
 </template>
 
 <script setup lang="ts">
 import EditorNavigationList from '~/components/dashboard/EditorNavigationList.vue'
+import SettingRow from '~/components/dashboard/SettingRow.vue'
+import { organizationSettingsEditorKey } from '~/lib/components/workspace/settings/OrganizationSettingsPage.vue'
+const editor = inject(organizationSettingsEditorKey)!
 const { t } = useI18n()
 
 

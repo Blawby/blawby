@@ -493,6 +493,7 @@
   "cms.automatic_messages_could_not_be_loaded": "Die automatischen Nachrichten konnten nicht geladen werden",
   "cms.automatic_messages_could_not_be_reviewed_do_not_create_the_reply_again": "Die automatischen Nachrichten konnten nicht geprüft werden. Erstellen Sie die Antwort erst erneut, nachdem Sie das Ergebnis prüfen konnten.",
   "cms.automatic_messages_request_failed": "Anfrage zu automatischen Nachrichten fehlgeschlagen",
+  "cms.automatic_review_requests": "Gästen nach ihrer Buchung eine Bitte um Bewertung per E-Mail senden",
   "cms.availability": "Verfügbarkeit",
   "cms.available": "Verfügbar",
   "cms.available_at_this_office": "An diesem Kanzleistandort verfügbar",

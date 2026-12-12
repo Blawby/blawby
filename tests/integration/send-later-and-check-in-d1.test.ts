@@ -241,7 +241,7 @@ test('check-in instructions reach every confirmed stay, and send-later replies g
 
     // When the note is due it goes out through each stay's own conversation: Ana's, Bo's and Cy's.
     const afterCheckout = await saveMessageTemplate(db, env, manager, null, { title: 'After checkout', body: 'We hope you enjoyed your stay.',
-      schedule: { trigger: 'check_out', offset_days: -1, local_time: '11:00', product_ids: [cabin.id] } })
+      schedule: { trigger: 'check_out', offset_days: 0, local_time: '11:00', product_ids: [cabin.id] } })
     assert.partialDeepStrictEqual(await sendDueOutbox(db, env, ORG, `${day(18)}T23:59:00.000Z`), { sent: 3, failed: 0, needs_review: 0 })
     const cySent = await db.prepare('SELECT status, message_id FROM scheduled_guest_messages WHERE booking_id = ? AND template_id = ?').bind(cy.id, afterCheckout.id).first<{ status: string; message_id: string }>()
     assert.equal(cySent?.status, 'sent')

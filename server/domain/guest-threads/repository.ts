@@ -233,12 +233,19 @@ function firstListedConversationQuery(organizationId: Parameters<typeof conversa
 
 export function conversationListQuery(organizationId: string | { sql: string } | null, opts: Omit<ListGuestThreadsOptions, 'userId'> & { userId: string | { sql: string } }, now: Date): BatchQuery {
   const scope = inboxScope(organizationId, opts, now.toISOString())
-  const visible = opts.buyerAudience ? ` AND ${guestVisibleSql('e', 'gt.user_id = me.user_id')}` : ''
+  const visible = opts.buyerAudience ? ` AND ${guestVisibleSql('e', 'page.viewer_is_buyer')}` : ''
   const unread = unreadSql('gt', opts.userId)
   const limit = Math.max(1, Math.min(opts.limit ?? 100, 200))
-  // Each row arrives with its last message and, for the team's, its members: one statement, one round trip.
+  // Page the eligible conversations before reading previews, artwork and unread state for the retained rows.
   return { query: `
-    WITH listed AS (
+    WITH page AS MATERIALIZED (
+      SELECT gt.rowid AS thread_rowid${opts.buyerAudience ? ', gt.user_id = me.user_id AS viewer_is_buyer' : ''}
+      FROM ${scope.from}
+      JOIN organization o ON o.id = gt.organization_id
+      WHERE ${scope.where}${opts.unreadOnly ? ` AND ${unread.sql}` : ''}
+      ORDER BY ${LIST_ORDER}
+      LIMIT ? OFFSET ?
+    ), listed AS (
     SELECT gt.*, ${REPLY_CHANNEL_SQL} AS reply_channel, ${SUPPORT_CONVERSATION_SQL('gt')} AS support,
       o.name AS organization_name, ${threadLocationTitleSql(opts.buyerAudience)} AS location_title, COALESCE(bl.timezone, o.timezone) AS time_zone,
       ${RECORD_UNIT_SQL} AS record_unit, COALESCE(op.starts_at, ps.starts_at) AS record_starts_at, COALESCE(op.ends_at, ps.ends_at) AS record_stored_ends_at,
@@ -256,13 +263,10 @@ export function conversationListQuery(organizationId: string | { sql: string } |
         ORDER BY mp.slot = 'gallery', mp.sort_order, mp.id LIMIT 1) AS record_image_url,
       (SELECT e.id FROM messages e WHERE e.conversation_id = gt.id${visible} AND ${messageHasContentSql('e')} ORDER BY e.sequence DESC LIMIT 1) AS latest_message_id,
       ${unread.sql} AS unread
-    FROM ${scope.from}
+    FROM page CROSS JOIN conversations gt ON gt.rowid = page.thread_rowid${operationalRecordSql()}
     JOIN organization o ON o.id = gt.organization_id
     LEFT JOIN business_locations bl ON bl.id = gt.location_id
     LEFT JOIN products booked_product ON booked_product.organization_id = gt.organization_id AND booked_product.id = COALESCE(op.product_id, ps.product_id)
-    WHERE ${scope.where}${opts.unreadOnly ? ` AND ${unread.sql}` : ''}
-    ORDER BY ${LIST_ORDER}
-    LIMIT ? OFFSET ?
     )
     SELECT listed.*, e.author_kind AS latest_author_kind, e.author_user_id AS latest_author_user_id,
       -- A host message typed on Airbnb names its sender in the provider's meta.
@@ -282,7 +286,7 @@ export function conversationListQuery(organizationId: string | { sql: string } |
     LEFT JOIN messages e ON e.id = listed.latest_message_id
     LEFT JOIN user u ON u.id = e.author_user_id
     ORDER BY listed.last_message_at DESC, listed.id
-  `, params: [...unread.params, ...scope.params, ...(opts.unreadOnly ? unread.params : []), limit, opts.offset ?? 0] }
+  `, params: [...scope.params, ...(opts.unreadOnly ? unread.params : []), limit, opts.offset ?? 0, ...unread.params] }
 }
 
 function presentConversationList(rows: ListRow[], opts: ListGuestThreadsOptions, now: Date): InboxRow[] {

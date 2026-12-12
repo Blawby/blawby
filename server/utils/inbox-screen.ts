@@ -77,7 +77,7 @@ function inboxRequest(event: H3Event, filters: Record<string, unknown>) {
   if (search !== undefined && search !== '1') throw bad('Invalid search mode')
   const allowed = ['mailbox', 'q', 'kind', 'unread', 'location_id', 'limit', 'offset']
   if (Object.keys(params).some(key => !allowed.includes(key))) throw bad('Invalid mailbox filter')
-  const parsed = parseGuestThreadListQuery(params)
+  const parsed = parseGuestThreadListQuery({ limit: '15', ...params })
   if (settings !== undefined) {
     if (settings !== '1' || typeof org !== 'string') throw bad('Messaging settings require a workspace')
     const pane: MemberPane<InboxDocument> = { slug: org, statements: [], read: async ({ organization, session }) => {

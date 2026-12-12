@@ -13,7 +13,7 @@
 import { defineHandler } from 'nitro'
 import { setResponseHeaders } from 'nitro/h3'
 
-const BUILD_ASSET_PREFIXES = ['/_nuxt/', '/assets/']
+const BUILD_ASSET_PREFIXES = ['/_nuxt/', '/assets/', '/_expo/']
 
 export default defineHandler((event) => {
   if (!BUILD_ASSET_PREFIXES.some(prefix => event.path.startsWith(prefix))) return

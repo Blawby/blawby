@@ -211,7 +211,7 @@ export function prepareInsightsOverview(db: DbClient, requestedDays: string | un
 }
 
 const insightsLabels = (locale: string) => Object.fromEntries(Object.entries({
-  performance: 'cms.performance', pages: 'cms.insights_pages', apply: 'cms.apply', start_date: 'cms.start_date', end_date: 'cms.end_date', private_feedback: 'cms.private_feedback',
+  performance: 'cms.performance', pages: 'cms.insights_pages', apply: 'cms.apply', cancel: 'cms.cancel', reset: 'cms.reset', start_date: 'cms.start_date', end_date: 'cms.end_date', private_feedback: 'cms.private_feedback',
   recent_issues: 'cms.recent_issues', opportunities: 'cms.opportunities', last_7_days: 'cms.last_7_days', last_30_days: 'cms.last_30_days', last_365_days: 'cms.last_365_days',
   show_all: 'cms.show_all', performance_date_range: 'cms.performance_date_range', overview: 'cms.overview', ratings: 'cms.ratings',
   view_recent_issues: 'cms.view_recent_issues', no_recent_issues_in_this_period: 'cms.no_recent_issues_in_this_period', all_insights: 'cms.all_insights',
@@ -397,7 +397,8 @@ function formatInsightsPage(context: PageContext, read: PageRead): InsightsPage 
     values: read.values ?? null,
     filters: {
       offering: choices.length ? { label: [chosen('kind', kind) ?? platformText(context.reader.locale, 'cms.insights_all_offerings'), locationId ? chosen('location_id', locationId) : null].filter(Boolean).join(' · '), choices } : null,
-      range: { start_date: range.startDate, end_date: range.endDate, start_label: shortDate(range.startDate, context.reader.locale), end_label: shortDate(range.endDate, context.reader.locale) },
+      range: { today: localDateAt(new Date(), context.reader.timezone), start_date: range.startDate, end_date: range.endDate,
+        start_label: shortDate(range.startDate, context.reader.locale), end_label: shortDate(range.endDate, context.reader.locale) },
     },
     metrics: read.metrics.map(metric => ({
       key: metric.key, label: metric.label, chartable: !!metric.daily,

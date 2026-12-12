@@ -87,7 +87,7 @@ export type InsightsIndex = z.infer<typeof insightsIndexSchema>
 
 /** The words around a screen's numbers, in the reader's language; every screen draws these and writes none of its own. */
 export const insightsLabelsSchema = z.object({
-  performance: text, pages: text, apply: text, start_date: text, end_date: text, private_feedback: text, recent_issues: text, opportunities: text,
+  performance: text, pages: text, apply: text, cancel: text, reset: text, start_date: text, end_date: text, private_feedback: text, recent_issues: text, opportunities: text,
   last_7_days: text, last_30_days: text, last_365_days: text,
   show_all: text, performance_date_range: text, overview: text, ratings: text, view_recent_issues: text, no_recent_issues_in_this_period: text, all_insights: text,
 })
@@ -139,7 +139,7 @@ export const insightsPageSchema = z.object({
       label: text,
       choices: z.array(z.object({ param: z.enum(['kind', 'location_id', 'currency']), legend: text, options: z.array(option), selected: z.string() })),
     })),
-    range: z.object({ start_date: date, end_date: date, start_label: text, end_label: text }),
+    range: z.object({ today: date, start_date: date, end_date: date, start_label: text, end_label: text }),
   }),
   /** The headline numbers; a chartable one has a chart under its key. */
   metrics: z.array(z.object({ key: z.string(), label: text, display: text, chartable: z.boolean() })),

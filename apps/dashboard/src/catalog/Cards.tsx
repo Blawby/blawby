@@ -172,11 +172,40 @@ function Chart({ chart, ink, dark, go }: { chart: NonNullable<CatalogRow['chart'
   </View>
 }
 
+/** A report's table uses the chart's own periods and destinations. */
+function ChartTable({ chart, ink, go }: { chart: NonNullable<CatalogRow['chart']>; ink: CatalogInk; go: Go }) {
+  const link = useLink()
+  if (!chart.table) return null
+  const row = { flexDirection: 'row' as const, alignItems: 'center' as const, gap: 12, paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: ink.border }
+  const period = { flex: 1, color: ink.text }
+  const amount = { flex: 1, color: ink.text, textAlign: 'right' as const }
+  return <View role="table" aria-label={chart.label}>
+    <View role="row" style={row}>
+      <Text role="columnheader" style={[period, { fontWeight: '600' }]}>{chart.table.period_label}</Text>
+      <Text role="columnheader" style={[amount, { fontWeight: '600' }]}>{chart.table.amount_label}</Text>
+    </View>
+    {chart.bars.map((bar, index) => {
+      if (!bar.table) return null
+      const { period: label, amount: value, detail } = bar.table
+      return <View key={index} role="row" style={[row, bar.selected && { backgroundColor: ink.muted }]}>
+        <View role="cell" style={{ flex: 1, gap: 4 }}>
+          {bar.to ? <Pressable {...link(bar.to, () => go(bar.to!))} aria-current={bar.selected ? 'date' : undefined}>
+            <Text style={{ color: ink.text, textDecorationLine: 'underline' }}>{label}</Text>
+          </Pressable> : <Text style={{ color: ink.text }}>{label}</Text>}
+          {detail ? <Text style={{ color: ink.secondary, fontSize: 12 }}>{detail}</Text> : null}
+        </View>
+        <Text role="cell" style={amount}>{value}</Text>
+      </View>
+    })}
+  </View>
+}
+
 /** A card, a banner or an offer: Blawby's summary cards, each linking on or opening its steps. */
-export function Cards({ doc, ink, go }: { doc: CatalogScreenDocument; ink: CatalogInk; go: Go }) {
+export function Cards({ doc, ink, go, showTable, toggleTable }: { doc: CatalogScreenDocument; ink: CatalogInk; go: Go; showTable: boolean; toggleTable(): void }) {
   const link = useLink()
   const [opened, setOpened] = useState<string>()
   if (doc.card_layout || !doc.cards?.length) return null
+  const report = doc.cards.find(card => card.chart?.table)
   const dialog = doc.cards.find(card => card.id === opened)?.dialog
   const shown = doc.cards.find(card => card.id === opened)
   return <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: doc.presentation.gap }}>
@@ -230,7 +259,8 @@ export function Cards({ doc, ink, go }: { doc: CatalogScreenDocument; ink: Catal
           <Text style={{ color: ink.text, fontSize: 14, lineHeight: 20, ...fontStyle('Poppins', 500) }}>{card.open_label}</Text>
         </Pressable> : null}
       </View>
-      const box = { flexGrow: 1, flexBasis: p.minimum_card_width, minHeight: p.card_height, padding: p.card_padding, gap: p.gap,
+      const width = card.chart && card.card_style === 'report' ? p.minimum_card_width * 2 : p.minimum_card_width
+      const box = { flexGrow: 1, flexBasis: width, minHeight: p.card_height, padding: p.card_padding, gap: p.gap,
         ...edge }
       const content = <>
         <Text style={{ color: ink.text, fontWeight: '600', fontSize: doc.presentation.title_size }}>{card.label}</Text>
@@ -238,7 +268,14 @@ export function Cards({ doc, ink, go }: { doc: CatalogScreenDocument; ink: Catal
         <View>
           {/* A card's total sits under its summary and over its chart, as Vue's did; without a total its photos, chart, picture or icon follow the summary. */}
           {card.value ? <Text style={{ color: ink.text, fontWeight: '600', fontSize: doc.presentation.value_size }}>{card.value}</Text> : null}
-          {card.chart ? <View style={{ marginTop: card.value ? 16 : 0 }}><Chart chart={card.chart} ink={ink} dark={dark} go={go} />{legend(12)}</View>
+          {card.chart ? <View style={{ marginTop: card.value ? 16 : 0 }}>
+            {report?.id === card.id && card.chart.table ? <Pressable accessibilityRole="button" accessibilityState={{ selected: showTable }}
+              onPress={toggleTable} style={{ alignSelf: 'flex-start', paddingBottom: 12 }}>
+              <Text style={{ color: ink.text, textDecorationLine: 'underline' }}>{showTable ? card.chart.table.show_chart : card.chart.table.show_table}</Text>
+            </Pressable> : null}
+            {showTable && card.chart.table ? <ChartTable chart={card.chart} ink={ink} go={go} /> : <Chart chart={card.chart} ink={ink} dark={dark} go={go} />}
+            {legend(12)}
+          </View>
             : card.value ? null : card.photos?.length && doc.card_image_size ? <View style={{ flexDirection: 'row' }}>
               {card.photos.slice(0, 3).map((photo, index) => <Image key={photo + index} accessibilityIgnoresInvertColors source={{ uri: photo }}
                 style={{ width: doc.card_image_size, height: doc.card_image_size, borderRadius: 12, marginLeft: index ? -12 : 0, borderWidth: 2, borderColor: ink.card }} />)}

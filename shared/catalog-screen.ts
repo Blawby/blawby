@@ -116,11 +116,14 @@ const catalogChartSchema = z.object({
   height: z.number().check(z.positive()), gap: z.number().check(z.nonnegative()), label: z.optional(z.string()), ticks: z.optional(z.array(z.string())),
   /** On a narrow screen a full chart shows five bars around the selected one, with buttons opening the bar before and after. */
   previous_label: z.optional(z.string()), next_label: z.optional(z.string()),
+  /** A report can show the chart's own periods as a table, without fetching them again. */
+  table: z.optional(z.object({ show_chart: z.string(), show_table: z.string(), period_label: z.string(), amount_label: z.string() })),
   /** Where zero sits, as a percent of the height from the top, when a bar goes below it; each bar's `height` rises from there and its `below` falls from it. */
   zero: z.optional(chartPercent),
   bars: z.array(z.object({
     height: chartPercent, segments: z.array(z.object({ height: chartPercent, light: chartColor, dark: chartColor })),
     label: z.optional(z.string()), spoken: z.optional(z.string()), selected: z.optional(z.literal(true)), muted: z.optional(z.literal(true)), below: z.optional(chartPercent),
+    table: z.optional(z.object({ period: z.string(), amount: z.string(), detail: z.optional(z.string()) })),
     to: z.optional(z.string()), document: z.optional(dashboardDocumentReferenceSchema),
   })),
   /** Lines drawn over the bars' periods, as Vue's earnings comparison: each a series of heights, a period with none (still to come) left out of its line. */

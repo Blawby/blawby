@@ -36,8 +36,9 @@ export function prepareDashboardEarnings(query: { year?: unknown; month?: unknow
   if (query.comparison !== undefined && query.comparison !== 'previous_year') throw new HTTPError({ statusCode: 400, message: 'comparison must be previous_year', data: { code: 'INVALID_EARNINGS_PERIOD', field: 'comparison' } })
   const comparison = query.comparison === 'previous_year'
   const now = new Date()
-  const year = Number(query.year ?? now.getUTCFullYear())
-  const month = typeof query.month === 'string' ? query.month : now.toISOString().slice(0, 7)
+  const requestedMonth = typeof query.month === 'string' ? query.month : undefined
+  const year = Number(query.year ?? requestedMonth?.slice(0, 4) ?? now.getUTCFullYear())
+  const month = requestedMonth ?? `${year}-${now.toISOString().slice(5, 7)}`
   const readsPayments = roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ payments: ['read'] }))
   const readsPayouts = roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ payments: ['payouts'] }))
   const plan = preparePaymentPerformance({ sql: `CASE WHEN ${readsPayments} THEN ${BATCH_VIEWER.organization} END` }, year, month, { sql: readsPayouts }, comparison && Number(month.slice(0, 4)) > 2000)

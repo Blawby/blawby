@@ -71,6 +71,7 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
   const [confirmation, setConfirmation] = useState<ConfirmationAction>()
   const [busy, setBusy] = useState(false)
   const [query, setQuery] = useState('')
+  const [showChartTable, setShowChartTable] = useState(false)
   const [editing, setEditing] = useState(false)
   const [shown, setShown] = useState(Number.POSITIVE_INFINITY)
   const [targets, setTargets] = useState<CatalogListEdit>()
@@ -302,7 +303,7 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
       {!(doc.date_grid && doc.intro?.layout === 'aside') && <Intro doc={doc} ink={ink} go={go} />}
       <SearchBox doc={doc} ink={ink} query={query} setQuery={setQuery} />
       <Tiles doc={doc} ink={ink} query={query} go={go} route={route} />
-      <Cards doc={doc} ink={ink} go={go} />
+      <Cards doc={doc} ink={ink} go={go} showTable={showChartTable} toggleTable={() => setShowChartTable(current => !current)} />
       <InstallPrompt doc={doc} host={host} ink={ink} />
       {doc.date_grid && <DateGrid grid={doc.date_grid} ink={ink} go={to => go(to)} activeDay={doc.business_calendar?.day} selection={selection}
         aside={doc.intro?.layout === 'aside' ? <Intro doc={doc} ink={ink} go={go} /> : undefined} />}

@@ -42,7 +42,7 @@ export function DashboardScreen() {
   // One host per business: a screen reads its document again for a new host, as for a new session, so moving between screens keeps this one.
   const here = useRef({ path: pathname, query })
   here.current = { path: pathname, query }
-  const host = useMemo(() => ({ ...createHost({ org, organizationId: routed?.id ?? null, here }), loaded: shell.loaded }), [org, routed?.id])
+  const host = useMemo(() => ({ ...createHost({ org, organizationId: routed?.id ?? null, userId: user?.id, here }), loaded: shell.loaded }), [org, routed?.id, user?.id])
   if (!resolved) return error ? <Text accessibilityRole="alert">{error}</Text> : null
   const impersonated = (session.data?.session as { impersonatedBy?: string } | undefined)?.impersonatedBy
   return <View style={{ flex: 1, backgroundColor: workspace?.presentation[shell.colorScheme ?? 'light'].background }}>

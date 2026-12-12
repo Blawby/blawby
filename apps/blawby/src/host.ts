@@ -51,7 +51,7 @@ export interface Platform {
   /** Who is signed in, or in which business, changed: open `to` for that session. */
   land(to: string): Promise<void>
   openExternal(url: string): Promise<void>
-  extras: Pick<DashboardHost, 'clipboard' | 'install' | 'download' | 'appearance' | 'suggestedReplies' | 'organizationCreated'>
+  extras(scope: Pick<ShellState, 'userId' | 'organizationId'>): Pick<DashboardHost, 'clipboard' | 'install' | 'download' | 'appearance' | 'suggestedReplies' | 'organizationCreated'>
   /** The shell's live state on this device: the Messages dot, the colour scheme and the documents the page arrived with. */
   /** A business the reader entered (`enter_organization`): its start, or the plan's checkout where the device sells one. */
   entered(slug: string, target: { plan?: string; redirect?: string }): Promise<void>
@@ -68,7 +68,7 @@ const form = (fields: Record<string, string>) => {
  * The host of one business's dashboard (or the account's): the device's adapters, Better Auth's account calls and the navigation its screens ask
  * for. It reads the address the reader is at when a call needs it (`here`), so moving between that business's screens keeps the same host.
  */
-export function createHost(context: { org: string | null; organizationId: string | null; here: { readonly current: { path: string; query: Record<string, string> } } }): DashboardHost {
+export function createHost(context: Pick<ShellState, 'userId' | 'organizationId'> & { org: string | null; here: { readonly current: { path: string; query: Record<string, string> } } }): DashboardHost {
   const open = (to: string, replace = false) => {
     if (replace) router.replace(to as Href)
     else router.push(to as Href)
@@ -114,7 +114,7 @@ export function createHost(context: { org: string | null; organizationId: string
     ...platform.subscribeConversation && { subscribeConversation: platform.subscribeConversation },
     changed: platform.changed,
     printItinerary: platform.printItinerary,
-    ...platform.extras,
+    ...platform.extras(context),
     async upload(path, field, maxBytes, accept = 'image', fields = {}) {
       const file = one(await platform.pick(accept, maxBytes))
       if (!file) return undefined

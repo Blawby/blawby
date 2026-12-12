@@ -195,7 +195,7 @@ export const platform: Platform = {
   async land(to) { window.location.assign(to) },
   async entered(_slug, target) { window.location.assign(buildPostLoginUrl(target)) },
   async openExternal(url) { window.open(url, '_blank', 'noopener,noreferrer') },
-  extras: {
+  extras: () => ({
     clipboard: { write: text => navigator.clipboard.writeText(text) },
     install: device.install,
     async download(filename, source) {
@@ -214,7 +214,7 @@ export const platform: Platform = {
       write: value => services.suggestedReplies(sessionUser(), organizationId).write(value),
     },
     organizationCreated: (id) => { void services.trackOrganizationCreated(id) },
-  },
+  }),
   useShell({ pathname, url, levels, organizationId: business, userId, sessionId }) {
     organizationId = business
     useEffect(() => { realtime.scope(socketPath(pathname, userId, sessionId === undefined), userId) }, [pathname, userId, sessionId])

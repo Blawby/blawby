@@ -1,7 +1,7 @@
 import React, { useEffect, useImperativeHandle, useRef, useState } from 'react'
 import { ActivityIndicator, Image, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View, type LayoutChangeEvent, type TextStyle, type ViewStyle } from 'react-native'
 import { Modal } from './Dialog'
-import { Toggle } from './FormControls'
+import { FieldError, Toggle, type Problem } from './FormControls'
 import { icons } from './icons'
 import type { DashboardLayoutAction, DashboardLayoutNode, DashboardLayoutStyle, DashboardLayout } from '../../../shared/dashboard-layout'
 import type { DashboardPresentation } from '../../../shared/dashboard-presentation'
@@ -331,8 +331,20 @@ function SearchField({ node, style, origin, action }: Pick<Props, 'node' | 'orig
 
 function SuggestedReplies({ node, style, label, preference, ink }: Pick<Props, 'node'> & { style: ViewStyle; label: TextStyle; preference: NonNullable<Props['suggestedReplies']>; ink: Ink }) {
   const [on, setOn] = useState(preference.read)
-  return <View style={[style, { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }]}>
-    <Text style={label}>{node.text}</Text>
-    <Toggle testID={node.id} label={node.accessibility_label!} value={on} setValue={value => { preference.write(value); setOn(value) }} ink={ink} />
-  </View>
+  const [problem, setProblem] = useState<Problem>()
+  const change = (value: boolean) => {
+    try { preference.write(value) } catch (cause) {
+      setProblem({ id: `${node.id}-error`, message: cause instanceof Error ? cause.message : String(cause) })
+      return
+    }
+    setOn(value)
+    setProblem(undefined)
+  }
+  return <>
+    <View style={[style, { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }]}>
+      <Text style={label}>{node.text}</Text>
+      <Toggle testID={node.id} label={node.accessibility_label!} value={on} setValue={change} problem={problem} ink={ink} />
+    </View>
+    <FieldError problem={problem} ink={ink} />
+  </>
 }

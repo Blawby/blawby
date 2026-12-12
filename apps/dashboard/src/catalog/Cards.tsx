@@ -1,5 +1,5 @@
-import React, { useEffect, useRef, useState } from 'react'
-import { Image, Pressable, ScrollView, Text, TextInput, View } from 'react-native'
+import React, { useCallback, useEffect, useRef, useState } from 'react'
+import { Image, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native'
 import { Modal } from '../Dialog'
 import Svg, { Polyline } from 'react-native-svg'
 import type { CatalogRow, CatalogScreenDocument } from '../../../../shared/catalog-screen'
@@ -79,6 +79,11 @@ export function SearchBox({ doc, ink, query, setQuery }: { doc: CatalogScreenDoc
 export function Tiles({ doc, ink, query, go, route }: { doc: CatalogScreenDocument; ink: CatalogInk; query: string; go: Go; route?: string }) {
   const link = useLink()
   const [width, setWidth] = useState(0)
+  // Use the same element width as web onLayout, before its deferred callback.
+  const measureWebGrid = useCallback((node: React.ComponentRef<typeof View> | null) => {
+    const width = (node as unknown as HTMLElement | null)?.offsetWidth
+    if (width) setWidth(width)
+  }, [])
   const layout = doc.card_layout
   if (!layout) return null
   const needle = query.trim().toLocaleLowerCase()
@@ -90,7 +95,7 @@ export function Tiles({ doc, ink, query, go, route }: { doc: CatalogScreenDocume
   const open = (to: string) => { const path = to.split('?')[0]!; return here === path || here.startsWith(path + '/') }
   const columns = layout.image_ratio < 1 ? (width >= 560 ? 3 : 2) : width >= 1480 ? 5 : width >= 1100 ? 4 : width >= 720 ? 3 : 2
   const size = (width - 24 * (columns - 1)) / columns
-  return <View testID="catalog-grid" onLayout={event => setWidth(event.nativeEvent.layout.width)} style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 24 }}>
+  return <View ref={Platform.OS === 'web' ? measureWebGrid : undefined} testID="catalog-grid" onLayout={event => setWidth(event.nativeEvent.layout.width)} style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 24 }}>
     {width ? cards.map(card => {
       if (!card.to) throw new Error('A catalog card has no destination')
       const active = open(card.to)

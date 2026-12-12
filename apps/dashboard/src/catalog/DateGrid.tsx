@@ -69,6 +69,8 @@ export function DateGrid({ grid, ink, go, activeDay, selection, aside }: {
               {details}
             </View>
           </View>
+          const cancelled = new Set(day.cancelled_entry_indexes)
+          const dots = day.entries.length + cancelled.size
           return <View key={day.date} style={{ width: `${100 / 7}%`, padding: compact ? 2 : times ? 0.5 : 1 }}>
             <Pressable testID={`day-${day.date}`} accessibilityLabel={day.accessibility_label} aria-selected={day.today || chosen}
               {...(selection?.selecting && destination ? { role: 'button' as const, onPress: () => selection.choose(day.date) } : dayLink)}
@@ -79,9 +81,9 @@ export function DateGrid({ grid, ink, go, activeDay, selection, aside }: {
                 <Text style={{ color: tint, fontSize: compact ? 14 : 16, lineHeight: compact ? 20 : 24, ...fontStyle('Poppins', day.today ? 600 : 400),
                   textDecorationLine: day.unavailable ? 'line-through' : 'none' }}>{day.label}</Text>
                 {/* A dot per entry, a cancelled one dimmed, wrapping from the cell's foot, as Vue's. */}
-                {day.entries.length ? <View style={{ flexDirection: 'row', flexWrap: 'wrap-reverse', justifyContent: 'center', gap: 2, maxWidth: '100%' }}>
-                  {(day.entry_rows ?? day.entries.map((_, index) => ({ id: String(index), status: undefined }))).map(row =>
-                    <View key={row.id} style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: row.status === 'neutral' ? ink.border : ink.accent }} />)}
+                {dots ? <View aria-hidden style={{ flexDirection: 'row', flexWrap: 'wrap-reverse', justifyContent: 'center', gap: 2, maxWidth: '100%' }}>
+                  {Array.from({ length: dots }, (_, index) =>
+                    <View key={index} style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: cancelled.has(index) ? ink.border : ink.accent }} />)}
                 </View> : null}
                 {/* A cancelled or blocked time names its status on its own line, so a narrow cell cannot clip it. */}
                 {times ? (day.entry_rows ?? []).map(row => <View key={row.id} style={{ alignItems: 'center' }}>

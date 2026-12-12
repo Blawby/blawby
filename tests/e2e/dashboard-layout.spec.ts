@@ -677,7 +677,33 @@ test('A scheduled time is created, edited and cancelled through its form and rea
   await open(page, `/dashboard/${tenant.slug}/calendar/sessions/${created!.id}?${query}`)
   await form.getByRole('radio', { name: 'Cancelled', exact: true }).click()
   await saveForm('Save')
-  expect((await read()).filter(session => session.id === created!.id)).toMatchObject([{ id: created!.id, ends_at: instant('05:00'), capacity: 6, status: 'cancelled' }])
+  const sessions = await read()
+  expect(sessions.filter(session => session.id === created!.id)).toMatchObject([{ id: created!.id, ends_at: instant('05:00'), capacity: 6, status: 'cancelled' }])
+
+  // The cancelled 03:15 time keeps its place before the fixture's scheduled 11:00 time on the phone.
+  const cancelled = sessions.filter(session => session.status === 'cancelled').length
+  const month = `/dashboard/${tenant.slug}/calendar?${new URLSearchParams({ product_id: product.id, location_id: location.id, view: 'month', month: date.slice(0, 7) })}`
+  await page.setViewportSize(PHONE)
+  await page.emulateMedia({ colorScheme: 'light' })
+  await open(page, month)
+  const response = await page.request.get('/api/dashboard/bookings/calendar', { params: { view: 'screen', path: month } })
+  expect(response.status()).toBe(200)
+  const { date_grid: grid, presentation } = catalogScreenDocumentSchema.parse(await response.json())
+  expect(grid?.months.flatMap(group => group.days).find(day => day.date === date && day.in_month)?.cancelled_entry_indexes)
+    .toEqual(Array.from({ length: cancelled }, (_, index) => index))
+  await expect.poll(() => page.getByTestId(`day-${date}`).first().evaluate((cell, { theme, cancelled }) => {
+    const sample = document.createElement('span')
+    cell.append(sample)
+    const expected = [...Array<string>(cancelled).fill(theme.border), theme.accent].map(color => {
+      sample.style.color = color
+      return getComputedStyle(sample).color
+    })
+    sample.remove()
+    const actual = [...cell.querySelectorAll('div')].map(node => getComputedStyle(node))
+      .filter(style => style.width === '6px' && style.height === '6px' && style.borderRadius === '3px')
+      .map(style => style.backgroundColor)
+    return actual.length === expected.length && actual.every((color, index) => color === expected[index])
+  }, { theme: presentation.light, cancelled })).toBe(true)
   } finally { await release() }
 })
 

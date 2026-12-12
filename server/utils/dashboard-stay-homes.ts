@@ -7,7 +7,8 @@ import { dashboardOrgQueryParam } from '~/server/utils/dashboard-context'
 import type { H3Event } from 'nitro'
 import { readDashboardMemberResources, type DashboardOrganizationRow } from '~/server/utils/dashboard-context'
 import { BATCH_VIEWER, memberAccessPrincipal, roleAllows } from '~/server/utils/member-access'
-import { prepareStayHomesDocument, stayAccessFor } from '~/server/domain/stays'
+import type { BatchQuery } from '~/server/db'
+import { prepareStayHomeCards, prepareStayHomesDocument, stayAccessFor } from '~/server/domain/stays'
 
 import { prepareOrganizationPlan } from '~/server/utils/billing-access'
 import { getPlanEntitlements } from '~/server/utils/billing-entitlements'
@@ -16,7 +17,7 @@ import { prepareStayHomeSetupDraft } from '~/server/utils/stay-home-setup-draft'
 
 // The places to stay this caller may see, with their stay rules and base price.
 export async function readDashboardStayHomes(event: H3Event, orgSlug?: string, calendar = false) {
-  const plan = prepareDashboardStayHomes(calendar, applicationLocale(event))
+  const plan = prepareDashboardStayHomes({ calendar, locale: applicationLocale(event) })
   const slug = orgSlug ?? dashboardOrgQueryParam(event)
   if (!slug) throw new HTTPError({ statusCode: 400, message: 'Choose a workspace', data: { code: 'ORGANIZATION_REQUIRED', field: 'org' } })
   const { env, organization, userId, rows } = await readDashboardMemberResources(event, { slug }, plan.queries)
@@ -24,29 +25,38 @@ export async function readDashboardStayHomes(event: H3Event, orgSlug?: string, c
   return plan.read(rows, organization, { env, userId })
 }
 
-export function prepareDashboardStayHomes(calendar = false, locale = 'en') {
+export function prepareDashboardStayHomes({ calendar = false, locale = 'en' }: { calendar?: boolean; locale?: string } = {}) {
   const homes = prepareStayHomesDocument(null)
-  const draft = prepareStayHomeSetupDraft({ sql: BATCH_VIEWER.organization }, { sql: BATCH_VIEWER.member })
-  const connection = calendar ? prepareChannexStatus({ sql: BATCH_VIEWER.organization }) : null
-  const capabilities = calendar ? prepareCalendarCapabilities({ query: BATCH_VIEWER.organization, params: [] }, { sql: BATCH_VIEWER.user }, locale) : null
-  const plan = prepareOrganizationPlan({ sql: BATCH_VIEWER.organization })
-  return { queries: [...homes.queries, ...calendar ? [...connection!.queries, capabilities!.query] : [draft.query, plan.query]], async read(rows: D1Result[], organization: DashboardOrganizationRow, context?: { env: CloudflareEnv; userId: string }) {
+  if (!calendar) return prepareDashboardHomeSetup(homes)
+  const connection = prepareChannexStatus({ sql: BATCH_VIEWER.organization })
+  const capabilities = prepareCalendarCapabilities({ query: BATCH_VIEWER.organization, params: [] }, { sql: BATCH_VIEWER.user }, locale)
+  return { queries: [...homes.queries, ...connection.queries, capabilities.query], async read(rows: D1Result[], organization: DashboardOrganizationRow, context?: { env: CloudflareEnv; userId: string }) {
     const manage = await roleAllows({ ...organization, permissions: { operations: ['update'] } })
-    const values = homes.read(rows.slice(0, homes.queries.length))
-    if (calendar) {
-      let airbnb = null
-      if (manage && organization.vertical === 'lodging' && !values.length) {
-        if (!context) throw new Error('The empty homes calendar requires its provider context')
-        airbnb = await new ChannexConnection(context.env.DB, context.env, organization.id, context.userId).status(connection!.read(rows.slice(homes.queries.length, -1)))
-      }
-      return { calendar: capabilities!.read(rows.at(-1)!), homes: values, manage, airbnb, first_home_setup: null, resume_home_setup: null }
+    const values = homes.read(rows)
+    let airbnb = null
+    if (manage && organization.vertical === 'lodging' && !values.length) {
+      if (!context) throw new Error('The empty homes calendar requires its provider context')
+      airbnb = await new ChannexConnection(context.env.DB, context.env, organization.id, context.userId).status(connection.read(rows.slice(homes.queries.length, -1)))
     }
-    return stayHomeSetup(organization, values, manage, manage ? draft.read(rows[homes.queries.length]!) : null,
+    return { calendar: capabilities.read(rows.at(-1)!), homes: values, manage, airbnb, first_home_setup: null, resume_home_setup: null }
+  } }
+}
+
+export function prepareDashboardCatalogHomes(cardsOnly: boolean) {
+  return prepareDashboardHomeSetup(cardsOnly ? prepareStayHomeCards() : prepareStayHomesDocument(null))
+}
+
+function prepareDashboardHomeSetup<T>(homes: { queries: BatchQuery[]; read(rows: D1Result[]): T[] }) {
+  const draft = prepareStayHomeSetupDraft({ sql: BATCH_VIEWER.organization }, { sql: BATCH_VIEWER.member })
+  const plan = prepareOrganizationPlan({ sql: BATCH_VIEWER.organization })
+  return { queries: [...homes.queries, draft.query, plan.query], async read(rows: D1Result[], organization: DashboardOrganizationRow, _context?: { env: CloudflareEnv; userId: string }) {
+    const manage = await roleAllows({ ...organization, permissions: { operations: ['update'] } })
+    return stayHomeSetup(organization, homes.read(rows), manage, manage ? draft.read(rows[homes.queries.length]!) : null,
       manage && getPlanEntitlements(plan.read(rows[homes.queries.length + 1]!, organization.id)).channel_sync === true)
   } }
 }
 
-function stayHomeSetup(organization: DashboardOrganizationRow, homes: import('~/server/domain/stays').StayHome[], manage: boolean,
+function stayHomeSetup<T>(organization: DashboardOrganizationRow, homes: T[], manage: boolean,
   draft: ReturnType<ReturnType<typeof prepareStayHomeSetupDraft>['read']>, canConnect: boolean) {
   const needsFirstHome = manage && organization.vertical === 'lodging' && organization.onboarding_status === 'active' && homes.length === 0
   const manualSetupTo = `${productEditorPath(organization.slug, 'new')}?kind=stay&setup=guided`

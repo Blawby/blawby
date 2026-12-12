@@ -55,7 +55,7 @@ function taskList(event: H3Event, slug: string, list: ReturnType<typeof parseTas
   return {
     title: platformText(locale, 'cms_metadata.notifications.tasks'), presentation: dashboardPresentation, fields: [], rows: items, groups, back_to: `/dashboard/${encodeURIComponent(slug)}`,
     filters: [filter('today', t('today'), {}), filter('upcoming', t('upcoming'), { range: 'upcoming' }), filter('mine', t('assigned_to_me'), { assignee: 'me' })],
-    active_filter: list.assignee === 'me' ? 'mine' : list.range,
+    filter_label: t('view'), active_filter: list.assignee === 'me' ? 'mine' : list.range,
     ...(items.length ? {} : { empty_title: t('no_tasks_here'), empty_illustration: '/images/empty-states/tasks.webp' }),
   }
 }

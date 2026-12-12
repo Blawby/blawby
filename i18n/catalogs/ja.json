@@ -2153,6 +2153,7 @@
   "cms.minimum_age": "最低年齢",
   "cms.minimum_nights": "最低宿泊日数",
   "cms.minimum_nights_on_arrival": "到着日ごとの最低宿泊日数",
+  "cms.minimum_gap_explanation": "予約の間に空いているのは{count}泊です。最初の空き日にチェックインする場合は{minimum}泊以上が必要です。 | 予約の間に空いているのは{count}泊です。最初の空き日にチェックインする場合は{minimum}泊以上が必要です。",
   "cms.minimum_nights_presets": "最低宿泊日数のプリセット",
   "cms.missing_from_airbnb": "Airbnbに掲載なし",
   "cms.mixed": "混在",

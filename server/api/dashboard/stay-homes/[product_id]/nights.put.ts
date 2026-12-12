@@ -5,6 +5,7 @@ import { readDashboardMemberResources } from '~/server/utils/dashboard-context'
 import { dashboardCalendarNight } from '~/server/utils/dashboard-bookings'
 import { memberAccessPrincipal } from '~/server/utils/member-access'
 import { setStayNights, stayAccessFor } from '~/server/domain/stays'
+import { applicationLocale } from '~/server/utils/localization'
 import { organizationEventContext } from '~/server/utils/organization-events'
 
 export default defineHandler(async (event) => {
@@ -26,5 +27,6 @@ export default defineHandler(async (event) => {
   const { stays, ...calendar } = await setStayNights(db, env, access, {
     ...body, product_id, from: body.from, to: body.to, location_id: location_id ?? body.location_id,
   }, { requireUnbooked: true, requireCurrentOrFuture: true })
-  return jsonResponse({ ...calendar, nights: calendar.nights.map(dashboardCalendarNight), bookings: stays })
+  const locale = applicationLocale(event)
+  return jsonResponse({ ...calendar, nights: calendar.nights.map(night => dashboardCalendarNight(night, locale)), bookings: stays })
 })

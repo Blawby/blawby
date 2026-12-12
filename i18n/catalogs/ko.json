@@ -2123,6 +2123,7 @@
   "cms.minimum_age": "최소 연령",
   "cms.minimum_nights": "최소 숙박 일수",
   "cms.minimum_nights_on_arrival": "도착일 기준 최소 숙박일",
+  "cms.minimum_gap_explanation": "예약 사이에 남은 숙박 가능 기간은 {count}박입니다. 첫날에 체크인하려면 최소 {minimum}박이 필요합니다. | 예약 사이에 남은 숙박 가능 기간은 {count}박입니다. 첫날에 체크인하려면 최소 {minimum}박이 필요합니다.",
   "cms.minimum_nights_presets": "최소 숙박일 사전 설정",
   "cms.missing_from_airbnb": "Airbnb에서 찾을 수 없음",
   "cms.mixed": "혼재",

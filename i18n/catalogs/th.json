@@ -2153,6 +2153,7 @@
   "cms.minimum_age": "อายุขั้นต่ำ",
   "cms.minimum_nights": "จำนวนคืนขั้นต่ำ",
   "cms.minimum_nights_on_arrival": "จำนวนคืนขั้นต่ำเมื่อเข้าพัก",
+  "cms.minimum_gap_explanation": "ระหว่างการจองเหลือคืนว่างเพียง {count} คืน หากเช็กอินในวันแรกต้องเข้าพักอย่างน้อย {minimum} คืน | ระหว่างการจองเหลือคืนว่างเพียง {count} คืน หากเช็กอินในวันแรกต้องเข้าพักอย่างน้อย {minimum} คืน",
   "cms.minimum_nights_presets": "ค่าจำนวนคืนขั้นต่ำที่กำหนดไว้",
   "cms.missing_from_airbnb": "ไม่พบใน Airbnb",
   "cms.mixed": "ผสม",

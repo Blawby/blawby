@@ -4741,6 +4741,7 @@ export default {
     "homes_use_different_currencies_use_adjust_by_percentage_value_1": "Homes use different currencies. Use Adjust by percentage. {value_1}",
     "restore_listing_price": "Restore listing price",
     "existing_bookings_keep_the_price_they_were_booked_at": "Existing bookings keep the price they were booked at.",
+    "minimum_gap_explanation": "Only {count} open night remains between bookings. The first arrival requires {minimum} nights. | Only {count} open nights remain between bookings. The first arrival requires {minimum} nights.",
     "minimum_nights_presets": "Minimum nights presets",
     "minimum_nights_on_arrival": "Minimum nights on arrival",
     "mixed_settings": "Mixed settings",

@@ -2123,6 +2123,7 @@
   "cms.minimum_age": "最低年龄",
   "cms.minimum_nights": "最少入住晚数",
   "cms.minimum_nights_on_arrival": "入住时要求的最少晚数",
+  "cms.minimum_gap_explanation": "两笔预订之间只有 {count} 晚空档。若在首个空闲日期入住，至少需要住 {minimum} 晚。 | 两笔预订之间只有 {count} 晚空档。若在首个空闲日期入住，至少需要住 {minimum} 晚。",
   "cms.minimum_nights_presets": "最少入住晚数预设",
   "cms.missing_from_airbnb": "Airbnb 中已不存在",
   "cms.mixed": "不一致",

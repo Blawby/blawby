@@ -43,7 +43,7 @@ export const homeCalendarViewportSchema = z.object({
     /** A selection's words: "{value_1} selected" homes, its length in days, and why a member who cannot edit nights sees Edit disabled. */
     selected: z.optional(z.string()), one_day: z.optional(z.string()), days: z.optional(z.string()), cannot_edit: z.optional(z.string()),
     /** One home's Back, and what a search of the homes says when none match. */
-    back: z.optional(z.string()), no_match: z.optional(z.string()),
+    back: z.optional(z.string()), no_match: z.optional(z.string()), change_minimum_nights: z.optional(z.string()),
   }),
 })
 
@@ -67,6 +67,7 @@ const calendarNight = z.object({
   price_minor: z.nullable(amount), min_stay_arrival: positive, max_stay: z.nullable(positive),
   closed_to_arrival: z.boolean(), closed_to_departure: z.boolean(), source: z.nullable(z.enum(['host', 'import'])),
   channel: z.nullable(z.object({ state: z.enum(['pending', 'pushed', 'needs_review']), detail: z.nullable(z.string()) })),
+  minimum_gap: z.optional(z.object({ from: calendarDate, to: calendarDate, detail: z.string() })),
 })
 
 const nightEditor = z.object({

@@ -44,8 +44,9 @@ export function nightBooking<T extends { id: string }>({ id, ...record }: T) {
 }
 
 /** Released native decoders require both keys. No checkout or linked calendar owns nights now. */
-export function dashboardCalendarNight(night: StayNight) {
-  return { ...night, held_until: null, calendar: null }
+export function dashboardCalendarNight({ minimum_gap: gap, ...night }: StayNight, locale: string) {
+  return { ...night, held_until: null, calendar: null, ...(gap ? { minimum_gap: { from: gap.from, to: gap.to,
+    detail: platformText(locale, 'cms.minimum_gap_explanation', { count: gap.nights, minimum: gap.first_minimum }) } } : {}) }
 }
 
 function bookingPatchChangesStay(body: Record<string, unknown>) {
@@ -372,7 +373,7 @@ async function dashboardHomesCalendar(event: H3Event, window: BookingWindow & { 
 /** A window of the homes calendar as statements for the caller's batch and the reader of their rows. */
 function prepareHomesCalendar(event: H3Event, window: BookingWindow & { coverPhotoOnly: boolean }, slug: string, includeHomes = false) {
   const plan = prepareStayCalendar({ ...window, productId: window.productId ?? null,
-    cancelled: window.unit !== 'nights' && window.includeCancelled, includeTimed: window.unit !== 'nights' })
+    cancelled: window.unit !== 'nights' && window.includeCancelled, includeTimed: window.unit !== 'nights', explainMinimumGaps: window.unit === 'nights' })
   const context = includeHomes ? prepareStayHomesDocument(plan.homes) : null
   const connection = includeHomes && !window.productId && !window.productIds && !window.locationId ? prepareChannexStatus({ sql: `CASE WHEN ${BATCH_VIEWER.organizationWide} = 1 THEN ${BATCH_VIEWER.organization} END` }) : null
   const capabilities = prepareCalendarCapabilities({ query: BATCH_VIEWER.organization, params: [] }, { sql: BATCH_VIEWER.user }, applicationLocale(event))
@@ -390,6 +391,7 @@ function prepareHomesCalendar(event: H3Event, window: BookingWindow & { coverPho
     if (window.productId && !calendar.homes.length) throw new HTTPError({ statusCode: 404, message: 'That place to stay is not in this organization', data: { code: 'PRODUCT_NOT_FOUND' } })
     const airbnb = connection && access.manage && organization.vertical === 'lodging' && calendar.homes.length === 0
       ? await new ChannexConnection(env.DB, env, organization.id, userId).status(connection.read(rows.slice(plan.queries.length + context!.queries.length, -1))) : null
+    const locale = applicationLocale(event)
     const readable = new Set(calendar.records.filter(record => record.viewer_can_read_details).map(record => record.id))
     const homes = calendar.homes.map(({ home, nights, can_edit_nights }) => {
       const query = new URLSearchParams({ org: slug, unit: 'nights', product_id: home.product_id,
@@ -397,14 +399,13 @@ function prepareHomesCalendar(event: H3Event, window: BookingWindow & { coverPho
       const route = `/dashboard/${encodeURIComponent(slug)}/calendar?${new URLSearchParams({ product_id: home.product_id,
         ...(window.locationId ? { location_id: window.locationId } : {}) })}`
       return {
-        home, currency_fraction_digits: currencyFractionDigits(home.currency), nights: nights.map(dashboardCalendarNight), to: route + '&month=' + window.from.slice(0, 7),
+        home, currency_fraction_digits: currencyFractionDigits(home.currency), nights: nights.map(night => dashboardCalendarNight(night, locale)), to: route + '&month=' + window.from.slice(0, 7),
         ...(can_edit_nights ? { night_editor: {
           path: `/api/dashboard/stay-homes/${encodeURIComponent(home.product_id)}/nights?${new URLSearchParams({ org: slug, ...(window.locationId ? { location_id: window.locationId } : {}) })}`,
           to: `/dashboard/${encodeURIComponent(slug)}/calendar/nights`, method: 'PUT' as const, readback: BUSINESS_CALENDAR_ENDPOINT + '?' + query, can_edit_price: access.manage && !access.operationalOnly,
         } } : {}),
       }
     })
-    const locale = applicationLocale(event)
     const stays = calendar.stays.map(stay => {
       const count = stay.adults + stay.children
       return { ...stay, guest_count_label: platformText(locale, 'cms_metadata.stay.value_guest_value_guests', { count, value: count }),
@@ -558,7 +559,7 @@ export function prepareCalendarPlacePresence(event: H3Event, query: CalendarScop
         empty_image: '/images/empty-states/homes.webp',
         selected: platformText(locale, 'cms.value_1_selected', { value_1: '{value_1}' }), one_day: text('1_day'), days: platformText(locale, 'cms.value_1_days', { value_1: '{value_1}' }),
         cannot_edit: platformText(locale, 'cms.only_owners_and_admins_can_change_these_value_1', { value_1: text('nights') }),
-        back: text('back'), no_match: platformText(locale, 'cms.no_results_for_value_1', { value_1: '{value_1}' }),
+        back: text('back'), change_minimum_nights: text('change_minimum_nights'), no_match: platformText(locale, 'cms.no_results_for_value_1', { value_1: '{value_1}' }),
       },
       ...(access.manage ? { settings_to: route + '/settings' + (settings.size ? '?' + settings : '') } : {}),
       // One home's calendar is that home's, as Vue's: its name, Back to every home, and Add stay for it.

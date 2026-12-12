@@ -146,7 +146,7 @@ export function calendarDateOf(p: { year: number; month: number; day: number }):
 }
 export function localNow(timeZone: string, now: Date = new Date()): { date: string; time: string } {
   const p = localPartsAt(now, timeZone)
-  return { date: localDateAt(now, timeZone), time: `${String(p.hour).padStart(2, '0')}:${String(p.minute).padStart(2, '0')}` }
+  return { date: calendarDateOf(p), time: `${String(p.hour).padStart(2, '0')}:${String(p.minute).padStart(2, '0')}` }
 }
 // Bookings must identify exactly one instant. Calendar-day boundaries explicitly
 // include the whole day: the earlier repeated midnight or the end of a gap.

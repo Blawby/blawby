@@ -174,10 +174,13 @@ export async function saveMessageTemplate(db: DbClient, env: GuestInboxPublicati
   }
   // Every named offering is bookable in this workspace (listMessageOfferings):
   // a product with booking settings. The write repeats the check.
-  const offerings = `? = (SELECT count(*) FROM json_each(?) named WHERE EXISTS (SELECT 1 FROM product_booking_configs c WHERE c.organization_id = ? AND c.product_id = named.value))`
+  const stayScope = schedule.send_if_booked_late ? " AND c.unit = 'nights'" : ''
+  const offerings = `? = (SELECT count(*) FROM json_each(?) named WHERE EXISTS (SELECT 1 FROM product_booking_configs c WHERE c.organization_id = ? AND c.product_id = named.value${stayScope}))`
   const offeringGuard = [schedule.product_ids.length, JSON.stringify(schedule.product_ids), access.organizationId]
   if (!await queryFirst(db, `SELECT 1 WHERE ${offerings}`, offeringGuard)) {
-    messagingError(404, 'MESSAGE_OFFERING_NOT_FOUND', 'Every scheduled home, experience, consultation or table must be bookable in this workspace', 'schedule.product_ids')
+    messagingError(404, 'MESSAGE_OFFERING_NOT_FOUND', schedule.send_if_booked_late
+      ? 'Late-booking delivery requires homes that can be booked in this workspace'
+      : 'Every scheduled home, experience, consultation or table must be bookable in this workspace', 'schedule.product_ids')
   }
   const previous = current === null ? null : templateSchedule(current)
   const sameReceivedScope = schedule.trigger === 'booking_received' && previous?.trigger === 'booking_received'

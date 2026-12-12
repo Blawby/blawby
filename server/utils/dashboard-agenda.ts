@@ -182,7 +182,7 @@ export function prepareAgenda(
   scope: AgendaPlanScope,
   query: AgendaQuery,
   staff: ResolvedMembership | null,
-  document?: { membership?: BatchQuery },
+  document?: { membership?: BatchQuery; itemsWhen?: BatchQuery },
 ) {
   assertCalendarDate(query.from)
   assertCalendarDate(query.to)
@@ -218,15 +218,24 @@ export function prepareAgenda(
   const viewer: BatchQuery = scope.buyerUserId
     ? { query: `SELECT NULL AS organization_id, ${buyer.query} AS user_id, NULL AS member_id, NULL AS role, 0 AS organization_wide`, params: buyer.params }
     : { query: 'SELECT ? AS organization_id, ? AS user_id, ? AS member_id, ? AS role, ? AS organization_wide', params: [scope.organizationId, query.principal?.membership.userId ?? null, staff?.memberId ?? null, staff?.role ?? null, staff ? 0 : 1] }
+  const visibleItems = (statement: BatchQuery): BatchQuery => {
+    const gate = document?.itemsWhen
+    if (!gate) return statement
+    return {
+      query: `WITH agenda_items_visible AS MATERIALIZED (${gate.query})
+        SELECT item.* FROM agenda_items_visible CROSS JOIN (${statement.query}) item`,
+      params: [...gate.params ?? [], ...statement.params ?? []],
+    }
+  }
   const readBookings = wants('booking') || (wants('stay') && !query.assignedMemberId)
   const booked = bookedRecordsInRange({ ...BATCH_VIEWER, organizationWide: wide ?? BATCH_VIEWER.organizationWide }, {
     from: query.from, to: query.to, guest: Boolean(scope.buyerUserId),
     includeAssignedStays: true, includeCalendarGrants: true,
     organizationId: query.organizationId, timedLocationId: query.locationId, assignedMemberId: query.assignedMemberId,
   })
-  const bookingIndex = readBookings ? queries.push(document ? booked : withViewer(viewer, booked)) - 1 : -1
+  const bookingIndex = readBookings ? queries.push(visibleItems(document ? booked : withViewer(viewer, booked))) - 1 : -1
   const showPosts = Boolean(scope.organizationId && (!staff || document))
-  const postIndex = showPosts && wants('post') && !query.assignedMemberId ? queries.push({
+  const postIndex = showPosts && wants('post') && !query.assignedMemberId ? queries.push(visibleItems({
     query: `
     SELECT NULL AS assigned_member_id, NULL AS assigned_member_name, p.id, NULL AS operational_id, NULL AS product_id, 'post' AS kind,
            p.published_at AS starts_at, NULL AS ends_at, COALESCE(NULLIF(TRIM(p.title), ''), NULLIF(TRIM(p.summary), ''), '') AS title, NULL AS party_size_is_minimum, NULL AS party_size, p.status,
@@ -242,7 +251,7 @@ export function prepareAgenda(
        AND p.status = 'published' AND p.published_at BETWEEN ? AND ?`,
     params: [...orgParams, ...(query.organizationId ? [query.organizationId] : []), ...(query.locationId ? [query.locationId] : []),
       `${addLocalDays(query.from, -2)}T00:00:00.000Z`, `${addLocalDays(query.to, 2)}T23:59:59.999Z`],
-  }) - 1 : -1
+  })) - 1 : -1
   const bookingOwners = queries[bookingIndex]
   const postOwners = queries[postIndex]
   const locationOwners = queries[locationIndex]

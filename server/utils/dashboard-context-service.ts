@@ -38,23 +38,28 @@ export function prepareCalendarCapabilities(organization: BatchQuery, userId: st
   const manages = roleMatchesSql('membership.role', rolesAllowing({ operations: ['update'] }))
   const opens = roleMatchesSql('membership.role', [...rolesAllowing({ operations: ['update'] }), ...rolesAllowing({ operations: ['assigned'] }), ...rolesAllowing({ operations: ['listing_calendar'] })])
   const catalog = roleMatchesSql('membership.role', [...rolesAllowing({ products: ['read'] }), ...rolesAllowing({ products: ['assigned'] })])
-  const query: BatchQuery = { query: `SELECT json_object('can_open', ${opens}, 'manages', ${manages}, 'vertical', workspace.vertical,
-      'has_homes', EXISTS (SELECT 1 FROM product_stay_configs home WHERE home.organization_id = workspace.id
-        AND (${manages} OR ${stayHomeMemberScope('home', 'membership.id', 'membership.role')})),
+  const hasHomes = `EXISTS (SELECT 1 FROM product_stay_configs home WHERE home.organization_id = workspace.id
+    AND (${manages} OR ${stayHomeMemberScope('home', 'membership.id', 'membership.role')}))`
+  const defaultsToHomes = `(${opens} AND (${hasHomes} OR (workspace.vertical = 'lodging' AND ${manages})))`
+  const scope = `FROM organization workspace JOIN member membership ON membership.organizationId = workspace.id AND membership.userId = ${user.sql}
+    WHERE workspace.id = ${organization.query}`
+  const scopeParams = [...user.params, ...organization.params ?? []]
+  const query: BatchQuery = { query: `SELECT json_object('can_open', ${opens}, 'manages', ${manages},
+      'has_homes', ${hasHomes}, 'defaults_to_homes', ${defaultsToHomes},
       'has_sessions', (${catalog} AND (${sessions.query})), 'has_places', (${places.query})) AS calendar_json
-    FROM organization workspace JOIN member membership ON membership.organizationId = workspace.id AND membership.userId = ${user.sql}
-    WHERE workspace.id = ${organization.query}`, params: [...sessions.params ?? [], ...places.params ?? [], ...user.params, ...organization.params ?? []] }
-  return { query, read(result: D1Result) { return decode((result.results[0] as { calendar_json: string } | undefined)?.calendar_json) }, decode }
+    ${scope}`, params: [...sessions.params ?? [], ...places.params ?? [], ...scopeParams] }
+  const homesDefault: BatchQuery = { query: `SELECT 1 ${scope} AND ${defaultsToHomes}`, params: scopeParams }
+  return { query, homesDefault, read(result: D1Result) { return decode((result.results[0] as { calendar_json: string } | undefined)?.calendar_json) }, decode }
 
   function decode(json: unknown): CalendarCapabilities {
     if (typeof json !== 'string') throw new HTTPError({ statusCode: 404, message: 'Calendar workspace not found', data: { code: 'ORGANIZATION_NOT_FOUND', field: 'calendar' } })
-    const row = JSON.parse(json) as { can_open: number; manages: number; vertical: string; has_homes: number; has_sessions: number; has_places: number }
+    const row = JSON.parse(json) as { can_open: number; manages: number; defaults_to_homes: number; has_homes: number; has_sessions: number; has_places: number }
     const modes: CalendarCapabilities['modes'] = []
     if (row.can_open === 1) {
       const text = (key: string) => platformText(locale, key)
       modes.push({ id: 'bookings', label: text('cms_metadata.stay.bookings'), symbol: 'calendar', search_prompt: text('cms.search_bookings') })
       if (row.has_sessions === 1) modes.push({ id: 'availability', label: text('cms.availability'), symbol: 'calendar.badge.clock', search_prompt: text('cms.search_bookings') })
-      if (row.has_homes === 1 || row.vertical === 'lodging' && row.manages === 1) modes.push(
+      if (row.defaults_to_homes === 1) modes.push(
         { id: 'all_homes', label: text('cms.all_homes'), symbol: 'calendar.day.timeline.leading', search_prompt: text('cms.search_listings') },
         { id: 'homes', label: text('cms.homes'), symbol: 'list.bullet', search_prompt: text('cms.search_homes_or_bookings') },
       )

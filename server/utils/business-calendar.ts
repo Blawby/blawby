@@ -139,10 +139,12 @@ function prepareBusinessCalendar(event: H3Event, path: unknown, requestedOrg?: u
     from: requestedView === 'list' ? earliestMonth.slice(0, 4) + '-01-01' : first,
     to: requestedView === 'list' ? parseDate(latestMonth.slice(0, 4) + '-01-01').add({ years: 1 }).toString() : addLocalDays(last, 1),
   }) : null
+  const calendar = prepareCalendarCapabilities({ query: member.organization, params: [] }, { sql: member.user }, locale)
+  const itemsWhen = !day && requestedView === undefined
+    ? { query: `SELECT 1 WHERE NOT EXISTS (${calendar.homesDefault.query})`, params: calendar.homesDefault.params } : undefined
   const agenda = !params.product_id && (day || params.location_id || !['availability', 'homes', 'places'].includes(requestedView ?? '')) ? prepareAgenda({ organizationId: organizationScope }, {
     from: day ?? first, to: day ?? last, organizationSlug: slug, locationId: params.location_id, assignedMemberId: params.assigned_member_id, kinds,
-  }, null, {}) : null
-  const calendar = prepareCalendarCapabilities({ query: member.organization, params: [] }, { sql: member.user }, locale)
+  }, null, { itemsWhen }) : null
   const operations = !day && requestedView === 'availability' && !params.product_id ? prepareEditorCatalog({
     organizationId: organizationScope, assignedUserId: { user: member.user, unrestricted: roleMatchesSql(member.role!, rolesAllowing({ products: ['read'] })) },
     locationId: params.location_id,

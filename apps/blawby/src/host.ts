@@ -1,12 +1,14 @@
-import { Linking } from 'react-native'
+import { Linking, Platform as System } from 'react-native'
 import { router, type Href } from 'expo-router'
 import { handRouteDraft, Said, type CameraPhotoErrors, type DashboardHost, type ShellProps } from '@blawby/dashboard/host'
 import { buildLoginUrl } from '../../../shared/auth/return-target'
 import type { DashboardLevel } from '../../../shared/dashboard-route'
 import { MEMBER_BUSY_SCOPES } from '../../../shared/member-scheduling'
+import { nativeInvitationRoute, validInvitationId } from '../app/+native-intent'
 import { api, send } from './api'
 import { apiBaseUrl, authClient } from './auth'
 import { platform } from './platform'
+import { invalidateWorkspaceRead } from './workspace'
 
 /** A file chosen on this device: `part` is what a form posts, `preview` a URL the device can draw. */
 export interface PickedFile { name: string; part: Blob; preview: string; bytes(): Promise<Uint8Array> }
@@ -89,7 +91,19 @@ export function createHost(context: Pick<ShellState, 'userId' | 'organizationId'
   return {
     apiBaseUrl,
     ...platform.embeddingOrigin && { embeddingOrigin: platform.embeddingOrigin },
-    request: api,
+    async request(path, method, body, signal) {
+      const accept = path === '/api/auth/organization/accept-invitation'
+      const decline = path === '/api/auth/organization/reject-invitation'
+      if (System.OS === 'web' || method !== 'POST' || (!accept && !decline)) return api(path, method, body, signal)
+      const invitationId = body?.invitationId
+      if (typeof invitationId !== 'string' || !invitationId) throw new Error('Choose an invitation')
+      if (decline) return authClient.organization.rejectInvitation({ invitationId }, { throw: true, signal })
+      const answer = await authClient.organization.acceptInvitation({ invitationId }, { throw: true, signal })
+      invalidateWorkspaceRead()
+      // Better Auth activates the joined organization. Read it past the cookie cache before opening the returned page.
+      await authClient.getSession({ query: { disableCookieCache: true } }, { throw: true })
+      return answer
+    },
     // Expo Router pops to `to` when the reader came from it and puts it in this screen's place otherwise.
     async dismiss(to) {
       if (!to.startsWith('/dashboard/')) throw new Error('Invalid dashboard destination')
@@ -104,6 +118,10 @@ export function createHost(context: Pick<ShellState, 'userId' | 'organizationId'
         return
       }
       if (!action.to.startsWith('/dashboard/')) throw new Error('Invalid dashboard destination')
+      if (System.OS !== 'web' && action.replace && context.here.current.path.startsWith('/dashboard/account/invitations/')) {
+        await platform.land(action.to)
+        return
+      }
       // A card's written message goes with this navigation to the conversation it opens.
       handRouteDraft(action.to, action.draft)
       open(action.to, action.replace)
@@ -193,8 +211,15 @@ export function createHost(context: Pick<ShellState, 'userId' | 'organizationId'
         await platform.land('/dashboard/account')
       },
       reauthenticate: async (returnPath) => {
+        const invitePrefix = '/accept-invitation/'
+        const invitationId = System.OS !== 'web' && returnPath.startsWith(invitePrefix) ? returnPath.slice(invitePrefix.length) : null
+        if (invitationId !== null && !validInvitationId(invitationId)) throw new Error('Choose an invitation')
         await authClient.signOut(undefined, { throw: true })
-        await platform.ended(buildLoginUrl({ redirect: returnPath }))
+        if (invitationId === null) await platform.ended(buildLoginUrl({ redirect: returnPath }))
+        else {
+          invalidateWorkspaceRead()
+          await platform.land(nativeInvitationRoute(invitationId))
+        }
       },
       ...platform.authorize && { authorize: platform.authorize },
       navigate: async (to) => {

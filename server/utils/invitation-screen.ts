@@ -1,4 +1,5 @@
-import type { H3Event } from 'nitro'
+import { isAPIError } from 'better-auth/api'
+import { HTTPError, type H3Event } from 'nitro'
 import { cloudflareEnv } from '~/server/utils/api-response'
 import { createAuth } from '~/server/utils/auth'
 import { applicationLocale } from '~/server/utils/localization'
@@ -12,7 +13,22 @@ import { isOrganizationWideRole } from '~/utils/organization-access'
 export async function readInvitationScreen(event: H3Event, invitationId: string): Promise<CatalogScreenDocument> {
   const locale = applicationLocale(event)
   const t = (key: string, values?: Record<string, string>) => platformText(locale, `cms.${key}`, values)
-  const invitation = await createAuth(cloudflareEnv(event)).api.getInvitation({ headers: event.req.headers, query: { id: invitationId } })
+  const invitation = await createAuth(cloudflareEnv(event)).api.getInvitation({ headers: event.req.headers, query: { id: invitationId } }).catch((error: unknown) => {
+    if (!isAPIError(error)) throw error
+    if (error.statusCode === 403 && error.body?.code === 'YOU_ARE_NOT_THE_RECIPIENT_OF_THE_INVITATION') return null
+    throw new HTTPError({ statusCode: error.statusCode, message: error.message, data: error.body, cause: error })
+  })
+  if (!invitation) {
+    const label = t('use_different_account')
+    return {
+      title: t('invitation_unavailable'), presentation: dashboardPresentation, fields: [],
+      rows: [{
+        id: 'switch-account', label,
+        action: { kind: 'reauthenticate', label, return_path: '/accept-invitation/' + encodeURIComponent(invitationId) },
+      }],
+      back_to: ACCOUNT_WORKSPACE_PICKER.to,
+    }
+  }
   const role = invitation.role === 'owner' ? t('invitation_role_owner') : invitation.role === 'admin' ? t('invitation_role_admin') : t('invitation_role_member')
   const expires = new Date(invitation.expiresAt).toLocaleDateString(locale, { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' })
   // Someone who runs the workspace opens it; a team member opens their own hours for it.

@@ -6399,5 +6399,8 @@
   "cms.airbnb_field_wifi": "Wi‑Fi情報",
   "cms.airbnb_field_directions": "道順",
   "cms.airbnb_field_house_manual": "ハウスマニュアル",
-  "cms.review_the_prompt_then_send_it": "プロンプトを確認してから送信してください。"
+  "cms.review_the_prompt_then_send_it": "プロンプトを確認してから送信してください。",
+  "cms.take_photo": "写真を撮る",
+  "cms.camera_access_is_required_to_take_a_photo": "写真を撮るには、設定でカメラへのアクセスを許可してください。",
+  "cms.the_camera_could_not_be_opened_choose_a_photo_instead": "カメラを起動できませんでした。代わりに写真を選択してください。"
 }

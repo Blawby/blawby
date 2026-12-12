@@ -6399,5 +6399,8 @@
   "cms.airbnb_field_wifi": "Wi‑Fi 信息",
   "cms.airbnb_field_directions": "路线说明",
   "cms.airbnb_field_house_manual": "房屋手册",
-  "cms.review_the_prompt_then_send_it": "先检查提示内容，再发送。"
+  "cms.review_the_prompt_then_send_it": "先检查提示内容，再发送。",
+  "cms.take_photo": "拍照",
+  "cms.camera_access_is_required_to_take_a_photo": "请在设置中允许访问相机，以便拍照。",
+  "cms.the_camera_could_not_be_opened_choose_a_photo_instead": "无法打开相机，请改为选择照片。"
 }

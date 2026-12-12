@@ -13,6 +13,7 @@ export type CatalogHead = Pick<CatalogScreenDocument, 'title' | 'lead' | 'auto_o
   translate?: string }
 export type RouteAction = Extract<DashboardLayoutAction, { kind: 'route' }>
 export type PickedPhotos = { photos: PickedPhoto[]; refused: string[] }
+export type CameraPhotoErrors = { permissionDenied: string; unavailable: string }
 export type HostRoute = Omit<RouteAction, 'kind'>
 export type HttpMethod = 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE'
 export type DeviceCommand = 'notificationState' | 'enableNotifications' | 'dismissNotifications' | 'disableNotifications' | 'openSettings'
@@ -82,8 +83,13 @@ export interface DashboardHost {
    * Photos chosen on this device, up to `count` at once, or pasted where the device pastes them (`pasted`, given the paste event), made small enough to
    * send, then posted together with other form parts (a checklist's answers beside its photos). Nothing chosen is none.
    */
-  /** Each picks or pastes photos: the ones it could use, and one sentence naming each it could not. */
-  photos?: { pick(maxBytes: number, count: number): Promise<PickedPhotos>; pasted?(event: unknown, maxBytes: number): Promise<PickedPhotos>; post(path: string, fields: Record<string, string>, files: Array<[field: string, photo: PickedPhoto]>): Promise<unknown> }
+  /** Each chooses, captures or pastes photos, and names each file it could not use. */
+  photos?: {
+    pick(maxBytes: number, count: number): Promise<PickedPhotos>
+    capture?(maxBytes: number, errors: CameraPhotoErrors): Promise<PickedPhotos>
+    pasted?(event: unknown, maxBytes: number): Promise<PickedPhotos>
+    post(path: string, fields: Record<string, string>, files: Array<[field: string, photo: PickedPhoto]>): Promise<unknown>
+  }
   /** A PDF the reader chooses on this device, held to be drawn and marked, then posted as the `file` of a form with its other parts. */
   pdf?: { pick(maxBytes: number): Promise<PickedPdf | undefined>; post(path: string, file: PickedPdf, fields: Record<string, string>): Promise<unknown> }
   /** The reader's appearance preference on this device. */

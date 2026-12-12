@@ -24,7 +24,9 @@ export function turnoverScreenPane(event: H3Event, slug: string, productId: stri
     const base = `/dashboard/${encodeURIComponent(slug)}/products/${encodeURIComponent(productId)}`
     const index = `${base}/turnover-checklist`
     const path = `/api/dashboard/stay-homes/${encodeURIComponent(productId)}/turnover-checklist?org=${encodeURIComponent(slug)}`
-    const written = (items: HomeTurnoverChecklist['items']) => items.map(({ reference_photo, ...item }) => ({ ...item, reference_photo_id: reference_photo?.id ?? null }))
+    const written = (items: HomeTurnoverChecklist['items']) => items.map(({ id, reference_photo, ...item }) => ({
+      ...item, ...(id ? { id } : {}), reference_photo_id: reference_photo?.id ?? null,
+    }))
     const link = (to: string): CatalogRow['document'] => ({ kind: 'catalog_screen', endpoint: listingScreenEndpoint(slug, productId, to) })
     const form = (title: string, fields: CatalogField[], write: Record<string, unknown>, extra: Partial<CatalogScreenDocument> = {}): CatalogScreenDocument => ({
       title, presentation: dashboardPresentation, rows: [], fields: fields.map(field => ({ ...field, disabled: !access.manage || field.disabled })), save_label: t('save'), cancel_label: t('cancel'), desktop_cancel: true, ...extra,

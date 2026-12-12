@@ -16,14 +16,15 @@ import '@formatjs/intl-listformat/locale-data/zh-Hant.js'
 import { useState } from 'react'
 import { AppState, Linking, Platform as System, Share, useColorScheme } from 'react-native'
 import * as Network from 'expo-network'
-import { getIosPushNotificationServiceEnvironmentAsync } from 'expo-application'
+import { ApplicationReleaseType, getIosApplicationReleaseTypeAsync, getIosPushNotificationServiceEnvironmentAsync } from 'expo-application'
 import * as Notifications from 'expo-notifications'
 import * as SecureStore from 'expo-secure-store'
 import * as DocumentPicker from 'expo-document-picker'
+import { File } from 'expo-file-system'
 import * as ImagePicker from 'expo-image-picker'
 import * as WebBrowser from 'expo-web-browser'
 import { router, type Href } from 'expo-router'
-import type { DeviceSnapshot } from '@blawby/dashboard/host'
+import { Said, type DeviceSnapshot } from '@blawby/dashboard/host'
 import { classifyStripePlanChange } from '../../../shared/stripe-ga4'
 import { announced, api } from './api'
 import { apiBaseUrl, authClient } from './auth'
@@ -102,28 +103,56 @@ async function hosted(url: string | null | undefined) {
 /** Whether the internet is reachable: a network the device joined but that reaches nothing is offline. */
 const reachable = (state: Network.NetworkState) => Boolean(state.isConnected && state.isInternetReachable !== false)
 
+function pickedFile(file: { uri: string; name: string; type: string }) {
+  const part = new File(file.uri)
+  // Expo fetch reads this file's bytes and uses the picker's metadata instead of the cache filename.
+  Object.defineProperties(part, { name: { value: file.name }, type: { value: file.type } })
+  return { name: file.name, preview: file.uri, part, bytes: () => part.bytes() }
+}
+
+function pickedImages(result: ImagePicker.ImagePickerResult, maxBytes: number) {
+  if (result.canceled) return { files: [], refused: [] }
+  // A photo over the limit is named; the others are kept.
+  const limit = `Images must be ${maxBytes / 1024 / 1024}MB or smaller.`
+  const over = (asset: ImagePicker.ImagePickerAsset) => asset.fileSize !== undefined && asset.fileSize > maxBytes
+  return {
+    files: result.assets.filter(asset => !over(asset)).map(asset => pickedFile({ uri: asset.uri, name: asset.fileName ?? 'photo.jpg', type: asset.mimeType ?? 'image/jpeg' })),
+    refused: result.assets.filter(over).map(asset => `${asset.fileName ?? 'photo.jpg'}: ${limit}`),
+  }
+}
+
 export const platform: Platform = {
-  async pick(kind, maxBytes, _photo, count = 1) {
-    const limit = `${kind === 'pdf' ? 'PDFs' : kind === 'video' ? 'Videos' : 'Images'} must be ${maxBytes / 1024 / 1024}MB or smaller.`
-    let files: Array<{ uri: string; name: string; type: string }>
-    let refused: string[] = []
-    if (kind !== 'image') {
-      const type = kind === 'pdf' ? 'application/pdf' : 'video/*'
-      const result = await DocumentPicker.getDocumentAsync({ type, copyToCacheDirectory: true })
-      const asset = result.assets?.[0]
-      if (result.canceled || !asset) return { files: [], refused: [] }
-      if (asset.size !== undefined && asset.size > maxBytes) return { files: [], refused: [`${asset.name}: ${limit}`] }
-      files = [{ uri: asset.uri, name: asset.name, type: asset.mimeType ?? (kind === 'pdf' ? type : 'application/octet-stream') }]
-    } else {
-      const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.8, allowsMultipleSelection: count > 1, selectionLimit: count })
-      if (result.canceled) return { files: [], refused: [] }
-      // A photo over the limit is named; the others are kept.
-      const over = (asset: ImagePicker.ImagePickerAsset) => asset.fileSize !== undefined && asset.fileSize > maxBytes
-      refused = result.assets.filter(over).map(asset => `${asset.fileName ?? 'photo.jpg'}: ${limit}`)
-      files = result.assets.filter(asset => !over(asset)).map(asset => ({ uri: asset.uri, name: asset.fileName ?? 'photo.jpg', type: asset.mimeType ?? 'image/jpeg' }))
+  async pick(kind, maxBytes, photo, count = 1) {
+    if (kind === 'image') {
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'], quality: 0.8, allowsMultipleSelection: count > 1, selectionLimit: count,
+        ...(photo && System.OS === 'ios' && { preferredAssetRepresentationMode: ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Compatible }),
+      })
+      return pickedImages(result, maxBytes)
     }
-    // React Native's FormData sends a `{ uri, name, type }` part as the file at that URI.
-    return { files: files.map(file => ({ name: file.name, preview: file.uri, part: file as unknown as Blob, bytes: async () => new Uint8Array(await (await fetch(file.uri)).arrayBuffer()) })), refused }
+    const type = kind === 'pdf' ? 'application/pdf' : 'video/*'
+    const result = await DocumentPicker.getDocumentAsync({ type, copyToCacheDirectory: true })
+    const asset = result.assets?.[0]
+    if (result.canceled || !asset) return { files: [], refused: [] }
+    const limit = `${kind === 'pdf' ? 'PDFs' : 'Videos'} must be ${maxBytes / 1024 / 1024}MB or smaller.`
+    if (asset.size !== undefined && asset.size > maxBytes) return { files: [], refused: [`${asset.name}: ${limit}`] }
+    const file = pickedFile({ uri: asset.uri, name: asset.name, type: asset.mimeType ?? (kind === 'pdf' ? type : 'application/octet-stream') })
+    return { files: [file], refused: [] }
+  },
+  async capturePhoto(maxBytes, errors) {
+    try {
+      // ImagePicker sets the iOS camera source directly; the simulator has no camera.
+      if (System.OS === 'ios' && await getIosApplicationReleaseTypeAsync() === ApplicationReleaseType.SIMULATOR) {
+        throw new Said(errors.unavailable)
+      }
+      const permission = await ImagePicker.requestCameraPermissionsAsync()
+      if (!permission.granted) throw new Said(errors.permissionDenied)
+      const result = await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 0.8 })
+      return pickedImages(result, maxBytes)
+    } catch (cause) {
+      if (cause instanceof Said) throw cause
+      throw new Said(errors.unavailable, { cause })
+    }
   },
   async device(command) {
     if (command === 'enableNotifications') await register()

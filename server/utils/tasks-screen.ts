@@ -126,6 +126,10 @@ async function readTask(event: H3Event, slug: string, task: Awaited<ReturnType<R
 
   if (leaf === 'complete') {
     if (!task.can.complete) throw unavailable()
+    if (task.checklist) {
+      if (!conversation) throw new HTTPError({ statusCode: 409, message: `${t('conversation')} · ${t('pending')}`, data: { code: 'JOB_CONVERSATION_PENDING' } })
+      return { title: task.title, presentation: dashboardPresentation, rows: [], fields: [], redirect_to: conversation }
+    }
     return form(task.title, platformText(locale, 'cms_metadata.today.mark_as_done'), [note(t('note'))], 'POST', `${api}/complete`)
   }
   if (leaf === 'skip') {
@@ -180,8 +184,10 @@ async function readTask(event: H3Event, slug: string, task: Awaited<ReturnType<R
   }
   if (task.can.complete) {
     // A turnover with a checklist is done from its conversation, where each item's answer and photo are taken.
-    if (task.checklist && conversation) act('complete', platformText(locale, 'cms_metadata.today.mark_as_done'), { to: conversation })
-    else leafRow('complete', platformText(locale, 'cms_metadata.today.mark_as_done'))
+    const label = platformText(locale, 'cms_metadata.today.mark_as_done')
+    if (!task.checklist) leafRow('complete', label)
+    else if (conversation) act('complete', label, { to: conversation })
+    else act('complete', label, { summary: `${t('conversation')} · ${t('pending')}` })
   }
   if (task.can.edit || task.can.assign) leafRow('edit', t('edit_task'))
   if (task.can.decline) leafRow('decline', t('can_t_do_it'))

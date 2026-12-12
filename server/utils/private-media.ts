@@ -33,6 +33,9 @@ export interface LinkedMediaAsset {
 
 export interface MediaLinks { url: string; thumbnail_url: string | null }
 
+export const PRIVATE_PHOTO_PREVIEW_EDGE = 1170
+export const PRIVATE_PHOTO_PREVIEW = 'preview'
+
 export type MediaLinkEnv = Pick<CloudflareEnv, 'BETTER_AUTH_SECRET' | 'IMAGES' | 'NUXT_PUBLIC_PLATFORM_DOMAIN'>
 
 /** The URLs a reader is given for an asset in this slot. */
@@ -52,31 +55,40 @@ export async function mediaLinks(env: MediaLinkEnv, asset: LinkedMediaAsset, pla
 
 const encoder = new TextEncoder()
 
-async function linkSignature(secret: string, assetId: string, expiresAt: number): Promise<string> {
+async function linkSignature(secret: string, assetId: string, expiresAt: number, rendition?: typeof PRIVATE_PHOTO_PREVIEW): Promise<string> {
   // A key of its own, derived from the auth secret, so a media link signs nothing else.
   const derive = await crypto.subtle.importKey('raw', encoder.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'])
   const keyBytes = await crypto.subtle.sign('HMAC', derive, encoder.encode('blawby-private-media-link:v1'))
   const key = await crypto.subtle.importKey('raw', keyBytes, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'])
-  const signature = await crypto.subtle.sign('HMAC', key, encoder.encode(`${assetId}.${expiresAt}`))
+  const original = `${assetId}.${expiresAt}`
+  const signature = await crypto.subtle.sign('HMAC', key, encoder.encode(rendition ? `${original}.${rendition}` : original))
   return [...new Uint8Array(signature)].map(byte => byte.toString(16).padStart(2, '0')).join('')
 }
 
 export const MEDIA_ROUTE_PREFIX = '/api/media/'
 
-async function signedFileUrl(env: MediaLinkEnv, assetId: string): Promise<string> {
+export function privatePhotoPreviewLink(env: MediaLinkEnv, asset: LinkedMediaAsset & { mime_type?: string | null; width: number | null; height: number | null }): Promise<string> | undefined {
+  if (asset.kind === 'image' && asset.provider === 'cloudflare_r2' && asset.mime_type === 'image/avif'
+    && asset.width !== null && asset.height !== null && Math.max(asset.width, asset.height) > PRIVATE_PHOTO_PREVIEW_EDGE) {
+    return signedFileUrl(env, asset.id, PRIVATE_PHOTO_PREVIEW)
+  }
+}
+
+async function signedFileUrl(env: MediaLinkEnv, assetId: string, rendition?: typeof PRIVATE_PHOTO_PREVIEW): Promise<string> {
   if (!env.BETTER_AUTH_SECRET) throw new Error('BETTER_AUTH_SECRET is required to link a private file')
   const expiresAt = Math.floor(Date.now() / 1000) + PRIVATE_IMAGE_LINK_SECONDS
   const url = new URL(`${MEDIA_ROUTE_PREFIX}${encodeURIComponent(assetId)}`, platformOrigin(env))
   url.searchParams.set('exp', String(expiresAt))
-  url.searchParams.set('sig', await linkSignature(env.BETTER_AUTH_SECRET, assetId, expiresAt))
+  if (rendition) url.searchParams.set('rendition', rendition)
+  url.searchParams.set('sig', await linkSignature(env.BETTER_AUTH_SECRET, assetId, expiresAt, rendition))
   return url.href
 }
 
 /** Whether a media route request carries a link this Worker made for this asset that has not expired. */
-export async function verifyFileLink(env: Pick<CloudflareEnv, 'BETTER_AUTH_SECRET'>, assetId: string, exp: unknown, sig: unknown): Promise<boolean> {
+export async function verifyFileLink(env: Pick<CloudflareEnv, 'BETTER_AUTH_SECRET'>, assetId: string, exp: unknown, sig: unknown, rendition?: typeof PRIVATE_PHOTO_PREVIEW): Promise<boolean> {
   if (typeof exp !== 'string' || typeof sig !== 'string' || !/^\d{1,12}$/.test(exp) || !/^[0-9a-f]{64}$/.test(sig)) return false
   const expiresAt = Number(exp)
   if (expiresAt < Date.now() / 1000) return false
-  const expected = encoder.encode(await linkSignature(env.BETTER_AUTH_SECRET, assetId, expiresAt))
+  const expected = encoder.encode(await linkSignature(env.BETTER_AUTH_SECRET, assetId, expiresAt, rendition))
   return timingSafeEqual(expected, encoder.encode(sig))
 }

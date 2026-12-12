@@ -1,5 +1,5 @@
 import { queryAll, type BatchQuery, type DbClient } from '~/server/db'
-import { MEMBER_REPLY_EVENT, SCHEDULED_MESSAGE_EVENT, type ConversationWindow, type MessageRow } from './conversations'
+import { MEMBER_REPLY_EVENT, SCHEDULED_MESSAGE_EVENT, parseMessagePayload, type ConversationWindow, type MessageRow } from './conversations'
 import { groupMessageFiles, groupMessagePhotos, messageFileRowsSql, messagePhotoRowsSql, type MessageFileRow, type MessagePhotoRow } from './guest-threads/attachments'
 import type { MediaLinkEnv } from '~/server/utils/private-media'
 import { HISTORY_DELIVERY_COLUMNS, HISTORY_DELIVERY_FIELDS, groupMessageDeliveries, type HistoryDelivery } from './guest-threads/deliveries'
@@ -42,7 +42,9 @@ export function conversationMessage(input: {
     type: 'message', id: input.id, sequence: input.sequence, author_user_id: input.authorUserId, author_kind: input.authorKind,
     side: input.side, author: input.author, automatic: input.automatic, job: false,
     sent_at: input.sentAt, time: null, body: input.body, unshown_files: input.unshownFiles ?? 0,
-    photos: input.attachments.map(({ id, url, thumbnailUrl, width, height }) => ({ id, url, thumbnail_url: thumbnailUrl, width, height })),
+    photos: input.attachments.map(({ id, url, thumbnailUrl, previewUrl, width, height }) => ({
+      id, url, thumbnail_url: thumbnailUrl, ...(previewUrl ? { preview_url: previewUrl } : {}), width, height,
+    })),
     files: input.files ?? [],
     deliveries: input.deliveries?.map(({ id, channel, status, error, updated_at }) => ({ id, channel, status, error, updated_at })) ?? [],
     receipt: null, retryable: false,
@@ -71,7 +73,7 @@ export function conversationHistorySql(
   authorized = false,
 ): BatchQuery {
   const visibleAuthors = authorized ? "AND (m.viewer_role = 'member' OR m.author_kind = 'guest')" : ''
-  const photos = messagePhotoRowsSql("mp.owner_type = 'message' AND mp.owner_id = m.id AND mp.organization_id = m.organization_id")
+  const photos = messagePhotoRowsSql("mp.owner_type = 'message' AND mp.owner_id = m.id AND mp.organization_id = m.organization_id", '', ', ma.mime_type')
   const files = messageFileRowsSql("mp.owner_type = 'message' AND mp.owner_id = m.id AND mp.organization_id = m.organization_id")
   const receipts = authorized ? `CASE WHEN m.enrich AND m.viewer_role = 'member'
       AND (m.kind = 'team' OR m.event_name IN ('${MEMBER_REPLY_EVENT}', '${SCHEDULED_MESSAGE_EVENT}')) THEN (
@@ -99,7 +101,7 @@ export function conversationHistorySql(
     SELECT m.*, CASE WHEN a.anonymous = 1 THEN COALESCE((SELECT c.payload_json ->> '$.guest.name' FROM conversations c WHERE c.id = m.conversation_id), a.name) ELSE a.name END AS author_name,
       CASE WHEN m.enrich THEN (SELECT json_group_array(json_object('owner_id', p.owner_id, 'id', p.id, 'kind', p.kind, 'provider', p.provider,
         'cloudflare_image_id', p.cloudflare_image_id, 'public_url', p.public_url, 'thumbnail_url', p.thumbnail_url, 'alt_text', p.alt_text,
-        'width', p.width, 'height', p.height)) FROM (${photos}) p) END AS photo_rows,
+        'width', p.width, 'height', p.height, 'mime_type', p.mime_type)) FROM (${photos}) p) END AS photo_rows,
       CASE WHEN m.enrich THEN (SELECT json_group_array(json_object('owner_id', f.owner_id, 'id', f.id, 'kind', f.kind, 'provider', f.provider,
         'cloudflare_image_id', f.cloudflare_image_id, 'public_url', f.public_url, 'thumbnail_url', f.thumbnail_url, 'file_name', f.file_name,
         'file_size', f.file_size)) FROM (${files}) f) END AS file_rows,
@@ -131,11 +133,14 @@ export async function projectConversationHistory(env: MediaLinkEnv, rows: Histor
   const entries = hasOlder ? rows.slice(1) : rows
   const actors = new Map<string, string>()
   const messagePhotos: MessagePhotoRow[] = []
+  const taskOutcomes = new Set<string>()
   const messageFiles: MessageFileRow[] = []
   const deliveries: HistoryDelivery[] = []
   for (const row of entries) {
     if (row.author_user_id && row.author_name !== null) actors.set(row.author_user_id, row.author_name)
-    for (const photo of JSON.parse(row.photo_rows) as MessagePhotoRow[]) messagePhotos.push(photo)
+    const photos = JSON.parse(row.photo_rows) as MessagePhotoRow[]
+    if (photos.length && parseMessagePayload(row).task_outcome === true) taskOutcomes.add(row.id)
+    messagePhotos.push(...photos)
     if (row.file_rows !== null) for (const file of JSON.parse(row.file_rows) as MessageFileRow[]) messageFiles.push(file)
     if (row.delivery_rows !== null) {
       for (const receipt of JSON.parse(row.delivery_rows) as HistoryDelivery[]) deliveries.push(receipt)
@@ -143,7 +148,7 @@ export async function projectConversationHistory(env: MediaLinkEnv, rows: Histor
   }
   return {
     entries,
-    photos: await groupMessagePhotos(env, messagePhotos),
+    photos: await groupMessagePhotos(env, messagePhotos, ownerId => taskOutcomes.has(ownerId)),
     files: await groupMessageFiles(env, messageFiles),
     actors,
     deliveriesByMessage: groupMessageDeliveries(deliveries),

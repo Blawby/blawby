@@ -469,7 +469,7 @@ const catalogScreenSchema = z.object({
   intro: z.optional(z.object({ title: z.optional(z.string()), layout: z.optional(z.literal('aside')), rows: z.array(catalogRowSchema) })),
   /** Photos shown across the top, one to a page. */
   /** The photos the screen opens with, one to a page, with what its previous and next buttons are called. */
-  gallery: z.optional(z.object({ label: z.string(), urls: z.array(z.string()), previous_label: z.string(), next_label: z.string() })),
+  gallery: z.optional(z.object({ label: z.string(), urls: z.array(z.string()), preview_urls: z.optional(z.array(z.nullable(z.string()))), previous_label: z.string(), next_label: z.string() })),
   /** What a reservation's travel itinerary prints; shown by a row whose action is `print_itinerary`. */
   itinerary: z.optional(catalogItinerarySchema),
   card_layout: z.optional(z.object({ image_ratio: z.number().check(z.positive()), missing_image_label: z.string() })),

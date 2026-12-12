@@ -3,7 +3,8 @@ import { getQuery, getRouterParam } from 'nitro/h3'
 import { queryFirst } from '~/server/db'
 import { cloudflareEnv } from '~/server/utils/api-response'
 import { getPrivateR2Object } from '~/server/utils/cloudflare-r2'
-import { verifyFileLink } from '~/server/utils/private-media'
+import { MAX_IMAGE_BYTES } from '~/server/utils/media-mime'
+import { PRIVATE_PHOTO_PREVIEW, PRIVATE_PHOTO_PREVIEW_EDGE, verifyFileLink } from '~/server/utils/private-media'
 import { privateMediaPlacementSql } from '~/shared/media-placement-contract'
 
 /**
@@ -15,25 +16,44 @@ export default defineHandler(async event => {
   const env = cloudflareEnv(event)
   const assetId = getRouterParam(event, 'asset_id', { decode: true })
   const query = getQuery(event)
+  const rendition = query.rendition === PRIVATE_PHOTO_PREVIEW ? PRIVATE_PHOTO_PREVIEW : undefined
   const notFound = () => new HTTPError({ statusCode: 404, message: 'File not found', data: { code: 'MEDIA_NOT_FOUND', field: 'asset_id' } })
-  if (!assetId || !await verifyFileLink(env, assetId, query.exp, query.sig)) throw notFound()
+  if ((query.rendition !== undefined && !rendition) || (rendition && query.download !== undefined)
+    || !assetId || !await verifyFileLink(env, assetId, query.exp, query.sig, rendition)) throw notFound()
   const asset = await queryFirst<{ r2_key: string; file_name: string | null; mime_type: string | null }>(env.DB, `
     SELECT ma.r2_key, ma.file_name, ma.mime_type FROM media_assets ma
      WHERE ma.id = ? AND ma.status = 'active' AND ma.provider = 'cloudflare_r2' AND ma.r2_key IS NOT NULL
-       AND EXISTS (SELECT 1 FROM media_placements mp WHERE mp.asset_id = ma.id AND mp.organization_id = ma.organization_id AND mp.status = 'active' AND ${privateMediaPlacementSql('mp')})`, [assetId])
+       AND EXISTS (SELECT 1 FROM media_placements mp WHERE mp.asset_id = ma.id AND mp.organization_id = ma.organization_id AND mp.status = 'active' AND ${privateMediaPlacementSql('mp')}
+         ${rendition ? `AND mp.owner_type = 'message' AND mp.slot = 'attachments'
+           AND EXISTS (SELECT 1 FROM messages m WHERE m.id = mp.owner_id AND m.organization_id = mp.organization_id
+             AND json_extract(m.payload_json, '$.task_outcome') = 1)` : ''})
+       ${rendition ? `AND ma.kind = 'image' AND ma.mime_type = 'image/avif' AND max(ma.width, ma.height) > ${PRIVATE_PHOTO_PREVIEW_EDGE}` : ''}`, [assetId])
   if (!asset) throw notFound()
   const object = await getPrivateR2Object(env, asset.r2_key)
   if (!object) throw new Error(`Private file ${assetId} is missing from storage`)
   const fileName = (asset.file_name ?? 'file').replace(/[^A-Za-z0-9._-]/g, '-')
+  const headers = {
+    'cache-control': 'private, no-store',
+    'x-content-type-options': 'nosniff',
+    // The link is the permission, as a Cloudflare signed image URL is: a tenant site's page may fetch it to draw the PDF.
+    'access-control-allow-origin': '*',
+  }
+  if (rendition) {
+    if (object.size > MAX_IMAGE_BYTES) {
+      await object.body.cancel()
+      throw new HTTPError({ statusCode: 413, message: 'The photo is too large to preview' })
+    }
+    const preview = await env.IMAGES.input(object.body)
+      .transform({ width: PRIVATE_PHOTO_PREVIEW_EDGE, height: PRIVATE_PHOTO_PREVIEW_EDGE, fit: 'scale-down' })
+      .output({ format: 'image/avif' })
+    return preview.response({ headers: { ...headers, 'content-disposition': `inline; filename="${fileName}"` } })
+  }
   return new Response(object.body, {
     headers: {
+      ...headers,
       'content-type': asset.mime_type ?? object.httpMetadata?.contentType ?? 'application/octet-stream',
       'content-length': String(object.size),
       'content-disposition': `${query.download === '1' ? 'attachment' : 'inline'}; filename="${fileName}"`,
-      'cache-control': 'private, no-store',
-      'x-content-type-options': 'nosniff',
-      // The link is the permission, as a Cloudflare signed image URL is: a tenant site's page may fetch it to draw the PDF.
-      'access-control-allow-origin': '*',
     },
   })
 })

@@ -29,7 +29,9 @@ export function Gallery({ doc, ink }: { doc: CatalogScreenDocument; ink: Catalog
   return <View onLayout={event => setWidth(event.nativeEvent.layout.width)} style={{ width: '100%', aspectRatio: 4 / 3, borderRadius: doc.presentation.corner_radius, overflow: 'hidden', backgroundColor: ink.muted }}>
     {width ? <ScrollView ref={scroller} accessibilityLabel={gallery.label} horizontal pagingEnabled showsHorizontalScrollIndicator={false} scrollEventThrottle={16}
       onScroll={event => setPage(Math.round(event.nativeEvent.contentOffset.x / width))}>
-      {gallery.urls.map(url => <Image key={url} accessibilityIgnoresInvertColors source={{ uri: url }} resizeMode="cover" style={{ width, height: width * 3 / 4, backgroundColor: ink.muted }} />)}
+      {gallery.urls.map((url, index) => <Image key={url} accessibilityIgnoresInvertColors
+        source={{ uri: Platform.OS === 'android' ? gallery.preview_urls?.[index] ?? url : url }} resizeMode="cover"
+        style={{ width, height: width * 3 / 4, backgroundColor: ink.muted }} />)}
     </ScrollView> : null}
     {count > 1 && page > 0 ? arrow(page - 1, gallery.previous_label, 'left', ArrowLeft) : null}
     {count > 1 && page < count - 1 ? arrow(page + 1, gallery.next_label, 'right', ArrowRight) : null}

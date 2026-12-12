@@ -4,7 +4,7 @@ import { d1JsonStringSet, executeBatch, queryAll, queryFirst, type BatchQuery, t
 import { buildMediaPlacementInsertQuery, deleteMediaAsset } from '~/server/utils/media-asset-manager'
 import { MAX_IMAGE_BYTES, RESOLVED_MEDIA_IMAGE_TYPES, readBoundedStream, sniffMediaMimeType } from '~/server/utils/media-mime'
 import { sanitizeFilename, uploadResolvedMediaToAssetStore, type UploadResolvedMediaInput } from '~/server/utils/media-upload'
-import { mediaLinks, type MediaLinkEnv as PhotoLinkEnv } from '~/server/utils/private-media'
+import { mediaLinks, privatePhotoPreviewLink, type MediaLinkEnv as PhotoLinkEnv } from '~/server/utils/private-media'
 import type { InboxFile } from '~/shared/messages-contract'
 import type { GuestThreadEntryAttachmentViewModel } from './types'
 
@@ -224,6 +224,7 @@ export interface MessagePhotoRow {
   alt_text: string | null
   width: number | null
   height: number | null
+  mime_type?: string | null
 }
 
 export function messagePhotoRowsSql(scope: string, from = '', columns = '', order = 'mp.owner_id, mp.sort_order') {
@@ -318,13 +319,15 @@ export async function messagePhotoLinks(env: PhotoLinkEnv, row: MessagePhotoRow)
   return await mediaLinks(env, row, MESSAGE_PHOTOS)
 }
 
-export async function groupMessagePhotos(env: PhotoLinkEnv, rows: MessagePhotoRow[]): Promise<Map<string, GuestThreadEntryAttachmentViewModel[]>> {
+export async function groupMessagePhotos(env: PhotoLinkEnv, rows: MessagePhotoRow[], hasTaskOutcome?: (ownerId: string) => boolean): Promise<Map<string, GuestThreadEntryAttachmentViewModel[]>> {
   const photos = new Map<string, GuestThreadEntryAttachmentViewModel[]>()
-  const linked = await Promise.all(rows.map(row => messagePhotoLinks(env, row)))
+  const linked = await Promise.all(rows.map(row => Promise.all([
+    messagePhotoLinks(env, row), hasTaskOutcome?.(row.owner_id) ? privatePhotoPreviewLink(env, row) : undefined,
+  ])))
   rows.forEach((row, index) => {
-    const links = linked[index]!
+    const [links, previewUrl] = linked[index]!
     const list = photos.get(row.owner_id) ?? []
-    list.push({ id: row.id, url: links.url, thumbnailUrl: links.thumbnail_url ?? links.url, alt: row.alt_text, width: row.width, height: row.height })
+    list.push({ id: row.id, url: links.url, thumbnailUrl: links.thumbnail_url ?? links.url, ...(previewUrl ? { previewUrl } : {}), alt: row.alt_text, width: row.width, height: row.height })
     photos.set(row.owner_id, list)
   })
   return photos

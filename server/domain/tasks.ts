@@ -984,7 +984,8 @@ function present(row: TaskRow, viewer: TaskViewer, context: Context, now: Date):
     when = null
     error = null
     const at = sameDay(row.closed_at!, now.toISOString()) ? time(row.closed_at!) : day(row.closed_at!)
-    status_line = `${row.status === 'done' ? 'Done' : row.status === 'skipped' ? PERSON_WORK.has(row.kind) ? 'Skipped' : 'Dismissed' : 'Cancelled'} at ${at}`
+    const status = taskStatusLabelKey(row)
+    status_line = `${status[0]!.toUpperCase() + status.slice(1)} at ${at}`
     detail = null
   }
   // A clean offered to the home's cleaners is held by its host until one of them accepts it.
@@ -1040,28 +1041,43 @@ function present(row: TaskRow, viewer: TaskViewer, context: Context, now: Date):
 // Reads.
 // ---------------------------------------------------------------------------
 
-export interface TaskListQuery { range: 'today' | 'upcoming'; assignee: 'me' | 'all' | string; location_id?: string; status?: TaskStatus; kind?: TaskKind }
+export interface TaskListQuery { range: 'today' | 'upcoming' | 'history'; assignee: 'me' | 'all' | string; location_id?: string; status?: TaskStatus; kind?: TaskKind; after?: string }
 
 const STATUSES: readonly TaskStatus[] = ['open', 'done', 'skipped', 'cancelled']
+const TASK_HISTORY_PAGE_SIZE = 25
+
+function taskHistoryCursor(cursor: string): [string, string] {
+  const delimiter = cursor.indexOf('|')
+  const closedAt = cursor.slice(0, delimiter), id = cursor.slice(delimiter + 1)
+  if (delimiter < 0 || !isValidInstant(closedAt) || new Date(closedAt).toISOString() !== closedAt || !id) {
+    fail(400, 'INVALID_TASK_QUERY', 'Choose a valid task history cursor', 'after')
+  }
+  return [closedAt, id]
+}
 
 export function parseTaskListQuery(query: Record<string, unknown>, defaults: Partial<TaskListQuery> = {}): TaskListQuery {
   const read = (key: string) => typeof query[key] === 'string' && query[key] !== '' ? String(query[key]) : undefined
   const range = read('range') ?? defaults.range ?? 'today'
-  if (range !== 'today' && range !== 'upcoming') fail(400, 'INVALID_TASK_QUERY', 'range must be today or upcoming', 'range')
+  if (range !== 'today' && range !== 'upcoming' && range !== 'history') fail(400, 'INVALID_TASK_QUERY', 'range must be today, upcoming or history', 'range')
+  const after = range === 'history' ? read('after') : undefined
+  if (after) taskHistoryCursor(after)
   const status = read('status')
   if (status !== undefined && !STATUSES.includes(status as TaskStatus)) fail(400, 'INVALID_TASK_QUERY', 'status must be open, done, skipped or cancelled', 'status')
   const kind = read('kind')
   if (kind !== undefined && !TASK_KINDS.includes(kind as TaskKind)) fail(400, 'INVALID_TASK_QUERY', `kind must be one of ${TASK_KINDS.join(', ')}`, 'kind')
-  return { range, assignee: read('assignee') ?? defaults.assignee ?? 'all', location_id: read('location_id'), status: status as TaskStatus | undefined, kind: kind as TaskKind | undefined }
+  return { range, assignee: read('assignee') ?? defaults.assignee ?? 'all', location_id: read('location_id'), status: status as TaskStatus | undefined, kind: kind as TaskKind | undefined, ...(after ? { after } : {}) }
 }
 
 /** Today's open work in the owner's order: failed deliveries, turnovers, then everything else. */
 /** Work a person does and closes themselves: they Skip it, and say what they found when they finish. Everything else is Dismissed. */
 const PERSON_WORK: ReadonlySet<TaskKind> = new Set(['turnover', 'custom', 'consultation_prep', 'consultation_follow_up', 'maintenance'])
+export function taskStatusLabelKey(task: Pick<TaskRow, 'kind' | 'status'>) {
+  return task.status === 'skipped' && !PERSON_WORK.has(task.kind) ? 'dismissed' : task.status
+}
 const TODAY_ORDER: Record<TaskKind, number> = { message_delivery: 0, turnover: 1, maintenance: 1, booking_review: 2, booking_change: 2, consultation_prep: 2, custom: 3, consultation_follow_up: 3, order_fulfillment: 2 }
 
-/** Today: open work due or starting today or earlier, or with no date; then what was closed today. Upcoming: open work later than today, by day. */
-export async function listTasks(db: DbClient, viewer: TaskViewer, query: TaskListQuery, now = new Date()): Promise<{ sections: TaskSection[]; resolved_at: string }> {
+/** Today and Upcoming show the work ahead. History shows persisted task closures in reverse order. */
+export async function listTasks(db: DbClient, viewer: TaskViewer, query: TaskListQuery, now = new Date()): Promise<{ sections: TaskSection[]; resolved_at: string; next_cursor?: string | null }> {
   const plan = prepareTaskList(query, now)
   const member = membershipByIdQuery(viewer.principal.organizationId, viewer.principal.userId)
   return plan.read(await executeBatch(db, plan.queries.map(statement => withViewer(member, statement)), { operation: 'List tasks' }), viewer)
@@ -1069,6 +1085,7 @@ export async function listTasks(db: DbClient, viewer: TaskViewer, query: TaskLis
 
 /** Task cards can be included in the screen's authorization and data batch. */
 export function prepareTaskList(query: TaskListQuery, now = new Date()) {
+  const history = query.range === 'history'
   const organization = BATCH_VIEWER.organization
   const filters: string[] = []
   const params: unknown[] = []
@@ -1077,13 +1094,22 @@ export function prepareTaskList(query: TaskListQuery, now = new Date()) {
   if (query.location_id) { filters.push('t.location_id = ?'); params.push(query.location_id) }
   if (query.kind) { filters.push('t.kind = ?'); params.push(query.kind) }
   const closedSince = new Date(now.getTime() - 2 * 86_400_000).toISOString()
-  const statusSql = query.status ? 't.status = ?' : `((t.status = 'open' AND NOT ${lapsedTurnoverSql('t', '?')}) OR (? = 'today' AND t.status IN ('done', 'skipped') AND t.closed_at >= ?))`
-  const statusParams = query.status ? [query.status] : [now.toISOString(), query.range, closedSince]
+  const statusSql = query.status ? 't.status = ?' : history ? "t.status IN ('done', 'skipped', 'cancelled')"
+    : `((t.status = 'open' AND NOT ${lapsedTurnoverSql('t', '?')}) OR (? = 'today' AND t.status IN ('done', 'skipped') AND t.closed_at >= ?))`
+  const statusParams = query.status ? [query.status] : history ? [] : [now.toISOString(), query.range, closedSince]
+  if (history) {
+    filters.push('t.closed_at IS NOT NULL')
+    if (query.after) {
+      filters.push('(t.closed_at, t.id) < (?, ?)')
+      params.push(...taskHistoryCursor(query.after))
+    }
+  }
   const listed = { sql: `SELECT t.*, COALESCE(s.actual_check_out_date, s.ends_at) AS checkout_at, s.timezone AS checkout_timezone FROM tasks t
     LEFT JOIN bookings s ON t.kind = 'turnover' AND t.starts_at IS NULL AND s.organization_id = t.organization_id AND s.id = t.subject_id
-    WHERE t.organization_id = ${organization} AND ${taskScopeSql('t', () => ({ ...BATCH_VIEWER, organizationWide: roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ task: ['assign'] })) }))} AND ${statusSql}${filters.map(sql => ` AND ${sql}`).join('')}`, params: [...statusParams, ...params] }
+    WHERE t.organization_id = ${organization} AND ${taskScopeSql('t', () => ({ ...BATCH_VIEWER, organizationWide: roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ task: ['assign'] })) }))} AND ${statusSql}${filters.map(sql => ` AND ${sql}`).join('')}
+    ${history ? 'ORDER BY t.closed_at DESC, t.id DESC LIMIT ?' : ''}`, params: [...statusParams, ...params, ...history ? [TASK_HISTORY_PAGE_SIZE + 1] : []] }
   const queries = [
-    { query: `${listed.sql} ORDER BY COALESCE(t.starts_at, t.due_at, t.created_at), t.id`, params: listed.params },
+    { query: history ? listed.sql : `${listed.sql} ORDER BY COALESCE(t.starts_at, t.due_at, t.created_at), t.id`, params: listed.params },
   ]
   const context = taskContextQueries({ sql: organization }, listed, { sql: BATCH_VIEWER.user })
   return { queries: [...queries, ...context.queries], read: ([read, ...rows]: D1Result[], viewer: TaskViewer) => presentTaskList([read!, ...context.read(rows)], viewer, query, now) }
@@ -1103,10 +1129,22 @@ export function prepareTask(taskId: string, now = new Date()) {
   } }
 }
 
-async function presentTaskList([read, ...related]: D1Result[], viewer: TaskViewer, query: TaskListQuery, now: Date): Promise<{ sections: TaskSection[]; resolved_at: string }> {
+async function presentTaskList([read, ...related]: D1Result[], viewer: TaskViewer, query: TaskListQuery, now: Date): Promise<{ sections: TaskSection[]; resolved_at: string; next_cursor?: string | null }> {
   const organizationId = viewer.principal.organizationId
   if (query.assignee !== 'all' && query.assignee !== 'me' && !viewer.manage && query.assignee !== viewer.memberId) fail(403, 'TASK_SCOPE_DENIED', 'You can list your own tasks only', 'assignee')
   const rows = read!.results as Array<TaskRow & { checkout_at: string | null; checkout_timezone: string | null }>
+  const resolved_at = now.toISOString()
+  if (query.range === 'history') {
+    if (!rows.length) return { resolved_at, sections: [], next_cursor: null }
+    const page = rows.slice(0, TASK_HISTORY_PAGE_SIZE)
+    const context = await taskContext(viewer.principal.env, organizationId, page, related)
+    const last = page.at(-1)!
+    return {
+      resolved_at,
+      sections: [{ id: 'history', title: null, subtitle: null, tasks: page.map(row => present(row, viewer, context, now)) }],
+      next_cursor: rows.length > page.length ? `${last.closed_at!}|${last.id}` : null,
+    }
+  }
   const today = (row: TaskRow) => localDateAt(now, row.timezone)
   const dayOf = (instant: string | null, row: TaskRow) => instant === null ? null : localDateAt(new Date(instant), row.timezone)
   const startsOn = (row: typeof rows[number]) => {
@@ -1124,7 +1162,6 @@ async function presentTaskList([read, ...related]: D1Result[], viewer: TaskViewe
   if (!shown.length) return { resolved_at: now.toISOString(), sections: [] }
   const context = await taskContext(viewer.principal.env, organizationId, rows, related)
   const views = shown.map(row => ({ row, view: present(row, viewer, context, now) }))
-  const resolved_at = now.toISOString()
   if (query.range === 'today') {
     const open = views.filter(item => item.row.status === 'open').sort((a, b) => TODAY_ORDER[a.row.kind] - TODAY_ORDER[b.row.kind]).map(item => item.view)
     const closed = views.filter(item => item.row.status !== 'open').sort((a, b) => b.row.closed_at!.localeCompare(a.row.closed_at!)).map(item => item.view)

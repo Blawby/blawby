@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:f36495da480d3f2acc1cd8a40357422713322060b2bb051dc15681653be02fb6",
-  "documentationFingerprint": "sha256:97f1e0592764a2bf7460a22b3f3ed472b60148d644d151f39ff9f17877948344",
+  "fingerprint": "sha256:6103594acf06d06a93ea70a18710eed13f4c98110d1a16d0d341fec06dbd4281",
+  "documentationFingerprint": "sha256:216d9068bcd735373c3e6ac940ccc6005fd49be7cf2872ad7066228e4d20a1f5",
   "tools": [
     {
       "name": "add_google_ads_keywords",
@@ -23478,7 +23478,7 @@
             "oneOf": [
               {
                 "additionalProperties": false,
-                "description": "Five minutes after Blawby receives a new booking.",
+                "description": "On receipt of a new booking or 1 or 5 minutes later.",
                 "properties": {
                   "channels": {
                     "description": "The booking channels whose bookings get this message. Omit to include all channels.",
@@ -23496,7 +23496,12 @@
                     "uniqueItems": true
                   },
                   "delay_minutes": {
-                    "const": 5
+                    "enum": [
+                      0,
+                      1,
+                      5
+                    ],
+                    "type": "integer"
                   },
                   "product_ids": {
                     "description": "The offerings whose bookings get this message.",
@@ -23671,7 +23676,7 @@
                 "oneOf": [
                   {
                     "additionalProperties": false,
-                    "description": "Five minutes after Blawby receives a new booking.",
+                    "description": "On receipt of a new booking or 1 or 5 minutes later.",
                     "properties": {
                       "channels": {
                         "description": "The booking channels whose bookings get this message. Omit to include all channels.",
@@ -23689,7 +23694,12 @@
                         "uniqueItems": true
                       },
                       "delay_minutes": {
-                        "const": 5
+                        "enum": [
+                          0,
+                          1,
+                          5
+                        ],
+                        "type": "integer"
                       },
                       "product_ids": {
                         "description": "The offerings whose bookings get this message.",
@@ -79995,7 +80005,7 @@
                   "oneOf": [
                     {
                       "additionalProperties": false,
-                      "description": "Five minutes after Blawby receives a new booking.",
+                      "description": "On receipt of a new booking or 1 or 5 minutes later.",
                       "properties": {
                         "channels": {
                           "description": "The booking channels whose bookings get this message. Omit to include all channels.",
@@ -80013,7 +80023,12 @@
                           "uniqueItems": true
                         },
                         "delay_minutes": {
-                          "const": 5
+                          "enum": [
+                            0,
+                            1,
+                            5
+                          ],
+                          "type": "integer"
                         },
                         "product_ids": {
                           "description": "The offerings whose bookings get this message.",
@@ -131122,7 +131137,7 @@
             "oneOf": [
               {
                 "additionalProperties": false,
-                "description": "Five minutes after Blawby receives a new booking.",
+                "description": "On receipt of a new booking or 1 or 5 minutes later.",
                 "properties": {
                   "channels": {
                     "description": "The booking channels whose bookings get this message. Omit to include all channels.",
@@ -131140,7 +131155,12 @@
                     "uniqueItems": true
                   },
                   "delay_minutes": {
-                    "const": 5
+                    "enum": [
+                      0,
+                      1,
+                      5
+                    ],
+                    "type": "integer"
                   },
                   "product_ids": {
                     "description": "The offerings whose bookings get this message.",
@@ -131325,7 +131345,7 @@
                 "oneOf": [
                   {
                     "additionalProperties": false,
-                    "description": "Five minutes after Blawby receives a new booking.",
+                    "description": "On receipt of a new booking or 1 or 5 minutes later.",
                     "properties": {
                       "channels": {
                         "description": "The booking channels whose bookings get this message. Omit to include all channels.",
@@ -131343,7 +131363,12 @@
                         "uniqueItems": true
                       },
                       "delay_minutes": {
-                        "const": 5
+                        "enum": [
+                          0,
+                          1,
+                          5
+                        ],
+                        "type": "integer"
                       },
                       "product_ids": {
                         "description": "The offerings whose bookings get this message.",

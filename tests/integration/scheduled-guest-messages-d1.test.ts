@@ -167,6 +167,47 @@ test('the business outbox sends due messages, leaves future ones pending and rec
     await db.batch(migration.split('--> statement-breakpoint').map(sql => db.prepare(sql)))
     assert.deepEqual(await planned(ana.id, welcome.id), sent)
     assert.deepEqual((await db.prepare('PRAGMA foreign_key_check').all()).results, [])
+    const templatesBefore = (await db.prepare('SELECT * FROM message_templates ORDER BY id').all()).results
+    const outboxBefore = (await db.prepare('SELECT * FROM scheduled_guest_messages ORDER BY id').all()).results
+    const indexes = () => db.prepare("SELECT name, sql FROM sqlite_schema WHERE type = 'index' AND tbl_name IN ('message_templates', 'scheduled_guest_messages') ORDER BY name").all()
+    const indexesBefore = (await indexes()).results
+    const receivedDelayMigration = readFileSync('migrations/0008_booking_received_delays.sql', 'utf8')
+    await db.batch(receivedDelayMigration.split('--> statement-breakpoint').map(sql => db.prepare(sql)))
+    assert.deepEqual((await db.prepare('SELECT * FROM message_templates ORDER BY id').all()).results, templatesBefore)
+    assert.deepEqual((await db.prepare('SELECT * FROM scheduled_guest_messages ORDER BY id').all()).results, outboxBefore)
+    assert.deepEqual((await indexes()).results, indexesBefore)
+    assert.deepEqual((await db.prepare('PRAGMA foreign_key_check').all()).results, [])
+
+    const immediate = await saveMessageTemplate(db, env, manager, null, {
+      title: 'Contact after booking', body: 'Contact us through your reservation.',
+      schedule: { trigger: 'booking_received', delay_minutes: 0, product_ids: [cabin.id] },
+    })
+    const oneMinute = await saveMessageTemplate(db, env, manager, null, {
+      title: 'One-minute welcome', body: 'Your reservation is confirmed.',
+      schedule: { trigger: 'booking_received', delay_minutes: 1, product_ids: [cabin.id], channels: ['direct'] },
+    })
+    assert.deepEqual([(await planned(ana.id, immediate.id))?.status, (await planned(ana.id, oneMinute.id))?.status], ['skipped', 'skipped'])
+    const fresh = await createStay(db, env, manager, { product_id: cabin.id, idempotency_key: 'received-delay', check_in_date: day(34), check_out_date: day(35), adults: 1, guest_name: 'Kai Example', guest_email: 'kai@example.test', total_minor: 15_000 })
+    await planSourceMessages(db, ORG, fresh.id)
+    const receivedAt = await db.prepare('SELECT received_at FROM bookings WHERE id = ?').bind(fresh.id).first<string>('received_at')
+    assert.ok(receivedAt)
+    const cutoff = (offset: number) => new Date(Date.parse(receivedAt) + offset).toISOString()
+    for (const [template, delay] of [[immediate, 0], [oneMinute, 1], [welcome, 5]] as const) {
+      const row = await planned(fresh.id, template.id)
+      assert.deepEqual([row?.status, row?.due_at], ['pending', cutoff(delay * 60_000)])
+    }
+    const guestMessages = async () => (await db.prepare("SELECT body FROM messages WHERE conversation_id = ? AND event_name = 'thread.scheduled_message' ORDER BY body").bind(fresh.conversation_id).all()).results
+    assert.equal((await sendDueOutbox(db, env, ORG, cutoff(-1))).sent, 0)
+    assert.deepEqual(await guestMessages(), [])
+    assert.equal((await sendDueOutbox(db, env, ORG, cutoff(0))).sent, 1)
+    assert.deepEqual(await guestMessages(), [{ body: immediate.body }])
+    assert.equal((await sendDueOutbox(db, env, ORG, cutoff(59_999))).sent, 0)
+    assert.equal((await sendDueOutbox(db, env, ORG, cutoff(60_000))).sent, 1)
+    await planSourceMessages(db, ORG, fresh.id)
+    assert.equal((await sendDueOutbox(db, env, ORG, cutoff(60_000))).sent, 0)
+    assert.deepEqual(await guestMessages(), [{ body: immediate.body }, { body: oneMinute.body }])
+    assert.equal((await planned(fresh.id, welcome.id))?.status, 'pending')
+    assert.deepEqual(await planned(ana.id, welcome.id), sent)
 
     const checkoutReview = await saveMessageTemplate(db, env, manager, null, {
       title: 'Checkout review request', body: 'Thanks for staying. We would love your feedback.',
@@ -189,6 +230,9 @@ test('the business outbox sends due messages, leaves future ones pending and rec
     await planSourceMessages(db, ORG, longStay.id)
     await planSourceMessages(db, ORG, imported.id)
     assert.equal(await planned(imported.id, midStay.id), null)
+    const importedZero = await planned(imported.id, immediate.id)
+    assert.deepEqual([importedZero?.status, importedZero?.due_at, importedZero?.message_id], ['skipped', null, null])
+    assert.equal(await planned(imported.id, oneMinute.id), null)
     assert.equal((await planned(longStay.id, midStay.id))?.status, 'pending')
     assert.equal((await planned(longStay.id, midStay.id))?.due_at, localDateTimeToInstant(day(50), '10:00', 'America/Denver').toISOString())
     assert.deepEqual((await listMessageTemplates(db, manager, { limit: 100, offset: 0 })).templates.find(template => template.id === midStay.id)?.schedule,

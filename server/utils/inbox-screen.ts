@@ -12,7 +12,7 @@ import { STAY_CHANNELS, STAY_CHANNEL_LABELS, type StayChannel } from '~/shared/s
 import { messagingError, parseMessageListQuery } from '~/server/domain/guest-message-schedule'
 import { prepareScheduledGuestMessages } from '~/server/domain/guest-messaging'
 import { assertConversationAccess } from '~/server/domain/conversations'
-import { messageScheduleLabel, scheduleChoices } from '~/utils/message-schedule-presentation'
+import { messageScheduleLabel, messageScheduleTriggerValue, scheduleChoices } from '~/utils/message-schedule-presentation'
 import { stayAccessFor } from '~/server/domain/stays'
 import { prepareInboxRead } from '~/server/domain/guest-threads/repository'
 import { cloudflareEnv } from '~/server/utils/api-response'
@@ -408,10 +408,7 @@ export async function readMessageTemplateForm(event: H3Event, slug: string, temp
   const fields = [
     field('title', text('name'), 'text', template?.title ?? '', { trim: true, max_length: 100 }),
     field('body', text('message'), 'textarea', template?.body ?? '', { trim: true, max_length: 5000, clears: ['preview'], hint: GUEST_MESSAGE_VARIABLES.map(key => '{{' + key + '}}').join(' ') }),
-    field('trigger', text('when_to_send'), 'select', schedule.trigger, {
-      choices: choices.triggers.map(trigger => ({ value: trigger.id, label: trigger.label,
-        body: { 'schedule.trigger': trigger.id, ...(trigger.id === 'booking_received' ? { 'schedule.delay_minutes': 5 } : {}) } })),
-    }),
+    field('trigger', text('when_to_send'), 'select', messageScheduleTriggerValue(schedule), { choices: choices.triggers }),
     field('schedule.product_ids', choices.scope, 'tags', '', {
       values: [...schedule.product_ids],
       choices: offerings.map(offering => ({ value: offering.id, label: offering.name, ...(offering.timezone ? { description: offering.timezone } : {}) })),

@@ -129,7 +129,13 @@ test('consultations, classes and table bookings are sent their automatic message
     const form = await read(`/new?org=${law.organizationId}&view=form`) as { fields: Array<{ key: string; choices: Array<{ value: string; label: string }> }> }
     const choices = (key: string) => form.fields.find(field => field.key === key)!.choices
     assert.deepEqual(choices('schedule.product_ids').map(({ value, label }) => ({ value, label })), [{ value: consultation, label: 'Initial consultation' }])
-    assert.deepEqual(choices('trigger').map(trigger => trigger.label), ['5 minutes after a new consultation', 'Consultation start', 'Consultation end'])
+    assert.deepEqual(choices('trigger'), [
+      { value: 'booking_received:0', label: 'When a new consultation is received', body: { 'schedule.trigger': 'booking_received', 'schedule.delay_minutes': 0 } },
+      { value: 'booking_received:1', label: '1 minute after a new consultation', body: { 'schedule.trigger': 'booking_received', 'schedule.delay_minutes': 1 } },
+      { value: 'booking_received', label: '5 minutes after a new consultation', body: { 'schedule.trigger': 'booking_received', 'schedule.delay_minutes': 5 } },
+      { value: 'check_in', label: 'Consultation start', body: { 'schedule.trigger': 'check_in' } },
+      { value: 'check_out', label: 'Consultation end', body: { 'schedule.trigger': 'check_out' } },
+    ])
     assert.deepEqual(choices('timing').find(offset => offset.value === 'h:-2'), { value: 'h:-2', label: '2 hours before', body: { 'schedule.offset_hours': -2 } })
     for (const [value, label] of [['h:0', 'At the event'], ['h:72', '72 hours after'], ['d:0', 'On the day'], ['d:-365', '365 days before'], ['d:365', '365 days after']]) {
       assert.equal(choices('timing').find(offset => offset.value === value)?.label, label)

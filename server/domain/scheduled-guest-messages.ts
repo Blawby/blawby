@@ -93,7 +93,9 @@ async function plan(db: DbClient, template: MessageTemplateRow, source: BookedRe
     validTimestamp(template.updated_at, 'template.updated_at')
     validTimestamp(source.updated_at, 'source.updatedAt')
     const changedAt = [template.updated_at, source.updated_at].sort().at(-1)!
-    const past = due <= changedAt && (!existing || existing.due_at !== due)
+    // A zero-delay rule can become due at the same instant the booking arrives.
+    const sendsOnReceipt = schedule.trigger === 'booking_received' && schedule.delay_minutes === 0
+    const past = (due < changedAt || (due === changedAt && !sendsOnReceipt)) && (!existing || existing.due_at !== due)
     const checkout = source.unit === 'nights' && schedule.trigger !== 'check_out' ? bookedRecordWindow(source).end : null
     const afterCheckout = checkout !== null && (source.actual_check_out_date !== null || checkout.instant === null
       ? localDateAt(new Date(due), source.timezone) >= (source.actual_check_out_date ?? checkout.date)

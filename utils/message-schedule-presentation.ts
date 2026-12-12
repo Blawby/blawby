@@ -1,4 +1,4 @@
-import { SCHEDULE_LIMITS, type GuestMessageSchedule } from '~/server/domain/guest-message-schedule'
+import { BOOKING_RECEIVED_DELAYS, SCHEDULE_LIMITS, type BookingReceivedDelay, type GuestMessageSchedule } from '~/server/domain/guest-message-schedule'
 import { platformText } from '~/shared/platform-locales'
 
 type Words = 'stay' | 'consultation' | 'reservation' | 'booking'
@@ -15,10 +15,19 @@ function scheduleWords(vertical: string | null): Words {
  * The words a schedule is described with, in the reader's language. Each is a whole phrase from the catalog, so a schedule reads as its parts side by side
  * ("Check-in · 2 days before · At 15:00 · Home’s time zone") rather than English joined around translated words.
  */
-export function scheduleVocabulary(vertical: string | null, locale: string) {
+function scheduleVocabulary(vertical: string | null, locale: string) {
   const words = scheduleWords(vertical)
-  const t = (key: string) => platformText(locale, `cms.schedule_${words}_${key}`)
-  return { received: t('received'), check_in: t('start_label'), check_out: t('end_label'), zone: t('zone'), scope: t('scope') }
+  const t = (key: string, values?: Record<string, string>) => platformText(locale, `cms.schedule_${words}_${key}`, values)
+  const received = (delay: BookingReceivedDelay) => delay === 0 ? t('received_now')
+    : t('received', { value_1: new Intl.NumberFormat(locale, { style: 'unit', unit: 'minute', unitDisplay: 'long' }).format(delay) })
+  return { received, check_in: t('start_label'), check_out: t('end_label'), zone: t('zone'), scope: t('scope') }
+}
+
+type ScheduleTrigger = { trigger: 'booking_received'; delay_minutes: BookingReceivedDelay } | { trigger: 'check_in' | 'check_out' }
+
+export function messageScheduleTriggerValue(schedule: ScheduleTrigger): string {
+  return schedule.trigger === 'booking_received' && schedule.delay_minutes !== 5
+    ? `booking_received:${schedule.delay_minutes}` : schedule.trigger
 }
 
 /** How far from its moment a message is sent: "2 days before", "1 hour after", or the moment itself. */
@@ -31,7 +40,7 @@ function offsetLabel(unit: 'day' | 'hour', locale: string) {
 
 export function messageScheduleLabel(schedule: GuestMessageSchedule, vertical: string | null, locale: string): string {
   const words = scheduleVocabulary(vertical, locale)
-  if (schedule.trigger === 'booking_received') return words.received
+  if (schedule.trigger === 'booking_received') return words.received(schedule.delay_minutes)
   const moment = words[schedule.trigger]
   if ('offset_hours' in schedule) return [moment, offsetLabel('hour', locale)(schedule.offset_hours)].join(' · ')
   return [moment, offsetLabel('day', locale)(schedule.offset_days), platformText(locale, 'cms.schedule_at_value_1', { value_1: schedule.local_time }), words.zone].join(' · ')
@@ -50,10 +59,14 @@ export function scheduleChoices(vertical: string | null, locale: string) {
   return {
     scope: words.scope,
     triggers: [
-      { id: 'booking_received', label: words.received },
-      { id: 'check_in', label: words.check_in },
-      { id: 'check_out', label: words.check_out },
-    ] as const,
+      ...BOOKING_RECEIVED_DELAYS.map(delay => ({
+        value: messageScheduleTriggerValue({ trigger: 'booking_received', delay_minutes: delay }),
+        label: words.received(delay),
+        body: { 'schedule.trigger': 'booking_received', 'schedule.delay_minutes': delay },
+      })),
+      { value: 'check_in', label: words.check_in, body: { 'schedule.trigger': 'check_in' } },
+      { value: 'check_out', label: words.check_out, body: { 'schedule.trigger': 'check_out' } },
+    ],
     days: offsets('day', SCHEDULE_LIMITS.days),
     hours: offsets('hour', SCHEDULE_LIMITS.hours),
   }

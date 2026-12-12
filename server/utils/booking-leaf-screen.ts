@@ -50,7 +50,7 @@ export function bookingLeafPane(event: H3Event, slug: string, bookingId: string,
     return { slug, statements: [booking.query, change.query], read: async member =>
       bookingLeafDocument(event, slug, bookingId, leaf, { booking: await booking.read(event, member, member.rows[0]!) }, query, change.read(member.rows[1]!)) }
   }
-  return bookingPane(event, slug, bookingId, ({ read, query, rows }) => bookingLeafDocument(event, slug, bookingId, leaf, read, query, change ? change.read(rows[0]!) : null), change ? [change.query] : [])
+  return bookingPane(event, slug, bookingId, ({ read, query, rows }) => bookingLeafDocument(event, slug, bookingId, leaf, read, query, change ? change.read(rows[0]!) : null), change ? [change.query] : [], Boolean(change))
 }
 
 /** A later window's first day, from the change form's address, as an instant at UTC midnight: a day within the booking horizon, or refused. */

@@ -76,8 +76,8 @@ export interface BookingDraw { read: Awaited<ReturnType<typeof dashboardBookingD
  * are the screen's own reads beside it. The detail and a leaf open together share the booking's statements, so the page's batch reads them once
  * and both draw from one staff read of those rows.
  */
-export function bookingPane<T>(event: H3Event, slug: string, booking: string | BatchQuery, draw: (screen: BookingDraw) => T | Promise<T>, statements: BatchQuery[] = []): MemberPane<T> {
-  const plan = prepareDashboardBookingRead(booking, requestNow(event).toISOString())
+export function bookingPane<T>(event: H3Event, slug: string, booking: string | BatchQuery, draw: (screen: BookingDraw) => T | Promise<T>, statements: BatchQuery[] = [], timedOnly = false): MemberPane<T> {
+  const plan = prepareDashboardBookingRead(booking, requestNow(event).toISOString(), timedOnly)
   return { slug, statements: [...plan.queries, ...statements], read: async ({ rows, ...member }, at) => {
     const own = rows.slice(0, plan.queries.length)
     let read = staffReads.get(own[0]!)
@@ -98,8 +98,8 @@ export function bookingPane<T>(event: H3Event, slug: string, booking: string | B
 const staffReads = new WeakMap<D1Result, Promise<{ bookingId: string; details: BookingDraw['read'] }>>()
 
 /** A reservation's detail as a pane; it goes back to the page its document path names. */
-export const bookingDetailPane = (event: H3Event, slug: string, booking: string | BatchQuery): MemberPane<CatalogScreenDocument> =>
-  bookingPane(event, slug, booking, ({ read, bookingId, query }) => bookingDetailDocument(event, slug, bookingId, read as DashboardBooking, query.get('back') ?? undefined))
+export const bookingDetailPane = (event: H3Event, slug: string, booking: string | BatchQuery, timedOnly = false): MemberPane<CatalogScreenDocument> =>
+  bookingPane(event, slug, booking, ({ read, bookingId, query }) => bookingDetailDocument(event, slug, bookingId, read as DashboardBooking, query.get('back') ?? undefined), [], timedOnly)
 
 function bookingDetailDocument(event: H3Event, slug: string, bookingId: string, read: DashboardBooking, back: unknown = getQuery(event).back): CatalogScreenDocument {
   const locale = applicationLocale(event)

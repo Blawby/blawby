@@ -2,7 +2,7 @@ import { defineHandler } from 'nitro'
 import { redirect } from 'nitro/h3'
 import { useStorage } from 'nitro/storage'
 import { buildPostLoginUrl, isDashboardAppPath } from '~/shared/auth/return-target'
-import { carriesAllHomes, DASHBOARD_PAYLOAD_ELEMENT, type DashboardPage } from '~/shared/dashboard-first-paint'
+import { calendarDocumentRenderers, DASHBOARD_PAYLOAD_ELEMENT, type DashboardPage } from '~/shared/dashboard-first-paint'
 import { resolveDashboardLevels } from '~/shared/dashboard-route'
 import { platformText } from '~/shared/platform-locales'
 import { cloudflareEnv } from '~/server/utils/api-response'
@@ -39,8 +39,8 @@ export default defineHandler(async (event) => {
   const payload: DashboardPage = { context: answer.context, ...'paint' in answer && { paint: answer.paint }, vapid_public_key: cloudflareEnv(event).NUXT_PUBLIC_VAPID_PUBLIC_KEY?.trim() || null }
   const paneScripts = [...levels, ...opened].flatMap(level => {
     const scripts = expo.screens[level.screen] ?? expo.screens.today!
-    return level.screen === 'business_calendar' && !carriesAllHomes(payload.paint?.documents[level.documentPath])
-      ? [...scripts, ...expo.screens.catalog_document!] : scripts
+    return level.screen === 'business_calendar'
+      ? [...scripts, ...calendarDocumentRenderers(payload.paint?.documents[level.documentPath]).flatMap(renderer => expo.screens[renderer]!)] : scripts
   })
   const head = [
     `<title>${escapeHtml(title)}</title>`,

@@ -38,6 +38,17 @@ function validTimestamp(value: string, field: string): void {
   if (!isValidInstant(value) || new Date(value).toISOString() !== value) messagingError(500, 'INVALID_MESSAGING_DATA', `The stored ${field} timestamp is invalid`, field)
 }
 
+async function bookingReceivedAt(db: DbClient, source: BookedRecord): Promise<string | null> {
+  const receivedAt = source.respond_by === null ? source.received_at : await queryFirst<{ occurred_at: string }>(db,
+    'SELECT occurred_at FROM activity_entries WHERE organization_id = ? AND dedupe_key = ?',
+    [source.organization_id, stayRequestConfirmationKey(source.id)]).then(confirmation => {
+      if (!confirmation) messagingError(500, 'INVALID_MESSAGE_SOURCE', 'The confirmed stay has no confirmation event.', 'source')
+      return confirmation.occurred_at
+    })
+  if (receivedAt !== null) validTimestamp(receivedAt, 'receivedAt')
+  return receivedAt
+}
+
 /** Only pending plans change. A completed or attempted send can never be recreated. */
 async function plan(db: DbClient, template: MessageTemplateRow, source: BookedRecord, now: string): Promise<void> {
   // A review-mode lodging request becomes a reservation when its payment confirms it.
@@ -70,18 +81,12 @@ async function plan(db: DbClient, template: MessageTemplateRow, source: BookedRe
   try {
     let due: string
     if (schedule.trigger === 'booking_received') {
-      const receivedAt = source.respond_by === null ? source.received_at : await queryFirst<{ occurred_at: string }>(db,
-        'SELECT occurred_at FROM activity_entries WHERE organization_id = ? AND dedupe_key = ?',
-        [source.organization_id, stayRequestConfirmationKey(source.id)]).then(confirmation => {
-          if (!confirmation) messagingError(500, 'INVALID_MESSAGE_SOURCE', 'The confirmed stay has no confirmation event.', 'source')
-          return confirmation.occurred_at
-        })
+      const receivedAt = await bookingReceivedAt(db, source)
       if (receivedAt === null) {
         values = { due_at: null, status: 'skipped', reason: 'This stay was imported or was already known before new-reservation scheduling. No new-reservation message will be sent.', error_code: null, error_field: null }
         await savePlan(db, template, source, existing, values, now)
         return
       }
-      validTimestamp(receivedAt, 'receivedAt')
       if (template.schedule_enabled_at === null) messagingError(500, 'INVALID_MESSAGE_TEMPLATE', 'The schedule has no activation timestamp', 'scheduleEnabledAt')
       if (receivedAt <= template.schedule_enabled_at && !existing) {
         values = { due_at: null, status: 'skipped', reason: `The ${bookingNoun(source)} was received before this schedule was activated. No new-${bookingNoun(source)} message will be sent.`, error_code: null, error_field: null }
@@ -95,13 +100,25 @@ async function plan(db: DbClient, template: MessageTemplateRow, source: BookedRe
     const changedAt = [template.updated_at, source.updated_at].sort().at(-1)!
     // A zero-delay rule can become due at the same instant the booking arrives.
     const sendsOnReceipt = schedule.trigger === 'booking_received' && schedule.delay_minutes === 0
-    const past = (due < changedAt || (due === changedAt && !sendsOnReceipt)) && (!existing || existing.due_at !== due)
+    let past = (due < changedAt || (due === changedAt && !sendsOnReceipt)) && (!existing || existing.due_at !== due)
     const checkout = source.unit === 'nights' && schedule.trigger !== 'check_out' ? bookedRecordWindow(source).end : null
-    const afterCheckout = checkout !== null && (source.actual_check_out_date !== null || checkout.instant === null
-      ? localDateAt(new Date(due), source.timezone) >= (source.actual_check_out_date ?? checkout.date)
-      : Date.parse(due) >= Date.parse(checkout.instant))
-    const reason = afterCheckout ? 'This message would be due at or after checkout.'
-      : past ? `This event was already in the past when the schedule or ${bookingNoun(source)} changed.` : null
+    const afterCheckout = (at: string) => checkout !== null && (source.actual_check_out_date !== null || checkout.instant === null
+      ? localDateAt(new Date(at), source.timezone) >= (source.actual_check_out_date ?? checkout.date)
+      : Date.parse(at) >= Date.parse(checkout.instant))
+    let lateAfterCheckout = false
+    if (past && checkout !== null && source.status === 'confirmed' && schedule.trigger === 'check_in' && schedule.send_if_booked_late) {
+      if (template.schedule_enabled_at === null) messagingError(500, 'INVALID_MESSAGE_TEMPLATE', 'The schedule has no activation timestamp', 'scheduleEnabledAt')
+      const receivedAt = await bookingReceivedAt(db, source)
+      // Only a new receipt can catch up. An import, edit or replay does not create a new booking event.
+      if (receivedAt !== null && receivedAt > template.schedule_enabled_at && receivedAt > due && !afterCheckout(receivedAt)) {
+        due = receivedAt
+        past = false
+        lateAfterCheckout = afterCheckout(now)
+      }
+    }
+    const reason = lateAfterCheckout ? 'Checkout passed before this late-booking message could be sent.'
+      : afterCheckout(due) ? 'This message would be due at or after checkout.'
+        : past ? `This event was already in the past when the schedule or ${bookingNoun(source)} changed.` : null
     values = { due_at: due, status: reason ? 'skipped' : 'pending', reason, error_code: null, error_field: null }
   } catch (error) {
     if (!(error instanceof HTTPError) || !error.data || typeof error.data !== 'object'

@@ -1,14 +1,14 @@
 import { HTTPError } from 'nitro'
 import { STAY_CHANNELS, type StayChannel } from '~/shared/stay-channels'
-import { addLocalDays, isValidCalendarDate, isValidInstant, isValidTimezone, localDateAt, localDateTimeToInstant, MINUTE_TIME_PATTERN } from '~/utils/timezone'
+import { addLocalDays, isValidCalendarDate, isValidInstant, isValidTimezone, localDateAt, localDateTimeToInstant, localPartsAt, MINUTE_TIME_PATTERN } from '~/utils/timezone'
 
 /**
  * When an automatic message is sent, and for which offerings. check_in and
  * check_out are the start and end of whatever was booked: a stay's first and
  * last day, a consultation's, class's or table's start and end. offset_days and
- * local_time name a day and a clock time there; offset_hours counts from the
- * instant itself. product_ids names the booked offerings by product: a home, an
- * experience, a consultation or a restaurant's tables (BOOKING_RECORDS_SQL
+ * an optional local_time name a calendar day at the event clock or a fixed
+ * clock. offset_hours counts from the instant itself. product_ids names a
+ * home, experience, consultation or restaurant's tables (BOOKING_RECORDS_SQL
  * offering_id).
  */
 export const BOOKING_RECEIVED_DELAYS = [0, 1, 5] as const
@@ -20,11 +20,11 @@ export type GuestMessageSchedule = ({
 } | {
   trigger: 'check_in' | 'check_out'
   offset_days: number
-  local_time: string
+  local_time?: string
 } | {
   trigger: 'check_in' | 'check_out'
   offset_hours: number
-}) & { product_ids: string[]; channels?: StayChannel[] }
+}) & { product_ids: string[]; channels?: StayChannel[]; send_if_booked_late?: true }
 
 export const SCHEDULE_LIMITS = { offerings: 100, days: 365, hours: 72 } as const
 
@@ -66,15 +66,19 @@ export function parseGuestMessageSchedule(value: unknown, stored = false): Guest
     return { trigger: 'booking_received', delay_minutes: delay, ...scope }
   }
   const trigger = schedule.trigger as 'check_in' | 'check_out'
+  const late = schedule.send_if_booked_late
+  if (late !== undefined && (trigger !== 'check_in' || typeof late !== 'boolean')) invalid('Late-booking delivery is available only for check-in messages', 'schedule.send_if_booked_late')
+  const timingScope = { ...scope, ...(late === true ? { send_if_booked_late: true as const } : {}) }
   if ('offset_hours' in schedule) {
     if (typeof schedule.offset_hours !== 'number' || !Number.isInteger(schedule.offset_hours) || Math.abs(schedule.offset_hours) > SCHEDULE_LIMITS.hours) invalid('Choose from 72 hours before through 72 hours after', 'schedule.offset_hours')
-    only(['offset_hours'])
-    return { trigger, offset_hours: schedule.offset_hours as number, ...scope }
+    only(['offset_hours', 'send_if_booked_late'])
+    return { trigger, offset_hours: schedule.offset_hours as number, ...timingScope }
   }
   if (typeof schedule.offset_days !== 'number' || !Number.isInteger(schedule.offset_days) || Math.abs(schedule.offset_days) > SCHEDULE_LIMITS.days) invalid(`Choose from ${SCHEDULE_LIMITS.days} days before through ${SCHEDULE_LIMITS.days} days after`, 'schedule.offset_days')
-  if (typeof schedule.local_time !== 'string' || !MINUTE_TIME_PATTERN.test(schedule.local_time)) invalid('Provide a local 24-hour HH:mm time', 'schedule.local_time')
-  only(['offset_days', 'local_time'])
-  return { trigger, offset_days: schedule.offset_days as number, local_time: schedule.local_time as string, ...scope }
+  const time = schedule.local_time
+  if (time !== undefined && (typeof time !== 'string' || !MINUTE_TIME_PATTERN.test(time))) return invalid('Provide a local 24-hour HH:mm time', 'schedule.local_time')
+  only(['offset_days', 'local_time', 'send_if_booked_late'])
+  return { trigger, offset_days: schedule.offset_days as number, ...(time === undefined ? {} : { local_time: time }), ...timingScope }
 }
 
 /**
@@ -84,29 +88,47 @@ export function parseGuestMessageSchedule(value: unknown, stored = false): Guest
  */
 export interface ScheduleAnchor { date: string; instant: string | null }
 
+function eventInstant(schedule: Exclude<GuestMessageSchedule, { trigger: 'booking_received' }>, anchor: ScheduleAnchor): Date {
+  if (anchor.instant === null) {
+    const eventName = schedule.trigger === 'check_in' ? 'check-in' : 'checkout'
+    const timing = 'offset_hours' in schedule ? `to send a message hours ${schedule.offset_hours < 0 ? 'before' : 'after'} it`
+      : 'to use its clock for a day-based message'
+    messagingError(422, schedule.trigger === 'check_in' ? 'CHECK_IN_TIME_REQUIRED' : 'CHECK_OUT_TIME_REQUIRED',
+      `Set the home’s ${eventName} time ${timing}`, schedule.trigger === 'check_in' ? 'home.check_in_time' : 'home.check_out_time')
+  }
+  if (!isValidInstant(anchor.instant)) messagingError(500, 'INVALID_BOOKING_TIME', 'The booking has an invalid start or end time', schedule.trigger)
+  return new Date(anchor.instant)
+}
+
+function eventClock(instant: Date, timezone: string): string {
+  const { hour, minute, second } = localPartsAt(instant, timezone)
+  const time = [hour, minute, second].map(part => String(part).padStart(2, '0')).join(':')
+  return time + instant.toISOString().slice(19, 23)
+}
+
 /** The installed date library owns timezone conversion and DST rejection. */
 export function guestMessageDueAt(schedule: Exclude<GuestMessageSchedule, { trigger: 'booking_received' }>, anchors: { check_in: ScheduleAnchor; check_out: ScheduleAnchor }, timezone: string): string {
   const anchor = anchors[schedule.trigger]
   if (!isValidTimezone(timezone) || /^[+-]/.test(timezone)) messagingError(500, 'INVALID_HOME_TIMEZONE', 'Scheduled messages require the booking’s IANA timezone', 'timezone')
   if ('offset_hours' in schedule) {
-    if (anchor.instant === null) {
-      messagingError(422, schedule.trigger === 'check_in' ? 'CHECK_IN_TIME_REQUIRED' : 'CHECK_OUT_TIME_REQUIRED',
-        `Set the home’s ${schedule.trigger === 'check_in' ? 'check-in' : 'checkout'} time to send a message hours ${schedule.offset_hours < 0 ? 'before' : 'after'} it`, schedule.trigger === 'check_in' ? 'home.check_in_time' : 'home.check_out_time')
-    }
-    if (!isValidInstant(anchor.instant)) messagingError(500, 'INVALID_BOOKING_TIME', 'The booking has an invalid start or end time', schedule.trigger)
-    return new Date(Date.parse(anchor.instant) + schedule.offset_hours * 3_600_000).toISOString()
+    return new Date(eventInstant(schedule, anchor).getTime() + schedule.offset_hours * 3_600_000).toISOString()
   }
   if (!isValidCalendarDate(anchor.date)) messagingError(500, 'INVALID_STAY_DATE', 'The booking has an invalid calendar date', schedule.trigger)
+  let time = schedule.local_time
+  if (time === undefined) {
+    const event = eventInstant(schedule, anchor)
+    if (schedule.offset_days === 0) return event.toISOString()
+    time = eventClock(event, timezone)
+  }
   const day = addLocalDays(anchor.date, schedule.offset_days)
   try {
-    return localDateTimeToInstant(day, schedule.local_time, timezone, 'reject').toISOString()
+    return localDateTimeToInstant(day, time, timezone, 'reject').toISOString()
   } catch (error) {
     if (!(error instanceof RangeError)) throw error
-    const earlier = localDateTimeToInstant(day, schedule.local_time, timezone, 'earlier')
-    const repeated = localDateAt(earlier, timezone) === day
-      && new Intl.DateTimeFormat('en-GB', { timeZone: timezone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(earlier) === schedule.local_time
+    const earlier = localDateTimeToInstant(day, time, timezone, 'earlier')
+    const repeated = localDateAt(earlier, timezone) === day && eventClock(earlier, timezone).slice(0, time.length) === time
     messagingError(422, repeated ? 'SCHEDULE_TIME_IS_AMBIGUOUS' : 'SCHEDULE_TIME_DOES_NOT_EXIST',
-      `${schedule.local_time} ${repeated ? 'occurs twice' : 'does not exist'} on ${day} in ${timezone}; choose another time`, 'schedule.local_time')
+      `${time} ${repeated ? 'occurs twice' : 'does not exist'} on ${day} in ${timezone}; choose another time`, schedule.local_time === undefined ? 'schedule.offset_days' : 'schedule.local_time')
   }
 }
 

@@ -421,9 +421,18 @@ export async function readMessageTemplateForm(event: H3Event, slug: string, temp
     field('timing', text('timing'), 'select', 'offset_hours' in schedule ? 'h:' + schedule.offset_hours : 'offset_days' in schedule ? 'd:' + schedule.offset_days : '', {
       choices: timings, visible_when: [{ field: 'trigger', values: moment }],
     }),
-    field('schedule.local_time', text('local_time'), 'time', 'local_time' in schedule ? schedule.local_time : '09:00', {
+    field('day_clock', text('time'), 'select', 'offset_days' in schedule && schedule.local_time === undefined ? 'event' : 'fixed', {
+      choices: [{ value: 'event', label: text('schedule_event_clock'), body: {} }, { value: 'fixed', label: text('schedule_fixed_clock'), body: {} }],
       visible_when: [{ field: 'trigger', values: moment }, { field: 'timing', values: dayValues }],
     }),
+    field('schedule.local_time', text('local_time'), 'time', ('offset_days' in schedule ? schedule.local_time : undefined) ?? '09:00', {
+      visible_when: [{ field: 'trigger', values: moment }, { field: 'timing', values: dayValues }, { field: 'day_clock', values: ['fixed'] }],
+    }),
+    ...(organization.vertical === 'lodging' ? [
+      field('schedule.send_if_booked_late', text('send_if_booked_late'), 'toggle', schedule.send_if_booked_late ? 'true' : 'false', {
+        visible_when: [{ field: 'trigger', values: ['check_in'] }],
+      }),
+    ] : []),
   ]
   const steps: CatalogScreenDocument['steps'] = homes.length ? [
     { id: 'edit', title, progress: '', next_label: preview, fields: [...fields.map(field => field.key), 'product_id'],

@@ -42,8 +42,11 @@ export function messageScheduleLabel(schedule: GuestMessageSchedule, vertical: s
   const words = scheduleVocabulary(vertical, locale)
   if (schedule.trigger === 'booking_received') return words.received(schedule.delay_minutes)
   const moment = words[schedule.trigger]
-  if ('offset_hours' in schedule) return [moment, offsetLabel('hour', locale)(schedule.offset_hours)].join(' · ')
-  return [moment, offsetLabel('day', locale)(schedule.offset_days), platformText(locale, 'cms.schedule_at_value_1', { value_1: schedule.local_time }), words.zone].join(' · ')
+  const timing = 'offset_hours' in schedule ? [offsetLabel('hour', locale)(schedule.offset_hours)]
+    : [offsetLabel('day', locale)(schedule.offset_days), schedule.local_time === undefined
+      ? platformText(locale, 'cms.schedule_event_clock')
+      : platformText(locale, 'cms.schedule_at_value_1', { value_1: schedule.local_time }), words.zone]
+  return [moment, ...timing, ...(schedule.send_if_booked_late ? [platformText(locale, 'cms.send_if_booked_late')] : [])].join(' · ')
 }
 
 /** The moments a message can follow and how far from each, in the vertical's words and the reader's language. */

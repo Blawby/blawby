@@ -4,8 +4,9 @@ import { appendMessage } from '../../server/domain/conversations.ts'
 import test from 'node:test'
 import { Miniflare } from 'miniflare'
 import { createProduct } from '../../server/utils/product-management.ts'
-import { createStay, type StayAccess } from '../../server/domain/stays.ts'
+import { cancelStay, createStay, type StayAccess } from '../../server/domain/stays.ts'
 import { cancelScheduledGuestMessage, deleteMessageTemplate, listMessageTemplates, saveMessageTemplate } from '../../server/domain/guest-messaging.ts'
+import { guestMessageDueAt } from '../../server/domain/guest-message-schedule.ts'
 import { planSourceMessages, sendDueOutbox } from '../../server/domain/scheduled-guest-messages.ts'
 import { prepareToday } from '../../server/domain/today.ts'
 import { listTasks, parseTaskListQuery, taskViewer } from '../../server/domain/tasks.ts'
@@ -16,7 +17,7 @@ import type { DashboardInvalidation } from '../../shared/dashboard-invalidations
 import { bindDatabaseEvents, executeBatch } from '../../server/db/index.ts'
 import { captureEvents } from './support/events.ts'
 import { applySchema } from './support/schema.ts'
-import { localDateTimeToInstant } from '../../utils/timezone.ts'
+import { addLocalDays, localDateAt, localDateTimeToInstant } from '../../utils/timezone.ts'
 
 // The business alarm sends what its plan made due, through each conversation's
 // own address, and records every outcome on the scheduled message itself.
@@ -171,12 +172,14 @@ test('the business outbox sends due messages, leaves future ones pending and rec
     const outboxBefore = (await db.prepare('SELECT * FROM scheduled_guest_messages ORDER BY id').all()).results
     const indexes = () => db.prepare("SELECT name, sql FROM sqlite_schema WHERE type = 'index' AND tbl_name IN ('message_templates', 'scheduled_guest_messages') ORDER BY name").all()
     const indexesBefore = (await indexes()).results
-    const receivedDelayMigration = readFileSync('migrations/0008_booking_received_delays.sql', 'utf8')
-    await db.batch(receivedDelayMigration.split('--> statement-breakpoint').map(sql => db.prepare(sql)))
-    assert.deepEqual((await db.prepare('SELECT * FROM message_templates ORDER BY id').all()).results, templatesBefore)
-    assert.deepEqual((await db.prepare('SELECT * FROM scheduled_guest_messages ORDER BY id').all()).results, outboxBefore)
-    assert.deepEqual((await indexes()).results, indexesBefore)
-    assert.deepEqual((await db.prepare('PRAGMA foreign_key_check').all()).results, [])
+    for (const file of ['0008_booking_received_delays.sql', '0009_guest_message_event_time.sql']) {
+      const change = readFileSync('migrations/' + file, 'utf8')
+      await db.batch(change.split('--> statement-breakpoint').map(sql => db.prepare(sql)))
+      assert.deepEqual((await db.prepare('SELECT * FROM message_templates ORDER BY id').all()).results, templatesBefore)
+      assert.deepEqual((await db.prepare('SELECT * FROM scheduled_guest_messages ORDER BY id').all()).results, outboxBefore)
+      assert.deepEqual((await indexes()).results, indexesBefore)
+      assert.deepEqual((await db.prepare('PRAGMA foreign_key_check').all()).results, [])
+    }
 
     const immediate = await saveMessageTemplate(db, env, manager, null, {
       title: 'Contact after booking', body: 'Contact us through your reservation.',
@@ -224,6 +227,15 @@ test('the business outbox sends due messages, leaves future ones pending and rec
     })
     const tooLate = await planned(ana.id, midStay.id)
     assert.deepEqual([tooLate?.status, tooLate?.reason], ['skipped', 'This message would be due at or after checkout.'])
+    const eventDay = await saveMessageTemplate(db, env, manager, null, {
+      title: 'Ten days after arrival', body: 'We hope your extended stay is going well.',
+      schedule: { trigger: 'check_in', offset_days: 10, product_ids: [cabin.id] },
+    })
+    const beforeCheckout = await saveMessageTemplate(db, env, manager, null, {
+      title: 'One day before checkout', body: 'Let us know if you have checkout questions.',
+      schedule: { trigger: 'check_out', offset_days: -1, product_ids: [cabin.id] },
+    })
+    assert.equal((await planned(ana.id, beforeCheckout.id))?.due_at, localDateTimeToInstant(day(4), '10:00', 'America/Denver').toISOString())
     const longStay = await createStay(db, env, manager, { product_id: cabin.id, idempotency_key: 'long-stay', check_in_date: day(40), check_out_date: day(55), adults: 1, guest_name: 'Dana Example', guest_email: 'dana@example.test', total_minor: 225_000 })
     const imported = await createStay(db, env, manager, { product_id: cabin.id, idempotency_key: 'hostaway:airbnb-stay', check_in_date: day(60), check_out_date: day(75), adults: 1, guest_name: 'Alex Example', guest_email: 'alex@example.test', total_minor: 225_000 },
       { imported: { source: 'hostaway', source_id: 'airbnb-stay', channel: 'airbnb', channel_booking_id: 'airbnb-stay' } })
@@ -235,6 +247,7 @@ test('the business outbox sends due messages, leaves future ones pending and rec
     assert.equal(await planned(imported.id, oneMinute.id), null)
     assert.equal((await planned(longStay.id, midStay.id))?.status, 'pending')
     assert.equal((await planned(longStay.id, midStay.id))?.due_at, localDateTimeToInstant(day(50), '10:00', 'America/Denver').toISOString())
+    assert.equal((await planned(longStay.id, eventDay.id))?.due_at, localDateTimeToInstant(day(50), '16:00', 'America/Denver').toISOString())
     assert.deepEqual((await listMessageTemplates(db, manager, { limit: 100, offset: 0 })).templates.find(template => template.id === midStay.id)?.schedule,
       { trigger: 'check_in', offset_days: 10, local_time: '10:00', product_ids: [cabin.id], channels: ['direct'] })
 
@@ -245,6 +258,64 @@ test('the business outbox sends due messages, leaves future ones pending and rec
     assert.equal(deliveredReview?.status, 'sent')
     assert.deepEqual(await db.prepare('SELECT conversation_id, body FROM messages WHERE id = ?').bind(deliveredReview?.message_id).first(),
       { conversation_id: ana.conversation_id, body: 'Thanks for staying. We would love your feedback.' })
+
+    const zone = 'America/Denver'
+    const relativeDay = { trigger: 'check_in' as const, offset_days: -1, product_ids: [cabin.id] }
+    const civilDay = (offset: number) => addLocalDays(localDateAt(new Date(), zone), offset)
+    const takeStay = (key: string, start: number, end: number) => createStay(db, env, manager, {
+      product_id: cabin.id, idempotency_key: key, check_in_date: civilDay(start), check_out_date: civilDay(end),
+      adults: 1, guest_name: 'Local Guest', guest_email: 'late-stay@example.test', total_minor: 15_000,
+    })
+    const prior = await takeStay('prior-receipt', 0, 1)
+    const ordinary = await saveMessageTemplate(db, env, manager, null, {
+      title: 'Ordinary arrival', body: 'Here is what to expect at arrival.',
+      schedule: { trigger: 'check_in', offset_days: -7, product_ids: [cabin.id] },
+    })
+    const catchUp = await saveMessageTemplate(db, env, manager, null, {
+      title: 'Late arrival contact', body: 'Here is how to reach your host.',
+      schedule: { trigger: 'check_in', offset_days: -7, send_if_booked_late: true, product_ids: [cabin.id] },
+    })
+    assert.equal((await planned(prior.id, catchUp.id))?.status, 'skipped')
+
+    const lastMinute = await takeStay('late-receipt', 1, 2)
+    const expired = await takeStay('late-expired', 2, 3)
+    const cancelled = await takeStay('late-cancelled', 6, 7)
+    for (const stay of [lastMinute, expired, cancelled]) {
+      await planSourceMessages(db, ORG, stay.id)
+      const received = await db.prepare('SELECT received_at FROM bookings WHERE id = ?').bind(stay.id).first<string>('received_at')
+      const plan = await planned(stay.id, catchUp.id)
+      assert.deepEqual([plan?.status, plan?.due_at], ['pending', received])
+      assert.equal((await planned(stay.id, ordinary.id))?.status, 'skipped')
+    }
+    await cancelStay(db, env, manager, cancelled.id, { version: cancelled.version, actorRole: 'owner' })
+    await planSourceMessages(db, ORG, cancelled.id)
+    assert.equal((await planned(cancelled.id, catchUp.id))?.status, 'cancelled')
+    const lateImport = await createStay(db, env, manager, {
+      product_id: cabin.id, idempotency_key: 'hostaway:local-late-import', check_in_date: civilDay(6), check_out_date: civilDay(7),
+      adults: 1, guest_name: 'Imported Guest', guest_email: 'local-import@example.test', total_minor: 15_000,
+    }, { imported: { source: 'hostaway', source_id: 'local-late-import', channel: 'airbnb', channel_booking_id: 'local-late-import' } })
+    await planSourceMessages(db, ORG, lateImport.id)
+    assert.equal((await planned(lateImport.id, catchUp.id))?.status, 'skipped')
+    const lateDue = (await planned(lastMinute.id, catchUp.id))!.due_at!
+    const catchUpMessages = async (stay: typeof lastMinute) => (await db.prepare("SELECT body FROM messages WHERE conversation_id = ? AND body = ? AND event_name = 'thread.scheduled_message'").bind(stay.conversation_id, catchUp.body).all()).results
+    await sendDueOutbox(db, env, ORG, new Date(Date.parse(lateDue) - 1).toISOString())
+    assert.deepEqual(await catchUpMessages(lastMinute), [])
+    await sendDueOutbox(db, env, ORG, lateDue)
+    await sendDueOutbox(db, env, ORG, lateDue)
+    assert.deepEqual(await catchUpMessages(lastMinute), [{ body: catchUp.body }])
+    await sendDueOutbox(db, env, ORG, expired.ends_at)
+    const expiredPlan = await planned(expired.id, catchUp.id)
+    assert.deepEqual([expiredPlan?.status, expiredPlan?.reason], ['skipped', 'Checkout passed before this late-booking message could be sent.'])
+    assert.deepEqual(await catchUpMessages(expired), [])
+    assert.deepEqual(await catchUpMessages(cancelled), [])
+    assert.deepEqual(await catchUpMessages(lateImport), [])
+
+    // A local calendar day crosses the spring change without moving the event clock by an hour.
+    const anchor = { date: '2026-03-08', instant: '2026-03-08T22:00:00.000Z' }
+    assert.equal(guestMessageDueAt(relativeDay, { check_in: anchor, check_out: anchor }, zone), '2026-03-07T23:00:00.000Z')
+    const missingClock = { date: '2026-03-09', instant: '2026-03-09T08:30:00.000Z' }
+    assert.throws(() => guestMessageDueAt(relativeDay, { check_in: missingClock, check_out: missingClock }, zone),
+      (error: unknown) => (error as { data?: { code?: string } }).data?.code === 'SCHEDULE_TIME_DOES_NOT_EXIST')
 
   } finally {
     await runtime.dispose()

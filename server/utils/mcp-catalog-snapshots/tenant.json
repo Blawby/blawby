@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:6103594acf06d06a93ea70a18710eed13f4c98110d1a16d0d341fec06dbd4281",
-  "documentationFingerprint": "sha256:216d9068bcd735373c3e6ac940ccc6005fd49be7cf2872ad7066228e4d20a1f5",
+  "fingerprint": "sha256:cb17f1b6fcc2950407bc762c347628e332f2ecad63c6537a15904bbb3be0ec60",
+  "documentationFingerprint": "sha256:f10049b2ff1aa62c3c8024c6ea1a0e7b42c0194dc9404578636fa501d8bc21a1",
   "tools": [
     {
       "name": "add_google_ads_keywords",
@@ -23528,7 +23528,23 @@
               },
               {
                 "additionalProperties": false,
-                "description": "A number of days before or after the start or end, at a local time in the booking’s own timezone (the home’s, location’s, or an online consultation’s attorney’s).",
+                "allOf": [
+                  {
+                    "if": {
+                      "required": [
+                        "send_if_booked_late"
+                      ]
+                    },
+                    "then": {
+                      "properties": {
+                        "trigger": {
+                          "const": "check_in"
+                        }
+                      }
+                    }
+                  }
+                ],
+                "description": "A number of days before or after the start or end, in the booking’s own timezone. Omit local_time to use the start or end clock, or provide a fixed local clock.",
                 "properties": {
                   "channels": {
                     "description": "The booking channels whose bookings get this message. Omit to include all channels.",
@@ -23566,6 +23582,10 @@
                     "type": "array",
                     "uniqueItems": true
                   },
+                  "send_if_booked_late": {
+                    "description": "For check-in messages to homes. Send when a newly received booking arrives after the scheduled time, provided checkout has not passed. Omit or set false to skip late bookings.",
+                    "type": "boolean"
+                  },
                   "trigger": {
                     "description": "check_in is when the booking starts: a stay’s check-in, or a consultation’s, class’s or table booking’s start time. check_out is when it ends.",
                     "enum": [
@@ -23578,13 +23598,28 @@
                 "required": [
                   "trigger",
                   "offset_days",
-                  "local_time",
                   "product_ids"
                 ],
                 "type": "object"
               },
               {
                 "additionalProperties": false,
+                "allOf": [
+                  {
+                    "if": {
+                      "required": [
+                        "send_if_booked_late"
+                      ]
+                    },
+                    "then": {
+                      "properties": {
+                        "trigger": {
+                          "const": "check_in"
+                        }
+                      }
+                    }
+                  }
+                ],
                 "description": "A number of hours before (negative) or after (positive) the start or end itself. A home needs its check-in or checkout time.",
                 "properties": {
                   "channels": {
@@ -23618,6 +23653,10 @@
                     "minItems": 1,
                     "type": "array",
                     "uniqueItems": true
+                  },
+                  "send_if_booked_late": {
+                    "description": "For check-in messages to homes. Send when a newly received booking arrives after the scheduled time, provided checkout has not passed. Omit or set false to skip late bookings.",
+                    "type": "boolean"
                   },
                   "trigger": {
                     "description": "check_in is when the booking starts: a stay’s check-in, or a consultation’s, class’s or table booking’s start time. check_out is when it ends.",
@@ -23726,7 +23765,23 @@
                   },
                   {
                     "additionalProperties": false,
-                    "description": "A number of days before or after the start or end, at a local time in the booking’s own timezone (the home’s, location’s, or an online consultation’s attorney’s).",
+                    "allOf": [
+                      {
+                        "if": {
+                          "required": [
+                            "send_if_booked_late"
+                          ]
+                        },
+                        "then": {
+                          "properties": {
+                            "trigger": {
+                              "const": "check_in"
+                            }
+                          }
+                        }
+                      }
+                    ],
+                    "description": "A number of days before or after the start or end, in the booking’s own timezone. Omit local_time to use the start or end clock, or provide a fixed local clock.",
                     "properties": {
                       "channels": {
                         "description": "The booking channels whose bookings get this message. Omit to include all channels.",
@@ -23764,6 +23819,10 @@
                         "type": "array",
                         "uniqueItems": true
                       },
+                      "send_if_booked_late": {
+                        "description": "For check-in messages to homes. Send when a newly received booking arrives after the scheduled time, provided checkout has not passed. Omit or set false to skip late bookings.",
+                        "type": "boolean"
+                      },
                       "trigger": {
                         "description": "check_in is when the booking starts: a stay’s check-in, or a consultation’s, class’s or table booking’s start time. check_out is when it ends.",
                         "enum": [
@@ -23776,13 +23835,28 @@
                     "required": [
                       "trigger",
                       "offset_days",
-                      "local_time",
                       "product_ids"
                     ],
                     "type": "object"
                   },
                   {
                     "additionalProperties": false,
+                    "allOf": [
+                      {
+                        "if": {
+                          "required": [
+                            "send_if_booked_late"
+                          ]
+                        },
+                        "then": {
+                          "properties": {
+                            "trigger": {
+                              "const": "check_in"
+                            }
+                          }
+                        }
+                      }
+                    ],
                     "description": "A number of hours before (negative) or after (positive) the start or end itself. A home needs its check-in or checkout time.",
                     "properties": {
                       "channels": {
@@ -23816,6 +23890,10 @@
                         "minItems": 1,
                         "type": "array",
                         "uniqueItems": true
+                      },
+                      "send_if_booked_late": {
+                        "description": "For check-in messages to homes. Send when a newly received booking arrives after the scheduled time, provided checkout has not passed. Omit or set false to skip late bookings.",
+                        "type": "boolean"
                       },
                       "trigger": {
                         "description": "check_in is when the booking starts: a stay’s check-in, or a consultation’s, class’s or table booking’s start time. check_out is when it ends.",
@@ -80055,7 +80133,23 @@
                     },
                     {
                       "additionalProperties": false,
-                      "description": "A number of days before or after the start or end, at a local time in the booking’s own timezone (the home’s, location’s, or an online consultation’s attorney’s).",
+                      "allOf": [
+                        {
+                          "if": {
+                            "required": [
+                              "send_if_booked_late"
+                            ]
+                          },
+                          "then": {
+                            "properties": {
+                              "trigger": {
+                                "const": "check_in"
+                              }
+                            }
+                          }
+                        }
+                      ],
+                      "description": "A number of days before or after the start or end, in the booking’s own timezone. Omit local_time to use the start or end clock, or provide a fixed local clock.",
                       "properties": {
                         "channels": {
                           "description": "The booking channels whose bookings get this message. Omit to include all channels.",
@@ -80093,6 +80187,10 @@
                           "type": "array",
                           "uniqueItems": true
                         },
+                        "send_if_booked_late": {
+                          "description": "For check-in messages to homes. Send when a newly received booking arrives after the scheduled time, provided checkout has not passed. Omit or set false to skip late bookings.",
+                          "type": "boolean"
+                        },
                         "trigger": {
                           "description": "check_in is when the booking starts: a stay’s check-in, or a consultation’s, class’s or table booking’s start time. check_out is when it ends.",
                           "enum": [
@@ -80105,13 +80203,28 @@
                       "required": [
                         "trigger",
                         "offset_days",
-                        "local_time",
                         "product_ids"
                       ],
                       "type": "object"
                     },
                     {
                       "additionalProperties": false,
+                      "allOf": [
+                        {
+                          "if": {
+                            "required": [
+                              "send_if_booked_late"
+                            ]
+                          },
+                          "then": {
+                            "properties": {
+                              "trigger": {
+                                "const": "check_in"
+                              }
+                            }
+                          }
+                        }
+                      ],
                       "description": "A number of hours before (negative) or after (positive) the start or end itself. A home needs its check-in or checkout time.",
                       "properties": {
                         "channels": {
@@ -80145,6 +80258,10 @@
                           "minItems": 1,
                           "type": "array",
                           "uniqueItems": true
+                        },
+                        "send_if_booked_late": {
+                          "description": "For check-in messages to homes. Send when a newly received booking arrives after the scheduled time, provided checkout has not passed. Omit or set false to skip late bookings.",
+                          "type": "boolean"
                         },
                         "trigger": {
                           "description": "check_in is when the booking starts: a stay’s check-in, or a consultation’s, class’s or table booking’s start time. check_out is when it ends.",
@@ -131187,7 +131304,23 @@
               },
               {
                 "additionalProperties": false,
-                "description": "A number of days before or after the start or end, at a local time in the booking’s own timezone (the home’s, location’s, or an online consultation’s attorney’s).",
+                "allOf": [
+                  {
+                    "if": {
+                      "required": [
+                        "send_if_booked_late"
+                      ]
+                    },
+                    "then": {
+                      "properties": {
+                        "trigger": {
+                          "const": "check_in"
+                        }
+                      }
+                    }
+                  }
+                ],
+                "description": "A number of days before or after the start or end, in the booking’s own timezone. Omit local_time to use the start or end clock, or provide a fixed local clock.",
                 "properties": {
                   "channels": {
                     "description": "The booking channels whose bookings get this message. Omit to include all channels.",
@@ -131225,6 +131358,10 @@
                     "type": "array",
                     "uniqueItems": true
                   },
+                  "send_if_booked_late": {
+                    "description": "For check-in messages to homes. Send when a newly received booking arrives after the scheduled time, provided checkout has not passed. Omit or set false to skip late bookings.",
+                    "type": "boolean"
+                  },
                   "trigger": {
                     "description": "check_in is when the booking starts: a stay’s check-in, or a consultation’s, class’s or table booking’s start time. check_out is when it ends.",
                     "enum": [
@@ -131237,13 +131374,28 @@
                 "required": [
                   "trigger",
                   "offset_days",
-                  "local_time",
                   "product_ids"
                 ],
                 "type": "object"
               },
               {
                 "additionalProperties": false,
+                "allOf": [
+                  {
+                    "if": {
+                      "required": [
+                        "send_if_booked_late"
+                      ]
+                    },
+                    "then": {
+                      "properties": {
+                        "trigger": {
+                          "const": "check_in"
+                        }
+                      }
+                    }
+                  }
+                ],
                 "description": "A number of hours before (negative) or after (positive) the start or end itself. A home needs its check-in or checkout time.",
                 "properties": {
                   "channels": {
@@ -131277,6 +131429,10 @@
                     "minItems": 1,
                     "type": "array",
                     "uniqueItems": true
+                  },
+                  "send_if_booked_late": {
+                    "description": "For check-in messages to homes. Send when a newly received booking arrives after the scheduled time, provided checkout has not passed. Omit or set false to skip late bookings.",
+                    "type": "boolean"
                   },
                   "trigger": {
                     "description": "check_in is when the booking starts: a stay’s check-in, or a consultation’s, class’s or table booking’s start time. check_out is when it ends.",
@@ -131395,7 +131551,23 @@
                   },
                   {
                     "additionalProperties": false,
-                    "description": "A number of days before or after the start or end, at a local time in the booking’s own timezone (the home’s, location’s, or an online consultation’s attorney’s).",
+                    "allOf": [
+                      {
+                        "if": {
+                          "required": [
+                            "send_if_booked_late"
+                          ]
+                        },
+                        "then": {
+                          "properties": {
+                            "trigger": {
+                              "const": "check_in"
+                            }
+                          }
+                        }
+                      }
+                    ],
+                    "description": "A number of days before or after the start or end, in the booking’s own timezone. Omit local_time to use the start or end clock, or provide a fixed local clock.",
                     "properties": {
                       "channels": {
                         "description": "The booking channels whose bookings get this message. Omit to include all channels.",
@@ -131433,6 +131605,10 @@
                         "type": "array",
                         "uniqueItems": true
                       },
+                      "send_if_booked_late": {
+                        "description": "For check-in messages to homes. Send when a newly received booking arrives after the scheduled time, provided checkout has not passed. Omit or set false to skip late bookings.",
+                        "type": "boolean"
+                      },
                       "trigger": {
                         "description": "check_in is when the booking starts: a stay’s check-in, or a consultation’s, class’s or table booking’s start time. check_out is when it ends.",
                         "enum": [
@@ -131445,13 +131621,28 @@
                     "required": [
                       "trigger",
                       "offset_days",
-                      "local_time",
                       "product_ids"
                     ],
                     "type": "object"
                   },
                   {
                     "additionalProperties": false,
+                    "allOf": [
+                      {
+                        "if": {
+                          "required": [
+                            "send_if_booked_late"
+                          ]
+                        },
+                        "then": {
+                          "properties": {
+                            "trigger": {
+                              "const": "check_in"
+                            }
+                          }
+                        }
+                      }
+                    ],
                     "description": "A number of hours before (negative) or after (positive) the start or end itself. A home needs its check-in or checkout time.",
                     "properties": {
                       "channels": {
@@ -131485,6 +131676,10 @@
                         "minItems": 1,
                         "type": "array",
                         "uniqueItems": true
+                      },
+                      "send_if_booked_late": {
+                        "description": "For check-in messages to homes. Send when a newly received booking arrives after the scheduled time, provided checkout has not passed. Omit or set false to skip late bookings.",
+                        "type": "boolean"
                       },
                       "trigger": {
                         "description": "check_in is when the booking starts: a stay’s check-in, or a consultation’s, class’s or table booking’s start time. check_out is when it ends.",

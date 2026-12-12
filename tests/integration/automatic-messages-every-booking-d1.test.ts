@@ -147,6 +147,10 @@ test('consultations, classes and table bookings are sent their automatic message
     assert.equal(fields.trigger.value, 'check_in')
     assert.equal(fields.timing.value, 'd:-1')
     assert.equal(fields['schedule.local_time'].value, '10:00')
+    assert.deepEqual(fields.day_clock.choices.map(({ value, label }: { value: string; label: string }) => ({ value, label })),
+      [{ value: 'event', label: 'At the event time' }, { value: 'fixed', label: 'At a fixed time' }])
+    assert.equal(fields.day_clock.value, 'fixed')
+    assert.equal(fields['schedule.send_if_booked_late'], undefined)
     for (const [org, productId, template, label] of [
       [law, consultation, prepare, 'Consultation start · 2 hours before'],
       [studio, wheel, reminder, 'Booking start · 1 day before · At 09:00 · Booking’s time zone'],

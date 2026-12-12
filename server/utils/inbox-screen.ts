@@ -343,7 +343,9 @@ export async function readScheduledMessagesScreen(event: H3Event, path: unknown)
     next.set('offset', String(pagination.next_offset))
     body.push({ ...label('scheduled-more', t('more_scheduled_messages'), 'action'), action: { kind: 'append', list_id: 'scheduled-list', control_id: 'scheduled-more', document: scheduledMessagesLink(slug, next).document } })
   }
-  return { session_id: session.session.id, screen: { title, presentation: p, layout: { styles, header: group('row', 'scheduled-header', 'headerLine', [{ ...label('scheduled-title-text', title, 'heading'), role: 'heading' }]), body: group('column', 'scheduled-body', 'body', body) } } }
+  const refresh_control: Node = { ...label('scheduled-refresh', t('refresh_status'), 'action'), action: { kind: 'refresh' } }
+  const heading: Node[] = [{ ...label('scheduled-title-text', title, 'heading'), role: 'heading' }]
+  return { session_id: session.session.id, screen: { title, presentation: p, refresh_control, layout: { styles, header: group('row', 'scheduled-header', 'headerLine', heading), body: group('column', 'scheduled-body', 'body', body) } } }
 }
 
 export async function readMessageTemplateScreen(event: H3Event, slug: string, templateId: string): Promise<{ screen: LayoutScreen; session_id: string }> {

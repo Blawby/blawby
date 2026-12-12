@@ -4,6 +4,8 @@ import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Text, V
 import type { DashboardHost } from '../host'
 import { ChevronRight } from '../Glyphs'
 import { DateTimeField, dateTimeValid } from '../DateTimeField'
+import { Backdrop } from '../Backdrop'
+import { Modal } from '../Dialog'
 import { OutlineButton } from '../FormControls'
 import { dashboardPresentation } from '../../../../shared/dashboard-presentation'
 import { insightsOverviewSchema, insightsPageSchema, type InsightsIndex, type InsightsOverview, type InsightsPage } from '../../../../shared/insights-contract'
@@ -118,7 +120,9 @@ function Overview({ data, days, setDays, open, pageLink, colors }: { data: Insig
   const look = data.presentation
   // Three headline numbers share a phone's width, so they step down to the section size there and stay on one line.
   const narrow = useWindowDimensions().width < 480
-  const [shown, setShown] = useState<'opportunities' | 'issues' | 'pages'>()
+  const [shown, setShown] = useState<'opportunities' | 'pages'>()
+  const [issuesOpen, setIssuesOpen] = useState(false)
+  const closeIssues = () => setIssuesOpen(false)
   const toggle = (part: NonNullable<typeof shown>) => setShown(current => current === part ? undefined : part)
   const label = (range: number) => range === 7 ? data.labels.last_7_days : range === 30 ? data.labels.last_30_days : data.labels.last_365_days
   const card = [styles.card, { backgroundColor: ink.card, borderColor: ink.card_border, borderWidth: look.card_border_width },
@@ -184,17 +188,15 @@ function Overview({ data, days, setDays, open, pageLink, colors }: { data: Insig
         {section.rating_counts?.length ? <Text style={{ color: ink.text, fontSize: 14, marginTop: 8 }}>{data.labels.ratings}</Text> : null}
         {section.rating_counts?.map(rating => <View key={rating.label} style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
           <Text style={{ color: ink.text, fontSize: 24, fontWeight: '600', minWidth: 24 }}>{rating.count}</Text>
-          <Text style={{ color: ink.secondary, fontSize: 12 }}>{rating.label}</Text>
+          <View>
+            <Text style={{ color: ink.secondary, fontSize: 12 }}>{rating.label}</Text>
+            <Text aria-hidden style={{ color: ink.rating_accent, fontSize: 12 }}>★★★★★</Text>
+          </View>
         </View>)}
         <Text style={{ color: ink.secondary, fontSize: 12, marginTop: 8 }}>{data.range.label}</Text>
         <View style={{ borderTopWidth: 1, borderColor: ink.border, paddingTop: 16, marginTop: 8, gap: 8, alignItems: 'flex-start' }}>
           <Text style={{ color: ink.text, fontSize: 14 }}>{data.labels.recent_issues}</Text>
-          {underline(data.labels.view_recent_issues, () => toggle('issues'), shown === 'issues')}
-          {shown === 'issues' ? data.recent_issues.length ? data.recent_issues.map(issue => <Pressable key={issue.id} accessibilityRole="link"
-            onPress={() => { const to = pageLink(issue.page); void open(`${to}${to.includes('?') ? '&' : '?'}review=${encodeURIComponent(issue.id)}`) }} style={{ gap: 4, paddingVertical: 8 }}>
-            <Text style={{ color: ink.text, fontWeight: '600' }}>{issue.author} · {issue.line}</Text>
-            {issue.content ? <Text style={{ color: ink.secondary }}>{issue.content}</Text> : null}
-          </Pressable>) : <Text style={{ color: ink.secondary, fontSize: 14 }}>{data.labels.no_recent_issues_in_this_period}</Text> : null}
+          {underline(data.labels.view_recent_issues, () => setIssuesOpen(true), issuesOpen)}
         </View>
       </> : <>
         {pairs(section.metrics).map((row, index) => <View key={index} style={{ flexDirection: 'row', gap: 24 }}>{row.map(metric => metricLink(metric, 18))}{row.length === 1 ? <View style={{ flex: 1 }} /> : null}</View>)}
@@ -205,6 +207,27 @@ function Overview({ data, days, setDays, open, pageLink, colors }: { data: Insig
       {underline(data.labels.all_insights, () => toggle('pages'), shown === 'pages')}
       {shown === 'pages' ? <PageList index={data.index} colors={ink} open={open} pageLink={pageLink} /> : null}
     </View>
+    {issuesOpen ? <Modal visible transparent animationType="fade" presentationStyle="overFullScreen" onRequestClose={closeIssues}>
+      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
+        <Backdrop onPress={closeIssues} color={ink.scrim} />
+        <View role="dialog" accessibilityViewIsModal accessibilityLabel={data.labels.recent_issues}
+          style={{ width: 480, maxWidth: '96%', maxHeight: '88%', borderRadius: 16, backgroundColor: ink.background, overflow: 'hidden' }}>
+          <ScrollView contentContainerStyle={{ padding: 20, gap: 12 }}>
+            <Text accessibilityRole="header" style={{ color: ink.text, fontWeight: '600', fontSize: 20 }}>{data.labels.recent_issues}</Text>
+            {data.recent_issues.length ? data.recent_issues.map(issue => <Pressable key={issue.id} accessibilityRole="link" onPress={() => {
+              const to = pageLink(issue.page)
+              closeIssues()
+              void open(`${to}${to.includes('?') ? '&' : '?'}review=${encodeURIComponent(issue.id)}`)
+            }} style={{ gap: 4, paddingVertical: 8 }}>
+              <Text style={{ color: ink.text, fontWeight: '600' }}>{issue.line}</Text>
+              <Text style={{ color: ink.secondary }}>{issue.author} · {'★'.repeat(issue.rating)}</Text>
+              {issue.content ? <Text style={{ color: ink.secondary }}>{issue.content}</Text> : null}
+            </Pressable>) : <Text style={{ color: ink.secondary, fontSize: 14 }}>{data.labels.no_recent_issues_in_this_period}</Text>}
+            <OutlineButton label={data.labels.cancel} onPress={closeIssues} ink={ink} />
+          </ScrollView>
+        </View>
+      </View>
+    </Modal> : null}
   </View>
 }
 

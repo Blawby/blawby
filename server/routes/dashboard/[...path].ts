@@ -2,7 +2,7 @@ import { defineHandler } from 'nitro'
 import { redirect } from 'nitro/h3'
 import { useStorage } from 'nitro/storage'
 import { buildPostLoginUrl, isDashboardAppPath } from '~/shared/auth/return-target'
-import { DASHBOARD_PAYLOAD_ELEMENT, type DashboardPage } from '~/shared/dashboard-first-paint'
+import { carriesAllHomes, DASHBOARD_PAYLOAD_ELEMENT, type DashboardPage } from '~/shared/dashboard-first-paint'
 import { resolveDashboardLevels } from '~/shared/dashboard-route'
 import { platformText } from '~/shared/platform-locales'
 import { cloudflareEnv } from '~/server/utils/api-response'
@@ -37,6 +37,11 @@ export default defineHandler(async (event) => {
   // A title is a catalog message, formatted as every other message is, so its escapes (`{'|'}`) read as their characters.
   const title = level?.title ? platformText(locale, level.title) : 'Blawby'
   const payload: DashboardPage = { context: answer.context, ...'paint' in answer && { paint: answer.paint }, vapid_public_key: cloudflareEnv(event).NUXT_PUBLIC_VAPID_PUBLIC_KEY?.trim() || null }
+  const paneScripts = [...levels, ...opened].flatMap(level => {
+    const scripts = expo.screens[level.screen] ?? expo.screens.today!
+    return level.screen === 'business_calendar' && !carriesAllHomes(payload.paint?.documents[level.documentPath])
+      ? [...scripts, ...expo.screens.catalog_document!] : scripts
+  })
   const head = [
     `<title>${escapeHtml(title)}</title>`,
     '<meta name="robots" content="noindex, nofollow">',
@@ -45,7 +50,7 @@ export default defineHandler(async (event) => {
     '<style>body{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale}</style>',
     '<link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/platform/blawby-180.png">',
     // The scripts of the screens the page opens on download beside the app's own (a screen with no code of its own draws as Today does).
-    ...[...new Set([...expo.route, ...[...levels, ...opened].flatMap(each => expo.screens[each.screen] ?? expo.screens.today!)])].map(src => `<link rel="preload" as="script" href="${src}">`),
+    ...[...new Set([...expo.route, ...paneScripts])].map(src => `<link rel="preload" as="script" href="${src}">`),
   ].join('')
   return new Response(expo.html
     .replace('<html lang="en">', `<html lang="${locale}">`)

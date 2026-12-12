@@ -1,5 +1,6 @@
 import type { ShellWorkspace } from '../apps/dashboard/src/host'
 import type { UnreadMailboxes } from './inbox-screen'
+import type { CatalogScreenDocument } from './catalog-screen'
 
 /**
  * What the server reads for a dashboard URL's first paint and sends in its HTML, so the browser draws without asking for any of it: the reader's
@@ -26,3 +27,9 @@ export interface DashboardPage {
 
 /** The element of a dashboard page's HTML that carries its `DashboardPage`. */
 export const DASHBOARD_PAYLOAD_ELEMENT = 'dashboard-payload'
+
+/** A Calendar whose document already carries the homes grid needs no catalog renderer. */
+export function carriesAllHomes(document: unknown): boolean {
+  const operation = (document as Pick<CatalogScreenDocument, 'business_calendar'> | null | undefined)?.business_calendar?.operation
+  return operation?.kind === 'inventory' && operation.mode === 'homes' && operation.scope != null
+}

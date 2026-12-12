@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState, useContext } from 'react'
-import { ActivityIndicator, Pressable, ScrollView, Text, useColorScheme, View } from 'react-native'
+import { Pressable, ScrollView, Text, useColorScheme, View } from 'react-native'
 import { catalogScreenDocumentSchema, type ActivationReview, type CatalogListEdit, type CatalogRow, type CatalogScreenAction, type CatalogScreenDocument, type DeleteCatalogSection } from '../../../../shared/catalog-screen'
-import { approvalRoute, type DashboardHost, type DashboardProps } from '../host'
-import { FailureCard } from '../FailureCard'
+import { approvalRoute, type DashboardHost } from '../host'
+import { CatalogReadPlaceholder } from './CatalogReadPlaceholder'
+import { useCatalogDocument, type CatalogDocumentProps } from './useCatalogDocument'
 import { dashboardPresentation } from '../../../../shared/dashboard-presentation'
 import { BusinessCalendarControls, calendarMain, useDateSelection } from './BusinessCalendar'
 import { ActivationPanel, InvitationPanel, parseActivationReview, useConfirm } from './Actions'
@@ -38,34 +39,23 @@ import { PageSheet } from '../FormControls'
 /** One server catalog document, the contract installed iOS decodes, rendered once for every family that uses it. */
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 
-// A screen composed around a catalog document (calendar/BusinessCalendarScreen) draws from the same read as this one: the document is parsed once
-// per read, and the screen it is handed back to receives the object it already has.
-const parsedDocuments = new WeakMap<object, CatalogScreenDocument>()
-export function parseCatalogScreenDocument(value: unknown): CatalogScreenDocument {
-  if (typeof value !== 'object' || value === null) return catalogScreenDocumentSchema.parse(value)
-  let parsed = parsedDocuments.get(value)
-  if (!parsed) parsedDocuments.set(value, parsed = catalogScreenDocumentSchema.parse(value))
-  return parsed
+type CatalogViewProps = Pick<CatalogDocumentProps, 'host' | 'endpoint' | 'unreadable'> & {
+  route?: string; colorScheme?: 'light' | 'dark'; headless?: boolean
+}
+type CatalogScreenProps = CatalogDocumentProps & CatalogViewProps & { read?(document: CatalogScreenDocument): void }
+
+export function CatalogScreen({ read, ...props }: CatalogScreenProps) {
+  const document = useCatalogDocument(props)
+  useEffect(() => { if (document.raw) read?.(document.raw) }, [document.raw, read])
+  return <CatalogDocumentView {...props} document={document} />
 }
 
-export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocument, revalidate, unreadable, read, failed, headless = !host.titled }: { host: DashboardHost; endpoint: string; route?: string; colorScheme?: 'light' | 'dark'; initialDocument?: unknown
-  revalidate?: boolean
-  unreadable?: DashboardProps['unreadable']
-  /** Each document the screen shows, for a screen composed around it. */
-  read?(document: CatalogScreenDocument): void
-  /** A screen that hides this one shows its failed read and retries it. */
-  failed?(failure: { message: string; retry: () => void } | undefined): void
-  /** The host draws no header, so the header's action shows with the screen's own actions. */
-  headless?: boolean }) {
-  // A document is shown only for the endpoint it was read from: while another loads, nothing of the last one can act on it.
-  const [current, setCurrent] = useState<{ endpoint: string; document: CatalogScreenDocument } | undefined>(() => initialDocument === undefined ? undefined : { endpoint, document: parseCatalogScreenDocument(initialDocument) })
-  const raw = current?.endpoint === endpoint ? current.document : undefined
+export function CatalogDocumentView({ host, endpoint, route, colorScheme, unreadable, document, headless = !host.titled }:
+  CatalogViewProps & { document: ReturnType<typeof useCatalogDocument> }) {
+  const { raw, revision, unread, reload, saved, edit } = document
   const [failure, setFailure] = useState('')
   // What a request said once it succeeded, until the next action.
   const [succeeded, setSucceeded] = useState('')
-  // A read that failed keeps its cause, said while drawing: the server's sentence, the pane's own failure card when the request never reached
-  // the server, and anything else thrown to the framework's error boundary.
-  const [readFailure, setReadFailure] = useState<unknown>(null)
   const [retitled, setRetitled] = useState<string | undefined>()
   const [unsaved, setUnsaved] = useState(false)
   const [confirmation, setConfirmation] = useState<ConfirmationAction>()
@@ -77,7 +67,6 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
   const [activation, setActivation] = useState<{ action: Extract<CatalogScreenAction, { kind: 'review_home_activation' }>; review: ActivationReview }>()
   const [setup, setSetup] = useState<Extract<CatalogScreenAction, { kind: 'channex_setup' }>>()
   const [invitation, setInvitation] = useState<Extract<CatalogScreenAction, { kind: 'join_invitation' }>>()
-  const latest = useRef(0)
   // The scroll and the groups a shortcut row jumps to.
   const scroller = useRef<React.ComponentRef<typeof ScrollView>>(null)
   /** Scrolls the screen to one of its own views: a section a shortcut names, or a refusal that appeared under what the reader was looking at. */
@@ -90,7 +79,6 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
 
   const scrolled = useRef<React.ComponentRef<typeof View>>(null)
   const anchors = useRef(new Map<string, React.ComponentRef<typeof View>>())
-  const threaded = useRef(false)
   const provided = useRowsFrom(host, raw)
   const stored = useValuesFrom(host, raw)
   const valued = useMemo(() => raw && withValuesFrom(raw, stored), [raw, stored.result, stored.failure, stored.loading, stored.retry])
@@ -99,47 +87,10 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
   const systemScheme = useColorScheme()
   const scheme = colorScheme ?? systemScheme
   const ink = doc?.presentation[scheme === 'dark' ? 'dark' : 'light']
-  threaded.current = Boolean(raw?.thread)
   const asking = useConfirm(ink)
-  // One read of a document at a time. A change announced during a read (a save here, another member's, the socket's echo of either) reads once more after it, however many arrive, so none is missed;
-  // a save joins the read its own announcement began. The socket names no author, so an echo of this screen's write is not told apart: it costs at most that one more read.
-  const reading = useRef<{ endpoint: string; mark: number; again: boolean; done: Promise<void> }>(undefined)
-  const marks = useRef(0)
-  const reload = useCallback((after = Number.POSITIVE_INFINITY): Promise<void> => {
-    const now = reading.current
-    if (now?.endpoint === endpoint) { if (now.mark < after) now.again = true; return now.done }
-    const entry = { endpoint, mark: marks.current, again: false, done: Promise.resolve() }
-    reading.current = entry
-    entry.done = (async () => {
-      do {
-        entry.again = false
-        entry.mark = marks.current
-        const read = ++latest.current
-        try {
-          const parsed = catalogScreenDocumentSchema.parse(await host.request(endpoint))
-          if (latest.current === read) { setCurrent({ endpoint, document: parsed }); setReadFailure(null); setActivation(undefined) }
-        } catch (cause) { if (latest.current === read) setReadFailure(cause) }
-      } while (entry.again)
-      if (reading.current === entry) reading.current = undefined
-    })()
-    return entry.done
-  }, [host, endpoint])
-  useEffect(() => { if (raw) read?.(raw) }, [raw, read])
-  const unread = readFailure === null ? '' : message(readFailure, unreadable?.title)
-  useEffect(() => { failed?.(unread ? { message: unread, retry: () => void reload() } : undefined) }, [unread, failed, reload])
-  // A save tells every open screen, this one included, then waits for this one's read: the one the announcement began, or its own where nothing reads on an announcement.
-  const saved = useCallback(async () => { const after = ++marks.current; host.changed?.(); await reload(after) }, [reload, host])
-  // The document the server rendered is the first read: a screen opened without one, or with one read earlier, reads on mount.
-  const rendered = useRef(initialDocument !== undefined && !revalidate)
-  useEffect(() => {
-    if (!rendered.current) void reload()
-    rendered.current = false
-    // A conversation reads its own transcript on each change; the document is read once.
-    const stop = host.subscribeRefresh(() => { if (!threaded.current) void reload() })
-    return () => { latest.current++; stop() }
-  }, [host, reload])
   // Another document starts clean: nothing open on the last one can act on this one.
-  useEffect(() => { setRetitled(undefined); setFailure(''); setReadFailure(null) }, [endpoint])
+  useEffect(() => { setRetitled(undefined); setFailure('') }, [endpoint])
+  useEffect(() => { setActivation(undefined) }, [revision])
   useEffect(() => { setConfirmation(undefined); setTargets(undefined); setActivation(undefined); setInvitation(undefined); setEditing(false) }, [endpoint])
   useEffect(() => { setQuery(''); setShown(doc?.page_size ?? Number.POSITIVE_INFINITY) }, [doc?.page_size, endpoint])
   useEffect(() => { if (doc) host.titled?.({ title: retitled ?? doc.title, lead: doc.lead, auto_open: doc.auto_open, back_to: doc.back_to, back_style: doc.back_style, create_open: doc.create_open, header_actions: doc.header_actions, palette: doc.palette,
@@ -168,12 +119,6 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
   const go = (to: string, replace = new URLSearchParams(to.split('?')[1]).get('editMode') === 'preview') => void act(() => host.openRoute({ to, presentation: to.startsWith('https://') ? 'external' : 'page', replace }))
   // A document with nothing to show names the screen that replaces it.
   useEffect(() => { if (doc?.redirect_to) go(doc.redirect_to, true) }, [doc?.redirect_to])
-  const refreshSeconds = doc?.filters?.find(filter => filter.value === doc.active_filter)?.document?.refresh_interval_seconds
-  useEffect(() => {
-    if (!refreshSeconds) return
-    const timer = setInterval(() => void reload(), refreshSeconds * 1000)
-    return () => clearInterval(timer)
-  }, [refreshSeconds, reload])
   // A row whose action the host can't perform is not drawn, so there is no dead button: billing, the account, saving a file, printing.
   const BILLING_ACTIONS = ['start_checkout', 'restore_subscription', 'open_stripe_billing_portal']
   const ACCOUNT_ACTIONS = ['sign_out', 'delete_account', 'delete_workspace', 'enter_organization', 'switch_workspace', 'link_login_provider', 'connect_integration', 'impersonate_user', 'revoke_login_session', 'request_password_reset', 'reauthenticate', 'open_billing_portal']
@@ -218,19 +163,18 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
           // Show more appends the next page's rows under this page's, in place, and takes that page's own Show more; the rest of the screen stays as read.
           const group = row.append_group
           const page = catalogScreenDocumentSchema.parse(await host.request(row.document.endpoint))
-          setCurrent(previous => {
-            if (!previous) return previous
-            const rows = previous.document.rows.filter(entry => entry.id !== row.id)
+          edit(previous => {
+            const rows = previous.rows.filter(entry => entry.id !== row.id)
             const seen = new Set(rows.map(entry => entry.id))
             const added = page.rows.filter(entry => entry.group === group && !seen.has(entry.id))
             const next = page.rows.find(entry => entry.append && entry.append_group === group)
             const last = rows.map(entry => entry.group).lastIndexOf(group)
             const at = last < 0 ? rows.length : last + 1
             const before = rows.slice(0, at), after = rows.slice(at)
-            const more = next ? (() => { const index = previous.document.rows.indexOf(row); return { index, next } })() : undefined
+            const more = next ? (() => { const index = previous.rows.indexOf(row); return { index, next } })() : undefined
             const merged = [...before, ...added, ...after]
             if (more) merged.splice(Math.min(more.index + added.length, merged.length), 0, more.next)
-            return { ...previous, document: { ...previous.document, rows: merged } }
+            return { ...previous, rows: merged }
           })
         }
         else if (row.to) await host.openRoute({ to: row.to, presentation: 'page' })
@@ -360,8 +304,7 @@ export function CatalogScreen({ host, endpoint, route, colorScheme, initialDocum
   return <LinkOrigin.Provider value={host.apiBaseUrl}><MediaLibraryLabels.Provider value={doc?.media_library}><View style={{ flex: fit ? undefined : 1, minHeight: 0, backgroundColor: ink?.background }}>
     {doc && ink ? fit ? <View style={{ gap: doc.presentation.gap, paddingHorizontal: inset, paddingBottom: inset }}>{content(doc, ink)}</View>
       : <ScrollView ref={scroller} keyboardShouldPersistTaps="handled" contentContainerStyle={{ flexGrow: 1, paddingHorizontal: inset, paddingBottom: doc.save_label ? 0 : doc.floating_action ? FLOATING_ROOM : inset }}>
-        <View ref={scrolled} style={{ flexGrow: 1, gap: doc.presentation.gap }}>{content(doc, ink)}</View></ScrollView> : unread && unreadable ? <View style={{ padding: 16, paddingHorizontal: inset || 16 }}><FailureCard failure={{ ...unreadable, message: unread, retry: () => void reload() }} ink={dashboardPresentation[scheme === 'dark' ? 'dark' : 'light']} origin={host.apiBaseUrl} /></View>
-        : unread ? <Text accessibilityRole="alert" style={{ padding: 16 }}>{unread}</Text> : <ActivityIndicator />}
+        <View ref={scrolled} style={{ flexGrow: 1, gap: doc.presentation.gap }}>{content(doc, ink)}</View></ScrollView> : <CatalogReadPlaceholder unread={unread} unreadable={unreadable} retry={() => void reload()} scheme={scheme} origin={host.apiBaseUrl} inset={inset} />}
     {doc?.floating_action && ink && !editing ? <FloatingAction item={doc.floating_action} ink={ink} go={go} /> : null}
   </View></MediaLibraryLabels.Provider></LinkOrigin.Provider>
 }

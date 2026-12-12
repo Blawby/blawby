@@ -260,13 +260,15 @@ const catalogFieldSchema = z.object({
   accessible_label: z.optional(z.string()),
   /** A date-and-time field's day when only its time is picked: the key of the form's date field. */
   date_from: z.optional(z.string()),
+  /** Suggest an end from the form's date, starting time and selected place's zone until the reader enters their own end. */
+  suggested_end: z.optional(z.object({ start_time_field: z.string(), duration_minutes: z.int().check(z.positive()) })),
   /** A date field that ends what another begins: its earliest day is `days` after that field's date, and its calendar opens there while it has no date of its own. A checkout is a night after check-in; a closure's last day is not before its first. */
   not_before: z.optional(z.object({ field: z.string(), days: z.int().check(z.nonnegative()) })),
   /** A date field's today: the day it is where its dates are, by the server's clock. Its calendar opens on that month and rings that day. */
   today: z.optional(z.string()),
-  /** What follows another field's choice, by the value chosen there: its note, today and related record. */
+  /** What follows another field's choice, by the value chosen there: its note, today, time zone and related record. */
   per_choice: z.optional(z.object({ field: z.string(), values: z.record(z.string(), z.object({ note: z.optional(z.string()), today: z.optional(z.string()),
-    link: z.optional(z.object({ label: z.string(), to: z.string().check(z.startsWith('/dashboard/')) })),
+    timezone: z.optional(z.string()), link: z.optional(z.object({ label: z.string(), to: z.string().check(z.startsWith('/dashboard/')) })),
   })) })),
   display_value: z.optional(z.string()), empty_label: z.optional(z.string()), badge: z.optional(catalogBadgeSchema),
   /** A choice field's map: what each choice would show guests, so the owner sees the pin or area before saving. */

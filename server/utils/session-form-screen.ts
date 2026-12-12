@@ -37,7 +37,8 @@ function sessionScopePane(query: Record<string, unknown>, sessionId: string | un
     const read = session ? await session.read(resources.env, rows, { operator: true, include: scheduled }) : { session: undefined, schedule: offering!.read(rows) }
     const schedule = read.schedule
     if (!schedule) throw new HTTPError({ statusCode: 404, message: 'This offering has no scheduled times' })
-    return { ...resources, slug, product: { id: productId, kind: schedule.kind, default_capacity: schedule.config.default_capacity }, locations: [...schedule.locations.values()] as SessionLocation[], saved: read.session }
+    return { ...resources, slug, product: { id: productId, kind: schedule.kind, duration_minutes: schedule.config.duration_minutes, default_capacity: schedule.config.default_capacity },
+      locations: [...schedule.locations.values()] as SessionLocation[], saved: read.session }
   } } satisfies MemberPane
 }
 
@@ -102,15 +103,18 @@ export function sessionScreenPane(event: H3Event, query: Record<string, unknown>
       timezone = active.length === 1 ? active[0]!.timezone : ''
       const date = typeof query.date === 'string' && isValidCalendarDate(query.date) ? query.date : ''
       const today = localDateAt(now, timezone || organization.timezone)
+      const duration = product.duration_minutes
       // The zone is named once, under Ends, as the single-place form names it.
-      const perPlace = (named: boolean) => active.length > 1 ? { per_choice: { field: 'location_id', values: Object.fromEntries(active.map(entry =>
-        [entry.id, { ...named && { note: t('times_are_in_value_1', { value_1: zoneName(locale, entry.timezone) }) }, today: localDateAt(now, entry.timezone) }])) } } : {}
+      const perPlace = (named: boolean) => active.length > 1 || named && duration !== null ? { per_choice: { field: 'location_id', values: Object.fromEntries(active.map(entry =>
+        [entry.id, { ...(named && active.length > 1 ? { note: t('times_are_in_value_1', { value_1: zoneName(locale, entry.timezone) }) } : {}),
+          ...(named && duration !== null ? { timezone: entry.timezone } : {}), today: localDateAt(now, entry.timezone) }])) } } : {}
       fields.push(
         { key: 'location_id', label: t(service ? 'office' : 'location'), kind: 'select', value: chosen?.id ?? '', placeholder: t(service ? 'choose_an_office' : 'choose_a_location'),
           choices: active.map(entry => ({ value: entry.id, label: entry.title, description: active.length > 1 ? zoneName(locale, entry.timezone) : undefined })) },
         { key: 'date', label: t('date'), kind: 'date', value: date, today, ...perPlace(false) },
         { key: 'start_time', label: t('starts'), kind: 'time', value: '' },
-        { key: 'ends', label: t('ends'), kind: 'datetime', value: '', date_from: 'date', today, ...perPlace(true) },
+        { key: 'ends', label: t('ends'), kind: 'datetime', value: '', date_from: 'date', today, ...perPlace(true),
+          ...(duration !== null ? { suggested_end: { start_time_field: 'start_time', duration_minutes: duration } } : {}) },
       )
     }
     const ends = fields.find(field => field.key === 'ends')!

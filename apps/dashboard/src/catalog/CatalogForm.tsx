@@ -6,6 +6,7 @@ import { catalogStepsSchema, type CatalogField, type CatalogScreenDocument } fro
 import { approvalRoute, refusal, refusedField, type DashboardHost } from '../host'
 import { paletteContrast, type SitePalette } from '../../../../shared/site-palette'
 import { getOptimalForeground } from '../../../../utils/color-utils'
+import { localDateTimeToInstant, localNow } from '../../../../utils/timezone'
 import { message, Said, type CatalogInk } from './ink'
 import { Picture } from '../Picture'
 import { WebsitePreview } from '../WebsitePreview'
@@ -40,6 +41,25 @@ class EditorBoundary extends React.Component<{ children: React.ReactNode; failed
 
 /** A block put at a rich text field's cursor: the text before stays in the field, the text after follows the block. */
 type Split = { field: CatalogField; type: string; before: string; after: string }
+
+function suggestedEnd(field: CatalogField, values: Record<string, string>): string | undefined {
+  const rule = field.suggested_end
+  const choice = field.per_choice
+  if (!rule || !field.date_from || !choice) return
+  const date = values[field.date_from] ?? '', time = values[rule.start_time_field] ?? ''
+  const zone = choice.values[values[choice.field] ?? '']?.timezone
+  if (!zone || !dateTimeValid('date', date) || !dateTimeValid('time', time)) return
+  try {
+    const start = localDateTimeToInstant(date, time, zone)
+    const end = localNow(zone, new Date(start.getTime() + rule.duration_minutes * 60_000))
+    // A repeated hour has no unambiguous end to enter in a datetime field.
+    localDateTimeToInstant(end.date, end.time, zone)
+    return `${end.date}T${end.time}`
+  } catch (cause) {
+    if (cause instanceof RangeError) return undefined
+    throw cause
+  }
+}
 
 /** A dotted path into a request body: a numeric step is an array index. */
 function setPath(target: Record<string, unknown>, path: string, value: unknown) {
@@ -297,9 +317,11 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
   const initial = (source: CatalogScreenDocument) => Object.fromEntries(source.fields.map(field => [field.key, field.value]))
   // An end set on another day than the form's date keeps that day: it is pinned until its day is set to the form's date again.
   const pinned = useRef(new Set<string>())
-  const pin = (source: CatalogScreenDocument) => {
+  const manualEnds = useRef(new Set<string>())
+  const resetDateFields = (source: CatalogScreenDocument) => {
     const value = (key: string) => source.fields.find(field => field.key === key)?.value ?? ''
     pinned.current = new Set(source.fields.filter(field => field.date_from && field.value && !field.value.startsWith(`${value(field.date_from)}T`)).map(field => field.key))
+    manualEnds.current = new Set(source.fields.filter(field => field.suggested_end && field.value).map(field => field.key))
   }
   const initialLists = (source: CatalogScreenDocument) => Object.fromEntries(source.fields.flatMap(field => (field.kind === 'tags' || field.kind === 'photos') && field.values ? [[field.key, field.values.slice()]] : []))
   const [draft, setDraft] = useState<Record<string, string>>(() => initial(doc))
@@ -358,7 +380,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
       && doc.fields.map(field => field.key).join(':') === before.fields.map(field => field.key).join(':') && dirtyRef.current && !busy) return
     setBaseline(doc)
     setDraft(initial(doc))
-    pin(doc)
+    resetDateFields(doc)
     setLists(initialLists(doc))
     setChecked(new Set())
     if (!unchanged) { setSource(new Set()); setBroken({}); setEditors(count => count + 1) }
@@ -417,7 +439,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
     return empty && !field.optional ? doc.required_label : field.invalid_label
   }
   const problemOf = (field: CatalogField): Problem | undefined => { const words = fieldMessage(field); return words ? { id: `${formId}-${field.key}-error`, message: words } : undefined }
-  const reset = () => { setBaseline(doc); setDraft(initial(doc)); pin(doc); setLists(initialLists(doc)); setFailure(''); setRefused({}); setChecked(new Set()) }
+  const reset = () => { setBaseline(doc); setDraft(initial(doc)); resetDateFields(doc); setLists(initialLists(doc)); setFailure(''); setRefused({}); setChecked(new Set()) }
   /** A saved name leaves the social cards to regenerate; they are run to their end, and a failure keeps the retry in view. */
   async function finishSocialCards(path: string, refreshId: string) {
     let next: unknown
@@ -591,7 +613,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
   }
   /** A reader's edit to a field, which may blank the fields it makes stale. */
   // A date-and-time on the form's date moves with that date, so an end picked by its time alone stays on the day the session starts; one set on another day keeps it.
-  const follow = (field: CatalogField, current: Record<string, string>, next: string) => Object.fromEntries(fields.filter(other => other.date_from === field.key && !pinned.current.has(other.key) && current[other.key])
+  const follow = (field: CatalogField, current: Record<string, string>, next: string) => Object.fromEntries(fields.filter(other => other.date_from === field.key && !other.suggested_end && !pinned.current.has(other.key) && current[other.key])
     .map(other => [other.key, `${next}${current[other.key]!.slice(10)}`]))
   // A date that ends what another begins starts its calendar `days` after that field's date.
   const earliest = (field: CatalogField, values: Record<string, string> = draft) => {
@@ -605,13 +627,28 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
     .flatMap(other => { const min = earliest(other, values); return min && values[other.key]! < min ? [[other.key, '']] : [] }))
   // A field that follows another field's choice: its note and today for the value chosen there.
   const following = (field: CatalogField) => field.per_choice?.values[draft[field.per_choice.field] ?? '']
-  const change = (field: CatalogField, next: string) => setDraft(current => {
-    // Only a change of the end's day decides whether it is pinned: a new time alone keeps it on whatever day it was set to.
-    if (field.date_from && next.slice(0, 10) !== (current[field.key] ?? '').slice(0, 10)) { if (next.startsWith(`${current[field.date_from]}T`)) pinned.current.delete(field.key); else if (next) pinned.current.add(field.key) }
-    const values = { ...current, [field.key]: next, ...field.kind === 'date' && current[field.key] ? follow(field, current, next) : {}, ...field.choices?.find(choice => choice.value === next)?.sets,
-      ...(field.clears && current[field.key] !== next ? Object.fromEntries(field.clears.map(key => [key, ''])) : {}) }
-    return field.kind === 'date' ? { ...values, ...outrun(field, values) } : values
-  })
+  const change = (field: CatalogField, next: string) => {
+    if (field.suggested_end) {
+      if (next) manualEnds.current.add(field.key)
+      else manualEnds.current.delete(field.key)
+    }
+    setDraft(current => {
+      // Only a change of the end's day decides whether it is pinned: a new time alone keeps it on whatever day it was set to.
+      if (field.date_from && !field.suggested_end && next.slice(0, 10) !== (current[field.key] ?? '').slice(0, 10)) {
+        if (next.startsWith(`${current[field.date_from]}T`)) pinned.current.delete(field.key)
+        else if (next) pinned.current.add(field.key)
+      }
+      const values = { ...current, [field.key]: next, ...field.kind === 'date' && current[field.key] ? follow(field, current, next) : {}, ...field.choices?.find(choice => choice.value === next)?.sets,
+        ...(field.clears && current[field.key] !== next ? Object.fromEntries(field.clears.map(key => [key, ''])) : {}) }
+      for (const other of fields) {
+        if (!other.suggested_end || manualEnds.current.has(other.key) ||
+          (field.key !== other.date_from && field.key !== other.suggested_end.start_time_field && field.key !== other.per_choice?.field)) continue
+        const end = suggestedEnd(other, values)
+        if (end) values[other.key] = end
+      }
+      return field.kind === 'date' ? { ...values, ...outrun(field, values) } : values
+    })
+  }
   // A form that is the whole screen keeps its footer at the foot of the pane, however few its fields. Its fields stand 24 px apart, each label 4 px above its control, as Vue's.
   return <View style={{ gap: 24, flexGrow: doc.save_label && !doc.rows.length ? 1 : 0 }}>
     {step ? <Text style={{ color: ink.secondary }}>{step.progress + (step.detail ? ` · ${step.detail}` : '')}</Text> : null}
@@ -687,7 +724,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
           </View> : null}
         </View>
           : field.kind === 'date' || field.kind === 'time' || field.kind === 'datetime' ? <DateTimeField {...dateKind(field.kind, following(field)?.today ?? field.today)} label={field.label} value={draft[field.key] ?? ''} setValue={next => change(field, next)}
-            placeholder={field.placeholder} disabled={busy || Boolean(field.disabled)} optional={field.optional} problem={problem} dateFrom={field.date_from ? draft[field.date_from] : undefined} min={earliest(field)} ink={ink} />
+            placeholder={field.placeholder} disabled={busy || Boolean(field.disabled)} clearable={Boolean(field.suggested_end) || field.optional} problem={problem} dateFrom={field.date_from ? draft[field.date_from] : undefined} min={earliest(field)} ink={ink} />
           : field.kind === 'number' ? <View style={{ gap: 12 }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 16 }}>
               <View style={{ flex: 1 }}><FieldLabel label={field.label} required={!field.optional} hint={field.hint} ink={ink} /></View>

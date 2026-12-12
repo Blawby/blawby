@@ -22,7 +22,7 @@ import { formatPostalAddress } from '~/utils/postal-address'
 import { resolveBookingPresentation } from '~/utils/booking-presentation'
 import { formatCalendarDate, formatTime, formatTimestamp } from '~/utils/timezone'
 import { getVerticalCopy } from '~/utils/vertical-copy'
-import { stayItinerary, timedItinerary } from '~/server/utils/booking-detail-screen'
+import { bookingColumns, stayItinerary, timedItinerary } from '~/server/utils/booking-detail-screen'
 import { agreementSignScreen } from '~/server/utils/booking-agreement-screen'
 import type { CatalogItinerary, CatalogRow, CatalogScreenDocument } from '~/shared/catalog-screen'
 
@@ -73,10 +73,6 @@ export function prepareAccountBookingScreen(event: H3Event, account: string | Ba
   const plan = prepareOwned(event, account, activityId)
   return { queries: plan.queries, read: async (user: SessionUser, results: D1Result[]) => accountBookingScreen(event, activityId, await plan.read(user, results)) }
 }
-
-/** A row of labelled columns, whose label reads them on one line. */
-const spoken = (row: Omit<CatalogRow, 'label'> & { columns: NonNullable<CatalogRow['columns']> }): CatalogRow =>
-  ({ ...row, label: row.columns.map(column => `${column.label}: ${column.value.split('\n').join(', ')}`).join(' · ') })
 
 function accountBookingScreen(event: H3Event, activityId: string, { owned, guestStay, record }: Owned): CatalogScreenDocument {
   const locale = applicationLocale(event)
@@ -137,7 +133,7 @@ function accountBookingScreen(event: H3Event, activityId: string, { owned, guest
     }
     const arrives = [day(stay.check_in_date), home.check_in_time ? formatTime(home.check_in_time, locale) : ''].filter(Boolean).join('\n')
     const leaves = [day(stay.check_out_date), home.check_out_time ? formatTime(home.check_out_time, locale) : ''].filter(Boolean).join('\n')
-    add(spoken({ id: 'when', group: 'when', columns: [{ label: t('check_in'), value: arrives }, { label: t('checkout'), value: leaves }] }))
+    add(bookingColumns({ id: 'when', group: 'when', columns: [{ label: t('check_in'), value: arrives }, { label: t('checkout'), value: leaves }] }))
     if (actions.includes('request_change') && messages) add({ id: 'change', group: 'actions', label: t('change_reservation'), icon: 'i-lucide-pencil', to: `${messages}?intent=booking-change` })
     const policy = stay.cancellation_policy ? bookedPolicyTerms(stay.cancellation_policy, locale) : null
     if (actions.includes('contact_host_cancel') && messages) add({ id: 'cancel', group: 'actions', label: t('cancel_reservation'), icon: 'i-lucide-ban', to: messages })
@@ -216,7 +212,7 @@ function accountBookingScreen(event: H3Event, activityId: string, { owned, guest
     add({ id: 'pending-waiting', group: 'changes', label: t('your_booking_stays_unchanged_until_you_accept') })
   }
   const time = record.booking_time ? `${formatTime(record.booking_time, locale)}${record.booking_end_time ? ` – ${formatTime(record.booking_end_time, locale)}` : ''}` : null
-  add(spoken({ id: 'when', group: 'when', columns: [{ label: t('date'), value: day(record.booking_date) }, ...(time ? [{ label: t('time'), value: time }] : [])] }))
+  add(bookingColumns({ id: 'when', group: 'when', columns: [{ label: t('date'), value: day(record.booking_date) }, ...(time ? [{ label: t('time'), value: time }] : [])] }))
   if (actions.includes('request_change') && messages) add({ id: 'change', group: 'actions', label: t('change_value_1', { value_1: noun }), icon: 'i-lucide-pencil', to: `${messages}?intent=booking-change` })
   if (actions.includes('retry_cancel') || actions.includes('cancel')) {
     const label = actions.includes('retry_cancel') ? t('retry_deposit_refund') : t('cancel_value_1', { value_1: noun })

@@ -25,7 +25,7 @@ function Slots({ template, slots, style }: { template: string; slots: Record<str
   })}</Text>
 }
 
-export default function SignIn() {
+export default function SignIn({ callbackURL = '/' }: { callbackURL?: string }) {
   const dark = useColorScheme() === 'dark'
   const [screen, setScreen] = useState<SignInScreen>()
   const [error, setError] = useState('')
@@ -78,7 +78,7 @@ export default function SignIn() {
   return <SafeAreaView style={[styles.page, ink]}>
     <Text accessibilityRole="header" style={[styles.title, ink]}>{signUp ? screen.create_account : screen.title}</Text>
     <Pressable accessibilityRole="button" disabled={busy} style={[styles.button, accent]}
-      onPress={() => void run(() => authClient.signIn.social({ provider: 'google', callbackURL: '/' }))}>
+      onPress={() => void run(() => authClient.signIn.social({ provider: 'google', callbackURL }))}>
       <Text style={styles.buttonText}>{screen.sign_in_with_google}</Text>
     </Pressable>
     {Platform.OS === 'ios' && <Pressable accessibilityRole="button" disabled={busy} style={[styles.button, accent]} onPress={() => void run(apple)}>

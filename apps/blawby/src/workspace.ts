@@ -19,6 +19,10 @@ let read: Promise<Workspaces> | undefined
 const first = pageWorkspaces()
 if (first) read = Promise.resolve(first)
 
+export function invalidateWorkspaceRead() {
+  read = undefined
+}
+
 /**
  * The workspace a route is in: the business its address names, otherwise Better Auth's active organization. Account settings is one page at one
  * URL, and someone who opens it from their business is still in their business; their own workspace is reached by switching to it.
@@ -27,8 +31,11 @@ export function useWorkspace(org: string | null, activeOrganizationId: string | 
   const [workspaces, setWorkspaces] = useState<Workspaces | undefined>(first)
   const [error, setError] = useState('')
   useEffect(() => {
-    read ??= api('/api/account/organizations') as Promise<Workspaces>
-    read.then(setWorkspaces, (cause: Error) => { read = undefined; setError(cause.message) })
+    const pending = read ??= api('/api/account/organizations') as Promise<Workspaces>
+    pending.then(setWorkspaces, (cause: Error) => {
+      if (read === pending) read = undefined
+      setError(cause.message)
+    })
   }, [])
   const business = workspaces?.organizations.find(organization => org ? organization.slug === org : organization.id === activeOrganizationId)
   const workspace = business ? business.workspace : org === null ? workspaces?.personal_workspace : undefined

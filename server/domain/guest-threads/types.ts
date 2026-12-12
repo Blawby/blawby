@@ -39,6 +39,7 @@ export interface GuestThreadEntryAttachmentViewModel {
   url: string
   /** The small rendition for a gallery tile; an asset with none yet is served at `url`. */
   thumbnailUrl: string
+  previewUrl?: string
   alt: string | null
   width: number | null
   height: number | null

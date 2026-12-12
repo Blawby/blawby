@@ -8,6 +8,7 @@ export interface InboxPhoto {
   id: string
   url: string
   thumbnail_url: string
+  preview_url?: string
   width: number | null
   height: number | null
 }

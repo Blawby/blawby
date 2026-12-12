@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ActivityIndicator, Image, Pressable, ScrollView, Text, TextInput, View } from 'react-native'
+import { ActivityIndicator, Image, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native'
 import type { CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import { FormSheet } from './CatalogScreen'
 import { accountReservationPath, bookingEditorPath, conversationDeliveryFailed, guestConversationPath, type ConversationEntriesPage, type ConversationEntry, type ConversationMessage, type ConversationPage } from '../../../../shared/messages-contract'
@@ -418,7 +418,8 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
         {entry.comment ? <Text style={{ color: ink.secondary, fontSize: 12 }}>{entry.comment.label}{entry.comment.permalink
           ? <Text accessibilityRole="link" style={{ textDecorationLine: 'underline' }} onPress={() => void host.openRoute({ to: entry.comment!.permalink!, presentation: 'external' })}>{` · ${L('cms.view_post')}`}</Text> : null}</Text> : null}
         {entry.checklist ? <ChecklistCard checklist={entry.checklist} sentAt={entry.sent_at} ink={ink} L={L} view={photo => setViewer({ photos: [photo.url], at: 0 })} />
-          : entry.photos.length ? <ThreadPhotos photos={entry.photos} label={n => L('cms.open_photo_value_1_of_value_2_from_value_3', { value_1: n, value_2: entry.photos.length, value_3: entry.author })} open={at => setViewer({ photos: entry.photos.map(photo => photo.url), at })} ink={ink} /> : null}
+          : entry.photos.length ? <ThreadPhotos photos={entry.photos} label={n => L('cms.open_photo_value_1_of_value_2_from_value_3', { value_1: n, value_2: entry.photos.length, value_3: entry.author })}
+            open={at => setViewer({ photos: entry.photos.map(photo => Platform.OS === 'android' ? photo.preview_url ?? photo.url : photo.url), at })} ink={ink} /> : null}
         {entry.body && !entry.checklist ? <View style={{ paddingHorizontal: 14, paddingVertical: 10, borderRadius: 18, backgroundColor: row.mine ? entry.id.startsWith('pending:') ? ink.secondary : ink.text : ink.card }}>
           <Text selectable style={{ color: row.mine ? ink.background : ink.text }}>{linkParts(entry.body).map((part, index) => part.link
             ? <Text key={index} accessibilityRole="link" style={{ textDecorationLine: 'underline' }} onPress={() => void host.openRoute({ to: part.text, presentation: 'external' })}>{part.text}</Text> : part.text)}</Text></View> : null}
@@ -540,7 +541,8 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
 function ThreadPhotos({ photos, label, open, ink }: { photos: ConversationMessage['photos']; label(at: number): string; open(at: number): void; ink: CatalogInk }) {
   if (!photos.length) return null
   return <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4, maxWidth: 384 }}>{photos.map((photo, at) => <Pressable key={photo.id} accessibilityRole="imagebutton" accessibilityLabel={label(at + 1)} onPress={() => open(at)}>
-    <Image source={{ uri: photo.thumbnail_url }} style={{ width: photos.length > 1 ? 120 : 240, height: photos.length > 1 ? 120 : 180, borderRadius: 16, backgroundColor: ink.card }} /></Pressable>)}</View>
+    <Image source={{ uri: Platform.OS === 'android' ? photo.preview_url ?? photo.thumbnail_url : photo.thumbnail_url }}
+      style={{ width: photos.length > 1 ? 120 : 240, height: photos.length > 1 ? 120 : 180, borderRadius: 16, backgroundColor: ink.card }} /></Pressable>)}</View>
 }
 
 function DeclineSheet({ L, ink, busy, cancel, submit }: { L: ThreadWords; ink: CatalogInk; busy: boolean; cancel(): void; submit(reason: string | null): void }) {

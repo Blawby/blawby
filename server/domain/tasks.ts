@@ -491,7 +491,7 @@ async function readTaskRow(db: DbClient, viewer: TaskViewer, taskId: string): Pr
 
 export interface TaskPerson { type: 'member'; id: string; name: string; initial: string; you: boolean }
 interface TaskSheetSide { label: 'Checkout' | 'Check-in'; time: string; guest: string | null }
-interface TaskPhoto { id: string; url: string; thumbnail_url: string }
+interface TaskPhoto { id: string; url: string; thumbnail_url: string; preview_url?: string }
 /**
  * A task as its API, MCP, its alert and its job posts read it, every string
  * formatted here. Today draws its own cards (shared/dashboard-today.ts).
@@ -655,7 +655,7 @@ function taskContextParts(org: string): BatchQuery[] {
       JOIN conversations c ON c.organization_id = m.organization_id AND c.id = m.conversation_id
       WHERE t.closed_at IS NOT NULL AND c.kind = 'team' AND ${conversationMemberSql('c', '(SELECT user_id FROM scope)')}
         AND json_extract(m.payload_json, '$.task_outcome') = 1`
-  const outcomePhotos = messagePhotoRowsSql("mp.owner_type = 'message' AND mp.owner_id IN (SELECT message_id FROM closure)", '', ', mp.sort_order')
+  const outcomePhotos = messagePhotoRowsSql("mp.owner_type = 'message' AND mp.owner_id IN (SELECT message_id FROM closure)", '', ', mp.sort_order, ma.mime_type')
   return [
     query(`SELECT slug, vertical FROM organization WHERE id = ${org}`),
     query(`SELECT m.id, m.userId, u.name FROM member m JOIN user u ON u.id = m.userId WHERE m.organizationId = ${org}
@@ -681,7 +681,7 @@ function taskContextParts(org: string): BatchQuery[] {
     pictures,
     query(`WITH closure AS (${closure})
       SELECT closure.task_id, closure.message_id, closure.body, photos.owner_id, photos.id, photos.kind, photos.provider, photos.cloudflare_image_id,
-        photos.public_url, photos.thumbnail_url, photos.alt_text, photos.width, photos.height, photos.sort_order
+        photos.public_url, photos.thumbnail_url, photos.alt_text, photos.width, photos.height, photos.mime_type, photos.sort_order
       FROM closure LEFT JOIN (${outcomePhotos}) photos ON photos.owner_id = closure.message_id
       ORDER BY closure.task_id, photos.sort_order`),
     query(`SELECT m.id, m.body, m.conversation_id, json_extract(c.payload_json, '$.guest.name') AS guest_name, json_extract(c.payload_json, '$.participant.title') AS participant
@@ -731,7 +731,7 @@ async function taskContext(env: MediaLinkEnv, organizationId: string, rows: Task
   }
   const records = booked.filter(record => record.unit === 'slot' || rows.some(row => row.kind === 'booking_review' && row.subject_id === record.id))
   const photoRows = closureRows.filter((row): row is typeof row & MessagePhotoRow => row.owner_id !== null)
-  const photos = await groupMessagePhotos(env, photoRows)
+  const photos = await groupMessagePhotos(env, photoRows, () => true)
   return {
     slug: organization.slug,
     vertical: organization.vertical,
@@ -755,7 +755,7 @@ async function taskContext(env: MediaLinkEnv, organizationId: string, rows: Task
     messages: new Map(messages.map(message => [message.id, message])),
     records: new Map(records.map(record => [record.id, record])),
     outcomes: new Map(closureRows.map(row => [row.task_id, { note: row.body, photos: (photos.get(row.message_id) ?? [])
-      .map(photo => ({ id: photo.id, url: photo.url, thumbnail_url: photo.thumbnailUrl })) }])),
+      .map(photo => ({ id: photo.id, url: photo.url, thumbnail_url: photo.thumbnailUrl, ...(photo.previewUrl ? { preview_url: photo.previewUrl } : {}) })) }])),
     reports: new Map(reportRows.map(({ id, ...report }) => [id, report])),
     orders: new Map(orderRows.map(({ id, ...order }) => [id, order])),
     declines: declineRows.reduce((byTask, { task_id, ...decline }) => byTask.set(task_id, [...byTask.get(task_id) ?? [], decline]), new Map<string, Array<{ name: string; reason: string | null }>>()),

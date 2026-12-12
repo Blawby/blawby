@@ -203,6 +203,7 @@ async function readTask(event: H3Event, slug: string, task: Awaited<ReturnType<R
   return {
     title: task.title, presentation: dashboardPresentation, fields: [], rows: items,
     ...(task.outcome?.photos.length ? { gallery: { label: t('photos_5e3147'), urls: task.outcome.photos.map(photo => photo.url),
+      ...(task.outcome.photos.some(photo => photo.preview_url) ? { preview_urls: task.outcome.photos.map(photo => photo.preview_url ?? null) } : {}),
       previous_label: t('previous_photo'), next_label: t('next_photo') } } : {}),
     lead: [...new Set([task.sheet.heading, task.sheet.date, task.when].filter((part): part is string => Boolean(part)))].join(' · '),
     groups: [{ id: 'details', label: t('details') }, { id: 'links', label: t('open') }, { id: 'actions', label: t('manage') }],

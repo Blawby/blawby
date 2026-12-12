@@ -168,6 +168,8 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
         setDocument(appendLayoutPage(first, next, action))
         pages.current++
         if (interrupted) await current.current.refresh()
+      } else if (action.kind === 'refresh') {
+        await current.current.refresh()
       } else if (action.kind === 'dismiss_notification_offer') {
         await updateDevice('dismissNotifications')
       }
@@ -191,6 +193,8 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
     if (saved) await refresh()
   }
   const ink = screen?.presentation[scheme === 'dark' ? 'dark' : 'light']
+  const header = screen?.layout.header
+  const refreshControl = screen?.refresh_control
   function renderNode(node: DashboardLayoutNode) {
     if (!screen || !ink) return null
     return <Layout key={node.id} node={node} styles={screen.layout.styles}
@@ -218,7 +222,7 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
     {screen?.dismiss_label && dismiss && <Pressable accessibilityRole="button" onPress={dismiss} style={{ alignSelf: 'flex-end', padding: 16 }}>
       <Text style={{ color: ink?.text }}>{screen.dismiss_label}</Text></Pressable>}
     {screen && ink ? <ScrollView style={{ flex: 1 }} contentContainerStyle={{ alignItems: 'center' }} keyboardShouldPersistTaps="handled" onContentSizeChange={onPaint}>
-      {renderNode(screen.layout.header)}
+      {header && renderNode(refreshControl ? { ...header, children: [...(header.children ?? []), refreshControl] } : header)}
       {renderNode(screen.layout.body)}
     </ScrollView> : documentError === null && <ActivityIndicator />}
     {showSheet && sheet && ink && <DocumentSheet sheet={sheet} background={ink.card} foreground={ink.text} scrim={ink.scrim} busy={acting.size > 0}

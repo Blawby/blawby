@@ -44,7 +44,7 @@ const layoutAction = z.discriminatedUnion('kind', [
     /** What a refused or unconfirmed change says on the item it was made from, until that item is acted on again or the reader dismisses it:
      * its title over the server's reason, or over `unconfirmed` when the response does not carry the change. */
     failure: z.object({ title: z.string(), unconfirmed: z.string(), dismiss: z.string() }) }),
-  z.object({ kind: z.literal('append'), document: dashboardDocumentReferenceSchema, list_id: z.string(), control_id: z.string() }), z.object({ kind: z.literal('dismiss_notification_offer') }),
+  z.object({ kind: z.literal('append'), document: dashboardDocumentReferenceSchema, list_id: z.string(), control_id: z.string() }), z.object({ kind: z.literal('dismiss_notification_offer') }), z.object({ kind: z.literal('refresh') }),
 ])
 export type DashboardLayoutAction = z.infer<typeof layoutAction>
 
@@ -67,7 +67,7 @@ export const dashboardLayoutSchema = z.strictObject({
 })
 export type DashboardLayout = z.infer<typeof dashboardLayoutSchema>
 
-export const layoutScreenSchema = z.object({ title: z.string(), auto_open: z.optional(z.string().check(z.startsWith('/dashboard/'))), dismiss_label: z.optional(z.string()), presentation: dashboardPresentationSchema, layout: dashboardLayoutSchema, refresh_interval_seconds: z.optional(z.int().check(z.positive())) })
+export const layoutScreenSchema = z.object({ title: z.string(), auto_open: z.optional(z.string().check(z.startsWith('/dashboard/'))), dismiss_label: z.optional(z.string()), presentation: dashboardPresentationSchema, layout: dashboardLayoutSchema, refresh_control: z.optional(dashboardLayoutNodeSchema), refresh_interval_seconds: z.optional(z.int().check(z.positive())) })
 export type LayoutScreen = z.infer<typeof layoutScreenSchema>
 
 /** A layout screen response: the screen, the reader's unread state when it has one, and the session it was read for. */

@@ -11,9 +11,12 @@ import { addLocalDays, isValidCalendarDate, isValidInstant, isValidTimezone, loc
  * experience, a consultation or a restaurant's tables (BOOKING_RECORDS_SQL
  * offering_id).
  */
+export const BOOKING_RECEIVED_DELAYS = [0, 1, 5] as const
+export type BookingReceivedDelay = typeof BOOKING_RECEIVED_DELAYS[number]
+
 export type GuestMessageSchedule = ({
   trigger: 'booking_received'
-  delay_minutes: 5
+  delay_minutes: BookingReceivedDelay
 } | {
   trigger: 'check_in' | 'check_out'
   offset_days: number
@@ -57,9 +60,10 @@ export function parseGuestMessageSchedule(value: unknown, stored = false): Guest
   const scope = { product_ids: ids as string[], ...(channels === undefined ? {} : { channels: STAY_CHANNELS.filter(channel => channels.includes(channel)) }) }
   const only = (keys: string[]) => { if (Object.keys(schedule).some(key => ![...keys, 'trigger', 'product_ids', 'channels'].includes(key))) invalid('The schedule contains unsupported fields', 'schedule') }
   if (schedule.trigger === 'booking_received') {
-    if (schedule.delay_minutes !== 5) invalid('New-booking messages send 5 minutes after Blawby receives an eligible new booking', 'schedule.delay_minutes')
+    const delay = BOOKING_RECEIVED_DELAYS.find(value => value === schedule.delay_minutes)
+    if (delay === undefined) return invalid('Choose on booking, 1 minute after, or 5 minutes after', 'schedule.delay_minutes')
     only(['delay_minutes'])
-    return { trigger: 'booking_received', delay_minutes: 5, ...scope }
+    return { trigger: 'booking_received', delay_minutes: delay, ...scope }
   }
   const trigger = schedule.trigger as 'check_in' | 'check_out'
   if ('offset_hours' in schedule) {

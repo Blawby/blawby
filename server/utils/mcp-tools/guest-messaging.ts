@@ -1,5 +1,5 @@
 import { STAY_CHANNELS } from '~/shared/stay-channels'
-import { SCHEDULE_LIMITS } from '~/server/domain/guest-message-schedule'
+import { BOOKING_RECEIVED_DELAYS, SCHEDULE_LIMITS } from '~/server/domain/guest-message-schedule'
 import { GUEST_MESSAGE_VARIABLES } from '~/server/domain/guest-message-variables'
 import { organizationTool, paginationInputSchema, pageInfoObject, type McpToolDefinition } from './shared'
 import { NOT_HANDLED, requiredString, type McpExecutorContext } from './execution'
@@ -17,7 +17,7 @@ const scope = { product_ids: { type: 'array', minItems: 1, maxItems: 100, unique
   channels: { type: 'array', minItems: 1, uniqueItems: true, items: { type: 'string', enum: STAY_CHANNELS }, description: 'The booking channels whose bookings get this message. Omit to include all channels.' } }
 const event = { type: 'string', enum: ['check_in', 'check_out'], description: 'check_in is when the booking starts: a stay’s check-in, or a consultation’s, class’s or table booking’s start time. check_out is when it ends.' }
 const schedule = { oneOf: [
-  { type: 'object', description: 'Five minutes after Blawby receives a new booking.', properties: { trigger: { const: 'booking_received' }, delay_minutes: { const: 5 }, ...scope }, required: ['trigger', 'delay_minutes', 'product_ids'], additionalProperties: false },
+  { type: 'object', description: 'On receipt of a new booking or 1 or 5 minutes later.', properties: { trigger: { const: 'booking_received' }, delay_minutes: { type: 'integer', enum: BOOKING_RECEIVED_DELAYS }, ...scope }, required: ['trigger', 'delay_minutes', 'product_ids'], additionalProperties: false },
   { type: 'object', description: 'A number of days before or after the start or end, at a local time in the booking’s own timezone (the home’s, location’s, or an online consultation’s attorney’s).', properties: { trigger: event, offset_days: { type: 'integer', minimum: -SCHEDULE_LIMITS.days, maximum: SCHEDULE_LIMITS.days }, local_time: { type: 'string', pattern: '^([01]\\d|2[0-3]):[0-5]\\d$' }, ...scope }, required: ['trigger', 'offset_days', 'local_time', 'product_ids'], additionalProperties: false },
   { type: 'object', description: 'A number of hours before (negative) or after (positive) the start or end itself. A home needs its check-in or checkout time.', properties: { trigger: event, offset_hours: { type: 'integer', minimum: -72, maximum: 72 }, ...scope }, required: ['trigger', 'offset_hours', 'product_ids'], additionalProperties: false },
 ] }

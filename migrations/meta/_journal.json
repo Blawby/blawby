@@ -57,6 +57,13 @@
       "when": 1796964434647,
       "tag": "0007_automatic_message_days",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1797060779208,
+      "tag": "0008_booking_received_delays",
+      "breakpoints": true
     }
   ]
 }

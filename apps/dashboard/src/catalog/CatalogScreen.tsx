@@ -265,7 +265,8 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
       {doc.primary_action && !editing ? <PrimaryAction doc={doc} ink={ink} go={go} /> : null}
       <LinkCards doc={doc} host={host} ink={ink} />
       <FieldEdits doc={doc} host={host} ink={ink} saved={saved} />
-      {doc.schedule_control && doc.availability_context && <Schedule doc={doc} control={doc.schedule_control} context={doc.availability_context} host={host} ink={ink} route={route} saved={saved} close={() => host.closed?.()} />}
+      {doc.schedule_control && doc.availability_context && <Schedule key={endpoint} doc={doc} control={doc.schedule_control} context={doc.availability_context} host={host} ink={ink} route={route} saved={saved} close={() => host.closed?.()}
+        readSchedule={scheduling => edit(current => current.availability_context ? { ...current, availability_context: { ...current.availability_context, scheduling } } : current)} />}
       {doc.location_hours && <Hours doc={doc} control={doc.location_hours} host={host} ink={ink} saved={saved} close={() => host.closed?.()} />}
       <HostawayMigration doc={doc} host={host} ink={ink} saved={saved} />
       <AirbnbSync doc={doc} host={host} ink={ink} route={route} saved={saved} confirm={question => asking.confirm(question)} />

@@ -373,7 +373,7 @@ const dateGridSchema = z.object({
   title: z.string(), weekdays: z.array(z.string()).check(z.length(7)),
   months: z.array(z.object({ ...calendarLink, key: z.string(), label: z.string(),
     days: z.array(z.object({ to: z.optional(z.string()), document: z.optional(dashboardDocumentReferenceSchema), date: z.string(), label: z.string(), accessibility_label: z.string(),
-      in_month: z.boolean(), today: z.boolean(), entries: z.array(z.string()), cancelled_entry_count: z.optional(z.int().check(z.positive())),
+      in_month: z.boolean(), today: z.boolean(), entries: z.array(z.string()), cancelled_entry_indexes: z.optional(z.array(z.int().check(z.nonnegative()))),
       unavailable: z.optional(z.boolean()), entry_rows: z.optional(z.array(catalogRowSchema)), overflow_label: z.optional(z.string()),
       detail: z.optional(z.string()), note: z.optional(z.string()) })),
   })),

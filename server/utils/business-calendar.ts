@@ -512,11 +512,15 @@ async function presentBusinessCalendar(event: H3Event, { slug, day, params, requ
         return { key, label: formatCalendarDate(date.toString(), locale, { month: 'long' }), ...root({ view: 'month', month: key, date: undefined, from: undefined }),
           days: cells.map(cell => {
             const bookings = byDay.get(cell.key) ?? []
-            const entries = bookings.filter(item => item.status !== 'cancelled').map(item => item.title)
-            const cancelled = bookings.length - entries.length
+            const entries: string[] = []
+            const cancelled: number[] = []
+            for (const [index, item] of bookings.entries()) {
+              if (item.status === 'cancelled') cancelled.push(index)
+              else entries.push(item.title)
+            }
             return { date: cell.key, label: String(cell.number), in_month: cell.inMonth, today: cell.key === today, unavailable: isClosed(cell.key),
               entries, ...(view === 'month' ? { entry_rows: bookings.slice(0, 2).map(item => monthEntry(item, row(item))) } : {}),
-              ...(view === 'month' && cancelled ? { cancelled_entry_count: cancelled } : {}),
+              ...(view === 'month' && cancelled.length ? { cancelled_entry_indexes: cancelled } : {}),
               ...(view === 'month' && bookings.length > 2 ? { overflow_label: text('value_1_more', { value_1: bookings.length - 2 }) } : {}),
               accessibility_label: [formatCalendarDate(cell.key, locale, dateLabel), ...entries, ...(isClosed(cell.key) ? [text('blocked')] : [])].join(', '), ...dateTo(cell.key) }
           }) }

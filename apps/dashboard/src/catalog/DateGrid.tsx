@@ -69,7 +69,8 @@ export function DateGrid({ grid, ink, go, activeDay, selection, aside }: {
               {details}
             </View>
           </View>
-          const dots = day.entries.length + (day.cancelled_entry_count ?? 0)
+          const cancelled = new Set(day.cancelled_entry_indexes)
+          const dots = day.entries.length + cancelled.size
           return <View key={day.date} style={{ width: `${100 / 7}%`, padding: compact ? 2 : times ? 0.5 : 1 }}>
             <Pressable testID={`day-${day.date}`} accessibilityLabel={day.accessibility_label} aria-selected={day.today || chosen}
               {...(selection?.selecting && destination ? { role: 'button' as const, onPress: () => selection.choose(day.date) } : dayLink)}
@@ -82,7 +83,7 @@ export function DateGrid({ grid, ink, go, activeDay, selection, aside }: {
                 {/* A dot per entry, a cancelled one dimmed, wrapping from the cell's foot, as Vue's. */}
                 {dots ? <View aria-hidden style={{ flexDirection: 'row', flexWrap: 'wrap-reverse', justifyContent: 'center', gap: 2, maxWidth: '100%' }}>
                   {Array.from({ length: dots }, (_, index) =>
-                    <View key={index} style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: index < day.entries.length ? ink.accent : ink.border }} />)}
+                    <View key={index} style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: cancelled.has(index) ? ink.border : ink.accent }} />)}
                 </View> : null}
                 {/* A cancelled or blocked time names its status on its own line, so a narrow cell cannot clip it. */}
                 {times ? (day.entry_rows ?? []).map(row => <View key={row.id} style={{ alignItems: 'center' }}>

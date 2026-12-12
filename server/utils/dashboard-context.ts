@@ -190,10 +190,15 @@ export async function readMemberPane<T>(event: H3Event, pane: MemberPane<T>, at?
  * The viewer's membership and `statements` read under it, in one batch. With no scope it is the route's `org`; a GET's bare membership is read once
  * per request, so a document whose first paint already read it costs nothing more.
  */
-export async function readDashboardMemberResources(event: H3Event, organization: MemberResourcesScope = { slug: null }, statements: BatchQuery[] = []) {
+export async function readDashboardMemberResources(
+  event: H3Event,
+  organization: MemberResourcesScope = { slug: null },
+  statements: BatchQuery[] = [],
+  errors: { databaseUnavailable?: () => HTTPError; organizationNotFound?: () => HTTPError } = {},
+) {
   const env = cloudflareEnv(event)
   const db = env.DB
-  if (!db) throw new HTTPError({ statusCode: 503, message: 'Database not available', data: { code: 'DATABASE_UNAVAILABLE', field: 'DB' } })
+  if (!db) throw errors.databaseUnavailable?.() ?? new HTTPError({ statusCode: 503, message: 'Database not available', data: { code: 'DATABASE_UNAVAILABLE', field: 'DB' } })
   const slug = typeof organization === 'object' && 'slug' in organization ? organization.slug || dashboardOrgQueryParam(event) : undefined
   // With no organization there is nothing to read beside the session; someone signed out is told that before they are told it is missing.
   const scope = slug === undefined ? organization as string | BatchQuery : slug === null ? null : { slug }
@@ -210,6 +215,7 @@ export async function readDashboardMemberResources(event: H3Event, organization:
   const cached = !auth.results && !statements.length && typeof scope === 'object' && 'slug' in scope && event.req.method === 'GET' ? scope.slug : null
   const batch = auth.results ?? (cached ? null : await read())
   const viewer = batch ? batch[0]!.results[0] : await readDashboardMembership(event, cached!, async () => (await read())[0]!.results[0])
+  if (!viewer && errors.organizationNotFound) throw errors.organizationNotFound()
   const resolved = dashboardOrganizationFrom(viewer)
   if (resolved.userId !== session.user.id) throw new Error('CMS membership does not match the Better Auth session')
   return { env, db, session, organization: resolved, userId: session.user.id, rows: batch?.slice(1) ?? [] }

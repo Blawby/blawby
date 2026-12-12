@@ -293,14 +293,26 @@ export function bookingHours(location: { timezone: string | null; status: string
   if (location.status !== 'active' || !timezone || !isValidTimezone(timezone)) return () => false
   const hours = parseOpeningHours(location.opening_hours ? JSON.parse(location.opening_hours) : null)
   const special = parseSpecialHours(location.special_hours ? JSON.parse(location.special_hours) : null)
+  const times = new Map<string, { date: string; minute: number }>()
+  const dates = new Map<string, HoursInterval[] | null>()
+  const local = (instant: string) => {
+    const saved = times.get(instant)
+    if (saved) return saved
+    const parts = localPartsAt(new Date(instant), timezone)
+    const time = { date: calendarDateOf(parts), minute: parts.hour * 60 + parts.minute }
+    times.set(instant, time)
+    return time
+  }
   return (session) => {
-    const start = localPartsAt(new Date(session.starts_at), timezone), end = localPartsAt(new Date(session.ends_at), timezone)
-    const date = calendarDateOf(start), endDate = calendarDateOf(end)
-    const intervals = getDateIntervals(hours, special, date)
+    const start = local(session.starts_at), end = local(session.ends_at)
+    let intervals = dates.get(start.date)
+    if (intervals === undefined) {
+      intervals = getDateIntervals(hours, special, start.date)
+      dates.set(start.date, intervals)
+    }
     // Unknown opening hours do not override an explicitly scheduled session.
     if (intervals === null) return true
-    const firstMinute = start.hour * 60 + start.minute
-    const lastMinute = end.hour * 60 + end.minute + (Date.parse(`${endDate}T00:00:00Z`) - Date.parse(`${date}T00:00:00Z`)) / 60000
-    return intervals.some(interval => firstMinute >= interval.start && lastMinute <= interval.end)
+    const lastMinute = end.minute + (Date.parse(`${end.date}T00:00:00Z`) - Date.parse(`${start.date}T00:00:00Z`)) / 60000
+    return intervals.some(interval => start.minute >= interval.start && lastMinute <= interval.end)
   }
 }

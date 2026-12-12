@@ -513,8 +513,10 @@ async function presentBusinessCalendar(event: H3Event, { slug, day, params, requ
           days: cells.map(cell => {
             const bookings = byDay.get(cell.key) ?? []
             const entries = bookings.filter(item => item.status !== 'cancelled').map(item => item.title)
+            const cancelled = bookings.length - entries.length
             return { date: cell.key, label: String(cell.number), in_month: cell.inMonth, today: cell.key === today, unavailable: isClosed(cell.key),
               entries, ...(view === 'month' ? { entry_rows: bookings.slice(0, 2).map(item => monthEntry(item, row(item))) } : {}),
+              ...(view === 'month' && cancelled ? { cancelled_entry_count: cancelled } : {}),
               ...(view === 'month' && bookings.length > 2 ? { overflow_label: text('value_1_more', { value_1: bookings.length - 2 }) } : {}),
               accessibility_label: [formatCalendarDate(cell.key, locale, dateLabel), ...entries, ...(isClosed(cell.key) ? [text('blocked')] : [])].join(', '), ...dateTo(cell.key) }
           }) }

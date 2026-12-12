@@ -6399,5 +6399,8 @@
   "cms.airbnb_field_wifi": "WLAN-Daten",
   "cms.airbnb_field_directions": "die Wegbeschreibung",
   "cms.airbnb_field_house_manual": "das Hausbuch",
-  "cms.review_the_prompt_then_send_it": "Prüfe den Prompt und sende ihn dann ab."
+  "cms.review_the_prompt_then_send_it": "Prüfe den Prompt und sende ihn dann ab.",
+  "cms.take_photo": "Foto aufnehmen",
+  "cms.camera_access_is_required_to_take_a_photo": "Erlaube in den Einstellungen den Kamerazugriff, um ein Foto aufzunehmen.",
+  "cms.the_camera_could_not_be_opened_choose_a_photo_instead": "Die Kamera konnte nicht geöffnet werden. Wähle stattdessen ein Foto aus."
 }

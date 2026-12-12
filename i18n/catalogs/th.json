@@ -6399,5 +6399,8 @@
   "cms.airbnb_field_wifi": "ข้อมูล Wi‑Fi",
   "cms.airbnb_field_directions": "เส้นทาง",
   "cms.airbnb_field_house_manual": "คู่มือบ้าน",
-  "cms.review_the_prompt_then_send_it": "ตรวจดูข้อความก่อน แล้วจึงกดส่ง"
+  "cms.review_the_prompt_then_send_it": "ตรวจดูข้อความก่อน แล้วจึงกดส่ง",
+  "cms.take_photo": "ถ่ายรูป",
+  "cms.camera_access_is_required_to_take_a_photo": "อนุญาตให้เข้าถึงกล้องในการตั้งค่าเพื่อถ่ายรูป",
+  "cms.the_camera_could_not_be_opened_choose_a_photo_instead": "เปิดกล้องไม่ได้ โปรดเลือกรูปแทน"
 }

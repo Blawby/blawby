@@ -6399,5 +6399,8 @@
   "cms.airbnb_field_wifi": "thông tin Wi‑Fi",
   "cms.airbnb_field_directions": "chỉ đường",
   "cms.airbnb_field_house_manual": "hướng dẫn sử dụng nhà",
-  "cms.review_the_prompt_then_send_it": "Xem lại lời nhắc, rồi gửi đi."
+  "cms.review_the_prompt_then_send_it": "Xem lại lời nhắc, rồi gửi đi.",
+  "cms.take_photo": "Chụp ảnh",
+  "cms.camera_access_is_required_to_take_a_photo": "Cho phép truy cập máy ảnh trong phần Cài đặt để chụp ảnh.",
+  "cms.the_camera_could_not_be_opened_choose_a_photo_instead": "Không thể mở máy ảnh. Hãy chọn một ảnh có sẵn."
 }

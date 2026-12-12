@@ -6549,7 +6549,10 @@ export default {
     "no_location": "No location",
     "closed_outside_value_1_s_hours": "Closed: outside {value_1}'s hours",
     "no_session_on_this_day": "No session on this day",
-    "count_booked_sessions": "{count} booked session | {count} booked sessions"
+    "count_booked_sessions": "{count} booked session | {count} booked sessions",
+    "take_photo": "Take photo",
+    "camera_access_is_required_to_take_a_photo": "Allow camera access in Settings to take a photo.",
+    "the_camera_could_not_be_opened_choose_a_photo_instead": "The camera couldn’t be opened. Choose a photo instead."
   },
   "cms_semantics": {
     "open_page": "Open",

@@ -6399,5 +6399,8 @@
   "cms.airbnb_field_wifi": "les infos Wi‑Fi",
   "cms.airbnb_field_directions": "l’itinéraire",
   "cms.airbnb_field_house_manual": "le guide de la maison",
-  "cms.review_the_prompt_then_send_it": "Relisez le message, puis envoyez-le."
+  "cms.review_the_prompt_then_send_it": "Relisez le message, puis envoyez-le.",
+  "cms.take_photo": "Prendre une photo",
+  "cms.camera_access_is_required_to_take_a_photo": "Autorisez l’accès à l’appareil photo dans les réglages pour prendre une photo.",
+  "cms.the_camera_could_not_be_opened_choose_a_photo_instead": "Impossible d’ouvrir l’appareil photo. Choisissez une photo à la place."
 }

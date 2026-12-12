@@ -1,6 +1,6 @@
 import { Linking } from 'react-native'
 import { router, type Href } from 'expo-router'
-import { handRouteDraft, Said, type DashboardHost, type ShellProps } from '@blawby/dashboard/host'
+import { handRouteDraft, Said, type CameraPhotoErrors, type DashboardHost, type ShellProps } from '@blawby/dashboard/host'
 import { buildLoginUrl } from '../../../shared/auth/return-target'
 import type { DashboardLevel } from '../../../shared/dashboard-route'
 import { MEMBER_BUSY_SCOPES } from '../../../shared/member-scheduling'
@@ -33,6 +33,7 @@ export interface Platform {
   embeddingOrigin?: string
   /** The device's file chooser; `photo` makes each image small enough to send. Nothing chosen resolves none. */
   pick(kind: 'image' | 'video' | 'pdf', maxBytes: number, photo?: boolean, count?: number): Promise<Picked>
+  capturePhoto?(maxBytes: number, errors: CameraPhotoErrors): Promise<Picked>
   videoPoster?(video: PickedFile): Promise<PickedFile>
   /** The images a paste event carries, up to `count`, each made small enough to send, where the device pastes files. */
   pasted?(event: unknown, maxBytes: number): Promise<Picked>
@@ -134,6 +135,7 @@ export function createHost(context: Pick<ShellState, 'userId' | 'organizationId'
     },
     photos: {
       pick: async (maxBytes, count) => photos(await platform.pick('image', maxBytes, true, count)),
+      ...platform.capturePhoto && { capture: async (maxBytes: number, errors: CameraPhotoErrors) => photos(await platform.capturePhoto!(maxBytes, errors)) },
       ...platform.pasted && { pasted: async (event: unknown, maxBytes: number) => photos(await platform.pasted!(event, maxBytes)) },
       post(path, fields, files) {
         const body = form(fields)

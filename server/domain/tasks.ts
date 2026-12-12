@@ -121,6 +121,19 @@ export function jobPostMatchSql(task: string, message: string): string {
 }
 export const jobEndKeys = (taskId: string) => JOB_END_STATES.map(state => `${state}:${taskId}`)
 
+/** The active team conversation that both this reader and the current assignee sit in. */
+function jobConversationSql(task: string, booking: string, user: string): string {
+  return `SELECT c.id FROM conversations c
+    JOIN messages m ON m.conversation_id = c.id AND m.author_kind IN (${PLATFORM_MESSAGE_AUTHOR_KINDS_SQL})
+    JOIN conversation_participants seat ON seat.conversation_id = c.id AND seat.role = 'member' AND seat.user_id = ${user}
+    WHERE c.organization_id = ${task}.organization_id AND c.kind = 'team' AND c.booking_id IS ${booking}
+      AND EXISTS (SELECT 1 FROM conversation_participants assignee
+        JOIN member assigned ON assigned.organizationId = c.organization_id AND assigned.userId = assignee.user_id
+        WHERE assignee.conversation_id = c.id AND assignee.role = 'member' AND assigned.id = ${task}.assigned_member_id)
+      AND ${jobPostMatchSql(task, 'm')}
+    ORDER BY m.created_at DESC, m.id DESC LIMIT 1`
+}
+
 /**
  * Who a job is given when it is written: the offering's or home's member, else
  * the organization's owner (the first, by when they joined). A job is never
@@ -1120,12 +1133,18 @@ export function prepareTask(taskId: string, now = new Date()) {
   const listed = { sql: `SELECT t.* FROM tasks t WHERE t.organization_id = ${BATCH_VIEWER.organization} AND t.id = ?
     AND ${taskScopeSql('t', () => ({ ...BATCH_VIEWER, organizationWide: roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ task: ['assign'] })) }))}`, params: [taskId] }
   const context = taskContextQueries({ sql: BATCH_VIEWER.organization }, listed, { sql: BATCH_VIEWER.user })
-  const queries = [{ query: listed.sql, params: listed.params }, ...context.queries]
+  const queries = [{
+    query: `SELECT t.*, CASE WHEN t.kind = 'turnover' AND t.status = 'open'
+      THEN (${jobConversationSql('t', jobBookingIdSql('t'), BATCH_VIEWER.user)}) END AS checklist_conversation_id
+      FROM (${listed.sql}) t`,
+    params: listed.params,
+  }, ...context.queries]
   return { queries, read: async ([read, ...rows]: D1Result[], viewer: TaskViewer): Promise<TaskView> => {
     const related = context.read(rows)
-    const row = read!.results[0] as TaskRow | undefined
+    const row = read!.results[0] as (TaskRow & { checklist_conversation_id: string | null }) | undefined
     if (!row) fail(404, 'TASK_NOT_FOUND', 'Task not found')
-    return present(row, viewer, await taskContext(viewer.principal.env, viewer.principal.organizationId, [row], related), now)
+    const task = present(row, viewer, await taskContext(viewer.principal.env, viewer.principal.organizationId, [row], related), now)
+    return task.checklist ? { ...task, conversation_id: row.checklist_conversation_id } : task
   } }
 }
 
@@ -1614,18 +1633,13 @@ export async function closeTask(db: DbClient, viewer: TaskViewer, taskId: string
   const privatePrep = current.subject_type === 'product_session'
   // A maintenance job's conversation is its place's, with no booking.
   const hasThread = current.kind === 'maintenance' || (view.booking_id && (isJobTask(current) || privatePrep))
-  const thread = hasThread ? await queryFirst<{ id: string }>(db, `WITH t(id, product_id) AS (SELECT ?, ?)
-      SELECT c.id FROM t, conversations c
-      JOIN messages m ON m.conversation_id = c.id AND m.author_kind IN (${PLATFORM_MESSAGE_AUTHOR_KINDS_SQL})
-      JOIN conversation_participants seat ON seat.conversation_id = c.id AND seat.role = 'member' AND seat.user_id = ?
-     WHERE c.organization_id = ? AND c.kind = 'team' AND c.booking_id IS ?
-       AND EXISTS (SELECT 1 FROM conversation_participants assignee
-         JOIN member assigned ON assigned.organizationId = c.organization_id AND assigned.userId = assignee.user_id
-         WHERE assignee.conversation_id = c.id AND assignee.role = 'member' AND assigned.id = ?)
-       AND ${jobPostMatchSql('t', 'm')}
-     ORDER BY m.created_at DESC, m.id DESC LIMIT 1`, [current.id, current.product_id, viewer.principal.userId, organizationId, view.booking_id, current.assigned_member_id]) : null
-  if ((note !== null || photos.length > 0 || checked !== null || skippedChecklist) && !thread) fail(422, 'TASK_OUTCOME_REQUIRES_CONVERSATION', 'Notes, photos and a checklist need the job’s team conversation', checked ? 'checklist' : photos.length ? 'photos' : 'note')
-  const assetIds = await uploadMessagePhotos(db, input.env, organizationId, photos, { source: 'uploaded', userId: viewer.principal.userId }, MAX_MESSAGE_PHOTOS + itemOrder.length).catch((error: unknown) => {
+  const thread = hasThread ? await queryFirst<{ id: string | null }>(db, `WITH t(id, product_id, organization_id, booking_id, assigned_member_id) AS (VALUES (?, ?, ?, ?, ?))
+    SELECT (${jobConversationSql('t', 't.booking_id', '?')}) AS id FROM t`,
+  [current.id, current.product_id, organizationId, view.booking_id, current.assigned_member_id, viewer.principal.userId]) : null
+  const conversationId = thread?.id
+  if ((note !== null || photos.length > 0 || checked !== null || skippedChecklist) && !conversationId) fail(422, 'TASK_OUTCOME_REQUIRES_CONVERSATION', 'Notes, photos and a checklist need the job’s team conversation', checked ? 'checklist' : photos.length ? 'photos' : 'note')
+  const assetIds = await uploadMessagePhotos(db, input.env, organizationId, photos, { source: 'uploaded', userId: viewer.principal.userId },
+    MAX_MESSAGE_PHOTOS + itemOrder.length, { normalizeToAvif: checked !== null }).catch((error: unknown) => {
     if (error instanceof MessagePhotoRejection) fail(422, 'INVALID_PHOTO', error.message, 'photos')
     throw error
   })
@@ -1633,8 +1647,8 @@ export async function closeTask(db: DbClient, viewer: TaskViewer, taskId: string
   const submission: ChecklistSubmission | null = checked ? { ...checked, note, items: checked.items.map(item => ({ ...item, photo_id: itemOrder.includes(item.id) ? assetIds[itemOrder.indexOf(item.id)]! : null })) } : null
   const body = submission ? submissionBody(submission) : skippedChecklist ? [WITHOUT_CHECKLIST, note].filter(Boolean).join('\n') : authored ? note : input.status === 'done' ? 'Done' : 'Skipped'
   // The person's own message in the job's conversation, written by the one message writer.
-  const message = thread ? messageQueries({
-    conversationId: thread.id, authorKind: 'member', authorUserId: viewer.principal.userId,
+  const message = conversationId ? messageQueries({
+    conversationId, authorKind: 'member', authorUserId: viewer.principal.userId,
     body, dedupeKey: `task-closed:${taskId}:${current.version + 1}`,
     ...(authored ? { payload: { task_outcome: true, ...(submission ? { checklist: submission } : {}), ...(skippedChecklist ? { checklist_skipped: true } : {}) } } : {}),
     guard: participantGuard('c', viewer.principal.userId, 'member'),
@@ -1660,7 +1674,7 @@ export async function closeTask(db: DbClient, viewer: TaskViewer, taskId: string
     if (/malformed JSON/.test(error instanceof Error ? error.message : String(error))) fail(409, 'TASK_VERSION_CONFLICT', 'This task changed since you opened it; reload it and try again', 'task')
     throw error
   }
-  if (thread) await publishConversationEvent(input.env, db, { conversationId: thread.id, type: 'MESSAGE_CREATE' })
+  if (conversationId) await publishConversationEvent(input.env, db, { conversationId, type: 'MESSAGE_CREATE' })
   return afterWrite(db, viewer, taskId)
 }
 

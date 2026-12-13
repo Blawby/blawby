@@ -21,19 +21,19 @@ import { listingScreenEndpoint, type CatalogField, type CatalogRow, type Catalog
 export function offeringScreenPane(event: H3Event, slug: string, productId: string, screen: string): MemberPane<CatalogScreenDocument> | null {
   const locale = applicationLocale(event)
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
-  if (screen === 'price' || screen.startsWith('price/amounts/')) {
+  if (screen === 'price' || screen.startsWith('price/')) {
     const pane = editorProductPane(slug, productId)
     return { slug, statements: pane.statements, read: async resources => {
       const { product, places, organization, env } = await pane.read(resources)
       if (product.kind === 'stay') {
         // A home's price is its nightly price, as the guest quote reads it: its one active variant's undated base price at its location, and its calendar rules.
-        if (screen !== 'price') throw new HTTPError({ statusCode: 404, message: 'Listing screen not found' })
         const [variant, ...others] = product.variants
         if (!variant || others.length || !product.stay) throw new HTTPError({ statusCode: 409, message: `This home has ${product.variants.length} prices; a home has exactly one`, data: { code: 'HOME_PRICE_INVALID', field: 'variants' } })
         const nightly = variant.active ? selectPrice(variant.prices, { currency: organization.default_currency, location_id: product.stay.location_id }) : null
         const access = await stayAccessFor(memberAccessPrincipal(organization, { env, event }))
-        return stayPriceScreen(event, slug, productId, { currency: organization.default_currency, base_price_minor: nightly ? nightly.unit_amount : null, calendar_rules: product.stay.calendar_rules }, access)
+        return stayPriceScreen(event, slug, productId, screen, { currency: organization.default_currency, base_price_minor: nightly?.unit_amount ?? null, calendar_rules: product.stay.calendar_rules, updated_at: product.updated_at }, access)
       }
+      if (screen !== 'price' && !screen.startsWith('price/amounts/')) throw new HTTPError({ statusCode: 404, message: 'Price not found' })
       const currency = organization.default_currency
       if (!isCurrencyCode(currency)) throw new Error('Unsupported organization currency')
       const digits = currencyFractionDigits(currency)
@@ -43,10 +43,10 @@ export function offeringScreenPane(event: H3Event, slug: string, productId: stri
       const placed = places
       if (screen === 'price') {
         const row = (id: string, label: string, summary: string, to: string, leaf: string): CatalogRow =>
-          ({ id, label, summary, to, document: { kind: 'catalog_screen', endpoint: listingScreenEndpoint(slug, productId, leaf) } })
+          ({ id, label, summary, summary_style: 'title', to, document: { kind: 'catalog_screen', endpoint: listingScreenEndpoint(slug, productId, leaf) } })
         const summary = (variant: (typeof product.variants)[number], locationId: string | null) => {
           const price = offer(variant, locationId)
-          if (price) return `${formatMinorAmount(price.unit_amount, currency)}${price.type === 'recurring' ? ` / ${billingCadence(price)}` : ''}`
+          if (price) return `${formatMinorAmount(price.unit_amount, currency, locale, 'omit_whole_fraction')}${price.type === 'recurring' ? ` / ${billingCadence(price)}` : ''}`
           // Priced in words, such as "Price on request", is a price the merchant set, and the public page shows it.
           const wording = product.variants.length === 1 ? product.details[PRICING_NOTE_HANDLE] : null
           return typeof wording === 'string' && wording.trim() ? wording : t('no_price_set')
@@ -55,7 +55,7 @@ export function offeringScreenPane(event: H3Event, slug: string, productId: stri
           ? placed.flatMap(place => product.variants.map(variant => row(`${variant.id}:${place.id}`, product.variants.length > 1 ? `${variant.name} · ${place.title}` : t('price_at_value_1', { value_1: place.title }),
             [summary(variant, place.id), place.status === 'active' ? null : t('location_inactive_de72b0')].filter(Boolean).join(' · '), `${base}/price/amounts/${encodeURIComponent(variant.id)}?location_id=${encodeURIComponent(place.id)}`, `price/amounts/${variant.id}/${place.id}`)))
           : product.variants.map(variant => row(variant.id, product.variants.length > 1 ? variant.name : t('price'), summary(variant, null), `${base}/price/amounts/${encodeURIComponent(variant.id)}`, `price/amounts/${variant.id}`))
-        return { title: t('price'), presentation: dashboardPresentation, fields: [], back_to: base, rows }
+        return { title: t('price'), presentation: dashboardPresentation, fields: [], back_to: base, row_style: 'cards', rows }
       }
       const [variantId, locationId = null] = screen.slice('price/amounts/'.length).split('/')
       const variant = product.variants.find(entry => entry.id === variantId)
@@ -76,7 +76,7 @@ export function offeringScreenPane(event: H3Event, slug: string, productId: stri
       }
       const amountKey = (index: number) => `variants.0.prices.${index}.unit_amount`
       const amount = (index: number, extra: Partial<CatalogField> = {}): CatalogField =>
-        ({ key: amountKey(index), label: platformText(locale, 'cms.amount'), kind: 'money', suffix: currency, value: major(current?.unit_amount), optional: true, minor_digits: digits, ...extra })
+        ({ key: amountKey(index), label: platformText(locale, 'cms.amount'), kind: 'money', suffix: currency, value: major(current?.unit_amount), optional: true, minor_digits: digits, figure: { money: { currency, locale } }, ...extra })
       const currentBilling = current ? billingKey(billingOf(current)) : 'one_time'
       const changed = choices.filter(choice => choice.value !== currentBilling).map(choice => choice.value)
       const scoped = { currency, location_id: locationId, ...(current ? { tax_behavior: current.tax_behavior } : {}) }
@@ -89,7 +89,7 @@ export function offeringScreenPane(event: H3Event, slug: string, productId: stri
       return {
         title: place ? t('price_at_value_1', { value_1: place.title }) : product.variants.length === 1 ? t('price') : variant.name, presentation: dashboardPresentation, rows: [],
         lead: place ? t('set_the_price_at_value_1', { value_1: place.title }) : wording ? t('set_an_amount_or_use_price_wording_such_as_value_1_leave', { value_1: example }) : undefined,
-        save_label: t('save'), cancel_label: t('cancel'), desktop_cancel: true, back_to: `${base}/price`,
+        save_label: t('save'), cancel_label: t('cancel'), allow_unchanged: false, desktop_cancel: true, back_to: `${base}/price`,
         fields: [
           ...(choices.length > 1 ? [
             { key: 'billing', label: t('charged'), kind: 'radio', value: currentBilling, hint: current?.type === 'recurring' ? t('bought_as_a_membership_on_your_website_with_no_date_to_book') : undefined,

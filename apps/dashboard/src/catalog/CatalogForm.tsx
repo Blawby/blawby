@@ -12,6 +12,12 @@ import { responseRefusal, useMessage, Said, type CatalogInk } from './ink'
 import { Picture } from '../Picture'
 import { WebsitePreview } from '../WebsitePreview'
 import { OptionsControl } from './Options'
+import { TextLeafEditor } from './TextLeafEditor'
+import { enteredFigureAmount, HeroValueEditor } from './HeroValueEditor'
+import { localizeMajorAmount, minorAmount, minorAmountToMajor } from '../../../../shared/prices'
+import { isCurrencyCode } from '../../../../shared/currencies'
+import { ChoiceCards } from './ChoiceCards'
+import { GroupedFields } from './GroupedFields'
 import { ColorField } from '../ColorField'
 import { NavigationControl, navigationValid, navigationValue } from './Navigation'
 import { PhotosControl } from './Photos'
@@ -23,6 +29,8 @@ import { DateTimeField, dateKind, dateTimeValid } from '../DateTimeField'
 import { Check, Plus, Search, X } from '../Glyphs'
 import { SaveBar, TextStep } from '../SaveBar'
 import { DocumentSheet } from '../DocumentSheet'
+import { SheetFooter } from './SheetFooter'
+import { SetupStepHeading, SetupStepProgress } from './SetupStepShell'
 import { FieldError, FieldLabel, IconButton, NumberStepper, OutlineButton, SectionHeading, type Problem, SelectField, TextField, ToggleRow, fieldFrame, focusRing, problemProps, spacePresses } from '../FormControls'
 import { Button } from '../agreement/ui'
 import { Avatar, RowButton } from './Rows'
@@ -199,13 +207,7 @@ const HEX = /^#[0-9a-f]{6}$/i
 const COMPOSITE = new Set<CatalogField['kind']>(['navigation', 'palette', 'records', 'options', 'upload', 'pin', 'place', 'photos', 'tags'])
 const grouped = (field: CatalogField, problem: Problem | undefined, control: React.ReactNode) =>
   COMPOSITE.has(field.kind) ? <View role="group" accessibilityLabel={field.label} {...problemProps(problem)}>{control}</View> : control
-/** A typed major amount as whole minor units, or null when it is not a positive amount (zero too when `zero`) with at most `digits` decimals. */
-function minorAmount(text: string, digits: number, signed = false, zero = false): number | null {
-  const match = /^(-?)(\d+)(?:\.(\d+))?$/.exec(text)
-  if (!match || (match[1] && !signed) || (match[3]?.length ?? 0) > digits) return null
-  const minor = Number(match[2]! + (match[3] ?? '').padEnd(digits, '0'))
-  return Number.isSafeInteger(minor) && (minor > 0 || zero && minor === 0) ? (match[1] ? -minor : minor) : null
-}
+const initialValue = (field: CatalogField) => field.figure?.money ? localizeMajorAmount(field.value, field.figure.money.locale) : field.value
 // The pair each role is judged by: text against the ground, the action color as a control boundary, and the labels on action and accent fills.
 const ROLE_PAIRS: Record<string, string[]> = {
   text: ['text on ground', 'text on surface'], muted: ['secondary text on ground', 'secondary text on surface'],
@@ -288,6 +290,7 @@ function PairControl({ field, value, disabled, problem, choose, ink }: { field: 
     <View accessibilityRole="radiogroup" accessibilityLabel={field.label} {...problemProps(problem)} style={{ flexDirection: 'row', gap: 12 }}>
       {(field.choices ?? []).filter(choice => choice.value !== none).map(choice => { const on = value === choice.value
         return <Pressable key={choice.value} accessibilityRole="radio" accessibilityLabel={choice.label} aria-checked={on} disabled={disabled} onPress={() => choose(on ? none : choice.value)}
+          {...spacePresses(() => choose(on ? none : choice.value), disabled)}
           style={{ width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: disabled ? ink.disabled_fill : on ? ink.text : problem ? ink.accent : ink.border, backgroundColor: on ? disabled ? ink.disabled_fill : ink.text : 'transparent' }}>
           {choice.icon ? <Picture name={choice.icon} size={20} color={disabled ? ink.disabled : on ? ink.background : ink.text} /> : null}</Pressable> })}
     </View>
@@ -308,6 +311,7 @@ function ChoiceGroups({ field, value, disabled, problem, choose, ink }: { field:
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
         {choices.filter(choice => (choice.group ?? '') === group).map(choice => { const on = value === choice.value
           return <Pressable key={choice.value} accessibilityRole="radio" accessibilityLabel={group ? `${choice.label}, ${group}` : choice.label} aria-checked={on} disabled={disabled} onPress={() => choose(choice.value)}
+            {...spacePresses(() => choose(choice.value), disabled)}
             style={{ height: 40, paddingHorizontal: 16, borderRadius: 999, justifyContent: 'center', borderWidth: 1, borderColor: on ? ink.text : problem ? ink.accent : ink.border, backgroundColor: on ? ink.text : undefined }}>
             <Text style={{ color: on ? ink.background : ink.text, fontSize: 14, lineHeight: 20, ...fontStyle('Poppins', 500) }}>{choice.label}</Text></Pressable> })}
       </View>
@@ -316,13 +320,13 @@ function ChoiceGroups({ field, value, disabled, problem, choose, ink }: { field:
 }
 
 /** An editable catalog record — a section or a product's field — saved as one change and read back before it is reported saved. */
-export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsaved, waiting, reveal }: { reveal(target: React.ComponentRef<typeof View>): void; doc: CatalogScreenDocument; host: DashboardHost; ink: CatalogInk; saved(change?: import('../../../../shared/dashboard-document-change').DocumentChange): Promise<void>; go(to: string, replace?: boolean): void; announce(response: unknown, next: () => void): boolean; retitle?(title: string | undefined): void; unsaved?(unsaved: boolean): void; waiting?: ValuesWaiting }) {
+export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsaved, waiting, reveal, render }: { reveal(target: React.ComponentRef<typeof View>): void; doc: CatalogScreenDocument; host: DashboardHost; ink: CatalogInk; saved(change?: import('../../../../shared/dashboard-document-change').DocumentChange): Promise<void>; go(to: string, replace?: boolean): void; announce(response: unknown, next: () => void): boolean; retitle?(title: string | undefined): void; unsaved?(unsaved: boolean): void; waiting?: ValuesWaiting; render(fields?: React.ReactNode, footer?: React.ReactNode): React.ReactNode }) {
   const say = useMessage()
   const link = useLink()
   const commit = doc.commit?.kind === 'save_catalog_fields' || doc.commit?.kind === 'save_organization_settings' || doc.commit?.kind === 'submit_request' || doc.commit?.kind === 'start_checkout' ? doc.commit : undefined
   const photoParts = commit?.kind === 'submit_request' ? commit.photo_parts : undefined
   const photoPath = commit?.kind === 'submit_request' && photoParts ? commit.path : undefined
-  const initial = (source: CatalogScreenDocument) => Object.fromEntries([...source.fields, ...source.steps?.flatMap(entry => entry.controls ?? []) ?? []].map(field => [field.key, field.value]))
+  const initial = (source: CatalogScreenDocument) => Object.fromEntries([...source.fields, ...source.steps?.flatMap(entry => entry.controls ?? []) ?? []].map(field => [field.key, initialValue(field)]))
   // An end set on another day than the form's date keeps that day: it is pinned until its day is set to the form's date again.
   const pinned = useRef(new Set<string>())
   const manualEnds = useRef(new Set<string>())
@@ -351,7 +355,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
   // The steps the reader came through: Back returns to them, so a step the server skipped is skipped again.
   const [visited, setVisited] = useState<string[]>([])
   const stepIndex = Math.max(0, steps?.findIndex(entry => entry.id === stepId) ?? 0)
-  const step = steps?.[stepIndex]
+  const step = doc.setup_step ?? steps?.[stepIndex]
   const finishing = step?.finish?.when.every(rule => rule.values.includes(draft[rule.field] ?? '')) ?? false
   const lastStep = !steps || stepIndex === steps.length - 1 || finishing
   useEffect(() => { retitle?.(chosen?.title ?? step?.title) }, [retitle, chosen?.title, step?.title])
@@ -390,7 +394,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
   const dirtyRef = useRef(false)
   const dirty = Object.keys(fileNames).length > 0 || pendingPhotos.length > 0 || baseline.fields.some(field => field.kind === 'tags' || field.kind === 'photos'
     ? JSON.stringify(lists[field.key] ?? []) !== JSON.stringify(field.values ?? [])
-    : draft[field.key] !== field.value)
+    : draft[field.key] !== initialValue(field))
   dirtyRef.current = dirty
   useEffect(() => { unsaved?.(dirty) }, [unsaved, dirty])
   useEffect(() => {
@@ -435,7 +439,12 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
     if (field.kind === 'options') return text !== 'invalid'
     if (field.kind === 'records') return recordsValid(field, text)
     if (field.kind === 'navigation') return navigationValid(text)
-    if (field.kind === 'number') return field.disabled || !text.trim() && Boolean(field.optional) || Number.isFinite(Number(text)) && Boolean(text.trim()) && (field.min === undefined || Number(text) >= field.min || field.zero_allowed && Number(text) === 0) && (field.max === undefined || Number(text) <= field.max)
+    if (field.figure?.money) {
+      const amount = enteredFigureAmount(field, text)
+      return field.disabled || !text.trim() && Boolean(field.optional) || amount !== null && (field.kind !== 'number' ||
+        (field.min === undefined || amount >= field.min || field.zero_allowed && amount === 0) && (field.max === undefined || amount <= field.max))
+    }
+    if (field.kind === 'number') return field.disabled || !text.trim() && Boolean(field.optional) || Number.isFinite(Number(text)) && Boolean(text.trim()) && (!field.whole_number || /^\d+$/.test(text.trim())) && (field.min === undefined || Number(text) >= field.min || field.zero_allowed && Number(text) === 0) && (field.max === undefined || Number(text) <= field.max)
     if (field.kind === 'date' || field.kind === 'time' || field.kind === 'datetime') return Boolean(field.disabled) || !text && Boolean(field.optional) || dateTimeValid(field.kind, text)
     if (field.kind === 'money') return Boolean(field.disabled) || !text.trim() && Boolean(field.optional) || minorAmount(text.trim(), field.minor_digits ?? 2, field.signed, field.min === 0) !== null
     return field.disabled || (field.optional || Boolean(text.trim())) && (!field.max_length || text.length <= field.max_length) && (field.kind !== 'url' || !text.trim() || httpsUrl(text.trim()))
@@ -462,7 +471,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
     headerSave({ label: saveLabel, disabled: saveDisabled, busy, run: () => submit.current() })
     return () => headerSave(undefined)
   }, [headerSave, Boolean(commit), saveLabel, saveDisabled, busy])
-  if (!commit) return null
+  if (!commit) return render()
   /** What a field says under it: the server's refusal of the value it still holds, or, once the reader has changed it, why it cannot be saved. */
   const fieldMessage = (field: CatalogField) => {
     // A stored value that could not be read is said in its field.
@@ -474,7 +483,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
     const refusal = refused[field.key]
     if (refusal && refusal.sent === submission()) return refusal.message
     const base = step?.controls?.find(entry => entry.key === field.key) ?? baseline.fields.find(entry => entry.key === field.key)
-    const edited = field.kind === 'tags' || field.kind === 'photos' ? current(field) !== JSON.stringify(base?.values ?? []) : current(field) !== base?.value
+    const edited = field.kind === 'tags' || field.kind === 'photos' ? current(field) !== JSON.stringify(base?.values ?? []) : current(field) !== (base && initialValue(base))
     if (!edited && !checked.has(field.key) || fieldValid(field)) return undefined
     const empty = field.kind === 'tags' || field.kind === 'photos' ? !(lists[field.key] ?? []).length : !(draft[field.key] ?? '').trim()
     // The server finishes every catalog document with these words, and refuses to send one that lacks them.
@@ -545,6 +554,12 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
         const cleaned = field.trim ? text.trim() : text
         const value = cleaned && field.kind === 'url' ? new URL(cleaned).toString() : cleaned
         if (field.submit?.format === 'local_end_of_day') return { key: field.key, section: field.section, value: value ? endOfLocalDay(value) : null }
+        if (field.figure?.money) {
+          const amount = enteredFigureAmount(field, value)
+          const currency = field.figure.money.currency
+          // Guides already accept decimal strings, whereas a money commit sends minor units.
+          return { key: field.key, section: field.section, value: field.kind === 'text' ? amount !== null && isCurrencyCode(currency) ? minorAmountToMajor(amount, currency) : value : amount }
+        }
         return { key: field.key, section: field.section, value: field.kind === 'toggle' ? value === 'true' : field.kind === 'number' ? (value ? Number(value) : null) : field.kind === 'money' ? (value.trim() ? minorAmount(value.trim(), field.minor_digits ?? 2, field.signed, field.min === 0) : null) : !value && field.empty_as_null ? null : value }
       }).filter(entry => !(sourceFields.find(field => field.key === entry.key)?.omit_empty && (entry.value === '' || entry.value === null)))
       if (commit.kind === 'submit_request') {
@@ -724,11 +739,19 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
       return field.kind === 'date' ? { ...values, ...outrun(field, values) } : values
     })
   }
+  const stepShell = step && doc.setup_progress_label
+  const singleField = !step && !toggles.length && fields.length === 1
+  const focusedFigure = singleField && fields[0]!.figure
   const renderField = (field: CatalogField) => { const problem = problemOf(field); const example = field.choice_preview && (field.choice_preview.previews[draft[field.key] ?? ''] ?? field.choice_preview.empty)
-      const choiceLink = following(field)?.link
+      const plainSelect = field.kind === 'select' && !field.choice_layout
+      const groupedChoices = !field.choices?.length || field.choices.some(choice => choice.group)
+      const cards = (field.kind === 'radio' || field.kind === 'select') && !field.pair && !plainSelect && !groupedChoices
+      const cardConsequence = cards && field.per_choice?.field === field.key
+      const choiceNote = (cardConsequence ? undefined : following(field)?.note) ?? field.note
+      const choiceLink = cardConsequence ? undefined : following(field)?.link
       if (field.kind === 'toggle') return <ToggleRow key={field.key} label={field.label} hint={field.hint} last
         disabled={busy || field.disabled} problem={problem} value={draft[field.key] === 'true'} setValue={on => change(field, String(on))} ink={ink} />
-      return <View key={field.key} style={{ gap: 4 }}>
+      return <View key={field.key} style={{ gap: 4, ...(field.separated ? { paddingBottom: 16, borderBottomWidth: 1, borderBottomColor: ink.border } : {}) }}>
       {doc.field_summary?.before === field.key ? <View style={{ paddingBottom: 12, gap: 4 }}>
         <Text style={{ color: ink.text, fontWeight: '600' }}>{doc.field_summary.label}</Text>
         <Text accessibilityLiveRegion="polite" style={{ color: ink.text }}>{doc.field_summary.fields.flatMap(key => {
@@ -750,9 +773,13 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
       </View> : null}
       {field.section_heading ? <SectionHeading label={field.section_heading} ink={ink} style={{ marginTop: 12, marginBottom: 8 }} /> : null}
       {/* A counter's label stands beside it on one line, as Airbnb's. */}
-      {field.kind === 'number' || field.pair || field.canvas || field.hide_label ? null : <FieldLabel label={field.label} required={!field.optional} hint={field.hint} ink={ink} />}
-      {field.max_length && field.remaining_label ? <Text style={{ color: ink.secondary, fontWeight: '600' }}>{field.max_length - (draft[field.key]?.length ?? 0)}/{field.max_length} {field.remaining_label}</Text> : null}
-      {grouped(field, problem, field.kind === 'rich_text' && field.rich_text && !source.has(field.key) ? field.key in broken ? null : <EditorBoundary key={editors} failed={cause => editorFailed(field.key, cause)}>
+      {field.hide_label || field.kind === 'number' || field.pair || field.canvas || field.joined || field.text_editor || field.figure || singleField && (field.kind === 'radio' || field.choice_layout) && field.label === doc.title || stepShell && field.label === step.title ? null : <FieldLabel label={field.label} required={!field.optional} hint={field.hint} ink={ink} />}
+      {!field.text_editor && field.max_length && field.remaining_label ? <Text style={{ color: ink.secondary, fontWeight: '600' }}>{field.max_length - (draft[field.key]?.length ?? 0)}/{field.max_length} {field.remaining_label}</Text> : null}
+      {grouped(field, problem, field.text_editor ? <TextLeafEditor field={field} value={draft[field.key] ?? ''} change={next => change(field, next)}
+        check={() => check(field.key)} disabled={busy || Boolean(field.disabled)} problem={problem} ink={ink} />
+        : field.figure ? <HeroValueEditor field={field} value={draft[field.key] ?? ''} draft={draft} change={next => change(field, next)} check={() => check(field.key)}
+          disabled={busy || Boolean(field.disabled)} problem={problem} ink={ink} go={go} titled={!step && field.label === doc.title} />
+        : field.kind === 'rich_text' && field.rich_text && !source.has(field.key) ? field.key in broken ? null : <EditorBoundary key={editors} failed={cause => editorFailed(field.key, cause)}>
         <Suspense fallback={<ActivityIndicator style={{ minHeight: 170 }} />}>
           <RichText label={field.label} canvas={field.canvas === 'body'} invalid={Boolean(problem)} required={!field.optional} describedBy={problem?.id} value={draft[field.key] ?? ''} placeholder={field.placeholder ?? ''} editable={!busy && !field.disabled} labels={field.rich_text.labels}
             ink={{ text: ink.text, secondary: ink.secondary, border: ink.field_border, accent: ink.accent, muted: ink.muted, card: ink.card }}
@@ -787,30 +814,10 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
         : field.kind === 'tags' ? <Tags field={field} values={lists[field.key] ?? []} setValues={next => setLists(current => ({ ...current, [field.key]: next }))} disabled={busy || Boolean(field.disabled)} ink={ink} />
         : field.kind === 'radio' && field.pair ? <PairControl field={field} value={draft[field.key] ?? ''} disabled={busy || Boolean(field.disabled)} problem={problem} choose={next => change(field, next)} ink={ink} />
         : field.kind === 'select' || field.kind === 'radio' ? <View style={{ gap: 8 }}>
-          {field.kind === 'select' ? <SelectField label={field.label} value={draft[field.key] ?? ''} choices={field.choices ?? []} placeholder={field.placeholder} disabled={busy || Boolean(field.disabled)} problem={problem} setValue={next => change(field, next)} ink={ink} />
-            : field.choices?.some(choice => choice.group) || !field.choices?.length ? <ChoiceGroups field={field} value={draft[field.key] ?? ''} disabled={busy || Boolean(field.disabled)} problem={problem} choose={next => change(field, next)} ink={ink} />
-            : <View accessibilityRole="radiogroup" accessibilityLabel={field.label} {...problemProps(problem)} style={{ gap: 8 }}>
-              {field.choices?.map(choice => {
-                const on = draft[field.key] === choice.value
-                // A card per choice: its round mark, its label and what it means; the chosen card is outlined in the text colour.
-                return <Pressable key={choice.value} accessibilityRole="radio" accessibilityLabel={choice.label} aria-checked={on} disabled={busy || field.disabled} onPress={() => change(field, choice.value)} {...spacePresses(() => change(field, choice.value), busy || field.disabled)}
-                  style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 12, padding: 16, borderRadius: 8, borderWidth: on ? 2 : 1, margin: on ? 0 : 1, borderColor: on ? ink.text : problem ? ink.accent : ink.border }}>
-                  <View style={{ width: 20, height: 20, marginTop: 1, borderRadius: 10, borderWidth: on ? 6 : 1.5, borderColor: on ? ink.text : ink.border }} />
-                  <View style={{ flex: 1, gap: 2 }}>
-                    <View style={{ flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: 8 }}>
-                      <Text style={{ flexShrink: 1, color: ink.text, fontSize: choice.price ? 20 : 16, ...fontStyle('Poppins', choice.price ? 600 : 500) }}>{choice.label}</Text>
-                      {choice.price ? <Text style={{ color: ink.text, fontSize: 16, ...fontStyle('Poppins', 600) }}>{choice.price}</Text> : null}
-                    </View>
-                    {choice.description ? <Text style={{ color: ink.secondary, fontSize: 14 }}>{choice.description}</Text> : null}
-                    {choice.features?.length || (choice.image && choice.price) ? <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginTop: 12, minHeight: 80 }}>
-                      <View style={{ flex: 1, gap: 6 }}>{choice.features?.map(feature => <View key={feature} style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 8 }}>
-                        <Check size={16} color={ink.secondary} /><Text style={{ flex: 1, color: ink.text, fontSize: 14 }}>{feature}</Text></View>)}</View>
-                      {choice.image ? <Image accessibilityIgnoresInvertColors source={{ uri: choice.image }} resizeMode="contain" style={{ width: 72, height: 72 }} /> : null}
-                    </View> : null}
-                  </View>
-                </Pressable>
-              })}
-            </View>}
+          {plainSelect ? <SelectField label={field.label} value={draft[field.key] ?? ''} choices={field.choices ?? []} placeholder={field.placeholder} disabled={busy || Boolean(field.disabled)} problem={problem} setValue={next => change(field, next)} ink={ink} frame={field.joined ? 'plain' : undefined} />
+            : groupedChoices ? <ChoiceGroups field={field} value={draft[field.key] ?? ''} disabled={busy || Boolean(field.disabled)} problem={problem} choose={next => change(field, next)} ink={ink} />
+            : <ChoiceCards field={field} value={draft[field.key] ?? ''} disabled={busy || Boolean(field.disabled)} problem={problem}
+              choose={next => change(field, next)} ink={ink} origin={host.apiBaseUrl} go={go} />}
           {field.map_preview ? <View style={{ gap: 8 }}>
             {field.map_preview.previews[draft[field.key] ?? '']?.embed_url
               ? <View accessibilityLabel={field.map_preview.previews[draft[field.key]!]!.title} style={{ height: 288, borderRadius: 12, overflow: 'hidden', borderWidth: 1, borderColor: ink.border }}>
@@ -826,12 +833,6 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
               <View style={{ flex: 1 }}><FieldLabel label={field.label} required={!field.optional} hint={field.hint} ink={ink} /></View>
               <NumberStepper label={field.label} value={draft[field.key] ?? ''} setValue={next => change(field, next)} min={field.min} max={field.max} optional={field.optional} placeholder={field.placeholder} disabled={busy || Boolean(field.disabled)} problem={problem} ink={ink} />
             </View>
-            {field.presets?.length ? <View accessibilityRole="radiogroup" accessibilityLabel={field.label} style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-              {field.presets.map(preset => { const chosen = (draft[field.key] ?? '') === preset.value && (preset.value !== '' || draft[field.key] !== field.value)
-                return <Pressable key={preset.label} accessibilityRole="radio" aria-checked={chosen} disabled={busy || Boolean(field.disabled)} onPress={() => change(field, preset.value)}
-                  style={{ height: 36, paddingHorizontal: 14, borderRadius: 999, justifyContent: 'center', borderWidth: 1, borderColor: chosen ? ink.text : ink.border, backgroundColor: chosen ? ink.text : undefined }}>
-                  <Text style={{ color: chosen ? ink.background : ink.text, fontSize: 14, lineHeight: 20, ...fontStyle('Poppins', 500) }}>{preset.label}</Text></Pressable> })}
-            </View> : null}
           </View>
           : field.kind === 'phone' && field.phone ? <Suspense fallback={<ActivityIndicator />}><PhoneControl field={{ ...field, phone: field.phone }} value={draft[field.key] ?? ''} setValue={next => change(field, next)}
             disabled={busy || Boolean(field.disabled)} problem={problem} check={() => check(field.key)} ink={ink} /></Suspense>
@@ -839,9 +840,16 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
           : <TextField secureTextEntry={field.secret} accessibilityLabel={field.accessible_label ?? field.label} editable={!busy && !field.disabled} multiline={field.kind === 'textarea' || field.kind === 'rich_text'} rows={field.rows} maxLength={field.max_length} placeholder={field.placeholder}
             inputMode={field.kind === 'url' || field.kind === 'email' ? field.kind : field.kind === 'phone' ? 'tel' : field.kind === 'money' ? 'decimal' : 'text'} autoCapitalize={field.kind === 'url' || field.kind === 'email' ? 'none' : undefined} value={field.display_only && field.display_value ? field.display_value : draft[field.key] ?? ''}
             onSelectionChange={field.insertions ? ({ nativeEvent }) => { insertionAt.current[field.key] = nativeEvent.selection } : undefined}
-            onChangeText={next => change(field, next)} onBlur={() => check(field.key)} suffix={field.suffix} problem={problem} ink={ink}
-            style={field.canvas ? { borderWidth: 0, paddingHorizontal: 0, ...(field.canvas === 'heading' ? { fontSize: 32, lineHeight: 40, ...fontStyle('Poppins', 600) } : {}) }
-              : field.prominent ? { fontSize: 36, lineHeight: 40, paddingVertical: 24, textAlign: 'center', ...fontStyle('Poppins', 600) } : undefined} />)}
+            onChangeText={next => change(field, next)} onBlur={() => check(field.key)} suffix={field.suffix} problem={problem} ink={ink} frame={field.joined ? 'plain' : undefined}
+            style={field.joined ? { minHeight: 36, paddingHorizontal: 0, paddingVertical: 6 }
+              : field.canvas ? { borderWidth: 0, paddingHorizontal: 0, ...(field.canvas === 'heading' ? { fontSize: 32, lineHeight: 40, ...fontStyle('Poppins', 600) } : {}) } : undefined} />)}
+      {field.presets?.length ? <View accessibilityRole="radiogroup" accessibilityLabel={field.label} style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+        {field.presets.map(preset => { const chosen = (draft[field.key] ?? '') === preset.value && (preset.value !== '' || draft[field.key] !== field.value)
+          return <Pressable key={preset.label} accessibilityRole="radio" aria-checked={chosen} disabled={busy || Boolean(field.disabled)} onPress={() => change(field, preset.value)}
+            {...spacePresses(() => change(field, preset.value), busy || Boolean(field.disabled))}
+            style={{ height: 36, paddingHorizontal: 14, borderRadius: 999, justifyContent: 'center', borderWidth: 1, borderColor: chosen ? ink.text : ink.border, backgroundColor: chosen ? ink.text : undefined }}>
+            <Text style={{ color: chosen ? ink.background : ink.text, fontSize: 14, lineHeight: 20, ...fontStyle('Poppins', 500) }}>{preset.label}</Text></Pressable> })}
+      </View> : null}
       {field.insertions?.length ? <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, paddingTop: 4 }}>
         {field.insertions.map(insertion => {
           const value = draft[field.key] ?? ''
@@ -857,7 +865,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
           </Pressable>
         })}
       </View> : null}
-      {following(field)?.note ?? field.note ? <Text style={{ color: ink.secondary, fontSize: 14, lineHeight: 20 }}>{following(field)?.note ?? field.note}</Text> : null}
+      {choiceNote ? <Text style={{ color: ink.secondary, fontSize: 14, lineHeight: 20 }}>{choiceNote}</Text> : null}
       {choiceLink ? <Pressable {...link(choiceLink.to, () => go(choiceLink.to))} style={{ alignSelf: 'flex-start' }}>
         <Text style={{ color: ink.text, textDecorationLine: 'underline' }}>{choiceLink.label}</Text>
       </Pressable> : null}
@@ -866,8 +874,10 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
     </View>
   }
   // A form that is the whole screen keeps its footer at the foot of the pane, however few its fields. Its fields stand 24 px apart, each label 4 px above its control, as Vue's.
-  return <View style={{ gap: 24, flexGrow: doc.save_label && !doc.rows.length ? 1 : 0 }}>
-    {step ? <View style={{ gap: 10 }}>
+  return render(<View style={{ gap: 24, flexGrow: focusedFigure || doc.save_label && !doc.rows.length ? 1 : 0,
+    ...(focusedFigure ? { justifyContent: 'center', paddingBottom: 40 } : {}),
+    ...(stepShell ? { alignSelf: 'center', width: '100%', maxWidth: 576 } : {}) }}>
+    {stepShell ? <SetupStepHeading title={step.title} detail={step.detail} ink={ink} /> : step ? <View style={{ gap: 10 }}>
       {step.progress || step.detail ? <Text style={{ color: ink.secondary }}>{[step.progress, step.detail].filter(Boolean).join(' · ')}</Text> : null}
       {step.instructions?.map(instruction => <Text key={instruction} style={{ color: ink.text, lineHeight: 22 }}>{instruction}</Text>)}
       {step.rows?.map(row => <RowButton key={row.id} row={row} doc={doc} ink={ink} active={false} busy={busy} press={() => {
@@ -877,7 +887,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
     </View> : null}
     {toggles.length ? <View>{toggles.map((field, index) => <ToggleRow key={field.key} label={field.label} hint={field.hint} last={index === toggles.length - 1} disabled={busy || field.disabled} problem={problemOf(field)}
       value={draft[field.key] === 'true'} setValue={on => setDraft(current => ({ ...current, [field.key]: String(on) }))} ink={ink} />)}</View> : null}
-    {fields.filter(field => !fieldSheet?.fields.includes(field.key)).map(renderField)}
+    <GroupedFields fields={fields.filter(field => !fieldSheet?.fields.includes(field.key))} ink={ink} render={renderField} />
     {fieldSheet ? (() => {
       const summary = doc.fields.find(field => field.key === fieldSheet.summary_field)
       const value = summary?.choices?.find(choice => choice.value === draft[summary.key])?.label
@@ -922,11 +932,13 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
       <Pressable accessibilityRole="button" disabled={busy} onPress={() => { setBusy(true); setFailure(''); finishSocialCards(commit.social_cards!.path, unfinishedRefresh).then(() => { setUnfinishedRefresh(''); return saved() }).catch(cause => setFailure(say(cause))).finally(() => setBusy(false)) }}
         style={{ alignSelf: 'flex-start', padding: 12, borderRadius: 8, borderWidth: 1, borderColor: ink.border }}><Text style={{ color: ink.text }}>{commit.social_cards.retry_label}</Text></Pressable>
     </View> : null}
-    {saveLabel && !headerSave ? <SaveBar ink={ink} sticky save={<Button testID="catalog-save" ink={ink} primary danger={doc.save_destructive} commit disabled={saveDisabled} busy={busy} onPress={() => void save()}
+  </View>, saveLabel && !headerSave ? <SheetFooter ink={ink} progress={stepShell ? <SetupStepProgress label={doc.setup_progress_label!}
+    text={step.progress} step={doc.setup_step?.position ?? stepIndex + 1} total={doc.setup_step?.total ?? steps!.length} ink={ink} /> : undefined}
+    save={<Button testID="catalog-save" ink={ink} primary danger={doc.save_destructive} commit disabled={saveDisabled} busy={busy} onPress={() => void save()}
       label={saveLabel} />}>
       {step && stepIndex > 0 && doc.back_step_label ? <TextStep testID="catalog-back" ink={ink} disabled={busy} label={doc.back_step_label} onPress={() => { setFailure(''); setStepId(visited.at(-1) ?? steps![stepIndex - 1]!.id); setVisited(current => current.slice(0, -1)) }} /> : null}
+      {doc.setup_step && doc.back_to && doc.back_label ? <TextStep testID="catalog-back" ink={ink} disabled={busy} label={doc.back_label} onPress={() => go(doc.back_to!)} /> : null}
       {commit.kind === 'submit_request' && commit.exit ? <TextStep testID="catalog-exit" ink={ink} disabled={busy} label={commit.exit.empty && !draft[commit.exit.empty.field] ? commit.exit.empty.label : commit.exit.label} onPress={() => void save(true)} /> : null}
       {doc.cancel_label ? <TextStep ink={ink} disabled={busy} label={doc.cancel_label} onPress={() => { reset(); host.closed?.() }} /> : null}
-    </SaveBar> : null}
-  </View>
+  </SheetFooter> : null)
 }

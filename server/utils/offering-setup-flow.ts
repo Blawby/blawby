@@ -8,11 +8,15 @@ import { firstExperienceSetup } from '~/server/utils/experience-setup'
 import { firstMenuSetup } from '~/server/utils/first-menu-setup'
 import { firstPracticeAreaSetup } from '~/server/utils/practice-area-setup'
 import { assertOrganizationWideAccess, assertRoleAllows, memberAccessPrincipal } from '~/server/utils/member-access'
+import { applicationLocale } from '~/server/utils/localization'
+import { platformText } from '~/shared/platform-locales'
 
 const scope = z.object({ location_id: z.string().min(1).optional(), product_id: z.string().min(1).optional(), step: z.string().min(1).optional(), return_to: z.string().max(2048).optional() })
 
 /** One step of a first-offering guide: read with GET, answered with POST. The API and the dashboard document both read it here. */
-export async function runOfferingSetup(event: H3Event, query: Record<string, unknown> = getQuery(event)): Promise<{ response: OfferingSetupResponse; organization: { id: string; slug: string } }> {
+export async function runOfferingSetup(event: H3Event, query: Record<string, unknown> = getQuery(event)): Promise<{ response: OfferingSetupResponse; organization: { id: string; slug: string; default_currency: string } }> {
+  const locale = applicationLocale(event)
+  const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
   const slug = dashboardOrgQueryParam(event)
   if (!slug) throw new HTTPError({ statusCode: 400, message: 'Choose a workspace', data: { code: 'ORGANIZATION_REQUIRED', field: 'org' } })
   const plan = prepareOfferingSetup()
@@ -33,7 +37,7 @@ export async function runOfferingSetup(event: H3Event, query: Record<string, unk
   if (answer) await assertRoleAllows({ ...principal, permissions: { products: ['update'] } })
   const exitTo = offeringReturnTo(parsed.data.return_to, organization.slug)
   if (parsed.data.return_to !== undefined && !exitTo) throw new HTTPError({ statusCode: 400, statusMessage: 'Invalid offering setup return destination' })
-  const context = { db, env, organizationId: organization.id, orgSlug: organization.slug, actorId: userId, principal, exitTo, read: plan.read(rows) }
+  const context = { db, env, organizationId: organization.id, orgSlug: organization.slug, actorId: userId, locale, t, principal, exitTo, read: plan.read(rows) }
   const response = await (async () => {
     switch (organization.vertical) {
       case 'restaurant': return firstMenuSetup(context, parsed.data.location_id, requested, answer)
@@ -44,6 +48,6 @@ export async function runOfferingSetup(event: H3Event, query: Record<string, unk
   })()
   // A guide opened from another screen keeps that screen as its way out through every step.
   const kept = (path: string) => exitTo && isOfferingSetupPath(path.split(/[?#]/, 1)[0]!) ? withOfferingReturnTo(path, exitTo) : path
-  return { organization: { id: organization.id, slug: organization.slug },
+  return { organization: { id: organization.id, slug: organization.slug, default_currency: organization.default_currency },
     response: 'to' in response ? { ...response, to: kept(response.to) } : { ...response, back_to: kept(response.back_to) } }
 }

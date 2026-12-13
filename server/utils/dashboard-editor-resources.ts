@@ -8,7 +8,7 @@ import { listingAccessGrantsQuery, listingAccessGrantsFromRows, staffAccessWrite
 import { prepareMemberSchedulingList } from '~/server/domain/member-scheduling'
 import { availabilityRulesQuery, slotReadQueries, slotCalendars, scheduleSessions, type SlotWindow, type ProductAvailabilityRule } from '~/server/utils/availability'
 import type { CloudflareEnv } from '~/server/utils/auth'
-import { roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
+import { isOrganizationWideRole, roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
 import { prepareDashboardOffering } from '~/server/utils/dashboard-offering'
 import { publishedHostProfilesQuery } from '~/server/utils/public-provider'
 import { mcpPageWindow } from '~/server/utils/mcp-pagination'

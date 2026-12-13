@@ -78,14 +78,14 @@ function loadSetup(context: OfferingSetupContext) {
   return { product, existing, complete, creationKey: creation.key, currency, price, variant, locations, location, members, host, booking, resume, draft, payload, photo, meetingPoint, hasStreet, needsHost, storedAddress, savedAddress, partialAddress, meetingStep, partial, partialVenue, partialSession }
 }
 
-function positiveInteger(value: string, label: string) {
+function positiveInteger(value: string, message: string) {
   const number = Number(value)
-  if (!/^\d+$/.test(value) || !Number.isSafeInteger(number) || number < 1) throw invalidOfferingAnswer(`Enter a positive whole number for ${label}.`)
+  if (!/^\d+$/.test(value) || !Number.isSafeInteger(number) || number < 1) throw invalidOfferingAnswer(message)
   return number
 }
 
 export async function firstExperienceSetup(context: OfferingSetupContext, requested: string | undefined, answer: OfferingSetupAnswer | null): Promise<OfferingSetupResponse> {
-  const { db, env, organizationId, orgSlug, actorId, principal } = context
+  const { db, env, organizationId, orgSlug, actorId, principal, t } = context
   const state = loadSetup(context)
   const { product, resume, booking, location, host, locations, members, photo, currency, price, variant, meetingPoint, hasStreet, needsHost, storedAddress, savedAddress, partialAddress, meetingStep, partial, partialVenue, partialSession } = state
   const exitTo = context.exitTo ?? offeringToday(orgSlug)
@@ -123,73 +123,73 @@ export async function firstExperienceSetup(context: OfferingSetupContext, reques
   const scheduleDate = location && isValidTimezone(location.timezone) ? localDateAt(new Date(), location.timezone) : undefined
   const details = state.payload?.source.details
   const questions = {
-    title: { title: 'What’s your experience called?', fields: [
-      offeringField('title', 'Experience title', 'text', product?.name, { max_length: PRODUCT_LIMITS.name }),
+    title: { title: t('offering_setup_experience_title_prompt'), fields: [
+      offeringField('title', t('offering_setup_experience_title'), 'text', product?.name, { max_length: PRODUCT_LIMITS.name }),
     ] },
-    location: { title: 'Where will guests meet?', fields: [
-      offeringField('location', 'Venue', 'choice', location?.id ?? (locations.length === 1 ? locations[0]?.id : ''), { choices: [
+    location: { title: t('offering_setup_experience_location_prompt'), fields: [
+      offeringField('location', t('offering_setup_venue'), 'choice', location?.id ?? (locations.length === 1 ? locations[0]?.id : ''), { choices: [
         ...locations.flatMap(row => {
           const address = offeringHasStreetAddress(row.address) ? formatPostalAddress(row.address) : ''
           return [
             { value: row.id, label: row.title, ...(address ? { detail: address } : {}) },
             ...(address && row.id === (location?.id ?? (locations.length === 1 ? locations[0]?.id : undefined))
-              ? [{ value: `${editVenuePrefix}${row.id}`, label: `Edit address for ${row.title}` }]
+              ? [{ value: `${editVenuePrefix}${row.id}`, label: t('offering_setup_edit_venue_address', { venue: row.title }) }]
               : []),
           ]
         }),
-        { value: addVenue, label: 'Add a venue' },
+        { value: addVenue, label: t('offering_setup_add_venue') },
       ] }),
     ] },
-    venue: { title: 'Where will guests meet?', fields: [
-      offeringField('title', 'Venue name', 'text', partialVenue?.title, { max_length: PRODUCT_LIMITS.name }),
-      offeringTimezone(partialVenue?.timezone ?? details?.timezone ?? ''),
+    venue: { title: t('offering_setup_experience_location_prompt'), fields: [
+      offeringField('title', t('offering_setup_venue_name'), 'text', partialVenue?.title, { max_length: PRODUCT_LIMITS.name }),
+      offeringTimezone(t, partialVenue?.timezone ?? details?.timezone ?? ''),
     ] },
-    'venue-address': { title: 'How should guests find the venue?', fields: [
-      offeringField('venue-address', 'Meeting details', 'choice', meetingStep === 'venue-directions' ? 'directions' : meetingStep === 'venue-street' || hasStreet ? 'street' : '', { choices: [
-        { value: 'street', label: 'Enter a street address' },
-        { value: 'directions', label: 'Give meeting directions' },
+    'venue-address': { title: t('offering_setup_experience_venue_details_prompt'), fields: [
+      offeringField('venue-address', t('offering_setup_meeting_details'), 'choice', meetingStep === 'venue-directions' ? 'directions' : meetingStep === 'venue-street' || hasStreet ? 'street' : '', { choices: [
+        { value: 'street', label: t('offering_setup_enter_venue_street') },
+        { value: 'directions', label: t('offering_setup_give_meeting_directions') },
       ] }),
     ] },
-    'venue-street': { title: 'What’s the venue address?', fields: offeringAddressFields(addressLocation?.address ?? null, {
+    'venue-street': { title: t('offering_setup_experience_address_prompt'), fields: offeringAddressFields(context, addressLocation?.address ?? null, {
       country: addressLocation?.slug === 'main' ? details?.country : undefined,
     }) },
-    'venue-directions': { title: 'Where should guests meet?', fields: [
-      offeringField('meeting_point', 'Meeting directions', 'textarea', meetingPoint, { max_length: PRODUCT_LIMITS.description }),
+    'venue-directions': { title: t('offering_setup_experience_meeting_point_prompt'), fields: [
+      offeringField('meeting_point', t('offering_setup_meeting_directions'), 'textarea', meetingPoint, { max_length: PRODUCT_LIMITS.description }),
     ] },
-    host: { title: 'Who will host it?', fields: [
-      offeringField('host', 'Host', 'choice', host?.id, { choices: members.map(row => ({ value: row.id, label: row.name })) }),
+    host: { title: t('offering_setup_experience_host_prompt'), fields: [
+      offeringField('host', t('offering_setup_host'), 'choice', host?.id, { choices: members.map(row => ({ value: row.id, label: row.name })) }),
     ] },
-    duration: { title: 'How long does it last?', fields: [
-      offeringField('duration', 'Duration in minutes', 'number', booking?.duration_minutes?.toString(), { min: 1 }),
+    duration: { title: t('offering_setup_experience_duration_prompt'), fields: [
+      offeringField('duration', t('duration_in_minutes'), 'number', booking?.duration_minutes?.toString(), { min: 1 }),
     ] },
-    capacity: { title: 'How many guests can join?', fields: [
-      offeringField('capacity', 'Places per session', 'number', booking?.default_capacity?.toString(), { min: 1 }),
+    capacity: { title: t('offering_setup_experience_capacity_prompt'), fields: [
+      offeringField('capacity', t('offering_setup_places_per_session'), 'number', booking?.default_capacity?.toString(), { min: 1 }),
     ] },
-    photo: { title: 'Add a photo of the experience', fields: [
-      offeringField('photo', 'Experience photo', 'photo', photo?.asset_id, { optional: true, display_url: mediaStillUrl(photo) ?? undefined }),
+    photo: { title: t('offering_setup_experience_photo_prompt'), fields: [
+      offeringField('photo', t('offering_setup_experience_photo'), 'photo', photo?.asset_id, { optional: true, display_url: mediaStillUrl(photo) ?? undefined }),
     ] },
-    description: { title: 'What will guests do?', fields: [
-      offeringField('description', 'Description', 'textarea', product?.description, { max_length: PRODUCT_LIMITS.description }),
+    description: { title: t('offering_setup_experience_description_prompt'), fields: [
+      offeringField('description', t('description'), 'textarea', product?.description, { max_length: PRODUCT_LIMITS.description }),
     ] },
-    price: { title: 'What does it cost per guest?', detail: 'Enter 0 if it’s free.', fields: [
-      offeringField('price', 'Price per guest', 'money', price ? minorAmountToMajor(price.unit_amount, currency) : '', { symbol: currencySymbol(currency), min: 0 }),
+    price: { title: t('offering_setup_experience_price_prompt'), detail: t('offering_setup_free_experience_price'), fields: [
+      offeringField('price', t('offering_setup_price_per_guest'), 'money', price ? minorAmountToMajor(price.unit_amount, currency) : '', { symbol: currencySymbol(currency), min: 0 }),
     ] },
-    session: { title: 'When is the first session?', detail: location && host ? `${location.title} · ${host.name} · ${location.timezone}` : undefined, fields: [
-      offeringField('date', 'Date', 'date', partialSession?.date, { min_date: scheduleDate }),
-      offeringField('time', 'Start time', 'time', partialSession?.time),
+    session: { title: t('offering_setup_experience_first_session_prompt'), detail: location && host ? `${location.title} · ${host.name} · ${location.timezone}` : undefined, fields: [
+      offeringField('date', t('date'), 'date', partialSession?.date, { min_date: scheduleDate }),
+      offeringField('time', t('start_time'), 'time', partialSession?.time),
     ] },
   }
   const question = questions[step]
   const fields = step === 'venue-street' && partialAddress
     ? question.fields.map(field => ({ ...field, value: partialAddress.values[field.key] ?? field.value }))
     : question.fields
-  if (!answer) return offeringScreen({
+  if (!answer) return offeringScreen(t, {
     id: step, ...question, fields, index, total: steps.length, backTo: index ? stepPath(steps[index - 1]) : exitTo, exitTo, revision,
   })
-  if (answer.step !== step || answer.revision !== revision) throw offeringSetupChanged()
+  if (answer.step !== step || answer.revision !== revision) throw offeringSetupChanged(t)
   const exit = answer.action === 'exit'
   async function saveProgress<Field extends ExperienceProgressField>(field: Field, value: OnboardingDraftPayload[Field] | null) {
-    if (!state.draft) throw offeringSetupChanged()
+    if (!state.draft) throw offeringSetupChanged(t)
     const path = `$.${field}`
     const serialized = value ? JSON.stringify(value) : null
     const previous = state.payload?.[field]
@@ -199,7 +199,7 @@ export async function firstExperienceSetup(context: OfferingSetupContext, reques
       WHERE id = ? AND organization_id = ? AND status = 'committed'
         AND json_extract(payload_json, ?) IS ?`,
     [serialized, path, path, serialized, state.draft.id, organizationId, path, previous ? JSON.stringify(previous) : null])
-    if (result.meta.changes !== 1) throw offeringSetupChanged()
+    if (result.meta.changes !== 1) throw offeringSetupChanged(t)
   }
   if (exit && fields.some(field => !field.optional && !submittedValue(answer, field.key))) {
     const values = Object.fromEntries(fields.map(field => [field.key, submittedValue(answer, field.key)]))
@@ -238,7 +238,7 @@ export async function firstExperienceSetup(context: OfferingSetupContext, reques
       case 'price': {
         let amount: number
         try { amount = majorAmountToMinor(value, currency) }
-        catch (cause) { throw new HTTPError({ statusCode: 400, statusMessage: 'Enter a valid price', cause }) }
+        catch (cause) { throw new HTTPError({ statusCode: 400, statusMessage: t('enter_a_valid_price'), cause }) }
         if (!variant) throw new Error('The saved experience has no ticket variant')
         if (price?.unit_amount !== amount) await updateProduct(db, { ...target, actor, patch: { updated_at: product.updated_at, variants: [{
           id: variant.id, prices: [{ ...(price ? { id: price.id } : {}), unit_amount: amount, currency, location_id: null }],
@@ -253,7 +253,7 @@ export async function firstExperienceSetup(context: OfferingSetupContext, reques
         if (!value && state.payload?.first_experience_photo_skipped !== product.id) {
           if (!state.draft) throw new Error('The experience onboarding draft was not found')
           const saved = await execute(db, "UPDATE onboarding_drafts SET payload_json = json_set(payload_json, '$.first_experience_photo_skipped', ?) WHERE id = ? AND organization_id = ? AND status = 'committed'", [product.id, state.draft.id, organizationId])
-          if (saved.meta.changes !== 1) throw offeringSetupChanged()
+          if (saved.meta.changes !== 1) throw offeringSetupChanged(t)
         }
         break
       }
@@ -269,7 +269,7 @@ export async function firstExperienceSetup(context: OfferingSetupContext, reques
         if (step === 'venue') {
           const title = requireTrimmedProductString(submittedValue(answer, 'title'), 'venue name', PRODUCT_LIMITS.name)
           const timezone = submittedValue(answer, 'timezone')
-          if (!isValidTimezone(timezone)) throw invalidOfferingAnswer('Choose a time zone')
+          if (!isValidTimezone(timezone)) throw invalidOfferingAnswer(t('offering_setup_choose_time_zone'))
           const key = await creationRequestHash({ title, timezone })
           const result = await createLocation(env, env.DB, organizationId, { title, timezone }, actorId, { idempotencyKey: `first-experience-venue:${product.id}:${key}` })
           if (result.status !== 201 || !('location' in result.data)) {
@@ -278,7 +278,7 @@ export async function firstExperienceSetup(context: OfferingSetupContext, reques
           }
           id = (result.data.location as LocationRecord).id
         }
-        if (!id) throw invalidOfferingAnswer('Choose a venue')
+        if (!id) throw invalidOfferingAnswer(t('offering_setup_choose_venue'))
         if (location?.id !== id) {
           await setProductLocation(db, {
             ...target, locationId: id, active: true, published: false, actor,
@@ -295,15 +295,15 @@ export async function firstExperienceSetup(context: OfferingSetupContext, reques
         return exit ? { to: exitTo } : { to: stepPath(editAddress ? 'venue-street' : undefined), guide: true }
       }
       case 'venue-address': {
-        if (value !== 'street' && value !== 'directions') throw invalidOfferingAnswer('Choose how guests should find the venue')
-        if (!location) throw offeringSetupChanged()
+        if (value !== 'street' && value !== 'directions') throw invalidOfferingAnswer(t('offering_setup_choose_venue_directions'))
+        if (!location) throw offeringSetupChanged(t)
         if (exit && value !== questions['venue-address'].fields[0]?.value) {
           await saveProgress('first_experience_venue_address', { product_id: product.id, location_id: location.id, pending_method: value })
         }
         return exit ? { to: exitTo } : { to: stepPath(value === 'street' ? 'venue-street' : 'venue-directions'), guide: true }
       }
       case 'venue-street': {
-        if (!location || !addressLocation) throw offeringSetupChanged()
+        if (!location || !addressLocation) throw offeringSetupChanged(t)
         if (!offeringHasStreetAddress(addressLocation.address)
           || questions['venue-street'].fields.some(field => submittedValue(answer, field.key) !== field.value)) {
           await saveOfferingAddress(context, location.id, { ...answer, revision: addressRevision })
@@ -314,7 +314,7 @@ export async function firstExperienceSetup(context: OfferingSetupContext, reques
         return exit ? { to: exitTo } : { to: stepPath(), guide: true }
       }
       case 'venue-directions': {
-        if (!location) throw offeringSetupChanged()
+        if (!location) throw offeringSetupChanged(t)
         const directions = requireTrimmedProductString(submittedValue(answer, 'meeting_point'), 'meeting directions', PRODUCT_LIMITS.description)
         if (directions !== meetingPoint) await updateProduct(db, { ...target, actor, patch: { details_mode: 'merge', details: { meeting_point: directions }, updated_at: product.updated_at } })
         if (storedAddress) await saveProgress('first_experience_venue_address', null)
@@ -324,8 +324,8 @@ export async function firstExperienceSetup(context: OfferingSetupContext, reques
       case 'duration':
       case 'capacity': {
         const patch = step === 'host' ? { assigned_member_id: value }
-          : step === 'duration' ? { duration_minutes: positiveInteger(value, 'duration'), ...(!booking && host ? { assigned_member_id: host.id } : {}) }
-            : { default_capacity: positiveInteger(value, 'places') }
+          : step === 'duration' ? { duration_minutes: positiveInteger(value, t('offering_setup_positive_integer', { label: t('duration') })), ...(!booking && host ? { assigned_member_id: host.id } : {}) }
+            : { default_capacity: positiveInteger(value, t('offering_setup_positive_integer', { label: t('offering_setup_places_per_session') })) }
         await setProductBookingConfig(db, { ...target, actorId, patch })
         await purgePublicResourceCacheNow(env, organizationId)
         break
@@ -336,13 +336,13 @@ export async function firstExperienceSetup(context: OfferingSetupContext, reques
         const duration = booking?.duration_minutes
         const capacity = booking?.default_capacity
         if (!location || !isValidTimezone(location.timezone) || !duration || !capacity) throw new Error('The first session is missing its saved venue, duration or capacity')
-        if (!isValidCalendarDate(date) || !MINUTE_TIME_PATTERN.test(time)) throw invalidOfferingAnswer('Choose a date and start time.')
+        if (!isValidCalendarDate(date) || !MINUTE_TIME_PATTERN.test(time)) throw invalidOfferingAnswer(t('offering_setup_choose_date_and_time'))
         let start: Date
         try { start = localDateTimeToInstant(date, time, location.timezone) }
-        catch (cause) { throw new HTTPError({ statusCode: 400, statusMessage: 'Choose a start time that occurs once in the venue’s time zone', cause }) }
-        if (start.getTime() <= Date.now()) throw invalidOfferingAnswer('Choose a future start time')
+        catch (cause) { throw new HTTPError({ statusCode: 400, statusMessage: t('offering_setup_choose_unambiguous_start_time'), cause }) }
+        if (start.getTime() <= Date.now()) throw invalidOfferingAnswer(t('offering_setup_choose_future_start_time'))
         const end = new Date(start.getTime() + duration * 60_000)
-        if (!Number.isFinite(end.getTime())) throw invalidOfferingAnswer('Choose a shorter duration.')
+        if (!Number.isFinite(end.getTime())) throw invalidOfferingAnswer(t('offering_setup_choose_shorter_duration'))
         await createSession(db, { ...target, locationId: location.id, actorId, startsAt: start.toISOString(), endsAt: end.toISOString(), capacity, idempotencyKey: sessionKey(product.id) })
         return exit ? { to: exitTo } : offeringDestination(orgSlug, 'experience', product.id)
       }

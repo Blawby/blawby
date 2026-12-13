@@ -14,6 +14,9 @@ import { H3 } from 'nitro/h3'
 import { hashPassword } from 'better-auth/crypto'
 import activationRoute from '../../server/api/dashboard/stay-homes/activate.post.ts'
 import quoteRoute from '../../server/api/organizations/[organization_id]/billing/homes.get.ts'
+import catalogRoute from '../../server/api/dashboard/catalog.get.ts'
+import { listingScreenEndpoint } from '../../shared/catalog-routes.ts'
+import type { CatalogScreenDocument } from '../../shared/catalog-screen.ts'
 import { captureEvents } from './support/events.ts'
 import { applySchema } from './support/schema.ts'
 
@@ -83,7 +86,8 @@ test('live homes are reported to their Stripe meter, drafts and locations are fr
     await applySchema(db)
     const env = {
       ...await runtime.getBindings<CloudflareEnv>(), DB: db, EVENTS: captureEvents().binding, BETTER_AUTH_SECRET: 'business-capacity-proof-secret-long-enough', BETTER_AUTH_URL: 'https://proof.example',
-      NUXT_PUBLIC_PLATFORM_DOMAIN: 'https://proof.example', STRIPE_SECRET_KEY: 'sk_test_business_capacity', EMAIL_DELIVERY_MODE: 'log_only', WHATSAPP_DELIVERY_MODE: 'log_only',
+      NUXT_PUBLIC_PLATFORM_DOMAIN: 'https://proof.example', NUXT_PUBLIC_FREE_ORGANIZATION_DOMAIN: 'https://proof.example', PREVIEW_SECRET: 'business-capacity-proof-preview-secret',
+      STRIPE_SECRET_KEY: 'sk_test_business_capacity', EMAIL_DELIVERY_MODE: 'log_only', WHATSAPP_DELIVERY_MODE: 'log_only',
     } as CloudflareEnv
     await db.prepare("INSERT INTO user (id, name, email, emailVerified, createdAt, updatedAt) VALUES (?, 'Owner', 'owner@proof.example', 1, 0, 0)").bind(OWNER).run()
     const organization = async (id: string, plan: string | null) => {
@@ -265,6 +269,7 @@ test('live homes are reported to their Stripe meter, drafts and locations are fr
     for (const key of ['g-2', 'g-3', 'g-4']) drafts.push((await home('grower', key)).product_id)
     const app = new H3()
     app.get('/api/organizations/:organization_id/billing/homes', quoteRoute)
+    app.get('/api/dashboard/catalog', catalogRoute)
     app.post('/api/dashboard/stay-homes/activate', activationRoute)
     const password = 'LocalCapacityFixture17!'
     await db.prepare("INSERT INTO account (id, accountId, providerId, userId, password, createdAt, updatedAt) VALUES ('credential-owner', ?, 'credential', ?, ?, 0, 0)")
@@ -275,6 +280,22 @@ test('live homes are reported to their Stripe meter, drafts and locations are fr
     const request = (path: string, body?: unknown) => app.request(Object.assign(new Request('https://proof.example' + path, {
       method: body ? 'POST' : 'GET', headers: { cookie, origin: 'https://proof.example', 'content-type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}),
     }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
+    const readPublication = async (org: string, productId: string, screen: string) => {
+      const response = await request(listingScreenEndpoint(org, productId, screen))
+      assert.equal(response.status, 200, response.status === 200 ? undefined : await response.text())
+      return await response.json() as CatalogScreenDocument
+    }
+    const beforeChecklist = stripeRequests.length
+    assert.equal((await readPublication('grower', drafts[0]!, 'publication')).title, 'Complete steps to publish')
+    assert.equal(stripeRequests.length, beforeChecklist)
+    const publishEditor = await readPublication('grower', drafts[0]!, 'publication/visibility')
+    assert.equal(publishEditor.title, 'Publish listing')
+    const invoiceDate = new Intl.DateTimeFormat('en', { dateStyle: 'long', timeZone: 'UTC' }).format(new Date(growerPeriodEnd * 1000))
+    const planLink = { label: 'Plan and billing', to: '/dashboard/grower/billing' }
+    assert.deepEqual(publishEditor.fields[0]!.per_choice!.values.listed, {
+      note: `Published, this home adds one home to your plan's per home per month charge, billed on your next invoice on ${invoiceDate}.`,
+      link: planLink,
+    })
     const reviewed = await request('/api/organizations/grower/billing/homes?adding=3&view=activation')
     assert.equal(reviewed.status, 200)
     const { review } = await reviewed.json() as { review: { terms: Record<string, unknown> } }
@@ -289,6 +310,11 @@ test('live homes are reported to their Stripe meter, drafts and locations are fr
     assert.equal(accepted.status, 200)
     assert.deepEqual(await accepted.json(), { product_ids: drafts, sync_requested: false })
     assert.deepEqual(await Promise.all(drafts.map(async id => (await getProduct(db, 'grower', id)).stay!.live)), [true, true, true])
+    const unlistEditor = await readPublication('grower', drafts[0]!, 'publication/visibility')
+    assert.deepEqual(unlistEditor.fields[0]!.per_choice!.values.unlisted, {
+      note: `Existing reservations stay in place. Guests can still view their reservations. Unlisting lowers the live-home count used for your plan’s per home per month charge, billed on your next invoice on ${invoiceDate}.`,
+      link: planLink,
+    })
     // With four live, all four are billed and the next would be too.
     assert.deepEqual((await homesQuote(env, db, 'grower', 1)).homes, { used: 4, drafts: 0, included: 0, limit: null, additional_price_minor: 700, amount_minor: 2800 })
     assert.deepEqual((await homesQuote(env, db, 'grower', 1)).adding, { count: 1, additional_homes: 1, amount_minor: 700, allowed: true })

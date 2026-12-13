@@ -76,7 +76,7 @@ async function stayNightsDocument(event: H3Event, { slug, ids, from, to, weekday
   const editor = one && access.manage ? `/dashboard/${encodeURIComponent(slug)}/products/${encodeURIComponent(one.product_id)}` : undefined
   const minimums = new Set(calendar.homes.map(row => row.home.min_nights))
   const minimum = minimums.size === 1 ? calendar.homes[0]!.home.min_nights : undefined
-  const basePrice = one ? t('default_nightly_price_value_1', { value_1: one.base_price_minor === null ? t('not_set') : formatMinorAmount(one.base_price_minor, currency, locale) })
+  const basePrice = one ? t('default_nightly_price_value_1', { value_1: one.base_price_minor === null ? t('not_set') : formatMinorAmount(one.base_price_minor, currency, locale, 'omit_whole_fraction') })
     : t('default_nightly_prices_are_set_per_home')
   // What Airbnb has not taken of the free nights: refused and waiting for review, or not sent yet.
   const channel = [...new Set(free.flatMap(({ night }) => night.channel?.state === 'needs_review' && night.channel.detail ? [night.channel.detail]
@@ -130,16 +130,18 @@ async function stayNightsDocument(event: H3Event, { slug, ids, from, to, weekday
 
   if (concern === 'price') return form(t('nightly_price_for_selected_dates'), mode === 'set'
     ? [{ key: 'price_minor', label: t('nightly_price'), kind: 'money', suffix: currency, minor_digits: digits, min: 0,
+      figure: { money: { currency, locale }, ...(editor && { help: { label: t('price_and_fees'), to: `${editor}/price` } }) },
       value: typeof price === 'number' ? minorAmountToMajor(price, currency) : '', placeholder: price === undefined ? t('mixed_prices') : t('use_listing_price'), note: basePrice,
       hint: t('existing_bookings_keep_the_price_they_were_booked_at') }]
     : [{ key: 'price_change_percent', label: t('adjust_by_percentage'), kind: 'number', value: '', min: -NIGHT_PRICE_CHANGE_PERCENT, max: NIGHT_PRICE_CHANGE_PERCENT, placeholder: '0',
+      suffix: '%', figure: { range: { min: -NIGHT_PRICE_CHANGE_PERCENT, max: NIGHT_PRICE_CHANGE_PERCENT, step: 1, initial: 0 } },
       note: t('each_night_s_own_price_changes_by_this_percent_from_value_1', { value_1: NIGHT_PRICE_CHANGE_PERCENT, value_2: NIGHT_PRICE_CHANGE_PERCENT }) }],
   [{ id: 'restore', label: t('restore_listing_price'), action: request(t('restore_listing_price'), { price_minor: null }) }],
   { filters: [{ value: 'set', label: t('set_price'), to: screen('price') }, { value: 'percent', label: t('adjust_by_percentage'), to: screen('price', { mode: 'percent' }) }],
     filter_label: t('price_change'), active_filter: mode, filter_style: 'segmented' })
 
   if (concern === 'minimum') return form(t('minimum_nights'), [{ key: 'min_stay_arrival', label: t('minimum_nights_on_arrival'), kind: 'number', value: nightMinimum === undefined ? '' : String(nightMinimum), optional: true, min: 1, max: MAX_STAY_NIGHTS,
-    placeholder: nightMinimum === undefined ? t('mixed_settings') : t('use_home_default'), hint: minimumLabel,
+    placeholder: nightMinimum === undefined ? t('mixed_settings') : t('use_home_default'), hint: minimumLabel, suffix: nouns, figure: { step: 1 },
     presets: [{ label: t('1_night'), value: '1' }, { label: t('3_nights'), value: '3' }, { label: t('1_week'), value: '7' },
       { label: minimum === undefined ? t('home_default') : t('home_default_value_1', { value_1: minimum }), value: '' }],
     note: [...(chosen.length > free.length ? [t('existing_bookings_keep_the_stay_rules_they_were_booked_with')] : []),
@@ -148,7 +150,7 @@ async function stayNightsDocument(event: H3Event, { slug, ids, from, to, weekday
 
   const maximum = same(night => night.max_stay)
   if (concern === 'maximum') return form(t('maximum_nights'), [{ key: 'max_stay', label: t('maximum_nights'), kind: 'number', value: maximum == null ? '' : String(maximum), optional: true, min: 1, max: MAX_STAY_NIGHTS,
-    placeholder: maximum === undefined ? t('mixed_settings') : t('use_default'), note: t('clear_this_override_to_remove_the_night_s_maximum') }])
+    placeholder: maximum === undefined ? t('mixed_settings') : t('use_default'), suffix: nouns, figure: { step: 1 }, note: t('clear_this_override_to_remove_the_night_s_maximum') }])
 
   if (concern === 'arrival') return form(t('check_in_and_checkout'), [
     keep('closed_to_arrival', t('allow_check_in'), [['open', t('allowed'), { closed_to_arrival: false }], ['block', t('not_allowed'), { closed_to_arrival: true }]]),

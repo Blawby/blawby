@@ -79,7 +79,7 @@ export const DASHBOARD_SCREENS: readonly DashboardScreen[] = [
   { path: 'billing/change', id: 'organization-change-plan', view: 'billing', leaf: 'change' },
   { path: 'billing/managed-ads', id: 'organization-managed-ads', view: 'billing', leaf: 'managed-ads' },
   { path: 'billing/strategy', id: 'organization-strategy', view: 'billing', leaf: 'strategy' },
-  { path: 'billing/upgrade', id: 'organization-upgrade', view: 'billing', leaf: 'upgrade', take: ['?service', '?plan'] },
+  { path: 'billing/upgrade', id: 'organization-upgrade', view: 'billing', leaf: 'upgrade', take: ['?service', '?plan', '?continue_checkout'] },
 
   ...BOOKING_SCREENS,
 

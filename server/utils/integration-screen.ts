@@ -42,14 +42,12 @@ async function linkedToken(reader: Reader, accountId: string, providerId: string
 
 /**
  * What differs per provider on the one connection leaf: which Better Auth provider signs in, how the
- * linked account's choices are read from the provider, what an empty list means, and whether a
+ * linked account's choices are read from the provider and whether a
  * connected choice can change.
  */
 const PROVIDERS: Partial<Record<IntegrationKey, {
   provider: 'google' | 'facebook' | 'discord' | 'instagram'; params?: Record<string, string>; revisioned?: true; target?: (name: string) => string
   read(reader: Reader, accountId: string, managed: boolean, locale: string): Promise<Choice[]>
-  /** Said in place of the list when the account has nothing to choose. */
-  empty?: string
   select(choice: Choice, managed: boolean): Record<string, string>
   selectPath?: string; changeable(managed: boolean): boolean
 }>> = {
@@ -58,7 +56,6 @@ const PROVIDERS: Partial<Record<IntegrationKey, {
       await requireIntegrationAccount(reader.env, accountId, { userId: reader.userId, currentAccountId: reader.currentAccountId, providerId: 'facebook', scopes: INTEGRATION_SCOPES.facebook })
       return (await listLinkedFacebookPages(reader.env, accountId)).map(page => ({ id: page.id, title: page.name, image: page.picture?.data.url ?? null }))
     },
-    empty: 'That Facebook account manages no Pages. Connect the account that manages the business Page.',
     select: choice => ({ page_id: choice.id }) },
   'discord': { provider: 'discord', revisioned: true, changeable: () => true, selectPath: 'channels', target: name => `#${name}`,
     read: async (reader, accountId) => {
@@ -66,7 +63,6 @@ const PROVIDERS: Partial<Record<IntegrationKey, {
       return (await Promise.all(guilds.map(async guild => (await listMessageChannels(reader.env, guild.id))
         .map(channel => ({ id: channel.id, title: `#${channel.name}`, subtitle: guild.name, image: guild.icon }))))).flat()
     },
-    empty: 'The Blawby bot is in no server you manage, or sees no text channel there. Connect Discord again and choose the server.',
     select: choice => ({ channel_id: choice.id }) },
   'google-analytics': { provider: 'google', params: GOOGLE, changeable: () => false,
     read: async (reader, accountId) => (await listGa4Properties(await linkedToken(reader, accountId, 'google', INTEGRATION_SCOPES['google-analytics'])))
@@ -84,16 +80,21 @@ const PROVIDERS: Partial<Record<IntegrationKey, {
     },
     select: choice => ({ site_url: choice.id }) },
   'google-ads': { provider: 'google', params: GOOGLE, changeable: managed => managed,
-    read: async (reader, accountId, managed) => (await listGoogleAdsAccounts(await linkedToken(reader, accountId, 'google', INTEGRATION_SCOPES['google-ads']), reader.env.GOOGLE_ADS_DEVELOPER_TOKEN)).map(account => ({
-      id: account.customerId, title: account.descriptiveName || account.formatted_customer_id, subtitle: account.descriptiveName ? account.formatted_customer_id : null,
-      unavailable: account.error ? account.error : account.not_enabled ? 'Cancelled or not set up in Google Ads.'
-        : account.is_manager ? 'A manager account has no campaigns of its own. Choose one of the accounts it manages.'
-          : managed && account.currencyCode !== 'USD' ? `Billed in ${account.currencyCode ?? 'another currency'}. Managed ads needs an account billed in USD.` : null,
-    })),
+    read: async (reader, accountId, managed, locale) => (await listGoogleAdsAccounts(await linkedToken(reader, accountId, 'google', INTEGRATION_SCOPES['google-ads']), reader.env.GOOGLE_ADS_DEVELOPER_TOKEN)).map(account => {
+      if (account.error) throw new Error(account.error)
+      return {
+        id: account.customerId, title: account.descriptiveName || account.formatted_customer_id, subtitle: account.descriptiveName ? account.formatted_customer_id : null,
+        unavailable: account.not_enabled ? platformText(locale, 'cms.not_active_yet')
+          : account.is_manager ? platformText(locale, 'cms.not_available')
+            : managed && account.currencyCode !== 'USD' ? platformText(locale, 'cms.choose_the_account_billed_in_usd_that_you_want_chris_to_manage') : null,
+      }
+    }),
     select: (choice, managed) => ({ customer_id: choice.id, customer_name: choice.title, ...managed ? { service: 'managed-ads' } : {} }) },
   'meta-ads': { provider: 'facebook', changeable: () => false,
-    read: async (reader, accountId) => (await listMetaAdAccounts(await linkedToken(reader, accountId, 'facebook', INTEGRATION_SCOPES['meta-ads']))).map(account => ({
-      id: account.id, title: account.name, subtitle: `${account.account_id} · ${account.currency}`, unavailable: account.error ?? (account.not_enabled ? 'Disabled or not active in Meta Ads.' : null) })),
+    read: async (reader, accountId, _managed, locale) => (await listMetaAdAccounts(await linkedToken(reader, accountId, 'facebook', INTEGRATION_SCOPES['meta-ads']))).map(account => {
+      if (account.error) throw new Error(account.error)
+      return { id: account.id, title: account.name, subtitle: `${account.account_id} · ${account.currency}`, unavailable: account.not_enabled ? platformText(locale, 'cms.not_active_yet') : null }
+    }),
     select: choice => ({ ad_account_id: choice.id, ad_account_name: choice.title }) },
   'instagram': { provider: 'instagram', revisioned: true, changeable: () => false, target: name => `@${name}`,
     // The one account Instagram authorised is the one row, read from the account this sign-in linked.
@@ -183,14 +184,13 @@ export function integrationScreenPane(event: H3Event, slug: string, key: Integra
       const state = failing ? t('needs_attention') : connection.status === 'disabled' ? t('not_active_yet') : t('active')
       rows.push(row('connected', spec.target?.(name) ?? name, { status: failing ? 'error' : connection.status === 'disabled' ? 'neutral' : 'success',
         summary: [through && t('linked_by_value_1', { value_1: through }), t('connected_value_1', { value_1: formatTimestamp(connection.connected_at, locale, business.timezone, { dateStyle: 'medium' }) }), state].filter(Boolean).join(' ') }))
-      if (failing && connection.last_error) rows.push(row('last-error', connection.last_error, { icon: 'i-lucide-circle-alert', status: 'error' }))
     } else if (accountId) {
       rows.push(row('account', session.user.name || session.user.email, { image: session.user.image, summary: t('signed_in_just_now_choose_below_to_finish') }))
     } else {
-      rows.push(row('connect', t('connect_value_1', { value_1: definition.provider_name }), { summary: `${definition.asks} ${t('you_can_disconnect_any_time')}`, ...connect(t('connect_value_1', { value_1: definition.provider_name })) }))
+      rows.push(row('connect', t('connect_value_1', { value_1: definition.provider_name }), { button: 'primary', summary: `${definition.asks} ${t('you_can_disconnect_any_time')}`, ...connect(t('connect_value_1', { value_1: definition.provider_name })) }))
     }
     const problems = health?.channels.find(channel => channel.channel === 'instagram')?.problems ?? []
-    if (connection && problems.length) rows.push(row('problems', problems.map(problem => problem.message).join(' '), { icon: 'i-lucide-circle-alert', status: 'error', group: 'choices' }))
+    if (connection && problems.length) rows.push(row('problems', t('needs_attention'), { icon: 'i-lucide-circle-alert', status: 'error', group: 'choices' }))
     if (connection) {
       const revision = 'revision' in connection ? connection.revision : null
       rows.push(row('disconnect', t('disconnect_value_1', { value_1: definition.provider_name }), { icon: 'i-lucide-unplug', group: 'disconnect',
@@ -201,7 +201,7 @@ export function integrationScreenPane(event: H3Event, slug: string, key: Integra
     return { ...base, groups: [{ id: 'main', label: '' }, { id: 'choices', label: '' }, { id: 'disconnect', label: '' }], rows,
       ...asks ? { rows_from: { path: integrationRowsPath(slug, key, accountId, managed), loading_label: t('loading') } } : {},
       // What the connection gets the business is said only before anything is connected.
-      intro: { title: definition.purpose, rows: connection || accountId ? [] : definition.gains.map((gain, index) => ({ id: `gain:${index}`, label: gain.title, summary: gain.text, icon: gain.icon })) } }
+      intro: { icon: definition.logo, title: definition.purpose, ...(!connection && !accountId ? { heading: t('what_you_get') } : {}), rows: connection || accountId ? [] : definition.gains.map((gain, index) => ({ id: `gain:${index}`, label: gain.title, summary: gain.text, icon: gain.icon })) } }
   } }
 }
 
@@ -220,32 +220,17 @@ export async function readIntegrationRows(event: H3Event, slug: string, key: Int
   const inbox = target && inboxChecked(key, target)
     ? await readLinkedAccount(env, target.account_id)
       .then(account => metaInboxSubscribed(env, key as 'instagram' | 'facebook', { account_id: target.account_id, target_id: target.target_id!, target_name: target.target_name! }, account?.scope ?? null))
-      .then(subscribed => subscribed ? null : t('comments_and_messages_do_not_reach_messages_yet'), (error: unknown) => {
-        if (error instanceof HTTPError || !(error instanceof Error)) throw error
-        return t('blawby_could_not_check_comments_and_messages_value_1', { value_1: error.message })
-      })
+      .then(subscribed => subscribed ? null : t('comments_and_messages_do_not_reach_messages_yet'))
     : null
   // Signing in again from that row offers the connected account or Page again, and choosing it subscribes it.
   const signedIn = accountId && (!connection || inbox) ? accountId : null
   const reading = signedIn ?? (connection && spec.changeable(managed) ? connection.account_id ?? null : null)
-  let choices: Choice[] = []
-  let failure: string | null = null
-  if (reading) {
-    // The provider's answer is the row: what the account can choose, or why the provider refused.
-    try {
-      choices = await spec.read({ env, db, userId, organizationId: business.id, currentAccountId: connection?.account_id ?? null, event }, reading, managed, locale)
-      if (!choices.length && spec.empty) failure = spec.empty
-    } catch (error) {
-      if (error instanceof HTTPError || !(error instanceof Error)) throw error
-      failure = error.message
-    }
-  }
+  const choices = reading ? await spec.read({ env, db, userId, organizationId: business.id, currentAccountId: connection?.account_id ?? null, event }, reading, managed, locale) : []
   const revision = connection && 'revision' in connection ? connection.revision : null
   const current = connection && 'target_id' in connection ? connection.target_id : null
   const rows: CatalogRow[] = []
   if (inbox) rows.push(row('inbox', inbox, { ...connect(t('connect_value_1', { value_1: definition.provider_name })), icon: 'i-lucide-circle-alert', status: 'error', group: 'choices' }))
-  if (failure) rows.push(row('failure', failure, { icon: 'i-lucide-circle-alert', status: 'error', group: 'choices' }))
-  if (reading && !failure && !choices.length) rows.push(row('none', t('this_account_has_no_value_1_to_choose_from', { value_1: definition.items?.plural ?? '' }), { group: 'choices', icon: 'i-lucide-info' }))
+  if (reading && !choices.length) rows.push(row('none', t('this_account_has_no_value_1_to_choose_from', { value_1: definition.items?.plural ?? '' }), { group: 'choices', icon: 'i-lucide-info' }))
   for (const choice of choices.filter(choice => signedIn || choice.id !== current)) {
     rows.push({ id: `choice:${choice.id}`, label: choice.title, summary: choice.unavailable ?? choice.subtitle ?? undefined, image: choice.image, group: 'choices',
       ...choice.unavailable ? {} : { action: { kind: 'request', requests: [{ path: `${api}/${spec.selectPath ?? 'select'}`, method: 'POST', body: {
@@ -289,7 +274,7 @@ export function googleMapsScreenPane(event: H3Event, slug: string, locationSlug:
     if (!locked && (search || !place.google_place_id)) {
       return { ...shell, title: place.title, back_to: base, rows: [], place_search: { ...mine, autocomplete_path: '/api/dashboard/google-places/autocomplete', sync_path: sync,
         label: t('find_this_location_on_google_maps'), description: t('picking_it_connects_it_and_imports_its_address_phone_opening_hours_timezone'), connecting_label: t('connecting_to_google_maps'),
-        failure: t('google_maps_import_failed'), initial: place.title } }
+        failure: t('google_maps_import_failed'), retry_label: t('retry'), initial: place.title } }
     }
     const detail = [place.phone, place.website_url, place.last_synced_at ? t('updated_value_1', { value_1: place.last_synced_at.slice(0, 10) }) : t('not_updated_from_google_yet')].filter((line): line is string => Boolean(line))
     return { ...shell, title: place.title, back_to: base, ...lock ? { intro: lock.intro } : {}, groups: [{ id: 'place', label: '' }, { id: 'actions', label: '' }], rows: [

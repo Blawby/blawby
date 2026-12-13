@@ -1,8 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { accessLost, alpha, useMessage } from '../catalog/ink'
+import { CatalogReadPlaceholder } from '../catalog/CatalogReadPlaceholder'
 import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Text, View, useColorScheme, useWindowDimensions } from 'react-native'
-import type { DashboardHost } from '../host'
-import { ChevronRight } from '../Glyphs'
+import type { DashboardHost, DashboardProps } from '../host'
 import { DateTimeField, dateTimeValid } from '../DateTimeField'
 import { ReadFailure } from '../ReadFailure'
 import { Backdrop } from '../Backdrop'
@@ -11,12 +11,12 @@ import { OutlineButton } from '../FormControls'
 import { dashboardPresentation } from '../../../../shared/dashboard-presentation'
 import { insightsOverviewSchema, insightsPageSchema, type InsightsIndex, type InsightsOverview, type InsightsPage } from '../../../../shared/insights-contract'
 
-type Props = { host: DashboardHost; documentPath: string; colorScheme?: 'light' | 'dark'; route?: string; initialDocument?: unknown }
+type Props = { host: DashboardHost; documentPath: string; colorScheme?: 'light' | 'dark'; route?: string; initialDocument?: unknown; unreadable?: DashboardProps['unreadable'] }
 type Reading = { overview: InsightsOverview } | { page: InsightsPage }
 const RANGES = [7, 30, 365] as const
 
 /** Performance: the overview of every Insights page and each metric page, read from the server's one contract. */
-export function InsightsScreen({ host, documentPath, colorScheme, route, initialDocument }: Props) {
+export function InsightsScreen({ host, documentPath, colorScheme, route, initialDocument, unreadable }: Props) {
   const say = useMessage(undefined, host)
   const system = useColorScheme()
   const mode = (colorScheme ?? system) === 'dark' ? 'dark' : 'light'
@@ -93,23 +93,20 @@ export function InsightsScreen({ host, documentPath, colorScheme, route, initial
     return `${base}/${id}${query.size ? `?${query}` : ''}`
   }
   if (!slug) throw new Error('Insights needs the organization in its document path')
+  if (error && !shown) return <CatalogReadPlaceholder unread={error} unreadable={unreadable} retry={retry} scheme={mode} origin={host.apiBaseUrl} />
   return <ScrollView style={{ flex: 1, backgroundColor: colors.background }} contentContainerStyle={[styles.content, overview && { maxWidth: 896, paddingTop: 24 }]}>
-    {error ? <Notice colors={colors} message={error} retry={retry} /> : null}
+    {error ? <ReadFailure color={colors.text} message={error} retry={retry} /> : null}
     {!shown ? error ? null : <ActivityIndicator /> : 'overview'
       in shown ? <Overview data={shown.overview} days={days}
         setDays={next => { if (next !== days) void host.openRoute({ to: next === 7 ? base : `${base}?days=${next}`, presentation: 'page', replace: true }) }}
         open={open} pageLink={pageLink} colors={colors} />
-        : <PageView key={path} data={read?.page ?? shown.page} numbers={read && !read.page ? { failure: read.failure, retry: () => setNumbersAttempt(count => count + 1) } : undefined}
+        : <PageView key={path} data={read?.page ?? shown.page} numbers={read && !read.page ? { loading: read.failure === undefined, failure: read.failure, retry: () => setNumbersAttempt(count => count + 1) } : undefined}
           url={url} base={base} route={route} open={open} pageLink={pageLink} colors={colors} back={() => host.dismiss(overviewTo)} />}
   </ScrollView>
 }
 
 type Colors = (typeof dashboardPresentation)['light']
 type Navigation = { open(to: string): Promise<void>; pageLink(id: string): string }
-
-function Notice({ colors, message, retry }: { colors: Colors; message: string; retry?: () => void }) {
-  return <View style={styles.notice}>{retry ? <ReadFailure message={message} retry={retry} color={colors.text} /> : <Text accessibilityRole="alert" style={{ color: colors.text }}>{message}</Text>}</View>
-}
 
 function Link({ label, onPress, colors, selected, testID }: { label: string; onPress(): void; colors: Colors; selected?: boolean; testID?: string }) {
   return <Pressable accessibilityRole="link" accessibilityState={{ selected }} testID={testID} onPress={onPress} style={[styles.link, selected && { backgroundColor: colors.text }]}>
@@ -132,7 +129,9 @@ function Overview({ data, days, setDays, open, pageLink, colors }: { data: Insig
   const ink = data.presentation[colors === dashboardPresentation.dark ? 'dark' : 'light']
   const look = data.presentation
   // Three headline numbers share a phone's width, so they step down to the section size there and stay on one line.
-  const narrow = useWindowDimensions().width < 480
+  const { width } = useWindowDimensions()
+  const narrow = width < 480
+  const wide = width >= 1024
   const titles = { opportunities: data.labels.opportunities, pages: data.labels.all_insights, issues: data.labels.recent_issues }
   const [dialog, setDialog] = useState<keyof typeof titles>()
   const closeDialog = () => setDialog(undefined)
@@ -161,60 +160,41 @@ function Overview({ data, days, setDays, open, pageLink, colors }: { data: Insig
   </Pressable>
   const metricLink = (metric: InsightsOverview['summary'][number], size: number) => <Pressable key={`${metric.page}:${metric.key}`} accessibilityRole="link"
     onPress={() => void open(pageLink(metric.page))} style={{ flex: 1, minWidth: 0, gap: 4 }}>
-    <Text style={{ color: ink.text, fontSize: size, fontWeight: '700' }}>{metric.display}</Text>
+    <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.65} style={{ color: ink.text, fontSize: Math.min(size, metric.display.length > 11 ? 14 : size), fontWeight: '700' }}>{metric.display}</Text>
     <Text style={{ color: ink.secondary, fontSize: 12 }}>{metric.label}</Text>
   </Pressable>
   const pairs = <T,>(items: T[]) => items.reduce<T[][]>((rows, item, index) => { if (index % 2) rows[rows.length - 1]!.push(item); else rows.push([item]); return rows }, [])
-  return <View style={{ gap: 32 }}>
-    {data.opportunities.length ? <View style={{ gap: 16 }}>
+  const opportunities = data.opportunities.length ? <View style={{ gap: 16 }}>
       <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
         <Text accessibilityRole="header" style={[styles.sectionTitle, { color: ink.text }]}>{data.labels.opportunities}</Text>
         {underline(data.labels.show_all, () => setDialog('opportunities'), dialog === 'opportunities')}
       </View>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginHorizontal: -16, flexGrow: 0 }}
         contentContainerStyle={{ gap: 12, paddingHorizontal: 16, paddingVertical: 12 }}>{data.opportunities.map(item => opportunity(item))}</ScrollView>
-    </View> : null}
+    </View> : null
+  return <View style={{ gap: 24 }}>
+    {!wide ? opportunities : null}
     <View style={{ gap: 20 }}>
-      <View accessibilityRole="tablist" aria-label={data.labels.performance_date_range} style={{ flexDirection: 'row', gap: 20, borderBottomWidth: 1, borderColor: ink.border }}>
-        {RANGES.map(range => <Pressable key={range} accessibilityRole="tab" accessibilityState={{ selected: days === range }} aria-selected={days === range} onPress={() => setDays(range)}
-          style={{ paddingVertical: 12, borderBottomWidth: 2, marginBottom: -1, borderColor: days === range ? ink.text : 'transparent' }}>
-          <Text style={{ color: days === range ? ink.text : ink.secondary, fontSize: 14, fontWeight: days === range ? '600' : '400' }}>{label(range)}</Text>
-        </Pressable>)}
+      <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+        <View accessibilityRole="tablist" aria-label={data.labels.performance_date_range} style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4 }}>
+          {RANGES.map(range => <Link key={range} label={label(range)} colors={ink} selected={days === range} onPress={() => setDays(range)} />)}
+        </View>
+        <Text style={{ color: ink.secondary, fontSize: 13 }}>{data.range.label}</Text>
       </View>
       <View style={{ flexDirection: 'row', gap: 16 }}>{data.summary.map(metric => metricLink(metric, narrow ? 18 : 24))}</View>
     </View>
-    {data.sections.map(section => <View key={section.id} style={card}>
-      <Text accessibilityRole="header" style={[styles.sectionTitle, { color: ink.text, marginBottom: 8 }]}>{section.title}</Text>
-      {section.id === 'quality' ? <>
-        <Text style={{ color: ink.text, fontWeight: '600', fontSize: 16 }}>{data.labels.overview}</Text>
-        {section.metrics[0] ? <Pressable accessibilityRole="link" onPress={() => void open(pageLink(section.metrics[0]!.page))} style={{ flexDirection: 'row', alignItems: 'center', gap: 16 }}>
-          <View style={{ width: 64, height: 64, borderRadius: 32, borderWidth: 2, borderColor: ink.border, alignItems: 'center', justifyContent: 'center' }}>
-            <Text aria-hidden style={{ color: ink.rating_accent, fontSize: 10 }}>★★★★★</Text>
-          </View>
-          <View style={{ flex: 1, gap: 4 }}>
-            <Text style={{ color: ink.text, fontSize: 24, fontWeight: '700' }}>{section.metrics[0].display}</Text>
-            <Text style={{ color: ink.secondary, fontSize: 12 }}>{section.metrics[0].label}</Text>
-          </View>
-          <ChevronRight size={18} color={ink.text} />
-        </Pressable> : null}
-        {section.rating_counts?.length ? <Text style={{ color: ink.text, fontSize: 14, marginTop: 8 }}>{data.labels.ratings}</Text> : null}
-        {section.rating_counts?.map(rating => <View key={rating.label} style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-          <Text style={{ color: ink.text, fontSize: 24, fontWeight: '600', minWidth: 24 }}>{rating.count}</Text>
-          <View>
-            <Text style={{ color: ink.secondary, fontSize: 12 }}>{rating.label}</Text>
-            <Text aria-hidden style={{ color: ink.rating_accent, fontSize: 12 }}>★★★★★</Text>
-          </View>
+    <View style={{ flexDirection: wide ? 'row' : 'column', alignItems: wide ? 'stretch' : undefined, gap: 16 }}>
+      {data.sections.map(section => <View key={section.id} style={[card, wide ? { flex: 1, minWidth: 0 } : undefined]}>
+        <Text accessibilityRole="header" style={[styles.sectionTitle, { color: ink.text }]}>{section.title}</Text>
+        {pairs(section.metrics).map((row, index) => <View key={index} style={{ flexDirection: 'row', gap: 12 }}>
+          {row.map(metric => metricLink(metric, 18))}{row.length === 1 ? <View style={{ flex: 1 }} /> : null}
         </View>)}
-        <Text style={{ color: ink.secondary, fontSize: 12, marginTop: 8 }}>{data.range.label}</Text>
-        <View style={{ borderTopWidth: 1, borderColor: ink.border, paddingTop: 16, marginTop: 8, gap: 8, alignItems: 'flex-start' }}>
-          <Text style={{ color: ink.text, fontSize: 14 }}>{data.labels.recent_issues}</Text>
+        {section.id === 'quality' ? <View style={{ alignItems: 'flex-start' }}>
           {underline(data.labels.view_recent_issues, () => setDialog('issues'), dialog === 'issues')}
-        </View>
-      </> : <>
-        {pairs(section.metrics).map((row, index) => <View key={index} style={{ flexDirection: 'row', gap: 24 }}>{row.map(metric => metricLink(metric, 18))}{row.length === 1 ? <View style={{ flex: 1 }} /> : null}</View>)}
-        <Text style={{ color: ink.secondary, fontSize: 12, marginTop: 8 }}>{data.range.label}</Text>
-      </>}
-    </View>)}
+        </View> : null}
+      </View>)}
+    </View>
+    {wide ? opportunities : null}
     <View style={{ alignItems: 'flex-start', gap: 16 }}>
       {underline(data.labels.all_insights, () => setDialog('pages'), dialog === 'pages')}
     </View>
@@ -244,7 +224,7 @@ function Overview({ data, days, setDays, open, pageLink, colors }: { data: Insig
 }
 
 /** `numbers` is a Marketing page's provider read while it is outstanding, or why it failed. */
-function PageView({ data, numbers, url, base, route, open, pageLink, colors, back }: { data: InsightsPage; numbers?: { failure?: string; retry(): void }; url: URL; base: string; route?: string; colors: Colors; back(): Promise<void> } & Navigation) {
+function PageView({ data, numbers, url, base, route, open, pageLink, colors, back }: { data: InsightsPage; numbers?: { loading: boolean; failure?: string; retry(): void }; url: URL; base: string; route?: string; colors: Colors; back(): Promise<void> } & Navigation) {
   const wide = useWindowDimensions().width >= 768
   const [listOpen, setListOpen] = useState(false)
   const [rangeOpen, setRangeOpen] = useState(false)
@@ -289,7 +269,7 @@ function PageView({ data, numbers, url, base, route, open, pageLink, colors, bac
         {!wide && data.index ? <Link colors={colors} label={data.labels.pages} onPress={() => setListOpen(!listOpen)} /> : null}
       </View>
       {listOpen && data.index ? <PageList index={data.index} current={url.pathname.split('/').slice(-2).join('/')} colors={colors} open={open} pageLink={pageLink} /> : null}
-      <Text accessibilityRole="header" style={[styles.title, { color: colors.text }]}>{data.title}</Text>
+      {wide ? <Text accessibilityRole="header" style={[styles.title, { color: colors.text }]}>{data.title}</Text> : null}
       {data.subtitle ? <Text style={{ color: colors.secondary }}>{data.subtitle}</Text> : null}
       <View style={styles.row}>
         {data.filters.offering ? <Link colors={colors} label={data.filters.offering.label} testID="insights-offering-pill" onPress={() => setOfferingOpen(!offeringOpen)} /> : null}
@@ -321,15 +301,14 @@ function PageView({ data, numbers, url, base, route, open, pageLink, colors, bac
       {data.action ? <View style={styles.row}>
         {data.note ? <Text style={{ color: colors.secondary }}>{data.note}</Text> : null}
         <Link colors={colors} label={data.action.label} onPress={() => void open(data.action!.to)} />
-      </View> : <>
+      </View> : numbers?.failure ? <ReadFailure color={colors.text} message={numbers.failure} retry={numbers.retry} /> : <>
         <View style={styles.row} testID="insights-metrics">
           {data.metrics.map(candidate => <Pressable key={candidate.key} accessibilityRole={candidate.chartable ? 'button' : 'text'} disabled={!candidate.chartable}
             accessibilityState={{ selected: candidate.key === selected?.key }} onPress={() => setMetric(candidate.key)} testID={`insights-metric-${candidate.key}`}>
-            {numbers && !numbers.failure ? <ActivityIndicator style={styles.figure} /> : <Text style={[styles.figureValue, { color: colors.text }]}>{candidate.display}</Text>}
+            {numbers?.loading ? <ActivityIndicator style={styles.figure} /> : <Text style={[styles.figureValue, { color: colors.text }]}>{candidate.display}</Text>}
             <Text style={{ color: candidate.key === selected?.key ? colors.text : colors.secondary, textDecorationLine: candidate.chartable ? 'underline' : 'none' }}>{candidate.label}</Text>
           </Pressable>)}
         </View>
-        {numbers?.failure ? <Notice colors={colors} message={numbers.failure} retry={numbers.retry} /> : null}
         {selected ? <Chart page={data} metric={selected.key} label={selected.label} colors={colors} /> : null}
         {data.list?.kind === 'reviews' ? <View testID="insights-reviews">
           {data.list.reviews.map(review => <View key={review.id} nativeID={`review-${review.id}`} testID={`insights-review-${review.id}`}
@@ -412,5 +391,4 @@ const styles = StyleSheet.create({
   axis: { justifyContent: 'space-between', alignItems: 'flex-end' },
   bars: { flex: 1, flexDirection: 'row', alignItems: 'flex-end', borderBottomWidth: StyleSheet.hairlineWidth },
   barSlot: { flex: 1, height: '100%', alignItems: 'center', justifyContent: 'flex-end' },
-  notice: { padding: 24, gap: 12 },
 })

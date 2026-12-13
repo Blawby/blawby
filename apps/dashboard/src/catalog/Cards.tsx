@@ -47,7 +47,9 @@ export function Intro({ doc, ink, go }: { doc: CatalogScreenDocument; ink: Catal
   const intro = doc.intro
   if (!intro) return null
   return <View testID="catalog-intro" style={{ gap: doc.presentation.gap }}>
-    {intro.title ? <Text accessibilityRole="header" style={{ color: ink.text, fontSize: 24, fontWeight: '600' }}>{intro.title}</Text> : null}
+    {intro.icon ? <Picture name={intro.icon} size={36} color={ink.text} /> : null}
+    {intro.title ? <Text accessibilityRole={intro.heading ? undefined : 'header'} style={{ color: intro.heading ? ink.secondary : ink.text, fontSize: intro.heading ? 16 : 24, fontWeight: intro.heading ? '400' : '600' }}>{intro.title}</Text> : null}
+    {intro.heading ? <Text accessibilityRole="header" style={{ color: ink.text, fontSize: 18, fontWeight: '600' }}>{intro.heading}</Text> : null}
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: doc.presentation.gap }}>
       {intro.rows.map(choice => {
         // What a connection gives, as Vue's list: a line with its picture beside it. A choice that opens something is a card.
@@ -216,7 +218,7 @@ function ChartTable({ chart, ink, go }: { chart: NonNullable<CatalogRow['chart']
 }
 
 /** A card, a banner or an offer: Blawby's summary cards, each linking on or opening its steps. */
-export function Cards({ doc, ink, go, showTable, toggleTable }: { doc: CatalogScreenDocument; ink: CatalogInk; go: Go; showTable: boolean; toggleTable(): void }) {
+export function Cards({ doc, ink, go, action, busy, showTable, toggleTable }: { doc: CatalogScreenDocument; ink: CatalogInk; go: Go; action?(row: CatalogRow): void; busy?: boolean; showTable: boolean; toggleTable(): void }) {
   const link = useLink()
   const [opened, setOpened] = useState<string>()
   if (doc.card_layout || !doc.cards?.length) return null
@@ -225,19 +227,12 @@ export function Cards({ doc, ink, go, showTable, toggleTable }: { doc: CatalogSc
   const shown = doc.cards.find(card => card.id === opened)
   return <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: doc.presentation.gap }}>
     {doc.cards.map(card => {
-      const offer = card.card_style === 'banner' || card.card_style === 'offer'
-      const press = () => card.dialog ? setOpened(opened === card.id ? undefined : card.id) : card.to && go(card.to)
-      const nav = card.dialog ? { role: 'button' as const, onPress: press } : link(card.to, press)
-      if (offer) return <Pressable key={card.id} testID={card.dialog ? `offer-${card.id}` : `dashboard-menu-${card.id}`}
-        accessibilityLabel={card.label} {...nav}
-        style={{ width: '100%', flexDirection: 'row', alignItems: 'center', gap: doc.presentation.gap, padding: 20, borderRadius: 16, backgroundColor: ink.card }}>
-        {card.image ? <Image accessibilityIgnoresInvertColors source={{ uri: card.image }} resizeMode="contain" style={{ width: card.image_size, height: card.image_size }} /> : null}
-        <View style={{ flex: 1 }}>
-          <Text style={{ color: ink.text, fontWeight: '600', fontSize: doc.presentation.title_size }}>{card.label}</Text>
-          {card.summary ? <Text style={{ color: ink.secondary, fontSize: doc.presentation.body_size }}>{card.summary}</Text> : null}
-        </View>
-        <ChevronRight size={20} color={ink.secondary} />
-      </Pressable>
+      const press = () => {
+        if (card.dialog) setOpened(opened === card.id ? undefined : card.id)
+        else if (card.action) action?.(card)
+        else if (card.to) go(card.to)
+      }
+      const nav = card.dialog || card.action ? { role: 'button' as const, onPress: press } : link(card.to, press)
       if (card.card_style === 'tile') {
         const tile = <>
           <Text style={{ color: ink.secondary, fontSize: 14, lineHeight: 20, ...fontStyle('Poppins', 400) }}>{card.label}</Text>
@@ -252,6 +247,40 @@ export function Cards({ doc, ink, go, showTable, toggleTable }: { doc: CatalogSc
       const p = doc.presentation
       const edge = { borderRadius: p.corner_radius, backgroundColor: ink.card, borderWidth: p.card_border_width, borderColor: ink.card_border,
         boxShadow: [{ offsetX: 0, offsetY: p.shadow_offset_y, blurRadius: p.shadow_radius, color: alpha(ink.shadow, p.shadow_opacity) }] }
+      if ((card.card_style === 'banner' || card.card_style === 'offer') && !card.eyebrow) return <Pressable key={card.id}
+        testID={card.dialog ? `offer-${card.id}` : `dashboard-menu-${card.id}`} accessibilityLabel={card.label} {...nav}
+        style={{ width: '100%', flexDirection: 'row', alignItems: 'center', gap: p.gap, padding: 20, borderRadius: 16, backgroundColor: ink.card }}>
+        {card.image ? <Image accessibilityIgnoresInvertColors source={{ uri: card.image }} resizeMode="contain" style={{ width: card.image_size, height: card.image_size }} /> : null}
+        <View style={{ flex: 1 }}>
+          <Text style={{ color: ink.text, fontWeight: '600', fontSize: p.title_size }}>{card.label}</Text>
+          {card.summary ? <Text style={{ color: ink.secondary, fontSize: p.body_size }}>{card.summary}</Text> : null}
+        </View>
+        <ChevronRight size={20} color={ink.secondary} />
+      </Pressable>
+      if (card.card_style === 'banner' || card.card_style === 'offer') {
+        const banner = card.card_style === 'banner'
+        const content = <>
+          {card.image ? <Image accessibilityIgnoresInvertColors source={{ uri: card.image }} resizeMode="contain"
+            style={banner ? { width: '100%', height: card.image_size ?? 116, backgroundColor: ink.muted } : { width: card.image_size ?? 80, height: card.image_size ?? 80 }} /> : null}
+          <View style={{ flex: 1, gap: 6, padding: 16 }}>
+            {card.eyebrow ? <Text style={{ color: ink.secondary, fontSize: p.body_size }}>{card.eyebrow}</Text> : null}
+            <Text accessibilityRole="header" style={{ color: ink.text, fontWeight: '600', fontSize: p.title_size }}>{card.label}</Text>
+            {card.summary ? <Text style={{ color: ink.secondary, fontSize: p.body_size }}>{card.summary}</Text> : null}
+            {card.value ? <Text style={{ color: ink.text, fontSize: p.body_size, fontWeight: '600' }}>{card.value}</Text> : null}
+            {card.badge ? <Text style={{ color: ink.rating_accent, fontSize: p.body_size }}>{card.badge.label}</Text> : null}
+            {card.lines?.map(line => <Text key={line} style={{ color: ink.secondary, fontSize: p.body_size }}>{line}</Text>)}
+            {card.open_label ? <Pressable testID={`dashboard-menu-${card.id}-open`} disabled={busy} {...nav}
+              style={{ alignSelf: 'flex-start', padding: 10, borderWidth: 1, borderColor: ink.border, borderRadius: 8 }}>
+              <Text style={{ color: ink.text, fontWeight: '500' }}>{card.open_label}</Text>
+            </Pressable> : null}
+          </View>
+        </>
+        const box = { ...edge, flexDirection: banner ? 'column' as const : 'row-reverse' as const, alignItems: banner ? 'stretch' as const : 'center' as const,
+          ...(banner ? { flexGrow: 1, flexBasis: 245, overflow: 'hidden' as const } : { width: '100%' as const, paddingEnd: 12 }) }
+        const testID = card.dialog ? `offer-${card.id}` : `dashboard-menu-${card.id}`
+        return card.open_label || !(card.to || card.action || card.dialog) ? <View key={card.id} testID={testID} style={box}>{content}</View>
+          : <Pressable key={card.id} testID={testID} accessibilityLabel={[card.eyebrow, card.label, card.summary, card.value].filter(Boolean).join(' ')} disabled={busy} {...nav} style={box}>{content}</Pressable>
+      }
       const dark = ink.background === p.dark.background
       // A card's legend: each line led by a dot in its part's colour, with its amount at the end.
       const legend = (margin: number) => card.columns?.length ? <View style={{ marginVertical: margin, gap: 12 }}>{card.columns.map(column => <View key={column.label} style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>

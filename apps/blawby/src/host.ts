@@ -37,6 +37,7 @@ export interface Platform {
   embeddingOrigin?: string
   /** The device's file chooser; `photo` makes each image small enough to send. Nothing chosen resolves none. */
   pick(kind: 'image' | 'video' | 'pdf', limit: UploadLimit, count?: number, unreadable?: string): Promise<Picked>
+  pickTextFile: NonNullable<DashboardHost['pickTextFile']>
   capturePhoto?(limit: PhotoUploadLimit, errors: CameraPhotoErrors): Promise<Picked>
   videoPoster?(video: PickedFile): Promise<PickedFile>
   /** The images a paste event carries, up to `count`, each made small enough to send, where the device pastes files. */
@@ -138,6 +139,7 @@ export function createHost(context: Pick<ShellState, 'userId' | 'organizationId'
     changed: platform.changed,
     printItinerary: platform.printItinerary,
     ...platform.extras(context),
+    pickTextFile: platform.pickTextFile,
     async upload(path, field, limit, accept = 'image', fields = {}) {
       const file = one(await platform.pick(accept, limit))
       if (!file) return undefined

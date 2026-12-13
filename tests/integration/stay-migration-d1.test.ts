@@ -8,6 +8,7 @@ import { createAuth, type CloudflareEnv } from '../../server/utils/auth.ts'
 import { createProduct } from '../../server/utils/product-management.ts'
 import { getStay, readStayHome, updateStay, type StayAccess } from '../../server/domain/stays.ts'
 import { importStayMigration, previewStayMigration } from '../../server/domain/stay-migration.ts'
+import { advanceHostawayScreen } from '../../server/utils/hostaway-screen.ts'
 import previewRoute from '../../server/api/dashboard/stays/migration/preview.post.ts'
 import { applySchema } from './support/schema.ts'
 
@@ -113,6 +114,34 @@ test('a Hostaway listing moves its rules, dated minimums, blocks and stays onto 
   } finally { await runtime.dispose() }
 })
 
+test('a reviewed Hostaway export moves a stay and a closure without provider credentials', { timeout: 120_000 }, async context => {
+  context.mock.timers.enable({ apis: ['Date'], now: Date.parse(NOW) })
+  const { runtime, db, env, home } = await boot()
+  try {
+    const file = { csv: 'Reservation ID,Listing ID,Guest Name,Arrival Date,Departure Date,Channel,Status,Total Price,Currency,Adults\n1,101,Dylan from 1A,2026-12-01,2026-12-24,direct,new,3700,USD,1', paused: true }
+    const upload = await advanceHostawayScreen(db, env, access, 'en', { ...file, step: 'upload' })
+    assert.equal(upload.next, 'columns')
+    const columns = Object.fromEntries(upload.steps.find(step => step.id === 'columns')!.controls!
+      .filter(field => field.key.startsWith('columns.')).map(field => [field.key.split('.')[1], field.value]))
+    const matching = { ...file, columns, date_format: 'iso', decimal_format: 'dot' }
+    const selection = await advanceHostawayScreen(db, env, access, 'en', { ...matching, step: 'columns' })
+    assert.equal(selection.next, 'homes')
+    const move = { ...matching, listing_0: home.id, checked_blocks: true, blocks: [{ product_id: home.id, from: '2026-12-26', to: '2026-12-27' }] }
+    const review = await advanceHostawayScreen(db, env, access, 'en', { ...move, step: 'homes' })
+    assert.equal(review.next, 'review')
+    assert.equal((await db.prepare("SELECT count(*) AS count FROM bookings WHERE organization_id = ?").bind(ORG).first())?.count, 0)
+    const fingerprint = review.steps.find(step => step.id === 'review')?.base?.fingerprint
+    const result = await advanceHostawayScreen(db, env, access, 'en', { ...move, fingerprint, step: 'review' })
+    assert.equal(result.next, 'verify')
+    const row = await db.prepare('SELECT id FROM bookings WHERE idempotency_key = ?').bind('hostaway:1').first<{ id: string }>()
+    assert.ok(row)
+    const saved = await getStay(db, access, row.id)
+    assert.deepEqual([saved.product_id, saved.check_in_date, saved.check_out_date, saved.total_minor], [home.id, '2026-12-01', '2026-12-24', 370_000])
+    assert.equal((await readStayHome(db, access, home.id)).min_nights, 2)
+    assert.deepEqual((await db.prepare('SELECT date, closed FROM product_nights WHERE product_id = ?').bind(home.id).all()).results, [{ date: '2026-12-26', closed: 1 }])
+  } finally { await runtime.dispose() }
+})
+
 test('the migration route reads Hostaway only for an owner of the selected organization', { timeout: 120_000 }, async context => {
   context.mock.timers.enable({ apis: ['Date'], now: Date.parse(NOW) })
   const fetches = hostaway(context)
@@ -128,11 +157,14 @@ test('the migration route reads Hostaway only for an owner of the selected organ
     }
     const app = new H3()
     app.post('/api/dashboard/stays/migration/preview', previewRoute)
-    const request = (cookie: string, org = 'migration-org') => app.request(Object.assign(new Request(`https://proof.example/api/dashboard/stays/migration/preview?org=${org}`, { method: 'POST', headers: { cookie, origin: 'https://proof.example', 'content-type': 'application/json' }, body: JSON.stringify(credentials) }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
+    const request = (cookie: string, org = 'migration-org', body: unknown = credentials) => app.request(Object.assign(new Request(`https://proof.example/api/dashboard/stays/migration/preview?org=${org}`, { method: 'POST', headers: { cookie, origin: 'https://proof.example', 'content-type': 'application/json' }, body: JSON.stringify(body) }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
     assert.equal((await request('')).status, 401)
     assert.equal((await request(await login('migration-member'))).status, 403)
     const owner = await login(OWNER)
     assert.equal((await request(owner, 'another-business')).status, 404)
+    const invalid = await request(owner, 'migration-org', { step: 'upload', paused: true, csv: 'missing-data' })
+    assert.equal(invalid.status, 422)
+    assert.partialDeepStrictEqual(await invalid.json(), { message: 'Choose a readable CSV file under 1 MB.', data: { code: 'HOSTAWAY_EXPORT_INVALID' } })
     assert.equal(hostawayReads(), 0)
     const response = await request(owner)
     assert.equal(response.status, 200, await response.clone().text())

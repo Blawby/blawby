@@ -14,7 +14,6 @@ import { platformText } from '~/shared/platform-locales'
 import { prepareConnectionSummary } from '~/server/utils/organization-settings'
 
 const plans = [STARTER_PLAN_ID, GROWTH_PLAN_ID, BUSINESS_PLAN_ID] as const
-const planLabel = (plan: string) => plan === STARTER_PLAN_ID ? 'Free' : plan.charAt(0).toUpperCase() + plan.slice(1)
 /** The lowest plan that includes a capability: the one a locked screen offers. */
 export const planIncluding = (entitlement: string) => plans.find(plan => getPlanEntitlements(plan)[entitlement] === true) ?? BUSINESS_PLAN_ID
 export const connectionGroups = [{ id: 'sync', label: 'Sync' }, { id: 'connection', label: 'Connections' }]
@@ -41,13 +40,14 @@ function target(summary: Summary, integration: IntegrationKey) {
 
 export async function connectionRows(
   { env, organization }: Pick<MemberResources, 'env' | 'organization'>, summary: Summary,
-  { effective_plan, features }: { effective_plan: Parameters<typeof getPlanEntitlements>[0]; features: readonly string[] },
+  { effective_plan, features, locale }: { effective_plan: Parameters<typeof getPlanEntitlements>[0]; features: readonly string[]; locale: string },
 ): Promise<ConnectionRow[]> {
+  const t = (key: string, values?: Record<string, string | number>) => platformText(locale, key, values)
   const allowed = getPlanEntitlements(effective_plan)
   const base = `/dashboard/${encodeURIComponent(organization.slug)}/integrations`
   const maps = summary.google_maps
   const mapped = maps.filter(location => location.google_place_id).length
-  const rows = INTEGRATIONS().filter(item => (!item.feature || features.includes(item.feature))
+  const rows = INTEGRATIONS(locale).filter(item => (!item.feature || features.includes(item.feature))
     && (item.key !== 'vrbo' || vrboEnabled(env))).map((item): ConnectionRow => {
     const state = target(summary, item.key)
     const plan = item.entitlement ? planIncluding(item.entitlement) : STARTER_PLAN_ID
@@ -56,35 +56,35 @@ export async function connectionRows(
       : item.key === 'google-maps' ? mapped ? 'success' : 'neutral'
         : state?.state === 'error' || state?.state === 'needs_review' ? 'error'
           : state && state.state !== 'disabled' && state.state !== 'not_connected' && state.state !== 'authorizing' ? 'success' : 'neutral'
-    const description = locked ? `Included with ${planLabel(plan)}`
-      : item.key === 'google-maps' ? maps.length ? `${mapped} of ${maps.length} ${maps.length === 1 ? 'location' : 'locations'} connected` : 'No locations yet'
-        : item.key === 'vrbo' ? 'Manage listings'
-        : state?.state === 'error' ? [state.name, 'Needs attention'].filter(Boolean).join(' · ')
-          : state?.state === 'needs_review' ? 'Needs review'
-            : state?.state === 'disabled' || state?.state === 'not_connected' ? 'Not connected'
-              // A sign-in begun and not finished is not a connection yet.
-              : state?.state === 'authorizing' ? 'Finish connecting' : state?.name ?? (state ? 'Connected' : 'Not connected')
+    const description = locked ? t('cms_metadata.integrations.included_with_plan', { name: item.name, plan: t(PLAN_NAMES[plan]) })
+      : item.key === 'google-maps' ? maps.length ? t('cms.value_1_of_value_2_connected', { value_1: mapped, value_2: maps.length }) : t('cms.no_locations_set')
+        : item.key === 'vrbo' ? t('cms_metadata.integrations.listings')
+          : state?.state === 'error' ? [state.name, t('cms.needs_attention')].filter(Boolean).join(' · ')
+            : state?.state === 'needs_review' ? t('cms.needs_review')
+              : state?.state === 'authorizing' ? t('cms.continue')
+                : state && status === 'success' ? state.name ?? t('cms.connected') : t('cms.not_connected')
     return {
-      id: item.key, label: item.name, summary: description, status, group: item.group, plan, icon: item.logo,
+      id: item.key, label: item.name, ...(status ? { note: { label: description, status: status === 'error' ? 'warning' : status } } : { summary: description }),
+      selected_marker: true, group: item.group, plan, icon: item.logo,
       to: `${base}/${item.key}`, native: item.key === 'airbnb' || item.key === 'vrbo' ? `${item.key}-connections` : 'connection', query: { integration: item.key },
     }
   })
   if (features.includes('stays') && await roleAllows({ ...organization, permissions: { operations: ['update'] } })) {
     rows.push({
-      id: 'hostaway-migration', label: 'Migrate from Hostaway', group: 'connection', plan: null,
-      native: 'hostaway-migration', to: `${base}/hostaway-migration`, summary: 'Move existing stays and check blocked dates', icon: 'i-lucide-arrow-right-left',
+      id: 'hostaway-migration', label: t('cms.migrate_from_hostaway'), group: 'connection', plan: null,
+      native: 'hostaway-migration', to: `${base}/hostaway-migration`, summary: t('cms.hostaway_export'), selected_marker: true, icon: 'i-lucide-repeat-2',
     })
   }
   return rows
 }
 
 export async function readDashboardConnections(event: H3Event, orgSlug?: string) {
-  const plan = prepareDashboardConnections()
+  const plan = prepareDashboardConnections(applicationLocale(event))
   return { ...await plan.read(await readDashboardMemberResources(event, { slug: orgSlug ?? null }, plan.queries)), connectionFilters: planFilters(applicationLocale(event)) }
 }
 
 /** The connections, the plan that unlocks each and the modules that show them, as statements read under the viewer's membership. */
-function prepareDashboardConnections() {
+function prepareDashboardConnections(locale: string) {
   const summary = prepareConnectionSummary({ sql: BATCH_VIEWER.organization })
   const plan = prepareOrganizationPlan({ sql: BATCH_VIEWER.organization })
   return { queries: [...summary.queries, plan.query, organizationFeaturesQuery({ sql: BATCH_VIEWER.organization })],
@@ -93,14 +93,14 @@ function prepareDashboardConnections() {
       const [subscription, featureRows] = resources.rows.slice(summary.queries.length)
       const integrations = summary.read(resources.rows.slice(0, summary.queries.length))
       const connections = await connectionRows(resources, integrations, { effective_plan: plan.read(subscription!, resources.organization.id),
-        features: organizationFeaturesFromRow(featureRows!.results[0] as Parameters<typeof organizationFeaturesFromRow>[0]) })
+        locale, features: organizationFeaturesFromRow(featureRows!.results[0] as Parameters<typeof organizationFeaturesFromRow>[0]) })
       return { success: true as const, settings: { integrations }, connectionGroups, connections }
     } }
 }
 
 /** What the business is connected to, as one list document: the syncs, then the linked accounts, filtered by the plan that includes them. */
 export function integrationsListPane(event: H3Event, slug: string, plan: string): MemberPane<CatalogScreenDocument> {
-  const connectionsPlan = prepareDashboardConnections()
+  const connectionsPlan = prepareDashboardConnections(applicationLocale(event))
   return { slug, statements: connectionsPlan.queries, read: async resources => integrationsList(event, slug, plan, (await connectionsPlan.read(resources)).connections) }
 }
 
@@ -114,7 +114,7 @@ function integrationsList(event: H3Event, slug: string, plan: string, connection
   return {
     title: platformText(locale, 'cms.connections'), presentation: dashboardPresentation, fields: [], image_size: 48,
     intro: { rows: [{ id: 'about', label: platformText(locale, 'cms.connect_the_accounts_you_already_use_a_sync_keeps_both_sides_in') }] },
-    groups: connectionGroups, rows, auto_open: rows[0]?.to,
+    groups: [{ id: 'sync', label: platformText(locale, 'cms.syncing') }, { id: 'connection', label: platformText(locale, 'cms.connections') }], rows, auto_open: rows[0]?.to,
     filter_label: platformText(locale, 'cms.plans'), active_filter: plan,
     filters: planFilters(locale).map(({ value, label }) => ({ value, label, to: value === 'all' ? base : `${base}?${new URLSearchParams({ plan: value })}`,
       document: { kind: 'catalog_screen' as const, endpoint: integrationsListEndpoint(slug, value) } })),

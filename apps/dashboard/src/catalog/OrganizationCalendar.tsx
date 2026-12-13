@@ -36,7 +36,7 @@ export function OrganizationCalendar({ doc, host, ink, route, saved, confirm }: 
   const connected = Boolean(calendar && calendar.status !== 'disabled')
   const labels = data.labels
   const button = (label: string, onPress: () => void, primary = false) => <Pressable accessibilityRole="button" disabled={busy} onPress={onPress}
-    style={{ padding: 12, borderRadius: 8, alignSelf: 'flex-start', backgroundColor: primary ? ink.text : ink.card }}><Text style={{ color: primary ? ink.background : ink.text }}>{label}</Text></Pressable>
+    style={{ padding: 12, borderRadius: 8, alignItems: 'center', alignSelf: primary ? 'stretch' : 'flex-start', backgroundColor: primary ? ink.text : ink.card }}><Text style={{ color: primary ? ink.background : ink.text }}>{label}</Text></Pressable>
   const disconnect = async () => {
     if (!await confirm({ title: labels.disconnect, description: labels.disconnect_confirmation, confirmLabel: labels.disconnect, cancelLabel: labels.cancel })) return
     await run(() => post('disconnect'))
@@ -49,7 +49,7 @@ export function OrganizationCalendar({ doc, host, ink, route, saved, confirm }: 
         <Text style={{ color: ink.text, fontWeight: '600' }}>{through?.name || through?.email || calendar!.calendar_name}</Text>
         {through?.email ? <Text style={{ color: ink.secondary }}>{through.email}</Text> : null}
         {labels.connected ? <Text style={{ color: ink.secondary }}>{labels.connected}</Text> : null}
-        {calendar!.last_error ? <Text accessibilityRole="alert" style={{ color: ink.accent }}>{calendar!.last_error}</Text> : null}
+        {calendar!.status === 'error' ? <Text accessibilityRole="alert" style={{ color: ink.accent }}>{labels.failure}</Text> : null}
       </View>
       <View style={{ gap: 4 }}><Text accessibilityRole="header" style={{ color: ink.text, fontWeight: '600' }}>{labels.checking}</Text>
         <Text style={{ color: ink.text }}>{labels.coverage}</Text><Text style={{ color: ink.secondary }}>{labels.conflict_detail}</Text></View>
@@ -58,7 +58,8 @@ export function OrganizationCalendar({ doc, host, ink, route, saved, confirm }: 
           : <Text style={{ color: ink.text }}>{calendar!.calendar_name}</Text>}
         <Text style={{ color: ink.secondary }}>{labels.bookings_detail}</Text></View>
       {button(labels.disconnect, () => void disconnect())}
-    </> : button(labels.connect, () => void connect(), true)}
+    </> : <>{button(labels.connect, () => void connect(), true)}
+      {labels.permission ? <Text style={{ color: ink.secondary }}>{labels.permission}</Text> : null}</>}
     {data.cleanup_pending ? <Text style={{ color: ink.secondary }}>{labels.disconnecting}</Text> : null}
     {calendar?.status === 'error' || data.cleanup_pending || failure ? button(labels.retry, () => void run(() => post('sync'))) : null}
     {!!failure && <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure}</Text>}

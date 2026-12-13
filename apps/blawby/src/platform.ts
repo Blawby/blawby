@@ -124,6 +124,16 @@ function pickedImages(result: ImagePicker.ImagePickerResult, limit: UploadLimit)
 }
 
 export const platform: Platform = {
+  async pickTextFile(limit) {
+    const { assets } = await DocumentPicker.getDocumentAsync({ type: ['text/csv', 'text/comma-separated-values', 'application/vnd.ms-excel'], copyToCacheDirectory: true })
+    const asset = assets?.[0]
+    if (!asset) return undefined
+    const file = new File(asset.uri)
+    try {
+      if (file.size > limit.max_bytes) throw new Said(limit.too_large_label)
+      return { name: asset.name, text: await file.text() }
+    } finally { file.delete() }
+  },
   async pick(kind, limit, count = 1, unreadable) {
     if (kind === 'image') {
       const result = await ImagePicker.launchImageLibraryAsync({
@@ -200,16 +210,18 @@ export const platform: Platform = {
       const referenceId = organization().id
       const current = (await authClient.subscription.list({ query: { referenceId, customerType: 'organization' } }, { throw: true }))
         .find(subscription => subscription.status === 'active' || subscription.status === 'trialing')
+      const subscriptionId = current?.stripeSubscriptionId
+      if (current && !subscriptionId) throw new Error('The active subscription has no Stripe subscription ID')
       const action = classifyStripePlanChange(current?.plan, plan, Boolean(current))
       if (!action) throw new Error('The selected plan is already active')
       const back = (outcome: string) => `blawby://billing/${outcome}`
       if (action === 'downgrade' && plan === 'free') {
         if (!current) throw new Error('No active subscription to cancel')
-        await hosted((await authClient.subscription.cancel({ referenceId, subscriptionId: current.id, customerType: 'organization', returnUrl: back('return'), disableRedirect: true }, { throw: true })).url)
+        await hosted((await authClient.subscription.cancel({ referenceId, subscriptionId: subscriptionId!, customerType: 'organization', returnUrl: back('return'), disableRedirect: true }, { throw: true })).url)
         return
       }
       const result = await authClient.subscription.upgrade({
-        plan, referenceId, customerType: 'organization', ...current && { subscriptionId: current.id }, ...action === 'downgrade' && { scheduleAtPeriodEnd: true },
+        plan, referenceId, customerType: 'organization', ...subscriptionId && { subscriptionId }, ...action === 'downgrade' && { scheduleAtPeriodEnd: true },
         successUrl: back('success'), cancelUrl: back('cancel'), returnUrl: back('return'), disableRedirect: true,
       }, { throw: true })
       await hosted(result.url)

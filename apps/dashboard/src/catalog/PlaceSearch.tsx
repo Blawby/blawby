@@ -1,8 +1,9 @@
 import { ReadFailure } from '../ReadFailure'
 import React, { useEffect, useRef, useState } from 'react'
-import { ActivityIndicator, Pressable, Text, TextInput, View } from 'react-native'
+import { ActivityIndicator, Pressable, Text, View } from 'react-native'
 import type { CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import type { DashboardHost } from '../host'
+import { SearchField } from '../FormControls'
 import { useMessage, Said, type CatalogInk } from './ink'
 
 interface Suggestion { google_place_id: string; name: string; address_label: string }
@@ -28,7 +29,8 @@ export function PlaceSearch({ doc, host, ink, saved }: { doc: CatalogScreenDocum
   useEffect(() => {
     setReadError('')
     const request = ++latest.current
-    if (!control || input.trim().length < 3) { setSuggestions([]); return }
+    setSuggestions([])
+    if (!control || input.trim().length < 3) return
     const timer = setTimeout(async () => {
       session.current ??= uuid()
       try {
@@ -37,7 +39,7 @@ export function PlaceSearch({ doc, host, ink, saved }: { doc: CatalogScreenDocum
         if (request === latest.current) setSuggestions(response.suggestions)
       } catch (cause) { if (request === latest.current) { setSuggestions([]); setReadError(say(cause, 'read', control.failure)) } }
     }, 300)
-    return () => clearTimeout(timer)
+    return () => { latest.current++; clearTimeout(timer) }
   }, [input, control, host, attempt, say])
   if (!control) return null
   async function choose(place: Suggestion) {
@@ -54,12 +56,11 @@ export function PlaceSearch({ doc, host, ink, saved }: { doc: CatalogScreenDocum
   return <View style={{ gap: 8 }}>
     <Text accessibilityRole="header" style={{ color: ink.text, fontWeight: '600' }}>{control.label}</Text>
     <Text style={{ color: ink.secondary }}>{control.description}</Text>
-    <TextInput accessibilityLabel={control.label} value={input} onChangeText={setInput} editable={!busy} autoCapitalize="none"
-      style={{ color: ink.text, borderColor: ink.border, borderWidth: 1, borderRadius: 8, padding: 12 }} />
+    <SearchField label={control.label} value={input} setValue={setInput} ink={ink} autoFocus disabled={busy} />
     {busy ? <View style={{ flexDirection: 'row', gap: 8 }}><ActivityIndicator /><Text style={{ color: ink.secondary }}>{control.connecting_label}</Text></View> : null}
     {suggestions.map(place => <Pressable key={place.google_place_id} accessibilityRole="button" disabled={busy} onPress={() => void choose(place)} style={{ padding: 12, borderRadius: 8, backgroundColor: ink.card }}>
       <Text style={{ color: ink.text }}>{place.name}</Text><Text style={{ color: ink.secondary }}>{place.address_label}</Text></Pressable>)}
-    {readError && <ReadFailure message={readError} retry={() => setAttempt(count => count + 1)} color={ink.accent} />}
+    {readError && <ReadFailure message={readError} retry={() => setAttempt(count => count + 1)} color={ink.accent} label={control.retry_label} />}
     {!!failure && <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure}</Text>}
   </View>
 }

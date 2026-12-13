@@ -1,6 +1,6 @@
 import { bookingDay } from '~/server/domain/requests'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
-import type { EarningsPerformance, PayoutDetail, PayoutItem, BookingValueReport } from '~/shared/earnings-display'
+import { channelReservationLabelKey, type EarningsPerformance, type PayoutDetail, type PayoutItem, type BookingValueReport } from '~/shared/earnings-display'
 import type Stripe from 'stripe'
 import { HTTPError } from 'nitro'
 import { executeBatch, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
@@ -9,11 +9,11 @@ import { mediaPlacementsQuery } from '~/server/utils/media-asset-manager'
 import { paymentsStripe, type StripeConnectedAccount } from '~/server/utils/stripe-connect'
 import { currencyFractionDigits } from '~/shared/currencies'
 import { paymentMoney, paymentTransactionPath } from '~/shared/payment-display'
+import { platformText } from '~/shared/platform-locales'
+import { channelReservationAmountQuery, channelReservationAmounts } from '~/server/domain/stays'
 import { addLocalDays, isValidCalendarDate } from '~/utils/timezone'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import { authorizePayments, preparePaymentList, type PaymentListInput, type FinancialPrincipal, type Payment, type VisiblePayment } from './index'
-import { channelReservationAmountQuery, channelReservationAmounts } from '~/server/domain/stays'
-import { STAY_CHANNEL_LABELS, type StayChannel } from '~/shared/bookings'
 
 /**
  * The Earnings screens as Airbnb draws them: a payment leads with the picture
@@ -110,8 +110,8 @@ export function preparePaymentPerformance(
     mediaPlacementsQuery({ organizationId: organization, ownerType, includeOrganizationFallback: false, owners: { sql: selection, params: periodParams } })
   const queries = [...earningsYearQueries(organization, year),
   {
-    query: `SELECT p.id, p.location_id, p.price_snapshot_json, p.captured_amount, p.refunded_amount,
-        b.id AS booking_id, ${paymentProductSql} AS product_id ${period}`, params: periodParams
+    query: `SELECT p.id, p.location_id, p.price_snapshot_json, p.captured_amount, p.refunded_amount, p.created_at, p.currency,
+        b.id AS booking_id, ${paymentProductSql} AS product_id ${period} ORDER BY p.created_at DESC, p.id DESC`, params: periodParams
   },
   {
     query: `SELECT o.default_currency, o.vertical, CASE WHEN ${payoutGuard} THEN EXISTS (
@@ -124,9 +124,9 @@ export function preparePaymentPerformance(
   ]
   return { queries, read }
 
-  function read([yearPayments, yearChannels, monthResult, organizationResult, productMedia, locationMedia, comparisonPayments, comparisonChannels]: D1Result[], organizationId: string): EarningsPerformance {
+  function read([yearPayments, yearChannels, monthResult, organizationResult, productMedia, locationMedia, comparisonPayments, comparisonChannels]: D1Result[], organizationId: string, locale = 'en'): EarningsPerformance {
     const { currencies, months: earned } = earningsYear([yearPayments!, yearChannels!], year)
-    const payments = monthResult!.results as Array<Pick<Payment, 'id' | 'location_id' | 'price_snapshot_json' | 'captured_amount' | 'refunded_amount'>
+    const payments = monthResult!.results as Array<Pick<Payment, 'id' | 'location_id' | 'price_snapshot_json' | 'captured_amount' | 'refunded_amount' | 'created_at' | 'currency'>
       & { booking_id: string | null; product_id: string | null }>
     const productIds = payments.flatMap(payment => payment.product_id ? [payment.product_id] : [])
     const locationIds = payments.flatMap(payment => payment.location_id ? [payment.location_id] : [])
@@ -162,20 +162,25 @@ export function preparePaymentPerformance(
     const currency = currencies[0] ?? account?.default_currency
     if (!currency) throw new HTTPError({ statusCode: 404, statusMessage: 'Organization not found' })
     const selected = earned.find(row => row.month === month)!
-    const channel_reservations = selected.channel_reservations
     const months = earned
-    const previous = comparisonPayments ? earningsYear([comparisonPayments, comparisonChannels!], year - 1) : null
+    const previous = comparisonPayments && comparisonChannels ? earningsYear([comparisonPayments, comparisonChannels], year - 1) : null
     const compared = previous ? { year: year - 1, currency: previous.currencies[0] ?? currency, months: previous.months } : null
-    return { presentation: dashboardPresentation, booking_value_title: bookingValueTitle(account!.vertical), ...(compared ? { comparison: compared } : {}), currency, payouts_connected: account?.payouts_connected == null ? null : account.payouts_connected === 1, months, items: [...byTitle.values()].sort((a, b) => b.paid - a.paid), channel_reservations,
+    return { presentation: dashboardPresentation, booking_value_title: bookingValueTitle(account!.vertical, locale), ...(compared ? { comparison: compared } : {}), currency, payouts_connected: account?.payouts_connected == null ? null : account.payouts_connected === 1, months, items: [...byTitle.values()].sort((a, b) => b.paid - a.paid), channel_reservations: selected.channel_reservations,
+      recent_payments: payments.slice(0, 3).map(payment => ({
+        id: payment.id, title: paymentSnapshot(payment).title, image_url: (payment.product_id ? products.get(payment.product_id)
+          : !payment.booking_id && payment.location_id ? locations.get(payment.location_id) : null)?.imageUrl ?? null,
+        created_at: payment.created_at, currency: payment.currency, captured_amount: payment.captured_amount, refunded_amount: payment.refunded_amount,
+        booking_id: payment.booking_id,
+      })),
       breakdown: [
-        { key: 'captured_amount', label: 'Payments received', display: paymentMoney(selected.paid, currency) },
-        { key: 'refunded_amount', label: 'Refunds', display: paymentMoney(-selected.refunded, currency) },
-        ...channel_reservations.map(row => ({ key: `channel_${row.channel}`, label: `${STAY_CHANNEL_LABELS[row.channel as StayChannel]} reservations`, display: paymentMoney(row.amount, row.currency) })),
-        { key: 'net', label: `Total (${currency})`, display: paymentMoney(selected.total, currency) },
+        { key: 'captured_amount', label: platformText(locale, 'cms.payments_received'), display: paymentMoney(selected.paid, currency, locale) },
+        { key: 'refunded_amount', label: platformText(locale, 'cms.refunds'), display: paymentMoney(-selected.refunded, currency, locale) },
+        ...selected.channel_reservations.map(row => ({ key: `channel_${row.channel}`, label: platformText(locale, channelReservationLabelKey(row.channel)), display: paymentMoney(row.amount, row.currency, locale) })),
+        { key: 'net', label: `${platformText(locale, 'cms.total')} (${currency})`, display: paymentMoney(selected.total, currency, locale) },
       ],
       statistics: [
-        { key: 'payments', label: 'Payments', display: String(payments.length) },
-        { key: 'average_payment', label: 'Average payment', display: payments.length ? paymentMoney(Math.round(payments.reduce((sum, payment) => sum + payment.captured_amount, 0) / payments.length), currency) : '—' },
+        { key: 'payments', label: platformText(locale, 'cms.payments'), display: new Intl.NumberFormat(locale).format(payments.length) },
+        { key: 'average_payment', label: platformText(locale, 'cms.average_payment'), display: payments.length ? paymentMoney(Math.round(payments.reduce((sum, payment) => sum + payment.captured_amount, 0) / payments.length), currency, locale) : '—' },
       ],
     }
   }
@@ -382,27 +387,24 @@ export function paymentMonthsQuery(organization: string | { sql: string }, year:
   params: [...orgParams, `${year}-01-01T00:00:00.000Z`, `${year + 1}-01-01T00:00:00.000Z`, ...orgParams, `${year}-01-01`, `${year + 1}-01-01`] }
 }
 
-/** A year's earnings by month: Blawby payments by payment month and Airbnb, Booking.com and Vrbo reservations by arrival month. */
 export function earningsYearQueries(organization: string | { sql: string }, year: number): BatchQuery[] {
   return [paymentMonthsQuery(organization, year), channelReservationAmountQuery(organization, `${year}-01-01`, `${year + 1}-01-01`)]
 }
 
-/** One currency's earnings months from `earningsYearQueries`: what was collected, refunded, reserved on each channel and their total. */
-export function earningsYear([payments, channels]: D1Result[], year: number) {
-  const paid = paymentMonths(payments!, year)
-  const reserved = (channels!.results as Array<{ currency: string }>).map(row => row.currency)
-  const currencies = [...new Set([...paid.currencies, ...reserved])]
+export function earningsYear([payments, channels]: [D1Result, D1Result], year: number) {
+  const paid = paymentMonths(payments, year)
+  const byMonth = channelReservationAmounts(channels, year)
+  const currencies = [...new Set([...paid.currencies, ...Array.from(byMonth.values()).flatMap(rows => rows.map(row => row.currency))])]
   if (currencies.length > 1) throw new HTTPError({ statusCode: 409, statusMessage: 'Earnings in more than one currency cannot be charted together', data: { code: 'MULTIPLE_EARNINGS_CURRENCIES', field: 'currency' } })
-  const months = paid.months.map((row) => {
-    const until = new Date(Date.UTC(year, Number(row.month.slice(5)), 1)).toISOString().slice(0, 10)
-    const channel_reservations = channelReservationAmounts(channels!, `${row.month}-01`, until)
-    const channelTotal = channel_reservations.reduce((sum, reservation) => sum + reservation.amount, 0)
-    return { ...row, channels: channelTotal, total: row.paid - row.refunded + channelTotal, channel_reservations }
-  })
-  return { currencies, months }
+  return { currencies, months: paid.months.map(row => {
+    const reservations = byMonth.get(row.month) ?? []
+    const channelTotal = reservations.reduce((sum, reservation) => sum + reservation.amount, 0)
+    return { ...row, channels: channelTotal, channel_reservations: reservations, total: row.paid - row.refunded + channelTotal }
+  }) }
 }
 
-const bookingValueTitle = (vertical: string | null) => vertical === 'service' ? 'Confirmed consultation value' : vertical === 'restaurant' ? 'Confirmed reservation value' : 'Confirmed booking value'
+const bookingValueTitle = (vertical: string | null, locale: string) => platformText(locale, vertical === 'service' ? 'cms.confirmed_consultation_value'
+  : vertical === 'restaurant' ? 'cms.confirmed_reservation_value' : 'cms.confirmed_booking_value')
 
 /** Confirmed booking value uses the canonical booking total and local visit date; no payout is inferred. */
 export function prepareBookingValueReport(organization: string | { sql: string }, year: number) {
@@ -412,7 +414,7 @@ export function prepareBookingValueReport(organization: string | { sql: string }
   const selection = `FROM bookings b WHERE b.organization_id = ${org} AND b.status = 'confirmed' AND b.starts_at >= ? AND b.starts_at < ?`
   const queries: BatchQuery[] = [{ query: `SELECT b.product_id, b.starts_at, b.timezone, b.total_minor, b.currency, (SELECT p.name FROM products p WHERE p.id = b.product_id AND p.organization_id = b.organization_id) AS title ${selection}`, params },
     mediaPlacementsQuery({ organizationId: organization, ownerType: 'product', includeOrganizationFallback: false, owners: { sql: `SELECT DISTINCT b.product_id ${selection}`, params } })]
-  return { queries, read(results: D1Result[], organizationId: string, vertical: string | null): BookingValueReport {
+  return { queries, read(results: D1Result[], organizationId: string, vertical: string | null, locale: string): BookingValueReport {
     const rows = (results[0]!.results as Array<{product_id:string;starts_at:string;timezone:string;total_minor:number|null;currency:string|null;title:string}>).map(row => ({ ...row, month: bookingDay(row.starts_at,row.timezone).slice(0,7) })).filter(row=>row.month.startsWith(`${year}-`))
     const pictures = ownerPicturesFromRows(organizationId,'product',[...new Set(rows.map(row=>row.product_id))],results[1]!.results,false)
     const currencies = [...new Set(rows.flatMap(row=>row.currency?[row.currency]:[]))].sort()
@@ -430,7 +432,13 @@ export function prepareBookingValueReport(organization: string | { sql: string }
       }
       return {currency,months,items:[...grouped.values()].sort((a,b)=>b.total_minor-a.total_minor)}
     })
-    return {presentation:dashboardPresentation,title:bookingValueTitle(vertical),bookings_label:vertical==='service'?'Confirmed consultations':vertical==='restaurant'?'Confirmed reservations':'Confirmed bookings',empty_label:vertical==='service'?`No confirmed consultations with a recorded fee in ${year}.`:vertical==='restaurant'?`No confirmed reservations with a recorded value in ${year}.`:`No confirmed bookings with a recorded value in ${year}.`,future_label:vertical==='service'?'Display future consultations':vertical==='restaurant'?'Display future reservations':'Display future bookings',note:vertical==='service'?'Confirmed consultation fees by visit month, before fees. Payment collections and bank payouts are reported separately.':'Confirmed booking values by arrival or visit month, before fees. Payment collections and bank payouts are reported separately.',year,
-      unpriced_label:vertical==='service'?'Consultations without a recorded fee':'Bookings without a recorded value',unpriced_bookings:rows.filter(row=>row.total_minor===null).length,reports}
+    return {
+      presentation: dashboardPresentation, title: bookingValueTitle(vertical, locale),
+      bookings_label: platformText(locale, vertical === 'service' ? 'cms.consultations' : vertical === 'restaurant' ? 'cms.reservations' : 'cms.bookings'),
+      empty_label: platformText(locale, 'cms.no_confirmed_values_in_value_1', { value_1: year }),
+      future_label: platformText(locale, 'cms.upcoming'),
+      note: platformText(locale, vertical === 'service' ? 'cms.consultation_fees_by_date' : 'cms.confirmed_values_by_date'),
+      year, unpriced_label: platformText(locale, 'cms.no_recorded_value'), unpriced_bookings: rows.filter(row => row.total_minor === null).length, reports,
+    }
   } }
 }

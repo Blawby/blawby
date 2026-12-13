@@ -95,11 +95,11 @@ async function photoFiles(chosen: File[], limit: UploadLimit, unreadable: string
 }
 
 /** The browser's chooser, for up to `count` files: each photo made small enough to send, any other file as it is. */
-function choose(kind: Parameters<Platform['pick']>[0], limit: UploadLimit, count = 1, unreadable?: string) {
+function choose(kind: Parameters<Platform['pick']>[0] | 'csv', limit: UploadLimit, count = 1, unreadable?: string) {
   return new Promise<Picked>((resolve, reject) => {
     const input = document.createElement('input')
     input.type = 'file'
-    input.accept = kind === 'pdf' ? 'application/pdf' : `${kind}/*`
+    input.accept = kind === 'csv' ? '.csv,text/csv' : kind === 'pdf' ? 'application/pdf' : `${kind}/*`
     input.multiple = count > 1
     // The camera takes one photo; choosing several opens the library.
     if (unreadable && count === 1) input.setAttribute('capture', 'environment')
@@ -127,6 +127,12 @@ const sessionUser = () => (authClient.$store.atoms.session?.get() as { data?: { 
 export const platform: Platform = {
   embeddingOrigin: window.location.origin,
   pick: choose,
+  async pickTextFile(limit) {
+    const { files, refused } = await choose('csv', limit)
+    if (refused.length) throw new Said(limit.too_large_label)
+    const file = files[0]?.part as File | undefined
+    return file ? { name: file.name, text: await file.text() } : undefined
+  },
   async videoPoster(video) {
     const { generateVideoThumbnail } = await import('../../../utils/video-thumbnail')
     return picked(await generateVideoThumbnail(video.part as File), '')

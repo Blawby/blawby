@@ -1101,7 +1101,8 @@ test.describe('dashboard pane hierarchy', () => {
       await page.setViewportSize({ width: WIDE.width, height: 1050 })
       await open(page, fees)
       await expect(page.getByRole('heading', { name: 'Price & fees', exact: true })).toBeVisible()
-      await page.getByRole('spinbutton', { name: 'Cleaning fee', exact: true }).fill('25')
+      const cleaning = page.getByRole('spinbutton', { name: 'Cleaning fee (THB)', exact: true })
+      await cleaning.fill('25')
       restoreFees = { calendar_rules: (await readHome()).calendar_rules }
       const saving = page.waitForResponse(response => response.request().method() === 'PATCH' && new URL(response.url()).pathname === new URL(homeApi, baseURL).pathname)
       await page.getByTestId('catalog-save').click()
@@ -1109,9 +1110,8 @@ test.describe('dashboard pane hierarchy', () => {
       expect(saved.status(), await saved.text()).toBe(200)
       expect(await readHome()).toMatchObject({ calendar_rules: { standard_fees: { PASS_THROUGH_CLEANING_FEE: 25 } } })
       await open(page, fees)
-      await expect(page.getByRole('spinbutton', { name: 'Cleaning fee', exact: true })).toHaveValue('25')
+      await expect(cleaning).toHaveValue('25')
       await page.screenshot({ path: testInfo.outputPath('home-price-and-fees.png') })
-      const cleaning = page.getByRole('spinbutton', { name: 'Cleaning fee', exact: true })
       const saveCleaning = async (value: number | null) => {
         const write = page.waitForResponse(response => response.request().method() === 'PATCH' && new URL(response.url()).pathname === new URL(homeApi, baseURL).pathname)
         await page.getByTestId('catalog-save').click()
@@ -1124,7 +1124,7 @@ test.describe('dashboard pane hierarchy', () => {
       }
       await cleaning.fill('0')
       await saveCleaning(0)
-      await page.getByRole('button', { name: 'Cleaning fee −', exact: true }).click()
+      await page.getByRole('button', { name: 'Cleaning fee (THB) −', exact: true }).click()
       await expect(cleaning).toHaveAttribute('placeholder', 'Not set')
       await saveCleaning(null)
     } finally {

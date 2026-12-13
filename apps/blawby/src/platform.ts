@@ -122,6 +122,16 @@ function pickedImages(result: ImagePicker.ImagePickerResult, maxBytes: number) {
 }
 
 export const platform: Platform = {
+  async pickTextFile(maxBytes) {
+    const { assets } = await DocumentPicker.getDocumentAsync({ type: ['text/csv', 'text/comma-separated-values', 'application/vnd.ms-excel'], copyToCacheDirectory: true })
+    const asset = assets?.[0]
+    if (!asset) return undefined
+    const file = new File(asset.uri)
+    try {
+      if (file.size > maxBytes) throw new Error('File exceeds size limit')
+      return { name: asset.name, text: await file.text() }
+    } finally { file.delete() }
+  },
   async pick(kind, maxBytes, photo, count = 1) {
     if (kind === 'image') {
       const result = await ImagePicker.launchImageLibraryAsync({

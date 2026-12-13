@@ -2,7 +2,8 @@ import React, { useEffect, useRef, useState } from 'react'
 import { ActivityIndicator, Pressable, Text, TextInput, View } from 'react-native'
 import type { CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import type { DashboardHost } from '../host'
-import { message, Said, type CatalogInk } from './ink'
+import { Search } from '../Glyphs'
+import { Said, type CatalogInk } from './ink'
 
 interface Suggestion { google_place_id: string; name: string; address_label: string }
 const isSuggestions = (value: unknown): value is { suggestions: Suggestion[] } => typeof value === 'object' && value !== null && Array.isArray((value as { suggestions?: unknown }).suggestions)
@@ -17,23 +18,26 @@ export function PlaceSearch({ doc, host, ink, saved }: { doc: CatalogScreenDocum
   const control = doc.place_search
   const [input, setInput] = useState(control?.initial ?? '')
   const [suggestions, setSuggestions] = useState<Suggestion[]>([])
+  const [attempt, setAttempt] = useState(0)
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState('')
   const session = useRef<string>(undefined)
   const latest = useRef(0)
   useEffect(() => {
-    if (!control || input.trim().length < 3) { setSuggestions([]); return }
     const request = ++latest.current
+    setSuggestions([])
+    setFailure('')
+    if (!control || input.trim().length < 3) return
     const timer = setTimeout(async () => {
       session.current ??= uuid()
       try {
         const response = await host.request(control.autocomplete_path, 'POST', { input: input.trim(), session_token: session.current })
         if (!isSuggestions(response)) throw new Said(control.failure)
         if (request === latest.current) setSuggestions(response.suggestions)
-      } catch (cause) { if (request === latest.current) { setSuggestions([]); setFailure(message(cause)) } }
+      } catch { if (request === latest.current) setFailure(control.failure) }
     }, 300)
-    return () => clearTimeout(timer)
-  }, [input, control, host])
+    return () => { latest.current++; clearTimeout(timer) }
+  }, [input, control, host, attempt])
   if (!control) return null
   async function choose(place: Suggestion) {
     setBusy(true)
@@ -44,16 +48,24 @@ export function PlaceSearch({ doc, host, ink, saved }: { doc: CatalogScreenDocum
       const result = await host.request(control!.sync_path, 'POST', { organization_id: control!.organization_id, location_id: control!.location_id, google_place_id: place.google_place_id, session_token: token })
       if (typeof result !== 'object' || result === null || (result as { success?: unknown }).success !== true) throw new Said(control!.failure)
       await saved()
-    } catch (cause) { setFailure(message(cause)) } finally { setBusy(false) }
+    } catch { setFailure(control!.failure) } finally { setBusy(false) }
   }
   return <View style={{ gap: 8 }}>
     <Text accessibilityRole="header" style={{ color: ink.text, fontWeight: '600' }}>{control.label}</Text>
     <Text style={{ color: ink.secondary }}>{control.description}</Text>
-    <TextInput accessibilityLabel={control.label} value={input} onChangeText={setInput} editable={!busy} autoCapitalize="none"
-      style={{ color: ink.text, borderColor: ink.border, borderWidth: 1, borderRadius: 8, padding: 12 }} />
+    <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, gap: 10, borderWidth: 1, borderColor: ink.border, borderRadius: 8 }}>
+      <Search size={20} color={ink.secondary} aria-hidden />
+      <TextInput autoFocus inputMode="search" accessibilityLabel={control.label} value={input} onChangeText={setInput} editable={!busy} autoCapitalize="none"
+      style={{ flex: 1, minHeight: 44, color: ink.text, paddingVertical: 10 }} />
+    </View>
     {busy ? <View style={{ flexDirection: 'row', gap: 8 }}><ActivityIndicator /><Text style={{ color: ink.secondary }}>{control.connecting_label}</Text></View> : null}
     {suggestions.map(place => <Pressable key={place.google_place_id} accessibilityRole="button" disabled={busy} onPress={() => void choose(place)} style={{ padding: 12, borderRadius: 8, backgroundColor: ink.card }}>
       <Text style={{ color: ink.text }}>{place.name}</Text><Text style={{ color: ink.secondary }}>{place.address_label}</Text></Pressable>)}
-    {!!failure && <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure}</Text>}
+    {!!failure && <View>
+      <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure}</Text>
+      {control.retry_label ? <Pressable accessibilityRole="button" onPress={() => setAttempt(value => value + 1)}>
+        <Text style={{ color: ink.text, textDecorationLine: 'underline' }}>{control.retry_label}</Text>
+      </Pressable> : null}
+    </View>}
   </View>
 }

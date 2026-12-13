@@ -25,6 +25,7 @@ import { FieldError, FieldLabel, IconButton, NumberStepper, OutlineButton, Secti
 import { Button } from '../agreement/ui'
 import type { ValuesWaiting } from './RowsFrom'
 import { useLink } from './link'
+import { RowButton } from './Rows'
 import { fontStyle } from '../fonts'
 
 // TipTap is its own chunk: only a screen with a rich text field loads it.
@@ -341,6 +342,8 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
   const finishing = step?.finish?.when.every(rule => rule.values.includes(draft[rule.field] ?? '')) ?? false
   const lastStep = !steps || stepIndex === steps.length - 1 || finishing
   useEffect(() => { retitle?.(chosen?.title ?? step?.title) }, [retitle, chosen?.title, step?.title])
+  const [fileNames, setFileNames] = useState<Record<string, string>>({})
+  const formFields = [...doc.fields, ...steps?.flatMap(entry => entry.controls ?? []) ?? []]
   const [baseline, setBaseline] = useState(doc)
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState('')
@@ -367,7 +370,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
   const [unfinishedRefresh, setUnfinishedRefresh] = useState('')
   const previous = useRef(doc)
   const dirtyRef = useRef(false)
-  const dirty = pendingPhotos.length > 0 || baseline.fields.some(field => field.kind === 'tags' || field.kind === 'photos'
+  const dirty = Object.keys(fileNames).length > 0 || pendingPhotos.length > 0 || baseline.fields.some(field => field.kind === 'tags' || field.kind === 'photos'
     ? JSON.stringify(lists[field.key] ?? []) !== JSON.stringify(field.values ?? [])
     : draft[field.key] !== field.value)
   dirtyRef.current = dirty
@@ -399,12 +402,13 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
     : (lists[rule.field] ?? [draft[rule.field] ?? '']).some(value => rule.values.includes(value))) ?? true
   // A form in steps shows only the fields of the step the reader is on.
   const here = (field: CatalogField) => shown(field) && (!step || step.fields.includes(field.key))
-  const toggles = doc.fields.filter(field => field.kind === 'toggle' && here(field))
-  const fields = doc.fields.filter(field => field.kind !== 'toggle' && here(field)).map(field => chosen?.labels?.[field.key] ? { ...field, label: chosen.labels[field.key]! } : field)
+  const toggles = formFields.filter(field => field.kind === 'toggle' && here(field))
+  const fields = formFields.filter(field => field.kind !== 'toggle' && here(field)).map(field => chosen?.labels?.[field.key] ? { ...field, label: chosen.labels[field.key]! } : field)
   // Checkout needs a chosen plan and a host that can bill; until then the button stays off.
   const checkoutReady = commit?.kind !== 'start_checkout' || Boolean(draft.plan && host.billing)
   const fieldValid = (field: CatalogField) => {
     const text = draft[field.key] ?? ''
+    if (field.accepted_value !== undefined) return field.disabled || text === field.accepted_value
     if (field.kind === 'tags' || field.kind === 'photos') {
       const values = lists[field.key] ?? []
       return field.disabled || (field.optional || values.length > 0) && (!field.max_items || values.length <= field.max_items) && (!field.max_length || values.every(value => value.length <= field.max_length!))
@@ -418,7 +422,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
     if (field.kind === 'money') return Boolean(field.disabled) || !text.trim() && Boolean(field.optional) || minorAmount(text.trim(), field.minor_digits ?? 2, field.signed, field.min === 0) !== null
     return field.disabled || (field.optional || Boolean(text.trim())) && (!field.max_length || text.length <= field.max_length) && (field.kind !== 'url' || !text.trim() || httpsUrl(text.trim()))
   }
-  const valid = checkoutReady && !Object.keys(broken).length && doc.fields.filter(here).every(fieldValid)
+  const valid = checkoutReady && !Object.keys(broken).length && formFields.filter(here).every(fieldValid)
   const current = (field: CatalogField) => field.kind === 'tags' || field.kind === 'photos' ? JSON.stringify(lists[field.key] ?? []) : draft[field.key] ?? ''
   const submission = () => JSON.stringify(baseline.fields.filter(shown).map(field => [field.key, current(field)]))
   const override = commit && overridable && overridable.sent === submission() ? overridable : null
@@ -430,8 +434,8 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
     else { const node = findNodeHandle(view); if (node) AccessibilityInfo.setAccessibilityFocus(node) }
   }, [override])
   const sends = commit?.kind === 'submit_request' && doc.allow_unchanged !== false || commit?.kind === 'start_checkout'
-  const saveDisabled = Boolean(waiting) || !sends && !dirty && !failure || Boolean(Object.keys(broken).length)
-  const saveLabel = chosen?.save_label ?? (finishing ? step?.finish?.label : step && !lastStep ? step.next_label : undefined) ?? doc.save_label
+  const saveDisabled = Boolean(step?.controls && !valid) || Boolean(waiting) || !sends && !dirty && !failure || Boolean(Object.keys(broken).length)
+  const saveLabel = chosen?.save_label ?? (finishing ? step?.finish?.label : step?.next_label) ?? doc.save_label
   const headerSave = doc.save_in_header ? host.formCommit : undefined
   const submit = useRef(() => {})
   submit.current = () => { void save() }
@@ -497,7 +501,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
   async function save(leaving = false, split?: Split, overriding = false): Promise<boolean> {
     if (!commit || waiting || (!split && !sends && !dirty && !failure) || busy) return false
     // A Save that cannot send says why under each field that stops it.
-    if (!valid && !leaving) { check(...doc.fields.filter(here).map(field => field.key)); return false }
+    if (!valid && !leaving) { check(...formFields.filter(here).map(field => field.key)); return false }
     setBusy(true)
     setFailure('')
     setOverride(null)
@@ -508,7 +512,8 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
         await host.billing.startCheckout(draft.plan, commit.service)
         return true
       }
-      const sent = baseline.fields.filter(field => !field.disabled && !field.display_only && shown(field)).map(field => {
+      const sourceFields = step?.controls ? [...baseline.fields, ...steps!.slice(0, stepIndex + 1).flatMap(entry => entry.controls ?? [])] : baseline.fields
+      const sent = sourceFields.filter(field => !field.disabled && !field.display_only && shown(field)).map(field => {
         if (field.kind === 'tags' || field.kind === 'photos') {
           const entries = lists[field.key] ?? []
           const entry = field.entry
@@ -523,25 +528,25 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
         const value = cleaned && field.kind === 'url' ? new URL(cleaned).toString() : cleaned
         if (field.submit?.format === 'local_end_of_day') return { key: field.key, section: field.section, value: value ? endOfLocalDay(value) : null }
         return { key: field.key, section: field.section, value: field.kind === 'toggle' ? value === 'true' : field.kind === 'number' ? (value ? Number(value) : null) : field.kind === 'money' ? (value.trim() ? minorAmount(value.trim(), field.minor_digits ?? 2, field.signed, field.min === 0) : null) : !value && field.empty_as_null ? null : value }
-      }).filter(entry => !(baseline.fields.find(field => field.key === entry.key)?.omit_empty && (entry.value === '' || entry.value === null)))
+      }).filter(entry => !(sourceFields.find(field => field.key === entry.key)?.omit_empty && (entry.value === '' || entry.value === null)))
       if (commit.kind === 'submit_request') {
-        const body: Record<string, unknown> = structuredClone(commit.base ?? {})
-        const optioned = new Set(baseline.fields.filter(field => field.choices?.some(choice => choice.body)).map(field => field.key))
+        const body: Record<string, unknown> = structuredClone({ ...commit.base, ...step?.base })
+        const optioned = new Set(sourceFields.filter(field => field.choices?.some(choice => choice.body)).map(field => field.key))
         for (const field of sent) {
           // An options field is the product save itself: its parts sit at the body's top level.
-          const kind = baseline.fields.find(entry => entry.key === field.key)
+          const kind = sourceFields.find(entry => entry.key === field.key)
           if (kind?.kind === 'options') Object.assign(body, field.value)
           else if (kind?.kind === 'pin') { for (const [axis, degrees] of Object.entries(field.value as Record<string, unknown>)) setPath(body, kind.pin!.target ? `${kind.pin!.target}.${axis}` : axis, degrees) }
           else if (kind?.entry?.into) { const into = getPath(body, kind.entry.into); setPath(body, kind.entry.into, [...Array.isArray(into) ? into : [], ...field.value as unknown[]]) }
           else if (!optioned.has(field.key)) setPath(body, kind?.submit?.key ?? field.key, field.value)
         }
         // A chosen option's own body lands beside its field: a redirect's type sets its status code or its behavior.
-        for (const field of baseline.fields.filter(entry => optioned.has(entry.key) && !entry.disabled && shown(entry))) {
+        for (const field of sourceFields.filter(entry => optioned.has(entry.key) && !entry.disabled && shown(entry))) {
           const parent = field.key.split('.').slice(0, -1).join('.')
           for (const [key, value] of Object.entries(field.choices?.find(choice => choice.value === draft[field.key])?.body ?? {})) setPath(body, parent ? `${parent}.${key}` : key, value)
         }
         for (const entry of sent) {
-          const copy = baseline.fields.find(field => field.key === entry.key)?.submit?.copy
+          const copy = sourceFields.find(field => field.key === entry.key)?.submit?.copy
           for (const [target, source] of Object.entries(copy ?? {})) {
             const value = getPath(body, source)
             if (value === undefined) throw new Error(`The form's request is missing ${source}`)
@@ -586,8 +591,9 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
           if (!next) throw commit.next_failed_label ? new Said(commit.next_failed_label) : new Error(commit.path)
           const applied = step.apply && isRecord(response) ? response[step.apply.response_key] : undefined
           if (step.apply && typeof applied === 'string' && !draft[step.apply.field]) setDraft(current => ({ ...current, [step.apply!.field]: applied }))
+          if (next.controls) setDraft(current => ({ ...current, ...Object.fromEntries(next.controls!.map(field => [field.key, field.value])) }))
           setSteps(nextPlan)
-          setVisited(current => [...current, step.id].filter(id => nextPlan.some(entry => entry.id === id)))
+          if (next.id !== step.id) setVisited(current => [...current, step.id].filter(id => nextPlan.some(entry => entry.id === id)))
           setStepId(next.id)
           return true
         }
@@ -695,7 +701,14 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
   }
   // A form that is the whole screen keeps its footer at the foot of the pane, however few its fields. Its fields stand 24 px apart, each label 4 px above its control, as Vue's.
   return <View style={{ gap: 24, flexGrow: doc.save_label && !doc.rows.length ? 1 : 0 }}>
-    {step ? <Text style={{ color: ink.secondary }}>{step.progress + (step.detail ? ` · ${step.detail}` : '')}</Text> : null}
+    {step ? <View style={{ gap: 10 }}>
+      <Text style={{ color: ink.secondary }}>{[step.progress, step.detail].filter(Boolean).join(' · ')}</Text>
+      {step.instructions?.map(instruction => <Text key={instruction} style={{ color: ink.text, lineHeight: 22 }}>{instruction}</Text>)}
+      {step.rows?.map(row => <RowButton key={row.id} row={row} doc={doc} ink={ink} active={false} busy={busy} press={() => {
+        if (row.to) go(row.to)
+        else if (row.external_url) void host.openRoute({ to: row.external_url, presentation: 'external' })
+      }} />)}
+    </View> : null}
     {toggles.length ? <View>{toggles.map((field, index) => <ToggleRow key={field.key} label={field.label} hint={field.hint} last={index === toggles.length - 1} disabled={busy || field.disabled} problem={problemOf(field)}
       value={draft[field.key] === 'true'} setValue={on => setDraft(current => ({ ...current, [field.key]: String(on) }))} ink={ink} />)}</View> : null}
     {fields.map(field => { const problem = problemOf(field); const example = field.choice_preview && (field.choice_preview.previews[draft[field.key] ?? ''] ?? field.choice_preview.empty)
@@ -728,6 +741,17 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
         : field.kind === 'palette' && field.palette ? <PaletteControl field={field} value={draft[field.key] ?? field.value} setValue={next => setDraft(current => ({ ...current, [field.key]: next }))} disabled={busy || Boolean(field.disabled)} ink={ink} reset={commit.kind === 'save_organization_settings' ? () => void resetPalette() : undefined} />
         : field.kind === 'records' && field.records ? <RecordsControl field={field} value={draft[field.key] ?? field.value} setValue={next => setDraft(current => ({ ...current, [field.key]: next }))} disabled={busy || Boolean(field.disabled)} ink={ink} />
         : field.kind === 'options' && field.goods_options ? <OptionsControl field={field} setValue={next => setDraft(current => ({ ...current, [field.key]: next }))} disabled={busy || Boolean(field.disabled)} ink={ink} />
+        : field.kind === 'text_file' && field.text_file ? <View style={{ gap: 6 }}>
+          <OutlineButton label={field.text_file.choose_label} disabled={busy || !host.pickTextFile} ink={ink} onPress={() => {
+            setFailure('')
+            void host.pickTextFile!(field.text_file!.max_bytes).then(file => {
+              if (!file) return
+              setFileNames(current => ({ ...current, [field.key]: file.name }))
+              change(field, file.text)
+            }).catch(() => setFailure(field.text_file!.failure_label))
+          }} />
+          {fileNames[field.key] ? <Text style={{ color: ink.secondary }}>{fileNames[field.key]}</Text> : null}
+        </View>
         : field.kind === 'upload' && field.upload ? <UploadControl field={field} value={draft[field.key] ?? field.value} setValue={next => setDraft(current => ({ ...current, [field.key]: next }))} host={host} disabled={busy || Boolean(field.disabled)} ink={ink} />
         : field.kind === 'pin' && field.pin ? <PinControl field={field} value={draft[field.pin.source ?? field.key] ?? ''} setValue={next => setDraft(current => ({ ...current, [field.key]: next }))} draft={draft} disabled={busy || Boolean(field.disabled)} ink={ink} />
         : field.kind === 'place' && field.place ? <PlaceControl field={field} value={draft[field.key] ?? ''} host={host} setValues={next => setDraft(current => ({ ...current, ...next }))} disabled={busy || Boolean(field.disabled)} ink={ink} />
@@ -785,7 +809,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
           : field.kind === 'phone' && field.phone ? <Suspense fallback={<ActivityIndicator />}><PhoneControl field={{ ...field, phone: field.phone }} value={draft[field.key] ?? ''} setValue={next => change(field, next)}
             disabled={busy || Boolean(field.disabled)} problem={problem} check={() => check(field.key)} ink={ink} /></Suspense>
           : field.kind === 'text' && field.display_only && doc.save_in_header ? <Text style={{ color: ink.secondary }}>{field.display_value ?? field.value}</Text>
-          : <TextField accessibilityLabel={field.accessible_label ?? field.label} editable={!busy && !field.disabled} multiline={field.kind === 'textarea' || field.kind === 'rich_text'} maxLength={field.max_length} placeholder={field.placeholder}
+          : <TextField secureTextEntry={field.secret} accessibilityLabel={field.accessible_label ?? field.label} editable={!busy && !field.disabled} multiline={field.kind === 'textarea' || field.kind === 'rich_text'} maxLength={field.max_length} placeholder={field.placeholder}
             inputMode={field.kind === 'url' || field.kind === 'email' ? field.kind : field.kind === 'phone' ? 'tel' : field.kind === 'money' ? 'decimal' : 'text'} autoCapitalize={field.kind === 'url' || field.kind === 'email' ? 'none' : undefined} value={field.display_only && field.display_value ? field.display_value : draft[field.key] ?? ''}
             onChangeText={next => change(field, next)} onBlur={() => check(field.key)} suffix={field.suffix} problem={problem} ink={ink}
             style={field.canvas ? { borderWidth: 0, paddingHorizontal: 0, ...(field.canvas === 'heading' ? { fontSize: 32, lineHeight: 40, ...fontStyle('Poppins', 600) } : {}) }

@@ -1,7 +1,7 @@
 import type { DashboardPresentation } from './dashboard-presentation'
 
 export type ChannelReservation = { channel:string; currency:string; amount:number; count:number }
-/** A month’s earnings: payments received (through Blawby or recorded offline) and refunded that month, Airbnb, Booking.com and Vrbo reservations arriving that month, and their total. */
+/** A month’s earnings: payments received (through Blawby or recorded offline) and refunded that month. Channel totals are kept at zero for installed app decoders. */
 export interface EarningsMonth { month:string; paid:number; refunded:number; channels:number; total:number; channel_reservations:ChannelReservation[] }
 
 /** Where a month's money came from, in the order its bar stacks them and its rows list them; each is a step of the business's accent. */
@@ -26,6 +26,7 @@ export interface EarningsPerformance {
  currency:string
  payouts_connected?:boolean|null
  channel_reservations:ChannelReservation[]
+ recent_payments: Array<Pick<TransactionRow, 'id' | 'title' | 'image_url' | 'created_at' | 'currency' | 'captured_amount' | 'refunded_amount'> & { booking_id: string | null }>
  months:EarningsMonth[]
  items:Array<{title:string;image_url:string|null;paid:number;count:number}>
 }

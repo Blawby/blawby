@@ -77,6 +77,8 @@ export interface DashboardHost {
   install?: { available(): boolean; prompt(): Promise<void>; subscribe(listener: () => void): () => void }
   /** Saves a file on this device: its text, or what the endpoint at `path` answers with. */
   download?(filename: string, source: { path: string } | { text: string }): Promise<void>
+  /** Selects a CSV and reads it into the unsaved form. */
+  pickTextFile?(maxBytes: number): Promise<{ name: string; text: string } | undefined>
   /** The device's photo or PDF chooser: the chosen file is posted as `field` to `path`; nothing chosen resolves undefined. */
   upload?(path: string, field: string, maxBytes: number, accept?: 'image' | 'pdf', fields?: Record<string, string>): Promise<unknown | undefined>
   /** A video and its poster sent together to the media upload operation. */

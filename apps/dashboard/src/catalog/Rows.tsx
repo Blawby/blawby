@@ -55,7 +55,8 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
   const summary = row.local_timestamp
     ? formatTimestamp(row.local_timestamp.at, row.local_timestamp.locale, Intl.DateTimeFormat().resolvedOptions().timeZone)
     : row.summary
-  const shown = editing ? row.remove?.label : waiting ? row.needs_saved : value ?? row.value ?? summary
+  const endValue = !editing && row.value_align === 'end' ? row.value : undefined
+  const shown = editing ? row.remove?.label : waiting ? row.needs_saved : value ?? (endValue === undefined ? row.value : undefined) ?? summary
   const pressed = () => press(editing ? { ...row, action: undefined, external_url: undefined, to } : row)
   const href = waiting ? undefined : to ?? (!editing ? row.external_url : undefined)
   const nav = href && !(row.action && !editing) ? link(href, pressed) : { role: 'button' as const, onPress: pressed }
@@ -66,19 +67,27 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
   const tone = row.status && !card && row.status !== 'neutral' ? tones(ink)[row.status] : undefined
   const cut = Boolean(row.clamp && clipped && !expanded)
   const named = Boolean(!card && !editing && !menu && row.action?.label && row.action.label !== row.label && row.action.label !== shown && !row.value_detail)
-  const body = <Pressable testID={`catalog-${row.id}`} accessibilityLabel={row.action?.kind === 'request' && row.action.label === row.label ? row.label : [row.label, shown, ...(row.lines ?? []), row.note?.label, named && row.action!.label].filter(Boolean).join(' ')}
+  if (row.button === 'primary' && !editing) return <View style={{ gap: 8, marginVertical: 8 }}>
+    <Pressable testID={`catalog-${row.id}`} accessibilityRole="button" disabled={busy || waiting} {...nav}
+      style={{ minHeight: 44, justifyContent: 'center', alignItems: 'center', borderRadius: 8, padding: 12, backgroundColor: busy || waiting ? ink.disabled_fill : ink.text }}>
+      <Text style={{ color: busy || waiting ? ink.disabled : ink.background, ...fontStyle('Poppins', 600) }}>{row.label}</Text>
+    </Pressable>
+    {shown ? <Text style={{ color: ink.secondary, fontSize: doc.presentation.body_size }}>{shown}</Text> : null}
+  </View>
+  const body = <Pressable testID={`catalog-${row.id}`} accessibilityLabel={row.action?.kind === 'request' && row.action.label === row.label ? row.label : [row.label, shown, ...(row.lines ?? []), row.note?.label, endValue, row.value_detail, named && row.action!.label].filter(Boolean).join(' ')}
     accessibilityHint={row.action?.kind === 'request' && row.action.label === row.label ? [shown, ...(row.lines ?? [])].filter(Boolean).join(' ') || undefined : undefined} aria-disabled={busy || waiting} aria-selected={active}
     disabled={busy || waiting || !((!editing && row.action) || to || (!editing && row.external_url) || copying || row.jump)} {...nav} {...(menu ? { role: 'menuitem' as const } : {})}
     style={card
       // An editor card: a status sits flat on the muted ground, every other card is raised, and the open one is ringed.
       ? { flexDirection: 'row', alignItems: 'center', gap: 16, padding: 20, marginBottom: 16, borderRadius: 12, borderWidth: 2, borderColor: active ? ink.secondary : 'transparent',
         backgroundColor: row.status ? ink.muted : ink.card, ...(row.status ? {} : { shadowColor: ink.shadow, shadowOpacity: 0.08, shadowRadius: 24, shadowOffset: { width: 0, height: 8 }, elevation: 3 }) }
-      : { flexDirection: 'row', alignItems: 'center', gap: doc.presentation.gap, minHeight: 56, paddingVertical: 12, ...overflow ? { flex: 1 } : cut ? {} : line, backgroundColor: active ? ink.card : undefined }}>
-    {doc.image_size || row.avatar ? row.avatar ? <Avatar image={row.image} label={row.label} size={doc.image_size ?? 40} ink={ink} mark={row.avatar_mark} more={row.avatar_more} />
-      : row.image ? <Image accessibilityIgnoresInvertColors source={{ uri: row.image }} resizeMode={row.image_fit ?? 'cover'} style={{ width: doc.image_size ?? 40, height: doc.image_size ?? 40, borderRadius: 12 }} />
+      : { flexDirection: 'row', alignItems: 'center', gap: doc.presentation.gap, minHeight: 56, paddingVertical: 12, ...overflow ? { flex: 1 } : cut ? {} : line, paddingStart: row.selected_marker ? 10 : undefined, backgroundColor: active && row.selected_marker ? ink.muted : active ? ink.card : undefined }}>
+    {active && row.selected_marker ? <View aria-hidden style={{ position: 'absolute', start: 0, top: 6, bottom: 6, width: 3, borderRadius: 2, backgroundColor: ink.accent }} /> : null}
+    {doc.image_size || row.image_size || row.avatar ? row.avatar ? <Avatar image={row.image} label={row.label} size={row.image_size ?? doc.image_size ?? 40} ink={ink} mark={row.avatar_mark} more={row.avatar_more} />
+      : row.image ? <Image accessibilityIgnoresInvertColors source={{ uri: row.image }} resizeMode={row.image_fit ?? 'cover'} style={{ width: row.image_size ?? doc.image_size ?? 40, height: row.image_size ?? doc.image_size ?? 40, borderRadius: 12 }} />
         // A record without a picture keeps the picture's footprint: its icon, if any, on a muted tile, so rows with and without one line up.
-        : row.icon || row.image === null ? <View style={{ width: doc.image_size ?? 40, height: doc.image_size ?? 40, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: ink.muted }}>
-          {row.icon ? <Picture name={row.icon} size={Math.round((doc.image_size ?? 40) * 7 / 12)} color={ink.text} /> : null}</View> : null
+        : row.icon || row.image === null ? <View style={{ width: row.image_size ?? doc.image_size ?? 40, height: row.image_size ?? doc.image_size ?? 40, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: ink.muted }}>
+          {row.icon ? <Picture name={row.icon} size={Math.round((row.image_size ?? doc.image_size ?? 40) * 7 / 12)} color={ink.text} /> : null}</View> : null
       : row.icon && !card ? <Picture name={row.icon} size={22} color={tone ?? ink.text} /> : null}
     {card ? <CardSummary row={row} ink={ink} shown={shown} /> : <View style={{ flex: 1, gap: 2 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
@@ -88,11 +97,18 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
       {row.clamp && !editing ? <Clamped text={[shown, ...row.lines ?? []].filter(Boolean).join('\n')} lines={row.clamp.lines} open={expanded} measured={setClipped}
         style={{ color: ink.secondary, fontSize: doc.presentation.body_size }} /> : <>
         {shown ? <Text style={{ color: ink.secondary, fontSize: doc.presentation.body_size }}>{shown}</Text> : null}
+        {row.note ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+          <View aria-hidden style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: tones(ink)[row.note.status] }} />
+          <Text style={{ color: ink.secondary, fontSize: doc.presentation.body_size }}>{row.note.label}</Text>
+        </View> : null}
         {row.lines?.map(line => <Text key={line} style={{ color: ink.secondary, fontSize: doc.presentation.body_size }}>{line}</Text>)}</>}
       {row.share !== undefined ? <View testID={`share-${row.id}`} style={{ height: 4, marginTop: 6, borderRadius: 2, backgroundColor: ink.muted, overflow: 'hidden' }}>
         <View style={{ width: `${row.share}%`, height: 4, borderRadius: 2, backgroundColor: ink.accent }} /></View> : null}
     </View>}
-    {row.value_detail ? <Text style={{ color: ink.secondary }}>{row.value_detail}</Text> : null}
+    {endValue !== undefined || row.value_detail ? <View style={{ alignItems: 'flex-end', flexShrink: 0 }}>
+      {endValue !== undefined ? <Text style={{ color: ink.text, fontSize: doc.presentation.title_size, fontVariant: ['tabular-nums'], ...fontStyle('Poppins', 600) }}>{endValue}</Text> : null}
+      {row.value_detail ? <Text style={{ color: ink.secondary, fontSize: doc.presentation.body_size }}>{row.value_detail}</Text> : null}
+    </View> : null}
     {/* A row's own action names itself at its end, as Airbnb's Connect or Log out this device, when its label says something the row does not. */}
     {named ? <Text style={{ color: ink.text, fontSize: doc.presentation.body_size, textDecorationLine: 'underline', ...fontStyle('Poppins', 500) }}>{row.action!.label}</Text> : null}
     {row.badge ? <Badge badge={row.badge} ink={ink} /> : null}

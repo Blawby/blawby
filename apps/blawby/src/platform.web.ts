@@ -83,11 +83,11 @@ async function photoFiles(chosen: File[], maxBytes: number): Promise<Picked> {
 }
 
 /** The browser's chooser, for up to `count` files: each photo made small enough to send, any other file as it is. */
-function choose(kind: Parameters<Platform['pick']>[0], maxBytes: number, photo = false, count = 1) {
+function choose(kind: Parameters<Platform['pick']>[0] | 'csv', maxBytes: number, photo = false, count = 1) {
   return new Promise<Picked>((resolve, reject) => {
     const input = document.createElement('input')
     input.type = 'file'
-    input.accept = kind === 'pdf' ? 'application/pdf' : `${kind}/*`
+    input.accept = kind === 'csv' ? '.csv,text/csv' : kind === 'pdf' ? 'application/pdf' : `${kind}/*`
     input.multiple = count > 1
     // The camera takes one photo; choosing several opens the library.
     if (photo && count === 1) input.setAttribute('capture', 'environment')
@@ -96,7 +96,7 @@ function choose(kind: Parameters<Platform['pick']>[0], maxBytes: number, photo =
       const chosen = [...input.files ?? []]
       if (photo) { photoFiles(chosen, maxBytes).then(resolve, reject); return }
       const fits = chosen.filter(file => file.size <= maxBytes)
-      resolve({ files: fits.map(file => picked(file, '')), refused: chosen.filter(file => file.size > maxBytes).map(file => `${file.name}: ${tooLarge(kind, false, maxBytes).message}`) })
+      resolve({ files: fits.map(file => picked(file, '')), refused: chosen.filter(file => file.size > maxBytes).map(file => `${file.name}: ${kind === 'csv' ? maxBytes : tooLarge(kind, false, maxBytes).message}`) })
     })
     input.click()
   })
@@ -115,6 +115,12 @@ const sessionUser = () => (authClient.$store.atoms.session?.get() as { data?: { 
 export const platform: Platform = {
   embeddingOrigin: window.location.origin,
   pick: choose,
+  async pickTextFile(maxBytes) {
+    const { files, refused } = await choose('csv', maxBytes)
+    if (refused.length) throw new Error(refused[0])
+    const file = files[0]?.part as File | undefined
+    return file ? { name: file.name, text: await file.text() } : undefined
+  },
   async videoPoster(video) {
     const { generateVideoThumbnail } = await import('../../../utils/video-thumbnail')
     return picked(await generateVideoThumbnail(video.part as File), '')

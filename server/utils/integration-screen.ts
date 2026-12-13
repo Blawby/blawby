@@ -183,11 +183,10 @@ export function integrationScreenPane(event: H3Event, slug: string, key: Integra
       const state = failing ? t('needs_attention') : connection.status === 'disabled' ? t('not_active_yet') : t('active')
       rows.push(row('connected', spec.target?.(name) ?? name, { status: failing ? 'error' : connection.status === 'disabled' ? 'neutral' : 'success',
         summary: [through && t('linked_by_value_1', { value_1: through }), t('connected_value_1', { value_1: formatTimestamp(connection.connected_at, locale, business.timezone, { dateStyle: 'medium' }) }), state].filter(Boolean).join(' ') }))
-      if (failing && connection.last_error) rows.push(row('last-error', connection.last_error, { icon: 'i-lucide-circle-alert', status: 'error' }))
     } else if (accountId) {
       rows.push(row('account', session.user.name || session.user.email, { image: session.user.image, summary: t('signed_in_just_now_choose_below_to_finish') }))
     } else {
-      rows.push(row('connect', t('connect_value_1', { value_1: definition.provider_name }), { summary: `${definition.asks} ${t('you_can_disconnect_any_time')}`, ...connect(t('connect_value_1', { value_1: definition.provider_name })) }))
+      rows.push(row('connect', t('connect_value_1', { value_1: definition.provider_name }), { button: 'primary', summary: `${definition.asks} ${t('you_can_disconnect_any_time')}`, ...connect(t('connect_value_1', { value_1: definition.provider_name })) }))
     }
     const problems = health?.channels.find(channel => channel.channel === 'instagram')?.problems ?? []
     if (connection && problems.length) rows.push(row('problems', problems.map(problem => problem.message).join(' '), { icon: 'i-lucide-circle-alert', status: 'error', group: 'choices' }))
@@ -201,7 +200,7 @@ export function integrationScreenPane(event: H3Event, slug: string, key: Integra
     return { ...base, groups: [{ id: 'main', label: '' }, { id: 'choices', label: '' }, { id: 'disconnect', label: '' }], rows,
       ...asks ? { rows_from: { path: integrationRowsPath(slug, key, accountId, managed), loading_label: t('loading') } } : {},
       // What the connection gets the business is said only before anything is connected.
-      intro: { title: definition.purpose, rows: connection || accountId ? [] : definition.gains.map((gain, index) => ({ id: `gain:${index}`, label: gain.title, summary: gain.text, icon: gain.icon })) } }
+      intro: { icon: definition.logo, title: definition.purpose, ...(!connection && !accountId ? { heading: t('what_you_get') } : {}), rows: connection || accountId ? [] : definition.gains.map((gain, index) => ({ id: `gain:${index}`, label: gain.title, summary: gain.text, icon: gain.icon })) } }
   } }
 }
 
@@ -289,7 +288,7 @@ export function googleMapsScreenPane(event: H3Event, slug: string, locationSlug:
     if (!locked && (search || !place.google_place_id)) {
       return { ...shell, title: place.title, back_to: base, rows: [], place_search: { ...mine, autocomplete_path: '/api/dashboard/google-places/autocomplete', sync_path: sync,
         label: t('find_this_location_on_google_maps'), description: t('picking_it_connects_it_and_imports_its_address_phone_opening_hours_timezone'), connecting_label: t('connecting_to_google_maps'),
-        failure: t('google_maps_import_failed'), initial: place.title } }
+        failure: t('google_maps_import_failed'), retry_label: t('retry'), initial: place.title } }
     }
     const detail = [place.phone, place.website_url, place.last_synced_at ? t('updated_value_1', { value_1: place.last_synced_at.slice(0, 10) }) : t('not_updated_from_google_yet')].filter((line): line is string => Boolean(line))
     return { ...shell, title: place.title, back_to: base, ...lock ? { intro: lock.intro } : {}, groups: [{ id: 'place', label: '' }, { id: 'actions', label: '' }], rows: [

@@ -1,7 +1,7 @@
 import { applicationLocale, translationControl } from '~/server/utils/localization'
 import { platformText } from '~/shared/platform-locales'
 import { integrationsListPane } from '~/server/utils/dashboard-connections'
-import { readHostawayScreen } from '~/server/utils/hostaway-screen'
+import { hostawayScreenPane } from '~/server/utils/hostaway-screen'
 import { BILLING_LEAVES, billingScreenPane } from '~/server/utils/billing-screen'
 import { EARNINGS_LEAVES, earningsScreenPane } from '~/server/utils/earnings-screen'
 import { organizationTeamPane, TEAM_LEAVES } from '~/server/utils/organization-team-screen'
@@ -141,6 +141,7 @@ export function catalogDocumentPane(event: H3Event, slug: string, query: Record<
     : query.view === 'integration' && query.provider === 'google-maps' ? googleMapsScreenPane(event, slug, typeof query.location === 'string' ? query.location : null, query.search === 'true')
     : query.view === 'integration' && typeof query.provider === 'string' && integrationProvider(query.provider)
       ? integrationScreenPane(event, slug, query.provider, typeof query.account_id === 'string' ? query.account_id : null, query.service === 'managed-ads')
+    : query.view === 'hostaway-migration' ? hostawayScreenPane(event, slug)
     : query.view === 'integrations' ? integrationsListPane(event, slug, typeof query.plan === 'string' ? query.plan : 'all')
     : query.view === 'billing' && BILLING_LEAVES.some(leaf => leaf === query.leaf) ? billingScreenPane(event, slug, query.leaf as BillingLeaf)
     : query.view === 'listing' && typeof query.product_id === 'string' && typeof query.screen === 'string' ? productScreenPane(event, slug, query.product_id, query.screen, listingLocation(query)) : undefined
@@ -200,7 +201,6 @@ async function readDashboardCatalog(event: H3Event, organizationSlug?: string, p
   if (query.view === 'booking') throw new HTTPError({ statusCode: 400, message: 'Choose a reservation screen' })
   if (query.view === 'purchase') throw new HTTPError({ statusCode: 400, message: 'Choose a purchase screen' })
   if (query.view === 'agreement') { if (typeof query.booking !== 'string' || typeof query.mode !== 'string') throw new HTTPError({ statusCode: 400, message: 'Choose an agreement screen' }); return { document: await readMemberPane(event, bookingAgreementPane(event, slug, query.booking, query.mode, query.intent)) } }
-  if (query.view === 'hostaway-migration') return { document: await readHostawayScreen(event, slug) }
   if (query.view === 'billing') throw new HTTPError({ statusCode: 404, message: 'Page not found' })
   if (query.view === 'earnings') throw new HTTPError({ statusCode: 404, message: 'Page not found' })
   if (query.view === 'shipping') throw new HTTPError({ statusCode: 404, message: 'Page not found' })

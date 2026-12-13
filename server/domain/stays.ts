@@ -455,9 +455,10 @@ const heldNightBeforeSql = (held: string, mine: string) => `(${held}.held_order,
  * the home it sleeps in.
  */
 export const overbookedStaySql = (stay: string) => `EXISTS (SELECT 1 FROM occupied_stay_nights mine
-  JOIN occupied_stay_nights held ON held.organization_id = mine.organization_id AND held.date = mine.date AND held.product_id = mine.product_id
   WHERE mine.organization_id = ${stay}.organization_id AND mine.booking_id = ${stay}.id
-    AND (${heldNightBeforeSql('held', 'mine')}))`
+    AND EXISTS (SELECT 1 FROM occupied_stay_nights held
+      WHERE held.organization_id = mine.organization_id AND held.date = mine.date AND held.product_id = mine.product_id
+        AND ${heldNightBeforeSql('held', 'mine')}))`
 
 const STAY_FROM = `bookings s JOIN product_stay_configs c ON c.organization_id = s.organization_id AND c.product_id = s.product_id
   JOIN conversations r ON r.organization_id = s.organization_id AND r.booking_id = s.id AND r.kind = 'booking'`

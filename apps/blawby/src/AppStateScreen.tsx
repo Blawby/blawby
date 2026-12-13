@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react'
+import React, { useEffect, useRef } from 'react'
 import { Pressable, Text, useColorScheme, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { usePathname, type ErrorBoundaryProps } from 'expo-router'
@@ -37,7 +37,12 @@ function StateScreen({ title, detail, label, action, testID }: { title: string; 
 export function FailureScreen({ error, retry }: ErrorBoundaryProps) {
   const words = appWords()
   const pathname = usePathname()
-  useEffect(() => { void reportExpoError(error, 'Expo Router error boundary', pathname) }, [error, pathname])
+  const reported = useRef<Error>(undefined)
+  useEffect(() => {
+    if (reported.current === error) return
+    reported.current = error
+    void reportExpoError(error, 'Expo Router error boundary', pathname)
+  }, [error, pathname])
   return <StateScreen testID="app-failure" title={words.failed} detail={words.detail} label={words.retry} action={() => void retry()} />
 }
 

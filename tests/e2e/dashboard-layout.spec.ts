@@ -103,6 +103,10 @@ test('the failure screen reports a render defect and Try again remounts Today', 
   const previous = await title.elementHandle()
   expect(previous).not.toBeNull()
   await page.route('**/api/dashboard/today?**', route => route.fulfill({ json: { document: 'diagnostic-only' } }), { times: 1 })
+  const reportIds: string[] = []
+  page.on('request', request => {
+    if (new URL(request.url()).pathname === BROWSER_ERROR_PATH) reportIds.push(request.postDataJSON().event_id)
+  })
   const report = page.waitForResponse(response => new URL(response.url()).pathname === BROWSER_ERROR_PATH)
   await page.evaluate(() => { window.dispatchEvent(new Event('blur')); window.dispatchEvent(new Event('focus')) })
   const failure = page.getByTestId('app-failure')
@@ -120,6 +124,7 @@ test('the failure screen reports a render defect and Try again remounts Today', 
   await failure.getByRole('button', { name: 'Try again', exact: true }).click()
   await expect(title).toBeVisible()
   expect(await title.evaluate((current, original) => current === original, previous)).toBe(false)
+  expect(reportIds).toEqual([recorded.request().postDataJSON().event_id])
 })
 
 test('the Worker records a native Expo report with the app session', async ({ page, request, baseURL }) => {

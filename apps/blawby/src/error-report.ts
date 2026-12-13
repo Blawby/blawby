@@ -12,7 +12,8 @@ export async function reportExpoError(error: unknown, context: ExpoErrorReport['
   if (!app_version || (platform !== 'web' && platform !== 'ios' && platform !== 'android')) {
     throw new Error('Expo error reporting requires the application version and platform')
   }
-  const root = '/' + (pathname.split('/')[1] ?? '')
+  const path = platform === 'web' ? window.location.pathname : pathname
+  const root = '/' + (path.split('/')[1] ?? '')
   const report = {
     event_id: uuid.v4(),
     source: 'app_error',

@@ -46,7 +46,7 @@ import type { CloudflareEnv } from '~/server/utils/auth'
 import { currencyFractionDigits, isCurrencyCode, type CurrencyCode } from '~/shared/currencies'
 import { selectPrice, type Price, type PriceTaxBehavior } from '~/shared/prices'
 import type { ChannexEnv } from '~/server/integrations/channex/client'
-import { activeAirbnbMappings, completeChannelPush, deliverStayNights, pendingChannelNightsQuery, pendingConnectedChannelNightsQuery, pushAirbnbBookingSettings, pushAirbnbListingRules, pushStayCalendar, pushStayNights, requireChannelPush, syncAirbnbListing, type ChannelPushCompletion, type ChannexMapping, type NightQueue } from '~/server/integrations/channex/ari'
+import { activeAirbnbMappings, airbnbCalendarMappingsQuery, completeChannelPush, deliverStayNights, pendingChannelNightsQuery, pendingConnectedChannelNightsQuery, pushAirbnbBookingSettings, pushAirbnbListingRules, pushStayCalendar, pushStayNights, requireChannelPush, syncAirbnbListing, type AirbnbCalendarMapping, type ChannelPushCompletion, type ChannexMapping, type NightQueue } from '~/server/integrations/channex/ari'
 import type { ChannelPush, SuccessfulChannelPush } from '~/shared/channel-push'
 import { bookingContactQuery, bookingConversationQueries, bookingDay, isBookingDay, nightsBoundary, noStayRequestPaymentInFlightSql, requestInsertQueries, stayRequestPayBySql, stayRequestProgress, stayRequestRespondBySql, threadPayloadForGuest, validateGuestRequest } from '~/server/domain/requests'
 import { bookingPolicy, parseBookingPolicy, type BookingPolicy } from '~/server/utils/booking-policy-summary'
@@ -1914,36 +1914,51 @@ export async function syncStayCalendar(db: DbClient, env: ChannexEnv & GuestInbo
   return pushStayCalendar(db, env, access.organizationId, home, mapping, (from, to) => homeNights(db, access.organizationId, home, from, to))
 }
 
-/** Verify occupied/closed dates against Airbnb itself, rather than trusting an outbound delivery receipt. */
-export async function verifyStayCalendarOccupancy(db: DbClient, env: ChannexEnv, access: StayAccess, productId: string, dates: readonly string[]): Promise<{
+type StayCalendarVerification = {
   state: 'verified' | 'needs_attention' | 'not_connected'; checked_dates: string[]; unverified_dates: string[]; mismatches: string[]; detail: string | null
-}> {
+}
+
+/** Read occupancy and channel readiness together for the homes the caller already selected. */
+export async function verifyStayCalendarsOccupancy(db: DbClient, env: ChannexEnv, access: StayAccess,
+  homes: ReadonlyArray<{ home: Pick<StayHomeCore, 'product_id' | 'timezone'>; dates: readonly string[] }>): Promise<StayCalendarVerification[]> {
   requireManager(access)
-  const home = await readStayHome(db, access, productId)
-  const requested = [...new Set(dates.map(value => date(value, 'date')))].sort()
-  const mappings = await activeAirbnbMappings(db, access.organizationId, productId)
-  if (!mappings.length) {
-    const pending = await queryFirst(db, `SELECT 1 FROM product_airbnb_listings l JOIN channex_connections c
-      ON c.organization_id = l.organization_id AND c.channel_id = l.channel_id AND c.status = 'connected'
-      WHERE l.organization_id = ? AND l.product_id = ?`, [access.organizationId, productId])
-    return { state: pending ? 'needs_attention' : 'not_connected', checked_dates: [], unverified_dates: requested, mismatches: [],
-      detail: pending ? 'Finish connecting this home before verifying Airbnb availability.' : 'Airbnb is not connected for this home. Its channel availability has not been verified.' }
+  const requested = homes.map(({ home, dates }) => {
+    const from = homeToday(home.timezone), to = addLocalDays(from, STAY_CALENDAR_DAYS)
+    const sorted = [...new Set(dates.map(value => date(value, 'date')))].sort()
+    return { home, from, to, sorted, checked: sorted.filter(value => value >= from && value < to) }
+  })
+  const organization = access.organizationId
+  const [listingRows, occupiedRows] = await executeBatch(db, [
+    airbnbCalendarMappingsQuery(organization, homes.map(({ home }) => home.product_id)),
+    { query: `WITH requested AS (
+        SELECT h.key AS product_id, d.value AS date FROM json_each(?) h JOIN json_each(h.value) d
+      )
+      SELECT r.product_id, r.date FROM requested r
+      WHERE EXISTS (SELECT 1 FROM product_nights n WHERE n.organization_id = ? AND n.product_id = r.product_id AND n.date = r.date AND n.closed = 1)
+         OR EXISTS (SELECT 1 FROM occupied_stay_nights n WHERE n.organization_id = ? AND n.product_id = r.product_id AND n.date = r.date)`,
+      params: [JSON.stringify(Object.fromEntries(requested.map(({ home, checked }) => [home.product_id, checked]))), organization, organization] },
+  ], { operation: 'Read migration calendar verification' })
+  const listings = Map.groupBy(listingRows!.results as AirbnbCalendarMapping[], row => row.product_id)
+  const occupied = new Set((occupiedRows!.results as Array<{ product_id: string; date: string }>).map(row => `${row.product_id} ${row.date}`))
+  const results: StayCalendarVerification[] = []
+  for (const { home, from, to, sorted, checked } of requested) {
+    const mapped = listings.get(home.product_id) ?? []
+    const active = mapped.filter(mapping => mapping.active === 1)
+    if (!active.length) {
+      results.push({ state: mapped.length ? 'needs_attention' : 'not_connected', checked_dates: [], unverified_dates: sorted, mismatches: [],
+        detail: mapped.length ? 'Finish connecting this home before verifying Airbnb availability.' : 'Airbnb is not connected for this home. Its channel availability has not been verified.' })
+      continue
+    }
+    const actual = await Promise.all(active.map(mapping => listingCalendar(env, mapping.channel_id, mapping.listing_id, home.timezone)))
+    const actualByDate = actual.map(calendar => new Map(calendar.map(night => [night.date, night])))
+    const unverified = sorted.filter(value => value < from || value >= to)
+    const mismatches = checked.filter(value => actualByDate.some(calendar => calendar.get(value)?.availability !== 0) || !occupied.has(`${home.product_id} ${value}`))
+    results.push({
+      state: mismatches.length || unverified.length ? 'needs_attention' : 'verified', checked_dates: checked, unverified_dates: unverified, mismatches,
+      detail: mismatches.length ? 'Some occupied or blocked nights are still available in Blawby or Airbnb.' : unverified.length ? `Airbnb read-back covers ${from} through ${addLocalDays(to, -1)}. The other dates have not been verified.` : null,
+    })
   }
-  const from = homeToday(home.timezone)
-  const to = addLocalDays(from, STAY_CALENDAR_DAYS)
-  const checked = requested.filter(value => value >= from && value < to)
-  const unverified = requested.filter(value => value < from || value >= to)
-  const [actual, local] = await Promise.all([
-    Promise.all(mappings.map(mapping => listingCalendar(env, mapping.channel_id, mapping.listing_id, home.timezone))),
-    homeNights(db, access.organizationId, home, from, to),
-  ])
-  const actualByDate = actual.map(calendar => new Map(calendar.map(night => [night.date, night])))
-  const localByDate = new Map(local.map(night => [night.date, night]))
-  const mismatches = checked.filter(value => actualByDate.some(calendar => calendar.get(value)?.availability !== 0) || localByDate.get(value)?.available !== false)
-  return {
-    state: mismatches.length || unverified.length ? 'needs_attention' : 'verified', checked_dates: checked, unverified_dates: unverified, mismatches,
-    detail: mismatches.length ? 'Some occupied or blocked nights are still available in Blawby or Airbnb.' : unverified.length ? `Airbnb read-back covers ${from} through ${addLocalDays(to, -1)}. The other dates have not been verified.` : null,
-  }
+  return results
 }
 
 /** The nights at the end of a home's calendar that are sent again each day a night enters it. */

@@ -59,7 +59,7 @@ const SHOWN: Record<string, [title: string, line?: string]> = {
   [catalog('view=earnings&leaf=refunds')]: ['Refunds and disputes', '$5.00'],
   [catalog('view=earnings&leaf=transactions')]: ['Transactions', 'No transactions in this period.'],
   [catalog('view=earnings&leaf=refund-approval&id=auth-1')]: ['Approve refund'],
-  [catalog('view=billing&leaf=index')]: ['Plan and billing', 'Basic'],
+  [catalog('view=billing&leaf=index')]: ['Plan and billing'],
   [catalog('view=payments&leaf=index')]: ['Payments', 'Accept online payments'],
   [catalog('view=shipping&leaf=index')]: ['Shipping and pickup', 'No shipping zones yet'],
   [catalog('view=tasks')]: ['Tasks', 'No tasks here.'],
@@ -133,6 +133,11 @@ test('a member whose role reaches only their own work is refused the workspace-w
       assert.equal(page.title, title, path)
       if (line) assert.ok(page.empty_title === line || page.rows?.some(row => row.label === line), `${path} shows ${line}`)
     }
+    const [plan] = shown[catalog('view=billing&leaf=index')]!.cards as unknown[]
+    assert.partialDeepStrictEqual(plan, {
+      id: 'plan', label: 'Basic', eyebrow: 'Current plan', value: 'Free', card_style: 'offer',
+      open_label: 'Choose a plan', to: '/dashboard/org-a/billing/upgrade',
+    })
     // A workspace without the plan shows its owner what Google Calendar sync brings, the plan it comes with at that plan's price, and the upgrade.
     assert.deepEqual((shown['/api/dashboard/bookings/calendar?org=org-a&view=settings&path=%2Fdashboard%2Forg-a%2Fintegrations%2Fgoogle-calendar']!.rows as unknown[])[0], {
       id: 'calendar_sync', label: 'Never get double-booked', summary: 'Google Calendar sync comes with Business.', card_style: 'offer',

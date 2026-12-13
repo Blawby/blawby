@@ -543,11 +543,22 @@ async function deliver(db: DbClient, env: ChannexEnv, organizationId: string, ho
   return { next: Number.isFinite(next) ? next : null, ...(defaultsFailure ? { failure: defaultsFailure.error } : {}) }
 }
 
+export type AirbnbCalendarMapping = { product_id: string; channel_id: string; listing_id: string; rate_plan_id: string | null; active: number }
+
+/** Include connected listings still setting up so verification can report that state. */
+export function airbnbCalendarMappingsQuery(organizationId: string, productIds: readonly string[]): BatchQuery {
+  return { query: `SELECT l.product_id, l.channel_id, l.listing_id, m.rate_plan_id,
+      CASE WHEN m.enabled = 1 AND m.import_stage IN ('reservations', 'messages', 'complete') THEN 1 ELSE 0 END AS active
+    FROM product_airbnb_listings l
+    JOIN channex_connections c ON c.organization_id = l.organization_id AND c.channel_id = l.channel_id AND c.status = 'connected'
+    LEFT JOIN ${AIRBNB_MAPPINGS} m ON m.organization_id = l.organization_id AND m.channel_id = l.channel_id AND m.listing_id = l.listing_id
+    WHERE l.organization_id = ? AND l.product_id IN (SELECT value FROM json_each(?))`, params: [organizationId, JSON.stringify(productIds)] }
+}
+
 export async function activeAirbnbMappings(db: DbClient, organizationId: string, productId: string) {
-  return await queryAll<{ channel_id: string; listing_id: string; rate_plan_id: string }>(db, `SELECT m.channel_id, m.listing_id, m.rate_plan_id
-    FROM ${AIRBNB_MAPPINGS} m JOIN channex_connections c ON c.organization_id = m.organization_id AND c.channel_id = m.channel_id
-    WHERE m.organization_id = ? AND m.product_id = ? AND m.provider = 'channex' AND c.status = 'connected'
-      AND m.enabled = 1 AND m.import_stage IN ('reservations', 'messages', 'complete')`, [organizationId, productId])
+  const { query, params } = airbnbCalendarMappingsQuery(organizationId, [productId])
+  return (await queryAll<AirbnbCalendarMapping>(db, query, params)).filter(mapping => mapping.active === 1)
+    .map(({ channel_id, listing_id, rate_plan_id }) => ({ channel_id, listing_id, rate_plan_id: rate_plan_id! }))
 }
 
 /**

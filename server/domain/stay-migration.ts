@@ -1,7 +1,7 @@
 import { HTTPError } from 'nitro'
 import { executeBatch, type DbClient } from '~/server/db'
-import { createStay, listStayHomes, setStayNightsAtHomes, updateStayHome, verifyStayCalendarOccupancy, type StayAccess, type StayHome } from '~/server/domain/stays'
-import { hostawayAccount, hostawayExportReservations, readHostawayCredentials, type ExportReservation, type HostawayCalendarDay, type HostawayListing, type HostawayReservation } from '~/server/integrations/hostaway'
+import { createStay, listStayHomes, requireManager, setStayNightsAtHomes, updateStayHome, verifyStayCalendarsOccupancy, type StayAccess, type StayHome } from '~/server/domain/stays'
+import { hostawayAccount, hostawayExportReservations, readHostawayCredentials, readHostawayExport, type ExportReservation, type HostawayCalendarDay, type HostawayListing, type HostawayReservation } from '~/server/integrations/hostaway'
 import { addLocalDays, isValidCalendarDate } from '~/shared/calendar-date'
 import { bookingDay } from '~/server/domain/requests'
 import { currencyFractionDigits } from '~/shared/currencies'
@@ -24,9 +24,6 @@ const keyFor = (sourceId: string) => `hostaway:${sourceId}`
 
 function fail(status: number, code: string, message: string): never {
   throw new HTTPError({ statusCode: status, message, data: { code } })
-}
-function manager(access: StayAccess) {
-  if (!access.manage) fail(403, 'STAY_ROLE_REQUIRED', 'Only organization owners and admins can move stays from Hostaway')
 }
 function today(timezone: string) {
   return new Intl.DateTimeFormat('en-CA', { timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date())
@@ -124,11 +121,13 @@ interface HomeNight { product_id: string; date: string; closed: number; min_stay
 
 interface Plan {
   homes: StayHome[]
+  source: { providerListings: HostawayListing[]; reservations: Reservation[]; calendars: ReadonlyArray<readonly [string, HostawayCalendarDay[]]> }
   listings: Array<MigrationListing & { reservations: Reservation[]; closed: string[]; rules_pending: boolean }>
 }
+type ExportDraft = { homes: StayHome[]; reservations: ExportReservation[] }
 
-async function plan(db: DbClient, access: StayAccess, body: unknown): Promise<Plan> {
-  manager(access)
+async function plan(db: DbClient, access: StayAccess, body: unknown, draft?: ExportDraft, source?: Plan['source']): Promise<Plan> {
+  requireManager(access)
   const input = body !== null && typeof body === 'object' ? body as Record<string, unknown> : {}
   const csv = typeof input.csv === 'string'
   const field = (name: string): Record<string, unknown> => {
@@ -138,14 +137,14 @@ async function plan(db: DbClient, access: StayAccess, body: unknown): Promise<Pl
   const choices = field('homes')
   const gaps = field('gap_nights')
   const kept = field('keep_rules')
-  const homes = await listStayHomes(db, access)
+  const homes = draft?.homes ?? await listStayHomes(db, access)
   if (!homes.length) fail(409, 'MIGRATION_HOMES_REQUIRED', 'Add your Airbnb homes to Blawby before moving from Hostaway')
   const from = today(homes[0]!.timezone)
   const to = addLocalDays(from, STAY_CALENDAR_DAYS)
-  const account = csv && !input.account_id && !input.client_secret ? null : await hostawayAccount(readHostawayCredentials(body))
-  const [providerListings, reservations] = await Promise.all([
+  const account = source || (csv && !input.account_id && !input.client_secret) ? null : await hostawayAccount(readHostawayCredentials(body))
+  const [providerListings, reservations] = source ? [source.providerListings, source.reservations] : await Promise.all([
     account ? account.listings() : [],
-    csv ? hostawayExportReservations(input.csv, input.columns, input.date_format, input.decimal_format) : account!.reservations(from),
+    csv ? draft?.reservations ?? hostawayExportReservations(readHostawayExport(input.csv), input.columns, input.date_format, input.decimal_format) : account!.reservations(from),
   ])
   const heldReservations = reservations.filter(stay => stay.departureDate > from)
   const byListing = new Map(providerListings.map(listing => [String(listing.id), listing]))
@@ -156,8 +155,8 @@ async function plan(db: DbClient, access: StayAccess, body: unknown): Promise<Pl
     const home = homes.find(entry => entry.product_id === id.slice(6))
     return provider ?? { id, name: home?.internal_name ?? id, internalListingName: null, minNights: 1, weeklyDiscount: null, monthlyDiscount: null, airbnbListingUrl: null, airbnbBookingLeadTime: null }
   }) : providerListings
-  const calendars = account ? await account.paced(providerListings.filter(listing => sources.some(source => String(source.id) === String(listing.id))),
-    async listing => [String(listing.id), await account.calendar(listing.id, from, addLocalDays(to, -1))] as const) : []
+  const calendars = source?.calendars ?? (account ? await account.paced(providerListings.filter(listing => sources.some(source => String(source.id) === String(listing.id))),
+    async listing => [String(listing.id), await account.calendar(listing.id, from, addLocalDays(to, -1))] as const) : [])
   const [airbnbResult, existingResult, nightResult] = await executeBatch(db, [
     { query: 'SELECT product_id, listing_id FROM product_airbnb_listings WHERE organization_id = ? AND product_id IS NOT NULL', params: [access.organizationId] },
     { query: `SELECT id, product_id, channel, channel_booking_id, idempotency_key, status, starts_at, ends_at, timezone FROM bookings WHERE organization_id = ? AND product_session_id IS NULL
@@ -235,7 +234,7 @@ async function plan(db: DbClient, access: StayAccess, body: unknown): Promise<Pl
     return { listing_id: id, name: source.internalListingName || source.name, product_id: home?.product_id ?? null, matched_by_airbnb: Boolean(automatic) && home?.product_id === automatic,
       rules, current, minimums: missingMinimums, blocks, stays, remaining, reservations: held, closed: blockDates, rules_pending: rulesPending }
   })
-  return { homes, listings }
+  return { homes, listings, source: { providerListings, reservations, calendars } }
 }
 function readMigrationBlocks(value: unknown, homes: StayHome[], from: string, to: string): Array<MigrationRange & { product_id: string }> {
   if (value === undefined) return []
@@ -261,13 +260,13 @@ function preview({ homes, listings }: Plan): MigrationPreview {
   }
 }
 
-export async function previewStayMigration(db: DbClient, access: StayAccess, body: unknown): Promise<MigrationPreview> {
-  return preview(await plan(db, access, body))
+export async function previewStayMigration(db: DbClient, access: StayAccess, body: unknown, draft?: ExportDraft): Promise<MigrationPreview> {
+  return preview(await plan(db, access, body, draft))
 }
 
 /** Writes up to WRITES_PER_CALL of what the homes still lack, then answers the preview as it now stands. */
-export async function importStayMigration(db: DbClient, env: MigrationEnv, access: StayAccess, body: unknown): Promise<MigrationPreview> {
-  const planned = await plan(db, access, body)
+export async function importStayMigration(db: DbClient, env: MigrationEnv, access: StayAccess, body: unknown, draft?: ExportDraft): Promise<MigrationPreview> {
+  const planned = await plan(db, access, body, draft)
   requireOwnHomes(planned)
   if (body && typeof body === 'object' && 'csv' in body && planned.listings.some(listing => !listing.product_id || listing.stays.some(stay => stay.state === 'needs_attention'))) {
     return fail(409, 'MIGRATION_NEEDS_ATTENTION', 'Resolve migration issues before importing')
@@ -298,17 +297,20 @@ export async function importStayMigration(db: DbClient, env: MigrationEnv, acces
       writes++
     }
   }
-  return previewStayMigration(db, access, body)
+  return preview(writes ? await plan(db, access, body, undefined, planned.source) : planned)
 }
 
-/** Reads Airbnb itself for up to five homes: every imported stay and blocked night must be closed there. */
-export async function verifyStayMigration(db: DbClient, env: MigrationEnv, access: StayAccess, body: unknown): Promise<MigrationVerification> {
+/** Check the selected homes in one read, then verify their occupied dates with Airbnb. The guide checks every matched home. */
+export async function verifyStayMigration(db: DbClient, env: MigrationEnv, access: StayAccess, body: unknown, draft?: ExportDraft): Promise<MigrationVerification> {
   const requested = body !== null && typeof body === 'object' ? (body as { product_ids?: unknown }).product_ids : undefined
-  if (!Array.isArray(requested) || !requested.length || requested.length > 5 || requested.some(id => typeof id !== 'string')) fail(422, 'MIGRATION_VERIFY_SCOPE', 'Choose between one and five homes to check')
-  const planned = await plan(db, access, body)
+  if (!draft && (!Array.isArray(requested) || !requested.length || requested.length > 5 || requested.some(id => typeof id !== 'string'))) fail(422, 'MIGRATION_VERIFY_SCOPE', 'Choose between one and five homes to check')
+  const planned = await plan(db, access, body, draft)
   requireOwnHomes(planned)
-  const result: MigrationVerification = { homes: [] }
-  for (const productId of requested as string[]) {
+  if (draft && (planned.listings.length === 0 || planned.listings.some(listing => !listing.product_id || listing.remaining || listing.stays.some(stay => stay.state === 'needs_attention')))) {
+    fail(409, 'MIGRATION_NEEDS_ATTENTION', 'Review the migration before checking the calendars')
+  }
+  const productIds = draft ? planned.listings.map(listing => listing.product_id!) : [...new Set(requested as string[])]
+  const selection = productIds.map(productId => {
     const listing = planned.listings.find(listing => listing.product_id === productId)
     const home = planned.homes.find(home => home.product_id === productId)
     if (!listing || !home) return fail(422, 'MIGRATION_VERIFY_SCOPE', 'Check only homes matched to a Hostaway listing')
@@ -317,9 +319,12 @@ export async function verifyStayMigration(db: DbClient, env: MigrationEnv, acces
     const moved = new Set(listing.stays.filter(stay => stay.state === 'existing').map(stay => stay.source_id))
     const dates = [...new Set([...listing.closed,
       ...listing.reservations.filter(stay => moved.has(String(stay.id))).flatMap(stay => nights(stay.arrivalDate < from ? from : stay.arrivalDate, stay.departureDate))])].sort()
-    const live = await verifyStayCalendarOccupancy(db, env, access, productId, dates)
+    return { home, listing, dates }
+  })
+  const checks = await verifyStayCalendarsOccupancy(db, env, access, selection)
+  return { homes: selection.map(({ home, listing }, index) => {
+    const live = checks[index]!
     const mismatches = [...live.mismatches, ...listing.remaining ? [`${listing.remaining} changes from Hostaway are not saved yet`] : []]
-    result.homes.push({ product_id: productId, name: home.internal_name, state: mismatches.length && live.state === 'verified' ? 'needs_attention' : live.state, mismatches, unverified_dates: live.unverified_dates, detail: live.detail })
-  }
-  return result
+    return { product_id: home.product_id, name: home.internal_name, state: mismatches.length && live.state === 'verified' ? 'needs_attention' : live.state, mismatches, unverified_dates: live.unverified_dates, detail: live.detail }
+  }) }
 }

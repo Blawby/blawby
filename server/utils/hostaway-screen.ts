@@ -78,9 +78,10 @@ export async function advanceHostawayScreen(db: DbClient, env: CloudflareEnv, ac
   const fail = (key: string, statusCode = 422) => {
     throw new HTTPError({ statusCode, message: t(key) })
   }
-  if (!access.manage) fail('the_migration_could_not_be_completed', 403)
+  if (!access.manage || access.operationalOnly) fail('the_migration_could_not_be_completed', 403)
   if (input.paused !== true) fail('hostaway_pause')
-  const { headers, suggested } = readHostawayExport(input.csv)
+  const exported = readHostawayExport(input.csv)
+  const { headers, suggested } = exported
   const selected = isRecord(input.columns) ? input.columns : {}
   controls('columns', [
     { key: 'date_format', kind: 'select', label: t('hostaway_date_format'), value: typeof input.date_format === 'string' ? input.date_format : 'iso',
@@ -97,8 +98,9 @@ export async function advanceHostawayScreen(db: DbClient, env: CloudflareEnv, ac
   by('columns').instructions = [t('hostaway_confirm_columns')]
   if (input.step === 'upload') return next('columns')
 
-  const reservations = hostawayExportReservations(input.csv, input.columns, input.date_format, input.decimal_format)
+  const reservations = hostawayExportReservations(exported, input.columns, input.date_format, input.decimal_format)
   const homes = await listStayHomes(db, access)
+  const draft = { homes, reservations }
   if (!homes.length) fail('add_your_airbnb_homes_first', 409)
   const timezone = homes[0]!.timezone
   const today = localDateAt(new Date(), timezone)
@@ -150,25 +152,17 @@ export async function advanceHostawayScreen(db: DbClient, env: CloudflareEnv, ac
     by('verify').base = { fingerprint }
   }
   if (input.step === 'homes') {
-    present(await previewStayMigration(db, access, input))
+    present(await previewStayMigration(db, access, input, draft))
     return next('review')
   }
   if (input.fingerprint !== fingerprint) fail('hostaway_review', 409)
   if (input.step === 'review') {
-    const result = await importStayMigration(db, env, access, input)
+    const result = await importStayMigration(db, env, access, input, draft)
     present(result)
     return next(result.remaining ? 'review' : 'verify')
   }
   if (input.step !== 'verify') fail('the_migration_could_not_be_completed')
-  const preview = await previewStayMigration(db, access, input)
-  if (preview.remaining || preview.listings.some(listing => !listing.product_id)) fail('hostaway_review', 409)
-  const productIds = [...new Set(preview.listings.flatMap(listing => listing.product_id ? [listing.product_id] : []))]
-  if (!productIds.length) fail('hostaway_match_homes')
-  const checks = []
-  for (let at = 0; at < productIds.length; at += 5) {
-    const result = await verifyStayMigration(db, env, access, { ...input, product_ids: productIds.slice(at, at + 5) })
-    checks.push(...result.homes)
-  }
+  const { homes: checks } = await verifyStayMigration(db, env, access, input, draft)
   const verified = checks.length > 0 && checks.every(home => home.state === 'verified')
   const stage = by(verified ? 'handover' : 'verify')
   stage.instructions = [t(verified ? 'occupied_dates_are_protected' : 'the_handover_needs_attention'), t(verified ? 'hostaway_reopen' : 'hostaway_pause')]

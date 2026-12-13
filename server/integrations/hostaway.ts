@@ -169,8 +169,7 @@ export function readHostawayExport(csv: unknown) {
   return { headers, rows, suggested }
 }
 
-export function hostawayExportReservations(csv: unknown, selections: unknown, dateFormat: unknown, decimalFormat: unknown): ExportReservation[] {
-  const { headers, rows } = readHostawayExport(csv)
+export function hostawayExportReservations({ headers, rows }: ReturnType<typeof readHostawayExport>, selections: unknown, dateFormat: unknown, decimalFormat: unknown): ExportReservation[] {
   const columns = selections && typeof selections === 'object' ? selections as Record<string, unknown> : {}
   const selected = Object.fromEntries(Object.keys(EXPORT_FIELDS).map(field => [field, typeof columns[field] === 'string' ? headers.indexOf(columns[field]) : -1]))
   if (HOSTAWAY_EXPORT_REQUIRED.some(field => selected[field] === -1)) return refused('Match all required Hostaway export columns', 422)

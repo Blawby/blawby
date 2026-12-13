@@ -302,6 +302,8 @@ test('routine guest messages wait for push acceptance and honor a saved email pr
       ['no-push', 'guest', false, [{ channel: 'email', status: 'sent' }, { channel: 'push', status: 'failed' }]],
       ['email-preferred', 'guest', true, [{ channel: 'email', status: 'sent' }, { channel: 'push', status: 'sent' }]],
       ['no-device', 'guest', true, [{ channel: 'email', status: 'sent' }]],
+      ['routine-email-off', 'guest', true, []],
+      ['support-email-off', 'agent', true, [{ channel: 'email', status: 'sent' }]],
     ] as const) {
       pushAvailable = accepted
       if (id === 'email-preferred') {
@@ -310,6 +312,9 @@ test('routine guest messages wait for push acceptance and honor a saved email pr
       if (id === 'no-device') {
         await db.prepare("DELETE FROM user_notification_preferences WHERE user_id = ? AND category = 'messages'").bind(OWNER).run()
         await db.prepare("DELETE FROM session WHERE id = 'pilot-session'").run()
+      }
+      if (id === 'routine-email-off') {
+        await db.prepare("INSERT INTO user_notification_preferences (user_id, category, email_enabled, whatsapp_enabled, push_enabled) VALUES (?, 'messages', 0, 0, 1)").bind(OWNER).run()
       }
       const message = provider.message(id, sender, id)
       provider.messages.push(sender === 'agent' ? {

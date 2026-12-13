@@ -362,6 +362,14 @@ test('Catalog keeps earlier listings when it loads the next page on desktop and 
   await dismissPreviewToolbar(page)
   await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
   const path = `/dashboard/${tenant.slug}/products`
+  const location = tenant.locations.cove
+  if (!location) throw new Error('The lodging fixture has no Cove location')
+  const filtered = await page.request.get('/api/dashboard/catalog', { params: { org: tenant.slug, document: 'true', location_id: location.id } })
+  expect(filtered.status(), await filtered.text()).toBe(200)
+  expect(filtered.headers()['x-d1-round-trip-count']).toBe('1')
+  const filteredPage = catalogScreenDocumentSchema.parse(await filtered.json())
+  expect(filteredPage.cards?.map(row => row.id)).toEqual(Array.from({ length: 8 }, (_, index) => tenant.products[`cabin-0${index + 1}`]?.id))
+  expect(new URL(filteredPage.card_page!.next!, baseURL).searchParams.get('location_id')).toBe(location.id)
   for (const [label, viewport] of [['desktop', WIDE], ['phone', PHONE]] as const) {
     await page.setViewportSize(viewport)
     const opening = await page.request.get('/api/dashboard/catalog', { params: { org: tenant.slug, document: 'true' } })

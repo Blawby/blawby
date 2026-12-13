@@ -7,6 +7,7 @@ const loaders = {
   today: () => import('./Screen').then(module => module.Screen),
   all_homes: () => import('./calendar/AllHomesScreen').then(module => module.AllHomesScreen),
   business_calendar: () => import('./calendar/BusinessCalendarScreen').then(module => module.BusinessCalendarScreen),
+  places: () => import('./calendar/PlacesScreen').then(module => module.PlacesScreen),
   form: () => import('./catalog/CatalogScreen').then(module => module.FormSheet),
   catalog: () => import('./catalog/CatalogScreen').then(module => module.CatalogScreen),
   catalog_document: () => import('./catalog/CatalogScreen').then(module => module.CatalogDocumentView),
@@ -43,6 +44,7 @@ const screen = <P extends object>(loader: () => Promise<ComponentType<P>>) => la
 export const Screen = screen(loaders.today)
 export const AllHomesScreen = screen(loaders.all_homes)
 export const BusinessCalendarScreen = screen(loaders.business_calendar)
+export const PlacesScreen = screen(loaders.places)
 export const FormSheet = screen(loaders.form)
 export const CatalogScreen = screen(loaders.catalog)
 export const CatalogDocumentView = screen(loaders.catalog_document)

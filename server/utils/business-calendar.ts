@@ -1,6 +1,8 @@
 import { parseDate } from '@internationalized/date'
 import { presentProductSql, withCte, type BatchQuery } from '~/server/db'
 import { HTTPError, type H3Event } from 'nitro'
+import { mediaPlacementsJsonSql } from '~/server/utils/media-asset-manager'
+import { ownerPicturesFromRows } from '~/server/notifications/hero'
 import { calendarMonthCells } from '~/shared/account-calendar'
 import { BUSINESS_CALENDAR_ENDPOINT, BUSINESS_CALENDAR_QUERY, businessCalendarLink } from '~/shared/business-calendar'
 import { calendarSettingsLink } from '~/shared/calendar-settings'
@@ -44,7 +46,7 @@ const shortWeekdays = (locale: string) => Array.from({ length: 7 }, (_, index) =
 const dateLabel = { weekday: 'long', month: 'long', day: 'numeric' } as const
 
 interface CalendarLocation {
-  id: string; title: string; status: string; updated_at: string; opening_hours: string | null; special_hours: string | null; can_edit_hours: number
+  id: string; title: string; status: string; updated_at: string; opening_hours: string | null; special_hours: string | null; can_edit_hours: number; pictures: string
 }
 interface CalendarProduct { id: string; kind: 'stay' | 'experience' | 'service'; name: string }
 
@@ -203,11 +205,15 @@ function prepareBusinessCalendar(event: H3Event, path: unknown, requestedOrg: un
     fromInstant: addLocalDays(first, -1) + 'T00:00:00.000Z', toInstant: addLocalDays(last, 2) + 'T00:00:00.000Z',
   } : null
   const slotStatements = slots ? slotReadQueries(slots) : []
+  const locationPictures = mediaPlacementsJsonSql({ organizationId: { sql: member.organization }, ownerType: { sql: "'business_location'" },
+    owners: { sql: 'SELECT l.id' }, includeOrganizationFallback: true })
   const page: BatchQuery[] = [
     calendar.query,
-    { query: `SELECT l.id, l.title, l.status, l.updated_at, l.opening_hours, l.special_hours, ${locationAccessSql(member, 'l')} AS can_edit_hours
+    // Each location's picture placements ride its own row, so the filter shows them whether or not the agenda is read.
+    { query: `SELECT l.id, l.title, l.status, l.updated_at, l.opening_hours, l.special_hours, ${locationAccessSql(member, 'l')} AS can_edit_hours,
+        ${locationPictures.query} AS pictures
       FROM business_locations l WHERE l.organization_id = ${member.organization} AND ${calendarLocationAccessSql('l', member.user)}
-      ORDER BY l.title, l.id` },
+      ORDER BY l.title, l.id`, params: locationPictures.params },
     ...(params.product_id ? [productScope(params.product_id), ...productPlacement(params.product_id)] : []),
     ...(agenda?.queries.map((statement, index) => index < 2 ? onlyWithAgenda(statement) : statement) ?? []),
     ...(people?.queries.map(onlyWithAgenda) ?? []), ...(search ? [search.query] : []), ...(operations?.queries ?? []),
@@ -267,7 +273,8 @@ async function presentBusinessCalendar(event: H3Event, { slug, day, params, requ
   const offeringChoices = operations?.read(rows.slice(cursor)).products ?? []
   const calendarLocations = (rows[1]!.results as CalendarLocation[]).filter(row => !placement || placement.locations.has(row.id))
   const availableLocations = [...new Map<string, { id: string; title: string; image_url: string | null }>([
-    ...calendarLocations.map(({ id, title }) => [id, { id, title, image_url: null }] as const),
+    ...calendarLocations.map(({ id, title, pictures }) => [id, { id, title,
+      image_url: ownerPicturesFromRows(organization.id, 'business_location', [id], JSON.parse(pictures) as unknown[]).get(id)?.imageUrl ?? null }] as const),
     ...(payload?.locations ?? []).map(location => [location.id, location] as const),
   ]).values()]
   const selected = params.location_id ?? sentinel

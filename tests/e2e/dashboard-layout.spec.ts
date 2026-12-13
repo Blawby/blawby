@@ -1048,6 +1048,15 @@ test('Places blocks a day at two places through the keyboard range, one form and
   try {
   await dismissPreviewToolbar(page)
   await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
+  // A location choice carries its picture whether or not the view reads the agenda: Places does not, Month does.
+  const filterImages = async (view: string) => {
+    const response = await page.request.get('/api/dashboard/bookings/calendar', { params: { view: 'screen', path: `/dashboard/${tenant.slug}/calendar?view=${view}` } })
+    expect(response.status(), await response.text()).toBe(200)
+    return catalogScreenDocumentSchema.parse(await response.json()).business_calendar?.location_filter?.choices.map(({ value, image }) => ({ value, image: image ?? null }))
+  }
+  const placeImages = await filterImages('places')
+  expect(placeImages?.find(choice => choice.value === tenant.locations.brooklyn!.id)?.image).toEqual(expect.any(String))
+  expect(placeImages).toEqual(await filterImages('month'))
   const today = localDateAt(new Date(), tenant.timezone)
   const read = async (from: string, to: string) => {
     const response = await page.request.get('/api/dashboard/bookings/calendar', { params: { org: tenant.slug, from, to, unit: 'slot' } })

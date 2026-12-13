@@ -446,6 +446,15 @@ export function mediaPlacementsQuery(input: {
   }
 }
 
+/** `mediaPlacementsQuery`'s rows as one JSON column, for a statement that already reads their owner. */
+export function mediaPlacementsJsonSql(input: Parameters<typeof mediaPlacementsQuery>[0]): BatchQuery {
+  const placements = mediaPlacementsQuery(input)
+  const columns = ['placed.placement_id', 'placed.owner_type', 'placed.owner_id', 'placed.slot', 'placed.sort_order', 'placed.presentation_json',
+    ...tableColumnsSql(schema.media_assets, 'placed').split(', ')]
+  return { query: `(SELECT json_group_array(json_object(${columns.map(column => `'${column.slice(7)}', ${column}`).join(', ')})) FROM (${placements.query}) placed)`,
+    params: placements.params }
+}
+
 /** `mediaPlacementsQuery`'s rows by owner, every named owner present. */
 export function groupMediaPlacements(rows: unknown[], ownerIds: string[] = []): Map<string, StoredMediaPlacementItem[]> {
   const result = new Map(ownerIds.map(id => [id, [] as StoredMediaPlacementItem[]]))

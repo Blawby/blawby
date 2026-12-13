@@ -190,6 +190,27 @@ test('Calendar pages keep gap context, display-name cursors and Unicode search',
   }
 })
 
+test('Calendar pages under a location hold only that location\'s homes, in name order, and end', { timeout: 120_000 }, async context => {
+  context.mock.timers.enable({ apis: ['Date'], now: Date.parse(NOW) })
+  const { runtime, db, env } = await boot()
+  try {
+    const ids: Record<string, string> = {}
+    for (const [name, location] of [['Aspen', 'cabin-site'], ['Birch', 'lake-site'], ['Cedar', 'cabin-site'], ['Dune', 'lake-site'], ['Elm', 'cabin-site']] as const) {
+      ids[name] = (await home(db, env, { name, location })).id
+    }
+    const read = (after?: [string, string]) => calendarPage(db, { ...stayWindow, productId: null, locationId: 'cabin-site', page: { size: 2, after } })
+    const first = await read()
+    assert.deepEqual(first.homes.map(row => row.home.product_id), [ids.Aspen, ids.Cedar])
+    assert.equal(first.hasNextHome, true)
+    const last = first.homes.at(-1)!.home
+    const second = await read([last.internal_name, last.product_id])
+    assert.deepEqual(second.homes.map(row => row.home.product_id), [ids.Elm])
+    assert.equal(second.hasNextHome, false)
+  } finally {
+    await runtime.dispose()
+  }
+})
+
 test('a Calendar bar remains overbooked when the conflict is outside the page dates', { timeout: 120_000 }, async context => {
   context.mock.timers.enable({ apis: ['Date'], now: Date.parse(NOW) })
   const { runtime, db, env } = await boot()

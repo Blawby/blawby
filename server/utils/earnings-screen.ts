@@ -122,17 +122,17 @@ async function readEarningsScreen(event: H3Event, slug: string, leaf: EarningsLe
     return withHelp({ title: t('cms.earnings'),
       cards: [{ id: 'performance', label: t('cms.performance'), value: money(selected.total, performance.currency), summary: t('cms.total_for_value_1_value_2', { value_1: monthTitle(month, { month: 'long' }), value_2: performance.currency }),
         // Vue's month surface: the chosen month's one bar, each source it holds named beside its amount, and a button to the year.
-        card_style: 'summary', chart: earningsChart([selected], 144), open_label: t('cms.view_all_details'), ...route('performance'),
+        card_style: 'summary', ...(earningsParts(selected).length ? { chart: earningsChart([selected], 144) } : {}), open_label: t('cms.view_all_details'), ...route('performance'),
         columns: performance.breakdown.filter(row => row.key !== 'net').map(row => ({ label: sourceLabel(row), value: row.display, ...earningsSourceColor(sourceKey(row.key)) })) }],
       groups: [{ id: 'activity', label: t('cms.payments_and_refunds'), empty_label: t('cms.no_payments_recorded') },
         { id: 'payouts', label: '' }, { id: 'reports', label: t('cms.reports') }],
       rows: [
         ...performance.recent_payments.map(row => ({ id: row.id, group: 'activity', label: row.title,
           summary: `${paymentStateLabel(row, locale)} · ${formatTimestamp(row.created_at, locale, 'UTC', { month: 'short', day: 'numeric' })}`,
-          image: row.image_url, image_size: 48, icon: 'receipt', value_align: 'end' as const,
+          image: row.image_url, image_size: 48, icon: 'i-lucide-receipt', value_align: 'end' as const,
           value: money(row.captured_amount - row.refunded_amount, row.currency), to: paymentTransactionPath(slug, row.id, row.booking_id) })),
         ...(performance.payouts_connected ? [{ ...stripeDashboardRow(locale, slug), group: 'payouts' }]
-          : performance.payouts_connected === false ? [{ id: 'payments', group: 'payouts', label: t('cms.payouts'), summary: t('cms.add_a_payout_method_with_stripe_to_receive_your_earnings'), icon: 'landmark', to: `/dashboard/${encodeURIComponent(slug)}/payments` }] : []),
+          : performance.payouts_connected === false ? [{ id: 'payments', group: 'payouts', label: t('cms.payouts'), summary: t('cms.add_a_payout_method_with_stripe_to_receive_your_earnings'), icon: 'i-lucide-credit-card', to: `/dashboard/${encodeURIComponent(slug)}/payments` }] : []),
         { id: 'booking-value', group: 'reports', label: performance.booking_value_title, ...route('booking-value') },
         { id: 'transactions', group: 'reports', label: t('cms.transactions'), ...route('transactions') },
         { id: 'refunds', group: 'reports', label: t('cms.refunds_and_disputes'), ...route('refunds') },
@@ -279,7 +279,7 @@ async function readEarningsScreen(event: H3Event, slug: string, leaf: EarningsLe
     empty_group: 'transactions', empty_title: t('cms.no_transactions_in_this_period'), empty_illustration: '/images/empty-states/payments.webp',
     groups: [{ id: 'transactions', label: t('cms.transactions') }, { id: 'total', label: t('cms.export_csv') }],
     rows: [
-      ...data.payments.map(row => ({ id: row.id, group: 'transactions', image: row.image_url, image_size: 48, icon: 'receipt', value_align: 'end' as const, label: `${paymentStateLabel(row, locale)} ${formatTimestamp(row.created_at, locale, 'UTC', { month: 'short', day: 'numeric' })}`,
+      ...data.payments.map(row => ({ id: row.id, group: 'transactions', image: row.image_url, image_size: 48, icon: 'i-lucide-receipt', value_align: 'end' as const, label: `${paymentStateLabel(row, locale)} ${formatTimestamp(row.created_at, locale, 'UTC', { month: 'short', day: 'numeric' })}`,
         lines: [row.buyer_name ?? '', when(row)].filter(Boolean), value: money(row.captured_amount - row.refunded_amount, row.currency),
         value_detail: row.currency, ...(row.refunded_amount > 0 ? { summary: t('cms.refunded_value_1', { value_1: money(row.refunded_amount, row.currency) }) } : {}), to: row.to })),
       // The next page is appended under these rows in place; the totals and the export are the whole period's.

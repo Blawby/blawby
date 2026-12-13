@@ -48,7 +48,7 @@ export function Intro({ doc, ink, go }: { doc: CatalogScreenDocument; ink: Catal
   if (!intro) return null
   return <View testID="catalog-intro" style={{ gap: doc.presentation.gap }}>
     {intro.icon ? <Picture name={intro.icon} size={36} color={ink.text} /> : null}
-    {intro.title ? <Text style={{ color: intro.heading ? ink.secondary : ink.text, fontSize: intro.heading ? 16 : 24, fontWeight: intro.heading ? '400' : '600' }}>{intro.title}</Text> : null}
+    {intro.title ? <Text accessibilityRole={intro.heading ? undefined : 'header'} style={{ color: intro.heading ? ink.secondary : ink.text, fontSize: intro.heading ? 16 : 24, fontWeight: intro.heading ? '400' : '600' }}>{intro.title}</Text> : null}
     {intro.heading ? <Text accessibilityRole="header" style={{ color: ink.text, fontSize: 18, fontWeight: '600' }}>{intro.heading}</Text> : null}
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: doc.presentation.gap }}>
       {intro.rows.map(choice => {

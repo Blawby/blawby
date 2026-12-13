@@ -1,8 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { ActivityIndicator, Pressable, Text, TextInput, View } from 'react-native'
+import { ActivityIndicator, Pressable, Text, View } from 'react-native'
 import type { CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import type { DashboardHost } from '../host'
-import { Search } from '../Glyphs'
+import { SearchField } from '../FormControls'
+import { FailureCard } from '../FailureCard'
 import { Said, type CatalogInk } from './ink'
 
 interface Suggestion { google_place_id: string; name: string; address_label: string }
@@ -53,19 +54,12 @@ export function PlaceSearch({ doc, host, ink, saved }: { doc: CatalogScreenDocum
   return <View style={{ gap: 8 }}>
     <Text accessibilityRole="header" style={{ color: ink.text, fontWeight: '600' }}>{control.label}</Text>
     <Text style={{ color: ink.secondary }}>{control.description}</Text>
-    <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, gap: 10, borderWidth: 1, borderColor: ink.border, borderRadius: 8 }}>
-      <Search size={20} color={ink.secondary} aria-hidden />
-      <TextInput autoFocus inputMode="search" accessibilityLabel={control.label} value={input} onChangeText={setInput} editable={!busy} autoCapitalize="none"
-      style={{ flex: 1, minHeight: 44, color: ink.text, paddingVertical: 10 }} />
-    </View>
+    <SearchField label={control.label} value={input} setValue={setInput} ink={ink} autoFocus disabled={busy} />
     {busy ? <View style={{ flexDirection: 'row', gap: 8 }}><ActivityIndicator /><Text style={{ color: ink.secondary }}>{control.connecting_label}</Text></View> : null}
     {suggestions.map(place => <Pressable key={place.google_place_id} accessibilityRole="button" disabled={busy} onPress={() => void choose(place)} style={{ padding: 12, borderRadius: 8, backgroundColor: ink.card }}>
       <Text style={{ color: ink.text }}>{place.name}</Text><Text style={{ color: ink.secondary }}>{place.address_label}</Text></Pressable>)}
-    {!!failure && <View>
-      <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure}</Text>
-      {control.retry_label ? <Pressable accessibilityRole="button" onPress={() => setAttempt(value => value + 1)}>
-        <Text style={{ color: ink.text, textDecorationLine: 'underline' }}>{control.retry_label}</Text>
-      </Pressable> : null}
-    </View>}
+    {failure && control.retry_label ? <FailureCard failure={{ title: control.label, message: failure, image: '/images/empty-states/error.webp',
+      retry_label: control.retry_label, retry: () => setAttempt(value => value + 1) }} ink={ink} origin={host.apiBaseUrl} />
+      : failure ? <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure}</Text> : null}
   </View>
 }

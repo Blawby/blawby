@@ -152,7 +152,7 @@ function Overview({ data, days, setDays, open, pageLink, colors }: { data: Insig
   </Pressable>
   const metricLink = (metric: InsightsOverview['summary'][number], size: number) => <Pressable key={`${metric.page}:${metric.key}`} accessibilityRole="link"
     onPress={() => void open(pageLink(metric.page))} style={{ flex: 1, minWidth: 0, gap: 4 }}>
-    <Text style={{ color: ink.text, fontSize: size, fontWeight: '700' }}>{metric.display}</Text>
+    <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.65} style={{ color: ink.text, fontSize: size, fontWeight: '700' }}>{metric.display}</Text>
     <Text style={{ color: ink.secondary, fontSize: 12 }}>{metric.label}</Text>
   </Pressable>
   const pairs = <T,>(items: T[]) => items.reduce<T[][]>((rows, item, index) => { if (index % 2) rows[rows.length - 1]!.push(item); else rows.push([item]); return rows }, [])
@@ -261,7 +261,7 @@ function PageView({ data, numbers, url, base, route, open, pageLink, colors, bac
         {!wide && data.index ? <Link colors={colors} label={data.labels.pages} onPress={() => setListOpen(!listOpen)} /> : null}
       </View>
       {listOpen && data.index ? <PageList index={data.index} current={url.pathname.split('/').slice(-2).join('/')} colors={colors} open={open} pageLink={pageLink} /> : null}
-      <Text accessibilityRole="header" style={[styles.title, { color: colors.text }]}>{data.title}</Text>
+      {wide ? <Text accessibilityRole="header" style={[styles.title, { color: colors.text }]}>{data.title}</Text> : null}
       {data.subtitle ? <Text style={{ color: colors.secondary }}>{data.subtitle}</Text> : null}
       <View style={styles.row}>
         {data.filters.offering ? <Link colors={colors} label={data.filters.offering.label} testID="insights-offering-pill" onPress={() => setOfferingOpen(!offeringOpen)} /> : null}

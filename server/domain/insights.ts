@@ -204,7 +204,7 @@ export function prepareInsightsOverview(db: DbClient, requestedDays: string | un
             { label: platformText(reader.locale, 'cms.insights_5_stars'), count: quality.list.reviews.filter(review => review.rating === 5).length },
             { label: platformText(reader.locale, 'cms.insights_below_5_stars'), count: quality.list.reviews.filter(review => review.rating < 5).length },
           ] } : {}),
-          metrics: reads.filter(result => result.definition.section === section && (!agency || result.definition.id === 'conversion/page-views')).flatMap(result => section === 'quality' || agency
+          metrics: reads.filter(result => result.definition.section === section && (agency === (result.definition.id === 'conversion/page-views'))).flatMap(result => section === 'quality' || agency
             ? result.read.metrics.map(value => metric(result.definition.id, value.key)!) : [metric(result.definition.id)!])
         })).filter(section => section.metrics.length),
         recent_issues: !agency && quality.list?.kind === 'reviews' ? quality.list.reviews.filter(review => review.rating < 5).map(({ id, author, line, rating, content }) => ({ id, author, line, rating, content, page: 'quality/overall-rating' })) : [],

@@ -42,7 +42,7 @@ function guide(locale: string) {
   ])
   Object.assign(by('upload'), {
     instructions: [t('hostaway_pause'), t('hostaway_download'), t('hostaway_include'), t('hostaway_sequence')],
-    rows: [{ id: 'export-help', label: t('hostaway_export_instructions'), external_url: EXPORT_HELP, icon: 'external-link' }],
+    rows: [{ id: 'export-help', label: t('hostaway_export_instructions'), external_url: EXPORT_HELP, icon: 'i-lucide-book-open' }],
   })
   return { steps, by, controls, t }
 }

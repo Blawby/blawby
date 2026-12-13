@@ -52,7 +52,8 @@ const kinds = [
 ]
 
 type CatalogData = ReturnType<ReturnType<typeof prepareDashboardCatalog>['read']>
-const CATALOG_CARD_PAGE_SIZE = 6
+// At 1440 px the grid draws four cards across and opens on two rows.
+const CATALOG_CARD_PAGE_SIZE = 8
 type CatalogPage = { size: number; search: string; after?: [string, string]; menuAfter?: string }
 
 function catalogPage(query: Record<string, unknown>, isMenu: boolean): CatalogPage | undefined {

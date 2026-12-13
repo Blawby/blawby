@@ -354,7 +354,7 @@ test('Catalog keeps earlier listings when it loads the next page on desktop and 
     expect(opening.status(), await opening.text()).toBe(200)
     expect(opening.headers()['x-d1-round-trip-count']).toBe('1')
     const data = catalogScreenDocumentSchema.parse(await opening.json())
-    expect(data.cards?.map(row => row.id)).toEqual(Array.from({ length: 6 }, (_, index) => tenant.products[`cabin-0${index + 1}`]?.id))
+    expect(data.cards?.map(row => row.id)).toEqual(Array.from({ length: 8 }, (_, index) => tenant.products[`cabin-0${index + 1}`]?.id))
     const nextPath = data.card_page?.next
     if (!nextPath) throw new Error('The first catalog page did not have a continuation')
     const request = new URL(nextPath, baseURL)
@@ -364,8 +364,8 @@ test('Catalog keeps earlier listings when it loads the next page on desktop and 
     await open(page, path)
     const first = page.getByTestId(`selector-item-${tenant.products['cabin-01']?.id}`)
     await expect(first).toBeVisible()
-    const seventh = page.getByTestId(`selector-item-${tenant.products['cabin-07']?.id}`)
-    await page.getByTestId(`selector-item-${tenant.products['cabin-06']?.id}`).scrollIntoViewIfNeeded()
+    const ninth = page.getByTestId(`selector-item-${tenant.products['cabin-09']?.id}`)
+    await page.getByTestId(`selector-item-${tenant.products['cabin-08']?.id}`).scrollIntoViewIfNeeded()
     expect((await continued).status()).toBe(label === 'phone' ? 503 : 200)
     if (label === 'phone') {
       const failure = page.getByTestId('catalog-page-failure')
@@ -374,8 +374,8 @@ test('Catalog keeps earlier listings when it loads the next page on desktop and 
       await expect(first).toHaveCount(1)
       await failure.getByRole('button', { name: 'Try again' }).click()
     }
-    await seventh.scrollIntoViewIfNeeded()
-    await expect(seventh).toBeInViewport()
+    await ninth.scrollIntoViewIfNeeded()
+    await expect(ninth).toBeInViewport()
     await expect(first).toHaveCount(1)
     await page.screenshot({ path: testInfo.outputPath(`catalog-paged-${label}.png`) })
   }

@@ -28,6 +28,7 @@ const chromeSchema = z.object({
 
 export const workspaceDescriptionSchema = z.object({
   label: z.string().min(1),
+  organization_name: z.optional(z.string().min(1)),
   presentation: dashboardPresentationSchema,
   navigation: navigationSchema,
   chrome: chromeSchema,

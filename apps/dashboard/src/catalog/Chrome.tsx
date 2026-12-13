@@ -3,6 +3,7 @@ import { Image, Pressable, Text, View, useWindowDimensions } from 'react-native'
 import type { CatalogRow, CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import { fontStyle } from '../fonts'
 import { Picture } from '../Picture'
+import { SelectField } from '../FormControls'
 import { useLink } from './link'
 import type { CatalogInk } from './ink'
 
@@ -69,6 +70,14 @@ export function ViewBar({ doc, ink, go, headless }: { doc: CatalogScreenDocument
 
 export function Filters({ doc, ink, go }: { doc: CatalogScreenDocument; ink: CatalogInk; go: Go }) {
   const linked = doc.filters?.filter(filter => filter.to) ?? []
+  if (doc.filter_menus?.length) return <View style={{ flexDirection: 'row', gap: 6 }}>
+    {doc.filter_menus.map(menu => <View key={menu.id} style={{ flex: 1, minWidth: 0, maxWidth: 192 }}>
+      <SelectField label={menu.label} value={menu.value} choices={menu.choices} pill ink={ink} setValue={value => {
+        const choice = menu.choices.find(choice => choice.value === value)
+        if (choice && choice.value !== menu.value) go(choice.to)
+      }} />
+    </View>)}
+  </View>
   if (!doc.filter_label || !linked.length) return null
   // Segmented: the choices share one muted track and the chosen one is raised in it. Otherwise each is a button and the chosen one is filled.
   const segmented = doc.filter_style === 'segmented'

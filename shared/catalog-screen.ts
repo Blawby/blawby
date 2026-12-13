@@ -164,6 +164,8 @@ const catalogRowSchema = z.object({
   avatars: z.optional(z.array(z.object({ label: z.string(), image: z.nullable(z.string()) }))), avatars_more: z.optional(z.object({ label: z.string(), spoken: z.string() })),
   /** Pressing the row scrolls the screen to the group with this id. */
   jump: z.optional(z.string()),
+  /** This instant is shown in the viewer's device time zone, in the document's locale. */
+  local_timestamp: z.optional(z.object({ at: z.iso.datetime(), locale: z.string() })),
   search_text: z.optional(z.string()), lines: z.optional(z.array(z.string())), value: z.optional(z.string()), value_detail: z.optional(z.string()),
   eyebrow: z.optional(z.string()), icon: z.optional(z.string()), symbol: z.optional(z.string()),
   optional_detail: z.optional(z.boolean()), image: z.optional(z.nullable(z.string())), image_fit: z.optional(z.enum(['contain', 'cover'])),
@@ -261,6 +263,8 @@ const catalogFieldSchema = z.object({
   phone: z.optional(z.object({ country_label: z.string(), search_label: z.string(), code_label: z.string(), country: z.optional(z.string().check(z.length(2))) })),
   /** The screen's one figure, as Vue's nightly price: large, centred and semibold in its field. */
   prominent: z.optional(z.literal(true)),
+  canvas: z.optional(z.enum(['heading', 'body'])),
+  section_heading: z.optional(z.string()),
   /** On a tags field picked from grouped choices: the first of the pills that narrow the list to one group. `empty_label` is what a search with no match says. */
   all_label: z.optional(z.string()),
   /** The field's name as a screen reader says it, the label with its unit in the reader's language. Sent for a field with a `suffix`. */
@@ -305,7 +309,7 @@ const catalogFieldSchema = z.object({
   gallery: z.optional(z.object({
     asset_path: z.string().check(z.startsWith('/api/')),
     categories: z.array(z.object({ value: z.string(), label: z.string(), writable: z.boolean() })),
-    asset_categories: z.record(z.string(), z.string()), default_category: z.string(), empty_illustration: z.string(),
+    asset_categories: z.record(z.string(), z.string()), video_ids: z.optional(z.array(z.string())), video_label: z.optional(z.string()), video_unavailable: z.optional(z.string()), default_category: z.string(), empty_illustration: z.string(),
     video: z.optional(z.object({ label: z.string(), max_bytes: z.int().check(z.positive()), poster_bytes: z.int().check(z.positive()) })),
     labels: z.object({ category: z.string(), all: z.string(), select: z.string(), done: z.string(), remove: z.string(),
       empty: z.string(), no_matches: z.string(), category_failed: z.string(), cancel: z.string(), save: z.string() }),
@@ -326,7 +330,7 @@ const catalogFieldSchema = z.object({
    */
   records: z.optional(z.object({
     columns: z.array(z.object({ key: z.string(), label: z.string(), hint: z.optional(z.string()), kind: z.enum(['text', 'choice', 'time', 'flag', 'money', 'scaled', 'integer']), minor_digits: z.optional(z.int().check(z.gte(0)).check(z.lte(4))),
-      choices: z.optional(z.array(z.object({ value: z.string(), label: z.string() }))),
+      choices: z.optional(z.array(z.object({ value: z.string(), label: z.string(), description: z.optional(z.string()) }))),
       scale: z.optional(z.int().check(z.positive())), suffix: z.optional(z.string()), optional: z.optional(z.boolean()) })).check(z.minLength(1)),
     /** Each row's legend and its remove control, with `{value_1}` the row's number. */
     item_label: z.string(), remove_label: z.string(), add_label: z.string(),
@@ -516,11 +520,14 @@ const catalogScreenSchema = z.object({
     })),
   }))),
   filters: z.optional(z.array(z.object({ value: z.string(), label: z.string(), to: z.optional(z.string()), document: z.optional(dashboardDocumentReferenceSchema) }))),
+  filter_menus: z.optional(z.array(z.object({
+    id: z.string(), label: z.string(), value: z.string(), choices: z.array(z.object({ value: z.string(), label: z.string(), to: z.string() })),
+  }))),
   /** Heading over the rows flagged `optional_detail`, the details not added yet. */
   add_detail_label: z.optional(z.string()),
   filter_label: z.optional(z.string()), active_filter: z.optional(z.string()), /** Cards: raised editor cards. Grid: the rows with a picture as square tiles, the rest as rows below them. */
   row_style: z.optional(z.enum(['cards', 'grid'])), filter_style: z.optional(z.literal('segmented')),
-  revision: z.optional(z.string()), save_label: z.optional(z.string()), cancel_label: z.optional(z.string()), close_on_save: z.optional(z.boolean()),
+  revision: z.optional(z.string()), save_in_header: z.optional(z.literal(true)), save_label: z.optional(z.string()), cancel_label: z.optional(z.string()), close_on_save: z.optional(z.boolean()),
   /** The save moves money or removes something for good, so its button is Vue's error colour, as Approve refund. */
   save_destructive: z.optional(z.literal(true)),
   /** Shown after a save the connected Airbnb listing does not receive: the owner makes the same change there. */

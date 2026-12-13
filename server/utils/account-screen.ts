@@ -16,7 +16,7 @@ import { applicationLocale } from '~/server/utils/localization'
 import { cloudflareEnv } from '~/server/utils/api-response'
 import { createAuth } from '~/server/utils/auth'
 import type { AccountPane, AccountSession } from '~/server/utils/dashboard-context'
-import { addLocalDays, formatCalendarDate, formatTimestamp, isValidCalendarDate, isValidTimezone, localDateAt, localDateTimeToInstant, timezoneLabel, TIMEZONE_OPTIONS } from '~/utils/timezone'
+import { addLocalDays, formatCalendarDate, formatTimestamp, isValidCalendarDate, localDateAt, localDateTimeToInstant, timezoneLabel, TIMEZONE_OPTIONS } from '~/utils/timezone'
 import type { BatchQuery } from '~/server/db'
 import { prepareNotificationBounce, prepareNotificationCategoryLabels, prepareNotificationPreferences } from '~/server/domain/notification-preferences'
 import { prepareBuyerActivities, prepareBuyerPayments } from '~/server/domain/payments/buyer'
@@ -165,7 +165,7 @@ const CHANNEL_LABELS = { email: 'Email', whatsapp: 'WhatsApp', push: 'Push' } as
 
 
 /** The installed Better Auth adapter owns the session and linked account reads. */
-export async function readLoginMethods(event: H3Event, current: string, timezone: string, includeProviders: boolean) {
+export async function readLoginMethods(event: H3Event, current: string, timezone: string | undefined, includeProviders: boolean) {
   const locale = applicationLocale(event)
   const auth = createAuth(cloudflareEnv(event))
   try {
@@ -174,15 +174,15 @@ export async function readLoginMethods(event: H3Event, current: string, timezone
       includeProviders ? auth.api.listUserAccounts({ headers: event.req.headers }) : null,
     ])
     const devices: CatalogScreen = {
-      title: 'Device history', fields: [],
+      title: platformText(locale, 'cms.device_history'), fields: [],
       rows: sessions.map(item => ({ ...item, current: item.token === current }))
         .sort((a, b) => Number(b.current) - Number(a.current) || new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime())
         .map(item => {
-          const time = formatTimestamp(item.updatedAt, locale, timezone)
+          const at = new Date(item.updatedAt).toISOString()
           return { id: item.id, label: describeDevice(item.userAgent, locale),
-            summary: item.current ? 'Current session' : time,
-            lines: [[item.ipAddress, time + (timezone === 'UTC' ? ' UTC' : '')].filter(Boolean).join(' · ')],
-            ...(item.current ? {} : { query: { token: item.token } }) }
+            ...(timezone ? { summary: formatTimestamp(at, locale, timezone) } : { local_timestamp: { at, locale } }),
+            lines: item.ipAddress ? [item.ipAddress] : [],
+            ...(item.current ? { badge: { label: platformText(locale, 'cms.current_session'), tone: 'neutral' as const } } : { query: { token: item.token } }) }
         }),
     }
     return { linked_accounts, devices }
@@ -197,8 +197,7 @@ export async function readLoginMethods(event: H3Event, current: string, timezone
 }
 
 async function readLoginScreen(event: H3Event, session: AccountSession): Promise<CatalogScreenDocument> {
-  const timezone = event.req.headers.get('x-blawby-timezone') ?? 'UTC'
-  if (!isValidTimezone(timezone)) throw new HTTPError({ statusCode: 400, message: 'Choose a valid timezone', data: { code: 'INVALID_TIMEZONE', field: 'timezone' } })
+  const locale = applicationLocale(event)
   const { email, emailVerified } = session.user
   const groups = [{ id: 'login', label: 'Login' }, { id: 'devices', label: 'Device history' }, { id: 'delete', label: 'Delete account' }]
   const rows: CatalogRow[] = [
@@ -207,10 +206,10 @@ async function readLoginScreen(event: H3Event, session: AccountSession): Promise
     { id: 'password', group: 'login', label: 'Password', summary: 'Sent to your email as a reset link.',
       action: { kind: 'request_password_reset', label: 'Update', to: '/forgot-password', email, notice: 'Check your email for a password reset link.' } },
   ]
-  const screen = { title: 'Login & security', presentation: dashboardPresentation, rows, fields: [], groups }
+  const screen = { title: platformText(locale, 'cms.login_security'), presentation: dashboardPresentation, rows, fields: [], groups }
   let methods: Awaited<ReturnType<typeof readLoginMethods>>
   try {
-    methods = await readLoginMethods(event, session.session.token, timezone, true)
+    methods = await readLoginMethods(event, session.session.token, undefined, true)
   } catch (error) {
     if (!(error instanceof HTTPError) || error.data?.code !== 'SESSION_NOT_FRESH') throw error
     const label = 'Sign in again'
@@ -227,7 +226,7 @@ async function readLoginScreen(event: H3Event, session: AccountSession): Promise
   for (const { query, ...device } of methods.devices.rows) {
     rows.push({ ...device, group: 'devices', ...(query?.token
       ? { action: { kind: 'revoke_login_session', label: 'Log out this device', token: query.token } }
-      : { badge: { label: 'Current session', tone: 'neutral' }, summary: undefined }) })
+      : {}) })
   }
   const linkedApple = providers.has('apple')
   rows.push({ id: 'delete', group: 'delete', label: 'Delete account',
@@ -569,21 +568,21 @@ function prepareAccountScreen(event: H3Event, env: ReturnType<typeof cloudflareE
     const user = session.user as typeof session.user & { phoneNumber?: string | null; phoneNumberVerified?: boolean }
     const phone = user.phoneNumber ?? ''
     return { title: text('personal_information'), presentation: dashboardPresentation, rows: [], image_size: 96, fields: [
-      { key: 'image', kind: 'photo', label: 'Photo', value: user.image ?? '', hint: 'A familiar face for your account.',
+      { key: 'image', kind: 'photo', label: text('photo'), value: user.image ?? '', hint: text('a_familiar_face_for_your_account'),
         edit: { kind: 'upload_avatar', label: text('edit'), cancel_label: text('cancel'), method: 'POST', path: '/api/user/avatar',
           field: 'file', max_bytes: ACCOUNT_AVATAR_MAX_BYTES,
-          ...(user.image ? { remove: { label: 'Remove photo', path: '/api/auth/update-user', field: 'image' } } : {}) } },
-      { key: 'name', kind: 'text', label: 'Display name', value: user.name, empty_label: 'Not provided',
-        edit: { kind: 'update_profile_name', label: user.name ? text('edit') : 'Add', cancel_label: text('cancel'), save_label: text('save'),
+          ...(user.image ? { remove: { label: text('remove_photo'), path: '/api/auth/update-user', field: 'image' } } : {}) } },
+      { key: 'name', kind: 'text', label: text('display_name'), value: user.name, empty_label: text('not_provided'),
+        edit: { kind: 'update_profile_name', label: user.name ? text('edit') : text('add'), cancel_label: text('cancel'), save_label: text('save'),
           method: 'POST', path: '/api/auth/update-user' } },
-      { key: 'email', kind: 'text', label: 'Email address', value: user.email, disabled: true },
+      { key: 'email', kind: 'text', label: text('email_address'), value: user.email, disabled: true },
       { key: 'phoneNumber', kind: 'phone', label: text('whatsapp_number'), value: phone, ...(phone ? { display_value: formatPhone(phone) } : {}),
-        empty_label: 'Not provided', hint: 'Notifications and codes are sent over WhatsApp.',
-        ...(phone ? { badge: { label: user.phoneNumberVerified ? 'Verified' : 'Not verified', tone: user.phoneNumberVerified ? 'success' : 'neutral' } } : {}),
-        edit: { kind: 'verify_phone_number', label: phone ? text('edit') : 'Add', cancel_label: text('cancel'), save_label: 'Verify and save',
+        empty_label: text('not_provided'), hint: text('notifications_and_codes_are_sent_over_whatsapp'),
+        ...(phone ? { badge: { label: user.phoneNumberVerified ? text('verified') : text('not_verified'), tone: user.phoneNumberVerified ? 'success' : 'neutral' } } : {}),
+        edit: { kind: 'verify_phone_number', label: phone ? text('edit') : text('add'), cancel_label: text('cancel'), save_label: text('verify_and_save'),
           method: 'POST', path: '/api/auth/phone-number/send-otp',
-          verify: { path: '/api/auth/phone-number/verify', title: 'Enter the code', detail: 'Sent to {phone} on WhatsApp.',
-            label: 'Verify', code_label: 'Verification code', code_length: ACCOUNT_PHONE_OTP_LENGTH } } },
+          verify: { path: '/api/auth/phone-number/verify', title: text('enter_the_code'), detail: platformText(locale, 'cms.sent_to_value_1_on_whatsapp', { value_1: '{phone}' }),
+            label: text('verify'), code_label: text('verification_code'), code_length: ACCOUNT_PHONE_OTP_LENGTH } } },
     ] }
   } }
   if (view === 'account-appearance') return { queries: [], async read(): Promise<CatalogScreenDocument> {

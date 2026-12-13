@@ -24,8 +24,6 @@ export interface DashboardScreen {
   column?: 'reading' | 'record' | 'leaf'
   /** The i18n key of the name a screen's panel carries, and of its document title. */
   name?: string
-  /** The page's title: a `cms.` message key, read in the reader's language. */
-  title?: string
   /** A default child with nothing in it, as a directory's `index.vue` is: the screen is named by it and shows its own list when nothing is open. */
   blank?: true
   /** Attach straight to the page file at this path (under the scope) rather than nest under the screen whose path begins this one. */
@@ -73,19 +71,19 @@ const BOOKING_SCREENS: readonly DashboardScreen[] = [
 ]
 
 export const DASHBOARD_SCREENS: readonly DashboardScreen[] = [
-  { path: 'billing', id: 'organization-billing', view: 'billing', leaf: 'index', take: ['?success', '?plan', '?canceled', '?checkout'], index: true, name: 'cms.plan_and_billing', title: 'cms.plan_and_billing_blawby', checkoutReturn: true, blank: true, meta: { tab: 'menu', back: 'menu' } },
-  { path: 'billing/change', id: 'organization-change-plan', view: 'billing', leaf: 'change', title: 'cms.change_plan_blawby' },
-  { path: 'billing/managed-ads', id: 'organization-managed-ads', view: 'billing', leaf: 'managed-ads', title: 'cms.managed_ads_blawby' },
-  { path: 'billing/strategy', id: 'organization-strategy', view: 'billing', leaf: 'strategy', title: 'cms.seo_and_marketing_strategy_blawby' },
+  { path: 'billing', id: 'organization-billing', view: 'billing', leaf: 'index', take: ['?success', '?plan', '?canceled', '?checkout'], index: true, name: 'cms.plan_and_billing', checkoutReturn: true, blank: true, meta: { tab: 'menu', back: 'menu' } },
+  { path: 'billing/change', id: 'organization-change-plan', view: 'billing', leaf: 'change' },
+  { path: 'billing/managed-ads', id: 'organization-managed-ads', view: 'billing', leaf: 'managed-ads' },
+  { path: 'billing/strategy', id: 'organization-strategy', view: 'billing', leaf: 'strategy' },
   { path: 'billing/upgrade', id: 'organization-upgrade', view: 'billing', leaf: 'upgrade', take: ['?service', '?plan'] },
 
   ...BOOKING_SCREENS,
 
-  { path: 'menu', id: 'organization-settings', endpoint: '/api/dashboard/menu', with: { view: 'screen' }, take: ['org=@org'], index: true, column: 'leaf', title: 'cms.menu_blawby_dashboard', meta: { tab: 'menu' } },
+  { path: 'menu', id: 'organization-settings', endpoint: '/api/dashboard/menu', with: { view: 'screen' }, take: ['org=@org'], index: true, column: 'leaf', meta: { tab: 'menu' } },
   { path: 'insights/:section?/:page?', id: 'organization-insights', component: 'insights', meta: { tab: 'menu', back: 'menu' } },
-  { path: 'earnings', id: 'earnings', view: 'earnings', leaf: 'index', take: ['?*'], index: true, name: 'cms.earnings', title: 'cms.earnings_blawby', blank: true, meta: { tab: 'menu', back: 'menu' } },
-  { path: 'earnings/transactions', id: 'earnings-transactions', view: 'earnings', leaf: 'transactions', take: ['?*'], index: true, name: 'cms.transactions', title: 'cms.transactions_blawby' },
-  { path: 'earnings/booking-value', id: 'booking-value', view: 'earnings', leaf: 'booking-value', take: ['?*'], title: 'cms.confirmed_booking_value_blawby' },
+  { path: 'earnings', id: 'earnings', view: 'earnings', leaf: 'index', take: ['?*'], index: true, name: 'cms.earnings', blank: true, meta: { tab: 'menu', back: 'menu' } },
+  { path: 'earnings/transactions', id: 'earnings-transactions', view: 'earnings', leaf: 'transactions', take: ['?*'], index: true, name: 'cms.transactions' },
+  { path: 'earnings/booking-value', id: 'booking-value', view: 'earnings', leaf: 'booking-value', take: ['?*'] },
   { path: 'earnings/performance', id: 'earnings-performance', view: 'earnings', leaf: 'performance', take: ['?*'] },
   { path: 'earnings/refunds', id: 'earnings-refunds', view: 'earnings', leaf: 'refunds', take: ['?*'], index: true, name: 'cms.refunds_and_disputes', blank: true },
   { path: 'earnings/refunds/approve', id: 'approve-refund', view: 'earnings', leaf: 'refund-approval', take: ['?*'] },
@@ -97,7 +95,7 @@ export const DASHBOARD_SCREENS: readonly DashboardScreen[] = [
   { path: 'calendar/stays/new', id: 'new-stay', view: 'stay_new', with: { from: 'calendar' }, take: ['?product_id', '?check_in_date', '?check_out_date'] },
   { path: 'bookings/new', id: 'new-booking', view: 'booking_new', take: ['?product_id'], meta: { tab: 'calendar' } },
 
-  { path: 'integrations', id: 'organization-integrations', view: 'integrations', take: ['?plan'], index: true, name: 'cms.connections', title: 'cms.connections_blawby_dashboard', blank: true, meta: { tab: 'menu', back: 'menu' } },
+  { path: 'integrations', id: 'organization-integrations', view: 'integrations', take: ['?plan'], index: true, name: 'cms.connections', blank: true, meta: { tab: 'menu', back: 'menu' } },
   { path: 'integrations/airbnb', id: 'integration-airbnb', view: 'integration', with: { provider: 'airbnb' } },
   { path: 'integrations/google-calendar', id: 'google-calendar', endpoint: '/api/dashboard/bookings/calendar', with: { view: 'settings' }, take: ['path=@path'] },
   { path: 'integrations/hostaway-migration', id: 'integration-hostaway-migration', view: 'hostaway-migration' },
@@ -125,7 +123,7 @@ export const DASHBOARD_SCREENS: readonly DashboardScreen[] = [
 
   { path: 'messages/new', id: 'new-team-conversation', view: 'team-conversation', take: ['?booking_id', '?location_id'], meta: { tab: 'messages' } },
 
-  { path: 'payments', id: 'organization-payments', view: 'payments', leaf: 'index', index: true, name: 'cms.payments', title: 'cms.payments_blawby', blank: true, meta: { tab: 'menu', back: 'earnings' } },
+  { path: 'payments', id: 'organization-payments', view: 'payments', leaf: 'index', index: true, name: 'cms.payments', blank: true, meta: { tab: 'menu', back: 'earnings' } },
   { path: 'payments/payout-method', id: 'organization-payout-method', view: 'payments', leaf: 'payout-method' },
   { path: 'payments/surcharge', id: 'organization-surcharge', view: 'payments', leaf: 'surcharge' },
   { path: 'payments/unpaid', id: 'organization-unpaid', view: 'payments', leaf: 'unpaid' },
@@ -134,11 +132,11 @@ export const DASHBOARD_SCREENS: readonly DashboardScreen[] = [
   { path: 'tasks/:task_id', id: 'organization-task', view: 'tasks', leaf: 'task', take: ['task_id', '?range', '?assignee', '?status', '?kind', '?location_id', '?after', '?back'], index: true, blank: true },
   { path: 'tasks/:task_id/:task_leaf', id: 'organization-task-leaf', view: 'tasks', leaf: ':task_leaf', take: ['task_id'], validate: { param: 'task_leaf', values: ['complete', 'skip', 'decline', 'edit'] } },
 
-  { path: 'shipping', id: 'organization-shipping', view: 'shipping', leaf: 'index', index: true, name: 'cms.shipping_and_pickup', title: 'cms.shipping_and_pickup_blawby', blank: true, meta: { tab: 'catalog', back: 'products' } },
-  { path: 'shipping/pickup', id: 'shipping-pickup', view: 'shipping', leaf: 'pickup', title: 'cms.local_pickup_blawby' },
-  { path: 'shipping/zones/:zone_id', id: 'shipping-zone', view: 'shipping', leaf: 'zone', take: ['zone_id', '?location_id'], title: 'cms.shipping_zone_blawby' },
+  { path: 'shipping', id: 'organization-shipping', view: 'shipping', leaf: 'index', index: true, name: 'cms.shipping_and_pickup', blank: true, meta: { tab: 'catalog', back: 'products' } },
+  { path: 'shipping/pickup', id: 'shipping-pickup', view: 'shipping', leaf: 'pickup' },
+  { path: 'shipping/zones/:zone_id', id: 'shipping-zone', view: 'shipping', leaf: 'zone', take: ['zone_id', '?location_id'] },
 
-  { path: 'team', id: 'organization-members', view: 'team', leaf: 'index', index: true, title: 'cms.team_blawby_dashboard', blank: true, meta: { tab: 'menu', back: 'menu' } },
+  { path: 'team', id: 'organization-members', view: 'team', leaf: 'index', index: true, blank: true, meta: { tab: 'menu', back: 'menu' } },
   { path: 'team/invite', id: 'team-invite', component: 'invite', endpoint: '/api/dashboard/members/invitations', take: ['org=@org'] },
   { path: 'team/:member_id', id: 'team-member', view: 'team', leaf: 'member', take: ['member_id'], index: true, blank: true },
   { path: 'team/:member_id/role', id: 'team-member-role', view: 'team', leaf: 'role', take: ['member_id'] },
@@ -154,7 +152,7 @@ export const DASHBOARD_SCREENS: readonly DashboardScreen[] = [
   ...['button', 'description', 'headline', 'image', 'visibility'].map(field => website(`brand/announcement/${field}`, `organization-announcement-${field}`)),
   ...['color', 'contact', 'description', 'favicon', 'font', 'logo', 'name', 'navigation', 'sharing-image'].map(field => website(`brand/${field}`, `organization-${field}`)),
   content('blog', 'organization-blog', 'blog', { index: true, blank: true, take: ['?filter', '?cursor'] }),
-  content('blog/:post_id', 'blog-article', 'article', { preview: true, take: ['post_id', '?collection', '?add', '?at'] }),
+  content('blog/:post_id', 'blog-article', 'article', { preview: true, index: true, column: 'frame', meta: { dashboardFrame: true }, take: ['post_id', '?collection', '?add', '?at'] }),
   content('blog/categories', 'organization-blog-categories', 'categories', { index: true, take: ['?collection'] }),
   content('blog/categories/:category_id', 'organization-blog-category', 'category', { take: ['category_id', '?collection'] }),
   content('careers', 'organization-careers', 'careers', { index: true }),
@@ -179,15 +177,15 @@ export const DASHBOARD_SCREENS: readonly DashboardScreen[] = [
   content('reviews', 'organization-reviews', 'reviews', { index: true, take: ['?location_id'] }),
   content('reviews/:review_id', 'organization-review-record', 'review', { take: ['review_id', '?location_id'] }),
 
-  account('menu', 'account-menu', { index: true, column: 'leaf', title: 'cms.menu_blawby', meta: { tab: 'menu' } }),
-  account('activity', 'account-activity', { index: true, title: 'cms.past_activity_blawby', blank: true, meta: { tab: 'menu', back: 'menu' } }),
+  account('menu', 'account-menu', { index: true, column: 'leaf', meta: { tab: 'menu' } }),
+  account('activity', 'account-activity', { index: true, blank: true, meta: { tab: 'menu', back: 'menu' } }),
   account('activity/:kind/:id', 'account-booking-details', { index: true, column: 'record', validate: { param: 'kind', values: ['booking', 'stay', 'payment'] } }),
   account('activity/:kind/:id/agreement/sign', 'account-agreement-sign-panel', { component: 'agreement-sign' }),
-  account('activity/cancelled', 'account-activity-cancelled', { index: true, title: 'cms.cancelled_blawby', meta: { dashboardFrame: true } }),
-  account('activity/upcoming', 'account-activity-upcoming', { index: true, title: 'cms.upcoming_blawby', meta: { dashboardFrame: true } }),
+  account('activity/cancelled', 'account-activity-cancelled', { index: true, meta: { dashboardFrame: true } }),
+  account('activity/upcoming', 'account-activity-upcoming', { index: true, meta: { dashboardFrame: true } }),
   account('calendar', 'account-calendar', { index: true, column: 'record', blank: true, endpoint: '/api/account/agenda', take: ['path=@fullpath'], meta: { tab: 'calendar' } }),
   account('calendar/:day', 'account-calendar-day', { index: true, column: 'leaf', endpoint: '/api/account/agenda', take: ['path=@fullpath'] }),
-  account('profile', 'account-profile', { index: true, title: 'cms.account_settings_blawby_dashboard', blank: true, meta: { tab: 'menu', back: 'menu' } }),
+  account('profile', 'account-profile', { index: true, blank: true, meta: { tab: 'menu', back: 'menu' } }),
   account('profile/organizations', 'account-organizations'),
   account('profile/appearance', 'account-appearance'),
   account('profile/calendar', 'availability-organizations', { index: true }),
@@ -199,7 +197,7 @@ export const DASHBOARD_SCREENS: readonly DashboardScreen[] = [
   account('profile/calendar/:organization_id/profile/:concern', 'member-profile-field'),
   account('profile/calendar/:organization_id/time-off', 'member-time-off'),
   account('profile/login', 'account-login'),
-  account('profile/notifications', 'account-notifications', { index: true, title: 'cms.notifications_blawby_dashboard', blank: true }),
+  account('profile/notifications', 'account-notifications', { index: true, blank: true }),
   account('profile/notifications/:category', 'account-notification-category'),
   account('profile/organizations/:organization_id/delete', 'organization-delete', { title: 'cms.delete_organization_blawby', under: 'profile' }),
   account('profile/payments', 'account-payments', { title: 'cms.payments_blawby' }),

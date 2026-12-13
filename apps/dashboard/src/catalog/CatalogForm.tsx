@@ -21,7 +21,7 @@ import { RecordsControl, recordsValid, recordsValue } from './Records'
 import { DateTimeField, dateKind, dateTimeValid } from '../DateTimeField'
 import { Check, Plus, Search, X } from '../Glyphs'
 import { SaveBar, TextStep } from '../SaveBar'
-import { FieldError, FieldLabel, IconButton, NumberStepper, OutlineButton, type Problem, SelectField, TextField, ToggleRow, fieldFrame, focusRing, problemProps } from '../FormControls'
+import { FieldError, FieldLabel, IconButton, NumberStepper, OutlineButton, SectionHeading, type Problem, SelectField, TextField, ToggleRow, fieldFrame, focusRing, problemProps } from '../FormControls'
 import { Button } from '../agreement/ui'
 import type { ValuesWaiting } from './RowsFrom'
 import { useLink } from './link'
@@ -429,6 +429,17 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
     if (Platform.OS === 'web') (view as unknown as HTMLElement).focus({ preventScroll: true })
     else { const node = findNodeHandle(view); if (node) AccessibilityInfo.setAccessibilityFocus(node) }
   }, [override])
+  const sends = commit?.kind === 'submit_request' && doc.allow_unchanged !== false || commit?.kind === 'start_checkout'
+  const saveDisabled = Boolean(waiting) || !sends && !dirty && !failure || Boolean(Object.keys(broken).length)
+  const saveLabel = chosen?.save_label ?? (finishing ? step?.finish?.label : step && !lastStep ? step.next_label : undefined) ?? doc.save_label
+  const headerSave = doc.save_in_header ? host.formCommit : undefined
+  const submit = useRef(() => {})
+  submit.current = () => { void save() }
+  useEffect(() => {
+    if (!commit || !headerSave || !saveLabel) return
+    headerSave({ label: saveLabel, disabled: saveDisabled, busy, run: () => submit.current() })
+    return () => headerSave(undefined)
+  }, [headerSave, Boolean(commit), saveLabel, saveDisabled, busy])
   if (!commit) return null
   /** What a field says under it: the server's refusal of the value it still holds, or, once the reader has changed it, why it cannot be saved. */
   const fieldMessage = (field: CatalogField) => {
@@ -482,7 +493,6 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
     } catch (cause) { setFailure(message(cause)) } finally { setBusy(false) }
   }
   // A request-sending form is a step the reader answers as shown, so it needs no edit unless the document says it sends changes; leaving a guide sends what is filled in.
-  const sends = commit.kind === 'submit_request' && doc.allow_unchanged !== false || commit.kind === 'start_checkout'
   /** Resolves true when the change was saved; a failure is said on the form and resolves false. */
   async function save(leaving = false, split?: Split, overriding = false): Promise<boolean> {
     if (!commit || waiting || (!split && !sends && !dirty && !failure) || busy) return false
@@ -701,12 +711,13 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
           <Text accessibilityLiveRegion="polite" numberOfLines={1} style={{ color: ink.text, fontSize: 14, fontWeight: '600', paddingHorizontal: 8, paddingVertical: 10 }}>{example.caption}</Text>
         </View>
       </View> : null}
+      {field.section_heading ? <SectionHeading label={field.section_heading} ink={ink} style={{ marginTop: 12, marginBottom: 8 }} /> : null}
       {/* A counter's label stands beside it on one line, as Airbnb's. */}
-      {field.kind === 'number' || field.pair ? null : <FieldLabel label={field.label} required={!field.optional} hint={field.hint} ink={ink} />}
+      {field.kind === 'number' || field.pair || field.canvas ? null : <FieldLabel label={field.label} required={!field.optional} hint={field.hint} ink={ink} />}
       {field.max_length && field.remaining_label ? <Text style={{ color: ink.secondary, fontWeight: '600' }}>{field.max_length - (draft[field.key]?.length ?? 0)}/{field.max_length} {field.remaining_label}</Text> : null}
       {grouped(field, problem, field.kind === 'rich_text' && field.rich_text && !source.has(field.key) ? field.key in broken ? null : <EditorBoundary key={editors} failed={cause => setBroken(current => ({ ...current, [field.key]: cause }))}>
         <Suspense fallback={<ActivityIndicator style={{ minHeight: 170 }} />}>
-          <RichText label={field.label} invalid={Boolean(problem)} required={!field.optional} describedBy={problem?.id} value={draft[field.key] ?? ''} placeholder={field.placeholder ?? ''} editable={!busy && !field.disabled} labels={field.rich_text.labels}
+          <RichText label={field.label} canvas={field.canvas === 'body'} invalid={Boolean(problem)} required={!field.optional} describedBy={problem?.id} value={draft[field.key] ?? ''} placeholder={field.placeholder ?? ''} editable={!busy && !field.disabled} labels={field.rich_text.labels}
             ink={{ text: ink.text, secondary: ink.secondary, border: ink.field_border, accent: ink.accent, muted: ink.muted, card: ink.card }}
             inserts={field.rich_text.split_insert?.choices.map(({ value, label }) => ({ value, label })) ?? []}
             onChange={async next => change(field, next)} onSplit={async (type, before, after) => { await save(false, { field, type, before, after }) }}
@@ -773,10 +784,12 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
           </View>
           : field.kind === 'phone' && field.phone ? <Suspense fallback={<ActivityIndicator />}><PhoneControl field={{ ...field, phone: field.phone }} value={draft[field.key] ?? ''} setValue={next => change(field, next)}
             disabled={busy || Boolean(field.disabled)} problem={problem} check={() => check(field.key)} ink={ink} /></Suspense>
+          : field.kind === 'text' && field.display_only ? <Text style={{ color: ink.secondary }}>{field.display_value ?? field.value}</Text>
           : <TextField accessibilityLabel={field.accessible_label ?? field.label} editable={!busy && !field.disabled} multiline={field.kind === 'textarea' || field.kind === 'rich_text'} maxLength={field.max_length} placeholder={field.placeholder}
             inputMode={field.kind === 'url' || field.kind === 'email' ? field.kind : field.kind === 'phone' ? 'tel' : field.kind === 'money' ? 'decimal' : 'text'} autoCapitalize={field.kind === 'url' || field.kind === 'email' ? 'none' : undefined} value={field.display_only && field.display_value ? field.display_value : draft[field.key] ?? ''}
             onChangeText={next => change(field, next)} onBlur={() => check(field.key)} suffix={field.suffix} problem={problem} ink={ink}
-            style={field.prominent ? { fontSize: 36, lineHeight: 40, paddingVertical: 24, textAlign: 'center', ...fontStyle('Poppins', 600) } : undefined} />)}
+            style={field.canvas ? { borderWidth: 0, paddingHorizontal: 0, ...(field.canvas === 'heading' ? { fontSize: 32, lineHeight: 40, ...fontStyle('Poppins', 600) } : {}) }
+              : field.prominent ? { fontSize: 36, lineHeight: 40, paddingVertical: 24, textAlign: 'center', ...fontStyle('Poppins', 600) } : undefined} />)}
       {following(field)?.note ?? field.note ? <Text style={{ color: ink.secondary, fontSize: 14, lineHeight: 20 }}>{following(field)?.note ?? field.note}</Text> : null}
       {choiceLink ? <Pressable {...link(choiceLink.to, () => go(choiceLink.to))} style={{ alignSelf: 'flex-start' }}>
         <Text style={{ color: ink.text, textDecorationLine: 'underline' }}>{choiceLink.label}</Text>
@@ -807,8 +820,8 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
       <Pressable accessibilityRole="button" disabled={busy} onPress={() => { setBusy(true); setFailure(''); finishSocialCards(commit.social_cards!.path, unfinishedRefresh).then(() => { setUnfinishedRefresh(''); return saved() }).catch(cause => setFailure(message(cause))).finally(() => setBusy(false)) }}
         style={{ alignSelf: 'flex-start', padding: 12, borderRadius: 8, borderWidth: 1, borderColor: ink.border }}><Text style={{ color: ink.text }}>{commit.social_cards.retry_label}</Text></Pressable>
     </View> : null}
-    {doc.save_label ? <SaveBar ink={ink} sticky save={<Button testID="catalog-save" ink={ink} primary danger={doc.save_destructive} commit disabled={Boolean(waiting) || !sends && !dirty && !failure || Boolean(Object.keys(broken).length)} busy={busy} onPress={() => void save()}
-      label={chosen?.save_label ?? (finishing ? step?.finish?.label : step && !lastStep ? step.next_label : undefined) ?? doc.save_label} />}>
+    {saveLabel && !headerSave ? <SaveBar ink={ink} sticky save={<Button testID="catalog-save" ink={ink} primary danger={doc.save_destructive} commit disabled={saveDisabled} busy={busy} onPress={() => void save()}
+      label={saveLabel} />}>
       {step && stepIndex > 0 && doc.back_step_label ? <TextStep testID="catalog-back" ink={ink} disabled={busy} label={doc.back_step_label} onPress={() => { setFailure(''); setStepId(visited.at(-1) ?? steps![stepIndex - 1]!.id); setVisited(current => current.slice(0, -1)) }} /> : null}
       {commit.kind === 'submit_request' && commit.exit ? <TextStep testID="catalog-exit" ink={ink} disabled={busy} label={commit.exit.empty && !draft[commit.exit.empty.field] ? commit.exit.empty.label : commit.exit.label} onPress={() => void save(true)} /> : null}
       {doc.cancel_label ? <TextStep ink={ink} disabled={busy} label={doc.cancel_label} onPress={() => { reset(); host.closed?.() }} /> : null}

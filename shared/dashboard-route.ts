@@ -106,8 +106,6 @@ export interface LevelFlags {
   autoOpenOnce?: true
   /** The level has a preview of what it edits, drawn over it, and over any leaf open beside it, while the URL's `editMode` is `preview`. */
   preview?: true
-  /** The page's title: a `cms.` message key, read in the reader's language. */
-  title?: string
   /** The screen's name, as the workspace description's `screen_names` key it: what its pane says could not be loaded. */
   name?: string
   /** A provider's checkout returns here with its outcome in the query. */
@@ -134,8 +132,8 @@ export const NIGHTS_SELECTION = ['product_ids', 'from', 'to', 'weekdays', 'mode'
 
 /** The panes of the routes whose documents come from a shared link builder rather than the screen table. */
 const SPECIAL_FLAGS: Readonly<Record<string, SpecialFlags>> = {
-  '': { id: 'today', index: false, tab: 'today', title: 'cms.today_blawby' },
-  messages: { id: 'organization-messages', index: true, tab: 'messages', title: 'cms.messages_blawby' },
+  '': { id: 'today', index: false, tab: 'today' },
+  messages: { id: 'organization-messages', index: true, tab: 'messages' },
   'messages/automatic': { id: 'automatic-messages', index: true },
   'messages/scheduled': { id: 'scheduled-guest-messages', index: true },
   'messages/automatic/:template_id': { id: 'automatic-message-detail', index: true },
@@ -273,7 +271,7 @@ function table(entry: DashboardScreen, context: RouteContext, slug: string | nul
   const route = tableRoute(entry, context, slug, params)
   if (!route) return undefined
   const { tab, back, dashboardFrame, thirdPane, tabs } = entry.meta ?? {}
-  return { route: tab ? { ...route, tab } : route, flags: { id: named(entry.id, params), index: entry.index ?? false, ...entry.preview && { preview: true as const }, ...entry.column && { column: entry.column }, ...dashboardFrame && { frame: true as const }, ...tabs === false && { tabs: false as const }, ...thirdPane && { thirdPane: true as const }, ...entry.title && { title: entry.title }, ...entry.name && { name: entry.name }, ...entry.checkoutReturn && { checkoutReturn: true as const }, ...back !== undefined && { back } }, ...entry.under !== undefined && { under: entry.under } }
+  return { route: tab ? { ...route, tab } : route, flags: { id: named(entry.id, params), index: entry.index ?? false, ...entry.preview && { preview: true as const }, ...entry.column && { column: entry.column }, ...dashboardFrame && { frame: true as const }, ...tabs === false && { tabs: false as const }, ...thirdPane && { thirdPane: true as const }, ...entry.name && { name: entry.name }, ...entry.checkoutReturn && { checkoutReturn: true as const }, ...back !== undefined && { back } }, ...entry.under !== undefined && { under: entry.under } }
 }
 
 function tableRoute(entry: DashboardScreen, context: RouteContext, slug: string | null, params: Record<string, string | undefined>): DashboardRoute | undefined {
@@ -312,10 +310,10 @@ function resolveScreen(url: string, open?: string): Resolved | undefined {
   }
   // Website setup creates the organization and choosing one enters it, so neither has a workspace's tabs; both are account screens (shared/account-screen.ts).
   if (scope === 'onboarding' && rest === '/') return { route: { screen: 'catalog', org: null, documentPath: '/api/account/screen?' + new URLSearchParams({ path: '/dashboard/account/onboarding', ...context.query.returnTo ? { returnTo: context.query.returnTo } : {} }) }, flags: { id: 'website-onboarding', index: false, tabs: false } }
-  if (scope === 'select-organization' && rest === '/') return { route: { screen: 'catalog', org: null, documentPath: '/api/account/screen?' + new URLSearchParams({ path: '/dashboard/account/choose-organization', ...context.query.plan ? { plan: context.query.plan } : {}, ...context.query.redirect ? { redirect: context.query.redirect } : {} }) }, flags: { id: 'choose-organization', index: false, column: 'leaf', tabs: false, title: 'cms.choose_an_organization_blawby' } }
+  if (scope === 'select-organization' && rest === '/') return { route: { screen: 'catalog', org: null, documentPath: '/api/account/screen?' + new URLSearchParams({ path: '/dashboard/account/choose-organization', ...context.query.plan ? { plan: context.query.plan } : {}, ...context.query.redirect ? { redirect: context.query.redirect } : {} }) }, flags: { id: 'choose-organization', index: false, column: 'leaf', tabs: false } }
   if (scope === 'account') {
-    if (rest === '/') return { route: { screen: 'today', org: null, tab: 'today', documentPath: '/api/account/today?' + new URLSearchParams({ document: 'true', range: context.query.range === 'upcoming' ? 'upcoming' : 'today' }) }, flags: { id: 'account-today', index: false, tab: 'today', title: 'cms.today_blawby' } }
-    if (rest === '/messages') return { route: { screen: 'layout', org: null, tab: 'messages', documentPath: inboxScreenLink(null, inboxScreenFilters(new URLSearchParams(context.query as Record<string, string>))).document.endpoint }, flags: { id: 'account-messages', index: true, tab: 'messages', title: 'cms.messages_blawby' } }
+    if (rest === '/') return { route: { screen: 'today', org: null, tab: 'today', documentPath: '/api/account/today?' + new URLSearchParams({ document: 'true', range: context.query.range === 'upcoming' ? 'upcoming' : 'today' }) }, flags: { id: 'account-today', index: false, tab: 'today' } }
+    if (rest === '/messages') return { route: { screen: 'layout', org: null, tab: 'messages', documentPath: inboxScreenLink(null, inboxScreenFilters(new URLSearchParams(context.query as Record<string, string>))).document.endpoint }, flags: { id: 'account-messages', index: true, tab: 'messages' } }
     const thread = /^\/messages\/([^/]+)$/.exec(rest)
     if (thread) return { route: { screen: 'catalog', org: null, tab: 'messages', documentPath: `/api/messages/${encodeURIComponent(decodeURIComponent(thread[1]!))}/screen?` + new URLSearchParams({ scope: 'account', ...context.query.intent ? { intent: context.query.intent } : {} }) }, flags: { id: 'account-message', index: true, tab: 'messages', autoOpenOnce: true } }
     // A booked conversation's reservation is the account's own record of it, beside the conversation; its activity id is the conversation's.

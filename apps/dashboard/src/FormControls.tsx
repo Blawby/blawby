@@ -75,14 +75,14 @@ export function NumberStepper({ label, value, setValue, min, max, placeholder, d
 }) {
   const number = value.trim() === '' ? null : Number(value)
   const known = number !== null && Number.isFinite(number)
-  const step = (by: number) => setValue(String(Math.min(max ?? Infinity, Math.max(min ?? -Infinity, (known ? number : 0) + by))))
+  const step = (by: number) => setValue(String(Math.min(max ?? Infinity, Math.max(min ?? -Infinity, known ? number + by : min ?? by))))
   const button = (by: number, off: boolean) => <Pressable accessibilityRole="button" accessibilityLabel={`${label} ${by > 0 ? '+' : '−'}`} disabled={disabled || off} onPress={() => step(by)}
     style={{ width: 32, height: 32, borderRadius: 16, borderWidth: 1, borderColor: ink.border, alignItems: 'center', justifyContent: 'center' }}>
     {by > 0 ? <Plus size={16} color={disabled || off ? ink.disabled : ink.text} /> : <Minus size={16} color={disabled || off ? ink.disabled : ink.text} />}</Pressable>
   return <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-    {button(-1, known && min !== undefined && number <= min)}
+    {button(-1, !known || min !== undefined && number <= min)}
     <TextInput accessibilityLabel={label} {...problemProps(problem)} role="spinbutton" inputMode="decimal" editable={!disabled} value={value} placeholder={placeholder} placeholderTextColor={ink.secondary} onChangeText={setValue}
-      style={{ width: 48, minHeight: 32, textAlign: 'center', fontSize: 16, color: disabled ? ink.disabled : ink.text, borderRadius: 8, borderWidth: 1, borderColor: problem ? ink.accent : 'transparent' }} />
+      style={{ width: placeholder ? 128 : 64, minHeight: 32, textAlign: 'center', fontSize: 16, color: disabled ? ink.disabled : ink.text, borderRadius: 8, borderWidth: 1, borderColor: problem ? ink.accent : 'transparent' }} />
     {button(1, known && max !== undefined && number >= max)}
   </View>
 }

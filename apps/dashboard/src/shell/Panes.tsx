@@ -15,6 +15,8 @@ import { MenuPopover } from '../MenuPopover'
 import { data, type Breakpoints } from './breakpoints'
 import { Backdrop } from '../Backdrop'
 import { SurfaceInset } from '../SaveBar'
+import { Button } from '../agreement/ui'
+import { dashboardTabTitle } from '../../../../shared/dashboard-first-paint'
 
 export type Ink = DashboardPresentation['light']
 export type PaneLabels = Pick<ShellWorkspace['chrome'], 'back_label' | 'close_label' | 'search_label' | 'retry_label' | 'load_failure_label' | 'page_failure_label' | 'load_failure_image' | 'screen_names'>
@@ -106,6 +108,7 @@ interface PaneProps {
 /** One level of the chain: its header from the document it reads, and the screen itself. */
 function Pane({ level, fromList, mode, leaf, sheet, aside, away, first, last, basis, up, exit, held, besideEditor, head, bp, host, url, ink, labels, colorScheme, initialDocument, revalidate, arrivingDocument, titled, changed, beside, openSearch }: PaneProps) {
   const [failure, setFailure] = useState('')
+  const [formCommit, setFormCommit] = useState<Parameters<NonNullable<DashboardHost['formCommit']>>[0]>()
   // A pane opens on the document it had when it opened, for the path it was read for; its screen reads from there.
   const [seed] = useState(() => ({ path: level.documentPath, document: initialDocument, revalidate }))
   // A first-paint seed expires when the host stops supplying it. A held document is always revalidated.
@@ -123,6 +126,7 @@ function Pane({ level, fromList, mode, leaf, sheet, aside, away, first, last, ba
   const arrivalRead = useRef(level.thirdPane && level.org !== null ? level.documentPath : undefined)
   const paneHost = useMemo<DashboardHost>(() => ({
     ...host,
+    formCommit: setFormCommit,
     request: (path, method, body, signal) => {
       if (path === arrivalRead.current && (method === undefined || method === 'GET') && !signal) {
         arrivalRead.current = undefined
@@ -211,6 +215,7 @@ function Pane({ level, fromList, mode, leaf, sheet, aside, away, first, last, ba
       if (action.icon) return <Round key={action.id} ink={ink} label={action.label} testID={`dashboard-action-${action.id}`} to={action.to} disabled={off} onPress={() => open(action.to!)}><Picture name={action.icon} size={20} color={off ? ink.disabled : ink.text} /></Round>
       return <Label key={action.id} ink={ink} label={action.label} testID={`dashboard-action-${action.id}`} to={action.to} disabled={off} onPress={() => open(action.to!)} />
     })}
+    {formCommit ? <Button testID="catalog-save" ink={ink} primary label={formCommit.label} disabled={formCommit.disabled} busy={formCommit.busy} onPress={formCommit.run} /> : null}
   </View>
   const titleProps = { ref: title, role: 'heading' as const, 'aria-level': 1, tabIndex: -1 as const }
   const backControl = (to: string) => labels ? <Round ink={ink} label={labels.back_label} testID="dashboard-navbar-back" to={to}
@@ -286,7 +291,7 @@ function FormOverlay({ level, host, url, colorScheme, changed }: { level: Dashbo
 /** The levels the last drawn address showed, across every shell this app has mounted. */
 let lastShown: readonly string[] = []
 
-export function Panes({ host, url, levels: every, bp, ink, labels, colorScheme, initialDocuments, held, arrivingDocument, covered, menuTo, openSearch }: {
+export function Panes({ host, url, levels: every, bp, ink, labels, colorScheme, initialDocuments, held, arrivingDocument, covered, menuTo, organizationName, openSearch }: {
   host: DashboardHost
   url: string
   levels: readonly DashboardLevel[]
@@ -301,6 +306,7 @@ export function Panes({ host, url, levels: every, bp, ink, labels, colorScheme, 
   covered?: boolean
   /** The Menu a destination root exits to. */
   menuTo?: string
+  organizationName?: string
   openSearch(): void
 }) {
   const [heads, setHeads] = useState<Record<string, Head>>({})
@@ -337,6 +343,11 @@ export function Panes({ host, url, levels: every, bp, ink, labels, colorScheme, 
   }
   const exitOf = (at: number) => at > 0 && headFor(levels[at - 1]!)?.create_open ? upOf(at - 1) ?? upOf(at) : upOf(at)
   const end = levels.length - 1
+  const active = levels[end]
+  const activeTitle = active && headFor(active)?.title
+  useEffect(() => {
+    if (Platform.OS === 'web' && !covered && activeTitle) document.title = dashboardTabTitle(activeTitle, active.org === null ? undefined : organizationName)
+  }, [activeTitle, active?.org, organizationName, covered])
   const lastLeaf = end >= 0 && isLeafLevel(levels, end)
   // Three panes share the width; a pair halves it.
   const third = bp.wide && levels[end]?.thirdPane === true

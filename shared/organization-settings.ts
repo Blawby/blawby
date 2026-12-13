@@ -178,7 +178,7 @@ export function websiteSettingsDisplay(settings: {
   if (settings.consultation_choices !== null && !consultation || settings.lodging_booking && !confirmation) throw new Error('Website booking display settings are invalid')
   return {
     status_label, font_label, vertical_label: getVerticalLabel(settings.vertical, locale),
-    booking_title: consultation ? platformText(locale, 'cms_metadata.registry.consultation_settings_2d8c0c') : settings.vertical === 'restaurant' ? platformText(locale, 'cms_metadata.registry.reservation_settings_11679d') : platformText(locale, 'cms_metadata.registry.booking_settings_f06170'),
+    booking_title: settings.vertical === 'agency' ? platformText(locale, 'cms_metadata.registry.contact_form_2520a0') : consultation ? platformText(locale, 'cms_metadata.registry.consultation_settings_2d8c0c') : settings.vertical === 'restaurant' ? platformText(locale, 'cms_metadata.registry.reservation_settings_11679d') : platformText(locale, 'cms_metadata.registry.booking_settings_f06170'),
     booking_summary: consultation || confirmation?.label || (settings.inquiry_questions.length
       ? platformText(locale, 'cms_metadata.registry.count_intake_question_configured_count_intake_questions_configured_bec095', { count: settings.inquiry_questions.length }) : platformText(locale, 'cms_metadata.registry.contact_fields_only_2d96e2')),
   }

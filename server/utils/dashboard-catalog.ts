@@ -46,7 +46,7 @@ import { oncePerRequest } from '~/server/utils/request-scope'
 
 const kinds = [
   { value: 'menu', label: 'menu', empty: 'no_menu_yet' }, { value: 'experience', label: 'experiences', empty: 'no_experiences_yet' },
-  { value: 'service', label: 'services', empty: 'no_services_yet' }, { value: 'stay', label: 'places_to_stay', empty: 'no_places_to_stay_yet' },
+  { value: 'service', label: 'practice_areas_and_consultations', empty: 'no_practice_areas_or_consultations_yet' }, { value: 'stay', label: 'places_to_stay', empty: 'no_places_to_stay_yet' },
   { value: 'table', label: 'insights_tables', empty: 'no_tables_yet' }, { value: 'item', label: 'products', empty: 'no_products_yet' },
 ]
 

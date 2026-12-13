@@ -252,18 +252,33 @@ async function readEarningsScreen(event: H3Event, slug: string, leaf: EarningsLe
     const first = format(row.starts_at), last = row.ends_at ? format(row.ends_at) : first
     return `${row.title} · ${first === last ? first : `${first}–${last}`}`
   }
+  const monthChoices = months.map(month => ({
+    value: `${monthKey(month)}-01`,
+    label: formatCalendarDate(month.toISOString().slice(0, 10), locale, { month: 'long', year: 'numeric' }),
+    ...route('transactions', { ...filters, from: `${monthKey(month)}-01`, through: new Date(Date.UTC(month.getUTCFullYear(), month.getUTCMonth() + 1, 0)).toISOString().slice(0, 10) }),
+  }))
+  const periodChoice = monthChoices.find(choice => choice.to === route('transactions', filters).to)
+  const date = (value: string) => formatCalendarDate(value, locale, { dateStyle: 'medium' })
   return withHelp({ title: t('cms.transactions'),
-    filters: [
-      { value: 'all', label: t('cms.last_12_months'), ...route('transactions', { ...filters, from: undefined, through: undefined }) },
-      ...months.map(month => ({ value: `${monthKey(month)}-01`, label: formatCalendarDate(month.toISOString().slice(0, 10), locale, { month: 'long', year: 'numeric' }),
-        ...route('transactions', { ...filters, from: `${monthKey(month)}-01`, through: new Date(Date.UTC(month.getUTCFullYear(), month.getUTCMonth() + 1, 0)).toISOString().slice(0, 10) }) }))],
-    filter_label: t('cms.dates'), active_filter: from ?? 'all',
+    filter_menus: [
+      { id: 'month', label: t('cms.dates'), value: periodChoice?.value ?? (from || through ? 'range' : ''), choices: [
+        { value: '', label: t('cms.last_12_months'), ...route('transactions', { ...filters, from: undefined, through: undefined }) },
+        ...(from || through) && !periodChoice ? [{ value: 'range', label: [from && date(from), through && date(through)].filter(Boolean).join(' – '), ...route('transactions', filters) }] : [],
+        ...monthChoices,
+      ] },
+      { id: 'location', label: t('cms.location'), value: locationId ?? '', choices: [
+        { value: '', label: t('cms.all_locations'), ...route('transactions', { ...filters, location_id: undefined }) },
+        ...data.locations.map(location => ({ value: location.id, label: location.title, ...route('transactions', { ...filters, location_id: location.id }) })),
+      ] },
+      { id: 'type', label: t('cms.type'), value: type ?? '', choices: [
+        { value: '', label: t('cms.all_earnings_types'), ...route('transactions', { ...filters, earnings_type: undefined }) },
+        { value: 'paid', label: t('cms.paid'), ...route('transactions', { ...filters, earnings_type: 'paid' }) },
+        { value: 'refunded', label: t('cms.refunded'), ...route('transactions', { ...filters, earnings_type: 'refunded' }) },
+      ] },
+    ],
     empty_group: 'transactions', empty_title: t('cms.no_transactions_in_this_period'), empty_illustration: '/images/empty-states/payments.webp',
-    groups: [{ id: 'locations', label: t('cms.all_locations') }, { id: 'types', label: t('cms.all_earnings_types') }, { id: 'transactions', label: t('cms.transactions') }, { id: 'total', label: t('cms.export_csv') }],
+    groups: [{ id: 'transactions', label: t('cms.transactions') }, { id: 'total', label: t('cms.export_csv') }],
     rows: [
-      ...(data.locations.length > 1 ? [{ id: 'all-locations', group: 'locations', label: t('cms.all_locations'), ...route('transactions', { ...filters, location_id: undefined }) },
-        ...data.locations.map(location => ({ id: location.id, group: 'locations', label: location.title, image: location.image_url, ...route('transactions', { ...filters, location_id: location.id }) }))] : []),
-      ...[['', 'cms.all_earnings_types'], ['paid', 'cms.paid'], ['refunded', 'cms.refunded']].map(([value, key]) => ({ id: `type-${value || 'all'}`, group: 'types', label: t(key!), ...route('transactions', { ...filters, earnings_type: value || undefined }) })),
       ...data.payments.map(row => ({ id: row.id, group: 'transactions', image: row.image_url, label: `${paymentStateLabel(row, locale)} ${formatTimestamp(row.created_at, locale, 'UTC', { month: 'short', day: 'numeric' })}`,
         lines: [row.buyer_name ?? '', when(row)].filter(Boolean), value: money(row.captured_amount - row.refunded_amount, row.currency),
         value_detail: row.refunded_amount > 0 ? t('cms.refunded_value_1', { value_1: money(row.refunded_amount, row.currency) }) : row.currency, to: row.to })),

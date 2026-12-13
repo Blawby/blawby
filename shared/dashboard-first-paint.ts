@@ -25,6 +25,18 @@ export interface DashboardPage {
   vapid_public_key: string | null
 }
 
+/** The tab and its workspace use the same format on the first paint and after navigation. */
+export function dashboardTabTitle(title?: string, organization?: string) {
+  const scope = organization ?? 'Blawby'
+  return title ? `${title} | ${scope}` : scope
+}
+
+export function dashboardDocumentTitle(document: unknown): string | undefined {
+  const head = document as { title?: unknown; screen?: { title?: unknown }; labels?: { performance?: unknown } } | null | undefined
+  const title = head?.screen?.title ?? head?.title ?? head?.labels?.performance
+  return typeof title === 'string' ? title : undefined
+}
+
 /** The element of a dashboard page's HTML that carries its `DashboardPage`. */
 export const DASHBOARD_PAYLOAD_ELEMENT = 'dashboard-payload'
 

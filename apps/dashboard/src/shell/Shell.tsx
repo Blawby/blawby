@@ -207,7 +207,7 @@ export function DashboardShell({ host, url, levels, workspace, personal, covered
     {/* Keep open screens and their refresh subscriptions alive while the offline state covers their content. */}
     <View style={{ flex: 1, minHeight: 0, display: hideContent ? 'none' : 'flex' }}>
       {levels.length ? <Panes host={host} url={url} levels={levels} bp={bp} ink={ink} labels={chrome} colorScheme={scheme} initialDocuments={initialDocuments} held={store.held}
-        arrivingDocument={arrivingDocument} covered={covered} menuTo={menu?.to} openSearch={() => setSearchOpen(true)} /> : <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 }}>
+        arrivingDocument={arrivingDocument} covered={covered} menuTo={menu?.to} organizationName={workspace?.organization_name} openSearch={() => setSearchOpen(true)} /> : <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 }}>
         {missing ? <Text accessibilityRole="alert" style={{ color: ink.text, fontSize: 16, textAlign: 'center' }}>{missing}</Text> : null}
       </View>}
     </View>

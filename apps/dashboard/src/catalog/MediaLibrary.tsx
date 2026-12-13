@@ -6,18 +6,29 @@ import type { CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import type { DashboardHost } from '../host'
 import { message, Said, type CatalogInk } from './ink'
 import { Backdrop } from '../Backdrop'
+import { Play } from '../Glyphs'
+import { mediaStillUrl } from '../../../../shared/media-placement-contract'
+
+export function VideoMark({ ink }: { ink: CatalogInk }) {
+  return <View pointerEvents="none" style={{ position: 'absolute', inset: 0, alignItems: 'center', justifyContent: 'center' }}>
+    <View style={{ borderRadius: 20, padding: 9, backgroundColor: ink.text }}>
+      <Play size={16} color={ink.background} fill={ink.background} />
+    </View>
+  </View>
+}
 
 /** The words of the media library, from the document the control sits in. */
 export const MediaLibraryLabels = createContext<CatalogScreenDocument['media_library']>(undefined)
 
 interface Asset { id: string; kind: string; thumbnail_url?: string | null; public_url?: string; category?: string | null; file_name?: string; alt_text?: string }
-export interface LibraryChoice { asset_id: string; url: string | null; public_url: string | null; category?: string | null }
+export interface LibraryChoice { asset_id: string; url: string | null; public_url: string | null; kind?: string; category?: string | null }
 type LibraryUpload = { maxBytes: number; label: string; unavailable: string; failed: string; notReady: string }
 const isAssets = (value: unknown): value is { media: Asset[] } => typeof value === 'object' && value !== null && Array.isArray((value as { media?: unknown }).media)
   && (value as { media: unknown[] }).media.every(item => typeof item === 'object' && item !== null && typeof (item as { id?: unknown }).id === 'string')
 
 /** Choose a photo already in the business's library, through the media list the upload beside it adds to: shared by every photo field. */
-export function LibraryButton({ host, uploadPath, upload, accept, includeVideo, disabled, ink, pick }: { host: DashboardHost; uploadPath: string; upload?: LibraryUpload; accept: 'image' | 'pdf'; includeVideo?: boolean; disabled: boolean; ink: CatalogInk; pick(choice: LibraryChoice): void }) {
+export function LibraryButton({ host, uploadPath, upload, accept, videoLabel, disabled, ink, pick }: { host: DashboardHost; uploadPath: string; upload?: LibraryUpload; accept: 'image' | 'pdf'; videoLabel?: string; disabled: boolean; ink: CatalogInk; pick(choice: LibraryChoice): void }) {
+  const includeVideo = Boolean(videoLabel)
   const labels = useContext(MediaLibraryLabels)
   const [open, setOpen] = useState(false)
   const [assets, setAssets] = useState<Asset[]>()
@@ -68,10 +79,14 @@ export function LibraryButton({ host, uploadPath, upload, accept, includeVideo, 
             {failure ? <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure}</Text> : null}
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
               {assets?.map(asset => {
-                const url = asset.thumbnail_url ?? (asset.kind === 'image' ? asset.public_url ?? null : null)
-                return <Pressable key={asset.id} accessibilityRole="button" disabled={uploading} accessibilityLabel={asset.alt_text || asset.file_name || asset.id}
-                  onPress={() => choose({ asset_id: asset.id, url, public_url: asset.public_url ?? null, category: asset.category })} style={{ width: 96, height: 96, borderRadius: 8, overflow: 'hidden', backgroundColor: ink.card }}>
-                  {url ? <Image source={{ uri: url }} accessibilityLabel="" resizeMode="cover" style={{ width: '100%', height: '100%' }} /> : null}</Pressable>
+                const url = mediaStillUrl(asset)
+                const video = asset.kind === 'video'
+                const label = [video ? videoLabel : undefined, asset.alt_text || asset.file_name || asset.id].filter(Boolean).join(' · ')
+                return <Pressable key={asset.id} accessibilityRole="button" disabled={uploading} accessibilityLabel={label}
+                  onPress={() => choose({ asset_id: asset.id, url, public_url: asset.public_url ?? null, kind: asset.kind, category: asset.category })} style={{ width: 96, height: 96, borderRadius: 8, overflow: 'hidden', backgroundColor: ink.card }}>
+                  {url ? <Image source={{ uri: url }} accessibilityLabel="" resizeMode="cover" style={{ width: '100%', height: '100%' }} /> : null}
+                  {video ? <VideoMark ink={ink} /> : null}
+                </Pressable>
               })}
             </View>
             <Pressable accessibilityRole="button" disabled={uploading} onPress={close} style={{ alignSelf: 'flex-end', padding: 12 }}><Text style={{ color: ink.text }}>{labels.close}</Text></Pressable>

@@ -387,13 +387,22 @@ const catalogFieldSchema = z.object({
 export type CatalogField = z.infer<typeof catalogFieldSchema>
 
 const calendarLink = { to: z.string(), document: dashboardDocumentReferenceSchema }
+const calendarStayBarSchema = z.object({
+  id: z.string(), label: z.string(), accessibility_label: z.string(), check_in_date: z.string(), check_out_date: z.string(),
+  image: z.optional(z.nullable(z.string())), to: z.optional(z.string()),
+})
 const dateGridSchema = z.object({
   title: z.string(), weekdays: z.array(z.string()).check(z.length(7)),
+  stays: z.optional(z.array(calendarStayBarSchema)),
   months: z.array(z.object({ ...calendarLink, key: z.string(), label: z.string(),
+    weeks: z.optional(z.array(z.object({
+      from: z.string(), bars: z.array(z.object({ id: z.string(), begins: z.boolean(), ends: z.boolean(), left: z.number(), right: z.number(), lane: z.int() })),
+      overflow: z.optional(z.object({ ...calendarLink, label: z.string(), accessibility_label: z.string() })),
+    }))),
     days: z.array(z.object({ to: z.optional(z.string()), document: z.optional(dashboardDocumentReferenceSchema), date: z.string(), label: z.string(), accessibility_label: z.string(),
       in_month: z.boolean(), today: z.boolean(), entries: z.array(z.string()), cancelled_entry_indexes: z.optional(z.array(z.int().check(z.nonnegative()))),
-      unavailable: z.optional(z.boolean()), entry_rows: z.optional(z.array(catalogRowSchema)), overflow_label: z.optional(z.string()),
-      detail: z.optional(z.string()), note: z.optional(z.string()) })),
+      unavailable: z.optional(z.boolean()), selectable: z.optional(z.boolean()), entry_rows: z.optional(z.array(catalogRowSchema)), overflow_label: z.optional(z.string()),
+      detail: z.optional(z.string()), booking_count: z.optional(z.object({ value: z.string(), noun: z.string() })), note: z.optional(z.string()) })),
   })),
 })
 const calendarFilterSchema = z.object({
@@ -403,7 +412,12 @@ const calendarFilterSchema = z.object({
 const calendarDateChange = { path: z.string().check(z.startsWith('/api/dashboard/places/')), method: z.literal('PUT'), location_id: z.string(), label: z.string() }
 const businessCalendarSchema = z.object({
   view: z.enum(['list', 'month', 'year', 'homes', 'places', 'availability']), month: z.string(), date: z.string(), timezone: z.string(), day: z.optional(z.string()),
-  organization_id: z.string(), location_hint: z.optional(z.string()), location_filter: z.optional(calendarFilterSchema), kind_filter: z.optional(calendarFilterSchema),
+  organization_id: z.string(), header: z.optional(z.object({
+    period: z.string(), locale: z.string(), filters_label: z.string(), close_label: z.string(),
+    previous_year: z.string(), next_year: z.string(),
+  })), home_picker: z.optional(z.object({ ...calendarLink, label: z.string() })),
+  night_selection: z.optional(z.object({ label: z.string(), edit_label: z.string(), cancel_label: z.string(), to: z.string() })),
+  location_hint: z.optional(z.string()), location_filter: z.optional(calendarFilterSchema), kind_filter: z.optional(calendarFilterSchema),
   assignee_filter: z.optional(calendarFilterSchema), clear_filters: z.optional(z.object({ ...calendarLink, label: z.string() })),
   date_picker: z.optional(z.object({ ...calendarLink, label: z.string(), value: z.string(), input_key: z.literal('month'), path_parameter: z.literal('path') })),
   search: z.optional(z.object({ ...calendarLink, label: z.string(), empty_label: z.string(), value: z.string(), input_key: z.literal('q'), path_parameter: z.literal('path') })),
@@ -461,6 +475,7 @@ export const catalogStepsSchema = z.array(z.object({
 })).check(z.minLength(1))
 
 const catalogScreenSchema = z.object({
+  compact_sheet: z.optional(z.literal(true)), date_chip: z.optional(z.string()),
   date_grid: z.optional(dateGridSchema), business_calendar: z.optional(businessCalendarSchema), thread: z.optional(threadSchema),
   title: z.string(), availability_context: z.optional(z.object({
     organization_id: z.string(), member_id: z.string(), can_manage: z.boolean(), calendar_sync: z.boolean(),
@@ -524,14 +539,14 @@ const catalogScreenSchema = z.object({
       add_id: z.optional(z.string()), order_id: z.optional(z.string()), remove_id: z.optional(z.string()), move_id: z.optional(z.string()),
     })),
   }))),
-  filters: z.optional(z.array(z.object({ value: z.string(), label: z.string(), to: z.optional(z.string()), document: z.optional(dashboardDocumentReferenceSchema) }))),
+  filters: z.optional(z.array(z.object({ value: z.string(), label: z.string(), icon: z.optional(z.string()), to: z.optional(z.string()), document: z.optional(dashboardDocumentReferenceSchema) }))),
   filter_menus: z.optional(z.array(z.object({
     id: z.string(), label: z.string(), value: z.string(), choices: z.array(z.object({ value: z.string(), label: z.string(), to: z.string() })),
   }))),
   /** Heading over the rows flagged `optional_detail`, the details not added yet. */
   add_detail_label: z.optional(z.string()),
   filter_label: z.optional(z.string()), active_filter: z.optional(z.string()), /** Cards: raised editor cards. Grid: the rows with a picture as square tiles, the rest as rows below them. */
-  row_style: z.optional(z.enum(['cards', 'grid'])), filter_style: z.optional(z.literal('segmented')),
+  row_style: z.optional(z.enum(['cards', 'grid'])), filter_style: z.optional(z.enum(['segmented', 'pills'])),
   revision: z.optional(z.string()), save_in_header: z.optional(z.literal(true)), save_label: z.optional(z.string()), cancel_label: z.optional(z.string()), close_on_save: z.optional(z.boolean()),
   /** The save moves money or removes something for good, so its button is Vue's error colour, as Approve refund. */
   save_destructive: z.optional(z.literal(true)),

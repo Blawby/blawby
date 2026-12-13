@@ -36,14 +36,14 @@ export function affectedDocument(scope: DocumentChange, path: string): boolean {
     (target.pathname === '/api/dashboard/catalog' && (view === 'team' || view === 'team-conversation' || view === 'tasks' || view === 'product_create' || view === 'stay_setup'
       || view === 'listing' && /^(team|host|booking|availability|setup)(\/|$)/.test(target.searchParams.get('screen') ?? ''))
       || target.pathname === '/api/dashboard/sessions/form')) return true
-  if (target.pathname === calendarEndpoint && target.searchParams.has('path')) {
+  if (target.pathname === calendarEndpoint && target.searchParams.get('view') === 'screen' && target.searchParams.has('path')) {
     const calendar = new URL(target.searchParams.get('path')!, base)
     const workspace = calendar.pathname.split('/')[2]
     const product = calendar.searchParams.get('product_id')
     if (scope.assignmentOrg && workspace === encodeURIComponent(scope.assignmentOrg)) return true
     return scope.documents.some(document => {
       const url = new URL(document, base)
-      if (url.pathname !== calendarEndpoint || !url.searchParams.has('path')) return false
+      if (url.pathname !== calendarEndpoint || url.searchParams.get('view') !== 'screen' || !url.searchParams.has('path')) return false
       const affected = new URL(url.searchParams.get('path')!, base)
       const edited = affected.searchParams.get('product_id')
       return affected.pathname.split('/')[2] === workspace && (!edited || !product || product === edited)

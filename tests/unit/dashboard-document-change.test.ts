@@ -54,6 +54,7 @@ test('a product write expires its calendar and catalog filters within its worksp
   assert.equal(affectedDocument(change, calendar()), true)
   assert.equal(affectedDocument(change, calendar('second-product')), false)
   assert.equal(affectedDocument(change, calendar('first-product', 'other')), false)
+  assert.equal(affectedDocument(change, '/api/dashboard/bookings/calendar?view=settings&path=%2Fdashboard%2Ffixture%2Fcalendar%2Fsettings'), false)
   assert.equal(affectedDocument(change, '/api/dashboard/catalog?org=fixture&document=true&kind=stay'), true)
 })
 

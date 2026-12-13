@@ -317,7 +317,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
   const commit = doc.commit?.kind === 'save_catalog_fields' || doc.commit?.kind === 'save_organization_settings' || doc.commit?.kind === 'submit_request' || doc.commit?.kind === 'start_checkout' ? doc.commit : undefined
   const photoParts = commit?.kind === 'submit_request' ? commit.photo_parts : undefined
   const photoPath = commit?.kind === 'submit_request' && photoParts ? commit.path : undefined
-  const initial = (source: CatalogScreenDocument) => Object.fromEntries(source.fields.map(field => [field.key, field.value]))
+  const initial = (source: CatalogScreenDocument) => Object.fromEntries([...source.fields, ...source.steps?.flatMap(entry => entry.controls ?? []) ?? []].map(field => [field.key, field.value]))
   // An end set on another day than the form's date keeps that day: it is pinned until its day is set to the form's date again.
   const pinned = useRef(new Set<string>())
   const manualEnds = useRef(new Set<string>())
@@ -402,8 +402,8 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
     : (lists[rule.field] ?? [draft[rule.field] ?? '']).some(value => rule.values.includes(value))) ?? true
   // A form in steps shows only the fields of the step the reader is on.
   const here = (field: CatalogField) => shown(field) && (!step || step.fields.includes(field.key))
-  const toggles = formFields.filter(field => field.kind === 'toggle' && here(field))
-  const fields = formFields.filter(field => field.kind !== 'toggle' && here(field)).map(field => chosen?.labels?.[field.key] ? { ...field, label: chosen.labels[field.key]! } : field)
+  const toggles = step?.controls ? [] : formFields.filter(field => field.kind === 'toggle' && here(field))
+  const fields = formFields.filter(field => (field.kind !== 'toggle' || step?.controls) && here(field)).map(field => chosen?.labels?.[field.key] ? { ...field, label: chosen.labels[field.key]! } : field)
   // Checkout needs a chosen plan and a host that can bill; until then the button stays off.
   const checkoutReady = commit?.kind !== 'start_checkout' || Boolean(draft.plan && host.billing)
   const fieldValid = (field: CatalogField) => {
@@ -455,7 +455,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
     if (field.key in broken) return [field.rich_text?.labels.unavailable, broken[field.key]].filter(Boolean).join(' ')
     const refusal = refused[field.key]
     if (refusal && refusal.sent === submission()) return refusal.message
-    const base = baseline.fields.find(entry => entry.key === field.key)
+    const base = step?.controls?.find(entry => entry.key === field.key) ?? baseline.fields.find(entry => entry.key === field.key)
     const edited = field.kind === 'tags' || field.kind === 'photos' ? current(field) !== JSON.stringify(base?.values ?? []) : current(field) !== base?.value
     if (!edited && !checked.has(field.key) || fieldValid(field)) return undefined
     const empty = field.kind === 'tags' || field.kind === 'photos' ? !(lists[field.key] ?? []).length : !(draft[field.key] ?? '').trim()
@@ -463,7 +463,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
     return empty && !field.optional ? doc.required_label : field.invalid_label
   }
   const problemOf = (field: CatalogField): Problem | undefined => { const words = fieldMessage(field); return words ? { id: `${formId}-${field.key}-error`, message: words } : undefined }
-  const reset = () => { setBaseline(doc); setDraft(initial(doc)); resetDateFields(doc); setLists(initialLists(doc)); setPhotoDraft(null); setFailure(''); setRefused({}); setChecked(new Set()) }
+  const reset = () => { setBaseline(doc); setFileNames({}); setDraft(initial(doc)); resetDateFields(doc); setLists(initialLists(doc)); setPhotoDraft(null); setFailure(''); setRefused({}); setChecked(new Set()) }
   async function pickPhotos() {
     if (!photoPath || !photoParts || !host.photos || busy) return
     const remaining = photoParts.max_files - pendingPhotos.length
@@ -711,7 +711,10 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
     </View> : null}
     {toggles.length ? <View>{toggles.map((field, index) => <ToggleRow key={field.key} label={field.label} hint={field.hint} last={index === toggles.length - 1} disabled={busy || field.disabled} problem={problemOf(field)}
       value={draft[field.key] === 'true'} setValue={on => setDraft(current => ({ ...current, [field.key]: String(on) }))} ink={ink} />)}</View> : null}
-    {fields.map(field => { const problem = problemOf(field); const example = field.choice_preview && (field.choice_preview.previews[draft[field.key] ?? ''] ?? field.choice_preview.empty)
+    {fields.map(field => {
+      if (field.kind === 'toggle') return <ToggleRow key={field.key} label={field.label} hint={field.hint} last disabled={busy || field.disabled}
+        problem={problemOf(field)} value={draft[field.key] === 'true'} setValue={on => change(field, String(on))} ink={ink} />
+      const problem = problemOf(field); const example = field.choice_preview && (field.choice_preview.previews[draft[field.key] ?? ''] ?? field.choice_preview.empty)
       const choiceLink = following(field)?.link
       return <View key={field.key} style={{ gap: 4 }}>
       {/* The example a choice stands for, as a framed screenshot on a tinted band above the choices. */}

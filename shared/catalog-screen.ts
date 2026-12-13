@@ -8,6 +8,13 @@ import { memberSchedulingSettingsSchema } from './member-scheduling'
 import { parseOpeningHours, parseSpecialHours, type OpeningHours, type SpecialHours } from './reservation-hours'
 import { PRODUCT_KINDS } from './product-kinds'
 import type { ConversationPage } from './messages-contract'
+import { listingScreenEndpoint } from './catalog-routes'
+
+export {
+  bookingScreenEndpoint, catalogFilterLink, catalogMenuLink, contentScreenEndpoint, listingScreenEndpoint,
+  locationsScreenEndpoint, productCreateEndpoint, purchaseScreenEndpoint, stayHomeSetupEndpoint, websiteScreenEndpoint,
+  type ContentLeaf, type LocationLeaf,
+} from './catalog-routes'
 
 /** The listing fields Airbnb takes only on its own site: a save of one is finished there, by the host or their assistant. */
 export const AIRBNB_ONLY_FIELD_KEYS = ['name', 'description', 'photos', 'amenities', 'max_guests', 'bedrooms', 'bathrooms', 'beds', 'check_in_method', 'wifi', 'directions', 'house_manual'] as const
@@ -659,31 +666,6 @@ export const catalogScreenDocumentSchema = z.required(catalogScreenSchema, { pre
 
 export type CatalogScreenDocument = z.infer<typeof catalogScreenDocumentSchema>
 
-/** A catalog filter selected from the workspace tab, guided setup, or the filter control. */
-export function catalogFilterLink(slug: string, kind = 'all'): DashboardDocumentLink {
-  const base = `/dashboard/${encodeURIComponent(slug)}/products`
-  const filter = kind === 'all' ? '' : '?' + new URLSearchParams({ kind })
-  const query = new URLSearchParams({ org: slug, document: 'true' })
-  if (kind !== 'all') query.set('kind', kind)
-  return { to: base + filter, document: { kind: 'catalog_screen', endpoint: '/api/dashboard/catalog?' + query } }
-}
-
-export function catalogMenuLink(slug: string, locationId?: string | null, sectionId?: string, field?: string, noun: 'section' | 'collection' = 'section'): DashboardDocumentLink {
-  const base = `/dashboard/${encodeURIComponent(slug)}/products/menu`
-  const web = new URLSearchParams()
-  if (sectionId && noun === 'section') web.set('kind', 'dish')
-  if (locationId) web.set('location_id', locationId)
-  const query = new URLSearchParams({ org: slug, document: 'true', view: sectionId ? 'section' : 'menu' })
-  if (locationId) query.set('location_id', locationId)
-  if (sectionId) query.set('section_id', sectionId)
-  if (sectionId && noun === 'collection') query.set('section_kind', 'collection')
-  if (field) query.set('field', field)
-  const path = sectionId ? `/${encodeURIComponent(sectionId)}` : ''
-  return { to: base + path + (field ? '/' + field : '') + (web.size ? '?' + web : ''),
-    document: { kind: 'catalog_screen', endpoint: '/api/dashboard/catalog?' + query },
-  }
-}
-
 /** A product editor's document, or one of its fields', addressed by its business's slug at `locationId`'s scope. */
 export function catalogProductDocument(slug: string, productId: string, locationId?: string | null, field?: string): DashboardDocumentLink['document'] {
   return { kind: 'catalog_screen', endpoint: listingScreenEndpoint(slug, productId, field ?? 'index', locationId) }
@@ -705,27 +687,6 @@ export function catalogScreenPatterns(slug: string, includesProductEditor: boole
   })) : [])]
 }
 
-/** One screen of a stay listing's editor: the list or leaf under its product, read as a catalog document. */
-export function listingScreenEndpoint(slug: string, productId: string, screen: string, locationId?: string | null) {
-  return '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'listing', product_id: productId, screen, ...(locationId ? { location_id: locationId } : {}) })
-}
-
-/** A small form of one reservation: its dates, guest, private note, a payment recorded or a refund sent; a change form's window starts at `from`. */
-export function bookingScreenEndpoint(slug: string, bookingId: string, leaf: string, query: Record<string, unknown> = {}) {
-  const scope: Record<string, string> = Object.fromEntries(['payment', 'back', 'from'].flatMap(key => typeof query[key] === 'string' ? [[key, query[key] as string]] : []))
-  return '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'booking', booking: bookingId, leaf, ...scope })
-}
-
-/** A purchase the business received (a payment's page): its detail, or one of its small forms. */
-export function purchaseScreenEndpoint(slug: string, paymentId: string, leaf: string, query: Record<string, string> = {}) {
-  return '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'purchase', booking: paymentId, leaf, ...query })
-}
-
-/** The form that creates a product, for the kind, location and collection the catalog named. */
-export function productCreateEndpoint(slug: string, query: Record<string, string | undefined>) {
-  return '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'product_create', ...Object.fromEntries(Object.entries(query).filter((entry): entry is [string, string] => entry[1] !== undefined)) })
-}
-
 /** The creation screen and its selected location's address editor share the same draft scope. */
 export function productCreatePath(slug: string, query: Record<string, unknown>, address?: string) {
   const params = new URLSearchParams()
@@ -734,16 +695,6 @@ export function productCreatePath(slug: string, query: Record<string, unknown>, 
     if (typeof value === 'string' && value) params.set(key, value)
   }
   return `/dashboard/${encodeURIComponent(slug)}/products/new${address ? '/address/' + encodeURIComponent(address) : ''}${params.size ? '?' + params : ''}`
-}
-
-/** The guided setup of a first home, one form in steps. */
-export function stayHomeSetupEndpoint(slug: string) {
-  return '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'stay_setup' })
-}
-
-/** A website settings screen: the list or leaf under Website, read as a catalog document. */
-export function websiteScreenEndpoint(slug: string, screen: string) {
-  return '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'website', screen })
 }
 
 /** The platform accounts screen: every account, a page at a time, optionally with the one an onboarding link names. */
@@ -788,16 +739,6 @@ export function earningsScreenEndpoint(slug: string, leaf: EarningsLeaf, params:
 export type ShippingLeaf = 'index' | 'pickup' | 'zone'
 export function shippingScreenEndpoint(slug: string, leaf: ShippingLeaf, params: Record<string, string | undefined> = {}) {
   return '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'shipping', leaf, ...Object.fromEntries(Object.entries(params).filter((entry): entry is [string, string] => entry[1] !== undefined)) })
-}
-
-export type LocationLeaf = 'index' | 'new' | 'overview' | 'settings' | 'status' | 'name' | 'description' | 'contact' | 'address' | 'photos' | 'hours' | 'exceptions' | 'exception' | `hours/${string}`
-export function locationsScreenEndpoint(slug: string, leaf: LocationLeaf, params: Record<string, string | undefined> = {}) {
-  return '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'locations', leaf, ...Object.fromEntries(Object.entries(params).filter((entry): entry is [string, string] => entry[1] !== undefined)) })
-}
-
-export type ContentLeaf = 'qa' | 'qa-record' | 'reviews' | 'review' | 'careers' | 'career' | 'categories' | 'category' | 'posts' | 'post' | 'blog' | 'article' | 'newsletter' | 'questions' | 'question' | 'questions-copy' | 'pages' | 'page' | 'section' | 'record'
-export function contentScreenEndpoint(slug: string, leaf: ContentLeaf, params: Record<string, string | undefined> = {}) {
-  return '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'content', leaf, ...Object.fromEntries(Object.entries(params).filter((entry): entry is [string, string] => entry[1] !== undefined)) })
 }
 
 export type BillingLeaf = 'index' | 'upgrade' | 'change' | 'strategy' | 'managed-ads'

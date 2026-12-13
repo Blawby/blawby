@@ -20,20 +20,22 @@ export interface OfferingSetupContext {
   organizationId: string
   orgSlug: string
   actorId: string
+  locale: string
+  t: (key: string, values?: Record<string, string | number>) => string
   principal: MemberAccessPrincipal
   exitTo?: string
   read: ReturnType<ReturnType<typeof prepareOfferingSetup>['read']>
 }
 
 export const invalidOfferingAnswer = (message: string) => new HTTPError({ statusCode: 400, statusMessage: message, data: { code: 'INVALID_OFFERING_ANSWER' } })
-export const offeringSetupChanged = (field?: string) => new HTTPError({ statusCode: 409, statusMessage: 'Setup changed. Reopen it to continue.', data: { code: 'OFFERING_SETUP_CHANGED', ...(field ? { field } : {}) } })
+export const offeringSetupChanged = (t: OfferingSetupContext['t'], field?: string) => new HTTPError({ statusCode: 409, statusMessage: t('offering_setup_changed'), data: { code: 'OFFERING_SETUP_CHANGED', ...(field ? { field } : {}) } })
 export const offeringToday = (orgSlug: string) => `/dashboard/${encodeURIComponent(orgSlug)}`
 
 export function offeringDestination(orgSlug: string, kind: 'menu' | 'experience' | 'service', productId: string, locationId?: string): OfferingSetupResponse {
   return { to: `${catalogPath(orgSlug)}?kind=${kind}`, product_id: productId, ...(locationId ? { location_id: locationId } : {}) }
 }
 
-export function offeringScreen(input: {
+export function offeringScreen(t: OfferingSetupContext['t'], input: {
   id: string
   title: string
   detail?: string
@@ -48,10 +50,10 @@ export function offeringScreen(input: {
     step: {
       id: input.id, title: input.title, ...(input.detail ? { detail: input.detail } : {}),
       fields: input.fields, position: input.index + 1, total: input.total,
-      next_label: input.index + 1 === input.total ? 'Finish' : 'Next',
+      next_label: t(input.index + 1 === input.total ? 'finish' : 'next'),
     },
     ...(input.revision ? { revision: input.revision } : {}),
-    back_to: input.backTo, exit_to: input.exitTo, back_label: 'Back', exit_label: 'Save & exit',
+    back_to: input.backTo, exit_to: input.exitTo, back_label: t('back'), exit_label: t('save_and_exit'),
   }
 }
 
@@ -64,10 +66,10 @@ export function currencySymbol(currency: string): string {
   return formatted.formatToParts(0).find(part => part.type === 'currency')!.value
 }
 
-export function offeringTimezone(value = ''): OfferingSetupField {
+export function offeringTimezone(t: OfferingSetupContext['t'], value = ''): OfferingSetupField {
   const choices = [...new Set([value, ...TIMEZONE_OPTIONS])].filter(Boolean)
     .map(zone => ({ value: zone, label: timezoneLabel(zone) }))
-  return offeringField('timezone', 'Time zone', 'timezone', value, { choices })
+  return offeringField('timezone', t('time_zone'), 'timezone', value, { choices })
 }
 
 export function submittedValue(answer: OfferingSetupAnswer, key: string): string {

@@ -7,8 +7,9 @@ import { MAP_STYLE } from '~/server/utils/stay-setup-screen'
 import { prepareStayHomeCore, stayAccessFor, type StayAccess } from '~/server/domain/stays'
 import { stayCheckoutTasks, stayCheckInMethods, type StayCheckoutTask } from '~/shared/stay-listing'
 import { STAY_CHECKOUT_DETAILS_LIMIT, isStayCheckoutTask, STAY_ARRIVAL_TEXT_LIMITS } from '~/shared/stay-arrival'
-import { STAY_EXTRA_PERSON_PRICE, STAY_PRICING_RULE_TYPES, STAY_STANDARD_FEE_TYPES, type StayStandardFeeType } from '~/shared/bookings'
+import { MAX_STAY_NIGHTS, STAY_EXTRA_PERSON_PRICE, STAY_PRICING_RULE_TYPES, STAY_STANDARD_FEE_TYPES, type StayPricingRule, type StayStandardFeeType } from '~/shared/bookings'
 import { currencyFractionDigits, isCurrencyCode } from '~/shared/currencies'
+import { formatMinorAmount, minorAmountToMajor } from '~/shared/prices'
 import { projectPublicLocation } from '~/shared/location-sharing'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { platformText } from '~/shared/platform-locales'
@@ -126,37 +127,94 @@ export function stayHomeForm(slug: string, productId: string, access: StayAccess
   })
 }
 
-/** A home's nightly price: its base price, weekend price and pricing rules, saved through the stay home operation. */
-export function stayPriceScreen(event: H3Event, slug: string, productId: string, price: { currency: string; base_price_minor: number | null; calendar_rules: StayHomeRead['calendar_rules'] }, access: StayAccess): CatalogScreenDocument {
+/** The price index and its individual editors share the home's one price and rules. */
+export function stayPriceScreen(event: H3Event, slug: string, productId: string, screen: string, price: {
+  currency: string; base_price_minor: number | null; calendar_rules: StayHomeRead['calendar_rules']; updated_at: string
+}, access: StayAccess): CatalogScreenDocument {
   const locale = applicationLocale(event)
-  const t = (key: string) => platformText(locale, `cms.${key}`)
+  const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
   const base = `/dashboard/${encodeURIComponent(slug)}/products/${encodeURIComponent(productId)}`
+  const index = `${base}/price`
   const form = stayHomeForm(slug, productId, access, t)
-  if (!isCurrencyCode(price.currency)) throw new Error('Unsupported organization currency')
-  const digits = currencyFractionDigits(price.currency)
-  const major = (minor: number | null | undefined) => minor === null || minor === undefined ? '' : (minor / 10 ** digits).toFixed(digits)
+  const { currency } = price
+  if (!isCurrencyCode(currency)) throw new Error('Unsupported organization currency')
+  const digits = currencyFractionDigits(currency)
+  const minorPerMajor = 10 ** digits
   const rules = price.calendar_rules
-  const wholeAmount = (key: string, label: string, value: number | undefined, currency?: string): CatalogField => ({
-    key: `calendar_rules.${key}`, label, kind: 'number', value: value == null ? '' : String(value), optional: true, placeholder: t('not_set'),
-    ...(key === 'price_per_extra_person' ? { hint: currency, min: STAY_EXTRA_PERSON_PRICE.min, max: STAY_EXTRA_PERSON_PRICE.max, zero_allowed: true }
-      : currency ? { hint: currency, min: 0, max: 100_000 } : { min: 1, max: 99 }),
+  const format = (amount: number) => formatMinorAmount(amount, currency, locale, 'omit_whole_fraction')
+  const night = (key: string, label: string, amount: number | null, placeholder: string, hint?: string): CatalogField => ({
+    key, label, kind: 'money', suffix: currency, optional: true, minor_digits: digits, placeholder, hint,
+    value: amount === null ? '' : minorAmountToMajor(amount, currency),
+    figure: { money: { currency, locale, caption: t('nightly_price_before_taxes', { amount: '{amount}' }) } },
   })
-  return form(t('price_and_fees'), base, [
-    { key: 'base_price_minor', label: platformText(locale, 'cms.per_night'), kind: 'money', prominent: true, suffix: price.currency, value: major(price.base_price_minor), optional: true, minor_digits: digits },
-    { key: 'calendar_rules.weekend_price_minor', label: platformText(locale, 'cms.weekend_price'), kind: 'money', suffix: price.currency, value: major(rules?.weekend_price_minor), optional: true, minor_digits: digits,
-      hint: t('friday_and_saturday_nights'), placeholder: t('same_as_base_price') },
-    ...(Object.keys(STAY_STANDARD_FEE_TYPES) as StayStandardFeeType[]).map(type =>
-      wholeAmount(`standard_fees.${type}`, t(type.toLowerCase()), rules?.standard_fees?.[type], price.currency)),
-    wholeAmount('guests_included', t('guests_included'), rules?.guests_included),
-    wholeAmount('price_per_extra_person', t('price_per_extra_person'), rules?.price_per_extra_person, price.currency),
-    { key: 'calendar_rules.pricing_rules', label: t('discount_rules'), kind: 'records', optional: true,
-      value: JSON.stringify((rules?.pricing_rules ?? []).map(rule => ({ rule_type: rule.rule_type, threshold_one: String(rule.threshold_one), price_change: String(rule.price_change) }))),
-      records: { item_label: platformText(locale, 'cms.discount_rule_number', { value_1: '{value_1}' }), remove_label: platformText(locale, 'cms.remove_value_1', { value_1: '{value_1}' }), add_label: t('add_discount_rule'), columns: [
-        { key: 'rule_type', label: t('discount_rule_type'), kind: 'choice', choices: Object.entries(STAY_PRICING_RULE_TYPES).map(([value, rule]) => ({ value, label: platformText(locale, rule.message), description: platformText(locale, rule.detail) })) },
-        { key: 'threshold_one', label: t('discount_rule_threshold'), kind: 'integer' },
-        { key: 'price_change', label: t('discount_rule_percent'), kind: 'integer', suffix: '%' },
-      ] } },
-  ], { rows: [{ id: 'open-nightly-calendar', label: t('open_nightly_calendar'), summary: '', to: `/dashboard/${encodeURIComponent(slug)}/calendar?product_id=${encodeURIComponent(productId)}` }] },
-  // The rules this form does not edit ride in its write, so saving prices keeps them.
-  (() => { const { weekend_price_minor: _weekend, pricing_rules: _discounts, standard_fees: _fees, guests_included: _guests, price_per_extra_person: _extra, ...kept } = rules ?? {}; return Object.keys(kept).length ? { calendar_rules: kept } : undefined })())
+  const fee = (key: string, label: string, amount: number | undefined, extraGuest = false): CatalogField => ({
+    key: `calendar_rules.${key}`, label, kind: 'number', value: amount === undefined ? '' : String(amount), optional: true,
+    placeholder: t('not_set'), suffix: currency, figure: { step: 1, money: { currency, locale } },
+    min: extraGuest ? STAY_EXTRA_PERSON_PRICE.min : 0, max: extraGuest ? STAY_EXTRA_PERSON_PRICE.max : 100_000, ...(extraGuest && { zero_allowed: true }),
+  })
+  const amountSummary = (amount: number | undefined) => amount === undefined ? t('not_set') : format(amount * minorPerMajor)
+  const fees = Object.keys(STAY_STANDARD_FEE_TYPES) as StayStandardFeeType[]
+  const fields = [
+    { id: 'nightly', field: night('base_price_minor', t('per_night'), price.base_price_minor, t('not_set')),
+      summary: price.base_price_minor === null ? t('not_set') : t('value_1_per_night', { value_1: format(price.base_price_minor) }) },
+    { id: 'weekend', field: night('calendar_rules.weekend_price_minor', t('weekend_price'), rules?.weekend_price_minor ?? null, t('same_as_base_price'), t('friday_and_saturday_nights')),
+      summary: rules?.weekend_price_minor === undefined ? t('same_as_base_price') : format(rules.weekend_price_minor) },
+    ...fees.map(type => ({ id: type.toLowerCase().replace(/_/g, '-'), field: fee(`standard_fees.${type}`, t(type.toLowerCase()), rules?.standard_fees?.[type]), summary: amountSummary(rules?.standard_fees?.[type]) })),
+    { id: 'guests-included', field: { key: 'calendar_rules.guests_included', label: t('guests_included'), kind: 'number' as const, optional: true,
+      value: rules?.guests_included === undefined ? '' : String(rules.guests_included), min: 1, max: 99, figure: { step: 1 }, placeholder: t('not_set') },
+      summary: rules?.guests_included === undefined ? t('not_set') : new Intl.NumberFormat(locale).format(rules.guests_included) },
+    { id: 'extra-guest', field: fee('price_per_extra_person', t('price_per_extra_person'), rules?.price_per_extra_person, true), summary: amountSummary(rules?.price_per_extra_person) },
+  ]
+  const discounts = rules?.pricing_rules ?? []
+  const percent = new Intl.NumberFormat(locale, { style: 'percent' })
+  const discountTitle = (rule: StayPricingRule) => rule.rule_type === 'STAYED_AT_LEAST_X_DAYS' && rule.threshold_one === 7 ? t('stay_setup_weekly_discount')
+    : rule.rule_type === 'STAYED_AT_LEAST_X_DAYS' && rule.threshold_one === 28 ? t('stay_setup_monthly_discount') : platformText(locale, STAY_PRICING_RULE_TYPES[rule.rule_type].message)
+  const row = (id: string, label: string, summary: string, unset: boolean, path = id): CatalogRow => ({
+    id, label, summary, summary_style: 'title', to: `${index}/${path}`, document: { kind: 'catalog_screen', endpoint: listingScreenEndpoint(slug, productId, `price/${path}`) },
+    ...(unset && access.manage ? { badge: { tone: 'neutral', label: t('add') } } : {}),
+  })
+  if (screen === 'price') return {
+    title: t('price_and_fees'), presentation: dashboardPresentation, back_to: base, fields: [], row_style: 'cards',
+    rows: [...fields.map(({ id, field, summary }) => row(id, field.label, summary, field.value === '')),
+      ...discounts.map((rule, at) => row(`discount-${at}`, discountTitle(rule), percent.format(rule.price_change / 100), false)),
+      ...(access.manage ? [row('add-discount', t('add_discount_rule'), '', false, 'discount-new')] : []),
+      { id: 'open-nightly-calendar', label: t('open_nightly_calendar'), summary: '', to: `/dashboard/${encodeURIComponent(slug)}/calendar?product_id=${encodeURIComponent(productId)}` }],
+  }
+  const discount = /^price\/discount-(new|0|[1-9]\d*)(\/eligibility)?$/.exec(screen)
+  if (discount) {
+    const adding = discount[1] === 'new'
+    const at = adding ? discounts.length : Number(discount[1])
+    const existing = discounts[at]
+    if (!existing && !adding || adding && discount[2]) throw new HTTPError({ statusCode: 404, message: 'Discount not found' })
+    const rulePath = `calendar_rules.pricing_rules.${at}`
+    const path = `${index}/discount-${at}`
+    const title = existing ? discountTitle(existing) : t('add_discount_rule')
+    const eligibility: CatalogField[] = [
+      { key: `${rulePath}.rule_type`, label: t('discount_rule_type'), kind: 'select', value: existing?.rule_type ?? '',
+        choices: Object.entries(STAY_PRICING_RULE_TYPES).map(([value, rule]) => ({ value, label: platformText(locale, rule.message), description: platformText(locale, rule.detail) })) },
+      { key: `${rulePath}.threshold_one`, label: t('discount_rule_threshold'), kind: 'number', value: existing ? String(existing.threshold_one) : '', whole_number: true, min: 0, max: MAX_STAY_NIGHTS },
+    ]
+    const body = { updated_at: price.updated_at, calendar_rules: { ...rules, pricing_rules: discounts } }
+    if (discount[2]) return form(t('discount_rule_type'), path, eligibility, { allow_unchanged: false }, body)
+    const nights = existing?.rule_type === 'STAYED_AT_LEAST_X_DAYS' ? existing.threshold_one : 1
+    const consequence = nights === 1 ? t('value_1_per_night', { value_1: '{amount}' }) : t('stay_setup_discount_estimate', { value_1: '{amount}', value_2: nights })
+    const amount: CatalogField = { key: `${rulePath}.price_change`, label: title, kind: 'number', suffix: '%', whole_number: true, min: 1, max: 99,
+      value: existing ? String(existing.price_change) : '', placeholder: t('not_set'), figure: {
+        range: { min: 1, max: 99, step: 1 },
+        consequence: { label: consequence, locale, currency, base_price_minor: price.base_price_minor, nights, discount: true },
+      } }
+    const rows = existing ? [
+      row('eligibility', t('discount_rule_type'), platformText(locale, STAY_PRICING_RULE_TYPES[existing.rule_type].message), false, `discount-${at}/eligibility`),
+      ...(access.manage ? [{ id: 'remove', label: t('remove'), action: { kind: 'request' as const, label: t('remove'), requests: [{
+        path: `/api/dashboard/stay-homes/${encodeURIComponent(productId)}?org=${encodeURIComponent(slug)}`, method: 'PATCH' as const,
+        body: { ...body, calendar_rules: { ...rules, pricing_rules: discounts.filter((_, index) => index !== at) } },
+      }], return_to: index } }] : []),
+    ] : []
+    return form(title, index, adding ? [...eligibility, amount] : [amount], { allow_unchanged: false, rows }, body)
+  }
+  const field = fields.find(({ id }) => screen === `price/${id}`)?.field
+  if (!field) throw new HTTPError({ statusCode: 404, message: 'Price not found' })
+  return form(field.label, index, [field], { allow_unchanged: false }, {
+    updated_at: price.updated_at, ...(field.key.startsWith('calendar_rules.') && { calendar_rules: rules ?? {} }),
+  })
 }

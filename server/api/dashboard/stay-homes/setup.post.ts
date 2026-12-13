@@ -14,9 +14,12 @@ import { coordinatesFailure } from '~/utils/location-map'
 import { isCurrencyCode } from '~/shared/currencies'
 import { STAY_SAFETY_DETAILS_LIMIT } from '~/shared/stay-safety'
 import { readStayHomeSetupFlow } from '~/server/utils/stay-setup-screen'
-import { stayHomeSetupAddressDefaults, type StayHomeSetupLocation, stayHomeSetupSteps as steps, highlightChoices, disclosures, suggestedDiscounts, SETUP_DISCOUNTS, propertyGroups, clearStayHomeSetupDraft, readStayHomeSetupDraft, reopenUncommittedStayHomeSetupDraft, stayHomeDraftChanged, stayHomeDraftPhotos, writeStayHomeSetupDraft } from '~/server/utils/stay-home-setup-draft'
+import { stayHomeSetupAddressDefaults, type StayHomeSetupLocation, stayHomeSetupSteps, highlightChoices, disclosures, suggestedDiscounts, SETUP_DISCOUNTS, propertyGroups, clearStayHomeSetupDraft, readStayHomeSetupDraft, reopenUncommittedStayHomeSetupDraft, stayHomeDraftChanged, stayHomeDraftPhotos, writeStayHomeSetupDraft } from '~/server/utils/stay-home-setup-draft'
+import { applicationLocale } from '~/server/utils/localization'
+import { platformText } from '~/shared/platform-locales'
 import { creationDedupeKey, readCreationRecord } from '~/server/utils/organization-events'
 
+const steps = stayHomeSetupSteps()
 const roomStep = steps.find(step => step.id === 'rooms')!
 const highlightStep = steps.find(step => step.id === 'highlights')!
 const bookingStep = steps.find(step => step.id === 'booking')!
@@ -116,7 +119,7 @@ export default defineHandler(async (event) => {
   if (step.id === 'title') return next()
   const selected = highlightChoices.filter(choice => answers[choice.value] === 1)
   if (selected.length > highlightStep.max_selections) return invalid('highlights', 'Choose up to two highlights')
-  if (step.id === 'highlights') return jsonResponse({ next: steps[index + 1]!.id, suggested_description: selected.map(choice => choice.line).join(' ') })
+  if (step.id === 'highlights') return jsonResponse({ next: steps[index + 1]!.id, suggested_description: selected.map(choice => platformText(applicationLocale(event), `cms.stay_setup_highlight_line_${choice.value}`)).join(' ') })
   if (answers.description !== undefined && (typeof answers.description !== 'string' || answers.description.length > STAY_SETUP_DESCRIPTION_LIMIT)) return invalid('description', `Enter a description of up to ${STAY_SETUP_DESCRIPTION_LIMIT} characters`)
 
   if (step.id === 'description') return next()

@@ -176,7 +176,7 @@ const catalogRowSchema = z.object({
   /** `summary`: Vue's month surface: the label, the total in large type and its period centred over the chart, its columns as a legend, then its `open_label` button. */
   card_style: z.optional(z.enum(['report', 'summary', 'banner', 'offer', 'tile'])), image_size: z.optional(z.number().check(z.positive())),
   chart: z.optional(catalogChartSchema), dialog: z.optional(catalogDialogSchema),
-  avatar: z.optional(z.literal(true)), photos: z.optional(z.array(z.string())),
+  avatar: z.optional(z.literal(true)), photos: z.optional(z.array(z.string())), photo_summary: z.optional(z.string()),
   /** An avatar's corner mark, as the channel a stay was booked through, and the party beyond this person as "+N" beside it, as Vue's reservation. */
   avatar_mark: z.optional(z.object({ url: z.string(), label: z.string() })), avatar_more: z.optional(z.object({ text: z.string(), label: z.string() })),
   /** A legend dot before the label, the colour of the row's part of the screen's chart in each scheme. */
@@ -193,6 +193,7 @@ const catalogRowSchema = z.object({
   clamp: z.optional(z.object({ lines: z.int().check(z.positive()), more: z.string() })),
   /** The summary is the record's own title, shown at title size. */
   summary_style: z.optional(z.literal('title')),
+  summary_lines: z.optional(z.int().check(z.positive())),
   /** The summary as labelled values side by side, such as check-in beside checkout. */
   /** On a `summary` card, each is a legend line led by a dot in its part's colour (none for a value the chart doesn't draw). */
   columns: z.optional(z.array(z.object({ label: z.string(), value: z.string(), light: z.optional(chartColor), dark: z.optional(chartColor) }))),
@@ -240,6 +241,17 @@ const catalogFieldEditSchema = z.discriminatedUnion('kind', [
 ])
 
 const formBodySchema = z.record(z.string(), z.unknown())
+/** A large editable figure. A rate preview uses the same major amount and percentage as the draft. */
+const figureSchema = z.object({
+  step: z.optional(z.number().check(z.positive())),
+  money: z.optional(z.object({ locale: z.string(), currency: z.string(), caption: z.optional(z.string()) })),
+  range: z.optional(z.object({ min: z.number(), max: z.number(), step: z.number().check(z.positive()), initial: z.optional(z.number()) })),
+  consequence: z.optional(z.intersection(z.object({
+    label: z.string(), locale: z.string(), currency: z.string(),
+    nights: z.int().check(z.positive()), discount: z.optional(z.literal(true)),
+  }), z.union([z.object({ base_field: z.string() }), z.object({ base_price_minor: z.nullable(z.int().check(z.nonnegative())) })]))),
+  help: z.optional(z.object({ label: z.string(), to: z.string() })),
+})
 const catalogFieldSchema = z.object({
   key: z.string(), label: z.string(), value: z.string(),
   kind: z.enum(['text', 'email', 'phone', 'textarea', 'number', 'money', 'time', 'toggle', 'select', 'radio', 'url', 'tags', 'photos', 'pin', 'place', 'photo', 'upload', 'date', 'datetime', 'order', 'palette', 'navigation', 'options', 'records', 'rich_text', 'text_file']),
@@ -247,6 +259,9 @@ const catalogFieldSchema = z.object({
   accepted_value: z.optional(z.string()), secret: z.optional(z.literal(true)),
   text_file: z.optional(z.object({ choose_label: z.string(), failure_label: z.string(), max_bytes: z.int().check(z.positive()) })),
   pair: z.optional(z.object({ none: z.string() })),
+  choice_layout: z.optional(z.enum(['cards', 'tiles'])),
+  joined: z.optional(z.literal(true)),
+  separated: z.optional(z.literal(true)),
   choices: z.optional(z.array(z.object({ value: z.string(), label: z.string(), group: z.optional(z.string()), description: z.optional(z.string()),
     /** A plan card’s price and included features. */
     price: z.optional(z.string()), features: z.optional(z.array(z.string())), icon: z.optional(z.string()), image: z.optional(z.nullable(z.string())), body: z.optional(formBodySchema), title: z.optional(z.string()), save_label: z.optional(z.string()), labels: z.optional(z.record(z.string(), z.string())),
@@ -258,6 +273,7 @@ const catalogFieldSchema = z.object({
   submit: z.optional(z.object({ key: z.string(), format: z.enum(['text', 'local_end_of_day']), copy: z.optional(z.record(z.string(), z.string())) })),
   values: z.optional(z.array(z.string())), max_items: z.optional(z.int().check(z.positive())),
   optional: z.optional(z.boolean()), disabled: z.optional(z.boolean()), zero_allowed: z.optional(z.literal(true)), min: z.optional(z.number()), max: z.optional(z.number()), minor_digits: z.optional(z.int().check(z.gte(0)).check(z.lte(4))), max_length: z.optional(z.int().check(z.positive())), trim: z.optional(z.literal(true)),
+  whole_number: z.optional(z.literal(true)),
   empty_as_null: z.optional(z.literal(true)), section: z.optional(z.literal('details')), placeholder: z.optional(z.string()), remaining_label: z.optional(z.string()), display_url: z.optional(z.nullable(z.string())),
   playback_url: z.optional(z.nullable(z.string())), hint: z.optional(z.string()), timezone: z.optional(z.string()),
   /** A line under the control: the zone its times are in. */
@@ -270,8 +286,9 @@ const catalogFieldSchema = z.object({
   suffix: z.optional(z.string()),
   /** A phone field's country picker, as Vue's PhoneInput: its label, its search box's and its empty choice's names, and the country it starts on where the number names none. */
   phone: z.optional(z.object({ country_label: z.string(), search_label: z.string(), code_label: z.string(), country: z.optional(z.string().check(z.length(2))) })),
-  /** The screen's one figure, as Vue's nightly price: large, centred and semibold in its field. */
-  prominent: z.optional(z.literal(true)),
+  figure: z.optional(figureSchema),
+  /** Edit the value directly. The optional localized counter names `{remaining}` and `{limit}`. */
+  text_editor: z.optional(z.object({ counter: z.optional(z.string()) })),
   canvas: z.optional(z.enum(['heading', 'body'])),
   section_heading: z.optional(z.string()),
   /** On a tags field picked from grouped choices: the first of the pills that narrow the list to one group. `empty_label` is what a search with no match says. */
@@ -477,8 +494,7 @@ const threadSchema = z.object({
 })
 export type ThreadScreen = z.infer<typeof threadSchema>
 
-/** The ordered steps and their display text, used in the first document and when an answer changes the rest of the plan. */
-export const catalogStepsSchema = z.array(z.object({
+const catalogStepSchema = z.object({
   id: z.string(), title: z.string(), progress: z.string(), detail: z.optional(z.string()), next_label: z.optional(z.string()), fields: z.array(z.string()),
   controls: z.optional(z.array(catalogFieldSchema)),
   base: z.optional(formBodySchema),
@@ -486,7 +502,9 @@ export const catalogStepsSchema = z.array(z.object({
   rows: z.optional(z.array(catalogRowSchema)),
   finish: z.optional(z.object({ label: z.string(), when: z.array(z.object({ field: z.string(), values: z.array(z.string()).check(z.minLength(1)) })).check(z.minLength(1)) })),
   apply: z.optional(z.object({ response_key: z.string(), field: z.string() })),
-})).check(z.minLength(1))
+})
+/** The ordered steps and their display text, used in the first document and when an answer changes the rest of the plan. */
+export const catalogStepsSchema = z.array(catalogStepSchema).check(z.minLength(1))
 
 const catalogScreenSchema = z.object({
   compact_sheet: z.optional(z.literal(true)), date_chip: z.optional(z.string()),
@@ -581,6 +599,8 @@ const catalogScreenSchema = z.object({
     desktop_only: z.string(), diy_label: z.string(), help_label: z.string(), done_label: z.string() })),
   /** A form in steps: each step shows the named fields and is sent before the next opens. `apply` copies a response value into an empty field. */
   steps: z.optional(catalogStepsSchema),
+  setup_step: z.optional(z.extend(catalogStepSchema, { position: z.int().check(z.positive()), total: z.int().check(z.positive()) })),
+  setup_progress_label: z.optional(z.string()),
   active_step: z.optional(z.string()),
   back_step_label: z.optional(z.string()),
   /** A screen with nothing to show opens this dashboard path in its place. */

@@ -5,6 +5,13 @@ import { isStayRoomAccessibility, stayRoomAccessibilityFeatures, type StayRoomAc
 
 const PHOTO_ARTWORK = '/images/empty-states/photos.webp'
 
+/** The photo tour's outstanding edits, in the order a manager can take them. */
+export function stayPhotoTourTasks(rooms: readonly StayPhotoRoom[], photoCount: number): string[] {
+  if (!photoCount) return ['add']
+  if (!rooms.length) return ['rooms/add']
+  return rooms.filter(room => !room.photo_ids.length).map(room => `rooms/${encodeURIComponent(room.id)}/add`)
+}
+
 /** Authored rooms and spaces in a home's photo tour. Their existence implies no capacity or amenities. */
 export const stayPhotoRoomTypes = memoize((locale: string = 'en') => ({
   art_studio: { label: platformText(locale, 'stay.photo_room_types.art_studio'), artwork: PHOTO_ARTWORK },

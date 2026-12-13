@@ -1084,7 +1084,7 @@ const LISTING_FIELDS = ['property_type_group', 'property_type', 'listing_type', 
 const ARRIVAL_FIELDS = [...Object.keys(STAY_ARRIVAL_TEXT_LIMITS) as Array<keyof typeof STAY_ARRIVAL_TEXT_LIMITS>, 'check_in_method', 'checkout_instructions'] as const
 const LOCATION_FIELDS = ['address', 'latitude', 'longitude', 'stay_map_sharing'] as const
 const EDITABLE_HOME_FIELDS = ['internal_name', 'name', 'description', 'published', 'timezone', 'check_in_time', 'check_in_end_time', 'check_out_time', 'max_guests', 'min_nights', 'calendar_rules', 'base_price_minor',
-  'assigned_member_id', 'questions', 'expected_questions_revision', ...LISTING_FIELDS, ...Object.values(STAY_ALARM_DETAIL_KEYS), ...ARRIVAL_FIELDS, ...LOCATION_FIELDS] as const
+  'updated_at', 'assigned_member_id', 'questions', 'expected_questions_revision', ...LISTING_FIELDS, ...Object.values(STAY_ALARM_DETAIL_KEYS), ...ARRIVAL_FIELDS, ...LOCATION_FIELDS] as const
 
 /** The arrival guide fields a request names, checked; each problem names its field. */
 function arrivalPatch(body: Record<string, unknown>): Record<string, string | null> {
@@ -1156,7 +1156,9 @@ export async function updateStayHome(env: CloudflareEnv, db: DbClient, access: S
   const home = await readStayHome(db, access, productId)
   const unknown = Object.keys(body).find(key => !(EDITABLE_HOME_FIELDS as readonly string[]).includes(key))
   if (unknown) fail(422, 'INVALID_DETAIL', `${unknown} cannot be changed here`, unknown)
-  if (!Object.keys(body).length) fail(422, 'INVALID_DETAIL', 'Name at least one detail to change')
+  if (!Object.keys(body).some(key => key !== 'updated_at')) fail(422, 'INVALID_DETAIL', 'Name at least one detail to change')
+  const updatedAt = body.updated_at
+  if (updatedAt !== undefined && (typeof updatedAt !== 'string' || !Number.isFinite(Date.parse(updatedAt)))) fail(422, 'INVALID_DETAIL', 'Provide the Product updated_at value from the latest read', 'updated_at')
   for (const key of ['internal_name', 'name', 'timezone', 'max_guests', 'min_nights'] as const) {
     const value = body[key]
     if (key in body && (value === null || (typeof value === 'string' && !value.trim()))) fail(422, 'INVALID_DETAIL', `${key} cannot be empty`, key)
@@ -1211,7 +1213,8 @@ export async function updateStayHome(env: CloudflareEnv, db: DbClient, access: S
   // Clearing an already absent base price still asks for channel completion,
   // but creates no product pricing patch for updateProduct to preflight.
   if (pushes && patch.variants === undefined && patch.stay?.min_nights === undefined) await requireChannelPush(db, env, access.organizationId, productId)
-  const saved = Object.keys(patch).length ? await updateProduct(db, { organizationId: access.organizationId, productId, patch, actor: { actorId: access.actorId }, env, deferStayNightPush: true, stayImport }) : null
+  const saved = Object.keys(patch).length ? await updateProduct(db, { organizationId: access.organizationId, productId,
+    patch: { ...patch, updated_at: updatedAt }, actor: { actorId: access.actorId }, env, deferStayNightPush: true, stayImport }) : null
   const touched = saved ? touchesAirbnbSettings({ stay: saved.stay ?? undefined }, { stay: home }) : null
   // An import writes what Airbnb's listing already has: its discounts and listing settings are not sent back.
   const settings = touched && stayImport ? (touched.booking || touched.cancellation || touched.availability ? { ...touched, discounts: false, listing: false } : null) : touched

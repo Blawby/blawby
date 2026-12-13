@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useState } from 'react'
 import type { DashboardPresentation } from '../../../../shared/dashboard-presentation'
 
 export type CatalogInk = DashboardPresentation['light']
+export const tones = (ink: CatalogInk) => ({ success: ink.rating_accent, neutral: ink.secondary, warning: ink.warning_accent, error: ink.accent })
 /** A palette colour at an alpha, for a shadow or a photo's page dots: never for words, which take a token as it is. */
 export const alpha = (hex: string, amount: number) => hex.slice(0, 7) + Math.round(amount * 255).toString(16).padStart(2, '0')
 /** A failure said in the document's own catalog wording: the only text of the dashboard's own that may reach a failure line. */

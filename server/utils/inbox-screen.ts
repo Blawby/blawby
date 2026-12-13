@@ -7,7 +7,7 @@ import { applicationLocale, sourceLocaleFromRows, sourceLocaleQuery } from '~/se
 import { automaticMessageReader, automaticMessagesLink, scheduledMessagesLink, quickRepliesLink, inboxScreenFilters, inboxScreenLink, type InboxScreenQuery } from '~/shared/inbox-screen'
 import type { InboxListPage } from '~/server/domain/guest-threads/types'
 import { messageTemplate, messageTemplateQuery, messageOfferingsQuery, prepareMessageTemplates, readMessageOfferings, requireMessageTemplate, type MessageTemplateRow, type MessageOfferingRow, type MessageTemplateKind } from '~/server/domain/guest-messaging'
-import { conversationMessageVariablesQuery, GUEST_MESSAGE_VARIABLES, hasGuestMessageVariables, renderQuickReply, type ConversationMessageVariablesRow } from '~/server/domain/guest-message-variables'
+import { conversationMessageVariablesQuery, GUEST_MESSAGE_VARIABLES, hasGuestMessageVariables, labelGuestMessageVariables, renderQuickReply, type ConversationMessageVariablesRow } from '~/server/domain/guest-message-variables'
 import { STAY_CHANNELS, STAY_CHANNEL_LABELS, type StayChannel } from '~/shared/stay-channels'
 import { messagingError, parseMessageListQuery } from '~/server/domain/guest-message-schedule'
 import { prepareScheduledGuestMessages } from '~/server/domain/guest-messaging'
@@ -251,6 +251,21 @@ function inboxScreen(scope: Scope | null, values: InboxScreenQuery, page: InboxL
   return { title, ...(first?.kind === 'route' ? { auto_open: first.to } : {}), presentation:p, layout:{styles, header:group('column','inbox-header','header',header),body:group('column','inbox-body','body',body)} }
 }
 
+function messageVariableLabels(vertical: string | null): Record<typeof GUEST_MESSAGE_VARIABLES[number], string> {
+  const lodging = vertical === 'lodging'
+  const legal = vertical === 'service'
+  const restaurant = vertical === 'restaurant'
+  return {
+    guest_first_name: legal ? 'message_client_first_name' : restaurant ? 'message_party_first_name' : 'first_name',
+    guest_name: legal ? 'message_client_name' : restaurant ? 'message_party_name' : 'full_name',
+    address: 'address', nights: 'nights', attorney_name: 'message_attorney_name', party_size: 'party_size',
+    checkin_date: lodging ? 'automatic_arrival_date' : legal ? 'message_consultation_date' : 'message_booking_date',
+    checkin_time: lodging ? 'automatic_arrival_time' : legal ? 'message_consultation_time' : 'message_booking_time',
+    checkout_date: lodging ? 'automatic_departure_date' : legal ? 'message_consultation_end_date' : 'message_booking_end_date',
+    checkout_time: lodging ? 'automatic_departure_time' : legal ? 'message_consultation_end_time' : 'message_booking_end_time',
+  }
+}
+
 export async function readAutomaticMessagesScreen(event: H3Event, path: unknown): Promise<{ screen: LayoutScreen; session_id: string }> {
   if (typeof path !== 'string' || !path.startsWith('/dashboard/')) throw bad('Invalid automatic messages link')
   const url = new URL(path, 'https://blawby.invalid')
@@ -287,11 +302,12 @@ export async function readAutomaticMessagesScreen(event: H3Event, path: unknown)
   if (access.manage && !conversationId) heading.push(quick
     ? { ...label('automatic-new', t('create'), 'action'), action: detail('new'), accessibility_label: t('new_quick_reply') }
     : { kind: 'icon', id: 'automatic-new', icon: 'i-lucide-plus', symbol: 'plus', style: 'icon', accessibility_label: t('new_automatic_message'), action: detail('new') })
+  const variableLabels = messageVariableLabels(organization.vertical)
   const items = templates.map(template => {
     const draft = conversation && sourceLocale ? renderQuickReply(template.body, conversation, sourceLocale) : null
     const row = group('column', 'automatic-message:' + template.id, 'body', [
       label('automatic-name:' + template.id, template.title, 'bold'),
-      ...(!conversationId || draft !== null ? [label('automatic-body:' + template.id, draft ?? template.body)] : []),
+      ...(!conversationId || draft !== null ? [label('automatic-body:' + template.id, draft ?? labelGuestMessageVariables(template.body, key => t(variableLabels[key])))] : []),
       ...(conversationId && draft === null ? [label('quick-reply-unavailable:' + template.id, t('quick_reply_variables_unavailable'), 'detail')] : []),
       ...(template.schedule && !conversationId ? [
         label('automatic-schedule:' + template.id, messageScheduleLabel(template.schedule, organization.vertical, applicationLocale(event)), 'detail'),
@@ -475,15 +491,7 @@ export async function readMessageTemplateForm(event: H3Event, slug: string, temp
   const lodging = vertical === 'lodging'
   const legal = vertical === 'service'
   const restaurant = vertical === 'restaurant'
-  const variableLabels: Record<typeof GUEST_MESSAGE_VARIABLES[number], string> = {
-    guest_first_name: legal ? 'message_client_first_name' : restaurant ? 'message_party_first_name' : 'first_name',
-    guest_name: legal ? 'message_client_name' : restaurant ? 'message_party_name' : 'full_name',
-    address: 'address', nights: 'nights', attorney_name: 'message_attorney_name', party_size: 'party_size',
-    checkin_date: lodging ? 'automatic_arrival_date' : legal ? 'message_consultation_date' : 'message_booking_date',
-    checkin_time: lodging ? 'automatic_arrival_time' : legal ? 'message_consultation_time' : 'message_booking_time',
-    checkout_date: lodging ? 'automatic_departure_date' : legal ? 'message_consultation_end_date' : 'message_booking_end_date',
-    checkout_time: lodging ? 'automatic_departure_time' : legal ? 'message_consultation_end_time' : 'message_booking_end_time',
-  }
+  const variableLabels = messageVariableLabels(vertical)
   const variableKeys = GUEST_MESSAGE_VARIABLES.filter(key => vertical === 'agency' ? key === 'guest_first_name' || key === 'guest_name'
     : key === 'nights' ? lodging : key === 'attorney_name' ? legal : key === 'party_size' ? restaurant : true)
   const writing = [

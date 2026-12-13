@@ -382,10 +382,14 @@ function prepareDashboardProductMetadata(organizationId: { sql: string }, produc
       const unplacedDish = product.kind === 'dish' && locationId === null && canPreview
       const previewLocale = context.locale ?? 'en'
       const editorPath = productEditorPath(organization.slug, productId)
+      const previewPath = (placeId: string | null) => {
+        const path = productEditorPath(organization.slug, productId, placeId)
+        return path + (path.includes('?') ? '&' : '?') + new URLSearchParams({ ...product.kind === 'dish' && { kind: 'dish' }, editMode: 'preview', previewViewport: 'desktop' })
+      }
       const dishPlaces = unplacedDish ? (details?.locations ?? []).filter(place => place.status === 'active' && product.locations.some(binding => binding.location_id === place.id)) : []
       const dishPreviewRows: CatalogRow[] | undefined = !unplacedDish ? undefined : dishPlaces.length ? [
         { id: 'choose-location', heading: true, label: platformText(previewLocale, 'cms.choose_a_location_to_preview') },
-        ...dishPlaces.map(place => ({ id: place.id, label: place.title, to: `${productEditorPath(organization.slug, productId, place.id)}&editMode=preview&previewViewport=desktop` })),
+        ...dishPlaces.map(place => ({ id: place.id, label: place.title, to: previewPath(place.id) })),
       ] : [
         { id: 'no-locations', heading: true, label: platformText(previewLocale, 'cms.this_dish_has_no_locations'),
           summary: platformText(previewLocale, 'cms.add_the_dish_to_a_location_to_preview_its_menu_page') },
@@ -403,7 +407,7 @@ function prepareDashboardProductMetadata(organizationId: { sql: string }, produc
         offering: details?.offering ? { ...details.offering,
           preview: { ...catalogPreview(context.locale ?? 'en', product.kind === 'service' ? platformText(context.locale ?? 'en', 'cms.legal_services_preview') : platformText(context.locale ?? 'en', 'cms.value_1_preview', { value_1: presentationForProduct(product, organization.theme_id).itemLabel }), previewUrl ?? null, canPreview),
             ...(unplacedDish ? { error: undefined, rows: dishPreviewRows } : {}) },
-          ...(previewUrl || unplacedDish ? { floating_action: { id: 'view', label: platformText(context.locale ?? 'en', 'cms.view'), icon: 'i-lucide-eye', to: `/dashboard/${encodeURIComponent(organization.slug)}/products/${encodeURIComponent(productId)}?editMode=preview&previewViewport=desktop` } } : {}) } : null }
+          ...(previewUrl || unplacedDish ? { floating_action: { id: 'view', label: platformText(context.locale ?? 'en', 'cms.view'), icon: 'i-lucide-eye', to: previewPath(locationId) } } : {}) } : null }
     },
   }
 }

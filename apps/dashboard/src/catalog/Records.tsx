@@ -75,12 +75,14 @@ export function RecordsControl({ field, value, setValue, disabled, ink }: { fiel
         setValue={on => write(rows.map((entry, at) => at === index ? { ...entry, [column.key]: on ? '1' : '' } : entry))} ink={ink} /> : column.kind === 'choice' ? <View key={column.key} style={{ gap: 4 }}>
         <Text style={{ color: ink.text }}>{column.label}{column.optional ? '' : ' *'}</Text>
         {column.hint ? <Text style={{ color: ink.secondary }}>{column.hint}</Text> : null}
-        <View accessibilityRole="radiogroup" accessibilityLabel={column.label} style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+        <View accessibilityRole="radiogroup" accessibilityLabel={column.label} style={{ flexDirection: column.choices?.some(choice => choice.description) ? 'column' : 'row', flexWrap: 'wrap', gap: 8 }}>
           {(column.choices ?? []).map(choice => { const on = row[column.key] === choice.value
             return <Pressable key={choice.value} accessibilityRole="radio" accessibilityState={{ checked: on, disabled }} disabled={disabled}
               onPress={() => write(rows.map((entry, at) => at === index ? { ...entry, [column.key]: choice.value } : entry))}
-              style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: 12, borderRadius: 8, borderWidth: 1, borderColor: on ? ink.text : ink.border, backgroundColor: on ? ink.text : undefined }}>
-              <Text style={{ color: on ? ink.background : ink.text }}>{choice.label}</Text></Pressable> })}
+              style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: 12, paddingVertical: choice.description ? 8 : 0, borderRadius: 8, borderWidth: 1, borderColor: on ? ink.text : ink.border, backgroundColor: on ? ink.text : undefined }}>
+              <Text style={{ color: on ? ink.background : ink.text }}>{choice.label}</Text>
+              {choice.description ? <Text style={{ fontSize: 14, color: on ? ink.background : ink.secondary }}>{choice.description}</Text> : null}
+            </Pressable> })}
         </View>
       </View> : <View key={column.key} style={{ gap: 4 }}>
         <Text style={{ color: ink.text }}>{column.label}{column.optional ? '' : ' *'}</Text>

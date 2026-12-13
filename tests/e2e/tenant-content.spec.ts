@@ -444,7 +444,7 @@ for (const collection of ['blog', 'docs'] as const) {
     try {
       expect((await page.goto(`${root}/new?collection=${collection}`))?.status()).toBe(200)
       await page.getByLabel('Title', { exact: true }).fill(title)
-      await page.getByLabel('Text 1', { exact: true }).fill('Article keyword editing evidence.')
+      await page.getByLabel('Article body', { exact: true }).fill('Article keyword editing evidence.')
       await page.getByLabel('SEO keywords', { exact: true }).fill('Consultation requests, school law')
       await page.getByRole('button', { name: 'Save draft', exact: true }).click()
       await expect(page).toHaveURL(new RegExp(`${root}/(?!new)[^/?]+$`))

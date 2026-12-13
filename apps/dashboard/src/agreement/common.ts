@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useColorScheme } from 'react-native'
 import { agreementScreenSchema, type AgreementScreen } from '../../../../shared/booking-agreement-screen'
 import { dashboardPresentation } from '../../../../shared/dashboard-presentation'
@@ -25,17 +25,19 @@ export function useInk(colorScheme?: 'light' | 'dark') {
 export function useAgreementScreen(host: DashboardHost, documentPath: string, mode: AgreementScreen['mode']) {
   const [screen, setScreen] = useState<AgreementScreen>()
   const [failure, setFailure] = useState<unknown>(null)
+  const currentHost = useRef(host)
+  currentHost.current = host
   const read = useCallback(async () => {
     try {
-      const parsed = agreementScreenSchema.parse(await host.request(documentPath))
+      const parsed = agreementScreenSchema.parse(await currentHost.current.request(documentPath))
       if (parsed.mode !== mode) throw new Error('The server answered with another agreement screen.')
       setScreen(parsed)
       setFailure(null)
     } catch (cause) { setFailure(cause) }
-  }, [host, documentPath, mode])
+  }, [documentPath, mode])
   useEffect(() => { void read() }, [read])
   // The pane around the agreement is titled by it and leaves for the booking it belongs to.
-  useEffect(() => { if (screen) host.titled?.({ title: screen.title, back_to: screen.back_to }) }, [host, screen?.title, screen?.back_to])
+  useEffect(() => { if (screen) currentHost.current.titled?.({ title: screen.title, back_to: screen.back_to }) }, [screen?.title, screen?.back_to])
   // Read while drawing: a refusal says its sentence, anything else throws to the framework's error boundary.
   return { screen, failure: failure === null ? '' : message(failure), read }
 }

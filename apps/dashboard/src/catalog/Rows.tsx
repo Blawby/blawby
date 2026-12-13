@@ -9,6 +9,7 @@ import { useLink } from './link'
 import { fontStyle } from '../fonts'
 import { Picture } from '../Picture'
 import { EmptyPanel } from './Chrome'
+import { formatTimestamp } from '../../../../utils/timezone'
 
 export const tones = (ink: CatalogInk) => ({ success: ink.rating_accent, neutral: ink.secondary, warning: ink.warning_accent, error: ink.accent })
 
@@ -51,7 +52,10 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
   // A row with a value to copy copies it when it opens nothing else, on a device that has a clipboard.
   const copying = Boolean(copies && !editing && row.copy_value && !row.action && !to && !row.external_url)
   const waiting = Boolean(unsaved && row.needs_saved)
-  const shown = editing ? row.remove?.label : waiting ? row.needs_saved : value ?? row.value ?? row.summary
+  const summary = row.local_timestamp
+    ? formatTimestamp(row.local_timestamp.at, row.local_timestamp.locale, Intl.DateTimeFormat().resolvedOptions().timeZone)
+    : row.summary
+  const shown = editing ? row.remove?.label : waiting ? row.needs_saved : value ?? row.value ?? summary
   const pressed = () => press(editing ? { ...row, action: undefined, external_url: undefined, to } : row)
   const href = waiting ? undefined : to ?? (!editing ? row.external_url : undefined)
   const nav = href && !(row.action && !editing) ? link(href, pressed) : { role: 'button' as const, onPress: pressed }

@@ -115,7 +115,7 @@ export function prepareDashboardWorkspaceAccess(organizationId: string | { sql: 
         locationData: locations?.read(locationRows, resolvedId),
         has_unread: locations ? presentHasUnread(unread) : undefined,
         workspaces: (workspaces?.results as Array<Omit<DashboardWorkspaceLink, 'workspace'> & { vertical: string; role: string }> | undefined)
-          ?.map(({ vertical, role, ...link }): DashboardWorkspaceLink => ({ ...link, workspace: describeWorkspace({ slug: link.slug, vertical, role }, locale) })),
+          ?.map(({ vertical, role, ...link }): DashboardWorkspaceLink => ({ ...link, workspace: describeWorkspace({ name: link.name, slug: link.slug, vertical, role }, locale) })),
       }
     },
   }

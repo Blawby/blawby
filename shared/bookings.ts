@@ -28,12 +28,11 @@ export const STAY_CALENDAR_DAYS = BOOKING_HORIZON_DAYS
  * ahead. They price direct bookings and are sent to the home's Airbnb listing. Only the largest eligible one applies.
  */
 export const STAY_PRICING_RULE_TYPES = {
-  STAYED_AT_LEAST_X_DAYS: { label: 'Length-of-stay discount', detail: 'For stays of at least this many nights', eligible: (nights: number, _leadDays: number, threshold: number) => nights >= threshold, max: MAX_STAY_NIGHTS, step: 1 },
-  BOOKED_WITHIN_AT_MOST_X_DAYS: { label: 'Last-minute discount', detail: 'For arrivals within this many days of booking', eligible: (_nights: number, leadDays: number, threshold: number) => leadDays <= threshold, max: 28, step: 1 },
-  BOOKED_BEYOND_AT_LEAST_X_DAYS: { label: 'Early-bird discount', detail: 'For bookings made at least this many days before arrival, in months of 30 days', eligible: (_nights: number, leadDays: number, threshold: number) => leadDays >= threshold, max: 1080, step: 30 },
+  STAYED_AT_LEAST_X_DAYS: { message: 'cms.discount_length_of_stay', detail: 'cms.discount_length_of_stay_detail', eligible: (nights: number, _leadDays: number, threshold: number) => nights >= threshold, max: MAX_STAY_NIGHTS, step: 1 },
+  BOOKED_WITHIN_AT_MOST_X_DAYS: { message: 'cms.discount_last_minute', detail: 'cms.discount_last_minute_detail', eligible: (_nights: number, leadDays: number, threshold: number) => leadDays <= threshold, max: 28, step: 1 },
+  BOOKED_BEYOND_AT_LEAST_X_DAYS: { message: 'cms.discount_early_bird', detail: 'cms.discount_early_bird_detail', eligible: (_nights: number, leadDays: number, threshold: number) => leadDays >= threshold, max: 1080, step: 30 },
 } as const
 export type StayPricingRuleType = keyof typeof STAY_PRICING_RULE_TYPES
-export const STAY_PRICING_RULE_LABELS = { list: 'Discounts', item: 'Discount {value_1}', add: 'Add discount', type: 'Discount for', threshold: 'Nights or days', percent: 'Percent off' } as const
 export interface StayPricingRule {
   rule_type: StayPricingRuleType
   /** Nights for a length of stay; days for a lead time. */

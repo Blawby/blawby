@@ -47,6 +47,8 @@ export interface DashboardHost {
   subscribeBeside?(listener: () => void): () => void
   /** A catalog screen's title and the route it opens first or returns to, for a host that titles its panel. */
   titled?(screen: CatalogHead): void
+  /** A canvas puts its form's save action in the pane header. */
+  formCommit?(action: { label: string; disabled: boolean; busy: boolean; run(): void } | undefined): void
   /** Better Auth owns these: the host that holds the session ends it, deletes the account or the workspace. */
   account?: { signOut(): Promise<void>; deleteAccount(password?: string): Promise<void>; deleteWorkspace(organizationId: string): Promise<void>; refreshSession(): Promise<void>
     linkProvider(provider: 'apple' | 'google', returnPath: string): Promise<void>; revokeSession(token: string): Promise<void>
@@ -139,6 +141,7 @@ export interface WorkspaceTabsDescription {
 
 /** The part of the server's workspace description the shell draws (`utils/workspace-description.ts`). */
 export interface ShellWorkspace extends WorkspaceTabsDescription {
+  organization_name?: string
   chrome: { wordmark: string; home_label: string; back_label: string; close_label: string; search_label: string; account_label: string; account_to: string; account_menu: string; mark: string
     retry_label: string; impersonating_label: string; stop_impersonating_label: string; load_failure_label: string; page_failure_label: string; load_failure_image: string; offline: { status: string; title: string; detail: string; image: string }; screen_names: Record<string, string> }
   sections: Array<WorkspaceTabsDescription['sections'][number] & { document: { endpoint: string } }>

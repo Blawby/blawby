@@ -193,5 +193,6 @@ export function describeDevice(userAgent?: string | null, locale = 'en'): string
   const ua = userAgent ?? ''
   const os = /iPhone|iPad|Darwin\//.test(ua) ? 'iOS' : /Android/.test(ua) ? 'Android' : /Mac OS/.test(ua) ? 'macOS' : /Windows/.test(ua) ? 'Windows' : /Linux/.test(ua) ? 'Linux' : null
   const browser = /Edg\//.test(ua) ? 'Edge' : /Chrome\//.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : /Firefox\//.test(ua) ? 'Firefox' : /CFNetwork\//.test(ua) ? platformText(locale, 'cms_metadata.account.iphone_app') : null
-  return [os, browser].filter(Boolean).join(' · ') || platformText(locale, 'cms_metadata.account.unknown_device')
+  return os && browser ? platformText(locale, 'cms.device_platform_browser', { platform: os, browser })
+    : os ?? browser ?? platformText(locale, 'cms_metadata.account.unknown_device')
 }

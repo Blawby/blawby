@@ -66,8 +66,8 @@ export function InsightsScreen({ host, documentPath, colorScheme, route, initial
     rendered.current = true
     host.rendered?.().catch(cause => setFailure({ path, cause }))
   }, [host, path, shown, error])
-  const performance = shown && ('overview' in shown ? shown.overview : shown.page).labels.performance
-  useEffect(() => { if (performance) host.titled?.({ title: performance }) }, [host, performance])
+  const title = shown && ('overview' in shown ? shown.overview.labels.performance : shown.page.title)
+  useEffect(() => { if (title) host.titled?.({ title }) }, [host, title])
   const base = `/dashboard/${encodeURIComponent(slug ?? '')}/insights`
   const open = (to: string) => host.openRoute({ to, presentation: 'page' })
   const days = Number(url.searchParams.get('days') ?? 7)

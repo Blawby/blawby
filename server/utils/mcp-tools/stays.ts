@@ -1,3 +1,4 @@
+import { platformText } from '~/shared/platform-locales'
 import { AIRBNB_ONLY_FIELD_KEYS } from '~/shared/catalog-screen'
 import { queryFirst, type DbClient } from '~/server/db'
 import { STAY_ARRIVAL_TEXT_LIMITS, STAY_CHECKOUT_DETAILS_LIMIT } from '~/shared/stay-arrival'
@@ -23,7 +24,7 @@ const minor = { type: 'integer', minimum: 0, description: 'Whole minor units of 
 export const STAY_CALENDAR_RULES_SCHEMA = { type: ['object', 'null'], description: 'Actual optional listing rules. Null removes them. Dated overrides take precedence over weekday minimums, then the required default. Friday/Saturday use the weekend price when supplied.', properties: {
   day_of_week_min_nights: { type: 'array', minItems: 7, maxItems: 7, items: { anyOf: [{ type: 'integer', const: -1 }, { type: 'integer', minimum: 1, maximum: MAX_STAY_NIGHTS }] }, description: 'Monday-first minimum nights. -1 means this weekday inherits the listing default.' },
   weekend_price_minor: minor,
-  pricing_rules: { type: ['array', 'null'], maxItems: 20, description: `The home's discounts, as Airbnb's pricing rules: they price direct bookings and are sent to the home's Airbnb listing. Only the largest eligible one applies. ${Object.entries(STAY_PRICING_RULE_TYPES).map(([type, rule]) => `${type}: ${rule.detail}, up to ${rule.max}.`).join(' ')} Null removes them all.`,
+  pricing_rules: { type: ['array', 'null'], maxItems: 20, description: `The home's discounts, as Airbnb's pricing rules: they price direct bookings and are sent to the home's Airbnb listing. Only the largest eligible one applies. ${Object.entries(STAY_PRICING_RULE_TYPES).map(([type, rule]) => `${type}: ${platformText('en', rule.detail)}, up to ${rule.max}.`).join(' ')} Null removes them all.`,
     items: { type: 'object', additionalProperties: false, required: ['rule_type', 'threshold_one', 'price_change'], properties: {
       rule_type: { type: 'string', enum: Object.keys(STAY_PRICING_RULE_TYPES) }, threshold_one: { type: 'integer', minimum: 0, maximum: MAX_STAY_NIGHTS, description: 'Nights for a length of stay; days for a lead time. Early-bird days are a multiple of 30.' },
       price_change: { type: 'integer', minimum: 1, maximum: 99, description: 'Percent off.' } } } },

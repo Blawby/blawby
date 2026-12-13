@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react'
+import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { ActivityIndicator, Pressable, Text, View } from 'react-native'
 import { catalogRowsFromSchema, catalogValuesFromSchema, type CatalogRowsFrom, type CatalogScreenDocument, type CatalogValuesFrom } from '../../../../shared/catalog-screen'
 import type { DashboardHost } from '../host'
@@ -13,16 +13,18 @@ type Reading<T> = { document: CatalogScreenDocument; result?: T; failure?: strin
 function useAfterPaint<T>(host: DashboardHost, document: CatalogScreenDocument | undefined, request: { path: string; loading_label: string } | undefined, parse: (value: unknown) => T) {
   const [reading, setReading] = useState<Reading<T>>()
   const [attempt, setAttempt] = useState(0)
+  const currentHost = useRef(host)
+  currentHost.current = host
   const path = request?.path
   useEffect(() => {
     if (!document || !path) return
     const controller = new AbortController()
     setReading({ document })
-    host.request(path, 'GET', undefined, controller.signal)
+    currentHost.current.request(path, 'GET', undefined, controller.signal)
       .then(value => { if (!controller.signal.aborted) setReading({ document, result: parse(value) }) })
       .catch(cause => { if (!controller.signal.aborted) setReading({ document, failure: message(cause) }) })
     return () => controller.abort()
-  }, [host, document, path, attempt, parse])
+  }, [document, path, attempt, parse])
   const current = reading?.document === document ? reading : undefined
   const retry = useCallback(() => setAttempt(count => count + 1), [])
   return { result: current?.result, failure: current?.failure, loading: Boolean(path && !current?.result && !current?.failure), label: request?.loading_label, retry }

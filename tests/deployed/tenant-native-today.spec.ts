@@ -215,10 +215,10 @@ test('native Performance and Earnings preserve their metric values in one D1 rou
     const report = await read('/api/dashboard/payments', { org, view: 'performance', year: month.slice(0, 4), month }) as EarningsPerformance
     earningsShape.parse(report)
     const current = report.months.find(row => row.month === month)!
-    expect(card.amount).toBe(current.paid - current.refunded)
-    expect(card.value).toBe(paymentMoney(current.paid - current.refunded, report.currency))
+    expect(card.amount).toBe(current.total)
+    expect(card.value).toBe(paymentMoney(current.total, report.currency))
     expect(card.currency).toBe(report.currency)
-    expect(card.bars).toEqual(report.months.map(row => row.paid - row.refunded))
+    expect(card.bars).toEqual(report.months.map(row => row.total))
     expect(menu.presentation).toEqual(overview.presentation)
   }
 

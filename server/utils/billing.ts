@@ -72,6 +72,7 @@ export interface OrganizationBillingStatus {
   status?: string
   periodEnd?: string
   cancelAtPeriodEnd?: boolean
+  cancelAt?: string
   /** Better Auth's subscription schedule for a plan change at the end of the period. */
   stripeScheduleId?: string
   /** Better Auth's copy of the trial end while the subscription is in one. */
@@ -130,7 +131,7 @@ export function prepareOrganizationBillingStatus(organizationId: string | { sql:
     const customerId = organization.stripeCustomerId ?? undefined
     if (subscription?.stripeCustomerId && subscription.stripeCustomerId !== customerId) throw new Error('Subscription customer does not match its organization')
     return { plan, stripeCustomerId: customerId, stripeSubscriptionId: subscription?.stripeSubscriptionId ?? undefined,
-      status: subscription?.status, periodEnd: subscription?.periodEnd?.toISOString(), cancelAtPeriodEnd: subscription?.cancelAtPeriodEnd,
+      status: subscription?.status, periodEnd: subscription?.periodEnd?.toISOString(), cancelAtPeriodEnd: subscription?.cancelAtPeriodEnd, cancelAt: subscription?.cancelAt?.toISOString(),
       stripeScheduleId: subscription?.stripeScheduleId ?? undefined, trialEnd: subscription?.status === 'trialing' ? subscription.trialEnd?.toISOString() : undefined, billingInterval: billingInterval(subscription?.billingInterval ?? undefined),
       usage: { plan, homes: usage.used }, entitlements: getPlanEntitlements(plan) }
   } }

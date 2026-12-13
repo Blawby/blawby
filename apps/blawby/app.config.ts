@@ -25,6 +25,7 @@ const googleServicesFile = process.env.GOOGLE_SERVICES_JSON
 export default (): ExpoConfig => ({
   name: 'Blawby',
   slug: 'blawby',
+  owner: 'blawby',
   scheme: ['blawby', 'krabiclaw'],
   version: '2.0.0',
   userInterfaceStyle: 'automatic',
@@ -63,5 +64,6 @@ export default (): ExpoConfig => ({
     ['expo-image-picker', { photosPermission: english.cms.permission_photos, cameraPermission: english.cms.permission_camera, microphonePermission: false }],
   ],
   experiments: { typedRoutes: true, chunking: { mode: 'granular' } },
+  extra: { eas: { projectId: '7c7e4a1f-4222-4958-92a8-845936964210' } },
   web: { output: 'single', bundler: 'metro' },
 })

@@ -17,7 +17,6 @@ import { hoursSummary } from '~/shared/availability-settings'
 import { platformText } from '~/shared/platform-locales'
 import { parseOpeningHours } from '~/shared/reservation-hours'
 import { formatCalendarDate, isValidCalendarDate } from '~/utils/timezone'
-import { getErrorMessage } from '~/utils/errors'
 import { rolesAllowing, roleMatchesSql } from '~/utils/organization-access'
 import { prepareOrganizationPlan } from './billing-access'
 import { getPlanEntitlements } from './billing-entitlements'
@@ -103,8 +102,9 @@ export function calendarSettingsPane(event: H3Event, path: string, requestedOrg?
     if (wide) {
       const api_path = `/api/organizations/${encodeURIComponent(organization.id)}/integrations/google-calendar`
       const google = '/availability/google-calendar'
-      const googleScreen = { ...screen(text('google_calendar_sync')), back_to: availability.to, lead: integrationDefinition('google-calendar').purpose }
-      docs[google] = async () => { try {
+      const definition = integrationDefinition('google-calendar', locale)
+      const googleScreen = { ...screen(definition.name), back_to: availability.to }
+      docs[google] = async () => {
         const account = calendarSettingsFromRows(rows.slice(locationQueries.length + 1))
         const entitled = getPlanEntitlements(plan.read(rows[locationQueries.length]!, organization.id)).calendar_sync === true
         const canManageBilling = await roleAllows({ ...organization, permissions: { billing: ['update'] } })
@@ -112,13 +112,17 @@ export function calendarSettingsPane(event: H3Event, path: string, requestedOrg?
         const sync = offer('calendar_sync', locale)
         return {
           ...googleScreen,
+          intro: { icon: definition.logo, title: definition.purpose,
+            ...(!account.calendar || account.calendar.status === 'disabled' ? { heading: text('what_you_get') } : {}),
+            rows: !account.calendar || account.calendar.status === 'disabled'
+              ? definition.gains.map((gain, index) => ({ id: `gain:${index}`, label: gain.title, summary: gain.text, icon: gain.icon })) : [] },
           // What the sync brings, for a plan without it: the plan's owner gets the upgrade, anyone else the owner's name.
           rows: !unlocked && canManageBilling ? [offerRow(sync, locale, offerDestination(sync, `/dashboard/${encodeURIComponent(slug)}`))] : [],
           organization_calendar: {
             ...account, entitled, api_path, scopes: [...INTEGRATION_SCOPES['google-calendar']],
             ...(account.calendar ? { calendar_link: `https://calendar.google.com/calendar/u/0/r?cid=${btoa(account.calendar.calendar_id).replace(/=+$/, '')}` } : {}),
             authorization_path: `/api/dashboard/connection-authorization?${new URLSearchParams({ org: slug })}`,
-            labels: { retry: text('retry'), connect: text('connect_google_calendar'), disconnect: text('disconnect_google_calendar'),
+            labels: { permission: definition.asks, retry: text('retry'), connect: text('connect_google_calendar'), disconnect: text('disconnect_google_calendar'),
               disconnect_confirmation: text('disconnect_google_calendar_from_this_workspace'), cancel: text('cancel'), failure: text('google_calendar_could_not_be_updated'),
               ...(!unlocked && !canManageBilling ? { locked: platformText(locale, 'cms.an_owner_of_value_1_can_turn_this_on_from_plan_and', { value_1: organization.name }) } : {}),
               ...(account.calendar ? { connected: platformText(locale, 'cms.connected_on_value_1', { value_1: formatCalendarDate(account.calendar.created_at.slice(0, 10), locale) }) } : {}),
@@ -128,10 +132,7 @@ export function calendarSettingsPane(event: H3Event, path: string, requestedOrg?
               bookings_detail: text('every_booking_appears_here_with_the_guest_s_name_it_updates_when') },
           },
         }
-      } catch (cause) {
-        return { ...googleScreen, issues: [{ group: 'google-calendar', title: platformText(locale, 'cms.value_1_could_not_be_loaded', { value_1: text('google_calendar_sync') }),
-          detail: getErrorMessage(cause, text('the_calendar_could_not_be_loaded')) }] }
-      } }
+      }
     }
     const build = docs[section]
     if (!build) throw new HTTPError({ statusCode: 404, message: 'Calendar settings were not found for this workspace and location' })

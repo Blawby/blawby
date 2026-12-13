@@ -27,12 +27,12 @@ function transactionsCsv(rows: TransactionRow[], locale: string) {
 export async function readDashboardEarnings(event: H3Event, query: { year?: unknown; month?: unknown; comparison?: unknown }, orgSlug?: string) {
   const slug = orgSlug ?? dashboardOrgQueryParam(event)
   if (!slug) throw new HTTPError({ statusCode: 400, message: 'Organization is required', data: { code: 'ORGANIZATION_REQUIRED', field: 'org' } })
-  const plan = prepareDashboardEarnings(query)
+  const plan = prepareDashboardEarnings(query, applicationLocale(event))
   return plan.read(await readDashboardMemberResources(event, { slug }, plan.queries))
 }
 
 /** A year's earnings by month and one month's detail, as statements read under the viewer's membership. */
-export function prepareDashboardEarnings(query: { year?: unknown; month?: unknown; comparison?: unknown }) {
+export function prepareDashboardEarnings(query: { year?: unknown; month?: unknown; comparison?: unknown }, locale: string) {
   if (query.comparison !== undefined && query.comparison !== 'previous_year') throw new HTTPError({ statusCode: 400, message: 'comparison must be previous_year', data: { code: 'INVALID_EARNINGS_PERIOD', field: 'comparison' } })
   const comparison = query.comparison === 'previous_year'
   const now = new Date()
@@ -44,7 +44,7 @@ export function prepareDashboardEarnings(query: { year?: unknown; month?: unknow
   const plan = preparePaymentPerformance({ sql: `CASE WHEN ${readsPayments} THEN ${BATCH_VIEWER.organization} END` }, year, month, { sql: readsPayouts }, comparison && Number(month.slice(0, 4)) > 2000)
   return { queries: plan.queries, async read({ organization, userId, rows }: Pick<MemberResources, 'organization' | 'userId' | 'rows'>) {
     await authorizePayments({ organizationId: organization.id, userId, role: organization.role }, 'read')
-    return plan.read(rows, organization.id)
+    return plan.read(rows, organization.id, locale)
   } }
 }
 
@@ -69,18 +69,18 @@ export async function readDashboardPayoutAccount(event: H3Event) {
 export async function readDashboardBookingValue(event: H3Event, query: { year?: unknown }, orgSlug?: string) {
   const slug = orgSlug ?? dashboardOrgQueryParam(event)
   if (!slug) throw new HTTPError({ statusCode: 400, message: 'Organization is required', data: { code: 'ORGANIZATION_REQUIRED', field: 'org' } })
-  const plan = prepareDashboardBookingValue(query)
+  const plan = prepareDashboardBookingValue(query, applicationLocale(event))
   return plan.read(await readDashboardMemberResources(event, { slug }, plan.queries))
 }
 
 /** A year's booking value, as statements read under the viewer's membership. */
-export function prepareDashboardBookingValue(query: { year?: unknown }) {
+export function prepareDashboardBookingValue(query: { year?: unknown }, locale: string) {
   const year = Number(query.year ?? new Date().getUTCFullYear())
   const allowed = roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ payments: ['read'] }))
   const plan = prepareBookingValueReport({ sql: `CASE WHEN ${allowed} THEN ${BATCH_VIEWER.organization} END` }, year)
   return { queries: plan.queries, async read({ organization, userId, rows }: Pick<MemberResources, 'organization' | 'userId' | 'rows'>) {
     await authorizePayments({ organizationId: organization.id, userId, role: organization.role }, 'read')
-    return plan.read(rows, organization.id, organization.vertical)
+    return plan.read(rows, organization.id, organization.vertical, locale)
   } }
 }
 

@@ -30,9 +30,11 @@ export type BillingPlanId = StarterPlanId | KnownRecurringPlanId
 
 /** The choices both account clients show; Better Auth still owns and authorizes each change. */
 export function billingPlanActions(status: {
-  plan: string; stripeSubscriptionId?: string; status?: string; cancelAtPeriodEnd?: boolean; stripeScheduleId?: string
+  plan: string; stripeSubscriptionId?: string; status?: string; cancelAtPeriodEnd?: boolean; cancelAt?: string; stripeScheduleId?: string
 }) {
-  if (status.cancelAtPeriodEnd || status.stripeScheduleId) return { label: null, changes: [], restore: true } as const
+  if (status.cancelAtPeriodEnd || status.cancelAt || status.stripeScheduleId) return {
+    label: null, changes: [], restore: Boolean(status.stripeSubscriptionId && (status.status === 'active' || status.status === 'trialing')),
+  } as const
   if (status.status === 'past_due') return { label: null, changes: [], restore: false } as const
   if (status.plan === STARTER_PLAN_ID && !status.stripeSubscriptionId) return {
     label: 'Choose a plan', changes: NEW_SALE_PAID_PLAN_IDS.map(plan => ({ plan, timing: 'immediate' as const })), restore: false,

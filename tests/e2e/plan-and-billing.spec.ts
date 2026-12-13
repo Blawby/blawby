@@ -145,7 +145,7 @@ test.describe('Plan and billing', () => {
         await page.setViewportSize({ width, height: 1200 })
         await open(page, `${GROWTH}/billing`)
         const index = page.locator('#dashboard-panel-organization-billing')
-        const card = index.getByTestId('catalog-plan')
+        const card = index.getByTestId('dashboard-menu-plan')
         await expect(card).toContainText('Growth')
         await expect(card).toContainText('$49/mo')
         await expect(card).toContainText(/Renews \w{3} \d{1,2}, \d{4}/)
@@ -154,7 +154,8 @@ test.describe('Plan and billing', () => {
         await expect(index.getByTestId('catalog-portal')).toContainText('Card, invoices and receipts, cancel')
         await expect(index.getByTestId('catalog-cancel')).toHaveCount(0)
 
-        await open(page, `${GROWTH}/billing/upgrade`)
+        if (width === 1440) await expect(page).toHaveURL(new URL(`${GROWTH}/billing/upgrade`, baseURL).href)
+        else await open(page, `${GROWTH}/billing/upgrade`)
         const upgrade = page.locator('#dashboard-panel-organization-upgrade')
         await expect(upgrade.getByRole('heading', { name: 'Upgrade to Business', exact: true })).toBeVisible()
         await expect(upgrade.getByText('$149/mo', { exact: true })).toBeVisible()
@@ -197,6 +198,106 @@ test.describe('Plan and billing', () => {
       expect(upgradeRequests[0]).toMatchObject({ returnUrl: new URL(`${GROWTH}/billing`, baseURL).toString(), successUrl: new URL(`${GROWTH}/billing?success=true&plan=business`, baseURL).toString() })
       // The organization is still on Growth.
       const unchanged = await page.request.get(`/api/billing/status?organization_id=${GROWTH_ID}`)
+      expect((await unchanged.json() as { billing: { plan: string } }).billing.plan).toBe('growth')
+    })
+  })
+
+  test('pricing continues an upgrade and leaves a downgrade for review', async ({ page, baseURL }) => {
+    const studio = seededTenant('experience')
+    const restaurant = seededTenant('restaurant')
+    const upgrades: unknown[] = []
+    const intents: unknown[] = []
+    await page.route('**/api/billing/analytics-intent**', async route => {
+      intents.push(route.request().postDataJSON())
+      await route.fulfill({ json: { success: true, intent_id: 'e2e-pricing-boundary' } })
+    })
+    await page.route('**/api/auth/subscription/upgrade**', async route => {
+      upgrades.push(route.request().postDataJSON())
+      await route.fulfill({ status: 400, json: { message: 'Stopped at the test boundary', code: 'E2E_BOUNDARY' } })
+    })
+    await asOwner(page, baseURL!, GROWTH_OWNER_ID, studio.organizationId, async () => {
+      const billing = `/dashboard/${studio.slug}/billing`
+      for (const width of [390, 1440]) {
+        await page.setViewportSize({ width, height: 900 })
+        await open(page, `${billing}?checkout=business`)
+        await expect(page).toHaveURL(url => url.pathname === `${billing}/upgrade`)
+        const leaf = page.locator('#dashboard-panel-organization-upgrade')
+        await expect(leaf.getByRole('heading', { name: 'Upgrade to Business', exact: true })).toBeVisible()
+        await expect(leaf.getByRole('alert').getByText('Stopped at the test boundary')).toBeVisible()
+      }
+      expect(upgrades).toHaveLength(2)
+      for (const upgrade of upgrades) {
+        expect(upgrade).toMatchObject({ plan: 'business', referenceId: studio.organizationId, customerType: 'organization' })
+      }
+      expect(intents).toHaveLength(2)
+      for (const intent of intents) expect(intent).toMatchObject({ organizationId: studio.organizationId, action: 'upgrade', effectiveTiming: 'immediate' })
+    })
+    await asOwner(page, baseURL!, 'user-e2e-demo-owner', restaurant.organizationId, async () => {
+      const billing = `/dashboard/${restaurant.slug}/billing`
+      const destination = `${billing}?checkout=growth`
+      const response = await page.goto(destination)
+      expect(response?.status()).toBe(200)
+      const doc = await embeddedDashboardDocument(page, await response?.text(), destination, 'organization-billing', restaurant.organizationId)
+      expect(doc.auto_action).toBeUndefined()
+      expect(doc.redirect_to).toBeUndefined()
+      expect(doc.auto_open).toBeUndefined()
+      await expect(page).toHaveURL(new URL(destination, baseURL).href)
+      const card = page.getByTestId('dashboard-menu-plan')
+      await expect(card).toContainText('Business')
+      await card.getByRole('link', { name: 'Change plan', exact: true }).click()
+      await expect(page).toHaveURL(new URL(`${billing}/change`, baseURL).href)
+      await expect(page.locator('#dashboard-panel-organization-change-plan').getByRole('button', { name: 'Change to Growth', exact: true })).toBeEnabled()
+      expect(upgrades).toHaveLength(2)
+      expect(intents).toHaveLength(2)
+    })
+  })
+
+  test('a Growth owner opens the Stripe customer portal', async ({ page, baseURL }) => {
+    test.setTimeout(120_000)
+    const studio = seededTenant('experience')
+    const GROWTH_ID = studio.organizationId
+    const GROWTH = `/dashboard/${studio.slug}`
+    await asOwner(page, baseURL!, GROWTH_OWNER_ID, GROWTH_ID, async () => {
+      // The premise, read from the billing API: Growth on a Stripe subscription this key reads.
+      const status = await page.request.get(`/api/billing/status?organization_id=${GROWTH_ID}&include_price=true`)
+      expect(status.status(), await status.text()).toBe(200)
+      const billing = (await status.json() as { billing: { plan: string; stripeSubscriptionId?: string; status?: string; cancelAtPeriodEnd?: boolean; scheduled_plan?: unknown; subscription_price?: { amount: number; interval: string } } }).billing
+      expect(billing).toMatchObject({ plan: 'growth', status: 'active', cancelAtPeriodEnd: false, subscription_price: { amount: 4900, interval: 'month' } })
+
+      for (const width of WIDTHS) {
+        await page.setViewportSize({ width, height: 1200 })
+        await open(page, `${GROWTH}/billing`)
+        const index = page.locator('#dashboard-panel-organization-billing')
+        const card = index.getByTestId('dashboard-menu-plan')
+        await expect(card).toContainText('Growth')
+        await expect(card).toContainText('$49/mo')
+        await expect(card).toContainText(/Renews \w{3} \d{1,2}, \d{4}/)
+        await expect(card.getByRole('link', { name: 'Upgrade to Business', exact: true })).toHaveAttribute('href', /\/billing\/upgrade$/)
+        await expect(index.getByTestId('catalog-homes')).toHaveCount(0)
+        await expect(index.getByTestId('catalog-portal')).toContainText('Card, invoices and receipts, cancel')
+        await expect(index.getByTestId('catalog-cancel')).toHaveCount(0)
+        await expect(index.getByTestId('dashboard-menu-managed-ads')).toContainText('Get more from this budget')
+        await expect(index.getByTestId('dashboard-menu-strategy')).toContainText('Rank for what your clients search')
+      }
+
+      // Better Auth creates a real test-mode portal session for the seeded subscription.
+      // Stop at the hosted address to leave the provider's settings untouched.
+      await page.route('https://billing.stripe.com/**', route => route.fulfill({ status: 200, body: 'Stripe customer portal', contentType: 'text/plain' }))
+      const returnTo = new URL(`${GROWTH}/billing/upgrade`, baseURL).href
+      await expect(page).toHaveURL(returnTo)
+      const hosted = page.waitForRequest(request => new URL(request.url()).origin === 'https://billing.stripe.com')
+      const portal = page.waitForResponse(response => response.request().method() === 'POST'
+        && new URL(response.url()).pathname === '/api/auth/subscription/billing-portal')
+      await page.getByTestId('catalog-portal').click()
+      const response = await portal
+      expect(response.status()).toBe(200)
+      expect(response.request().postDataJSON()).toMatchObject({ referenceId: GROWTH_ID, customerType: 'organization' })
+      const { returnUrl } = response.request().postDataJSON() as { returnUrl: string }
+      expect(returnUrl).toBe(returnTo)
+      await expect(page).toHaveURL((await hosted).url())
+      await expect(page.getByText('Stripe customer portal', { exact: true })).toBeVisible()
+
+      const unchanged = await page.request.get(`${baseURL}/api/billing/status?organization_id=${GROWTH_ID}`)
       expect((await unchanged.json() as { billing: { plan: string } }).billing.plan).toBe('growth')
     })
   })

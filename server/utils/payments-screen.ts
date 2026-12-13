@@ -33,7 +33,7 @@ export function paymentsHelp(locale: string): { group: { id: string; label: stri
 /** Stripe's Express Dashboard, where payouts, the balance, the bank account and the payout schedule are: its one-time login link is made when the row is tapped. */
 export function stripeDashboardRow(locale: string, slug: string): CatalogRow {
   const label = platformText(locale, 'cms.payouts')
-  return { id: 'stripe-dashboard', label, summary: platformText(locale, 'cms.manage_your_stripe_account_and_payouts'), icon: 'landmark',
+  return { id: 'stripe-dashboard', label, summary: platformText(locale, 'cms.manage_your_stripe_account_and_payouts'), icon: 'i-lucide-credit-card',
     action: { kind: 'request', label, requests: [{ path: `/api/dashboard/connect/dashboard?${new URLSearchParams({ org: slug })}`, method: 'POST' }], open_response_url: 'url' } }
 }
 

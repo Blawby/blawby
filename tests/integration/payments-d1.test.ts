@@ -2662,5 +2662,23 @@ test('a month whose refunds exceed what it took falls below the earnings chart\'
     assert.equal(chart.zero, 66.66666666666666)
   assert.deepEqual(chart.ticks, ['$300', '$150', '$0', '-$150'])
   assert.deepEqual([chart.bars[1], chart.bars[2]].map(bar => ({ height: bar!.height, below: bar!.below, spoken: bar!.spoken })), [{ height: 66.66666666666666, below: undefined, spoken: 'Feb $300.00' }, { height: 0, below: 33.33333333333333, spoken: 'Mar -$150.00' }])
+  await db.batch([
+   ...[['airbnb', 18_000, '2026'], ['booking_com', 8_000, '2026'], ['vrbo', 6_000, '2026'], ['direct', 7_000, '2026'], ['airbnb', 5_000, '2025']].map(([channel, amount, year]) => db.prepare(`INSERT INTO bookings
+     (id,organization_id,user_id,product_id,product_variant_id,starts_at,ends_at,timezone,party_size,adults,children,infants,status,policy_json,total_minor,currency,channel,owner,provider,external_booking_id)
+     VALUES(?,?,'guest','home','home-variant',?,?,'Asia/Bangkok',1,1,0,0,'confirmed','{}',?,'USD',?,'channel','channex',?)`)
+     .bind(`${channel}-${year}`, ORG, `${year}-03-31T19:00:00.000Z`, `${year}-04-03T04:00:00.000Z`, amount, channel, `${channel}-${year}`)),
+  ])
+  const aprilPlan = preparePaymentPerformance(ORG, 2026, '2026-04', true, true)
+  const april = aprilPlan.read(await executeBatch(db, aprilPlan.queries), ORG)
+  assert.deepEqual(april.channel_reservations, [
+   { channel: 'airbnb', currency: 'USD', count: 1, amount: 18_000 },
+   { channel: 'booking_com', currency: 'USD', count: 1, amount: 8_000 },
+   { channel: 'direct', currency: 'USD', count: 1, amount: 7_000 },
+   { channel: 'vrbo', currency: 'USD', count: 1, amount: 6_000 },
+  ])
+  assert.deepEqual(april.breakdown.filter(row => row.key.startsWith('channel_')).map(row => row.label),
+   ['Airbnb reservations', 'Booking.com reservations', 'Direct', 'Vrbo reservations'])
+  assert.partialDeepStrictEqual(april.months[3], { month: '2026-04', channels: 39_000, total: 39_000 })
+  assert.partialDeepStrictEqual(april.comparison!.months[3], { month: '2025-04', channels: 5_000, total: 5_000 })
  } finally { await runtime.dispose() }
 })

@@ -176,18 +176,18 @@ export function stayPriceScreen(event: H3Event, slug: string, productId: string,
   if (screen === 'price') return {
     title: t('price_and_fees'), presentation: dashboardPresentation, back_to: base, fields: [], row_style: 'cards',
     rows: [...fields.map(({ id, field, summary }) => row(id, field.label, summary, field.value === '')),
-      ...discounts.map((rule, at) => row(`discount-${at}`, discountTitle(rule), percent.format(rule.price_change / 100), false, `discounts/${at}`)),
-      ...(access.manage ? [row('add-discount', t('add_discount_rule'), '', false, 'discounts/new')] : []),
+      ...discounts.map((rule, at) => row(`discount-${at}`, discountTitle(rule), percent.format(rule.price_change / 100), false)),
+      ...(access.manage ? [row('add-discount', t('add_discount_rule'), '', false, 'discount-new')] : []),
       { id: 'open-nightly-calendar', label: t('open_nightly_calendar'), summary: '', to: `/dashboard/${encodeURIComponent(slug)}/calendar?product_id=${encodeURIComponent(productId)}` }],
   }
-  const discount = /^price\/discounts\/(new|0|[1-9]\d*)(\/eligibility)?$/.exec(screen)
+  const discount = /^price\/discount-(new|0|[1-9]\d*)(\/eligibility)?$/.exec(screen)
   if (discount) {
     const adding = discount[1] === 'new'
     const at = adding ? discounts.length : Number(discount[1])
     const existing = discounts[at]
     if (!existing && !adding || adding && discount[2]) throw new HTTPError({ statusCode: 404, message: 'Discount not found' })
     const rulePath = `calendar_rules.pricing_rules.${at}`
-    const path = `${index}/discounts/${at}`
+    const path = `${index}/discount-${at}`
     const title = existing ? discountTitle(existing) : t('add_discount_rule')
     const eligibility: CatalogField[] = [
       { key: `${rulePath}.rule_type`, label: t('discount_rule_type'), kind: 'select', value: existing?.rule_type ?? '',
@@ -204,7 +204,7 @@ export function stayPriceScreen(event: H3Event, slug: string, productId: string,
         consequence: { label: consequence, locale, currency, base_price_minor: price.base_price_minor, nights, discount: true },
       } }
     const rows = existing ? [
-      row('eligibility', t('discount_rule_type'), platformText(locale, STAY_PRICING_RULE_TYPES[existing.rule_type].message), false, `discounts/${at}/eligibility`),
+      row('eligibility', t('discount_rule_type'), platformText(locale, STAY_PRICING_RULE_TYPES[existing.rule_type].message), false, `discount-${at}/eligibility`),
       ...(access.manage ? [{ id: 'remove', label: t('remove'), action: { kind: 'request' as const, label: t('remove'), requests: [{
         path: `/api/dashboard/stay-homes/${encodeURIComponent(productId)}?org=${encodeURIComponent(slug)}`, method: 'PATCH' as const,
         body: { ...body, calendar_rules: { ...rules, pricing_rules: discounts.filter((_, index) => index !== at) } },

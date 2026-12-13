@@ -48,7 +48,7 @@ export function InsightsScreen({ host, documentPath, colorScheme, route, initial
         if (controller.signal.aborted) return
         const lost = accessLost(cause)
         if (lost) setReading(undefined)
-        setFailure({ path, message: say(cause, !lost && drawn.current === path ? 'read' : undefined) })
+        setFailure({ path, message: say(cause, 'read') })
       })
     return () => controller.abort()
   }, [host, path, overview, attempt, say])

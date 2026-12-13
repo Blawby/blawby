@@ -63,7 +63,11 @@ export function useMessage(supplied?: FailureWords, host?: Pick<import('../host'
     if (action === 'read' && (responseStatus(cause) !== undefined || isUnreachable(cause))) {
       if (!report) throw new Error('Dashboard read failures require a reporter', { cause })
       void report(cause, 'Dashboard background refresh')
-      return (isUnreachable(cause) && unreachable) || fallback || read || responseRefusal(cause) || message(cause, unreachable)
+      // A read that failed says so in the catalog's words, never the server's message, code or status.
+      const said = (isUnreachable(cause) && unreachable) || fallback || read
+      if (said) return said
+      setDefect({ cause })
+      return ''
     }
     try { return message(cause, unreachable) } catch (reason) {
       const writeResponse = reason instanceof Error && 'writeResponse' in reason

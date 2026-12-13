@@ -83,7 +83,7 @@ function ReadAllHomes({ host, documentPath, initialDocument, colorScheme, route,
         if (!controller.signal.aborted) setDocument({ path: documentPath, revision: attempt, ...calendar })
       } catch (cause) {
         if (controller.signal.aborted) return
-        setFailure({ path: documentPath, revision: attempt, message: say(cause, drawn.current === documentPath ? 'read' : undefined, unreadable?.title) })
+        setFailure({ path: documentPath, revision: attempt, message: say(cause, 'read', unreadable?.title) })
       }
     }
     void load()

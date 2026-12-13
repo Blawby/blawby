@@ -41,7 +41,7 @@ export function useCatalogDocument({ host, endpoint, initialDocument, served, re
           if (latest.current === read) {
             const lost = accessLost(cause)
             if (lost) setCurrent(undefined)
-            setFailure({ endpoint, message: say(cause, !lost && drawn.current === endpoint ? 'read' : undefined) })
+            setFailure({ endpoint, message: say(cause, 'read') })
           }
         }
       } while (entry.again && reading.current === entry)

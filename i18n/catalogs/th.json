@@ -2219,7 +2219,7 @@
   "cms.hostaway_credentials_required": "กรอกข้อมูลเข้าสู่ Hostaway ทั้งสองช่องหรือเว้นว่างทั้งสองช่อง",
   "cms.hostaway_date_format": "รูปแบบวันที่",
   "cms.hostaway_decimal_format": "รูปแบบทศนิยม",
-  "cms.hostaway_download": "ใน Hostaway ไปที่ Reservations → Download Report แล้วเลือกทุกฟิลด์",
+  "cms.hostaway_download": "ใน Hostaway ไปที่ Reservations → Download แล้วเลือก All Data",
   "cms.hostaway_existing": "มีใน Blawby แล้ว",
   "cms.hostaway_export": "ไฟล์ส่งออกจาก Hostaway",
   "cms.hostaway_export_error": "เลือกไฟล์ CSV ที่อ่านได้และมีขนาดต่ำกว่า 1 MB",

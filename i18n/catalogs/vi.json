@@ -2219,7 +2219,7 @@
   "cms.hostaway_credentials_required": "Nhập cả hai thông tin xác thực Hostaway hoặc để trống cả hai trường.",
   "cms.hostaway_date_format": "Định dạng ngày",
   "cms.hostaway_decimal_format": "Định dạng số thập phân",
-  "cms.hostaway_download": "Trong Hostaway, vào Reservations → Download Report và chọn tất cả các trường.",
+  "cms.hostaway_download": "Trong Hostaway, vào Reservations → Download và chọn All Data.",
   "cms.hostaway_existing": "Đã có trong Blawby",
   "cms.hostaway_export": "Tệp xuất Hostaway của bạn",
   "cms.hostaway_export_error": "Chọn tệp CSV có thể đọc được và nhỏ hơn 1 MB.",

@@ -2189,7 +2189,7 @@
   "cms.hostaway_credentials_required": "Hostaway 자격 증명을 모두 입력하거나 두 필드를 모두 비워 두세요.",
   "cms.hostaway_date_format": "날짜 형식",
   "cms.hostaway_decimal_format": "소수점 형식",
-  "cms.hostaway_download": "Hostaway에서 Reservations → Download Report로 이동해 모든 필드를 선택하세요.",
+  "cms.hostaway_download": "Hostaway에서 Reservations → Download로 이동해 All Data를 선택하세요.",
   "cms.hostaway_existing": "이미 Blawby에 있음",
   "cms.hostaway_export": "Hostaway 내보내기 파일",
   "cms.hostaway_export_error": "읽을 수 있는 1MB 미만의 CSV 파일을 선택하세요.",

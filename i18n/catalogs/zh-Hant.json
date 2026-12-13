@@ -2189,7 +2189,7 @@
   "cms.hostaway_credentials_required": "請輸入兩項 Hostaway 憑證，或將兩個欄位都留空。",
   "cms.hostaway_date_format": "日期格式",
   "cms.hostaway_decimal_format": "小數格式",
-  "cms.hostaway_download": "在 Hostaway 中，前往 Reservations → Download Report 並選擇所有欄位。",
+  "cms.hostaway_download": "在 Hostaway 中，前往 Reservations → Download 並選擇 All Data。",
   "cms.hostaway_existing": "已在 Blawby 中",
   "cms.hostaway_export": "你的 Hostaway 匯出檔",
   "cms.hostaway_export_error": "請選擇小於 1 MB 的可讀 CSV 檔案。",

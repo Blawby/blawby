@@ -2887,7 +2887,7 @@ export default {
     "hostaway_credentials_required": "Enter both Hostaway credentials or leave both fields blank.",
     "hostaway_date_format": "Date format",
     "hostaway_decimal_format": "Decimal format",
-    "hostaway_download": "In Hostaway, go to Reservations → Download Report and choose the complete list of fields.",
+    "hostaway_download": "In Hostaway, go to Reservations → Download and choose All Data.",
     "hostaway_existing": "Already in Blawby",
     "hostaway_export": "Your Hostaway export",
     "hostaway_export_error": "Choose a readable CSV file under 1 MB.",

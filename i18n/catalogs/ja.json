@@ -2219,7 +2219,7 @@
   "cms.hostaway_credentials_required": "Hostawayの認証情報を両方入力するか、両方を空欄にしてください。",
   "cms.hostaway_date_format": "日付形式",
   "cms.hostaway_decimal_format": "小数形式",
-  "cms.hostaway_download": "Hostawayで「Reservations → Download Report」を開き、すべての項目を選択します。",
+  "cms.hostaway_download": "Hostawayで「Reservations → Download」を開き、「All Data」を選択します。",
   "cms.hostaway_existing": "Blawbyに登録済み",
   "cms.hostaway_export": "Hostawayのエクスポート",
   "cms.hostaway_export_error": "読み取り可能な1 MB未満のCSVファイルを選択してください。",

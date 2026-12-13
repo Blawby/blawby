@@ -161,17 +161,16 @@ test.describe('Plan and billing', () => {
       // Stop at the hosted address to leave the provider's settings untouched.
       await page.route('https://billing.stripe.com/**', route => route.fulfill({ status: 200, body: 'Stripe customer portal', contentType: 'text/plain' }))
       const billingPath = new URL(`${GROWTH}/billing`, baseURL).toString()
+      const hosted = page.waitForRequest(request => new URL(request.url()).origin === 'https://billing.stripe.com')
       const portal = page.waitForResponse(response => response.request().method() === 'POST'
         && new URL(response.url()).pathname === '/api/auth/subscription/billing-portal')
       await page.getByTestId('dashboard-menu-plan').getByRole('button', { name: 'Change plan', exact: true }).click()
       const response = await portal
-      expect(response.status(), await response.text()).toBe(200)
+      expect(response.status()).toBe(200)
       expect(response.request().postDataJSON()).toMatchObject({ referenceId: GROWTH_ID, customerType: 'organization' })
       const { returnUrl } = response.request().postDataJSON() as { returnUrl: string }
       expect([billingPath, `${billingPath}/managed-ads`]).toContain(returnUrl)
-      const { url } = await response.json() as { url: string }
-      expect(new URL(url).origin).toBe('https://billing.stripe.com')
-      await expect(page).toHaveURL(url)
+      await expect(page).toHaveURL((await hosted).url())
       await expect(page.getByText('Stripe customer portal', { exact: true })).toBeVisible()
 
       const unchanged = await page.request.get(`${baseURL}/api/billing/status?organization_id=${GROWTH_ID}`)

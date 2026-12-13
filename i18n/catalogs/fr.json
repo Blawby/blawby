@@ -2189,7 +2189,7 @@
   "cms.hostaway_credentials_required": "Saisissez les deux identifiants Hostaway ou laissez les deux champs vides.",
   "cms.hostaway_date_format": "Format des dates",
   "cms.hostaway_decimal_format": "Format décimal",
-  "cms.hostaway_download": "Dans Hostaway, accédez à Reservations → Download Report et sélectionnez tous les champs.",
+  "cms.hostaway_download": "Dans Hostaway, accédez à Reservations → Download et choisissez All Data.",
   "cms.hostaway_existing": "Déjà dans Blawby",
   "cms.hostaway_export": "Votre export Hostaway",
   "cms.hostaway_export_error": "Choisissez un fichier CSV lisible de moins de 1 Mo.",

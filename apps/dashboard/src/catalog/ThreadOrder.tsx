@@ -5,7 +5,7 @@ import { pickupOrderStatus, shippingAddressLines, type OrderFulfillment } from '
 import { formatMinorAmount } from '../../../../shared/prices'
 import { formatCalendarDate } from '../../../../utils/timezone'
 import type { DashboardHost } from '../host'
-import { message, useUnreachable, Said, type CatalogInk } from './ink'
+import { useMessage, Said, type CatalogInk } from './ink'
 import type { ThreadWords } from './Thread'
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -21,7 +21,7 @@ interface Capabilities { can_fulfill_order: boolean; can_mark_order_ready: boole
 
 /** The order a buyer's conversation is about: what was bought, where it goes and by when, what was paid, and the one action left. */
 export function ThreadOrder({ data, host, ink, L, changed }: { data: ThreadScreen; host: DashboardHost; ink: CatalogInk; L: ThreadWords; changed(): Promise<void> }) {
-  const unreachable = useUnreachable()
+  const say = useMessage()
   const [order, setOrder] = useState<Order | null>(null)
   const [capabilities, setCapabilities] = useState<Capabilities>()
   const [error, setError] = useState('')
@@ -42,7 +42,7 @@ export function ThreadOrder({ data, host, ink, L, changed }: { data: ThreadScree
       setOrder(next); setCapabilities(result.capabilities as unknown as Capabilities)
       if (!next) setError(L('cms.this_order_could_not_be_found'))
       else { setError(''); setOpen(was => was || (next.status === 'paid' && !next.fulfilled_at)) }
-    } catch (cause) { setError(message(cause, unreachable)) }
+    } catch (cause) { setError(say(cause)) }
   }, [host, data.conversation_id, L])
   useEffect(() => { void load() }, [load])
   useEffect(() => host.subscribeRefresh(() => void load()), [host, load])
@@ -69,7 +69,7 @@ export function ThreadOrder({ data, host, ink, L, changed }: { data: ThreadScree
       setOrder(saved.order as unknown as Order)
       if (isRecord(saved.capabilities)) setCapabilities(saved.capabilities as unknown as Capabilities)
       await changed()
-    } catch (cause) { setError(message(cause, unreachable)) } finally { setSaving(false) }
+    } catch (cause) { setError(say(cause)) } finally { setSaving(false) }
   }
   const input = (value: string, set: (value: string) => void, label: string) => <TextInput accessibilityLabel={label} placeholder={label} placeholderTextColor={ink.secondary} value={value} onChangeText={set} autoCapitalize="none" style={{ padding: 12, borderRadius: 8, backgroundColor: ink.background, color: ink.text }} />
   const link = (label: string, to: string, presentation: 'external' | 'page') => <Text accessibilityRole="link" style={{ ...text, fontWeight: '500', textDecorationLine: 'underline' }} onPress={() => void host.openRoute({ to, presentation })}>{label}</Text>

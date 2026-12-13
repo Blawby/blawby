@@ -1,8 +1,9 @@
-import React, { useEffect, useState } from 'react'
+import React, { useCallback, useEffect, useState } from 'react'
 import { ActivityIndicator, Platform, Text } from 'react-native'
 import { router, useLocalSearchParams } from 'expo-router'
-import { message } from '@blawby/dashboard/host'
+import { isUnreachable, message } from '@blawby/dashboard/host'
 import { catalogScreenDocumentSchema } from '../../../shared/catalog-screen'
+import { appWords, OfflineScreen } from '../src/AppStateScreen'
 import { api } from '../src/api'
 import { authClient } from '../src/auth'
 import { invalidateWorkspaceRead } from '../src/workspace'
@@ -14,11 +15,14 @@ const native = Platform.OS !== 'web'
 function ChooseInvitation() {
   const [title, setTitle] = useState<string>()
   const [failure, setFailure] = useState<{ cause: unknown }>()
-  useEffect(() => {
+  const load = useCallback(() => {
+    setFailure(undefined)
     api('/api/account/invitation').then(value => setTitle(catalogScreenDocumentSchema.parse(value).title))
       .catch((cause: unknown) => setFailure({ cause }))
   }, [])
-  if (failure) return <Text accessibilityRole="alert">{message(failure.cause, undefined)}</Text>
+  useEffect(load, [load])
+  if (isUnreachable(failure?.cause)) return <OfflineScreen retry={load} />
+  if (failure) return <Text accessibilityRole="alert">{message(failure.cause, appWords().unreachable)}</Text>
   return title ? <Text accessibilityRole="alert">{title}</Text> : <ActivityIndicator />
 }
 
@@ -38,3 +42,5 @@ export default function Invitation() {
   if (signedIn) return <ActivityIndicator />
   return <SignIn key={invitationId} callbackURL={nativeInvitationRoute(invitationId)} />
 }
+
+export { FailureScreen as ErrorBoundary } from '../src/AppStateScreen'

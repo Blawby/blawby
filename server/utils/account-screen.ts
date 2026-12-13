@@ -93,7 +93,7 @@ export function accountAvailabilityScreen(
   }
   const base = `/api/organizations/${encodeURIComponent(context.organization_id)}/members/${encodeURIComponent(context.member_id)}`
   const timezoneWarning = 'Choose your timezone in Hours first.'
-  const common = { retry: 'Retry', timezone_required: timezoneWarning, not_set: 'Not set' }
+  const common = { retry: 'Retry', load_saved: platformText(locale, 'cms.load_saved_hours'), timezone_required: timezoneWarning, not_set: 'Not set' }
   const control = (title: string, kind: ScheduleControl['kind'], labels: ScheduleControl['labels'], options: Partial<ScheduleControl> = {}): CatalogScreenDocument => ({
     ...document, title, device_control: 'member_schedule', schedule_control: {
       kind, labels: { ...common, ...labels }, save_label: 'Save', cancel_label: 'Cancel', scheduling_path: `${base}/scheduling`, ...options,

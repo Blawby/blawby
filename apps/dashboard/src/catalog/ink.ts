@@ -1,4 +1,4 @@
-import { createContext, useContext } from 'react'
+import { createContext, useCallback, useContext, useState } from 'react'
 import type { DashboardPresentation } from '../../../../shared/dashboard-presentation'
 
 export type CatalogInk = DashboardPresentation['light']
@@ -9,19 +9,37 @@ export class Said extends Error {}
 
 /** The shell's sentence for a request that never reached the server: its workspace description's `unreachable_label`. */
 export const Unreachable = createContext<string | undefined>(undefined)
-export const useUnreachable = () => useContext(Unreachable)
+export const useUnreachable = () => useContext(Unreachable) ?? ''
 
 /**
  * What a failure line says, of three kinds. The server's sentence about the reader's action: Better Auth's client carries it in the body
  * it rejects with, our API in the error it answers with, which carries its status. A failure said in the catalog's wording. A request that
- * never reached the server: the shell's `unreachable` sentence, which every caller passes (`useUnreachable`). Anything else is a defect,
+ * never reached the server: the shell's `unreachable` sentence. Anything else is a defect,
  * rethrown for the framework's error boundary.
  */
-export const message = (cause: unknown, unreachable: string | undefined) => {
-  const said = (cause as { error?: { message?: unknown } } | null)?.error?.message
-  if (typeof said === 'string' && said) return said
+export function isUnreachable(cause: unknown): boolean {
+  return cause instanceof Error && (cause as { unreachable?: unknown }).unreachable === true
+}
+export const message = (cause: unknown, unreachable: string) => {
+  const transport = cause as { status?: number; statusCode?: number; error?: { message?: unknown } } | null
+  const said = transport?.error?.message
+  if (typeof said === 'string' && said && typeof transport?.status === 'number' && transport.status >= 400 && transport.status < 500) return said
   if (cause instanceof Said) return cause.message
-  if (cause instanceof Error && typeof (cause as { statusCode?: unknown }).statusCode === 'number') return cause.message
-  if (unreachable && cause instanceof Error && (cause as { unreachable?: unknown }).unreachable === true) return unreachable
+  if (cause instanceof Error && typeof transport?.statusCode === 'number' && transport.statusCode >= 400 && transport.statusCode < 500) return cause.message
+  if (unreachable && isUnreachable(cause)) return unreachable
   throw cause
+}
+
+/** An action can fail outside React's render. Show a refusal or deliver the defect to the route boundary on the next render. */
+export function useMessage(label?: string) {
+  const inherited = useUnreachable()
+  const unreachable = label ?? inherited
+  const [defect, setDefect] = useState<{ cause: unknown }>()
+  if (defect) throw defect.cause
+  return useCallback((cause: unknown) => {
+    try { return message(cause, unreachable) } catch (reason) {
+      setDefect({ cause: reason })
+      return ''
+    }
+  }, [unreachable])
 }

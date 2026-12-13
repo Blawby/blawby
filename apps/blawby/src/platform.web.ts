@@ -1,3 +1,4 @@
+import { affectedDocument } from '../../../shared/dashboard-document-change'
 import { Said } from '@blawby/dashboard/host'
 import type { UploadLimit } from '../../../shared/catalog-screen'
 import { useEffect, useSyncExternalStore } from 'react'
@@ -173,13 +174,15 @@ export const platform: Platform = {
       if (signal.kind === 'reconnect' && signal.epoch > 0) fn()
       if (signal.kind !== 'event') return
       const event = signal.event
-      if (event.type === 'access.changed' || ((event.type === 'MESSAGE_CREATE' || event.type === 'MESSAGE_UPDATE') && !event.scheduled && event.conversation_id === conversationId)) fn()
+      if (event.type === 'access.changed') fn()
+      else if ((event.type === 'MESSAGE_CREATE' || event.type === 'MESSAGE_UPDATE') && !event.scheduled && event.conversation_id === conversationId) {
+        afterWrites(() => { if (!echoes.has(event.event_id)) fn() })
+      }
     })
   },
   changed(scope) {
-    documents = undefined
+    if (scope && documents) documents = Object.fromEntries(Object.entries(documents).filter(([path]) => !affectedDocument(scope, path)))
     echoes = new Set(announced.splice(0))
-    if (scope !== 'beside') refresh()
   },
   async printItinerary(itinerary) {
     const locale = document.documentElement.lang || 'en'
@@ -248,7 +251,7 @@ export const platform: Platform = {
       if (event.type === 'CONVERSATION_LEAVE' && inbox[1] !== undefined && decodeURIComponent(inbox[1]) === event.conversation_id) {
         router.replace((inboxScreenLink(slug).to + (url.includes('?') ? url.slice(url.indexOf('?')) : '')) as Href)
       }
-      refresh()
+      afterWrites(() => { if (!echoes.has(event.event_id)) refresh() })
     }), [pathname, url, business, userId])
     const shownUnread = useSyncExternalStore(unread.subscribe, unread.value)
     const colorScheme = useSyncExternalStore(services.followAppearance, services.colorScheme)

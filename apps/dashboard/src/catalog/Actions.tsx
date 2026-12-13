@@ -3,7 +3,7 @@ import { ActivityIndicator, Pressable, Text, TextInput, View } from 'react-nativ
 import { Modal } from '../Dialog'
 import { activationReviewSchema, type ActivationReview, type CatalogScreenAction } from '../../../../shared/catalog-screen'
 import type { DashboardHost } from '../host'
-import { message, useUnreachable, type CatalogInk } from './ink'
+import { useMessage, type CatalogInk } from './ink'
 import { useLink } from './link'
 
 interface Ask { title: string; description: string; confirmLabel: string; cancelLabel: string }
@@ -33,7 +33,7 @@ type Activation = Extract<CatalogScreenAction, { kind: 'review_home_activation' 
 
 /** Turning on homes: the server's quote of what will be billed, then the confirmed write. */
 export function ActivationPanel({ action, review, host, ink, cancel, done }: { action: Activation; review: ActivationReview; host: DashboardHost; ink: CatalogInk; cancel(): void; done(sync: boolean): Promise<void> }) {
-  const unreachable = useUnreachable()
+  const say = useMessage()
   const link = useLink()
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState('')
@@ -45,7 +45,7 @@ export function ActivationPanel({ action, review, host, ink, cancel, done }: { a
     try {
       const result = await host.request(action.submit_path, 'POST', { product_ids: ids, terms: review.terms }) as { sync_requested: boolean }
       await done(result.sync_requested)
-    } catch (cause) { setFailure(message(cause, unreachable)) } finally { setBusy(false) }
+    } catch (cause) { setFailure(say(cause)) } finally { setBusy(false) }
   }
   return <View role="group" accessibilityLabel={review.title} style={{ gap: 12, padding: 16, borderWidth: 1, borderColor: ink.border, borderRadius: 12 }}>
     <Text accessibilityRole="header" style={{ color: ink.text, fontWeight: '600' }}>{review.title}</Text>
@@ -66,7 +66,7 @@ type Invitation = Extract<CatalogScreenAction, { kind: 'join_invitation' }>
 
 /** Joining a workspace from an invitation link: only this app's accept-invitation link is read, and its invitation opens in the app. */
 export function InvitationPanel({ action, host, ink, cancel }: { action: Invitation; host: DashboardHost; ink: CatalogInk; cancel(): void }) {
-  const unreachable = useUnreachable()
+  const say = useMessage()
   const [source, setSource] = useState('')
   const [failure, setFailure] = useState('')
   function join() {
@@ -74,7 +74,7 @@ export function InvitationPanel({ action, host, ink, cancel }: { action: Invitat
     let link: URL
     try { link = new URL(source.trim(), origin) } catch { setFailure(action.error); return }
     if (![origin, 'https://blawby.com'].includes(link.origin) || link.username || link.password || link.hash || !/^\/accept-invitation\/[a-zA-Z0-9_-]+$/.test(link.pathname)) { setFailure(action.error); return }
-    void host.openRoute({ to: action.to.replace('{id}', link.pathname.slice('/accept-invitation/'.length)), presentation: 'page' }).catch(cause => setFailure(message(cause, unreachable)))
+    void host.openRoute({ to: action.to.replace('{id}', link.pathname.slice('/accept-invitation/'.length)), presentation: 'page' }).catch(cause => setFailure(say(cause)))
   }
   return <View role="group" accessibilityLabel={action.label} style={{ gap: 12, padding: 16, borderWidth: 1, borderColor: ink.border, borderRadius: 12 }}>
     <Text style={{ color: ink.text }}>{action.input_label}</Text>

@@ -1,5 +1,5 @@
 import React, { startTransition, useEffect, useMemo, useRef, useState } from 'react'
-import { message, Unreachable } from '../catalog/ink'
+import { Unreachable, useMessage } from '../catalog/ink'
 import { ActivityIndicator, Image, Platform, Pressable, Text, useColorScheme, View } from 'react-native'
 import { dashboardPresentation } from '../../../../shared/dashboard-presentation'
 import { dashboardAutoOpens, resolveDashboardLevels, type DashboardLevel } from '../../../../shared/dashboard-route'
@@ -7,7 +7,7 @@ import { Dashboard } from '../Dashboard'
 import { DialogsHidden } from '../Dialog'
 import { preloadScreen } from '../screens'
 import { FailureCard } from '../FailureCard'
-import { EmptyPanel } from '../catalog/Chrome'
+import { Offline, OfflineBanner } from '../Offline'
 import type { DashboardHost, ShellProps } from '../host'
 import { CircleAlert, Menu, X } from '../Glyphs'
 import { fontStyle } from '../fonts'
@@ -15,7 +15,8 @@ import { CloseLabel, LinkOrigin, useLink } from '../catalog/link'
 import { WorkspaceTabs } from '../WorkspaceTabs'
 import { data, useBreakpoints } from './breakpoints'
 import { Panes, type Ink } from './Panes'
-import { createDocuments } from './documents'
+import { changeDocuments, createDocuments, subscribeChanges } from './documents'
+import { affectedDocument } from '../../../../shared/dashboard-document-change'
 
 /** How long a tab's document read ahead stays current enough not to read again on the next hover or press. */
 const FRESH_MS = 10_000
@@ -55,7 +56,8 @@ export function DashboardShell({ host, url, levels, workspace, personal, covered
   const [navigationError, setNavigationError] = useState('')
   const path = url.split('?')[0]!
   const chrome = workspace?.chrome
-  const unreachable = chrome?.unreachable_label
+  const unreachable = chrome?.unreachable_label ?? ''
+  const say = useMessage(unreachable)
   const hideContent = offline && Boolean(chrome)
   // The tabs' documents, read ahead so opening a tab draws its content at once.
   const latestHost = useRef(host)
@@ -64,9 +66,9 @@ export function DashboardShell({ host, url, levels, workspace, personal, covered
   documents.current ??= createDocuments(() => latestHost.current.request)
   const store = documents.current
   const paneHost = useMemo<DashboardHost>(() => ({ ...host, changed(scope) {
-    store.clear()
+    if (scope) changeDocuments(scope)
     host.changed?.(scope)
-  } }), [host, store])
+  } }), [host])
   // A flow that creates an organization has no tabs.
   const tabs = !workspace || scopeKnown === false || levels.some(level => level.tabs === false) ? [] : workspace.sections
   const active = levels.at(-1)?.tab
@@ -94,6 +96,19 @@ export function DashboardShell({ host, url, levels, workspace, personal, covered
     const timer = setTimeout(() => setDrawingAhead([]), 0)
     return () => clearTimeout(timer)
   }, [drawingAhead])
+  const expiredSeeds = useRef(new Set<string>())
+  const [, setInvalidated] = useState(0)
+  const seeds = useRef(initialDocuments)
+  seeds.current = initialDocuments
+  useEffect(() => subscribeChanges(scope => {
+    for (const path of Object.keys(seeds.current ?? {})) if (affectedDocument(scope, path)) expiredSeeds.current.add(path)
+    for (const path of drawnAhead.current) if (affectedDocument(scope, path)) drawnAhead.current.delete(path)
+    store.invalidate(scope)
+    setDrawingAhead(current => current.filter(({ level }) => !affectedDocument(scope, level.documentPath)))
+    setInvalidated(current => current + 1)
+    store.refresh(scope)
+  }), [store])
+  const seeded = initialDocuments && Object.fromEntries(Object.entries(initialDocuments).filter(([path]) => !expiredSeeds.current.has(path)))
   // Beside an empty pane a wide screen opens the row a document names (Panes), and that row the one its own document names (a conversation, then
   // its reservation), so each of those documents is read ahead with it.
   const opensBeside = bp.known && bp.lg
@@ -113,23 +128,26 @@ export function DashboardShell({ host, url, levels, workspace, personal, covered
   // page's, and goes out with the page's first draw rather than after the conversation has drawn.
   useEffect(() => {
     const deepest = levels.at(-1)
-    const served = deepest && initialDocuments?.[deepest.documentPath]
-    if (deepest && served !== undefined) void follow(deepest, served, url, initialDocuments)
+    const served = deepest && seeded?.[deepest.documentPath]
+    if (deepest && served !== undefined) void follow(deepest, served, url, seeded)
   }, [opensBeside, bp.wide])
   // A tab's code downloads beside its document, so it draws on the click without waiting for either; it is drawn ahead once both are here.
-  const readAhead = (level: DashboardLevel) => Promise.all([
-    store.prefetch(level.documentPath, FRESH_MS).then(async value => {
-      if (level.screen === 'business_calendar' && value !== undefined) await preloadScreen(level.screen, value)
-      return value
-    }),
-    preloadScreen(level.screen),
-  ]).then(async ([value]) => {
+  const readAhead = async (level: DashboardLevel) => {
+    const mark = store.generation(level.documentPath)
+    const [value] = await Promise.all([
+      store.prefetch(level.documentPath, FRESH_MS).then(async value => {
+        if (level.screen === 'business_calendar' && value !== undefined) await preloadScreen(level.screen, value)
+        return value
+      }),
+      preloadScreen(level.screen),
+    ])
+    if (store.generation(level.documentPath) !== mark) return
     if (web && value !== undefined && !drawnAhead.current.has(level.documentPath) && !shownPaths.current.has(level.documentPath)) {
       drawnAhead.current.add(level.documentPath)
       startTransition(() => setDrawingAhead(drawing => [...drawing, { level, document: value }]))
     }
     await follow(level, value, level.path)
-  })
+  }
   const intent = (to: string) => { const level = tabDocuments.get(to); if (level && level.tab !== activeTab.current) void readAhead(level) }
   useEffect(() => {
     if (!tabDocuments.size) return
@@ -142,7 +160,7 @@ export function DashboardShell({ host, url, levels, workspace, personal, covered
     return () => clearTimeout(timer)
   }, [tabDocuments, store, opensBeside, bp.wide, active])
   const arrivingDocument = useMemo(() => (path: string) => store.arriving(path, FRESH_MS), [store])
-  const go = (to: string) => { host.openRoute({ to, presentation: 'page' }).then(() => setNavigationError(''), (cause: unknown) => setNavigationError(message(cause, unreachable))) }
+  const go = (to: string) => { host.openRoute({ to, presentation: 'page' }).then(() => setNavigationError(''), (cause: unknown) => setNavigationError(say(cause))) }
   // Search reads the Menu of the workspace the reader is in; account screens are the personal one, even inside a business's shell.
   const searchDocument = chrome && (personal || path.startsWith('/dashboard/account') || !menu) ? chrome.account_menu : menu?.document.endpoint
   const searchHost = useMemo<DashboardHost>(() => ({ ...host, closed: () => setSearchOpen(false) }), [host])
@@ -200,18 +218,13 @@ export function DashboardShell({ host, url, levels, workspace, personal, covered
   </View> : null
 
   return <LinkOrigin.Provider value={host.apiBaseUrl}><CloseLabel.Provider value={chrome?.close_label}><Unreachable.Provider value={unreachable}><DialogsHidden.Provider value={hideContent}><View {...data({ shell: 'root' })} style={{ flex: 1, minHeight: 0, backgroundColor: ink.background }}>
-    {/* The one offline state, as Bumble's: a dark bar over the app while the device cannot reach the internet; the content under it is one centred state. */}
-    {offline && chrome ? <View testID="dashboard-offline" accessibilityRole="alert" style={{ minHeight: 40, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', paddingHorizontal: gutter, paddingVertical: 8, backgroundColor: ink.text }}>
-      <Text numberOfLines={1} style={{ color: ink.background, fontSize: 14, lineHeight: 20, ...fontStyle('Poppins', 600) }}>{chrome.offline.status}</Text>
-    </View> : null}
+    {offline && chrome ? <OfflineBanner status={chrome.offline.status} ink={ink} /> : null}
     {topNav}
     {navigationError ? <Text accessibilityRole="alert" style={{ color: ink.accent, padding: 12 }}>{navigationError}</Text> : null}
-    {hideContent && chrome ? <View testID="dashboard-offline-state" style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 }}>
-      <EmptyPanel title={chrome.offline.title} detail={chrome.offline.detail} illustration={chrome.offline.image} ink={ink} />
-    </View> : null}
+    {hideContent && chrome ? <Offline {...chrome.offline} ink={ink} retryLabel={chrome.retry_label} /> : null}
     {/* Keep open screens and their refresh subscriptions alive while the offline state covers their content. */}
     <View style={{ flex: 1, minHeight: 0, display: hideContent ? 'none' : 'flex' }}>
-      {levels.length ? <Panes host={paneHost} url={url} levels={levels} bp={bp} ink={ink} labels={chrome} colorScheme={scheme} initialDocuments={initialDocuments} held={store.held}
+      {levels.length ? <Panes host={paneHost} url={url} levels={levels} bp={bp} ink={ink} labels={chrome} colorScheme={scheme} initialDocuments={seeded} store={store}
         arrivingDocument={arrivingDocument} covered={covered} menuTo={menu?.to} openSearch={() => setSearchOpen(true)} /> : <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 }}>
       </View>}
     </View>
@@ -226,7 +239,7 @@ export function DashboardShell({ host, url, levels, workspace, personal, covered
         <Pressable accessibilityRole="button" disabled={stopping} onPress={() => {
           setStopping(true)
           setStopError('')
-          host.account!.stopImpersonating().catch((cause: unknown) => setStopError(message(cause, unreachable))).finally(() => setStopping(false))
+          host.account!.stopImpersonating().catch((cause: unknown) => setStopError(say(cause))).finally(() => setStopping(false))
         }} style={{ flexDirection: 'row', gap: 6, paddingHorizontal: 10, paddingVertical: 4, borderRadius: 6, backgroundColor: ink.card, borderWidth: 1, borderColor: ink.border }}>
           {stopping ? <ActivityIndicator size="small" /> : null}
           <Text style={{ color: ink.text, fontSize: 12, fontWeight: '600' }}>{chrome.stop_impersonating_label}</Text></Pressable>

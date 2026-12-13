@@ -14,7 +14,7 @@ import { formatCalendarDate, formatTime } from '~/utils/timezone'
 import type { AgreementScreen } from '~/shared/booking-agreement-screen'
 
 const PREPARE_LABELS = [
-  'agreement_sign_last', 'agreement_document_status', 'from_your_template_filled_in_from_this_booking', 'review', 'filling', 'or_upload_a_pdf', 'choose_the_pdf_to_sign',
+  'document_open_failed', 'agreement_sign_last', 'agreement_document_status', 'from_your_template_filled_in_from_this_booking', 'review', 'filling', 'or_upload_a_pdf', 'choose_the_pdf_to_sign',
   'replace', 'choose', 'signers', 'choose_who_signs', 'edit', 'term', 'next_mark_where_everyone_signs', 'choose_the_pdf_to_sign_0bc2b4', 'choose_at_least_one_guest_to_sign',
   'each_guest_is_emailed_a_link_to_sign_you_sign_last', 'someone_else_by_email', 'full_name', 'email', 'add', 'done', 'value_1_you', 'value_1_is_already_on_the_list',
   'value_1_for_value_2', 'fields', 'pages', 'your_fields', 'value_1_s_fields', 'signature', 'date', 'remove_value_1', 'previous_page', 'next_page', 'zoom_in', 'zoom_out',
@@ -24,7 +24,7 @@ const PREPARE_LABELS = [
   'agreement_host_last', 'cancel', 'add_a_copy_that_was_already_signed', 'uploading', 'the_signed_copy_could_not_be_added', 'add_a_signed_copy', 'loading_document_review',
 ] as const
 const SIGN_LABELS = [
-  'review_sign_agreement', 'signature_adopted', 'one_signature_required', 'next_signature', 'close', 'loading_document_review', 'sign_here', 'date', 'dismiss_error',
+  'document_open_failed', 'review_sign_agreement', 'signature_adopted', 'one_signature_required', 'next_signature', 'close', 'loading_document_review', 'sign_here', 'date', 'dismiss_error',
   'signature_placed_finish', 'read_pages_then_sign', 'cancel', 'finish_signing', 'sign_agreement', 'prepared_for_booking', 'review_pdf', 'full_legal_name', 'type_full_name',
   'adopted_electronic_signature', 'your_name', 'electronic_signature_consent', 'adopt_sign', 'signer', 'agreement_open_failed', 'agreement_show_failed',
   'document_close_failed', 'signature_save_failed',

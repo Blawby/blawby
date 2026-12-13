@@ -95,7 +95,7 @@ export function Layout(props: Props) {
   const current = device && deviceStates?.[device.status]
   const detail = current?.show_offer_detail ? current.detail : undefined
   if (node.condition === 'device_detail' && !detail) return null
-  if (node.condition === 'device_error' && !device?.error) return null
+  if (node.condition === 'device_error') return null
 
   const renderChild = (child: DashboardLayoutNode, rowMenu?: RowMenu) => <Layout key={child.id} {...props} item={item} pending={busy && child.kind === 'icon'} node={child} rowMenu={rowMenu} />
   const aria = { testID: node.id, accessibilityLabel: node.accessibility_label, role: node.role,
@@ -156,7 +156,7 @@ export function Layout(props: Props) {
       <View {...aria} style={layout}>{node.children?.map(child => renderChild(child, rowMenu))}</View>}
   </RowGestures>
   const children = node.kind === 'text'
-    ? <Text style={label}>{node.binding === 'device_detail' ? detail : node.binding === 'device_error' ? device?.error : node.text}</Text>
+    ? <Text style={label}>{node.binding === 'device_detail' ? detail : node.binding === 'device_error' ? undefined : node.text}</Text>
     : node.children?.map(child => renderChild(child))
   // A row's menu runs its choice as that row's own action: the menu's icon spins, and a failure is said on the row.
   if (node.kind === 'menu') return <ActionDisclosure node={node} frame={frame} ink={ink} busy={busy} menuRef={props.rowMenu?.open} action={value => props.action(value, node.id, item)}>{node.icon && !node.children?.length
@@ -188,7 +188,7 @@ export function Layout(props: Props) {
       style={nested ? { flexDirection: layout[1].flexDirection, alignSelf: 'stretch', alignItems: frame.alignItems, justifyContent: frame.justifyContent, gap: frame.gap } : layout} onPress={event => { if (anchor) (event as { preventDefault?(): void }).preventDefault?.(); void props.action(action, node.id, item) }}>{children}</Pressable>
     return nested ? <View role="listitem" style={frame}>{pressable}{note(failure)}</View> : pressable
   }
-  if (node.kind === 'text') return <Text {...aria} style={[frame, label]}>{node.binding === 'device_detail' ? detail : node.binding === 'device_error' ? device?.error : node.text}</Text>
+  if (node.kind === 'text') return <Text {...aria} style={[frame, label]}>{node.binding === 'device_detail' ? detail : node.binding === 'device_error' ? undefined : node.text}</Text>
   // The arrow keys, Home and End move between a tablist's tabs, as Vue's range toggle; only the chosen tab is in the Tab order.
   const keys = node.role === 'tablist' && Platform.OS === 'web' ? { onKeyDown: (event: Parameters<NonNullable<React.ComponentProps<typeof View>['onKeyDown']>>[0]) => {
     const tabs = (node.children ?? []).filter(child => child.role === 'tab' && child.action)

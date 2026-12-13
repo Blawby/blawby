@@ -4,13 +4,13 @@ import { SelectField } from '../FormControls'
 import type { CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import { isMigrationPreview, isMigrationVerification, type MigrationListing, type MigrationPreview, type MigrationRules, type MigrationVerification } from '../../../../shared/stay-migration'
 import type { DashboardHost } from '../host'
-import { message, useUnreachable, Said, type CatalogInk } from './ink'
+import { useMessage, Said, type CatalogInk } from './ink'
 
 const NOT_MOVING = '__not_moving__'
 
 /** The move from Hostaway: sign in with the account's API secret, review each listing's home and what it brings, move it, then read Airbnb back. */
 export function HostawayMigration({ doc, host, ink, saved }: { doc: CatalogScreenDocument; host: DashboardHost; ink: CatalogInk; saved(): Promise<void> }) {
-  const unreachable = useUnreachable()
+  const say = useMessage()
   const control = doc.hostaway_migration
   const [account, setAccount] = useState('')
   const [secret, setSecret] = useState('')
@@ -30,7 +30,7 @@ export function HostawayMigration({ doc, host, ink, saved }: { doc: CatalogScree
     gap_nights: Object.fromEntries(Object.entries(gaps).map(([id, value]) => [id, value.trim() ? Number(value) : null])), keep_rules: keep })
   const run = async (work: () => Promise<void>) => {
     setBusy(true); setFailure('')
-    try { await work() } catch (cause) { setFailure(message(cause, unreachable)) } finally { setBusy(false) }
+    try { await work() } catch (cause) { setFailure(say(cause)) } finally { setBusy(false) }
   }
   const answer = (result: unknown) => {
     if (!isMigrationPreview(result)) throw new Said(text('the_migration_could_not_be_completed'))

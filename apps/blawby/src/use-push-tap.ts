@@ -1,13 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
-import { Platform } from 'react-native'
+import { Linking, Platform } from 'react-native'
 import * as Notifications from 'expo-notifications'
+import { resolveDashboardLevels } from '../../../shared/dashboard-route'
 import { router, useRootNavigationState, type Href } from 'expo-router'
 
-/**
- * A tapped push opens the dashboard route its payload names. The route authorizes the reader as it loads, so the app opens it as it is. A push
- * that names no route is a defect, thrown to the framework's error boundary.
- */
-export function usePushTap(ready: boolean) {
+/** A tap follows the intended recipient's dashboard route or external destination. */
+export function usePushTap(userId: string | undefined, ready: boolean) {
   const [response, setResponse] = useState<Notifications.NotificationResponse | null>(null)
   const [defect, setDefect] = useState<Error>()
   const handled = useRef<string | null>(null)
@@ -27,15 +25,20 @@ export function usePushTap(ready: boolean) {
   }, [])
 
   useEffect(() => {
-    if (!ready || !navigationKey || !response) return
+    if (!ready || !userId || !navigationKey || !response) return
     const { identifier, content, trigger } = response.notification.request
     if (handled.current === identifier) return
     handled.current = identifier
     if (Notifications.getLastNotificationResponse()?.notification.request.identifier === identifier) Notifications.clearLastNotificationResponse()
     // Expo puts direct APNs userInfo in the push trigger. Its iOS content.data reads the Expo Push Service's body envelope.
     const data = Platform.OS === 'ios' && trigger && 'type' in trigger && trigger.type === 'push' ? trigger.payload : content.data
-    const path = data?.path
-    if (typeof path !== 'string' || !path.startsWith('/dashboard/')) { setDefect(new Error('A push named no dashboard route')); return }
-    router.navigate(path as Href)
-  }, [navigationKey, ready, response])
+    if (data?.user_id !== userId) return
+    const path = data.path
+    if (typeof path === 'string' && path.startsWith('/dashboard/') && resolveDashboardLevels(path).length) {
+      router.navigate(path as Href)
+    } else if (path === undefined && (data.kind === 'link' || data.kind === 'task') && typeof data.url === 'string') {
+      const url = URL.canParse(data.url) ? new URL(data.url) : undefined
+      if (url && ['https:', 'http:'].includes(url.protocol) && !url.username && !url.password) void Linking.openURL(url.href).catch(setDefect)
+    }
+  }, [navigationKey, ready, response, userId])
 }

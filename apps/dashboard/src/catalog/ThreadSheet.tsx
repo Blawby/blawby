@@ -3,7 +3,7 @@ import { ActivityIndicator, Image, Pressable, ScrollView, Text, TextInput, View 
 import type { ThreadScreen } from '../../../../shared/catalog-screen'
 import type { ConversationDetails, ConversationPage, ConversationParticipant } from '../../../../shared/messages-contract'
 import type { DashboardHost } from '../host'
-import { message, useUnreachable, Said, type CatalogInk } from './ink'
+import { useMessage, Said, type CatalogInk } from './ink'
 import { Avatar, type ThreadWords } from './Thread'
 import { SectionHeading } from '../FormControls'
 
@@ -17,7 +17,7 @@ export function ThreadSheet({ manageFirst, data, page, host, ink, L, close, chan
   /** Opens the gallery's photos in the thread's own viewer, as Vue's, at the one pressed. */
   view(photos: string[], at: number): void
   close(): void; changed(): Promise<void>; left(): void; reservationTo: string | null }) {
-  const unreachable = useUnreachable()
+  const say = useMessage()
   const conversation = page.conversation
   const [details, setDetails] = useState<ConversationDetails | null>(null)
   const [error, setError] = useState('')
@@ -46,14 +46,14 @@ export function ThreadSheet({ manageFirst, data, page, host, ink, L, close, chan
       if (!current) return
       if (!isRecord(answer) || !Array.isArray(answer.photos) || !isRecord(answer.actions)) throw new Said(L('cms.conversation_details_request_failed'))
       setDetails(answer as unknown as ConversationDetails)
-    }).catch(cause => { if (current) setError(message(cause, unreachable)) })
+    }).catch(cause => { if (current) setError(say(cause)) })
     return () => { current = false }
   }, [host, data.api_path])
 
   const run = async (work: () => Promise<void>) => {
     if (busy) return
     setBusy(true); setError('')
-    try { await work() } catch (cause) { setError(message(cause, unreachable)) } finally { setBusy(false) }
+    try { await work() } catch (cause) { setError(say(cause)) } finally { setBusy(false) }
   }
   const operate = (operation: Group) => run(async () => {
     const identity = JSON.stringify(operation)

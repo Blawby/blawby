@@ -1,3 +1,4 @@
+import { reportBrowserError } from '../../../../shared/report-browser-error'
 import React, { Suspense, lazy, useEffect, useId, useRef, useState } from 'react'
 import * as z from 'zod/mini'
 import { newRequestId } from '../requestId'
@@ -7,7 +8,7 @@ import { approvalRoute, refusal, refusedField, type DashboardHost, type PickedPh
 import { paletteContrast, type SitePalette } from '../../../../shared/site-palette'
 import { getOptimalForeground } from '../../../../utils/color-utils'
 import { localDateTimeToInstant, localNow } from '../../../../utils/timezone'
-import { message, useUnreachable, Said, type CatalogInk } from './ink'
+import { useMessage, Said, type CatalogInk } from './ink'
 import { Picture } from '../Picture'
 import { WebsitePreview } from '../WebsitePreview'
 import { OptionsControl } from './Options'
@@ -32,10 +33,10 @@ const RichText = lazy(() => import('./RichText.dom'))
 const PhoneControl = lazy(() => import('./Phone'))
 
 /** A rich text field whose editor could not load: the field says so in its place. */
-class EditorBoundary extends React.Component<{ children: React.ReactNode; failed(message: string): void }, { failed: boolean }> {
+class EditorBoundary extends React.Component<{ children: React.ReactNode; failed(cause: unknown): void }, { failed: boolean }> {
   state = { failed: false }
   static getDerivedStateFromError() { return { failed: true } }
-  componentDidCatch(cause: Error) { this.props.failed(String(cause)) }
+  componentDidCatch(cause: Error) { this.props.failed(cause) }
   render() { return this.state.failed ? null : this.props.children }
 }
 
@@ -159,7 +160,7 @@ function ChoicePicker({ field, values, setValues, disabled, ink }: { field: Cata
 
 /** A photo or PDF chosen on the device: it is posted when chosen, and the field holds the asset id the upload answers with. */
 function UploadControl({ field, value, setValue, host, disabled, ink }: { field: CatalogField; value: string; setValue(next: string): void; host: DashboardHost; disabled: boolean; ink: CatalogInk }) {
-  const unreachable = useUnreachable()
+  const say = useMessage()
   const upload = field.upload!
   const [shown, setShown] = useState<{ url: string | null; name: string | null } | null>(null)
   const [busy, setBusy] = useState(false)
@@ -173,7 +174,7 @@ function UploadControl({ field, value, setValue, host, disabled, ink }: { field:
       if (response === undefined) return
       setValue(response.asset_id)
       setShown({ url: response.thumbnail_url ?? response.url ?? null, name: response.file_name ?? null })
-    } catch (cause) { setFailure(message(cause, unreachable)) } finally { setBusy(false) }
+    } catch (cause) { setFailure(say(cause)) } finally { setBusy(false) }
   }
   const button = (label: string, onPress: () => void) => <OutlineButton label={label} onPress={onPress} disabled={disabled || busy} ink={ink} />
   return <View style={{ gap: 8 }}>
@@ -313,7 +314,7 @@ function ChoiceGroups({ field, value, disabled, problem, choose, ink }: { field:
 
 /** An editable catalog record — a section or a product's field — saved as one change and read back before it is reported saved. */
 export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsaved, waiting, reveal }: { reveal(target: React.ComponentRef<typeof View>): void; doc: CatalogScreenDocument; host: DashboardHost; ink: CatalogInk; saved(): Promise<void>; go(to: string, replace?: boolean): void; announce(response: unknown, next: () => void): boolean; retitle?(title: string | undefined): void; unsaved?(unsaved: boolean): void; waiting?: ValuesWaiting }) {
-  const unreachable = useUnreachable()
+  const say = useMessage()
   const link = useLink()
   const commit = doc.commit?.kind === 'save_catalog_fields' || doc.commit?.kind === 'save_organization_settings' || doc.commit?.kind === 'submit_request' || doc.commit?.kind === 'start_checkout' ? doc.commit : undefined
   const photoParts = commit?.kind === 'submit_request' ? commit.photo_parts : undefined
@@ -356,7 +357,11 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
   const refusalView = useRef<React.ComponentRef<typeof View>>(null)
   // Rich text fields kept as their Markdown source, and those whose editor failed to start, by key.
   const [source, setSource] = useState<Set<string>>(new Set())
-  const [broken, setBroken] = useState<Record<string, string>>({})
+  const [broken, setBroken] = useState<Record<string, true>>({})
+  function editorFailed(key: string, cause: unknown) {
+    if (Platform.OS === 'web') void reportBrowserError(cause, 'Rich text editor')
+    setBroken(current => ({ ...current, [key]: true }))
+  }
   // Each document read afresh gets fresh editors: what one document's editor found says nothing about the next one's.
   const [editors, setEditors] = useState(0)
   // What the server said of a field it refused, with the values it refused, shown until the reader changes any of them: another stay holding these nights
@@ -439,7 +444,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
     // A set of options says what is wrong inside itself.
     if (field.kind === 'options') return undefined
     // The editor that could not start says why.
-    if (field.key in broken) return [field.rich_text?.labels.unavailable, broken[field.key]].filter(Boolean).join(' ')
+    if (field.key in broken) return field.rich_text?.labels.unavailable
     const refusal = refused[field.key]
     if (refusal && refusal.sent === submission()) return refusal.message
     const base = baseline.fields.find(entry => entry.key === field.key)
@@ -463,7 +468,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
       if (picked.photos.length) setPhotoDraft({ path: photoPath, photos: [...pendingPhotos, ...picked.photos.slice(0, remaining)] })
       setFailure([...picked.refused, ...picked.photos.length > remaining ? [photoParts.limit_label] : []].join(' '))
     } catch (cause) {
-      if (activePhotoPath.current === photoPath) setFailure(message(cause, unreachable))
+      if (activePhotoPath.current === photoPath) setFailure(say(cause))
     } finally { setBusy(false) }
   }
   /** A saved name leaves the social cards to regenerate; they are run to their end, and a failure keeps the retry in view. */
@@ -481,7 +486,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
     try {
       await host.request(control.path, 'PATCH', { palette: null })
       await saved()
-    } catch (cause) { setFailure(message(cause, unreachable)) } finally { setBusy(false) }
+    } catch (cause) { setFailure(say(cause)) } finally { setBusy(false) }
   }
   // A request-sending form is a step the reader answers as shown, so it needs no edit unless the document says it sends changes; leaving a guide sends what is filled in.
   const sends = commit.kind === 'submit_request' && doc.allow_unchanged !== false || commit.kind === 'start_checkout'
@@ -642,8 +647,8 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
       }
       const key = refusedField(cause)
       const field = key ? baseline.fields.find(entry => (entry.key === key || entry.submit?.key === key) && shown(entry)) : undefined
-      if (field) setRefused(previous => ({ ...previous, [field.key]: { message: message(cause, unreachable), sent: submission() } }))
-      else setFailure(message(cause, unreachable))
+      if (field) setRefused(previous => ({ ...previous, [field.key]: { message: say(cause), sent: submission() } }))
+      else setFailure(say(cause))
       return false
     } finally { setBusy(false) }
   }
@@ -706,13 +711,13 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
       {/* A counter's label stands beside it on one line, as Airbnb's. */}
       {field.kind === 'number' || field.pair ? null : <FieldLabel label={field.label} required={!field.optional} hint={field.hint} ink={ink} />}
       {field.max_length && field.remaining_label ? <Text style={{ color: ink.secondary, fontWeight: '600' }}>{field.max_length - (draft[field.key]?.length ?? 0)}/{field.max_length} {field.remaining_label}</Text> : null}
-      {grouped(field, problem, field.kind === 'rich_text' && field.rich_text && !source.has(field.key) ? field.key in broken ? null : <EditorBoundary key={editors} failed={cause => setBroken(current => ({ ...current, [field.key]: cause }))}>
+      {grouped(field, problem, field.kind === 'rich_text' && field.rich_text && !source.has(field.key) ? field.key in broken ? null : <EditorBoundary key={editors} failed={cause => editorFailed(field.key, cause)}>
         <Suspense fallback={<ActivityIndicator style={{ minHeight: 170 }} />}>
           <RichText label={field.label} invalid={Boolean(problem)} required={!field.optional} describedBy={problem?.id} value={draft[field.key] ?? ''} placeholder={field.placeholder ?? ''} editable={!busy && !field.disabled} labels={field.rich_text.labels}
             ink={{ text: ink.text, secondary: ink.secondary, border: ink.field_border, accent: ink.accent, muted: ink.muted, card: ink.card }}
             inserts={field.rich_text.split_insert?.choices.map(({ value, label }) => ({ value, label })) ?? []}
             onChange={async next => change(field, next)} onSplit={async (type, before, after) => { await save(false, { field, type, before, after }) }}
-            onSource={async () => setSource(current => new Set(current).add(field.key))} onFailure={async cause => setBroken(current => ({ ...current, [field.key]: cause }))}
+            onSource={async () => setSource(current => new Set(current).add(field.key))} onFailure={async cause => editorFailed(field.key, cause)}
             dom={{ matchContents: true, scrollEnabled: false }} />
         </Suspense></EditorBoundary>
         : field.kind === 'navigation' && field.navigation ? <NavigationControl field={field} value={draft[field.key] ?? field.value} setValue={next => setDraft(current => ({ ...current, [field.key]: next }))} disabled={busy || Boolean(field.disabled)} ink={ink} />
@@ -806,7 +811,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
     </View> : null}
     {unfinishedRefresh && commit.kind === 'save_organization_settings' && commit.social_cards ? <View style={{ gap: 8 }}>
       <Text style={{ color: ink.secondary }}>{busy ? commit.social_cards.updating_label : commit.social_cards.label_failed}</Text>
-      <Pressable accessibilityRole="button" disabled={busy} onPress={() => { setBusy(true); setFailure(''); finishSocialCards(commit.social_cards!.path, unfinishedRefresh).then(() => { setUnfinishedRefresh(''); return saved() }).catch(cause => setFailure(message(cause, unreachable))).finally(() => setBusy(false)) }}
+      <Pressable accessibilityRole="button" disabled={busy} onPress={() => { setBusy(true); setFailure(''); finishSocialCards(commit.social_cards!.path, unfinishedRefresh).then(() => { setUnfinishedRefresh(''); return saved() }).catch(cause => setFailure(say(cause))).finally(() => setBusy(false)) }}
         style={{ alignSelf: 'flex-start', padding: 12, borderRadius: 8, borderWidth: 1, borderColor: ink.border }}><Text style={{ color: ink.text }}>{commit.social_cards.retry_label}</Text></Pressable>
     </View> : null}
     {doc.save_label ? <SaveBar ink={ink} sticky save={<Button testID="catalog-save" ink={ink} primary danger={doc.save_destructive} commit disabled={Boolean(waiting) || !sends && !dirty && !failure || Boolean(Object.keys(broken).length)} busy={busy} onPress={() => void save()}

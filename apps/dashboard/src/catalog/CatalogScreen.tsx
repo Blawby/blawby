@@ -24,7 +24,7 @@ import { DateGrid } from './DateGrid'
 import { DeviceNotifications } from './DeviceNotifications'
 import { FieldEdits } from './Fields'
 import { oauthErrorMessage } from '../../../../shared/oauth-error'
-import { message, useUnreachable, Said, type CatalogInk } from './ink'
+import { useMessage, Said, type CatalogInk } from './ink'
 import { CloseLabel, LinkOrigin } from './link'
 import { RowGroups } from './Rows'
 import { RowsFromState, useRowsFrom, useValuesFrom, withRowsFrom, withValuesFrom } from './RowsFrom'
@@ -52,7 +52,7 @@ export function CatalogScreen({ read, ...props }: CatalogScreenProps) {
 
 export function CatalogDocumentView({ host, endpoint, route, colorScheme, unreadable, document, headless = !host.titled }:
   CatalogViewProps & { document: ReturnType<typeof useCatalogDocument> }) {
-  const unreachable = useUnreachable()
+  const say = useMessage()
   const { raw, revision, unread, reload, saved, edit } = document
   const [failure, setFailure] = useState('')
   // What a request said once it succeeded, until the next action.
@@ -105,8 +105,8 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
     try { await run() } catch (cause) {
       // A request refused until its refund is approved opens the screen that approves it.
       const approval = approvalRoute(cause)
-      if (approval) await host.openRoute({ to: approval, presentation: 'page' }).catch((opening: unknown) => setFailure(message(opening, unreachable)))
-      else setFailure(message(cause, unreachable))
+      if (approval) await host.openRoute({ to: approval, presentation: 'page' }).catch((opening: unknown) => setFailure(say(opening)))
+      else setFailure(say(cause))
     } finally { setBusy(false) }
   }
   // A save Airbnb does not receive keeps its screen until the owner has read where to make the same change.
@@ -318,7 +318,7 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
  * and if it never does, the sheet keeps the platform's close. While a save is being sent the sheet cannot be dismissed, and a sheet closes once.
  */
 export function FormSheet({ host, endpoint, colorScheme, close }: { host: DashboardHost; endpoint: string; colorScheme?: 'light' | 'dark'; close(to?: string, saved?: boolean): Promise<void> }) {
-  const unreachable = useUnreachable()
+  const say = useMessage()
   const [title, setTitle] = useState<string>()
   const [loaded, setLoaded] = useState(false)
   const [failure, setFailure] = useState('')
@@ -332,7 +332,7 @@ export function FormSheet({ host, endpoint, colorScheme, close }: { host: Dashbo
   const shut = useCallback((to?: string, saved?: boolean) => {
     if (closed.current) return Promise.resolve()
     closed.current = true
-    return close(to, saved).catch((cause: unknown) => { closed.current = false; setFailure(message(cause, unreachable)) })
+    return close(to, saved).catch((cause: unknown) => { closed.current = false; setFailure(say(cause)) })
   }, [close])
   const dismiss = useCallback(() => { if (!sending.current) void shut(returnTo.current) }, [shut])
   const read = useCallback((doc: CatalogScreenDocument) => { returnTo.current = doc.commit?.kind === 'submit_request' ? doc.commit.return_to : undefined; setLoaded(true) }, [])

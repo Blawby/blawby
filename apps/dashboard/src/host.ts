@@ -1,3 +1,4 @@
+import type { DocumentChange } from '../../../shared/dashboard-document-change'
 import type { DeviceNotificationState } from '../../../shared/device-notifications'
 import type { DashboardLayoutAction, LayoutDocument } from '../../../shared/dashboard-layout'
 import type { CatalogItinerary, CatalogScreenDocument, PhotoUploadLimit, UploadLimit } from '../../../shared/catalog-screen'
@@ -5,7 +6,7 @@ import type { CalendarCapabilities } from '../../../shared/calendar-capabilities
 import type { DashboardLevel } from '../../../shared/dashboard-route'
 import type { DashboardPresentation } from '../../../shared/dashboard-presentation'
 
-export { message, Said } from './catalog/ink'
+export { isUnreachable, message, Said } from './catalog/ink'
 
 /** What the pane around a screen draws from its document: its title and lead, where Back leads, what it opens first, and its header's actions. A screen that draws its own header says so. */
 export type CatalogHead = Pick<CatalogScreenDocument, 'title' | 'lead' | 'auto_open' | 'back_to' | 'back_style' | 'create_open' | 'header_actions' | 'palette'> & { owns_header?: boolean
@@ -21,7 +22,6 @@ export interface DeviceSnapshot {
   status: DeviceNotificationState
   dismissed: boolean
   registered: boolean
-  error?: string
 }
 export interface DashboardHost {
   apiBaseUrl: string
@@ -40,9 +40,8 @@ export interface DashboardHost {
   printItinerary?(itinerary: CatalogItinerary): void
   /** Each layout document the screen shows: its title, the row it opens first and whether a conversation is unread. */
   loaded?(document: Pick<LayoutDocument, 'screen' | 'has_unread'>): void
-  /** A catalog screen saved a change another screen of this host may show. `beside` is a panel's save that the screen beside it redraws
-   * itself (`subscribeBeside`): the host takes the business's echo of it as its own and reads nothing again. */
-  changed?(scope?: 'beside'): void
+  /** A write invalidates the named documents. The shell supplies a pane's scope. */
+  changed?(scope?: DocumentChange): void
   /** A panel beside this screen saved: the screen redraws what the panel changed. Only a screen with a panel beside it is told. */
   subscribeBeside?(listener: () => void): () => void
   /** A catalog screen's title and the route it opens first or returns to, for a host that titles its panel. */

@@ -1,3 +1,4 @@
+import { dashboardAppWords } from '~/shared/dashboard-app-words'
 import { defineHandler } from 'nitro'
 import { redirect } from 'nitro/h3'
 import { useStorage } from 'nitro/storage'
@@ -36,7 +37,7 @@ export default defineHandler(async (event) => {
   const level = levels.at(-1)
   // A title is a catalog message, formatted as every other message is, so its escapes (`{'|'}`) read as their characters.
   const title = level?.title ? platformText(locale, level.title) : 'Blawby'
-  const payload: DashboardPage = { context: answer.context, ...'paint' in answer && { paint: answer.paint }, vapid_public_key: cloudflareEnv(event).NUXT_PUBLIC_VAPID_PUBLIC_KEY?.trim() || null }
+  const payload: DashboardPage = { app_words: dashboardAppWords(key => platformText(locale, 'cms.' + key)), context: answer.context, ...'paint' in answer && { paint: answer.paint }, vapid_public_key: cloudflareEnv(event).NUXT_PUBLIC_VAPID_PUBLIC_KEY?.trim() || null }
   const paneScripts = [...levels, ...opened].flatMap(level => {
     const scripts = expo.screens[level.screen] ?? expo.screens.today!
     return level.screen === 'business_calendar'

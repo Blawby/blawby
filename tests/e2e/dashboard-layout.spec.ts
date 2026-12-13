@@ -64,8 +64,8 @@ test('Today hydrates its agenda and retains the task draft when a background rea
   await option.click()
   const description = page.getByLabel(/^What needs doing/)
   await description.fill('Keep this unsaved task')
-  await page.route('**/api/dashboard/today?**', route => route.fulfill({ status: 503, json: { message: 'Agenda unavailable' } }), { times: 1 })
-  const refresh = page.waitForResponse(response => new URL(response.url()).pathname === '/api/dashboard/today' && response.status() === 503)
+  await page.route('**/api/dashboard/today?**', route => route.fulfill({ status: 429, json: { message: 'Agenda unavailable' } }), { times: 1 })
+  const refresh = page.waitForResponse(response => new URL(response.url()).pathname === '/api/dashboard/today' && response.status() === 429)
   await page.evaluate(() => { window.dispatchEvent(new Event('blur')); window.dispatchEvent(new Event('focus')) })
   await refresh
   await expect(page.getByText('Agenda unavailable', { exact: true })).toBeAttached()
@@ -75,6 +75,44 @@ test('Today hydrates its agenda and retains the task draft when a background rea
   await expect(page.getByText('Workspace access ended', { exact: true })).toBeVisible()
   await expect(description).toHaveCount(0)
   await expect(title).toHaveCount(0)
+})
+
+test('cold start shows the offline screen and Retry reaches the not-found page', async ({ page, baseURL }, testInfo) => {
+  await loginAs(page.request, baseURL!)
+  const session = '**/api/auth/get-session?**'
+  await page.route(session, route => route.abort('internetdisconnected'))
+  const response = await page.goto('/dashboard/account/unknown-screen')
+  expect(response?.status()).toBe(404)
+  const offline = page.getByTestId('dashboard-offline-state')
+  await expect(offline.getByRole('heading')).toHaveText('No internet connection')
+  await expect(offline).toContainText('It reconnects as soon as you’re back online.')
+  await expect(page.getByTestId('app-failure')).toHaveCount(0)
+  await page.screenshot({ path: testInfo.outputPath('offline-cold-start.png') })
+  await page.unroute(session)
+  await offline.getByRole('button', { name: 'Try again', exact: true }).click()
+  await expect(page.getByTestId('dashboard-not-found').getByRole('heading')).toHaveText('Page not found')
+})
+
+test('the failure screen reports a render defect and Try again remounts Today', async ({ page, baseURL }, testInfo) => {
+  const tenant = seededTenant('lodging')
+  await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
+  await page.addLocatorHandler(page.getByTestId('notification-offer'), () => page.getByTestId('notification-dismiss').click())
+  await open(page, `/dashboard/${tenant.slug}`)
+  const title = page.getByTestId('today-title')
+  const previous = await title.elementHandle()
+  expect(previous).not.toBeNull()
+  await page.route('**/api/dashboard/today?**', route => route.fulfill({ json: { document: 'diagnostic-only' } }), { times: 1 })
+  const report = page.waitForResponse(response => new URL(response.url()).pathname === '/api/browser-errors')
+  await page.evaluate(() => { window.dispatchEvent(new Event('blur')); window.dispatchEvent(new Event('focus')) })
+  const failure = page.getByTestId('app-failure')
+  await expect(failure.getByRole('heading')).toHaveText('Page could not be loaded')
+  await expect(failure).toContainText('Try reopening this screen to continue.')
+  await expect(failure).not.toContainText(/invalid|diagnostic-only|ZodError/i)
+  expect(await (await report).json()).toMatchObject({ recorded: true })
+  await page.screenshot({ path: testInfo.outputPath('app-failure.png') })
+  await failure.getByRole('button', { name: 'Try again', exact: true }).click()
+  await expect(title).toBeVisible()
+  expect(await title.evaluate((current, original) => current === original, previous)).toBe(false)
 })
 
 test('Calendar shows its connection failure and opens after Retry', async ({ page, baseURL }, testInfo) => {
@@ -116,6 +154,36 @@ test('member hours keep the draft and Save when PUT cannot reach the server', as
   await expect(save).toBeEnabled()
   await expect(pane.getByRole('button', { name: 'Retry', exact: true })).toHaveCount(0)
   await pane.screenshot({ path: testInfo.outputPath('member-hours-save-failure.png') })
+})
+
+test('member hours conflict loads the saved hours and discards the draft', async ({ page, baseURL }) => {
+  const tenant = seededTenant('legal')
+  await loginAs(page.request, baseURL!, 'user-e2e-ncls-owner', tenant.organizationId)
+  const path = `/dashboard/account/profile/calendar/${tenant.organizationId}/hours/monday`
+  const response = await page.goto(path)
+  expect(response?.status()).toBe(200)
+  const opened = await embeddedDashboardDocument(page, await response?.text(), path, 'member-hours-field', tenant.organizationId)
+  const { updated_at, weekly } = opened.availability_context!.scheduling!
+  const pane = page.locator('#dashboard-panel-member-hours-field')
+  const field = pane.getByRole('button', { name: 'Starts at', exact: true })
+  await expect(field).toHaveText('9:00 AM')
+  await field.click()
+  await page.getByRole('button', { name: '10:00 AM', exact: true }).click()
+  const advanced = await page.request.put(opened.schedule_control!.scheduling_path, {
+    headers: { origin: baseURL! },
+    data: { updated_at, weekly },
+  })
+  expect(advanced.status()).toBe(200)
+  expect((await advanced.json()).scheduling.updated_at).not.toBe(updated_at)
+  const conflict = page.waitForResponse(response => response.request().method() === 'PUT' && new URL(response.url()).pathname.endsWith('/scheduling'))
+  await pane.getByTestId('catalog-save').click()
+  expect((await conflict).status()).toBe(409)
+  await expect(pane.getByRole('alert')).toHaveText('Member settings changed; reload before saving')
+  await expect(field).toHaveText('10:00 AM')
+  await expect(pane.getByTestId('catalog-save')).toBeDisabled()
+  await pane.getByRole('button', { name: 'Load saved hours and discard edits', exact: true }).click()
+  await expect(field).toHaveText('9:00 AM')
+  await expect(pane.getByRole('alert')).toHaveCount(0)
 })
 
 test('All Homes draws its first dates from the calendar document and returns to Cabin 64 after opening its stay', async ({ page, baseURL }, testInfo) => {

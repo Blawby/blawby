@@ -1,4 +1,5 @@
 'use dom'
+import { errorChainForTelemetry } from '../../../../shared/error-telemetry'
 import React, { useEffect, useRef, useState } from 'react'
 import type { DOMProps } from 'expo/dom'
 import { Editor } from '@tiptap/core'
@@ -72,7 +73,7 @@ export default function RichText({ label, invalid, required, describedBy, value,
       onSelectionUpdate: () => redraw(count => count + 1),
       onTransaction: () => redraw(count => count + 1),
     }) } catch (cause) {
-      void onFailure(String(cause))
+      void onFailure(JSON.stringify(errorChainForTelemetry(cause)))
       return
     }
     if (created.getMarkdown() !== value) { created.destroy(); void onSource(); return }

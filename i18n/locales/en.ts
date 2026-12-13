@@ -2509,6 +2509,9 @@ export default {
       "title": "No internet connection",
       "description": "Blawby needs the internet to show your bookings and messages. It reconnects as soon as you’re back online."
     },
+    "app_failure_detail": "Try reopening this screen to continue.",
+    "document_open_failed": "This document could not be opened.",
+    "load_saved_hours": "Load saved hours and discard edits",
     "change_plan": "Change plan",
     "owners_change_the_plan": "Owners change the plan.",
     "change_plan_blawby": "Change plan {'|'} Blawby",
@@ -4593,6 +4596,7 @@ export default {
     "value_1_once_your_free_trial_ends_on_value_2_it_is": "{value_1} once your free trial ends on {value_2}. It is free until then.",
     "a_billed_home_has_no_billing_period": "A billed home has no billing period",
     "value_1_billed_on_your_next_invoice_on_value_2": "{value_1}, billed on your next invoice on {value_2}.",
+    "enter_a_valid_stock_count": "Enter a whole number between −100,000 and 1,000,000.",
     "enter_a_valid_price": "Enter a valid price",
     "blawby_couldn_t_be_reached_check_your_connection_then_try_again": "Blawby couldn’t be reached. Check your connection, then try again.",
     "this_field_is_required": "This field is required",

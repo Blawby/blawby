@@ -3,8 +3,9 @@ import { ActivityIndicator, Platform, Text, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { useGlobalSearchParams, useIsFocused, useLocalSearchParams, usePathname } from 'expo-router'
 import { DashboardShell } from '@blawby/dashboard/native'
-import { message } from '@blawby/dashboard/host'
+import { isUnreachable, message } from '@blawby/dashboard/host'
 import { resolveDashboardLevels } from '../../../../shared/dashboard-route'
+import { appWords, OfflineScreen, NotFoundScreen } from '../../src/AppStateScreen'
 import { authClient } from '../../src/auth'
 import { createHost } from '../../src/host'
 import { platform } from '../../src/platform'
@@ -37,13 +38,14 @@ export function DashboardScreen() {
   const here = useRef({ path: pathname, query })
   here.current = { path: pathname, query }
   const host = useMemo(() => ({ ...createHost({ org, organizationId: routed?.id ?? null, userId: user?.id, here }), loaded: shell.loaded }), [org, routed?.id, user?.id])
-  const unreachable = chrome?.unreachable_label
+  if (!levels.length) return <NotFoundScreen />
+  const transportFailure = isUnreachable(failure?.cause)
+  if (transportFailure && !chrome) return <OfflineScreen retry={load} />
+  const unreachable = chrome?.unreachable_label ?? appWords().unreachable
   const problem = failure && message(failure.cause, unreachable)
-  const transportFailure = failure?.cause instanceof Error && 'unreachable' in failure.cause && failure.cause.unreachable === true
   const card = transportFailure && chrome ? {
-    title: chrome.page_failure_label, message: unreachable!, image: chrome.load_failure_image, retry_label: chrome.retry_label, retry: load,
+    title: chrome.page_failure_label, message: unreachable, image: chrome.load_failure_image, retry_label: chrome.retry_label, retry: load,
   } : undefined
-  if (ready && !levels.length) throw new Error('The route has no dashboard screen')
   const impersonated = (session.data?.session as { impersonatedBy?: string } | undefined)?.impersonatedBy
   return <View style={{ flex: 1, backgroundColor: workspace?.presentation[shell.colorScheme ?? 'light'].background }}>
     <SafeAreaView style={{ flex: 1 }} edges={['top', 'bottom']}>
@@ -56,3 +58,5 @@ export function DashboardScreen() {
 
 // The browser's history moves through this route while the root layout's one screen draws each address.
 export default web ? () => null : DashboardScreen
+
+export { FailureScreen as ErrorBoundary } from '../../src/AppStateScreen'

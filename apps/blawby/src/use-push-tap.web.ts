@@ -1,1 +1,1 @@
-export function usePushTap(_ready: boolean) {}
+export function usePushTap(_userId: string | undefined, _ready: boolean) {}

@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react'
 import { ActivityIndicator, Pressable, Text, TextInput, View } from 'react-native'
 import type { CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import type { DashboardHost } from '../host'
-import { message, useUnreachable, Said, type CatalogInk } from './ink'
+import { useMessage, Said, type CatalogInk } from './ink'
 
 interface Suggestion { google_place_id: string; name: string; address_label: string }
 const isSuggestions = (value: unknown): value is { suggestions: Suggestion[] } => typeof value === 'object' && value !== null && Array.isArray((value as { suggestions?: unknown }).suggestions)
@@ -14,7 +14,7 @@ const uuid = () => 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, chara
 
 /** Find the place on Google Maps: predictions as the host types, and picking one connects it. */
 export function PlaceSearch({ doc, host, ink, saved }: { doc: CatalogScreenDocument; host: DashboardHost; ink: CatalogInk; saved(): Promise<void> }) {
-  const unreachable = useUnreachable()
+  const say = useMessage()
   const control = doc.place_search
   const [input, setInput] = useState(control?.initial ?? '')
   const [suggestions, setSuggestions] = useState<Suggestion[]>([])
@@ -31,7 +31,7 @@ export function PlaceSearch({ doc, host, ink, saved }: { doc: CatalogScreenDocum
         const response = await host.request(control.autocomplete_path, 'POST', { input: input.trim(), session_token: session.current })
         if (!isSuggestions(response)) throw new Said(control.failure)
         if (request === latest.current) setSuggestions(response.suggestions)
-      } catch (cause) { if (request === latest.current) { setSuggestions([]); setFailure(message(cause, unreachable)) } }
+      } catch (cause) { if (request === latest.current) { setSuggestions([]); setFailure(say(cause)) } }
     }, 300)
     return () => clearTimeout(timer)
   }, [input, control, host])
@@ -45,7 +45,7 @@ export function PlaceSearch({ doc, host, ink, saved }: { doc: CatalogScreenDocum
       const result = await host.request(control!.sync_path, 'POST', { organization_id: control!.organization_id, location_id: control!.location_id, google_place_id: place.google_place_id, session_token: token })
       if (typeof result !== 'object' || result === null || (result as { success?: unknown }).success !== true) throw new Said(control!.failure)
       await saved()
-    } catch (cause) { setFailure(message(cause, unreachable)) } finally { setBusy(false) }
+    } catch (cause) { setFailure(say(cause)) } finally { setBusy(false) }
   }
   return <View style={{ gap: 8 }}>
     <Text accessibilityRole="header" style={{ color: ink.text, fontWeight: '600' }}>{control.label}</Text>

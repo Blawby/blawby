@@ -1,6 +1,7 @@
 import React, { Suspense, useCallback, useEffect, useRef, useState } from 'react'
-import { message, useUnreachable, Said } from './catalog/ink'
+import { useMessage, Said } from './catalog/ink'
 import { ActivityIndicator, AppState, Platform, Pressable, ScrollView, Text, useColorScheme, View } from 'react-native'
+import { resolveDashboardLevels } from '../../../shared/dashboard-route'
 import { todayScreenResponseSchema, type TodayScreenResponse } from '../../../shared/today-screen'
 import { appendLayoutPage, layoutDocumentSchema, matchesExpectedFields, nextLayoutPage, type DashboardLayoutAction, type DashboardLayoutNode, type LayoutDocument } from '../../../shared/dashboard-layout'
 import type { DashboardProps, DeviceCommand, DeviceSnapshot, RouteAction } from './host'
@@ -30,7 +31,7 @@ function findDialog(node: DashboardLayoutNode, route: string, origin: string): R
 }
 /** One server layout document: Today, the Inbox and the screens they open, with its dialogs, actions and paging. */
 export function Screen({ host, screen: kind, documentPath, route, initialDocument, revalidate, colorScheme, dismiss }: DashboardProps & { dismiss?(): void }) {
-  const unreachable = useUnreachable()
+  const say = useMessage()
   const [path, setPath] = useState(documentPath)
   const [document, setDocument] = useState<ScreenDocument | undefined>(() =>
     initialDocument === undefined ? undefined : parse(kind, initialDocument))
@@ -135,7 +136,7 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
     else setActionError(null)
     try { await run() }
     catch (cause) {
-      const detail = message(cause, unreachable)
+      const detail = say(cause)
       if (failure) setFailures(current => new Map(current).set(failure.item, { title: failure.title, detail, dismiss: failure.dismiss }))
       else setActionError({ detail })
     }
@@ -156,7 +157,12 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
       } else if (action.kind === 'submit') {
         const response = await host.request(action.endpoint, action.method, action.body)
         if (!matchesExpectedFields(response, action.expect)) throw new Said(action.failure.unconfirmed)
-        host.changed?.()
+        const task = action.expect.task
+        const workspace = route?.split('?')[0]?.split('/').slice(0, 3).join('/')
+        const documents = workspace && task && typeof task === 'object' && typeof task.id === 'string'
+          ? resolveDashboardLevels(`${workspace}/tasks/${encodeURIComponent(task.id)}`).map(level => level.documentPath)
+          : []
+        host.changed?.({ documents })
         await current.current.refresh()
       } else if (action.kind === 'append') {
         const first = document
@@ -206,16 +212,16 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
   function onPaint(_width: number, height: number) {
     if (height <= 0 || painted.current) return
     painted.current = true
-    host.rendered?.().catch(cause => setActionError({ detail: message(cause, unreachable) }))
+    host.rendered?.().catch(cause => setActionError({ detail: say(cause) }))
   }
   const showSheet = available && !dialog && sheet && device && !device.dismissed && !device.registered && sheet.states[device.status].show_in_offer
   const alertStyle = { color: ink?.text, padding: 16 }
   const alerts = <>
     {documentError !== null && <Pressable accessibilityRole="button" onPress={() => void refresh()}>
-      <Text accessibilityRole="alert" style={alertStyle}>{message(documentError, unreachable)}</Text>
+      <Text accessibilityRole="alert" style={alertStyle}>{say(documentError)}</Text>
     </Pressable>}
     {deviceError !== null && <Pressable accessibilityRole="button" onPress={() => void readDevice(true)}>
-      <Text accessibilityRole="alert" style={alertStyle}>{message(deviceError, unreachable)}</Text>
+      <Text accessibilityRole="alert" style={alertStyle}>{say(deviceError)}</Text>
     </Pressable>}
     {!!actionError && <Text accessibilityRole="alert" style={alertStyle}>{actionError.detail}</Text>}
   </>

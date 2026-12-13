@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { message, useUnreachable } from '../catalog/ink'
+import { useMessage } from '../catalog/ink'
 import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Text, View, useColorScheme, useWindowDimensions } from 'react-native'
 import type { DashboardHost } from '../host'
 import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight } from '../Glyphs'
@@ -17,7 +17,7 @@ const cellId = (row: string, date: string) => `place-${row}-${date}`
 type Props = { host: DashboardHost; endpoint: string; config: Places; colorScheme?: 'light' | 'dark' }
 
 export function PlacesScreen({ host, endpoint, config, colorScheme }: Props) {
-  const unreachable = useUnreachable()
+  const say = useMessage()
   const scheme = useColorScheme()
   // The week and month steps share a phone's header with Today; the month jumps join them where there is room, as Vue's did.
   const wide = useWindowDimensions().width >= 640
@@ -52,7 +52,7 @@ export function PlacesScreen({ host, endpoint, config, colorScheme }: Props) {
   const dates = useMemo(() => current && 'window' in current ? Array.from({ length: Math.max(0, Math.round((Date.parse(current.window.to) - Date.parse(current.window.from)) / 86_400_000)) }, (_, index) => addLocalDays(current.window.from, index)) : [], [current])
   if (!current || !('window' in current)) {
     return <View style={styles.notice}>{current && 'failure' in current
-      ? <><Text accessibilityRole="alert">{message(current.failure, unreachable)}</Text><Pressable accessibilityRole="button" onPress={retry}><Text>{config.labels.retry}</Text></Pressable></>
+      ? <><Text accessibilityRole="alert">{say(current.failure)}</Text><Pressable accessibilityRole="button" onPress={retry}><Text>{config.labels.retry}</Text></Pressable></>
       : <ActivityIndicator />}</View>
   }
   const { labels, step, edit_to: editTo, presentation } = config

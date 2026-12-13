@@ -98,13 +98,13 @@ export function EmptyState({ doc, ink, go }: { doc: CatalogScreenDocument; ink: 
  * 16 px title in the middle, 16 px apart, padded 16 on a phone, 24 on a tablet and 32 wider; a muted line and a neutral button with a plus under it, as its `description` and `actions`.
  */
 export function EmptyPanel({ title, detail, action, illustration, size = 112, ink, testID }: {
-  title: string; detail?: string; action?: { label: string; to: string; go: Go }; illustration?: string; size?: number; ink: CatalogInk; testID?: string
+  title: string; detail?: string; action?: { label: string; to: string; go: Go }; illustration?: string | import('react-native').ImageSourcePropType; size?: number; ink: CatalogInk; testID?: string
 }) {
   const { width } = useWindowDimensions()
   const link = useLink()
   return <View testID={testID} style={{ alignItems: 'center', justifyContent: 'center', gap: 16, padding: width >= 1024 ? 32 : width >= 640 ? 24 : 16,
     borderRadius: 16, borderWidth: 1, borderColor: ink.border, backgroundColor: ink.background }}>
-    {illustration ? <Image accessibilityIgnoresInvertColors source={{ uri: illustration }} resizeMode="contain" style={{ width: size, height: size }} /> : null}
+    {illustration ? <Image accessibilityIgnoresInvertColors source={typeof illustration === 'string' ? { uri: illustration } : illustration} resizeMode="contain" style={{ width: size, height: size }} /> : null}
     <View style={{ alignItems: 'center', gap: 4 }}>
       <Text accessibilityRole="header" style={{ maxWidth: 384, textAlign: 'center', color: ink.text, fontSize: 16, lineHeight: 24, ...fontStyle('Poppins', 500) }}>{title}</Text>
       {detail ? <Text style={{ maxWidth: 384, textAlign: 'center', color: ink.secondary, fontSize: 14, lineHeight: 20 }}>{detail}</Text> : null}

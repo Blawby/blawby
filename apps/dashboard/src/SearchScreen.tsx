@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
-import { message, useUnreachable } from './catalog/ink'
+import { useMessage } from './catalog/ink'
 import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, useColorScheme, View } from 'react-native'
 import { Modal } from './Dialog'
 import { catalogScreenDocumentSchema, type CatalogScreenDocument } from '../../../shared/catalog-screen'
@@ -13,7 +13,7 @@ interface Entry { id: string; label: string; detail?: string; to: string }
 
 /** The search palette: the business's records from the server as the reader types, then the Menu's rows that match. */
 export function SearchScreen({ host, documentPath, colorScheme }: DashboardProps) {
-  const unreachable = useUnreachable()
+  const say = useMessage()
   const [doc, setDoc] = useState<CatalogScreenDocument>()
   const [more, setMore] = useState<CatalogScreenDocument[]>([])
   const [term, setTerm] = useState('')
@@ -86,9 +86,9 @@ export function SearchScreen({ host, documentPath, colorScheme }: DashboardProps
             </Pressable>)}
           </View>)}
           {term.trim() && !loading && failure === null && !results.length && !groups.length ? <Text style={{ color: ink.secondary, padding: 16 }}>{palette.empty_label.replace('{value}', term.trim())}</Text> : null}
-          {failure !== null ? <Text accessibilityRole="alert" testID="dashboard-search-error" style={{ color: ink.accent, padding: 16 }}>{palette.failure_label}: {message(failure, unreachable)}</Text> : null}
+          {failure !== null ? <Text accessibilityRole="alert" testID="dashboard-search-error" style={{ color: ink.accent, padding: 16 }}>{palette.failure_label}: {say(failure)}</Text> : null}
         </ScrollView>
-      </View> : failure !== null ? <Text accessibilityRole="alert" style={{ color: 'white', padding: 16 }}>{message(failure, unreachable)}</Text> : null}
+      </View> : failure !== null ? <Text accessibilityRole="alert" style={{ color: 'white', padding: 16 }}>{say(failure)}</Text> : null}
     </View>
   </Modal>
 }

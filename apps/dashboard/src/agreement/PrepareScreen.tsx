@@ -3,7 +3,7 @@ import { ActivityIndicator, PanResponder, Pressable, ScrollView, Text, View, use
 import type { AgreementPlacedField, AgreementScreen } from '../../../../shared/booking-agreement-screen'
 import type { DashboardProps, PickedPdf } from '../host'
 import { bytesFromBase64 } from './pdf'
-import { leave, message, useAgreementScreen, useInk, useUnreachable, words } from './common'
+import { leave, useAgreementScreen, useInk, useMessage, words } from './common'
 import { Button, Card, Failure, paper, type Ink } from './ui'
 import { Checkbox, PageSheet, TextField } from '../FormControls'
 import { Said } from '../catalog/ink'
@@ -29,7 +29,7 @@ type Parts = { host: DashboardProps['host']; screen: AgreementScreen; ink: Ink }
 
 /** Adding a copy that was already signed: the picker, then back to the booking's agreement. */
 function StoreCopy({ host, screen, ink }: Parts) {
-  const unreachable = useUnreachable()
+  const say = useMessage()
   const t = words(screen)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -39,7 +39,7 @@ function StoreCopy({ host, screen, ink }: Parts) {
     try {
       if (!host.upload) throw new Said(t('the_signed_copy_could_not_be_added'))
       if (await host.upload(screen.endpoints.store, 'file', screen, 'pdf') !== undefined) await leave(host, screen.back_to)
-    } catch (cause) { setError(message(cause, unreachable)) } finally { setBusy(false) }
+    } catch (cause) { setError(say(cause)) } finally { setBusy(false) }
   }
   return <ScrollView style={{ flex: 1, backgroundColor: ink.background }} contentContainerStyle={{ padding: 16, gap: 16 }}>
     <Text style={{ color: ink.text, fontSize: 22, fontWeight: '700' }}>{t('add_a_signed_copy')}</Text>
@@ -50,7 +50,7 @@ function StoreCopy({ host, screen, ink }: Parts) {
 }
 
 function Prepare({ host, screen, ink }: Parts) {
-  const unreachable = useUnreachable()
+  const say = useMessage()
   const t = useMemo(() => words(screen), [screen])
   const prepare = screen.prepare!
   const [file, setFile] = useState<PickedPdf>()
@@ -65,7 +65,7 @@ function Prepare({ host, screen, ink }: Parts) {
   const chosen = useMemo(() => [...signers.filter(signer => signer.role === 'guest'), ...signers.filter(signer => signer.role === 'host')], [signers])
   const hasGuest = chosen.some(signer => signer.role === 'guest')
   const summary = new Intl.ListFormat(screen.locale, { type: 'conjunction' }).format(chosen.map(signer => signer.role === 'host' ? t('agreement_host_last', { name: signer.name }) : signer.name))
-  const fail = useCallback((cause: unknown) => setError(message(cause, unreachable)), [])
+  const fail = useCallback((cause: unknown) => setError(say(cause)), [])
 
   const choose = async () => {
     setError('')
@@ -133,7 +133,7 @@ function Prepare({ host, screen, ink }: Parts) {
     </ScrollView>
     <SignersDialog ink={ink} t={t} open={signersOpen} available={prepare.signers} chosen={signers} close={() => setSignersOpen(false)}
       save={next => { setSigners(next); setFields(current => current.filter(field => next.some(signer => signer.key === field.signer_key))); setSignersOpen(false) }} />
-    {workspace && file ? <Workspace ink={ink} t={t} screen={screen} file={file} signers={chosen} fields={fields} setFields={setFields} next={next} sending={busy === 'send'} error={error} close={closeWorkspace} send={() => void send()} fail={fail} /> : null}
+    {workspace && file ? <Workspace ink={ink} t={t} screen={screen} file={file} signers={chosen} fields={fields} setFields={setFields} next={next} sending={busy === 'send'} error={error} close={closeWorkspace} send={() => void send()} fail={setError} /> : null}
   </>
 }
 
@@ -177,7 +177,7 @@ function SignersDialog({ ink, t, open, available, chosen, close, save }: { ink: 
 /** Mark where everyone signs: the PDF's page with each signer's signature and date as fields to drag into place. */
 function Workspace({ ink, t, screen, file, signers, fields, setFields, next, sending, error, close, send, fail }: {
   ink: Ink; t: ReturnType<typeof words>; screen: AgreementScreen; file: PickedPdf; signers: Signer[]; fields: Field[]; setFields: React.Dispatch<React.SetStateAction<Field[]>>
-  next: React.MutableRefObject<number>; sending: boolean; error: string; close(): void; send(): void; fail(cause: unknown): void
+  next: React.MutableRefObject<number>; sending: boolean; error: string; close(): void; send(): void; fail(label: string): void
 }) {
   const { width } = useWindowDimensions()
   const [page, setPage] = useState(0)
@@ -223,14 +223,14 @@ function Workspace({ ink, t, screen, file, signers, fields, setFields, next, sen
             style={{ flexDirection: 'row', gap: 8, padding: 6, borderRadius: 8, borderWidth: 2, borderColor: number === shown ? ink.text : 'transparent' }}>
             <Text style={{ width: 16, color: ink.secondary, fontSize: 12 }}>{number}</Text>
             <View pointerEvents="none" style={{ flex: 1, borderWidth: 1, borderColor: ink.border, borderRadius: 4, overflow: 'hidden' }}>
-              <Suspense fallback={null}><PdfPages source={source} only={number} scale={0.4} maxWidth={160} onError={fail} /></Suspense>
+              <Suspense fallback={null}><PdfPages source={source} failureLabel={t('document_open_failed')} only={number} scale={0.4} maxWidth={160} onError={fail} /></Suspense>
             </View>
           </Pressable>)}
         </ScrollView> : null}
         <ScrollView style={{ flex: 1, backgroundColor: ink.border }} contentContainerStyle={{ padding: 16 }}>
           <ScrollView horizontal contentContainerStyle={{ flexGrow: 1, justifyContent: 'center' }}>
             <View style={{ width: base * zoom }}>
-              <Suspense fallback={null}><PdfPages source={source} only={shown} scale={1.5 * zoom} maxWidth={4000} onCount={count => { setPages(count); setPage(current => current || count) }} onError={fail}
+              <Suspense fallback={null}><PdfPages source={source} failureLabel={t('document_open_failed')} only={shown} scale={1.5 * zoom} maxWidth={4000} onCount={count => { setPages(count); setPage(current => current || count) }} onError={fail}
                 overlay={current => fields.filter(field => field.page === current).map(field => <FieldBox key={field.id} field={field} label={fieldLabel(field)} remove={t('remove_value_1', { value_1: fieldLabel(field) })}
                   move={(x, y) => setFields(all => all.map(entry => entry.id === field.id ? { ...entry, x, y } : entry))} drop={() => setFields(all => all.filter(entry => entry.id !== field.id))} />)} /></Suspense>
             </View>

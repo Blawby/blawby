@@ -4,7 +4,7 @@ import { memberSchedulingResponseSchema, type MemberSchedulingSettings, type Wor
 import type { CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import { localDateTimeToInstant, localPartsAt } from '../../../../utils/timezone'
 import type { DashboardHost } from '../host'
-import { message, Said, useUnreachable, type CatalogInk } from './ink'
+import { Said, useMessage, type CatalogInk } from './ink'
 import { LibraryButton } from './MediaLibrary'
 import { IconButton, OutlineButton, SelectField, TextField, ToggleRow } from '../FormControls'
 import { DateTimeField } from '../DateTimeField'
@@ -19,31 +19,44 @@ type SchedulePatch = Partial<Pick<MemberSchedulingSettings, 'timezone' | 'weekly
 
 /** A member's schedule written through its own scheduling endpoint, one concern at a time, as the server's document names it. */
 export function Schedule(props: Props) {
-  const unreachable = useUnreachable()
+  const say = useMessage()
   const { control, context, host, ink, saved, readSchedule } = props
   const [baseline, setBaseline] = useState<Context['scheduling']>()
   const record = baseline === undefined ? context.scheduling : baseline
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState<{ cause: unknown }>()
+  const [conflict, setConflict] = useState<{ cause: unknown }>()
   const label = (key: string) => control.labels[key] ?? ''
   const begin = () => setBaseline(record)
-  async function act(action: () => Promise<void>) {
+  async function act(action: () => Promise<unknown>) {
     if (busy) return false
     setBusy(true)
     setFailure(undefined)
     try {
-      await action()
-      return true
+      return await action() !== false
     } catch (cause) {
       setFailure({ cause })
       return false
     } finally { setBusy(false) }
   }
   const put = (patch: SchedulePatch) => act(async () => {
-    const { scheduling } = memberSchedulingResponseSchema.parse(await host.request(control.scheduling_path, 'PUT', { updated_at: record?.updated_at ?? null, ...patch }))
-    await saved()
+    try {
+      const { scheduling } = memberSchedulingResponseSchema.parse(await host.request(control.scheduling_path, 'PUT', { updated_at: record?.updated_at ?? null, ...patch }))
+      readSchedule(scheduling)
+      setBaseline(undefined)
+      setConflict(undefined)
+      host.changed?.()
+    } catch (cause) {
+      if (!(cause instanceof Error && 'statusCode' in cause && cause.statusCode === 409)) throw cause
+      setConflict({ cause })
+      return false
+    }
+  })
+  const loadSaved = () => act(async () => {
+    const { scheduling } = memberSchedulingResponseSchema.parse(await host.request(control.scheduling_path + '?view=settings'))
     readSchedule(scheduling)
     setBaseline(undefined)
+    setConflict(undefined)
   })
   const write = (path: string, method: 'POST', body: Record<string, unknown>) => act(async () => {
     memberSchedulingResponseSchema.parse(await host.request(path, method, body))
@@ -51,12 +64,12 @@ export function Schedule(props: Props) {
   })
   // Each concern saves from the form's commit bar: Cancel at its start, Save filled at its end.
   const save = (text: string, onPress: () => void, enabled = true) => <SaveBar ink={ink} sticky
-    save={<Button testID="catalog-save" ink={ink} primary commit disabled={!enabled} busy={busy} label={text} onPress={onPress} />}>
+    save={<Button testID="catalog-save" ink={ink} primary commit disabled={!enabled || Boolean(conflict)} busy={busy} label={text} onPress={onPress} />}>
     <TextStep ink={ink} disabled={busy} label={control.cancel_label} onPress={props.close} /></SaveBar>
   const editor = { ...props, record, save, put, begin }
   const body = control.kind === 'timezone' ? <Timezone {...editor} />
     : control.kind === 'weekly' ? (record?.timezone ? <Weekly {...editor} record={record} /> : <Text style={{ color: ink.secondary }}>{label('not_set')}</Text>)
-    : control.kind === 'time_off' ? <TimeOff {...editor} busy={busy} setFailure={setFailure} discard={() => { setBaseline(undefined); setFailure(undefined) }} />
+    : control.kind === 'time_off' ? <TimeOff {...editor} busy={busy || Boolean(conflict)} setFailure={setFailure} discard={() => { setBaseline(undefined); setFailure(undefined) }} />
     : control.kind === 'name' || control.kind === 'bio' ? <Text_ {...editor} />
     : control.kind === 'photo' ? <Photo {...editor} />
     : control.kind === 'published' ? <Published {...editor} />
@@ -65,7 +78,11 @@ export function Schedule(props: Props) {
   return <View style={{ gap: doc_gap(props) }}>
     {control.lead ? <Text style={{ color: ink.secondary }}>{control.lead}</Text> : null}
     <React.Fragment key={control.kind === 'google_calendar' ? control.kind : record?.updated_at ?? 'unset'}>{body}</React.Fragment>
-    {failure && <Text accessibilityRole="alert" style={{ color: ink.accent }}>{message(failure.cause, unreachable)}</Text>}
+    {conflict && <View style={{ gap: 8 }}>
+      <Text accessibilityRole="alert" style={{ color: ink.accent }}>{say(conflict.cause)}</Text>
+      <OutlineButton label={label('load_saved')} ink={ink} disabled={busy} onPress={() => void loadSaved()} />
+    </View>}
+    {failure && <Text accessibilityRole="alert" style={{ color: ink.accent }}>{say(failure.cause)}</Text>}
   </View>
 }
 const doc_gap = (props: Props) => props.doc.presentation.gap

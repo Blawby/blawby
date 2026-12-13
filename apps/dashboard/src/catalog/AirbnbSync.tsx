@@ -3,7 +3,7 @@ import { ActivityIndicator, Pressable, Text, TextInput, View } from 'react-nativ
 import type { CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import { DETAIL_FIELD_TITLES, importStageTitle, isInterruptedStage, type DetailField, type ImportStage } from '../../../../shared/airbnb-import'
 import type { DashboardHost } from '../host'
-import { message, useUnreachable, Said, type CatalogInk } from './ink'
+import { useMessage, Said, type CatalogInk } from './ink'
 import { Badge } from './Rows'
 import { SectionHeading } from '../FormControls'
 
@@ -34,7 +34,7 @@ const DETAIL_GROUPS: Array<{ title: 'location' | 'contact' | 'team'; fields: Det
 /** The Airbnb sync checklist: every listing on the connected account, checked when it syncs; changes apply together and run on the server. */
 export function AirbnbSync({ doc, host, ink, route, saved, confirm }: { doc: CatalogScreenDocument; host: DashboardHost; ink: CatalogInk; route: string | undefined; saved(): Promise<void>
   confirm(question: { title: string; description: string; confirmLabel: string; cancelLabel: string }): Promise<boolean> }) {
-  const unreachable = useUnreachable()
+  const say = useMessage()
   const control = doc.airbnb_sync
   const [workspace, setWorkspace] = useState<Workspace>()
   const [changes, setChanges] = useState<Change[]>()
@@ -77,7 +77,7 @@ export function AirbnbSync({ doc, host, ink, route, saved, confirm }: { doc: Cat
   const run = useCallback(async (work: () => Promise<void>) => {
     setBusy(true)
     setFailure('')
-    try { await work() } catch (cause) { setFailure(message(cause, unreachable)) } finally { setBusy(false) }
+    try { await work() } catch (cause) { setFailure(say(cause)) } finally { setBusy(false) }
   }, [])
   useEffect(() => { void run(read) }, [read, run])
 
@@ -93,7 +93,7 @@ export function AirbnbSync({ doc, host, ink, route, saved, confirm }: { doc: Cat
         await read()
         await saved()
         setEntered(current => Object.fromEntries(Object.entries(current).filter(([id]) => !listings.some(listing => listing.id === id && syncing(listing)))))
-      } catch (cause) { setFailure(message(cause, unreachable)) }
+      } catch (cause) { setFailure(say(cause)) }
     }, delay)
   }, [host, api, read, saved, listings])
   useEffect(() => { if (pending) follow(); return () => clearTimeout(timer.current) }, [pending])
@@ -212,7 +212,7 @@ export function AirbnbSync({ doc, host, ink, route, saved, confirm }: { doc: Cat
     let note: string | null
     if (job && (job.status === 'queued' || job.status === 'running')) note = job.action === 'stop' ? text('stopping') : job.stage ? importStageTitle(job.stage) : text('preparing')
     else if (fullSync?.id === listing.id) note = fullSync.note
-    else if (job?.status === 'failed') note = job.error?.message ?? null
+    else if (job?.status === 'failed') note = text('status_attention')
     else if (interrupted(listing)) note = text('unfinished')
     else note = listing.import.status === 'imported' && listing.import.stage === 'draft' ? text('draft') : null
     const idle = !(job && (job.status === 'queued' || job.status === 'running'))
@@ -242,7 +242,7 @@ export function AirbnbSync({ doc, host, ink, route, saved, confirm }: { doc: Cat
       {accounts.map(account => <View key={account.channel_id} style={{ gap: 2 }}>
         <Text style={{ color: ink.text, fontWeight: '600' }}>{listings.find(listing => listing.channel_id === account.channel_id)?.title ?? text('airbnb')}</Text>
         <Text style={{ color: ink.secondary }}>{text('linked', account.listing_count)}</Text>
-        {account.disconnect_error ? <Text accessibilityRole="alert" style={{ color: ink.accent }}>{account.disconnect_error}</Text> : null}
+        {account.disconnect_error ? <Text accessibilityRole="alert" style={{ color: ink.accent }}>{text('status_attention')}</Text> : null}
         {control.can_manage ? button(`${account.disconnect_error ? text('retry_disconnecting') : text('disconnect')} ${accounts.length > 1 ? listings.find(listing => listing.channel_id === account.channel_id)?.title ?? '' : text('airbnb')}`.trim(), () => void disconnect(account), false, pending || account.status === 'disconnecting') : null}
       </View>)}
       {control.can_manage && control.entitled ? button(connected ? text('connect_another') : text('connect'), () => void connect(), !connected) : null}
@@ -250,7 +250,7 @@ export function AirbnbSync({ doc, host, ink, route, saved, confirm }: { doc: Cat
     {connected ? <View style={{ gap: 8 }}>
       <Text style={{ color: ink.secondary }}>{text('checked_lead')}</Text>
       {pending ? <Text style={{ color: ink.secondary }}>{text('updating', jobs.filter(job => job.status === 'queued' || job.status === 'running').length)}</Text>
-        : failed[0] ? <Text style={{ color: ink.accent }}>{text('needs_attention', failed[0].error?.message ?? '')}</Text>
+        : failed[0] ? <Text style={{ color: ink.accent }}>{text('status_attention')}</Text>
           : <Text style={{ color: ink.secondary }}>{text('syncing_count', listings.filter(syncing).length, listings.length)}</Text>}
       {failed.length && !pending ? button(text('retry'), () => void retryFailed()) : null}
       {listings.length > 1 && !pending ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>{button(text('select_all'), () => setChecked(listings.map(listing => listing.id)))}{button(text('select_none'), () => setChecked([]))}

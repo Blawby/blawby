@@ -46,7 +46,7 @@ export interface Platform {
   connectivity: NonNullable<DashboardHost['connectivity']>
   subscribeConversation?: DashboardHost['subscribeConversation']
   /** A screen saved a change other screens may show. */
-  changed(scope?: 'beside'): void
+  changed: NonNullable<DashboardHost['changed']>
   printItinerary: NonNullable<DashboardHost['printItinerary']>
   billing(organization: () => { id: string; slug: string }): NonNullable<DashboardHost['billing']>
   authorize?: NonNullable<DashboardHost['account']>['authorize']

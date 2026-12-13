@@ -3,7 +3,7 @@ import { ActivityIndicator, Pressable, Text, View } from 'react-native'
 import { addLocalDays, isValidCalendarDate } from '../../../../shared/calendar-date'
 import { catalogScreenDocumentSchema, type BusinessCalendarScreen, type CatalogRow, type CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import type { DashboardHost } from '../host'
-import { message, useUnreachable, type CatalogInk } from './ink'
+import { useMessage, type CatalogInk } from './ink'
 import { useLink } from './link'
 import { SearchField, SelectField, TextField } from '../FormControls'
 import { ArrowLeft, MapPin } from '../Glyphs'
@@ -61,7 +61,7 @@ export function BusinessCalendarControls({ doc, host, ink, go, saved, selection,
   doc: CatalogScreenDocument; host: DashboardHost; ink: CatalogInk; go: Go; saved(): Promise<void>
   selection: DateSelection; route?: string; headless: boolean
 }) {
-  const unreachable = useUnreachable()
+  const say = useMessage()
   const control = doc.business_calendar
   const link = useLink()
   // Below md the actions are their pictures at the end of the search row, so the grid starts as high as Vue's.
@@ -106,7 +106,7 @@ export function BusinessCalendarControls({ doc, host, ink, go, saved, selection,
       const existing = new Set(searchRows.map(row => row.id))
       setExtra(current => [...current, ...page.rows.filter(row => row.group === action.append_group && !existing.has(row.id))])
       setAppended(page.toolbar?.find(row => row.append && row.append_group === action.append_group) ?? null)
-    } catch (cause) { setFailure(message(cause, unreachable)) } finally { setAppending(false) }
+    } catch (cause) { setFailure(say(cause)) } finally { setAppending(false) }
   }
   async function save(action: { path: string; method: 'PUT'; body: { from: string; to: string; closed: boolean; updated_at: string } }) {
     if (saving) return
@@ -116,7 +116,7 @@ export function BusinessCalendarControls({ doc, host, ink, go, saved, selection,
       await host.request(action.path, action.method, action.body)
       await saved()
       selection.stop()
-    } catch (cause) { setFailure(message(cause, unreachable)) } finally { setSaving(false) }
+    } catch (cause) { setFailure(say(cause)) } finally { setSaving(false) }
   }
   const button = (label: string, onPress: () => void, extra: { disabled?: boolean; solid?: boolean } = {}) => <Pressable key={label} accessibilityRole="button" accessibilityLabel={label}
     disabled={saving || extra.disabled} onPress={onPress} style={{ paddingVertical: 10, paddingHorizontal: 14, borderRadius: 8, backgroundColor: saving || extra.disabled ? ink.disabled_fill : extra.solid ? ink.text : ink.card }}>

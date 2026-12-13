@@ -11,6 +11,7 @@ export interface PdfPagesProps {
   scale?: number
   maxWidth?: number
   onCount?(pages: number): void
+  failureLabel: string
   onError(message: string): void
   /** What sits over a page, positioned in fractions of it. */
   overlay?(page: number): ReactNode

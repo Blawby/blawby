@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
-import { message, useUnreachable, Said } from '../catalog/ink'
+import { useMessage, Said } from '../catalog/ink'
 import { EmptyPanel } from '../catalog/Chrome'
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import {
@@ -27,7 +27,7 @@ export function BookingSearch({ query, revision, operation, read, colors, retry,
   dayLabel: (day: string) => string
   open: (booking: SearchPage['bookings'][number]) => void
 }) {
-  const unreachable = useUnreachable()
+  const say = useMessage()
   const [result, setResult] = useState<SearchState>({ bookings: [], nextOffset: null, loading: true })
   const pending = useRef<AbortController | null>(null)
   const load = useCallback(async (offset: number) => {
@@ -90,7 +90,7 @@ export function BookingSearch({ query, revision, operation, read, colors, retry,
       </View>}
       {failure && <View style={styles.state}>
         <Text accessibilityRole="alert" style={{ color: colors.text }}>
-          {operation.error_label} — {message(failure.cause, unreachable)}
+          {operation.error_label} — {say(failure.cause)}
         </Text>
         <Pressable accessibilityRole="button" onPress={() => { void load(failure.offset) }} style={styles.action}>
           <Text style={[styles.resultTitle, { color: colors.text }]}>{retry}</Text>

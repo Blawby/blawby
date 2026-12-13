@@ -1,3 +1,4 @@
+import { networkFetch } from './network'
 import { createAuthClient } from 'better-auth/react'
 import { adminClient, organizationClient } from 'better-auth/client/plugins'
 import { stripeClient } from '@better-auth/stripe/client'
@@ -10,6 +11,7 @@ export const authClient = createAuthClient({
   baseURL: apiBaseUrl,
   plugins: [organizationClient(), adminClient(), stripeClient({ subscription: true })],
   fetchOptions: {
+    customFetchImpl: networkFetch,
     // The same session can switch workspace in a native app while this browser is hidden: Better Auth's refresh on return reads the current
     // selection, not its cookie cache.
     onRequest(context) {

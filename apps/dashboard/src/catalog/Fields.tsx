@@ -3,7 +3,7 @@ import { ActivityIndicator, Image, Pressable, Text, View } from 'react-native'
 import type { CatalogField, CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import type { CountryCode } from '../../../../utils/phone'
 import type { DashboardHost } from '../host'
-import { message, useUnreachable, type CatalogInk } from './ink'
+import { useMessage, type CatalogInk } from './ink'
 import { TextField } from '../FormControls'
 
 type Edit = NonNullable<CatalogField['edit']>
@@ -13,7 +13,7 @@ const region = () => Intl.DateTimeFormat().resolvedOptions().locale.split('-')[1
 function FieldEdit({ field, edit, host, ink, size, open, toggle, saved }: {
   field: CatalogField; edit: Edit; host: DashboardHost; ink: CatalogInk; size?: number; open: boolean; toggle(): void; saved(): Promise<void>
 }) {
-  const unreachable = useUnreachable()
+  const say = useMessage()
   const [draft, setDraft] = useState(field.value)
   const [code, setCode] = useState('')
   const [phone, setPhone] = useState({ number: '', display: '' })
@@ -26,7 +26,7 @@ function FieldEdit({ field, edit, host, ink, size, open, toggle, saved }: {
     if (pending) return
     setPending(true)
     setFailure('')
-    try { await work() } catch (cause) { setFailure(message(cause, unreachable)) } finally { setPending(false) }
+    try { await work() } catch (cause) { setFailure(say(cause)) } finally { setPending(false) }
   }
   const done = async () => { await host.account?.refreshSession(); await saved() }
   const button = (label: string, onPress: () => void, enabled = true) => <Pressable accessibilityRole="button" disabled={!enabled || pending} onPress={onPress}

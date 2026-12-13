@@ -1,4 +1,5 @@
 import { matchesSearch } from '~/shared/search'
+import { uploadLimit } from '~/server/utils/media-mime'
 import { applicationLocale, translationControl } from '~/server/utils/localization'
 import { platformText } from '~/shared/platform-locales'
 import { integrationsListPane } from '~/server/utils/dashboard-connections'
@@ -19,6 +20,7 @@ import { bookingLeafPane, bookingNewPane, stayNewPane } from '~/server/utils/boo
 import { tasksScreenPane } from '~/server/utils/tasks-screen'
 import { purchaseScreenPane } from '~/server/utils/purchase-screen'
 import { bookingAgreementPane } from '~/server/utils/booking-agreement-screen'
+import type { AgreementScreen } from '~/shared/booking-agreement-screen'
 import { bookingDetailPane } from '~/server/utils/booking-detail-screen'
 import { productScreenPane, readProductScreen } from '~/server/utils/product-screen-pane'
 import { productCreatePane } from '~/server/utils/product-create-screen'
@@ -131,7 +133,7 @@ export async function readDashboardCatalogPath(event: H3Event, path: string, que
 
 export async function loadDashboardCatalog(event: H3Event, organizationSlug?: string, preloaded?: CatalogData, query: Record<string, unknown> = getQuery(event)) {
   const result = await readDashboardCatalog(event, organizationSlug, preloaded, query)
-  const document = (result as { document?: CatalogScreenDocument }).document
+  const document = 'document' in result ? result.document : undefined
   if (document) finishCatalogDocument(event, document)
   return result
 }
@@ -189,11 +191,11 @@ const finished = (event: H3Event, pane: MemberPane<CatalogScreenDocument>): Memb
  * The words every catalog document's media library and fields use, in the reader's language: what a field says under it when its value cannot be
  * saved. A screen that uses a kind for another unit (a weight or a rate kept as a fixed decimal) names its own words, which are kept.
  */
-export function finishCatalogDocument(event: H3Event, document: CatalogScreenDocument) {
+export function finishCatalogDocument<T extends CatalogScreenDocument | AgreementScreen>(event: H3Event, document: T): T {
+  if (!('fields' in document)) return document
   const locale = applicationLocale(event)
   document.media_library = { label: platformText(locale, 'cms.browse_your_media_library'), empty: platformText(locale, 'cms.no_photos_yet_upload_your_first_photo'), failed: platformText(locale, 'cms.failed_to_load_media_library'), close: platformText(locale, 'cms.close') }
   document.required_label = platformText(locale, 'cms.this_field_is_required')
-  document.unreachable_label = platformText(locale, 'cms.blawby_couldn_t_be_reached_check_your_connection_then_try_again')
   const invalid = {
     money: platformText(locale, 'cms.enter_a_valid_amount'), url: platformText(locale, 'cms.enter_a_valid_link'), number: platformText(locale, 'cms.enter_a_valid_number'),
     time: platformText(locale, 'cms.enter_a_valid_time'), datetime: platformText(locale, 'cms.enter_a_valid_time'), records: platformText(locale, 'cms.complete_every_row'),
@@ -340,7 +342,7 @@ export async function presentDashboardCatalog(event: H3Event, slug: string, quer
       document.create_open = name.to
     } else if (field === 'photo' && authoredSection) {
       document.fields = [{ key: 'asset_id', label: t(dishSection ? 'section_photo' : 'collection_photo'), kind: 'upload', value: authoredSection.image?.asset_id ?? '', display_url: authoredSection.image?.public_url ?? null,
-        optional: true, empty_as_null: true, upload: { path: `/api/editor/organizations/${encodeURIComponent(organization.id)}/media/upload`, field: 'image', accept: 'image', max_bytes: 20 * 1024 * 1024,
+        optional: true, empty_as_null: true, upload: { path: `/api/editor/organizations/${encodeURIComponent(organization.id)}/media/upload`, field: 'image', accept: 'image', ...uploadLimit(locale, 20 * 1024 * 1024),
           choose_label: t(authoredSection.image ? 'change_photo' : 'choose_photo'), replace_label: t('change_photo'), remove_label: t('remove_photo') } }]
       document.save_label = t('save')
       document.commit = { kind: 'submit_request', path: `/api/editor/organizations/${encodeURIComponent(organization.id)}/media/placements${queryScope}`, method: 'PUT',

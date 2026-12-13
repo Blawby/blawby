@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
-import { message, Said } from '../catalog/ink'
+import { useMessage } from '../catalog/ink'
 import { EmptyPanel } from '../catalog/Chrome'
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import {
@@ -11,7 +11,7 @@ type SearchState = {
   bookings: SearchPage['bookings']
   nextOffset: number | null
   loading: boolean
-  failure?: { offset: number; cause: unknown }
+  failure?: { offset: number; message: string }
 }
 
 export function BookingSearch({ query, revision, operation, read, colors, retry, fill, inventoryLoading, dayLabel, open }: {
@@ -27,6 +27,7 @@ export function BookingSearch({ query, revision, operation, read, colors, retry,
   dayLabel: (day: string) => string
   open: (booking: SearchPage['bookings'][number]) => void
 }) {
+  const say = useMessage()
   const [result, setResult] = useState<SearchState>({ bookings: [], nextOffset: null, loading: true })
   const pending = useRef<AbortController | null>(null)
   const load = useCallback(async (offset: number) => {
@@ -43,7 +44,7 @@ export function BookingSearch({ query, revision, operation, read, colors, retry,
       if (offset) params.set('offset', String(offset))
       const page = homeCalendarBookingSearchSchema.parse(await read(path + '?' + params, controller.signal))
       if (page.pagination.next_offset !== null && page.pagination.next_offset <= offset) {
-        throw new Said(operation.error_label)
+        throw new Error('Calendar search did not advance its cursor')
       }
       if (!controller.signal.aborted) setResult(current => ({
         bookings: offset ? [...current.bookings, ...page.bookings] : page.bookings,
@@ -54,12 +55,12 @@ export function BookingSearch({ query, revision, operation, read, colors, retry,
       if (!controller.signal.aborted) setResult(current => ({
         ...current,
         loading: false,
-        failure: { offset, cause },
+        failure: { offset, message: say(cause, 'read', operation.error_label) },
       }))
     } finally {
       if (pending.current === controller) pending.current = null
     }
-  }, [operation.endpoint, operation.error_label, query, read])
+  }, [operation.endpoint, operation.error_label, query, read, say])
 
   useEffect(() => {
     const timer = setTimeout(() => { void load(0) }, 250)
@@ -89,7 +90,7 @@ export function BookingSearch({ query, revision, operation, read, colors, retry,
       </View>}
       {failure && <View style={styles.state}>
         <Text accessibilityRole="alert" style={{ color: colors.text }}>
-          {operation.error_label} — {message(failure.cause)}
+          {failure.message}
         </Text>
         <Pressable accessibilityRole="button" onPress={() => { void load(failure.offset) }} style={styles.action}>
           <Text style={[styles.resultTitle, { color: colors.text }]}>{retry}</Text>

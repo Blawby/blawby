@@ -1,9 +1,11 @@
 import React, { useMemo, useRef } from 'react'
-import { Platform, Text, View } from 'react-native'
+import { ActivityIndicator, Platform, Text, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { useGlobalSearchParams, useIsFocused, useLocalSearchParams, usePathname } from 'expo-router'
 import { DashboardShell } from '@blawby/dashboard/native'
+import { isUnreachable, message } from '@blawby/dashboard/host'
 import { resolveDashboardLevels } from '../../../../shared/dashboard-route'
+import { appWords, OfflineScreen, NotFoundScreen } from '../../src/AppStateScreen'
 import { authClient } from '../../src/auth'
 import { createHost } from '../../src/host'
 import { platform } from '../../src/platform'
@@ -27,15 +29,8 @@ export function DashboardScreen() {
   const url = pathname + (Object.keys(query).length ? '?' + new URLSearchParams(query) : '')
   const scope = pathname.split('/')[2]
   const activeOrganizationId = (session.data?.session as { activeOrganizationId?: string | null } | undefined)?.activeOrganizationId
-  const { workspace, business, routed, ready, error } = useWorkspace(scope === 'account' ? null : scope ?? null, activeOrganizationId)
-  const resolved = useMemo(() => {
-    if (!ready && !error) return undefined
-    try {
-      const levels = resolveDashboardLevels(url)
-      return levels.length ? levels : new Error(`Blawby has no screen for ${pathname}`)
-    } catch (cause) { return cause as Error }
-  }, [url, pathname, ready, error])
-  const levels = Array.isArray(resolved) ? resolved : []
+  const { workspace, business, routed, ready, failure, chrome, load } = useWorkspace(scope === 'account' ? null : scope ?? null, activeOrganizationId)
+  const levels = useMemo(() => resolveDashboardLevels(url), [url])
   const user = session.data?.user
   const shell = platform.useShell({ pathname, url, levels, organizationId: business?.id ?? null, userId: user?.id, sessionId: session.data?.session.id })
   const org = levels.at(-1)?.org ?? null
@@ -43,16 +38,25 @@ export function DashboardScreen() {
   const here = useRef({ path: pathname, query })
   here.current = { path: pathname, query }
   const host = useMemo(() => ({ ...createHost({ org, organizationId: routed?.id ?? null, userId: user?.id, here }), loaded: shell.loaded }), [org, routed?.id, user?.id])
-  if (!resolved) return error ? <Text accessibilityRole="alert">{error}</Text> : null
+  if (!levels.length) return <NotFoundScreen />
+  const transportFailure = isUnreachable(failure?.cause)
+  if (transportFailure && !chrome) return <OfflineScreen retry={load} />
+  const unreachable = chrome?.unreachable_label ?? appWords().unreachable
+  const problem = failure && message(failure.cause, unreachable)
+  const card = transportFailure && chrome ? {
+    title: chrome.page_failure_label, message: unreachable, image: chrome.load_failure_image, retry_label: chrome.retry_label, retry: load,
+  } : undefined
   const impersonated = (session.data?.session as { impersonatedBy?: string } | undefined)?.impersonatedBy
   return <View style={{ flex: 1, backgroundColor: workspace?.presentation[shell.colorScheme ?? 'light'].background }}>
     <SafeAreaView style={{ flex: 1 }} edges={['top', 'bottom']}>
-      <DashboardShell key={session.data?.session.id} host={host} url={url} levels={levels} missing={Array.isArray(resolved) ? undefined : resolved.message} workspace={workspace} personal={!business} covered={covered} colorScheme={shell.colorScheme} unread={shell.unread}
+      {card || ready && !problem ? <DashboardShell key={session.data?.session.id} host={host} url={url} levels={levels} failure={card} workspace={workspace} personal={!business} covered={covered} colorScheme={shell.colorScheme} unread={shell.unread}
         initialDocuments={shell.initialDocuments} account={user ? { name: user.name || user.email, image: user.image ?? null } : undefined} impersonating={impersonated ? user?.email : undefined} />
-      {error ? <Text accessibilityRole="alert">{error}</Text> : null}
+        : problem ? <Text accessibilityRole="alert">{problem}</Text> : <ActivityIndicator />}
     </SafeAreaView>
   </View>
 }
 
 // The browser's history moves through this route while the root layout's one screen draws each address.
 export default web ? () => null : DashboardScreen
+
+export { FailureScreen as ErrorBoundary } from '../../src/AppStateScreen'

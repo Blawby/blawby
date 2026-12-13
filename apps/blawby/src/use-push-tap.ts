@@ -1,15 +1,16 @@
 import { useEffect, useRef, useState } from 'react'
-import { Alert, Platform } from 'react-native'
+import { Linking, Platform } from 'react-native'
 import * as Notifications from 'expo-notifications'
+import { resolveDashboardLevels } from '../../../shared/dashboard-route'
 import { router, useRootNavigationState, type Href } from 'expo-router'
-import { api } from './api'
-import { apiBaseUrl, authClient } from './auth'
-import { pushDestination, type PushWorkspace } from './push-destination'
 
-export function usePushTap(userId: string | undefined, sessionId: string | undefined, ready: boolean) {
+/** A tap follows the intended recipient's dashboard route or external destination. */
+export function usePushTap(userId: string | undefined, ready: boolean) {
   const [response, setResponse] = useState<Notifications.NotificationResponse | null>(null)
+  const [defect, setDefect] = useState<Error>()
   const handled = useRef<string | null>(null)
   const navigationKey = useRootNavigationState()?.key
+  if (defect) throw defect
 
   useEffect(() => {
     const receive = (tap: Notifications.NotificationResponse) => {
@@ -24,35 +25,20 @@ export function usePushTap(userId: string | undefined, sessionId: string | undef
   }, [])
 
   useEffect(() => {
-    if (!ready || !userId || !sessionId || !navigationKey || !response) return
+    if (!ready || !userId || !navigationKey || !response) return
     const { identifier, content, trigger } = response.notification.request
     if (handled.current === identifier) return
-    const request = new AbortController()
-    const current = () => !request.signal.aborted && authClient.$store.atoms.session.get()?.data?.session.id === sessionId
-    const finish = () => {
-      handled.current = identifier
-      if (Notifications.getLastNotificationResponse()?.notification.request.identifier === identifier) {
-        Notifications.clearLastNotificationResponse()
-      }
+    handled.current = identifier
+    if (Notifications.getLastNotificationResponse()?.notification.request.identifier === identifier) Notifications.clearLastNotificationResponse()
+    // Expo puts direct APNs userInfo in the push trigger. Its iOS content.data reads the Expo Push Service's body envelope.
+    const data = Platform.OS === 'ios' && trigger && 'type' in trigger && trigger.type === 'push' ? trigger.payload : content.data
+    if (data?.user_id !== userId) return
+    const path = data.path
+    if (typeof path === 'string' && path.startsWith('/dashboard/') && resolveDashboardLevels(path).length) {
+      router.navigate(path as Href)
+    } else if (path === undefined && (data.kind === 'link' || data.kind === 'task') && typeof data.url === 'string') {
+      const url = URL.canParse(data.url) ? new URL(data.url) : undefined
+      if (url && ['https:', 'http:'].includes(url.protocol) && !url.username && !url.password) void Linking.openURL(url.href).catch(setDefect)
     }
-    const open = async () => {
-      try {
-        // Expo puts direct APNs userInfo in the push trigger. Its iOS content.data reads the Expo Push Service's body envelope.
-        const apns = trigger && 'type' in trigger && trigger.type === 'push' ? trigger.payload : undefined
-        const data = Platform.OS === 'ios' ? apns : content.data
-        if (!data) throw new Error('The notification has no destination data.')
-        const { organizations } = await api('/api/account/organizations', 'GET', undefined, request.signal) as { organizations: PushWorkspace[] }
-        if (!current()) return
-        const path = pushDestination(data, userId, organizations, apiBaseUrl)
-        finish()
-        router.navigate(path as Href)
-      } catch (error) {
-        if (!current()) return
-        finish()
-        Alert.alert('Blawby', error instanceof Error ? error.message : String(error))
-      }
-    }
-    void open()
-    return () => request.abort()
-  }, [navigationKey, ready, response, sessionId, userId])
+  }, [navigationKey, ready, response, userId])
 }

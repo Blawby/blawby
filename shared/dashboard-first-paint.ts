@@ -1,5 +1,6 @@
 import type { ShellWorkspace } from '../apps/dashboard/src/host'
 import type { UnreadMailboxes } from './inbox-screen'
+import type { dashboardAppWords } from './dashboard-app-words'
 import type { CatalogScreenDocument } from './catalog-screen'
 
 /**
@@ -20,6 +21,7 @@ export interface DashboardFirstPaint {
 /** What a dashboard page's HTML carries for the app: the business's context (`loadDashboardContext`) when the URL is a business's, and the first paint. */
 export interface DashboardPage {
   context: unknown
+  app_words: ReturnType<typeof dashboardAppWords>
   paint?: DashboardFirstPaint
   /** The public half of the Worker's web push key; null where web push is not configured. */
   vapid_public_key: string | null

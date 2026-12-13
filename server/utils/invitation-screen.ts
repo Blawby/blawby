@@ -10,9 +10,10 @@ import type { CatalogScreenDocument } from '~/shared/catalog-screen'
 import { isOrganizationWideRole } from '~/utils/organization-access'
 
 /** A workspace invitation as Better Auth reads it for its recipient, and its two answers, which Better Auth's own endpoints take. */
-export async function readInvitationScreen(event: H3Event, invitationId: string): Promise<CatalogScreenDocument> {
+export async function readInvitationScreen(event: H3Event, invitationId?: string): Promise<CatalogScreenDocument> {
   const locale = applicationLocale(event)
   const t = (key: string, values?: Record<string, string>) => platformText(locale, `cms.${key}`, values)
+  if (!invitationId) return { title: t('choose_an_invitation'), presentation: dashboardPresentation, fields: [], rows: [] }
   const invitation = await createAuth(cloudflareEnv(event)).api.getInvitation({ headers: event.req.headers, query: { id: invitationId } }).catch((error: unknown) => {
     if (!isAPIError(error)) throw error
     if (error.statusCode === 403 && error.body?.code === 'YOU_ARE_NOT_THE_RECIPIENT_OF_THE_INVITATION') return null

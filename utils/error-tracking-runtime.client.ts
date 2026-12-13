@@ -1,6 +1,7 @@
 import type { NuxtApp } from '#app'
 import { ERROR_TELEMETRY_LIMITS, type BrowserErrorSource } from '~/shared/error-telemetry'
-import { BrowserErrorNotRecorded, reportBrowserError } from './browser-error-reporter'
+import { BrowserErrorNotRecorded } from '~/shared/report-browser-error'
+import { reportBrowserError } from './browser-error-reporter'
 
 export function registerErrorTracking(nuxtApp: NuxtApp): void {
   const reported = new WeakSet<object>()

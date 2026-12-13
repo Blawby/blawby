@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { useMessage } from '../catalog/ink'
 import { addLocalDays, calendarDayOffset } from '../../../../shared/calendar-date'
 import {
   homeCalendarWindowSchema,
@@ -184,11 +185,12 @@ function extendCache(key: string, previous: CalendarCache | undefined, payload: 
     can_create_stay: payload.calendar.can_create_stay, presentation: payload.presentation, next_cursor: payload.pagination?.next_cursor }
 }
 
-export function useHomeCalendar({ scope, operation, viewport, read, revision, first, search, initialSearch }: {
+export function useHomeCalendar({ scope, operation, viewport, read, say, revision, first, search, initialSearch }: {
   scope: string
   operation: HomeCalendarOperation
   viewport: CalendarWindow | null
   read: (endpoint: string, signal: AbortSignal) => Promise<unknown>
+  say: ReturnType<typeof useMessage>
   revision?: number | string
   first?: HomeCalendarWindow
   search: string
@@ -207,7 +209,7 @@ export function useHomeCalendar({ scope, operation, viewport, read, revision, fi
   }, [first, initialSearch, key, paged, product, reset, root, search])
   const pages = saved?.key === key ? saved.pages : seeded
   const [wanted, setWanted] = useState<{ key: string; count: number }>()
-  const [failure, setFailure] = useState<{ key: string; index: number; request: AbortController }>()
+  const [failure, setFailure] = useState<{ key: string; index: number; request: AbortController; message: string }>()
   const pending = useRef<AbortController | null>(null)
   const error = failure?.key === key ? failure : undefined
   const [refresh, setRefresh] = useState<{ key: string; window: CalendarWindow; index: number }>()
@@ -268,18 +270,18 @@ export function useHomeCalendar({ scope, operation, viewport, read, revision, fi
           return { key, pages: loaded, request: controller }
         })
         if (refreshNow) setRefresh(refreshNow.index + 1 < pages.length ? { ...refreshNow, index: refreshNow.index + 1 } : undefined)
-      } catch {
-        if (!controller.signal.aborted) setFailure({ key, index, request: controller })
+      } catch (cause) {
+        if (!controller.signal.aborted) setFailure({ key, index, request: controller, message: say(cause, pages.length ? 'read' : undefined) })
       }
     }
     void load()
-  }, [endpoint, error, failure, from, key, maxDays, nextCursor, paged, pages, product, read, refresh, root, saved, search, seeded, to, wanted])
+  }, [endpoint, error, failure, from, key, maxDays, nextCursor, paged, pages, product, read, refresh, root, saved, say, search, seeded, to, wanted])
 
   const rows = useMemo(() => [...new Map(pages.flatMap(page => page.rows.map(row => [row.home.product_id, row] as const))).values()], [pages])
   const bookings = useMemo(() => new Map(pages.flatMap(page => [...page.bookings])), [pages])
   const { manage, can_create_stay, presentation } = pages[0] ?? emptyData
   return {
-    rows, bookings, manage, can_create_stay, presentation, error: Boolean(error && (!pages.length || error.index < pages.length)),
+    rows, bookings, manage, can_create_stay, presentation, error: error && (!pages.length || error.index < pages.length) ? error.message : null,
     moreError: Boolean(error && pages.length && error.index === pages.length), hasMore: Boolean(nextCursor),
     loading: Boolean(viewport && !error && (!pages.length || pages.some(page => firstMissingWindow(viewport, page.windows, maxDays)))),
     loadingMore: Boolean(!error && wanted?.key === key && wanted.count > pages.length && nextCursor), more, reload, start, reread,

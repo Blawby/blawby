@@ -3,10 +3,11 @@ import { Pressable, Text, View } from 'react-native'
 import type { NotificationControl } from '../../../../shared/device-notifications'
 import type { DashboardHost, DeviceCommand, DeviceSnapshot } from '../host'
 import { commands } from '../Layout'
-import { message, type CatalogInk } from './ink'
+import { useMessage, type CatalogInk } from './ink'
 
 /** This device's notification state and the actions the server names for it, read and driven through the host. */
 export function DeviceNotifications({ control, host, ink }: { control: NotificationControl; host: DashboardHost; ink: CatalogInk }) {
+  const say = useMessage()
   const [device, setDevice] = useState<DeviceSnapshot>()
   const [failure, setFailure] = useState('')
   const [busy, setBusy] = useState(false)
@@ -16,7 +17,7 @@ export function DeviceNotifications({ control, host, ink }: { control: Notificat
     try {
       const snapshot = await host.device(command, retry)
       if (mine === revision.current) { setDevice(snapshot); setFailure('') }
-    } catch (cause) { if (mine === revision.current) setFailure(message(cause)) }
+    } catch (cause) { if (mine === revision.current) setFailure(say(cause)) }
   }, [host])
   useEffect(() => {
     void read('notificationState')
@@ -33,7 +34,7 @@ export function DeviceNotifications({ control, host, ink }: { control: Notificat
     borderRadius: control.presentation.corner_radius, backgroundColor: ink.card }}>
     <Text accessibilityRole="header" style={{ color: ink.text, fontSize: control.presentation.title_size, fontWeight: '600' }}>{control.title}</Text>
     {current ? <Text accessibilityRole="summary" style={{ color: ink.secondary, fontSize: control.presentation.body_size }}>{current.detail}</Text> : null}
-    {(failure || device?.error) ? <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure || device?.error}</Text> : null}
+    {failure ? <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure}</Text> : null}
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: control.presentation.gap }}>
       {current?.actions.map(action => <Pressable key={action.kind} accessibilityRole="button" disabled={busy} onPress={() => void perform(commands[action.kind])}
         style={{ backgroundColor: ink.text, borderRadius: control.button.corner_radius, minHeight: control.button.min_height, paddingHorizontal: control.button.horizontal_padding, justifyContent: 'center' }}>

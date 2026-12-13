@@ -42,16 +42,12 @@ export const stayMoneyColumns = (alias: string, when = '1') => `
     ) END AS online_payments_json`
 
 /** Totals by installment for the calendar's overdue indicator. Receipt details belong to the reservation. */
-export const stayCalendarMoneySql = (booking: string, payments: string, when: string) => `CASE WHEN ${when} THEN json_object(
+export const stayCalendarMoneySql = (booking: string, online: string, when: string) => `CASE WHEN ${when} THEN json_object(
   'offline_payments_json', (SELECT json_group_array(json_object('period_start', period_start, 'amount_minor', amount_minor)) FROM (
     SELECT period_start, SUM(amount_minor) AS amount_minor FROM offline_payments
     WHERE organization_id = ${booking}.organization_id AND booking_id = ${booking}.id AND purpose = 'payment' GROUP BY period_start)),
-  'online_payments_json', (SELECT json_group_array(json_object('period_start', period_start, 'captured_minor', captured_minor, 'refunded_minor', refunded_minor)) FROM (
-    SELECT json_extract(price_snapshot_json, '$.installment.period_start') AS period_start,
-      SUM(captured_amount) AS captured_minor, SUM(refunded_amount) AS refunded_minor FROM ${payments}
-    WHERE subject_id = ${booking}.id GROUP BY period_start)),
-  'installments_json', (SELECT json_extract(price_snapshot_json, '$.installments') FROM ${payments}
-    WHERE subject_id = ${booking}.id ORDER BY created_at, id LIMIT 1),
+  'online_payments_json', json(COALESCE(${online}.online_payments_json, '[]')),
+  'installments_json', json(${online}.installments_json),
   'deposit_received_minor', ${depositReceivedSql(`${booking}.organization_id`, `${booking}.id`)}
 ) END`
 

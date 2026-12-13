@@ -1882,17 +1882,13 @@ function homeNightsQueries(organization: BatchQuery, products: BatchQuery, from:
         WHERE n.organization_id = ${org} AND ((n.date >= ? AND n.date < ?) OR n.closed = 1 OR n.min_stay_arrival IS NOT NULL)`,
       params: [...products.params!, ...around, ...organization.params!, from, to],
     }, {
-      query: `SELECT claims.product_id, claims.date, claims.booking_id, claims.held_order FROM (
-        SELECT n.product_id, n.date, n.booking_id,
-          COALESCE(n.held_order, CAST(ROUND(unixepoch(b.created_at, 'subsec') * 1000) AS INTEGER)) AS held_order,
-          b.created_at
+      query: `SELECT claims.product_id, claims.date, claims.booking_id FROM (
+        SELECT n.product_id, n.date, n.booking_id, b.created_at
         FROM ${page} CROSS JOIN stay_nights n ON n.product_id = page_home.product_id AND n.date >= ? AND n.date < ?
         JOIN bookings b ON b.organization_id = n.organization_id AND b.id = n.booking_id
         WHERE n.organization_id = ${org}
         UNION ALL
-        SELECT b.booked_product_id AS product_id, n.date, n.booking_id,
-          COALESCE(n.held_order, CAST(ROUND(unixepoch(b.created_at, 'subsec') * 1000) AS INTEGER)) AS held_order,
-          b.created_at
+        SELECT b.booked_product_id AS product_id, n.date, n.booking_id, b.created_at
         FROM bookings b INDEXED BY bookings_org_starts_idx
         CROSS JOIN stay_nights n ON n.organization_id = b.organization_id AND n.booking_id = b.id AND n.date >= ? AND n.date < ?
         WHERE b.organization_id = ${org} AND b.starts_at >= ? AND b.starts_at < ? AND b.ends_at > ?

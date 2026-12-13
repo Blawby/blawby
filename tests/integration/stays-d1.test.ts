@@ -1323,6 +1323,10 @@ test('a stay request can be paid only after approval and Stripe confirms the sam
     const confirmed = await read()
     assert.deepEqual({ id: confirmed.booking.booking_id, status: confirmed.booking.status, paid: confirmed.booking.paid_minor,
       progress: confirmed.booking.request_status }, { id: bookingId, status: 'confirmed', paid: expected, progress: null })
+    const dates = { productId: cabin.id, from: requestBody.check_in_date, to: requestBody.check_out_date }
+    const bars = (await calendarPage(db, { ...dates, page: { size: 1 } })).stays
+    assert.deepEqual(bars, (await calendarPage(db, dates)).stays)
+    assert.deepEqual(bars.map(bar => [bar.booking_id, bar.paid_minor, bar.conversation_id]), [[bookingId, expected, activity]])
     const confirmedReplay = await submitStayRequest(cookie)
     assert.equal(confirmedReplay.status, 200)
     assert.equal(confirmedReplay.body.status, 'confirmed')

@@ -199,7 +199,7 @@ export function useHomeCalendar({ scope, operation, viewport, read, revision, fi
   const paged = new URLSearchParams(endpoint.split('?')[1]).get('view') === 'homes_page'
   const [reset, setReset] = useState(0)
   const key = JSON.stringify([scope, endpoint, revision, paged ? search : '', reset])
-  const [saved, setSaved] = useState<{ key: string; pages: CalendarCache[] }>()
+  const [saved, setSaved] = useState<{ key: string; pages: CalendarCache[]; request: AbortController }>()
   const seeded = useMemo(() => {
     if (!first || reset || (paged && search !== initialSearch)) return []
     const dates = { from: first.from, to: first.to }
@@ -207,13 +207,16 @@ export function useHomeCalendar({ scope, operation, viewport, read, revision, fi
   }, [first, initialSearch, key, paged, product, reset, root, search])
   const pages = saved?.key === key ? saved.pages : seeded
   const [wanted, setWanted] = useState<{ key: string; count: number }>()
-  const [failure, setFailure] = useState<{ key: string; index: number }>()
+  const [failure, setFailure] = useState<{ key: string; index: number; request: AbortController }>()
   const pending = useRef<AbortController | null>(null)
   const error = failure?.key === key ? failure : undefined
   const [refresh, setRefresh] = useState<{ key: string; window: CalendarWindow; index: number }>()
   const nextCursor = pages.at(-1)?.next_cursor
   const more = useCallback(() => {
-    if (nextCursor && !error) setWanted({ key, count: pages.length + 1 })
+    if (nextCursor && !error) {
+      const count = pages.length + 1
+      setWanted(current => current?.key === key && current.count === count ? current : { key, count })
+    }
   }, [error, key, nextCursor, pages.length])
   const reload = useCallback(() => setFailure(undefined), [])
   const start = useCallback(() => setReset(value => value + 1), [])
@@ -231,6 +234,9 @@ export function useHomeCalendar({ scope, operation, viewport, read, revision, fi
   }, [key, from, to])
 
   useEffect(() => {
+    // Keep the request in flight until its page or failure is committed.
+    // FlatList can report the same end again while those rows are rendering.
+    if (pending.current === saved?.request || pending.current === failure?.request) pending.current = null
     if (!from || !to || pending.current || error) return
     const visible = { from, to }
     const refreshNow = refresh?.key === key && refresh.index < pages.length ? refresh : undefined
@@ -259,17 +265,15 @@ export function useHomeCalendar({ scope, operation, viewport, read, revision, fi
           const page = extendCache(key, prior, payload, limit)
           loaded[index] = page
           if (prior && prior.next_cursor !== page.next_cursor) loaded.length = index + 1
-          return { key, pages: loaded }
+          return { key, pages: loaded, request: controller }
         })
         if (refreshNow) setRefresh(refreshNow.index + 1 < pages.length ? { ...refreshNow, index: refreshNow.index + 1 } : undefined)
       } catch {
-        if (!controller.signal.aborted) setFailure({ key, index })
-      } finally {
-        if (pending.current === controller) pending.current = null
+        if (!controller.signal.aborted) setFailure({ key, index, request: controller })
       }
     }
     void load()
-  }, [endpoint, error, from, key, maxDays, nextCursor, paged, pages, product, read, refresh, root, search, seeded, to, wanted])
+  }, [endpoint, error, failure, from, key, maxDays, nextCursor, paged, pages, product, read, refresh, root, saved, search, seeded, to, wanted])
 
   const rows = useMemo(() => [...new Map(pages.flatMap(page => page.rows.map(row => [row.home.product_id, row] as const))).values()], [pages])
   const bookings = useMemo(() => new Map(pages.flatMap(page => [...page.bookings])), [pages])

@@ -11,7 +11,7 @@ import { countCatalog, type CatalogCounts } from '../../utils/product-presentati
 import { seed, seededTenant } from './seed/manifest'
 import { readLocalTenant } from './test-env'
 import { addLocalDays, calendarDayOffset } from '../../shared/calendar-date'
-import { ALL_HOMES_FIRST_WINDOW_DAYS, ALL_HOMES_PAGE_SIZE, ALL_HOMES_VISIBLE_DESKTOP_DAYS, homeCalendarWindowSchema, placesCalendarWindowSchema } from '../../shared/home-calendar-viewport'
+import { ALL_HOMES_FIRST_WINDOW_DAYS, ALL_HOMES_PAGE_SIZE, ALL_HOMES_VISIBLE_DESKTOP_DAYS, ALL_HOMES_VISIBLE_PHONE_DAYS, homeCalendarWindowSchema, placesCalendarWindowSchema } from '../../shared/home-calendar-viewport'
 import { formatCalendarDate, localDateAt, localDateTimeToInstant } from '../../utils/timezone'
 const WIDE = { width: 1440, height: 900 }
 const PHONE = { width: 390, height: 844 }
@@ -186,6 +186,15 @@ test('All Homes draws its first dates from the calendar document and returns to 
     expect(new URL(legacyOperation.scope.all_homes.viewport.endpoint, baseURL).searchParams.get('view')).toBe('all_homes')
     expect(legacyOperation.scope.all_homes_window.homes).toHaveLength(64)
     expect(calendarDayOffset(legacyOperation.scope.all_homes_window.from, legacyOperation.scope.all_homes_window.to)).toBe(ALL_HOMES_FIRST_WINDOW_DAYS)
+    const mobile = await page.request.get('/api/dashboard/bookings/calendar', {
+      params: { view: 'screen', path, pagination: 'grid' }, headers: { 'sec-ch-ua-mobile': '?1' },
+    })
+    expect(mobile.status(), await mobile.text()).toBe(200)
+    const mobileOperation = catalogScreenDocumentSchema.parse(await mobile.json()).business_calendar?.operation
+    if (mobileOperation?.kind !== 'inventory' || !mobileOperation.scope) throw new Error('The mobile Calendar document is missing')
+    const { all_homes: mobileScope, all_homes_window: mobileGrid } = mobileOperation.scope
+    expect(mobileScope.viewport.max_days).toBe(ALL_HOMES_VISIBLE_PHONE_DAYS)
+    expect(calendarDayOffset(mobileGrid.from, mobileGrid.to)).toBe(mobileScope.viewport.max_days + 2)
     const direct = await page.request.get('/api/dashboard/bookings/calendar', { params: { view: 'screen', path: path + '?view=homes', pagination: 'grid' } })
     expect(direct.status(), await direct.text()).toBe(200)
     expect(direct.headers()['x-d1-round-trip-count']).toBe('1')
@@ -261,7 +270,6 @@ test('All Homes draws its first dates from the calendar document and returns to 
         await vertical.getByRole('button', { name: `Cabin ${String(firstOnPage).padStart(2, '0')}`, exact: true }).waitFor({ state: 'attached' })
         expect(requested).toEqual(opening.cursors.slice(0, index + 1).map(cursor => ({ from: viewportFrom, to: entered, cursor })))
         if (index === 0) {
-          await vertical.evaluate((element, top) => element.scrollTo({ top }), (ALL_HOMES_PAGE_SIZE - 4) * rowHeight)
           await expect(vertical.getByRole('button', { name: renamed, exact: true })).toBeInViewport()
           await expect(vertical.getByRole('button', { name: renamed, exact: true })).toHaveCount(1)
           await expect(vertical.getByRole('button', { name: repeated.home.internal_name, exact: true })).toHaveCount(0)

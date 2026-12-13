@@ -860,17 +860,27 @@ export function bookedRecordsInRange(viewer: ViewerTerms, range: ({ from: string
         JOIN conversations r ON r.organization_id = b.organization_id AND r.booking_id = b.id AND r.kind = 'booking'
         WHERE b.organization_id = ${viewer.organization} AND b.product_session_id IS NULL AND b.status <> 'cancelled'
           AND (${known} OR ${calendar})
-      ), grid_payments AS MATERIALIZED (
-        SELECT id, subject_id, price_snapshot_json, captured_amount, refunded_amount, created_at FROM payments
+      ), grid_receipts AS (
+        SELECT subject_id, json_extract(price_snapshot_json, '$.installment.period_start') AS period_start, captured_amount, refunded_amount,
+          CASE WHEN row_number() OVER (PARTITION BY subject_id ORDER BY created_at, id) = 1
+            THEN json_extract(price_snapshot_json, '$.installments') END AS installments
+        FROM payments
         WHERE organization_id = CASE WHEN ${management} AND EXISTS (SELECT 1 FROM grid_bookings b WHERE ${tracksMoney}) THEN ${viewer.organization} END
           AND subject_type = 'booking' AND subject_id IN (SELECT b.id FROM grid_bookings b WHERE ${tracksMoney})
+      ), grid_payments AS (
+        SELECT subject_id, MAX(installments) AS installments_json, json_group_array(json_object(
+          'period_start', period_start, 'captured_minor', captured_minor, 'refunded_minor', refunded_minor)) AS online_payments_json
+        FROM (
+          SELECT subject_id, period_start, SUM(captured_amount) AS captured_minor, SUM(refunded_amount) AS refunded_minor,
+            MAX(installments) AS installments FROM grid_receipts GROUP BY subject_id, period_start
+        ) GROUP BY subject_id
       ) SELECT b.id, b.product_id, 'stay' AS product_kind, 'nights' AS unit, b.status, b.starts_at, b.ends_at,
         b.actual_check_out_date, b.timezone, b.adults, b.children, b.channel, b.owner, b.guest_name, b.conversation_id,
         b.viewer_seated, b.viewer_can_read_details, b.total_minor, b.monthly_rate_minor, b.created_at, b.deposit_minor,
         ${overbookedStaySql('b')} AS overbooked,
         ${stayCalendarMoneySql('b', 'grid_payments', `${management} AND ${tracksMoney}`)} AS calendar_money,
         ${management} AS viewer_manages_money
-      FROM grid_bookings b ORDER BY b.starts_at, b.id`,
+      FROM grid_bookings b LEFT JOIN grid_payments ON grid_payments.subject_id = b.id ORDER BY b.starts_at, b.id`,
       params: [...homes.params ?? [], earliest, last, first],
     }
   }

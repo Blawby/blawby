@@ -4,7 +4,8 @@ import { ActivityIndicator, Animated, FlatList, Image, Platform, Pressable, Scro
 import { Modal, dialogOpen } from '../Dialog'
 import type { ListRenderItem, NativeScrollEvent, NativeSyntheticEvent } from 'react-native'
 import type { DashboardHost } from '../host'
-import { ArrowLeft, ArrowUp, ChevronDown, ChevronLeft, ChevronRight, List, Plus, Search, Settings, TriangleAlert, X } from '../Glyphs'
+import { ArrowLeft, ArrowUp, ChevronDown, ChevronLeft, ChevronRight, List, Menu, Plus, Settings, TriangleAlert, X } from '../Glyphs'
+import type { BusinessCalendarScreen as CalendarDocument } from '../../../../shared/catalog-screen'
 import { homeCalendarScopeSchema, type homeCalendarViewportSchema, type HomeCalendarWindow } from '../../../../shared/home-calendar-viewport'
 import type { CalendarCapabilities } from '../../../../shared/calendar-capabilities'
 import { addLocalDays, isValidCalendarDate } from '../../../../shared/calendar-date'
@@ -14,7 +15,7 @@ import { stayCoversNight, useHomeCalendar } from './data'
 import { barParts, ReservationBar, staysInView, type VisibleStay } from './ReservationBar'
 import type { CalendarRow, CalendarStay } from './data'
 import { Backdrop } from '../Backdrop'
-import { SearchField } from '../FormControls'
+import { SearchField, SelectField } from '../FormControls'
 import { EmptyPanel } from '../catalog/Chrome'
 import { FailureCard } from '../FailureCard'
 import { fontStyle } from '../fonts'
@@ -29,6 +30,7 @@ type Props = { host: DashboardHost; documentPath: string; initialDocument?: unkn
   /** The calendar document's failed read, shown on the grid that hides it. */
   failure?: { message: string; retry: () => void }
   /** The calendar document's views, each the calendar at another route, with the one shown; a native host without that document switches its own modes. */
+  filters?: { label: string; location?: CalendarDocument['location_filter'] }
   views?: { choices: { value: string; label: string; to?: string }[]; active?: string } }
 type RowPosition = { home: string; fraction: number; atEnd: boolean }
 type Position = { firstDay: string; dayFraction: number; row?: RowPosition }
@@ -48,13 +50,13 @@ export function AllHomesScreen(props: Props) {
 }
 
 /** The grid inside the calendar's document: each read of that document is a new scope and its first dates. */
-function CarriedAllHomes({ host, documentPath, colorScheme, route, scope, failure, views }: Props & { scope: unknown }) {
+function CarriedAllHomes({ host, documentPath, colorScheme, route, scope, failure, filters, views }: Props & { scope: unknown }) {
   const calendar = useMemo(() => descriptor(scope), [scope])
   const [reads, setReads] = useState({ scope, revision: 0 })
   if (reads.scope !== scope) setReads({ scope, revision: reads.revision + 1 })
   const key = JSON.stringify([host.apiBaseUrl, calendar.session_id, calendar.value.organization_id, calendar.value.viewport.endpoint])
   return <Calendar key={JSON.stringify([key, documentPath])} scope={key} documentPath={documentPath} host={host} document={calendar.value} capabilities={calendar.capabilities}
-    first={calendar.first} revision={reads.revision} refreshing={false} scopeError={failure?.message} retryScope={failure?.retry} colorScheme={colorScheme} webRoute={Platform.OS === 'web' ? route : undefined} route={route} views={views} />
+    first={calendar.first} revision={reads.revision} refreshing={false} scopeError={failure?.message} retryScope={failure?.retry} colorScheme={colorScheme} webRoute={Platform.OS === 'web' ? route : undefined} route={route} filters={filters} views={views} />
 }
 
 function ReadAllHomes({ host, documentPath, initialDocument, colorScheme, route }: Props) {
@@ -142,8 +144,7 @@ type NightProps = Pick<RowProps, 'row' | 'bookings' | 'cellWidth' | 'rowHeight' 
   departure: boolean
 }
 // A date entering the viewport mounts its own cells; the other dates' cells keep their props and skip rendering.
-/** The home column on a phone: its 32-point photo and the row's padding either side. */
-const PHOTO_COLUMN = 56
+const COMPACT_HOME_COLUMN = 126
 
 const NightCell = memo(function NightCell({ row, bookings, date, label, today, active, departure, cellWidth, rowHeight, colors, labels, press, drag, keyDown }: NightProps) {
   const { home, nights } = row
@@ -221,18 +222,18 @@ const HomeRow = memo(function HomeRow({ row, columns, bookings, bars, left, home
           {home.photos[0] ? <Image source={{ uri: home.photos[0].url }} resizeMethod="resize" accessible={false} style={styles.coverImage} />
             : <Text style={[styles.coverInitial, { color: colors.text }]}>{home.internal_name.slice(0, 1).toUpperCase()}</Text>}
         </View>
-        {homeWidth > PHOTO_COLUMN && <View style={styles.homeText}>
-          <Text numberOfLines={1} style={[styles.homeName, { color: picked ? colors.accent : colors.text }]}>{home.internal_name}</Text>
+        <View style={styles.homeText}>
+          <Text numberOfLines={2} style={[styles.homeName, { color: picked ? colors.accent : colors.text }]}>{home.internal_name}</Text>
           <Text numberOfLines={1} style={[styles.homeMinimum, { color: colors.secondary }]}>{homeMinimum}</Text>
-        </View>}
+        </View>
       </Pressable>
     </Animated.View>
   </View>
 })
 
-function Calendar({ host, document, capabilities, scope, documentPath, first: firstDates, revision, refreshing, scopeError, retryScope, colorScheme, webRoute, route, views }: {
+function Calendar({ host, document, capabilities, scope, documentPath, first: firstDates, revision, refreshing, scopeError, retryScope, colorScheme, webRoute, route, filters, views }: {
   host: DashboardHost; document: Document; capabilities: CalendarCapabilities; scope: string; first?: HomeCalendarWindow; revision: number; refreshing: boolean;
-  scopeError?: string; retryScope?: () => void; colorScheme?: Props['colorScheme']; webRoute?: string; route?: string; documentPath: string; views?: Props['views']
+  scopeError?: string; retryScope?: () => void; colorScheme?: Props['colorScheme']; webRoute?: string; route?: string; documentPath: string; filters?: Props['filters']; views?: Props['views']
 }) {
   const { viewport, presentation: p, labels, booking_search: bookingSearch } = document
   const systemScheme = useColorScheme()
@@ -320,8 +321,7 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
   const fontScale = useWindowDimensions().fontScale
   const wide = layout.width >= 720 * Math.max(1, fontScale)
   const cellWidth = Math.ceil(p.day_column_width * Math.max(1, fontScale))
-  // A phone shows each home as its photo, as Airbnb's multi-calendar does, so five or six days fit beside it; the name stays its spoken label.
-  const homeWidth = wide ? Math.min(p.home_column_width, Math.floor(layout.width * 0.48)) : PHOTO_COLUMN
+  const homeWidth = wide ? Math.min(p.home_column_width, Math.floor(layout.width * 0.48)) : COMPACT_HOME_COLUMN
   const bodyWidth = layout.width - homeWidth
   const rowHeight = Math.ceil(p.row_height * Math.max(1, fontScale))
   const dayCount = Math.max(1, Math.ceil(bodyWidth / cellWidth))
@@ -692,9 +692,16 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
     rowPosition.current = pendingRow.current = undefined
     list.current?.scrollToOffset({ offset: 0, animated: false })
   }, [search])
-  const searchField = <View style={wide ? styles.wideSearch : styles.compactSearch}>
-    <SearchField label={bookingSearch.label} value={search} setValue={updateSearch} ink={colors} autoFocus={!wide && showSearch} maxLength={200}
-      close={!wide || search.length > 0 ? { label: labels.close, action: () => { updateSearch(''); setShowSearch(false) } } : undefined} />
+  const location = filters?.location
+  const filterPanel = <View style={styles.filters}>
+    {location && location.choices.length > 1 ? <View style={{ minWidth: 140, maxWidth: 240 }}>
+      <SelectField label={location.label} value={location.value} choices={location.choices} ink={colors} pill setValue={value => {
+        const choice = location.choices.find(option => option.value === value)
+        if (choice) { setShowSearch(false); void open(atVisibleMonth(choice.to)) }
+      }} />
+    </View> : null}
+    <View style={styles.search}><SearchField label={bookingSearch.label} value={search} setValue={updateSearch} ink={colors} maxLength={200}
+      close={search.length > 0 ? { label: labels.close, action: () => updateSearch('') } : undefined} /></View>
   </View>
   const dismissPicker = () => setPicker(undefined)
   function pickDate(day: string) {
@@ -734,8 +741,7 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
     onPointerDown={() => { focused.current = undefined; selectionAnchor.current = undefined }}
     onPointerUp={finishDrag} onPointerCancel={finishDrag} onPointerLeave={finishDrag}>
     <View style={styles.header}>
-      {!wide && (showSearch || search.length > 0) ? searchField :
-        <View style={styles.headerLine}>
+      <View style={styles.headerLine}>
           <View style={styles.period}>
             {document.back_to && labels.back ? <Control round label={labels.back} icon={ArrowLeft} colors={colors} size={controlSize} action={() => { void open(document.back_to!) }} /> : null}
             {document.back_to && data.rows.length === 1 ? <Text accessibilityRole="header" numberOfLines={1} style={[styles.month, { color: colors.text, flexShrink: 1 }]}>{data.rows[0]!.home.internal_name}</Text> : null}
@@ -754,12 +760,11 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
               disabled={refreshing} action={() => setPicker('view')} />}
             {wide && addStay && <Control label={labels.add_stay} icon={Plus} colors={colors} size={controlSize} action={() => { void open(addStay) }} />}
             {!refreshing && document.settings_to && <Control round label={p.settings_label} icon={Settings} colors={colors} size={controlSize} action={() => { void open(document.settings_to!) }} />}
-            {wide ? searchField : <Control round label={bookingSearch.label} icon={Search} colors={colors} size={controlSize} action={() => setShowSearch(true)} />}
+            <Control round label={filters?.label ?? bookingSearch.label} icon={Menu} colors={colors} size={controlSize} selected={showSearch} action={() => setShowSearch(value => !value)} />
           </View>
-        </View>
-      }
-      {/* A phone has no room beside the month for these, so they take the line under it. */}
-      {!wide && !(showSearch || search.length > 0) && <View style={styles.compactDates}>{dateControls}</View>}
+      </View>
+      {!wide && <View style={styles.compactDates}>{dateControls}</View>}
+      {showSearch && filterPanel}
     </View>
     {picker && <Modal visible transparent animationType="fade" presentationStyle="overFullScreen"
       accessibilityLabel={picker === 'month' ? labels.month : labels.view} onRequestClose={dismissPicker}>
@@ -882,7 +887,7 @@ const styles = StyleSheet.create({
   headerLine: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   period: { flexDirection: 'row', flexGrow: 1, flexShrink: 1, minWidth: 0, alignItems: 'center', gap: 8 },
   headerActions: { flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center', flexShrink: 0 },
-  compactActions: { gap: 20 },
+  compactActions: { gap: 8 },
   dateControls: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
   compactDates: { flexDirection: 'row', marginTop: 4 },
   control: { paddingHorizontal: 8, alignItems: 'center', justifyContent: 'center' },
@@ -890,8 +895,8 @@ const styles = StyleSheet.create({
   controlLabel: { fontSize: 14, fontWeight: '500' },
   monthButton: { flexShrink: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 6 },
   month: { flexShrink: 1, minWidth: 0, fontWeight: '600', fontSize: 17 },
-  wideSearch: { width: 280, marginRight: 4 },
-  compactSearch: { flexGrow: 1 },
+  filters: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingTop: 8 },
+  search: { flexGrow: 1, flexBasis: 200, maxWidth: 320 },
   dateHeader: { borderBottomWidth: StyleSheet.hairlineWidth },
   dateColumns: { alignItems: 'stretch' },
   day: { alignItems: 'center', justifyContent: 'center', paddingHorizontal: 2, borderLeftWidth: StyleSheet.hairlineWidth },
@@ -908,15 +913,15 @@ const styles = StyleSheet.create({
   pickerMonth: { width: '33.333%', padding: 2 },
   cells: { position: 'absolute', top: 0, bottom: 0, flexDirection: 'row', alignItems: 'center' },
   pinned: { position: 'absolute', zIndex: 1, top: 0, bottom: 0, left: 0 },
-  home: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: 16, paddingRight: 8 },
+  home: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: 8, paddingRight: 6 },
   cover: { width: 32, height: 32, borderRadius: 6, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
   coverInitial: { fontSize: 14, fontWeight: '600' },
   coverImage: { width: '100%', height: '100%' },
   homeText: { flex: 1, minWidth: 0 },
-  homeName: { fontSize: 15, fontWeight: '600' },
-  homeMinimum: { fontSize: 12 },
+  homeName: { fontSize: 13, lineHeight: 16, fontWeight: '600' },
+  homeMinimum: { fontSize: 10, lineHeight: 13 },
   night: { justifyContent: 'center', alignItems: 'stretch', borderLeftWidth: StyleSheet.hairlineWidth },
-  nightValue: { paddingHorizontal: 2 },
+  nightValue: { paddingHorizontal: 2, minWidth: 0, overflow: 'hidden' },
   nightAmount: { textAlign: 'center', fontSize: 12, fontVariant: ['tabular-nums'] },
   nightMinimum: { fontSize: 11, fontWeight: '600' },
   struckPrice: { textDecorationLine: 'line-through' },

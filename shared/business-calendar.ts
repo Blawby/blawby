@@ -1,7 +1,7 @@
 import type { DashboardDocumentLink } from './dashboard-presentation'
 
 export const BUSINESS_CALENDAR_ENDPOINT = '/api/dashboard/bookings/calendar'
-export const BUSINESS_CALENDAR_QUERY = ['view', 'month', 'date', 'from', 'location_id', 'product_id', 'kinds',
+export const BUSINESS_CALENDAR_QUERY = ['view', 'month', 'date', 'from', 'week', 'location_id', 'product_id', 'kinds',
   'assigned_member_id', 'q', 'offset', 'schedule', 'weekday'] as const
 
 export function businessCalendarLink(slug: string, query: Record<string, unknown> = {}, day?: string): DashboardDocumentLink {

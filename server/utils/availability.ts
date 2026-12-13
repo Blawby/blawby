@@ -1031,8 +1031,21 @@ export function slotReadQueries(read: Omit<SlotRead, 'fromInstant' | 'toInstant'
   // A provider's commitment that overlaps any slot in the window: slots start inside it and last at most a day.
   const reachFrom = `strftime('%Y-%m-%dT%H:%M:%fZ', ${from.query}, '-1 day')`
   const reachTo = `strftime('%Y-%m-%dT%H:%M:%fZ', ${to.query}, '+1 day')`
-  // A moved weekly or hours session keeps the occurrence key of the time it came from.
-  const keyDate = `CASE WHEN s.source_occurrence_key LIKE 'hours:%' THEN substr(s.source_occurrence_key,-24,10) ELSE substr(s.source_occurrence_key,-16,10) END`
+  // Moved sessions suppress only openings the current schedule still projects at their original time.
+  const prepared = read.prepared
+  const proposedPrefixes = prepared && [
+    ...(prepared.rules ?? []).map(rule => `${rule.id}:`),
+    ...(prepared.config.assigned_member_id ? [`hours:${prepared.config.assigned_member_id}:`] : []),
+  ]
+  const publicationLocation = read.scope === 'publication' && typeof read.locationId === 'string' ? read.locationId : null
+  const sourcePrefixes = `SELECT product_id, id || ':' AS prefix FROM product_availability_rules
+      WHERE organization_id=${org.query} AND product_id IN (SELECT id FROM session_products)
+    UNION ALL SELECT product_id, 'hours:' || location_id || ':' FROM product_locations
+      WHERE organization_id=${org.query} AND product_id IN (SELECT id FROM session_products)
+    UNION ALL SELECT product_id, 'hours:' || assigned_member_id || ':' FROM product_booking_configs
+      WHERE organization_id=${org.query} AND product_id IN (SELECT id FROM session_products) AND assigned_member_id IS NOT NULL
+    ${publicationLocation === null ? '' : "UNION ALL SELECT id, 'hours:' || ? || ':' FROM session_products"}
+    ${proposedPrefixes?.length ? 'UNION ALL SELECT ?, value FROM json_each(?)' : ''}`
   const consuming = `FROM bookings b WHERE b.organization_id=s.organization_id AND b.product_session_id=s.id AND ${CAPACITY_CONSUMING_SQL}`
   const statements: Record<SlotStatement, BatchQuery> = { configs: {
     query: `SELECT ${BOOKING_CONFIG_COLUMNS.map(column => `c.${column}`).join(', ')}, p.kind AS product_kind,
@@ -1063,12 +1076,26 @@ export function slotReadQueries(read: Omit<SlotRead, 'fromInstant' | 'toInstant'
       WHERE ms.organization_id=${org.query} AND ms.timezone IS NOT NULL AND ms.member_id IN (${members.query})`,
     params: [...from.params ?? [], ...to.params ?? [], ...org.params!, ...members.params!],
   }, sessions: {
-    query: `SELECT ${tableColumnsSql(schema.product_sessions, 's')}, COALESCE((SELECT SUM(b.party_size) ${consuming}), 0) AS booked, (SELECT COUNT(*) ${consuming}) AS bookings,
+    query: `WITH bounds AS MATERIALIZED (SELECT ${from.query} AS from_instant, ${to.query} AS to_instant),
+      session_products(id) AS MATERIALIZED (${products.query}),
+      source_prefixes AS (${sourcePrefixes})
+      SELECT ${tableColumnsSql(schema.product_sessions, 's')}, COALESCE((SELECT SUM(b.party_size) ${consuming}), 0) AS booked, (SELECT COUNT(*) ${consuming}) AS bookings,
         ${historySql('s')} AS has_history
-      FROM product_sessions s WHERE s.organization_id=${org.query} AND s.product_id IN (${products.query})
-        AND ((s.starts_at>=${from.query} AND s.starts_at<${to.query}) OR (s.source_occurrence_key IS NOT NULL AND ${keyDate}>=substr(${reachFrom},1,10) AND ${keyDate}<=substr(${reachTo},1,10)))
+      FROM product_sessions s WHERE s.organization_id=${org.query} AND s.id IN (
+        SELECT current.id FROM bounds CROSS JOIN product_sessions current INDEXED BY product_sessions_product_start_idx
+        WHERE current.product_id IN (SELECT id FROM session_products) AND current.starts_at>=bounds.from_instant AND current.starts_at<bounds.to_instant
+        UNION
+        SELECT original.id FROM source_prefixes CROSS JOIN bounds
+        CROSS JOIN product_sessions original INDEXED BY product_sessions_occurrence_unique
+        WHERE original.product_id=source_prefixes.product_id AND original.source_occurrence_key IS NOT NULL
+          AND original.source_occurrence_key>=source_prefixes.prefix || date(bounds.from_instant, '-1 day')
+          AND original.source_occurrence_key<source_prefixes.prefix || date(bounds.to_instant, '+2 days')
+      )
       ORDER BY s.starts_at, s.id`,
-    params: [...org.params!, ...products.params!, ...from.params ?? [], ...to.params ?? [], ...from.params ?? [], ...to.params ?? []],
+    params: [...from.params ?? [], ...to.params ?? [], ...products.params!, ...org.params!, ...org.params!, ...org.params!,
+      ...(publicationLocation === null ? [] : [publicationLocation]),
+      ...(prepared && proposedPrefixes?.length ? [prepared.productId, d1JsonValue(proposedPrefixes)] : []),
+      ...org.params!],
   }, commitments: {
     query: `SELECT config.assigned_member_id AS member_id, occupied.id AS session_id, occupied.starts_at, occupied.ends_at FROM bookings b
         JOIN product_sessions occupied ON occupied.id=b.product_session_id AND occupied.organization_id=b.organization_id
@@ -1196,9 +1223,9 @@ function slotPlaces(schedule: SlotSchedule, openings: ScheduledOpening[], own: A
   }
   return {
     sessions: openings.map(({ session }) => place(session)),
-    recorded: own.filter(row => row.starts_at >= read.fromInstant && row.starts_at < read.toInstant).map(row => place(savedSession(row))),
+    get recorded() { return own.filter(row => row.starts_at >= read.fromInstant && row.starts_at < read.toInstant).map(row => place(savedSession(row))) },
     place,
-    availability: JSON.stringify(provider ? { [provider.member_id]: { windows } } : {}),
+    get availability() { return JSON.stringify(provider ? { [provider.member_id]: { windows } } : {}) },
   }
 }
 

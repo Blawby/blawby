@@ -7,7 +7,7 @@ import { prepareStayHomeCores, stayAccessFor, type StayHomeCore } from '~/server
 import { phoneFieldWords, platformText } from '~/shared/platform-locales'
 import { isValidCalendarDate } from '~/shared/calendar-date'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
-import { prepareDashboardBookingChangeRead } from '~/server/utils/dashboard-bookings'
+import { prepareDashboardBookingChangeRead, prepareDashboardBookingDatesRead } from '~/server/utils/dashboard-bookings'
 import { bookingPane, bookingScreenBase, type BookingDraw } from '~/server/utils/booking-detail-screen'
 import type { MemberPane } from '~/server/utils/dashboard-context'
 import { BOOKING_HORIZON_DAYS, STAY_PAYMENT_METHODS, isChannelManagedStay, stayGuestFirstName, stayPaymentMethodLabels } from '~/shared/bookings'
@@ -27,14 +27,21 @@ import { roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
 import type { ProductKind } from '~/shared/product-details'
 
 type Text = (key: string, values?: Record<string, string | number>) => string
+type BookingDatesFacts = Awaited<ReturnType<ReturnType<typeof prepareDashboardBookingDatesRead>['read']>>
 
 const notFound = (message: string) => new HTTPError({ statusCode: 404, message })
 
 /**
  * The small forms of a reservation — its dates, guest, private note, a payment recorded or a refund sent — as panes of the business's page.
- * First paint shares its reservation read with the detail pane. When read on its own, Change fetches its displayed booking fields and times in one batch.
+ * First paint shares its reservation read with the visible detail pane. Standalone date and time forms read only their own fields.
  */
 export function bookingLeafPane(event: H3Event, slug: string, bookingId: string, leaf: string, readMode: 'page' | 'standalone' = 'page'): MemberPane<CatalogScreenDocument> {
+  const query = new URLSearchParams(Object.entries(getQuery(event)).flatMap(([key, value]) => typeof value === 'string' ? [[key, value]] : []))
+  if (leaf === 'dates' && readMode === 'standalone') {
+    const booking = prepareDashboardBookingDatesRead(bookingId)
+    return { slug, statements: [booking.query], read: async member =>
+      bookingLeafDocument(event, slug, bookingId, leaf, await booking.read(event, member, member.rows[0]!), query, null) }
+  }
   // The days a change offers are thirty from the booking's own day, or from a later day the address names (`from`), never before today;
   // local midnight anywhere falls within two days of an instant in UTC.
   const later = leaf === 'change' ? changeWindowStart(getQuery(event).from) : null
@@ -46,7 +53,6 @@ export function bookingLeafPane(event: H3Event, slug: string, bookingId: string,
       AND ${bookingListingScopeSql('b.organization_id', 'b.product_id', BATCH_VIEWER.member, BATCH_VIEWER.role!, 'update')}) AS may_move`, params: [bookingId] }]) : null
   if (change && readMode === 'standalone') {
     const booking = prepareDashboardBookingChangeRead(bookingId)
-    const query = new URLSearchParams(Object.entries(getQuery(event)).flatMap(([key, value]) => typeof value === 'string' ? [[key, value]] : []))
     return { slug, statements: [booking.query, change.query], read: async member =>
       bookingLeafDocument(event, slug, bookingId, leaf, { booking: await booking.read(event, member, member.rows[0]!) }, query, change.read(member.rows[1]!)) }
   }
@@ -63,7 +69,7 @@ function changeWindowStart(from: unknown) {
 
 const refuseWindow = () => new HTTPError({ statusCode: 400, message: `Choose a day within ${BOOKING_HORIZON_DAYS} days of today`, data: { code: 'CHANGE_WINDOW_OUT_OF_RANGE', field: 'from' } })
 
-function bookingLeafDocument(event: H3Event, slug: string, bookingId: string, leaf: string, read: BookingDraw['read'] | { booking: BookingChangeFacts | null }, query: URLSearchParams, change: { parts: D1Result[]; slots: BookingChangeSlots } | null): CatalogScreenDocument {
+function bookingLeafDocument(event: H3Event, slug: string, bookingId: string, leaf: string, read: BookingDraw['read'] | BookingDatesFacts | { booking: BookingChangeFacts | null }, query: URLSearchParams, change: { parts: D1Result[]; slots: BookingChangeSlots } | null): CatalogScreenDocument {
   const locale = applicationLocale(event)
   const t: Text = (key, values) => platformText(locale, `cms.${key}`, values)
   const org = encodeURIComponent(slug)
@@ -115,14 +121,10 @@ function bookingLeafDocument(event: H3Event, slug: string, bookingId: string, le
       lead: [apply ? '' : (guestFirst => guestFirst ? t('nothing_changes_until_value_1_accepts', { value_1: guestFirst }) : t('nothing_changes_until_they_accept'))(stayGuestFirstName(timed.guest_name)), cancellation].filter(Boolean).join(' ') })
   }
 
-  if (!('manage' in read)) throw notFound('Booking screen not found')
-  // The business's own stay, or its timed booking: the two reads a reservation has for the people who run it.
-  const record = read.booking
-  const night = record.unit === 'nights' && 'available_actions' in record && 'version' in record ? record : null
-  const timed = record.unit === 'slot' && record.type === 'booking' ? record : null
-
   if (leaf === 'dates') {
-    if (!night) throw notFound('This reservation has no dates to change')
+    if (!('may_overbook' in read) || read.may_overbook === undefined) throw notFound('This reservation has no dates to change')
+    const night = read.booking
+    if (night.unit !== 'nights' || !('version' in night)) throw notFound('This reservation has no dates to change')
     const currency = night.currency
     if (!isCurrencyCode(currency)) throw new Error(t('unsupported_stay_currency_value_1', { value_1: currency }))
     const recordedArrival = isBookingDay(night.starts_at) ? '' : dateTimeFormat('en-GB', { timeZone: night.timezone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(night.starts_at))
@@ -140,8 +142,14 @@ function bookingLeafDocument(event: H3Event, slug: string, bookingId: string, le
       { key: 'total_minor', label: t('stay_total'), ...minor, value: minorAmountToMajor(night.total_minor, currency), visible_when: [{ field: 'pricing', values: ['total'] }] },
       { key: 'monthly_rate_minor', label: t('monthly_rate'), ...minor, value: night.monthly_rate_minor === null ? '' : minorAmountToMajor(night.monthly_rate_minor, currency), hint: t('monthly_rate_due_on_the_1st'), visible_when: [pricing] },
     ], { kind: 'submit_request', path: `${path}/move?org=${org}`, method: 'POST', base: { version: night.version }, return_to: back,
-      override: overlapOverride(t, 'may_overbook' in read && read.may_overbook === true && t('save_anyway')) })
+      override: overlapOverride(t, read.may_overbook === true && t('save_anyway')) })
   }
+
+  if (!('manage' in read)) throw notFound('Booking screen not found')
+  // The business's own stay, or its timed booking: the two reads a reservation has for the people who run it.
+  const record = read.booking
+  const night = record.unit === 'nights' && 'available_actions' in record && 'version' in record ? record : null
+  const timed = record.unit === 'slot' && record.type === 'booking' ? record : null
 
   if (leaf === 'guest') {
     if (night && night.channel === 'direct' && night.status !== 'cancelled' && !(night.status === 'pending' && night.respond_by)) {

@@ -2337,6 +2337,8 @@
   "cms.scheduled_failure_channel_state": "このチャネルで返信を開始できませんでした。再試行する前に、そのチャネルで会話を確認してください。",
   "cms.scheduled_failure_delivery": "メッセージを配信できませんでした。再試行する前に相手の連絡先を確認してください。",
   "cms.scheduled_failure_session_email": "メッセージは会話にありますが、一部のメールを送信できませんでした。再送信する前に宛先を確認してください。",
+  "cms.scheduled_failure_source_unconfirmed": "予約の確定情報を読み取れませんでした。メッセージを予約し直す前に予約を確認してください。",
+  "cms.scheduled_failure_saved_time": "保存済みの日時を読み取れませんでした。予約とスケジュールを確認し、必要に応じて会話から送信してください。",
   "cms.automatic_check_sent_and_upcoming": "手動で送信する前に会話を確認してください。",
   "cms.automatic_offering_unavailable": "利用できない提供内容",
   "cms.suggested_replies_edit_before_sending": "返信候補は確認と編集をしてから送信できます。",

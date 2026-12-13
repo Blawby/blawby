@@ -2337,6 +2337,8 @@
   "cms.scheduled_failure_channel_state": "Không thể bắt đầu trả lời trên kênh này. Hãy kiểm tra cuộc trò chuyện trên kênh đó trước khi thử lại.",
   "cms.scheduled_failure_delivery": "Không gửi được tin nhắn. Hãy kiểm tra thông tin liên hệ của người nhận trước khi thử lại.",
   "cms.scheduled_failure_session_email": "Tin nhắn đã có trong cuộc trò chuyện nhưng một số email chưa gửi được. Hãy kiểm tra địa chỉ email trước khi gửi lại.",
+  "cms.scheduled_failure_source_unconfirmed": "Không đọc được xác nhận đặt chỗ. Hãy kiểm tra đặt chỗ trước khi lên lịch tin nhắn lại.",
+  "cms.scheduled_failure_saved_time": "Không đọc được ngày giờ đã lưu. Hãy kiểm tra đặt chỗ và lịch gửi, rồi gửi từ cuộc trò chuyện nếu cần.",
   "cms.automatic_check_sent_and_upcoming": "Xem lại cuộc trò chuyện trước khi gửi tin nhắn theo cách thủ công.",
   "cms.automatic_offering_unavailable": "Dịch vụ không khả dụng",
   "cms.suggested_replies_edit_before_sending": "Xem lại và chỉnh sửa câu trả lời gợi ý trước khi gửi.",

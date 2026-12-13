@@ -2307,6 +2307,8 @@
   "cms.scheduled_failure_channel_state": "이 채널에서 답장을 시작할 수 없습니다. 다시 시도하기 전에 해당 채널의 대화를 확인하세요.",
   "cms.scheduled_failure_delivery": "메시지를 전달할 수 없습니다. 다시 시도하기 전에 상대의 연락처를 확인하세요.",
   "cms.scheduled_failure_session_email": "메시지는 대화에 있지만 일부 이메일을 보내지 못했습니다. 다시 보내기 전에 받는 사람의 이메일 주소를 확인하세요.",
+  "cms.scheduled_failure_source_unconfirmed": "예약 확정 정보를 읽을 수 없습니다. 메시지를 다시 예약하기 전에 예약을 확인하세요.",
+  "cms.scheduled_failure_saved_time": "저장된 날짜와 시간을 읽을 수 없습니다. 예약과 전송 일정을 확인하고 필요하면 대화에서 메시지를 보내세요.",
   "cms.automatic_check_sent_and_upcoming": "메시지를 직접 보내기 전에 대화를 확인하세요.",
   "cms.automatic_offering_unavailable": "이용할 수 없는 상품",
   "cms.suggested_replies_edit_before_sending": "추천 답장을 검토하고 수정한 후 보내세요.",

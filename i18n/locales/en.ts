@@ -2996,6 +2996,8 @@ export default {
     "scheduled_failure_channel_state": "The reply could not start on this channel. Check the conversation on that channel before trying again.",
     "scheduled_failure_delivery": "The message could not be delivered. Check the recipient’s contact details before trying again.",
     "scheduled_failure_session_email": "The message is in the conversation, but some emails failed. Check the recipients’ email addresses before sending again.",
+    "scheduled_failure_source_unconfirmed": "The booking confirmation could not be read. Check the booking before scheduling a message again.",
+    "scheduled_failure_saved_time": "A stored date and time cannot be read. Review the booking and schedule, then send the message from the conversation if needed.",
     "automatic_check_sent_and_upcoming": "Review the conversation before sending the message by hand.",
     "automatic_offering_unavailable": "Offering unavailable",
     "suggested_replies_edit_before_sending": "Review and edit a suggested reply before sending it.",

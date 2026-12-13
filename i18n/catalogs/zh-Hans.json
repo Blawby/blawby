@@ -2307,6 +2307,8 @@
   "cms.scheduled_failure_channel_state": "无法通过此渠道开始回复。请先查看该渠道中的对话，再重试。",
   "cms.scheduled_failure_delivery": "消息无法送达。请先检查收件人的联系方式，再重试。",
   "cms.scheduled_failure_session_email": "消息已写入对话，但部分邮件发送失败。请检查收件人的邮件地址再重发。",
+  "cms.scheduled_failure_source_unconfirmed": "无法读取预订确认信息。请检查预订后再重新安排发送。",
+  "cms.scheduled_failure_saved_time": "无法读取保存的日期和时间。请检查预订和发送安排，必要时从对话中发送消息。",
   "cms.automatic_check_sent_and_upcoming": "手动发送消息前，请先查看对话。",
   "cms.automatic_offering_unavailable": "项目不可用",
   "cms.suggested_replies_edit_before_sending": "发送前，请先查看并编辑建议回复。",

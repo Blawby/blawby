@@ -341,6 +341,8 @@ export async function readAutomaticMessagesScreen(event: H3Event, path: unknown)
 const scheduledReasons: Record<string, string> = {
   THREAD_NOT_FOUND: 'scheduled_failure_thread',
   SOURCE_NOT_FOUND: 'scheduled_failure_source',
+  INVALID_MESSAGE_SOURCE: 'scheduled_failure_source_unconfirmed',
+  INVALID_MESSAGING_DATA: 'scheduled_failure_saved_time',
   CONVERSATION_REQUIRED: 'scheduled_failure_conversation',
   SEND_LATER_ACCESS_REVOKED: 'scheduled_failure_access',
   GUEST_UNREACHABLE: 'scheduled_failure_recipient',

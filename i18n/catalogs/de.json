@@ -2307,6 +2307,8 @@
   "cms.scheduled_failure_channel_state": "Die Antwort konnte auf diesem Kanal nicht gestartet werden. Prüfe die Unterhaltung dort, bevor du es erneut versuchst.",
   "cms.scheduled_failure_delivery": "Die Nachricht konnte nicht zugestellt werden. Prüfe die Kontaktdaten, bevor du es erneut versuchst.",
   "cms.scheduled_failure_session_email": "Die Nachricht steht in der Unterhaltung, aber einige E-Mails konnten nicht zugestellt werden. Prüfe die E-Mail-Adressen vor einem erneuten Versand.",
+  "cms.scheduled_failure_source_unconfirmed": "Die Buchungsbestätigung konnte nicht gelesen werden. Prüfe die Buchung, bevor du erneut eine Nachricht planst.",
+  "cms.scheduled_failure_saved_time": "Ein gespeicherter Zeitpunkt konnte nicht gelesen werden. Prüfe Buchung und Zeitplan und sende die Nachricht bei Bedarf in der Unterhaltung.",
   "cms.automatic_check_sent_and_upcoming": "Prüfen Sie die Unterhaltung, bevor Sie die Nachricht manuell senden.",
   "cms.automatic_offering_unavailable": "Angebot nicht verfügbar",
   "cms.suggested_replies_edit_before_sending": "Prüfen und bearbeiten Sie einen Antwortvorschlag vor dem Senden.",

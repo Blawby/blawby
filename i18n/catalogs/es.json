@@ -2307,6 +2307,8 @@
   "cms.scheduled_failure_channel_state": "No se pudo iniciar la respuesta en este canal. Revisa allí la conversación antes de volver a intentarlo.",
   "cms.scheduled_failure_delivery": "No se pudo entregar el mensaje. Revisa los datos de contacto de la persona antes de volver a intentarlo.",
   "cms.scheduled_failure_session_email": "El mensaje está en la conversación, pero algunos correos no se enviaron. Comprueba las direcciones antes de volver a enviarlo.",
+  "cms.scheduled_failure_source_unconfirmed": "No se pudo leer la confirmación. Revisa la reserva antes de volver a programar un mensaje.",
+  "cms.scheduled_failure_saved_time": "No se pudo leer una fecha y hora guardada. Revisa la reserva y el horario, y envía el mensaje desde la conversación si hace falta.",
   "cms.automatic_check_sent_and_upcoming": "Revisa la conversación antes de enviar el mensaje manualmente.",
   "cms.automatic_offering_unavailable": "Oferta no disponible",
   "cms.suggested_replies_edit_before_sending": "Revisa y edita la respuesta sugerida antes de enviarla.",

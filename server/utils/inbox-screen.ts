@@ -563,7 +563,7 @@ export async function readMessageTemplateForm(event: H3Event, slug: string, temp
     }))
     return finishCatalogDocument(event, { ...common, fields: [...writing, timingField, ...scheduling],
       field_sheet: { title: text('scheduling'), fields: [timingField.key, ...scheduling.map(field => field.key)],
-        summary_field: timingField.key, apply_label: text('apply'), cancel_label: text('cancel') },
+        summary_field: timingField.key, apply_label: text('apply'), cancel_label: text('cancel'), close_label: text('close') },
       field_summary: { label: text('automatic_schedule_preview'), fields: [timingField.key, 'trigger', 'timing', 'day_clock', 'schedule.local_time'],
         separator: ' · ', before: 'schedule.product_ids', note: text('automatic_delivery_help') },
     })

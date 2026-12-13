@@ -21,7 +21,8 @@ import { RecordsControl, recordsValid, recordsValue } from './Records'
 import { DateTimeField, dateKind, dateTimeValid } from '../DateTimeField'
 import { Check, Plus, Search, X } from '../Glyphs'
 import { SaveBar, TextStep } from '../SaveBar'
-import { FieldError, FieldLabel, IconButton, NumberStepper, OutlineButton, PageSheet, SectionHeading, type Problem, SelectField, TextField, ToggleRow, fieldFrame, focusRing, problemProps } from '../FormControls'
+import { DocumentSheet } from '../DocumentSheet'
+import { FieldError, FieldLabel, IconButton, NumberStepper, OutlineButton, SectionHeading, type Problem, SelectField, TextField, ToggleRow, fieldFrame, focusRing, problemProps } from '../FormControls'
 import { Button } from '../agreement/ui'
 import { Avatar } from './Rows'
 import type { ValuesWaiting } from './RowsFrom'
@@ -843,16 +844,19 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
       const sheetFields = fields.filter(field => fieldSheet.fields.includes(field.key))
       return <>
         <OutlineButton ink={ink} label={value ? `${fieldSheet.title} · ${value}` : fieldSheet.title} disabled={busy} onPress={() => setSheetDraft({ draft, lists })} />
-        {sheetDraft ? <PageSheet label={fieldSheet.title} background={ink.background} close={cancelFieldSheet}>
-          <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ width: '100%', maxWidth: 600, alignSelf: 'center', padding: 24, gap: 24 }}>
+        {sheetDraft ? <DocumentSheet sheet={{ id: 'catalog-field-sheet', accessibility_label: fieldSheet.title, close_label: fieldSheet.close_label,
+          compact_below: 768, max_width: 560, corner_radius: 20 }} background={ink.background} foreground={ink.text} scrim={ink.scrim}
+          busy={busy} dismiss={cancelFieldSheet} footer={<View style={{ paddingHorizontal: 24 }}>
+            <SaveBar ink={ink} save={<Button ink={ink} primary label={fieldSheet.apply_label}
+              disabled={sheetFields.some(field => !fieldValid(field))} onPress={() => setSheetDraft(null)} />}>
+              <TextStep ink={ink} label={fieldSheet.cancel_label} onPress={cancelFieldSheet} />
+            </SaveBar>
+          </View>}>
+          <View style={{ width: '100%', padding: 24, gap: 24 }}>
             <SectionHeading ink={ink} label={fieldSheet.title} />
             {sheetFields.map(renderField)}
-          </ScrollView>
-          <SaveBar ink={ink} save={<Button ink={ink} primary label={fieldSheet.apply_label}
-            disabled={sheetFields.some(field => !fieldValid(field))} onPress={() => setSheetDraft(null)} />}>
-            <TextStep ink={ink} label={fieldSheet.cancel_label} onPress={cancelFieldSheet} />
-          </SaveBar>
-        </PageSheet> : null}
+          </View>
+        </DocumentSheet> : null}
       </>
     })() : null}
     {photoParts && host.photos ? <>

@@ -10,7 +10,6 @@ import { NEW_HOME_CANCELLATION_POLICIES } from '~/shared/stay-listing'
 import { MAX_STAY_NIGHTS } from '~/shared/bookings'
 import { PRODUCT_LIMITS } from '~/shared/product-limits'
 import { currencyFractionDigits, isCurrencyCode } from '~/shared/currencies'
-import { presentationForProduct } from '~/utils/product-presentation'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { platformText } from '~/shared/platform-locales'
 import { productCreatePath, type CatalogField, type CatalogScreenDocument } from '~/shared/catalog-screen'
@@ -38,9 +37,20 @@ function productCreateDocument(event: H3Event, slug: string, query: Record<strin
   const minorDigits = currencyFractionDigits(currency)
   const when = (kinds: readonly string[]) => fixed ? {} : { visible_when: [{ field: 'kind', values: [...kinds] }] }
   const descriptionLabel = (kind: string) => kind === 'experience' ? t('what_you_ll_do') : kind === 'service' ? t('short_description') : t('description')
-  const kindNames = (kind: (typeof PRODUCT_KINDS)[number]) => { const word = kind === 'service' ? 'practice area' : presentationForProduct({ kind }, organization.theme_id).itemLabel.toLowerCase(); return { title: `New ${word}`, save_label: `${t('create')} ${word}`, labels: { description: descriptionLabel(kind), name: kind === 'stay' ? t('listing_title') : t('name'), unit_amount: t(kind === 'service' ? 'consultation_price' : 'price') } } }
+  const names = {
+    dish: ['new_catalog_dish', 'create_catalog_dish'],
+    experience: ['new_catalog_experience', 'create_catalog_experience'],
+    service: ['new_practice_area', 'create_practice_area'],
+    stay: ['new_catalog_listing', 'create_catalog_listing'],
+    table: ['new_catalog_table', 'create_catalog_table'],
+    item: ['new_catalog_product', 'create_catalog_product'],
+  } as const
+  const kindNames = (kind: keyof typeof names) => ({
+    title: t(names[kind][0]), save_label: t(names[kind][1]),
+    labels: { description: descriptionLabel(kind), name: t(kind === 'stay' ? 'listing_title' : 'name'), unit_amount: t(kind === 'service' ? 'consultation_price' : 'price') },
+  })
   const shown = (kind: string) => fixed === null || fixed === kind
-  const noun = fixed === 'service' ? 'practice area' : fixed ? presentationForProduct({ kind: fixed }, organization.theme_id).itemLabel.toLowerCase() : t('product').toLowerCase()
+  const { title, save_label } = kindNames(fixed ?? 'item')
   const upload = { path: `/api/editor/organizations/${org}/media/upload`, field: 'image' as const, accept: 'image' as const, ...uploadLimit(locale, 20 * 1024 * 1024), choose_label: t('add_a_photo'), replace_label: t('add_a_photo'), remove_label: t('remove_photo') }
   const places = shown('stay') ? locationPlan.read(rows.slice(members.queries.length), organization.id).locations.filter(place => place.status === 'active') : []
   // A home created at one place edits that place's address from here, as the Locations screen does.
@@ -78,7 +88,7 @@ function productCreateDocument(event: H3Event, slug: string, query: Record<strin
     ] : []),
   ]
   const base = `/dashboard/${encodeURIComponent(slug)}/products`
-  return { title: `New ${noun}`, presentation: dashboardPresentation, rows: [], fields, save_label: `${t('create')} ${noun}`, cancel_label: t('cancel'), desktop_cancel: true, back_to: base,
+  return { title, presentation: dashboardPresentation, rows: [], fields, save_label, cancel_label: t('cancel'), desktop_cancel: true, back_to: base,
     commit: { kind: 'submit_request', path: `/api/editor/organizations/${org}/products`, method: 'POST', idempotency_key: 'idempotency_key', return_to: `${base}/{id}${placeId ? `?location_id=${encodeURIComponent(placeId)}` : ''}`,
       base: { ...(fixed ? { kind: fixed, ...(fixed === 'service' ? { active: false } : {}) } : {}),
         placement: { location_id: placeId, ...(collectionId ? { collection_id: collectionId } : {}) },

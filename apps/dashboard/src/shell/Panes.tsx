@@ -1,5 +1,5 @@
 import type { createDocuments } from './documents'
-import React, { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useMessage } from '../catalog/ink'
 import { Image, Platform, Pressable, Text, View } from 'react-native'
 import { Modal, dialogOpen } from '../Dialog'
@@ -16,6 +16,8 @@ import { MenuPopover } from '../MenuPopover'
 import { data, type Breakpoints } from './breakpoints'
 import { Backdrop } from '../Backdrop'
 import { SurfaceInset } from '../SaveBar'
+import { Button } from '../agreement/ui'
+import { dashboardTabTitle } from '../../../../shared/dashboard-first-paint'
 
 export type Ink = DashboardPresentation['light']
 export type PaneLabels = Pick<ShellWorkspace['chrome'], 'back_label' | 'close_label' | 'search_label' | 'retry_label' | 'load_failure_label' | 'page_failure_label' | 'load_failure_image' | 'screen_names'>
@@ -109,6 +111,7 @@ interface PaneProps {
 function Pane({ level, fromList, mode, leaf, sheet, aside, away, first, last, basis, up, exit, held, besideEditor, head, bp, host, url, ink, labels, colorScheme, initialDocument, revalidate, arrivingDocument, titled, documents, store, beside, openSearch }: PaneProps) {
   const say = useMessage()
   const [failure, setFailure] = useState('')
+  const [formCommit, setFormCommit] = useState<Parameters<NonNullable<DashboardHost['formCommit']>>[0]>()
   // A pane opens on the document it had when it opened, for the path it was read for; its screen reads from there.
   const [seed] = useState(() => ({ path: level.documentPath, document: initialDocument, revalidate, generation: store.generation(level.documentPath) }))
   // A first-paint seed expires when the host stops supplying it. A held document is always revalidated.
@@ -129,6 +132,7 @@ function Pane({ level, fromList, mode, leaf, sheet, aside, away, first, last, ba
   const arrivalRead = useRef(level.thirdPane && level.org !== null ? level.documentPath : undefined)
   const paneHost = useMemo<DashboardHost>(() => ({
     ...host,
+    formCommit: setFormCommit,
     request: (path, method, body, signal) => {
       if (path === arrivalRead.current && (method === undefined || method === 'GET') && !signal) {
         arrivalRead.current = undefined
@@ -221,6 +225,7 @@ function Pane({ level, fromList, mode, leaf, sheet, aside, away, first, last, ba
       if (action.icon) return <Round key={action.id} ink={ink} label={action.label} testID={`dashboard-action-${action.id}`} to={action.to} disabled={off} onPress={() => open(action.to!)}><Picture name={action.icon} size={20} color={off ? ink.disabled : ink.text} /></Round>
       return <Label key={action.id} ink={ink} label={action.label} testID={`dashboard-action-${action.id}`} to={action.to} disabled={off} onPress={() => open(action.to!)} />
     })}
+    {formCommit ? <Button testID="catalog-save" ink={ink} primary label={formCommit.label} disabled={formCommit.disabled} busy={formCommit.busy} onPress={formCommit.run} /> : null}
   </View>
   const titleProps = { ref: title, role: 'heading' as const, 'aria-level': 1, tabIndex: -1 as const }
   const backControl = (to: string) => labels ? <Round ink={ink} label={labels.back_label} testID="dashboard-navbar-back" to={to}
@@ -274,7 +279,7 @@ function Pane({ level, fromList, mode, leaf, sheet, aside, away, first, last, ba
         <SurfaceInset.Provider value={inside ? padding : 0}><Dashboard screen={level.screen} documentPath={level.documentPath} host={paneHost} route={url} colorScheme={colorScheme} initialDocument={seeded ? seed.document : undefined} revalidate={seeded && seed.revalidate} unreadable={unreadable} /></SurfaceInset.Provider>
         {/* The guest page of what this level edits, over the whole screen while the URL names it. */}
         {level.preview && query.get('editMode') === 'preview' ? <View style={{ position: 'absolute', width: 0, height: 0, overflow: 'hidden' }}>
-          <Dashboard screen="preview" documentPath={level.documentPath} host={paneHost} route={url} colorScheme={colorScheme} />
+          <Dashboard screen="preview" documentPath={level.documentPath} host={paneHost} route={url} colorScheme={colorScheme} initialDocument={seeded ? seed.document : undefined} revalidate={seed.revalidate} unreadable={unreadable} />
         </View> : null}
       </View>
     </View>
@@ -297,10 +302,14 @@ function writeDocuments(level: DashboardLevel, parents: readonly DashboardLevel[
   return level.aside ? paths.filter(path => !path.startsWith('/api/dashboard/bookings/calendar?')) : paths
 }
 
-function FormOverlay({ level, host, url, colorScheme, parents }: { level: DashboardLevel; host: DashboardHost; url: string; colorScheme: 'light' | 'dark'; parents: readonly DashboardLevel[] }) {
-  const form = useMemo<DashboardHost>(() => ({ ...host, changed: extra => {
+function FormOverlay({ level, host, url, colorScheme, parents, titled, store }: { level: DashboardLevel; host: DashboardHost; url: string; colorScheme: 'light' | 'dark'; parents: readonly DashboardLevel[]; titled(id: string, head: Head): void; store: ReturnType<typeof createDocuments> }) {
+  const { documentPath } = level
+  const key = keyOf(level)
+  const form = useMemo<DashboardHost>(() => ({ ...host,
+    titled: screen => titled(key, { ...screen, documentPath, generation: store.generation(documentPath) }),
+    changed: extra => {
     host.changed?.({ documents: [...writeDocuments(level, parents), ...(extra?.documents ?? [])] })
-  } }), [host, level, parents])
+  } }), [host, level, parents, key, documentPath, store, titled])
   return <View style={{ position: 'absolute', width: 0, height: 0, overflow: 'hidden' }}>
     <Dashboard screen="form" documentPath={level.documentPath} route={url} colorScheme={colorScheme} host={form} />
   </View>
@@ -313,7 +322,7 @@ function FormOverlay({ level, host, url, colorScheme, parents }: { level: Dashbo
 /** The levels the last drawn address showed, across every shell this app has mounted. */
 let lastShown: readonly string[] = []
 
-export function Panes({ host, url, levels: every, bp, ink, labels, colorScheme, initialDocuments, store, arrivingDocument, covered, menuTo, openSearch }: {
+export function Panes({ host, url, levels: every, bp, ink, labels, colorScheme, initialDocuments, store, arrivingDocument, covered, menuTo, organizationName, openSearch }: {
   host: DashboardHost
   url: string
   levels: readonly DashboardLevel[]
@@ -328,11 +337,19 @@ export function Panes({ host, url, levels: every, bp, ink, labels, colorScheme, 
   covered?: boolean
   /** The Menu a destination root exits to. */
   menuTo?: string
+  organizationName?: string
   openSearch(): void
 }) {
   const say = useMessage()
   const [heads, setHeads] = useState<Record<string, Head>>({})
   const titled = useCallback((id: string, head: Head) => setHeads(all => ({ ...all, [id]: head })), [])
+  useLayoutEffect(() => {
+    const paths = new Map(every.map(level => [keyOf(level), level.documentPath]))
+    setHeads(all => {
+      const open = Object.entries(all).filter(([id, head]) => paths.get(id) === head.documentPath)
+      return open.length === Object.keys(all).length ? all : Object.fromEntries(open)
+    })
+  }, [every])
   const [beside] = useState(() => new Set<() => void>())
   // A form is drawn over the page that opened it and is no pane of its own.
   const levels = useMemo(() => every.filter(level => level.screen !== 'form'), [every])
@@ -363,6 +380,13 @@ export function Panes({ host, url, levels: every, bp, ink, labels, colorScheme, 
   }
   const exitOf = (at: number) => at > 0 && headFor(levels[at - 1]!)?.create_open ? upOf(at - 1) ?? upOf(at) : upOf(at)
   const end = levels.length - 1
+  const active = every.at(-1)
+  const activeHead = active && headFor(active)
+  const scope = active?.org ? organizationName : undefined
+  const tabTitle = dashboardTabTitle(activeHead?.stale ? undefined : activeHead?.title, scope)
+  useLayoutEffect(() => {
+    if (Platform.OS === 'web' && !covered) document.title = tabTitle
+  }, [tabTitle, covered])
   const lastLeaf = end >= 0 && isLeafLevel(levels, end)
   // Three panes share the width; a pair halves it.
   const third = bp.wide && levels[end]?.thirdPane === true
@@ -380,7 +404,7 @@ export function Panes({ host, url, levels: every, bp, ink, labels, colorScheme, 
   const leave = (to: string | null) => { if (to) host.dismiss(to).catch((cause: unknown) => setFailure(say(cause))) }
   const overlays = <>
     {failure ? <Text accessibilityRole="alert" style={{ position: 'absolute', top: 0, left: 0, right: 0, padding: 12, color: ink.accent, backgroundColor: ink.background }}>{failure}</Text> : null}
-    {forms.map(level => <FormOverlay key={keyOf(level)} level={level} host={host} url={url} colorScheme={colorScheme} parents={levels} />)}
+    {forms.map(level => <FormOverlay key={keyOf(level)} level={level} host={host} url={url} colorScheme={colorScheme} parents={levels} store={store} titled={titled} />)}
   </>
   // The panes are one keyed list at every width, so a change of width keeps each screen and what it holds; a level not drawn in place stays in it, hidden.
   const exit = lastLeaf ? exitOf(end) : null

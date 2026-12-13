@@ -39,16 +39,19 @@ export function ThreadSheet({ manageFirst, data, page, host, ink, L, close, chan
   const key = (identity: string) => { const known = keys.current.get(identity) ?? globalThis.crypto.randomUUID(); keys.current.set(identity, known); return known }
   const guestPath = `/api/dashboard/organizations/${encodeURIComponent(conversation.organization_id)}/guest-threads/${encodeURIComponent(data.conversation_id)}`
   const party = data.party
+  const currentRead = useRef({ host, L })
+  currentRead.current = { host, L }
 
   useEffect(() => {
     let current = true
-    host.request(`${data.api_path}/details`).then(answer => {
+    const reader = currentRead.current
+    reader.host.request(`${data.api_path}/details`).then(answer => {
       if (!current) return
-      if (!isRecord(answer) || !Array.isArray(answer.photos) || !isRecord(answer.actions)) throw new Said(L('cms.conversation_details_request_failed'))
+      if (!isRecord(answer) || !Array.isArray(answer.photos) || !isRecord(answer.actions)) throw new Said(reader.L('cms.conversation_details_request_failed'))
       setDetails(answer as unknown as ConversationDetails)
     }).catch(cause => { if (current) setError(say(cause)) })
     return () => { current = false }
-  }, [host, data.api_path])
+  }, [data.api_path])
 
   const run = async (work: () => Promise<void>) => {
     if (busy) return

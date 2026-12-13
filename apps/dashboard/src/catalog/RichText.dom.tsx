@@ -33,8 +33,9 @@ const BLOCK_ICONS: Record<SplitBlockType, LucideIcon> = { image: ImageIcon, faq:
  * it was. An Expo DOM component: the page on web and a
  * web view on iOS and Android run this one editor.
  */
-export default function RichText({ label, invalid, required, describedBy, value, placeholder, editable, labels, ink, inserts, onChange, onSplit, onSource, onFailure }: {
+export default function RichText({ label, canvas, invalid, required, describedBy, value, placeholder, editable, labels, ink, inserts, onChange, onSplit, onSource, onFailure }: {
   label: string
+  canvas?: boolean
   required: boolean
   /** The id of the words said under the field: its error. */
   describedBy?: string
@@ -140,9 +141,9 @@ export default function RichText({ label, invalid, required, describedBy, value,
   const on = (name: string, attributes?: Record<string, unknown>) => Boolean(editor?.isActive(name, attributes))
   const chain = () => editor!.chain().focus()
 
-  return <div style={{ border: `1px solid ${invalid ? ink.accent : ink.border}`, borderRadius: 8, background: ink.card, color: ink.text, fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif' }}>
+  return <div style={{ border: canvas && !invalid ? undefined : `1px solid ${invalid ? ink.accent : ink.border}`, borderRadius: 8, background: canvas ? undefined : ink.card, color: ink.text, fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif' }}>
     <style>{`
-      .rich-text .ProseMirror { outline: none; min-height: 128px; padding: 12px 16px; font-size: 16px; line-height: 1.75; word-wrap: break-word; }
+      .rich-text .ProseMirror { outline: none; min-height: 128px; padding: ${canvas ? '12px 0' : '12px 16px'}; font-size: 16px; line-height: 1.75; word-wrap: break-word; }
       .rich-text .ProseMirror > * + * { margin-top: 0.75em; }
       .rich-text .ProseMirror p { margin: 0; }
       .rich-text .ProseMirror h2 { font-size: 1.5em; line-height: 1.3; margin: 1em 0 0; font-weight: 700; }

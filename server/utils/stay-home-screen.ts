@@ -7,7 +7,7 @@ import { MAP_STYLE } from '~/server/utils/stay-setup-screen'
 import { prepareStayHomeCore, stayAccessFor, type StayAccess } from '~/server/domain/stays'
 import { stayCheckoutTasks, stayCheckInMethods, type StayCheckoutTask } from '~/shared/stay-listing'
 import { STAY_CHECKOUT_DETAILS_LIMIT, isStayCheckoutTask, STAY_ARRIVAL_TEXT_LIMITS } from '~/shared/stay-arrival'
-import { STAY_PRICING_RULE_LABELS, STAY_PRICING_RULE_TYPES, STAY_STANDARD_FEE_TYPES, type StayStandardFeeType } from '~/shared/bookings'
+import { STAY_EXTRA_PERSON_PRICE, STAY_PRICING_RULE_TYPES, STAY_STANDARD_FEE_TYPES, type StayStandardFeeType } from '~/shared/bookings'
 import { currencyFractionDigits, isCurrencyCode } from '~/shared/currencies'
 import { projectPublicLocation } from '~/shared/location-sharing'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
@@ -137,8 +137,9 @@ export function stayPriceScreen(event: H3Event, slug: string, productId: string,
   const major = (minor: number | null | undefined) => minor === null || minor === undefined ? '' : (minor / 10 ** digits).toFixed(digits)
   const rules = price.calendar_rules
   const wholeAmount = (key: string, label: string, value: number | undefined, currency?: string): CatalogField => ({
-    key: `calendar_rules.${key}`, label, kind: 'number', value: value === undefined ? '' : String(value), optional: true,
-    ...(currency ? { hint: currency, min: 0 } : { min: 1, max: 99 }),
+    key: `calendar_rules.${key}`, label, kind: 'number', value: value == null ? '' : String(value), optional: true, placeholder: t('not_set'),
+    ...(key === 'price_per_extra_person' ? { hint: currency, min: STAY_EXTRA_PERSON_PRICE.min, max: STAY_EXTRA_PERSON_PRICE.max, zero_allowed: true }
+      : currency ? { hint: currency, min: 0, max: 100_000 } : { min: 1, max: 99 }),
   })
   return form(t('price_and_fees'), base, [
     { key: 'base_price_minor', label: platformText(locale, 'cms.per_night'), kind: 'money', prominent: true, suffix: price.currency, value: major(price.base_price_minor), optional: true, minor_digits: digits },
@@ -148,13 +149,12 @@ export function stayPriceScreen(event: H3Event, slug: string, productId: string,
       wholeAmount(`standard_fees.${type}`, t(type.toLowerCase()), rules?.standard_fees?.[type], price.currency)),
     wholeAmount('guests_included', t('guests_included'), rules?.guests_included),
     wholeAmount('price_per_extra_person', t('price_per_extra_person'), rules?.price_per_extra_person, price.currency),
-    { key: 'calendar_rules.pricing_rules', label: STAY_PRICING_RULE_LABELS.list, kind: 'records', optional: true,
-      hint: Object.values(STAY_PRICING_RULE_TYPES).map(rule => `${rule.label}: ${rule.detail}.`).join(' '),
+    { key: 'calendar_rules.pricing_rules', label: t('discount_rules'), kind: 'records', optional: true,
       value: JSON.stringify((rules?.pricing_rules ?? []).map(rule => ({ rule_type: rule.rule_type, threshold_one: String(rule.threshold_one), price_change: String(rule.price_change) }))),
-      records: { item_label: STAY_PRICING_RULE_LABELS.item, remove_label: platformText(locale, 'cms.remove_value_1', { value_1: '{value_1}' }), add_label: STAY_PRICING_RULE_LABELS.add, columns: [
-        { key: 'rule_type', label: STAY_PRICING_RULE_LABELS.type, kind: 'choice', choices: Object.entries(STAY_PRICING_RULE_TYPES).map(([value, rule]) => ({ value, label: rule.label })) },
-        { key: 'threshold_one', label: STAY_PRICING_RULE_LABELS.threshold, kind: 'integer' },
-        { key: 'price_change', label: STAY_PRICING_RULE_LABELS.percent, kind: 'integer', suffix: '%' },
+      records: { item_label: platformText(locale, 'cms.discount_rule_number', { value_1: '{value_1}' }), remove_label: platformText(locale, 'cms.remove_value_1', { value_1: '{value_1}' }), add_label: t('add_discount_rule'), columns: [
+        { key: 'rule_type', label: t('discount_rule_type'), kind: 'choice', choices: Object.entries(STAY_PRICING_RULE_TYPES).map(([value, rule]) => ({ value, label: platformText(locale, rule.message), description: platformText(locale, rule.detail) })) },
+        { key: 'threshold_one', label: t('discount_rule_threshold'), kind: 'integer' },
+        { key: 'price_change', label: t('discount_rule_percent'), kind: 'integer', suffix: '%' },
       ] } },
   ], { rows: [{ id: 'open-nightly-calendar', label: t('open_nightly_calendar'), summary: '', to: `/dashboard/${encodeURIComponent(slug)}/calendar?product_id=${encodeURIComponent(productId)}` }] },
   // The rules this form does not edit ride in its write, so saving prices keeps them.

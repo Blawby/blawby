@@ -225,7 +225,7 @@ export function DashboardShell({ host, url, levels, workspace, personal, covered
     {/* Keep open screens and their refresh subscriptions alive while the offline state covers their content. */}
     <View style={{ flex: 1, minHeight: 0, display: hideContent ? 'none' : 'flex' }}>
       {levels.length ? <Panes host={paneHost} url={url} levels={levels} bp={bp} ink={ink} labels={chrome} colorScheme={scheme} initialDocuments={seeded} store={store}
-        arrivingDocument={arrivingDocument} covered={covered} menuTo={menu?.to} openSearch={() => setSearchOpen(true)} /> : <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 }}>
+        arrivingDocument={arrivingDocument} covered={covered} menuTo={menu?.to} organizationName={workspace?.organization_name} openSearch={() => setSearchOpen(true)} /> : <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 }}>
       </View>}
     </View>
     {tabs.length && workspace && !bp.md ? <WorkspaceTabs workspace={workspace} active={active} unread={unread} colorScheme={scheme} select={go} intent={intent} /> : null}

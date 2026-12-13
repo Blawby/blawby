@@ -77,10 +77,10 @@ export function personalWorkspace(locale = 'en'): WorkspaceDescription {
   ] }
 }
 
-export function describeWorkspace(organization: { slug: string; vertical: string | null; role: string }, locale = 'en'): WorkspaceDescription {
+export function describeWorkspace(organization: { name: string; slug: string; vertical: string | null; role: string }, locale = 'en'): WorkspaceDescription {
   const slug = organization.slug
   return {
-    label: getVerticalLabel(organization.vertical, locale), presentation: dashboardPresentation, navigation: navigation(locale), chrome: chrome(locale),
+    organization_name: organization.name, label: getVerticalLabel(organization.vertical, locale), presentation: dashboardPresentation, navigation: navigation(locale), chrome: chrome(locale),
     sections: [
       section('today', workspaceAgendaFilters(slug, locale)[0]!, locale),
       section('calendar', businessCalendarLink(slug), locale),

@@ -1,11 +1,11 @@
+import { platformText } from '~/shared/platform-locales'
 import { dashboardAppWords } from '~/shared/dashboard-app-words'
 import { defineHandler } from 'nitro'
 import { redirect } from 'nitro/h3'
 import { useStorage } from 'nitro/storage'
 import { buildPostLoginUrl, isDashboardAppPath } from '~/shared/auth/return-target'
-import { calendarDocumentRenderers, DASHBOARD_PAYLOAD_ELEMENT, type DashboardPage } from '~/shared/dashboard-first-paint'
+import { calendarDocumentRenderers, dashboardDocumentTitle, dashboardTabTitle, DASHBOARD_PAYLOAD_ELEMENT, type DashboardPage } from '~/shared/dashboard-first-paint'
 import { resolveDashboardLevels } from '~/shared/dashboard-route'
-import { platformText } from '~/shared/platform-locales'
 import { cloudflareEnv } from '~/server/utils/api-response'
 import { readDashboardAnswer } from '~/server/utils/dashboard-first-paint'
 import { applicationLocale } from '~/server/utils/localization'
@@ -35,8 +35,8 @@ export default defineHandler(async (event) => {
   // The panes the page opens beside its own (a conversation, its reservation) draw from the same first paint, so their screens' scripts download too.
   const opened = 'paint' in answer ? answer.paint.opened.flatMap(url => resolveDashboardLevels(url)) : []
   const level = levels.at(-1)
-  // A title is a catalog message, formatted as every other message is, so its escapes (`{'|'}`) read as their characters.
-  const title = level?.title ? platformText(locale, level.title) : 'Blawby'
+  const document = level && 'paint' in answer ? answer.paint.documents[level.documentPath] : undefined
+  const title = dashboardTabTitle(dashboardDocumentTitle(document), level?.org ? answer.context?.organization.name : undefined)
   const payload: DashboardPage = { app_words: dashboardAppWords(key => platformText(locale, 'cms.' + key)), context: answer.context, ...'paint' in answer && { paint: answer.paint }, vapid_public_key: cloudflareEnv(event).NUXT_PUBLIC_VAPID_PUBLIC_KEY?.trim() || null }
   const paneScripts = [...levels, ...opened].flatMap(level => {
     const scripts = expo.screens[level.screen] ?? expo.screens.today!

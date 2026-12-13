@@ -49,8 +49,11 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
   const latest = useRef(0)
   // The refresh in flight, which an appended page supersedes and then repeats.
   const refreshing = useRef(0)
-  const seededScope = useRef(initialDocument === undefined || revalidate ? undefined : { host, path })
-  const shownHost = useRef(host)
+  const seededPath = useRef(initialDocument === undefined || revalidate ? undefined : path)
+  const loadedPath = useRef(initialDocument === undefined ? undefined : path)
+  const currentHost = useRef(host)
+  currentHost.current = host
+  const { subscribeRefresh } = host
   const painted = useRef(false)
   const deviceRevision = useRef(0)
   const systemScheme = useColorScheme()
@@ -60,14 +63,15 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
     const read = ++latest.current
     refreshing.current = read
     try {
-      let parsed = parse(kind, await host.request(path))
+      const reader = currentHost.current
+      let parsed = parse(kind, await reader.request(path))
       // A refresh keeps the pages already loaded, in their current order.
       for (let count = 1; count < pages.current && latest.current === read; count++) {
         const next = nextLayoutPage(parsed.screen.layout.body)
         if (!next) break
-        parsed = appendLayoutPage(parsed, layoutDocumentSchema.parse(await host.request(next.document.endpoint)), next)
+        parsed = appendLayoutPage(parsed, layoutDocumentSchema.parse(await reader.request(next.document.endpoint)), next)
       }
-      if (latest.current === read) { setDocument(parsed); setDocumentError(null) }
+      if (latest.current === read) { loadedPath.current = path; setDocument(parsed); setDocumentError(null) }
     } catch (cause) {
       if (latest.current === read) {
         if (cause instanceof Error && 'statusCode' in cause && (cause.statusCode === 401 || cause.statusCode === 403 || cause.statusCode === 404)) {
@@ -76,21 +80,20 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
         setDocumentError(cause)
       }
     } finally { if (refreshing.current === read) refreshing.current = 0 }
-  }, [host, kind, path])
-  useEffect(() => { if (document) host.loaded?.(document) }, [host, document])
+  }, [kind, path])
+  useEffect(() => {
+    if (document && loadedPath.current === documentPath) currentHost.current.loaded?.(document)
+  }, [document, documentPath])
   // A late action completion refreshes whatever document is on screen now.
   const current = useRef({ refresh, readDevice: async () => {}, available: false })
   useEffect(() => {
-    if (seededScope.current?.host !== host || seededScope.current.path !== path) {
-      // A new host is a new session and shows nothing it has not read; a new path keeps the current screen until its read lands.
-      if (shownHost.current !== host) setDocument(undefined)
-      shownHost.current = host
-      seededScope.current = undefined
+    if (seededPath.current !== path) {
+      seededPath.current = undefined
       void refresh()
     }
-    const unsubscribe = host.subscribeRefresh(() => void refresh())
-    return () => { latest.current++; unsubscribe() }
-  }, [host, refresh])
+    return () => { latest.current++ }
+  }, [path, refresh])
+  useEffect(() => subscribeRefresh(() => void refresh()), [subscribeRefresh, refresh])
   useEffect(() => {
     const interval = document?.screen.refresh_interval_seconds
     if (!interval) return

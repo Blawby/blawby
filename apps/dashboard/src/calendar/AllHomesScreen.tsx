@@ -59,31 +59,34 @@ function CarriedAllHomes({ host, documentPath, colorScheme, route, scope, failur
 function ReadAllHomes({ host, documentPath, initialDocument, colorScheme, route, unreadable }: Props) {
   const say = useMessage()
   const [document, setDocument] = useState<ReturnType<typeof descriptor> & {
-    host: DashboardHost; path: string; revision: number
+    path: string; revision: number
   }>()
-  const [failure, setFailure] = useState<{ host: DashboardHost; path: string; revision: number; cause: unknown }>()
+  const [failure, setFailure] = useState<{ path: string; revision: number; cause: unknown }>()
   const [attempt, setAttempt] = useState(0)
+  const currentHost = useRef(host)
+  currentHost.current = host
+  const { subscribeRefresh } = host
   const retry = useCallback(() => setAttempt(n => n + 1), [])
-  useEffect(() => host.subscribeRefresh(retry), [host, retry])
+  useEffect(() => subscribeRefresh(retry), [subscribeRefresh, retry])
   useEffect(() => {
     const controller = new AbortController()
     async function load() {
       try {
-        const raw = initialDocument !== undefined && attempt === 0 ? initialDocument : await host.request(documentPath, 'GET', undefined, controller.signal)
+        const raw = initialDocument !== undefined && attempt === 0 ? initialDocument : await currentHost.current.request(documentPath, 'GET', undefined, controller.signal)
         const calendar = descriptor(raw)
-        if (!controller.signal.aborted) setDocument({ host, path: documentPath, revision: attempt, ...calendar })
+        if (!controller.signal.aborted) setDocument({ path: documentPath, revision: attempt, ...calendar })
       } catch (cause) {
         if (!controller.signal.aborted) {
-          setFailure({ host, path: documentPath, revision: attempt, cause })
+          setFailure({ path: documentPath, revision: attempt, cause })
         }
       }
     }
     void load()
     return () => controller.abort()
-  }, [host, documentPath, attempt, initialDocument])
-  const error = failure?.host === host && failure.path === documentPath && failure.revision === attempt
+  }, [documentPath, attempt, initialDocument])
+  const error = failure?.path === documentPath && failure.revision === attempt
     ? say(failure.cause) : undefined
-  if (document?.host !== host || document.path !== documentPath) {
+  if (document?.path !== documentPath) {
     return <CatalogReadPlaceholder unread={error ?? ''} unreadable={unreadable} retry={retry} scheme={colorScheme} origin={host.apiBaseUrl} />
   }
   const scope = JSON.stringify([host.apiBaseUrl, document.session_id, document.value.organization_id, document.value.viewport.endpoint])

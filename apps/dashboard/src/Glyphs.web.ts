@@ -53,6 +53,8 @@ export { default as Minus } from 'lucide-react/dist/esm/icons/minus.js'
 export { default as Palette } from 'lucide-react/dist/esm/icons/palette.js'
 export { default as PanelsTopLeft } from 'lucide-react/dist/esm/icons/panels-top-left.js'
 export { default as Phone } from 'lucide-react/dist/esm/icons/phone.js'
+export { default as Play } from 'lucide-react/dist/esm/icons/play.js'
+
 export { default as Plug } from 'lucide-react/dist/esm/icons/plug.js'
 export { default as Plus } from 'lucide-react/dist/esm/icons/plus.js'
 export { default as Power } from 'lucide-react/dist/esm/icons/power.js'

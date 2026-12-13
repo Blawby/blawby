@@ -1,7 +1,7 @@
-import React, { useEffect, useState } from 'react'
-import { Pressable, ScrollView, Text, useColorScheme, useWindowDimensions, View } from 'react-native'
+import React, { useState } from 'react'
+import { ActivityIndicator, Pressable, ScrollView, Text, useColorScheme, useWindowDimensions, View } from 'react-native'
 import { PageSheet } from './FormControls'
-import { catalogScreenDocumentSchema, type CatalogScreenDocument } from '../../../shared/catalog-screen'
+import { useCatalogDocument } from './catalog/useCatalogDocument'
 import type { DashboardProps } from './host'
 import { X } from './Glyphs'
 import { WebsitePreview } from './WebsitePreview'
@@ -15,25 +15,18 @@ const MOBILE_WIDTH = 390
  * The guest page a record shows to visitors, full screen. The route holds the mode and the device (`editMode=preview`, `previewViewport`),
  * so a reload or a link opens the same view; the document is read only while it is open.
  */
-export function PreviewScreen({ host, documentPath, colorScheme, route }: DashboardProps) {
+export function PreviewScreen({ host, documentPath, colorScheme, route, initialDocument, revalidate, unreadable }: DashboardProps) {
   const say = useMessage()
   const [path, query] = (route ?? '').split('?') as [string, string | undefined]
   const search = new URLSearchParams(query)
   const open = search.get('editMode') === 'preview'
   const requested = search.get('previewViewport') ?? 'desktop'
   const viewport = VIEWPORTS.find(value => value === requested)
-  const [doc, setDoc] = useState<CatalogScreenDocument>()
+  const { raw: doc, unread } = useCatalogDocument({ host, endpoint: documentPath, initialDocument, revalidate, unreadable })
   const [failure, setFailure] = useState('')
   const { width } = useWindowDimensions()
   const systemScheme = useColorScheme()
   const ink = doc?.presentation[(colorScheme ?? systemScheme) === 'dark' ? 'dark' : 'light']
-  useEffect(() => {
-    if (!open) return
-    let current = true
-    setFailure('')
-    host.request(documentPath).then(value => { if (current) setDoc(catalogScreenDocumentSchema.parse(value)) }, cause => { if (current) setFailure(say(cause)) })
-    return () => { current = false }
-  }, [open, host, documentPath])
   if (!open) return null
   const preview = doc?.preview
   const go = (change: Record<string, string | undefined>) => {
@@ -43,7 +36,7 @@ export function PreviewScreen({ host, documentPath, colorScheme, route }: Dashbo
   }
   const close = () => { void go({ editMode: undefined, previewViewport: undefined }).catch(cause => setFailure(say(cause))) }
   const openRow = (to: string) => { void host.openRoute({ to, presentation: 'page', replace: true }).catch(cause => setFailure(say(cause))) }
-  const error = failure || preview?.error || (preview && !viewport ? preview.labels.choose_device : '')
+  const error = failure || unread || preview?.error || (preview && !viewport ? preview.labels.choose_device : '')
   const text = { color: ink?.text }
   return <PageSheet label={preview?.title} background={ink?.background} close={close}>
     <View accessibilityViewIsModal style={{ flex: 1, backgroundColor: ink?.background }}>
@@ -67,7 +60,7 @@ export function PreviewScreen({ host, documentPath, colorScheme, route }: Dashbo
             contentContainerStyle={{ padding: 24 }}>
             <RowGroups doc={{ ...doc, rows: preview.rows, groups: undefined, row_style: undefined }} ink={ink} visible={() => true} valueFor={row => row.value}
               busy={false} go={openRow} press={row => { if (row.to) openRow(row.to) }} />
-          </ScrollView> : null}
+          </ScrollView> : !doc ? <ActivityIndicator style={{ margin: 32 }} /> : null}
       </View>
     </View>
   </PageSheet>

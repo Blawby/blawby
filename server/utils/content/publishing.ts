@@ -570,8 +570,9 @@ export function prepareBlogPost(identifier: string, organization: string | { sql
     ...[
       { query: `SELECT p.id, p.title, p.slug, p.summary AS excerpt, (p.metadata_json ->> '$.collection') AS collection,
         ${ARTICLE_CATEGORY_SELECT}, p.status, p.visibility, p.first_published_at, p.seo_keywords, p.sort_order, ${COVER_SELECT},
-        p.organization_id, p.kind, p.row_role, p.root_id, p.locale, p.published_at, p.created_at, p.updated_at, ${ARTICLE_SITE_COLUMNS}
+        p.organization_id, p.kind, p.row_role, p.root_id, p.locale, p.published_at, p.created_at, p.updated_at, u.name AS author_name, ${ARTICLE_SITE_COLUMNS}
         FROM content_documents p JOIN organization o ON o.id = p.organization_id
+        LEFT JOIN user u ON u.id = p.author_id
         ${coverJoinSql('p')} ${articleCategoryJoinSql('p')}
         WHERE p.id = ${documentId.sql}` },
       contentBlocksQuery(documentId),

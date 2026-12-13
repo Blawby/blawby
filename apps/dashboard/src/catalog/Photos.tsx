@@ -3,7 +3,7 @@ import { ActivityIndicator, Image, Pressable, Text, View, useWindowDimensions } 
 import type { CatalogField } from '../../../../shared/catalog-screen'
 import type { DashboardHost } from '../host'
 import { useMessage, Said, type CatalogInk } from './ink'
-import { LibraryButton } from './MediaLibrary'
+import { LibraryButton, VideoMark } from './MediaLibrary'
 import { IconButton, OutlineButton, SelectField } from '../FormControls'
 import { ArrowLeft, ArrowUp, Check, Images, X } from '../Glyphs'
 import { Backdrop } from '../Backdrop'
@@ -19,6 +19,7 @@ export function PhotosControl({ field, values, setValues, host, disabled, ink }:
   const gallery = field.gallery
   const videoUpload = gallery?.video
   const [urls, setUrls] = useState<Record<string, string>>(field.display_urls ?? {})
+  const [videoIds, setVideoIds] = useState(() => new Set(gallery?.video_ids))
   const [categories, setCategories] = useState(gallery?.asset_categories ?? {})
   const [filter, setFilter] = useState<string | null>(null)
   const [selecting, setSelecting] = useState(false)
@@ -26,14 +27,16 @@ export function PhotosControl({ field, values, setValues, host, disabled, ink }:
   const [editing, setEditing] = useState<{ id: string; category: string }>()
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState('')
-  const editingLabel = editing ? `${field.label} ${values.indexOf(editing.id) + 1}` : undefined
+  const itemLabel = (id: string) => `${(videoIds.has(id) && gallery?.video_label) || field.label} ${values.indexOf(id) + 1}`
+  const editingLabel = editing ? itemLabel(editing.id) : undefined
   const full = field.max_items !== undefined && values.length >= field.max_items
   // Vue's grid: two columns, three from 640 px, 16 apart; the cover spans the row at 2:1 and the rest are square.
   const [width, setWidth] = useState(0)
   const columns = useWindowDimensions().width >= 640 ? 3 : 2
   const tile = (width - 16 * (columns - 1)) / columns
   const shown = filter ? values.filter(id => (categories[id] ?? gallery?.default_category) === filter) : values
-  const append = (id: string, url?: string | null, category?: string | null) => {
+  const append = (id: string, url?: string | null, category?: string | null, kind?: string) => {
+    if (kind === 'video') setVideoIds(current => new Set([...current, id]))
     if (url) setUrls(current => ({ ...current, [id]: url }))
     if (category) setCategories(current => ({ ...current, [id]: category }))
     if (!values.includes(id)) setValues([...values, id])
@@ -54,7 +57,7 @@ export function PhotosControl({ field, values, setValues, host, disabled, ink }:
       if (response === undefined) return
       if (typeof response !== 'object' || response === null || typeof (response as { asset_id?: unknown }).asset_id !== 'string') throw new Said(upload.unverified_label ?? upload.choose_label)
       const asset = response as { asset_id: string; kind?: string; thumbnail_url?: string; public_url?: string; url?: string }
-      append(asset.asset_id, mediaStillUrl(asset) ?? asset.thumbnail_url ?? asset.url, category)
+      append(asset.asset_id, mediaStillUrl(asset) ?? asset.thumbnail_url ?? asset.url, category, asset.kind)
     } catch (cause) { setFailure(say(cause)) } finally { setBusy(false) }
   }
   const closeCategory = () => { if (!busy) { setEditing(undefined); setFailure('') } }
@@ -89,7 +92,7 @@ export function PhotosControl({ field, values, setValues, host, disabled, ink }:
     {shown.length ? <View onLayout={event => setWidth(event.nativeEvent.layout.width)} style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 16 }}>
       {width ? shown.map(id => {
         const index = values.indexOf(id)
-        const label = `${field.label} ${index + 1}`
+        const label = itemLabel(id)
         const picture = urls[id] ? <Image accessibilityLabel={label} source={{ uri: urls[id] }} style={{ width: '100%', height: '100%' }} />
           : <Text style={{ color: ink.text, padding: 12 }}>{label}</Text>
         const marked = selected.includes(id)
@@ -102,6 +105,7 @@ export function PhotosControl({ field, values, setValues, host, disabled, ink }:
           }}
           style={{ flex: 1 }}>
           {picture}
+          {videoIds.has(id) ? <VideoMark ink={ink} /> : null}
           {marked ? <View style={{ position: 'absolute', bottom: 8, left: 8, borderRadius: 12, padding: 4, backgroundColor: ink.card }}><Check color={ink.text} size={16} /></View> : null}
         </Pressable> : picture}
         {!selecting ? (
@@ -137,8 +141,9 @@ export function PhotosControl({ field, values, setValues, host, disabled, ink }:
       {busy ? <ActivityIndicator color={disabled ? ink.disabled : ink.text} /> : <Images size={32} color={disabled ? ink.disabled : ink.text} />}
       <Text style={{ color: disabled ? ink.disabled : ink.text, fontSize: 16, lineHeight: 24, textAlign: 'center', ...fontStyle('Poppins', 600) }}>{values.length ? upload.replace_label : upload.choose_label}</Text></Pressable>}
     {videoUpload && host.uploadVideo && !full ? <OutlineButton icon={ArrowUp} ink={ink} label={videoUpload.label} disabled={disabled || busy} onPress={() => { void add(true) }} /> : null}
-    <LibraryButton host={host} uploadPath={upload.path} accept={upload.accept} includeVideo={Boolean(gallery)} disabled={disabled || busy || full} ink={ink}
-      pick={choice => append(choice.asset_id, choice.url, choice.category)} />
+    {!full && gallery?.video_unavailable && (!videoUpload || !host.uploadVideo) ? <Text style={{ color: ink.secondary }}>{gallery.video_unavailable}</Text> : null}
+    <LibraryButton host={host} uploadPath={upload.path} accept={upload.accept} videoLabel={gallery?.video_label} disabled={disabled || busy || full} ink={ink}
+      pick={choice => append(choice.asset_id, choice.url, choice.category, choice.kind)} />
     {!editing && !!failure && <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure}</Text>}
   </View>
 }

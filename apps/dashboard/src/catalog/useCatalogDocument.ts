@@ -8,6 +8,9 @@ export type CatalogDocumentProps = Pick<DashboardProps, 'host' | 'initialDocumen
 /** Read the current catalog document once, including when another screen provides its renderer. */
 export function useCatalogDocument({ host, endpoint, initialDocument, revalidate }: CatalogDocumentProps) {
   const say = useMessage()
+  const currentHost = useRef(host)
+  currentHost.current = host
+  const { subscribeRefresh } = host
   const [current, setCurrent] = useState<{ endpoint: string; document: CatalogScreenDocument; revision: number } | undefined>(() =>
     initialDocument === undefined ? undefined : { endpoint, document: catalogScreenDocumentSchema.parse(initialDocument), revision: 0 })
   const [failure, setFailure] = useState<{ endpoint: string; cause: unknown }>()
@@ -29,15 +32,15 @@ export function useCatalogDocument({ host, endpoint, initialDocument, revalidate
         entry.mark = marks.current
         const read = ++latest.current
         try {
-          const document = catalogScreenDocumentSchema.parse(await host.request(endpoint))
+          const document = catalogScreenDocumentSchema.parse(await currentHost.current.request(endpoint))
           if (latest.current === read) { setCurrent({ endpoint, document, revision: read }); setFailure(undefined) }
         } catch (cause) { if (latest.current === read) setFailure({ endpoint, cause }) }
       } while (entry.again && reading.current === entry)
       if (reading.current === entry) reading.current = undefined
     })()
     return entry.done
-  }, [host, endpoint])
-  const saved = useCallback(async () => { const after = ++marks.current; host.changed?.(); await reload(after) }, [reload, host])
+  }, [endpoint])
+  const saved = useCallback(async () => { const after = ++marks.current; currentHost.current.changed?.(); await reload(after) }, [reload])
   const edit = (update: (document: CatalogScreenDocument) => CatalogScreenDocument) => {
     setCurrent(previous => previous?.endpoint === endpoint ? { ...previous, document: update(previous.document) } : previous)
   }
@@ -49,12 +52,12 @@ export function useCatalogDocument({ host, endpoint, initialDocument, revalidate
   useEffect(() => {
     if (!rendered.current) void reload()
     rendered.current = false
-    const stop = host.subscribeRefresh(reason => {
-      if (reason === 'document') void reload(0)
-      else if (!threaded.current) void reload()
-    })
-    return () => { latest.current++; reading.current = undefined; stop() }
-  }, [host, reload])
+    return () => { latest.current++; reading.current = undefined }
+  }, [reload])
+  useEffect(() => subscribeRefresh(reason => {
+    if (reason === 'document') void reload(0)
+    else if (!threaded.current) void reload()
+  }), [subscribeRefresh, reload])
   useEffect(() => { setFailure(undefined) }, [endpoint])
   const refreshSeconds = raw?.filters?.find(filter => filter.value === raw.active_filter)?.document?.refresh_interval_seconds
   useEffect(() => {

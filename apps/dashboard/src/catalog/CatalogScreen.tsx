@@ -47,7 +47,9 @@ type CatalogScreenProps = CatalogDocumentProps & CatalogViewProps & { read?(docu
 
 export function CatalogScreen({ read, ...props }: CatalogScreenProps) {
   const document = useCatalogDocument(props)
-  useEffect(() => { if (document.raw) read?.(document.raw) }, [document.raw, read])
+  const onRead = useRef(read)
+  onRead.current = read
+  useEffect(() => { if (document.raw) onRead.current?.(document.raw) }, [document.raw])
   return <CatalogDocumentView {...props} document={document} />
 }
 
@@ -96,8 +98,10 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
   useEffect(() => { setActivation(undefined) }, [revision])
   useEffect(() => { setConfirmation(undefined); setTargets(undefined); setActivation(undefined); setInvitation(undefined); setEditing(false) }, [endpoint])
   useEffect(() => { setQuery(''); setShown(doc?.page_size ?? Number.POSITIVE_INFINITY) }, [doc?.page_size, endpoint])
-  useEffect(() => { if (doc) host.titled?.({ title: retitled ?? doc.title, lead: doc.lead, auto_open: doc.auto_open, back_to: doc.back_to, back_style: doc.back_style, create_open: doc.create_open, header_actions: doc.header_actions, palette: doc.palette,
-    translate: doc.localization && !doc.localization.row_trigger ? doc.localization.labels?.open : undefined }) }, [host, retitled, doc])
+  const onTitle = useRef(host.titled)
+  onTitle.current = host.titled
+  useEffect(() => { if (doc) onTitle.current?.({ title: retitled ?? doc.title, lead: doc.lead, auto_open: doc.auto_open, back_to: doc.back_to, back_style: doc.back_style, create_open: doc.create_open, header_actions: doc.header_actions, palette: doc.palette,
+    translate: doc.localization && !doc.localization.row_trigger ? doc.localization.labels?.open : undefined }) }, [retitled, doc])
   async function act(run: () => Promise<void>) {
     if (busy) return
     setBusy(true)
@@ -341,7 +345,7 @@ export function FormSheet({ host, endpoint, colorScheme, close }: { host: Dashbo
   }, [close])
   const dismiss = useCallback(() => { if (!sending.current) void shut(returnTo.current) }, [shut])
   const read = useCallback((doc: CatalogScreenDocument) => { returnTo.current = doc.commit?.kind === 'submit_request' ? doc.commit.return_to : undefined; setLoaded(true) }, [])
-  const sheet = useMemo<DashboardHost>(() => ({ ...host, titled: head => setTitle(head.title), closed: dismiss,
+  const sheet = useMemo<DashboardHost>(() => ({ ...host, titled: head => { setTitle(head.title); host.titled?.(head) }, closed: dismiss,
     request: async (path, method, body, signal) => {
       if (!method || method === 'GET') return host.request(path, method, body, signal)
       sending.current++

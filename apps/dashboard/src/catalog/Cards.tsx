@@ -93,16 +93,24 @@ export function Tiles({ doc, ink, query, go, route }: { doc: CatalogScreenDocume
   if (!cards.length) return doc.search && needle && doc.cards?.length ? <Text accessibilityRole="alert" style={{ color: ink.secondary }}>{doc.search.empty_label}</Text> : null
   // Columns by the grid's own width, as Airbnb's listings: every tile the same size, the last row left as it falls. Portrait tiles are narrower, three across from a tablet's width as Vue's page cards.
   // The tile whose screen is open beside the grid is marked as Vue's selector: the raised ground with the accent bar at its start.
-  const here = (route ?? '').split('?')[0]!
-  const open = (to: string) => { const path = to.split('?')[0]!; return here === path || here.startsWith(path + '/') }
+  const [here, queryString] = (route ?? '').split('?')
+  const asked = new URLSearchParams(queryString)
+  const destinations = cards.map(card => {
+    if (!card.to) throw new Error('A catalog card has no destination')
+    const [path, query] = card.to.split('?')
+    const scope = [...new URLSearchParams(query)]
+    return here === path || here?.startsWith(path + '/')
+      ? scope.every(([key, value]) => asked.get(key) === value) ? scope.length : -1
+      : -1
+  })
+  const selected = Math.max(...destinations)
   const columns = layout.image_ratio < 1 ? (width >= 560 ? 3 : 2) : width >= 1480 ? 5 : width >= 1100 ? 4 : width >= 720 ? 3 : 2
   const size = (width - 24 * (columns - 1)) / columns
   return <View ref={Platform.OS === 'web' ? measureWebGrid : undefined} testID="catalog-grid" onLayout={event => setWidth(event.nativeEvent.layout.width)} style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 24 }}>
-    {width ? cards.map(card => {
-      if (!card.to) throw new Error('A catalog card has no destination')
-      const active = open(card.to)
+    {width ? cards.map((card, index) => {
+      const active = selected >= 0 && destinations[index] === selected
       return <Pressable key={card.id} testID={`selector-item-${card.id}`} accessibilityLabel={[card.label, card.summary].filter(Boolean).join(' ')} aria-current={active ? 'page' : undefined}
-        {...link(card.to, () => go(card.to!))} style={{ width: size, gap: 8, ...active ? { backgroundColor: ink.muted, borderRadius: 16, borderLeftWidth: 3, borderLeftColor: ink.accent, paddingBottom: 8 } : {} }}>
+        {...link(card.to!, () => go(card.to!))} style={{ width: size, gap: 8, ...active ? { backgroundColor: ink.muted, borderRadius: 16, borderLeftWidth: 3, borderLeftColor: ink.accent, paddingBottom: 8 } : {} }}>
         {card.image ? <Image accessibilityIgnoresInvertColors source={{ uri: card.image }} resizeMode={card.image_fit ?? 'cover'}
           style={{ width: '100%', aspectRatio: layout.image_ratio, borderRadius: 16, backgroundColor: ink.muted }} />
           : <View style={{ width: '100%', aspectRatio: layout.image_ratio, borderRadius: 16, backgroundColor: ink.muted, alignItems: 'center', justifyContent: 'center', gap: 6 }}>

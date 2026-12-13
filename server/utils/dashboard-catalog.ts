@@ -47,7 +47,7 @@ import { oncePerRequest } from '~/server/utils/request-scope'
 
 const kinds = [
   { value: 'menu', label: 'menu', empty: 'no_menu_yet' }, { value: 'experience', label: 'experiences', empty: 'no_experiences_yet' },
-  { value: 'service', label: 'services', empty: 'no_services_yet' }, { value: 'stay', label: 'places_to_stay', empty: 'no_places_to_stay_yet' },
+  { value: 'service', label: 'practice_areas_and_consultations', empty: 'no_practice_areas_or_consultations_yet' }, { value: 'stay', label: 'places_to_stay', empty: 'no_places_to_stay_yet' },
   { value: 'table', label: 'insights_tables', empty: 'no_tables_yet' }, { value: 'item', label: 'products', empty: 'no_products_yet' },
 ]
 
@@ -438,7 +438,7 @@ async function readDashboardCatalog(event: H3Event, organizationSlug?: string, p
   const listings = layout === 'listings' ? listing_context : null
   const document: CatalogScreenDocument = {
     title: screen.title, presentation: dashboardPresentation, rows: [], fields: [], toolbar: [],
-    ...(!isMenu ? { filters: filters.map(filter => ({ ...filter, ...catalogFilterLink(slug, filter.value) })), active_filter: kind, filter_label: t('kind') } : {}),
+    ...(!isMenu ? { filters: filters.map(filter => ({ ...filter, ...catalogFilterLink(slug, filter.value, location?.id) })), active_filter: kind, filter_label: t('kind') } : {}),
     image_size: 48, card_image_size: 72,
   }
   const newOffering = createOffering()
@@ -452,14 +452,14 @@ async function readDashboardCatalog(event: H3Event, organizationSlug?: string, p
     if (kind !== 'stay' || !listings?.manage) document.toolbar!.push(add)
   }
   if (settings && !isMenu) document.toolbar!.push({ ...settings, id: 'settings', icon: 'i-lucide-settings', symbol: 'gearshape', native: 'shipping-pickup' })
-  const setup = listing_context?.first_home_setup
+  const setup = location ? undefined : listing_context?.first_home_setup
   if (listings && setup) {
     document.intro = { title: setup.title, rows: [
       { ...addHome, label: setup.manual.label, summary: setup.manual.detail, to: setup.manual.to },
       { id: 'airbnb', label: setup.airbnb.label, summary: setup.airbnb.detail, icon: 'i-simple-icons-airbnb', symbol: 'house',
         to: setup.airbnb.can_connect ? setup.airbnb.to : dashboard + '/billing', native: setup.airbnb.can_connect ? 'airbnb-connections' : 'plan-billing', query: { mode: 'onboarding' } },
     ] }
-  } else if (listings?.resume_home_setup) {
+  } else if (!location && listings?.resume_home_setup) {
     const resume = listings.resume_home_setup
     document.intro = { rows: [{ ...addHome, label: resume.label, summary: resume.detail, to: resume.to }] }
   }
@@ -474,7 +474,8 @@ async function readDashboardCatalog(event: H3Event, organizationSlug?: string, p
       return { ...row, to, ...(row.native === 'menu' ? catalogMenuLink(slug, row.query?.location_id) : {}), ...(row.image ? { image_fit: 'cover' as const } : {}) }
     })
     if (listings) {
-      document.cards = listings.homes.map(home => {
+      const ids = location ? new Set(scopedProducts.map(product => product.id)) : null
+      document.cards = listings.homes.filter(home => !ids || ids.has(home.product_id)).map(home => {
         const label = home.internal_name
         const address = [home.address?.address, home.address?.city, home.address?.country].filter(Boolean).join(', ')
         const price = home.base_price_minor === null ? t('no_price_set') : formatProductMoney({ unit_amount: home.base_price_minor, currency: home.currency }, locale)
@@ -485,7 +486,7 @@ async function readDashboardCatalog(event: H3Event, organizationSlug?: string, p
           badge: { label: status, tone: home.live ? 'success' : 'neutral' } }
       })
       if (document.cards.length > 1) document.search = { label: t('search_listings'), empty_label: t('no_listings_match_your_search') }
-      const drafts = listings.homes.filter(home => !home.live)
+      const drafts = listings.homes.filter(home => !home.live && (!ids || ids.has(home.product_id)))
       if (listings.manage && drafts.length > 1) {
         const label = t('turn_on_value_1_drafts', { value_1: drafts.length })
         document.toolbar!.push({ id: 'activate-drafts', label, action: { kind: 'review_home_activation', label,
@@ -575,7 +576,7 @@ async function readDashboardCatalog(event: H3Event, organizationSlug?: string, p
       const selectedScope = location?.id ?? null
       const canEdit = wide && source.location_id === selectedScope
       const expected = sectionList(source.id)
-      const rows = expected.map(sectionItem)
+      const rows = (location && !canEdit ? expected.filter(id => products.some(product => product.id === id && product.at_location)) : expected).map(sectionItem)
       const itemPath = `${editorPath}/${encodeURIComponent(source.id)}/products${queryScope}`
       const pickTarget = (dishSection ? menu : scopedCollections).filter(section => section.id !== source.id).map(section => ({
         id: section.id, label: section.name, summary: section.location_id ? locations.find(place => place.id === section.location_id)?.title : t('shared_by_every_location'),

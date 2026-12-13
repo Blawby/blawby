@@ -1,0 +1,111 @@
+Expo Atlas 0.5.0 package attribution for the Metro production web export. Module IDs are matched to the emitted Metro definitions. Bytes are UTF-8 bytes of serialized definitions. Runtime and wrappers are the unassigned remainder.
+
+AllHomesScreen-b0b10d0b79593fe6fab61eb9d1ec9c0e.js 49243 bytes
+   apps/dashboard                        48623
+   public                                  192
+   <runtime and wrappers>                  428
+BusinessCalendarScreen-8e197f0e33f63097a2123185abe1cc24.js 2313 bytes
+   apps/dashboard                         1883
+   <runtime and wrappers>                  430
+Screen-849da91d5b3e3c22f3a2c0d19d402aa2.js 16158 bytes
+   apps/dashboard                         8763
+   shared                                 6978
+   <runtime and wrappers>                  417
+__expo-metro-runtime-8c088df87a31e4e6accd81c554ec290d.js 3903 bytes
+   <runtime and wrappers>                 3903
+__shared-05f6c4ebd5b6fb7a-78556b6eb9ebce366e748d3fde8e9b0f.js 538445 bytes
+   zod                                  281684
+   apps/dashboard                        64005
+   lucide-react                          62628
+   shared                                58220
+   apps/blawby                           37852
+   @internationalized/date               20316
+   utils                                 12857
+   server                                  236
+   metro-runtime                            39
+   <runtime and wrappers>                  608
+__shared-171cf7c8ac256001-c0aac66c5d1b8d28ca850254f015e1be.js 7218 bytes
+   shared                                 6783
+   <runtime and wrappers>                  435
+__shared-1ae73020104a77c5-e56dd4c4ea09ea03c512a9d74c82615d.js 49150 bytes
+   shared                                48715
+   <runtime and wrappers>                  435
+__shared-566ebe836e39c443-505111b362ac7a67d58a13aa05fc9c18.js 115090 bytes
+   better-auth                           68606
+   @better-fetch/fetch                   15858
+   @better-auth/core                     14047
+   nanostores                             3949
+   better-call                            3123
+   apps/blawby                            2820
+   @better-auth/stripe                    2316
+   apps/dashboard                         2071
+   defu                                   1231
+   shared                                  556
+   <runtime and wrappers>                  513
+__shared-5add798a434f1552-e918c60e77cc160032ab130c08fc67d9.js 5372 bytes
+   shared                                 4939
+   <runtime and wrappers>                  433
+__shared-a1b38d47ebd0aa3c-9c987438986222bd84df76906a8f0e45.js 1595 bytes
+   apps/blawby                            1161
+   <runtime and wrappers>                  434
+__shared-b2731e6b280048e9-57bb927a3f003c7ff54bcd6cb11fa222.js 1412 bytes
+   shared                                  979
+   <runtime and wrappers>                  433
+__shared-b8a373909afb509d-f6f8f97ef03632d1ccdc5fb21e5aeaba.js 9593 bytes
+   expo-asset                             8769
+   expo                                    380
+   <runtime and wrappers>                  444
+__shared-bd5abe1089d634f8-f204790bd5fe22fb3131ea25ada9fef7.js 12710 bytes
+   apps/dashboard                        12277
+   <runtime and wrappers>                  433
+__shared-c7f1cc63df4b47e9-6a81ac82f86ad88db857b5da8e68a44e.js 2844 bytes
+   apps/dashboard                         2410
+   <runtime and wrappers>                  434
+__shared-c94c098d08147cf2-6e0252ed41b2a552dab26b0c914462a0.js 1025 bytes
+   apps/dashboard                          592
+   <runtime and wrappers>                  433
+__shared-d458c4dc636dd240-ae3f2e732a323f4984fd9724003c0376.js 14109 bytes
+   apps/dashboard                        13676
+   <runtime and wrappers>                  433
+__shared-db1d2fc2e93f962b-a84d04852c11d6944cceb0dd33aeeffa.js 18444 bytes
+   expo-router                           17990
+   <runtime and wrappers>                  454
+_layout-bd3140dafdec1777baf78c6c488b3f36.js 5223 bytes
+   apps/blawby                            2648
+   @fontsource/poppins                    1602
+   @fontsource-variable/jost               544
+   <runtime and wrappers>                  429
+entry-5725045adeae749ae117bbd88066f7e8.js 1108131 bytes
+   expo-router                          453884
+   react-native-web                     306326
+   react-dom                            208758
+   react-native-screens                  19315
+   expo-modules-core                     16363
+   @react-native/normalize-colors        15110
+   expo                                  15008
+   react-native-safe-area-context         9832
+   react                                  8801
+   expo-constants                         7928
+   css-in-js-utils                        7416
+   expo-linking                           5855
+   inline-style-prefixer                  5557
+   @babel/runtime                         4702
+   scheduler                              3840
+   @radix-ui/react-slot                   3379
+   expo-status-bar                        2632
+   apps/blawby                            2251
+   react-fast-compare                     1775
+   styleq                                 1713
+   expo-glass-effect                      1511
+   @radix-ui/react-compose-refs           1100
+   fbjs                                    835
+   memoize-one                             684
+   nanoid                                  490
+   <Metro definition>                      477
+   @expo/metro-runtime                     429
+   invariant                               397
+   hyphenate-style-name                    349
+   nullthrows                              249
+   standard-navigation                     191
+   warn-once                                74
+   <runtime and wrappers>                  900

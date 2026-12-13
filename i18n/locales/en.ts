@@ -2707,6 +2707,7 @@ export default {
     "the_saved_availability_did_not_identify_one_session": "The saved availability did not identify one session.",
     "session_could_not_be_saved": "Session could not be saved",
     "availability": "Availability",
+    "availability_saved_update_failed": "Availability was saved, but the editor couldn’t finish updating.",
     "hours": "Hours",
     "profile_availability": "Profile & availability",
     "google_calendar": "Google Calendar",

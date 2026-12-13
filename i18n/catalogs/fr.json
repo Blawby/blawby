@@ -485,6 +485,7 @@
   "cms.automatic_messages_request_failed": "Échec de la demande de messages automatiques",
   "cms.automatic_review_requests": "Envoyer aux clients une demande d’avis par e-mail après leur réservation",
   "cms.availability": "Disponibilité",
+  "cms.availability_saved_update_failed": "La disponibilité a été enregistrée, mais l’éditeur n’a pas pu terminer sa mise à jour.",
   "cms.available": "Disponible",
   "cms.available_at_this_office": "Disponible dans ce cabinet",
   "cms.awaiting_review": "En attente de vérification",

@@ -485,6 +485,7 @@
   "cms.automatic_messages_request_failed": "Richiesta dei messaggi automatici non riuscita",
   "cms.automatic_review_requests": "Invia agli ospiti una richiesta di recensione via email dopo la prenotazione",
   "cms.availability": "Disponibilità",
+  "cms.availability_saved_update_failed": "La disponibilità è stata salvata, ma l’editor non ha potuto completare l’aggiornamento.",
   "cms.available": "Disponibile",
   "cms.available_at_this_office": "Disponibile in questo studio legale",
   "cms.awaiting_review": "In attesa di verifica",

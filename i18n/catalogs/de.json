@@ -485,6 +485,7 @@
   "cms.automatic_messages_request_failed": "Anfrage zu automatischen Nachrichten fehlgeschlagen",
   "cms.automatic_review_requests": "Gästen nach ihrer Buchung eine Bitte um Bewertung per E-Mail senden",
   "cms.availability": "Verfügbarkeit",
+  "cms.availability_saved_update_failed": "Die Verfügbarkeit wurde gespeichert, aber die Bearbeitungsansicht konnte nicht vollständig aktualisiert werden.",
   "cms.available": "Verfügbar",
   "cms.available_at_this_office": "An diesem Kanzleistandort verfügbar",
   "cms.awaiting_review": "Wartet auf Prüfung",

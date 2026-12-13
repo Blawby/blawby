@@ -515,6 +515,7 @@
   "cms.automatic_messages_request_failed": "คำขอข้อความอัตโนมัติล้มเหลว",
   "cms.automatic_review_requests": "ส่งอีเมลขอรีวิวจากผู้เข้าพักหลังสิ้นสุดการจอง",
   "cms.availability": "เวลาว่าง",
+  "cms.availability_saved_update_failed": "บันทึกสถานะการเปิดรับจองแล้ว แต่หน้าจอแก้ไขอัปเดตไม่เสร็จ",
   "cms.available": "ว่าง",
   "cms.available_at_this_office": "ให้บริการที่สำนักงานนี้",
   "cms.awaiting_review": "รอตรวจสอบ",

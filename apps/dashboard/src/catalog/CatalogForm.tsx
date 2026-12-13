@@ -633,6 +633,13 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
       if (approval) { go(approval); return false }
       // A refusal the document lets the reader override is said with its own lines, beside the button that overrides it.
       const refused = refusal(cause)
+      if (commit.kind === 'submit_request' && commit.completion_failed_label && refused?.data.committed === true
+        && ['POST_WRITE_COMPLETION_FAILED', 'CHANNEL_PUSH_FAILED'].includes(refused.code)) {
+        if (Platform.OS === 'web') void reportBrowserError(cause, 'Saved form completion')
+        host.changed?.()
+        setFailure(commit.completion_failed_label)
+        return false
+      }
       if (commit.kind === 'submit_request' && commit.override && refused?.code === commit.override.code) {
         const items = refused.data[commit.override.items_key]
         const { item_name: name, item_dates: dates } = commit.override

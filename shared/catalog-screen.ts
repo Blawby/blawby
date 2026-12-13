@@ -587,6 +587,8 @@ const catalogScreenSchema = z.object({
       social_cards: z.optional(z.object({ path: z.string().check(z.startsWith('/api/editor/organizations/')), label_failed: z.string(), retry_label: z.string(), updating_label: z.string(), done_label: z.string() })) }),
     /** A new record (a redirect) sent as one request: each field's key is a dotted path into its body; a chosen option's `body` merges beside the field. `return_to` may name the created record as `{id}`. */
     z.object({ kind: z.literal('submit_request'), path: z.string().check(z.startsWith('/api/')), method: z.enum(['POST', 'PUT', 'PATCH']), base: z.optional(z.record(z.string(), z.unknown())), return_to: z.optional(z.string().check(z.startsWith('/dashboard/'))), idempotency_key: z.optional(z.string()),
+      /** The request committed its write before a subsequent step failed. */
+      completion_failed_label: z.optional(z.string()),
       /** Pending photos sent with the form's text fields in the same POST. */
       photo_parts: z.optional(z.object({ field: z.string(), max_files: z.int().check(z.positive()), ...photoUploadLimit,
         add_label: z.string(), remove_label: z.string(), limit_label: z.string() })),

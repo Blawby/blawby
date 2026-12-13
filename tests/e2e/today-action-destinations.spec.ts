@@ -74,12 +74,12 @@ test('a new article saves its composed body as a draft, then publishes and retri
     await page.route(interceptPublish, async route => {
       if (!refused && route.request().method() === 'POST') {
         refused = true
-        await route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: 'Article publication failed for retry verification' }) })
+        await route.fulfill({ status: 429, contentType: 'application/json', body: JSON.stringify({ error: 'Try publishing again in a moment.' }) })
       } else await route.continue()
     })
     const publish = page.getByRole('button', { name: 'Publish', exact: true })
     await publish.click()
-    await expect(page.getByRole('alert')).toHaveText('Article publication failed for retry verification')
+    await expect(page.getByRole('alert')).toHaveText('Try publishing again in a moment.')
     const stillDraft = await mcpRequest(page.request, baseURL!, { method: 'tools/call', toolName: 'get_blog_post', args: { organization_id: organizationId, post_id: articleId } })
     expect(mcpData<{ post: { status: string } }>(await stillDraft.json()).post.status).toBe('draft')
     const published = page.waitForResponse(response => new URL(response.url()).pathname === `${editor}/blog/${articleId}/publish` && response.request().method() === 'POST')

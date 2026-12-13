@@ -118,7 +118,7 @@ function Prepare({ host, screen, ink }: Parts) {
     <ScrollView style={{ flex: 1, backgroundColor: ink.background }} contentContainerStyle={{ padding: 16, gap: 16, maxWidth: 720, width: '100%', alignSelf: 'center' }}>
       <Text style={{ color: ink.text, fontSize: 22, fontWeight: '700' }}>{screen.title}</Text>
       <Text style={{ color: ink.secondary, fontSize: 14 }}>{t('agreement_sign_last')}</Text>
-      {error ? <Failure ink={ink} message={error} dismiss={() => setError('')} label={t('close')} /> : null}
+      {error && !workspace ? <Failure ink={ink} message={error} dismiss={() => setError('')} label={t('close')} /> : null}
       {prepare.template ? <Card ink={ink} testID="card-template" title={screen.title} summary={t('from_your_template_filled_in_from_this_booking')} action={busy === 'template' ? t('filling') : t('review')} disabled={busy !== undefined} onPress={() => void template()} /> : null}
       <Card ink={ink} testID="card-document" title={prepare.template ? t('or_upload_a_pdf') : screen.title} summary={file?.name ?? t('choose_the_pdf_to_sign')} action={file ? t('replace') : t('choose')} onPress={() => void choose()} />
       <Card ink={ink} testID="card-signers" title={t('signers')} summary={chosen.length ? summary : t('choose_who_signs')} action={t('edit')} onPress={() => setSignersOpen(true)} />

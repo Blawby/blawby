@@ -28,6 +28,7 @@ type Row =
   | { type: 'event'; key: string; text: string; agreement?: true }
   | { type: 'reservation'; key: string; to: string; text: string | null }
   | { type: 'run'; key: string; mine: boolean; runs: ConversationMessage[] }
+  | { type: 'failed_send'; key: string; send: NonNullable<ConversationPage['failed_sends']>[number] }
 
 /** The server marks the first message of each run with its time; a run continues until the next mark. The booking's own line sits where it happened. */
 function buildRows(page: ConversationPage, older: readonly ConversationEntriesPage[], before: number | null | undefined, reservationTo: string | null, viewerId: string, pending: ConversationMessage | null): Row[] {
@@ -55,7 +56,16 @@ function buildRows(page: ConversationPage, older: readonly ConversationEntriesPa
     if (day !== reservation.day.id) { day = reservation.day.id; out.push({ type: 'day', key: day, label: reservation.day.label }) }
     out.push({ type: 'reservation', key: 'reservation', to: reservationTo, text: reservation.confirmation?.text ?? null })
   }
+  // A scheduled message that never reached the thread sits where it was to go, once the history before it is read.
+  const failed = (page.failed_sends ?? []).filter(send => before == null || (oldest !== undefined && oldest.sent_at <= send.sent_at))
+  const placeFailed = (until?: string) => {
+    while (failed.length && (until === undefined || failed[0]!.sent_at < until)) {
+      const send = failed.shift()!
+      out.push({ type: 'failed_send', key: `failed:${send.id}`, send })
+    }
+  }
   for (const [index, item] of items.entries()) {
+    if (item.type !== 'day') placeFailed(item.sent_at)
     if (item.type === 'day') {
       const next = items[index + 1]
       if (reservation && item.id !== reservation.day.id && next && next.type !== 'day' && next.sent_at > reservation.at) placeReservation()
@@ -72,6 +82,7 @@ function buildRows(page: ConversationPage, older: readonly ConversationEntriesPa
     else out.push({ type: 'run', key: item.id, mine, runs: [item] })
   }
   placeReservation()
+  placeFailed()
   return out
 }
 
@@ -214,7 +225,7 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
     photos: attempt.current.photos.map((photo, at) => ({ id: `${attempt.current!.key}:${at}`, url: photo.preview, thumbnail_url: photo.preview, width: null, height: null })), files: [], unshown_files: 0, receipt: null, retryable: false,
   } : null
   const rows = useMemo(() => buildRows(page, older, before, reservationTo, data.viewer_user_id, pending), [page, older, before, reservationTo, data.viewer_user_id, pending?.id])
-  const empty = before == null && !rows.some(row => row.type === 'run')
+  const empty = before == null && !rows.some(row => row.type === 'run' || row.type === 'failed_send')
   const bookingLine = conversation.reservation?.summary
   const title = empty && conversation.customer_name ? conversation.customer_name : conversation.title
   const newest = page.entries.findLast(entry => entry.type !== 'day')
@@ -347,6 +358,17 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
       await host.request(`/api/dashboard/organizations/${encodeURIComponent(conversation.organization_id)}/guest-threads/${encodeURIComponent(data.conversation_id)}/operations/retry`, 'POST', { message_id: messageId, idempotency_key: messageId })
       await refresh(true)
     } catch (cause) { setFailure(say(cause)) }
+  }
+
+  // Resend: the scheduled message sent now; the transcript read again shows it sent, or failed with its new reason.
+  const [resending, setResending] = useState<string | null>(null)
+  const resend = async (id: string) => {
+    if (!data.org_slug) return
+    setResending(id)
+    try {
+      await host.request(`/api/dashboard/scheduled-guest-messages/${encodeURIComponent(id)}/resend?${new URLSearchParams({ org: data.org_slug })}`, 'POST', {})
+      await refresh(true)
+    } catch (cause) { setFailure(say(cause)) } finally { setResending(null) }
   }
 
   // A job done, accepted or handed on: the task API's own call, then the transcript again.
@@ -508,6 +530,12 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
       {rows.map(row => row.type === 'day' ? <Text key={row.key} style={{ color: ink.secondary, textAlign: 'center', fontSize: 12, marginTop: 12 }}>{row.label}</Text>
         : row.type === 'event' ? <Text key={row.key} style={{ color: ink.secondary, textAlign: 'center', fontSize: 12, marginVertical: 8 }}>{row.text}{row.agreement && agreementTo ? <Text testID="conversation-open-agreement" accessibilityRole="link" style={{ ...text, fontWeight: '600', textDecorationLine: 'underline' }} onPress={() => open(agreementTo)}>{` · ${L('cms.view')}`}</Text> : null}</Text>
         : row.type === 'reservation' ? <Text key={row.key} style={{ color: ink.secondary, textAlign: 'center', fontSize: 12, marginVertical: 8 }}>{row.text ? `${row.text} ` : ''}<Text testID="conversation-show-reservation" accessibilityRole="link" style={{ ...text, fontWeight: '600', textDecorationLine: 'underline' }} onPress={() => open(row.to)}>{L('cms.show_reservation')}</Text></Text>
+        : row.type === 'failed_send' ? <View key={row.key} testID="conversation-failed-send" style={{ alignSelf: 'flex-end', alignItems: 'flex-end', maxWidth: '76%', gap: 4, marginTop: 8 }}>
+          <Text style={{ color: ink.secondary, fontSize: 12 }}><Text style={{ ...text, fontWeight: '600' }}>{row.send.title}</Text></Text>
+          <View style={{ paddingHorizontal: 14, paddingVertical: 10, borderRadius: 18, borderWidth: 1, borderColor: ink.border, backgroundColor: ink.card }}><Text selectable style={text}>{row.send.body}</Text></View>
+          <Text style={{ fontSize: 12, color: ink.accent, textAlign: 'right' }}>{L('cms.not_sent')} · {row.send.reason}</Text>
+          {button(L('cms.resend'), () => void resend(row.send.id), resending !== null, 'conversation-resend')}
+        </View>
         : renderRun(row))}
     </ScrollView>
     <View style={{ padding: 12, gap: 8 }}>

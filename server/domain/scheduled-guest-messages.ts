@@ -12,6 +12,7 @@ import { ChannexError } from '~/server/integrations/channex/client'
 import { BOOKING_RECORDS_SQL, bookedRecordGuard, bookedRecordWindow, getGuestRequest, readBookedRecord, stayRequestConfirmationKey, type BookedRecord } from './requests'
 import { memberAccessPrincipal, resolveMembership, type MemberAccessPrincipal } from '~/server/utils/member-access'
 import type { CloudflareEnv } from '~/server/utils/auth'
+import type { StayAccess } from './stays'
 import { sendTaskSend } from './cleaner-jobs'
 import { readGuestMessageBooking, hasGuestMessageVariables, renderGuestMessage } from './guest-message-variables'
 
@@ -427,7 +428,14 @@ async function sendScheduledGuestMessage(db: DbClient, env: SendEnv, row: Pick<S
     AND (template_id IS NULL OR EXISTS (SELECT 1 FROM message_templates t WHERE t.id = scheduled_guest_messages.template_id AND t.version = scheduled_guest_messages.template_version))`,
     [now, now, current.id, current.updated_at])
   if (claim.meta.changes !== 1) return 'not_due'
-  const sending = { ...current, status: 'sending' as const, started_at: now, updated_at: now }
+  return await deliverClaimed(db, env, { ...current, status: 'sending' as const, started_at: now, updated_at: now }, 'pending')
+}
+
+/**
+ * Send a claimed row and record its outcome. A send that could not start goes
+ * back to `unclaimed`: pending for the outbox, failed for a host's Resend.
+ */
+async function deliverClaimed(db: DbClient, env: SendEnv, sending: ScheduledGuestMessageRow, unclaimed: 'pending' | 'failed'): Promise<'sent' | 'failed' | 'needs_review'> {
   const conversationId = sending.conversation_id
   if (conversationId === null) {
     await finishSend(db, env, sending, { status: 'failed', reason: 'There is no guest conversation to send through.', error_code: 'CONVERSATION_REQUIRED', error_field: 'conversation_id', message_id: null, sent_at: null })
@@ -440,8 +448,8 @@ async function sendScheduledGuestMessage(db: DbClient, env: SendEnv, row: Pick<S
       await assertConversationAccess(db, memberAccessPrincipal(membership, { env }), conversationId)
     } catch (error) {
       if (!(error instanceof HTTPError)) {
-        // Nothing was sent: the message goes back to pending for the next run, and this run fails.
-        await execute(db, `UPDATE scheduled_guest_messages SET status = 'pending', started_at = NULL, updated_at = ? WHERE id = ? AND status = 'sending'`, [new Date().toISOString(), sending.id])
+        // Nothing was sent: the message goes back to where it was, and this run fails.
+        await execute(db, `UPDATE scheduled_guest_messages SET status = ?, started_at = NULL, updated_at = ? WHERE id = ? AND status = 'sending'`, [unclaimed, new Date().toISOString(), sending.id])
         throw error
       }
       await finishSend(db, env, sending, { status: 'failed', reason: error.message, error_code: 'SEND_LATER_ACCESS_REVOKED', error_field: 'author_user_id', message_id: null, sent_at: null })
@@ -489,6 +497,26 @@ async function sendScheduledGuestMessage(db: DbClient, env: SendEnv, row: Pick<S
   const failure = sendFailure(sent.outcome)
   await finishSend(db, env, sending, { ...failure, message_id: sent.messageId, sent_at: null })
   return failure.status
+}
+
+/**
+ * Resend: a failed message that never reached the conversation, sent now as
+ * it was saved, by whoever could cancel it. One that did reach the thread is
+ * retried from its message there.
+ */
+export async function resendScheduledGuestMessage(db: DbClient, env: SendEnv, access: StayAccess, messageId: string, now = new Date().toISOString()) {
+  const found = await queryFirst<Pick<ScheduledGuestMessageRow, 'author_user_id'>>(db, 'SELECT author_user_id FROM scheduled_guest_messages WHERE organization_id = ? AND id = ? AND task_id IS NULL', [access.organizationId, messageId])
+  if (!found || (found.author_user_id !== null && found.author_user_id !== access.actorId)) messagingError(404, 'SCHEDULED_MESSAGE_NOT_FOUND', 'This scheduled message does not exist or is not yours', 'scheduled_message_id')
+  if (found.author_user_id === null && !access.manage) messagingError(403, 'MESSAGING_ROLE_REQUIRED', 'Only workspace managers can change automatic messages', 'permissions.operations.update')
+  const claim = await execute(db, `UPDATE scheduled_guest_messages SET status = 'sending', started_at = ?, updated_at = ? WHERE organization_id = ? AND id = ? AND status = 'failed' AND message_id IS NULL`,
+    [now, now, access.organizationId, messageId])
+  if (claim.meta.changes !== 1) messagingError(409, 'SCHEDULED_MESSAGE_NOT_FAILED', 'Only a failed message that never reached the conversation can be sent again', 'status')
+  const sending = await queryFirst<ScheduledGuestMessageRow>(db, `${SCHEDULED_MESSAGE_VIEW_SQL} WHERE m.organization_id = ? AND m.id = ?`, [access.organizationId, messageId])
+  if (!sending) messagingError(404, 'SCHEDULED_MESSAGE_NOT_FOUND', 'This scheduled message is not in the workspace', 'scheduled_message_id')
+  await deliverClaimed(db, env, sending, 'failed')
+  const saved = await queryFirst<ScheduledGuestMessageRow>(db, `${SCHEDULED_MESSAGE_VIEW_SQL} WHERE m.organization_id = ? AND m.id = ?`, [access.organizationId, messageId])
+  if (!saved) messagingError(404, 'SCHEDULED_MESSAGE_NOT_FOUND', 'This scheduled message is not in the workspace', 'scheduled_message_id')
+  return scheduledGuestMessage(saved)
 }
 
 /**

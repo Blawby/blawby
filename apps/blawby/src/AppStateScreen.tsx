@@ -1,7 +1,7 @@
 import React, { useEffect, useRef } from 'react'
 import { Pressable, Text, useColorScheme, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
-import { usePathname, type ErrorBoundaryProps } from 'expo-router'
+import { router, usePathname, type ErrorBoundaryProps } from 'expo-router'
 import { Offline, OfflineBanner } from '@blawby/dashboard/native'
 import { dashboardPresentation } from '../../../shared/dashboard-presentation'
 export { appWords } from './app-words'
@@ -44,6 +44,12 @@ export function FailureScreen({ error, retry }: ErrorBoundaryProps) {
     void reportExpoError(error, 'Expo Router error boundary', pathname)
   }, [error, pathname])
   return <StateScreen testID="app-failure" title={words.failed} detail={words.detail} label={words.retry} action={() => void retry()} />
+}
+
+/** An address naming a business the person isn't in: said plainly, with the way to the businesses they are in. */
+export function BusinessUnavailableScreen() {
+  const { title, detail, action } = appWords().businessUnavailable
+  return <StateScreen testID="dashboard-business-unavailable" title={title} detail={detail} label={action} action={() => router.replace('/dashboard/select-organization')} />
 }
 
 export function NotFoundScreen() {

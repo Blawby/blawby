@@ -66,6 +66,45 @@ export const SCHEDULED_FAILURE_CODES = [
 ] as const
 export type ScheduledFailureCode = typeof SCHEDULED_FAILURE_CODES[number]
 
+// The outbox stores typed scheduling and delivery failures separately from their diagnostic text.
+/** The catalog sentence (cms.*) a host reads for each failure. */
+export const SCHEDULED_FAILURE_REASONS: Record<ScheduledFailureCode, string> = {
+  THREAD_NOT_FOUND: 'scheduled_failure_thread',
+  SOURCE_NOT_FOUND: 'scheduled_failure_source',
+  INVALID_MESSAGE_SOURCE: 'scheduled_failure_source_unconfirmed',
+  INVALID_MESSAGING_DATA: 'scheduled_failure_saved_time',
+  CONVERSATION_REQUIRED: 'scheduled_failure_conversation',
+  SEND_LATER_ACCESS_REVOKED: 'scheduled_failure_access',
+  GUEST_UNREACHABLE: 'scheduled_failure_recipient',
+  EMPTY_MESSAGE: 'scheduled_failure_empty',
+  MISSING_IDEMPOTENCY_KEY: 'scheduled_failure_schedule_again',
+  INVALID_PHOTO: 'scheduled_failure_photo',
+  IDEMPOTENCY_CONFLICT: 'scheduled_failure_duplicate',
+  CHECK_IN_TIME_REQUIRED: 'scheduled_failure_start_time',
+  CHECK_OUT_TIME_REQUIRED: 'scheduled_failure_end_time',
+  INVALID_BOOKING_TIME: 'scheduled_failure_booking_time',
+  INVALID_STAY_DATE: 'scheduled_failure_booking_date',
+  INVALID_HOME_TIMEZONE: 'scheduled_failure_zone',
+  SCHEDULE_TIME_IS_AMBIGUOUS: 'scheduled_failure_repeated_time',
+  SCHEDULE_TIME_DOES_NOT_EXIST: 'scheduled_failure_missing_time',
+  MESSAGE_VARIABLE_BOOKING_REQUIRED: 'scheduled_failure_variable_booking',
+  MESSAGE_VARIABLE_VALUE_REQUIRED: 'scheduled_failure_variable_value',
+  UNKNOWN_MESSAGE_VARIABLE: 'scheduled_failure_variable_unknown',
+  INVALID_MESSAGE_TEMPLATE: 'scheduled_failure_template',
+  INVALID_DELIVERY_RESPONSE: 'scheduled_failure_delivery_response',
+  INVALID_PROVIDER_RESPONSE: 'scheduled_failure_channel_state',
+  CHANNEX_REQUEST_FAILED: 'scheduled_failure_channel',
+  CHANNEX_NOT_CONFIGURED: 'scheduled_failure_channel_state',
+  CHANNEL_RECEIPT_INVALID: 'scheduled_failure_delivery_response',
+  CHANNEL_REPLY_FAILED: 'scheduled_failure_channel',
+  CHANNEL_PHOTO_MESSAGE_INVALID: 'scheduled_failure_channel_photo',
+  CHANNEL_REPLY_INTENT_INVALID: 'scheduled_failure_channel_state',
+  DELIVERY_FAILED: 'scheduled_failure_delivery',
+  SESSION_EMAIL_FAILED: 'scheduled_failure_session_email',
+  GUEST_EMAIL_REQUIRED: 'scheduled_failure_recipient',
+  SCHEDULED_MESSAGE_DELIVERY_FAILED: 'automatic_check_sent_and_upcoming',
+}
+
 export function isScheduledFailureCode(value: unknown): value is ScheduledFailureCode {
   return typeof value === 'string' && (SCHEDULED_FAILURE_CODES as readonly string[]).includes(value)
 }

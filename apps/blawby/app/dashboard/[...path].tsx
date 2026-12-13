@@ -5,7 +5,7 @@ import { useGlobalSearchParams, useIsFocused, useLocalSearchParams, usePathname 
 import { DashboardShell } from '@blawby/dashboard/native'
 import { isUnreachable, message } from '@blawby/dashboard/host'
 import { resolveDashboardLevels } from '../../../../shared/dashboard-route'
-import { appWords, OfflineScreen, NotFoundScreen } from '../../src/AppStateScreen'
+import { appWords, BusinessUnavailableScreen, OfflineScreen, NotFoundScreen } from '../../src/AppStateScreen'
 import { authClient } from '../../src/auth'
 import { createHost } from '../../src/host'
 import { platform } from '../../src/platform'
@@ -39,6 +39,8 @@ export function DashboardScreen() {
   here.current = { path: pathname, query }
   const host = useMemo(() => ({ ...createHost({ org, organizationId: routed?.id ?? null, userId: user?.id, here }), loaded: shell.loaded }), [org, routed?.id, user?.id])
   if (!levels.length) return <NotFoundScreen />
+  // A business address the person's businesses don't include opens none of its tabs.
+  if (org && ready && !business) return <BusinessUnavailableScreen />
   const transportFailure = isUnreachable(failure?.cause)
   if (transportFailure && !chrome) return <OfflineScreen retry={load} />
   const unreachable = chrome?.unreachable_label ?? appWords().unreachable

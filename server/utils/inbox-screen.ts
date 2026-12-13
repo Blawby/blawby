@@ -9,7 +9,7 @@ import type { InboxListPage } from '~/server/domain/guest-threads/types'
 import { messageTemplate, messageTemplateQuery, messageOfferingsQuery, prepareMessageTemplates, readMessageOfferings, requireMessageTemplate, type MessageTemplateRow, type MessageOfferingRow, type MessageTemplateKind } from '~/server/domain/guest-messaging'
 import { conversationMessageVariablesQuery, GUEST_MESSAGE_VARIABLES, hasGuestMessageVariables, labelGuestMessageVariables, renderQuickReply, type ConversationMessageVariablesRow } from '~/server/domain/guest-message-variables'
 import { STAY_CHANNELS, STAY_CHANNEL_LABELS, type StayChannel } from '~/shared/stay-channels'
-import { messagingError, parseMessageListQuery, type ScheduledFailureCode } from '~/server/domain/guest-message-schedule'
+import { SCHEDULED_FAILURE_REASONS, messagingError, parseMessageListQuery } from '~/server/domain/guest-message-schedule'
 import { prepareScheduledGuestMessages } from '~/server/domain/guest-messaging'
 import { conversationAccessDenied, conversationAccessQuery, type ConversationAccessRow } from '~/server/domain/conversations'
 import { messageScheduleLabel, messageScheduleTriggerValue, scheduleChoices } from '~/utils/message-schedule-presentation'
@@ -341,43 +341,6 @@ export async function readAutomaticMessagesScreen(event: H3Event, path: unknown)
   return { session_id: session.session.id, screen: { title, presentation: p, layout: { styles, header: group('row', 'automatic-header', 'headerLine', heading), body: group('column', 'automatic-body', 'body', body) } } }
 }
 
-// The outbox stores typed scheduling and delivery failures separately from their diagnostic text.
-const scheduledReasons: Record<ScheduledFailureCode, string> = {
-  THREAD_NOT_FOUND: 'scheduled_failure_thread',
-  SOURCE_NOT_FOUND: 'scheduled_failure_source',
-  INVALID_MESSAGE_SOURCE: 'scheduled_failure_source_unconfirmed',
-  INVALID_MESSAGING_DATA: 'scheduled_failure_saved_time',
-  CONVERSATION_REQUIRED: 'scheduled_failure_conversation',
-  SEND_LATER_ACCESS_REVOKED: 'scheduled_failure_access',
-  GUEST_UNREACHABLE: 'scheduled_failure_recipient',
-  EMPTY_MESSAGE: 'scheduled_failure_empty',
-  MISSING_IDEMPOTENCY_KEY: 'scheduled_failure_schedule_again',
-  INVALID_PHOTO: 'scheduled_failure_photo',
-  IDEMPOTENCY_CONFLICT: 'scheduled_failure_duplicate',
-  CHECK_IN_TIME_REQUIRED: 'scheduled_failure_start_time',
-  CHECK_OUT_TIME_REQUIRED: 'scheduled_failure_end_time',
-  INVALID_BOOKING_TIME: 'scheduled_failure_booking_time',
-  INVALID_STAY_DATE: 'scheduled_failure_booking_date',
-  INVALID_HOME_TIMEZONE: 'scheduled_failure_zone',
-  SCHEDULE_TIME_IS_AMBIGUOUS: 'scheduled_failure_repeated_time',
-  SCHEDULE_TIME_DOES_NOT_EXIST: 'scheduled_failure_missing_time',
-  MESSAGE_VARIABLE_BOOKING_REQUIRED: 'scheduled_failure_variable_booking',
-  MESSAGE_VARIABLE_VALUE_REQUIRED: 'scheduled_failure_variable_value',
-  UNKNOWN_MESSAGE_VARIABLE: 'scheduled_failure_variable_unknown',
-  INVALID_MESSAGE_TEMPLATE: 'scheduled_failure_template',
-  INVALID_DELIVERY_RESPONSE: 'scheduled_failure_delivery_response',
-  INVALID_PROVIDER_RESPONSE: 'scheduled_failure_channel_state',
-  CHANNEX_REQUEST_FAILED: 'scheduled_failure_channel',
-  CHANNEX_NOT_CONFIGURED: 'scheduled_failure_channel_state',
-  CHANNEL_RECEIPT_INVALID: 'scheduled_failure_delivery_response',
-  CHANNEL_REPLY_FAILED: 'scheduled_failure_channel',
-  CHANNEL_PHOTO_MESSAGE_INVALID: 'scheduled_failure_channel_photo',
-  CHANNEL_REPLY_INTENT_INVALID: 'scheduled_failure_channel_state',
-  DELIVERY_FAILED: 'scheduled_failure_delivery',
-  SESSION_EMAIL_FAILED: 'scheduled_failure_session_email',
-  GUEST_EMAIL_REQUIRED: 'scheduled_failure_recipient',
-  SCHEDULED_MESSAGE_DELIVERY_FAILED: 'automatic_check_sent_and_upcoming',
-}
 const scheduledStatus = { pending: 'cms.scheduled', sending: 'cms_metadata.messages.sending', sent: 'cms_metadata.messages.sent', failed: 'cms.failed', needs_review: 'cms.needs_review', cancelled: 'cms.cancelled', skipped: 'cms.skipped' } as const
 
 /** The outbox: automatic messages for managers and each member's own send-later replies, with cancel on the pending ones. */
@@ -422,11 +385,14 @@ export async function readScheduledMessagesScreen(event: H3Event, path: unknown)
     if (message.due_at) lines.push(label('scheduled-due:' + id, at(message.due_at, message.display_timezone), 'detail'))
     if (message.author_user_id !== null || !hasGuestMessageVariables(message.body)) lines.push(label('scheduled-body:' + id, message.body))
     if (message.sent_at) lines.push(label('scheduled-sent:' + id, t('sent_value_1', { value_1: at(message.sent_at, message.display_timezone) }), 'detail'))
-    if (failing) lines.push(label('scheduled-reason:' + id, t(scheduledReasons[message.error_code!]), 'detail'))
+    if (failing) lines.push(label('scheduled-reason:' + id, t(SCHEDULED_FAILURE_REASONS[message.error_code!]), 'detail'))
     const controls: Node[] = []
     if (!conversationId && message.conversation_id) controls.push({ ...label('scheduled-open:' + id, t('open_conversation'), 'action'), action: link(base + '/' + encodeURIComponent(message.conversation_id), 'conversation') })
     if (access.manage && message.template_id) controls.push({ ...label('scheduled-edit:' + id, t('edit_automatic_message'), 'action'), action: link(automaticMessagesLink(slug).to + '/' + encodeURIComponent(message.template_id), 'automatic_message_editor') })
     const cancellable = message.status === 'pending' && (message.author_user_id === null ? access.manage : message.author_user_id === userId)
+    // A failed message nothing of which reached the thread can be sent now, by whoever could have cancelled it.
+    const resendable = message.status === 'failed' && message.message_id === null && (message.author_user_id === null ? access.manage : message.author_user_id === userId)
+    if (resendable) controls.push({ ...label('scheduled-resend:' + id, t('resend'), 'action'), action: { kind: 'submit', method: 'POST', endpoint: '/api/dashboard/scheduled-guest-messages/' + encodeURIComponent(id) + '/resend?' + new URLSearchParams({ org: slug }), body: {}, expect: { message: { id, status: 'sent' } }, failure: { title: platformText(locale, 'cms.not_sent'), unconfirmed: platformText(locale, 'cms.the_request_failed'), dismiss: platformText(locale, 'cms.dismiss') } } })
     if (cancellable) controls.push({ ...label('scheduled-cancel:' + id, t('cancel_scheduled_message'), 'action'), action: { kind: 'submit', method: 'POST', endpoint: '/api/dashboard/scheduled-guest-messages/' + encodeURIComponent(id) + '/cancel?' + new URLSearchParams({ org: slug }), body: {}, expect: { message: { id, status: 'cancelled' } }, failure: { title: platformText(locale, 'cms.the_request_could_not_be_cancelled'), unconfirmed: platformText(locale, 'cms.the_request_failed'), dismiss: platformText(locale, 'cms.dismiss') } } })
     if (controls.length) lines.push(group('row', 'scheduled-controls:' + id, 'controls', controls))
     lines.push({ kind: 'divider', id: 'scheduled-divider:' + id, style: 'divider' })

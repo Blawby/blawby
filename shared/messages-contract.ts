@@ -171,6 +171,8 @@ export interface ConversationPage extends Omit<ConversationEntriesPage, 'convers
   job_responses?: Record<string, { task_id: string; version: number }>
   /** For whoever creates tasks in a guest conversation: where a guest's report is, to make a maintenance job of it. */
   maintenance?: { product_id: string | null; location_id: string | null; guest: string }
+  /** For a member: the scheduled messages to this conversation that failed before any of it reached the thread, in place at the time they were to go, with why, to send again. */
+  failed_sends?: Array<{ id: string; title: string; body: string; reason: string; sent_at: string }>
 }
 
 export interface ConversationDetails {

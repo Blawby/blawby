@@ -121,7 +121,7 @@ export function prepareDashboardMenu(native = false, locale = 'en') {
     { id: 'account', native: 'account', ...ACCOUNT_SETTINGS_DESTINATION, label: text('account'), document: accountScreenReference(ACCOUNT_SETTINGS_DESTINATION.to) },
   ]
   const workspaces: CatalogRow = { id: 'workspaces', label: text('switch_workspace'), summary: organization.name, icon: 'i-lucide-repeat-2',
-    symbol: 'arrow.left.arrow.right', native: 'workspaces', to: ACCOUNT_WORKSPACE_PICKER.to, document: accountScreenReference(ACCOUNT_WORKSPACE_PICKER.to) }
+    symbol: 'arrow.left.arrow.right', native: 'workspaces', to: `${base}/menu/organizations`, document: accountScreenReference(ACCOUNT_WORKSPACE_PICKER.to) }
   const help: CatalogRow = { id: 'help', label: text('help'), icon: 'i-lucide-circle-help', symbol: 'questionmark.circle', native: 'help', external_url: options.help_url }
   const payments = await roleAllows({ ...principal, permissions: { payments: ['integration'] } })
     ? destination('payments', text('payments'), 'i-lucide-credit-card', 'creditcard', 'payments') : null

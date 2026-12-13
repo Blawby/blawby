@@ -5,7 +5,7 @@ import type { CatalogRow, CatalogScreenDocument } from '../../../../shared/catal
 import { Check, ChevronRight, Ellipsis, ImageIcon, ImagePlus } from '../Glyphs'
 import { MenuPopover } from '../MenuPopover'
 import { alpha, type CatalogInk } from './ink'
-import { useLink } from './link'
+import { useImage, useLink } from './link'
 import { fontStyle } from '../fonts'
 import { Picture } from '../Picture'
 import { EmptyPanel } from './Chrome'
@@ -18,6 +18,7 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
   row: CatalogRow; doc: CatalogScreenDocument; ink: CatalogInk; value?: string; active: boolean; busy: boolean; editing?: boolean; press(row: CatalogRow): void; menu?: boolean; unsaved?: boolean; copies?: boolean
 }) {
   const link = useLink()
+  const image = useImage()
   const [open, setOpen] = useState(false)
   const [clipped, setClipped] = useState(false)
   const [expanded, setExpanded] = useState(false)
@@ -84,7 +85,7 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
       : { flexDirection: 'row', alignItems: 'center', gap: doc.presentation.gap, minHeight: doc.compact_sheet ? 48 : 56, paddingVertical: doc.compact_sheet ? 8 : 12, ...overflow ? { flex: 1 } : cut ? {} : line, paddingStart: row.selected_marker ? 10 : undefined, backgroundColor: active && row.selected_marker ? ink.muted : active ? ink.card : undefined }}>
     {active && row.selected_marker ? <View aria-hidden style={{ position: 'absolute', start: 0, top: 6, bottom: 6, width: 3, borderRadius: 2, backgroundColor: ink.accent }} /> : null}
     {doc.image_size || row.image_size || row.avatar ? row.avatar ? <Avatar image={row.image} label={row.label} size={row.image_size ?? doc.image_size ?? 40} ink={ink} mark={row.avatar_mark} more={row.avatar_more} />
-      : row.image ? <Image accessibilityIgnoresInvertColors source={{ uri: row.image }} resizeMode={row.image_fit ?? 'cover'} style={{ width: row.image_size ?? doc.image_size ?? 40, height: row.image_size ?? doc.image_size ?? 40, borderRadius: 12 }} />
+      : row.image ? <Image accessibilityIgnoresInvertColors source={image(row.image)} resizeMode={row.image_fit ?? 'cover'} style={{ width: row.image_size ?? doc.image_size ?? 40, height: row.image_size ?? doc.image_size ?? 40, borderRadius: 12 }} />
         // A record without a picture keeps the picture's footprint: its icon, if any, on a muted tile, so rows with and without one line up.
         : row.icon || row.image === null ? <View style={{ width: row.image_size ?? doc.image_size ?? 40, height: row.image_size ?? doc.image_size ?? 40, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: ink.muted }}>
           {row.icon ? <Picture name={row.icon} size={Math.round((row.image_size ?? doc.image_size ?? 40) * 7 / 12)} color={ink.text} /> : null}</View> : null
@@ -260,6 +261,7 @@ function CardSummary({ row, ink, shown }: { row: CatalogRow; ink: CatalogInk; sh
 export function TileGrid({ rows, ink, press, picking }: { rows: CatalogRow[]; ink: CatalogInk; press(row: CatalogRow): void
   picking?: { selected: readonly string[]; label: string; toggle(id: string): void } }) {
   const link = useLink()
+  const image = useImage()
   const [width, setWidth] = useState(0)
   const [menu, setMenu] = useState('')
   const columns = width >= 1480 ? 5 : width >= 760 ? 4 : width >= 520 ? 3 : 2
@@ -271,7 +273,7 @@ export function TileGrid({ rows, ink, press, picking }: { rows: CatalogRow[]; in
       // A photo of the grid editor sits inside the 2 px ring that marks it picked, as Vue's did; a titled tile, as a room of the photo tour, fills its square.
       const ring = picking || !row.summary
       const picture = <View style={{ width: size, height: size, borderRadius: radius, overflow: 'hidden', borderWidth: ring ? 2 : 0, borderColor: chosen ? ink.accent : 'transparent' }}>
-        <Image accessibilityIgnoresInvertColors source={{ uri: row.image! }} resizeMode={row.image_fit ?? 'cover'} style={{ width: '100%', height: '100%', backgroundColor: ink.muted }} />
+        <Image accessibilityIgnoresInvertColors source={image(row.image!)} resizeMode={row.image_fit ?? 'cover'} style={{ width: '100%', height: '100%', backgroundColor: ink.muted }} />
         {row.badge ? <Text style={{ position: 'absolute', top: 12, left: 12, color: ink.text, backgroundColor: ink.card, fontSize: 12, lineHeight: 16, ...fontStyle('Poppins', 500), borderRadius: 999, paddingHorizontal: 12, paddingVertical: 6, overflow: 'hidden' }}>{row.badge.label}</Text> : null}
         {picking ? <View style={{ position: 'absolute', top: 6, left: 6, width: 20, height: 20, borderRadius: 4, alignItems: 'center', justifyContent: 'center', backgroundColor: chosen ? ink.accent : ink.scrim }}>
           {chosen ? <Check size={12} color={ink.on_accent} /> : null}</View> : null}

@@ -200,10 +200,14 @@ function inboxScreen(scope: Scope | null, values: InboxScreenQuery, page: InboxL
     const listQuery = inboxScreenLink(slug, values).to.slice(base.length)
     const open: Link = { ...link(path + listQuery, thread.kind === 'team' ? 'team_conversation' : 'guest-conversation'), query: {conversation_id: id} }
     const actionBase = '/api/messages/' + encodeURIComponent(id)
-    const summary: Node[] = [group('row', 'inbox-dates:' + id, 'statusLine', [
+    // A guest's conversation is headed by the guest, with what they wrote under the name and the home and dates last, as Airbnb's inbox; a team's keeps its home.
+    const preview = thread.preview ? [label('inbox-preview:' + id, [thread.preview_from, thread.preview].filter(Boolean).join(': '), thread.unread ? 'text' : 'detail')] : []
+    const about = [thread.home === thread.title ? null : thread.home, thread.when].filter(Boolean).join(' · ')
+    const summary: Node[] = thread.kind === 'team' ? [group('row', 'inbox-dates:' + id, 'statusLine', [
       label('inbox-when:' + id, thread.when ?? (thread.home ? thread.title : ''), 'detail'), label('inbox-time:' + id, thread.time, 'detail'),
-    ]), label('inbox-name:' + id, thread.home ?? thread.title, thread.unread ? 'bold' : 'text')]
-    if (thread.preview) summary.push(label('inbox-preview:' + id, [thread.preview_from, thread.preview].filter(Boolean).join(': '), thread.unread ? 'text' : 'detail'))
+    ]), label('inbox-name:' + id, thread.home ?? thread.title, thread.unread ? 'bold' : 'text'), ...preview] : [group('row', 'inbox-dates:' + id, 'statusLine', [
+      label('inbox-name:' + id, thread.title, thread.unread ? 'bold' : 'text'), label('inbox-time:' + id, thread.time, 'detail'),
+    ]), ...preview, ...about ? [label('inbox-when:' + id, about, 'detail')] : []]
     const portrait: Node = thread.image_url
       ? { kind: 'image', id: 'inbox-photo:' + id, url: thread.image_url, accessibility_label: thread.home ?? thread.title, style: 'photo' }
       : group('column', 'inbox-initial:' + id, 'avatar', [

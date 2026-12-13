@@ -27,7 +27,7 @@ import { FieldError, FieldLabel, IconButton, NumberStepper, OutlineButton, Secti
 import { Button } from '../agreement/ui'
 import { Avatar, RowButton } from './Rows'
 import type { ValuesWaiting } from './RowsFrom'
-import { useLink } from './link'
+import { useImage, useLink } from './link'
 import { fontStyle } from '../fonts'
 
 // TipTap is its own chunk: only a screen with a rich text field loads it.
@@ -319,6 +319,7 @@ function ChoiceGroups({ field, value, disabled, problem, choose, ink }: { field:
 export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsaved, waiting, reveal }: { reveal(target: React.ComponentRef<typeof View>): void; doc: CatalogScreenDocument; host: DashboardHost; ink: CatalogInk; saved(change?: import('../../../../shared/dashboard-document-change').DocumentChange): Promise<void>; go(to: string, replace?: boolean): void; announce(response: unknown, next: () => void): boolean; retitle?(title: string | undefined): void; unsaved?(unsaved: boolean): void; waiting?: ValuesWaiting }) {
   const say = useMessage()
   const link = useLink()
+  const image = useImage()
   const commit = doc.commit?.kind === 'save_catalog_fields' || doc.commit?.kind === 'save_organization_settings' || doc.commit?.kind === 'submit_request' || doc.commit?.kind === 'start_checkout' ? doc.commit : undefined
   const photoParts = commit?.kind === 'submit_request' ? commit.photo_parts : undefined
   const photoPath = commit?.kind === 'submit_request' && photoParts ? commit.path : undefined
@@ -805,7 +806,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
                     {choice.features?.length || (choice.image && choice.price) ? <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginTop: 12, minHeight: 80 }}>
                       <View style={{ flex: 1, gap: 6 }}>{choice.features?.map(feature => <View key={feature} style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 8 }}>
                         <Check size={16} color={ink.secondary} /><Text style={{ flex: 1, color: ink.text, fontSize: 14 }}>{feature}</Text></View>)}</View>
-                      {choice.image ? <Image accessibilityIgnoresInvertColors source={{ uri: choice.image }} resizeMode="contain" style={{ width: 72, height: 72 }} /> : null}
+                      {choice.image ? <Image accessibilityIgnoresInvertColors source={image(choice.image)} resizeMode="contain" style={{ width: 72, height: 72 }} /> : null}
                     </View> : null}
                   </View>
                 </Pressable>

@@ -74,6 +74,9 @@ const BOOKING_SCREENS: readonly DashboardScreen[] = [
   ...bookingScreens('calendar/reservation/:record_id', {}),
 ]
 
+/** The reader's organizations, opened from a Menu: the account's own list (`ACCOUNT_WORKSPACE_PICKER`), over the Menu it was chosen in. */
+const ORGANIZATIONS = { endpoint: '/api/account/screen', with: { path: '/dashboard/account/profile/organizations' } } as const
+
 export const DASHBOARD_SCREENS: readonly DashboardScreen[] = [
   { path: 'billing', id: 'organization-billing', view: 'billing', leaf: 'index', take: ['?success', '?plan', '?canceled', '?checkout'], index: true, name: 'cms.plan_and_billing', checkoutReturn: true, blank: true, meta: { tab: 'menu', back: 'menu' } },
   { path: 'billing/change', id: 'organization-change-plan', view: 'billing', leaf: 'change' },
@@ -84,6 +87,7 @@ export const DASHBOARD_SCREENS: readonly DashboardScreen[] = [
   ...BOOKING_SCREENS,
 
   { path: 'menu', id: 'organization-settings', endpoint: '/api/dashboard/menu', with: { view: 'screen' }, take: ['org=@org'], index: true, column: 'leaf', meta: { tab: 'menu' } },
+  { path: 'menu/organizations', id: 'account-organizations', ...ORGANIZATIONS },
   { path: 'insights/:section?/:page?', id: 'organization-insights', component: 'insights', meta: { tab: 'menu', back: 'menu' } },
   { path: 'earnings', id: 'earnings', view: 'earnings', leaf: 'index', take: ['?*'], index: true, name: 'cms.earnings', blank: true, meta: { tab: 'menu', back: 'menu' } },
   { path: 'earnings/transactions', id: 'earnings-transactions', view: 'earnings', leaf: 'transactions', take: ['?*'], index: true, name: 'cms.transactions' },
@@ -182,6 +186,7 @@ export const DASHBOARD_SCREENS: readonly DashboardScreen[] = [
   content('reviews/:review_id', 'organization-review-record', 'review', { take: ['review_id', '?location_id'] }),
 
   account('menu', 'account-menu', { index: true, column: 'leaf', meta: { tab: 'menu' } }),
+  account('menu/organizations', 'account-organizations', ORGANIZATIONS),
   account('activity', 'account-activity', { index: true, blank: true, meta: { tab: 'menu', back: 'menu' } }),
   account('activity/:kind/:id', 'account-booking-details', { index: true, column: 'record', validate: { param: 'kind', values: ['booking', 'stay', 'payment'] } }),
   account('activity/:kind/:id/agreement/sign', 'account-agreement-sign-panel', { component: 'agreement-sign' }),

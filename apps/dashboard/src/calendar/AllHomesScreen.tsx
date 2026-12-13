@@ -5,7 +5,7 @@ import { Modal, dialogOpen } from '../Dialog'
 import type { ListRenderItem, NativeScrollEvent, NativeSyntheticEvent } from 'react-native'
 import type { DashboardHost, DashboardProps } from '../host'
 import { CatalogReadPlaceholder } from '../catalog/CatalogReadPlaceholder'
-import { ArrowLeft, ArrowUp, ChevronDown, ChevronLeft, ChevronRight, List, Menu, Plus, Settings, TriangleAlert, X } from '../Glyphs'
+import { ArrowLeft, ArrowUp, ChevronDown, ChevronLeft, ChevronRight, List, Plus, Settings, SlidersHorizontal, TriangleAlert, X } from '../Glyphs'
 import type { BusinessCalendarScreen as CalendarDocument } from '../../../../shared/catalog-screen'
 import { homeCalendarScopeSchema, type homeCalendarViewportSchema, type HomeCalendarWindow } from '../../../../shared/home-calendar-viewport'
 import type { CalendarCapabilities } from '../../../../shared/calendar-capabilities'
@@ -224,7 +224,7 @@ const HomeRow = memo(function HomeRow({ row, columns, bookings, bars, left, home
             : <Text style={[styles.coverInitial, { color: colors.text }]}>{home.internal_name.slice(0, 1).toUpperCase()}</Text>}
         </View>
         <View style={styles.homeText}>
-          <Text numberOfLines={2} style={[styles.homeName, { color: picked ? colors.accent : colors.text }]}>{home.internal_name}</Text>
+          <Text numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.8} style={[styles.homeName, { color: picked ? colors.accent : colors.text }]}>{home.internal_name}</Text>
           <Text numberOfLines={1} style={[styles.homeMinimum, { color: colors.secondary }]}>{homeMinimum}</Text>
         </View>
       </Pressable>
@@ -754,7 +754,7 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
               disabled={refreshing} action={() => setPicker('view')} />}
             {wide && addStay && <Control label={labels.add_stay} icon={Plus} colors={colors} size={controlSize} action={() => { void open(addStay) }} />}
             {!refreshing && document.settings_to && <Control round label={p.settings_label} icon={Settings} colors={colors} size={controlSize} action={() => { void open(document.settings_to!) }} />}
-            <Control round label={filters?.label ?? bookingSearch.label} icon={Menu} colors={colors} size={controlSize} selected={showSearch} action={() => setShowSearch(value => !value)} />
+            <Control round label={filters?.label ?? bookingSearch.label} icon={SlidersHorizontal} colors={colors} size={controlSize} selected={showSearch} action={() => setShowSearch(value => !value)} />
           </View>
       </View>
       {!wide && <View style={styles.compactDates}>{dateControls}</View>}

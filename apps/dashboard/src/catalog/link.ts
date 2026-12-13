@@ -1,4 +1,4 @@
-import { createContext, useContext } from 'react'
+import { createContext, useCallback, useContext } from 'react'
 import { Platform } from 'react-native'
 
 /** The origin this screen's links resolve against, so a web link can be a real anchor. */
@@ -16,4 +16,10 @@ export function useLink(own?: string) {
     const href = Platform.OS === 'web' && target ? (target.origin === origin ? target.pathname + target.search : target.href) : undefined
     return { ...(href ? { href } : {}), role: 'link' as const, onPress: (event?: { preventDefault?(): void }) => { if (href) event?.preventDefault?.(); onPress() } }
   }
+}
+
+/** A picture a document names by its path on Blawby, such as an illustration: the apps load it from the screen's origin, as the browser does from its own page. */
+export function useImage() {
+  const origin = useContext(LinkOrigin)
+  return useCallback((url: string) => ({ uri: Platform.OS === 'web' || !origin ? url : new URL(url, origin).href }), [origin])
 }

@@ -201,12 +201,12 @@ export function DashboardShell({ host, url, levels, workspace, personal, covered
   const home = workspace?.sections[0]?.to ?? '/dashboard'
   const marked = (indicator?: string) => indicator === 'unread_conversations' ? unread : false
   // The top bar from md, the bottom bar below it. With no tabs there is no bottom bar either, so the bar shows at every width as identity only: the wordmark and the account.
-  const topNav = bp.styled || bp.md || !tabs.length ? <View testID="dashboard-top-nav" role="banner" {...data({ shell: 'top-nav', ...(tabs.length ? { tabs: '' } : {}) })}
+  const topNav = !bp.known || bp.md || !tabs.length ? <View testID="dashboard-top-nav" role="banner" {...data({ shell: 'top-nav', ...(tabs.length ? { tabs: '' } : {}) })}
     style={{ ...tabs.length ? { display: at(bp, 'md', 'none', 'flex') } : null, height: 72, flexDirection: 'row', alignItems: 'center', gap: 16, paddingHorizontal: gutter, borderBottomWidth: 1, borderBottomColor: ink.border, backgroundColor: ink.background }}>
     <View style={{ flex: 1, flexDirection: 'row' }}>
       {chrome ? <Pressable accessibilityLabel={chrome.home_label} {...link(home, () => go(home))} style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
         <Image accessibilityIgnoresInvertColors source={{ uri: new URL(chrome.mark, host.apiBaseUrl).href }} style={{ width: 32, height: 32, borderRadius: 9 }} />
-        {bp.styled || bp.lg ? <Text style={{ display: at(bp, 'lg', 'none', undefined), color: ink.body, fontSize: 20, lineHeight: 28, letterSpacing: -0.2, ...fontStyle('Jost', 400) }}>{chrome.wordmark}</Text> : null}
+        {!bp.known || bp.lg ? <Text style={{ display: at(bp, 'lg', 'none', undefined), color: ink.body, fontSize: 20, lineHeight: 28, letterSpacing: -0.2, ...fontStyle('Jost', 400) }}>{chrome.wordmark}</Text> : null}
       </Pressable> : null}
     </View>
     {tabs.length && workspace ? <View role="navigation" aria-label={workspace.navigation.label} style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 24 }}>
@@ -245,7 +245,7 @@ export function DashboardShell({ host, url, levels, workspace, personal, covered
         arrivingDocument={arrivingDocument} covered={covered} menuTo={menu?.to} organizationName={workspace?.organization_name} openSearch={() => setSearchOpen(true)} /> : <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 }}>
       </View>}
     </View>
-    {tabs.length && workspace && (bp.styled || !bp.md) ? <WorkspaceTabs workspace={workspace} active={active} unread={unread} colorScheme={scheme} select={go} intent={intent} display={at(bp, 'md', 'flex', 'none')} /> : null}
+    {tabs.length && workspace && (!bp.known || !bp.md) ? <WorkspaceTabs workspace={workspace} active={active} unread={unread} colorScheme={scheme} select={go} intent={intent} display={at(bp, 'md', 'flex', 'none')} /> : null}
 
     {impersonating && chrome ? <View pointerEvents="box-none" style={{ position: 'absolute', left: 0, right: 0, bottom: 0, alignItems: 'center', paddingHorizontal: at(bp, 'sm', 16, 0) }}>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', gap: 12, maxWidth: '100%', paddingHorizontal: 24, paddingVertical: 16,

@@ -220,11 +220,11 @@ function Pane({ level, fromList, mode, leaf, sheet, aside, away, first, last, ba
       if (action.menu) return <ActionMenu key={action.id} ink={ink} action={action} open={open}>{action.icon ? <Picture name={action.icon} size={20} color={ink.text} /> : null}</ActionMenu>
       if (!action.to) return null
       if (action.avatar) {
-        if (bp.md && !bp.styled) return null
+        if (bp.md && bp.known) return null
         const avatar = <Round key={action.id} ink={ink} label={action.label} to={action.to} onPress={() => open(action.to!)}>
         {action.image ? <Image accessibilityIgnoresInvertColors source={{ uri: action.image }} style={{ width: action.image_size ?? 32, height: action.image_size ?? 32, borderRadius: (action.image_size ?? 32) / 2 }} />
           : <Text style={{ color: ink.text, fontWeight: '600' }}>{(action.summary ?? action.label).slice(0, 1).toUpperCase()}</Text>}</Round>
-        return bp.styled ? <View key={action.id} style={{ display: at(bp, 'md', 'flex', 'none') }}>{avatar}</View> : avatar
+        return !bp.known ? <View key={action.id} style={{ display: at(bp, 'md', 'flex', 'none') }}>{avatar}</View> : avatar
       }
       if (pill) return <Pill key={action.id} ink={ink} label={action.label} testID={`dashboard-action-${action.id}`} to={action.to} disabled={off} onPress={() => open(action.to!)}>
         {action.icon ? <Picture name={action.icon} size={20} color={off ? ink.disabled : ink.background} /> : null}</Pill>

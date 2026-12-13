@@ -7,12 +7,13 @@ import type { Breakpoints } from './breakpoints'
 import { dashboardWidthQueries } from '../../../../shared/dashboard-web-css'
 
 const queries = { ...dashboardWidthQueries, wide: `(min-width: ${DASHBOARD_THREE_PANE_WIDTH}px)` } as const
-// The server cannot know the width: it opens the panes a desktop does, and the page's CSS arranges the shell around them.
-const server: Breakpoints = { sm: true, md: true, lg: true, wide: false, known: false, styled: true }
+// The server cannot know the width: it opens the panes a desktop does and draws both bars, and the page's CSS shows the one for the width. Once the
+// browser has answered it draws only that bar, and the page's CSS still sets every width-dependent value.
+const server: Breakpoints = { sm: true, md: true, lg: true, wide: false, known: false }
 let current: Breakpoints | undefined
 
 function read(): Breakpoints {
-  const next = { sm: matchMedia(queries.sm).matches, md: matchMedia(queries.md).matches, lg: matchMedia(queries.lg).matches, wide: matchMedia(queries.wide).matches, known: true, styled: true }
+  const next = { sm: matchMedia(queries.sm).matches, md: matchMedia(queries.md).matches, lg: matchMedia(queries.lg).matches, wide: matchMedia(queries.wide).matches, known: true }
   if (!current || current.sm !== next.sm || current.md !== next.md || current.lg !== next.lg || current.wide !== next.wide) current = next
   return current
 }

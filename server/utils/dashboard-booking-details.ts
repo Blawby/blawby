@@ -191,24 +191,25 @@ function bookingRowQuery(
   type: DashboardBookingType,
   bookingId: string | BatchQuery,
   lookup: 'booking' | 'conversation' = 'conversation',
+  changeOnly = false,
 ) {
   const target = bound(bookingId)
   // When, for how many and against what all live on the booking the thread
   // refers to, not on the thread. The thread carries the conversation and the
   // guest.
-  return { query: `SELECT record.id AS booking_id, record.version, r.organization_id, s.name AS organization_name, s.vertical,
-    record.assigned_member_id, record.policy_json, record.product_kind, record.location_id,
-    l.slug AS location_slug, l.title AS location_title, l.address AS location_address,
+  return { query: `SELECT record.id AS booking_id, record.version, r.organization_id, s.vertical, record.policy_json, record.product_kind,
+    record.location_id, l.title AS location_title, json_extract(r.payload_json, '$.guest.name') AS guest_name, record.party_size, record.starts_at,
+    record.ends_at, record.timezone, record.status, record.product_id, record.name, record.product_session_id${changeOnly ? '' : `,
+    s.name AS organization_name, record.assigned_member_id, l.slug AS location_slug, l.address AS location_address,
     l.latitude AS location_latitude, l.longitude AS location_longitude, l.maps_url AS location_maps_url,
     CASE WHEN record.location_id IS NULL THEN s.contact_phone WHEN l.status = 'active' THEN l.phone END AS contact_phone,
     ${scope.buyerUserId ? 'NULL' : MEMBER_NAME_SQL} AS assigned_member_name,
     ${RESERVATION_HOST_SQL} AS host_json,
-    json_extract(r.payload_json, '$.guest.name') AS guest_name, json_extract(r.payload_json, '$.guest.email') AS guest_email, json_extract(r.payload_json, '$.guest.phone') AS guest_phone,
-    (SELECT u.image FROM user u WHERE u.id = r.user_id) AS guest_image_url, record.party_size, record.starts_at, record.ends_at, record.timezone, record.status,
+    json_extract(r.payload_json, '$.guest.email') AS guest_email, json_extract(r.payload_json, '$.guest.phone') AS guest_phone,
+    (SELECT u.image FROM user u WHERE u.id = r.user_id) AS guest_image_url,
     (SELECT m.body FROM messages m WHERE m.conversation_id = r.id AND m.event_name = '${GUEST_NOTE_EVENT}' ORDER BY m.sequence LIMIT 1) AS notes,
-    record.product_id, record.name, record.product_session_id,
     r.id AS conversation_id, record.answers AS answers_json, json_extract(r.payload_json, '$.cancellation.used_at') AS cancellation_used_at, record.created_at, record.updated_at, ${historicalNoShowAtSql('r')} AS no_show_at, record.private_notes,
-    record.total_minor, record.currency AS total_currency, record.owner, record.channel, ${stayMoneyColumns('record', 'record.total_minor IS NOT NULL')}
+    record.total_minor, record.currency AS total_currency, record.owner, record.channel, ${stayMoneyColumns('record', 'record.total_minor IS NOT NULL')}`}
     FROM conversations r
     JOIN organization s ON s.id = r.organization_id
     JOIN (
@@ -217,9 +218,9 @@ function bookingRowQuery(
         LEFT JOIN product_booking_configs cfg ON cfg.product_id = b.product_id AND cfg.organization_id = b.organization_id
     ) record ON record.id = r.booking_id AND record.organization_id = r.organization_id
     LEFT JOIN business_locations l ON l.id = record.location_id AND l.organization_id = record.organization_id
-    LEFT JOIN member_scheduling ms ON ms.organization_id = record.organization_id AND ms.member_id = record.assigned_member_id
+    ${changeOnly ? '' : `LEFT JOIN member_scheduling ms ON ms.organization_id = record.organization_id AND ms.member_id = record.assigned_member_id
     LEFT JOIN member host_member ON host_member.organizationId = record.organization_id AND host_member.id = record.assigned_member_id
-    LEFT JOIN user u ON u.id = host_member.userId
+    LEFT JOIN user u ON u.id = host_member.userId`}
     WHERE ${lookup === 'booking' ? 'record.id' : 'r.id'} = ${target.query} AND record.product_session_id IS NOT NULL AND r.kind = ? AND ${scope.buyerUserId ? `r.user_id = ${bound(scope.buyerUserId).query} AND ${CURRENT_GUEST_SQL('r')}` : `r.organization_id = ${typeof scope.organizationId === 'object' ? scope.organizationId.sql : '?'}`}`, params: [...target.params, type, ...(typeof scope.organizationId === 'object' ? [] : scope.buyerUserId ? bound(scope.buyerUserId).params : [scope.organizationId])] }
 }
 
@@ -271,9 +272,9 @@ export function prepareStaffBookingDetails(source: BatchQuery, photos: BatchQuer
   }
 }
 
-function staffBookingRowQuery(source: BatchQuery): BatchQuery {
+function staffBookingRowQuery(source: BatchQuery, changeOnly = false): BatchQuery {
   return withCte('selected_booking', source, bookingRowQuery({ organizationId: { sql: '(SELECT organization_id FROM selected_booking)' } },
-    'booking', { query: '(SELECT booking_id FROM selected_booking)' }, 'booking'))
+    'booking', { query: '(SELECT booking_id FROM selected_booking)' }, 'booking', changeOnly))
 }
 
 function staffTimedActions(row: Pick<BookingRow, 'status' | 'ends_at'>, now: string) {
@@ -283,9 +284,10 @@ function staffTimedActions(row: Pick<BookingRow, 'status' | 'ends_at'>, now: str
 /** The standalone Change form needs the timed booking and display facts. */
 export function prepareStaffBookingChangeDetails(source: BatchQuery, photos: BatchQuery) {
   return {
-    queries: [staffBookingRowQuery(source), ...bookingDisplayQueries(source, photos)],
+    queries: [staffBookingRowQuery(source, true), ...bookingDisplayQueries(source, photos)],
     read([primary, ...display]: D1Result[], locale: string) {
-      const row = primary!.results[0] as BookingRow | undefined
+      const row = primary!.results[0] as (BookingDisplayRow & Pick<BookingRow,
+        'booking_id' | 'version' | 'product_session_id' | 'ends_at' | 'party_size' | 'vertical' | 'name' | 'guest_name' | 'status' | 'policy_json'>) | undefined
       if (!row) throw new HTTPError({ statusCode: 404, message: 'Booking not found' })
       const { booking_id, version, product_id, product_kind, product_session_id, ends_at, location_id, timezone, party_size, vertical, name, guest_name } = row
       return {
@@ -398,7 +400,9 @@ export function bookedResourcePhotosQuery(booking: string) {
     owners: { sql: `SELECT CASE WHEN product_kind = 'table' THEN location_id ELSE product_id END FROM ${booking}` } })
 }
 
-function bookingDisplayFrom(row: BookingRow, [places, placeMedia, photos]: D1Result[], locale: string, policy: ReturnType<typeof parseBookingPolicy>) {
+type BookingDisplayRow = Pick<BookingRow, 'organization_id' | 'location_id' | 'location_title' | 'product_id' | 'product_kind' | 'starts_at' | 'timezone'>
+
+function bookingDisplayFrom(row: BookingDisplayRow, [places, placeMedia, photos]: D1Result[], locale: string, policy: ReturnType<typeof parseBookingPolicy>) {
   if (row.location_id !== null && !row.location_title) throw new HTTPError({ statusCode: 500, message: 'The booking location is missing its title' })
   const resourceId = row.product_kind === 'table' ? row.location_id : row.product_id
   const locations = places!.results as { id: string; title: string }[]
@@ -531,9 +535,8 @@ export async function listDashboardBookingChangeSessions(event: H3Event, input: 
 
 /**
  * The times a timed booking can move to, read beside it as one statement: its own offering's slots, and for a table the business's tables'
- * slots at every place. The products are selected once and each slot part reads that set. `span` bounds the read in SQL, and the statement
- * returns the instants it read between, so the calendar is computed over exactly the rows it selected; `bookingChangeSessionsFrom` then keeps
- * the days asked for in each place's own timezone. `parts` ride in the same statement and read back first.
+ * slots at every place. The products are selected once and each slot part reads that set. `span` bounds the read in SQL across places.
+ * `bookingChangeSessionsFrom` computes the displayed window in each place's timezone. `parts` ride in the same statement and read back first.
  */
 export function bookingChangeSlotRead(organization: BatchQuery, bookingId: string, span: { from: BatchQuery; to: BatchQuery }, parts: BatchQuery[] = []) {
   const org = organization.query, orgParams = organization.params ?? []
@@ -581,7 +584,9 @@ export function bookingChangeSessionsFrom({ results, ...read }: BookingChangeSlo
   if (from >= input.to) return []
   const fromInstant = localDateTimeToInstant(from, '00:00', target.timezone, 'compatible').toISOString()
   const toInstant = localDateTimeToInstant(input.to, '00:00', target.timezone, 'compatible').toISOString()
-  const window = { locationId: elsewhere ? input.locationId! : row.location_id, fromInstant: read.fromInstant, toInstant: read.toInstant, scope: 'bookable' as const, now }
+  const window = { locationId: elsewhere ? input.locationId! : row.location_id,
+    fromInstant: fromInstant > read.fromInstant ? fromInstant : read.fromInstant,
+    toInstant: toInstant < read.toInstant ? toInstant : read.toInstant, scope: 'bookable' as const, now }
   const calendar = slotCalendars(window, results, productId => productId === target.product_id).get(target.product_id)
   if (!calendar) throw new HTTPError({ statusCode: 404, statusMessage: 'This product does not take bookings' })
   return bookableSessions(calendar.schedule, calendar.places().sessions, now).filter(session => session.starts_at >= fromInstant && session.starts_at < toInstant).map(session => ({ ...session, product_session_id: session.id, location_title: target.location_title,

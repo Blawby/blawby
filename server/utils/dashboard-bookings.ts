@@ -21,7 +21,7 @@ import { bookedRecordsInRange, type BookedRecordInRange } from '~/server/domain/
 import { BOOKING_RECORDS_SQL, bookingDay, guestRequestMappingQuery, guestRequestQuery, requestActions, threadOperationalRecordFromRow, threadOperationalRecordQuery, validateGuestRequest, type BookedRecord } from '~/server/domain/requests'
 import { guestReplyAccountQuery, guestReplyDestination, type GuestReplyAccount } from '~/server/domain/guest-threads/operations'
 import { pendingStayChangesFromRows, pendingStayChangesQuery } from '~/server/domain/guest-threads/stay-change-requests'
-import { calendarStays, canReleaseStayNights, dashboardStayEditQueries, prepareStayReservationHome, prepareStayHomesDocument, prepareStayCalendar, stayAccessFor, stayCalendarHomeIds, stayDetailFrom, stayDetailSelection, type StayHome, type StayNight, type StayReservationHome } from '~/server/domain/stays'
+import { calendarStays, canReleaseStayNights, dashboardStayEditQueries, prepareStayReservationHome, prepareStayHomesDocument, prepareStayCalendar, stayAccessFor, stayCalendarHomeIds, stayDetailFrom, stayDetailSelection, type Stay, type StayHome, type StayNight, type StayReservationHome } from '~/server/domain/stays'
 import { guestThreadChannelQuery, parseGuestThreadChannel, type GuestThreadChannelRow } from '~/server/domain/guest-threads/channel-messages'
 import { calendarLocationAccessSql, placesCalendarOf, placesCalendarQueries, placesWindow } from '~/server/domain/places'
 import { bookedResourcePhotosQuery, prepareStaffBookingChangeDetails, prepareStaffBookingDetails } from '~/server/utils/dashboard-booking-details'
@@ -135,6 +135,35 @@ export function prepareDashboardBookingChangeRead(bookingId: string) {
       const [access, ...details] = facts.read(result)
       const { booking } = await bookingAccessFrom(event, env, organization, access, 'read')
       return booking.unit === 'slot' ? timed.read(details, applicationLocale(event)) : null
+    },
+  }
+}
+
+type StayDatesRow = Pick<Stay, 'starts_at' | 'ends_at' | 'timezone' | 'adults' | 'children' | 'infants' | 'currency' | 'total_minor' | 'monthly_rate_minor' | 'version'>
+  & { check_in_time: StayHome['check_in_time'] }
+
+/** The dates editor reads the stay's current terms and its home's check-in time. */
+export function prepareDashboardBookingDatesRead(bookingId: string) {
+  const { readable, merge } = bookingDetailReadParts(bookingId)
+  const facts = merge([{ query: `WITH stay AS (${readable} AND unit = 'nights')
+    SELECT b.starts_at, b.ends_at, b.timezone, b.adults, b.children, b.infants, b.currency, b.total_minor, b.monthly_rate_minor, b.version, c.check_in_time
+    FROM stay
+    JOIN bookings b ON b.organization_id = stay.organization_id AND b.id = stay.booking_id
+    JOIN product_stay_configs h ON h.organization_id = stay.organization_id AND h.product_id = stay.product_id
+    JOIN product_booking_configs c ON c.organization_id = stay.organization_id AND c.product_id = stay.product_id` }])
+  return {
+    query: facts.query,
+    async read(event: H3Event, member: Pick<MemberResources, 'env' | 'organization'>, result: D1Result) {
+      const [accessRows, dates] = facts.read(result)
+      const { access } = await bookingAccessFrom(event, member.env, member.organization, accessRows, 'read')
+      const row = dates?.results[0] as StayDatesRow | undefined
+      if (!access.manage || !row) throw new HTTPError({ statusCode: 404, message: 'This reservation has no dates to change' })
+      const { check_in_time, ...booking } = row
+      if (booking.adults === null || booking.children === null || booking.infants === null || booking.total_minor === null || booking.currency === null) {
+        throw new Error(`Stay ${bookingId} has no party breakdown or total`)
+      }
+      return { booking: { ...booking, unit: 'nights' as const, check_in_date: bookingDay(booking.starts_at, booking.timezone),
+        check_out_date: bookingDay(booking.ends_at, booking.timezone) }, home: { check_in_time }, may_overbook: !access.operationalOnly }
     },
   }
 }

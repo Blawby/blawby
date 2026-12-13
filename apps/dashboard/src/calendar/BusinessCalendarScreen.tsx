@@ -4,8 +4,7 @@ import { calendarHomesOperation } from '../../../../shared/dashboard-first-paint
 import { CatalogReadPlaceholder } from '../catalog/CatalogReadPlaceholder'
 import { useCatalogDocument } from '../catalog/useCatalogDocument'
 import type { DashboardProps } from '../host'
-import { AllHomesScreen, CatalogDocumentView } from '../screens'
-import { PlacesScreen } from './PlacesScreen'
+import { AllHomesScreen, CatalogDocumentView, PlacesScreen } from '../screens'
 
 /** The Calendar owns one document read across all its views. All Homes draws the scope and first window that document already carries. */
 export function BusinessCalendarScreen({ host, documentPath, route, colorScheme, initialDocument, revalidate, unreadable }: DashboardProps) {
@@ -23,13 +22,15 @@ export function BusinessCalendarScreen({ host, documentPath, route, colorScheme,
   const placeholder = <CatalogReadPlaceholder unread={reading.unread} unreadable={unreadable} retry={() => void reading.reload()} scheme={colorScheme ?? systemScheme} origin={host.apiBaseUrl} />
 
   return <View style={{ flex: 1, minHeight: 0 }}>
-    {!document ? placeholder : homes?.scope != null ? null : <View style={homes ? { display: 'none' } : operation ? undefined : { flex: 1, minHeight: 0 }}>
+    {!document ? placeholder : homes ? null : <View style={operation ? undefined : { flex: 1, minHeight: 0 }}>
       <Suspense fallback={placeholder}><CatalogDocumentView host={controls} endpoint={documentPath} route={route} colorScheme={colorScheme} document={reading} unreadable={unreadable} headless={!host.titled} /></Suspense>
     </View>}
     {homes ? <Suspense fallback={placeholder}>
       <AllHomesScreen host={host} documentPath={homes.endpoint} scope={homes.scope} failure={failure} route={route} colorScheme={colorScheme}
         views={document?.filters ? { choices: document.filters, active: document.active_filter } : undefined} />
     </Suspense>
-      : operation?.kind === 'inventory' && operation.places ? <View style={{ flex: 1, minHeight: 0 }}><PlacesScreen host={host} endpoint={operation.endpoint} config={operation.places} colorScheme={colorScheme} /></View> : null}
+      : operation?.kind === 'inventory' && operation.places ? <View style={{ flex: 1, minHeight: 0 }}>
+        <Suspense fallback={placeholder}><PlacesScreen host={host} endpoint={operation.endpoint} config={operation.places} colorScheme={colorScheme} /></Suspense>
+      </View> : null}
   </View>
 }

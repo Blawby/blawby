@@ -25,7 +25,7 @@ import { applySchema } from './support/schema.ts'
 
 // Real D1 billing, membership, preferences and notification persistence. Only
 // the external Meta HTTP boundary is intercepted; no live messages are sent.
-test('organization messaging entitlement fences Meta calls while preserving notification fallbacks', async () => {
+test('organization messaging entitlement fences Meta calls while honoring saved email preferences', async () => {
   const runtime = new Miniflare({ workers: [{ config: {
     name: 'guest-delivery-proof', compatibilityDate: '2024-11-01',
     manifest: { mainModule: 'index.mjs', modules: { 'index.mjs': { type: 'esm', contents: 'export class Hub { fetch() { return new Response(null, { status: 204 }) } } export default { fetch() { return new Response("ok") } }' } } },
@@ -108,7 +108,7 @@ test('organization messaging entitlement fences Meta calls while preserving noti
         await notifyGuestThreadReply(providerEnv, db, { organizationId, threadId: id, messageId: entry.id, submissionType: 'contact', submissionId: id, participantLabel: 'Guest', guestEmail: 'guest@proof.example', inboundChannel: 'email' })
         assert.equal(metaCalls - replyBefore, organizationId === 'paid' ? 1 : 0)
         const rows = (await db.prepare('SELECT d.channel,d.status FROM guest_thread_deliveries d JOIN messages e ON e.id=d.message_id WHERE e.conversation_id=?').bind(id).all<{ channel: string; status: string }>()).results
-        assert(rows.some(row => row.channel === 'email' && row.status === 'sent'), 'email fallback persists')
+        assert(rows.some(row => row.channel === 'email' && row.status === 'sent'), 'the saved email preference delivers')
         assert.equal(rows.filter(row => row.channel === 'whatsapp').length, organizationId === 'paid' ? 2 : 0)
       }
       await db.prepare("UPDATE user_notification_preferences SET whatsapp_enabled=0 WHERE category='messages'").run()

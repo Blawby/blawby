@@ -1780,7 +1780,6 @@ export async function notifyGuestThreadReply(
 
   const results = await Promise.allSettled(recipients.flatMap(recipient => memberNotificationSends(env, db, recipient, {
     ...opts, organizationName: business, context: threadContext,
-    pushFirst: !support,
     template: 'guest_thread_reply_email', pushTemplate: 'guest_thread_reply_push',
     whatsappTemplate: 'guest_thread_reply_whatsapp', payload, message: ownerMessage,
     target: { kind: 'guest', conversation_id: opts.threadId },
@@ -1827,7 +1826,6 @@ export async function notifySessionGuestMessage(env: NotificationEnv, db: DbClie
   const results = await Promise.allSettled(recipients.flatMap(recipient => memberNotificationSends(env, db, recipient, {
     organizationId: conversation.organization_id, locationId: conversation.location_id, organizationName: business,
     context: { conversationId: conversation.id, subject: { messageId: message.id } },
-    pushFirst: true,
     template: 'guest_thread_reply_email', pushTemplate: 'guest_thread_reply_push', whatsappTemplate: 'guest_thread_reply_whatsapp',
     payload: { request_id: conversation.id, submission_type: 'session', submission_id: conversation.id, participant_label: opts.guestName, inbound_channel: opts.inboundChannel, deep_link: replyUrl ?? '' },
     message: ownerMessage, target: { kind: 'guest', conversation_id: conversation.id },
@@ -1987,7 +1985,7 @@ export async function notifyTeamMessage(env: NotificationEnv, db: DbClient, inpu
   const context: DeliveryAnchor = { conversationId: input.threadId, subject: { messageId: input.messageId }, publishWithMessage: true }
   const results = await Promise.allSettled(recipients.flatMap(recipient => memberNotificationSends(env, db, recipient, {
     organizationId: input.organizationId, organizationName: organization.name,
-    context, pushFirst: true, template: 'team_message', pushTemplate: 'team_message',
+    context, template: 'team_message', pushTemplate: 'team_message',
     whatsappTemplate: 'guest_thread_reply_whatsapp', payload: { team_thread_id: input.threadId }, message,
     target: { kind: 'team', conversation_id: input.threadId },
   })))

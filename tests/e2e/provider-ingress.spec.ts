@@ -4,6 +4,7 @@ import { authRequestHeaders, loginAs } from './helpers/auth'
 import { findE2eAuthFixture } from '../../config/development-auth-fixtures'
 import type { InboxRow } from '../../server/domain/guest-threads/types'
 import type { ConversationPage } from '../../shared/messages-contract'
+import type { NotificationCategorySetting } from '../../shared/notification-categories'
 import { seededTenant } from './seed/manifest'
 import { acquireTenantMutationLock } from './helpers/tenant-mutation-lock'
 import { devLoginHeaders, seededSiteHeaders } from './test-env'
@@ -37,6 +38,8 @@ test('native email replies retain their RFC ancestry through repeated dashboard 
   // Other specs write to the restaurant; the lock keeps their writes apart.
   const release = await acquireTenantMutationLock(testInfo, organizationId)
   const guest = await playwright.request.newContext({ baseURL })
+  const notificationPath = '/api/user/notification-preferences'
+  let messagesPreference: NotificationCategorySetting | undefined
   try {
   const name = `E5 ${randomUUID().slice(0, 12)}`
   const guestEmail = 'guest@e2e.example.test'
@@ -50,6 +53,13 @@ test('native email replies retain their RFC ancestry through repeated dashboard 
   expect(submitted.status(), await submitted.text()).toBe(201)
   const { conversation_id: conversationId } = await submitted.json() as { conversation_id: string }
   await test.step('authenticate owner and select organization', () => loginAs(request, baseURL!, 'user-e2e-demo-owner'), { timeout: 30_000 })
+  const preferences = await fetchPhase('read owner notification preferences', notificationPath, {})
+  expect(preferences.status()).toBe(200)
+  messagesPreference = (await preferences.json()).preferences.messages as NotificationCategorySetting
+  const subscribed = await fetchPhase('enable owner message email for the ingestion check', notificationPath, {
+    method: 'PATCH', headers: authRequestHeaders(baseURL!), data: { category: 'messages', ...messagesPreference, email: true },
+  })
+  expect(subscribed.status()).toBe(200)
   // This asked for ?search=<name> and asserted the whole inbox held one thread.
   // The route never implemented search, so the filter was dropped and the
   // assertion held only while the tenant happened to contain exactly one thread.
@@ -256,7 +266,16 @@ test('native email replies retain their RFC ancestry through repeated dashboard 
   const answered = await answeredResponse.json() as ConversationPage
   expect(answered.entries.filter(item => item.type === 'message' && item.body === ownerBody)).toMatchObject([{ side: 'business', author: 'You' }])
   } finally {
-    await guest.dispose()
-    await release()
+    try {
+      if (messagesPreference) {
+        const restored = await fetchPhase('restore owner message preferences', notificationPath, {
+          method: 'PATCH', headers: authRequestHeaders(baseURL!), data: { category: 'messages', ...messagesPreference },
+        })
+        expect(restored.status()).toBe(200)
+      }
+    } finally {
+      await guest.dispose()
+      await release()
+    }
   }
 })

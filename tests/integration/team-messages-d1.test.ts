@@ -261,6 +261,7 @@ test('members talk in team conversations, see unread state and receive recorded 
     const groupMessage = await send(cook, group.id, { body: 'The three of us can see this', photos: [], idempotencyKey: 'group-message', senderName: 'cook' })
     assert.equal((await conversationPageFor(db, env, cleaner, group.id)).entries.filter(entry => entry.type === 'message').at(-1)?.id, groupMessage.id)
     // A team alert's email answers the team conversation as the member who replied, once.
+    await db.prepare("INSERT INTO user_notification_preferences (user_id, category, email_enabled, whatsapp_enabled, push_enabled) VALUES ('cleaner', 'messages', 1, 0, 1)").run()
     const alerted = await send(cook, contextualGroup.id, { body: 'Is the cabin ready?', photos: [], idempotencyKey: 'email-reply-alert', senderName: 'cook' })
     const alertEmail = await db.prepare("SELECT email_json FROM guest_thread_deliveries WHERE message_id = ? AND channel = 'email' AND email_json LIKE '%cleaner@example.test%'")
       .bind(alerted.id).first<string>('email_json')

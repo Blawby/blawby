@@ -486,6 +486,7 @@ test('message alerts thread per recipient and replying to one answers the guest 
     await db.prepare("INSERT INTO organization_locales (id,organization_id,locale,is_source,status) VALUES ('inn-en','inn','en',1,'published')").run()
     await db.prepare("INSERT INTO user (id,name,email,emailVerified) VALUES ('owner','Owner','owner@provider-proof.com',1)").run()
     await db.prepare("INSERT INTO member (id,organizationId,userId,role) VALUES ('owner-member','inn','owner','owner')").run()
+    await db.prepare("INSERT INTO user_notification_preferences (user_id, category, email_enabled, whatsapp_enabled, push_enabled) VALUES ('owner', 'messages', 1, 0, 1)").run()
     const now = new Date().toISOString()
     const asked = crypto.randomUUID()
     await db.batch(requestInsertQueries({ id: asked, kind: 'contact', organization_id: 'inn', location_id: null, booking_id: null, user_id: null,

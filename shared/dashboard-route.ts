@@ -7,7 +7,7 @@ import { calendarSettingsLink } from './calendar-settings'
 import {
   bookingScreenEndpoint, catalogFilterLink, catalogMenuLink, contentScreenEndpoint, listingScreenEndpoint,
   locationsScreenEndpoint, productCreateEndpoint, purchaseScreenEndpoint, stayHomeSetupEndpoint, websiteScreenEndpoint,
-} from './catalog-screen'
+} from './catalog-routes'
 import {
   automaticMessageFormReference, automaticMessageReader, automaticMessagesLink, inboxScreenFilters, inboxScreenLink, scheduledMessagesLink,
 } from './inbox-screen'

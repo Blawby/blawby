@@ -65,8 +65,8 @@ export function PhotosControl({ field, values, setValues, host, disabled, ink }:
   const dropping = Boolean(carried && upload.drop_label && upload.unreadable_label && !gallery)
   const area = useRef<React.ComponentRef<typeof View>>(null)
   const [over, setOver] = useState(false)
-  const latest = useRef({ values, append, disabled, busy })
-  latest.current = { values, append, disabled, busy }
+  const latest = useRef({ values, disabled, busy })
+  latest.current = { values, disabled, busy }
   useEffect(() => {
     const node = area.current as unknown as Pick<EventTarget, 'addEventListener' | 'removeEventListener'> | null
     if (!dropping || typeof node?.addEventListener !== 'function') return
@@ -79,19 +79,24 @@ export function PhotosControl({ field, values, setValues, host, disabled, ink }:
     }
     node.addEventListener('dragover', hover); node.addEventListener('dragleave', leave); node.addEventListener('drop', drop)
     return () => { node.removeEventListener('dragover', hover); node.removeEventListener('dragleave', leave); node.removeEventListener('drop', drop) }
-  }, [dropping])
+  }, [dropping, full])
   async function receive(event: Event) {
     setBusy(true); setFailure('')
     try {
       const picked = await carried!(event, { max_bytes: upload.max_bytes, too_large_label: upload.too_large_label, unreadable_label: upload.unreadable_label! })
       const room = field.max_items === undefined ? picked.photos.length : Math.max(0, field.max_items - latest.current.values.length)
+      // Each posted photo joins the field in the order dropped, onto the values as they stand after the one before.
       for (const photo of picked.photos.slice(0, room)) {
         const response = await host.photos!.post(upload.path, {}, [[upload.field, photo]])
         if (typeof response !== 'object' || response === null || typeof (response as { asset_id?: unknown }).asset_id !== 'string') throw new Said(upload.unverified_label ?? upload.choose_label)
         const asset = response as { asset_id: string; kind?: string; thumbnail_url?: string; public_url?: string; url?: string }
-        latest.current.append(asset.asset_id, mediaStillUrl(asset) ?? asset.thumbnail_url ?? asset.url, null, asset.kind)
+        const url = mediaStillUrl(asset) ?? asset.thumbnail_url ?? asset.url
+        if (url) setUrls(current => ({ ...current, [asset.asset_id]: url }))
+        const next = latest.current.values.includes(asset.asset_id) ? latest.current.values : [...latest.current.values, asset.asset_id]
+        latest.current.values = next
+        setValues(next)
       }
-      setFailure(picked.refused.join(' '))
+      setFailure([...picked.refused, ...picked.photos.length > room && upload.limit_label ? [upload.limit_label] : []].join(' '))
     } catch (cause) { setFailure(say(cause)) } finally { setBusy(false) }
   }
   const closeCategory = () => { if (!busy) { setEditing(undefined); setFailure('') } }

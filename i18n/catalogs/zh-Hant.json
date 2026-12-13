@@ -6775,5 +6775,6 @@
   "cms.newsletter_contacts_value_1": "電子報聯絡人：{value_1}",
   "cms.questions_and_answers_on_your_website": "您網站上的問答",
   "cms.applies_to_every_home_in_your_business": "適用於您業務中的所有房源。",
-  "cms.applies_to_every_home_only_owners_and_admins_can_change_it": "適用於您業務中的所有房源。僅擁有者和管理員可變更。"
+  "cms.applies_to_every_home_only_owners_and_admins_can_change_it": "適用於您業務中的所有房源。僅擁有者和管理員可變更。",
+  "cms.there_was_no_room_for_the_other_photos": "沒有空間容納其他相片。"
 }

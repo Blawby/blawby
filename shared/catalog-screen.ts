@@ -340,7 +340,7 @@ const catalogFieldSchema = z.object({
     /** The first photo's mark, and what moving the second earlier does: it becomes the cover. */
     cover_label: z.optional(z.string()), make_cover_label: z.optional(z.string()),
     /** Where the device drops files, the words of the drop area and of its chooser button, and of a dropped file that is not a readable photo. */
-    drop_label: z.optional(z.string()), browse_label: z.optional(z.string()), unreadable_label: z.optional(z.string()) })),
+    drop_label: z.optional(z.string()), browse_label: z.optional(z.string()), unreadable_label: z.optional(z.string()), limit_label: z.optional(z.string()) })),
   /** Gallery tools belonging to an ordered media field. Category changes save on the asset, independently of its placement. */
   gallery: z.optional(z.object({
     asset_path: z.string().check(z.startsWith('/api/')),

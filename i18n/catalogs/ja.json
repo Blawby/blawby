@@ -6775,5 +6775,6 @@
   "cms.newsletter_contacts_value_1": "ニュースレターの連絡先：{value_1}",
   "cms.questions_and_answers_on_your_website": "ウェブサイトのよくある質問",
   "cms.applies_to_every_home_in_your_business": "ビジネスのすべての宿泊施設に適用されます。",
-  "cms.applies_to_every_home_only_owners_and_admins_can_change_it": "ビジネスのすべての宿泊施設に適用されます。変更できるのはオーナーと管理者のみです。"
+  "cms.applies_to_every_home_only_owners_and_admins_can_change_it": "ビジネスのすべての宿泊施設に適用されます。変更できるのはオーナーと管理者のみです。",
+  "cms.there_was_no_room_for_the_other_photos": "ほかの写真を追加する空きがありませんでした。"
 }

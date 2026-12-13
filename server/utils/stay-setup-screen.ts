@@ -37,7 +37,7 @@ export async function readStayHomeSetupScreen(event: H3Event): Promise<CatalogSc
   const number = (name: string, label: string, min: number, max: number, extra: Partial<CatalogField> = {}): CatalogField => ({ key: key(name), label, kind: 'number', value: String(answers[name] ?? min), min, max, ...extra })
   const toggle = (name: string, label: string, extra: Partial<CatalogField> = {}): CatalogField => ({ key: key(name), label, kind: 'toggle', value: String(answers[name] === 1), ...extra })
   const when = (name: string) => ({ visible_when: [{ field: key(name), values: ['true'] }] })
-  const upload = photoUpload(locale, organization.id)
+  const upload = photoUpload(locale, organization.id, { cover: true })
   const pin = (interactive: boolean, extra: Partial<NonNullable<CatalogField['pin']>> = {}): CatalogField['pin'] => ({ target: 'answers', interactive, city_key: key('city'), region_key: key('state'), country_key: key('country'), style_url: MAP_STYLE,
     move_label: t('map_move_it_to_place_the_pin'), loading_label: t('loading_map'), failed_label: t('the_map_could_not_load'), lookup_failed_label: t('could_not_locate_the_town'), ...extra })
   const pinValue = typeof answers.latitude === 'number' && typeof answers.longitude === 'number' ? JSON.stringify({ latitude: answers.latitude, longitude: answers.longitude }) : ''
@@ -97,8 +97,8 @@ export async function readStayHomeSetupScreen(event: H3Event): Promise<CatalogSc
       case 'booking': {
         own.push(...step.counts.map(count => number(count.key, count.label, count.min, count.max, { figure: { step: count.step } })))
         // A lodging business's booking approach, as its website settings hold it, is chosen here too.
-        // It applies to every home, so a member without business-wide access sees the saved choice and why it cannot change here.
-        const mode = wide ? answers.confirmation_mode ?? flow.defaults.confirmation_mode : flow.defaults.confirmation_mode
+        // It applies to every home: the choice shown is the business's saved one, and a member without business-wide access sees why it cannot change here.
+        const mode = flow.defaults.confirmation_mode
         if (mode !== undefined) own.push({ key: key('confirmation_mode'), label: t('pick_your_booking_settings'), kind: 'radio', value: String(mode),
           hint: t(wide ? 'applies_to_every_home_in_your_business' : 'applies_to_every_home_only_owners_and_admins_can_change_it'), ...wide ? {} : { disabled: true },
           choices: step.choices.map(choice => ({ value: choice.value, label: choice.label, description: choice.detail, icon: choice.icon })) })

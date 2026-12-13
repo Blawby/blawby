@@ -161,7 +161,7 @@ function locationDocument(event: H3Event, slug: string, leaf: string, query: Rec
     case 'photos': {
       const media = (overview.gallery?.media ?? []) as MediaAsset[]
       const assetPath = `/api/editor/organizations/${encodeURIComponent(organization.id)}/media`
-      const upload = photoUpload(locale, organization.id, MAX_IMAGE_BYTES)
+      const upload = photoUpload(locale, organization.id, { max_bytes: MAX_IMAGE_BYTES })
       const categories = photoCategories(organization.vertical, media.map(asset => asset.category)).map(({ id }) => {
         const writable = (WRITABLE_MEDIA_CATEGORIES as readonly string[]).includes(id)
         return { value: id, label: writable ? platformText(locale, `site.photos.category_${id}`) : t(id), writable }

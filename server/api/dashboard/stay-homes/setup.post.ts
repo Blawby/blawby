@@ -67,7 +67,8 @@ export default defineHandler(async (event) => {
   const key = typeof body.idempotency_key === 'string' ? body.idempotency_key.trim() : ''
   const finishing = step.id === 'disclosures' && body.action !== 'exit'
   const snapshot = () => {
-    const { amenities = [], photo_ids = [], ...values } = answers
+    // The booking approach is the business's setting, never a draft answer: a resumed draft cannot carry an old one back.
+    const { amenities = [], photo_ids = [], confirmation_mode: _business, ...values } = answers
     const parsed = stayHomeDraftInput.safeParse({ step: step.id, answers: values, amenities, photo_ids, idempotency_key: key })
     if (!parsed.success) return invalid('answers', 'Home setup answers could not be saved')
     if (!isStayAmenityCodes(parsed.data.amenities)) return invalid('amenities', 'Choose amenities from the listing options')

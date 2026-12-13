@@ -6775,5 +6775,6 @@
   "cms.newsletter_contacts_value_1": "Liên hệ nhận bản tin: {value_1}",
   "cms.questions_and_answers_on_your_website": "Hỏi đáp trên trang web của bạn",
   "cms.applies_to_every_home_in_your_business": "Áp dụng cho tất cả nhà cho thuê trong doanh nghiệp của bạn.",
-  "cms.applies_to_every_home_only_owners_and_admins_can_change_it": "Áp dụng cho tất cả nhà cho thuê trong doanh nghiệp của bạn. Chỉ chủ sở hữu và quản trị viên mới có thể thay đổi."
+  "cms.applies_to_every_home_only_owners_and_admins_can_change_it": "Áp dụng cho tất cả nhà cho thuê trong doanh nghiệp của bạn. Chỉ chủ sở hữu và quản trị viên mới có thể thay đổi.",
+  "cms.there_was_no_room_for_the_other_photos": "Không còn chỗ cho các ảnh khác."
 }

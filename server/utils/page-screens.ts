@@ -200,8 +200,8 @@ function pageDocument(event: H3Event, slug: string, editor: Editor, field?: 'tit
     preview: catalogPreview(locale, t('value_1_preview', { value_1: page.title || t('page') }), preview, true),
     header_actions: [
       ...preview ? [{ id: 'preview', label: t('preview'), icon: 'i-lucide-eye', to: previewRoute }] : [],
-      { id: 'add-section', label: t('add_a_section'), icon: 'i-lucide-plus',
-        menu: addable.map(definition => ({ id: `add-${definition.type}`, label: definition.label, to: `${sectionBase}/new?type=${definition.type}` })) }],
+      ...addable.length ? [{ id: 'add-section', label: t('add_a_section'), icon: 'i-lucide-plus',
+        menu: addable.map(definition => ({ id: `add-${definition.type}`, label: definition.label, to: `${sectionBase}/new?type=${definition.type}` })) }] : []],
     fields: [],
     groups: [{ id: 'offering', label: '' }, { id: 'metadata', label: '' }, { id: 'sections', label: t('sections'), empty_label: t('no_sections_yet') }, { id: 'view', label: '' }, { id: 'delete', label: '' }],
     rows: [...page.product_id ? [{ id: 'offering', group: 'offering', label: t('offering'), summary: t('the_product_this_page_shows'),

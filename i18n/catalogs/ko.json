@@ -6775,5 +6775,6 @@
   "cms.newsletter_contacts_value_1": "뉴스레터 연락처: {value_1}",
   "cms.questions_and_answers_on_your_website": "웹사이트의 질문과 답변",
   "cms.applies_to_every_home_in_your_business": "비즈니스의 모든 숙소에 적용됩니다.",
-  "cms.applies_to_every_home_only_owners_and_admins_can_change_it": "비즈니스의 모든 숙소에 적용됩니다. 소유자와 관리자만 변경할 수 있습니다."
+  "cms.applies_to_every_home_only_owners_and_admins_can_change_it": "비즈니스의 모든 숙소에 적용됩니다. 소유자와 관리자만 변경할 수 있습니다.",
+  "cms.there_was_no_room_for_the_other_photos": "나머지 사진을 추가할 공간이 없습니다."
 }

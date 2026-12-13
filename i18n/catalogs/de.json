@@ -6775,5 +6775,6 @@
   "cms.newsletter_contacts_value_1": "Newsletter-Kontakte: {value_1}",
   "cms.questions_and_answers_on_your_website": "Fragen und Antworten auf deiner Website",
   "cms.applies_to_every_home_in_your_business": "Das gilt für alle Unterkünfte in deinem Unternehmen.",
-  "cms.applies_to_every_home_only_owners_and_admins_can_change_it": "Das gilt für alle Unterkünfte in deinem Unternehmen. Nur Eigentümer und Administratoren können es ändern."
+  "cms.applies_to_every_home_only_owners_and_admins_can_change_it": "Das gilt für alle Unterkünfte in deinem Unternehmen. Nur Eigentümer und Administratoren können es ändern.",
+  "cms.there_was_no_room_for_the_other_photos": "Für die anderen Fotos war kein Platz mehr."
 }

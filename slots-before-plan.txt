@@ -1,0 +1,206 @@
+MATERIALIZE merged_set
+CO-ROUTINE (subquery-13)
+MERGE (UNION)
+LEFT
+SEARCH bookings USING INDEX bookings_org_id_unique (organization_id=? AND id=?)
+SCALAR SUBQUERY 6
+MATERIALIZE viewer
+SEARCH o USING INDEX organization_slug_unique (slug=?)
+SEARCH m USING INDEX member_userId_organizationId_unique (userId=? AND organizationId=?)
+SCALAR SUBQUERY 4
+SEARCH user USING INDEX user_email_unique (email=?)
+CORRELATED SCALAR SUBQUERY 1
+SCAN allowed VIRTUAL TABLE INDEX 1:
+CORRELATED SCALAR SUBQUERY 2
+SEARCH organization_domains USING INDEX idx_organization_domains_one_canonical (organization_id=?)
+CORRELATED SCALAR SUBQUERY 3
+SEARCH organization_domains USING INDEX idx_organization_domains_one_canonical (organization_id=?)
+SCAN viewer
+RIGHT
+SEARCH c USING COVERING INDEX product_booking_configs_org_product_unique (organization_id=?)
+SCALAR SUBQUERY 8
+SCAN viewer
+SCALAR SUBQUERY 12
+SEARCH products USING INDEX products_org_id_unique (organization_id=? AND id=?)
+SCALAR SUBQUERY 9
+SCAN viewer
+SCALAR SUBQUERY 11
+SEARCH bookings USING INDEX bookings_org_id_unique (organization_id=? AND id=?)
+SCALAR SUBQUERY 10
+SCAN viewer
+REUSE SUBQUERY 8
+SEARCH p USING INDEX products_org_id_unique (organization_id=? AND id=?)
+REUSE SUBQUERY 8
+SEARCH pl USING INDEX product_locations_org_product_location_unique (organization_id=? AND product_id=?)
+REUSE SUBQUERY 8
+USE TEMP B-TREE FOR ORDER BY
+SCAN (subquery-13)
+SCAN merged_set
+SCALAR SUBQUERY 20
+CO-ROUTINE (subquery-19)
+SCAN CONSTANT ROW
+SCALAR SUBQUERY 16
+SEARCH bookings USING INDEX bookings_org_id_unique (organization_id=? AND id=?)
+SCALAR SUBQUERY 15
+SCAN viewer
+SCALAR SUBQUERY 18
+SEARCH bookings USING INDEX bookings_org_id_unique (organization_id=? AND id=?)
+SCALAR SUBQUERY 17
+SCAN viewer
+SCAN (subquery-19)
+SCALAR SUBQUERY 34
+CO-ROUTINE (subquery-33)
+SCAN CONSTANT ROW
+SCALAR SUBQUERY 22
+SCAN allowed VIRTUAL TABLE INDEX 1:
+SCALAR SUBQUERY 21
+SCAN viewer
+SCALAR SUBQUERY 32
+SEARCH b USING INDEX bookings_org_id_unique (organization_id=? AND id=?)
+SCALAR SUBQUERY 23
+SCAN viewer
+SCALAR SUBQUERY 25
+SCAN allowed VIRTUAL TABLE INDEX 1:
+SCALAR SUBQUERY 24
+SCAN viewer
+CORRELATED SCALAR SUBQUERY 27
+SEARCH cfg USING INDEX product_booking_configs_org_product_unique (organization_id=? AND product_id=?)
+SCALAR SUBQUERY 26
+SCAN viewer
+SCALAR SUBQUERY 29
+SCAN allowed VIRTUAL TABLE INDEX 1:
+SCALAR SUBQUERY 28
+SCAN viewer
+CORRELATED SCALAR SUBQUERY 31
+SEARCH access USING INDEX sqlite_autoindex_listing_message_members_1 (organization_id=? AND listing_id=? AND member_id=?)
+SCALAR SUBQUERY 30
+SCAN viewer
+SCAN (subquery-33)
+CORRELATED SCALAR SUBQUERY 40
+SEARCH c USING INDEX product_booking_configs_org_product_unique (organization_id=? AND product_id=?)
+SCALAR SUBQUERY 36
+SCAN viewer
+CORRELATED LIST SUBQUERY 38
+SCAN json_each VIRTUAL TABLE INDEX 1:
+SEARCH p USING INDEX products_org_id_unique (organization_id=? AND id=?)
+REUSE SUBQUERY 36
+CORRELATED SCALAR SUBQUERY 35
+SEARCH pub USING INDEX sqlite_autoindex_product_publications_1 (product_id=? AND organization_id=?)
+CORRELATED SCALAR SUBQUERY 45
+SEARCH product_locations USING INDEX product_locations_org_product_location_unique (organization_id=? AND product_id=?)
+SCALAR SUBQUERY 41
+SCAN viewer
+CORRELATED LIST SUBQUERY 43
+SCAN json_each VIRTUAL TABLE INDEX 1:
+CORRELATED SCALAR SUBQUERY 58
+SEARCH l USING INDEX business_locations_organization_id_id_unique (organization_id=?)
+SCALAR SUBQUERY 46
+SCAN viewer
+CORRELATED LIST SUBQUERY 49
+SEARCH product_locations USING COVERING INDEX product_locations_org_product_location_unique (organization_id=? AND product_id=?)
+CORRELATED LIST SUBQUERY 48
+SCAN json_each VIRTUAL TABLE INDEX 1:
+CORRELATED LIST SUBQUERY 56
+SEARCH product_sessions USING INDEX product_sessions_product_start_idx (product_id=? AND starts_at>? AND starts_at<?)
+CORRELATED LIST SUBQUERY 51
+SCAN json_each VIRTUAL TABLE INDEX 1:
+SCALAR SUBQUERY 53
+SEARCH bookings USING INDEX bookings_org_id_unique (organization_id=? AND id=?)
+SCALAR SUBQUERY 52
+SCAN viewer
+SCALAR SUBQUERY 55
+SEARCH bookings USING INDEX bookings_org_id_unique (organization_id=? AND id=?)
+SCALAR SUBQUERY 54
+SCAN viewer
+CORRELATED SCALAR SUBQUERY 63
+CO-ROUTINE (subquery-62)
+SEARCH product_availability_rules USING INDEX product_availability_rules_org_id_unique (organization_id=?)
+SCALAR SUBQUERY 59
+SCAN viewer
+CORRELATED LIST SUBQUERY 61
+SCAN json_each VIRTUAL TABLE INDEX 1:
+USE TEMP B-TREE FOR ORDER BY
+SCAN (subquery-62)
+CORRELATED SCALAR SUBQUERY 76
+SEARCH ms USING INDEX member_scheduling_org_idx (organization_id=?)
+SCALAR SUBQUERY 69
+SCAN viewer
+CORRELATED LIST SUBQUERY 74
+MERGE (UNION)
+LEFT
+SEARCH product_booking_configs USING INDEX product_booking_configs_org_product_unique (organization_id=? AND product_id=?)
+SCALAR SUBQUERY 70
+SCAN viewer
+CORRELATED LIST SUBQUERY 72
+SCAN json_each VIRTUAL TABLE INDEX 1:
+USE TEMP B-TREE FOR ORDER BY
+RIGHT
+SCAN CONSTANT ROW
+CORRELATED SCALAR SUBQUERY 68
+SEARCH t USING COVERING INDEX member_busy_times_span_idx (member_id=? AND starts_at<?)
+SCALAR SUBQUERY 67
+SEARCH bookings USING INDEX bookings_org_id_unique (organization_id=? AND id=?)
+SCALAR SUBQUERY 66
+SCAN viewer
+SCALAR SUBQUERY 65
+SEARCH bookings USING INDEX bookings_org_id_unique (organization_id=? AND id=?)
+SCALAR SUBQUERY 64
+SCAN viewer
+CORRELATED SCALAR SUBQUERY 92
+CO-ROUTINE (subquery-91)
+SEARCH s USING INDEX product_sessions_org_product_id_unique (organization_id=? AND product_id=?)
+SCALAR SUBQUERY 80
+SCAN viewer
+CORRELATED LIST SUBQUERY 82
+SCAN json_each VIRTUAL TABLE INDEX 1:
+SCALAR SUBQUERY 84
+SEARCH bookings USING INDEX bookings_org_id_unique (organization_id=? AND id=?)
+SCALAR SUBQUERY 83
+SCAN viewer
+SCALAR SUBQUERY 86
+SEARCH bookings USING INDEX bookings_org_id_unique (organization_id=? AND id=?)
+SCALAR SUBQUERY 85
+SCAN viewer
+SCALAR SUBQUERY 88
+SEARCH bookings USING INDEX bookings_org_id_unique (organization_id=? AND id=?)
+SCALAR SUBQUERY 87
+SCAN viewer
+SCALAR SUBQUERY 90
+SEARCH bookings USING INDEX bookings_org_id_unique (organization_id=? AND id=?)
+SCALAR SUBQUERY 89
+SCAN viewer
+CORRELATED SCALAR SUBQUERY 77
+SEARCH b USING INDEX bookings_session_status_idx (product_session_id=? AND status=?)
+CORRELATED SCALAR SUBQUERY 78
+SEARCH b USING INDEX bookings_session_status_idx (product_session_id=? AND status=?)
+CORRELATED SCALAR SUBQUERY 79
+SEARCH b USING INDEX bookings_session_status_idx (product_session_id=?)
+USE TEMP B-TREE FOR ORDER BY
+SCAN (subquery-91)
+CORRELATED SCALAR SUBQUERY 104
+SEARCH b USING INDEX bookings_org_product_id_unique (organization_id=?)
+SCALAR SUBQUERY 93
+SCAN viewer
+SEARCH occupied USING INDEX product_sessions_org_id_unique (organization_id=? AND id=?)
+REUSE SUBQUERY 93
+SCALAR SUBQUERY 100
+SEARCH bookings USING INDEX bookings_org_id_unique (organization_id=? AND id=?)
+SCALAR SUBQUERY 99
+SCAN viewer
+SCALAR SUBQUERY 102
+SEARCH bookings USING INDEX bookings_org_id_unique (organization_id=? AND id=?)
+SCALAR SUBQUERY 101
+SCAN viewer
+SEARCH config USING INDEX product_booking_configs_org_product_unique (organization_id=? AND product_id=?)
+REUSE SUBQUERY 93
+CORRELATED LIST SUBQUERY 98
+MERGE (UNION)
+LEFT
+SEARCH product_booking_configs USING INDEX product_booking_configs_org_product_unique (organization_id=? AND product_id=?)
+SCALAR SUBQUERY 94
+SCAN viewer
+CORRELATED LIST SUBQUERY 96
+SCAN json_each VIRTUAL TABLE INDEX 1:
+USE TEMP B-TREE FOR ORDER BY
+RIGHT
+SCAN CONSTANT ROW

@@ -1724,6 +1724,15 @@ test.describe('dashboard pane hierarchy', () => {
       await expect(cards.getByTestId('catalog-locations')).toHaveCount(0)
       const renamed = `${name} revised`
       const nameLeaf = page.locator('#dashboard-panel-product-name')
+      // A name is shown whole: its box grows as the words wrap onto further lines and shrinks again when they are deleted.
+      const nameBox = nameLeaf.getByRole('textbox', { name: 'Name', exact: true })
+      const boxHeight = async () => (await nameBox.boundingBox())!.height
+      await nameBox.fill('Wills')
+      const oneLine = await boxHeight()
+      await nameBox.fill('Estate planning, wills, trusts and probate administration for families, executors and beneficiaries across every county of the state and beyond its borders too')
+      await expect.poll(boxHeight).toBeGreaterThan(oneLine + 30)
+      await nameBox.fill('Wills')
+      await expect.poll(boxHeight).toBe(oneLine)
       await nameLeaf.getByRole('textbox', { name: 'Name', exact: true }).fill(renamed)
       await expect(cards.getByTestId('catalog-name')).toContainText(name)
       await expect(cards.getByTestId('catalog-name')).not.toContainText(renamed)

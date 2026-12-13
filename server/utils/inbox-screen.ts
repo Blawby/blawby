@@ -164,7 +164,7 @@ function messagingSettings(slug: string, vertical: string | null, manage: boolea
   }
 }
 
-function inboxScreen(scope: Scope | null, values: InboxScreenQuery, page: InboxListPage, locale: string): LayoutScreen {
+export function inboxScreen(scope: Scope | null, values: InboxScreenQuery, page: InboxListPage, locale: string): LayoutScreen {
   const failure = { title: platformText(locale, 'cms.the_conversation_could_not_be_updated'), unconfirmed: platformText(locale, 'cms.the_request_failed'), dismiss: platformText(locale, 'cms.dismiss') }
   const slug = scope?.slug ?? null
   const base = inboxScreenLink(slug).to
@@ -200,10 +200,10 @@ function inboxScreen(scope: Scope | null, values: InboxScreenQuery, page: InboxL
     const listQuery = inboxScreenLink(slug, values).to.slice(base.length)
     const open: Link = { ...link(path + listQuery, thread.kind === 'team' ? 'team_conversation' : 'guest-conversation'), query: {conversation_id: id} }
     const actionBase = '/api/messages/' + encodeURIComponent(id)
-    // A guest's conversation is headed by the guest, with what they wrote under the name and the home and dates last, as Airbnb's inbox; a team's keeps its home.
+    // A guest's conversation is headed by the guest, with what they wrote under the name and the home and dates last, as Airbnb's inbox; a team's and Airbnb Support's keep their home.
     const preview = thread.preview ? [label('inbox-preview:' + id, [thread.preview_from, thread.preview].filter(Boolean).join(': '), thread.unread ? 'text' : 'detail')] : []
     const about = [thread.home === thread.title ? null : thread.home, thread.when].filter(Boolean).join(' · ')
-    const summary: Node[] = thread.kind === 'team' ? [group('row', 'inbox-dates:' + id, 'statusLine', [
+    const summary: Node[] = thread.kind !== 'guest' ? [group('row', 'inbox-dates:' + id, 'statusLine', [
       label('inbox-when:' + id, thread.when ?? (thread.home ? thread.title : ''), 'detail'), label('inbox-time:' + id, thread.time, 'detail'),
     ]), label('inbox-name:' + id, thread.home ?? thread.title, thread.unread ? 'bold' : 'text'), ...preview] : [group('row', 'inbox-dates:' + id, 'statusLine', [
       label('inbox-name:' + id, thread.title, thread.unread ? 'bold' : 'text'), label('inbox-time:' + id, thread.time, 'detail'),

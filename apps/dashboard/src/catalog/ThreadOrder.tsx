@@ -23,6 +23,8 @@ interface Capabilities { can_fulfill_order: boolean; can_mark_order_ready: boole
 /** The order a buyer's conversation is about: what was bought, where it goes and by when, what was paid, and the one action left. */
 export function ThreadOrder({ data, host, ink, L, changed }: { data: ThreadScreen; host: DashboardHost; ink: CatalogInk; L: ThreadWords; changed(): Promise<void> }) {
   const say = useMessage(undefined, host)
+  // The orders API reads the business from the address, as every dashboard request names it.
+  const org = data.page.conversation.organization_slug
   const [order, setOrder] = useState<Order | null>(null)
   const [capabilities, setCapabilities] = useState<Capabilities>()
   const [readError, setReadError] = useState('')
@@ -40,7 +42,7 @@ export function ThreadOrder({ data, host, ink, L, changed }: { data: ThreadScree
     const started = fulfilled.current
     const { host, L } = currentRead.current
     try {
-      const result = await host.request(`/api/dashboard/orders?${new URLSearchParams({ conversation_id: data.conversation_id })}`)
+      const result = await host.request(`/api/dashboard/orders?${new URLSearchParams({ org, conversation_id: data.conversation_id })}`)
       // A fulfillment finished while this read was in flight: its answer is older than the saved order.
       if (fulfilled.current !== started) return
       if (!isRecord(result) || !isRecord(result.capabilities)) throw new Error('Invalid order response')
@@ -49,7 +51,7 @@ export function ThreadOrder({ data, host, ink, L, changed }: { data: ThreadScree
       if (!next) setError(L('cms.this_order_could_not_be_found'))
       else { setError(''); setOpen(was => was || (next.status === 'paid' && !next.fulfilled_at)) }
     } catch (cause) { setReadError(say(cause, 'read', L('cms.the_order_could_not_be_loaded'))) }
-  }, [data.conversation_id, say])
+  }, [data.conversation_id, org, say])
   useEffect(() => { void load() }, [load])
   useEffect(() => subscribeRefresh(() => void load()), [subscribeRefresh, load])
   const failure = readError ? <ReadFailure message={readError} retry={() => void load()} color={ink.accent} label={L('cms.retry')} /> : null
@@ -70,7 +72,7 @@ export function ThreadOrder({ data, host, ink, L, changed }: { data: ThreadScree
     setSaving(true); setError('')
     try {
       const action = canMarkReady ? 'ready' : 'fulfill'
-      const saved = await host.request(`/api/dashboard/orders/${encodeURIComponent(order.id)}/${action}`, 'POST', action === 'fulfill' ? { carrier: carrier.trim() || null, tracking_number: tracking.trim() || null, tracking_url: trackingUrl.trim() || null } : undefined)
+      const saved = await host.request(`/api/dashboard/orders/${encodeURIComponent(order.id)}/${action}?${new URLSearchParams({ org })}`, 'POST', action === 'fulfill' ? { carrier: carrier.trim() || null, tracking_number: tracking.trim() || null, tracking_url: trackingUrl.trim() || null } : undefined)
       if (!isRecord(saved) || !isRecord(saved.order)) throw new Said(L('cms.the_order_could_not_be_updated'))
       fulfilled.current++
       setOrder(saved.order as unknown as Order)

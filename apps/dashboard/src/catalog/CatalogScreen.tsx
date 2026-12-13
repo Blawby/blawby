@@ -212,7 +212,9 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
     // A confirmation is answered before the row turns busy: the row stays enabled, so the dialog returns focus to it when cancelled.
     const question = action?.kind === 'remove_product_location' ? { title: action.title, description: action.detail, confirmLabel: action.label, cancelLabel: action.cancel_label }
       : action?.kind === 'request' && action.confirm ? { title: action.confirm.title, description: action.confirm.detail, confirmLabel: action.confirm.confirm_label, cancelLabel: action.confirm.cancel_label }
-        : null
+        // Logging out is asked over the Menu, where the reader tapped, not under its list.
+        : action?.kind === 'sign_out' ? { title: action.label, description: action.confirmation, confirmLabel: action.label, cancelLabel: action.cancel_label }
+          : null
     if (question && !await asking.confirm(question)) return
     return act(async () => {
       if (!action) {
@@ -244,7 +246,8 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
         }
         else if (row.to) await host.openRoute({ to: row.to, presentation: 'page' })
         else if (row.copy_value && host.clipboard) await host.clipboard.write(row.copy_value)
-      } else if (isConfirmation(action)) setConfirmation(action)
+      } else if (action.kind === 'sign_out') await account().signOut()
+      else if (isConfirmation(action)) setConfirmation(action)
       else if (action.kind === 'join_invitation') setInvitation(action)
       else if (action.kind === 'enter_organization') await account().enterOrganization(action.organization_id, { plan: action.plan, redirect: action.redirect })
       else if (action.kind === 'switch_workspace') await account().switchWorkspace(action.organization_id, action.to)

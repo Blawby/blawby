@@ -11,7 +11,6 @@ import { AirbnbNotice, unsyncedOf, type Unsynced } from './Airbnb'
 import { CatalogForm } from './CatalogForm'
 import { Cards, FooterLinks, Gallery, InstallPrompt, Intro, Issues, LinkCards, PrimaryAction, SearchBox, Tiles } from './Cards'
 import { EditableList, TargetPicker, writeListEdit } from './Lists'
-import { HostawayMigration } from './HostawayMigration'
 import { AirbnbSync } from './AirbnbSync'
 import { PlaceSearch } from './PlaceSearch'
 import { LogoEditor } from './LogoEditor'
@@ -258,7 +257,7 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
       {!(doc.date_grid && doc.intro?.layout === 'aside') && <Intro doc={doc} ink={ink} go={go} />}
       <SearchBox doc={doc} ink={ink} query={query} setQuery={setQuery} />
       <Tiles doc={doc} ink={ink} query={query} go={go} route={route} />
-      <Cards doc={doc} ink={ink} go={go} showTable={showChartTable} toggleTable={() => setShowChartTable(current => !current)} />
+      <Cards doc={doc.cards?.some(card => !offered(card.action)) ? { ...doc, cards: doc.cards.map(card => offered(card.action) ? card : { ...card, action: undefined, open_label: undefined }) } : doc} ink={ink} go={go} busy={busy} action={press} showTable={showChartTable} toggleTable={() => setShowChartTable(current => !current)} />
       <InstallPrompt doc={doc} host={host} ink={ink} />
       {doc.date_grid && <DateGrid grid={doc.date_grid} ink={ink} go={to => go(to)} activeDay={doc.business_calendar?.day} selection={selection} selectedNights={selectedNights} hideTitle={Boolean(doc.business_calendar?.header)}
         aside={doc.intro?.layout === 'aside' ? <Intro doc={doc} ink={ink} go={go} /> : undefined} />}
@@ -268,7 +267,8 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
       {notice && doc.airbnb_notice ? <AirbnbNotice notice={doc.airbnb_notice} entries={notice.entries} host={host} ink={ink} done={() => { const next = notice.next; setNotice(undefined); next() }} /> : null}
       {doc.edit_label && doc.done_label ? <Pressable accessibilityRole="button" onPress={() => setEditing(!editing)} style={{ alignSelf: 'flex-start', padding: 12, borderRadius: 8, backgroundColor: ink.card }}>
         <Text style={{ color: ink.text }}>{editing ? doc.done_label : doc.edit_label}</Text></Pressable> : null}
-      <RowsFromState state={provided} ink={ink} />
+      {provided.failure && unreadable ? <CatalogReadPlaceholder unread={unreadable.title} unreadable={unreadable}
+        retry={provided.retry} scheme={scheme} origin={host.apiBaseUrl} /> : <RowsFromState state={provided} ink={ink} />}
       {!doc.selection && <RowGroups doc={doc} ink={ink} route={route} go={to => go(to)} busy={busy} unsaved={unsaved} editing={editing} copies={Boolean(host.clipboard)} visible={visible} valueFor={row => row.device_value === 'appearance' ? (host.appearance ? row.device_value_labels?.[host.appearance.read()] : undefined) : undefined} press={press}
         anchor={(id, view) => { if (view) anchors.current.set(id, view); else anchors.current.delete(id) }} />}
       {doc.groups?.filter(group => group.list).map(group => <EditableList key={group.id} doc={doc} group={group} host={host} ink={ink} go={to => go(to)} saved={saved}
@@ -279,7 +279,6 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
       {doc.schedule_control && doc.availability_context && <Schedule key={endpoint} doc={doc} control={doc.schedule_control} context={doc.availability_context} host={host} ink={ink} route={route} saved={saved} close={() => host.closed?.()}
         readSchedule={scheduling => edit(current => current.availability_context ? { ...current, availability_context: { ...current.availability_context, scheduling } } : current)} />}
       {doc.location_hours && <Hours doc={doc} control={doc.location_hours} host={host} ink={ink} saved={saved} close={() => host.closed?.()} />}
-      <HostawayMigration doc={doc} host={host} ink={ink} saved={saved} />
       <AirbnbSync doc={doc} host={host} ink={ink} route={route} saved={saved} confirm={question => asking.confirm(question)} />
       <PlaceSearch doc={doc} host={host} ink={ink} saved={saved} />
       <Localization doc={doc} host={host} ink={ink} route={route} saved={saved} header={!headless} />

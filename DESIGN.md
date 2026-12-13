@@ -783,16 +783,16 @@ generic glyph; the same holds for every workspace row and the switcher.
 ## Moving from Hostaway
 
 The move lives at `O/integrations/hostaway-migration`, reached from
-Connections. The host enters the Hostaway account ID and an API secret from
-Hostaway's Settings → Hostaway API; Blawby reads the account through
-[Hostaway's public API](https://api.hostaway.com/documentation) and keeps
-neither. Each Hostaway listing lands on the home that shares its Airbnb listing,
-or the one the host picks, and brings its minimum stay, gap nights, weekly and
-monthly discounts, the minimums the host fixed on dates, its blocked dates and
-owner stays as closed nights, and every confirmed stay that has not ended.
-A stay Blawby cannot take (another channel, no total, too many guests, nights
-already held) is shown as needing attention and is not moved. Hostaway does not
-share gap nights, so the host copies them; a home can keep its own rules.
+Connections. The host pauses the affected Airbnb listings, uploads a Hostaway
+reservation CSV, matches its columns and homes, and adds manually blocked
+dates. The guide shows the planned imports before the host saves them and
+checks the connected calendars before the host reopens the listings. During
+home matching, the host can also supply an account ID and API secret from
+Hostaway’s Settings → Hostaway API. Blawby uses those credentials to read
+rules and dates through [Hostaway’s public API](https://api.hostaway.com/documentation)
+for the matching listings. The credentials stay in the open form. A stay
+that needs attention appears in the review so the host can resolve it before
+importing.
 
 Moving again writes only what a home does not already hold, so a stay the host
 has since edited keeps the edit. The move invents no payment, sends no

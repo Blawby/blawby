@@ -7,6 +7,7 @@ import { hashPassword } from 'better-auth/crypto'
 import { buildAppPayoutsOnboardingUrls, buildStripeConnectOnboardingUrls, reserveStripeConnectedAccount } from '../../server/utils/stripe-connect.ts'
 import { createAuth, type CloudflareEnv } from '../../server/utils/auth.ts'
 import connectStartRoute from '../../server/api/dashboard/connect/index.post.ts'
+import connectDashboardRoute from '../../server/api/dashboard/connect/dashboard.post.ts'
 import connectStatusRoute from '../../server/api/dashboard/connect/status.post.ts'
 import paymentsRoute from '../../server/api/dashboard/payments/index.get.ts'
 import menuRoute from '../../server/api/dashboard/menu.get.ts'
@@ -126,6 +127,7 @@ test('Today suggests Stripe setup until the account is ready, and a price for ea
     const app = new H3()
     app.post('/api/dashboard/connect', connectStartRoute)
     app.post('/api/dashboard/connect/status', connectStatusRoute)
+    app.post('/api/dashboard/connect/dashboard', connectDashboardRoute)
     app.get('/api/dashboard/payments', paymentsRoute)
     app.get('/api/dashboard/menu', menuRoute)
     app.put('/api/editor/organizations/:organization_id/products/:product_id/booking', bookingConfigRoute)
@@ -182,6 +184,10 @@ test('Today suggests Stripe setup until the account is ready, and a price for ea
           return Response.json({ object: 'list', data: [], has_more: false })
         }
         return Response.json({ id: 'ba_paid', object: 'bank_account', bank_name: 'Fixture Bank', last4: '9021' })
+      }
+      if (method === 'POST' && url.pathname === '/v1/accounts/acct_payouts/login_links') {
+        payoutCalls.push(url.pathname)
+        return Response.json({ object: 'login_link', url: 'https://connect.stripe.com/express/acct_payouts/proof' })
       }
       if (method === 'GET' && url.pathname === '/v2/core/accounts/acct_payouts') return Response.json(account)
       if (method === 'GET' && url.pathname === '/v1/subscriptions/sub_payouts') return Response.json({ id: 'sub_payouts', object: 'subscription', customer: 'cus_payouts', livemode: false,
@@ -251,6 +257,9 @@ test('Today suggests Stripe setup until the account is ready, and a price for ea
       const overview = await earnings('view=overview&year=2026&month=2026-11')
       assert.equal(overview.payouts, null)
       assert.deepEqual(payoutCalls.splice(0), [], 'The Earnings landing page asks Stripe nothing')
+      const express = await call('/dashboard', { cookie, origin: 'https://proof.example' })
+      assert.deepEqual(express, { status: 200, body: { url: 'https://connect.stripe.com/express/acct_payouts/proof' } })
+      assert.deepEqual(payoutCalls.splice(0), ['/v1/accounts/acct_payouts/login_links'])
       const payouts = await earnings('view=payouts')
       assert.deepEqual(payouts.payouts, [automatic, manual])
       assert.deepEqual(payoutCalls.splice(0).sort(), ['/v1/balance', '/v1/payouts'])

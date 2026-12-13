@@ -165,14 +165,14 @@ export function SelectField({ label, value, choices, setValue, placeholder, disa
 }
 
 /** A search box: the field's frame with a magnifier before the text, which starts 40 px in, as Vue's did. */
-export function SearchField({ label, value, setValue, ink, autoFocus, maxLength, close }: {
-  label: string; value: string; setValue(next: string): void; ink: Ink; autoFocus?: boolean; maxLength?: number; close?: { label: string; action(): void }
+export function SearchField({ label, value, setValue, ink, autoFocus, maxLength, close, disabled }: {
+  label: string; value: string; setValue(next: string): void; ink: Ink; autoFocus?: boolean; maxLength?: number; disabled?: boolean; close?: { label: string; action(): void }
 }) {
   const [focused, setFocused] = useState(false)
   return <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44, paddingLeft: 11, paddingRight: close ? 4 : 12, ...fieldFrame(ink), ...focused && focusRing(ink) }}>
     <Search size={20} color={ink.secondary} />
     <TextInput accessibilityLabel={label} placeholder={label} placeholderTextColor={ink.secondary} inputMode="search" returnKeyType="search" autoCapitalize="none"
-      autoFocus={autoFocus} maxLength={maxLength} value={value} onChangeText={setValue} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
+      autoFocus={autoFocus} editable={!disabled} maxLength={maxLength} value={value} onChangeText={setValue} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
       style={{ flex: 1, minWidth: 0, color: ink.text, fontSize: 16, paddingVertical: 10, ...Platform.OS === 'web' && { outlineColor: 'transparent' } }} />
     {close ? <Pressable accessibilityRole="button" accessibilityLabel={close.label} onPress={close.action}
       style={({ hovered }: { hovered?: boolean }) => ({ width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: hovered ? ink.muted : undefined })}>

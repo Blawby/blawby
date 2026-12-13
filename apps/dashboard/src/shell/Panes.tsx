@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { message } from '../catalog/ink'
 import { Image, Platform, Pressable, Text, View } from 'react-native'
 import { Modal, dialogOpen } from '../Dialog'
@@ -316,6 +316,13 @@ export function Panes({ host, url, levels: every, bp, ink, labels, colorScheme, 
 }) {
   const [heads, setHeads] = useState<Record<string, Head>>({})
   const titled = useCallback((id: string, head: Head) => setHeads(all => ({ ...all, [id]: head })), [])
+  useLayoutEffect(() => {
+    const paths = new Map(every.map(level => [keyOf(level), level.documentPath]))
+    setHeads(all => {
+      const open = Object.entries(all).filter(([id, head]) => paths.get(id) === head.documentPath)
+      return open.length === Object.keys(all).length ? all : Object.fromEntries(open)
+    })
+  }, [every])
   // Every other pane's head was read before this change; it is not one to open a row from until it has read again.
   const [beside] = useState(() => new Set<() => void>())
   const changed = useCallback((id: string) => setHeads(all => Object.fromEntries(Object.entries(all).map(([key, head]) => [key, key === id ? head : { ...head, stale: true }]))), [])
@@ -349,10 +356,12 @@ export function Panes({ host, url, levels: every, bp, ink, labels, colorScheme, 
   const exitOf = (at: number) => at > 0 && headFor(levels[at - 1]!)?.create_open ? upOf(at - 1) ?? upOf(at) : upOf(at)
   const end = levels.length - 1
   const active = every.at(-1)
-  const activeTitle = active && headFor(active)?.title
-  useEffect(() => {
-    if (Platform.OS === 'web' && !covered && activeTitle) document.title = dashboardTabTitle(activeTitle, active.org === null ? undefined : organizationName)
-  }, [activeTitle, active?.org, organizationName, covered])
+  const activeHead = active && headFor(active)
+  const scope = active?.org ? organizationName : undefined
+  const tabTitle = dashboardTabTitle(activeHead?.stale ? undefined : activeHead?.title, scope)
+  useLayoutEffect(() => {
+    if (Platform.OS === 'web' && !covered) document.title = tabTitle
+  }, [tabTitle, covered])
   const lastLeaf = end >= 0 && isLeafLevel(levels, end)
   // Three panes share the width; a pair halves it.
   const third = bp.wide && levels[end]?.thirdPane === true

@@ -20,20 +20,23 @@ export function SearchScreen({ host, documentPath, colorScheme }: DashboardProps
   const [loading, setLoading] = useState(false)
   const [failure, setFailure] = useState<unknown>(null)
   const latest = useRef(0)
+  const currentHost = useRef(host)
+  currentHost.current = host
   const systemScheme = useColorScheme()
   const scheme = colorScheme ?? systemScheme
   useEffect(() => {
     let current = true
-    host.request(documentPath).then(value => { if (current) setDoc(catalogScreenDocumentSchema.parse(value)) }, cause => { if (current) setFailure(cause) })
+    currentHost.current.request(documentPath).then(value => catalogScreenDocumentSchema.parse(value)).then(
+      value => { if (current) setDoc(value) }, cause => { if (current) setFailure(cause) })
     return () => { current = false }
-  }, [host, documentPath])
+  }, [documentPath])
   const palette = doc?.palette
   useEffect(() => {
     let current = true
-    Promise.all((palette?.documents ?? []).map(path => host.request(path).then(value => catalogScreenDocumentSchema.parse(value)))).then(
+    Promise.all((palette?.documents ?? []).map(path => currentHost.current.request(path).then(value => catalogScreenDocumentSchema.parse(value)))).then(
       value => { if (current) setMore(value) }, cause => { if (current) setFailure(cause) })
     return () => { current = false }
-  }, [host, palette])
+  }, [palette])
   useEffect(() => {
     const query = term.trim()
     const request = ++latest.current
@@ -41,12 +44,12 @@ export function SearchScreen({ host, documentPath, colorScheme }: DashboardProps
     setLoading(true)
     setFailure(null)
     const timer = setTimeout(() => {
-      host.request(`${palette.results_path!}&q=${encodeURIComponent(query)}`).then(value => {
+      currentHost.current.request(`${palette.results_path!}&q=${encodeURIComponent(query)}`).then(value => {
         if (request === latest.current) { setResults((value as { results: Result[] }).results); setLoading(false) }
       }, cause => { if (request === latest.current) { setResults([]); setFailure(cause); setLoading(false) } })
     }, 120)
     return () => clearTimeout(timer)
-  }, [term, palette, host])
+  }, [term, palette])
   const groups = useMemo(() => {
     if (!palette) return []
     const byLabel = new Map<string, Entry[]>()

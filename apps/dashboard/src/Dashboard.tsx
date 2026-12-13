@@ -35,10 +35,11 @@ function ScreenOf(props: DashboardProps) {
 }
 
 function DashboardForm({ host, route, documentPath, colorScheme }: DashboardProps) {
+  const parent = (route ?? '').split('?')[0]!.replace(/\/[^/]+$/, '')
   // A form that did not load names no return route; closing it goes up one level from the page that opened it.
   const close = useCallback(async (path?: string) => {
-    await host.openRoute({ to: path ?? (route ?? '').split('?')[0]!.replace(/\/[^/]+$/, ''), presentation: 'page', replace: true })
+    await host.openRoute({ to: path ?? parent, presentation: 'page', replace: true })
     host.closed?.()
-  }, [host, route])
+  }, [host, parent])
   return <FormSheet key={documentPath} host={host} colorScheme={colorScheme} endpoint={documentPath} close={close} />
 }

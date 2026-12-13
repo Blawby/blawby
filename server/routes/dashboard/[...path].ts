@@ -34,7 +34,7 @@ export default defineHandler(async (event) => {
   const opened = 'paint' in answer ? answer.paint.opened.flatMap(url => resolveDashboardLevels(url)) : []
   const level = levels.at(-1)
   const document = level && 'paint' in answer ? answer.paint.documents[level.documentPath] : undefined
-  const title = dashboardTabTitle(dashboardDocumentTitle(document), answer.context?.organization.name)
+  const title = dashboardTabTitle(dashboardDocumentTitle(document), level?.org ? answer.context?.organization.name : undefined)
   const payload: DashboardPage = { context: answer.context, ...'paint' in answer && { paint: answer.paint }, vapid_public_key: cloudflareEnv(event).NUXT_PUBLIC_VAPID_PUBLIC_KEY?.trim() || null }
   const paneScripts = [...levels, ...opened].flatMap(level => {
     const scripts = expo.screens[level.screen] ?? expo.screens.today!

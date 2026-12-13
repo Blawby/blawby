@@ -28,7 +28,7 @@ export interface DashboardPage {
 /** The tab and its workspace use the same format on the first paint and after navigation. */
 export function dashboardTabTitle(title?: string, organization?: string) {
   const scope = organization ?? 'Blawby'
-  return title ? `${title} | ${scope}` : scope
+  return title ? `${title} · ${scope}` : scope
 }
 
 export function dashboardDocumentTitle(document: unknown): string | undefined {

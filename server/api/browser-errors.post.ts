@@ -26,7 +26,7 @@ const browserError = z.object({
 const expoError = browserError.extend({
   source: z.literal('app_error'),
   platform: z.enum(EXPO_ERROR_PLATFORMS),
-  app_version: z.string().regex(/^\d{1,5}(?:\.\d{1,5}){0,2}$/),
+  app_version: z.string().regex(/^\d{1,5}(?:\.\d{1,5}){0,2}$/).optional(),
   page_path: z.enum(EXPO_ERROR_PATHS),
   context: z.enum(EXPO_ERROR_CONTEXTS),
   error_chain: z.array(errorEntry.omit({ code: true }).extend({
@@ -56,12 +56,18 @@ export default defineHandler(async (event) => {
   } else if (origin !== event.url.origin) {
     throw new HTTPError({ statusCode: 403, statusMessage: 'Browser error reporting requires a same-origin request' })
   }
+  // The dashboard hosted inside the native app reports through the app's own requests, which carry its version; the Expo app states its own.
+  const hostVersion = native ? event.req.headers.get('x-blawby-app-version') : null
+  const app_version = 'platform' in report ? hostVersion ?? report.app_version : undefined
+  if ('platform' in report && (!app_version || (hostVersion && report.app_version))) {
+    throw new HTTPError({ statusCode: 400, statusMessage: 'Expo error reporting requires one application version' })
+  }
   event.context.clientError = {
     event_id: report.event_id,
     source: report.source,
     page_path: redactErrorText(report.page_path, BROWSER_ERROR_LIMITS.pagePath),
     ...(report.context ? { context: redactErrorText(report.context, BROWSER_ERROR_LIMITS.context) } : {}),
-    ...('platform' in report ? { platform: report.platform, app_version: report.app_version } : {}),
+    ...('platform' in report ? { platform: report.platform, app_version } : {}),
   }
   // Await Nitro's canonical hook so an accepted report has reached operational logs.
   await useNitroHooks().callHook('error', errorFromTelemetry(report.error_chain), { event, tags: [native ? 'native' : 'browser', report.source] })

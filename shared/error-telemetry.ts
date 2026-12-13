@@ -40,16 +40,17 @@ const expoWebFrame = /\/_expo\/static\/js\/web\/[\w.+-]+-([a-f0-9]{32}\.js:\d{1,
 export interface ExpoErrorReport extends BrowserErrorReport {
   source: 'app_error'
   platform: typeof EXPO_ERROR_PLATFORMS[number]
-  app_version: string
+  /** The Expo app's own version. The dashboard hosted inside the native app leaves it out: the collector reads the host app's X-Blawby-App-Version. */
+  app_version?: string
   page_path: typeof EXPO_ERROR_PATHS[number]
   context: typeof EXPO_ERROR_CONTEXTS[number]
 }
 
-/** One Expo error as the collector takes it: the screen family it happened under, the app's platform and version, and its redacted chain. */
-export function expoErrorReport(error: unknown, context: ExpoErrorReport['context'], at: { event_id: string; platform: string; app_version: string | null | undefined; path: string }): ExpoErrorReport {
-  if (!at.app_version || (at.platform !== 'web' && at.platform !== 'ios' && at.platform !== 'android')) throw new Error('Expo error reporting requires the application version and platform')
+/** One Expo error as the collector takes it: the screen family it happened under, the app's platform, and its redacted chain. */
+export function expoErrorReport(error: unknown, context: ExpoErrorReport['context'], at: { event_id: string; platform: string; path: string }): ExpoErrorReport {
+  if (at.platform !== 'web' && at.platform !== 'ios' && at.platform !== 'android') throw new Error('Expo error reporting requires the application platform')
   const root = '/' + (at.path.split('/')[1] ?? '')
-  return { event_id: at.event_id, source: 'app_error', page_path: EXPO_ERROR_PATHS.find(path => path === root) ?? '/', context, platform: at.platform, app_version: at.app_version,
+  return { event_id: at.event_id, source: 'app_error', page_path: EXPO_ERROR_PATHS.find(path => path === root) ?? '/', context, platform: at.platform,
     error_chain: errorChainForTelemetry(error, 'expo') }
 }
 

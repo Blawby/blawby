@@ -8,8 +8,9 @@ import { api } from './api'
 
 export async function reportExpoError(error: unknown, context: ExpoErrorReport['context'], pathname = '/dashboard'): Promise<void> {
   const platform = Platform.OS
-  const report = expoErrorReport(error, context, { event_id: uuid.v4(), platform, app_version: platform === 'web' ? Constants.expoConfig?.version : nativeApplicationVersion,
-    path: platform === 'web' ? window.location.pathname : pathname })
+  const app_version = platform === 'web' ? Constants.expoConfig?.version : nativeApplicationVersion
+  if (!app_version) throw new Error('Expo error reporting requires the application version')
+  const report = { ...expoErrorReport(error, context, { event_id: uuid.v4(), platform, path: platform === 'web' ? window.location.pathname : pathname }), app_version }
   if (platform === 'web') return recordBrowserError(report)
   await api(BROWSER_ERROR_PATH, 'POST', { ...report }).then(result => confirmErrorReport(result, report.event_id)).then(undefined, (cause: unknown) => {
     const status = cause && typeof cause === 'object' && 'statusCode' in cause ? cause.statusCode : undefined

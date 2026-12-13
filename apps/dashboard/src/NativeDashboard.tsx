@@ -9,7 +9,6 @@ import { Poppins_500Medium } from '@expo-google-fonts/poppins/500Medium'
 import { Poppins_600SemiBold } from '@expo-google-fonts/poppins/600SemiBold'
 import * as Brownfield from 'expo-brownfield'
 import { uuid } from 'expo'
-import Constants from 'expo-constants'
 import { BROWSER_ERROR_PATH, confirmErrorReport, expoErrorReport } from '../../../shared/error-telemetry'
 import { Dashboard } from './Dashboard'
 import { newRequestId } from './requestId'
@@ -59,9 +58,9 @@ function connect({ hostId, apiBaseUrl, calendarModeSelection }: NativeProps) {
   }
   const host: DashboardHost = {
     apiBaseUrl,
-    // The shared report, posted to the collector through the native app's own requests; a report that cannot be delivered is said on the console, as the app's own reporter does.
+    // The shared report, posted to the collector through the native app's own requests, which carry the host app's version; a report that cannot be delivered is said on the console, as the app's own reporter does.
     async reportError(error, context) {
-      const report = expoErrorReport(error, context, { event_id: uuid.v4(), platform: Platform.OS, app_version: Constants.expoConfig?.version, path: '/dashboard' })
+      const report = expoErrorReport(error, context, { event_id: uuid.v4(), platform: Platform.OS, path: '/dashboard' })
       await rpc('request', { path: apiPath(BROWSER_ERROR_PATH, apiBaseUrl), method: 'POST', body: report }).then(result => confirmErrorReport(result, report.event_id)).then(undefined, (cause: unknown) => {
         console.error('Expo error report delivery failed', report.event_id, cause instanceof Error ? cause.name : 'transport')
       })

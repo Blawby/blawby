@@ -171,6 +171,13 @@ test('the Worker records a native Expo report with the app session', async ({ pa
   const recorded = await page.request.post(BROWSER_ERROR_PATH, { data: payload })
   expect(recorded.status()).toBe(200)
   expect(await recorded.json()).toEqual({ recorded: true, event_id: payload.event_id })
+  // The dashboard hosted in the native app states no version: its requests carry the host app's.
+  const { app_version: _, ...hosted } = { ...payload, event_id: crypto.randomUUID() }
+  expect((await page.request.post(BROWSER_ERROR_PATH, { data: hosted })).status()).toBe(400)
+  const fromHost = await page.request.post(BROWSER_ERROR_PATH, { data: hosted, headers: { 'X-Blawby-App-Version': '99.0.0 (1)' } })
+  expect(fromHost.status()).toBe(200)
+  expect(await fromHost.json()).toEqual({ recorded: true, event_id: hosted.event_id })
+  expect((await page.request.post(BROWSER_ERROR_PATH, { data: { ...payload, event_id: crypto.randomUUID() }, headers: { 'X-Blawby-App-Version': '99.0.0 (1)' } })).status()).toBe(400)
   const unsafe = { ...payload, event_id: crypto.randomUUID(), error_chain: [{ name: 'TypeError', message: 'private conversation text' }] }
   expect((await page.request.post(BROWSER_ERROR_PATH, { data: unsafe })).status()).toBe(400)
 })

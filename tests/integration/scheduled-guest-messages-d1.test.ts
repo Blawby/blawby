@@ -389,8 +389,12 @@ test('the business outbox sends due messages, leaves future ones pending and rec
         // A provider-mode send refuses the existing fixture's reserved email address without contacting the provider.
         const pending = (await shared())!
         assert.equal(pending.status, 'pending')
-        await sendDueOutbox(db, { ...env, EMAIL_DELIVERY_MODE: 'provider' }, ORG, pending.due_at)
+        await sendDueOutbox(db, { ...env, EMAIL_DELIVERY_MODE: 'provider', EMAIL_FROM: 'sender@proof.example' }, ORG, pending.due_at)
         assert.equal((await shared())?.status, 'failed')
+        const receipt = await db.prepare(`SELECT d.error FROM guest_thread_deliveries d
+          JOIN scheduled_guest_messages m ON m.message_id = d.message_id WHERE m.id = ? AND d.channel = 'email'`)
+          .bind(pending.id).first<string>('error')
+        assert.match(receipt ?? '', /^RESERVED_TEST_EMAIL_DOMAIN: /)
         const bookedAt = new Date(Date.parse(pending.due_at) + 60_000)
         lateCase.mock.timers.enable({ apis: ['Date'], now: bookedAt })
         try {

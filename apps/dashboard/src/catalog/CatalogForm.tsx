@@ -770,12 +770,6 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
               <View style={{ flex: 1 }}><FieldLabel label={field.label} required={!field.optional} hint={field.hint} ink={ink} /></View>
               <NumberStepper label={field.label} value={draft[field.key] ?? ''} setValue={next => change(field, next)} min={field.min} max={field.max} optional={field.optional} placeholder={field.placeholder} disabled={busy || Boolean(field.disabled)} problem={problem} ink={ink} />
             </View>
-            {field.presets?.length ? <View accessibilityRole="radiogroup" accessibilityLabel={field.label} style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-              {field.presets.map(preset => { const chosen = (draft[field.key] ?? '') === preset.value && (preset.value !== '' || draft[field.key] !== field.value)
-                return <Pressable key={preset.label} accessibilityRole="radio" aria-checked={chosen} disabled={busy || Boolean(field.disabled)} onPress={() => change(field, preset.value)}
-                  style={{ height: 36, paddingHorizontal: 14, borderRadius: 999, justifyContent: 'center', borderWidth: 1, borderColor: chosen ? ink.text : ink.border, backgroundColor: chosen ? ink.text : undefined }}>
-                  <Text style={{ color: chosen ? ink.background : ink.text, fontSize: 14, lineHeight: 20, ...fontStyle('Poppins', 500) }}>{preset.label}</Text></Pressable> })}
-            </View> : null}
           </View>
           : field.kind === 'phone' && field.phone ? <Suspense fallback={<ActivityIndicator />}><PhoneControl field={{ ...field, phone: field.phone }} value={draft[field.key] ?? ''} setValue={next => change(field, next)}
             disabled={busy || Boolean(field.disabled)} problem={problem} check={() => check(field.key)} ink={ink} /></Suspense>
@@ -785,6 +779,13 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
             onChangeText={next => change(field, next)} onBlur={() => check(field.key)} suffix={field.suffix} problem={problem} ink={ink} frame={field.joined ? 'plain' : undefined}
             style={field.joined ? { minHeight: 36, paddingHorizontal: 0, paddingVertical: 6 }
               : field.canvas ? { borderWidth: 0, paddingHorizontal: 0, ...(field.canvas === 'heading' ? { fontSize: 32, lineHeight: 40, ...fontStyle('Poppins', 600) } : {}) } : undefined} />)}
+      {field.presets?.length ? <View accessibilityRole="radiogroup" accessibilityLabel={field.label} style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+        {field.presets.map(preset => { const chosen = (draft[field.key] ?? '') === preset.value && (preset.value !== '' || draft[field.key] !== field.value)
+          return <Pressable key={preset.label} accessibilityRole="radio" aria-checked={chosen} disabled={busy || Boolean(field.disabled)} onPress={() => change(field, preset.value)}
+            {...spacePresses(() => change(field, preset.value), busy || Boolean(field.disabled))}
+            style={{ height: 36, paddingHorizontal: 14, borderRadius: 999, justifyContent: 'center', borderWidth: 1, borderColor: chosen ? ink.text : ink.border, backgroundColor: chosen ? ink.text : undefined }}>
+            <Text style={{ color: chosen ? ink.background : ink.text, fontSize: 14, lineHeight: 20, ...fontStyle('Poppins', 500) }}>{preset.label}</Text></Pressable> })}
+      </View> : null}
       {following(field)?.note ?? field.note ? <Text style={{ color: ink.secondary, fontSize: 14, lineHeight: 20 }}>{following(field)?.note ?? field.note}</Text> : null}
       {choiceLink ? <Pressable {...link(choiceLink.to, () => go(choiceLink.to))} style={{ alignSelf: 'flex-start' }}>
         <Text style={{ color: ink.text, textDecorationLine: 'underline' }}>{choiceLink.label}</Text>

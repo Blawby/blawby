@@ -99,7 +99,7 @@ export async function readStayHomeSetupScreen(event: H3Event): Promise<CatalogSc
       case 'pricing':
         own.push(text('base_price', `${step.fields[0]!.label} (${step.currency_symbol})`, { suffix: step.currency, figure: {} }),
           number('weekend_adjustment', step.fields[1]!.label, step.counts[0]!.min, step.counts[0]!.max, { optional: true, omit_empty: true, value: String(answers.weekend_adjustment ?? ''), suffix: '%',
-            hint: t('friday_and_saturday_nights'), figure: { range: { min: step.counts[0]!.min, max: step.counts[0]!.max, step: step.counts[0]!.step },
+            hint: t('friday_and_saturday_nights'), figure: { range: { min: step.counts[0]!.min, max: step.counts[0]!.max, step: step.counts[0]!.step, initial: 0 },
               consequence: { label: t('value_1_for_value_2', { value_1: '{amount}', value_2: t('friday_and_saturday_nights') }), locale, currency: step.currency, base_field: key('base_price'), nights: 1 } } }))
         break
       case 'discounts':

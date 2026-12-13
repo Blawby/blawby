@@ -237,7 +237,7 @@ const formBodySchema = z.record(z.string(), z.unknown())
 /** A large editable figure. A rate preview uses the same major amount and percentage as the draft. */
 const figureSchema = z.object({
   step: z.optional(z.number().check(z.positive())),
-  range: z.optional(z.object({ min: z.number(), max: z.number(), step: z.number().check(z.positive()) })),
+  range: z.optional(z.object({ min: z.number(), max: z.number(), step: z.number().check(z.positive()), initial: z.optional(z.number()) })),
   consequence: z.optional(z.object({
     label: z.string(), locale: z.string(), currency: z.string(), base_field: z.string(),
     nights: z.int().check(z.positive()), discount: z.optional(z.literal(true)),

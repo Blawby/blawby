@@ -48,8 +48,8 @@ export function HeroValueEditor({ field, value, draft, change, check, disabled, 
         {unit}
       </View>}
     {range ? <View style={{ width: '100%', maxWidth: 420 }}>
-      <ValueSlider label={label} disabled={disabled} {...range}
-        value={amount !== undefined && Number.isFinite(amount) ? Math.min(range.max, Math.max(range.min, amount)) : range.min}
+      <ValueSlider label={label} disabled={disabled} min={range.min} max={range.max} step={range.step}
+        value={amount !== undefined && Number.isFinite(amount) ? Math.min(range.max, Math.max(range.min, amount)) : range.initial ?? range.min}
         onChange={next => change(String(next))} ink={ink} />
       <View aria-hidden style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
         <Text style={{ color: ink.secondary }}>{range.min}{field.suffix}</Text>

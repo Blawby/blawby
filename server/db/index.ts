@@ -200,12 +200,15 @@ export const MERGED_SET = '(SELECT value AS id FROM json_each(merged_set.ids))'
  * part's result. `derived` are further CTEs after merged_set (`name AS ...`), for sets made from the first; those named in `beside` are
  * one row each, read once beside merged_set, and a part reads a column of one (`name.ids`) as it reads merged_set's.
  */
-export function mergeStatements(set: BatchQuery, parts: BatchQuery[], derived: BatchQuery[] = [], beside: string[] = []) {
+export function mergeStatements(set: BatchQuery & { context?: string }, parts: BatchQuery[], derived: BatchQuery[] = [], beside: string[] = []) {
   const columns = parts.map((part, index) => `(SELECT json_group_array(json_object(${selectedColumnNames(part.query)
     .map(name => `'${name}', "${name}"`).join(', ')})) FROM (${part.query})) AS part_${index}`)
+  // A correlated set carries the existing outer context into the parts without another CTE reference.
+  const rows = `SELECT json_group_array(id) AS ids FROM (${set.query})`
+  const source = set.context ? `SELECT ${set.context}.*, (${rows}) AS ids FROM ${set.context}` : rows
   return {
     query: {
-      query: `WITH merged_set AS MATERIALIZED (SELECT json_group_array(id) AS ids FROM (${set.query}))${derived.map(cte => `, ${cte.query}`).join('')} SELECT ${columns.join(', ')} FROM ${['merged_set', ...beside].join(', ')}`,
+      query: `WITH merged_set AS MATERIALIZED (${source})${derived.map(cte => `, ${cte.query}`).join('')} SELECT ${columns.join(', ')} FROM ${['merged_set', ...beside].join(', ')}`,
       params: [...set.params ?? [], ...derived.flatMap(cte => cte.params ?? []), ...parts.flatMap(part => part.params ?? [])],
     },
     read(result: D1Result): D1Result[] {

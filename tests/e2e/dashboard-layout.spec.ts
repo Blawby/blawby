@@ -178,6 +178,13 @@ test('All Homes draws its first dates from the calendar document and returns to 
     // The page request read the grid's first dates, so the browser reads none on arrival.
     expect(requested).toEqual([])
     const opening = await readOpening()
+    const direct = await page.request.get('/api/dashboard/bookings/calendar', { params: { view: 'screen', path: path + '?view=homes' } })
+    expect(direct.status(), await direct.text()).toBe(200)
+    expect(direct.headers()['x-d1-round-trip-count']).toBe('1')
+    const directCalendar = catalogScreenDocumentSchema.parse(await direct.json()).business_calendar
+    expect(directCalendar?.operation?.kind).toBe('inventory')
+    if (directCalendar?.operation?.kind !== 'inventory') throw new Error('The Homes view requires inventory')
+    expect(directCalendar.operation.scope?.all_homes_window).toEqual(opening.payload)
     const firstHome = opening.payload.homes.find(row => row.home.product_id === tenant.products['cabin-01']?.id)
     if (!firstHome) throw new Error('The opening window is missing Cabin 01')
     // The nights of Cabin 01 between the grid's left and right edges.
@@ -349,6 +356,15 @@ test('All Homes draws its first dates from the calendar document and returns to 
     await expect(page.getByRole('button', { name: 'Homes', exact: true })).toBeVisible()
     await page.getByRole('button', { name: 'List', exact: true }).click()
     await expect(page).toHaveURL(url => url.pathname === path && url.searchParams.get('view') === 'list' && url.searchParams.get('month') === nextMonth)
+    await expect(page.getByTestId('all-homes-grid')).toHaveCount(0)
+    const agenda = await page.request.get('/api/dashboard/bookings/calendar', { params: { view: 'screen', path: path + '?' + new URLSearchParams({ view: 'list', month: currentMonth }) } })
+    expect(agenda.status(), await agenda.text()).toBe(200)
+    expect(agenda.headers()['x-d1-round-trip-count']).toBe('1')
+    const list = catalogScreenDocumentSchema.parse(await agenda.json())
+    expect(list.business_calendar?.view).toBe('list')
+    expect(list.rows).toContainEqual(expect.objectContaining({
+      id: `stay:${june.booking_id}:arrival`, group: june.check_in_date, label: june.guest_name,
+    }))
     expect(errors).toEqual([])
   } finally {
     await testInfo.attach('calendar-viewport-reads.json', {

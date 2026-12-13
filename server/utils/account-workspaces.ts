@@ -30,15 +30,18 @@ export function prepareAccountWorkspaces(event: H3Event, user: string | BatchQue
     async read([members, media, pendingDraft]: D1Result[]) {
       const rows = members!.results as Array<{ id: string; slug: string; name: string; vertical: string; default_currency: string; member_id: string; role: string; calendar_json: string }>
       const logos = groupMediaPlacements(media!.results)
-      const organizations = await Promise.all(rows.map(async ({ calendar_json, ...row }) => ({
-        ...row,
-        workspace: describeWorkspace(row, locale),
-        catalog_access: catalogAccess(row.role),
-        operations_access: row.role.split(',').some(role => operationsRoles.has(role.trim())),
-        ...(options.actions ? { can_delete: await roleAllows({ organizationId: row.id, role: row.role, permissions: { organization: ['delete'] } }) } : {}),
-        calendar: calendar.decode(calendar_json),
-        image_url: mediaStillUrl(logos.get(row.id)?.[0]) ?? null,
-      })))
+      const organizations = await Promise.all(rows.map(async ({ calendar_json, ...row }) => {
+        const capabilities = calendar.decode(calendar_json)
+        return {
+          ...row,
+          workspace: describeWorkspace(row, locale, capabilities.default_mode),
+          catalog_access: catalogAccess(row.role),
+          operations_access: row.role.split(',').some(role => operationsRoles.has(role.trim())),
+          ...(options.actions ? { can_delete: await roleAllows({ organizationId: row.id, role: row.role, permissions: { organization: ['delete'] } }) } : {}),
+          calendar: capabilities,
+          image_url: mediaStillUrl(logos.get(row.id)?.[0]) ?? null,
+        }
+      }))
       const website_setup_action = draft
         ? draft.read(pendingDraft!)
           ? { ...WEBSITE_ONBOARDING_RESUME_ACTION, kind: 'resume' as const }

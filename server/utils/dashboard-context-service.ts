@@ -151,7 +151,7 @@ export function presentDashboardContext(
   return {
     success: true as const,
     personal_workspace: personalWorkspace(locale),
-    organization: { ...business, effective_plan, media, features, calendar, workspace: describeWorkspace(business, locale), member_id: memberId },
+    organization: { ...business, effective_plan, media, features, calendar, workspace: describeWorkspace(business, locale, calendar.default_mode), member_id: memberId },
     locations,
     has_unread,
     workspaces,

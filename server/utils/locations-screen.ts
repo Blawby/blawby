@@ -171,7 +171,9 @@ function locationDocument(event: H3Event, slug: string, leaf: string, query: Rec
         gallery: {
           asset_path: assetPath, categories, asset_categories: Object.fromEntries(media.map(asset => [asset.id, asset.category ?? 'other'])),
           default_category: 'other', empty_illustration: '/images/empty-states/photos.webp',
-          ...(videoUpload ? { video: { label: t('upload_a_file'), max_bytes: MAX_VIDEO_BYTES, poster_bytes: MAX_POSTER_BYTES } } : {}),
+          video_ids: media.filter(asset => asset.kind === 'video').map(asset => asset.id),
+          video_label: platformText(locale, 'cms_metadata.registry.video_d534be'), video_unavailable: t('no_video_upload'),
+          ...(videoUpload ? { video: { label: t('add_video'), max_bytes: MAX_VIDEO_BYTES, poster_bytes: MAX_POSTER_BYTES } } : {}),
           labels: { category: t('category'), all: platformText(locale, 'site.photos.category_all'), select: t('select_media'), done: t('done'),
             remove: t('remove_selected_photos'), empty: t('no_location_media_yet'), no_matches: t('no_results_found'), category_failed: t('failed_to_update_photo'),
             cancel: t('cancel'), save: t('save') },

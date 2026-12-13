@@ -46,7 +46,7 @@ test('a new article saves its composed body as a draft, then publishes and retri
     await expect(page.getByText('This field is required', { exact: true }).first()).toBeVisible()
     expect((await page.goto(blogCreatePath(orgSlug)))?.status()).toBe(200)
     const titleField = page.getByLabel('Title', { exact: true })
-    const bodyField = page.getByLabel('Text 1', { exact: true })
+    const bodyField = page.getByLabel('Article body', { exact: true })
     const category = page.getByRole('combobox', { name: 'Category', exact: true })
     await titleField.fill(title)
     await category.click()

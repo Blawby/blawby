@@ -573,7 +573,9 @@ export function prepareStayHomesDocument(productId: string | BatchQuery | null, 
   return prepareStayHomesRead({ sql: BATCH_VIEWER.organization }, productId, viewerHomes(locationId))
 }
 
-export function prepareStayHomeCards(page?: { size: number; after?: [string, string]; search?: string }) {
+const homeListedAtSql = `EXISTS (SELECT 1 FROM product_locations pl WHERE pl.organization_id = c.organization_id AND pl.product_id = c.product_id AND pl.location_id = ?)`
+
+export function prepareStayHomeCards(page?: { size: number; after?: [string, string]; search?: string; locationId?: string }) {
   const scope = viewerHomes()
   if (!page) return prepareStayHomeSelection({ sql: BATCH_VIEWER.organization }, null, scope, true)
   const org = BATCH_VIEWER.organization
@@ -583,10 +585,11 @@ export function prepareStayHomeCards(page?: { size: number; after?: [string, str
       JOIN product_booking_configs b ON b.organization_id = c.organization_id AND b.product_id = c.product_id
       ${page.search ? 'JOIN business_locations l ON l.organization_id = c.organization_id AND l.id = c.location_id' : ''}
       WHERE c.organization_id = ${org} AND p.active = 1 AND ${presentProductSql('p')} AND ${scope.sql}
+      ${page.locationId ? `AND ${homeListedAtSql}` : ''}
       ${page.search ? `AND ${homeNameAndAddressMatch(true)}` : ''}
       ${page.after ? 'AND (c.internal_name, c.product_id) > (?, ?)' : ''}
       ORDER BY c.internal_name, c.product_id LIMIT ?`,
-    params: [...scope.params, ...page.search ? [page.search] : [], ...page.after ?? [], page.size],
+    params: [...scope.params, ...page.locationId ? [page.locationId] : [], ...page.search ? [page.search] : [], ...page.after ?? [], page.size],
   }
   const shown: BatchQuery = { query: `SELECT id AS product_id FROM ${MERGED_SET}`, params: [] }
   const organization = { query: org, params: [] }
@@ -604,7 +607,7 @@ export function prepareStayHomeCards(page?: { size: number; after?: [string, str
   }), priceAt) }
 }
 
-export function prepareStayHomeDraftTargets(): BatchQuery {
+export function prepareStayHomeDraftTargets(locationId?: string): BatchQuery {
   return { query: `SELECT c.product_id, c.internal_name AS label,
     (SELECT json_group_array(listing_id ORDER BY listing_id) FROM product_airbnb_listings
       WHERE organization_id = c.organization_id AND product_id = c.product_id) AS airbnb_listing_ids
@@ -612,7 +615,8 @@ export function prepareStayHomeDraftTargets(): BatchQuery {
     JOIN products p ON p.organization_id = c.organization_id AND p.id = c.product_id
     WHERE c.organization_id = CASE WHEN ${roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ operations: ['update'] }))} THEN ${BATCH_VIEWER.organization} END
       AND p.active = 1 AND ${presentProductSql('p')} AND NOT ${liveHomeSql('p')}
-    ORDER BY c.internal_name, c.product_id` }
+      ${locationId ? `AND ${homeListedAtSql}` : ''}
+    ORDER BY c.internal_name, c.product_id`, params: locationId ? [locationId] : [] }
 }
 
 /** The viewer's homes' settings and nightly offers for a screen's batch, without the photos, rooms and accessibility it doesn't show. */

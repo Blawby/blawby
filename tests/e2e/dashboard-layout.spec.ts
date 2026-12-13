@@ -1177,6 +1177,22 @@ test.describe('dashboard pane hierarchy', () => {
       await open(page, fees)
       await expect(page.getByRole('spinbutton', { name: 'Cleaning fee', exact: true })).toHaveValue('25')
       await page.screenshot({ path: testInfo.outputPath('home-price-and-fees.png') })
+      const cleaning = page.getByRole('spinbutton', { name: 'Cleaning fee', exact: true })
+      const saveCleaning = async (value: number | null) => {
+        const write = page.waitForResponse(response => response.request().method() === 'PATCH' && new URL(response.url()).pathname === new URL(homeApi, baseURL).pathname)
+        await page.getByTestId('catalog-save').click()
+        const response = await write
+        expect(response.status(), await response.text()).toBe(200)
+        const home = await readHome() as { calendar_rules: { standard_fees?: Record<string, number> } | null }
+        expect(home.calendar_rules?.standard_fees?.PASS_THROUGH_CLEANING_FEE).toBe(value ?? undefined)
+        await open(page, fees)
+        await expect(cleaning).toHaveValue(value === null ? '' : String(value))
+      }
+      await cleaning.fill('0')
+      await saveCleaning(0)
+      await page.getByRole('button', { name: 'Cleaning fee −', exact: true }).click()
+      await expect(cleaning).toHaveAttribute('placeholder', 'Not set')
+      await saveCleaning(null)
     } finally {
       try {
         if (created) expect((await page.request.delete(`${templates}/${created.id}`, { params: { org: tenant.slug }, data: { version: created.version } })).status()).toBe(200)

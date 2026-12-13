@@ -1,12 +1,11 @@
 import type { DashboardDocumentLink } from './dashboard-presentation'
 
 /** A catalog filter selected from the workspace tab, guided setup, or the filter control. */
-export function catalogFilterLink(slug: string, kind = 'all'): DashboardDocumentLink {
+export function catalogFilterLink(slug: string, kind = 'all', locationId?: string | null): DashboardDocumentLink {
   const base = `/dashboard/${encodeURIComponent(slug)}/products`
-  const filter = kind === 'all' ? '' : '?' + new URLSearchParams({ kind })
-  const query = new URLSearchParams({ org: slug, document: 'true' })
-  if (kind !== 'all') query.set('kind', kind)
-  return { to: base + filter, document: { kind: 'catalog_screen', endpoint: '/api/dashboard/catalog?' + query } }
+  const filter = new URLSearchParams({ ...kind !== 'all' && { kind }, ...locationId && { location_id: locationId } })
+  const query = new URLSearchParams({ org: slug, document: 'true', ...Object.fromEntries(filter) })
+  return { to: base + (filter.size ? '?' + filter : ''), document: { kind: 'catalog_screen', endpoint: '/api/dashboard/catalog?' + query } }
 }
 
 export function catalogMenuLink(slug: string, locationId?: string | null, sectionId?: string, field?: string, noun: 'section' | 'collection' = 'section'): DashboardDocumentLink {

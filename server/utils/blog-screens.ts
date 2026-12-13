@@ -15,6 +15,7 @@ import { platformText } from '~/shared/platform-locales'
 import { ARTICLE_COLLECTIONS, ARTICLE_COLLECTION_SLUGS, isArticleCollection, type ArticleCollection } from '~/utils/article-collections'
 import { tenantPageBlockRegistry } from '~/utils/tenant-page-blocks'
 import { formatTimestamp } from '~/utils/timezone'
+import { tenantOrganizationOrigin } from '~/utils/tenant-organization-origin'
 
 /** What each block type starts as, and the order the Add rows list them in. */
 const NEW_BLOCKS: Record<string, EditorBlock> = {
@@ -64,7 +65,7 @@ export function blogScreenPane(event: H3Event, slug: string, leaf: 'blog' | 'art
   const categories = saved ? blogPostCategoriesQuery(postId, websiteEditorOrganization) : articleCategoriesQuery(websiteEditorOrganization, collectionParam ?? 'blog')
   const resource = { resource: `blog-order:${slug}` }
   const siblings = saved && platform ? prepareBlogList(websiteEditorOrganization, null, mcpPageWindow({ limit: 100 }, resource), null) : null
-  return { slug, statements: [...saved?.queries ?? [], categories, ...siblings?.queries ?? []], read: async ({ env, organization, rows }) => {
+  return { slug, statements: [...saved?.queries ?? [], categories, ...siblings?.queries ?? []], read: async ({ env, organization, rows, session }) => {
     if (!isOrganizationWideRole(organization.role)) throw new HTTPError({ statusCode: 404, message: 'Not found or access denied' })
     const post = saved ? await saved.read(rows.slice(0, saved.queries.length), env) as Post : null
     const offset = saved?.queries.length ?? 0
@@ -74,7 +75,7 @@ export function blogScreenPane(event: H3Event, slug: string, leaf: 'blog' | 'art
     const at = one('at') === null ? null : Number(one('at'))
     const savedCount = (post?.content_document?.blocks ?? []).length
     if (at !== null && (!Number.isInteger(at) || at < 0 || at >= savedCount)) throw new HTTPError({ statusCode: 400, message: platformText(applicationLocale(event), 'cms.no_block_at_place') })
-    return articleDocument(event, slug, organization, postId, collectionParam, (one('add') ?? '').split(',').filter(type => type in NEW_BLOCKS), at, post, tree, collection, order)
+    return articleDocument(event, slug, organization, postId, collectionParam, (one('add') ?? '').split(',').filter(type => type in NEW_BLOCKS), at, post, tree, collection, order, session.user.name, env)
   } }
 }
 
@@ -115,7 +116,7 @@ function blogListDocument(event: H3Event, slug: string, organization: DashboardO
 
 /** One article: its title, its blocks with the ones the owner is adding, its filing, and where it is published. */
 function articleDocument(event: H3Event, slug: string, organization: DashboardOrganizationRow, postId: string, collectionParam: ArticleCollection | null, added: string[], at: number | null,
-  post: Post | null, tree: ReturnType<typeof readArticleCategories>, collection: ArticleCollection, order: string[]): CatalogScreenDocument {
+  post: Post | null, tree: ReturnType<typeof readArticleCategories>, collection: ArticleCollection, order: string[], draftAuthor: string, env: MemberResources['env']): CatalogScreenDocument {
   const locale = applicationLocale(event)
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
   const platform = slug === 'platform'
@@ -126,7 +127,7 @@ function articleDocument(event: H3Event, slug: string, organization: DashboardOr
   const upload = { path: `/api/editor/organizations/${encodeURIComponent(organization.id)}/media/upload`, field: 'image' as const, accept: 'image' as const, max_bytes: 20 * 1024 * 1024,
     choose_label: t('add_photos'), replace_label: t('add_more_photos'), remove_label: t('remove_photo'),
     move_earlier_label: t('move_photo_earlier'), unavailable_label: t('this_device_cannot_choose_a_file_here'), unverified_label: t('the_upload_could_not_be_verified') }
-  const saved_blocks = (post?.content_document?.blocks ?? (creating ? [NEW_BLOCKS.markdown!] : [])) as EditorBlock[]
+  const saved_blocks = (post?.content_document?.blocks ?? [NEW_BLOCKS.markdown!]) as EditorBlock[]
   // Blocks being added go after the saved block at `at`, where a block was put at the cursor, or at the end.
   const adding = added.map(type => structuredClone(NEW_BLOCKS[type]!))
   const blocks = at === null ? [...saved_blocks, ...adding] : [...saved_blocks.slice(0, at + 1), ...adding, ...saved_blocks.slice(at + 1)]
@@ -143,14 +144,25 @@ function articleDocument(event: H3Event, slug: string, organization: DashboardOr
   const createdPath = `${base}/{id}`
 
   const fields: CatalogField[] = [
-    { key: 'title', label: t('title'), kind: 'text', value: post?.title ?? '', trim: true },
-    ...blocks.flatMap((block, index) => blockFields(locale, block, `content_blocks.${index}`, index + 1, upload, platform, { split: { list: 'content_blocks', index,
-      rest: structuredClone(NEW_BLOCKS.markdown!) as unknown as Record<string, unknown>, to: type => tail({ add: type, at: String(index) }, creating ? createdPath : here) } })),
+    { key: 'title', label: t('title'), placeholder: t('title'), kind: 'text', canvas: 'heading', value: post?.title ?? '', trim: true },
+    ...blocks.flatMap((block, index) => {
+      const prefix = `content_blocks.${index}`
+      const text = block.type === 'markdown'
+      const controls = blockFields(locale, block, prefix, text ? null : index + 1, upload, platform, { split: { list: 'content_blocks', index,
+        rest: structuredClone(NEW_BLOCKS.markdown!) as unknown as Record<string, unknown>, to: type => tail({ add: type, at: String(index) }, creating ? createdPath : here) } })
+      if (!text) return controls
+      return controls.flatMap((field): CatalogField[] => {
+        if (field.key === `${prefix}.data.editor_mode` || field.key === `${prefix}.data.title` && !field.value) return []
+        return [{ ...field, ...(field.key === `${prefix}.data.markdown` ? { canvas: 'body', label: t('article_body') } : { canvas: 'heading' }) }]
+      })
+    }),
+    { key: 'author_name', label: t('authoring_author'), kind: 'text', section_heading: t('publishing_details'), value: post ? String(post.author_name ?? t('not_set')) : draftAuthor, display_only: true, optional: true },
     { key: 'category_id', label: t('category'), hint: t('choose_a_category_before_publishing'), kind: 'select', value: post?.category?.id ?? '', optional: true, omit_empty: true,
       choices: [{ value: '', label: t('no_category') }, ...tree.map(category => ({ value: category.id, label: trail(category.id).join(' › ') }))] },
+    { key: 'status', label: t('status'), kind: 'text', value: t(post?.status === 'published' ? 'published' : 'draft'), display_only: true, optional: true },
+    { key: 'published_at', label: t('date'), kind: 'text', value: typeof post?.published_at === 'string' ? formatTimestamp(post.published_at, locale, organization.timezone, { dateStyle: 'medium' }) : t('not_set'), display_only: true, optional: true },
     { key: 'excerpt', label: t('excerpt'), kind: 'textarea', value: post?.excerpt ?? '', optional: true, trim: true },
     { key: 'seo_keywords', label: t('seo_keywords'), kind: 'text', value: post?.seo_keywords ?? '', optional: true, trim: true, max_length: 500 },
-    ...post ? [{ key: 'slug', label: t('url_slug'), kind: 'text', value: String(post.slug ?? ''), trim: true } satisfies CatalogField] : [],
     { key: 'visibility', label: t('visibility'), kind: 'select', value: String(post?.visibility ?? 'listed'),
       choices: [{ value: 'listed', label: t('listed') }, { value: 'unlisted', label: t('unlisted') }] },
   ]
@@ -179,7 +191,12 @@ function articleDocument(event: H3Event, slug: string, organization: DashboardOr
   const origin = organization.public_url
   const absolute = (path: unknown) => typeof path === 'string' && path && origin ? new URL(path, origin).toString() : null
   const publicUrl = post ? absolute(post.public_url) : null
-  const view = post ? publicUrl ?? absolute(post.preview_url) : null
+  const previewOrigin = organization.subdomain ? tenantOrganizationOrigin({
+    platformDomain: env.NUXT_PUBLIC_PLATFORM_DOMAIN ?? '', freeOrganizationDomain: env.NUXT_PUBLIC_FREE_ORGANIZATION_DOMAIN ?? '',
+    subdomain: organization.subdomain, canonicalDomain: origin,
+  }) : null
+  const previewPath = post?.preview_url ?? post?.public_path
+  const view = previewOrigin && typeof previewPath === 'string' ? new URL(previewPath, previewOrigin).href : null
   const position = post ? order.indexOf(post.id) : -1
   const reorder = (direction: -1 | 1): CatalogRow[] => {
     const neighbor = order[position + direction]
@@ -192,7 +209,6 @@ function articleDocument(event: H3Event, slug: string, organization: DashboardOr
   const publishRows: CatalogRow[] = post ? [
     ...post.status === 'published' ? [] : [{ id: 'publish', group: 'publish', label: t('publish'), summary: t('saving_here_publishes_the_article_now_nothing_is_published_later_on_its'), needs_saved: t('save_your_changes_before_publishing'),
       action: { kind: 'request' as const, label: t('publish'), requests: [{ path: `${api}/${encodeURIComponent(postId)}/publish`, method: 'POST' as const, body: { updated_at: post.updated_at } }] } }],
-    ...view ? [{ id: 'preview', group: 'publish', label: t('preview'), to: tail({ editMode: 'preview', previewViewport: 'desktop' }) }] : [],
     ...publicUrl ? [{ id: 'view', group: 'publish', label: t('view'), external_url: publicUrl }] : [],
     ...reorder(-1), ...reorder(1),
     { id: 'delete', group: 'publish', label: t('delete_article'), status: 'error' as const,
@@ -206,7 +222,8 @@ function articleDocument(event: H3Event, slug: string, organization: DashboardOr
       { id: 'manage-categories', group: 'tools', label: t('manage_categories'), icon: 'i-lucide-folder', to: `${base}/categories?${new URLSearchParams({ collection })}`,
         document: { kind: 'catalog_screen', endpoint: contentScreenEndpoint(slug, 'categories', { collection }) } },
       ...publishRows],
-    save_label: post ? t('save') : t('save_draft'),
+    save_in_header: true, save_label: post ? t('save') : t('save_draft'),
+    ...(view ? { header_actions: [{ id: 'preview', label: t('preview'), icon: 'i-lucide-eye', to: tail({ editMode: 'preview', previewViewport: 'desktop' }) }] } : {}),
     commit: post
       ? { kind: 'submit_request', path: `${api}/${encodeURIComponent(postId)}`, method: 'PATCH', ...added.length || at !== null ? { return_to: tail({}) } : {}, base: { updated_at: post.updated_at, collection, content_blocks: blocks.map(own) } }
       : { kind: 'submit_request', path: `${api}/posts`, method: 'POST', idempotency_key: 'idempotency_key', id_key: 'id', return_to: createdPath, base: { collection, content_blocks: blocks.map(own) } },

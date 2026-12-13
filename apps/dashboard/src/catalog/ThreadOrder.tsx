@@ -30,8 +30,12 @@ export function ThreadOrder({ data, host, ink, L, changed }: { data: ThreadScree
   const [trackingUrl, setTrackingUrl] = useState('')
   const [saving, setSaving] = useState(false)
   const fulfilled = useRef(0)
+  const currentRead = useRef({ host, L })
+  currentRead.current = { host, L }
+  const { subscribeRefresh } = host
   const load = useCallback(async () => {
     const started = fulfilled.current
+    const { host, L } = currentRead.current
     try {
       const result = await host.request(`/api/dashboard/orders?${new URLSearchParams({ conversation_id: data.conversation_id })}`)
       // A fulfillment finished while this read was in flight: its answer is older than the saved order.
@@ -42,9 +46,9 @@ export function ThreadOrder({ data, host, ink, L, changed }: { data: ThreadScree
       if (!next) setError(L('cms.this_order_could_not_be_found'))
       else { setError(''); setOpen(was => was || (next.status === 'paid' && !next.fulfilled_at)) }
     } catch (cause) { setError(message(cause)) }
-  }, [host, data.conversation_id, L])
+  }, [data.conversation_id])
   useEffect(() => { void load() }, [load])
-  useEffect(() => host.subscribeRefresh(() => void load()), [host, load])
+  useEffect(() => subscribeRefresh(() => void load()), [subscribeRefresh, load])
   if (!order) return error ? <Text accessibilityRole="alert" style={{ color: ink.accent, marginHorizontal: 16 }}>{error}</Text> : null
   const text = { color: ink.text } as const
   const money = (amount: number) => formatMinorAmount(amount, order.currency as Parameters<typeof formatMinorAmount>[1])

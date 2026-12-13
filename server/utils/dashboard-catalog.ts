@@ -47,7 +47,7 @@ import { oncePerRequest } from '~/server/utils/request-scope'
 
 const kinds = [
   { value: 'menu', label: 'menu', empty: 'no_menu_yet' }, { value: 'experience', label: 'experiences', empty: 'no_experiences_yet' },
-  { value: 'service', label: 'services', empty: 'no_services_yet' }, { value: 'stay', label: 'places_to_stay', empty: 'no_places_to_stay_yet' },
+  { value: 'service', label: 'practice_areas_and_consultations', empty: 'no_practice_areas_or_consultations_yet' }, { value: 'stay', label: 'places_to_stay', empty: 'no_places_to_stay_yet' },
   { value: 'table', label: 'insights_tables', empty: 'no_tables_yet' }, { value: 'item', label: 'products', empty: 'no_products_yet' },
 ]
 
@@ -465,7 +465,7 @@ export async function presentDashboardCatalog(event: H3Event, slug: string, quer
   const listings = layout === 'listings' ? listing_context : null
   const document: CatalogScreenDocument = {
     title: screen.title, presentation: dashboardPresentation, rows: [], fields: [], toolbar: [],
-    ...(!isMenu ? { filters: filters.map(filter => ({ ...filter, ...catalogFilterLink(slug, filter.value) })), active_filter: kind, filter_label: t('kind') } : {}),
+    ...(!isMenu ? { filters: filters.map(filter => ({ ...filter, ...catalogFilterLink(slug, filter.value, location?.id) })), active_filter: kind, filter_label: t('kind') } : {}),
     image_size: 48, card_image_size: 72,
   }
   const newOffering = createOffering()
@@ -479,14 +479,14 @@ export async function presentDashboardCatalog(event: H3Event, slug: string, quer
     if (kind !== 'stay' || !listings?.manage) document.toolbar!.push(add)
   }
   if (settings && !isMenu) document.toolbar!.push({ ...settings, id: 'settings', icon: 'i-lucide-settings', symbol: 'gearshape', native: 'shipping-pickup' })
-  const setup = page?.search ? null : listing_context?.first_home_setup
+  const setup = location || page?.search ? undefined : listing_context?.first_home_setup
   if (listings && setup) {
     document.intro = { title: setup.title, rows: [
       { ...addHome, label: setup.manual.label, summary: setup.manual.detail, to: setup.manual.to },
       { id: 'airbnb', label: setup.airbnb.label, summary: setup.airbnb.detail, icon: 'i-simple-icons-airbnb', symbol: 'house',
         to: setup.airbnb.can_connect ? setup.airbnb.to : dashboard + '/billing', native: setup.airbnb.can_connect ? 'airbnb-connections' : 'plan-billing', query: { mode: 'onboarding' } },
     ] }
-  } else if (listings?.resume_home_setup) {
+  } else if (!location && listings?.resume_home_setup) {
     const resume = listings.resume_home_setup
     document.intro = { rows: [{ ...addHome, label: resume.label, summary: resume.detail, to: resume.to }] }
   }
@@ -501,7 +501,8 @@ export async function presentDashboardCatalog(event: H3Event, slug: string, quer
       return { ...row, to, ...(row.native === 'menu' ? catalogMenuLink(slug, row.query?.location_id) : {}), ...(row.image ? { image_fit: 'cover' as const } : {}) }
     })
     if (listings) {
-      document.cards = listings.homes.map(home => {
+      const ids = location ? new Set(scopedProducts.map(product => product.id)) : null
+      document.cards = listings.homes.filter(home => !ids || ids.has(home.product_id)).map(home => {
         const label = home.internal_name
         const address = [home.address?.address, home.address?.city, home.address?.country].filter(Boolean).join(', ')
         const price = home.base_price_minor === null ? t('no_price_set') : formatProductMoney({ unit_amount: home.base_price_minor, currency: home.currency }, locale)
@@ -512,7 +513,7 @@ export async function presentDashboardCatalog(event: H3Event, slug: string, quer
           badge: { label: status, tone: home.live ? 'success' : 'neutral' } }
       })
       if (document.cards.length > 1 || page?.search) document.search = { label: t('search_listings'), empty_label: t('no_listings_match_your_search') }
-      const drafts = page ? data.drafts : listings.homes.filter(home => !home.live)
+      const drafts = page ? data.drafts : listings.homes.filter(home => !home.live && (!ids || ids.has(home.product_id)))
         .map(home => {
           if (!('airbnb_listings' in home)) throw new Error('The full listings read is missing its activation targets')
           return { product_id: home.product_id, label: home.internal_name, airbnb_listing_ids: home.airbnb_listings.map(listing => listing.listing_id) }
@@ -621,7 +622,7 @@ export async function presentDashboardCatalog(event: H3Event, slug: string, quer
       const selectedScope = location?.id ?? null
       const canEdit = wide && source.location_id === selectedScope
       const expected = sectionList(source.id)
-      const rows = expected.map(sectionItem)
+      const rows = (location && !canEdit ? expected.filter(id => products.some(product => product.id === id && product.at_location)) : expected).map(sectionItem)
       const itemPath = `${editorPath}/${encodeURIComponent(source.id)}/products${queryScope}`
       const pickTarget = (dishSection ? menu : scopedCollections).filter(section => section.id !== source.id).map(section => ({
         id: section.id, label: section.name, summary: section.location_id ? locations.find(place => place.id === section.location_id)?.title : t('shared_by_every_location'),
@@ -689,16 +690,18 @@ export function prepareDashboardCatalog(scope: { organizationId: string | { sql:
   const locationRead = prepareDashboardLocations(locationGate ? { sql: '(SELECT organization_id FROM offering_cards_visible)' } : scope.organizationId, scope.assignedUserId, true)
   const locationQueries = locationRead.queries.map(statement => locationGate
     ? withCte('offering_cards_visible', locationGate, statement, true) : statement)
-  const homes = prepareDashboardCatalogHomes(query.document === 'true', page, query.cursor === undefined && !page?.search)
+  const selected = typeof query.location_id === 'string' ? query.location_id : undefined
+  const homes = prepareDashboardCatalogHomes(query.document === 'true', page && { ...page, locationId: selected }, query.cursor === undefined && !page?.search && (!page || !selected))
   const firstPage = page && query.cursor === undefined
   const counts = firstPage ? {
-    query: `SELECT p.kind, count(*) AS total FROM products p WHERE ${productsInScope} GROUP BY p.kind`, params: scopeParams,
+    query: `SELECT p.kind, count(*) AS total FROM products p WHERE ${productsInScope}
+      ${selected ? 'AND EXISTS (SELECT 1 FROM product_locations pl WHERE pl.organization_id = p.organization_id AND pl.product_id = p.id AND pl.location_id = ?)' : ''}
+      GROUP BY p.kind`, params: [...scopeParams, ...selected ? [selected] : []],
   } : null
-  const drafts = firstPage && !page.search && (kind === 'all' || kind === 'stay') ? prepareStayHomeDraftTargets() : null
+  const drafts = firstPage && !page.search && (kind === 'all' || kind === 'stay') ? prepareStayHomeDraftTargets(selected) : null
   const kitchenOrganization = `CASE WHEN ${roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ menu: ['read'] }))} THEN ${BATCH_VIEWER.organization} END`
   const kitchenPlaces = `SELECT DISTINCT pl.location_id FROM product_locations pl JOIN products p ON p.organization_id = pl.organization_id AND p.id = pl.product_id
     WHERE pl.organization_id = ${kitchenOrganization} AND p.kind = 'table' AND ${listingGrantSql('pl.organization_id', 'pl.product_id', BATCH_VIEWER.member, 'task')}`
-  const selected = typeof query.location_id === 'string' ? query.location_id : null
   const queries: BatchQuery[] = [
     { query: kitchenPlaces, params: [] },
     { query: `SELECT p.id, p.name, p.description FROM products p JOIN product_publications pub ON pub.product_id = p.id AND pub.organization_id = p.organization_id
@@ -706,7 +709,7 @@ export function prepareDashboardCatalog(scope: { organizationId: string | { sql:
         AND EXISTS (SELECT 1 FROM (${kitchenPlaces}) place WHERE (? IS NULL OR place.location_id = ?)
           AND (NOT EXISTS (SELECT 1 FROM product_locations pl WHERE pl.organization_id = p.organization_id AND pl.product_id = p.id)
             OR EXISTS (SELECT 1 FROM product_locations pl WHERE pl.organization_id = p.organization_id AND pl.product_id = p.id AND pl.location_id = place.location_id)))
-      ORDER BY p.name, p.id`, params: [selected, selected] },
+      ORDER BY p.name, p.id`, params: [selected ?? null, selected ?? null] },
     { query: `
       SELECT p.id, p.kind,
         EXISTS (SELECT 1 FROM product_locations pl WHERE pl.organization_id = p.organization_id AND pl.product_id = p.id) AS has_location,

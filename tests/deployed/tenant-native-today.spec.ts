@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test'
 import { z } from 'zod'
 import { insightsIndexSchema, insightsOverviewSchema, insightsPageSchema } from '../../shared/insights'
 import { paymentMoney } from '../../shared/payment-display'
-import { dashboardPresentationSchema } from '../../shared/dashboard-presentation'
+import { dashboardPresentationSchema } from '../../shared/dashboard-presentation-contract'
 import type { EarningsPerformance } from '../../shared/earnings-display'
 import { layoutDocumentSchema } from '../../shared/dashboard-layout'
 

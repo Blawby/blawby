@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { dashboardPresentationSchema, dashboardDocumentReferenceSchema } from '~/shared/dashboard-presentation'
+import { dashboardPresentationSchema, dashboardDocumentReferenceSchema } from '~/shared/dashboard-presentation-contract'
 import { hasCompletedWebsiteSetup } from '~/shared/onboarding-flow'
 import { platformText } from '~/shared/platform-locales'
 import { isLegalPractice } from '~/utils/site-routing'

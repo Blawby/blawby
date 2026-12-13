@@ -10,6 +10,15 @@ export function uploadLimit(locale: string, max_bytes: number) {
   return { max_bytes, too_large_label: platformText(locale, 'cms.file_size_limit', { mb }) }
 }
 
+/** A photos field's upload to the business's media library, with every word of choosing, dropping, ordering and marking the cover. */
+export function photoUpload(locale: string, organizationId: string, max_bytes = 20 * 1024 * 1024) {
+  const t = (key: string) => platformText(locale, `cms.${key}`)
+  return { path: `/api/editor/organizations/${encodeURIComponent(organizationId)}/media/upload`, field: 'image' as const, accept: 'image' as const, ...uploadLimit(locale, max_bytes),
+    choose_label: t('add_photos'), replace_label: t('add_more_photos'), remove_label: t('remove_photo'), move_earlier_label: t('move_photo_earlier'),
+    cover_label: t('cover_photo'), make_cover_label: t('make_cover_photo'), drop_label: t('choose_photos_or_drag_them_here'), browse_label: t('click_to_browse'),
+    unreadable_label: t('the_photo_could_not_be_read'), unavailable_label: t('this_device_cannot_choose_a_file_here'), unverified_label: t('the_upload_could_not_be_verified') }
+}
+
 export const VIDEO_MIME_TYPES = new Set(["video/mp4", "video/webm"]);
 export const POSTER_IMAGE_MIME_TYPES = new Set(["image/gif", "image/jpeg", "image/png", "image/webp"]);
 export const R2_IMAGE_MIME_TYPES = new Set(["image/avif"]);

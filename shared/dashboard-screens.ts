@@ -168,6 +168,7 @@ export const DASHBOARD_SCREENS: readonly DashboardScreen[] = [
   content('careers/new', 'career-job-editor', 'career', { with: { job_id: 'new' } }),
   content('newsletter', 'newsletter', 'newsletter', { index: true }),
   content('pages', 'organization-pages', 'pages', { index: true, blank: true }),
+  content('pages/tasks', 'organization-page-tasks', 'pages', { with: { pages_view: 'tasks' } }),
   content('pages/:page_id', 'organization-page', 'page', { index: true, preview: true, take: ['page_id'] }),
   content('pages/:page_id/title', 'organization-page-title', 'page', { take: ['page_id'], with: { page_field: 'title' } }),
   content('pages/:page_id/summary', 'organization-page-summary', 'page', { take: ['page_id'], with: { page_field: 'summary' } }),

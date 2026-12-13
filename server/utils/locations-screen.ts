@@ -9,7 +9,7 @@ import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { locationsScreenEndpoint, productCreatePath, type CatalogField, type CatalogRow, type CatalogScreenDocument, type LocationLeaf } from '~/shared/catalog-screen'
 import { phoneFieldWords, platformText } from '~/shared/platform-locales'
 import { MAX_ORDERED_MEDIA_ASSETS, mediaStillUrl, WRITABLE_MEDIA_CATEGORIES } from '~/shared/media-placement-contract'
-import { uploadLimit, MAX_IMAGE_BYTES, MAX_POSTER_BYTES, MAX_VIDEO_BYTES } from '~/server/utils/media-mime'
+import { photoUpload, uploadLimit, MAX_IMAGE_BYTES, MAX_POSTER_BYTES, MAX_VIDEO_BYTES } from '~/server/utils/media-mime'
 import { cloudflareImagesConfigured } from '~/server/utils/cloudflare-images'
 import { photoCategories } from '~/utils/product-presentation'
 import { parseSpecialHours } from '~/shared/reservation-hours'
@@ -161,9 +161,7 @@ function locationDocument(event: H3Event, slug: string, leaf: string, query: Rec
     case 'photos': {
       const media = (overview.gallery?.media ?? []) as MediaAsset[]
       const assetPath = `/api/editor/organizations/${encodeURIComponent(organization.id)}/media`
-      const upload = { path: `${assetPath}/upload`, field: 'image' as const, accept: 'image' as const, ...uploadLimit(locale, MAX_IMAGE_BYTES),
-        choose_label: t('add_photos'), replace_label: t('add_more_photos'), remove_label: t('remove_photo'),
-        move_earlier_label: t('move_photo_earlier'), unavailable_label: t('this_device_cannot_choose_a_file_here'), unverified_label: t('the_upload_could_not_be_verified') }
+      const upload = photoUpload(locale, organization.id, MAX_IMAGE_BYTES)
       const categories = photoCategories(organization.vertical, media.map(asset => asset.category)).map(({ id }) => {
         const writable = (WRITABLE_MEDIA_CATEGORIES as readonly string[]).includes(id)
         return { value: id, label: writable ? platformText(locale, `site.photos.category_${id}`) : t(id), writable }

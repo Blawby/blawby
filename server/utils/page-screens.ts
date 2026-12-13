@@ -1,4 +1,4 @@
-import { uploadLimit } from '~/server/utils/media-mime'
+import { photoUpload } from '~/server/utils/media-mime'
 import { HTTPError, type H3Event } from 'nitro'
 import { prepareOrganizationLocations, type MemberPane, type MemberResources } from '~/server/utils/dashboard-context'
 import { blockFields, blockMediaSlots, recordFields, requestBlock, type BlockReferences, type EditorBlock } from '~/server/utils/block-fields'
@@ -16,7 +16,7 @@ import { formatTenantLocalePath } from '~/utils/tenant-locale-path'
 import { createTenantPageBlock, isTenantPageBlockAllowed, tenantPageBlockRegistry, tenantPageLocalizedTextFields, type TenantPageBlockType } from '~/utils/tenant-page-blocks'
 import { reorderTenantPageRecords, tenantPageBlockLabel, tenantPageRecordNouns, tenantPageRecordTitle, type TenantPageBlockCollection } from '~/utils/tenant-page-block-sections'
 import { createTenantPageEditorData, tenantPageBlockSummary } from '~/utils/tenant-page-editor'
-import type { CatalogField, CatalogRow, CatalogScreenDocument } from '~/shared/catalog-screen'
+import type { CatalogRow, CatalogScreenDocument } from '~/shared/catalog-screen'
 import { catalogPreview } from '~/server/utils/dashboard-editor-resources'
 
 type PageBlock = EditorBlock & { id: string; position: number }
@@ -26,7 +26,7 @@ type PageBlock = EditorBlock & { id: string; position: number }
  * its sections point at in the screen's one batch. `query` is the document's own: its page, section and record.
  */
 export function pageScreenPane(event: H3Event, slug: string, leaf: 'pages' | 'page' | 'section' | 'record', query: Record<string, unknown>): MemberPane<CatalogScreenDocument> {
-  if (leaf === 'pages') return pagesScreenPane(event, slug)
+  if (leaf === 'pages') return pagesScreenPane(event, slug, query.pages_view === 'tasks')
   const variantId = String(query.page_id ?? '')
   if (leaf === 'page') {
     if (!variantId) throw new HTTPError({ statusCode: 400, message: 'A page is required' })
@@ -54,7 +54,7 @@ export function pageScreenPane(event: H3Event, slug: string, leaf: 'pages' | 'pa
 }
 
 /** The site's pages, with the ones that need something first, as a pane: the dashboard page's batch carries its statements. */
-function pagesScreenPane(event: H3Event, slug: string): MemberPane<CatalogScreenDocument> {
+function pagesScreenPane(event: H3Event, slug: string, tasksOnly: boolean): MemberPane<CatalogScreenDocument> {
   const locale = applicationLocale(event)
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
   const plan = prepareTenantPages({ sql: BATCH_VIEWER.organization })
@@ -64,9 +64,13 @@ function pagesScreenPane(event: H3Event, slug: string): MemberPane<CatalogScreen
     const base = `/dashboard/${encodeURIComponent(slug)}/website/pages`
     const sections = (count: number) => count === 0 ? t('no_sections_yet') : count === 1 ? t('1_section') : t('value_1_sections', { value_1: count })
     const tasks = pageTasks(pages, slug, locale)
-    // What the pages still need comes first, then each page as Vue's portrait card: its photo, its title and how many sections it has.
+    // The tasks open as their own list, each opening its page, as Airbnb's View your tasks.
+    if (tasksOnly) return { title: t('view_your_tasks_value_1', { value_1: tasks.length }), presentation: dashboardPresentation, fields: [], rows: tasks.map(({ group: _group, ...task }) => task),
+      back_to: base, empty_title: t('all_pages_ready'), empty_illustration: '/images/empty-states/pages.webp' }
+    // One line says what the pages still need and opens the tasks; the pages follow as Vue's portrait cards: photo, title and how many sections.
     return { title: t('pages'), lead: t('manage_pages_and_add_sections_guests_and_clients_will_only_see_content'), presentation: dashboardPresentation, fields: [], rows: [],
-      ...tasks.length ? { intro: { title: t('view_your_tasks_value_1', { value_1: tasks.length }), rows: tasks } } : {},
+      ...tasks.length ? { intro: { rows: [{ id: 'page-tasks', label: t('view_your_tasks_value_1', { value_1: tasks.length }), summary: tasks.slice(0, 2).map(task => task.label).join(' · '),
+        status: 'warning' as const, to: `${base}/tasks` }] } } : {},
       empty_title: t('no_pages_yet'), empty_illustration: '/images/empty-states/pages.webp', empty_detail: t('create_your_first_page_to_start_customizing_your_storefront'),
       empty_action: { label: t('add_a_page'), to: `${base}/new` },
       header_actions: [{ id: 'add', label: t('add_a_page'), icon: 'i-lucide-plus', to: `${base}/new` }],
@@ -127,10 +131,7 @@ function prepareEditor(variantId: string, references: ReadonlyArray<keyof BlockR
 type Editor = Awaited<ReturnType<ReturnType<typeof prepareEditor>['read']>>
 type SavedPage = NonNullable<Editor['page']>
 
-const upload = (organizationId: string, locale: string, t: (key: string) => string): NonNullable<CatalogField['upload']> => ({
-  path: `/api/editor/organizations/${encodeURIComponent(organizationId)}/media/upload`, field: 'image', accept: 'image', ...uploadLimit(locale, 20 * 1024 * 1024),
-  choose_label: t('add_photos'), replace_label: t('add_more_photos'), remove_label: t('remove_photo'), move_earlier_label: t('move_photo_earlier'),
-  unavailable_label: t('this_device_cannot_choose_a_file_here'), unverified_label: t('the_upload_could_not_be_verified') })
+const upload = (organizationId: string, locale: string) => photoUpload(locale, organizationId)
 
 /** The page as a save carries it: every field and every section, so any one screen's save leaves the rest as it was. */
 function pageBody(page: SavedPage, blocks: PageBlock[]) {
@@ -194,18 +195,20 @@ function pageDocument(event: H3Event, slug: string, editor: Editor, field?: 'tit
   const previewRoute = `${base}/${encodeURIComponent(page.id)}?editMode=preview&previewViewport=desktop`
   const localized = page.blocks.flatMap((block, index) => tenantPageLocalizedTextFields(block, locale).map(field => ({
     key: `content:${block.id}:${field.path.join('.')}`, label: `${tenantPageBlockLabel(block.type, locale)} ${index + 1} · ${field.label}`, source: field.value, multiline: true, rows: 3 })))
+  // The header previews the page and adds a section from its types; the page itself is a short index of its title, summary and sections.
   return { title: page.title || t('page'), presentation: dashboardPresentation, back_to: base, image_size: 48,
     preview: catalogPreview(locale, t('value_1_preview', { value_1: page.title || t('page') }), preview, true),
+    header_actions: [
+      ...preview ? [{ id: 'preview', label: t('preview'), icon: 'i-lucide-eye', to: previewRoute }] : [],
+      { id: 'add-section', label: t('add_a_section'), icon: 'i-lucide-plus',
+        menu: addable.map(definition => ({ id: `add-${definition.type}`, label: definition.label, to: `${sectionBase}/new?type=${definition.type}` })) }],
     fields: [],
-    groups: [{ id: 'offering', label: '' }, { id: 'metadata', label: '' }, { id: 'sections', label: t('sections') }, { id: 'add', label: t('add_a_section') }, { id: 'view', label: '' }, { id: 'delete', label: '' }],
+    groups: [{ id: 'offering', label: '' }, { id: 'metadata', label: '' }, { id: 'sections', label: t('sections'), empty_label: t('no_sections_yet') }, { id: 'view', label: '' }, { id: 'delete', label: '' }],
     rows: [...page.product_id ? [{ id: 'offering', group: 'offering', label: t('offering'), summary: t('the_product_this_page_shows'),
       to: `/dashboard/${encodeURIComponent(slug)}/products/${encodeURIComponent(page.product_id)}` }] : [],
       ...(['title', 'summary'] as const).map(id => ({ id, label: t(id), summary: page[id] || t('nothing_written_yet'), to: `${pageRoute}/${id}`,
         group: 'metadata', summary_lines: 2 })),
       ...sectionRows,
-      ...addable.map((definition): CatalogRow => ({ id: `add-${definition.type}`, group: 'add', label: definition.label, summary: definition.description,
-        to: `${sectionBase}/new?type=${definition.type}` })),
-      ...preview ? [{ id: 'preview', group: 'view', label: t('preview'), to: previewRoute }] : [],
       ...editor.publicUrl ? [{ id: 'view', group: 'view', label: t('view'), external_url: editor.publicUrl }] : [],
       { id: 'delete', group: 'delete', label: t('delete_page'), status: 'error' as const,
         action: { kind: 'request' as const, label: t('delete_page'), return_to: base, requests: [{ path: `${api}/${encodeURIComponent(page.id)}`, method: 'DELETE' as const, body: { updated_at: page.document.updated_at } }],
@@ -242,7 +245,7 @@ function sectionDocument(event: H3Event, slug: string, editor: Editor, blockId: 
   const sent = [...blocks.slice(0, index), requestBlock(block, slot => own.has(slot)) as PageBlock, ...blocks.slice(creating ? index : index + 1)]
   const body = (next: PageBlock[]) => pageBody(page, next)
   const patch = (next: PageBlock[]) => ({ path: api, method: 'PATCH' as const, body: body(next) })
-  const fields = blockFields(locale, block, prefix, null, upload(editor.organization.id, locale, t), platform, { references: editor.references, recordScreens: true,
+  const fields = blockFields(locale, block, prefix, null, upload(editor.organization.id, locale), platform, { references: editor.references, recordScreens: true,
     split: { list: 'blocks', index, rest: createTenantPageBlock('markdown', createTenantPageEditorData('markdown')) as unknown as Record<string, unknown>, to: type => `${base}/sections/new?${new URLSearchParams({ type, after: block.id })}` } })
 
   const lists = Object.entries(definition.fields).flatMap(([name, field]) => field.kind === 'list' && field.of
@@ -312,7 +315,7 @@ function recordDocument(event: H3Event, slug: string, editor: Editor, blockId: s
   }
   const remaining = records.map((_, position) => position).filter(position => position !== at)
   return { title: creating ? nouns.add : tenantPageRecordTitle(records[at]!, saved.type as TenantPageBlockType, collection as TenantPageBlockCollection, at, locale), presentation: dashboardPresentation, back_to: section,
-    fields: recordFields(locale, saved, collection, at, prefix, upload(editor.organization.id, locale, t)),
+    fields: recordFields(locale, saved, collection, at, prefix, upload(editor.organization.id, locale)),
     groups: [{ id: 'order', label: '' }],
     rows: [...reorder(-1), ...reorder(1), ...creating ? [] : [{ id: 'remove', group: 'order', label: t('remove'), action: { kind: 'request' as const, label: t('remove'), return_to: section,
       requests: [{ path: api, method: 'PATCH' as const, body: pageBody(page, next(block => reorderTenantPageRecords(block as never, collection as TenantPageBlockCollection, remaining))) }] } }]],

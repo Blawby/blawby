@@ -13,6 +13,8 @@ import { MAX_STAY_NIGHTS, type StayPricingRule } from '~/shared/bookings'
 import { staySafetyFields, STAY_SAFETY_DETAILS_LIMIT } from '~/shared/stay-safety'
 import { platformText } from '~/shared/platform-locales'
 import { currencySymbol } from '~/server/utils/offering-setup'
+import { lodgingBookingChoices } from '~/shared/lodging-booking'
+import { LODGING_BOOKING_POLICY_COLUMNS, lodgingBookingPolicy } from '~/server/utils/lodging-booking-policy'
 
 export const propertyGroups = Object.entries(stayPropertyTypeGroups())
 
@@ -79,8 +81,10 @@ export function stayHomeSetupSteps(locale = 'en') {
     { id: 'highlights', title: t('stay_setup_highlights'), detail: t('stay_setup_highlights_detail'), action: t('next'),
       choices: highlightChoices.map(({ value, icon }) => ({ value, label: t(`stay_setup_highlight_${value}`), icon })), max_selections: 2 },
     { id: 'description', title: t('stay_setup_description'), detail: t('stay_setup_description_detail'), action: t('next'), name_label: t('listing_description'), max_length: STAY_SETUP_DESCRIPTION_LIMIT },
+    // How guests book is chosen beside the minimum stay, as Airbnb's booking settings: approving each request, or Instant Book.
     { id: 'booking', title: t('minimum_nights'), detail: t('stay_setup_booking_detail'), action: t('next'),
-      counts: [{ key: 'min_nights', label: t('minimum_nights'), min: 1, max: MAX_STAY_NIGHTS, step: 1 }] },
+      counts: [{ key: 'min_nights', label: t('minimum_nights'), min: 1, max: MAX_STAY_NIGHTS, step: 1 }],
+      choices: lodgingBookingChoices(locale).map(({ value, label, description, icon }) => ({ value, label, icon, detail: description })) },
     { id: 'pricing', title: t('stay_setup_pricing'), detail: t('stay_setup_pricing_detail'), action: t('next'), fields: priceFields, counts: [weekendCount] },
     { id: 'discounts', title: t('stay_setup_discounts'), detail: t('stay_setup_discounts_detail'), action: t('next'),
       choices: Object.entries(SETUP_DISCOUNTS).map(([value, { label, threshold_one }]) => ({ value, label: t(label), detail: t(value === 'last_minute_percent' ? 'stay_setup_discount_days' : 'stay_setup_discount_nights', { value_1: threshold_one }), icon: 'i-lucide-percent', suggested_percent: suggestedDiscounts[value as keyof typeof suggestedDiscounts] })),
@@ -135,7 +139,7 @@ export function prepareStayHomeSetup(viewer: ViewerTerms, locale = 'en') {
   return {
     queries: [
       organizationFeaturesQuery(org),
-      { query: `SELECT timezone, default_currency FROM organization WHERE id = ${viewer.organization}`, params: [] },
+      { query: `SELECT timezone, default_currency, vertical, ${LODGING_BOOKING_POLICY_COLUMNS} FROM organization WHERE id = ${viewer.organization}`, params: [] },
       { query: `SELECT id, address, timezone, latitude, longitude, stay_map_sharing FROM business_locations
         WHERE organization_id = ${viewer.organization} AND slug = 'main' AND status = 'active'
           AND NOT EXISTS (SELECT 1 FROM product_stay_configs WHERE organization_id = ${viewer.organization})`, params: [] },
@@ -143,7 +147,7 @@ export function prepareStayHomeSetup(viewer: ViewerTerms, locale = 'en') {
     ],
     read([features, workspaceRows, mainRows, draftRows, photoRows]: D1Result[]): Extract<StayHomeSetupResponse, { steps: unknown }> {
       if (!organizationFeaturesFromRow(features!.results[0] as Parameters<typeof organizationFeaturesFromRow>[0]).includes('stays')) throw new HTTPError({ statusCode: 422, message: 'This business has no places to stay', data: { code: 'STAYS_REQUIRED' } })
-      const workspace = workspaceRows!.results[0] as { timezone: string | null; default_currency: string } | undefined
+      const workspace = workspaceRows!.results[0] as { timezone: string | null; default_currency: string; vertical: string; policy_type: string | null; confirmation_mode: unknown } | undefined
       if (!isCurrencyCode(workspace?.default_currency)) throw new Error('Workspace is missing its pricing currency')
       const currency = workspace.default_currency
       const main = mainRows!.results[0] as StayHomeSetupLocation | undefined
@@ -156,7 +160,8 @@ export function prepareStayHomeSetup(viewer: ViewerTerms, locale = 'en') {
       return {
         steps: stayHomeSetupSteps(locale).map(step => step.id === 'pricing' ? { ...step, currency, currency_symbol: currencySymbol(currency) } : step),
         defaults: { ...stayHomeSetupAddressDefaults(main),
-          ...(main ? { location_id: main.id } : {}), ...(main?.latitude != null && main.longitude != null ? { latitude: main.latitude, longitude: main.longitude } : {}), stay_map_sharing: main?.stay_map_sharing ?? 'general', timezone: main?.timezone || workspace.timezone || '', min_nights: 1, max_guests: 1, bedrooms: 0, beds: 0, bathrooms: 0 },
+          ...(main ? { location_id: main.id } : {}), ...(main?.latitude != null && main.longitude != null ? { latitude: main.latitude, longitude: main.longitude } : {}), stay_map_sharing: main?.stay_map_sharing ?? 'general', timezone: main?.timezone || workspace.timezone || '', min_nights: 1,
+          ...(workspace.vertical === 'lodging' ? { confirmation_mode: lodgingBookingPolicy(String(viewer.organization), workspace).confirmation_mode } : {}), max_guests: 1, bedrooms: 0, beds: 0, bathrooms: 0 },
         exit_label: platformText(locale, 'cms.save_and_exit'), back_label: platformText(locale, 'cms.back'), draft,
       }
     },

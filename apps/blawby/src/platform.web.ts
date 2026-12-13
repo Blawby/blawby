@@ -138,7 +138,8 @@ export const platform: Platform = {
     return picked(await generateVideoThumbnail(video.part as File), '')
   },
   // A paste into the page carries the images copied with it, as files.
-  pasted: (event, limit) => photoFiles([...(event as ClipboardEvent).clipboardData?.files ?? []].filter(file => file.type.startsWith('image/')), limit, limit.unreadable_label),
+  // The images a paste or a drop carries: a clipboard's files or a drag's.
+  carried: (event, limit) => photoFiles([...((event as ClipboardEvent).clipboardData ?? (event as DragEvent).dataTransfer)?.files ?? []].filter(file => file.type.startsWith('image/')), limit, limit.unreadable_label),
   device: device.device,
   subscribeDevice: device.subscribe,
   // The browser's own reading of the connection, and its online and offline events.

@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { ActivityIndicator, Image, Pressable, Text, View, useWindowDimensions } from 'react-native'
 import type { CatalogField } from '../../../../shared/catalog-screen'
 import type { DashboardHost } from '../host'
@@ -60,6 +60,40 @@ export function PhotosControl({ field, values, setValues, host, disabled, ink }:
       append(asset.asset_id, mediaStillUrl(asset) ?? asset.thumbnail_url ?? asset.url, category, asset.kind)
     } catch (cause) { setFailure(say(cause)) } finally { setBusy(false) }
   }
+  // Where the device drops files, photos dropped on the add area are posted one by one, as chosen ones are.
+  const carried = host.photos?.carried
+  const dropping = Boolean(carried && upload.drop_label && upload.unreadable_label && !gallery)
+  const area = useRef<React.ComponentRef<typeof View>>(null)
+  const [over, setOver] = useState(false)
+  const latest = useRef({ values, append, disabled, busy })
+  latest.current = { values, append, disabled, busy }
+  useEffect(() => {
+    const node = area.current as unknown as Pick<EventTarget, 'addEventListener' | 'removeEventListener'> | null
+    if (!dropping || typeof node?.addEventListener !== 'function') return
+    const hover = (event: Event) => { event.preventDefault(); setOver(true) }
+    const leave = () => setOver(false)
+    const drop = (event: Event) => {
+      event.preventDefault(); setOver(false)
+      if (latest.current.disabled || latest.current.busy) return
+      void receive(event)
+    }
+    node.addEventListener('dragover', hover); node.addEventListener('dragleave', leave); node.addEventListener('drop', drop)
+    return () => { node.removeEventListener('dragover', hover); node.removeEventListener('dragleave', leave); node.removeEventListener('drop', drop) }
+  }, [dropping])
+  async function receive(event: Event) {
+    setBusy(true); setFailure('')
+    try {
+      const picked = await carried!(event, { max_bytes: upload.max_bytes, too_large_label: upload.too_large_label, unreadable_label: upload.unreadable_label! })
+      const room = field.max_items === undefined ? picked.photos.length : Math.max(0, field.max_items - latest.current.values.length)
+      for (const photo of picked.photos.slice(0, room)) {
+        const response = await host.photos!.post(upload.path, {}, [[upload.field, photo]])
+        if (typeof response !== 'object' || response === null || typeof (response as { asset_id?: unknown }).asset_id !== 'string') throw new Said(upload.unverified_label ?? upload.choose_label)
+        const asset = response as { asset_id: string; kind?: string; thumbnail_url?: string; public_url?: string; url?: string }
+        latest.current.append(asset.asset_id, mediaStillUrl(asset) ?? asset.thumbnail_url ?? asset.url, null, asset.kind)
+      }
+      setFailure(picked.refused.join(' '))
+    } catch (cause) { setFailure(say(cause)) } finally { setBusy(false) }
+  }
   const closeCategory = () => { if (!busy) { setEditing(undefined); setFailure('') } }
   async function saveCategory() {
     if (!gallery || !editing || busy || disabled) return
@@ -108,9 +142,13 @@ export function PhotosControl({ field, values, setValues, host, disabled, ink }:
           {videoIds.has(id) ? <VideoMark ink={ink} /> : null}
           {marked ? <View style={{ position: 'absolute', bottom: 8, left: 8, borderRadius: 12, padding: 4, backgroundColor: ink.card }}><Check color={ink.text} size={16} /></View> : null}
         </Pressable> : picture}
+        {/* The first photo is the cover, and says so on its picture. */}
+        {index === 0 && upload.cover_label ? <Text style={{ position: 'absolute', top: 8, left: 8, color: ink.text, backgroundColor: ink.card, fontSize: 12, lineHeight: 16, ...fontStyle('Poppins', 600),
+          borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4, overflow: 'hidden' }}>{upload.cover_label}</Text> : null}
         {!selecting ? (
         <View style={{ position: 'absolute', top: 8, right: 8, flexDirection: 'row', gap: 8 }}>
-          {index > 0 ? <IconButton soft icon={ArrowLeft} label={upload.move_earlier_label ?? upload.remove_label} disabled={disabled || busy} ink={ink}
+          {/* Moving the second photo earlier makes it the cover, and its button says so. */}
+          {index > 0 ? <IconButton soft icon={ArrowLeft} label={(index === 1 ? upload.make_cover_label : undefined) ?? upload.move_earlier_label ?? upload.remove_label} disabled={disabled || busy} ink={ink}
             onPress={() => setValues([...values.slice(0, index - 1), values[index]!, values[index - 1]!, ...values.slice(index + 1)])} /> : null}
           <IconButton soft icon={X} label={upload.remove_label} disabled={disabled || busy} ink={ink} onPress={() => remove([id])} />
         </View>) : null}
@@ -135,11 +173,13 @@ export function PhotosControl({ field, values, setValues, host, disabled, ink }:
         </View>
       </View>
     </Modal> : null}
-    {full ? null : <Pressable accessibilityRole="button" disabled={disabled || busy} onPress={() => void add()}
-      style={({ hovered }: { hovered?: boolean }) => ({ minHeight: values.length || gallery ? undefined : 320, padding: gallery ? 16 : 40, gap: 12, borderRadius: 12, borderWidth: 2, borderStyle: 'dashed', borderColor: hovered ? ink.field_border : ink.border,
-        alignItems: 'center', justifyContent: 'center' })}>
+    {/* Where files can be dropped the area says so, with its own Browse for the chooser, as Airbnb's upload. */}
+    {full ? null : <Pressable ref={area} accessibilityRole="button" accessibilityLabel={values.length ? upload.replace_label : upload.choose_label} disabled={disabled || busy} onPress={() => void add()}
+      style={({ hovered }: { hovered?: boolean }) => ({ minHeight: values.length || gallery ? undefined : 320, padding: gallery ? 16 : 40, gap: 12, borderRadius: 12, borderWidth: 2, borderStyle: 'dashed', borderColor: hovered || over ? ink.field_border : ink.border,
+        backgroundColor: over ? ink.muted : 'transparent', alignItems: 'center', justifyContent: 'center' })}>
       {busy ? <ActivityIndicator color={disabled ? ink.disabled : ink.text} /> : <Images size={32} color={disabled ? ink.disabled : ink.text} />}
-      <Text style={{ color: disabled ? ink.disabled : ink.text, fontSize: 16, lineHeight: 24, textAlign: 'center', ...fontStyle('Poppins', 600) }}>{values.length ? upload.replace_label : upload.choose_label}</Text></Pressable>}
+      <Text style={{ color: disabled ? ink.disabled : ink.text, fontSize: 16, lineHeight: 24, textAlign: 'center', ...fontStyle('Poppins', 600) }}>{dropping ? upload.drop_label : values.length ? upload.replace_label : upload.choose_label}</Text>
+      {dropping && upload.browse_label ? <Text style={{ color: disabled ? ink.disabled : ink.text, fontSize: 14, lineHeight: 20, textDecorationLine: 'underline', ...fontStyle('Poppins', 500) }}>{upload.browse_label}</Text> : null}</Pressable>}
     {videoUpload && host.uploadVideo && !full ? <OutlineButton icon={ArrowUp} ink={ink} label={videoUpload.label} disabled={disabled || busy} onPress={() => { void add(true) }} /> : null}
     {!full && gallery?.video_unavailable && (!videoUpload || !host.uploadVideo) ? <Text style={{ color: ink.secondary }}>{gallery.video_unavailable}</Text> : null}
     <LibraryButton host={host} uploadPath={upload.path} accept={upload.accept} videoLabel={gallery?.video_label} disabled={disabled || busy || full} ink={ink}

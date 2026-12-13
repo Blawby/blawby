@@ -42,6 +42,7 @@ function Fan({ photos, badge, narrow, ink }: { photos: string[]; badge?: string;
 
 /** An editor card's content, in Vue's type: its label with any status dot, then its photos, its labelled columns, its features with their pictures, its lines, its title or its summary. */
 export function CardSummary({ row, ink, shown }: { row: CatalogRow; ink: CatalogInk; shown?: string }) {
+  const origin = useContext(LinkOrigin)
   const previews = Boolean(row.features?.some(feature => feature.summary !== undefined))
   const narrow = useWindowDimensions().width < 640
   const body = { color: ink.secondary, fontSize: 16, lineHeight: 24, ...fontStyle('Poppins', 400) }
@@ -56,11 +57,7 @@ export function CardSummary({ row, ink, shown }: { row: CatalogRow; ink: Catalog
       <ImagePlus size={32} color={ink.secondary} />
       <Text style={{ color: ink.text, fontSize: 14, lineHeight: 20 }}>{shown}</Text>
     </View>
-    : row.photos ? <>{row.photo_summary ? <Text style={{ ...body, marginTop: 4 }}>{row.photo_summary}</Text> : null}<Fan photos={row.photos} badge={shown} narrow={narrow} ink={ink} />
-      {row.note ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingTop: 8 }}>
-        <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: tones(ink)[row.note.status] }} />
-        <Text style={{ color: ink.text, fontSize: 14, lineHeight: 20, ...fontStyle('Poppins', 500) }}>{row.note.label}</Text>
-      </View> : null}</>
+    : row.photos ? <>{row.photo_summary ? <Text style={{ ...body, marginTop: 4 }}>{row.photo_summary}</Text> : null}<Fan photos={row.photos} badge={shown} narrow={narrow} ink={ink} /></>
       : row.columns?.length ? <View style={{ flexDirection: 'row' }}>
         {row.columns.map((column, index) => <View key={column.label} style={{ flex: 1, ...(index < row.columns!.length - 1 ? { borderRightWidth: 1, borderRightColor: ink.border, paddingRight: 16, marginRight: 16 } : {}) }}>
           <Text style={{ color: ink.text, fontSize: 16, lineHeight: 24, ...fontStyle('Poppins', 500) }}>{column.label}</Text>
@@ -71,7 +68,7 @@ export function CardSummary({ row, ink, shown }: { row: CatalogRow; ink: Catalog
         {row.features.map((feature, index) => { if (previews) {
           return <View key={index} style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
             <View style={{ width: 48, height: 48, borderRadius: 12, overflow: 'hidden', alignItems: 'center', justifyContent: 'center', backgroundColor: ink.muted }}>
-              {feature.image ? <Image accessibilityIgnoresInvertColors source={{ uri: feature.image }} resizeMode="cover" style={{ width: 48, height: 48 }} />
+              {feature.image ? <Image accessibilityIgnoresInvertColors source={{ uri: new URL(feature.image, origin).href }} resizeMode="cover" style={{ width: 48, height: 48 }} />
                 : <Picture name={feature.icon} size={20} color={ink.secondary} />}
             </View>
             <View style={{ flex: 1, minWidth: 0 }}>
@@ -90,6 +87,10 @@ export function CardSummary({ row, ink, shown }: { row: CatalogRow; ink: Catalog
         // A summary keeps its line breaks and shows four lines, as Vue's editor card; a title-sized one keeps two.
         : shown ? <Text numberOfLines={row.summary_style === 'title' ? 2 : 4} style={row.summary_style === 'title' ? { color: ink.text, fontSize: 20, lineHeight: 27.5, marginTop: 4, ...fontStyle('Poppins', 500) }
           : { ...body, marginTop: 4 }}>{shown}</Text> : null}
+    {row.note ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingTop: 12 }}>
+      <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: tones(ink)[row.note.status] }} />
+      <Text style={{ color: ink.text, fontSize: 14, lineHeight: 20, ...fontStyle('Poppins', 500) }}>{row.note.label}</Text>
+    </View> : null}
   </View>
 }
 

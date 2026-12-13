@@ -266,10 +266,10 @@ async function readEarningsScreen(event: H3Event, slug: string, leaf: EarningsLe
         ...(from || through) && !periodChoice ? [{ value: 'range', label: [from && date(from), through && date(through)].filter(Boolean).join(' – '), ...route('transactions', filters) }] : [],
         ...monthChoices,
       ] },
-      { id: 'location', label: t('cms.location'), value: locationId ?? '', choices: [
+      ...(data.locations.length > 1 ? [{ id: 'location', label: t('cms.location'), value: locationId ?? '', choices: [
         { value: '', label: t('cms.all_locations'), ...route('transactions', { ...filters, location_id: undefined }) },
         ...data.locations.map(location => ({ value: location.id, label: location.title, ...route('transactions', { ...filters, location_id: location.id }) })),
-      ] },
+      ] }] : []),
       { id: 'type', label: t('cms.type'), value: type ?? '', choices: [
         { value: '', label: t('cms.all_earnings_types'), ...route('transactions', { ...filters, earnings_type: undefined }) },
         { value: 'paid', label: t('cms.paid'), ...route('transactions', { ...filters, earnings_type: 'paid' }) },

@@ -34,8 +34,8 @@ export function calendarHomesOperation(document: unknown) {
 }
 
 /** A Calendar whose document already carries the homes grid draws it without the catalog renderer. */
-export function calendarDocumentRenderers(document: unknown): readonly ('all_homes' | 'catalog_document')[] {
-  const homes = calendarHomesOperation(document)
-  if (!homes) return ['catalog_document']
-  return homes.scope == null ? ['all_homes', 'catalog_document'] : ['all_homes']
+export function calendarDocumentRenderers(document: unknown): readonly ('all_homes' | 'catalog_document' | 'places')[] {
+  if (calendarHomesOperation(document)) return ['all_homes']
+  const operation = (document as Pick<CatalogScreenDocument, 'business_calendar'> | null | undefined)?.business_calendar?.operation
+  return operation?.kind === 'inventory' && operation.places ? ['catalog_document', 'places'] : ['catalog_document']
 }

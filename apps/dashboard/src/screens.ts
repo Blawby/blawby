@@ -2,6 +2,7 @@
 export { Screen } from './Screen'
 export { AllHomesScreen } from './calendar/AllHomesScreen'
 export { BusinessCalendarScreen } from './calendar/BusinessCalendarScreen'
+export { PlacesScreen } from './calendar/PlacesScreen'
 export { CatalogDocumentView, CatalogScreen, FormSheet } from './catalog/CatalogScreen'
 export { InsightsScreen } from './insights/InsightsScreen'
 export { AgreementPrepareScreen } from './agreement/PrepareScreen'

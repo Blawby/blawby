@@ -128,6 +128,8 @@ export const THREAD_LABEL_KEYS = [
   'cms.show_reservation',
   'cms.skipped',
   'cms.start_the_conversation',
+  'cms.attach',
+  'cms.quick_replies',
   'cms.suggest_a_reply',
   'cms.suggested_replies_could_not_be_generated',
   'cms.support',

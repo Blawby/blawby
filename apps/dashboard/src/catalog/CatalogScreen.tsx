@@ -100,7 +100,7 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
   onTitle.current = host.titled
   useEffect(() => { if (doc) onTitle.current?.({ title: retitled ?? doc.title, lead: doc.lead, auto_open: doc.auto_open, back_to: doc.back_to, back_style: doc.back_style, create_open: doc.create_open, header_actions: doc.header_actions, palette: doc.palette,
     step_heading: Boolean((doc.steps || doc.setup_step) && doc.setup_progress_label),
-    translate: doc.localization && !doc.localization.row_trigger ? doc.localization.labels?.open : undefined }) }, [retitled, doc])
+    owns_header: Boolean(doc.thread), translate: doc.localization && !doc.localization.row_trigger ? doc.localization.labels?.open : undefined }) }, [retitled, doc])
   async function act(run: () => Promise<void>) {
     if (busy) return
     setBusy(true)
@@ -303,11 +303,9 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
   // The pane's side padding is drawn inside the scroll, so a form's footer and the scroll bar reach the pane's edges.
   const inset = useContext(SurfaceInset)
   // A conversation whose read failed stays on what it showed and says so, with the read to try again.
-  if (raw?.thread && ink) return <LinkOrigin.Provider value={host.apiBaseUrl}><View style={{ flex: 1, minHeight: 0, paddingHorizontal: inset, paddingBottom: inset, backgroundColor: ink.background }}>
-    {unread ? <Pressable accessibilityRole="button" onPress={() => void reload()} style={{ paddingHorizontal: 16, paddingVertical: 12 }}>
-      <Text accessibilityRole="alert" style={{ color: ink.accent }}>{unreadable?.retry_label ? `${unread} · ${unreadable.retry_label}` : unread}</Text>
-    </Pressable> : null}
-    <Thread doc={raw} host={host} ink={ink} route={route} /></View></LinkOrigin.Provider>
+  if (raw?.thread && ink) return <LinkOrigin.Provider value={host.apiBaseUrl}><View style={{ flex: 1, minHeight: 0, backgroundColor: ink.background }}>
+    {unread ? <CatalogReadPlaceholder unread={unreadable?.title ?? unread} unreadable={unreadable} retry={() => void reload()} scheme={scheme} origin={host.apiBaseUrl} /> : null}
+    <Thread doc={raw} host={host} ink={ink} route={route} unreadable={unreadable} /></View></LinkOrigin.Provider>
   return <LinkOrigin.Provider value={host.apiBaseUrl}><MediaLibraryLabels.Provider value={doc?.media_library}><View style={{ flex: fit ? undefined : 1, minHeight: 0, backgroundColor: ink?.background }}>
     {doc && ink ? <CatalogForm doc={doc} host={host} ink={ink} saved={saved} go={go} announce={announce} retitle={setRetitled} unsaved={setUnsaved} waiting={valued?.waiting} reveal={reveal}
       render={(form, footer) => <>

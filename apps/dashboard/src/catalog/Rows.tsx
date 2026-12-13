@@ -124,7 +124,7 @@ export function Badge({ badge, ink }: { badge: NonNullable<CatalogRow['badge']>;
 }
 
 /** A person's round picture over their name's first letter, as Vue's `UAvatar`: the letter shows while the picture loads, and in its place if it cannot. */
-function Avatar({ image, label, size, ink, mark, more }: { image?: string | null; label: string; size: number; ink: CatalogInk; mark?: CatalogRow['avatar_mark']; more?: CatalogRow['avatar_more'] }) {
+export function Avatar({ image, label, size, ink, mark, more }: { image?: string | null; label: string; size: number; ink: CatalogInk; mark?: CatalogRow['avatar_mark']; more?: CatalogRow['avatar_more'] }) {
   const [failed, setFailed] = useState<string>()
   // The channel's mark sits over the circle's corner and the rest of the party overlaps its side, as Vue's reservation.
   if (mark || more) return <View style={{ flexDirection: 'row', alignItems: 'center' }}>

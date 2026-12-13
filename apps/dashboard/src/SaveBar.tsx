@@ -7,6 +7,7 @@ type Ink = DashboardPresentation['light']
 
 /** The side padding of the surface a screen is drawn in: a form's footer reaches past it, so its rule runs edge to edge. */
 export const SurfaceInset = createContext(0)
+export const SurfaceBack = createContext<React.ReactNode>(null)
 
 /** A form's footer: its text steps (Cancel, Back) at the start and its one filled step at the end, kept in view at the foot of the page while the form scrolls. */
 export function SaveBar({ ink, sticky, children, save }: { ink: Ink; sticky?: boolean; children?: React.ReactNode; save: React.ReactNode }) {

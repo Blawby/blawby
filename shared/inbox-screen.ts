@@ -66,6 +66,14 @@ export function automaticMessagesLink(slug: string, productId?: string, offset =
   return { to, document: automaticMessagesReference(to) }
 }
 
+export function quickRepliesLink(slug: string, conversationId?: string, offset = 0): DashboardDocumentLink {
+  const query = new URLSearchParams()
+  if (conversationId) query.set('conversation_id', conversationId)
+  if (offset) query.set('offset', String(offset))
+  const to = mailboxPath(slug) + '/quick-replies' + (query.size ? '?' + query : '')
+  return { to, document: automaticMessagesReference(to) }
+}
+
 export function automaticMessagesPattern(slug: string) {
   return { path_template: mailboxPath(slug) + '/automatic', path_parameter: 'path', query_parameters: ['product_id', 'offset'],
     document: { kind: 'layout', endpoint: '/api/dashboard/message-templates' } } as const
@@ -81,9 +89,10 @@ export function automaticMessageReader(slug: string, id: string, productId?: str
 }
 
 /** The form that creates (`new`) or edits one automatic message, opened over the automatic messages list. */
-export function automaticMessageFormReference(slug: string, id: string, productId?: string): DashboardDocumentLink['document'] {
+export function automaticMessageFormReference(slug: string, id: string, productId?: string, quickReply = false): DashboardDocumentLink['document'] {
   const query = new URLSearchParams({ org: slug, view: 'form' })
   if (productId) query.set('product_id', productId)
+  if (quickReply) query.set('kind', 'quick_reply')
   return { kind: 'catalog_screen', endpoint: '/api/dashboard/message-templates/' + encodeURIComponent(id) + '?' + query }
 }
 

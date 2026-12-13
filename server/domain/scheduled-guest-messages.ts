@@ -2,7 +2,7 @@ import { HTTPError } from 'nitro'
 import { execute, executeBatch, queryAllPages, queryFirst, type DbClient } from '~/server/db'
 import { messageDeliveryTaskQueries } from './tasks'
 import { isValidInstant, localDateAt } from '~/utils/timezone'
-import { guestMessageDueAt, messageText, messagingError, type GuestMessageSchedule, type ScheduleAnchor } from './guest-message-schedule'
+import { guestMessageDueAt, isScheduledFailureCode, messageText, messagingError, type GuestMessageSchedule, type ScheduleAnchor, type ScheduledFailureCode } from './guest-message-schedule'
 import { scheduledGuestMessage, SCHEDULED_MESSAGE_VIEW_SQL, templateSchedule, type MessageTemplateRow, type ScheduledGuestMessageRow } from './guest-messaging'
 import { guestReplyDestination, operationDedupeKey, sendScheduledGuestReply, type OperationOutcome } from './guest-threads/operations'
 import { appendChatMessage, assertConversationAccess, findMessageByDedupeKey, readConversation } from './conversations'
@@ -15,7 +15,7 @@ import type { CloudflareEnv } from '~/server/utils/auth'
 import { sendTaskSend } from './cleaner-jobs'
 import { readGuestMessageBooking, hasGuestMessageVariables, renderGuestMessage } from './guest-message-variables'
 
-type Plan = Pick<ScheduledGuestMessageRow, 'due_at' | 'status' | 'reason' | 'error_code' | 'error_field'>
+type Plan = Pick<ScheduledGuestMessageRow, 'due_at' | 'status' | 'reason' | 'error_field'> & { error_code: ScheduledFailureCode | null }
 
 /** The day and instant a schedule counts from at the record's start and end. */
 function anchors(record: BookedRecord): { check_in: ScheduleAnchor; check_out: ScheduleAnchor } {
@@ -122,7 +122,7 @@ async function plan(db: DbClient, template: MessageTemplateRow, source: BookedRe
     values = { due_at: due, status: reason ? 'skipped' : 'pending', reason, error_code: null, error_field: null }
   } catch (error) {
     if (!(error instanceof HTTPError) || !error.data || typeof error.data !== 'object'
-      || !('code' in error.data) || typeof error.data.code !== 'string' || !('field' in error.data) || typeof error.data.field !== 'string') throw error
+      || !('code' in error.data) || !isScheduledFailureCode(error.data.code) || !('field' in error.data) || typeof error.data.field !== 'string') throw error
     values = { due_at: null, status: 'failed', reason: error.message, error_code: error.data.code, error_field: error.data.field }
   }
   // An unchanged plan is not rewritten.
@@ -172,7 +172,7 @@ async function planSessionMessage(db: DbClient, template: MessageTemplateRow, so
       : { due_at: due, status: 'pending', reason: null, error_code: null, error_field: null }
   } catch (error) {
     if (!(error instanceof HTTPError) || !error.data || typeof error.data !== 'object'
-      || !('code' in error.data) || typeof error.data.code !== 'string' || !('field' in error.data) || typeof error.data.field !== 'string') throw error
+      || !('code' in error.data) || !isScheduledFailureCode(error.data.code) || !('field' in error.data) || typeof error.data.field !== 'string') throw error
     values = { due_at: null, status: 'failed', reason: error.message, error_code: error.data.code, error_field: error.data.field }
   }
   if (existing && existing.template_version === template.version && existing.template_title === template.title && existing.body === template.body && existing.product_id === source.product_id && existing.timezone === source.timezone
@@ -290,20 +290,21 @@ export async function planSourceMessages(db: DbClient, organizationId: string, b
     if (!stay) messagingError(500, 'INVALID_MESSAGE_SOURCE', 'The stay’s home is missing; its messages could not be planned', 'source')
     await planCheckInMessage(db, stay, now)
   }
-  const templates = await queryAllPages<MessageTemplateRow>(db, 'SELECT * FROM message_templates WHERE organization_id = ? ORDER BY id', [organizationId])
+  const templates = await queryAllPages<MessageTemplateRow>(db, 'SELECT * FROM message_templates WHERE organization_id = ? AND schedule_json IS NOT NULL ORDER BY id', [organizationId])
   for (const template of templates) await plan(db, template, row, now)
 }
 
 /** Every record the template names that can still be due, and every one it has pending. */
 export async function planTemplateMessages(db: DbClient, template: MessageTemplateRow, now = new Date().toISOString()): Promise<void> {
   const schedule = templateSchedule(template)
-  const offset = !schedule || schedule.trigger === 'booking_received' ? 0 : 'offset_days' in schedule ? schedule.offset_days : Math.ceil(schedule.offset_hours / 24)
+  if (!schedule) messagingError(500, 'INVALID_MESSAGE_TEMPLATE', 'The automatic message has no schedule', 'schedule')
+  const offset = schedule.trigger === 'booking_received' ? 0 : 'offset_days' in schedule ? schedule.offset_days : Math.ceil(schedule.offset_hours / 24)
   const rows = await queryAllPages<BookedRecord>(db, `SELECT br.* FROM ${BOOKING_RECORDS_SQL} br WHERE br.organization_id = ?
     AND ((br.offering_id IN (SELECT value FROM json_each(?)) AND br.ends_at >= strftime('%Y-%m-%d', ?, CASE WHEN br.unit = 'nights' THEN '-1 day' ELSE ? END))
       OR EXISTS (SELECT 1 FROM scheduled_guest_messages m WHERE m.template_id = ? AND m.status = 'pending' AND m.booking_id = br.id)
       OR EXISTS (SELECT 1 FROM scheduled_guest_messages m WHERE m.template_id = ? AND m.status = 'pending' AND m.booking_id IS NULL AND m.conversation_id = br.session_conversation_id))
     ORDER BY br.id`,
-  [template.organization_id, JSON.stringify(schedule?.product_ids ?? []), now, `-${Math.max(0, offset) + 1} days`, template.id, template.id])
+  [template.organization_id, JSON.stringify(schedule.product_ids), now, `-${Math.max(0, offset) + 1} days`, template.id, template.id])
   for (const row of rows) await plan(db, template, row, now)
 }
 
@@ -356,7 +357,7 @@ export async function scheduleGuestReply(db: DbClient, principal: MemberAccessPr
 }
 
 type SendEnv = CloudflareEnv & Parameters<typeof sendScheduledGuestReply>[1]['env'] & GuestInboxPublicationEnv
-type SendFailure = { status: 'failed' | 'needs_review'; reason: string; error_code: string; error_field: string }
+type SendFailure = { status: 'failed' | 'needs_review'; reason: string; error_code: ScheduledFailureCode; error_field: string }
 
 /** Every non-sent reply outcome carries its own typed facts; none is generalized here. */
 function sendFailure(outcome: Exclude<OperationOutcome, { ok: true }>): SendFailure {
@@ -372,7 +373,7 @@ function sendFailure(outcome: Exclude<OperationOutcome, { ok: true }>): SendFail
   }
 }
 
-async function finishSend(db: DbClient, env: SendEnv, row: ScheduledGuestMessageRow, values: { status: 'sent' | 'failed' | 'needs_review'; reason: string | null; error_code: string | null; error_field: string | null; message_id: string | null; sent_at: string | null }): Promise<void> {
+async function finishSend(db: DbClient, env: SendEnv, row: ScheduledGuestMessageRow, values: { status: 'sent' | 'failed' | 'needs_review'; reason: string | null; error_code: ScheduledFailureCode | null; error_field: string | null; message_id: string | null; sent_at: string | null }): Promise<void> {
   const now = new Date().toISOString()
   const [result] = await executeBatch(db, [{
     query: `UPDATE scheduled_guest_messages SET status = ?, reason = ?, error_code = ?, error_field = ?, message_id = ?, sent_at = ?, updated_at = ?
@@ -455,7 +456,7 @@ async function sendScheduledGuestMessage(db: DbClient, env: SendEnv, row: Pick<S
     }
   } catch (error) {
     const data = error instanceof HTTPError || error instanceof ChannexError ? error.data : null
-    const typed = data && typeof data === 'object' && 'code' in data && typeof data.code === 'string' && 'field' in data && typeof data.field === 'string' ? { code: data.code, field: data.field } : null
+    const typed = data && typeof data === 'object' && 'code' in data && isScheduledFailureCode(data.code) && 'field' in data && typeof data.field === 'string' ? { code: data.code, field: data.field } : null
     const entry = await findMessageByDedupeKey(db, operationDedupeKey({ threadId: conversationId, idempotencyKey }))
     // A send may already have committed before its publication failed. Keep
     // the sent outcome; the thrown error still fails the run for the caller.

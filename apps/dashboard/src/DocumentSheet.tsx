@@ -5,13 +5,14 @@ import { X } from './Glyphs'
 import type { NotificationSheet } from '../../../shared/today-screen'
 import { Backdrop } from './Backdrop'
 
-export function DocumentSheet({ sheet, background, foreground, scrim, busy, dismiss, children }: {
-  sheet: NotificationSheet
+export function DocumentSheet({ sheet, background, foreground, scrim, busy, dismiss, footer, children }: {
+  sheet: { id: string } & Pick<NotificationSheet, 'accessibility_label' | 'close_label' | 'compact_below' | 'max_width' | 'corner_radius'>
   background: string
   foreground: string
   scrim: string
   busy: boolean
   dismiss(): void
+  footer?: ReactNode
   children: ReactNode
 }) {
   const { width } = useWindowDimensions()
@@ -29,7 +30,8 @@ export function DocumentSheet({ sheet, background, foreground, scrim, busy, dism
         borderBottomLeftRadius: compact ? 0 : radius, borderBottomRightRadius: compact ? 0 : radius,
         overflow: 'hidden', paddingBottom: compact ? 20 : 4,
       }}>
-        <ScrollView bounces={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{ alignItems: 'center' }}>{children}</ScrollView>
+        <ScrollView style={footer ? { flexGrow: 0, flexShrink: 1 } : undefined} bounces={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{ alignItems: 'center' }}>{children}</ScrollView>
+        {footer}
         <Pressable ref={closeButton} accessibilityRole="button" accessibilityLabel={sheet.close_label} testID="dashboard-sheet-close"
           onPress={dismiss} disabled={busy} style={{ position: 'absolute', right: 10, top: 10,
             height: 44, width: 44, justifyContent: 'center', alignItems: 'center' }}>

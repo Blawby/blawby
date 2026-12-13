@@ -267,6 +267,11 @@ const catalogFieldSchema = z.object({
   section_heading: z.optional(z.string()),
   /** On a tags field picked from grouped choices: the first of the pills that narrow the list to one group. `empty_label` is what a search with no match says. */
   all_label: z.optional(z.string()),
+  choice_style: z.optional(z.literal('person')),
+  hide_label: z.optional(z.literal(true)),
+  rows: z.optional(z.int().check(z.positive())),
+  insertions: z.optional(z.array(z.object({ label: z.string(), value: z.string() }))),
+  inline_toggle: z.optional(z.literal(true)),
   /** The field's name as a screen reader says it, the label with its unit in the reader's language. Sent for a field with a `suffix`. */
   accessible_label: z.optional(z.string()),
   /** A date-and-time field's day when only its time is picked: the key of the form's date field. */
@@ -443,7 +448,7 @@ const threadSchema = z.object({
   conversation_id: z.string(), api_path: z.string().check(z.startsWith('/api/messages/')), personal: z.boolean(), org_slug: z.nullable(z.string()), viewer_user_id: z.string(),
   /** What the business calls the people it serves: invitations and reports name them. */
   party: z.enum(['clients', 'guests']), party_label: z.string(), locale: z.string(),
-  labels: z.record(z.string(), z.string()),
+  labels: z.record(z.string(), z.string()), scheduled_to: z.optional(z.string()), quick_replies_to: z.optional(z.string()), reservation_to: z.optional(z.string()),
   page: z.custom<ConversationPage>(value => typeof value === 'object' && value !== null && 'conversation' in value && 'entries' in value),
 })
 export type ThreadScreen = z.infer<typeof threadSchema>
@@ -640,6 +645,11 @@ const catalogScreenSchema = z.object({
   /** What a failure line says when a save or read never reached the server. */
   unreachable_label: z.optional(z.string()),
   allow_unchanged: z.optional(z.boolean()),
+  require_valid_save: z.optional(z.literal(true)),
+  field_summary: z.optional(z.object({
+    label: z.string(), fields: z.array(z.string()), before: z.string(), separator: z.string(),
+    note: z.optional(z.string()),
+  })),
   /** Run once when the screen opens, as a plan chosen on the pricing page starts its checkout. */
   auto_action: z.optional(catalogScreenActionSchema),
   empty_group: z.optional(z.string()), empty_title: z.optional(z.string()), empty_illustration: z.optional(z.string()),

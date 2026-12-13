@@ -26,12 +26,15 @@ export interface MessageTemplateRow {
   updated_at: string
 }
 
-export interface MessageTemplate {
+export type MessageTemplateKind = 'automatic' | 'quick_reply'
+type TemplateSchedule<Kind extends MessageTemplateKind> = Kind extends 'automatic' ? GuestMessageSchedule : GuestMessageSchedule | null
+
+export interface MessageTemplate<Kind extends MessageTemplateKind = 'automatic'> {
   id: string
   organization_id: string
   title: string
   body: string
-  schedule: GuestMessageSchedule
+  schedule: TemplateSchedule<Kind>
   version: number
   created_at: string
   updated_at: string
@@ -67,29 +70,29 @@ export function templateSchedule(row: MessageTemplateRow): GuestMessageSchedule 
   return schedule
 }
 
-/** An automatic message always has a schedule; a stored one without is invalid. */
-export function messageTemplate(row: MessageTemplateRow): MessageTemplate {
-  if (row.schedule_json === null) messagingError(500, 'INVALID_MESSAGE_TEMPLATE', 'The automatic message has no schedule', 'schedule')
+export function messageTemplate<Kind extends MessageTemplateKind = 'automatic'>(row: MessageTemplateRow, kind?: Kind): MessageTemplate<Kind> {
+  const schedule = templateSchedule(row)
+  if (schedule === null && kind !== 'quick_reply') messagingError(404, 'MESSAGE_TEMPLATE_NOT_FOUND', 'This message template does not exist in this workspace', 'template_id')
   if (!row.title.trim() || row.title.length > 100 || !row.body.trim() || row.body.length > 5000 || !Number.isSafeInteger(row.version) || row.version < 1) {
     messagingError(500, 'INVALID_MESSAGE_TEMPLATE', 'The automatic message has invalid text or version', 'template')
   }
   timestamp(row.created_at, 'created_at')
   timestamp(row.updated_at, 'updated_at')
   const { schedule_json: _storedSchedule, schedule_enabled_at: _activation, ...template } = row
-  return { ...template, schedule: templateSchedule(row)! }
+  return { ...template, schedule: schedule as TemplateSchedule<Kind> }
 }
 
-export function prepareMessageTemplates(organization: string | { sql: string }, page: MessageListQuery, productId?: string) {
+export function prepareMessageTemplates<Kind extends MessageTemplateKind = 'automatic'>(organization: string | { sql: string }, page: MessageListQuery, productId?: string, kind?: Kind) {
   const org = typeof organization === 'string' ? '?' : organization.sql
   return {
     statement: {
-      query: `SELECT * FROM message_templates WHERE organization_id = ${org}
+      query: `SELECT * FROM message_templates WHERE organization_id = ${org} ${kind === 'quick_reply' ? '' : 'AND schedule_json IS NOT NULL'}
         ${productId === undefined ? '' : "AND EXISTS (SELECT 1 FROM json_each(schedule_json, '$.product_ids') WHERE value = ?)"}
         ORDER BY updated_at DESC, id DESC LIMIT ? OFFSET ?`,
       params: [...(typeof organization === 'string' ? [organization] : []), ...(productId ? [productId] : []), page.limit + 1, page.offset],
     },
     read(rows: MessageTemplateRow[]) {
-      const { items: templates, pagination } = messageListPage(rows.map(messageTemplate), page)
+      const { items: templates, pagination } = messageListPage(rows.map(row => messageTemplate(row, kind)), page)
       return { templates, pagination }
     },
   }
@@ -158,7 +161,7 @@ export async function previewMessageTemplate(db: DbClient, access: StayAccess, p
 }
 
 /** A full write names the message's text and its schedule; every automatic message has one. */
-export async function saveMessageTemplate(db: DbClient, env: GuestInboxPublicationEnv, access: StayAccess, templateId: string | null, value: unknown, now = new Date().toISOString()): Promise<MessageTemplate> {
+export async function saveMessageTemplate<Kind extends MessageTemplateKind = 'automatic'>(db: DbClient, env: GuestInboxPublicationEnv, access: StayAccess, templateId: string | null, value: unknown, now = new Date().toISOString(), kind?: Kind): Promise<MessageTemplate<Kind>> {
   manager(access)
   if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).some(key => !['title', 'body', 'schedule', 'version'].includes(key))) {
     messagingError(422, 'INVALID_MESSAGING_FIELD', 'Provide title, body, schedule and the current version when editing an automatic message', 'template')
@@ -166,36 +169,38 @@ export async function saveMessageTemplate(db: DbClient, env: GuestInboxPublicati
   const input = value as Record<string, unknown>
   const title = messageText(input.title, 'title', 100), body = messageText(input.body, 'body', 5000)
   guestMessageVariables(body)
-  if (title.trim() === CHECK_IN_MESSAGE_TITLE) messagingError(422, 'MESSAGE_TITLE_RESERVED', `“${CHECK_IN_MESSAGE_TITLE}” is the built-in message every stay is sent; choose another name`, 'title')
-  const schedule = parseGuestMessageSchedule(input.schedule)!
+  const schedule = kind === 'quick_reply' && input.schedule === null ? null : parseGuestMessageSchedule(input.schedule)!
+  if (schedule && title.trim() === CHECK_IN_MESSAGE_TITLE) messagingError(422, 'MESSAGE_TITLE_RESERVED', `“${CHECK_IN_MESSAGE_TITLE}” is the built-in message every stay is sent; choose another name`, 'title')
   const current = templateId === null ? null : await getMessageTemplate(db, access.organizationId, templateId)
+  if (current) messageTemplate(current, kind)
   if (current === null ? 'version' in input : expectedTemplateVersion(input.version) !== current.version) {
     messagingError(current === null ? 422 : 409, current === null ? 'INVALID_MESSAGING_FIELD' : 'MESSAGE_TEMPLATE_VERSION_CONFLICT', current === null ? 'A new automatic message has no version' : 'This automatic message changed; reload it before editing', 'version')
   }
   // Every named offering is bookable in this workspace (listMessageOfferings):
   // a product with booking settings. The write repeats the check.
-  const stayScope = schedule.send_if_booked_late ? " AND c.unit = 'nights'" : ''
-  const offerings = `? = (SELECT count(*) FROM json_each(?) named WHERE EXISTS (SELECT 1 FROM product_booking_configs c WHERE c.organization_id = ? AND c.product_id = named.value${stayScope}))`
-  const offeringGuard = [schedule.product_ids.length, JSON.stringify(schedule.product_ids), access.organizationId]
-  if (!await queryFirst(db, `SELECT 1 WHERE ${offerings}`, offeringGuard)) {
+  const stayScope = schedule?.send_if_booked_late ? " AND c.unit = 'nights'" : ''
+  const offerings = schedule ? `? = (SELECT count(*) FROM json_each(?) named WHERE EXISTS (SELECT 1 FROM product_booking_configs c WHERE c.organization_id = ? AND c.product_id = named.value${stayScope}))` : '1'
+  const offeringGuard = schedule ? [schedule.product_ids.length, JSON.stringify(schedule.product_ids), access.organizationId] : []
+  if (schedule && !await queryFirst(db, `SELECT 1 WHERE ${offerings}`, offeringGuard)) {
     messagingError(404, 'MESSAGE_OFFERING_NOT_FOUND', schedule.send_if_booked_late
       ? 'Late-booking delivery requires homes that can be booked in this workspace'
       : 'Every scheduled home, experience, consultation or table must be bookable in this workspace', 'schedule.product_ids')
   }
   const previous = current === null ? null : templateSchedule(current)
-  const sameReceivedScope = schedule.trigger === 'booking_received' && previous?.trigger === 'booking_received'
+  const sameReceivedScope = schedule?.trigger === 'booking_received' && previous?.trigger === 'booking_received'
     && [...schedule.product_ids].sort().join('\n') === [...previous.product_ids].sort().join('\n')
     && JSON.stringify(schedule.channels) === JSON.stringify(previous.channels)
-  const enabledAt = sameReceivedScope && current !== null ? current.schedule_enabled_at : now
+  const enabledAt = schedule === null ? null : sameReceivedScope && current !== null ? current.schedule_enabled_at : now
+  const storedSchedule = schedule === null ? null : JSON.stringify(schedule)
   const id = current === null ? crypto.randomUUID() : current.id
   const write = current === null ? {
     query: `INSERT INTO message_templates (id, organization_id, title, body, schedule_json, schedule_enabled_at, version, created_at, updated_at)
       SELECT ?, ?, ?, ?, ?, ?, 1, ?, ? WHERE ${offerings} RETURNING *`,
-    params: [id, access.organizationId, title, body, JSON.stringify(schedule), enabledAt, now, now, ...offeringGuard],
+    params: [id, access.organizationId, title, body, storedSchedule, enabledAt, now, now, ...offeringGuard],
   } : {
     query: `UPDATE message_templates SET title = ?, body = ?, schedule_json = ?, schedule_enabled_at = ?, version = version + 1, updated_at = ?
       WHERE organization_id = ? AND id = ? AND version = ? AND ${offerings} RETURNING *`,
-    params: [title, body, JSON.stringify(schedule), enabledAt, now, access.organizationId, id, current.version, ...offeringGuard],
+    params: [title, body, storedSchedule, enabledAt, now, access.organizationId, id, current.version, ...offeringGuard],
   }
   const results = await executeBatch(db, [write, organizationEventQuery({ organizationId: access.organizationId, actorId: access.actorId,
     eventType: current === null ? 'message_template.created' : 'message_template.updated', entityType: 'message_template', entityId: id, onlyIfPreviousChangedOneRow: true })], { operation: 'Save message template' })
@@ -204,6 +209,7 @@ export async function saveMessageTemplate(db: DbClient, env: GuestInboxPublicati
   if (!saved || saved.id !== id || saved.organization_id !== access.organizationId || saved.version !== (current === null ? 1 : current.version + 1)) {
     messagingError(500, 'MESSAGE_TEMPLATE_READBACK_FAILED', 'The automatic message was saved but its value was not returned; reload before saving again', 'template')
   }
+  if (schedule === null && current?.schedule_json == null) return messageTemplate(saved, kind)
   await planTemplateMessages(db, saved, now)
   const messages = await queryAllPages<ScheduledGuestMessageRow>(db, `${SCHEDULED_MESSAGE_VIEW_SQL} WHERE m.organization_id = ? AND m.template_id = ? ORDER BY m.id`, [access.organizationId, saved.id])
   try {
@@ -212,13 +218,14 @@ export async function saveMessageTemplate(db: DbClient, env: GuestInboxPublicati
     throw new HTTPError({ statusCode: 503, message: 'The automatic message was saved, but open apps could not be updated. Reload before editing it again.',
       data: { code: 'DASHBOARD_PUBLICATION_FAILED', field: 'realtime', committed: true, template_id: saved.id, version: saved.version }, cause })
   }
-  return messageTemplate(saved)
+  return messageTemplate(saved, kind)
 }
 
-export async function deleteMessageTemplate(db: DbClient, env: GuestInboxPublicationEnv, access: StayAccess, templateId: string, suppliedVersion: unknown, now = new Date().toISOString()): Promise<void> {
+export async function deleteMessageTemplate(db: DbClient, env: GuestInboxPublicationEnv, access: StayAccess, templateId: string, suppliedVersion: unknown, now = new Date().toISOString(), kind: MessageTemplateKind = 'automatic'): Promise<void> {
   manager(access)
   const version = expectedTemplateVersion(suppliedVersion)
   const current = await getMessageTemplate(db, access.organizationId, templateId)
+  messageTemplate(current, kind)
   if (version !== current.version) messagingError(409, 'MESSAGE_TEMPLATE_VERSION_CONFLICT', 'This automatic message changed; reload it before deleting', 'version')
   const results = await executeBatch(db, [{
     query: `UPDATE scheduled_guest_messages SET status = CASE WHEN status = 'pending' THEN 'cancelled' ELSE status END,
@@ -364,12 +371,23 @@ export async function listScheduledGuestMessages(db: DbClient, principal: Member
 export function prepareScheduledGuestMessages(query: MessageListQuery, conversationId: string | null, productId: string | null) {
   const manages = roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ operations: ['update'] }))
   return {
-    statement: { query: `${SCHEDULED_MESSAGE_VIEW_SQL}
+    statement: { query: `SELECT scheduled.*, COALESCE(scheduled.timezone, b.timezone, ps.timezone, l.timezone, o.timezone) AS display_timezone
+    FROM (${SCHEDULED_MESSAGE_VIEW_SQL}
     WHERE m.organization_id = ${BATCH_VIEWER.organization} AND m.task_id IS NULL AND ((m.author_user_id IS NULL AND ${manages}) OR m.author_user_id = ${BATCH_VIEWER.user})
       ${conversationId === null ? '' : `AND ${SCHEDULED_MESSAGE_CONVERSATION_SQL} = ?`} ${productId === null ? '' : 'AND m.product_id = ?'}
-    ORDER BY m.created_at DESC, m.id DESC LIMIT ? OFFSET ?`, params: [...(conversationId === null ? [] : [conversationId]), ...(productId === null ? [] : [productId]), query.limit + 1, query.offset] },
+    ORDER BY m.created_at DESC, m.id DESC LIMIT ? OFFSET ?) scheduled
+    LEFT JOIN conversations c ON c.organization_id = scheduled.organization_id AND c.id = scheduled.conversation_id
+    LEFT JOIN bookings b ON b.organization_id = scheduled.organization_id AND b.id = COALESCE(scheduled.booking_id, c.booking_id)
+    LEFT JOIN product_sessions ps ON ps.organization_id = scheduled.organization_id AND ps.id = COALESCE(b.product_session_id, c.product_session_id)
+    LEFT JOIN business_locations l ON l.organization_id = scheduled.organization_id AND l.id = COALESCE(b.location_id, ps.location_id, c.location_id)
+    JOIN organization o ON o.id = scheduled.organization_id
+    ORDER BY scheduled.created_at DESC, scheduled.id DESC`, params: [...(conversationId === null ? [] : [conversationId]), ...(productId === null ? [] : [productId]), query.limit + 1, query.offset] },
     read(result: D1Result) {
-      const page = messageListPage((result.results as unknown as ScheduledGuestMessageRow[]).map(scheduledGuestMessage), query)
+      const rows = result.results as unknown as (ScheduledGuestMessageRow & { display_timezone: string | null })[]
+      const page = messageListPage(rows.map(row => {
+        if (row.display_timezone === null) messagingError(500, 'INVALID_SCHEDULED_MESSAGE', 'The scheduled message has no time zone', 'timezone')
+        return { ...scheduledGuestMessage(row), display_timezone: row.display_timezone }
+      }), query)
       return { messages: page.items, pagination: page.pagination }
     },
   }

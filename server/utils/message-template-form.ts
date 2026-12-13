@@ -1,12 +1,20 @@
 import type { H3Event } from 'nitro'
+import { getQuery } from 'nitro/h3'
 import { messageText, messagingError } from '~/server/domain/guest-message-schedule'
-import { previewMessageTemplate, saveMessageTemplate } from '~/server/domain/guest-messaging'
+import { previewMessageTemplate, saveMessageTemplate, type MessageTemplateKind } from '~/server/domain/guest-messaging'
 import { stayAccessFor } from '~/server/domain/stays'
 import { platformText } from '~/shared/platform-locales'
 import { jsonResponse, readRequiredBody } from './api-response'
 import { readDashboardMemberResources } from './dashboard-context'
 import { applicationLocale } from './localization'
 import { memberAccessPrincipal } from './member-access'
+
+export function messageTemplateKind(event: H3Event): MessageTemplateKind {
+  const kind = getQuery(event).kind
+  if (kind === undefined) return 'automatic'
+  if (kind === 'quick_reply') return kind
+  messagingError(400, 'INVALID_MESSAGING_QUERY', 'Choose a message template type', 'kind')
+}
 
 export async function writeMessageTemplateForm(event: H3Event, templateId: string | null) {
   const { db, env, organization } = await readDashboardMemberResources(event)
@@ -23,5 +31,5 @@ export async function writeMessageTemplateForm(event: H3Event, templateId: strin
     }
     input = draft
   }
-  return jsonResponse({ template: await saveMessageTemplate(db, env, access, id, input) }, { status: id === null ? 201 : 200 })
+  return jsonResponse({ template: await saveMessageTemplate(db, env, access, id, input, undefined, messageTemplateKind(event)) }, { status: id === null ? 201 : 200 })
 }

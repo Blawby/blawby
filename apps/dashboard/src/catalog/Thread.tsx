@@ -1,14 +1,17 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, Image, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native'
 import type { CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import { FormSheet } from './CatalogScreen'
-import { accountReservationPath, bookingEditorPath, conversationDeliveryFailed, guestConversationPath, type ConversationEntriesPage, type ConversationEntry, type ConversationMessage, type ConversationPage } from '../../../../shared/messages-contract'
+import { accountReservationPath, bookingEditorPath, conversationDeliveryFailed, type ConversationEntriesPage, type ConversationEntry, type ConversationMessage, type ConversationPage } from '../../../../shared/messages-contract'
 import { threadLabel, type ThreadLabelKey } from '../../../../shared/thread-labels'
-import { receiveRouteDraft, type DashboardHost, type PickedPhoto, type PickedPhotos } from '../host'
+import { receiveRouteDraft, type DashboardHost, type DashboardProps, type PickedPhoto, type PickedPhotos } from '../host'
 import { DateTimeField } from '../DateTimeField'
-import { message, Said, type CatalogInk } from './ink'
+import { alpha, message, Said, type CatalogInk } from './ink'
 import { Badge } from './Rows'
-import { CalendarDays, ChevronRight, Clock } from '../Glyphs'
+import { ArrowUp, CalendarDays, ChevronRight, Clock, Plus } from '../Glyphs'
+import { SurfaceBack } from '../SaveBar'
+import { FailureCard } from '../FailureCard'
+import { useBreakpoints } from '../shell/breakpoints'
 import type { ChecklistPhoto, TaskChecklist } from '../../../../shared/turnover-checklist-types'
 import { ChecklistCard, ChecklistSheet } from './ThreadChecklist'
 import { ThreadOrder } from './ThreadOrder'
@@ -88,8 +91,10 @@ export function Avatar({ name, image, ink, size = 32, support = false }: { name:
 }
 
 /** A conversation: its transcript, its composer, and the sheet of who is in it. Every word is the document's; every read and write is the messages API's. */
-export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; host: DashboardHost; ink: CatalogInk; route: string | undefined }) {
+export function Thread({ doc, host, ink, route, unreadable }: { doc: CatalogScreenDocument; host: DashboardHost; ink: CatalogInk; route: string | undefined; unreadable?: DashboardProps['unreadable'] }) {
   const data = doc.thread!
+  const back = useContext(SurfaceBack)
+  const compact = !useBreakpoints().md
   const L: ThreadWords = useCallback((key, values) => threadLabel(data.labels, key, values), [data.labels])
   const [page, setPage] = useState<ConversationPage>(data.page)
   // A conversation opened on a document read earlier takes the transcript of the document read when it opened; the draft is the reader's.
@@ -101,6 +106,7 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
   const [older, setOlder] = useState<ConversationEntriesPage[]>([])
   const [failure, setFailure] = useState('')
   const [gone, setGone] = useState(false)
+  const [readFailed, setReadFailed] = useState(false)
   const [draft, setDraft] = useState('')
   const [sending, setSending] = useState(false)
   // A reservation's Manage guests/clients link arrives as ?manage=guests|clients: the people sheet opens with its management controls.
@@ -146,11 +152,7 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
   const requestingChange = data.personal && query.get('intent') === 'booking-change' && Boolean(conversation.booking_id) && conversation.composer.channel === 'email'
   const [changeSent, setChangeSent] = useState(false)
 
-  const reservationTo = useMemo(() => {
-    if (!conversation.booking_id) return null
-    if (data.personal) return accountReservationPath(data.conversation_id)
-    return `${guestConversationPath(data.org_slug!, data.conversation_id)}/reservation/${encodeURIComponent(conversation.booking_id)}`
-  }, [conversation.booking_id, data.personal, data.org_slug, data.conversation_id])
+  const reservationTo = conversation.booking_id ? data.reservation_to ?? null : null
   const agreementTo = conversation.booking_id && conversation.kind !== 'team'
     ? data.personal ? `${accountReservationPath(data.conversation_id)}/agreement/sign` : `${bookingEditorPath(data.org_slug!, conversation.booking_id)}/agreement` : null
 
@@ -174,12 +176,12 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
         }
         if (latest.current !== read) return
       } while (olderCount.current !== count)
-      setPage(head); setOlder(pages); setFailure(''); setGone(false)
+      setPage(head); setOlder(pages); setFailure(''); setGone(false); setReadFailed(false)
     } catch (cause) {
       if (latest.current !== read) return
       const status = isRecord(cause) && typeof cause.statusCode === 'number' ? cause.statusCode : undefined
       if (status === 401 || status === 403 || status === 404) setGone(true)
-      else setFailure(message(cause))
+      else setReadFailed(true)
     }
   }, [host, data.api_path, L])
 
@@ -200,7 +202,7 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
       nearEnd.current = false
       olderCount.current += 1
       setOlder(current => [previous, ...current])
-    } catch (cause) { setFailure(message(cause) || L('cms.older_messages_could_not_be_loaded')) } finally { setLoadingOlder(false) }
+    } catch { setFailure(L('cms.older_messages_could_not_be_loaded')) } finally { setLoadingOlder(false) }
   }
 
   const pending: ConversationMessage | null = sending && attempt.current ? {
@@ -209,6 +211,9 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
     photos: attempt.current.photos.map((photo, at) => ({ id: `${attempt.current!.key}:${at}`, url: photo.preview, thumbnail_url: photo.preview, width: null, height: null })), files: [], unshown_files: 0, receipt: null, retryable: false,
   } : null
   const rows = useMemo(() => buildRows(page, older, before, reservationTo, data.viewer_user_id, pending), [page, older, before, reservationTo, data.viewer_user_id, pending?.id])
+  const empty = before == null && !rows.some(row => row.type === 'run')
+  const bookingLine = conversation.reservation?.summary
+  const title = empty && conversation.customer_name ? conversation.customer_name : conversation.title
   const newest = page.entries.findLast(entry => entry.type !== 'day')
   const newestBusinessId = page.entries.findLast(entry => entry.type === 'message' && entry.side === 'business')?.id
 
@@ -238,7 +243,7 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
   useEffect(() => { setSuggestions([]); setSuggestFailure('') }, [latestGuestMessage])
   useEffect(() => { if (!draft.trim()) setUsedSuggestion(null) }, [draft])
   // A card on Today opens the conversation with its message written; the owner reviews and sends it.
-  useEffect(() => receiveRouteDraft(route, written => setDraft(current => current.trim() ? current : written)), [route])
+  useEffect(() => receiveRouteDraft(route, written => setDraft(current => current.trim() ? `${current}\n${written}` : written)), [route])
   // Chosen, pasted or picked, photos join up to the message's limit; any that do not fit, and any the device could not read, are said by name.
   const photoLimit = channel === 'airbnb' ? L('cms.send_one_photo_at_a_time_to_airbnb') : L('cms.a_message_can_carry_at_most_10_photos')
   const attach = useRef((_picked: PickedPhotos) => {})
@@ -271,7 +276,7 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
       const result = await host.request(`${guestPath}/suggested-reply`, 'POST')
       if (!isRecord(result) || typeof result.generation_id !== 'string' || !Array.isArray(result.suggestions) || !result.suggestions.every(option => typeof option === 'string')) throw new Said(L('cms.suggested_replies_could_not_be_generated'))
       setGenerationId(result.generation_id); setSuggestions(result.suggestions as string[])
-    } catch (cause) { setSuggestFailure(message(cause) || L('cms.suggested_replies_could_not_be_generated')) } finally { setSuggesting(false) }
+    } catch { setSuggestFailure(L('cms.suggested_replies_could_not_be_generated')) } finally { setSuggesting(false) }
   }
   const useSuggestion = (option: string, index: number) => { setDraft(option); setUsedSuggestion(generationId ? { generation_id: generationId, index } : null); setSuggestions([]) }
   const addPhoto = async () => {
@@ -379,10 +384,11 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
   const left = () => { host.changed?.(); void host.openRoute({ to: `/dashboard/${data.personal ? 'account' : encodeURIComponent(data.org_slug!)}/messages`, presentation: 'page' }) }
   const sessionTo = !data.personal && conversation.session
     ? `/dashboard/${encodeURIComponent(data.org_slug!)}/calendar/sessions/${encodeURIComponent(conversation.session.id)}?${new URLSearchParams({ date: conversation.session.date, product_id: conversation.session.product_id })}` : null
-  const scheduledTo = !data.personal && conversation.kind !== 'team' ? `/dashboard/${encodeURIComponent(data.org_slug!)}/messages/scheduled?${new URLSearchParams({ conversation_id: data.conversation_id })}` : null
+  const scheduledTo = data.scheduled_to
   const text = { color: ink.text } as const
-  const round = (label: string, Glyph: typeof Clock, onPress: () => void) => <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress}
-    style={{ width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: ink.card }}><Glyph size={20} color={ink.text} /></Pressable>
+  const round = (label: string, Glyph: typeof Clock, onPress: () => void, disabled = false, primary = false) => <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} disabled={disabled} hitSlop={4}
+    style={{ width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: primary && !disabled ? ink.text : ink.muted }}>
+    <Glyph size={19} color={disabled ? ink.disabled : primary ? ink.background : ink.text} /></Pressable>
   const button = (label: string, onPress: () => void, disabled = false, testID?: string) => <Pressable accessibilityRole="button" accessibilityLabel={label} testID={testID} disabled={disabled} onPress={onPress}
     style={{ paddingVertical: 10, paddingHorizontal: 16, borderRadius: 20, borderWidth: 1, borderColor: ink.border, backgroundColor: ink.card }}><Text style={{ color: disabled ? ink.disabled : ink.text, fontWeight: '600' }}>{label}</Text></Pressable>
 
@@ -391,7 +397,8 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
     const team = conversation.kind === 'team'
     const person = conversation.participants.find(candidate => candidate.id === first.author_user_id)
     if (team && row.runs.every(entry => entry.automatic)) return <View key={row.key} style={{ alignItems: 'center', gap: 8, marginVertical: 8 }}>{row.runs.map(entry => entry.job
-      ? <View key={entry.id} testID="conversation-job-card" style={{ width: '100%', maxWidth: 448, padding: 16, borderRadius: 24, backgroundColor: ink.card, gap: 6 }}>
+      ? <View key={entry.id} testID="conversation-job-card" style={{ width: '100%', maxWidth: 448, padding: doc.presentation.card_padding, borderRadius: doc.presentation.corner_radius, backgroundColor: ink.card, gap: 6,
+        boxShadow: [{ offsetX: 0, offsetY: doc.presentation.shadow_offset_y, blurRadius: doc.presentation.shadow_radius, color: alpha(ink.shadow, doc.presentation.shadow_opacity) }] }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
           <Text style={{ color: ink.secondary, fontSize: 14, lineHeight: 20 }}>{L('cms.job')}</Text>
           {(() => {
@@ -451,38 +458,45 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
         {entry.receipt && (conversationDeliveryFailed(entry.deliveries) || entry.id === newestBusinessId) ? <Text style={{ fontSize: 12, color: conversationDeliveryFailed(entry.deliveries) ? ink.accent : ink.secondary }}>
           {entry.receipt}{entry.retryable ? <Text accessibilityRole="button" style={{ textDecorationLine: 'underline' }} onPress={() => void retry(entry.id)}>{` · ${L('cms.try_again')}`}</Text> : null}</Text> : null}
         {team && entry.deliveries.some(delivery => delivery.status === 'failed') ? (() => {
-          // A teammate's message is saved whatever its notifications did; the details say why, where a failure stored its reason.
           const failed = entry.deliveries.filter(delivery => delivery.status === 'failed')
-          const reasons = failed.flatMap(delivery => delivery.error ? [{ id: delivery.id, error: delivery.error }] : [])
+          const reasons = [...new Set(failed.flatMap(delivery => delivery.error ? [delivery.error] : []))]
+          const expanded = deliveryDetails === entry.id
           return <View style={{ alignItems: row.mine ? 'flex-end' : 'flex-start', gap: 2 }}>
             <Text style={{ fontSize: 12, color: ink.accent }}>{L('cms.message_saved_value_1', { value_1: failed.length === 1 ? L('cms.a_notification_failed') : L('cms.value_1_notifications_failed', { value_1: failed.length }) })}
-              {reasons.length ? <Text accessibilityRole="button" aria-expanded={deliveryDetails === entry.id} style={{ textDecorationLine: 'underline' }} onPress={() => setDeliveryDetails(deliveryDetails === entry.id ? null : entry.id)}>{` · ${L('cms.delivery_error_details')}`}</Text> : null}</Text>
-            {deliveryDetails === entry.id ? reasons.map(reason => <Text key={reason.id} style={{ fontSize: 12, color: ink.secondary }}>{reason.error}</Text>) : null}
+              {reasons.length ? <Text accessibilityRole="button" aria-expanded={expanded} style={{ textDecorationLine: 'underline' }} onPress={() => setDeliveryDetails(expanded ? null : entry.id)}>{` · ${L('cms.delivery_error_details')}`}</Text> : null}</Text>
+            {expanded ? reasons.map(reason => <Text key={reason} style={{ fontSize: 12, color: ink.secondary }}>{reason}</Text>) : null}
           </View>
         })() : null}
       </View>)}
     </View>
   }
 
+  const sendLabel = requestingChange && !changeSent ? L('booking.request_change') : conversation.kind === 'team' ? L('cms.default_send_message') : L('cms.send_reply')
+  const sendDisabled = sending || incompatible || Boolean(sendAt && photos.length) || (!draft.trim() && !photos.length)
   return <View style={{ flex: 1, minHeight: 0 }}>
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, padding: 12 }}>
-      {/* Airbnb's thread header: who is in it and one way into "In this conversation"; the session and Sent and upcoming are round buttons beside it. */}
-      <Pressable accessibilityRole="button" accessibilityLabel={L('cms.in_this_conversation')} testID="conversation-header" onPress={() => setSheet(true)} style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-        <View style={{ flexDirection: 'row' }}>{headerPeople.map((person, index) => <View key={index} style={{ marginLeft: index ? -12 : 0 }}><Avatar name={person.name} image={person.image} ink={ink} support={conversation.kind === 'support'} /></View>)}</View>
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12, paddingVertical: 8, minHeight: 56, borderBottomWidth: 1, borderColor: ink.border }}>
+      {back}
+      <View testID="conversation-header" style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+        <View style={{ flexDirection: 'row' }}>{headerPeople.map((person, index) => <View key={index} style={{ marginLeft: index ? -10 : 0 }}><Avatar name={person.name} image={person.image} ink={ink} size={28} support={conversation.kind === 'support'} /></View>)}</View>
         <View style={{ flex: 1, minWidth: 0 }}>
-          {/* The pane's own header names the conversation, so this line says what it is about or opens who is in it. */}
-          <Text numberOfLines={1} style={{ color: ink.secondary, fontSize: 14 }}>{conversation.session ? conversation.session.when : L('cms.in_this_conversation')}</Text>
+          <Text role="heading" aria-level={1} tabIndex={-1} numberOfLines={1} style={{ color: ink.text, fontSize: 16, fontWeight: '600' }}>{title}</Text>
+          {conversation.session ? <Text numberOfLines={1} style={{ color: ink.secondary, fontSize: 12 }}>{conversation.session.when}</Text> : null}
         </View>
-        <ChevronRight size={20} color={ink.secondary} />
-      </Pressable>
+      </View>
+      {round(L('cms.in_this_conversation'), ChevronRight, () => setSheet(true))}
       {sessionTo ? round(L('cms.open_the_session'), CalendarDays, () => open(sessionTo)) : null}
       {scheduledTo ? round(L('cms.sent_and_upcoming'), Clock, () => open(scheduledTo)) : null}
     </View>
     {!data.personal && conversation.order_id ? <ThreadOrder key={conversation.order_id} data={data} host={host} ink={ink} L={L} changed={refresh} /> : null}
     <ScrollView ref={scroller} style={{ flex: 1 }} contentContainerStyle={{ padding: 16, gap: 4 }} keyboardShouldPersistTaps="handled" scrollEventThrottle={64}
       onScroll={event => { const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent; nearEnd.current = contentSize.height - contentOffset.y - layoutMeasurement.height < 120 }}>
+      {readFailed && unreadable ? <FailureCard failure={{ ...unreadable, message: unreadable.title, retry: () => void refresh() }} ink={ink} origin={host.apiBaseUrl} />
+        : readFailed ? button(L('cms.retry'), () => void refresh()) : null}
       {before != null ? <View style={{ alignItems: 'center' }}>{loadingOlder ? <ActivityIndicator /> : button(L('cms.earlier_messages'), () => void loadOlder())}</View> : null}
-      {!rows.length ? <Text style={{ color: ink.secondary, textAlign: 'center', padding: 40 }}>{L('cms.start_the_conversation')}</Text> : null}
+      {empty ? <View style={{ alignItems: 'center', gap: 8, paddingVertical: 24 }}>
+        {bookingLine ? <Text style={{ color: ink.secondary, textAlign: 'center' }}>{bookingLine}</Text> : null}
+        <Text style={{ color: ink.text, fontWeight: '600', textAlign: 'center' }}>{L('cms.start_the_conversation')}</Text>
+      </View> : null}
       {rows.map(row => row.type === 'day' ? <Text key={row.key} style={{ color: ink.secondary, textAlign: 'center', fontSize: 12, marginTop: 12 }}>{row.label}</Text>
         : row.type === 'event' ? <Text key={row.key} style={{ color: ink.secondary, textAlign: 'center', fontSize: 12, marginVertical: 8 }}>{row.text}{row.agreement && agreementTo ? <Text testID="conversation-open-agreement" accessibilityRole="link" style={{ ...text, fontWeight: '600', textDecorationLine: 'underline' }} onPress={() => open(agreementTo)}>{` · ${L('cms.view')}`}</Text> : null}</Text>
         : row.type === 'reservation' ? <Text key={row.key} style={{ color: ink.secondary, textAlign: 'center', fontSize: 12, marginVertical: 8 }}>{row.text ? `${row.text} ` : ''}<Text testID="conversation-show-reservation" accessibilityRole="link" style={{ ...text, fontWeight: '600', textDecorationLine: 'underline' }} onPress={() => open(row.to)}>{L('cms.show_reservation')}</Text></Text>
@@ -513,14 +527,15 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
       {/* Suggest a reply sits over the composer, so a phone's message field keeps its width. */}
       {suggestionsOn ? <View style={{ flexDirection: 'row' }}>{button(L('cms.suggest_a_reply'), () => void suggest(), suggesting || sending)}</View> : null}
       <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 8 }}>
-        {photosAllowed || (!data.personal && guestThread) ? button('+', () => setAdding(!adding), sending) : null}
+        {photosAllowed || (!data.personal && guestThread) ? round(L('cms.attach'), Plus, () => setAdding(!adding), sending) : null}
         <TextInput ref={composer} accessibilityLabel={conversation.kind === 'team' ? L('cms.message_your_team') : L('cms.default_write_a_message')} multiline value={draft} onChangeText={setDraft} editable={!sending}
           placeholder={sendAt ? L('cms.send_later') : conversation.kind === 'team' ? L('cms.message_your_team') : L('cms.default_write_a_message')} placeholderTextColor={ink.secondary}
-          style={{ flex: 1, minHeight: 44, maxHeight: 160, padding: 12, borderRadius: 22, borderWidth: 1, borderColor: ink.border, backgroundColor: ink.card, color: ink.text }} />
-        {button(requestingChange && !changeSent ? L('booking.request_change') : conversation.kind === 'team' ? L('cms.default_send_message') : L('cms.send_reply'), () => void send(), sending || incompatible || Boolean(sendAt && photos.length) || (!draft.trim() && !photos.length))}
+          style={{ flex: 1, minWidth: 0, minHeight: 44, maxHeight: 160, padding: 12, borderRadius: 22, borderWidth: 1, borderColor: ink.border, backgroundColor: ink.card, color: ink.text }} />
+        {compact ? round(sendLabel, ArrowUp, () => void send(), sendDisabled, true) : button(sendLabel, () => void send(), sendDisabled)}
       </View>
       {adding ? <View style={{ flexDirection: 'row', gap: 8 }}>
         {photosAllowed ? button(L('cms.photos_5e3147'), () => void addPhoto(), Boolean(sendAt)) : null}
+        {data.quick_replies_to ? button(L('cms.quick_replies'), () => open(data.quick_replies_to!)) : null}
         {!data.personal && guestThread ? button(L('cms.send_later'), () => { setAdding(false); setScheduling(localNow(sendAt ?? Math.ceil((Date.now() + 3_600_000) / 900_000) * 900_000)) }) : null}
       </View> : null}
     </View>

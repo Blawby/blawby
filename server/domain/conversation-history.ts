@@ -48,10 +48,11 @@ function reservationInThread(context: HistoryContext, viewer: { conversation: Co
   const dayFormat = transcriptDays(context.timezone, now, locale)
   const instant = new Date(at)
   const day = dayFormat.date(instant)
+  const from = bookingDay(facts.starts_at, facts.timezone)
+  const dates = facts.stay ? formatCalendarRange(from, bookingDay(facts.ends_at, facts.timezone), locale) : calendarDate(from, locale)
+  const summary = [context.record_title, dates].filter(Boolean).join(' · ')
   let confirmation = null
   if (facts.status === 'confirmed' && conversation.kind === 'booking') {
-    const from = bookingDay(facts.starts_at, facts.timezone)
-    const dates = facts.stay ? formatCalendarRange(from, bookingDay(facts.ends_at, facts.timezone), locale) : calendarDate(from, locale)
     // A stay is a reservation of guests; anything else is named as its business names it: a law firm's consultation of clients.
     const words = facts.stay ? null : resolveBookingPresentation(facts.product_kind, facts.vertical, locale)
     const party = words ? words.formatCount(facts.party_size) : platformText(locale, 'cms_metadata.stay.value_guest_value_guests', { count: facts.party_size, value: facts.party_size })
@@ -60,7 +61,7 @@ function reservationInThread(context: HistoryContext, viewer: { conversation: Co
       ? platformText(locale, 'cms_metadata.messages.your_booking_is_confirmed_for_party_on_dates', { booking, party, dates })
       : platformText(locale, 'cms_metadata.messages.booking_confirmed_for_party_on_dates', { booking: words?.label ?? platformText(locale, 'cms_metadata.stay.reservation'), party, dates }) }
   }
-  return { at, day: { type: 'day', id: `day:${day.key}`, label: dayFormat.label(instant, day) }, confirmation }
+  return { at, summary, day: { type: 'day', id: `day:${day.key}`, label: dayFormat.label(instant, day) }, confirmation }
 }
 
 /** The class or experience date a session's conversation is for, and when it is, in its own clock. */
@@ -85,6 +86,15 @@ function presentMessage(message: Pick<MessageRow, 'id' | 'sequence' | 'event_nam
     deliveries: input.showAlerts ? deliveries?.filter(delivery => delivery.purpose === 'owner_alert') : deliveries ? conversationReplyDeliveries(deliveries) : undefined,
     unshownFiles: input.unshownFiles,
   })
+  if (input.showAlerts) {
+    projected.deliveries = projected.deliveries.map(delivery => ({
+      ...delivery, error: delivery.status !== 'failed' ? null : platformText(locale, ({
+        email: 'cms.team_notification_email_failed',
+        whatsapp: 'cms.team_notification_whatsapp_failed',
+        push: 'cms.team_notification_push_failed',
+      } as Partial<Record<typeof delivery.channel, string>>)[delivery.channel] ?? 'cms.team_notification_failed'),
+    }))
+  }
   if (deliveries) {
     projected.receipt = conversationDeliveryReceipt(deliveries, input.guestName, locale)
     projected.retryable = conversationDeliveryFailed(projected.deliveries) && message.event_name === MEMBER_REPLY_EVENT
@@ -224,7 +234,7 @@ export function prepareConversationPage({ conversationId, userId, organizationId
         ${head ? `(c.viewer_role = 'member' AND EXISTS (SELECT 1 FROM product_booking_configs cfg
           WHERE cfg.organization_id = b.organization_id AND cfg.product_id = b.product_id AND ${assignedMemberSql('cfg', user.query)}))` : '0'} AS booking_assigned,
         ${head ? `(SELECT json_group_array(json_object('id', p.id, 'name', p.name, 'image', p.image, 'role', p.role, 'title', p.title, 'invitation_id', p.invitation_id))
-          FROM (${conversationParticipantsSql('c', 'c.viewer_role', locale, user.query)}) p)` : 'NULL'} AS roster,
+          FROM (${conversationParticipantsSql('c', 'c.viewer_role', locale, user.query, 'o.vertical', 'b.product_id')}) p)` : 'NULL'} AS roster,
         -- What a conversation about a listing is titled by, as Airbnb heads it and its row in the list reads:
         -- the host's name for the home, the guest the listing's own.
         ${head ? `(SELECT CASE WHEN c.viewer_role = 'guest' THEN p.name ELSE COALESCE(sc.internal_name, p.name) END FROM products p
@@ -353,6 +363,7 @@ export function prepareConversationPage({ conversationId, userId, organizationId
         booking_id: canReadBooking ? conversation.booking_id : null,
         order_id: canReadOrder ? context.order_id : null,
         organization_slug: context.organization_slug,
+        ...(role === 'member' && conversation.kind === 'booking' && !context.support ? { customer_name: guestName } : {}),
         vertical: context.vertical,
         activity_path: activityPath,
         reservation: canReadBooking ? reservationInThread(context, { conversation, role }, now, locale) : undefined,

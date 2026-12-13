@@ -23,6 +23,7 @@ import { Check, Plus, Search, X } from '../Glyphs'
 import { SaveBar, TextStep } from '../SaveBar'
 import { FieldError, FieldLabel, IconButton, NumberStepper, OutlineButton, SectionHeading, type Problem, SelectField, TextField, ToggleRow, fieldFrame, focusRing, problemProps } from '../FormControls'
 import { Button } from '../agreement/ui'
+import { Avatar } from './Rows'
 import type { ValuesWaiting } from './RowsFrom'
 import { useLink } from './link'
 import { fontStyle } from '../fonts'
@@ -139,17 +140,18 @@ function ChoicePicker({ field, values, setValues, disabled, ink }: { field: Cata
       {group ? <Text accessibilityRole="header" aria-level={3} style={{ color: ink.secondary, fontSize: 14, fontWeight: '600', paddingTop: 16 }}>{group}</Text> : null}
       {shown.filter(choice => (choice.group ?? '') === group).map(choice => {
         const on = values.includes(choice.value)
+        const person = field.choice_style === 'person'
         return <Pressable key={choice.value} role="checkbox" accessibilityLabel={choice.label} aria-checked={on} disabled={disabled}
           onPress={() => setValues(on ? values.filter(value => value !== choice.value) : [...values, choice.value])}
-          style={{ flexDirection: 'row', alignItems: 'center', gap: 20, paddingVertical: 20 }}>
+          style={{ flexDirection: 'row', alignItems: 'center', gap: person ? 12 : 20, paddingVertical: person ? 10 : 20, ...person && { borderBottomWidth: 1, borderColor: ink.border } }}>
           {choice.icon ? <Picture name={choice.icon} size={28} color={disabled ? ink.disabled : ink.text} /> : null}
-          {choice.image ? <Image source={{ uri: choice.image }} accessibilityIgnoresInvertColors style={{ width: 64, height: 48, borderRadius: 6 }} /> : null}
+          {person ? <Avatar image={choice.image} label={choice.label} size={36} ink={ink} /> : choice.image ? <Image source={{ uri: choice.image }} accessibilityIgnoresInvertColors style={{ width: 64, height: 48, borderRadius: 6 }} /> : null}
           <View style={{ flex: 1, gap: 2 }}>
             <Text style={{ color: disabled ? ink.disabled : ink.text, fontSize: 16 }}>{choice.label}</Text>
             {choice.description ? <Text style={{ color: disabled ? ink.disabled : ink.secondary, fontSize: 14 }}>{choice.description}</Text> : null}
           </View>
-          <View style={{ width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: disabled ? ink.disabled_fill : on ? ink.text : ink.border, backgroundColor: on ? disabled ? ink.disabled_fill : ink.text : undefined }}>
-            {on ? <Check size={16} color={disabled ? ink.disabled : ink.background} /> : <Plus size={16} color={disabled ? ink.disabled : ink.text} />}</View>
+          <View style={{ width: person ? 20 : 32, height: person ? 20 : 32, borderRadius: person ? 4 : 16, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: disabled ? ink.disabled_fill : on ? ink.text : ink.border, backgroundColor: on ? disabled ? ink.disabled_fill : ink.text : undefined }}>
+            {on ? <Check size={16} color={disabled ? ink.disabled : ink.background} /> : person ? null : <Plus size={16} color={disabled ? ink.disabled : ink.text} />}</View>
         </Pressable>
       })}
     </View>)}
@@ -364,6 +366,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
   const [checked, setChecked] = useState<ReadonlySet<string>>(new Set())
   const check = (...keys: string[]) => setChecked(current => keys.every(key => current.has(key)) ? current : new Set([...current, ...keys]))
   const formId = useId()
+  const insertionAt = useRef<Record<string, { start: number; end: number }>>({})
   const [unfinishedRefresh, setUnfinishedRefresh] = useState('')
   const previous = useRef(doc)
   const dirtyRef = useRef(false)
@@ -399,8 +402,8 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
     : (lists[rule.field] ?? [draft[rule.field] ?? '']).some(value => rule.values.includes(value))) ?? true
   // A form in steps shows only the fields of the step the reader is on.
   const here = (field: CatalogField) => shown(field) && (!step || step.fields.includes(field.key))
-  const toggles = doc.fields.filter(field => field.kind === 'toggle' && here(field))
-  const fields = doc.fields.filter(field => field.kind !== 'toggle' && here(field)).map(field => chosen?.labels?.[field.key] ? { ...field, label: chosen.labels[field.key]! } : field)
+  const toggles = doc.fields.filter(field => field.kind === 'toggle' && !field.inline_toggle && here(field))
+  const fields = doc.fields.filter(field => (field.kind !== 'toggle' || field.inline_toggle) && here(field)).map(field => chosen?.labels?.[field.key] ? { ...field, label: chosen.labels[field.key]! } : field)
   // Checkout needs a chosen plan and a host that can bill; until then the button stays off.
   const checkoutReady = commit?.kind !== 'start_checkout' || Boolean(draft.plan && host.billing)
   const fieldValid = (field: CatalogField) => {
@@ -430,7 +433,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
     else { const node = findNodeHandle(view); if (node) AccessibilityInfo.setAccessibilityFocus(node) }
   }, [override])
   const sends = commit?.kind === 'submit_request' && doc.allow_unchanged !== false || commit?.kind === 'start_checkout'
-  const saveDisabled = Boolean(waiting) || !sends && !dirty && !failure || Boolean(Object.keys(broken).length)
+  const saveDisabled = Boolean(waiting) || Boolean(doc.require_valid_save && !valid) || !sends && !dirty && !failure || Boolean(Object.keys(broken).length)
   const saveLabel = chosen?.save_label ?? (finishing ? step?.finish?.label : step && !lastStep ? step.next_label : undefined) ?? doc.save_label
   const headerSave = doc.save_in_header ? host.formCommit : undefined
   const submit = useRef(() => {})
@@ -695,12 +698,23 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
   }
   // A form that is the whole screen keeps its footer at the foot of the pane, however few its fields. Its fields stand 24 px apart, each label 4 px above its control, as Vue's.
   return <View style={{ gap: 24, flexGrow: doc.save_label && !doc.rows.length ? 1 : 0 }}>
-    {step ? <Text style={{ color: ink.secondary }}>{step.progress + (step.detail ? ` · ${step.detail}` : '')}</Text> : null}
+    {step && (step.progress || step.detail) ? <Text style={{ color: ink.secondary }}>{step.progress + (step.detail ? ` · ${step.detail}` : '')}</Text> : null}
     {toggles.length ? <View>{toggles.map((field, index) => <ToggleRow key={field.key} label={field.label} hint={field.hint} last={index === toggles.length - 1} disabled={busy || field.disabled} problem={problemOf(field)}
       value={draft[field.key] === 'true'} setValue={on => setDraft(current => ({ ...current, [field.key]: String(on) }))} ink={ink} />)}</View> : null}
     {fields.map(field => { const problem = problemOf(field); const example = field.choice_preview && (field.choice_preview.previews[draft[field.key] ?? ''] ?? field.choice_preview.empty)
       const choiceLink = following(field)?.link
+      if (field.kind === 'toggle') return <ToggleRow key={field.key} label={field.label} hint={field.hint} last
+        disabled={busy || field.disabled} problem={problem} value={draft[field.key] === 'true'} setValue={on => change(field, String(on))} ink={ink} />
       return <View key={field.key} style={{ gap: 4 }}>
+      {doc.field_summary?.before === field.key ? <View style={{ paddingBottom: 12, gap: 4 }}>
+        <Text style={{ color: ink.text, fontWeight: '600' }}>{doc.field_summary.label}</Text>
+        <Text accessibilityLiveRegion="polite" style={{ color: ink.text }}>{doc.field_summary.fields.flatMap(key => {
+          const source = fields.find(candidate => candidate.key === key)
+          const value = draft[key] ?? ''
+          return source && value ? [source.choices?.find(choice => choice.value === value)?.label ?? value] : []
+        }).join(doc.field_summary.separator)}</Text>
+        {doc.field_summary.note ? <Text style={{ color: ink.secondary }}>{doc.field_summary.note}</Text> : null}
+      </View> : null}
       {/* The example a choice stands for, as a framed screenshot on a tinted band above the choices. */}
       {example && 'document' in example ? <View style={{ height: 235, overflow: 'hidden', borderRadius: 12, borderWidth: 1, borderColor: ink.border }}>
         <WebsitePreview staticDocument interactive testID="choice-document-preview" url={new URL(example.document, host.apiBaseUrl).href}
@@ -713,7 +727,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
       </View> : null}
       {field.section_heading ? <SectionHeading label={field.section_heading} ink={ink} style={{ marginTop: 12, marginBottom: 8 }} /> : null}
       {/* A counter's label stands beside it on one line, as Airbnb's. */}
-      {field.kind === 'number' || field.pair || field.canvas ? null : <FieldLabel label={field.label} required={!field.optional} hint={field.hint} ink={ink} />}
+      {field.kind === 'number' || field.pair || field.canvas || field.hide_label ? null : <FieldLabel label={field.label} required={!field.optional} hint={field.hint} ink={ink} />}
       {field.max_length && field.remaining_label ? <Text style={{ color: ink.secondary, fontWeight: '600' }}>{field.max_length - (draft[field.key]?.length ?? 0)}/{field.max_length} {field.remaining_label}</Text> : null}
       {grouped(field, problem, field.kind === 'rich_text' && field.rich_text && !source.has(field.key) ? field.key in broken ? null : <EditorBoundary key={editors} failed={cause => setBroken(current => ({ ...current, [field.key]: cause }))}>
         <Suspense fallback={<ActivityIndicator style={{ minHeight: 170 }} />}>
@@ -785,11 +799,27 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
           : field.kind === 'phone' && field.phone ? <Suspense fallback={<ActivityIndicator />}><PhoneControl field={{ ...field, phone: field.phone }} value={draft[field.key] ?? ''} setValue={next => change(field, next)}
             disabled={busy || Boolean(field.disabled)} problem={problem} check={() => check(field.key)} ink={ink} /></Suspense>
           : field.kind === 'text' && field.display_only && doc.save_in_header ? <Text style={{ color: ink.secondary }}>{field.display_value ?? field.value}</Text>
-          : <TextField accessibilityLabel={field.accessible_label ?? field.label} editable={!busy && !field.disabled} multiline={field.kind === 'textarea' || field.kind === 'rich_text'} maxLength={field.max_length} placeholder={field.placeholder}
+          : <TextField accessibilityLabel={field.accessible_label ?? field.label} editable={!busy && !field.disabled} multiline={field.kind === 'textarea' || field.kind === 'rich_text'} rows={field.rows} maxLength={field.max_length} placeholder={field.placeholder}
             inputMode={field.kind === 'url' || field.kind === 'email' ? field.kind : field.kind === 'phone' ? 'tel' : field.kind === 'money' ? 'decimal' : 'text'} autoCapitalize={field.kind === 'url' || field.kind === 'email' ? 'none' : undefined} value={field.display_only && field.display_value ? field.display_value : draft[field.key] ?? ''}
+            onSelectionChange={field.insertions ? ({ nativeEvent }) => { insertionAt.current[field.key] = nativeEvent.selection } : undefined}
             onChangeText={next => change(field, next)} onBlur={() => check(field.key)} suffix={field.suffix} problem={problem} ink={ink}
             style={field.canvas ? { borderWidth: 0, paddingHorizontal: 0, ...(field.canvas === 'heading' ? { fontSize: 32, lineHeight: 40, ...fontStyle('Poppins', 600) } : {}) }
               : field.prominent ? { fontSize: 36, lineHeight: 40, paddingVertical: 24, textAlign: 'center', ...fontStyle('Poppins', 600) } : undefined} />)}
+      {field.insertions?.length ? <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, paddingTop: 4 }}>
+        {field.insertions.map(insertion => {
+          const value = draft[field.key] ?? ''
+          const { start, end } = insertionAt.current[field.key] ?? { start: value.length, end: value.length }
+          const next = value.slice(0, start) + insertion.value + value.slice(end)
+          return <Pressable key={insertion.value} accessibilityRole="button" disabled={busy || field.disabled || Boolean(field.max_length && next.length > field.max_length)}
+            onPress={() => {
+              const cursor = start + insertion.value.length
+              insertionAt.current[field.key] = { start: cursor, end: cursor }
+              change(field, next)
+            }} style={{ minHeight: 36, paddingHorizontal: 12, justifyContent: 'center', borderWidth: 1, borderColor: ink.border, borderRadius: 18 }}>
+            <Text style={{ color: ink.text, fontSize: 14 }}>{insertion.label}</Text>
+          </Pressable>
+        })}
+      </View> : null}
       {following(field)?.note ?? field.note ? <Text style={{ color: ink.secondary, fontSize: 14, lineHeight: 20 }}>{following(field)?.note ?? field.note}</Text> : null}
       {choiceLink ? <Pressable {...link(choiceLink.to, () => go(choiceLink.to))} style={{ alignSelf: 'flex-start' }}>
         <Text style={{ color: ink.text, textDecorationLine: 'underline' }}>{choiceLink.label}</Text>

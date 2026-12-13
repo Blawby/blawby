@@ -234,11 +234,10 @@ export function prepareAgenda(
     includeAssignedStays: true, includeCalendarGrants: true, includeOverbooking: true,
     organizationId: query.organizationId, timedLocationId: query.locationId, assignedMemberId: query.assignedMemberId,
   })
-  const when = document?.itemsWhen
-  const bookingIndex = readBookings ? sets.push({ name: 'agenda_bookings', when, ...(document ? booked : withViewer(viewer, booked)) }) - 1 : -1
+  const bookingIndex = readBookings ? sets.push({ name: 'agenda_bookings', ...(document ? booked : withViewer(viewer, booked)) }) - 1 : -1
   const showPosts = Boolean(scope.organizationId && (!staff || document))
   const postIndex = showPosts && wants('post') && !query.assignedMemberId ? sets.push({
-    name: 'agenda_posts', when,
+    name: 'agenda_posts',
     query: `
     SELECT NULL AS assigned_member_id, NULL AS assigned_member_name, p.id, NULL AS operational_id, NULL AS product_id, 'post' AS kind,
            p.published_at AS starts_at, NULL AS ends_at, COALESCE(NULLIF(TRIM(p.title), ''), NULLIF(TRIM(p.summary), ''), '') AS title, NULL AS party_size_is_minimum, NULL AS party_size, p.status,
@@ -269,7 +268,6 @@ export function prepareAgenda(
         AND p.organization_id IN (${fallbackOrganization})`, params: orgParams },
   })
   const merged = mergeRowSets(sets, [{
-    when,
     query: `WITH agenda_picture_owners(organization_id, owner_type, owner_id) AS MATERIALIZED (
       SELECT NULL, NULL, NULL WHERE 0
       ${bookingIndex >= 0 ? `UNION ALL SELECT ${field('organization_id')},
@@ -281,7 +279,10 @@ export function prepareAgenda(
     ) ${media.query}`,
     params: media.params,
   }])
-  queries.push(merged.query)
+  // A calendar that may open on another view reads these rows only when it opens on the agenda.
+  const gate = document?.itemsWhen
+  queries.push(gate ? { query: `WITH agenda_items_visible AS MATERIALIZED (${gate.query})
+    SELECT item.* FROM agenda_items_visible CROSS JOIN (${merged.query.query}) item`, params: [...gate.params ?? [], ...merged.query.params] } : merged.query)
   const membership = document?.membership
   return { queries: membership ? queries.map(statement => withViewer(membership, statement)) : queries, read }
 

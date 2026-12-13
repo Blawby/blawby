@@ -5,7 +5,7 @@ import { reviewSubject, type ReviewSubject } from '~/shared/review-questions'
 import type { ProductKind } from '~/shared/product-details'
 
 export const automaticReviewRequestsSql = (organization: string) =>
-  `json_type(${organization}.settings_json, '$.automatic_review_requests') IS 'true'`
+  `COALESCE(json_type(${organization}.settings_json, '$.automatic_review_requests'), 'true') = 'true'`
 
 /** A submitted request and its review share the booking's ID. */
 export function submittedReviewRequestSql(review: string): string {

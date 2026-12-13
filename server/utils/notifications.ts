@@ -348,6 +348,7 @@ async function resolveOwnerRecipients(
     category: NotificationCategory
     emailPurpose: NotificationMessage['emailPurpose']
     emailOptInOnly?: boolean
+    criticalEmail?: boolean
     /** The team member a booking is assigned to hears about it alongside the owners. */
     assignedMemberId?: string | null
     memberIds?: string[]
@@ -361,7 +362,7 @@ async function resolveOwnerRecipients(
   ])
   const recipients = await Promise.all(members.map(async (member) => {
     const { setting, emailExplicitlyEnabled } = await resolveNotificationPreference(db, member.userId, opts.category)
-    const wantsEmail = setting.email && (!opts.emailOptInOnly || emailExplicitlyEnabled)
+    const wantsEmail = opts.criticalEmail || (setting.email && (!opts.emailOptInOnly || emailExplicitlyEnabled))
     const pushDevices = setting.push ? await listUserDevices(db, member.userId) : []
     const unsubscribe = wantsEmail ? await buildUnsubscribeUrls(env, { userId: member.userId, category: opts.category }, opts.emailPurpose) : null
     return {
@@ -788,6 +789,7 @@ export async function notifyOwner(
      */
     message: MemberAlertMessage
     emailOptInOnly?: boolean
+    criticalEmail?: boolean
     pushFirst?: boolean
     /** The approved template the same facts are mapped onto. */
     whatsappTemplate?: WhatsAppTemplate
@@ -859,6 +861,7 @@ export async function notifyOwner(
     category: opts.message.category,
     emailPurpose: opts.message.emailPurpose,
     emailOptInOnly: opts.emailOptInOnly,
+    criticalEmail: opts.criticalEmail,
     assignedMemberId: assigned?.assigned_member_id ?? null,
     memberIds: opts.memberIds ?? [],
     requestId: threadContext?.conversationId ?? opts.responsibleRequestId,
@@ -1033,6 +1036,7 @@ export async function notifyContactSubmitted(
       submissionType: 'contact',
       submissionId: opts.contactId,
       template: 'new_contact_msg',
+      criticalEmail: true,
       title: ownerMessage.title,
       payload,
       message: ownerMessage,
@@ -1769,13 +1773,13 @@ export async function notifyGuestThreadReply(
     organizationId: opts.organizationId,
     category: ownerMessage.category,
     emailPurpose: ownerMessage.emailPurpose,
+    criticalEmail: support,
     requestId: opts.threadId,
     guestMessage: true,
   })
 
   const results = await Promise.allSettled(recipients.flatMap(recipient => memberNotificationSends(env, db, recipient, {
     ...opts, organizationName: business, context: threadContext,
-    pushFirst: !support,
     template: 'guest_thread_reply_email', pushTemplate: 'guest_thread_reply_push',
     whatsappTemplate: 'guest_thread_reply_whatsapp', payload, message: ownerMessage,
     target: { kind: 'guest', conversation_id: opts.threadId },
@@ -1822,7 +1826,6 @@ export async function notifySessionGuestMessage(env: NotificationEnv, db: DbClie
   const results = await Promise.allSettled(recipients.flatMap(recipient => memberNotificationSends(env, db, recipient, {
     organizationId: conversation.organization_id, locationId: conversation.location_id, organizationName: business,
     context: { conversationId: conversation.id, subject: { messageId: message.id } },
-    pushFirst: true,
     template: 'guest_thread_reply_email', pushTemplate: 'guest_thread_reply_push', whatsappTemplate: 'guest_thread_reply_whatsapp',
     payload: { request_id: conversation.id, submission_type: 'session', submission_id: conversation.id, participant_label: opts.guestName, inbound_channel: opts.inboundChannel, deep_link: replyUrl ?? '' },
     message: ownerMessage, target: { kind: 'guest', conversation_id: conversation.id },
@@ -1944,6 +1947,7 @@ export async function notifyAirbnbInquiry(env: NotificationEnv, db: DbClient, in
   })
   await notifyOwner(env, db, {
     organizationId: thread.organization_id, organizationName: message.organizationName, locationId: thread.location_id,
+    criticalEmail: true,
     template: 'channel_inquiry', title: message.title, payload: { request_id: thread.id, live_feed_event_id: input.inquiry.id, deep_link: replyUrl },
     source: { conversationId: thread.id, messageId: asked.id }, message, whatsappTemplate: 'guest_thread_reply_whatsapp',
   })
@@ -1959,6 +1963,7 @@ export interface TeamMessageNotificationInput {
   messagePreview: string
   /** The conversation's other members, as users. */
   recipientUserIds: string[]
+  criticalEmail?: boolean
 }
 
 /** Team participants use the ordinary channel preferences and recorded delivery paths. */
@@ -1975,13 +1980,14 @@ export async function notifyTeamMessage(env: NotificationEnv, db: DbClient, inpu
     organizationLogoUrl: await organizationLogo(db, input.organizationId) }
   const recipients = (await resolveOwnerRecipients(env, db, {
     organizationId: input.organizationId, category: message.category, emailPurpose: message.emailPurpose,
+    criticalEmail: input.criticalEmail,
     memberIds: members.filter(member => recipientIds.has(member.userId)).map(member => member.id),
   })).filter(recipient => recipientIds.has(recipient.userId))
   // The caller publishes one event after all initial notification receipts are saved.
   const context: DeliveryAnchor = { conversationId: input.threadId, subject: { messageId: input.messageId }, publishWithMessage: true }
   const results = await Promise.allSettled(recipients.flatMap(recipient => memberNotificationSends(env, db, recipient, {
     organizationId: input.organizationId, organizationName: organization.name,
-    context, pushFirst: true, template: 'team_message', pushTemplate: 'team_message',
+    context, template: 'team_message', pushTemplate: 'team_message',
     whatsappTemplate: 'guest_thread_reply_whatsapp', payload: { team_thread_id: input.threadId }, message,
     target: { kind: 'team', conversation_id: input.threadId },
   })))

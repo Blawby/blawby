@@ -9,7 +9,7 @@ import {
   locationsScreenEndpoint, productCreateEndpoint, purchaseScreenEndpoint, stayHomeSetupEndpoint, websiteScreenEndpoint,
 } from './catalog-routes'
 import {
-  automaticMessageFormReference, automaticMessageReader, automaticMessagesLink, inboxScreenFilters, inboxScreenLink, scheduledMessagesLink,
+  automaticMessageFormReference, automaticMessageReader, automaticMessagesLink, inboxScreenFilters, inboxScreenLink, quickRepliesLink, scheduledMessagesLink,
 } from './inbox-screen'
 
 /** The screen kind the Expo renderer draws and the document it reads, for one dashboard URL. */
@@ -135,8 +135,11 @@ const SPECIAL_FLAGS: Readonly<Record<string, SpecialFlags>> = {
   '': { id: 'today', index: false, tab: 'today' },
   messages: { id: 'organization-messages', index: true, tab: 'messages' },
   'messages/automatic': { id: 'automatic-messages', index: true },
-  'messages/scheduled': { id: 'scheduled-guest-messages', index: true },
-  'messages/automatic/:template_id': { id: 'automatic-message-detail', index: true },
+  'messages/quick-replies': { id: 'quick-replies', index: true },
+  'messages/quick-replies/:template_id': { id: 'quick-reply', index: false },
+  'messages/scheduled': { id: 'scheduled-guest-messages', index: false, aside: ['conversation_id', 'product_id', 'offset'] },
+  'messages/:conversation_id/scheduled': { id: 'conversation-outbox', index: false, aside: ['offset'] },
+  'messages/automatic/:template_id': { id: 'automatic-message-detail', index: false },
   'messages/:conversation_id': { id: 'organization-messages-thread', index: true, tab: 'messages', autoOpenOnce: true },
   calendar: { id: 'org-calendar', index: true, tab: 'calendar' },
   'calendar/:day': { id: 'calendar-day', index: true, column: 'leaf' },
@@ -168,10 +171,13 @@ const SPECIAL = ([
   ['', (context, slug) => ({ screen: 'today', org: slug, documentPath: '/api/dashboard/today?' + new URLSearchParams({ document: 'true', range: context.query.range === 'upcoming' ? 'upcoming' : 'today', org: slug }) })],
   ['messages', (context, slug) => layout(inboxScreenLink(slug, inboxScreenFilters(new URLSearchParams(context.query as Record<string, string>))).document.endpoint, slug)],
   ['messages/automatic', (context, slug) => layout(automaticMessagesLink(slug, context.query.product_id, Number(context.query.offset ?? 0)).document.endpoint, slug)],
+  ['messages/quick-replies', (context, slug) => layout(quickRepliesLink(slug, context.query.conversation_id, Number(context.query.offset ?? 0)).document.endpoint, slug)],
+  ['messages/quick-replies/:template_id', (context, slug) => catalog(automaticMessageFormReference(slug, context.params.template_id!, undefined, true).endpoint, slug)],
   ['messages/scheduled', (context, slug) => layout(scheduledMessagesLink(slug, new URLSearchParams(context.query as Record<string, string>)).document.endpoint, slug)],
+  ['messages/:conversation_id/scheduled', (context, slug) => layout(scheduledMessagesLink(slug, new URLSearchParams({ ...context.query as Record<string, string>, conversation_id: context.params.conversation_id! })).document.endpoint, slug)],
   ['messages/automatic/:template_id', (context, slug) => context.query.view === 'screen'
     ? layout(automaticMessageReader(slug, context.params.template_id!, context.query.product_id).document.endpoint, slug)
-    : { screen: 'form', org: slug, documentPath: automaticMessageFormReference(slug, context.params.template_id!, context.query.product_id).endpoint }],
+    : catalog(automaticMessageFormReference(slug, context.params.template_id!, context.query.product_id).endpoint, slug)],
   ['messages/:conversation_id', (context, slug) => catalog(`/api/messages/${encodeURIComponent(context.params.conversation_id!)}/screen?` + new URLSearchParams({ org: slug, ...context.query.intent ? { intent: context.query.intent } : {} }), slug)],
   // A calendar with a day open beside it is that day's month, with the day as its date.
   ['calendar', (context, slug) => {

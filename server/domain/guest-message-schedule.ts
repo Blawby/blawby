@@ -28,6 +28,48 @@ export type GuestMessageSchedule = ({
 
 export const SCHEDULE_LIMITS = { offerings: 100, days: 365, hours: 72 } as const
 
+export const SCHEDULED_FAILURE_CODES = [
+  'THREAD_NOT_FOUND',
+  'SOURCE_NOT_FOUND',
+  'INVALID_MESSAGE_SOURCE',
+  'INVALID_MESSAGING_DATA',
+  'CONVERSATION_REQUIRED',
+  'SEND_LATER_ACCESS_REVOKED',
+  'GUEST_UNREACHABLE',
+  'EMPTY_MESSAGE',
+  'MISSING_IDEMPOTENCY_KEY',
+  'INVALID_PHOTO',
+  'IDEMPOTENCY_CONFLICT',
+  'CHECK_IN_TIME_REQUIRED',
+  'CHECK_OUT_TIME_REQUIRED',
+  'INVALID_BOOKING_TIME',
+  'INVALID_STAY_DATE',
+  'INVALID_HOME_TIMEZONE',
+  'SCHEDULE_TIME_IS_AMBIGUOUS',
+  'SCHEDULE_TIME_DOES_NOT_EXIST',
+  'MESSAGE_VARIABLE_BOOKING_REQUIRED',
+  'MESSAGE_VARIABLE_VALUE_REQUIRED',
+  'UNKNOWN_MESSAGE_VARIABLE',
+  'INVALID_MESSAGE_TEMPLATE',
+  'INVALID_DELIVERY_RESPONSE',
+  'INVALID_PROVIDER_RESPONSE',
+  'CHANNEX_REQUEST_FAILED',
+  'CHANNEX_NOT_CONFIGURED',
+  'CHANNEL_RECEIPT_INVALID',
+  'CHANNEL_REPLY_FAILED',
+  'CHANNEL_PHOTO_MESSAGE_INVALID',
+  'CHANNEL_REPLY_INTENT_INVALID',
+  'DELIVERY_FAILED',
+  'SESSION_EMAIL_FAILED',
+  'GUEST_EMAIL_REQUIRED',
+  'SCHEDULED_MESSAGE_DELIVERY_FAILED',
+] as const
+export type ScheduledFailureCode = typeof SCHEDULED_FAILURE_CODES[number]
+
+export function isScheduledFailureCode(value: unknown): value is ScheduledFailureCode {
+  return typeof value === 'string' && (SCHEDULED_FAILURE_CODES as readonly string[]).includes(value)
+}
+
 export function messagingError(statusCode: number, code: string, message: string, field: string): never {
   throw new HTTPError({ statusCode, message, data: { code, field } })
 }

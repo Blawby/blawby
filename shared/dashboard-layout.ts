@@ -67,7 +67,7 @@ export const dashboardLayoutSchema = z.strictObject({
 })
 export type DashboardLayout = z.infer<typeof dashboardLayoutSchema>
 
-export const layoutScreenSchema = z.object({ title: z.string(), auto_open: z.optional(z.string().check(z.startsWith('/dashboard/'))), dismiss_label: z.optional(z.string()), presentation: dashboardPresentationSchema, layout: dashboardLayoutSchema, refresh_control: z.optional(dashboardLayoutNodeSchema), refresh_interval_seconds: z.optional(z.int().check(z.positive())) })
+export const layoutScreenSchema = z.object({ title: z.string(), auto_open: z.optional(z.string().check(z.startsWith('/dashboard/'))), dismiss_label: z.optional(z.string()), header_dismiss: z.optional(z.literal(true)), presentation: dashboardPresentationSchema, layout: dashboardLayoutSchema, refresh_control: z.optional(dashboardLayoutNodeSchema), refresh_interval_seconds: z.optional(z.int().check(z.positive())) })
 export type LayoutScreen = z.infer<typeof layoutScreenSchema>
 
 /** A layout screen response: the screen, the reader's unread state when it has one, and the session it was read for. */

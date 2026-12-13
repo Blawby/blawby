@@ -50,7 +50,7 @@ async function teamConversation(event: H3Event, about: { booking_id?: string; lo
   const topic = location ? location.title : stay ? formatCalendarRange(stay.check_in_date, stay.check_out_date, locale) : null
   const aboutRow = topic ? [{ id: 'about', label: t('about_value_1', { value_1: topic }), group: 'about' }] : []
   const common = { title: t('message_your_team'), presentation: dashboardPresentation,
-    lead: t('start_a_conversation_with_someone_already_on_your_team_guest_messages_appear') }
+    ...organization.vertical !== 'service' && organization.vertical !== 'agency' && { lead: t('start_a_conversation_with_someone_already_on_your_team_guest_messages_appear') } }
   if (!teammates.length) {
     return { ...common, fields: [], groups: [{ id: 'team', label: '' }, { id: 'about', label: '' }],
       empty_group: 'members', empty_title: t('you_re_the_only_person_on_this_team'), empty_illustration: '/images/empty-states/team.webp', empty_image_size: 112,
@@ -58,15 +58,15 @@ async function teamConversation(event: H3Event, about: { booking_id?: string; lo
         ...aboutRow] }
   }
   return {
-    ...common, rows: aboutRow, groups: [{ id: 'about', label: '' }], save_label: t('start'), cancel_label: t('cancel'),
+    ...common, require_valid_save: true, rows: aboutRow, groups: [{ id: 'about', label: '' }], save_label: t('start'), cancel_label: t('cancel'),
     fields: [
-      { key: 'member_user_ids', label: t('message_your_team'), kind: 'tags', value: '', values: subject ? teammates.filter(member => isOrganizationWideRole(member.role)).map(member => member.id) : [], placeholder: t('search_teammates'),
+      { key: 'member_user_ids', label: t('message_your_team'), kind: 'tags', hide_label: true, choice_style: 'person', value: '', values: subject ? teammates.filter(member => isOrganizationWideRole(member.role)).map(member => member.id) : [], placeholder: t('search_teammates'),
         choices: teammates.map(member => ({ value: member.id, label: member.name, description: member.email, image: member.image })) },
       // A conversation of two or more teammates may be named; one with a single teammate, or about a stay or a place, is not.
       ...subject || teammates.length < 2 ? [] : [{ key: 'name', label: t('conversation_name'), kind: 'text' as const, value: '', optional: true, omit_empty: true as const, trim: true as const, placeholder: t('optional'), max_length: 100,
         visible_when: [{ field: 'member_user_ids', min_count: 2 }] }],
     ],
-    commit: { kind: 'submit_request', path: '/api/dashboard/team/threads', method: 'POST', ...subject ? { base: subject } : {}, idempotency_key: 'idempotency_key', id_key: 'conversation_id', return_to: `${base}/messages/{id}?kind=team` },
+    commit: { kind: 'submit_request', path: '/api/dashboard/team/threads?' + new URLSearchParams({ org: organization.slug }), method: 'POST', ...subject ? { base: subject } : {}, idempotency_key: 'idempotency_key', id_key: 'conversation_id', return_to: `${base}/messages/{id}?kind=team` },
     back_to: `${base}/messages`,
   }
 }

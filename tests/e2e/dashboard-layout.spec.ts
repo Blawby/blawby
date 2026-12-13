@@ -1014,8 +1014,9 @@ test.describe('dashboard pane hierarchy', () => {
       return (await read.json() as { templates: Array<{ id: string; title: string; body: string; version: number; schedule: Record<string, unknown> }> }).templates
     }
     await page.setViewportSize(PHONE)
-    await open(page, `/dashboard/${restaurant.slug}/messages/automatic/new`)
-    const form = page.getByRole('dialog', { name: 'Automatic message', exact: true })
+    await open(page, `/dashboard/${restaurant.slug}/messages/automatic`)
+    await page.getByRole('button', { name: 'New automatic message', exact: true }).click()
+    const form = page.getByRole('dialog', { name: 'New automatic message', exact: true })
     await expect(form.getByRole('group', { name: 'Tables and experiences', exact: true })).toBeVisible()
     // The shown choice is the one whose stored value the form document holds, read through the document's own endpoint.
     const formDocument = await page.request.get('/api/dashboard/message-templates/new', { params: { org: restaurant.slug, view: 'form' } })
@@ -1079,16 +1080,18 @@ test.describe('dashboard pane hierarchy', () => {
       await page.setViewportSize(PHONE)
       const automatic = `/dashboard/${tenant.slug}/messages/automatic`
       await open(page, `${automatic}/new?product_id=${home.id}`)
-      const form = page.getByRole('dialog', { name: 'Automatic message', exact: true })
+      const form = page.getByRole('dialog', { name: 'New automatic message', exact: true })
       await form.getByRole('textbox', { name: 'Name', exact: true }).fill(title)
-      await form.getByRole('textbox', { name: 'Message', exact: true }).fill('Hey {{guest_first_name}}')
+      await form.getByRole('textbox', { name: 'Message', exact: true }).fill('Hey ')
+      await form.getByRole('button', { name: 'First name', exact: true }).click()
+      await expect(form.getByRole('textbox', { name: 'Message', exact: true })).toHaveValue('Hey {{guest_first_name}}')
       await form.getByRole('checkbox', { name: 'Direct', exact: true }).click()
       await form.getByRole('combobox', { name: 'Timing', exact: true }).click()
       await page.getByRole('option', { name: '10 days after', exact: true }).click()
       await form.getByRole('button', { name: 'Preview', exact: true }).click()
       await expect(form.getByRole('textbox', { name: 'Preview', exact: true })).toHaveValue('Hey Niran')
       await page.screenshot({ path: testInfo.outputPath('automatic-message-preview.png') })
-      await form.getByRole('button', { name: 'Create', exact: true }).click()
+      await form.getByRole('button', { name: 'Create automatic message', exact: true }).click()
       await expect(form).toBeHidden()
       const list = await page.request.get(templates, { params: { org: tenant.slug, limit: '100', offset: '0' } })
       expect(list.status()).toBe(200)
@@ -1171,6 +1174,10 @@ test.describe('dashboard pane hierarchy', () => {
     const conversation = page.locator('#dashboard-panel-new-team-conversation')
     await expect(conversation.getByRole('heading', { name: 'Message your team', exact: true })).toBeVisible()
     await expect(conversation.getByText('Start a conversation with someone already on your team. Guest messages appear with their enquiries and bookings.', { exact: true })).toBeVisible()
+    const start = conversation.getByRole('button', { name: 'Start', exact: true })
+    await expect(start).toBeDisabled()
+    await conversation.getByRole('checkbox', { name: 'E2E Demo Owner', exact: true }).click()
+    await expect(start).toBeEnabled()
   })
 
   // A service is a Product and the page that shows it: Catalog's Add opens the

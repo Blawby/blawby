@@ -495,6 +495,9 @@ test('Catalog finds an accented offering beyond page one and stops at an exact p
     expect(matching.status(), await matching.text()).toBe(200)
     expect(catalogScreenDocumentSchema.parse(await matching.json()).cards?.map(card => card.id)).toEqual([target])
     await expect(page.getByText('Éstate Planning', { exact: true })).toBeVisible()
+    await page.getByRole('searchbox', { name: 'Search', exact: true }).fill('Pineapple')
+    await expect(page.getByText('No offerings match your search.', { exact: true })).toBeVisible()
+    await expect(page.getByText('Éstate Planning', { exact: true })).toHaveCount(0)
   } finally {
     try {
       for (const productId of created) {

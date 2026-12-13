@@ -529,7 +529,7 @@ export async function presentDashboardCatalog(event: H3Event, slug: string, quer
       }
     }
     if (page) {
-      document.search ??= { label: t('search'), empty_label: t('no_results_for_value_1', { value_1: '' }) }
+      document.search ??= { label: t('search'), empty_label: t('no_value_1_match_your_search', { value_1: t('offerings') }) }
       const more = document.cards.length > page.size
       document.cards = document.cards.slice(0, page.size)
       const last = document.cards.at(-1)

@@ -1,3 +1,4 @@
+import { platformText } from '~/shared/platform-locales'
 import { queryAll, type BatchQuery, type DbClient } from '~/server/db'
 import { MEMBER_REPLY_EVENT, SCHEDULED_MESSAGE_EVENT, parseMessagePayload, type ConversationWindow, type MessageRow } from './conversations'
 import { groupMessageFiles, groupMessagePhotos, messageFileRowsSql, messagePhotoRowsSql, type MessageFileRow, type MessagePhotoRow } from './guest-threads/attachments'
@@ -33,10 +34,33 @@ export function groupConversationEntries(entries: Exclude<ConversationEntry, { t
   return rows
 }
 
+// Push records typed configuration failures as a code followed by a diagnostic. The diagnostic remains on the receipt.
+const teamPushFailureCopy: Record<string, string> = {
+  APNS_CONFIG_REQUIRED: 'cms.team_notification_apns_config_required',
+  INVALID_APNS_PRIVATE_KEY: 'cms.team_notification_apns_config_invalid',
+  FCM_CONFIG_REQUIRED: 'cms.team_notification_fcm_config_required',
+  INVALID_FCM_CONFIG: 'cms.team_notification_fcm_config_invalid',
+  VAPID_CONFIG_REQUIRED: 'cms.team_notification_vapid_config_required',
+}
+const teamNotificationFailureCopy: Partial<Record<HistoryDelivery['channel'], string>> = {
+  email: 'cms.team_notification_email_failed',
+  whatsapp: 'cms.team_notification_whatsapp_failed',
+  push: 'cms.team_notification_push_failed',
+}
+
+function teamNotificationFailureKey(delivery: HistoryDelivery): string {
+  if (delivery.channel === 'push' && delivery.error) {
+    const [code] = delivery.error.split(': ', 1)
+    if (code && Object.hasOwn(teamPushFailureCopy, code)) return teamPushFailureCopy[code]!
+    if (delivery.error.endsWith('; device removed')) return 'cms.team_notification_device_removed'
+  }
+  return teamNotificationFailureCopy[delivery.channel] ?? 'cms.team_notification_failed'
+}
+
 export function conversationMessage(input: {
   id: string; sequence: number; authorUserId: string | null; authorKind: ConversationMessage['author_kind']; side: ConversationMessage['side']; author: string;
   automatic: boolean; sentAt: string; body: string | null; attachments: GuestThreadEntryAttachmentViewModel[]; files?: InboxFile[];
-  deliveries?: HistoryDelivery[]; unshownFiles?: number;
+  deliveries?: HistoryDelivery[]; unshownFiles?: number; locale: string;
 }): ConversationMessage {
   return {
     type: 'message', id: input.id, sequence: input.sequence, author_user_id: input.authorUserId, author_kind: input.authorKind,
@@ -46,7 +70,12 @@ export function conversationMessage(input: {
       id, url, thumbnail_url: thumbnailUrl, ...(previewUrl ? { preview_url: previewUrl } : {}), width, height,
     })),
     files: input.files ?? [],
-    deliveries: input.deliveries?.map(({ id, channel, status, error, updated_at }) => ({ id, channel, status, error, updated_at })) ?? [],
+    deliveries: input.deliveries?.map(delivery => {
+      const { id, channel, status, updated_at, purpose } = delivery
+      const error = status === 'failed' ? platformText(input.locale, purpose === 'owner_alert'
+        ? teamNotificationFailureKey(delivery) : 'cms_metadata.messages.not_delivered') : null
+      return { id, channel, status, error, updated_at }
+    }) ?? [],
     receipt: null, retryable: false,
   }
 }

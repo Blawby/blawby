@@ -5,6 +5,7 @@ import { readDashboardMemberResources } from '~/server/utils/dashboard-context'
 import { memberAccessPrincipal } from '~/server/utils/member-access'
 import { stayAccessFor } from '~/server/domain/stays'
 import { deleteMessageTemplate } from '~/server/domain/guest-messaging'
+import { messageTemplateKind } from '~/server/utils/message-template-form'
 import { messageText, messagingError } from '~/server/domain/guest-message-schedule'
 
 export default defineHandler(async (event) => {
@@ -14,6 +15,6 @@ export default defineHandler(async (event) => {
   if (!value || typeof value !== 'object' || Array.isArray(value)) messagingError(422, 'INVALID_MESSAGING_FIELD', 'Provide an object containing the current version', 'version')
   const body = value as Record<string, unknown>
   if (Object.keys(body).some(key => key !== 'version')) messagingError(422, 'INVALID_MESSAGING_FIELD', 'Provide the current version only', 'version')
-  await deleteMessageTemplate(db, env, access, messageText(getRouterParam(event, 'template_id'), 'template_id', 200), body.version)
+  await deleteMessageTemplate(db, env, access, messageText(getRouterParam(event, 'template_id'), 'template_id', 200), body.version, undefined, messageTemplateKind(event))
   return jsonResponse({ status: 'deleted' })
 })

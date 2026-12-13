@@ -55,7 +55,7 @@ export type OperationFailure =
   | { ok: false; status: 409; reason: 'guest_unreachable'; code: 'GUEST_UNREACHABLE'; field: 'conversation_id'; message: string }
   | { ok: false; status: 400; reason: 'missing_idempotency_key' }
   | { ok: false; status: 400; reason: 'invalid_photo'; message: string }
-  | { ok: false; status: 409 | 502; reason: 'delivery_failed'; code: string; field: string; message: string; mutation_applied?: true; operation_completed?: false; conversation_id?: string; record?: ThreadOperationalRecord; retry_with_same_idempotency_key?: boolean; provider_error?: ChannexError['data'] }
+  | { ok: false; status: 409 | 502; reason: 'delivery_failed'; code: 'DELIVERY_FAILED' | 'GUEST_EMAIL_REQUIRED' | 'CHANNEL_REPLY_FAILED' | 'SESSION_EMAIL_FAILED'; field: string; message: string; mutation_applied?: true; operation_completed?: false; conversation_id?: string; record?: ThreadOperationalRecord; retry_with_same_idempotency_key?: boolean; provider_error?: ChannexError['data'] }
 
 export type OperationOutcome = SuccessfulOperationOutcome | OperationFailure
 type ReplyOutcome = { ok: true; status: 200; message: MessageRow } | OperationFailure

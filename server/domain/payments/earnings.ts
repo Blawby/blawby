@@ -9,6 +9,7 @@ import { mediaPlacementsQuery } from '~/server/utils/media-asset-manager'
 import { paymentsStripe, type StripeConnectedAccount } from '~/server/utils/stripe-connect'
 import { currencyFractionDigits } from '~/shared/currencies'
 import { paymentMoney, paymentTransactionPath } from '~/shared/payment-display'
+import { platformText } from '~/shared/platform-locales'
 import { addLocalDays, isValidCalendarDate } from '~/utils/timezone'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import { authorizePayments, preparePaymentList, type PaymentListInput, type FinancialPrincipal, type Payment, type VisiblePayment } from './index'
@@ -122,7 +123,7 @@ export function preparePaymentPerformance(
   ]
   return { queries, read }
 
-  function read([yearPayments, monthResult, organizationResult, productMedia, locationMedia, comparisonPayments]: D1Result[], organizationId: string): EarningsPerformance {
+  function read([yearPayments, monthResult, organizationResult, productMedia, locationMedia, comparisonPayments]: D1Result[], organizationId: string, locale = 'en'): EarningsPerformance {
     const { currencies, months: earned } = earningsYear(yearPayments!, year)
     const payments = monthResult!.results as Array<Pick<Payment, 'id' | 'location_id' | 'price_snapshot_json' | 'captured_amount' | 'refunded_amount' | 'created_at' | 'currency'>
       & { booking_id: string | null; product_id: string | null }>
@@ -163,7 +164,7 @@ export function preparePaymentPerformance(
     const months = earned
     const previous = comparisonPayments ? earningsYear(comparisonPayments, year - 1) : null
     const compared = previous ? { year: year - 1, currency: previous.currencies[0] ?? currency, months: previous.months } : null
-    return { presentation: dashboardPresentation, booking_value_title: bookingValueTitle(account!.vertical), ...(compared ? { comparison: compared } : {}), currency, payouts_connected: account?.payouts_connected == null ? null : account.payouts_connected === 1, months, items: [...byTitle.values()].sort((a, b) => b.paid - a.paid), channel_reservations: [],
+    return { presentation: dashboardPresentation, booking_value_title: bookingValueTitle(account!.vertical, locale), ...(compared ? { comparison: compared } : {}), currency, payouts_connected: account?.payouts_connected == null ? null : account.payouts_connected === 1, months, items: [...byTitle.values()].sort((a, b) => b.paid - a.paid), channel_reservations: [],
       recent_payments: payments.slice(0, 3).map(payment => ({
         id: payment.id, title: paymentSnapshot(payment).title, image_url: (payment.product_id ? products.get(payment.product_id)
           : !payment.booking_id && payment.location_id ? locations.get(payment.location_id) : null)?.imageUrl ?? null,
@@ -171,13 +172,13 @@ export function preparePaymentPerformance(
         booking_id: payment.booking_id,
       })),
       breakdown: [
-        { key: 'captured_amount', label: 'Payments received', display: paymentMoney(selected.paid, currency) },
-        { key: 'refunded_amount', label: 'Refunds', display: paymentMoney(-selected.refunded, currency) },
-        { key: 'net', label: `Total (${currency})`, display: paymentMoney(selected.total, currency) },
+        { key: 'captured_amount', label: platformText(locale, 'cms.payments_received'), display: paymentMoney(selected.paid, currency, locale) },
+        { key: 'refunded_amount', label: platformText(locale, 'cms.refunds'), display: paymentMoney(-selected.refunded, currency, locale) },
+        { key: 'net', label: `${platformText(locale, 'cms.total')} (${currency})`, display: paymentMoney(selected.total, currency, locale) },
       ],
       statistics: [
-        { key: 'payments', label: 'Payments', display: String(payments.length) },
-        { key: 'average_payment', label: 'Average payment', display: payments.length ? paymentMoney(Math.round(payments.reduce((sum, payment) => sum + payment.captured_amount, 0) / payments.length), currency) : '—' },
+        { key: 'payments', label: platformText(locale, 'cms.payments'), display: new Intl.NumberFormat(locale).format(payments.length) },
+        { key: 'average_payment', label: platformText(locale, 'cms.average_payment'), display: payments.length ? paymentMoney(Math.round(payments.reduce((sum, payment) => sum + payment.captured_amount, 0) / payments.length), currency, locale) : '—' },
       ],
     }
   }
@@ -389,7 +390,8 @@ export function earningsYear(result: D1Result, year: number) {
   return { currencies, months: months.map(row => ({ ...row, channels: 0, channel_reservations: [], total: row.paid - row.refunded })) }
 }
 
-const bookingValueTitle = (vertical: string | null) => vertical === 'service' ? 'Confirmed consultation value' : vertical === 'restaurant' ? 'Confirmed reservation value' : 'Confirmed booking value'
+const bookingValueTitle = (vertical: string | null, locale: string) => platformText(locale, vertical === 'service' ? 'cms.confirmed_consultation_value'
+  : vertical === 'restaurant' ? 'cms.confirmed_reservation_value' : 'cms.confirmed_booking_value')
 
 /** Confirmed booking value uses the canonical booking total and local visit date; no payout is inferred. */
 export function prepareBookingValueReport(organization: string | { sql: string }, year: number) {
@@ -399,7 +401,7 @@ export function prepareBookingValueReport(organization: string | { sql: string }
   const selection = `FROM bookings b WHERE b.organization_id = ${org} AND b.status = 'confirmed' AND b.starts_at >= ? AND b.starts_at < ?`
   const queries: BatchQuery[] = [{ query: `SELECT b.product_id, b.starts_at, b.timezone, b.total_minor, b.currency, (SELECT p.name FROM products p WHERE p.id = b.product_id AND p.organization_id = b.organization_id) AS title ${selection}`, params },
     mediaPlacementsQuery({ organizationId: organization, ownerType: 'product', includeOrganizationFallback: false, owners: { sql: `SELECT DISTINCT b.product_id ${selection}`, params } })]
-  return { queries, read(results: D1Result[], organizationId: string, vertical: string | null): BookingValueReport {
+  return { queries, read(results: D1Result[], organizationId: string, vertical: string | null, locale: string): BookingValueReport {
     const rows = (results[0]!.results as Array<{product_id:string;starts_at:string;timezone:string;total_minor:number|null;currency:string|null;title:string}>).map(row => ({ ...row, month: bookingDay(row.starts_at,row.timezone).slice(0,7) })).filter(row=>row.month.startsWith(`${year}-`))
     const pictures = ownerPicturesFromRows(organizationId,'product',[...new Set(rows.map(row=>row.product_id))],results[1]!.results,false)
     const currencies = [...new Set(rows.flatMap(row=>row.currency?[row.currency]:[]))].sort()
@@ -417,7 +419,13 @@ export function prepareBookingValueReport(organization: string | { sql: string }
       }
       return {currency,months,items:[...grouped.values()].sort((a,b)=>b.total_minor-a.total_minor)}
     })
-    return {presentation:dashboardPresentation,title:bookingValueTitle(vertical),bookings_label:vertical==='service'?'Confirmed consultations':vertical==='restaurant'?'Confirmed reservations':'Confirmed bookings',empty_label:vertical==='service'?`No confirmed consultations with a recorded fee in ${year}.`:vertical==='restaurant'?`No confirmed reservations with a recorded value in ${year}.`:`No confirmed bookings with a recorded value in ${year}.`,future_label:vertical==='service'?'Display future consultations':vertical==='restaurant'?'Display future reservations':'Display future bookings',note:vertical==='service'?'Confirmed consultation fees by visit month, before fees. Payment collections and bank payouts are reported separately.':'Confirmed booking values by arrival or visit month, before fees. Payment collections and bank payouts are reported separately.',year,
-      unpriced_label:vertical==='service'?'Consultations without a recorded fee':'Bookings without a recorded value',unpriced_bookings:rows.filter(row=>row.total_minor===null).length,reports}
+    return {
+      presentation: dashboardPresentation, title: bookingValueTitle(vertical, locale),
+      bookings_label: platformText(locale, vertical === 'service' ? 'cms.consultations' : vertical === 'restaurant' ? 'cms.reservations' : 'cms.bookings'),
+      empty_label: platformText(locale, 'cms.no_confirmed_values_in_value_1', { value_1: year }),
+      future_label: platformText(locale, 'cms.upcoming'),
+      note: platformText(locale, vertical === 'service' ? 'cms.consultation_fees_by_date' : 'cms.confirmed_values_by_date'),
+      year, unpriced_label: platformText(locale, 'cms.no_recorded_value'), unpriced_bookings: rows.filter(row => row.total_minor === null).length, reports,
+    }
   } }
 }

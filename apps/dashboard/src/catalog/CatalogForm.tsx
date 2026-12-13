@@ -462,7 +462,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
   }, [override])
   const sends = commit?.kind === 'submit_request' && doc.allow_unchanged !== false || commit?.kind === 'start_checkout'
   const saveDisabled = Boolean(waiting) || Boolean((doc.require_valid_save || step?.controls) && !valid) || !sends && !dirty && !failure || Boolean(Object.keys(broken).length)
-  const saveLabel = chosen?.save_label ?? (finishing ? step?.finish?.label : step && !lastStep ? step.next_label : undefined) ?? doc.save_label
+  const saveLabel = (doc.saved_label && !dirty && !failure ? doc.saved_label : undefined) ?? chosen?.save_label ?? (finishing ? step?.finish?.label : step && !lastStep ? step.next_label : undefined) ?? doc.save_label
   const headerSave = doc.save_in_header ? host.formCommit : undefined
   const submit = useRef(() => {})
   submit.current = () => { void save() }

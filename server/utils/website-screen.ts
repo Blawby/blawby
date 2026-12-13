@@ -42,12 +42,12 @@ export function websiteScreenPane(event: H3Event, slug: string, screen: string):
   const opens = screen === 'index' ? `${website}/pages` : undefined
   return { slug, statements: [...plan.queries, ...extra], opens, read: async ({ db, organization, rows }) => {
     await assertOrganizationWideAccess(db, memberAccessPrincipal(organization, { env, event }))
-    const resource = await plan.read(rows.slice(0, plan.queries.length), slug)
+    const locale = applicationLocale(event)
+    const resource = await plan.read(rows.slice(0, plan.queries.length), slug, locale)
     const settings = 'settings' in resource ? resource.settings : resource
     const sitePages = pagePlan?.read(rows.slice(plan.queries.length), settings.id).pages ?? []
     const languages = languagePlan?.read(rows.slice(plan.queries.length), settings.id, slug)
     const extraRows = rows.slice(plan.queries.length)
-    const locale = applicationLocale(event)
     const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
     const settingsPath = `/api/dashboard/settings?org=${encodeURIComponent(slug)}`
     const settingsCommit = { kind: 'save_organization_settings', path: settingsPath, method: 'PATCH' } as const
@@ -82,7 +82,9 @@ export function websiteScreenPane(event: H3Event, slug: string, screen: string):
       const published = settings.status === 'active'
       const site = resource as Awaited<ReturnType<ReturnType<typeof prepareWebsiteSettings>['read']>>
       const content = (id: string) => site.content_editors.find(editor => editor.id === id)
-      const photos = [...new Set(site.pages.map(page => page.image_url).filter((url): url is string => Boolean(url)))].slice(0, 3)
+      // The pages as their own titles, the home page first, each with its photo and how many sections it has.
+      const listed = site.pages.slice().sort((left, right) => Number(right.path === '/') - Number(left.path === '/'))
+      const sections = (count: number) => count === 0 ? t('no_sections_yet') : count === 1 ? t('1_section') : t('value_1_sections', { value_1: count })
       const tasks = pageTasks(site.pages, slug, locale).length
       const day = (iso: string) => formatTimestamp(iso, locale, settings.timezone, { month: 'short', day: 'numeric' })
       // An editor's first three records, each its title, whether it is live, when and where it is filed, then how many more there are.
@@ -105,7 +107,9 @@ export function websiteScreenPane(event: H3Event, slug: string, screen: string):
             summary: t(published ? 'anyone_can_visit_the_website_and_search_engines_can_list_it' : settings.status === 'suspended' ? 'blawby_has_suspended_this_website_contact_support_to_restore_it' : 'your_website_is_in_draft_mode_and_not_visible_to_the_public'),
             ...settings.status === 'suspended' ? {} : { action: { kind: 'request' as const, label: t(published ? 'switch_to_draft' : 'make_public'), requests: [{ path: settingsPath, method: 'PATCH' as const, body: { status: toggleTo } }],
               confirm: { title: t(published ? 'take_your_website_offline' : 'ready_to_publish_your_website'), detail: t(published ? 'only_members_with_dashboard_access_or_a_preview_link_will_be_able' : 'anyone_can_visit_your_website_once_it_s_public'), confirm_label: t(published ? 'switch_to_draft' : 'make_public'), cancel_label: t('cancel') } } } },
-          ...pages ? [{ id: 'website-pages-featured-card', label: pages.label, summary: `${site.pages.length} ${t(site.pages.length === 1 ? 'page_366031' : 'pages_bfa062')}`, photos, to: pages.to, group: 'content',
+          ...pages ? [{ id: 'website-pages-featured-card', label: pages.label, summary: `${site.pages.length} ${t(site.pages.length === 1 ? 'page_366031' : 'pages_bfa062')}`, to: pages.to, group: 'content',
+            features: listed.slice(0, 3).map(page => ({ label: page.path === '/' ? t('home') : page.title, summary: sections(page.section_count), image: page.image_url, icon: 'i-lucide-file-text' })),
+            ...(listed.length > 3 ? { more_label: t('value_1_more', { value_1: listed.length - 3 }) } : {}),
             note: { label: tasks === 1 ? t('you_have_1_task') : tasks ? t('you_have_value_1_tasks', { value_1: tasks }) : t('all_pages_ready'), status: tasks ? 'warning' as const : 'success' as const } }] : [],
           ...recent('blog', 'i-lucide-newspaper', site.articles),
           ...recent('posts', 'i-lucide-megaphone', site.posts),
@@ -147,7 +151,8 @@ export function websiteScreenPane(event: H3Event, slug: string, screen: string):
         localization: { ...translationControl(locale, slug), organization_id: settings.id, resource_type: 'organization', resource_id: settings.id, resource_label: settings.name ?? t('brand'), settings_path: `${preferences}/localization`, row_trigger: true,
           fields: [{ key: 'name', label: t('brand_name'), source: settings.name }, { key: 'brand_description', label: t('description'), source: settings.brand_description, multiline: true, rows: 6 },
             ...siteNavigationLabels(settings.navigation ?? null).map(label => ({ key: `navigation.${siteNavigationLabelKey(label)}`, label: platformText(locale, 'cms.navigation_value_1', { value_1: label }), source: label }))] },
-        rows: [brandHeader(`${brand}/logo`),
+        // The logo leads at a size the owner can inspect, and says plainly that it opens its editor.
+        rows: [{ ...brandHeader(`${brand}/logo`), label: t('logo'), summary: settings.name ?? '', avatar: undefined, image: settings.media.find(item => item.slot === 'logo')?.public_url ?? null, icon: 'i-lucide-image-plus', image_size: 96, image_fit: 'contain', value_detail: t('edit') },
         link('name', t('brand_name'), `${brand}/name`, settings.name, 'i-lucide-building-2'),
         link('description', t('description'), `${brand}/description`, settings.brand_description || t('not_set'), 'i-lucide-file-text'),
         link('contact', t('contact_details'), `${brand}/contact`, settings.contact_email || t('not_set'), 'i-lucide-mail'),
@@ -274,7 +279,7 @@ export function websiteScreenPane(event: H3Event, slug: string, screen: string):
         const source = state.languages.find(language => language.is_source)
         const labelOf = new Map(state.languages.map(language => [language.locale, language.label]))
         const tasks = (state.progress ?? []).flatMap(progress => progress.opportunities.filter(item => item.total - item.completed > 0).map(item => ({ id: `${progress.locale}-${item.id}`, label: item.label, language: labelOf.get(progress.locale) ?? progress.locale, left: item.total - item.completed, to: item.path })))
-        const groups = [...tasks.length ? [{ id: 'tasks', label: platformText(locale, 'cms.you_have_value_1_translation_value_2', { value_1: tasks.length, value_2: t(tasks.length === 1 ? 'task' : 'tasks') }) }] : [], { id: 'languages', label: t('languages') }, { id: 'add', label: t('add_a_language') }]
+        const groups = [...tasks.length ? [{ id: 'tasks', label: platformText(locale, 'cms.you_have_value_1_translation_value_2', { value_1: tasks.length, value_2: t(tasks.length === 1 ? 'task' : 'tasks') }) }] : [], { id: 'languages', label: tasks.length ? t('languages') : '' }, { id: 'add', label: t('add_a_language') }]
         const available = state.available_catalogs.filter(catalog => !labelOf.has(catalog.locale))
         return { title: t('languages'), presentation: dashboardPresentation, fields: [], back_to: preferences, groups,
           rows: [
@@ -286,8 +291,9 @@ export function websiteScreenPane(event: H3Event, slug: string, screen: string):
               : { id: `language-${language.locale}`, label: language.label, badge: { label: t('published'), tone: 'success' as const }, value_detail: t('hide'), group: 'languages',
                 action: { kind: 'request' as const, label: t('hide_language'), requests: [{ path: `${base}/${encodeURIComponent(language.locale)}/disable`, method: 'POST' as const }],
                   confirm: { title: platformText(locale, 'cms.hide_value_1', { value_1: language.label }), detail: t('its_translations_will_remain_saved_and_visitors_will_no_longer_see_them'), confirm_label: t('hide_language'), cancel_label: t('cancel') } } }),
-            ...available.map(catalog => ({ id: `add-${catalog.locale}`, label: catalog.label, value_detail: t('add_a_language'), group: 'add',
-              action: { kind: 'request' as const, label: t('add_a_language'), requests: [{ path: `${base}/${encodeURIComponent(catalog.locale)}/add`, method: 'POST' as const }] } })),
+            // Add a language is said once, over the languages that can be added, each with its plus.
+            ...available.map(catalog => ({ id: `add-${catalog.locale}`, label: catalog.label, icon: 'i-lucide-plus', group: 'add',
+              action: { kind: 'request' as const, label: catalog.label, requests: [{ path: `${base}/${encodeURIComponent(catalog.locale)}/add`, method: 'POST' as const }] } })),
           ] }
       }
       case 'brand/font': {

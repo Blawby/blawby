@@ -39,7 +39,7 @@ export type StayHomeDraftInput = z.infer<typeof stayHomeDraftInput>
 
 const step = z.discriminatedUnion('id', [
   z.extend(actionStep, { id: z.literal('highlights'), choices: z.array(choice), max_selections: z.int().check(z.positive()) }),
-  z.extend(actionStep, { id: z.literal('booking'), counts: z.array(count) }),
+  z.extend(actionStep, { id: z.literal('booking'), counts: z.array(count), choices: z.array(z.extend(choice, { detail: z.string() })) }),
   z.extend(actionStep, { id: z.literal('address-search'), search_placeholder: z.string(), manual_label: z.string() }),
   z.extend(actionStep, { id: z.literal('pricing'), fields: z.array(z.extend(field, { detail: z.optional(z.string()) })), currency: z.string(), currency_symbol: z.string(), counts: z.array(count) }),
   z.extend(actionStep, { id: z.literal('discounts'), choices: z.array(z.extend(choice, { detail: z.string(), suggested_percent: z.int() })), counts: z.array(count) }),

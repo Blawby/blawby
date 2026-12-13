@@ -149,10 +149,11 @@ export function prepareDashboardMenu(native = false, locale = 'en') {
   const screen: CatalogScreenDocument = {
     title: text('menu'), presentation: dashboardPresentation, fields: [], card_image_size: 48, insights: index, permissions,
     rows: [...groups, workspaces, personal, help, ...(payments ? [payments] : []), ...(support ? [support] : []), accountSignOutRow(locale)],
+    // Earnings and Insights share a row on a phone, as Airbnb's Menu, so Create a listing and the settings stay in reach.
     cards: [
       ...cards.map((card): CatalogRow => ({
         id: card.id, label: card.title, value: card.value, summary: card.detail, symbol: card.symbol,
-        to: `${base}/${card.id}`, native: card.id, photos: card.photos, card_style: 'report',
+        to: `${base}/${card.id}`, native: card.id, photos: card.photos,
         ...(card.months.length ? { chart: earningsChart(card.months) } : {}),
       })),
       ...(primary_action ? [{

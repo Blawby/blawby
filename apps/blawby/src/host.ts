@@ -41,7 +41,7 @@ export interface Platform {
   capturePhoto?(limit: PhotoUploadLimit, errors: CameraPhotoErrors): Promise<Picked>
   videoPoster?(video: PickedFile): Promise<PickedFile>
   /** The images a paste event carries, up to `count`, each made small enough to send, where the device pastes files. */
-  pasted?(event: unknown, limit: PhotoUploadLimit): Promise<Picked>
+  carried?(event: unknown, limit: PhotoUploadLimit): Promise<Picked>
   device: DashboardHost['device']
   subscribeDevice: DashboardHost['subscribeDevice']
   subscribeRefresh: DashboardHost['subscribeRefresh']
@@ -161,7 +161,7 @@ export function createHost(context: Pick<ShellState, 'userId' | 'organizationId'
     photos: {
       pick: async (limit, count) => photos(await platform.pick('image', limit, count, limit.unreadable_label)),
       ...platform.capturePhoto && { capture: async (limit: PhotoUploadLimit, errors: CameraPhotoErrors) => photos(await platform.capturePhoto!(limit, errors)) },
-      ...platform.pasted && { pasted: async (event: unknown, limit: PhotoUploadLimit) => photos(await platform.pasted!(event, limit)) },
+      ...platform.carried && { carried: async (event: unknown, limit: PhotoUploadLimit) => photos(await platform.carried!(event, limit)) },
       post(path, fields, files) {
         const body = form(fields)
         for (const [field, photo] of files) body.append(field, (photo.file as PickedFile).part, photo.name)

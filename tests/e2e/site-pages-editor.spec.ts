@@ -22,7 +22,8 @@ test('the Pages screens add a page, a section and a record, and each is read bac
     await expect(page).toHaveURL(/\/website\/pages\/[0-9a-f-]{36}$/)
     pageId = new URL(page.url()).pathname.split('/').at(-1)!
 
-    await page.getByRole('link', { name: /^Questions & answers/ }).click()
+    await page.getByRole('button', { name: 'Add a section', exact: true }).click()
+    await page.getByRole('menuitem', { name: 'Questions & answers', exact: true }).click()
     await expect(page.getByRole('heading', { name: 'Questions & answers', level: 1 })).toBeVisible()
     await page.locator('#dashboard-panel-organization-page-section').getByLabel('Title', { exact: true }).fill('E2E questions')
     await page.getByRole('button', { name: 'Add', exact: true }).click()

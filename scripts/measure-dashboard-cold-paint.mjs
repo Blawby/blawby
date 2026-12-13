@@ -45,7 +45,10 @@ if (!userId) throw new Error('The canary session has no user')
 const cookies = cookie.split('; ').map(value => ({name:value.slice(0,value.indexOf('=')),value:value.slice(value.indexOf('=')+1),url:origin}))
 const browser=await chromium.launch({channel:'chromium'})
 try {
-  const experiments = Array.from({ length: 20 }, (_, index) => profiles.flatMap(profile => screens.map(screen => ({ sample: index + 1, profile, screen, trace: false })))).flat()
+  const cells = profiles.flatMap(profile => screens.map(screen => ({ profile, screen, trace: false })))
+  // A deploy starts new Worker isolates, whose first answers take up to a second longer: the first navigations are made and not timed.
+  const experiments = [...cells, ...cells].map(cell => ({ ...cell, sample: 0 }))
+  for (let sample = 1; sample <= 20; sample++) experiments.push(...cells.map(cell => ({ ...cell, sample })))
   if (profileMaps) for (const screen of screens) experiments.push({ sample: 1, profile: profiles[0], screen, trace: true })
   for (const { sample, profile: [profile, width, height, cpu], screen, trace } of experiments) {
     const context=await browser.newContext({viewport:{width,height},deviceScaleFactor:1,isMobile:profile==='phone',hasTouch:profile==='phone',locale:'en-US',timezoneId:'America/Los_Angeles',serviceWorkers:'block',storageState:{cookies:[],origins:[{origin,localStorage:[{name:`blawby.notification-offer.${userId}`,value:'true'}]}]}})
@@ -100,6 +103,7 @@ try {
       const nav=await page.goto(origin+path,{waitUntil:'commit'})
       if (nav?.status()!==200) throw new Error(`${screen} HTTP ${nav?.status()}`)
       await page.waitForFunction(()=>performance.getEntriesByName('dashboard-first-content').length>0)
+      if (!sample) continue
       if (tracing) {
         const stopped = once(tracing, 'Tracing.tracingComplete')
         await tracing.send('Tracing.end')

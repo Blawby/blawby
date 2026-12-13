@@ -334,7 +334,7 @@ export function FormSheet({ host, endpoint, colorScheme, close }: { host: Dashbo
   }, [close])
   const dismiss = useCallback(() => { if (!sending.current) void shut(returnTo.current) }, [shut])
   const read = useCallback((doc: CatalogScreenDocument) => { returnTo.current = doc.commit?.kind === 'submit_request' ? doc.commit.return_to : undefined; setLoaded(true) }, [])
-  const sheet = useMemo<DashboardHost>(() => ({ ...host, titled: head => setTitle(head.title), closed: dismiss,
+  const sheet = useMemo<DashboardHost>(() => ({ ...host, titled: head => { setTitle(head.title); host.titled?.(head) }, closed: dismiss,
     request: async (path, method, body, signal) => {
       if (!method || method === 'GET') return host.request(path, method, body, signal)
       sending.current++

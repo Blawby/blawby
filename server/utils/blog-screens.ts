@@ -15,6 +15,7 @@ import { platformText } from '~/shared/platform-locales'
 import { ARTICLE_COLLECTIONS, ARTICLE_COLLECTION_SLUGS, isArticleCollection, type ArticleCollection } from '~/utils/article-collections'
 import { tenantPageBlockRegistry } from '~/utils/tenant-page-blocks'
 import { formatTimestamp } from '~/utils/timezone'
+import { tenantOrganizationOrigin } from '~/utils/tenant-organization-origin'
 
 /** What each block type starts as, and the order the Add rows list them in. */
 const NEW_BLOCKS: Record<string, EditorBlock> = {
@@ -74,7 +75,7 @@ export function blogScreenPane(event: H3Event, slug: string, leaf: 'blog' | 'art
     const at = one('at') === null ? null : Number(one('at'))
     const savedCount = (post?.content_document?.blocks ?? []).length
     if (at !== null && (!Number.isInteger(at) || at < 0 || at >= savedCount)) throw new HTTPError({ statusCode: 400, message: platformText(applicationLocale(event), 'cms.no_block_at_place') })
-    return articleDocument(event, slug, organization, postId, collectionParam, (one('add') ?? '').split(',').filter(type => type in NEW_BLOCKS), at, post, tree, collection, order, session.user.name)
+    return articleDocument(event, slug, organization, postId, collectionParam, (one('add') ?? '').split(',').filter(type => type in NEW_BLOCKS), at, post, tree, collection, order, session.user.name, env)
   } }
 }
 
@@ -115,7 +116,7 @@ function blogListDocument(event: H3Event, slug: string, organization: DashboardO
 
 /** One article: its title, its blocks with the ones the owner is adding, its filing, and where it is published. */
 function articleDocument(event: H3Event, slug: string, organization: DashboardOrganizationRow, postId: string, collectionParam: ArticleCollection | null, added: string[], at: number | null,
-  post: Post | null, tree: ReturnType<typeof readArticleCategories>, collection: ArticleCollection, order: string[], draftAuthor: string): CatalogScreenDocument {
+  post: Post | null, tree: ReturnType<typeof readArticleCategories>, collection: ArticleCollection, order: string[], draftAuthor: string, env: MemberResources['env']): CatalogScreenDocument {
   const locale = applicationLocale(event)
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
   const platform = slug === 'platform'
@@ -190,7 +191,12 @@ function articleDocument(event: H3Event, slug: string, organization: DashboardOr
   const origin = organization.public_url
   const absolute = (path: unknown) => typeof path === 'string' && path && origin ? new URL(path, origin).toString() : null
   const publicUrl = post ? absolute(post.public_url) : null
-  const view = post ? publicUrl ?? absolute(post.preview_url) : null
+  const previewOrigin = organization.subdomain ? tenantOrganizationOrigin({
+    platformDomain: env.NUXT_PUBLIC_PLATFORM_DOMAIN ?? '', freeOrganizationDomain: env.NUXT_PUBLIC_FREE_ORGANIZATION_DOMAIN ?? '',
+    subdomain: organization.subdomain, canonicalDomain: origin,
+  }) : null
+  const previewPath = post?.preview_url ?? post?.public_path
+  const view = previewOrigin && typeof previewPath === 'string' ? new URL(previewPath, previewOrigin).href : null
   const position = post ? order.indexOf(post.id) : -1
   const reorder = (direction: -1 | 1): CatalogRow[] => {
     const neighbor = order[position + direction]

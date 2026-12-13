@@ -7,7 +7,7 @@ import { MAP_STYLE } from '~/server/utils/stay-setup-screen'
 import { prepareStayHomeCore, stayAccessFor, type StayAccess } from '~/server/domain/stays'
 import { stayCheckoutTasks, stayCheckInMethods, type StayCheckoutTask } from '~/shared/stay-listing'
 import { STAY_CHECKOUT_DETAILS_LIMIT, isStayCheckoutTask, STAY_ARRIVAL_TEXT_LIMITS } from '~/shared/stay-arrival'
-import { STAY_PRICING_RULE_TYPES, STAY_STANDARD_FEE_TYPES, type StayStandardFeeType } from '~/shared/bookings'
+import { STAY_EXTRA_PERSON_PRICE, STAY_PRICING_RULE_TYPES, STAY_STANDARD_FEE_TYPES, type StayStandardFeeType } from '~/shared/bookings'
 import { currencyFractionDigits, isCurrencyCode } from '~/shared/currencies'
 import { projectPublicLocation } from '~/shared/location-sharing'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
@@ -138,7 +138,7 @@ export function stayPriceScreen(event: H3Event, slug: string, productId: string,
   const rules = price.calendar_rules
   const wholeAmount = (key: string, label: string, value: number | undefined, currency?: string): CatalogField => ({
     key: `calendar_rules.${key}`, label, kind: 'number', value: value == null ? '' : String(value), optional: true, placeholder: t('not_set'),
-    ...(currency ? { hint: currency, min: 0 } : { min: 1, max: 99 }),
+    ...(currency ? { hint: currency, min: 0, max: key === 'price_per_extra_person' ? STAY_EXTRA_PERSON_PRICE.max : 100_000 } : { min: 1, max: 99 }),
   })
   return form(t('price_and_fees'), base, [
     { key: 'base_price_minor', label: platformText(locale, 'cms.per_night'), kind: 'money', prominent: true, suffix: price.currency, value: major(price.base_price_minor), optional: true, minor_digits: digits },

@@ -269,7 +269,7 @@ function Pane({ level, fromList, mode, leaf, sheet, aside, away, first, last, ba
         <SurfaceInset.Provider value={inside ? padding : 0}><Dashboard screen={level.screen} documentPath={level.documentPath} host={paneHost} route={url} colorScheme={colorScheme} initialDocument={seeded ? seed.document : undefined} revalidate={seeded && seed.revalidate} unreadable={unreadable} /></SurfaceInset.Provider>
         {/* The guest page of what this level edits, over the whole screen while the URL names it. */}
         {level.preview && query.get('editMode') === 'preview' ? <View style={{ position: 'absolute', width: 0, height: 0, overflow: 'hidden' }}>
-          <Dashboard screen="preview" documentPath={level.documentPath} host={paneHost} route={url} colorScheme={colorScheme} />
+          <Dashboard screen="preview" documentPath={level.documentPath} host={paneHost} route={url} colorScheme={colorScheme} initialDocument={seeded ? seed.document : undefined} revalidate={seed.revalidate} unreadable={unreadable} />
         </View> : null}
       </View>
     </View>
@@ -277,8 +277,13 @@ function Pane({ level, fromList, mode, leaf, sheet, aside, away, first, last, ba
 }
 
 /** A form over the page that opened it: every pane reads again once it closes. */
-function FormOverlay({ level, host, url, colorScheme, changed }: { level: DashboardLevel; host: DashboardHost; url: string; colorScheme: 'light' | 'dark'; changed(id: string): void }) {
-  const form = useMemo<DashboardHost>(() => ({ ...host, closed: () => { host.changed?.(); changed(keyOf(level)) } }), [host, level.id, level.path, changed])
+function FormOverlay({ level, host, url, colorScheme, changed, titled }: { level: DashboardLevel; host: DashboardHost; url: string; colorScheme: 'light' | 'dark'; changed(id: string): void; titled(id: string, head: Head): void }) {
+  const { documentPath } = level
+  const key = keyOf(level)
+  const form = useMemo<DashboardHost>(() => ({ ...host,
+    closed: () => { host.changed?.(); changed(key) },
+    titled: screen => titled(key, { ...screen, documentPath }),
+  }), [host, key, documentPath, changed, titled])
   return <View style={{ position: 'absolute', width: 0, height: 0, overflow: 'hidden' }}>
     <Dashboard screen="form" documentPath={level.documentPath} route={url} colorScheme={colorScheme} host={form} />
   </View>
@@ -343,7 +348,7 @@ export function Panes({ host, url, levels: every, bp, ink, labels, colorScheme, 
   }
   const exitOf = (at: number) => at > 0 && headFor(levels[at - 1]!)?.create_open ? upOf(at - 1) ?? upOf(at) : upOf(at)
   const end = levels.length - 1
-  const active = levels[end]
+  const active = every.at(-1)
   const activeTitle = active && headFor(active)?.title
   useEffect(() => {
     if (Platform.OS === 'web' && !covered && activeTitle) document.title = dashboardTabTitle(activeTitle, active.org === null ? undefined : organizationName)
@@ -365,7 +370,7 @@ export function Panes({ host, url, levels: every, bp, ink, labels, colorScheme, 
   const leave = (to: string | null) => { if (to) host.dismiss(to).catch((cause: unknown) => setFailure(message(cause))) }
   const overlays = <>
     {failure ? <Text accessibilityRole="alert" style={{ position: 'absolute', top: 0, left: 0, right: 0, padding: 12, color: ink.accent, backgroundColor: ink.background }}>{failure}</Text> : null}
-    {forms.map(level => <FormOverlay key={keyOf(level)} level={level} host={host} url={url} colorScheme={colorScheme} changed={changed} />)}
+    {forms.map(level => <FormOverlay key={keyOf(level)} level={level} host={host} url={url} colorScheme={colorScheme} changed={changed} titled={titled} />)}
   </>
   // The panes are one keyed list at every width, so a change of width keeps each screen and what it holds; a level not drawn in place stays in it, hidden.
   const exit = lastLeaf ? exitOf(end) : null

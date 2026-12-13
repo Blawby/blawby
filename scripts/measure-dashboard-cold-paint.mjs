@@ -166,18 +166,18 @@ function reportComparison(baselineFile, candidateFile) {
 
 function timingsTable(arms, expected) {
   const rows = [
-    '| Build | Profile | Screen | Contexts | Paint p50 / p95 | HTML first byte | HTML end | JS transfer window | JS after HTML | Encoded bytes | Decoded bytes | JS CPU | Compile CPU | Style / layout CPU | After scripts and documents | After last completed resource | Other tab started by the mark |',
-    '| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |',
+    '| Build | Profile | Screen | Contexts | Paint p50 / p95 | Paint after first byte p50 / p95 | HTML first byte p50 / p95 | HTML end | JS transfer window | JS after HTML | Encoded bytes | Decoded bytes | JS CPU | Compile CPU | Style / layout CPU | After scripts and documents | After last completed resource | Other tab started by the mark |',
+    '| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |',
   ]
   for (const [profile] of profiles) for (const screen of screens) for (const [arm, records] of arms) {
     const cell = records.filter(item => item.profile === profile && item.screen === screen)
     if (cell.length !== expected) throw new Error(`${arm} ${profile} ${screen} must have ${expected} samples, found ${cell.length}`)
     const median = key => Math.round(quantile(cell.map(run => run[key]), .5))
     const transferTail = Math.round(quantile(cell.map(run => run.jsEnd - run.html), .5))
-    const paint95 = Math.round(quantile(cell.map(run => run.paint), .95))
+    const spread = values => `${Math.round(quantile(values, .5))} / ${Math.round(quantile(values, .95))}`
     const otherTab = screen === 'today' ? '/api/dashboard/bookings/calendar' : '/api/dashboard/today'
     const otherTabRequests = cell.filter(run => run.requests.includes(otherTab)).length
-    rows.push(`| ${arm} | ${profile} | ${screen} | ${cell.length} | ${median('paint')} / ${paint95} | ${median('ttfb')} | ${median('html')} | ${median('jsWindow')} | ${transferTail} | ${median('jsEncodedBytes')} | ${median('jsRawBytes')} | ${median('scriptMs')} | ${median('compileMs')} | ${median('styleLayoutMs')} | ${median('postResources')} | ${median('afterNetwork')} | ${otherTabRequests} |`)
+    rows.push(`| ${arm} | ${profile} | ${screen} | ${cell.length} | ${spread(cell.map(run => run.paint))} | ${spread(cell.map(run => run.paint - run.ttfb))} | ${spread(cell.map(run => run.ttfb))} | ${median('html')} | ${median('jsWindow')} | ${transferTail} | ${median('jsEncodedBytes')} | ${median('jsRawBytes')} | ${median('scriptMs')} | ${median('compileMs')} | ${median('styleLayoutMs')} | ${median('postResources')} | ${median('afterNetwork')} | ${otherTabRequests} |`)
   }
   return [...rows, '', 'Times are in milliseconds and columns show p50 unless labeled. Script CPU can overlap transfer.']
 }

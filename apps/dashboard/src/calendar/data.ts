@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { useMessage } from '../catalog/ink'
-import { addLocalDays, calendarDayOffset, isValidCalendarDate } from '../../../../shared/calendar-date'
+import { addLocalDays, calendarDayOffset } from '../../../../shared/calendar-date'
 import {
   homeCalendarWindowSchema,
   type CalendarNight, type CalendarPresentation, type CalendarPriceLabel, type CalendarStay, type CalendarWindow,
@@ -31,7 +31,7 @@ interface CalendarData {
 interface CalendarCache extends CalendarData {
   key: string
   windows: CalendarWindow[]
-  failure?: string
+  next_cursor?: string | null
 }
 
 const emptyData: CalendarData = { rows: [], bookings: new Map() }
@@ -181,122 +181,108 @@ function extendCache(key: string, previous: CalendarCache | undefined, payload: 
     cover(from, to)
   }
   return { key, rows, bookings, windows, manage: payload.manage,
-    can_create_stay: payload.calendar.can_create_stay, presentation: payload.presentation }
+    can_create_stay: payload.calendar.can_create_stay, presentation: payload.presentation, next_cursor: payload.pagination?.next_cursor }
 }
 
-export function useHomeCalendar({ scope, operation, viewport, prefetch, read, say, revision, first }: {
+export function useHomeCalendar({ scope, operation, viewport, read, say, revision, first, search, initialSearch }: {
   scope: string
   operation: HomeCalendarOperation
   viewport: CalendarWindow | null
-  // Dates read after the viewport is loaded, so they are ready before they scroll into view.
-  prefetch?: CalendarWindow | null
   read: (endpoint: string, signal: AbortSignal) => Promise<unknown>
   say: ReturnType<typeof useMessage>
   revision?: number | string
-  // Dates read with the scope: the grid starts from them instead of reading its first window.
   first?: HomeCalendarWindow
+  search: string
+  initialSearch: string
 }) {
-  const [cache, setCache] = useState<CalendarCache>()
-  const [attempt, setAttempt] = useState(0)
-  const reload = useCallback(() => setAttempt(previous => previous + 1), [])
   const { endpoint, max_days: maxDays } = operation
   const { root, product } = useMemo(() => inventoryScope(endpoint), [endpoint])
-  const key = JSON.stringify([scope, endpoint, revision, attempt])
-  // A retry reads its dates again rather than restoring the window the scope arrived with.
+  const paged = new URLSearchParams(endpoint.split('?')[1]).get('view') === 'homes_page'
+  const [reset, setReset] = useState(0)
+  const key = JSON.stringify([scope, endpoint, revision, paged ? search : '', reset])
+  const [saved, setSaved] = useState<{ key: string; pages: CalendarCache[]; request: AbortController }>()
   const seeded = useMemo(() => {
-    if (!first || attempt > 0) return undefined
+    if (!first || reset || (paged && search !== initialSearch)) return []
     const dates = { from: first.from, to: first.to }
-    return extendCache(key, undefined, checkCalendarPayload(first, dates, root, product), dates)
-  }, [attempt, first, key, root, product])
-  const active = cache?.key === key ? cache : seeded
+    return [extendCache(key, undefined, checkCalendarPayload(first, dates, root, product), dates)]
+  }, [first, initialSearch, key, paged, product, reset, root, search])
+  const pages = saved?.key === key ? saved.pages : seeded
+  const [wanted, setWanted] = useState<{ key: string; count: number }>()
+  const [failure, setFailure] = useState<{ key: string; index: number; request: AbortController; message: string }>()
+  const pending = useRef<AbortController | null>(null)
+  const error = failure?.key === key ? failure : undefined
+  const [refresh, setRefresh] = useState<{ key: string; window: CalendarWindow; index: number }>()
+  const nextCursor = pages.at(-1)?.next_cursor
+  const more = useCallback(() => {
+    if (nextCursor && !error) {
+      const count = pages.length + 1
+      setWanted(current => current?.key === key && current.count === count ? current : { key, count })
+    }
+  }, [error, key, nextCursor, pages.length])
+  const reload = useCallback(() => setFailure(undefined), [])
+  const start = useCallback(() => setReset(value => value + 1), [])
+  const reread = useCallback((window: CalendarWindow) => {
+    pending.current?.abort()
+    pending.current = null
+    setRefresh({ key, window, index: 0 })
+  }, [key])
   const from = viewport?.from
   const to = viewport?.to
-  const aheadFrom = prefetch?.from
-  const aheadTo = prefetch?.to
-  if (viewport && (!isValidCalendarDate(from) || !isValidCalendarDate(to) || from >= to)) throw new Error('Invalid calendar viewport dates.')
-  const pending = useRef<{ window: CalendarWindow; controller: AbortController } | null>(null)
-  const savedReads = useRef<{ key: string; controller: AbortController; done: Promise<void> } | undefined>(undefined)
-  const [readingSavedDates, setReadingSavedDates] = useState<string>()
-  const [savedReadFailure, setSavedReadFailure] = useState<{ key: string; message: string; window: CalendarWindow }>()
 
   useEffect(() => () => {
-    pending.current?.controller.abort()
+    pending.current?.abort()
     pending.current = null
-    if (savedReads.current?.key === key) {
-      savedReads.current.controller.abort()
-      savedReads.current = undefined
-    }
-  }, [key])
+  }, [key, from, to])
 
   useEffect(() => {
-    const visible = from && to ? { from, to } : null
-    const ahead = visible && aheadFrom && aheadTo && aheadFrom <= visible.from && aheadTo >= visible.to ? { from: aheadFrom, to: aheadTo } : visible
-    if (pending.current && (!ahead || !overlaps(pending.current.window, ahead))) {
-      pending.current.controller.abort()
-      pending.current = null
-    }
-    // A failed read stops further reads until the user retries, wherever its dates are.
-    if (!visible || pending.current || active?.failure || readingSavedDates === key) return
-    const missing = firstMissingWindow(visible, active?.windows ?? [], maxDays) ??
-      (active && firstMissingWindow(ahead!, active.windows, maxDays))
-    if (!missing) return
-
+    // Keep the request in flight until its page or failure is committed.
+    // FlatList can report the same end again while those rows are rendering.
+    if (pending.current === saved?.request || pending.current === failure?.request) pending.current = null
+    if (!from || !to || pending.current || error) return
+    const visible = { from, to }
+    const refreshNow = refresh?.key === key && refresh.index < pages.length ? refresh : undefined
+    let index = refreshNow?.index ?? pages.findIndex(page => firstMissingWindow(visible, page.windows, maxDays))
+    if (index === -1 && (!pages.length || nextCursor && wanted?.key === key && wanted.count > pages.length)) index = pages.length
+    if (index === -1) return
+    const window = refreshNow?.window ?? firstMissingWindow(visible, pages[index]?.windows ?? [], maxDays)
+    if (!window) return
+    const query = new URLSearchParams(endpoint.split('?')[1])
+    query.set('from', window.from)
+    query.set('to', window.to)
+    if (paged && search) query.set('q', search)
+    const cursor = pages[index - 1]?.next_cursor
+    if (cursor) query.set('cursor', cursor)
     const controller = new AbortController()
-    pending.current = { window: missing, controller }
-    const buffer = Math.min(maxDays, calendarDayOffset(visible.from, visible.to))
-    const limit = { from: addLocalDays(ahead!.from, -buffer), to: addLocalDays(ahead!.to, buffer) }
-    async function load(window: CalendarWindow) {
-      try {
-        const response = await read(`${endpoint}&from=${window.from}&to=${window.to}`, controller.signal)
-        if (controller.signal.aborted) return
-        const payload = checkCalendarPayload(homeCalendarWindowSchema.parse(response), window, root, product)
-        pending.current = null
-        setCache(previous => extendCache(key, previous?.key === key ? previous : seeded, payload, limit))
-      } catch (error) {
-        if (controller.signal.aborted) return
-        pending.current = null
-        const failure = say(error, active ? 'read' : undefined)
-        setCache(previous => ({ ...(previous?.key === key ? previous : seeded ?? { ...emptyData, windows: [] }), key, failure }))
-      }
-    }
-    void load(missing)
-  }, [active, aheadFrom, aheadTo, endpoint, from, key, maxDays, product, read, readingSavedDates, say, root, seeded, to])
-
-  // Nights a panel beside the grid saved: those dates are read again for every home and merged, so only the cells that changed redraw.
-  const reread = useCallback((window: CalendarWindow) => {
-    // Earlier viewport data cannot overwrite a save. Read saves in order because their date ranges can overlap.
-    pending.current?.controller.abort()
-    pending.current = null
-    const previous = savedReads.current?.key === key ? savedReads.current : undefined
-    const controller = previous?.controller ?? new AbortController()
+    pending.current = controller
     async function load() {
-      if (controller.signal.aborted) return
       try {
-        const response = await read(`${endpoint}&from=${window.from}&to=${window.to}`, controller.signal)
+        const result = await read(endpoint.split('?')[0] + '?' + query, controller.signal)
         if (controller.signal.aborted) return
-        const payload = checkCalendarPayload(homeCalendarWindowSchema.parse(response), window, root, product)
-        setCache(current => {
-          const base = current?.key === key ? current : seeded
-          const extent = [...base?.windows ?? [], window]
-          return extendCache(key, base, payload, { from: extent.reduce((from, entry) => entry.from < from ? entry.from : from, window.from), to: extent.reduce((to, entry) => entry.to > to ? entry.to : to, window.to) })
+        const payload = checkCalendarPayload(homeCalendarWindowSchema.parse(result), window!, root, product)
+        const limit = { from: visible.from < window!.from ? visible.from : window!.from, to: visible.to > window!.to ? visible.to : window!.to }
+        setSaved(current => {
+          const loaded = current?.key === key ? [...current.pages] : [...seeded]
+          const prior = loaded[index]
+          const page = extendCache(key, prior, payload, limit)
+          loaded[index] = page
+          if (prior && prior.next_cursor !== page.next_cursor) loaded.length = index + 1
+          return { key, pages: loaded, request: controller }
         })
-        setSavedReadFailure(undefined)
+        if (refreshNow) setRefresh(refreshNow.index + 1 < pages.length ? { ...refreshNow, index: refreshNow.index + 1 } : undefined)
       } catch (cause) {
-        if (!controller.signal.aborted) setSavedReadFailure({ key, message: say(cause, 'read'), window })
+        if (!controller.signal.aborted) setFailure({ key, index, request: controller, message: say(cause, pages.length ? 'read' : undefined) })
       }
     }
-    const done = previous ? previous.done.then(load) : load()
-    const saved = { key, controller, done }
-    savedReads.current = saved
-    setReadingSavedDates(key)
-    return done.finally(() => {
-      if (savedReads.current !== saved) return
-      savedReads.current = undefined
-      setReadingSavedDates(undefined)
-    })
-  }, [endpoint, key, product, read, say, root, seeded])
-  const error = viewport && active?.failure ? active.failure : null
-  const { rows, bookings, manage, can_create_stay, presentation } = active ?? emptyData
-  return { rows, bookings, manage, can_create_stay, presentation, error, savedReadFailure: savedReadFailure?.key === key ? savedReadFailure : undefined,
-    loading: !!viewport && !error && !!firstMissingWindow(viewport, active?.windows ?? [], maxDays), reload, reread }
+    void load()
+  }, [endpoint, error, failure, from, key, maxDays, nextCursor, paged, pages, product, read, refresh, root, saved, say, search, seeded, to, wanted])
+
+  const rows = useMemo(() => [...new Map(pages.flatMap(page => page.rows.map(row => [row.home.product_id, row] as const))).values()], [pages])
+  const bookings = useMemo(() => new Map(pages.flatMap(page => [...page.bookings])), [pages])
+  const { manage, can_create_stay, presentation } = pages[0] ?? emptyData
+  return {
+    rows, bookings, manage, can_create_stay, presentation, error: error && (!pages.length || error.index < pages.length) ? error.message : null,
+    moreError: Boolean(error && pages.length && error.index === pages.length), hasMore: Boolean(nextCursor),
+    loading: Boolean(viewport && !error && (!pages.length || pages.some(page => firstMissingWindow(viewport, page.windows, maxDays)))),
+    loadingMore: Boolean(!error && wanted?.key === key && wanted.count > pages.length && nextCursor), more, reload, start, reread,
+  }
 }

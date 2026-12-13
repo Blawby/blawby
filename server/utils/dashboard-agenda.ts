@@ -274,7 +274,7 @@ export function prepareAgenda(
       WHERE p.owner_type = 'organization' AND p.owner_id = p.organization_id AND p.slot = 'social_share'
         AND p.organization_id IN (${fallbackOrganization})`, params: orgParams },
   })
-  queries.push({
+  queries.push(visibleItems({
     query: `WITH agenda_picture_owners(organization_id, owner_type, owner_id) AS MATERIALIZED (
       SELECT NULL, NULL, NULL WHERE 0
       ${bookingOwners ? `UNION ALL SELECT organization_id,
@@ -284,7 +284,7 @@ export function prepareAgenda(
       ${locationOwners ? `UNION ALL SELECT organization_id, 'business_location', id FROM (${locationOwners.query})` : ''}
     ) ${media.query}`,
     params: [...bookingOwners?.params ?? [], ...postOwners?.params ?? [], ...locationOwners?.params ?? [], ...media.params ?? []],
-  })
+  }))
   const membership = document?.membership
   return { queries: membership ? queries.map(statement => withViewer(membership, statement)) : queries, read }
 

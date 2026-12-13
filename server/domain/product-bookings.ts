@@ -17,7 +17,8 @@ import { bookingPolicy, formatBookingPolicySummary } from '~/server/utils/bookin
 import { bookingCharge } from '~/shared/booking-payment'
 import { timedBookingPriceFrom, timedBookingPricesQuery } from '~/server/domain/bookings'
 import { depositReceivedSql } from '~/server/domain/deposits'
-import { stayMoneyColumns } from '~/server/domain/unpaid'
+import { stayCalendarMoneySql, stayMoneyColumns } from '~/server/domain/unpaid'
+import { MAX_STAY_NIGHTS } from '~/shared/bookings'
 import type { Price } from '~/shared/prices'
 import { isCurrencyCode } from '~/shared/currencies'
 import { getSourceLocale } from '~/server/utils/organization-locales'
@@ -827,7 +828,7 @@ export function bookedRecordsInRange(viewer: ViewerTerms, range: ({ from: string
   pending?: boolean; cancelled?: boolean; guest?: boolean;
   includeAssignedStays?: boolean; includeCalendarGrants?: boolean; includePayments?: boolean; includeOverbooking?: boolean;
   organizationId?: string; timedLocationId?: string; assignedMemberId?: string;
-  calendarHomes?: BatchQuery & { includeTimed?: boolean };
+  calendarHomes?: BatchQuery & { includeTimed?: boolean; paged?: boolean };
 }): BatchQuery {
   const assigned = `(${range.includeAssignedStays ? '1' : 'b.product_session_id IS NOT NULL'}
     AND ${assignedMemberSql('c', viewer.user)}${viewer.role ? ` AND ${roleMatchesSql(viewer.role, assignedOperationsRoles)}` : ''})`
@@ -838,6 +839,51 @@ export function bookedRecordsInRange(viewer: ViewerTerms, range: ({ from: string
   // What was paid toward the booking's total, and what it owes, only for the people who manage the business.
   // A deposit, held or kept for damage, is not payment for the booking.
   const management = range.includePayments && viewer.role ? roleMatchesSql(viewer.role, workspaceManagementRoles) : null
+  const homes = range.calendarHomes
+  if (homes?.paged && range.from && range.to) {
+    // Drive from the page's homes. The product/window index can seek both ends of the start range.
+    // A stay can depart on the first morning, and its stored dates are instants in its own timezone.
+    const earliest = `${addLocalDays(range.from, -MAX_STAY_NIGHTS - 2)}T00:00:00.000Z`
+    const first = `${addLocalDays(range.from, -1)}T00:00:00.000Z`
+    const last = `${addLocalDays(range.to, 1)}T23:59:59.999Z`
+    const tracksMoney = 'b.total_minor IS NOT NULL'
+    return {
+      query: `WITH grid_bookings AS MATERIALIZED (
+        SELECT b.id, b.product_id, b.status, b.starts_at, b.ends_at, b.actual_check_out_date, b.timezone,
+          b.adults, b.children, b.channel, b.owner, b.total_minor, b.monthly_rate_minor, b.created_at, b.deposit_minor, b.organization_id,
+          ${privateColumn("json_extract(r.payload_json, '$.guest.name')")} AS guest_name, r.id AS conversation_id,
+          ${conversationMemberSql('r', viewer.user)} AS viewer_seated, ${known} AS viewer_can_read_details
+        FROM (${homes.query}) page_home
+        CROSS JOIN bookings b INDEXED BY bookings_product_window_idx ON b.product_id = page_home.product_id
+          AND b.starts_at >= ? AND b.starts_at <= ? AND b.ends_at >= ?
+        LEFT JOIN product_booking_configs c ON c.organization_id = b.organization_id AND c.product_id = b.product_id
+        JOIN conversations r ON r.organization_id = b.organization_id AND r.booking_id = b.id AND r.kind = 'booking'
+        WHERE b.organization_id = ${viewer.organization} AND b.product_session_id IS NULL AND b.status <> 'cancelled'
+          AND (${known} OR ${calendar})
+      ), grid_receipts AS (
+        SELECT subject_id, json_extract(price_snapshot_json, '$.installment.period_start') AS period_start, captured_amount, refunded_amount,
+          CASE WHEN row_number() OVER (PARTITION BY subject_id ORDER BY created_at, id) = 1
+            THEN json_extract(price_snapshot_json, '$.installments') END AS installments
+        FROM payments
+        WHERE organization_id = CASE WHEN ${management} AND EXISTS (SELECT 1 FROM grid_bookings b WHERE ${tracksMoney}) THEN ${viewer.organization} END
+          AND subject_type = 'booking' AND subject_id IN (SELECT b.id FROM grid_bookings b WHERE ${tracksMoney})
+      ), grid_payments AS (
+        SELECT subject_id, MAX(installments) AS installments_json, json_group_array(json_object(
+          'period_start', period_start, 'captured_minor', captured_minor, 'refunded_minor', refunded_minor)) AS online_payments_json
+        FROM (
+          SELECT subject_id, period_start, SUM(captured_amount) AS captured_minor, SUM(refunded_amount) AS refunded_minor,
+            MAX(installments) AS installments FROM grid_receipts GROUP BY subject_id, period_start
+        ) GROUP BY subject_id
+      ) SELECT b.id, b.product_id, 'stay' AS product_kind, 'nights' AS unit, b.status, b.starts_at, b.ends_at,
+        b.actual_check_out_date, b.timezone, b.adults, b.children, b.channel, b.owner, b.guest_name, b.conversation_id,
+        b.viewer_seated, b.viewer_can_read_details, b.total_minor, b.monthly_rate_minor, b.created_at, b.deposit_minor,
+        ${overbookedStaySql('b')} AS overbooked,
+        ${stayCalendarMoneySql('b', 'grid_payments', `${management} AND ${tracksMoney}`)} AS calendar_money,
+        ${management} AS viewer_manages_money
+      FROM grid_bookings b LEFT JOIN grid_payments ON grid_payments.subject_id = b.id ORDER BY b.starts_at, b.id`,
+      params: [...homes.params ?? [], earliest, last, first],
+    }
+  }
   const paid = management ? `CASE WHEN ${management} THEN
     (SELECT COALESCE(SUM(o.amount_minor), 0) FROM offline_payments o WHERE o.organization_id = b.organization_id AND o.booking_id = b.id AND o.purpose = 'payment')
       + (SELECT COALESCE(SUM(pay.captured_amount - pay.refunded_amount), 0) FROM payments pay WHERE pay.organization_id = b.organization_id AND pay.subject_type = 'booking' AND pay.subject_id = b.id)
@@ -851,7 +897,6 @@ export function bookedRecordsInRange(viewer: ViewerTerms, range: ({ from: string
   const whose = range.guest
     ? `r.user_id = ${viewer.user} AND ${CURRENT_GUEST_SQL('r')} AND (b.product_session_id IS NOT NULL OR (b.owner = 'app' AND b.user_id = r.user_id))`
     : `b.organization_id = ${viewer.organization} AND (${known} OR ${calendar})`
-  const homes = range.calendarHomes
   return {
     query: `SELECT b.id, b.organization_id, org.name AS organization_name, org.vertical, b.status, CASE WHEN b.product_session_id IS NULL THEN 'nights' ELSE 'slot' END AS unit, b.product_id, p.kind AS product_kind,
         ${range.guest ? 'p.name' : 'COALESCE(sc.internal_name, p.name)'} AS product_name, b.product_session_id, COALESCE(b.location_id, sc.location_id) AS location_id, l.title AS location_title,

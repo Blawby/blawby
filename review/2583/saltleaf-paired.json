@@ -1,0 +1,2162 @@
+{
+  "month": "2026-12",
+  "summary": [
+    {
+      "view": "All Homes",
+      "before": {
+        "pairs": 20,
+        "rows": [
+          1660
+        ],
+        "sqlP95": 41.353,
+        "restP95": 549.5,
+        "trips": [
+          1
+        ],
+        "statements": [
+          8
+        ]
+      },
+      "after": {
+        "pairs": 20,
+        "rows": [
+          1660
+        ],
+        "sqlP95": 39.801,
+        "restP95": 931,
+        "trips": [
+          1
+        ],
+        "statements": [
+          8
+        ]
+      }
+    },
+    {
+      "view": "Business Month",
+      "before": {
+        "pairs": 20,
+        "rows": [
+          1825
+        ],
+        "sqlP95": 50.499,
+        "restP95": 523,
+        "trips": [
+          1
+        ],
+        "statements": [
+          9
+        ]
+      },
+      "after": {
+        "pairs": 20,
+        "rows": [
+          1825
+        ],
+        "sqlP95": 49.567,
+        "restP95": 556.4,
+        "trips": [
+          1
+        ],
+        "statements": [
+          9
+        ]
+      }
+    },
+    {
+      "view": "Home Month",
+      "before": {
+        "pairs": 20,
+        "rows": [
+          1931
+        ],
+        "sqlP95": 53.645,
+        "restP95": 750.4,
+        "trips": [
+          1
+        ],
+        "statements": [
+          17
+        ]
+      },
+      "after": {
+        "pairs": 20,
+        "rows": [
+          1931
+        ],
+        "sqlP95": 59.509,
+        "restP95": 719.3,
+        "trips": [
+          1
+        ],
+        "statements": [
+          17
+        ]
+      }
+    },
+    {
+      "view": "List",
+      "before": {
+        "pairs": 20,
+        "rows": [
+          1477
+        ],
+        "sqlP95": 51.158,
+        "restP95": 466.7,
+        "trips": [
+          1
+        ],
+        "statements": [
+          9
+        ]
+      },
+      "after": {
+        "pairs": 20,
+        "rows": [
+          1477
+        ],
+        "sqlP95": 57.262,
+        "restP95": 512.6,
+        "trips": [
+          1
+        ],
+        "statements": [
+          9
+        ]
+      }
+    },
+    {
+      "view": "Year",
+      "before": {
+        "pairs": 20,
+        "rows": [
+          3734
+        ],
+        "sqlP95": 48.8,
+        "restP95": 500.6,
+        "trips": [
+          1
+        ],
+        "statements": [
+          9
+        ]
+      },
+      "after": {
+        "pairs": 20,
+        "rows": [
+          3734
+        ],
+        "sqlP95": 55.411,
+        "restP95": 738.8,
+        "trips": [
+          1
+        ],
+        "statements": [
+          9
+        ]
+      }
+    }
+  ],
+  "samples": [
+    {
+      "pair": 1,
+      "arm": "before",
+      "view": "All Homes",
+      "rows": 1660,
+      "sqlMs": 29.5101,
+      "ioMs": 404.8,
+      "trips": 1,
+      "statements": 8
+    },
+    {
+      "pair": 1,
+      "arm": "after",
+      "view": "All Homes",
+      "rows": 1660,
+      "sqlMs": 38.5277,
+      "ioMs": 488.4,
+      "trips": 1,
+      "statements": 8
+    },
+    {
+      "pair": 1,
+      "arm": "before",
+      "view": "Business Month",
+      "rows": 1825,
+      "sqlMs": 50.4991,
+      "ioMs": 389.1,
+      "trips": 1,
+      "statements": 9
+    },
+    {
+      "pair": 1,
+      "arm": "after",
+      "view": "Business Month",
+      "rows": 1825,
+      "sqlMs": 28.685299999999998,
+      "ioMs": 431.8,
+      "trips": 1,
+      "statements": 9
+    },
+    {
+      "pair": 1,
+      "arm": "before",
+      "view": "Home Month",
+      "rows": 1931,
+      "sqlMs": 38.165600000000005,
+      "ioMs": 406.8,
+      "trips": 1,
+      "statements": 17
+    },
+    {
+      "pair": 1,
+      "arm": "after",
+      "view": "Home Month",
+      "rows": 1931,
+      "sqlMs": 35.0267,
+      "ioMs": 370.5,
+      "trips": 1,
+      "statements": 17
+    },
+    {
+      "pair": 1,
+      "arm": "before",
+      "view": "List",
+      "rows": 1477,
+      "sqlMs": 37.7862,
+      "ioMs": 441.4,
+      "trips": 1,
+      "statements": 9
+    },
+    {
+      "pair": 1,
+      "arm": "after",
+      "view": "List",
+      "rows": 1477,
+      "sqlMs": 41.8589,
+      "ioMs": 368.5,
+      "trips": 1,
+      "statements": 9
+    },
+    {
+      "pair": 1,
+      "arm": "before",
+      "view": "Year",
+      "rows": 3734,
+      "sqlMs": 29.096899999999998,
+      "ioMs": 343.8,
+      "trips": 1,
+      "statements": 9
+    },
+    {
+      "pair": 1,
+      "arm": "after",
+      "view": "Year",
+      "rows": 3734,
+      "sqlMs": 36.41270000000001,
+      "ioMs": 812,
+      "trips": 1,
+      "statements": 9
+    },
+    {
+      "pair": 2,
+      "arm": "after",
+      "view": "All Homes",
+      "rows": 1660,
+      "sqlMs": 38.4574,
+      "ioMs": 1020.8,
+      "trips": 1,
+      "statements": 8
+    },
+    {
+      "pair": 2,
+      "arm": "before",
+      "view": "All Homes",
+      "rows": 1660,
+      "sqlMs": 36.652,
+      "ioMs": 518.3,
+      "trips": 1,
+      "statements": 8
+    },
+    {
+      "pair": 2,
+      "arm": "after",
+      "view": "Business Month",
+      "rows": 1825,
+      "sqlMs": 31.8432,
+      "ioMs": 473.7,
+      "trips": 1,
+      "statements": 9
+    },
+    {
+      "pair": 2,
+      "arm": "before",
+      "view": "Business Month",
+      "rows": 1825,
+      "sqlMs": 35.752599999999994,
+      "ioMs": 385.9,
+      "trips": 1,
+      "statements": 9
+    },
+    {
+      "pair": 2,
+      "arm": "after",
+      "view": "Home Month",
+      "rows": 1931,
+      "sqlMs": 34.6956,
+      "ioMs": 621.5,
+      "trips": 1,
+      "statements": 17
+    },
+    {
+      "pair": 2,
+      "arm": "before",
+      "view": "Home Month",
+      "rows": 1931,
+      "sqlMs": 43.9802,
+      "ioMs": 356.7,
+      "trips": 1,
+      "statements": 17
+    },
+    {
+      "pair": 2,
+      "arm": "after",
+      "view": "List",
+      "rows": 1477,
+      "sqlMs": 35.278400000000005,
+      "ioMs": 344.9,
+      "trips": 1,
+      "statements": 9
+    },
+    {
+      "pair": 2,
+      "arm": "before",
+      "view": "List",
+      "rows": 1477,
+      "sqlMs": 48.219699999999996,
+      "ioMs": 444.4,
+      "trips": 1,
+      "statements": 9
+    },
+    {
+      "pair": 2,
+      "arm": "after",
+      "view": "Year",
+      "rows": 3734,
+      "sqlMs": 55.4112,
+      "ioMs": 411.4,
+      "trips": 1,
+      "statements": 9
+    },
+    {
+      "pair": 2,
+      "arm": "before",
+      "view": "Year",
+      "rows": 3734,
+      "sqlMs": 38.842299999999994,
+      "ioMs": 623.4,
+      "trips": 1,
+      "statements": 9
+    },
+    {
+      "pair": 3,
+      "arm": "before",
+      "view": "All Homes",
+      "rows": 1660,
+      "sqlMs": 31.195100000000004,
+      "ioMs": 388.3,
+      "trips": 1,
+      "statements": 8
+    },
+    {
+      "pair": 3,
+      "arm": "after",
+      "view": "All Homes",
+      "rows": 1660,
+      "sqlMs": 37.5412,
+      "ioMs": 584.2,
+      "trips": 1,
+      "statements": 8
+    },
+    {
+      "pair": 3,
+      "arm": "before",
+      "view": "Business Month",
+      "rows": 1825,
+      "sqlMs": 32.978699999999996,
+      "ioMs": 438.9,
+      "trips": 1,
+      "statements": 9
+    },
+    {
+      "pair": 3,
+      "arm": "after",
+      "view": "Business Month",
+      "rows": 1825,
+      "sqlMs": 40.9728,
+      "ioMs": 405.7,
+      "trips": 1,
+      "statements": 9
+    },
+    {
+      "pair": 3,
+      "arm": "before",
+      "view": "Home Month",
+      "rows": 1931,
+      "sqlMs": 45.3668,
+      "ioMs": 381.1,
+      "trips": 1,
+      "statements": 17
+    },
+    {
+      "pair": 3,
+      "arm": "after",
+      "view": "Home Month",
+      "rows": 1931,
+      "sqlMs": 41.430600000000005,
+      "ioMs": 370.6,
+      "trips": 1,
+      "statements": 17
+    },
+    {
+      "pair": 3,
+      "arm": "before",
+      "view": "List",
+      "rows": 1477,
+      "sqlMs": 40.0128,
+      "ioMs": 354.8,
+      "trips": 1,
+      "statements": 9
+    },
+    {
+      "pair": 3,
+      "arm": "after",
+      "view": "List",
+      "rows": 1477,
+      "sqlMs": 87.38340000000001,
+      "ioMs": 513.3,
+      "trips": 1,
+      "statements": 9
+    },
+    {
+      "pair": 3,
+      "arm": "before",
+      "view": "Year",
+      "rows": 3734,
+      "sqlMs": 48.8005,
+      "ioMs": 480.4,
+      "trips": 1,
+      "statements": 9
+    },
+    {
+      "pair": 3,
+      "arm": "after",
+      "view": "Year",
+      "rows": 3734,
+      "sqlMs": 35.95530000000001,
+      "ioMs": 411.1,
+      "trips": 1,
+      "statements": 9
+    },
+    {
+      "pair": 4,
+      "arm": "after",
+      "view": "All Homes",
+      "rows": 1660,
+      "sqlMs": 22.4119,
+      "ioMs": 354,
+      "trips": 1,
+      "statements": 8
+    },
+    {
+      "pair": 4,
+      "arm": "before",
+      "view": "All Homes",
+      "rows": 1660,
+      "sqlMs": 47.5593,
+      "ioMs": 416.8,
+      "trips": 1,
+      "statements": 8
+    },
+    {
+      "pair": 4,
+      "arm": "after",
+      "view": "Business Month",
+      "rows": 1825,
+      "sqlMs": 40.10099999999999,
+      "ioMs": 388.2,
+      "trips": 1,
+      "statements": 9
+    },
+    {
+      "pair": 4,
+      "arm": "before",
+      "view": "Business Month",
+      "rows": 1825,
+      "sqlMs": 38.0518,
+      "ioMs": 381.8,
+      "trips": 1,
+      "statements": 9
+    },
+    {
+      "pair": 4,
+      "arm": "after",
+      "view": "Home Month",
+      "rows": 1931,
+      "sqlMs": 59.508900000000004,
+      "ioMs": 490.6,
+      "trips": 1,
+      "statements": 17
+    },
+    {
+      "pair": 4,
+      "arm": "before",
+      "view": "Home Month",
+      "rows": 1931,
+      "sqlMs": 43.3711,
+      "ioMs": 365,
+      "trips": 1,
+      "statements": 17
+    },
+    {
+      "pair": 4,
+      "arm": "after",
+      "view": "List",
+      "rows": 1477,
+      "sqlMs": 27.2011,
+      "ioMs": 338.6,
+      "trips": 1,
+      "statements": 9
+    },
+    {
+      "pair": 4,
+      "arm": "before",
+      "view": "List",
+      "rows": 1477,
+      "sqlMs": 28.2021,
+      "ioMs": 357.5,
+      "trips": 1,
+      "statements": 9
+    },
+    {
+      "pair": 4,
+      "arm": "after",
+      "view": "Year",
+      "rows": 3734,
+      "sqlMs": 34.4856,
+      "ioMs": 658.7,
+      "trips": 1,
+      "statements": 9
+    },
+    {
+      "pair": 4,
+      "arm": "before",
+      "view": "Year",
+      "rows": 3734,
+      "sqlMs": 39.286500000000004,
+      "ioMs": 357.3,
+      "trips": 1,
+      "statements": 9
+    },
+    {
+      "pair": 5,
+      "arm": "before",
+      "view": "All Homes",
+      "rows": 1660,
+      "sqlMs": 39.2667,
+      "ioMs": 364.7,
+      "trips": 1,
+      "statements": 8
+    },
+    {
+      "pair": 5,
+      "arm": "after",
+      "view": "All Homes",
+      "rows": 1660,
+      "sqlMs": 31.434699999999996,
+      "ioMs": 374.3,
+      "trips": 1,
+      "statements": 8
+    },
+    {
+      "pair": 5,
+      "arm": "before",
+      "view": "Business Month",
+      "rows": 1825,
+      "sqlMs": 35.2419,
+      "ioMs": 402.5,
+      "trips": 1,
+      "statements": 9
+    },
+    {
+      "pair": 5,
+      "arm": "after",
+      "view": "Business Month",
+      "rows": 1825,
+      "sqlMs": 39.7199,
+      "ioMs": 438.1,
+      "trips": 1,
+      "statements": 9
+    },
+    {
+      "pair": 5,
+      "arm": "before",
+      "view": "Home Month",
+      "rows": 1931,
+      "sqlMs": 45.0007,
+      "ioMs": 384.8,
+      "trips": 1,
+      "statements": 17
+    },
+    {
+      "pair": 5,
+      "arm": "after",
+      "view": "Home Month",
+      "rows": 1931,
+      "sqlMs": 39.27810000000001,
+      "ioMs": 390.8,
+      "trips": 1,
+      "statements": 17
+    },
+    {
+      "pair": 5,
+      "arm": "before",
+      "view": "List",
+      "rows": 1477,
+      "sqlMs": 32.9323,
+      "ioMs": 413.3,
+      "trips": 1,
+      "statements": 9
+    },
+    {
+      "pair": 5,
+      "arm": "after",
+      "view": "List",
+      "rows": 1477,
+      "sqlMs": 57.2617,
+      "ioMs": 460.2,
+      "trips": 1,
+      "statements": 9
+    },
+    {
+      "pair": 5,
+      "arm": "before",
+      "view": "Year",
+      "rows": 3734,
+      "sqlMs": 38.500299999999996,
+      "ioMs": 351.7,
+      "trips": 1,
+      "statements": 9
+    },
+    {
+      "pair": 5,
+      "arm": "after",
+      "view": "Year",
+      "rows": 3734,
+      "sqlMs": 41.3234,
+      "ioMs": 386.9,
+      "trips": 1,
+      "statements": 9
+    },
+    {
+      "pair": 6,
+      "arm": "after",
+      "view": "All Homes",
+      "rows": 1660,
+      "sqlMs": 31.816000000000003,
+      "ioMs": 390,
+      "trips": 1,
+      "statements": 8
+    },
+    {
+      "pair": 6,
+      "arm": "before",
+      "view": "All Homes",
+      "rows": 1660,
+      "sqlMs": 31.888600000000004,
+      "ioMs": 360.4,
+      "trips": 1,
+      "statements": 8
+    },
+    {
+      "pair": 6,
+      "arm": "after",
+      "view": "Business Month",
+      "rows": 1825,
+      "sqlMs": 40.205000000000005,
+      "ioMs": 360.3,
+      "trips": 1,
+      "statements": 9
+    },
+    {
+      "pair": 6,
+      "arm": "before",
+      "view": "Business Month",
+      "rows": 1825,
+      "sqlMs": 39.8671,
+      "ioMs": 405.5,
+      "trips": 1,
+      "statements": 9
+    },
+    {
+      "pair": 6,
+      "arm": "after",
+      "view": "Home Month",
+      "rows": 1931,
+      "sqlMs": 40.4268,
+      "ioMs": 357.2,
+      "trips": 1,
+      "statements": 17
+    },
+    {
+      "pair": 6,
+      "arm": "before",
+      "view": "Home Month",
+      "rows": 1931,
+      "sqlMs": 35.8622,
+      "ioMs": 750.4,
+      "trips": 1,
+      "statements": 17
+    },
+    {
+      "pair": 6,
+      "arm": "after",
+      "view": "List",
+      "rows": 1477,
+      "sqlMs": 41.4401,
+      "ioMs": 425.2,
+      "trips": 1,
+      "statements": 9
+    },
+    {
+      "pair": 6,
+      "arm": "before",
+      "view": "List",
+      "rows": 1477,
+      "sqlMs": 37.3879,
+      "ioMs": 362.2,
+      "trips": 1,
+      "statements": 9
+    },
+    {
+      "pair": 6,
+      "arm": "after",
+      "view": "Year",
+      "rows": 3734,
+      "sqlMs": 41.5784,
+      "ioMs": 358.1,
+      "trips": 1,
+      "statements": 9
+    },
+    {
+      "pair": 6,
+      "arm": "before",
+      "view": "Year",
+      "rows": 3734,
+      "sqlMs": 34.57190000000001,
+      "ioMs": 449.1,
+      "trips": 1,
+      "statements": 9
+    },
+    {
+      "pair": 7,
+      "arm": "before",
+      "view": "All Homes",
+      "rows": 1660,
+      "sqlMs": 34.922399999999996,
+      "ioMs": 490.2,
+      "trips": 1,
+      "statements": 8
+    },
+    {
+      "pair": 7,
+      "arm": "after",
+      "view": "All Homes",
+      "rows": 1660,
+      "sqlMs": 29.223499999999998,
+      "ioMs": 321.8,
+      "trips": 1,
+      "statements": 8
+    },
+    {
+      "pair": 7,
+      "arm": "before",
+      "view": "Business Month",
+      "rows": 1825,
+      "sqlMs": 34.8982,
+      "ioMs": 601,
+      "trips": 1,
+      "statements": 9
+    },
+    {
+      "pair": 7,
+      "arm": "after",
+      "view": "Business Month",
+      "rows": 1825,
+      "sqlMs": 37.7256,
+      "ioMs": 352.8,
+      "trips": 1,
+      "statements": 9
+    },
+    {
+      "pair": 7,
+      "arm": "before",
+      "view": "Home Month",
+      "rows": 1931,
+      "sqlMs": 34.5967,
+      "ioMs": 613.1,
+      "trips": 1,
+      "statements": 17
+    },
+    {
+      "pair": 7,
+      "arm": "after",
+      "view": "Home Month",
+      "rows": 1931,
+      "sqlMs": 43.286,
+      "ioMs": 845.8,
+      "trips": 1,
+      "statements": 17
+    },
+    {
+      "pair": 7,
+      "arm": "before",
+      "view": "List",
+      "rows": 1477,
+      "sqlMs": 28.877699999999997,
+      "ioMs": 456.5,
+      "trips": 1,
+      "statements": 9
+    },
+    {
+      "pair": 7,
+      "arm": "after",
+      "view": "List",
+      "rows": 1477,
+      "sqlMs": 48.1127,
+      "ioMs": 385.7,
+      "trips": 1,
+      "statements": 9
+    },
+    {
+      "pair": 7,
+      "arm": "before",
+      "view": "Year",
+      "rows": 3734,
+      "sqlMs": 39.622,
+      "ioMs": 465.7,
+      "trips": 1,
+      "statements": 9
+    },
+    {
+      "pair": 7,
+      "arm": "after",
+      "view": "Year",
+      "rows": 3734,
+      "sqlMs": 30.3257,
+      "ioMs": 567.5,
+      "trips": 1,
+      "statements": 9
+    },
+    {
+      "pair": 8,
+      "arm": "after",
+      "view": "All Homes",
+      "rows": 1660,
+      "sqlMs": 30.8153,
+      "ioMs": 352.1,
+      "trips": 1,
+      "statements": 8
+    },
+    {
+      "pair": 8,
+      "arm": "before",
+      "view": "All Homes",
+      "rows": 1660,
+      "sqlMs": 30.2855,
+      "ioMs": 374.6,
+      "trips": 1,
+      "statements": 8
+    },
+    {
+      "pair": 8,
+      "arm": "after",
+      "view": "Business Month",
+      "rows": 1825,
+      "sqlMs": 49.5674,
+      "ioMs": 414.8,
+      "trips": 1,
+      "statements": 9
+    },
+    {
+      "pair": 8,
+      "arm": "before",
+      "view": "Business Month",
+      "rows": 1825,
+      "sqlMs": 41.3936,
+      "ioMs": 420.8,
+      "trips": 1,
+      "statements": 9
+    },
+    {
+      "pair": 8,
+      "arm": "after",
+      "view": "Home Month",
+      "rows": 1931,
+      "sqlMs": 56.130399999999995,
+      "ioMs": 350.4,
+      "trips": 1,
+      "statements": 17
+    },
+    {
+      "pair": 8,
+      "arm": "before",
+      "view": "Home Month",
+      "rows": 1931,
+      "sqlMs": 38.0083,
+      "ioMs": 370.6,
+      "trips": 1,
+      "statements": 17
+    },
+    {
+      "pair": 8,
+      "arm": "after",
+      "view": "List",
+      "rows": 1477,
+      "sqlMs": 34.591300000000004,
+      "ioMs": 469.5,
+      "trips": 1,
+      "statements": 9
+    },
+    {
+      "pair": 8,
+      "arm": "before",
+      "view": "List",
+      "rows": 1477,
+      "sqlMs": 39.024,
+      "ioMs": 442.3,
+      "trips": 1,
+      "statements": 9
+    },
+    {
+      "pair": 8,
+      "arm": "after",
+      "view": "Year",
+      "rows": 3734,
+      "sqlMs": 35.758700000000005,
+      "ioMs": 432.6,
+      "trips": 1,
+      "statements": 9
+    },
+    {
+      "pair": 8,
+      "arm": "before",
+      "view": "Year",
+      "rows": 3734,
+      "sqlMs": 42.5676,
+      "ioMs": 397.6,
+      "trips": 1,
+      "statements": 9
+    },
+    {
+      "pair": 9,
+      "arm": "before",
+      "view": "All Homes",
+      "rows": 1660,
+      "sqlMs": 32.535199999999996,
+      "ioMs": 395.2,
+      "trips": 1,
+      "statements": 8
+    },
+    {
+      "pair": 9,
+      "arm": "after",
+      "view": "All Homes",
+      "rows": 1660,
+      "sqlMs": 30.654100000000003,
+      "ioMs": 545.6,
+      "trips": 1,
+      "statements": 8
+    },
+    {
+      "pair": 9,
+      "arm": "before",
+      "view": "Business Month",
+      "rows": 1825,
+      "sqlMs": 32.617900000000006,
+      "ioMs": 420.4,
+      "trips": 1,
+      "statements": 9
+    },
+    {
+      "pair": 9,
+      "arm": "after",
+      "view": "Business Month",
+      "rows": 1825,
+      "sqlMs": 24.0209,
+      "ioMs": 366.1,
+      "trips": 1,
+      "statements": 9
+    },
+    {
+      "pair": 9,
+      "arm": "before",
+      "view": "Home Month",
+      "rows": 1931,
+      "sqlMs": 46.32379999999999,
+      "ioMs": 386.7,
+      "trips": 1,
+      "statements": 17
+    },
+    {
+      "pair": 9,
+      "arm": "after",
+      "view": "Home Month",
+      "rows": 1931,
+      "sqlMs": 62.917,
+      "ioMs": 380,
+      "trips": 1,
+      "statements": 17
+    },
+    {
+      "pair": 9,
+      "arm": "before",
+      "view": "List",
+      "rows": 1477,
+      "sqlMs": 57.141799999999996,
+      "ioMs": 450.6,
+      "trips": 1,
+      "statements": 9
+    },
+    {
+      "pair": 9,
+      "arm": "after",
+      "view": "List",
+      "rows": 1477,
+      "sqlMs": 37.416599999999995,
+      "ioMs": 390.9,
+      "trips": 1,
+      "statements": 9
+    },
+    {
+      "pair": 9,
+      "arm": "before",
+      "view": "Year",
+      "rows": 3734,
+      "sqlMs": 38.9427,
+      "ioMs": 338.3,
+      "trips": 1,
+      "statements": 9
+    },
+    {
+      "pair": 9,
+      "arm": "after",
+      "view": "Year",
+      "rows": 3734,
+      "sqlMs": 28.767400000000002,
+      "ioMs": 412.9,
+      "trips": 1,
+      "statements": 9
+    },
+    {
+      "pair": 10,
+      "arm": "after",
+      "view": "All Homes",
+      "rows": 1660,
+      "sqlMs": 46.4688,
+      "ioMs": 418.1,
+      "trips": 1,
+      "statements": 8
+    },
+    {
+      "pair": 10,
+      "arm": "before",
+      "view": "All Homes",
+      "rows": 1660,
+      "sqlMs": 32.546299999999995,
+      "ioMs": 410.5,
+      "trips": 1,
+      "statements": 8
+    },
+    {
+      "pair": 10,
+      "arm": "after",
+      "view": "Business Month",
+      "rows": 1825,
+      "sqlMs": 38.9972,
+      "ioMs": 430.5,
+      "trips": 1,
+      "statements": 9
+    },
+    {
+      "pair": 10,
+      "arm": "before",
+      "view": "Business Month",
+      "rows": 1825,
+      "sqlMs": 35.6449,
+      "ioMs": 371,
+      "trips": 1,
+      "statements": 9
+    },
+    {
+      "pair": 10,
+      "arm": "after",
+      "view": "Home Month",
+      "rows": 1931,
+      "sqlMs": 42.3379,
+      "ioMs": 456,
+      "trips": 1,
+      "statements": 17
+    },
+    {
+      "pair": 10,
+      "arm": "before",
+      "view": "Home Month",
+      "rows": 1931,
+      "sqlMs": 42.211999999999996,
+      "ioMs": 400.1,
+      "trips": 1,
+      "statements": 17
+    },
+    {
+      "pair": 10,
+      "arm": "after",
+      "view": "List",
+      "rows": 1477,
+      "sqlMs": 41.383,
+      "ioMs": 364.9,
+      "trips": 1,
+      "statements": 9
+    },
+    {
+      "pair": 10,
+      "arm": "before",
+      "view": "List",
+      "rows": 1477,
+      "sqlMs": 31.4315,
+      "ioMs": 371.9,
+      "trips": 1,
+      "statements": 9
+    },
+    {
+      "pair": 10,
+      "arm": "after",
+      "view": "Year",
+      "rows": 3734,
+      "sqlMs": 51.7356,
+      "ioMs": 368.7,
+      "trips": 1,
+      "statements": 9
+    },
+    {
+      "pair": 10,
+      "arm": "before",
+      "view": "Year",
+      "rows": 3734,
+      "sqlMs": 42.863099999999996,
+      "ioMs": 402.9,
+      "trips": 1,
+      "statements": 9
+    },
+    {
+      "pair": 11,
+      "arm": "before",
+      "view": "All Homes",
+      "rows": 1660,
+      "sqlMs": 36.65220000000001,
+      "ioMs": 348.7,
+      "trips": 1,
+      "statements": 8
+    },
+    {
+      "pair": 11,
+      "arm": "after",
+      "view": "All Homes",
+      "rows": 1660,
+      "sqlMs": 26.444100000000006,
+      "ioMs": 332.2,
+      "trips": 1,
+      "statements": 8
+    },
+    {
+      "pair": 11,
+      "arm": "before",
+      "view": "Business Month",
+      "rows": 1825,
+      "sqlMs": 31.941399999999998,
+      "ioMs": 369.7,
+      "trips": 1,
+      "statements": 9
+    },
+    {
+      "pair": 11,
+      "arm": "after",
+      "view": "Business Month",
+      "rows": 1825,
+      "sqlMs": 41.537499999999994,
+      "ioMs": 450.7,
+      "trips": 1,
+      "statements": 9
+    },
+    {
+      "pair": 11,
+      "arm": "before",
+      "view": "Home Month",
+      "rows": 1931,
+      "sqlMs": 49.7912,
+      "ioMs": 394.3,
+      "trips": 1,
+      "statements": 17
+    },
+    {
+      "pair": 11,
+      "arm": "after",
+      "view": "Home Month",
+      "rows": 1931,
+      "sqlMs": 37.81229999999999,
+      "ioMs": 354.2,
+      "trips": 1,
+      "statements": 17
+    },
+    {
+      "pair": 11,
+      "arm": "before",
+      "view": "List",
+      "rows": 1477,
+      "sqlMs": 27.9026,
+      "ioMs": 372.1,
+      "trips": 1,
+      "statements": 9
+    },
+    {
+      "pair": 11,
+      "arm": "after",
+      "view": "List",
+      "rows": 1477,
+      "sqlMs": 35.8951,
+      "ioMs": 435.3,
+      "trips": 1,
+      "statements": 9
+    },
+    {
+      "pair": 11,
+      "arm": "before",
+      "view": "Year",
+      "rows": 3734,
+      "sqlMs": 48.0919,
+      "ioMs": 370.3,
+      "trips": 1,
+      "statements": 9
+    },
+    {
+      "pair": 11,
+      "arm": "after",
+      "view": "Year",
+      "rows": 3734,
+      "sqlMs": 37.0237,
+      "ioMs": 405,
+      "trips": 1,
+      "statements": 9
+    },
+    {
+      "pair": 12,
+      "arm": "after",
+      "view": "All Homes",
+      "rows": 1660,
+      "sqlMs": 39.801100000000005,
+      "ioMs": 605.6,
+      "trips": 1,
+      "statements": 8
+    },
+    {
+      "pair": 12,
+      "arm": "before",
+      "view": "All Homes",
+      "rows": 1660,
+      "sqlMs": 26.6371,
+      "ioMs": 364.9,
+      "trips": 1,
+      "statements": 8
+    },
+    {
+      "pair": 12,
+      "arm": "after",
+      "view": "Business Month",
+      "rows": 1825,
+      "sqlMs": 36.180099999999996,
+      "ioMs": 343.3,
+      "trips": 1,
+      "statements": 9
+    },
+    {
+      "pair": 12,
+      "arm": "before",
+      "view": "Business Month",
+      "rows": 1825,
+      "sqlMs": 33.274,
+      "ioMs": 378.8,
+      "trips": 1,
+      "statements": 9
+    },
+    {
+      "pair": 12,
+      "arm": "after",
+      "view": "Home Month",
+      "rows": 1931,
+      "sqlMs": 48.878,
+      "ioMs": 414.9,
+      "trips": 1,
+      "statements": 17
+    },
+    {
+      "pair": 12,
+      "arm": "before",
+      "view": "Home Month",
+      "rows": 1931,
+      "sqlMs": 47.241499999999995,
+      "ioMs": 383.5,
+      "trips": 1,
+      "statements": 17
+    },
+    {
+      "pair": 12,
+      "arm": "after",
+      "view": "List",
+      "rows": 1477,
+      "sqlMs": 31.514100000000003,
+      "ioMs": 355,
+      "trips": 1,
+      "statements": 9
+    },
+    {
+      "pair": 12,
+      "arm": "before",
+      "view": "List",
+      "rows": 1477,
+      "sqlMs": 27.669800000000002,
+      "ioMs": 466.7,
+      "trips": 1,
+      "statements": 9
+    },
+    {
+      "pair": 12,
+      "arm": "after",
+      "view": "Year",
+      "rows": 3734,
+      "sqlMs": 41.140699999999995,
+      "ioMs": 368.2,
+      "trips": 1,
+      "statements": 9
+    },
+    {
+      "pair": 12,
+      "arm": "before",
+      "view": "Year",
+      "rows": 3734,
+      "sqlMs": 45.9194,
+      "ioMs": 364.9,
+      "trips": 1,
+      "statements": 9
+    },
+    {
+      "pair": 13,
+      "arm": "before",
+      "view": "All Homes",
+      "rows": 1660,
+      "sqlMs": 27.0884,
+      "ioMs": 511.6,
+      "trips": 1,
+      "statements": 8
+    },
+    {
+      "pair": 13,
+      "arm": "after",
+      "view": "All Homes",
+      "rows": 1660,
+      "sqlMs": 32.849199999999996,
+      "ioMs": 543.8,
+      "trips": 1,
+      "statements": 8
+    },
+    {
+      "pair": 13,
+      "arm": "before",
+      "view": "Business Month",
+      "rows": 1825,
+      "sqlMs": 29.5839,
+      "ioMs": 523,
+      "trips": 1,
+      "statements": 9
+    },
+    {
+      "pair": 13,
+      "arm": "after",
+      "view": "Business Month",
+      "rows": 1825,
+      "sqlMs": 38.1904,
+      "ioMs": 482.2,
+      "trips": 1,
+      "statements": 9
+    },
+    {
+      "pair": 13,
+      "arm": "before",
+      "view": "Home Month",
+      "rows": 1931,
+      "sqlMs": 32.404599999999995,
+      "ioMs": 350,
+      "trips": 1,
+      "statements": 17
+    },
+    {
+      "pair": 13,
+      "arm": "after",
+      "view": "Home Month",
+      "rows": 1931,
+      "sqlMs": 32.531299999999995,
+      "ioMs": 719.3,
+      "trips": 1,
+      "statements": 17
+    },
+    {
+      "pair": 13,
+      "arm": "before",
+      "view": "List",
+      "rows": 1477,
+      "sqlMs": 50.259800000000006,
+      "ioMs": 370,
+      "trips": 1,
+      "statements": 9
+    },
+    {
+      "pair": 13,
+      "arm": "after",
+      "view": "List",
+      "rows": 1477,
+      "sqlMs": 44.044700000000006,
+      "ioMs": 370.8,
+      "trips": 1,
+      "statements": 9
+    },
+    {
+      "pair": 13,
+      "arm": "before",
+      "view": "Year",
+      "rows": 3734,
+      "sqlMs": 51.4983,
+      "ioMs": 452.8,
+      "trips": 1,
+      "statements": 9
+    },
+    {
+      "pair": 13,
+      "arm": "after",
+      "view": "Year",
+      "rows": 3734,
+      "sqlMs": 50.1508,
+      "ioMs": 738.8,
+      "trips": 1,
+      "statements": 9
+    },
+    {
+      "pair": 14,
+      "arm": "after",
+      "view": "All Homes",
+      "rows": 1660,
+      "sqlMs": 36.7649,
+      "ioMs": 921.9,
+      "trips": 1,
+      "statements": 8
+    },
+    {
+      "pair": 14,
+      "arm": "before",
+      "view": "All Homes",
+      "rows": 1660,
+      "sqlMs": 30.8849,
+      "ioMs": 561.1,
+      "trips": 1,
+      "statements": 8
+    },
+    {
+      "pair": 14,
+      "arm": "after",
+      "view": "Business Month",
+      "rows": 1825,
+      "sqlMs": 37.8212,
+      "ioMs": 481,
+      "trips": 1,
+      "statements": 9
+    },
+    {
+      "pair": 14,
+      "arm": "before",
+      "view": "Business Month",
+      "rows": 1825,
+      "sqlMs": 52.3728,
+      "ioMs": 445.5,
+      "trips": 1,
+      "statements": 9
+    },
+    {
+      "pair": 14,
+      "arm": "after",
+      "view": "Home Month",
+      "rows": 1931,
+      "sqlMs": 50.6096,
+      "ioMs": 387.3,
+      "trips": 1,
+      "statements": 17
+    },
+    {
+      "pair": 14,
+      "arm": "before",
+      "view": "Home Month",
+      "rows": 1931,
+      "sqlMs": 39.0363,
+      "ioMs": 353,
+      "trips": 1,
+      "statements": 17
+    },
+    {
+      "pair": 14,
+      "arm": "after",
+      "view": "List",
+      "rows": 1477,
+      "sqlMs": 36.715500000000006,
+      "ioMs": 355.3,
+      "trips": 1,
+      "statements": 9
+    },
+    {
+      "pair": 14,
+      "arm": "before",
+      "view": "List",
+      "rows": 1477,
+      "sqlMs": 37.294000000000004,
+      "ioMs": 400.9,
+      "trips": 1,
+      "statements": 9
+    },
+    {
+      "pair": 14,
+      "arm": "after",
+      "view": "Year",
+      "rows": 3734,
+      "sqlMs": 32.7953,
+      "ioMs": 502.5,
+      "trips": 1,
+      "statements": 9
+    },
+    {
+      "pair": 14,
+      "arm": "before",
+      "view": "Year",
+      "rows": 3734,
+      "sqlMs": 38.0077,
+      "ioMs": 395.6,
+      "trips": 1,
+      "statements": 9
+    },
+    {
+      "pair": 15,
+      "arm": "before",
+      "view": "All Homes",
+      "rows": 1660,
+      "sqlMs": 28.5934,
+      "ioMs": 337,
+      "trips": 1,
+      "statements": 8
+    },
+    {
+      "pair": 15,
+      "arm": "after",
+      "view": "All Homes",
+      "rows": 1660,
+      "sqlMs": 29.1464,
+      "ioMs": 336,
+      "trips": 1,
+      "statements": 8
+    },
+    {
+      "pair": 15,
+      "arm": "before",
+      "view": "Business Month",
+      "rows": 1825,
+      "sqlMs": 50.215,
+      "ioMs": 364.6,
+      "trips": 1,
+      "statements": 9
+    },
+    {
+      "pair": 15,
+      "arm": "after",
+      "view": "Business Month",
+      "rows": 1825,
+      "sqlMs": 24.106,
+      "ioMs": 406.2,
+      "trips": 1,
+      "statements": 9
+    },
+    {
+      "pair": 15,
+      "arm": "before",
+      "view": "Home Month",
+      "rows": 1931,
+      "sqlMs": 42.1204,
+      "ioMs": 420.9,
+      "trips": 1,
+      "statements": 17
+    },
+    {
+      "pair": 15,
+      "arm": "after",
+      "view": "Home Month",
+      "rows": 1931,
+      "sqlMs": 43.88819999999999,
+      "ioMs": 372.8,
+      "trips": 1,
+      "statements": 17
+    },
+    {
+      "pair": 15,
+      "arm": "before",
+      "view": "List",
+      "rows": 1477,
+      "sqlMs": 39.157000000000004,
+      "ioMs": 507.6,
+      "trips": 1,
+      "statements": 9
+    },
+    {
+      "pair": 15,
+      "arm": "after",
+      "view": "List",
+      "rows": 1477,
+      "sqlMs": 33.0937,
+      "ioMs": 333.2,
+      "trips": 1,
+      "statements": 9
+    },
+    {
+      "pair": 15,
+      "arm": "before",
+      "view": "Year",
+      "rows": 3734,
+      "sqlMs": 35.87329999999999,
+      "ioMs": 368.7,
+      "trips": 1,
+      "statements": 9
+    },
+    {
+      "pair": 15,
+      "arm": "after",
+      "view": "Year",
+      "rows": 3734,
+      "sqlMs": 46.70850000000001,
+      "ioMs": 391.2,
+      "trips": 1,
+      "statements": 9
+    },
+    {
+      "pair": 16,
+      "arm": "after",
+      "view": "All Homes",
+      "rows": 1660,
+      "sqlMs": 27.778,
+      "ioMs": 376.9,
+      "trips": 1,
+      "statements": 8
+    },
+    {
+      "pair": 16,
+      "arm": "before",
+      "view": "All Homes",
+      "rows": 1660,
+      "sqlMs": 41.3533,
+      "ioMs": 384.1,
+      "trips": 1,
+      "statements": 8
+    },
+    {
+      "pair": 16,
+      "arm": "after",
+      "view": "Business Month",
+      "rows": 1825,
+      "sqlMs": 37.40989999999999,
+      "ioMs": 661.2,
+      "trips": 1,
+      "statements": 9
+    },
+    {
+      "pair": 16,
+      "arm": "before",
+      "view": "Business Month",
+      "rows": 1825,
+      "sqlMs": 37.9895,
+      "ioMs": 366.6,
+      "trips": 1,
+      "statements": 9
+    },
+    {
+      "pair": 16,
+      "arm": "after",
+      "view": "Home Month",
+      "rows": 1931,
+      "sqlMs": 49.2291,
+      "ioMs": 433.6,
+      "trips": 1,
+      "statements": 17
+    },
+    {
+      "pair": 16,
+      "arm": "before",
+      "view": "Home Month",
+      "rows": 1931,
+      "sqlMs": 37.59929999999999,
+      "ioMs": 411.8,
+      "trips": 1,
+      "statements": 17
+    },
+    {
+      "pair": 16,
+      "arm": "after",
+      "view": "List",
+      "rows": 1477,
+      "sqlMs": 36.6822,
+      "ioMs": 338.2,
+      "trips": 1,
+      "statements": 9
+    },
+    {
+      "pair": 16,
+      "arm": "before",
+      "view": "List",
+      "rows": 1477,
+      "sqlMs": 32.6978,
+      "ioMs": 364.2,
+      "trips": 1,
+      "statements": 9
+    },
+    {
+      "pair": 16,
+      "arm": "after",
+      "view": "Year",
+      "rows": 3734,
+      "sqlMs": 39.0442,
+      "ioMs": 389.2,
+      "trips": 1,
+      "statements": 9
+    },
+    {
+      "pair": 16,
+      "arm": "before",
+      "view": "Year",
+      "rows": 3734,
+      "sqlMs": 41.6872,
+      "ioMs": 420.1,
+      "trips": 1,
+      "statements": 9
+    },
+    {
+      "pair": 17,
+      "arm": "before",
+      "view": "All Homes",
+      "rows": 1660,
+      "sqlMs": 32.607099999999996,
+      "ioMs": 421.7,
+      "trips": 1,
+      "statements": 8
+    },
+    {
+      "pair": 17,
+      "arm": "after",
+      "view": "All Homes",
+      "rows": 1660,
+      "sqlMs": 27.7009,
+      "ioMs": 379.6,
+      "trips": 1,
+      "statements": 8
+    },
+    {
+      "pair": 17,
+      "arm": "before",
+      "view": "Business Month",
+      "rows": 1825,
+      "sqlMs": 44.1903,
+      "ioMs": 372.4,
+      "trips": 1,
+      "statements": 9
+    },
+    {
+      "pair": 17,
+      "arm": "after",
+      "view": "Business Month",
+      "rows": 1825,
+      "sqlMs": 53.8152,
+      "ioMs": 556.4,
+      "trips": 1,
+      "statements": 9
+    },
+    {
+      "pair": 17,
+      "arm": "before",
+      "view": "Home Month",
+      "rows": 1931,
+      "sqlMs": 54.7875,
+      "ioMs": 682.3,
+      "trips": 1,
+      "statements": 17
+    },
+    {
+      "pair": 17,
+      "arm": "after",
+      "view": "Home Month",
+      "rows": 1931,
+      "sqlMs": 34.7069,
+      "ioMs": 366.8,
+      "trips": 1,
+      "statements": 17
+    },
+    {
+      "pair": 17,
+      "arm": "before",
+      "view": "List",
+      "rows": 1477,
+      "sqlMs": 35.361399999999996,
+      "ioMs": 338.6,
+      "trips": 1,
+      "statements": 9
+    },
+    {
+      "pair": 17,
+      "arm": "after",
+      "view": "List",
+      "rows": 1477,
+      "sqlMs": 28.043699999999998,
+      "ioMs": 512.6,
+      "trips": 1,
+      "statements": 9
+    },
+    {
+      "pair": 17,
+      "arm": "before",
+      "view": "Year",
+      "rows": 3734,
+      "sqlMs": 27.8862,
+      "ioMs": 375.7,
+      "trips": 1,
+      "statements": 9
+    },
+    {
+      "pair": 17,
+      "arm": "after",
+      "view": "Year",
+      "rows": 3734,
+      "sqlMs": 27.9661,
+      "ioMs": 325.9,
+      "trips": 1,
+      "statements": 9
+    },
+    {
+      "pair": 18,
+      "arm": "after",
+      "view": "All Homes",
+      "rows": 1660,
+      "sqlMs": 34.2113,
+      "ioMs": 341.8,
+      "trips": 1,
+      "statements": 8
+    },
+    {
+      "pair": 18,
+      "arm": "before",
+      "view": "All Homes",
+      "rows": 1660,
+      "sqlMs": 28.482400000000002,
+      "ioMs": 549.5,
+      "trips": 1,
+      "statements": 8
+    },
+    {
+      "pair": 18,
+      "arm": "after",
+      "view": "Business Month",
+      "rows": 1825,
+      "sqlMs": 38.1526,
+      "ioMs": 363.5,
+      "trips": 1,
+      "statements": 9
+    },
+    {
+      "pair": 18,
+      "arm": "before",
+      "view": "Business Month",
+      "rows": 1825,
+      "sqlMs": 31.1608,
+      "ioMs": 407.8,
+      "trips": 1,
+      "statements": 9
+    },
+    {
+      "pair": 18,
+      "arm": "after",
+      "view": "Home Month",
+      "rows": 1931,
+      "sqlMs": 41.970699999999994,
+      "ioMs": 399.2,
+      "trips": 1,
+      "statements": 17
+    },
+    {
+      "pair": 18,
+      "arm": "before",
+      "view": "Home Month",
+      "rows": 1931,
+      "sqlMs": 39.6013,
+      "ioMs": 356.5,
+      "trips": 1,
+      "statements": 17
+    },
+    {
+      "pair": 18,
+      "arm": "after",
+      "view": "List",
+      "rows": 1477,
+      "sqlMs": 38.4694,
+      "ioMs": 495.3,
+      "trips": 1,
+      "statements": 9
+    },
+    {
+      "pair": 18,
+      "arm": "before",
+      "view": "List",
+      "rows": 1477,
+      "sqlMs": 51.158199999999994,
+      "ioMs": 389.3,
+      "trips": 1,
+      "statements": 9
+    },
+    {
+      "pair": 18,
+      "arm": "after",
+      "view": "Year",
+      "rows": 3734,
+      "sqlMs": 61.924299999999995,
+      "ioMs": 410.5,
+      "trips": 1,
+      "statements": 9
+    },
+    {
+      "pair": 18,
+      "arm": "before",
+      "view": "Year",
+      "rows": 3734,
+      "sqlMs": 41.5429,
+      "ioMs": 408.7,
+      "trips": 1,
+      "statements": 9
+    },
+    {
+      "pair": 19,
+      "arm": "before",
+      "view": "All Homes",
+      "rows": 1660,
+      "sqlMs": 31.015,
+      "ioMs": 494,
+      "trips": 1,
+      "statements": 8
+    },
+    {
+      "pair": 19,
+      "arm": "after",
+      "view": "All Homes",
+      "rows": 1660,
+      "sqlMs": 25.901200000000003,
+      "ioMs": 415.9,
+      "trips": 1,
+      "statements": 8
+    },
+    {
+      "pair": 19,
+      "arm": "before",
+      "view": "Business Month",
+      "rows": 1825,
+      "sqlMs": 46.0311,
+      "ioMs": 416.1,
+      "trips": 1,
+      "statements": 9
+    },
+    {
+      "pair": 19,
+      "arm": "after",
+      "view": "Business Month",
+      "rows": 1825,
+      "sqlMs": 40.80539999999999,
+      "ioMs": 342.2,
+      "trips": 1,
+      "statements": 9
+    },
+    {
+      "pair": 19,
+      "arm": "before",
+      "view": "Home Month",
+      "rows": 1931,
+      "sqlMs": 47.9882,
+      "ioMs": 345.2,
+      "trips": 1,
+      "statements": 17
+    },
+    {
+      "pair": 19,
+      "arm": "after",
+      "view": "Home Month",
+      "rows": 1931,
+      "sqlMs": 39.836200000000005,
+      "ioMs": 395.5,
+      "trips": 1,
+      "statements": 17
+    },
+    {
+      "pair": 19,
+      "arm": "before",
+      "view": "List",
+      "rows": 1477,
+      "sqlMs": 39.98310000000001,
+      "ioMs": 394,
+      "trips": 1,
+      "statements": 9
+    },
+    {
+      "pair": 19,
+      "arm": "after",
+      "view": "List",
+      "rows": 1477,
+      "sqlMs": 38.9428,
+      "ioMs": 395.8,
+      "trips": 1,
+      "statements": 9
+    },
+    {
+      "pair": 19,
+      "arm": "before",
+      "view": "Year",
+      "rows": 3734,
+      "sqlMs": 46.1871,
+      "ioMs": 360.2,
+      "trips": 1,
+      "statements": 9
+    },
+    {
+      "pair": 19,
+      "arm": "after",
+      "view": "Year",
+      "rows": 3734,
+      "sqlMs": 33.406600000000005,
+      "ioMs": 654.5,
+      "trips": 1,
+      "statements": 9
+    },
+    {
+      "pair": 20,
+      "arm": "after",
+      "view": "All Homes",
+      "rows": 1660,
+      "sqlMs": 33.2778,
+      "ioMs": 931,
+      "trips": 1,
+      "statements": 8
+    },
+    {
+      "pair": 20,
+      "arm": "before",
+      "view": "All Homes",
+      "rows": 1660,
+      "sqlMs": 34.818900000000006,
+      "ioMs": 467.3,
+      "trips": 1,
+      "statements": 8
+    },
+    {
+      "pair": 20,
+      "arm": "after",
+      "view": "Business Month",
+      "rows": 1825,
+      "sqlMs": 44.6879,
+      "ioMs": 474.9,
+      "trips": 1,
+      "statements": 9
+    },
+    {
+      "pair": 20,
+      "arm": "before",
+      "view": "Business Month",
+      "rows": 1825,
+      "sqlMs": 40.1449,
+      "ioMs": 371.1,
+      "trips": 1,
+      "statements": 9
+    },
+    {
+      "pair": 20,
+      "arm": "after",
+      "view": "Home Month",
+      "rows": 1931,
+      "sqlMs": 43.918299999999995,
+      "ioMs": 410.2,
+      "trips": 1,
+      "statements": 17
+    },
+    {
+      "pair": 20,
+      "arm": "before",
+      "view": "Home Month",
+      "rows": 1931,
+      "sqlMs": 53.6455,
+      "ioMs": 929.8,
+      "trips": 1,
+      "statements": 17
+    },
+    {
+      "pair": 20,
+      "arm": "after",
+      "view": "List",
+      "rows": 1477,
+      "sqlMs": 33.124300000000005,
+      "ioMs": 413.4,
+      "trips": 1,
+      "statements": 9
+    },
+    {
+      "pair": 20,
+      "arm": "before",
+      "view": "List",
+      "rows": 1477,
+      "sqlMs": 50.89320000000001,
+      "ioMs": 358.2,
+      "trips": 1,
+      "statements": 9
+    },
+    {
+      "pair": 20,
+      "arm": "after",
+      "view": "Year",
+      "rows": 3734,
+      "sqlMs": 45.1025,
+      "ioMs": 414.4,
+      "trips": 1,
+      "statements": 9
+    },
+    {
+      "pair": 20,
+      "arm": "before",
+      "view": "Year",
+      "rows": 3734,
+      "sqlMs": 44.288999999999994,
+      "ioMs": 500.6,
+      "trips": 1,
+      "statements": 9
+    }
+  ]
+}

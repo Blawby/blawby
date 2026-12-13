@@ -1,6 +1,8 @@
 import React, { Suspense, useEffect, useMemo } from 'react'
 import { useColorScheme, View } from 'react-native'
 import { calendarHomesOperation } from '../../../../shared/dashboard-first-paint'
+import { SurfaceInset } from '../SaveBar'
+import { useBreakpoints } from '../shell/breakpoints'
 import { CatalogReadPlaceholder } from '../catalog/CatalogReadPlaceholder'
 import { useCatalogDocument } from '../catalog/useCatalogDocument'
 import type { DashboardProps } from '../host'
@@ -10,9 +12,10 @@ import { AllHomesScreen, CatalogDocumentView, PlacesScreen } from '../screens'
 export function BusinessCalendarScreen({ host, documentPath, route, colorScheme, initialDocument, revalidate, unreadable }: DashboardProps) {
   const reading = useCatalogDocument({ host, endpoint: documentPath, initialDocument, revalidate, unreadable })
   const document = reading.raw
+  const inset = useBreakpoints().sm ? 24 : 12
   const operation = document?.business_calendar?.operation
   const homes = calendarHomesOperation(document)
-  const ownsHeader = Boolean(homes)
+  const ownsHeader = Boolean(homes || document?.business_calendar?.header)
   const systemScheme = useColorScheme()
   const controls = useMemo(() => ({ ...host, titled: undefined }), [host])
   const failure = useMemo(() => reading.unread ? { message: reading.unread, retry: () => void reading.reload() } : undefined, [reading.unread, reading.reload])
@@ -23,10 +26,11 @@ export function BusinessCalendarScreen({ host, documentPath, route, colorScheme,
 
   return <View style={{ flex: 1, minHeight: 0 }}>
     {!document ? placeholder : homes ? null : <View style={operation ? undefined : { flex: 1, minHeight: 0 }}>
-      <Suspense fallback={placeholder}><CatalogDocumentView host={controls} endpoint={documentPath} route={route} colorScheme={colorScheme} document={reading} unreadable={unreadable} headless={!host.titled} /></Suspense>
+      <SurfaceInset.Provider value={ownsHeader ? inset : 24}><Suspense fallback={placeholder}><CatalogDocumentView host={controls} endpoint={documentPath} route={route} colorScheme={colorScheme} document={reading} unreadable={unreadable} headless={ownsHeader || !host.titled} /></Suspense></SurfaceInset.Provider>
     </View>}
     {homes ? <Suspense fallback={placeholder}>
       <AllHomesScreen host={host} documentPath={homes.endpoint} scope={homes.scope} failure={failure} route={route} colorScheme={colorScheme}
+        filters={document?.business_calendar?.header ? { label: document.business_calendar.header.filters_label, location: document.business_calendar.location_filter } : undefined}
         views={document?.filters ? { choices: document.filters, active: document.active_filter } : undefined} />
     </Suspense>
       : operation?.kind === 'inventory' && operation.places ? <View style={{ flex: 1, minHeight: 0 }}>

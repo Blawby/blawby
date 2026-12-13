@@ -41,7 +41,7 @@ const FLOATING_HEIGHT = 48, FLOATING_INSET = 24
 export const FLOATING_ROOM = FLOATING_HEIGHT + FLOATING_INSET * 2
 
 /** The period steps: chevrons either side of Today, drawn plainly as Vue drew them, each chevron Vue's 36 by 40 px. */
-function Steps({ items, ink, go }: { items: CatalogRow[]; ink: CatalogInk; go: Go }) {
+export function Steps({ items, ink, go }: { items: CatalogRow[]; ink: CatalogInk; go: Go }) {
   const link = useLink()
   return <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
     {items.map(item => {

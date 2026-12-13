@@ -73,7 +73,6 @@ async function stayNightsDocument(event: H3Event, { slug, ids, from, to, weekday
   const currency = calendar.homes[0]!.home.currency
   const prices = access.manage && !access.operationalOnly
   const one = ids.length === 1 ? calendar.homes[0]!.home : undefined
-  const editor = one && access.manage ? `/dashboard/${encodeURIComponent(slug)}/products/${encodeURIComponent(one.product_id)}` : undefined
   const minimums = new Set(calendar.homes.map(row => row.home.min_nights))
   const minimum = minimums.size === 1 ? calendar.homes[0]!.home.min_nights : undefined
   const basePrice = one ? t('default_nightly_price_value_1', { value_1: one.base_price_minor === null ? t('not_set') : formatMinorAmount(one.base_price_minor, currency, locale) })
@@ -97,7 +96,8 @@ async function stayNightsDocument(event: H3Event, { slug, ids, from, to, weekday
   const days = weekdays ?? WEEKDAYS.map((_, index) => index)
   // `to` is the exclusive end: the last night is the day before it.
   const last = new Date(Date.parse(`${to}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10)
-  const lead = [formatCalendarRange(from, last, locale), one ? one.internal_name : `${ids.length} ${t('homes_cd6688')}`, count(free.length),
+  const date_chip = formatCalendarRange(from, last, locale)
+  const lead = [one ? one.internal_name : `${ids.length} ${t('homes_cd6688')}`, count(free.length),
     ...(chosen.length > free.length ? [platformText(locale, 'cms_metadata.stay.count_booked_night_is_left_out_count_booked_nights_are_left_out', { count: chosen.length - free.length })] : []),
     ...(weekdays ? [days.map(day => platformText(locale, `cms.${WEEKDAYS[day]}`)).join(', ')] : [])].join(' · ')
   // Every screen writes the selection in one request; the nights booked when it opened are left out of it.
@@ -117,7 +117,7 @@ async function stayNightsDocument(event: H3Event, { slug, ids, from, to, weekday
     ...(channel.length ? [{ group: 'channel', title: t('airbnb'), detail: channel.join(' ') }] : []),
     ...(gap && from >= gap.from && to <= gap.to ? [{ group: 'availability', title: t('minimum_nights'), detail: gap.detail }] : []),
   ]
-  const page = { presentation: dashboardPresentation, lead, ...(issues.length ? { issues } : {}), save_label: t('save'), cancel_label: t('cancel'), desktop_cancel: true as const }
+  const page = { presentation: dashboardPresentation, lead, date_chip, ...(issues.length ? { issues } : {}), save_label: t('save'), cancel_label: t('cancel'), desktop_cancel: true as const }
   // A setting's screen saves the selection's nights and returns to its summary.
   const form = (title: string, fields: CatalogField[], rows: CatalogScreenDocument['rows'] = [], extra: Partial<CatalogScreenDocument> = {}) => finishCatalogDocument(event, {
     ...page, title, fields: [...fields, { key: 'weekdays', label: t('apply_to_weekdays'), kind: 'tags', value: '', values: weekdays?.map(String) ?? [], optional: true, empty_as_null: true as const,
@@ -153,7 +153,7 @@ async function stayNightsDocument(event: H3Event, { slug, ids, from, to, weekday
   ])
 
   if (concern === 'custom') {
-    return finishCatalogDocument(event, { ...page, title: t('custom_settings'), fields: [], back_to: summary, rows: [
+    return finishCatalogDocument(event, { ...page, title: t('custom_settings'), fields: [], back_to: summary, compact_sheet: true, done_label: t('done'), rows: [
       { id: 'maximum', label: t('maximum_nights'), value: maximum === undefined ? t('mixed') : maximum === null ? t('not_set') : count(maximum), to: screen('maximum') },
       { id: 'arrival', label: t('check_in_and_checkout'), to: screen('arrival') },
       ...(prices ? [{ id: 'reset', label: t('reset_all_night_settings'), action: request(t('reset_all_night_settings'), { reset: true }, { title: t('reset_all_night_settings'),
@@ -178,7 +178,7 @@ async function stayNightsDocument(event: H3Event, { slug, ids, from, to, weekday
         action: request(closed ? t('open_selected_value_1', { value_1: nouns }) : t('block_value_1', { value_1: nouns }), { closed: !closed }) }
         : { id: 'availability', label: t('availability'), value: t(closed ? 'blocked' : 'available') }]
   return finishCatalogDocument(event, {
-    ...page, title: t('selected_nights'), fields: [], back_to: route,
+    ...page, title: t('selected_nights'), fields: [], back_to: route, compact_sheet: true, done_label: t('done'),
     cards: [
       { id: 'night-price', label: t('nightly_price'), value: priceLabel, card_style: 'tile' as const, ...(prices && editable ? { to: screen('price') } : {}) },
       { id: 'night-minimum', label: t('minimum_nights'), value: minimumLabel, summary: defaultMinimum, card_style: 'tile' as const, ...(editable ? { to: screen('minimum') } : {}) },
@@ -186,11 +186,7 @@ async function stayNightsDocument(event: H3Event, { slug, ids, from, to, weekday
     rows: [
       ...availability,
       ...[...new Set(chosen.flatMap(entry => entry.night.booking_id ? [entry.night.booking_id] : []))].map(id => ({ id: `stay:${id}`, label: t('view_stay'), to: calendarReservationPath(slug, id) })),
-      ...(one && editable ? [{ id: 'add-stay', label: t('add_stay'), icon: 'i-lucide-plus', to: `/dashboard/${encodeURIComponent(slug)}/calendar/stays/new?${new URLSearchParams({ product_id: one.product_id, check_in_date: from, check_out_date: to })}` }] : []),
       ...(editable ? [{ id: 'custom', label: t('custom_settings'), to: screen('custom') }] : []),
-      ...(editor && prices ? [{ id: 'price', label: t('edit_default_price'), summary: basePrice, to: `${editor}/price` }] : []),
-      ...(one ? [{ id: 'calendar', label: t('open_calendar'), to: businessCalendarLink(slug, { product_id: one.product_id, month: from.slice(0, 7), date: from }).to }] : []),
-      ...(editor ? [{ id: 'internal-name', label: t('edit_internal_name'), to: `${editor}/internal-name` }] : []),
       ...(access.manage ? [] : [{ id: 'managers', label: t('only_owners_and_admins_can_change_these_value_1', { value_1: nouns }) }]),
     ],
   } satisfies CatalogScreenDocument)

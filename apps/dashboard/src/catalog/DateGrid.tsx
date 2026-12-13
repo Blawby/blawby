@@ -1,105 +1,118 @@
 import React, { useState } from 'react'
-import { Pressable, Text, View } from 'react-native'
+import { Image, Pressable, Text, View } from 'react-native'
 import type { CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import { fontStyle } from '../fonts'
 import type { CatalogInk } from './ink'
 import { useLink } from './link'
-import { tones } from './Rows'
 
-/** A cell narrower than this shows its day's dot alone, as Vue's did on a phone. */
-const TIMES_FROM = 80
+type Grid = NonNullable<CatalogScreenDocument['date_grid']>
+type Month = Grid['months'][number]
+type Stay = NonNullable<Grid['stays']>[number]
 
-/** Months of days, each day a link to its own screen, as the server composed them: its number, a dot when something is on, and its times where the cell has room. */
-export function DateGrid({ grid, ink, go, activeDay, selection, aside }: {
-  grid: NonNullable<CatalogScreenDocument['date_grid']>; ink: CatalogInk; go(to: string): void; activeDay?: string
+// Each week clips ongoing stays at its edges. Arrivals and departures meet halfway through a turnover date.
+function weekBars(days: Month['days'], stays: readonly Stay[]) {
+  const first = days[0]!.date
+  const last = days.at(-1)!.date
+  const lanes: number[] = []
+  return stays.filter(stay => stay.check_in_date <= last && stay.check_out_date >= first).map(stay => {
+    const begins = stay.check_in_date >= first
+    const ends = stay.check_out_date <= last
+    const left = begins ? days.findIndex(day => day.date === stay.check_in_date) + 0.5 : 0
+    const right = ends ? days.findIndex(day => day.date === stay.check_out_date) + 0.5 : days.length
+    return { stay, begins, ends, left, right }
+  }).filter(bar => bar.right > bar.left).sort((a, b) => a.left - b.left || b.right - a.right).map(bar => {
+    const free = lanes.findIndex(end => end <= bar.left)
+    const lane = free < 0 ? lanes.length : free
+    lanes[lane] = bar.right
+    return { ...bar, lane }
+  })
+}
+
+export function DateGrid({ grid, ink, go, activeDay, selection, selectedNights, aside, hideTitle }: {
+  grid: Grid; ink: CatalogInk; go(to: string): void; activeDay?: string
   selection?: { selecting: boolean; range: { from: string; to: string } | null; choose(day: string): void }
-  aside?: React.ReactNode
+  selectedNights?: { from: string; to: string }
+  aside?: React.ReactNode; hideTitle?: boolean
 }) {
   const link = useLink()
   const [width, setWidth] = useState(0)
   const [availableWidth, setAvailableWidth] = useState(0)
   const hasRail = aside && availableWidth >= 840
   const compact = grid.months.length > 1
-  const columns = compact && aside ? width >= 900 ? 3 : width >= 560 ? 2 : 1 : 1
-  const monthsAcross = columns > 1
-  const times = !compact && width / 7 >= TIMES_FROM
-  // An entry's time joins its name where a cell is as wide as Vue's xl columns.
-  const wideCells = width / 7 >= 160
+  const columns = compact ? width >= 768 ? 3 : width >= 500 ? 2 : 1 : 1
+  const stays = grid.stays ?? []
+  const spoken = new Set<string>()
   return <View onLayout={aside ? event => setAvailableWidth(event.nativeEvent.layout.width) : undefined}
     style={{ gap: 24, flexDirection: hasRail ? 'row' : 'column', alignItems: hasRail ? 'flex-start' : 'stretch' }}>
     <View accessibilityLabel={grid.title} role="group" style={{ gap: 16, minWidth: 0, ...(hasRail ? { flex: 1 } : {}) }} onLayout={event => setWidth(event.nativeEvent.layout.width)}>
-    <Text accessibilityRole="header" style={{ color: ink.body, fontSize: 20, lineHeight: 28, ...fontStyle('Poppins', 600) }}>{grid.title}</Text>
-    <View style={{ gap: 16, ...(monthsAcross ? { flexDirection: 'row', flexWrap: 'wrap' } : {}) }}>
-    {grid.months.map(month => <View key={month.key} testID={`month-${month.key}`} style={{ gap: 4, ...(monthsAcross ? { width: (width - (columns - 1) * 16) / columns } : {}) }}>
-      {compact ? <Pressable {...link(month.to, () => go(month.to))}><Text style={{ color: ink.text, textAlign: 'center', ...fontStyle('Poppins', 600) }}>{month.label}</Text></Pressable> : null}
-      <View accessibilityLabel={month.label} style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
-        {/* A weekday's name is Vue's: half a pixel in from either side of its column, so Monday fits a phone's column and Tuesday does not. */}
-        {grid.weekdays.map(day => <Text key={day} numberOfLines={1} style={{ width: `${100 / 7}%`, paddingHorizontal: 0.5, paddingBottom: compact ? 4 : times ? 0.5 : 0, textAlign: 'center', color: ink.secondary, fontSize: 12, lineHeight: 16, ...fontStyle('Poppins', 400) }}>{compact ? day.slice(0, 2) : day}</Text>)}
-        {month.days.map(day => {
-          const tint = day.in_month ? ink.text : ink.secondary
-          const chosen = activeDay === day.date || Boolean(selection?.range && day.date >= selection.range.from && day.date <= selection.range.to)
-          const destination = day.to
-          const dayLink = destination ? link(destination, () => go(destination)) : {}
-          const details = <>
-            {day.detail ? <Text numberOfLines={1} style={{ color: tint, fontSize: 10, lineHeight: 14 }}>{day.detail}</Text> : null}
-            {day.note ? <Text numberOfLines={1} style={{ color: ink.secondary, fontSize: 10, lineHeight: 14 }}>{day.note}</Text> : null}
-          </>
-          // Where a month has room, a day is Vue's: its number links to the day, and each entry, its guest or title with its time, links to the booking.
-          if (times && !selection?.selecting) return <View key={day.date} style={{ width: `${100 / 7}%`, padding: 0.5 }}>
-            <View testID={`day-${day.date}`} aria-selected={day.today || chosen} style={{ minHeight: 112, paddingHorizontal: 8, paddingVertical: 6, gap: 4, borderWidth: 1, borderRadius: 6,
-              borderColor: chosen ? ink.accent : ink.border, backgroundColor: day.unavailable ? ink.muted : undefined }}>
-              <Pressable accessibilityLabel={day.accessibility_label} {...dayLink} style={({ hovered }: { hovered?: boolean }) => ({ width: 28, height: 28, borderRadius: 14,
-                alignItems: 'center', justifyContent: 'center', backgroundColor: day.today ? ink.accent : hovered ? ink.muted : undefined })}>
-                <Text style={{ color: day.today ? ink.background : tint, fontSize: 14, lineHeight: 20, ...fontStyle('Poppins', day.today ? 600 : 500),
-                  textDecorationLine: day.unavailable ? 'line-through' : 'none' }}>{day.label}</Text>
-              </Pressable>
-              {(day.entry_rows ?? []).map(row => {
-                const struck = row.status === 'neutral'
-                const entry = <>
-                  <Text numberOfLines={1} style={{ flex: 1, color: struck ? ink.secondary : ink.text, fontSize: 12, lineHeight: 16, ...fontStyle('Poppins', 500), textDecorationLine: struck ? 'line-through' : 'none' }}>{row.label}</Text>
-                  {row.value && wideCells ? <Text numberOfLines={1} style={{ color: ink.secondary, fontSize: 12, lineHeight: 16 }}>{row.value}</Text> : null}
-                </>
-                return <View key={row.id}>
-                  {row.to ? <Pressable {...link(row.to, () => go(row.to!))} style={{ flexDirection: 'row', gap: 8 }}>{entry}</Pressable> : <View style={{ flexDirection: 'row', gap: 8 }}>{entry}</View>}
-                  {row.badge && row.badge.tone !== 'neutral' ? <Text style={{ color: tones(ink)[row.badge.tone], fontSize: 12, lineHeight: 16, ...fontStyle('Poppins', 500) }}>{row.badge.label}</Text> : null}
+      {!hideTitle ? <Text accessibilityRole="header" style={{ color: ink.body, fontSize: 20, lineHeight: 28, ...fontStyle('Poppins', 600) }}>{grid.title}</Text> : null}
+      <View style={{ gap: 16, ...(columns > 1 ? { flexDirection: 'row', flexWrap: 'wrap' } : {}) }}>
+        {grid.months.map(month => <View key={month.key} testID={`month-${month.key}`} style={{ gap: 3, ...(columns > 1 ? { width: Math.floor((width - (columns - 1) * 16) / columns) } : {}) }}>
+          {compact ? <Pressable {...link(month.to, () => go(month.to))} style={{ minHeight: 36, justifyContent: 'center' }}>
+            <Text style={{ color: ink.text, fontSize: 14, ...fontStyle('Poppins', 600) }}>{month.label}</Text>
+          </Pressable> : null}
+          <View style={{ flexDirection: 'row' }}>
+            {grid.weekdays.map((day, index) => <Text key={index} style={{ flex: 1, minWidth: 0, paddingVertical: 4, textAlign: 'center',
+              color: ink.secondary, fontSize: 11, lineHeight: 16, ...fontStyle('Poppins', 400) }}>{day}</Text>)}
+          </View>
+          {Array.from({ length: Math.ceil(month.days.length / 7) }, (_, week) => {
+            const days = month.days.slice(week * 7, week * 7 + 7)
+            const bars = weekBars(days, stays)
+            const barHeight = compact ? 4 : 24
+            const barTop = compact ? 21 : 52
+            const laneGap = compact ? 2 : 3
+            const height = Math.max(compact ? 28 : 76, barTop + (bars.length ? (1 + Math.max(...bars.map(bar => bar.lane))) * (barHeight + laneGap) : 0) + 1)
+            return <View key={days[0]!.date} style={{ flexDirection: 'row', minHeight: height }}>
+              {days.map(day => {
+                const tint = day.in_month ? ink.text : ink.secondary
+                const picked = activeDay === day.date || Boolean(
+                  selectedNights && day.date >= selectedNights.from && day.date < selectedNights.to ||
+                  selection?.range && day.date >= selection.range.from && day.date <= selection.range.to)
+                const selectable = Boolean(day.to && day.selectable !== false)
+                const open = day.to ? link(day.to, () => go(day.to!)) : {}
+                return <View key={day.date} testID={`day-${day.date}`} style={{ width: `${100 / 7}%`, paddingHorizontal: compact ? 1 : 2 }}>
+                  <Pressable accessibilityLabel={day.accessibility_label} aria-selected={day.today || picked}
+                    disabled={selection?.selecting ? !selectable : !day.to}
+                    {...(selection?.selecting ? { accessibilityRole: 'button' as const, onPress: () => selection.choose(day.date) } : open)}
+                    style={({ hovered }: { hovered?: boolean }) => ({ flex: 1, minHeight: height, minWidth: 0, overflow: 'hidden', alignItems: 'center',
+                      paddingTop: compact ? 1 : 4, paddingHorizontal: 2, borderWidth: 1, borderRadius: 6, borderColor: picked ? ink.accent : ink.border,
+                      backgroundColor: picked ? ink.today_fill : day.unavailable ? ink.closed_fill : hovered && day.to ? ink.muted : undefined })}>
+                    <View style={{ minWidth: compact ? 18 : 24, height: compact ? 18 : 24, borderRadius: 12, paddingHorizontal: 2,
+                      alignItems: 'center', justifyContent: 'center', backgroundColor: day.today ? ink.accent : undefined }}>
+                      <Text style={{ color: day.today ? ink.on_scrim : tint, fontSize: compact ? 10 : 14, ...fontStyle('Poppins', day.today ? 600 : 400),
+                        textDecorationLine: day.unavailable ? 'line-through' : 'none' }}>{day.label}</Text>
+                    </View>
+                    {!compact && day.detail ? <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}
+                      style={{ color: ink.secondary, fontSize: 11, lineHeight: 17, maxWidth: '100%', fontVariant: ['tabular-nums'],
+                        textDecorationLine: day.unavailable ? 'line-through' : 'none' }}>{day.detail}</Text> : null}
+                    {!compact && !day.detail && day.entries.length && !stays.length ? <Text numberOfLines={1} style={{ color: ink.secondary, fontSize: 11, lineHeight: 17, maxWidth: '100%' }}>{day.entries[0]}</Text> : null}
+                    {compact && day.entries.length && !stays.length ? <View aria-hidden style={{ width: 4, height: 4, borderRadius: 2, backgroundColor: ink.accent }} /> : null}
+                  </Pressable>
                 </View>
               })}
-              {day.overflow_label && destination ? <Pressable {...dayLink}><Text numberOfLines={1} style={{ color: ink.secondary, fontSize: 12, lineHeight: 16 }}>{day.overflow_label}</Text></Pressable> : null}
-              {!day.entry_rows ? day.entries.map((entry, index) => <Text key={index} numberOfLines={1} style={{ color: tint, fontSize: 12, lineHeight: 16 }}>{entry}</Text>) : null}
-              {details}
+              {bars.map(({ stay, begins, ends, left, right, lane }) => {
+                const firstSegment = !spoken.has(stay.id)
+                spoken.add(stay.id)
+                const barStyle = { position: 'absolute' as const, left: `${left * 100 / 7}%` as const, width: `${(right - left) * 100 / 7}%` as const,
+                  top: barTop + lane * (barHeight + laneGap), height: barHeight, overflow: 'hidden' as const,
+                  backgroundColor: compact ? ink.accent : ink.text, borderTopLeftRadius: begins ? 8 : 0, borderBottomLeftRadius: begins ? 8 : 0,
+                  borderTopRightRadius: ends ? 8 : 0, borderBottomRightRadius: ends ? 8 : 0 }
+                if (compact || selection?.selecting) return <View key={stay.id} style={barStyle} pointerEvents="none" aria-hidden />
+                const caption = <View pointerEvents="none" style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 6 }}>
+                  {stay.image ? <Image accessible={false} source={{ uri: stay.image }} style={{ width: 16, height: 16, borderRadius: 8 }} />
+                    : <View style={{ width: 16, height: 16, borderRadius: 8, alignItems: 'center', justifyContent: 'center', backgroundColor: ink.background }}>
+                      <Text style={{ color: ink.text, fontSize: 9, ...fontStyle('Poppins', 600) }}>{Array.from(stay.label)[0]?.toLocaleUpperCase()}</Text></View>}
+                  <Text numberOfLines={1} style={{ flex: 1, color: ink.background, fontSize: 11, ...fontStyle('Poppins', 600) }}>{stay.label}</Text>
+                </View>
+                return stay.to ? <Pressable key={stay.id} style={barStyle} accessibilityLabel={stay.accessibility_label}
+                  accessible={firstSegment} focusable={firstSegment} importantForAccessibility={firstSegment ? 'yes' : 'no'}
+                  {...link(stay.to, () => go(stay.to!))}>{caption}</Pressable>
+                  : <View key={stay.id} style={barStyle} accessible={firstSegment} accessibilityLabel={stay.accessibility_label}>{caption}</View>
+              })}
             </View>
-          </View>
-          const cancelled = new Set(day.cancelled_entry_indexes)
-          const dots = day.entries.length + cancelled.size
-          return <View key={day.date} style={{ width: `${100 / 7}%`, padding: compact ? 2 : times ? 0.5 : 1 }}>
-            <Pressable testID={`day-${day.date}`} accessibilityLabel={day.accessibility_label} aria-selected={day.today || chosen}
-              {...(selection?.selecting && destination ? { role: 'button' as const, onPress: () => selection.choose(day.date) } : dayLink)}
-              style={({ hovered }: { hovered?: boolean }) => ({ minHeight: compact ? 32 : times ? 80 : 47, padding: 4, alignItems: 'center', borderWidth: 1, borderRadius: 6,
-                borderColor: day.today || chosen ? ink.accent : ink.border, backgroundColor: day.unavailable || chosen || hovered ? ink.muted : undefined })}>
-              {/* A day and its times are in the text colour, as Vue's; a day of the next or last month is in the secondary colour, its dot still the accent. */}
-              <View style={{ alignItems: 'center' }}>
-                <Text style={{ color: tint, fontSize: compact ? 14 : 16, lineHeight: compact ? 20 : 24, ...fontStyle('Poppins', day.today ? 600 : 400),
-                  textDecorationLine: day.unavailable ? 'line-through' : 'none' }}>{day.label}</Text>
-                {/* A dot per entry, a cancelled one dimmed, wrapping from the cell's foot, as Vue's. */}
-                {dots ? <View aria-hidden style={{ flexDirection: 'row', flexWrap: 'wrap-reverse', justifyContent: 'center', gap: 2, maxWidth: '100%' }}>
-                  {Array.from({ length: dots }, (_, index) =>
-                    <View key={index} style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: cancelled.has(index) ? ink.border : ink.accent }} />)}
-                </View> : null}
-                {/* A cancelled or blocked time names its status on its own line, so a narrow cell cannot clip it. */}
-                {times ? (day.entry_rows ?? []).map(row => <View key={row.id} style={{ alignItems: 'center' }}>
-                  <Text numberOfLines={1} style={{ color: tint, fontSize: 12, lineHeight: 16, ...fontStyle('Poppins', day.today ? 600 : 400) }}>{row.value ?? row.label}</Text>
-                  {row.badge ? <Text style={{ color: tones(ink)[row.badge.tone], fontSize: 12, lineHeight: 16, textAlign: 'center', ...fontStyle('Poppins', 500) }}>{row.badge.label}</Text> : null}
-                </View>) : null}
-                {times && day.overflow_label ? <Text numberOfLines={1} style={{ color: tint, fontSize: 12, lineHeight: 16 }}>{day.overflow_label}</Text> : null}
-                {times && !day.entry_rows ? day.entries.map((entry, index) => <Text key={index} numberOfLines={1} style={{ color: tint, fontSize: 12, lineHeight: 16 }}>{entry}</Text>) : null}
-                {details}
-              </View>
-            </Pressable>
-          </View>
-        })}
+          })}
+        </View>)}
       </View>
-    </View>)}
-    </View>
     </View>
     {aside && <View style={hasRail ? { width: 240 } : undefined}>{aside}</View>}
   </View>

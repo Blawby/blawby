@@ -426,7 +426,7 @@ function prepareHomesCalendar(event: H3Event, window: BookingWindow & { coverPho
     const homes = calendar.homes.map(({ home, nights, can_edit_nights }) => {
       const query = new URLSearchParams({ org: slug, unit: 'nights', product_id: home.product_id,
         ...(window.locationId ? { location_id: window.locationId } : {}) })
-      const route = `/dashboard/${encodeURIComponent(slug)}/calendar?${new URLSearchParams({ product_id: home.product_id,
+      const route = `/dashboard/${encodeURIComponent(slug)}/calendar?${new URLSearchParams({ product_id: home.product_id, view: 'month',
         ...(window.locationId ? { location_id: window.locationId } : {}) })}`
       return {
         home, currency_fraction_digits: currencyFractionDigits(home.currency), nights: nights.map(night => dashboardCalendarNight(night, locale)), to: route + '&month=' + window.from.slice(0, 7),

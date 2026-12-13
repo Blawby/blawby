@@ -97,6 +97,8 @@ export interface AgendaPayload {
   items: AgendaItem[]
   available_kinds: AgendaKind[]
   locations: AgendaLocation[]
+  stays?: Array<{ id: string; product_id: string; product_name: string; guest_name: string | null; guest_image_url: string | null;
+    check_in_date: string; check_out_date: string; viewer_can_read_details: boolean }>
 }
 
 interface SourceRow {
@@ -182,7 +184,7 @@ export function prepareAgenda(
   scope: AgendaPlanScope,
   query: AgendaQuery,
   staff: ResolvedMembership | null,
-  document?: { membership?: BatchQuery; itemsWhen?: BatchQuery },
+  document?: { membership?: BatchQuery; itemsWhen?: BatchQuery; calendarStays?: boolean },
 ) {
   assertCalendarDate(query.from)
   assertCalendarDate(query.to)
@@ -407,6 +409,16 @@ export function prepareAgenda(
 
     return {
       items, available_kinds: availableKinds,
+      ...(document?.calendarStays && requestedKinds.has('stay') && !query.assignedMemberId ? {
+        stays: visible.filter(record => record.unit === 'nights').map(record => ({
+          id: record.id, product_id: record.product_id, product_name: record.product_name,
+          guest_name: isStaff ? stayGuestFirstName(record.guest_name) : record.guest_name,
+          guest_image_url: isStaff ? null : record.guest_image_url,
+          check_in_date: bookingDay(record.starts_at, record.timezone),
+          check_out_date: record.actual_check_out_date ?? bookingDay(record.ends_at, record.timezone),
+          viewer_can_read_details: Boolean(record.viewer_can_read_details),
+        })),
+      } : {}),
       locations: locations.map(location => ({ id: location.id, organization_id: location.organization_id, title: location.title, image_url: pictures.get(`${location.organization_id}\nbusiness_location\n${location.id}`) ?? null })),
     }
   }

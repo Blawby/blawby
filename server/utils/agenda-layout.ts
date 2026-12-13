@@ -104,7 +104,6 @@ function notificationSheet(platforms: NotificationSheet['platforms'], detail: st
       { ...text('notification-title', title, 'offer_title'), role: 'heading' },
       text('notification-detail', detail, 'offer_detail'),
       { kind: 'text', id: 'notification-status', style: 'offer_detail', role: 'status', condition: 'device_detail', binding: 'device_detail' },
-      { kind: 'text', id: 'notification-error', style: 'error', role: 'alert', condition: 'device_error', binding: 'device_error' },
       group('column', 'notification-actions', 'actions', [
         { id: 'notification-enable', kind: 'text', style: 'primary', binding: 'device_actions' },
         { ...text('notification-dismiss', platformText(locale, 'cms.not_now'), 'secondary'), action: dismiss },

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { useMessage } from '../catalog/ink'
 import { addLocalDays, calendarDayOffset, isValidCalendarDate } from '../../../../shared/calendar-date'
 import {
   homeCalendarWindowSchema,
@@ -30,7 +31,7 @@ interface CalendarData {
 interface CalendarCache extends CalendarData {
   key: string
   windows: CalendarWindow[]
-  failure?: Error
+  failure?: string
 }
 
 const emptyData: CalendarData = { rows: [], bookings: new Map() }
@@ -183,13 +184,14 @@ function extendCache(key: string, previous: CalendarCache | undefined, payload: 
     can_create_stay: payload.calendar.can_create_stay, presentation: payload.presentation }
 }
 
-export function useHomeCalendar({ scope, operation, viewport, prefetch, read, revision, first }: {
+export function useHomeCalendar({ scope, operation, viewport, prefetch, read, say, revision, first }: {
   scope: string
   operation: HomeCalendarOperation
   viewport: CalendarWindow | null
   // Dates read after the viewport is loaded, so they are ready before they scroll into view.
   prefetch?: CalendarWindow | null
   read: (endpoint: string, signal: AbortSignal) => Promise<unknown>
+  say: ReturnType<typeof useMessage>
   revision?: number | string
   // Dates read with the scope: the grid starts from them instead of reading its first window.
   first?: HomeCalendarWindow
@@ -215,7 +217,7 @@ export function useHomeCalendar({ scope, operation, viewport, prefetch, read, re
   const pending = useRef<{ window: CalendarWindow; controller: AbortController } | null>(null)
   const savedReads = useRef<{ key: string; controller: AbortController; done: Promise<void> } | undefined>(undefined)
   const [readingSavedDates, setReadingSavedDates] = useState<string>()
-  const [savedReadFailure, setSavedReadFailure] = useState<{ key: string; cause: unknown }>()
+  const [savedReadFailure, setSavedReadFailure] = useState<{ key: string; message: string; window: CalendarWindow }>()
 
   useEffect(() => () => {
     pending.current?.controller.abort()
@@ -253,12 +255,12 @@ export function useHomeCalendar({ scope, operation, viewport, prefetch, read, re
       } catch (error) {
         if (controller.signal.aborted) return
         pending.current = null
-        const failure = error instanceof Error ? error : new Error(String(error))
+        const failure = say(error, active ? 'read' : undefined)
         setCache(previous => ({ ...(previous?.key === key ? previous : seeded ?? { ...emptyData, windows: [] }), key, failure }))
       }
     }
     void load(missing)
-  }, [active, aheadFrom, aheadTo, endpoint, from, key, maxDays, product, read, readingSavedDates, root, seeded, to])
+  }, [active, aheadFrom, aheadTo, endpoint, from, key, maxDays, product, read, readingSavedDates, say, root, seeded, to])
 
   // Nights a panel beside the grid saved: those dates are read again for every home and merged, so only the cells that changed redraw.
   const reread = useCallback((window: CalendarWindow) => {
@@ -280,7 +282,7 @@ export function useHomeCalendar({ scope, operation, viewport, prefetch, read, re
         })
         setSavedReadFailure(undefined)
       } catch (cause) {
-        if (!controller.signal.aborted) setSavedReadFailure({ key, cause })
+        if (!controller.signal.aborted) setSavedReadFailure({ key, message: say(cause, 'read'), window })
       }
     }
     const done = previous ? previous.done.then(load) : load()
@@ -292,7 +294,7 @@ export function useHomeCalendar({ scope, operation, viewport, prefetch, read, re
       savedReads.current = undefined
       setReadingSavedDates(undefined)
     })
-  }, [endpoint, key, product, read, root, seeded])
+  }, [endpoint, key, product, read, say, root, seeded])
   const error = viewport && active?.failure ? active.failure : null
   const { rows, bookings, manage, can_create_stay, presentation } = active ?? emptyData
   return { rows, bookings, manage, can_create_stay, presentation, error, savedReadFailure: savedReadFailure?.key === key ? savedReadFailure : undefined,

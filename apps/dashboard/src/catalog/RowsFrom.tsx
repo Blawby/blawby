@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
-import { ActivityIndicator, Pressable, Text, View } from 'react-native'
+import { ActivityIndicator, Text, View } from 'react-native'
 import { catalogRowsFromSchema, catalogValuesFromSchema, type CatalogRowsFrom, type CatalogScreenDocument, type CatalogValuesFrom } from '../../../../shared/catalog-screen'
 import type { DashboardHost } from '../host'
-import { message, type CatalogInk } from './ink'
+import { ReadFailure } from '../ReadFailure'
+import { useMessage, type CatalogInk } from './ink'
 
 type Reading<T> = { document: CatalogScreenDocument; result?: T; failure?: string }
 
@@ -11,6 +12,7 @@ type Reading<T> = { document: CatalogScreenDocument; result?: T; failure?: strin
  * Each read of the document reads it again, so a choice made on the screen is answered by the read after it.
  */
 function useAfterPaint<T>(host: DashboardHost, document: CatalogScreenDocument | undefined, request: { path: string; loading_label: string } | undefined, parse: (value: unknown) => T) {
+  const say = useMessage(undefined, host)
   const [reading, setReading] = useState<Reading<T>>()
   const [attempt, setAttempt] = useState(0)
   const currentHost = useRef(host)
@@ -22,9 +24,9 @@ function useAfterPaint<T>(host: DashboardHost, document: CatalogScreenDocument |
     setReading({ document })
     currentHost.current.request(path, 'GET', undefined, controller.signal)
       .then(value => { if (!controller.signal.aborted) setReading({ document, result: parse(value) }) })
-      .catch(cause => { if (!controller.signal.aborted) setReading({ document, failure: message(cause) }) })
+      .catch(cause => { if (!controller.signal.aborted) setReading({ document, failure: say(cause, 'read') }) })
     return () => controller.abort()
-  }, [document, path, attempt, parse])
+  }, [document, path, attempt, parse, say])
   const current = reading?.document === document ? reading : undefined
   const retry = useCallback(() => setAttempt(count => count + 1), [])
   return { result: current?.result, failure: current?.failure, loading: Boolean(path && !current?.result && !current?.failure), label: request?.loading_label, retry }
@@ -78,7 +80,6 @@ export function withRowsFrom(document: CatalogScreenDocument, result: CatalogRow
 export function RowsFromState({ state, ink }: { state: ReturnType<typeof useRowsFrom>; ink: CatalogInk }) {
   if (state.loading) return <View accessibilityLabel={state.label} accessibilityRole="progressbar" style={{ flexDirection: 'row', gap: 8, alignItems: 'center', padding: 12 }}>
     <ActivityIndicator /><Text style={{ color: ink.secondary }}>{state.label}</Text></View>
-  if (state.failure) return <Pressable accessibilityRole="alert" onPress={state.retry} style={{ padding: 12 }}>
-    <Text style={{ color: ink.accent }}>{state.failure}</Text></Pressable>
+  if (state.failure) return <ReadFailure message={state.failure} retry={state.retry} color={ink.accent} />
   return null
 }

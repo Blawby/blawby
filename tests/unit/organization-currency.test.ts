@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { currencyFractionDigits, isCurrencyCode } from '../../shared/currencies.ts'
+import { localizeMajorAmount, majorAmountToMinor, minorAmount } from '../../shared/prices.ts'
 import { onboardingFlow } from '../../server/utils/onboarding-flow.ts'
 
 const answers = {
@@ -31,6 +32,22 @@ test('minor units follow Stripe’s API representation', () => {
   // Zero-decimal currencies Stripe still represents with two decimals.
   for (const code of ['ISK', 'UGX', 'HUF', 'TWD', 'USD', 'THB', 'IDR']) assert.equal(currencyFractionDigits(code), 2, code)
   assert.throws(() => currencyFractionDigits('XYZ'), /not an ISO 4217/)
+})
+
+test('German money entry uses the exact minor units for THB, JPY and KWD', () => {
+  for (const [currency, wire, entered, expected] of [
+    ['THB', '1234.50', '1.234,50', 123450],
+    ['JPY', '1234', '1.234', 1234],
+    ['KWD', '1234.567', '1.234,567', 1234567],
+  ] as const) {
+    const parse = (value: string) => minorAmount(value, currencyFractionDigits(currency), false, true, 'de')
+    assert.equal(parse(entered), expected, currency)
+    assert.equal(parse(localizeMajorAmount(wire, 'de')), majorAmountToMinor(wire, currency), currency)
+    assert.equal(parse('1.23,45'), null, currency)
+  }
+  assert.equal(minorAmount('1,5', currencyFractionDigits('THB'), false, true, 'de'), 150)
+  assert.equal(minorAmount('1,5', currencyFractionDigits('JPY'), false, true, 'de'), null)
+  assert.equal(minorAmount('1,2345', currencyFractionDigits('KWD'), false, true, 'de'), null)
 })
 
 test('country is required, and a country with one time zone proposes it without asking', () => {

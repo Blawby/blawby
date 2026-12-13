@@ -52,9 +52,8 @@ const step = z.discriminatedUnion('id', [
   z.object({ id: z.literal('visibility'), title: z.string(), action: z.string() }),
   z.object({ id: z.literal('amenities'), title: z.string(), action: z.string(), groups: z.array(z.object({ label: z.string(), choices: z.array(z.extend(choice, { symbol: z.string() })) })) }),
   z.object({ id: z.literal('photos'), title: z.string(), action: z.string(), max_photos: z.int().check(z.positive()) }),
-  z.object({ id: z.literal('rooms'), title: z.string(), action: z.string(),
-    counts: z.array(count) }),
-  z.object({ id: z.enum(['title', 'description']), title: z.string(), action: z.string(), name_label: z.string(), max_length: z.int().check(z.positive()) }),
+  z.extend(actionStep, { id: z.literal('rooms'), counts: z.array(count) }),
+  z.extend(actionStep, { id: z.enum(['title', 'description']), name_label: z.string(), max_length: z.int().check(z.positive()) }),
 ])
 
 export const stayHomeSetupResponse = z.union([

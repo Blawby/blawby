@@ -1,0 +1,68 @@
+import React from 'react'
+import { Pressable, Text, View } from 'react-native'
+import type { CatalogField } from '../../../../shared/catalog-screen'
+import { changeNightPrice } from '../../../../shared/bookings'
+import { currencyFractionDigits, isCurrencyCode } from '../../../../shared/currencies'
+import { formatMinorAmount, majorAmountToMinor, minorAmount } from '../../../../shared/prices'
+import { NumberStepper, TextField, type Problem } from '../FormControls'
+import { fontStyle } from '../fonts'
+import type { CatalogInk } from './ink'
+import { useLink } from './link'
+import { ValueSlider } from './ValueSlider'
+
+const figureType = { fontSize: 44, lineHeight: 56, ...fontStyle('Poppins', 600) }
+type MoneyField = Pick<CatalogField, 'kind' | 'figure' | 'min' | 'signed' | 'zero_allowed'>
+
+/** Money fields save minor units. A whole-currency fee saves its whole units. */
+export function enteredFigureAmount(field: MoneyField, text: string): number | null {
+  const money = field.figure?.money
+  if (!money || !isCurrencyCode(money.currency)) return null
+  return minorAmount(text.trim(), field.kind === 'number' ? 0 : currencyFractionDigits(money.currency), field.signed, field.min === 0 || field.zero_allowed, money.locale)
+}
+
+export function HeroValueEditor({ field, value, draft, change, check, disabled, problem, ink, go, titled }: {
+  field: MoneyField & Pick<CatalogField, 'label' | 'accessible_label' | 'max' | 'optional' | 'placeholder' | 'suffix' | 'hint'>;
+  value: string; draft: Record<string, string>; change(value: string): void; check?(): void; disabled: boolean;
+  problem?: Problem; ink: CatalogInk; go(to: string): void; titled?: boolean
+}) {
+  const link = useLink()
+  const { range, step, consequence, help, money } = field.figure!
+  const label = field.accessible_label ?? field.label
+  const amount = value.trim() ? Number(value) : undefined
+  const currency = money && isCurrencyCode(money.currency) ? money.currency : undefined
+  const entered = enteredFigureAmount(field, value)
+  const formatted = money && currency && entered !== null && entered >= 0
+    ? formatMinorAmount(field.kind === 'number' ? majorAmountToMinor(String(entered), currency) : entered, currency, money.locale, 'omit_whole_fraction') : undefined
+  const display = money ? { value: formatted, style: figureType }
+    : range && field.suffix === '%' ? { value: value.trim() ? `${value}%` : undefined, style: figureType } : undefined
+  let detail = money?.caption && formatted ? money.caption.replace('{amount}', formatted) : undefined
+  if (consequence && isCurrencyCode(consequence.currency) &&
+    amount !== undefined && Number.isInteger(amount) && (!range || amount >= range.min && amount <= range.max)) {
+    const base = 'base_price_minor' in consequence ? consequence.base_price_minor
+      : minorAmount((draft[consequence.base_field] ?? '').trim(), currencyFractionDigits(consequence.currency), false, false, consequence.locale)
+    if (base !== null && base > 0) {
+      const total = changeNightPrice(base, consequence.discount ? -amount : amount) * consequence.nights
+      if (Number.isSafeInteger(total)) detail = consequence.label.replace('{amount}', formatMinorAmount(total, consequence.currency, consequence.locale, 'omit_whole_fraction'))
+    }
+  }
+  const unit = !display && field.suffix && value.trim() ? <Text aria-hidden style={{ color: ink.secondary, fontSize: 18, lineHeight: 26 }}>{field.suffix}</Text> : null
+  const stepper = { label, value, setValue: change, optional: field.optional, placeholder: field.placeholder, disabled, problem, ink,
+    figure: figureType, unit, display, onBlur: check, parseNumber: money ? (text: string) => enteredFigureAmount(field, text) : undefined }
+  const editor = <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, width: '100%' }}>
+    <TextField ink={ink} frame="plain" accessibilityLabel={label} aria-required={!field.optional} inputMode="decimal" value={value} display={display}
+      placeholder={field.placeholder} editable={!disabled} onChangeText={change} onBlur={check} problem={problem}
+      style={{ ...figureType, flexShrink: 1, width: display ? 292 : undefined, minWidth: 56, maxWidth: '100%', paddingHorizontal: 4, paddingVertical: 0, textAlign: 'center',
+        ...(!value && field.placeholder && { fontSize: 18, lineHeight: 28 }) }} />
+    {unit}
+  </View>
+  return <View style={{ alignItems: 'center', gap: 12, paddingVertical: 16 }}>
+    {titled ? null : <Text style={{ color: ink.secondary, textAlign: 'center', fontSize: 14, lineHeight: 20 }}>{field.label}</Text>}
+    {range ? <ValueSlider {...stepper} min={range.min} max={range.max} stepSize={range.step} editor={editor} suffix={field.suffix}
+      position={amount !== undefined && Number.isFinite(amount) ? Math.min(range.max, Math.max(range.min, amount)) : range.initial ?? range.min} />
+      : field.kind === 'number' && step ? <NumberStepper {...stepper} min={field.min} max={field.max} stepSize={step} /> : editor}
+    {[detail, field.hint].filter(Boolean).map((text, index) => <Text key={index} style={{ color: ink.secondary, textAlign: 'center', fontSize: 14, lineHeight: 20 }}>{text}</Text>)}
+    {help ? <Pressable {...link(help.to, () => go(help.to))} style={{ minHeight: 44, justifyContent: 'center' }}>
+      <Text style={{ color: ink.text, textDecorationLine: 'underline' }}>{help.label}</Text>
+    </Pressable> : null}
+  </View>
+}

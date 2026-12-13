@@ -49,11 +49,6 @@ export function stayPricingDiscount(rules: readonly StayPricingRule[] | undefine
 export const STAY_BOOKING_LEAD_TIMES = [...Array.from({ length: 25 }, (_, hour) => hour), 48, 72, 168] as const
 export const STAY_AVAILABILITY_WINDOWS = [-1, 0, 30, 60, 90, 120, 150, 180, 210, 240, 270, 300, 330, 365] as const
 export const STAY_TURNOVER_DAYS = [0, 1, 2] as const
-export const STAY_LISTING_SETTING_LABELS = {
-  booking_lead_time: { label: 'Advance notice', detail: 'How soon before arrival guests can book on Airbnb', choice: (hours: number) => hours === 0 ? 'Same day' : hours < 24 ? `At least ${hours} hour${hours === 1 ? '' : 's'}` : `At least ${hours / 24} day${hours === 24 ? '' : 's'}` },
-  max_days_notice: { label: 'Availability window', detail: 'How far ahead guests can book on Airbnb', choice: (days: number) => days === -1 ? 'All future dates' : days === 0 ? 'Dates unavailable by default' : `${days} days` },
-  turnover_days: { label: 'Preparation time', detail: 'Nights Airbnb keeps free after each stay', choice: (nights: number) => nights === 0 ? 'None' : `${nights} night${nights === 1 ? '' : 's'}` },
-} as const
 
 /** The fees Airbnb adds to a booking from the listing's own settings (Channex `pricing_settings.standard_fees`). */
 export const STAY_STANDARD_FEE_TYPES = {

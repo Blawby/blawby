@@ -10,6 +10,6 @@ export function CatalogReadPlaceholder({ unread, unreadable, retry, scheme, orig
   if (!unread) return <ActivityIndicator />
   if (!unreadable) return <Text accessibilityRole="alert" style={{ padding: 16 }}>{unread}</Text>
   return <View style={{ padding: 16, paddingHorizontal: inset || 16 }}>
-    <FailureCard failure={{ ...unreadable, message: unreadable.title, retry }} ink={dashboardPresentation[scheme === 'dark' ? 'dark' : 'light']} origin={origin} />
+    <FailureCard failure={{ ...unreadable, message: unread, retry }} ink={dashboardPresentation[scheme === 'dark' ? 'dark' : 'light']} origin={origin} />
   </View>
 }

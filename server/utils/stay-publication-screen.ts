@@ -9,12 +9,11 @@ import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { platformText } from '~/shared/platform-locales'
 import { listingScreenEndpoint, type CatalogRow, type CatalogScreenDocument } from '~/shared/catalog-screen'
 
-/** Whether a stay is listed and taking bookings: its status index, the listing choice with what it adds to the plan, and the bookings switch. */
+/** Whether a stay is listed and taking bookings: its publish checklist, visibility choice and bookings switch. */
 export function stayPublicationLeaf(event: H3Event, slug: string, productId: string, screen: string): ProductReadLeaf | null {
   if (screen !== 'publication' && !screen.startsWith('publication/')) return null
-  // The listing choice says what listing this home adds to the plan.
-  const quote = screen === 'publication/visibility' ? prepareHomesQuote({ sql: BATCH_VIEWER.organization }) : null
-  return { statements: quote?.queries ?? [], read: ({ product, locations, public_url, public_urls, host_profile_published }, { organization, rows }) => {
+  const quote = screen === 'publication/visibility' ? prepareHomesQuote({ sql: BATCH_VIEWER.organization }, productId) : null
+  return { statements: quote?.queries ?? [], read: async ({ product, locations, public_url, public_urls, host_profile_published }, { organization, rows, env }) => {
     const locale = applicationLocale(event)
     const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
     if (product.kind !== 'stay' || !product.stay) throw new HTTPError({ statusCode: 404, message: 'Listing screen not found', data: { code: 'PRODUCT_SCREEN_NOT_FOUND', field: 'screen' } })
@@ -32,7 +31,8 @@ export function stayPublicationLeaf(event: H3Event, slug: string, productId: str
     const hasPrice = product.variants.some(variant => variant.active && selectPrice(variant.prices, { currency, location_id: product.stay!.location_id }))
     const form = (title: string, fields: CatalogScreenDocument['fields'], path: string, method: 'PUT' | 'PATCH', baseBody: Record<string, unknown>, lead?: string): CatalogScreenDocument => ({
       title, presentation: dashboardPresentation, rows: [], fields, save_label: t('save'), cancel_label: t('cancel'), desktop_cancel: true, ...(lead ? { lead } : {}),
-      commit: { kind: 'submit_request', path, method, return_to: `${base}/publication`, base: baseBody },
+      commit: { kind: 'submit_request', path, method, return_to: `${base}/publication`, base: baseBody,
+        ...(screen === 'publication/availability' && { completion_failed_label: t('availability_saved_update_failed') }) },
     })
 
     if (screen === 'publication') {
@@ -42,7 +42,7 @@ export function stayPublicationLeaf(event: H3Event, slug: string, productId: str
       if (draft) {
         const host = product.stay.assigned_member_id
         return { title: t('complete_steps_to_publish'), presentation: dashboardPresentation, fields: [], back_to: base, link_cards, rows: [
-          leaf('price', t('nightly_price'), hasPrice ? t('nightly_price_set') : t('required_to_publish'), { icon: hasPrice ? 'i-lucide-circle-check' : 'i-lucide-circle', status: hasPrice ? 'success' : 'neutral', to: `${base}/price`, document: document('price') }),
+          leaf('price', t('nightly_price'), hasPrice ? t('nightly_price_set') : t('required_to_publish'), { icon: hasPrice ? 'i-lucide-circle-check' : 'i-lucide-circle', status: hasPrice ? 'success' : 'neutral', to: `${base}/price/nightly`, document: document('price/nightly') }),
           { id: 'host', label: t('host_profile'), summary: host_profile_published ? t('profile_published') : t('required_to_publish'), icon: host_profile_published ? 'i-lucide-circle-check' : 'i-lucide-circle',
             status: host_profile_published ? 'success' : 'neutral',
             to: host ? `/dashboard/${encodeURIComponent(slug)}/team/${encodeURIComponent(host)}/profile` : `${base}/team`, ...(host ? {} : { document: document('team') }) },
@@ -58,28 +58,40 @@ export function stayPublicationLeaf(event: H3Event, slug: string, productId: str
       return form(t('accept_bookings'), [{ key: 'active', label: t('accept_bookings'), kind: 'toggle', value: String(product.active) }],
         `/api/editor/organizations/${org}/products/${encodeURIComponent(productId)}`, 'PATCH', {}, t('your_page_can_stay_visible_while_bookings_are_paused'))
     }
-    if (screen === 'publication/visibility' && owner) {
-      // What listing this home adds to the plan, from the stored subscription and the published per-home price.
-      const allowance = quote!.stored(rows, organization.id, live ? 0 : 1)
-      const day = (iso: string) => new Intl.DateTimeFormat(locale, { dateStyle: 'long', timeZone: 'UTC' }).format(new Date(iso))
-      const homes = (count: number) => t(count === 1 ? 'home_4ea140' : 'homes_cd6688')
-      const billing = (() => {
-        if (!allowance.allowed) return t('basic_includes_value_1_live_value_2_choose_growth_or_business_to', { value_1: allowance.included, value_2: homes(allowance.included) })
-        const billed = live ? allowance.used > allowance.included : allowance.additional_homes > 0
-        if (!billed) return t(live ? 'this_home_is_included_in_basic' : 'published_this_home_is_included_in_basic')
-        // The stored subscription row names no price, and whether a subscriber holds a beta spot is known only to Stripe: the line names the
-        // charge without asserting an amount that may not be theirs.
-        const adds = t(live ? 'this_home_adds_one_home_to_your_plan_s_per_home_monthly_charge' : 'published_this_home_adds_one_home_to_your_plan_s_per_home_monthly_charge')
-        if (allowance.trial_end) return t('value_1_once_your_free_trial_ends_on_value_2_it_is', { value_1: adds, value_2: day(allowance.trial_end) })
-        if (!allowance.period_end) throw new Error(t('a_billed_home_has_no_billing_period'))
-        return t('value_1_billed_on_your_next_invoice_on_value_2', { value_1: adds, value_2: day(allowance.period_end) })
-      })()
-      return { ...form(t('listing_status'), [{ key: 'published', label: t('listing_status'), kind: 'radio', value: published ? 'listed' : 'unlisted', choices: [
-        { value: 'listed', label: t('listed'), description: t('your_listing_is_visible_on_your_website'), body: { published: true } },
-        { value: 'unlisted', label: t('unlisted'), description: t('your_listing_is_hidden_from_your_website'), body: { published: false } }] }],
-      `/api/editor/organizations/${org}/products/${encodeURIComponent(productId)}/publication`, 'PUT', {}, billing),
-      // Past what Basic includes, the plan is changed where the plan is.
-      ...(allowance.allowed ? {} : { footer_links: [{ label: t('plan_and_billing'), to: `/dashboard/${encodeURIComponent(slug)}/billing` }] }) }
+    if (screen === 'publication/visibility' && owner && quote) {
+      const units = quote.publicationUnits(rows)
+      const billing = async (): Promise<string | undefined> => {
+        if (!units) return
+        const adding = published ? -units : units
+        const allowance = quote.stored(rows, organization.id, adding)
+        if (!allowance.allowed) return t('basic_includes_value_1_live_value_2_choose_growth_or_business_to', { value_1: allowance.included, value_2: t(allowance.included === 1 ? 'home_4ea140' : 'homes_cd6688') })
+        if (allowance.included) return published ? undefined : t('published_this_home_is_included_in_basic')
+        const priced = await quote.read(rows, env, organization.id, adding)
+        if (!priced.adding.amount_minor) return
+        const change = published ? t('unlisting_reduces_your_live_home_charge')
+          : t(units === 1 ? 'published_this_home_adds_one_home_to_your_plan_s_per_home_monthly_charge' : 'listing_increases_your_live_home_charge')
+        if (published && priced.billing.trial_end) return t('unlisting_reduces_your_live_home_charge_during_trial')
+        const date = priced.billing.trial_end ?? priced.billing.period_end
+        if (!date) throw new Error(t('a_billed_home_has_no_billing_period'))
+        return t(priced.billing.trial_end ? 'value_1_once_your_free_trial_ends_on_value_2_it_is' : 'value_1_billed_on_your_next_invoice_on_value_2', {
+          value_1: change, value_2: new Intl.DateTimeFormat(locale, { dateStyle: 'long', timeZone: 'UTC' }).format(new Date(date)),
+        })
+      }
+      const disclosure = await billing()
+      const planLink = disclosure ? { link: { label: t('plan_and_billing'), to: `/dashboard/${encodeURIComponent(slug)}/billing` } } : {}
+      const reservations = t('unlisting_keeps_existing_reservations')
+      const title = t(draft ? 'publish_listing' : 'listing_status')
+      return { ...form(title, [{
+        key: 'published', label: title, kind: 'radio', value: published ? 'listed' : 'unlisted',
+        choices: [
+          { value: 'listed', label: t('listed'), icon: 'i-lucide-circle-check', description: t('your_listing_is_visible_on_your_website'), body: { published: true } },
+          { value: 'unlisted', label: t('unlisted'), icon: 'i-lucide-circle', description: t('your_listing_is_hidden_from_your_website'), body: { published: false } },
+        ],
+        per_choice: { field: 'published', values: {
+          ...(!published && disclosure ? { listed: { note: disclosure, ...planLink } } : {}),
+          unlisted: published && disclosure ? { note: `${reservations} ${disclosure}`, ...planLink } : { note: reservations },
+        } },
+      }], `/api/editor/organizations/${org}/products/${encodeURIComponent(productId)}/publication`, 'PUT', {}), allow_unchanged: false }
     }
     throw new HTTPError({ statusCode: 404, message: 'Listing screen not found', data: { code: 'PRODUCT_SCREEN_NOT_FOUND', field: 'screen' } })
   } }

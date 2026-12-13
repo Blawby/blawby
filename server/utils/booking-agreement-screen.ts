@@ -1,3 +1,4 @@
+import { uploadLimit } from '~/server/utils/media-mime'
 import { HTTPError, type H3Event } from 'nitro'
 import { applicationLocale } from '~/server/utils/localization'
 import { bookingPane, type BookingDraw } from '~/server/utils/booking-detail-screen'
@@ -13,7 +14,7 @@ import { formatCalendarDate, formatTime } from '~/utils/timezone'
 import type { AgreementScreen } from '~/shared/booking-agreement-screen'
 
 const PREPARE_LABELS = [
-  'agreement_sign_last', 'agreement_document_status', 'from_your_template_filled_in_from_this_booking', 'review', 'filling', 'or_upload_a_pdf', 'choose_the_pdf_to_sign',
+  'document_open_failed', 'agreement_sign_last', 'agreement_document_status', 'from_your_template_filled_in_from_this_booking', 'review', 'filling', 'or_upload_a_pdf', 'choose_the_pdf_to_sign',
   'replace', 'choose', 'signers', 'choose_who_signs', 'edit', 'term', 'next_mark_where_everyone_signs', 'choose_the_pdf_to_sign_0bc2b4', 'choose_at_least_one_guest_to_sign',
   'each_guest_is_emailed_a_link_to_sign_you_sign_last', 'someone_else_by_email', 'full_name', 'email', 'add', 'done', 'value_1_you', 'value_1_is_already_on_the_list',
   'value_1_for_value_2', 'fields', 'pages', 'your_fields', 'value_1_s_fields', 'signature', 'date', 'remove_value_1', 'previous_page', 'next_page', 'zoom_in', 'zoom_out',
@@ -23,7 +24,7 @@ const PREPARE_LABELS = [
   'agreement_host_last', 'cancel', 'add_a_copy_that_was_already_signed', 'uploading', 'the_signed_copy_could_not_be_added', 'add_a_signed_copy', 'loading_document_review',
 ] as const
 const SIGN_LABELS = [
-  'review_sign_agreement', 'signature_adopted', 'one_signature_required', 'next_signature', 'close', 'loading_document_review', 'sign_here', 'date', 'dismiss_error',
+  'document_open_failed', 'review_sign_agreement', 'signature_adopted', 'one_signature_required', 'next_signature', 'close', 'loading_document_review', 'sign_here', 'date', 'dismiss_error',
   'signature_placed_finish', 'read_pages_then_sign', 'cancel', 'finish_signing', 'sign_agreement', 'prepared_for_booking', 'review_pdf', 'full_legal_name', 'type_full_name',
   'adopted_electronic_signature', 'your_name', 'electronic_signature_consent', 'adopt_sign', 'signer', 'agreement_open_failed', 'agreement_show_failed',
   'document_close_failed', 'signature_save_failed',
@@ -43,7 +44,7 @@ export function agreementSignScreen(locale: string, input: { agreement: BookingA
   if (!agreement?.can_sign) throw new HTTPError({ statusCode: 404, message: 'There is nothing for you to sign' })
   const viewer = agreement.signers.find(signer => signer.key === agreement.viewer_signer_key)
   const labels = Object.fromEntries(SIGN_LABELS.map(key => [key, platformText(locale, `cms.${key}`, SLOTS)]))
-  return { mode: 'sign', intent: 'send', title: label, locale, back_to: back, labels, max_bytes: MAX_AGREEMENT_BYTES, endpoints: agreementEndpoints(conversation), sign: { agreement, default_name: viewer?.name ?? '' } }
+  return { mode: 'sign', intent: 'send', title: label, locale, back_to: back, labels, ...uploadLimit(locale, MAX_AGREEMENT_BYTES), endpoints: agreementEndpoints(conversation), sign: { agreement, default_name: viewer?.name ?? '' } }
 }
 
 /** A booking's agreement screens as a pane: the document being prepared for signing, or the one a signer reviews. */
@@ -79,7 +80,7 @@ function agreementDocument(event: H3Event, slug: string, bookingId: string, mode
     : timed ? [{ label: t('date'), value: day(timed.booking_date), detail: null }, ...timed.booking_time ? [{ label: t('time'), value: formatTime(timed.booking_time, locale), detail: null }] : []] : []
   const deposit = 'deposit' in record ? record.deposit ?? null : null
   if (deposit && !isCurrencyCode(deposit.currency)) throw new Error(t('unsupported_deposit_currency_value_1', { value_1: deposit.currency }))
-  return { mode, intent: intent === 'store' ? 'store' : 'send', title: label, locale, back_to: back, labels: labelsFor(PREPARE_LABELS), max_bytes: MAX_AGREEMENT_BYTES, endpoints, prepare: {
+  return { mode, intent: intent === 'store' ? 'store' : 'send', title: label, locale, back_to: back, labels: labelsFor(PREPARE_LABELS), ...uploadLimit(locale, MAX_AGREEMENT_BYTES), endpoints, prepare: {
     signers, template: 'agreement_template' in record && record.agreement_template === true, term,
     deposit: deposit && isCurrencyCode(deposit.currency)
       ? { label: depositLabel(kind, locale), line: depositStatusLine(deposit, minor => formatMinorAmount(minor, deposit.currency as never, locale), locale), to: `${back}/deposit` } : null,

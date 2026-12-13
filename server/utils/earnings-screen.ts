@@ -1,3 +1,4 @@
+import { resolveDashboardLevels } from '~/shared/dashboard-route'
 import { HTTPError, type H3Event } from 'nitro'
 import { getQuery } from 'nitro/h3'
 import { applicationLocale } from '~/server/utils/localization'
@@ -15,7 +16,7 @@ import { formatCalendarDate, formatTimestamp } from '~/utils/timezone'
 export const EARNINGS_LEAVES: readonly EarningsLeaf[] = ['index', 'performance', 'booking-value', 'refunds', 'refund-approval', 'transactions']
 
 type Refund = { id: string; payment_id: string; amount: number; currency: string; status: string; subject_type: string; subject_id: string | null }
-type Approval = { id: string; action: 'refund' | 'reject_booking' | 'cancel_booking'; amount: number; note: string | null; currency: string; payment_id: string }
+type Approval = { subject_type: string; subject_id: string | null; id: string; action: 'refund' | 'reject_booking' | 'cancel_booking'; amount: number; note: string | null; currency: string; payment_id: string }
 
 const REFUND_STATUS: Record<string, string> = { succeeded: 'cms.refunded', pending: 'cms.on_its_way', queued: 'cms.requested', creating: 'cms.requested', requires_action: 'cms.needs_attention', failed: 'cms.failed', canceled: 'cms.cancelled' }
 export const DISPUTE_STATUS: Record<string, string> = { needs_response: 'cms.needs_a_response', warning_needs_response: 'cms.needs_a_response', under_review: 'cms.under_review', warning_under_review: 'cms.under_review', won: 'cms.won', lost: 'cms.lost', warning_closed: 'cms.closed', charge_refunded: 'cms.refunded' }
@@ -239,9 +240,12 @@ async function readEarningsScreen(event: H3Event, slug: string, leaf: EarningsLe
   if (leaf === 'refund-approval') {
     const approval = await view<Approval>()
     const [question, button] = APPROVAL[approval.action]
+    const purchase = paymentTransactionPath(slug, approval.payment_id, null)
+    const transaction = paymentTransactionPath(slug, approval.payment_id, approval.subject_type === 'booking' ? approval.subject_id : null)
+    const documents = [...new Set([purchase, transaction].flatMap(path => resolveDashboardLevels(path).map(level => level.documentPath)))]
     return { title: t('cms.approve_refund'), presentation: dashboardPresentation, fields: [], lead: t(question, { value_1: money(approval.amount, approval.currency) }),
       rows: [...approval.note ? [{ id: 'note', label: `“${approval.note}”` }] : [], { id: 'balance', label: t('cms.the_refund_comes_from_your_stripe_balance_blawby_payments_fees_aren_t') }],
-      save_label: t(button), save_destructive: true, commit: { kind: 'submit_request', path: `/api/dashboard/payments/refund?${new URLSearchParams({ org: slug })}`, method: 'POST', base: { action: 'approve', authorization_id: approval.id }, return_to: `${base}/refunds` } }
+      save_label: t(button), save_destructive: true, commit: { kind: 'submit_request', path: `/api/dashboard/payments/refund?${new URLSearchParams({ org: slug })}`, method: 'POST', base: { action: 'approve', authorization_id: approval.id }, refresh_documents: documents, return_to: `${base}/refunds` } }
   }
 
   const { locationId, type, months, from, through, view: period } = transactionsPeriod(event, now)

@@ -1,3 +1,4 @@
+import { uploadLimit } from '~/server/utils/media-mime'
 import { HTTPError, type H3Event } from 'nitro'
 import { BATCH_VIEWER, isOrganizationWideRole, memberAccessPrincipal } from '~/server/utils/member-access'
 import { applicationLocale } from '~/server/utils/localization'
@@ -7,7 +8,7 @@ import { listMediaAssetsQuery, type MediaAsset } from '~/server/utils/media-asse
 import { stayAccessFor } from '~/server/domain/stays'
 import { stayAmenities } from '~/shared/stay-listing'
 import { stayRoomAccessibilityDefinitions } from '~/shared/stay-accessibility'
-import { stayBedTypes, stayPhotoRoomName, stayPhotoRoomTypes, type StayPhotoRoom } from '~/shared/stay-photos'
+import { stayBedTypes, stayPhotoRoomName, stayPhotoRoomTypes, stayPhotoTourTasks, type StayPhotoRoom } from '~/shared/stay-photos'
 import { mediaStillUrl, uniqueMediaAssets } from '~/shared/media-placement-contract'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { platformText } from '~/shared/platform-locales'
@@ -37,7 +38,7 @@ async function photoScreen(event: H3Event, slug: string, productId: string, part
   const base = `/dashboard/${encodeURIComponent(slug)}/products/${encodeURIComponent(productId)}`
   const index = `${base}/photo`
   const link = (to: string): CatalogRow['document'] => ({ kind: 'catalog_screen', endpoint: listingScreenEndpoint(slug, productId, to) })
-  const upload = { path: `/api/editor/organizations/${org}/media/upload`, field: 'image' as const, accept: 'image' as const, max_bytes: 20 * 1024 * 1024, choose_label: t('add_photos'), replace_label: t('add_photos'), remove_label: t('remove_photo') }
+  const upload = { path: `/api/editor/organizations/${org}/media/upload`, field: 'image' as const, accept: 'image' as const, ...uploadLimit(locale, 20 * 1024 * 1024), choose_label: t('add_photos'), replace_label: t('add_photos'), remove_label: t('remove_photo') }
   const form = (title: string, fields: CatalogField[], path: string, method: 'POST' | 'PUT' | 'PATCH', baseBody: Record<string, unknown>, returnTo: string, extra: Partial<CatalogScreenDocument> = {}): CatalogScreenDocument => ({
     title, presentation: dashboardPresentation, rows: [], fields: fields.map(field => ({ ...field, disabled: !manage || field.disabled })), save_label: t('save'), cancel_label: t('cancel'), desktop_cancel: true, ...extra,
     ...(manage ? { commit: { kind: 'submit_request' as const, path, method, return_to: returnTo, base: baseBody } } : {}),
@@ -130,14 +131,18 @@ async function photoScreen(event: H3Event, slug: string, productId: string, part
   } : {}
   const emptyPhotos = { empty_title: t('add_your_first_photo'), empty_illustration: '/images/empty-states/photos.webp' }
 
+  const tasks = manage && !area ? stayPhotoTourTasks(rooms, photos.length) : []
   if (!area) return { title: t('photo_tour'), lead: t('manage_photos_by_room_or_space_guests_see_your_photo_tour_once'), presentation: dashboardPresentation, fields: [], back_to: base, row_style: 'grid',
+    ...(tasks.length ? { intro: { rows: [{ id: 'photo-tasks', label: tasks.length === 1 ? t('you_have_1_task') : t('you_have_value_1_tasks', { value_1: tasks.length }),
+      icon: 'i-lucide-list-checks', summary: tasks[0] === 'rooms/add' ? t('add_a_room_or_space') : t('add_photos'), to: `${index}/${tasks[0]}` }] } } : {}),
     // Every photo, then adding photos or a room, as Vue's header held them.
     header_actions: [{ id: 'all', label: t('all_photos'), summary: count(photos.length), to: `${index}/photos`, document: link('photo/photos') },
       ...(manage ? [{ id: 'add', label: t('add_photos_room_or_space'), icon: 'i-lucide-plus', menu: [{ id: 'photos', label: t('add_photos'), to: `${index}/add`, document: link('photo/add') },
         { id: 'room', label: t('add_a_room_or_space'), to: `${index}/rooms/add`, document: link('photo/rooms/add') }] }] : [])],
     rows: [...rooms.map((room): CatalogRow => ({ id: room.id, label: roomName(room), summary: count(room.photo_ids.length), image: mediaStillUrl(photos.find(photo => room.photo_ids.includes(photo.asset_id))) ?? roomTypes[room.type].artwork,
-      to: `${index}/rooms/${encodeURIComponent(room.id)}`, document: link(`photo/rooms/${room.id}`) })),
-    { id: 'additional', label: t('additional_photos'), summary: count(additional.length), image: mediaStillUrl(additional[0]) ?? '/images/empty-states/photos.webp', to: `${index}/additional-photos`, document: link('photo/additional-photos') }] }
+      image_fit: room.photo_ids.length ? 'cover' : 'contain', to: `${index}/rooms/${encodeURIComponent(room.id)}`, document: link(`photo/rooms/${room.id}`) })),
+    { id: 'additional', label: t('additional_photos'), summary: count(additional.length), image: mediaStillUrl(additional[0]) ?? '/images/empty-states/photos.webp', image_fit: additional.length ? 'cover' : 'contain',
+      to: `${index}/additional-photos`, document: link('photo/additional-photos') }] }
   if (area === 'photos' && !parts[2]) return { title: t('all_photos'), presentation: dashboardPresentation, fields: [], back_to: index, row_style: 'grid', ...(photos.length ? {} : emptyPhotos), ...photoGrid(`${index}/photos`, photos, 'photo/add'), rows: photoRows(photos, true) }
   if (area === 'additional-photos') return { title: t('additional_photos'), presentation: dashboardPresentation, fields: [], back_to: index, row_style: 'grid', ...(additional.length ? {} : emptyPhotos), ...photoGrid(`${index}/additional-photos`, additional, 'photo/add'), rows: photoRows(additional) }
   if (area === 'add') { const add = await addFields(photosPath, {}); return form(t('add_photos'), add.fields, add.path, 'POST', add.base, `${index}/photos`) }

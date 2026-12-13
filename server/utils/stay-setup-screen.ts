@@ -1,9 +1,10 @@
+import { uploadLimit } from '~/server/utils/media-mime'
 import { HTTPError, type H3Event } from 'nitro'
 import { stayAccessFor } from '~/server/domain/stays'
 import { dashboardOrganizationRequired, dashboardOrgQueryParam, readDashboardMemberResources } from '~/server/utils/dashboard-context'
 import { firstHomeSetupPath } from '~/server/utils/dashboard-links'
 import { BATCH_VIEWER, memberAccessPrincipal } from '~/server/utils/member-access'
-import { prepareStayHomeSetup } from '~/server/utils/stay-home-setup-draft'
+import { prepareStayHomeSetup, SETUP_DISCOUNTS } from '~/server/utils/stay-home-setup-draft'
 import { applicationLocale } from '~/server/utils/localization'
 import { platformText } from '~/shared/platform-locales'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
@@ -14,7 +15,7 @@ import { TIMEZONE_OPTIONS, timezoneLabel } from '~/utils/timezone'
 
 /** The home setup guide as the server reads it: its steps, the saved draft and the address the workspace started with. */
 export async function readStayHomeSetupFlow(event: H3Event) {
-  const plan = prepareStayHomeSetup(BATCH_VIEWER)
+  const plan = prepareStayHomeSetup(BATCH_VIEWER, applicationLocale(event))
   const { env, organization, rows } = await readDashboardMemberResources(event, { slug: dashboardOrgQueryParam(event) ?? (() => { throw dashboardOrganizationRequired() })() }, plan.queries)
   if (!(await stayAccessFor(memberAccessPrincipal(organization, { env, event }))).manage) throw new HTTPError({ statusCode: 403, message: 'Only managers can add a home' })
   return { flow: plan.read(rows), organization }
@@ -28,13 +29,14 @@ export async function readStayHomeSetupScreen(event: H3Event): Promise<CatalogSc
   const locale = applicationLocale(event)
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
   const draft = flow.draft
+  const currency = flow.steps.find(step => step.id === 'pricing')!.currency
   const answers: Record<string, string | number> = { ...(draft?.answers ?? flow.defaults) }
   const key = (name: string) => `answers.${name}`
   const text = (name: string, label: string, extra: Partial<CatalogField> = {}): CatalogField => ({ key: key(name), label, kind: 'text', value: String(answers[name] ?? ''), trim: true, ...extra })
   const number = (name: string, label: string, min: number, max: number, extra: Partial<CatalogField> = {}): CatalogField => ({ key: key(name), label, kind: 'number', value: String(answers[name] ?? min), min, max, ...extra })
   const toggle = (name: string, label: string, extra: Partial<CatalogField> = {}): CatalogField => ({ key: key(name), label, kind: 'toggle', value: String(answers[name] === 1), ...extra })
   const when = (name: string) => ({ visible_when: [{ field: key(name), values: ['true'] }] })
-  const upload = { path: `/api/editor/organizations/${encodeURIComponent(organization.id)}/media/upload`, field: 'image' as const, accept: 'image' as const, max_bytes: 20 * 1024 * 1024, choose_label: t('add_photos'), replace_label: t('add_more_photos'), remove_label: t('remove_photo'),
+  const upload = { path: `/api/editor/organizations/${encodeURIComponent(organization.id)}/media/upload`, field: 'image' as const, accept: 'image' as const, ...uploadLimit(locale, 20 * 1024 * 1024), choose_label: t('add_photos'), replace_label: t('add_more_photos'), remove_label: t('remove_photo'),
     move_earlier_label: t('move_photo_earlier'), unavailable_label: t('this_device_cannot_choose_a_file_here'), unverified_label: t('the_upload_could_not_be_verified') }
   const pin = (interactive: boolean, extra: Partial<NonNullable<CatalogField['pin']>> = {}): CatalogField['pin'] => ({ target: 'answers', interactive, city_key: key('city'), region_key: key('state'), country_key: key('country'), style_url: MAP_STYLE,
     move_label: t('map_move_it_to_place_the_pin'), loading_label: t('loading_map'), failed_label: t('the_map_could_not_load'), lookup_failed_label: t('could_not_locate_the_town'), ...extra })
@@ -53,12 +55,12 @@ export async function readStayHomeSetupScreen(event: H3Event): Promise<CatalogSc
             targets: { country: key('country'), address: key('address'), city: key('city'), state: key('state'), zip_code: key('zip_code'), timezone: key('timezone') } } })
         break
       case 'address':
-        own.push({ key: key('country'), label: step.fields[0]!.label, kind: 'select', value: String(answers.country ?? ''), clears, choices: listPhoneCountries().map(({ code, name }) => ({ value: code, label: name })) },
-          ...step.fields.slice(1, 5).map(field => text(field.key, field.label, { ...(field.required ? {} : { optional: true }), clears })),
+        own.push({ key: key('country'), label: step.fields[0]!.label, kind: 'select', joined: true, value: String(answers.country ?? ''), clears, choices: listPhoneCountries().map(({ code, name }) => ({ value: code, label: name })) },
+          ...step.fields.slice(1, 5).map(field => text(field.key, field.label, { ...(field.required ? {} : { optional: true }), joined: true, clears })),
           { key: key('timezone'), label: step.fields[5]!.label, kind: 'select', value: String(answers.timezone ?? ''), choices: [...new Set([String(answers.timezone ?? ''), ...TIMEZONE_OPTIONS])].filter(Boolean).map(value => ({ value, label: timezoneLabel(value) })) })
         break
       case 'property':
-        own.push({ key: key('property_type'), label: step.title, kind: 'radio', value: String(answers.property_type ?? ''), choices: step.choices.map(choice => ({ value: choice.value, label: choice.label, icon: choice.icon })) })
+        own.push({ key: key('property_type'), label: step.title, kind: 'radio', choice_layout: 'tiles', value: String(answers.property_type ?? ''), choices: step.choices.map(choice => ({ value: choice.value, label: choice.label, icon: choice.icon })) })
         break
       case 'access':
         own.push({ key: key('listing_type'), label: step.title, kind: 'radio', value: String(answers.listing_type ?? ''), choices: step.choices.map(choice => ({ value: choice.value, label: choice.label, description: choice.detail, icon: choice.icon })) })
@@ -84,25 +86,36 @@ export async function readStayHomeSetupScreen(event: H3Event): Promise<CatalogSc
           display_urls: Object.fromEntries((draft?.photos ?? []).map(photo => [photo.asset_id, photo.public_url])) })
         break
       case 'title':
-        own.push(text('name', step.name_label, { max_length: step.max_length }))
+        own.push(text('name', step.name_label, { max_length: step.max_length, text_editor: {} }))
         break
       case 'highlights':
         own.push(...step.choices.map(choice => toggle(choice.value, choice.label)))
         break
       case 'description':
-        own.push({ key: key('description'), label: step.name_label, kind: 'textarea', value: String(answers.description ?? ''), optional: true, trim: true, max_length: STAY_SETUP_DESCRIPTION_LIMIT })
+        own.push({ key: key('description'), label: step.name_label, kind: 'textarea', value: String(answers.description ?? ''), optional: true, trim: true, max_length: STAY_SETUP_DESCRIPTION_LIMIT, text_editor: {} })
         break
       case 'booking':
-        own.push(...step.counts.map(count => number(count.key, count.label, count.min, count.max)))
+        own.push(...step.counts.map(count => number(count.key, count.label, count.min, count.max, { figure: { step: count.step } })))
         break
       case 'pricing':
-        own.push(text('base_price', `${step.fields[0]!.label} (${step.currency_symbol})`, { hint: step.currency }),
-          number('weekend_adjustment', step.fields[1]!.label, step.counts[0]!.min, step.counts[0]!.max, { optional: true, omit_empty: true, value: String(answers.weekend_adjustment ?? ''), hint: `${step.fields[1]!.detail ?? ''} %`.trim() }))
+        own.push(text('base_price', step.fields[0]!.label, { suffix: step.currency, placeholder: t('not_set'), figure: { money: { currency: step.currency, locale } } }),
+          number('weekend_adjustment', step.fields[1]!.label, step.counts[0]!.min, step.counts[0]!.max, { optional: true, omit_empty: true, value: String(answers.weekend_adjustment ?? ''), suffix: '%',
+            hint: t('friday_and_saturday_nights'), figure: { range: { min: step.counts[0]!.min, max: step.counts[0]!.max, step: step.counts[0]!.step, initial: 0 },
+              consequence: { label: t('value_1_for_value_2', { value_1: '{amount}', value_2: t('friday_and_saturday_nights') }), locale, currency: step.currency, base_field: key('base_price'), nights: 1 } } }))
         break
       case 'discounts':
         for (const choice of step.choices) {
           const count = step.counts.find(entry => entry.key === choice.value)!
-          own.push(toggle(`${choice.value}_enabled`, choice.label, { hint: choice.detail }), number(choice.value, `${choice.label} %`, count.min, count.max, { value: String(answers[choice.value] ?? choice.suggested_percent), ...when(`${choice.value}_enabled`) }))
+          const rule = SETUP_DISCOUNTS[choice.value as keyof typeof SETUP_DISCOUNTS]
+          const nights = rule.rule_type === 'STAYED_AT_LEAST_X_DAYS' ? rule.threshold_one : 1
+          own.push(toggle(`${choice.value}_enabled`, choice.label, { hint: choice.detail }), number(choice.value, `${choice.label} %`, count.min, count.max, {
+            value: String(answers[choice.value] ?? choice.suggested_percent), suffix: '%',
+            figure: { range: { min: count.min, max: count.max, step: count.step }, consequence: {
+              label: nights === 1 ? t('value_1_per_night', { value_1: '{amount}' }) : t('stay_setup_discount_estimate', { value_1: '{amount}', value_2: nights }),
+              locale, currency, base_field: key('base_price'), nights, discount: true,
+            } },
+            ...when(`${choice.value}_enabled`),
+          }))
         }
         break
       case 'disclosures':
@@ -114,8 +127,9 @@ export async function readStayHomeSetupScreen(event: H3Event): Promise<CatalogSc
       ...(step.id === 'highlights' ? { apply: { response_key: 'suggested_description', field: key('description') } } : {}) })
   }
   const base = { ...(draft ? { revision: draft.revision, idempotency_key: draft.idempotency_key } : {}) }
-  return { title: steps[0]!.title, presentation: dashboardPresentation, rows: [], fields, steps, ...(draft ? { active_step: draft.step } : {}), save_label: flow.steps.at(-1)!.action, back_step_label: flow.back_label,
+  return { title: steps[0]!.title, presentation: dashboardPresentation, rows: [], fields, steps, ...(draft ? { active_step: draft.step } : {}),
+    save_label: t('finish'), back_step_label: t('back'), setup_progress_label: t('setup_progress'),
     back_to: firstHomeSetupPath(organization.slug),
     commit: { kind: 'submit_request', path: `/api/dashboard/stay-homes/setup?org=${encodeURIComponent(organization.slug)}`, method: 'POST', step_key: 'step', next_key: 'next', return_key: 'to', next_failed_label: t('the_server_did_not_return_a_setup_destination'), ...(draft ? {} : { idempotency_key: 'idempotency_key' }),
-      base, exit: { label: flow.exit_label, base: { action: 'exit' } } } }
+      base, exit: { label: t('save_and_exit'), base: { action: 'exit' } } } }
 }

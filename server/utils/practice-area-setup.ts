@@ -24,10 +24,9 @@ const steps = ['name', 'description', 'meeting', 'office-address', 'attorney', '
 type StepId = typeof steps[number]
 type GuideProgress = NonNullable<OnboardingDraftPayload['first_practice_area_progress']>
 const requestPolicy = { confirmation_mode: 'review', online_payment_required: false, default_capacity: 1, party_size_max: 1 } as const
-const weekdayChoices = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
-  .map((label, index) => ({ value: String(index), label }))
 
 function readPracticeArea(context: OfferingSetupContext, productId: string) {
+  const { t } = context
   const product = context.read.product(productId)
   const { members, locations: offices, draft, currency, scopes } = context.read
   if (product.kind !== 'service' || !product.page?.path || product.order_url || product.publications.some(row => row.published)) return null
@@ -53,7 +52,7 @@ function readPracticeArea(context: OfferingSetupContext, productId: string) {
   const providerConfigured = booking?.scheduling_mode === 'provider'
     && Boolean(attorney && booking.assigned_member_id === attorney.id) && booking.held_online === (scope === null)
   const variant = product.variants.find(candidate => candidate.active)
-  if (!variant) throw new HTTPError({ statusCode: 409, statusMessage: 'The practice area needs an active consultation option' })
+  if (!variant) throw new HTTPError({ statusCode: 409, statusMessage: t('offering_setup_practice_area_needs_consultation') })
   const price = scope === undefined ? null : resolveVariantPrice(variant, { currency, location_id: scope })
   const complete: Record<StepId, boolean> = {
     name: true,
@@ -87,7 +86,7 @@ async function hasDraftBookableTime(db: DbClient, input: {
 }
 
 export async function firstPracticeAreaSetup(context: OfferingSetupContext, productId: string | undefined, requested: string | undefined, answer: OfferingSetupAnswer | null): Promise<OfferingSetupResponse> {
-  const { db, env, organizationId, orgSlug, actorId } = context
+  const { db, env, organizationId, orgSlug, actorId, locale, t } = context
   const actor = { actorId }
   const exitTo = context.exitTo ?? offeringToday(orgSlug)
   const start = firstPracticeAreaPath(orgSlug)
@@ -97,12 +96,12 @@ export async function firstPracticeAreaSetup(context: OfferingSetupContext, prod
       return answer?.action === 'exit' ? { to: exitTo } : { to: `${start}/${encodeURIComponent(areas[0]!.id)}`, guide: true }
     }
     if (areas.length) return { to: answer?.action === 'exit' ? exitTo : catalogPath(orgSlug) }
-    if (!answer) return offeringScreen({
-      id: 'name', title: 'What’s your first practice area?',
-      fields: [offeringField('name', 'Practice area name', 'text', '', { placeholder: 'Family law', max_length: PRODUCT_LIMITS.name })],
+    if (!answer) return offeringScreen(t, {
+      id: 'name', title: t('offering_setup_first_practice_area_prompt'),
+      fields: [offeringField('name', t('offering_setup_practice_area_name'), 'text', '', { placeholder: t('offering_setup_practice_area_example'), max_length: PRODUCT_LIMITS.name })],
       index: 0, total: steps.length - 1, backTo: exitTo, exitTo,
     })
-    if (answer.step !== 'name') throw offeringSetupChanged()
+    if (answer.step !== 'name') throw offeringSetupChanged(t)
     const value = submittedValue(answer, 'name')
     if (!value && answer.action === 'exit') return { to: exitTo }
     const name = requireTrimmedProductString(value, 'practice area name', PRODUCT_LIMITS.name)
@@ -133,51 +132,53 @@ export async function firstPracticeAreaSetup(context: OfferingSetupContext, prod
   const step = applicable[index]!
   const backTo = step === 'duration' && !applicable.includes('hours')
     ? stepPath('hours') : index > 0 ? stepPath(applicable[index - 1]!) : exitTo
-  const weekday = (value: number | undefined) => offeringField('weekday', 'Day of the week', 'select', value?.toString(), { choices: weekdayChoices })
+  const weekdayFormat = new Intl.DateTimeFormat(locale, { weekday: 'long', timeZone: 'UTC' })
+  const weekdayChoices = Array.from({ length: 7 }, (_, day) => ({ value: String(day), label: weekdayFormat.format(new Date(Date.UTC(2024, 0, 7 + day))) }))
+  const weekday = (value: number | undefined) => offeringField('weekday', t('offering_setup_day_of_week'), 'select', value?.toString(), { choices: weekdayChoices })
   const workingWindow = schedule?.weekly?.[0]
   const officeWeekday = officeTime?.weekday ?? (schedule?.timezone === office?.timezone && schedule?.weekly?.length === 1 ? workingWindow?.weekday : undefined)
   const officeIntake = office?.slug === 'main' ? intake : undefined
   const questions: Record<StepId, { title: string; detail?: string; fields: OfferingSetupField[] }> = {
-    name: { title: 'What’s your first practice area?', fields: [
-      offeringField('name', 'Practice area name', 'text', product.name, { placeholder: 'Family law', max_length: PRODUCT_LIMITS.name }),
+    name: { title: t('offering_setup_first_practice_area_prompt'), fields: [
+      offeringField('name', t('offering_setup_practice_area_name'), 'text', product.name, { placeholder: t('offering_setup_practice_area_example'), max_length: PRODUCT_LIMITS.name }),
     ] },
-    description: { title: 'What can clients come to you for?', fields: [
-      offeringField('description', 'Description', 'textarea', product.description, { max_length: PRODUCT_LIMITS.description }),
+    description: { title: t('offering_setup_practice_area_description_prompt'), fields: [
+      offeringField('description', t('description'), 'textarea', product.description, { max_length: PRODUCT_LIMITS.description }),
     ] },
-    meeting: { title: 'Where will consultations take place?', fields: [
-      offeringField('meeting', 'Meeting format', 'choice', format, { choices: [
-        { value: 'online', label: 'Online' }, ...activeOffices.map(row => ({ value: row.id, label: row.title })),
+    meeting: { title: t('offering_setup_consultation_location_prompt'), fields: [
+      offeringField('meeting', t('meeting_format'), 'choice', format, { choices: [
+        { value: 'online', label: t('online') }, ...activeOffices.map(row => ({ value: row.id, label: row.title })),
       ] }),
     ] },
     'office-address': {
-      title: 'What’s the office address?',
-      fields: offeringAddressFields(office?.address ?? null, {
+      title: t('offering_setup_office_address_prompt'),
+      fields: offeringAddressFields(context, office?.address ?? null, {
         country: officeIntake?.country, city: officeIntake?.city, region: officeIntake?.region, postalCode: officeIntake?.postal_code,
       }),
     },
-    attorney: { title: 'Which attorney will meet with clients?', fields: [
-      offeringField('attorney', 'Attorney', 'choice', attorney?.id, { choices: members.map(row => ({ value: row.id, label: row.name })) }),
+    attorney: { title: t('offering_setup_attorney_prompt'), fields: [
+      offeringField('attorney', t('offering_setup_attorney'), 'choice', attorney?.id, { choices: members.map(row => ({ value: row.id, label: row.name })) }),
     ] },
-    profile: { title: 'What name should clients see?', fields: [
-      offeringField('profile', 'Public name', 'text', schedule?.public_name ?? attorney?.name, { max_length: 100 }),
+    profile: { title: t('offering_setup_attorney_public_name_prompt'), fields: [
+      offeringField('profile', t('offering_setup_public_name'), 'text', schedule?.public_name ?? attorney?.name, { max_length: 100 }),
     ] },
-    hours: { title: 'When is the attorney available?', fields: [
+    hours: { title: t('offering_setup_attorney_hours_prompt'), fields: [
       weekday(workingWindow?.weekday),
-      offeringField('start', 'Start time', 'time', workingWindow?.start),
-      offeringField('end', 'End time', 'time', workingWindow?.end),
-      offeringTimezone(schedule?.timezone ?? office?.timezone ?? intake?.timezone ?? ''),
+      offeringField('start', t('start_time'), 'time', workingWindow?.start),
+      offeringField('end', t('end_time'), 'time', workingWindow?.end),
+      offeringTimezone(t, schedule?.timezone ?? office?.timezone ?? intake?.timezone ?? ''),
     ] },
     duration: {
-      title: 'How long is a consultation?',
-      fields: [offeringField('duration', 'Duration in minutes', 'number', booking?.duration_minutes?.toString(), { min: 1 })],
+      title: t('offering_setup_consultation_duration_prompt'),
+      fields: [offeringField('duration', t('duration_in_minutes'), 'number', booking?.duration_minutes?.toString(), { min: 1 })],
     },
     'office-times': {
-      title: 'When can clients book at this office?',
+      title: t('offering_setup_office_time_prompt'),
       detail: office?.title,
-      fields: [weekday(officeWeekday), offeringField('start', 'Start time', 'time', officeTime?.start_time)],
+      fields: [weekday(officeWeekday), offeringField('start', t('start_time'), 'time', officeTime?.start_time)],
     },
-    fee: { title: 'What’s the consultation fee?', detail: 'Enter 0 for a free consultation.', fields: [
-      offeringField('fee', 'Consultation fee', 'money', price ? minorAmountToMajor(price.unit_amount, currency) : '', { min: 0, symbol: currencySymbol(currency) }),
+    fee: { title: t('offering_setup_consultation_fee_prompt'), detail: t('offering_setup_free_consultation_fee'), fields: [
+      offeringField('fee', t('offering_setup_consultation_fee'), 'money', price ? minorAmountToMajor(price.unit_amount, currency) : '', { min: 0, symbol: currencySymbol(currency) }),
     ] },
   }
   const partialScope = step === 'hours' ? attorney?.id : step === 'office-address' || step === 'office-times' ? office?.id : undefined
@@ -197,8 +198,8 @@ export async function firstPracticeAreaSetup(context: OfferingSetupContext, prod
     attorneyId: attorney?.id, schedulingRevision: schedule?.updated_at, locationRevision, progress,
     officeRules: step === 'office-times' ? officeRules : undefined,
   })
-  if (!answer) return offeringScreen({ id: step, ...question, fields, index, total: applicable.length, backTo, exitTo, revision })
-  if (answer.step !== step || answer.revision !== revision) throw offeringSetupChanged()
+  if (!answer) return offeringScreen(t, { id: step, ...question, fields, index, total: applicable.length, backTo, exitTo, revision })
+  if (answer.step !== step || answer.revision !== revision) throw offeringSetupChanged(t)
   const exit = answer.action === 'exit'
   const value = submittedValue(answer, step)
   const target = { db, env, organizationId, productId, actor }
@@ -206,7 +207,7 @@ export async function firstPracticeAreaSetup(context: OfferingSetupContext, prod
   const update = (patch: Parameters<typeof updateProduct>[1]['patch']) => updateProduct(db, { ...target, patch: { ...patch, updated_at: product.updated_at } })
   const configure = (patch: Parameters<typeof setProductBookingConfig>[1]['patch']) => setProductBookingConfig(db, { ...target, actorId, patch })
   function draftWrite(field: 'first_practice_area_meeting' | 'first_practice_area_attorney', data: Record<string, string> | null) {
-    if (!draft) throw new HTTPError({ statusCode: 409, statusMessage: 'The firm’s onboarding draft is unavailable' })
+    if (!draft) throw new HTTPError({ statusCode: 409, statusMessage: t('offering_setup_firm_draft_unavailable') })
     const value = data ? JSON.stringify({ product_id: productId, ...data }) : null
     return {
       query: "UPDATE onboarding_drafts SET payload_json = CASE WHEN ? IS NULL THEN json_remove(payload_json, ?) ELSE json_set(payload_json, ?, json(?)) END WHERE id = ? AND organization_id = ? AND status = 'committed'",
@@ -216,17 +217,17 @@ export async function firstPracticeAreaSetup(context: OfferingSetupContext, prod
   async function saveDraft(field: Parameters<typeof draftWrite>[0], data: Parameters<typeof draftWrite>[1]) {
     const { query, params } = draftWrite(field, data)
     const changed = await execute(db, query, params)
-    if (changed.meta.changes !== 1) throw offeringSetupChanged()
+    if (changed.meta.changes !== 1) throw offeringSetupChanged(t)
   }
   async function saveProgress(patch: Partial<GuideProgress>) {
-    if (!draft) throw new HTTPError({ statusCode: 409, statusMessage: 'The firm’s onboarding draft is unavailable' })
+    if (!draft) throw new HTTPError({ statusCode: 409, statusMessage: t('offering_setup_firm_draft_unavailable') })
     const current = parseOnboardingDraftPayload(draft.payload_json).first_practice_area_progress
     const changed = await execute(db, `UPDATE onboarding_drafts
       SET payload_json = json_set(payload_json, '$.first_practice_area_progress', json(?))
       WHERE id = ? AND organization_id = ? AND status = 'committed'
         AND json_extract(payload_json, '$.first_practice_area_progress') IS ?`,
     [JSON.stringify({ ...progress, ...patch }), draft.id, organizationId, current ? JSON.stringify(current) : null])
-    if (changed.meta.changes !== 1) throw offeringSetupChanged()
+    if (changed.meta.changes !== 1) throw offeringSetupChanged(t)
   }
 
   if (exit && fields.some(field => !field.optional && !submittedValue(answer, field.key))) {
@@ -241,12 +242,12 @@ export async function firstPracticeAreaSetup(context: OfferingSetupContext, prod
 
   const dayAnswer = () => {
     const selected = submittedValue(answer, 'weekday')
-    if (!weekdayChoices.some(choice => choice.value === selected)) throw invalidOfferingAnswer('Choose a day of the week')
+    if (!weekdayChoices.some(choice => choice.value === selected)) throw invalidOfferingAnswer(t('offering_setup_choose_day_of_week'))
     return Number(selected)
   }
   const timeAnswer = (key: 'start' | 'end') => {
     const time = submittedValue(answer, key)
-    if (!MINUTE_TIME_PATTERN.test(time)) throw invalidOfferingAnswer('Choose a time')
+    if (!MINUTE_TIME_PATTERN.test(time)) throw invalidOfferingAnswer(t('offering_setup_choose_time'))
     return time
   }
   const assign = (memberId: string) => configure({ scheduling_mode: 'provider', assigned_member_id: memberId, held_online: format === 'online', ...requestPolicy })
@@ -264,9 +265,9 @@ export async function firstPracticeAreaSetup(context: OfferingSetupContext, prod
       break
     }
     case 'meeting':
-      if (value !== 'online' && !activeOffices.some(row => row.id === value)) throw invalidOfferingAnswer('Choose online consultations or an office')
+      if (value !== 'online' && !activeOffices.some(row => row.id === value)) throw invalidOfferingAnswer(t('offering_setup_choose_online_or_office'))
       if (value !== format && product.locations.some(row => row.published)) {
-        throw new HTTPError({ statusCode: 409, statusMessage: 'Change published offices in the practice area editor' })
+        throw new HTTPError({ statusCode: 409, statusMessage: t('offering_setup_change_published_offices') })
       }
       if (value !== format) {
         const online = value === 'online'
@@ -281,13 +282,13 @@ export async function firstPracticeAreaSetup(context: OfferingSetupContext, prod
       }
       break
     case 'office-address':
-      if (!office) throw offeringSetupChanged()
+      if (!office) throw offeringSetupChanged(t)
       await saveOfferingAddress(context, office.id, { ...answer, revision: locationRevision })
       await saved({ office_address_location_id: office.id })
       break
     case 'attorney': {
       const selected = members.find(member => member.id === value)
-      if (!selected) throw invalidOfferingAnswer('Choose an attorney')
+      if (!selected) throw invalidOfferingAnswer(t('offering_setup_choose_attorney'))
       if (selected.scheduling?.timezone && selected.scheduling.weekly?.length) {
         await assign(selected.id)
         await saveDraft('first_practice_area_attorney', null)
@@ -298,7 +299,7 @@ export async function firstPracticeAreaSetup(context: OfferingSetupContext, prod
       break
     }
     case 'profile': {
-      if (!attorney) throw offeringSetupChanged()
+      if (!attorney) throw offeringSetupChanged(t)
       const name = requireTrimmedProductString(value, 'public name', 100)
       if (!complete.profile || name !== schedule?.public_name) {
         await writeMemberScheduling(memberActor, attorney.id, { public_name: name, public_approved: true, updated_at: schedule?.updated_at ?? null })
@@ -307,9 +308,9 @@ export async function firstPracticeAreaSetup(context: OfferingSetupContext, prod
       break
     }
     case 'hours': {
-      if (!attorney) throw offeringSetupChanged()
+      if (!attorney) throw offeringSetupChanged(t)
       const timezone = submittedValue(answer, 'timezone')
-      if (!isValidTimezone(timezone)) throw invalidOfferingAnswer('Choose a time zone')
+      if (!isValidTimezone(timezone)) throw invalidOfferingAnswer(t('offering_setup_choose_time_zone'))
       const window = { weekday: dayAnswer(), start: timeAnswer('start'), end: timeAnswer('end') }
       const weekly = schedule?.weekly?.length ? [window, ...schedule.weekly.slice(1)] : [window]
       await writeMemberScheduling(memberActor, attorney.id, { timezone, weekly, time_off: schedule?.time_off ?? [], updated_at: schedule?.updated_at ?? null })
@@ -320,17 +321,17 @@ export async function firstPracticeAreaSetup(context: OfferingSetupContext, prod
       break
     }
     case 'duration': {
-      if (!attorney || !complete.hours) throw offeringSetupChanged()
+      if (!attorney || !complete.hours) throw offeringSetupChanged(t)
       const minutes = Number(value)
-      if (!/^\d+$/.test(value) || !Number.isSafeInteger(minutes) || minutes < 1) throw invalidOfferingAnswer('Enter the duration in whole minutes')
+      if (!/^\d+$/.test(value) || !Number.isSafeInteger(minutes) || minutes < 1) throw invalidOfferingAnswer(t('offering_setup_enter_duration_minutes'))
       const minuteOfDay = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3))
       if (!schedule?.weekly?.some(window => minuteOfDay(window.end) - minuteOfDay(window.start) >= minutes)) {
-        throw invalidOfferingAnswer('Choose a duration that fits the attorney’s working hours, or go back to change the hours')
+        throw invalidOfferingAnswer(t('offering_setup_duration_fits_working_hours'))
       }
       if (scope === null) {
         if (!booking || booking.assigned_member_id !== attorney.id || !booking.held_online) await assign(attorney.id)
         if (!await hasDraftBookableTime(db, { env, organizationId, productId, locationId: null, durationMinutes: minutes })) {
-          throw invalidOfferingAnswer('Choose a duration that fits the attorney’s available hours, or go back to change the hours')
+          throw invalidOfferingAnswer(t('offering_setup_duration_fits_availability'))
         }
       }
       await configure({ duration_minutes: minutes, scheduling_mode: 'provider', assigned_member_id: attorney.id, held_online: format === 'online', ...requestPolicy })
@@ -339,7 +340,7 @@ export async function firstPracticeAreaSetup(context: OfferingSetupContext, prod
       break
     }
     case 'office-times': {
-      if (!office || !booking?.duration_minutes) throw offeringSetupChanged()
+      if (!office || !booking?.duration_minutes) throw offeringSetupChanged(t)
       const weekday = dayAnswer()
       const start = timeAnswer('start')
       const slot = { weekday, start_time: start }
@@ -353,15 +354,15 @@ export async function firstPracticeAreaSetup(context: OfferingSetupContext, prod
       break
     }
     case 'fee': {
-      if (scope === undefined || !attorney || !booking?.duration_minutes) throw offeringSetupChanged()
+      if (scope === undefined || !attorney || !booking?.duration_minutes) throw offeringSetupChanged(t)
       if (!await hasDraftBookableTime(db, { env, organizationId, productId, locationId: scope })) {
         throw invalidOfferingAnswer(scope === null
-          ? 'Go back to adjust the duration or attorney’s hours to make a time available.'
-          : 'Go back to choose a time that fits the office and attorney’s availability.')
+          ? t('offering_setup_adjust_online_availability')
+          : t('offering_setup_adjust_office_availability'))
       }
       let unitAmount: number
       try { unitAmount = majorAmountToMinor(value, currency) }
-      catch (cause) { throw new HTTPError({ statusCode: 400, statusMessage: 'Enter a valid consultation fee', cause }) }
+      catch (cause) { throw new HTTPError({ statusCode: 400, statusMessage: t('offering_setup_invalid_consultation_fee'), cause }) }
       await configure({ scheduling_mode: 'provider', assigned_member_id: attorney.id, held_online: format === 'online', ...requestPolicy })
       const scoped = price?.location_id === scope ? price : null
       if (scoped?.unit_amount !== unitAmount) await update({ variants: [{ id: variant.id, prices: [{

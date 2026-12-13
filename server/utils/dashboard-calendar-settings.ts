@@ -159,7 +159,7 @@ function staySettingsPane(event: H3Event, slug: string, scope: Record<string, st
     if (!access.manage || access.operationalOnly) throw new HTTPError({ statusCode: 403, message: 'You cannot change this home’s settings' })
     const home = plan.read(rows)
     const rules = home.calendar_rules ?? {}
-    const amount = (minor: number) => formatMinorAmount(minor, home.currency, locale)
+    const amount = (minor: number) => formatMinorAmount(minor, home.currency, locale, 'omit_whole_fraction')
     const units = (value: number, unit: 'hour' | 'day') => new Intl.NumberFormat(locale, { style: 'unit', unit, unitDisplay: 'long' }).format(value)
     const nights = (value: number) => value === 1 ? text('1_night') : text('calendar_settings_nights', { value_1: new Intl.NumberFormat(locale).format(value) })
     const choice = (key: 'booking_lead_time' | 'max_days_notice' | 'turnover_days', label: string, hint: string, offered: readonly number[], format: (value: number) => string) => {
@@ -180,7 +180,12 @@ function staySettingsPane(event: H3Event, slug: string, scope: Record<string, st
       choice('max_days_notice', 'calendar_settings_window', 'calendar_settings_window_help', STAY_AVAILABILITY_WINDOWS,
         value => value < 0 ? text('calendar_settings_all_dates') : value === 0 ? text('calendar_settings_dates_closed') : units(value, 'day')),
     ]
-    const price = stayPriceScreen(event, slug, product, home, access)
+    if (field === 'nightly' || field === 'weekend') {
+      const document = stayPriceScreen(event, slug, product, `price/${field}`, home, access)
+      const commit = document.commit
+      if (commit?.kind !== 'submit_request') throw new Error('The calendar price editor cannot save')
+      return finishCatalogDocument(event, { ...document, back_to: index.to, commit: { ...commit, return_to: index.to } })
+    }
     const minimum: CatalogField = { key: 'min_nights', label: text('minimum_nights'), kind: 'number', min: 1, max: MAX_STAY_NIGHTS, value: String(home.min_nights) }
     const maximum: CatalogField = { key: 'calendar_rules.default_max_nights', label: text('maximum_nights'), kind: 'number', min: 1, max: MAX_STAY_NIGHTS,
       value: rules.default_max_nights === undefined ? '' : String(rules.default_max_nights), optional: true, omit_empty: true, placeholder: text('not_set') }
@@ -196,7 +201,6 @@ function staySettingsPane(event: H3Event, slug: string, scope: Record<string, st
     const byId = new Map([
       ...choices.map(({ key, input }) => editor(key, input)),
       editor('minimum', minimum), editor('maximum', maximum),
-      ...price.fields.slice(0, 2).map(input => editor(input.key === 'base_price_minor' ? 'nightly' : 'weekend', input)),
     ])
     if (field) {
       const document = byId.get(field)

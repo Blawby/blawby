@@ -1,3 +1,4 @@
+import { networkFetch } from './network'
 import { createAuthClient } from 'better-auth/react'
 import { adminClient, organizationClient } from 'better-auth/client/plugins'
 import { stripeClient } from '@better-auth/stripe/client'
@@ -11,6 +12,7 @@ export const apiBaseUrl: string = configured
 
 export const authClient = createAuthClient({
   baseURL: apiBaseUrl,
+  fetchOptions: { customFetchImpl: networkFetch },
   plugins: [expoClient({ scheme: 'blawby', storagePrefix: 'blawby', storage: SecureStore }), organizationClient(), adminClient(), stripeClient({ subscription: true })],
 })
 

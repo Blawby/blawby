@@ -183,16 +183,20 @@ function billingInterval(value: string | undefined): 'month' | undefined {
  * location that is published on the site or syncs with Airbnb (its Channex
  * mapping is enabled). Any other home is a draft, which is free.
  */
-export function liveHomeSql(alias: string): string {
+export function liveHomeSql(alias: string, websitePublished?: boolean): string {
+  const published = websitePublished === undefined
+    ? `EXISTS (SELECT 1 FROM product_publications lp WHERE lp.organization_id = ${alias}.organization_id AND lp.product_id = ${alias}.id AND lp.published = 1)`
+    : websitePublished ? '1' : '0'
   return `(${alias}.kind = 'stay' AND ${alias}.active = 1
     AND EXISTS (SELECT 1 FROM product_stay_configs lc JOIN business_locations ll ON ll.organization_id = lc.organization_id AND ll.id = lc.location_id
       WHERE lc.organization_id = ${alias}.organization_id AND lc.product_id = ${alias}.id AND ll.status = 'active')
-    AND (EXISTS (SELECT 1 FROM product_publications lp WHERE lp.organization_id = ${alias}.organization_id AND lp.product_id = ${alias}.id AND lp.published = 1)
+    AND (${published}
       OR EXISTS (SELECT 1 FROM product_channel_mappings lm WHERE lm.organization_id = ${alias}.organization_id AND lm.product_id = ${alias}.id AND lm.enabled = 1)))`
 }
 
-const ACTIVE_HOMES_SQL = `SELECT COALESCE(SUM(MAX(1, (SELECT COUNT(*) FROM product_airbnb_listings l
-  WHERE l.organization_id = p.organization_id AND l.product_id = p.id AND l.enabled = 1))), 0)
+const liveHomeUnitsSql = (alias: string) => `MAX(1, (SELECT COUNT(*) FROM product_airbnb_listings l
+  WHERE l.organization_id = ${alias}.organization_id AND l.product_id = ${alias}.id AND l.enabled = 1))`
+const ACTIVE_HOMES_SQL = `SELECT COALESCE(SUM(${liveHomeUnitsSql('p')}), 0)
   FROM products p WHERE p.organization_id = ? AND ${liveHomeSql('p')}`
 const DRAFT_HOMES_SQL = `SELECT COUNT(*) FROM products p WHERE p.organization_id = ? AND p.kind = 'stay' AND ${presentProductSql('p')} AND NOT ${liveHomeSql('p')}`
 
@@ -393,12 +397,20 @@ function homeAllowanceFrom<T extends Parameters<typeof planFromSubscriptions>[1]
  * homes it allows, and is quoted the published homes price from the Stripe
  * catalog, what each home costs once Growth or Business is chosen.
  */
-export function prepareHomesQuote(organizationId: string | { sql: string }) {
+export function prepareHomesQuote(organizationId: string | { sql: string }, publicationProductId?: string) {
   const scope = typeof organizationId === 'string' ? '?' : organizationId.sql
-  const usage: BatchQuery = { query: `SELECT (${ACTIVE_HOMES_SQL.replace('?', scope)}) AS used, (${DRAFT_HOMES_SQL.replace('?', scope)}) AS drafts`,
-    params: typeof organizationId === 'string' ? [organizationId, organizationId] : [] }
+  const params = typeof organizationId === 'string' ? [organizationId, organizationId] : []
+  const publication = publicationProductId === undefined ? '' : `, (SELECT CASE WHEN ${liveHomeSql('p', true)} AND NOT ${liveHomeSql('p', false)}
+    THEN ${liveHomeUnitsSql('p')} ELSE 0 END FROM products p WHERE p.organization_id = ${scope} AND p.id = ?) AS publication_units`
+  if (publicationProductId !== undefined) params.push(...(typeof organizationId === 'string' ? [organizationId] : []), publicationProductId)
+  const usage: BatchQuery = { query: `SELECT (${ACTIVE_HOMES_SQL.replace('?', scope)}) AS used, (${DRAFT_HOMES_SQL.replace('?', scope)}) AS drafts${publication}`, params }
   const subscriptions = prepareOrganizationSubscriptionTerms(organizationId)
-  return { queries: [usage, subscriptions.query], async read([usageRows, subscriptionRows]: D1Result[], env: CloudflareEnv, resolvedId: string, adding: number, native?: Stripe.Subscription): Promise<HomesQuote> {
+  return { queries: [usage, subscriptions.query], publicationUnits([usageRows]: D1Result[]) {
+    const usage = usageRows?.results[0] as { publication_units?: unknown } | undefined
+    const units = usage?.publication_units
+    if (typeof units !== 'number' || !Number.isSafeInteger(units) || units < 0) throw new Error('Home publication usage could not be read')
+    return units
+  }, async read([usageRows, subscriptionRows]: D1Result[], env: CloudflareEnv, resolvedId: string, adding: number, native?: Stripe.Subscription): Promise<HomesQuote> {
     const usage = usageRows!.results[0] as { used: number; drafts: number } | undefined
     if (!usage) throw new Error('Billing usage could not be read')
     const allowance = homeAllowanceFrom(resolvedId, usage.used, subscriptions.read(subscriptionRows!), adding)
@@ -407,10 +419,9 @@ export function prepareHomesQuote(organizationId: string | { sql: string }) {
     // What the stored subscription says alone, for a screen's document, with no Stripe call.
     const usage = usageRows!.results[0] as { used: number } | undefined
     if (!usage) throw new Error('Billing usage could not be read')
-    const { used, subscription, allowed } = homeAllowanceFrom(resolvedId, usage.used, subscriptions.read(subscriptionRows!), adding)
+    const { subscription, allowed } = homeAllowanceFrom(resolvedId, usage.used, subscriptions.read(subscriptionRows!), adding)
     const included = subscription ? 0 : BASIC_HOMES
-    return { used, included, allowed, additional_homes: additionalHomes(included, used, adding),
-      period_end: subscription?.periodEnd?.toISOString() ?? null, trial_end: subscription?.trialEnd && subscription.trialEnd.getTime() > Date.now() ? subscription.trialEnd.toISOString() : null }
+    return { included, allowed }
   } }
 }
 

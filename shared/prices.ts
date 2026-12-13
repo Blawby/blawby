@@ -238,30 +238,59 @@ export function scopedPriceAmountPatch(prices: readonly Price[], selection: Pric
   }]
 }
 
+function amountParts(locale: string) {
+  return new Intl.NumberFormat(locale).formatToParts(12345.6)
+}
+
+/** Server drafts carry a plain decimal. The editor uses the reader's decimal separator. */
+export function localizeMajorAmount(value: string, locale: string): string {
+  return value.includes('.') ? value.replace('.', amountParts(locale).find(part => part.type === 'decimal')!.value) : value
+}
+
+/** Parse an entered amount exactly, with the locale's grouping and decimal separators when supplied. */
+export function minorAmount(text: string, digits: number, signed = false, zero = false, locale?: string): number | null {
+  if (locale) {
+    const parts = amountParts(locale)
+    const decimal = parts.find(part => part.type === 'decimal')!.value
+    const grouping = parts.find(part => part.type === 'group')?.value
+    const [whole, fraction, ...extra] = text.split(decimal)
+    if (!whole || extra.length || fraction !== undefined && !/^\d+$/.test(fraction)) return null
+    const groups = grouping ? whole.split(grouping) : [whole]
+    if (groups.length > 1 && (!/^-?\d{1,3}$/.test(groups[0]!) || groups.slice(1).some(group => !/^\d{3}$/.test(group)))) return null
+    text = groups.join('') + (fraction === undefined ? '' : `.${fraction}`)
+    // A literal period has no decimal meaning in this locale.
+    if (decimal !== '.' && groups.some(group => group.includes('.'))) return null
+  }
+  const match = /^(-?)(\d+)(?:\.(\d+))?$/.exec(text)
+  if (!match || (match[1] && !signed) || (match[3]?.length ?? 0) > digits) return null
+  const minor = Number(match[2]! + (match[3] ?? '').padEnd(digits, '0'))
+  return Number.isSafeInteger(minor) && (minor > 0 || zero && minor === 0) ? (match[1] ? -minor : minor) : null
+}
+
 export function majorAmountToMinor(value: string, currency: CurrencyCode): number {
   const digits = currencyFractionDigits(currency)
   const pattern = new RegExp(digits === 0 ? '^(?:0|[1-9]\\d*)$' : `^(?:0|[1-9]\\d*)(?:\\.\\d{1,${digits}})?$`)
   if (!pattern.test(value)) throw new Error(`${currency} amounts must use at most ${digits} fraction digits`)
-  const [whole, fraction = ''] = value.split('.')
-  const minor = Number(whole) * (10 ** digits) + Number(fraction.padEnd(digits, '0') || 0)
-  if (!Number.isSafeInteger(minor)) throw new Error('amount exceeds safe integer range')
+  const minor = minorAmount(value, digits, false, true)
+  if (minor === null) throw new Error('amount exceeds safe integer range')
   return minor
 }
 
 // One formatter per locale, currency and precision: building one loads ICU's locale data on every amount otherwise. The locale is the caller's spelling, so at most 500 are kept.
 const amountFormats = new Map<string, Intl.NumberFormat>()
 
-export function formatMinorAmount(unitAmount: number, currency: CurrencyCode, locale = 'en-US', precision?: number | 'compact' | 'spoken'): string {
+export function formatMinorAmount(unitAmount: number, currency: CurrencyCode, locale = 'en-US', precision?: number | 'compact' | 'spoken' | 'omit_whole_fraction'): string {
   if (!Number.isSafeInteger(unitAmount) || unitAmount < 0) throw new Error('unit_amount must be a non-negative safe integer')
   const digits = currencyFractionDigits(currency)
-  const fractionDigits = typeof precision === 'number' ? precision : digits
-  const key = `${locale} ${currency} ${precision ?? digits}`
+  const fractionDigits = typeof precision === 'number' ? precision : precision === 'omit_whole_fraction' && unitAmount % (10 ** digits) === 0 ? 0 : digits
+  const currencyDisplay = precision === 'compact' || precision === 'omit_whole_fraction' ? 'narrowSymbol' : precision === 'spoken' ? 'name' : 'symbol'
+  const minimumFractionDigits = precision === 'compact' ? 0 : fractionDigits
+  const key = `${locale} ${currency} ${currencyDisplay} ${minimumFractionDigits} ${fractionDigits}`
   let format = amountFormats.get(key)
   if (!format) {
     if (amountFormats.size >= 500) amountFormats.clear()
     amountFormats.set(key, format = new Intl.NumberFormat(locale, {
-      style: 'currency', currency, currencyDisplay: precision === 'compact' ? 'narrowSymbol' : precision === 'spoken' ? 'name' : 'symbol',
-      minimumFractionDigits: precision === 'compact' ? 0 : fractionDigits, maximumFractionDigits: fractionDigits,
+      style: 'currency', currency, currencyDisplay, minimumFractionDigits, maximumFractionDigits: fractionDigits,
     }))
   }
   return format.format(unitAmount / (10 ** digits))
@@ -270,6 +299,8 @@ export function formatMinorAmount(unitAmount: number, currency: CurrencyCode, lo
 export function minorAmountToMajor(unitAmount: number, currency: CurrencyCode): string {
   if (!Number.isSafeInteger(unitAmount) || unitAmount < 0) throw new Error('unit_amount must be a non-negative safe integer')
   const digits = currencyFractionDigits(currency)
-  return digits === 0 ? String(unitAmount) : (unitAmount / (10 ** digits)).toFixed(digits)
+  if (!digits) return String(unitAmount)
+  const amount = String(unitAmount).padStart(digits + 1, '0')
+  return `${amount.slice(0, -digits)}.${amount.slice(-digits)}`
 }
 

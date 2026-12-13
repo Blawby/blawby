@@ -9,7 +9,7 @@ import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { locationsScreenEndpoint, productCreatePath, type CatalogField, type CatalogRow, type CatalogScreenDocument, type LocationLeaf } from '~/shared/catalog-screen'
 import { phoneFieldWords, platformText } from '~/shared/platform-locales'
 import { MAX_ORDERED_MEDIA_ASSETS, mediaStillUrl, WRITABLE_MEDIA_CATEGORIES } from '~/shared/media-placement-contract'
-import { MAX_IMAGE_BYTES, MAX_POSTER_BYTES, MAX_VIDEO_BYTES } from '~/server/utils/media-mime'
+import { uploadLimit, MAX_IMAGE_BYTES, MAX_POSTER_BYTES, MAX_VIDEO_BYTES } from '~/server/utils/media-mime'
 import { cloudflareImagesConfigured } from '~/server/utils/cloudflare-images'
 import { photoCategories } from '~/utils/product-presentation'
 import { parseSpecialHours } from '~/shared/reservation-hours'
@@ -145,7 +145,8 @@ function locationDocument(event: H3Event, slug: string, leaf: string, query: Rec
     case 'address': {
       const a = loc.address
       const lines = a?.addressLines ?? []
-      return form(t('address'), [
+      return form(t('address'), ([
+        { key: 'address.regionCode', label: t('country'), kind: 'select', value: a?.regionCode ?? '', placeholder: t('select_country'), choices: listPhoneCountries().map(country => ({ value: country.code, label: country.name })) },
         // Every stored line, then one empty line to add another: an address has as many lines as it needs.
         ...Array.from({ length: Math.max(2, lines.length) + 1 }, (_, at) => text(`address.addressLines.${at}`,
           at === 0 ? t('street_address') : at === 1 ? t('apt_suite_unit') : t('address_line_value_1', { value_1: at + 1 }), lines[at] ?? '', at ? { optional: true } : {})),
@@ -153,14 +154,14 @@ function locationDocument(event: H3Event, slug: string, leaf: string, query: Rec
         text('address.locality', t('city_or_town'), a?.locality ?? '', { optional: true }),
         text('address.administrativeArea', t('state_or_territory'), a?.administrativeArea ?? '', { optional: true }),
         text('address.postalCode', t('postal_code'), a?.postalCode ?? '', { optional: true }),
-        { key: 'address.regionCode', label: t('country'), kind: 'select', value: a?.regionCode ?? '', placeholder: t('select_country'), choices: listPhoneCountries().map(country => ({ value: country.code, label: country.name })) }],
+      ] satisfies CatalogField[]).map(field => ({ ...field, joined: true })),
       { updated_at: loc.updated_at }, a ? { rows: [{ id: 'clear', label: t('clear_address'),
         action: { kind: 'request', label: t('clear_address'), return_to: returnTo, requests: [{ path: patch, method: 'PATCH', body: { address: null, updated_at: loc.updated_at } }] } }] } : {})
     }
     case 'photos': {
       const media = (overview.gallery?.media ?? []) as MediaAsset[]
       const assetPath = `/api/editor/organizations/${encodeURIComponent(organization.id)}/media`
-      const upload = { path: `${assetPath}/upload`, field: 'image' as const, accept: 'image' as const, max_bytes: MAX_IMAGE_BYTES,
+      const upload = { path: `${assetPath}/upload`, field: 'image' as const, accept: 'image' as const, ...uploadLimit(locale, MAX_IMAGE_BYTES),
         choose_label: t('add_photos'), replace_label: t('add_more_photos'), remove_label: t('remove_photo'),
         move_earlier_label: t('move_photo_earlier'), unavailable_label: t('this_device_cannot_choose_a_file_here'), unverified_label: t('the_upload_could_not_be_verified') }
       const categories = photoCategories(organization.vertical, media.map(asset => asset.category)).map(({ id }) => {
@@ -173,7 +174,7 @@ function locationDocument(event: H3Event, slug: string, leaf: string, query: Rec
           default_category: 'other', empty_illustration: '/images/empty-states/photos.webp',
           video_ids: media.filter(asset => asset.kind === 'video').map(asset => asset.id),
           video_label: platformText(locale, 'cms_metadata.registry.video_d534be'), video_unavailable: t('no_video_upload'),
-          ...(videoUpload ? { video: { label: t('add_video'), max_bytes: MAX_VIDEO_BYTES, poster_bytes: MAX_POSTER_BYTES } } : {}),
+          ...(videoUpload ? { video: { label: t('add_video'), ...uploadLimit(locale, MAX_VIDEO_BYTES), poster_bytes: MAX_POSTER_BYTES, poster_too_large_label: uploadLimit(locale, MAX_POSTER_BYTES).too_large_label } } : {}),
           labels: { category: t('category'), all: platformText(locale, 'site.photos.category_all'), select: t('select_media'), done: t('done'),
             remove: t('remove_selected_photos'), empty: t('no_location_media_yet'), no_matches: t('no_results_found'), category_failed: t('failed_to_update_photo'),
             cancel: t('cancel'), save: t('save') },

@@ -17,6 +17,7 @@ const stages = ['section', 'dish', 'photo', 'description', 'price'] as const
 type Step = typeof stages[number]
 
 function readMenuSetup(context: OfferingSetupContext, locationId: string) {
+  const { t } = context
   const { draft, collections: sections, currency, photos } = context.read
   const products = context.read.products.filter(product => product.locations.some(row => row.location_id === locationId))
   const creation = context.read.creation(menuKey(locationId))
@@ -31,7 +32,7 @@ function readMenuSetup(context: OfferingSetupContext, locationId: string) {
   const eligibleSections = dish ? menuSections.filter(section => dish.collections.some(row => row.collection_id === section.id)) : menuSections
   const section = selectedSectionId ? eligibleSections.find(section => section.id === selectedSectionId)
     : eligibleSections.length === 1 ? eligibleSections[0] : undefined
-  if (selectedSectionId && !section || dish && !section) throw offeringSetupChanged('collection_id')
+  if (selectedSectionId && !section || dish && !section) throw offeringSetupChanged(t, 'collection_id')
   const variant = dish?.variants[0]
   const price = variant ? resolveVariantPrice(variant, { currency, location_id: locationId, billing: { type: 'one_time' } }) : null
   const photo = dish ? photos.get(dish.id)?.[0] : undefined
@@ -41,11 +42,11 @@ function readMenuSetup(context: OfferingSetupContext, locationId: string) {
 }
 
 export async function firstMenuSetup(context: OfferingSetupContext, locationId: string | undefined, requested: string | undefined, answer: OfferingSetupAnswer | null): Promise<OfferingSetupResponse> {
-  const { db, env, organizationId, orgSlug, actorId, principal } = context
-  if (!locationId) throw invalidOfferingAnswer('Choose a location for the menu')
+  const { db, env, organizationId, orgSlug, actorId, principal, t } = context
+  if (!locationId) throw invalidOfferingAnswer(t('offering_setup_choose_menu_location'))
   const location = context.read.fullLocations.get(locationId)
   if (location?.id !== locationId || location.status !== 'active') {
-    throw new HTTPError({ statusCode: 404, statusMessage: 'Active location not found', data: { code: 'LOCATION_NOT_FOUND', field: 'location_id' } })
+    throw new HTTPError({ statusCode: 404, statusMessage: t('offering_setup_active_location_not_found'), data: { code: 'LOCATION_NOT_FOUND', field: 'location_id' } })
   }
   const today = offeringToday(orgSlug)
   const exitTo = context.exitTo ?? today
@@ -65,26 +66,26 @@ export async function firstMenuSetup(context: OfferingSetupContext, locationId: 
   const revision = JSON.stringify([chosenSectionId, section?.id, section?.updated_at, dish?.id, dish?.updated_at, photo?.asset_id, menuSections.map(row => row.id)])
   const actor = { actorId }
   const questions = {
-    section: menuSections.length > 1 ? { title: 'Which menu section does this dish belong in?', fields: [
-      offeringField('section', 'Menu section', 'choice', section?.id, { choices: menuSections.map(row => ({ value: row.id, label: row.name })) }),
-    ] } : { title: 'What should your first menu section be called?', fields: [
-      offeringField('section', 'Section name', 'text', section?.name, { placeholder: 'Small plates', max_length: PRODUCT_LIMITS.collectionName }),
+    section: menuSections.length > 1 ? { title: t('offering_setup_dish_section_prompt'), fields: [
+      offeringField('section', t('offering_setup_menu_section'), 'choice', section?.id, { choices: menuSections.map(row => ({ value: row.id, label: row.name })) }),
+    ] } : { title: t('offering_setup_first_section_prompt'), fields: [
+      offeringField('section', t('offering_setup_section_name'), 'text', section?.name, { placeholder: t('offering_setup_small_plates_example'), max_length: PRODUCT_LIMITS.collectionName }),
     ] },
-    dish: { title: 'What’s your first dish called?', fields: [
-      offeringField('dish', 'Dish name', 'text', dish?.name, { placeholder: 'Tamarind prawns', max_length: PRODUCT_LIMITS.name }),
+    dish: { title: t('offering_setup_first_dish_prompt'), fields: [
+      offeringField('dish', t('offering_setup_dish_name'), 'text', dish?.name, { placeholder: t('offering_setup_dish_name_example'), max_length: PRODUCT_LIMITS.name }),
     ] },
-    photo: { title: 'Add a photo of the dish', fields: [
-      offeringField('photo', 'Dish photo', 'photo', photo?.asset_id, { optional: true, display_url: mediaStillUrl(photo) ?? undefined }),
+    photo: { title: t('offering_setup_dish_photo_prompt'), fields: [
+      offeringField('photo', t('offering_setup_dish_photo'), 'photo', photo?.asset_id, { optional: true, display_url: mediaStillUrl(photo) ?? undefined }),
     ] },
-    description: { title: 'How would you describe it?', fields: [
-      offeringField('description', 'Description', 'textarea', dish?.description, { optional: true, max_length: PRODUCT_LIMITS.description }),
+    description: { title: t('offering_setup_dish_description_prompt'), fields: [
+      offeringField('description', t('description'), 'textarea', dish?.description, { optional: true, max_length: PRODUCT_LIMITS.description }),
     ] },
-    price: { title: 'What does it cost?', fields: [
-      offeringField('price', 'Price', 'money', price ? minorAmountToMajor(price.unit_amount, currency) : '', { optional: true, symbol: currencySymbol(currency), min: 0 }),
+    price: { title: t('offering_setup_dish_price_prompt'), fields: [
+      offeringField('price', t('price'), 'money', price ? minorAmountToMajor(price.unit_amount, currency) : '', { optional: true, symbol: currencySymbol(currency), min: 0 }),
     ] },
   }
-  if (!answer) return offeringScreen({ id: step, ...questions[step], index, total: steps.length, backTo: index > 0 ? stepPath(steps[index - 1]!) : exitTo, exitTo, revision })
-  if (answer.step !== step || answer.revision !== revision) throw offeringSetupChanged()
+  if (!answer) return offeringScreen(t, { id: step, ...questions[step], index, total: steps.length, backTo: index > 0 ? stepPath(steps[index - 1]!) : exitTo, exitTo, revision })
+  if (answer.step !== step || answer.revision !== revision) throw offeringSetupChanged(t)
   const value = submittedValue(answer, step)
   const exit = answer.action === 'exit'
   if (exit && !value && (!questions[step].fields[0]?.optional || !questions[step].fields[0]?.value)) return { to: exitTo }
@@ -92,12 +93,12 @@ export async function firstMenuSetup(context: OfferingSetupContext, locationId: 
     let selected = section
     if (menuSections.length > 1) {
       selected = menuSections.find(candidate => candidate.id === value)
-      if (!selected) throw invalidOfferingAnswer('Choose a menu section')
+      if (!selected) throw invalidOfferingAnswer(t('offering_setup_choose_menu_section'))
       if (dish && section && selected.id !== section.id) {
         const [source, destination] = await Promise.all([section, selected].map(row =>
           listCollectionProducts(db, { organizationId, collectionId: row.id }).then(products => products.map(product => product.id)),
         ))
-        if (!source || !destination || !source.includes(dish.id)) throw offeringSetupChanged()
+        if (!source || !destination || !source.includes(dish.id)) throw offeringSetupChanged(t)
         await setCollectionProducts(db, {
           organizationId, collectionId: section.id, actor, expectedProductIds: source,
           productIds: source.filter(id => id !== dish.id),
@@ -107,7 +108,7 @@ export async function firstMenuSetup(context: OfferingSetupContext, locationId: 
     } else {
       const name = requireTrimmedProductString(value, 'section name', PRODUCT_LIMITS.collectionName)
       if (!selected) selected = await createCollection(db, { organizationId, collection: { name, location_id: locationId }, actor, firstAtLocation: true })
-      else if (selected.location_id !== locationId) throw offeringSetupChanged()
+      else if (selected.location_id !== locationId) throw offeringSetupChanged(t)
       else if (name !== selected.name) await updateCollection(db, { organizationId, collectionId: selected.id, patch: { name }, actor, expectedUpdatedAt: selected.updated_at })
     }
     if (!dish && selected.id !== chosenSectionId) {
@@ -117,12 +118,12 @@ export async function firstMenuSetup(context: OfferingSetupContext, locationId: 
         WHERE id = ? AND organization_id = ? AND status = 'committed'
           AND (SELECT value FROM json_each(payload_json, '$.first_menu_section_ids') WHERE key = ?) IS ?`,
       [locationId, selected.id, draft.id, organizationId, locationId, chosenSectionId ?? null])
-      if (result.meta.changes !== 1) throw offeringSetupChanged()
+      if (result.meta.changes !== 1) throw offeringSetupChanged(t)
     }
   } else if (step === 'dish') {
     const name = requireTrimmedProductString(value, 'dish name', PRODUCT_LIMITS.name)
     if (!dish) {
-      if (!section) throw offeringSetupChanged()
+      if (!section) throw offeringSetupChanged(t)
       const existing = await listCollectionProducts(db, { organizationId, collectionId: section.id })
       await createProduct(db, {
         organizationId, env, actor, product: { kind: 'dish', name }, publication: { published: false },
@@ -132,13 +133,13 @@ export async function firstMenuSetup(context: OfferingSetupContext, locationId: 
       await updateProduct(db, { organizationId, env, actor, productId: dish.id, patch: { name, updated_at: dish.updated_at } })
     }
   } else {
-    if (!dish || !variant) throw offeringSetupChanged()
+    if (!dish || !variant) throw offeringSetupChanged(t)
     const target = { organizationId, env, actor, productId: dish.id }
     if (step === 'price') {
       let unitAmount: number | undefined
       if (value) {
         try { unitAmount = majorAmountToMinor(value, currency) }
-        catch (cause) { throw new HTTPError({ statusCode: 400, statusMessage: 'Enter a valid price', cause }) }
+        catch (cause) { throw new HTTPError({ statusCode: 400, statusMessage: t('enter_a_valid_price'), cause }) }
       }
       const scoped = price?.location_id === locationId ? price : null
       const prices = unitAmount === undefined ? scoped ? [{ id: scoped.id, active: false }] : []
@@ -149,7 +150,7 @@ export async function firstMenuSetup(context: OfferingSetupContext, locationId: 
       await setSingleMediaPlacement(db, { organizationId, env, principal, placement: { owner_type: 'product', owner_id: dish.id, slot: 'image' }, assetId: value || null, imageOnly: true })
     }
     if (step === 'description' && value !== dish.description) {
-      if (value.length > PRODUCT_LIMITS.description) throw invalidOfferingAnswer('The description is too long')
+      if (value.length > PRODUCT_LIMITS.description) throw invalidOfferingAnswer(t('offering_setup_description_too_long'))
       await updateProduct(db, { ...target, patch: { description: value, updated_at: dish.updated_at } })
     }
     if (!value) {
@@ -158,7 +159,7 @@ export async function firstMenuSetup(context: OfferingSetupContext, locationId: 
           COALESCE(json_extract(payload_json, '$.first_menu_skips'), json('{}')),
           json_object(?, json_object(?, json('true')))))
         WHERE id = ? AND organization_id = ? AND status = 'committed'`, [dish.id, step, draft.id, organizationId])
-      if (result.meta.changes !== 1) throw offeringSetupChanged()
+      if (result.meta.changes !== 1) throw offeringSetupChanged(t)
     }
   }
   if (exit) return { to: exitTo }

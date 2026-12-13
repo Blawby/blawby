@@ -1,4 +1,5 @@
 'use dom'
+import { errorChainForTelemetry, type ErrorTelemetryEntry } from '../../../../shared/error-telemetry'
 import React, { useEffect, useRef, useState } from 'react'
 import type { DOMProps } from 'expo/dom'
 import { Editor } from '@tiptap/core'
@@ -52,7 +53,7 @@ export default function RichText({ label, canvas, invalid, required, describedBy
   /** The stored Markdown holds what this editor cannot keep (a table, raw HTML, a heading below 3): it is edited as its source instead. */
   onSource(): Promise<void>
   /** The editor could not start: the field says so and cannot be saved. */
-  onFailure(message: string): Promise<void>
+  onFailure(cause: ErrorTelemetryEntry[]): Promise<void>
   dom?: DOMProps
 }) {
   const element = useRef<HTMLDivElement>(null)
@@ -85,7 +86,7 @@ export default function RichText({ label, canvas, invalid, required, describedBy
       onSelectionUpdate: () => redraw(count => count + 1),
       onTransaction: () => redraw(count => count + 1),
     }) } catch (cause) {
-      void onFailure(String(cause))
+      void onFailure(errorChainForTelemetry(cause, 'expo'))
       return
     }
     if (created.getMarkdown() !== value) { created.destroy(); void onSource(); return }

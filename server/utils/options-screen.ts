@@ -41,6 +41,7 @@ export function optionsScreenPane(event: H3Event, slug: string, productId: strin
           option: 'option_45aaac', name_placeholder: 'colour', values_placeholder: 'ruby_reds_celadon_tenmoku', separate_values: 'separate_values_with_commas', swatches_note: 'swatches_optional_one_colour_or_two_for_a_pair',
           add_option: 'add_option_such_as_size_or_colour', variants: 'variants', stock_at: 'stock_at', no_photo: 'no_photo_a13be0', sku: 'sku', in_stock: 'in_stock', track_stock: 'track_stock', track_stock_hint: 'count_how_many_are_on_hand_at_each_location',
           made_to_order: 'make_to_order_when_out_of_stock', made_to_order_hint: 'buyers_can_still_order_it_ships_after_the_made_to_order_time', offer_at_location: 'offer_this_item_at_a_location_before_counting_its_stock', too_many_variants: 'too_many_variants',
+          valid_price: 'enter_a_valid_price', valid_stock: 'enter_a_valid_stock_count', valid_colour: 'enter_every_colour_as_hex',
           option_name: 'option_value_1_name', remove: 'remove_value_1', values_of: 'value_1_values', swatch_color_of: 'value_1_colour', swatch_second_color_of: 'value_1_second_colour', remove_swatch: 'remove_value_1_swatch',
           variant_photo: 'value_1_photo', variant_price: 'value_1_price', variant_sku: 'value_1_sku', variant_stock: 'value_1_in_stock', price: 'price_value_1', stock_at_one: 'stock_at_value_1',
         }).map(([key, id]) => [key, template(id)])),

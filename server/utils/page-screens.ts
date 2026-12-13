@@ -1,3 +1,4 @@
+import { uploadLimit } from '~/server/utils/media-mime'
 import { HTTPError, type H3Event } from 'nitro'
 import { prepareOrganizationLocations, type MemberPane, type MemberResources } from '~/server/utils/dashboard-context'
 import { blockFields, blockMediaSlots, recordFields, requestBlock, type BlockReferences, type EditorBlock } from '~/server/utils/block-fields'
@@ -29,7 +30,9 @@ export function pageScreenPane(event: H3Event, slug: string, leaf: 'pages' | 'pa
   const variantId = String(query.page_id ?? '')
   if (leaf === 'page') {
     if (!variantId) throw new HTTPError({ statusCode: 400, message: 'A page is required' })
-    return editorPane(slug, variantId, [], editor => pageDocument(event, slug, editor))
+    const field = query.page_field
+    if (field !== undefined && field !== 'title' && field !== 'summary') throw new HTTPError({ statusCode: 404, message: 'Page field not found' })
+    return editorPane(slug, variantId, [], editor => pageDocument(event, slug, editor, field))
   }
   const blockId = String(query.block_id ?? '')
   if (leaf === 'section') {
@@ -124,8 +127,8 @@ function prepareEditor(variantId: string, references: ReadonlyArray<keyof BlockR
 type Editor = Awaited<ReturnType<ReturnType<typeof prepareEditor>['read']>>
 type SavedPage = NonNullable<Editor['page']>
 
-const upload = (organizationId: string, t: (key: string) => string): NonNullable<CatalogField['upload']> => ({
-  path: `/api/editor/organizations/${encodeURIComponent(organizationId)}/media/upload`, field: 'image', accept: 'image', max_bytes: 20 * 1024 * 1024,
+const upload = (organizationId: string, locale: string, t: (key: string) => string): NonNullable<CatalogField['upload']> => ({
+  path: `/api/editor/organizations/${encodeURIComponent(organizationId)}/media/upload`, field: 'image', accept: 'image', ...uploadLimit(locale, 20 * 1024 * 1024),
   choose_label: t('add_photos'), replace_label: t('add_more_photos'), remove_label: t('remove_photo'), move_earlier_label: t('move_photo_earlier'),
   unavailable_label: t('this_device_cannot_choose_a_file_here'), unverified_label: t('the_upload_could_not_be_verified') })
 
@@ -156,20 +159,28 @@ function previewOf(editor: Editor, page: SavedPage): string | null {
 }
 
 /** One page: its title and summary, its sections, the sections it can add, and where to preview or view it. */
-function pageDocument(event: H3Event, slug: string, editor: Editor): CatalogScreenDocument {
+function pageDocument(event: H3Event, slug: string, editor: Editor, field?: 'title' | 'summary'): CatalogScreenDocument {
   const locale = applicationLocale(event)
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
   const { page, organization } = editor
   const api = `/api/editor/organizations/${encodeURIComponent(organization.id)}/pages`
   const base = `/dashboard/${encodeURIComponent(slug)}/website/pages`
   if (!page) {
+    if (field) throw new HTTPError({ statusCode: 404, message: 'Page not found' })
     return { title: t('add_a_page'), presentation: dashboardPresentation, back_to: base, groups: [],
-      fields: [{ key: 'title', label: t('title'), kind: 'text', value: '', trim: true }],
+      fields: [{ key: 'title', label: t('title'), kind: 'text', value: '', trim: true, text_editor: {} }],
       save_label: t('create'),
       commit: { kind: 'submit_request', path: api, method: 'POST', base: { locale: editor.sourceLocale, summary: '', page_type: 'custom', recipe: null, sort_order: 0, blocks: [] }, id_key: 'page.id', return_to: `${base}/{id}` },
       rows: [] }
   }
   const blocks = savedBlocks(page)
+  const pageRoute = `${base}/${encodeURIComponent(page.id)}`
+  if (field) return {
+    title: t(field), presentation: dashboardPresentation, back_to: pageRoute, rows: [],
+    fields: [{ key: field, label: t(field), kind: field === 'title' ? 'text' : 'textarea', value: page[field] ?? '', trim: true, optional: field === 'summary', text_editor: {} }],
+    save_label: t('save'), cancel_label: t('cancel'), allow_unchanged: false, desktop_cancel: true,
+    commit: { kind: 'submit_request', path: `${api}/${encodeURIComponent(page.id)}`, method: 'PATCH', base: pageBody(page, blocks), return_to: pageRoute },
+  }
   const registry = tenantPageBlockRegistry(locale)
   const sectionBase = `${base}/${encodeURIComponent(page.id)}/sections`
   const addable = Object.values(registry).filter(definition => isTenantPageBlockAllowed(definition, page.recipe, page.page_type, organization.vertical))
@@ -185,13 +196,13 @@ function pageDocument(event: H3Event, slug: string, editor: Editor): CatalogScre
     key: `content:${block.id}:${field.path.join('.')}`, label: `${tenantPageBlockLabel(block.type, locale)} ${index + 1} · ${field.label}`, source: field.value, multiline: true, rows: 3 })))
   return { title: page.title || t('page'), presentation: dashboardPresentation, back_to: base, image_size: 48,
     preview: catalogPreview(locale, t('value_1_preview', { value_1: page.title || t('page') }), preview, true),
-    fields: [
-      { key: 'title', label: t('title'), kind: 'text', value: page.title, trim: true },
-      { key: 'summary', label: t('summary'), kind: 'textarea', value: page.summary ?? '', optional: true, trim: true },
-    ],
-    groups: [{ id: 'offering', label: '' }, { id: 'sections', label: t('sections') }, { id: 'add', label: t('add_a_section') }, { id: 'view', label: '' }, { id: 'delete', label: '' }],
+    fields: [],
+    groups: [{ id: 'offering', label: '' }, { id: 'metadata', label: '' }, { id: 'sections', label: t('sections') }, { id: 'add', label: t('add_a_section') }, { id: 'view', label: '' }, { id: 'delete', label: '' }],
     rows: [...page.product_id ? [{ id: 'offering', group: 'offering', label: t('offering'), summary: t('the_product_this_page_shows'),
-      to: `/dashboard/${encodeURIComponent(slug)}/products/${encodeURIComponent(page.product_id)}` }] : [], ...sectionRows,
+      to: `/dashboard/${encodeURIComponent(slug)}/products/${encodeURIComponent(page.product_id)}` }] : [],
+      ...(['title', 'summary'] as const).map(id => ({ id, label: t(id), summary: page[id] || t('nothing_written_yet'), to: `${pageRoute}/${id}`,
+        group: 'metadata', summary_lines: 2 })),
+      ...sectionRows,
       ...addable.map((definition): CatalogRow => ({ id: `add-${definition.type}`, group: 'add', label: definition.label, summary: definition.description,
         to: `${sectionBase}/new?type=${definition.type}` })),
       ...preview ? [{ id: 'preview', group: 'view', label: t('preview'), to: previewRoute }] : [],
@@ -199,8 +210,6 @@ function pageDocument(event: H3Event, slug: string, editor: Editor): CatalogScre
       { id: 'delete', group: 'delete', label: t('delete_page'), status: 'error' as const,
         action: { kind: 'request' as const, label: t('delete_page'), return_to: base, requests: [{ path: `${api}/${encodeURIComponent(page.id)}`, method: 'DELETE' as const, body: { updated_at: page.document.updated_at } }],
           confirm: { title: t('delete_page'), detail: page.title || t('page'), confirm_label: t('delete_page'), cancel_label: t('cancel') } } }],
-    save_label: t('save'),
-    commit: { kind: 'submit_request', path: `${api}/${encodeURIComponent(page.id)}`, method: 'PATCH', base: pageBody(page, blocks) },
     localization: { ...translationControl(locale, slug), organization_id: organization.id, resource_type: 'content_document', resource_id: page.page_id, resource_label: page.title || t('page'), page: true,
       settings_path: `/dashboard/${encodeURIComponent(slug)}/website/preferences/localization`,
       fields: [{ key: 'title', label: t('title'), source: page.title }, { key: 'summary', label: t('summary'), source: page.summary, multiline: true, rows: 3 }, ...localized] } }
@@ -233,7 +242,7 @@ function sectionDocument(event: H3Event, slug: string, editor: Editor, blockId: 
   const sent = [...blocks.slice(0, index), requestBlock(block, slot => own.has(slot)) as PageBlock, ...blocks.slice(creating ? index : index + 1)]
   const body = (next: PageBlock[]) => pageBody(page, next)
   const patch = (next: PageBlock[]) => ({ path: api, method: 'PATCH' as const, body: body(next) })
-  const fields = blockFields(locale, block, prefix, null, upload(editor.organization.id, t), platform, { references: editor.references, recordScreens: true,
+  const fields = blockFields(locale, block, prefix, null, upload(editor.organization.id, locale, t), platform, { references: editor.references, recordScreens: true,
     split: { list: 'blocks', index, rest: createTenantPageBlock('markdown', createTenantPageEditorData('markdown')) as unknown as Record<string, unknown>, to: type => `${base}/sections/new?${new URLSearchParams({ type, after: block.id })}` } })
 
   const lists = Object.entries(definition.fields).flatMap(([name, field]) => field.kind === 'list' && field.of
@@ -303,7 +312,7 @@ function recordDocument(event: H3Event, slug: string, editor: Editor, blockId: s
   }
   const remaining = records.map((_, position) => position).filter(position => position !== at)
   return { title: creating ? nouns.add : tenantPageRecordTitle(records[at]!, saved.type as TenantPageBlockType, collection as TenantPageBlockCollection, at, locale), presentation: dashboardPresentation, back_to: section,
-    fields: recordFields(locale, saved, collection, at, prefix, upload(editor.organization.id, t)),
+    fields: recordFields(locale, saved, collection, at, prefix, upload(editor.organization.id, locale, t)),
     groups: [{ id: 'order', label: '' }],
     rows: [...reorder(-1), ...reorder(1), ...creating ? [] : [{ id: 'remove', group: 'order', label: t('remove'), action: { kind: 'request' as const, label: t('remove'), return_to: section,
       requests: [{ path: api, method: 'PATCH' as const, body: pageBody(page, next(block => reorderTenantPageRecords(block as never, collection as TenantPageBlockCollection, remaining))) }] } }]],

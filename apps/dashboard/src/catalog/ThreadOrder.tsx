@@ -1,3 +1,4 @@
+import { ReadFailure } from '../ReadFailure'
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { Pressable, Text, TextInput, View } from 'react-native'
 import type { ThreadScreen } from '../../../../shared/catalog-screen'
@@ -5,7 +6,7 @@ import { pickupOrderStatus, shippingAddressLines, type OrderFulfillment } from '
 import { formatMinorAmount } from '../../../../shared/prices'
 import { formatCalendarDate } from '../../../../utils/timezone'
 import type { DashboardHost } from '../host'
-import { message, Said, type CatalogInk } from './ink'
+import { useMessage, Said, type CatalogInk } from './ink'
 import type { ThreadWords } from './Thread'
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -21,8 +22,10 @@ interface Capabilities { can_fulfill_order: boolean; can_mark_order_ready: boole
 
 /** The order a buyer's conversation is about: what was bought, where it goes and by when, what was paid, and the one action left. */
 export function ThreadOrder({ data, host, ink, L, changed }: { data: ThreadScreen; host: DashboardHost; ink: CatalogInk; L: ThreadWords; changed(): Promise<void> }) {
+  const say = useMessage(undefined, host)
   const [order, setOrder] = useState<Order | null>(null)
   const [capabilities, setCapabilities] = useState<Capabilities>()
+  const [readError, setReadError] = useState('')
   const [error, setError] = useState('')
   const [open, setOpen] = useState(false)
   const [carrier, setCarrier] = useState('')
@@ -30,8 +33,8 @@ export function ThreadOrder({ data, host, ink, L, changed }: { data: ThreadScree
   const [trackingUrl, setTrackingUrl] = useState('')
   const [saving, setSaving] = useState(false)
   const fulfilled = useRef(0)
-  const currentRead = useRef({ host, L })
-  currentRead.current = { host, L }
+  const currentRead = useRef({ host, L, drawn: order !== null })
+  currentRead.current = { host, L, drawn: order !== null }
   const { subscribeRefresh } = host
   const load = useCallback(async () => {
     const started = fulfilled.current
@@ -40,16 +43,17 @@ export function ThreadOrder({ data, host, ink, L, changed }: { data: ThreadScree
       const result = await host.request(`/api/dashboard/orders?${new URLSearchParams({ conversation_id: data.conversation_id })}`)
       // A fulfillment finished while this read was in flight: its answer is older than the saved order.
       if (fulfilled.current !== started) return
-      if (!isRecord(result) || !isRecord(result.capabilities)) throw new Said(L('cms.the_order_could_not_be_loaded'))
+      if (!isRecord(result) || !isRecord(result.capabilities)) throw new Error('Invalid order response')
       const next = result.order as Order | null
-      setOrder(next); setCapabilities(result.capabilities as unknown as Capabilities)
+      setReadError(''); setOrder(next); setCapabilities(result.capabilities as unknown as Capabilities)
       if (!next) setError(L('cms.this_order_could_not_be_found'))
       else { setError(''); setOpen(was => was || (next.status === 'paid' && !next.fulfilled_at)) }
-    } catch (cause) { setError(message(cause)) }
-  }, [data.conversation_id])
+    } catch (cause) { setReadError(say(cause, 'read', L('cms.the_order_could_not_be_loaded'))) }
+  }, [data.conversation_id, say])
   useEffect(() => { void load() }, [load])
   useEffect(() => subscribeRefresh(() => void load()), [subscribeRefresh, load])
-  if (!order) return error ? <Text accessibilityRole="alert" style={{ color: ink.accent, marginHorizontal: 16 }}>{error}</Text> : null
+  const failure = readError ? <ReadFailure message={readError} retry={() => void load()} color={ink.accent} label={L('cms.retry')} /> : null
+  if (!order) return failure ?? (error ? <Text accessibilityRole="alert" style={{ color: ink.accent, marginHorizontal: 16 }}>{error}</Text> : null)
   const text = { color: ink.text } as const
   const money = (amount: number) => formatMinorAmount(amount, order.currency as Parameters<typeof formatMinorAmount>[1])
   const total = order.payment?.captured_amount || order.subtotal_amount + order.shipping_amount
@@ -72,12 +76,13 @@ export function ThreadOrder({ data, host, ink, L, changed }: { data: ThreadScree
       setOrder(saved.order as unknown as Order)
       if (isRecord(saved.capabilities)) setCapabilities(saved.capabilities as unknown as Capabilities)
       await changed()
-    } catch (cause) { setError(message(cause)) } finally { setSaving(false) }
+    } catch (cause) { setError(say(cause)) } finally { setSaving(false) }
   }
   const input = (value: string, set: (value: string) => void, label: string) => <TextInput accessibilityLabel={label} placeholder={label} placeholderTextColor={ink.secondary} value={value} onChangeText={set} autoCapitalize="none" style={{ padding: 12, borderRadius: 8, backgroundColor: ink.background, color: ink.text }} />
   const link = (label: string, to: string, presentation: 'external' | 'page') => <Text accessibilityRole="link" style={{ ...text, fontWeight: '500', textDecorationLine: 'underline' }} onPress={() => void host.openRoute({ to, presentation })}>{label}</Text>
   const blocked = saving || order.delivery_method === 'shipping' && !carrier.trim()
   return <View style={{ marginHorizontal: 16, marginBottom: 12, borderRadius: 12, backgroundColor: ink.card }}>
+    {failure}
     <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={() => setOpen(!open)} style={{ padding: 16, flexDirection: 'row', justifyContent: 'space-between', gap: 12 }}>
       <View style={{ flex: 1 }}><Text style={{ ...text, fontSize: 16, fontWeight: '600' }}>{L('cms.order_value_1', { value_1: order.number })}</Text>
         <Text numberOfLines={1} style={{ color: ink.secondary }}>{order.fulfilled_at ? `${status} ${day(order.fulfilled_at.slice(0, 10))}` : status}</Text></View>

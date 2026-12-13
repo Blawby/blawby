@@ -75,7 +75,8 @@ test('a new owner builds a draft and creates a site through the routed flow', as
   const name = `E2E Wizard ${Date.now().toString(36)}`
 
   // Restaurant setup has six steps when the reader picks a zone and five when the country sets it.
-  const step = (position: number, total = 6) => page.getByText(`Step ${position} of ${total}`, { exact: true })
+  const step = (position: number, total = 6) => page.getByRole('progressbar', { name: 'Setup progress' })
+    .and(page.locator(`[aria-valuenow="${position}"][aria-valuemax="${total}"][aria-valuetext="Step ${position} of ${total}"]`))
   const advance = async (label: string, next: number, total = 6) => {
     await page.getByRole('button', { name: label, exact: true }).click()
     await expect(step(next, total)).toBeVisible()

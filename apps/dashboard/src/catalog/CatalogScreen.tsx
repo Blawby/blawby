@@ -76,7 +76,7 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
     const into = scrolled.current, scroll = scroller.current
     // A screen with no scroller has nothing to scroll: what to show is already on it.
     if (!into || !scroll) return
-    target.measureLayout(into, (_x, y) => scroll.scrollTo({ y, animated: true }), () => { throw new Error('measureLayout failed for a view inside its own screen') })
+    target.measureLayout(into, (_x, y) => scroll.scrollTo({ y, animated: true }))
   }
 
   const scrolled = useRef<React.ComponentRef<typeof View>>(null)

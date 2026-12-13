@@ -38,7 +38,7 @@ function StoreCopy({ host, screen, ink }: Parts) {
     setError('')
     try {
       if (!host.upload) throw new Said(t('the_signed_copy_could_not_be_added'))
-      if (await host.upload(screen.endpoints.store, 'file', screen.max_bytes, 'pdf') !== undefined) await leave(host, screen.back_to)
+      if (await host.upload(screen.endpoints.store, 'file', screen, 'pdf') !== undefined) await leave(host, screen.back_to)
     } catch (cause) { setError(message(cause, unreachable)) } finally { setBusy(false) }
   }
   return <ScrollView style={{ flex: 1, backgroundColor: ink.background }} contentContainerStyle={{ padding: 16, gap: 16 }}>
@@ -71,7 +71,7 @@ function Prepare({ host, screen, ink }: Parts) {
     setError('')
     try {
       if (!host.pdf) throw new Said(t('the_pages_could_not_be_shown'))
-      const picked = await host.pdf.pick(screen.max_bytes)
+      const picked = await host.pdf.pick(screen)
       if (!picked) return
       filled.current = false
       setFile(picked)
@@ -96,7 +96,7 @@ function Prepare({ host, screen, ink }: Parts) {
     setError('')
     try {
       if (!host.upload) throw new Said(t('the_signed_copy_could_not_be_added'))
-      if (await host.upload(screen.endpoints.store, 'file', screen.max_bytes, 'pdf') !== undefined) await leave(host, screen.back_to)
+      if (await host.upload(screen.endpoints.store, 'file', screen, 'pdf') !== undefined) await leave(host, screen.back_to)
     } catch (cause) { fail(cause) } finally { setBusy(undefined) }
   }
   const closeWorkspace = () => {

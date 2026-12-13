@@ -331,20 +331,17 @@ function SearchField({ node, style, origin, action }: Pick<Props, 'node' | 'orig
 
 function SuggestedReplies({ node, style, label, preference, ink }: Pick<Props, 'node'> & { style: ViewStyle; label: TextStyle; preference: NonNullable<Props['suggestedReplies']>; ink: Ink }) {
   const [on, setOn] = useState(preference.read)
-  const [problem, setProblem] = useState<Problem>()
+  const [failure, setFailure] = useState<{ cause: unknown }>()
+  if (failure) throw failure.cause
   const change = (value: boolean) => {
     try { preference.write(value) } catch (cause) {
-      setProblem({ id: `${node.id}-error`, message: cause instanceof Error ? cause.message : String(cause) })
+      setFailure({ cause })
       return
     }
     setOn(value)
-    setProblem(undefined)
   }
-  return <>
-    <View style={[style, { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }]}>
-      <Text style={label}>{node.text}</Text>
-      <Toggle testID={node.id} label={node.accessibility_label!} value={on} setValue={change} problem={problem} ink={ink} />
-    </View>
-    <FieldError problem={problem} ink={ink} />
-  </>
+  return <View style={[style, { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }]}>
+    <Text style={label}>{node.text}</Text>
+    <Toggle testID={node.id} label={node.accessibility_label!} value={on} setValue={change} ink={ink} />
+  </View>
 }

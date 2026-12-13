@@ -1,3 +1,4 @@
+import { uploadLimit, MAX_IMAGE_BYTES } from '~/server/utils/media-mime'
 import type { H3Event } from 'nitro'
 import { loadConversationPage, prepareConversationPage } from '~/server/domain/conversation-history'
 import type { BatchQuery } from '~/server/db'
@@ -7,7 +8,7 @@ import { messageSession } from '~/server/utils/conversation-request'
 import { applicationLocale } from '~/server/utils/localization'
 import type { CatalogScreenDocument } from '~/shared/catalog-screen'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
-import { platformLocale } from '~/shared/platform-locales'
+import { platformLocale, platformText } from '~/shared/platform-locales'
 import { THREAD_LABEL_KEYS, threadLabel } from '~/shared/thread-labels'
 import { accountReservationPath, guestConversationPath, type ConversationPage } from '~/shared/messages-contract'
 import { getVerticalCopy } from '~/utils/vertical-copy'
@@ -53,6 +54,6 @@ function threadDocument(locale: string, query: URLSearchParams, page: Conversati
     ? personal ? accountReservationPath(conversationId) : `${guestConversationPath(slug, conversationId)}/reservation/${encodeURIComponent(bookingId)}` : undefined
   return {
     title: page.conversation.title, rows: [], fields: [], presentation: dashboardPresentation, ...(reservation ? { auto_open: reservation } : {}),
-    thread: { conversation_id: conversationId, api_path: `/api/messages/${encodeURIComponent(conversationId)}`, personal, org_slug: personal ? null : slug, viewer_user_id: viewerUserId, party: vertical === 'service' ? 'clients' : 'guests', party_label: party.guestsLabelPlural, locale, labels, page },
+    thread: { conversation_id: conversationId, api_path: `/api/messages/${encodeURIComponent(conversationId)}`, personal, org_slug: personal ? null : slug, viewer_user_id: viewerUserId, party: vertical === 'service' ? 'clients' : 'guests', party_label: party.guestsLabelPlural, locale, labels, page, photo_upload: { ...uploadLimit(locale, MAX_IMAGE_BYTES), unreadable_label: platformText(locale, 'cms.the_photo_could_not_be_read') } },
   }
 }

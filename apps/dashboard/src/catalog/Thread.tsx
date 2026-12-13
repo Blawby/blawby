@@ -259,11 +259,11 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
     if (!photosAllowed || !pasted || typeof node?.addEventListener !== 'function') return
     const onPaste = (event: Event) => {
       // The photos join the composer as it is when they are ready, not as it was when the paste began.
-      void pasted(event, 10 * 1024 * 1024).then(picked => attach.current(picked), (cause: unknown) => setFailure(message(cause, unreachable)))
+      void pasted(event, data.photo_upload).then(picked => attach.current(picked), (cause: unknown) => setFailure(message(cause, unreachable)))
     }
     node.addEventListener('paste', onPaste)
     return () => node.removeEventListener('paste', onPaste)
-  }, [host.photos, photosAllowed])
+  }, [host.photos, photosAllowed, data.photo_upload, unreachable])
   const guestPath = `/api/dashboard/organizations/${encodeURIComponent(conversation.organization_id)}/guest-threads/${encodeURIComponent(data.conversation_id)}`
   const suggest = async () => {
     if (!latestGuestMessage || suggesting) return
@@ -280,7 +280,7 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
     try {
       if (!host.photos) throw new Said(L('cms.the_photo_could_not_be_read'))
       if (photos.length >= maxPhotos) throw new Said(photoLimit)
-      const picked = await host.photos.pick(10 * 1024 * 1024, maxPhotos - photos.length)
+      const picked = await host.photos.pick(data.photo_upload, maxPhotos - photos.length)
       attach.current(picked)
     } catch (cause) { setFailure(message(cause, unreachable)) }
   }
@@ -527,7 +527,7 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
     </View>
     {opened ? <FormSheet key={opened} host={host} endpoint={opened} close={async (_path, saved) => { setOpened(current => current === opened ? null : current); if (saved) await refresh() }} /> : null}
     {sheet ? <ThreadSheet manageFirst={manageIntent} data={data} page={page} host={host} ink={ink} L={L} close={() => setSheet(false)} changed={refresh} left={left} reservationTo={reservationTo} view={(photos, at) => setViewer({ photos, at })} /> : null}
-    {checklist ? <ChecklistSheet checklist={checklist.checklist} path={checklist.path} host={host} ink={ink} L={L} view={(photo: ChecklistPhoto) => setViewer({ photos: [photo.url], at: 0 })} close={() => setChecklist(null)} done={() => { setChecklist(null); void refresh() }} /> : null}
+    {checklist ? <ChecklistSheet photoUpload={data.photo_upload} checklist={checklist.checklist} path={checklist.path} host={host} ink={ink} L={L} view={(photo: ChecklistPhoto) => setViewer({ photos: [photo.url], at: 0 })} close={() => setChecklist(null)} done={() => { setChecklist(null); void refresh() }} /> : null}
     {viewer ? <PhotoViewer photos={viewer.photos} at={viewer.at} L={L} ink={ink} close={() => setViewer(null)} /> : null}
     {reporting ? <View accessibilityRole="alert" style={{ position: 'absolute', left: 0, right: 0, bottom: 0, padding: 16, gap: 12, backgroundColor: ink.background, borderTopWidth: 1, borderColor: ink.border }}>
       <Text style={{ color: ink.text, fontWeight: '600', fontSize: 18 }}>{L('cms.report_this_message')}</Text>

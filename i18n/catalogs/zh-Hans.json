@@ -1696,6 +1696,8 @@
   "cms.invitation_sign_in_email": "请使用收到此邀请的电子邮件地址登录。",
   "cms.invitation_sign_in_or_create": "请使用收到此邀请的电子邮件地址登录或创建账户。",
   "cms.invitation_signed_in_email": "当前以 {email} 登录。请使用收到此邀请的电子邮件地址。",
+  "cms.choose_an_invitation": "选择邀请",
+  "cms.file_size_limit": "请选择不超过 {mb} MB 的文件。",
   "cms.invitation_unavailable": "邀请不可用",
   "cms.invitation_wrong_account": "你当前以 {email} 登录。请使用收到邀请的账户。",
   "cms.invite_a_client": "邀请客户",

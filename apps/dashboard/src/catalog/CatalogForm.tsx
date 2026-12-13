@@ -169,7 +169,7 @@ function UploadControl({ field, value, setValue, host, disabled, ink }: { field:
   async function choose() {
     setBusy(true); setFailure('')
     try {
-      const response = await host.upload!(upload.path, upload.field, upload.max_bytes, upload.accept) as { asset_id: string; thumbnail_url?: string; url?: string; file_name?: string } | undefined
+      const response = await host.upload!(upload.path, upload.field, upload, upload.accept) as { asset_id: string; thumbnail_url?: string; url?: string; file_name?: string } | undefined
       if (response === undefined) return
       setValue(response.asset_id)
       setShown({ url: response.thumbnail_url ?? response.url ?? null, name: response.file_name ?? null })
@@ -458,7 +458,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
     setBusy(true)
     setFailure('')
     try {
-      const picked = await host.photos.pick(photoParts.max_bytes, remaining)
+      const picked = await host.photos.pick(photoParts, remaining)
       if (activePhotoPath.current !== photoPath) return
       if (picked.photos.length) setPhotoDraft({ path: photoPath, photos: [...pendingPhotos, ...picked.photos.slice(0, remaining)] })
       setFailure([...picked.refused, ...picked.photos.length > remaining ? [photoParts.limit_label] : []].join(' '))

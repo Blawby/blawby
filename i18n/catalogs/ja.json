@@ -1726,6 +1726,8 @@
   "cms.invitation_sign_in_email": "この招待を受け取ったメールアドレスでログインしてください。",
   "cms.invitation_sign_in_or_create": "この招待を受け取ったメールアドレスでログインするか、アカウントを作成してください。",
   "cms.invitation_signed_in_email": "{email}でログイン中です。この招待を受け取ったメールアドレスを使用してください。",
+  "cms.choose_an_invitation": "招待を選択してください",
+  "cms.file_size_limit": "{mb} MB 以下のファイルを選択してください。",
   "cms.invitation_unavailable": "招待を利用できません",
   "cms.invitation_wrong_account": "{email}でログイン中です。招待を受け取ったアカウントを使用してください。",
   "cms.invite_a_client": "依頼者を招待",

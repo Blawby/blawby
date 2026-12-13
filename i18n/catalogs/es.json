@@ -1696,6 +1696,8 @@
   "cms.invitation_sign_in_email": "Inicia sesión con la dirección de correo que recibió esta invitación.",
   "cms.invitation_sign_in_or_create": "Inicia sesión o crea una cuenta con la dirección de correo que recibió esta invitación.",
   "cms.invitation_signed_in_email": "Has iniciado sesión como {email}. Usa la dirección de correo que recibió esta invitación.",
+  "cms.choose_an_invitation": "Elige una invitación",
+  "cms.file_size_limit": "Elige un archivo de {mb} MB o menos.",
   "cms.invitation_unavailable": "Invitación no disponible",
   "cms.invitation_wrong_account": "Has iniciado sesión como {email}. Usa la cuenta que recibió la invitación.",
   "cms.invite_a_client": "Invitar a un cliente",

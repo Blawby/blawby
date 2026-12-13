@@ -33,7 +33,7 @@ async function answer(path: string, method: string, body: BodyInit | undefined, 
   }).catch((cause: unknown) => { throw signal?.aborted ? cause : Object.assign(new Error('The request did not reach the server', { cause }), { unreachable: true }) })
   const isJson = response.headers.get('content-type')?.includes('application/json')
   if (!response.ok) {
-    const failure: Error & { statusCode: number; requestId: string | null; field?: string; financial_approval_url?: string; code?: string; data?: Record<string, unknown> } = Object.assign(new Error(response.statusText || `HTTP ${response.status}`), { statusCode: response.status, requestId: response.headers.get('x-request-id') })
+    const failure: Error & { statusCode: number; requestId: string | null; field?: string; financial_approval_url?: string; code?: string; data?: Record<string, unknown> } = Object.assign(new Error(`No refusal sentence in HTTP ${response.status}`), { statusCode: response.status, requestId: response.headers.get('x-request-id') })
     if (isJson) {
       const value = await response.json() as { message?: unknown; error?: unknown; field?: unknown; data?: { code?: unknown; field?: unknown; financial_approval_url?: unknown } & Record<string, unknown> } | null
       const message = value?.message ?? value?.error
@@ -46,8 +46,9 @@ async function answer(path: string, method: string, body: BodyInit | undefined, 
       if (typeof approval === 'string' && approval) failure.financial_approval_url = approval
       // A refusal a form can override names its code, and the details it is said with.
       if (typeof value?.data?.code === 'string') Object.assign(failure, { code: value.data.code, data: value.data })
+      if (typeof message === 'string' && message) throw failure
     }
-    throw failure
+    throw new Error(failure.message, { cause: failure })
   }
   const events = response.headers.get('x-announced-events')
   if (events) announced.push(...events.split(','))

@@ -2,6 +2,7 @@ import { Linking, Platform as System } from 'react-native'
 import { router, type Href } from 'expo-router'
 import { handRouteDraft, Said, type CameraPhotoErrors, type DashboardHost, type ShellProps } from '@blawby/dashboard/host'
 import { buildLoginUrl } from '../../../shared/auth/return-target'
+import type { PhotoUploadLimit, UploadLimit } from '../../../shared/catalog-screen'
 import type { DashboardLevel } from '../../../shared/dashboard-route'
 import { MEMBER_BUSY_SCOPES } from '../../../shared/member-scheduling'
 import { nativeInvitationRoute, validInvitationId } from '../app/+native-intent'
@@ -34,11 +35,11 @@ const photos = (picked: Picked) => ({ photos: picked.files.map(file => ({ name: 
 export interface Platform {
   embeddingOrigin?: string
   /** The device's file chooser; `photo` makes each image small enough to send. Nothing chosen resolves none. */
-  pick(kind: 'image' | 'video' | 'pdf', maxBytes: number, photo?: boolean, count?: number): Promise<Picked>
-  capturePhoto?(maxBytes: number, errors: CameraPhotoErrors): Promise<Picked>
+  pick(kind: 'image' | 'video' | 'pdf', limit: UploadLimit, count?: number, unreadable?: string): Promise<Picked>
+  capturePhoto?(limit: PhotoUploadLimit, errors: CameraPhotoErrors): Promise<Picked>
   videoPoster?(video: PickedFile): Promise<PickedFile>
   /** The images a paste event carries, up to `count`, each made small enough to send, where the device pastes files. */
-  pasted?(event: unknown, maxBytes: number): Promise<Picked>
+  pasted?(event: unknown, limit: PhotoUploadLimit): Promise<Picked>
   device: DashboardHost['device']
   subscribeDevice: DashboardHost['subscribeDevice']
   subscribeRefresh: DashboardHost['subscribeRefresh']
@@ -134,27 +135,28 @@ export function createHost(context: Pick<ShellState, 'userId' | 'organizationId'
     changed: platform.changed,
     printItinerary: platform.printItinerary,
     ...platform.extras(context),
-    async upload(path, field, maxBytes, accept = 'image', fields = {}) {
-      const file = one(await platform.pick(accept, maxBytes))
+    async upload(path, field, limit, accept = 'image', fields = {}) {
+      const file = one(await platform.pick(accept, limit))
       if (!file) return undefined
       const body = form(fields)
       body.append(field, file.part, file.name)
       return await send(path, 'POST', body, false)
     },
-    async uploadVideo(path, videoBytes, posterBytes) {
-      const video = one(await platform.pick('video', videoBytes))
+    async uploadVideo(path, videoLimit, posterLimit) {
+      const video = one(await platform.pick('video', videoLimit))
       if (!video) return undefined
-      const poster = platform.videoPoster ? await platform.videoPoster(video) : one(await platform.pick('image', posterBytes))
+      const poster = platform.videoPoster ? await platform.videoPoster(video) : one(await platform.pick('image', posterLimit))
       if (!poster) return undefined
+      if (poster.part.size > posterLimit.max_bytes) throw new Said(posterLimit.too_large_label)
       const body = new FormData()
       body.append('video', video.part, video.name)
       body.append('thumbnail', poster.part, poster.name)
       return await send(path, 'POST', body, false)
     },
     photos: {
-      pick: async (maxBytes, count) => photos(await platform.pick('image', maxBytes, true, count)),
-      ...platform.capturePhoto && { capture: async (maxBytes: number, errors: CameraPhotoErrors) => photos(await platform.capturePhoto!(maxBytes, errors)) },
-      ...platform.pasted && { pasted: async (event: unknown, maxBytes: number) => photos(await platform.pasted!(event, maxBytes)) },
+      pick: async (limit, count) => photos(await platform.pick('image', limit, count, limit.unreadable_label)),
+      ...platform.capturePhoto && { capture: async (limit: PhotoUploadLimit, errors: CameraPhotoErrors) => photos(await platform.capturePhoto!(limit, errors)) },
+      ...platform.pasted && { pasted: async (event: unknown, limit: PhotoUploadLimit) => photos(await platform.pasted!(event, limit)) },
       post(path, fields, files) {
         const body = form(fields)
         for (const [field, photo] of files) body.append(field, (photo.file as PickedFile).part, photo.name)
@@ -162,8 +164,8 @@ export function createHost(context: Pick<ShellState, 'userId' | 'organizationId'
       },
     },
     pdf: {
-      async pick(maxBytes) {
-        const file = one(await platform.pick('pdf', maxBytes))
+      async pick(limit) {
+        const file = one(await platform.pick('pdf', limit))
         return file && { name: file.name, bytes: await file.bytes() }
       },
       post(path, file, fields) {

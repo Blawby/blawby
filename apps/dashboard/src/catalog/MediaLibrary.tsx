@@ -2,7 +2,7 @@ import React, { createContext, useContext, useEffect, useState } from 'react'
 import { OutlineButton } from '../FormControls'
 import { ActivityIndicator, Image, Pressable, ScrollView, Text, View } from 'react-native'
 import { Modal } from '../Dialog'
-import type { CatalogScreenDocument } from '../../../../shared/catalog-screen'
+import type { CatalogScreenDocument, UploadLimit } from '../../../../shared/catalog-screen'
 import type { DashboardHost } from '../host'
 import { message, useUnreachable, Said, type CatalogInk } from './ink'
 import { Backdrop } from '../Backdrop'
@@ -12,7 +12,7 @@ export const MediaLibraryLabels = createContext<CatalogScreenDocument['media_lib
 
 interface Asset { id: string; kind: string; thumbnail_url?: string | null; public_url?: string; category?: string | null; file_name?: string; alt_text?: string }
 export interface LibraryChoice { asset_id: string; url: string | null; public_url: string | null; category?: string | null }
-type LibraryUpload = { maxBytes: number; label: string; unavailable: string; failed: string; notReady: string }
+type LibraryUpload = UploadLimit & { label: string; unavailable: string; failed: string; notReady: string }
 const isAssets = (value: unknown): value is { media: Asset[] } => typeof value === 'object' && value !== null && Array.isArray((value as { media?: unknown }).media)
   && (value as { media: unknown[] }).media.every(item => typeof item === 'object' && item !== null && typeof (item as { id?: unknown }).id === 'string')
 
@@ -46,8 +46,8 @@ export function LibraryButton({ host, uploadPath, upload, accept, includeVideo, 
     setUploading(true)
     setFailure('')
     try {
-      if (!host.upload) throw new Error(config.unavailable)
-      const response = await host.upload(uploadPath, 'image', config.maxBytes, 'image')
+      if (!host.upload) throw new Said(config.unavailable)
+      const response = await host.upload(uploadPath, 'image', config, 'image')
       if (response === undefined) return
       const uploaded = response as { asset_id?: unknown; public_url?: unknown; thumbnail_url?: unknown } | null
       if (typeof uploaded?.asset_id !== 'string' || typeof uploaded.public_url !== 'string') throw new Error(config.failed)

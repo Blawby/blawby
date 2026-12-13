@@ -48,7 +48,7 @@ function FieldEdit({ field, edit, host, ink, size, open, toggle, saved }: {
     {!!failure && <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure}</Text>}
     {open && edit.kind === 'upload_avatar' && <View style={{ gap: 12 }}>
       {host.upload ? button(edit.label, () => void run(async () => {
-        const response = await host.upload!(edit.path, edit.field, edit.max_bytes)
+        const response = await host.upload!(edit.path, edit.field, edit)
         if (response === undefined) return
         const warning = (response as { previous_image_cleanup_error?: unknown }).previous_image_cleanup_error
         if (typeof warning === 'string') setFailure(warning)

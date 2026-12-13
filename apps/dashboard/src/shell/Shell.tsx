@@ -38,7 +38,7 @@ function Avatar({ name, image, size, ink }: { name: string; image: string | null
  * URL's panes, the Menu beside them, search, and what the shell has to say about the session. Everything it draws comes from the server's workspace
  * description and the documents the panes read.
  */
-export function DashboardShell({ host, url, levels, workspace, personal, covered, scopeKnown, account, unread, impersonating, failure, missing, alert, colorScheme, initialDocuments }: ShellProps) {
+export function DashboardShell({ host, url, levels, workspace, personal, covered, scopeKnown, account, unread, impersonating, failure, alert, colorScheme, initialDocuments }: ShellProps) {
   const bp = useBreakpoints()
   const systemScheme = useColorScheme()
   const scheme = (colorScheme ?? systemScheme) === 'dark' ? 'dark' : 'light'
@@ -63,6 +63,10 @@ export function DashboardShell({ host, url, levels, workspace, personal, covered
   const documents = useRef<ReturnType<typeof createDocuments>>(undefined)
   documents.current ??= createDocuments(() => latestHost.current.request)
   const store = documents.current
+  const paneHost = useMemo<DashboardHost>(() => ({ ...host, changed(scope) {
+    store.clear()
+    host.changed?.(scope)
+  } }), [host, store])
   // A flow that creates an organization has no tabs.
   const tabs = !workspace || scopeKnown === false || levels.some(level => level.tabs === false) ? [] : workspace.sections
   const active = levels.at(-1)?.tab
@@ -207,9 +211,8 @@ export function DashboardShell({ host, url, levels, workspace, personal, covered
     </View> : null}
     {/* Keep open screens and their refresh subscriptions alive while the offline state covers their content. */}
     <View style={{ flex: 1, minHeight: 0, display: hideContent ? 'none' : 'flex' }}>
-      {levels.length ? <Panes host={host} url={url} levels={levels} bp={bp} ink={ink} labels={chrome} colorScheme={scheme} initialDocuments={initialDocuments} held={store.held}
+      {levels.length ? <Panes host={paneHost} url={url} levels={levels} bp={bp} ink={ink} labels={chrome} colorScheme={scheme} initialDocuments={initialDocuments} held={store.held}
         arrivingDocument={arrivingDocument} covered={covered} menuTo={menu?.to} openSearch={() => setSearchOpen(true)} /> : <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 }}>
-        {missing ? <Text accessibilityRole="alert" style={{ color: ink.text, fontSize: 16, textAlign: 'center' }}>{missing}</Text> : null}
       </View>}
     </View>
     {tabs.length && workspace && !bp.md ? <WorkspaceTabs workspace={workspace} active={active} unread={unread} colorScheme={scheme} select={go} intent={intent} /> : null}

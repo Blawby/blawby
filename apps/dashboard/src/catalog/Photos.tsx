@@ -47,8 +47,8 @@ export function PhotosControl({ field, values, setValues, host, disabled, ink }:
     try {
       const category = gallery && (gallery.categories.some(choice => choice.value === filter && choice.writable) ? filter! : gallery.default_category)
       const path = category ? `${upload.path}?${new URLSearchParams({ category })}` : upload.path
-      const uploadFile = video && videoUpload && host.uploadVideo ? () => host.uploadVideo!(path, videoUpload.max_bytes, videoUpload.poster_bytes)
-        : !video && host.upload ? () => host.upload!(path, upload.field, upload.max_bytes, upload.accept) : undefined
+      const uploadFile = video && videoUpload && host.uploadVideo ? () => host.uploadVideo!(path, videoUpload, { max_bytes: videoUpload.poster_bytes, too_large_label: videoUpload.poster_too_large_label })
+        : !video && host.upload ? () => host.upload!(path, upload.field, upload, upload.accept) : undefined
       if (!uploadFile) throw new Said(upload.unavailable_label ?? upload.choose_label)
       const response = await uploadFile()
       if (response === undefined) return

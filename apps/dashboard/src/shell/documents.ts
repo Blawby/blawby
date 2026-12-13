@@ -10,6 +10,7 @@ export function createDocuments(request: () => DashboardHost['request']) {
   const held = new Map<string, Held>()
   const prepared = (entry: Held | undefined, fresh: number) => entry?.value !== undefined && Date.now() - entry.at < fresh
   return {
+    clear: () => held.clear(),
     held: (path: string) => held.get(path)?.value,
     /** An arriving pane joins the read already started for it and sees its refusal, if any. */
     arriving(path: string, fresh: number): Promise<unknown> | undefined {
@@ -22,15 +23,17 @@ export function createDocuments(request: () => DashboardHost['request']) {
      */
     prefetch(path: string, fresh: number): Promise<unknown> {
       const entry = held.get(path)
-      if (entry?.reading) return entry.reading.then(value => value, () => undefined)
+      if (entry?.reading) return entry.reading.then(() => held.get(path)?.value, () => undefined)
       if (prepared(entry, fresh)) return Promise.resolve(entry?.value)
       const reading = request()(path)
-      held.set(path, { value: entry?.value, at: entry?.at ?? 0, reading })
+      const pending = { value: entry?.value, at: entry?.at ?? 0, reading }
+      held.set(path, pending)
       return reading.then((value) => {
+        if (held.get(path) !== pending) return undefined
         held.set(path, { value, at: Date.now() })
         return value
       }, () => {
-        held.set(path, { value: entry?.value, at: entry?.at ?? 0 })
+        if (held.get(path) === pending) held.set(path, { value: entry?.value, at: entry?.at ?? 0 })
         return undefined
       })
     },

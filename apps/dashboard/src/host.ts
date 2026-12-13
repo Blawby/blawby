@@ -1,11 +1,11 @@
 import type { DeviceNotificationState } from '../../../shared/device-notifications'
 import type { DashboardLayoutAction, LayoutDocument } from '../../../shared/dashboard-layout'
-import type { CatalogItinerary, CatalogScreenDocument } from '../../../shared/catalog-screen'
+import type { CatalogItinerary, CatalogScreenDocument, PhotoUploadLimit, UploadLimit } from '../../../shared/catalog-screen'
 import type { CalendarCapabilities } from '../../../shared/calendar-capabilities'
 import type { DashboardLevel } from '../../../shared/dashboard-route'
 import type { DashboardPresentation } from '../../../shared/dashboard-presentation'
 
-export { Said } from './catalog/ink'
+export { message, Said } from './catalog/ink'
 
 /** What the pane around a screen draws from its document: its title and lead, where Back leads, what it opens first, and its header's actions. A screen that draws its own header says so. */
 export type CatalogHead = Pick<CatalogScreenDocument, 'title' | 'lead' | 'auto_open' | 'back_to' | 'back_style' | 'create_open' | 'header_actions' | 'palette'> & { owns_header?: boolean
@@ -76,22 +76,22 @@ export interface DashboardHost {
   /** Saves a file on this device: its text, or what the endpoint at `path` answers with. */
   download?(filename: string, source: { path: string } | { text: string }): Promise<void>
   /** The device's photo or PDF chooser: the chosen file is posted as `field` to `path`; nothing chosen resolves undefined. */
-  upload?(path: string, field: string, maxBytes: number, accept?: 'image' | 'pdf', fields?: Record<string, string>): Promise<unknown | undefined>
+  upload?(path: string, field: string, limit: UploadLimit, accept?: 'image' | 'pdf', fields?: Record<string, string>): Promise<unknown | undefined>
   /** A video and its poster sent together to the media upload operation. */
-  uploadVideo?(path: string, videoBytes: number, posterBytes: number): Promise<unknown | undefined>
+  uploadVideo?(path: string, video: UploadLimit, poster: UploadLimit): Promise<unknown | undefined>
   /**
    * Photos chosen on this device, up to `count` at once, or pasted where the device pastes them (`pasted`, given the paste event), made small enough to
    * send, then posted together with other form parts (a checklist's answers beside its photos). Nothing chosen is none.
    */
   /** Each chooses, captures or pastes photos, and names each file it could not use. */
   photos?: {
-    pick(maxBytes: number, count: number): Promise<PickedPhotos>
-    capture?(maxBytes: number, errors: CameraPhotoErrors): Promise<PickedPhotos>
-    pasted?(event: unknown, maxBytes: number): Promise<PickedPhotos>
+    pick(limit: PhotoUploadLimit, count: number): Promise<PickedPhotos>
+    capture?(limit: PhotoUploadLimit, errors: CameraPhotoErrors): Promise<PickedPhotos>
+    pasted?(event: unknown, limit: PhotoUploadLimit): Promise<PickedPhotos>
     post(path: string, fields: Record<string, string>, files: Array<[field: string, photo: PickedPhoto]>): Promise<unknown>
   }
   /** A PDF the reader chooses on this device, held to be drawn and marked, then posted as the `file` of a form with its other parts. */
-  pdf?: { pick(maxBytes: number): Promise<PickedPdf | undefined>; post(path: string, file: PickedPdf, fields: Record<string, string>): Promise<unknown> }
+  pdf?: { pick(limit: UploadLimit): Promise<PickedPdf | undefined>; post(path: string, file: PickedPdf, fields: Record<string, string>): Promise<unknown> }
   /** The reader's appearance preference on this device. */
   appearance?: { read(): 'system' | 'light' | 'dark'; write(value: 'system' | 'light' | 'dark'): void }
   /** The reader's suggested-replies preference on this device. */
@@ -166,8 +166,6 @@ export interface ShellProps {
   /** A background read of the shell failed while what it had is still on screen. */
   /** The shell could not be read at all. */
   failure?: Failure
-  /** The address names no screen: said where its panes would be, under the workspace's own tabs. */
-  missing?: string
   /** A refused change of workspace stays on screen: the session did not move. */
   alert?: { message: string; dismiss(): void }
   colorScheme?: 'light' | 'dark'

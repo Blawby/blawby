@@ -1696,6 +1696,8 @@
   "cms.invitation_sign_in_email": "Accedi con l’indirizzo email che ha ricevuto questo invito.",
   "cms.invitation_sign_in_or_create": "Accedi o crea un account con l’indirizzo email che ha ricevuto questo invito.",
   "cms.invitation_signed_in_email": "Hai effettuato l’accesso come {email}. Usa l’indirizzo email che ha ricevuto questo invito.",
+  "cms.choose_an_invitation": "Scegli un invito",
+  "cms.file_size_limit": "Scegli un file di dimensioni pari o inferiori a {mb} MB.",
   "cms.invitation_unavailable": "Invito non disponibile",
   "cms.invitation_wrong_account": "Hai effettuato l’accesso come {email}. Usa l’account che ha ricevuto l’invito.",
   "cms.invite_a_client": "Invita un cliente",

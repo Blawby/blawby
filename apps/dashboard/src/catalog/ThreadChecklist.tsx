@@ -6,6 +6,7 @@ import { Images, X } from '../Glyphs'
 import type { DashboardHost, PickedPhoto } from '../host'
 import { message, useUnreachable, Said, type CatalogInk } from './ink'
 import { tones } from './Rows'
+import type { PhotoUploadLimit } from '../../../../shared/catalog-screen'
 import type { ThreadWords } from './Thread'
 
 /** A submitted turnover checklist: progress, what is short first, each photo beside how it should look. */
@@ -43,7 +44,7 @@ export function ChecklistCard({ checklist, sentAt, ink, L, view }: { checklist: 
 }
 
 /** Done on a turnover with a checklist: each item with its reference photo, a yes/no or a number, and a photo where required. The server checks every answer and photo and names what is missing. */
-export function ChecklistSheet({ checklist, path, host, ink, L, view, close, done }: { checklist: TaskChecklist; path: string; host: DashboardHost; ink: CatalogInk; L: ThreadWords
+export function ChecklistSheet({ photoUpload, checklist, path, host, ink, L, view, close, done }: { photoUpload: PhotoUploadLimit; checklist: TaskChecklist; path: string; host: DashboardHost; ink: CatalogInk; L: ThreadWords
   view(photo: ChecklistPhoto): void; close(): void; done(): void }) {
   const unreachable = useUnreachable()
   const [answers, setAnswers] = useState<Record<string, { confirmed?: boolean; counted?: number }>>({})
@@ -59,13 +60,12 @@ export function ChecklistSheet({ checklist, path, host, ink, L, view, close, don
     try { await work() } catch (cause) { setError(message(cause, unreachable)) } finally { setBusy(false) }
   }
   const pick = (id: string, source: 'camera' | 'library') => attempt(async () => {
-    const maxBytes = 10 * 1024 * 1024
     const picked = source === 'camera'
-      ? await capture?.(maxBytes, {
+      ? await capture?.(photoUpload, {
         permissionDenied: L('cms.camera_access_is_required_to_take_a_photo'),
         unavailable: L('cms.the_camera_could_not_be_opened_choose_a_photo_instead'),
       })
-      : await host.photos?.pick(maxBytes, 1)
+      : await host.photos?.pick(photoUpload, 1)
     if (!picked) throw new Said(L('cms.the_photo_could_not_be_read'))
     const { photos: [chosen], refused } = picked
     if (refused.length) throw new Said(refused.join(' '))

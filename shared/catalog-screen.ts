@@ -219,10 +219,15 @@ export type CatalogRowsFrom = z.infer<typeof catalogRowsFromSchema>
 export const catalogValuesFromSchema = z.record(z.string(), z.nullable(z.string()))
 export type CatalogValuesFrom = z.infer<typeof catalogValuesFromSchema>
 
+export const uploadLimit = { max_bytes: z.int().check(z.positive()), too_large_label: z.string().check(z.minLength(1)) }
+export type UploadLimit = { max_bytes: number; too_large_label: string }
+export type PhotoUploadLimit = UploadLimit & { unreadable_label: string }
+const photoUploadLimit = { ...uploadLimit, unreadable_label: z.string().check(z.minLength(1)) }
+
 const editLabels = { label: z.string(), cancel_label: z.string(), method: z.literal('POST') }
 const catalogFieldEditSchema = z.discriminatedUnion('kind', [
   z.object({ ...editLabels, kind: z.literal('upload_avatar'), path: z.literal('/api/user/avatar'),
-    field: z.literal('file'), max_bytes: z.int().check(z.positive()),
+    field: z.literal('file'), ...uploadLimit,
     remove: z.optional(z.object({ label: z.string(), path: z.literal('/api/auth/update-user'), field: z.literal('image') })) }),
   z.object({ ...editLabels, kind: z.literal('update_profile_name'), path: z.literal('/api/auth/update-user'), save_label: z.string() }),
   z.object({ ...editLabels, kind: z.literal('verify_phone_number'), path: z.literal('/api/auth/phone-number/send-otp'), save_label: z.string(),
@@ -297,7 +302,7 @@ const catalogFieldSchema = z.object({
     labels: z.record(z.string(), z.string()),
   })),
   /** An upload field's value is the asset id the upload answers with: a photo or a PDF chosen on the device and posted to `path` as `field`. */
-  upload: z.optional(z.object({ path: z.string().check(z.startsWith('/api/')), field: z.enum(['image', 'file']), accept: z.enum(['image', 'pdf']), max_bytes: z.int().check(z.positive()),
+  upload: z.optional(z.object({ path: z.string().check(z.startsWith('/api/')), field: z.enum(['image', 'file']), accept: z.enum(['image', 'pdf']), ...uploadLimit,
     choose_label: z.string(), replace_label: z.string(), remove_label: z.string(), file_name: z.optional(z.string()),
     /** The words of a photos field: moving a photo earlier, and the two ways choosing a file fails. */
     move_earlier_label: z.optional(z.string()), unavailable_label: z.optional(z.string()), unverified_label: z.optional(z.string()) })),
@@ -306,7 +311,7 @@ const catalogFieldSchema = z.object({
     asset_path: z.string().check(z.startsWith('/api/')),
     categories: z.array(z.object({ value: z.string(), label: z.string(), writable: z.boolean() })),
     asset_categories: z.record(z.string(), z.string()), default_category: z.string(), empty_illustration: z.string(),
-    video: z.optional(z.object({ label: z.string(), max_bytes: z.int().check(z.positive()), poster_bytes: z.int().check(z.positive()) })),
+    video: z.optional(z.object({ label: z.string(), ...uploadLimit, poster_bytes: z.int().check(z.positive()), poster_too_large_label: z.string().check(z.minLength(1)) })),
     labels: z.object({ category: z.string(), all: z.string(), select: z.string(), done: z.string(), remove: z.string(),
       empty: z.string(), no_matches: z.string(), category_failed: z.string(), cancel: z.string(), save: z.string() }),
   })),
@@ -436,6 +441,7 @@ export type BusinessCalendarScreen = z.infer<typeof businessCalendarSchema>
  * The renderer owns the transcript, the composer and the sheet; a refresh reads `api_path` again.
  */
 const threadSchema = z.object({
+  photo_upload: z.object(photoUploadLimit),
   conversation_id: z.string(), api_path: z.string().check(z.startsWith('/api/messages/')), personal: z.boolean(), org_slug: z.nullable(z.string()), viewer_user_id: z.string(),
   /** What the business calls the people it serves: invitations and reports name them. */
   party: z.enum(['clients', 'guests']), party_label: z.string(), locale: z.string(),
@@ -462,7 +468,7 @@ const catalogScreenSchema = z.object({
     save_label: z.string(), cancel_label: z.string(), scheduling_path: z.string(),
     calendar_path: z.optional(z.string()), authorization_path: z.optional(z.string()), billing_to: z.optional(z.string()),
     /** A photo control offers the signed-in account’s photo or a workspace image to upload or pick from the library. */
-    account_photo: z.optional(z.literal(true)), media_upload: z.optional(z.object({ path: z.string().check(z.endsWith('/media/upload')), max_bytes: z.int().check(z.positive()) })),
+    account_photo: z.optional(z.literal(true)), media_upload: z.optional(z.object({ path: z.string().check(z.endsWith('/media/upload')), ...uploadLimit })),
     default_start: z.optional(z.string()), default_end: z.optional(z.string()),
     /** Today where the member's schedule is, by the server's clock: time off's calendar opens on it. Present once the schedule has a time zone. */
     today: z.optional(z.string()),
@@ -582,7 +588,7 @@ const catalogScreenSchema = z.object({
     /** A new record (a redirect) sent as one request: each field's key is a dotted path into its body; a chosen option's `body` merges beside the field. `return_to` may name the created record as `{id}`. */
     z.object({ kind: z.literal('submit_request'), path: z.string().check(z.startsWith('/api/')), method: z.enum(['POST', 'PUT', 'PATCH']), base: z.optional(z.record(z.string(), z.unknown())), return_to: z.optional(z.string().check(z.startsWith('/dashboard/'))), idempotency_key: z.optional(z.string()),
       /** Pending photos sent with the form's text fields in the same POST. */
-      photo_parts: z.optional(z.object({ field: z.string(), max_files: z.int().check(z.positive()), max_bytes: z.int().check(z.positive()),
+      photo_parts: z.optional(z.object({ field: z.string(), max_files: z.int().check(z.positive()), ...photoUploadLimit,
         add_label: z.string(), remove_label: z.string(), limit_label: z.string() })),
       /** The response key naming the dashboard path to open next, for a guide whose server names its next step. */
       return_key: z.optional(z.string()),
@@ -611,7 +617,7 @@ const catalogScreenSchema = z.object({
   /** The logo and the logo for dark backgrounds: each is a picked image with a shape and a focus point, saved through the one settings operation. */
   logo_edit: z.optional(z.object({
     organization_id: z.string(), path: z.string().check(z.startsWith('/api/dashboard/settings?org=')),
-    upload: z.object({ path: z.string(), field: z.string(), max_bytes: z.number() }),
+    upload: z.object({ path: z.string(), field: z.string(), ...uploadLimit }),
     logos: z.array(z.object({ slot: z.enum(['logo', 'logo_dark']), title: z.string(), hint: z.string(), picker_title: z.string(), asset_id: z.nullable(z.string()), preview_url: z.nullable(z.string()),
       presentation: z.object({ shape: z.enum(['original', 'square', 'circle']), focus: z.object({ x: z.number(), y: z.number() }) }) })),
     labels: z.record(z.string(), z.string()),

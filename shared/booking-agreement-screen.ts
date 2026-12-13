@@ -1,5 +1,6 @@
 import { z } from 'zod/mini'
 import './zod'
+import { uploadLimit } from './catalog-screen'
 
 const signerSchema = z.object({ key: z.string(), name: z.string(), role: z.enum(['guest', 'host']) })
 const fieldSchema = z.object({ signer_key: z.string(), kind: z.enum(['signature', 'date']), page: z.int().check(z.positive()), x: z.number(), y: z.number(), width: z.number().check(z.positive()), height: z.number().check(z.positive()) })
@@ -25,7 +26,7 @@ export const agreementScreenSchema = z.object({
   back_to: z.string(),
   labels: z.record(z.string(), z.string()),
   /** The largest PDF the server takes. */
-  max_bytes: z.int().check(z.positive()),
+  ...uploadLimit,
   endpoints: z.object({ generate: z.string(), send: z.string(), sign: z.string(), store: z.string() }),
   prepare: z.optional(z.object({
     signers: z.array(signerSchema), template: z.boolean(),

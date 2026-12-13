@@ -1696,6 +1696,8 @@
   "cms.invitation_sign_in_email": "Melden Sie sich mit der E-Mail-Adresse an, die diese Einladung erhalten hat.",
   "cms.invitation_sign_in_or_create": "Melden Sie sich mit der E-Mail-Adresse an, die diese Einladung erhalten hat, oder erstellen Sie damit ein Konto.",
   "cms.invitation_signed_in_email": "Angemeldet als {email}. Verwenden Sie die E-Mail-Adresse, die diese Einladung erhalten hat.",
+  "cms.choose_an_invitation": "Wähle eine Einladung aus",
+  "cms.file_size_limit": "Wähle eine Datei mit höchstens {mb} MB aus.",
   "cms.invitation_unavailable": "Einladung nicht verfügbar",
   "cms.invitation_wrong_account": "Sie sind als {email} angemeldet. Verwenden Sie das Konto, das die Einladung erhalten hat.",
   "cms.invite_a_client": "Mandanten einladen",

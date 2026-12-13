@@ -77,6 +77,47 @@ test('Today hydrates its agenda and retains the task draft when a background rea
   await expect(title).toHaveCount(0)
 })
 
+test('Calendar shows its connection failure and opens after Retry', async ({ page, baseURL }, testInfo) => {
+  const tenant = seededTenant('lodging')
+  await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
+  await page.addLocatorHandler(page.getByTestId('notification-offer'), () => page.getByTestId('notification-dismiss').click())
+  const errors: string[] = []
+  page.on('pageerror', error => errors.push(error.message))
+  const endpoint = '**/api/dashboard/bookings/calendar?**'
+  await page.route(endpoint, route => route.abort('internetdisconnected'))
+  await open(page, `/dashboard/${tenant.slug}`)
+  await page.getByRole('link', { name: 'Calendar', exact: true }).click()
+  const card = page.getByRole('alert').filter({ has: page.getByRole('button', { name: 'Retry', exact: true }) })
+  await expect(card).toContainText('Calendar could not be loaded')
+  await expect(card).toContainText('Blawby couldn’t be reached. Check your connection, then try again.')
+  await card.screenshot({ path: testInfo.outputPath('calendar-connection-failure.png') })
+  await page.unroute(endpoint)
+  await card.getByRole('button', { name: 'Retry', exact: true }).click()
+  await expect(page.getByTestId('all-homes-grid')).toBeVisible()
+  expect(errors).toEqual([])
+})
+
+test('member hours keep the draft and Save when PUT cannot reach the server', async ({ page, baseURL }, testInfo) => {
+  const tenant = seededTenant('legal')
+  await loginAs(page.request, baseURL!, 'user-e2e-ncls-owner', tenant.organizationId)
+  const path = `/dashboard/account/profile/calendar/${tenant.organizationId}/hours/monday`
+  await open(page, path)
+  const field = page.getByRole('button', { name: 'Starts at', exact: true })
+  await expect(field).toHaveText('9:00 AM')
+  await field.click()
+  await page.getByRole('button', { name: '10:00 AM', exact: true }).click()
+  await page.route('**/api/organizations/*/members/*/scheduling', route =>
+    route.request().method() === 'PUT' ? route.abort('internetdisconnected') : route.continue())
+  const save = page.getByTestId('catalog-save')
+  await save.click()
+  const pane = page.locator('#dashboard-panel-member-hours-field')
+  await expect(pane.getByRole('alert')).toHaveText('Blawby couldn’t be reached. Check your connection, then try again.')
+  await expect(field).toHaveText('10:00 AM')
+  await expect(save).toBeEnabled()
+  await expect(pane.getByRole('button', { name: 'Retry', exact: true })).toHaveCount(0)
+  await pane.screenshot({ path: testInfo.outputPath('member-hours-save-failure.png') })
+})
+
 test('All Homes draws its first dates from the calendar document and returns to Cabin 64 after opening its stay', async ({ page, baseURL }, testInfo) => {
   const tenant = seededTenant('lodging')
   await dismissPreviewToolbar(page)

@@ -6194,6 +6194,8 @@ export default {
     "invitation_sign_in_or_create": "Sign in or create an account using the email address that received this invitation.",
     "invitation_declined": "Invitation declined",
     "invitation_declined_description": "You won't join this workspace. Ask the person who invited you if you change your mind.",
+    "choose_an_invitation": "Choose an invitation",
+    "file_size_limit": "Choose a file that is {mb} MB or smaller.",
     "invitation_unavailable": "Invitation unavailable",
     "invitation_accept_failed_period": "The invitation could not be accepted.",
     "invitation_decline_failed": "The invitation could not be declined.",

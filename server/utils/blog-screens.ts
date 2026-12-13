@@ -1,3 +1,4 @@
+import { uploadLimit } from '~/server/utils/media-mime'
 import { HTTPError, type H3Event } from 'nitro'
 import { articleCategoriesQuery, readArticleCategories } from '~/server/utils/content/article-categories'
 import { blogPostCategoriesQuery, prepareBlogList, prepareBlogPost } from '~/server/utils/content/publishing'
@@ -123,7 +124,7 @@ function articleDocument(event: H3Event, slug: string, organization: DashboardOr
   const creating = postId === 'new'
   const api = `/api/editor/organizations/${encodeURIComponent(organization.id)}/blog`
   const own = (block: EditorBlock) => requestBlock(block, slot => blockMediaSlots(locale, block.type).has(slot))
-  const upload = { path: `/api/editor/organizations/${encodeURIComponent(organization.id)}/media/upload`, field: 'image' as const, accept: 'image' as const, max_bytes: 20 * 1024 * 1024,
+  const upload = { path: `/api/editor/organizations/${encodeURIComponent(organization.id)}/media/upload`, field: 'image' as const, accept: 'image' as const, ...uploadLimit(locale, 20 * 1024 * 1024),
     choose_label: t('add_photos'), replace_label: t('add_more_photos'), remove_label: t('remove_photo'),
     move_earlier_label: t('move_photo_earlier'), unavailable_label: t('this_device_cannot_choose_a_file_here'), unverified_label: t('the_upload_could_not_be_verified') }
   const saved_blocks = (post?.content_document?.blocks ?? (creating ? [NEW_BLOCKS.markdown!] : [])) as EditorBlock[]

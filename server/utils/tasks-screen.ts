@@ -5,7 +5,7 @@ import type { MemberPane, MemberResources } from '~/server/utils/dashboard-conte
 import { guestConversationPath } from '~/server/utils/dashboard-links'
 import { applicationLocale } from '~/server/utils/localization'
 import { BATCH_VIEWER, memberAccessPrincipal } from '~/server/utils/member-access'
-import { MAX_IMAGE_BYTES } from '~/server/utils/media-mime'
+import { uploadLimit, MAX_IMAGE_BYTES } from '~/server/utils/media-mime'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { platformText } from '~/shared/platform-locales'
 import { taskCollectionPath } from '~/shared/task-form'
@@ -138,7 +138,7 @@ async function readTask(event: H3Event, slug: string, task: Awaited<ReturnType<R
     const label = leaf === 'complete' ? platformText(locale, 'cms_metadata.today.mark_as_done') : dismissLabel
     const document = form(title, label, outcomeConversation ? [note(t('note'))] : [], 'POST', `${api}/${leaf}`)
     if (outcomeConversation && document.commit?.kind === 'submit_request') document.commit.photo_parts = {
-      field: 'photos', max_files: MAX_MESSAGE_PHOTOS, max_bytes: MAX_IMAGE_BYTES, add_label: t('add_photos'), remove_label: t('remove_photo'),
+      field: 'photos', max_files: MAX_MESSAGE_PHOTOS, ...uploadLimit(locale, MAX_IMAGE_BYTES), unreadable_label: t('the_photo_could_not_be_read'), add_label: t('add_photos'), remove_label: t('remove_photo'),
       limit_label: t('a_message_can_carry_at_most_10_photos'),
     }
     return document

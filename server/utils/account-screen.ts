@@ -38,7 +38,7 @@ import { isNewSalePlan } from '~/shared/billing-model'
 import { organizationRoleLabel, roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
 import { describeWorkspace, personalWorkspace } from '~/server/utils/workspace-description'
 import { finishCatalogDocument } from '~/server/utils/dashboard-catalog'
-import { MAX_IMAGE_BYTES } from '~/server/utils/media-mime'
+import { uploadLimit, MAX_IMAGE_BYTES } from '~/server/utils/media-mime'
 
 /** Where the account settings open their personal information, beside them on a wide screen. */
 const ACCOUNT_PERSONAL_PATH = `${ACCOUNT_SETTINGS_DESTINATION.to}/personal`
@@ -93,7 +93,7 @@ export function accountAvailabilityScreen(
   }
   const base = `/api/organizations/${encodeURIComponent(context.organization_id)}/members/${encodeURIComponent(context.member_id)}`
   const timezoneWarning = 'Choose your timezone in Hours first.'
-  const common = { retry: 'Retry', use_saved: 'Use saved values', changed: 'These settings changed after your edit. Use the saved values before editing again.', timezone_required: timezoneWarning, not_set: 'Not set' }
+  const common = { retry: 'Retry', timezone_required: timezoneWarning, not_set: 'Not set' }
   const control = (title: string, kind: ScheduleControl['kind'], labels: ScheduleControl['labels'], options: Partial<ScheduleControl> = {}): CatalogScreenDocument => ({
     ...document, title, device_control: 'member_schedule', schedule_control: {
       kind, labels: { ...common, ...labels }, save_label: 'Save', cancel_label: 'Cancel', scheduling_path: `${base}/scheduling`, ...options,
@@ -132,7 +132,7 @@ export function accountAvailabilityScreen(
       failed: platformText(locale, 'cms.the_photo_could_not_be_uploaded'),
       not_ready: platformText(locale, 'cms.this_photo_is_not_ready_yet'),
     }, { lead, ...organization.own ? { account_photo: true } : { media_upload: {
-      path: `/api/editor/organizations/${encodeURIComponent(context.organization_id)}/media/upload`, max_bytes: MAX_IMAGE_BYTES,
+      path: `/api/editor/organizations/${encodeURIComponent(context.organization_id)}/media/upload`, ...uploadLimit(locale, MAX_IMAGE_BYTES),
     } } }), image_size: 64 }
     if (concern === 'published' && context.can_manage) return control(profileLabels.published, 'published', { input: profileLabels.published }, {
       lead: platformText(locale, 'cms.publish_this_name_photo_and_bio_on_the_offerings_you_host'),
@@ -571,7 +571,7 @@ function prepareAccountScreen(event: H3Event, env: ReturnType<typeof cloudflareE
     return { title: text('personal_information'), presentation: dashboardPresentation, rows: [], image_size: 96, fields: [
       { key: 'image', kind: 'photo', label: 'Photo', value: user.image ?? '', hint: 'A familiar face for your account.',
         edit: { kind: 'upload_avatar', label: text('edit'), cancel_label: text('cancel'), method: 'POST', path: '/api/user/avatar',
-          field: 'file', max_bytes: ACCOUNT_AVATAR_MAX_BYTES,
+          field: 'file', ...uploadLimit(locale, ACCOUNT_AVATAR_MAX_BYTES),
           ...(user.image ? { remove: { label: 'Remove photo', path: '/api/auth/update-user', field: 'image' } } : {}) } },
       { key: 'name', kind: 'text', label: 'Display name', value: user.name, empty_label: 'Not provided',
         edit: { kind: 'update_profile_name', label: user.name ? text('edit') : 'Add', cancel_label: text('cancel'), save_label: text('save'),

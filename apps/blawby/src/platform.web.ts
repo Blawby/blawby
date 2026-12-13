@@ -1,3 +1,5 @@
+import { Said } from '@blawby/dashboard/host'
+import type { UploadLimit } from '../../../shared/catalog-screen'
 import { useEffect, useSyncExternalStore } from 'react'
 import { router, type Href } from 'expo-router'
 import { preloadScreen } from '@blawby/dashboard/native'
@@ -49,11 +51,9 @@ realtime.subscribe((signal) => {
 })
 
 const picked = (file: File, preview: string): PickedFile => ({ name: file.name, part: file, preview, bytes: async () => new Uint8Array(await file.arrayBuffer()) })
-const tooLarge = (kind: Parameters<Platform['pick']>[0], photo: boolean, maxBytes: number) => new Error(`${kind === 'pdf' ? 'PDFs' : kind === 'video' ? 'Videos' : photo ? 'Photos' : 'Images'} must be ${maxBytes / 1024 / 1024}MB or smaller.`)
-
 /** A photo made at most 1600px on its long side, as JPEG, with a data URL that lives and dies with the draft; its caller names the file it refuses. */
-async function photoFile(chosen: File, maxBytes: number) {
-  const bitmap = await createImageBitmap(chosen).catch(() => { throw new Error('It could not be read as a photo.') })
+async function photoFile(chosen: File, limit: UploadLimit, unreadable: string) {
+  const bitmap = await createImageBitmap(chosen).catch(() => { throw new Said(unreadable) })
   const scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height))
   const canvas = document.createElement('canvas')
   canvas.width = Math.round(bitmap.width * scale)
@@ -61,8 +61,8 @@ async function photoFile(chosen: File, maxBytes: number) {
   canvas.getContext('2d')!.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
   bitmap.close()
   const blob = await new Promise<Blob | null>(done => canvas.toBlob(done, 'image/jpeg', 0.85))
-  if (!blob) throw new Error('It could not be read as a photo.')
-  if (blob.size > maxBytes) throw tooLarge('image', true, maxBytes)
+  if (!blob) throw new Said(unreadable)
+  if (blob.size > limit.max_bytes) throw new Said(limit.too_large_label)
   const file = new File([blob], chosen.name.replace(/\.[^.]+$/, '') + '.jpg', { type: 'image/jpeg' })
   const preview = await new Promise<string>((done, fail) => {
     const reader = new FileReader()
@@ -74,29 +74,33 @@ async function photoFile(chosen: File, maxBytes: number) {
 }
 
 /** Each photo made small enough to send; one that cannot be is named with its reason, and the rest are kept. */
-async function photoFiles(chosen: File[], maxBytes: number): Promise<Picked> {
-  const made = await Promise.allSettled(chosen.map(file => photoFile(file, maxBytes)))
+async function photoFiles(chosen: File[], limit: UploadLimit, unreadable: string): Promise<Picked> {
+  const made = await Promise.allSettled(chosen.map(file => photoFile(file, limit, unreadable)))
   return {
     files: made.flatMap(result => result.status === 'fulfilled' ? [result.value] : []),
-    refused: made.flatMap((result, at) => result.status === 'rejected' ? [`${chosen[at]!.name}: ${result.reason instanceof Error ? result.reason.message : String(result.reason)}`] : []),
+    refused: made.flatMap((result, at) => {
+      if (result.status === 'fulfilled') return []
+      if (!(result.reason instanceof Said)) throw result.reason
+      return [`${chosen[at]!.name}: ${result.reason.message}`]
+    }),
   }
 }
 
 /** The browser's chooser, for up to `count` files: each photo made small enough to send, any other file as it is. */
-function choose(kind: Parameters<Platform['pick']>[0], maxBytes: number, photo = false, count = 1) {
+function choose(kind: Parameters<Platform['pick']>[0], limit: UploadLimit, count = 1, unreadable?: string) {
   return new Promise<Picked>((resolve, reject) => {
     const input = document.createElement('input')
     input.type = 'file'
     input.accept = kind === 'pdf' ? 'application/pdf' : `${kind}/*`
     input.multiple = count > 1
     // The camera takes one photo; choosing several opens the library.
-    if (photo && count === 1) input.setAttribute('capture', 'environment')
+    if (unreadable && count === 1) input.setAttribute('capture', 'environment')
     input.addEventListener('cancel', () => resolve({ files: [], refused: [] }))
     input.addEventListener('change', () => {
       const chosen = [...input.files ?? []]
-      if (photo) { photoFiles(chosen, maxBytes).then(resolve, reject); return }
-      const fits = chosen.filter(file => file.size <= maxBytes)
-      resolve({ files: fits.map(file => picked(file, '')), refused: chosen.filter(file => file.size > maxBytes).map(file => `${file.name}: ${tooLarge(kind, false, maxBytes).message}`) })
+      if (unreadable) { photoFiles(chosen, limit, unreadable).then(resolve, reject); return }
+      const fits = chosen.filter(file => file.size <= limit.max_bytes)
+      resolve({ files: fits.map(file => picked(file, '')), refused: chosen.filter(file => file.size > limit.max_bytes).map(file => `${file.name}: ${limit.too_large_label}`) })
     })
     input.click()
   })
@@ -120,7 +124,7 @@ export const platform: Platform = {
     return picked(await generateVideoThumbnail(video.part as File), '')
   },
   // A paste into the page carries the images copied with it, as files.
-  pasted: (event, maxBytes) => photoFiles([...(event as ClipboardEvent).clipboardData?.files ?? []].filter(file => file.type.startsWith('image/')), maxBytes),
+  pasted: (event, limit) => photoFiles([...(event as ClipboardEvent).clipboardData?.files ?? []].filter(file => file.type.startsWith('image/')), limit, limit.unreadable_label),
   device: device.device,
   subscribeDevice: device.subscribe,
   // The browser's own reading of the connection, and its online and offline events.

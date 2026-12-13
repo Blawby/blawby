@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from 'react'
-import { ActivityIndicator, Platform, StatusBar, Text, useColorScheme } from 'react-native'
+import { ActivityIndicator, Platform, StatusBar, useColorScheme } from 'react-native'
 import { Slot, Stack } from 'expo-router'
 import { buildLoginUrl } from '../../../shared/auth/return-target'
 import { authClient } from '../src/auth'
@@ -27,8 +27,8 @@ export default function Layout() {
   useEffect(() => {
     if (signedOut) window.location.assign(buildLoginUrl({ redirect: window.location.pathname + window.location.search }))
   }, [signedOut])
-  if (fontError) return <Text accessibilityRole="alert">{fontError.message}</Text>
-  if (session.error) return <Text accessibilityRole="alert">{session.error.message}</Text>
+  if (fontError) throw fontError
+  if (session.error) throw session.error
   // Once the native stack is mounted, keep the invitation route in it while sign-in refreshes the session.
   if (!fontsReady || (session.isPending && (web || !sessionRestored.current)) || signedOut) return <ActivityIndicator />
   // The browser keeps its own history and its reader is signed in by now. Its one dashboard screen follows the address, keeping what it has read

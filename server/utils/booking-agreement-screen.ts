@@ -1,3 +1,4 @@
+import { uploadLimit } from '~/server/utils/media-mime'
 import { HTTPError, type H3Event } from 'nitro'
 import { applicationLocale } from '~/server/utils/localization'
 import { bookingPane, type BookingDraw } from '~/server/utils/booking-detail-screen'
@@ -43,7 +44,7 @@ export function agreementSignScreen(locale: string, input: { agreement: BookingA
   if (!agreement?.can_sign) throw new HTTPError({ statusCode: 404, message: 'There is nothing for you to sign' })
   const viewer = agreement.signers.find(signer => signer.key === agreement.viewer_signer_key)
   const labels = Object.fromEntries(SIGN_LABELS.map(key => [key, platformText(locale, `cms.${key}`, SLOTS)]))
-  return { mode: 'sign', intent: 'send', title: label, locale, back_to: back, labels, max_bytes: MAX_AGREEMENT_BYTES, endpoints: agreementEndpoints(conversation), sign: { agreement, default_name: viewer?.name ?? '' } }
+  return { mode: 'sign', intent: 'send', title: label, locale, back_to: back, labels, ...uploadLimit(locale, MAX_AGREEMENT_BYTES), endpoints: agreementEndpoints(conversation), sign: { agreement, default_name: viewer?.name ?? '' } }
 }
 
 /** A booking's agreement screens as a pane: the document being prepared for signing, or the one a signer reviews. */
@@ -79,7 +80,7 @@ function agreementDocument(event: H3Event, slug: string, bookingId: string, mode
     : timed ? [{ label: t('date'), value: day(timed.booking_date), detail: null }, ...timed.booking_time ? [{ label: t('time'), value: formatTime(timed.booking_time, locale), detail: null }] : []] : []
   const deposit = 'deposit' in record ? record.deposit ?? null : null
   if (deposit && !isCurrencyCode(deposit.currency)) throw new Error(t('unsupported_deposit_currency_value_1', { value_1: deposit.currency }))
-  return { mode, intent: intent === 'store' ? 'store' : 'send', title: label, locale, back_to: back, labels: labelsFor(PREPARE_LABELS), max_bytes: MAX_AGREEMENT_BYTES, endpoints, prepare: {
+  return { mode, intent: intent === 'store' ? 'store' : 'send', title: label, locale, back_to: back, labels: labelsFor(PREPARE_LABELS), ...uploadLimit(locale, MAX_AGREEMENT_BYTES), endpoints, prepare: {
     signers, template: 'agreement_template' in record && record.agreement_template === true, term,
     deposit: deposit && isCurrencyCode(deposit.currency)
       ? { label: depositLabel(kind, locale), line: depositStatusLine(deposit, minor => formatMinorAmount(minor, deposit.currency as never, locale), locale), to: `${back}/deposit` } : null,

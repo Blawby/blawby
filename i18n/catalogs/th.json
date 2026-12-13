@@ -1726,6 +1726,8 @@
   "cms.invitation_sign_in_email": "ลงชื่อเข้าใช้ด้วยที่อยู่อีเมลที่ได้รับคำเชิญนี้",
   "cms.invitation_sign_in_or_create": "ลงชื่อเข้าใช้หรือสร้างบัญชีด้วยที่อยู่อีเมลที่ได้รับคำเชิญนี้",
   "cms.invitation_signed_in_email": "ลงชื่อเข้าใช้เป็น {email} โปรดใช้ที่อยู่อีเมลที่ได้รับคำเชิญนี้",
+  "cms.choose_an_invitation": "เลือกคำเชิญ",
+  "cms.file_size_limit": "เลือกไฟล์ขนาดไม่เกิน {mb} MB",
   "cms.invitation_unavailable": "คำเชิญไม่พร้อมใช้งาน",
   "cms.invitation_wrong_account": "คุณลงชื่อเข้าใช้เป็น {email} โปรดใช้บัญชีที่ได้รับคำเชิญ",
   "cms.invite_a_client": "เชิญลูกค้า",

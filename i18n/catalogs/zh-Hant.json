@@ -1696,6 +1696,8 @@
   "cms.invitation_sign_in_email": "請使用收到此邀請的電子郵件地址登入。",
   "cms.invitation_sign_in_or_create": "請使用收到此邀請的電子郵件地址登入或建立帳戶。",
   "cms.invitation_signed_in_email": "目前以 {email} 登入。請使用收到此邀請的電子郵件地址。",
+  "cms.choose_an_invitation": "選擇邀請",
+  "cms.file_size_limit": "請選擇不超過 {mb} MB 的檔案。",
   "cms.invitation_unavailable": "邀請無法使用",
   "cms.invitation_wrong_account": "你目前以 {email} 登入。請使用收到邀請的帳戶。",
   "cms.invite_a_client": "邀請客戶",

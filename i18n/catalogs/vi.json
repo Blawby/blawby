@@ -1726,6 +1726,8 @@
   "cms.invitation_sign_in_email": "Đăng nhập bằng địa chỉ email đã nhận lời mời này.",
   "cms.invitation_sign_in_or_create": "Đăng nhập hoặc tạo tài khoản bằng địa chỉ email đã nhận lời mời này.",
   "cms.invitation_signed_in_email": "Đã đăng nhập bằng {email}. Hãy dùng địa chỉ email đã nhận lời mời này.",
+  "cms.choose_an_invitation": "Chọn một lời mời",
+  "cms.file_size_limit": "Chọn tệp có dung lượng tối đa {mb} MB.",
   "cms.invitation_unavailable": "Lời mời không khả dụng",
   "cms.invitation_wrong_account": "Bạn đang đăng nhập bằng {email}. Hãy dùng tài khoản đã nhận lời mời.",
   "cms.invite_a_client": "Mời khách hàng",

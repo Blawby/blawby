@@ -1696,6 +1696,8 @@
   "cms.invitation_sign_in_email": "Connectez-vous avec l’adresse e-mail qui a reçu cette invitation.",
   "cms.invitation_sign_in_or_create": "Connectez-vous ou créez un compte avec l’adresse e-mail qui a reçu cette invitation.",
   "cms.invitation_signed_in_email": "Connecté avec {email}. Utilisez l’adresse e-mail qui a reçu cette invitation.",
+  "cms.choose_an_invitation": "Choisissez une invitation",
+  "cms.file_size_limit": "Choisissez un fichier de {mb} Mo maximum.",
   "cms.invitation_unavailable": "Invitation indisponible",
   "cms.invitation_wrong_account": "Vous êtes connecté avec {email}. Utilisez le compte qui a reçu l’invitation.",
   "cms.invite_a_client": "Inviter un client",

@@ -28,7 +28,7 @@ export function LogoEditor({ doc, host, ink, saved }: { doc: CatalogScreenDocume
     setBusy(true); setFailure('')
     try {
       if (!host.upload) throw new Said(labels.unavailable ?? logo.picker_title)
-      const response = await host.upload(edit!.upload.path, edit!.upload.field, edit!.upload.max_bytes, 'image')
+      const response = await host.upload(edit!.upload.path, edit!.upload.field, edit!.upload, 'image')
       if (response === undefined) return
       const asset = response as { asset_id?: unknown; thumbnail_url?: unknown; url?: unknown }
       if (typeof asset.asset_id !== 'string') throw new Said(logo.picker_title)

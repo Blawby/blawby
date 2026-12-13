@@ -4,7 +4,7 @@ import { Miniflare } from 'miniflare'
 import { bindDatabaseEvents } from '../../server/db/index.ts'
 import { createProduct, getProduct, reconcileProducts, updateProduct } from '../../server/utils/product-management.ts'
 import { localDateAt, localDateTimeToInstant } from '../../utils/timezone.ts'
-import { cancelStay, createStay, deliverPendingChannelNights, quoteStay, readHomeCalendar, readStayHome, setStayNights, updateStay, updateStayHome, verifyStayCalendarOccupancy, type StayAccess } from '../../server/domain/stays.ts'
+import { cancelStay, createStay, deliverPendingChannelNights, quoteStay, readHomeCalendar, readStayHome, setStayNights, updateStay, updateStayHome, verifyStayCalendarsOccupancy, type StayAccess } from '../../server/domain/stays.ts'
 import type { CloudflareEnv } from '../../server/utils/auth.ts'
 import { memberAccessPrincipal } from '../../server/utils/member-access.ts'
 import { closeTask, listTasks, taskViewer } from '../../server/domain/tasks.ts'
@@ -699,20 +699,23 @@ test('migration verification reads Airbnb availability and refuses missing chann
   globalThis.fetch = channex.fetch as typeof fetch
   try {
     const dates = [day(2), day(3)]
-    assert.equal((await verifyStayCalendarOccupancy(db, env, manager, connected, dates)).state, 'not_connected')
+    const homes = await Promise.all([connected, local].map(id => readStayHome(db, manager, id)))
+    const verifyConnected = async (dates: string[]) => (await verifyStayCalendarsOccupancy(db, env, manager, [{ home: homes[0]!, dates }]))[0]!
+    assert.equal((await verifyConnected(dates)).state, 'not_connected')
     await db.prepare("INSERT INTO channex_connections (id,organization_id,status,channel_id,connected_at) VALUES ('account-1', ?, 'connected','chan-1', ?)").bind(ORG, new Date().toISOString()).run()
     await createStay(db, env, manager, { product_id: connected, idempotency_key: 'migration-verification-stay', check_in_date: day(2), check_out_date: day(4), guest_name: 'Imported guest', guest_email: 'imported-guest@example.test', adults: 1, total_minor: 30_000 })
-    const mismatch = await verifyStayCalendarOccupancy(db, env, manager, connected, dates)
+    const mismatch = await verifyConnected(dates)
     assert.equal(mismatch.state, 'needs_attention')
     assert.deepEqual(mismatch.mismatches, dates)
     for (const date of dates) channex.airbnbUnavailable.add(date)
-    assert.deepEqual(await verifyStayCalendarOccupancy(db, env, manager, connected, dates), { state: 'verified', checked_dates: dates, unverified_dates: [], mismatches: [], detail: null })
-    assert.equal((await verifyStayCalendarOccupancy(db, env, manager, local, dates)).state, 'needs_attention')
-    const outside = await verifyStayCalendarOccupancy(db, env, manager, connected, [...dates, day(500)])
+    const [protectedHome, pendingHome] = await verifyStayCalendarsOccupancy(db, env, manager, homes.map(home => ({ home, dates })))
+    assert.deepEqual(protectedHome, { state: 'verified', checked_dates: dates, unverified_dates: [], mismatches: [], detail: null })
+    assert.deepEqual(pendingHome, { state: 'needs_attention', checked_dates: [], unverified_dates: dates, mismatches: [], detail: 'Finish connecting this home before verifying Airbnb availability.' })
+    const outside = await verifyConnected([...dates, day(500)])
     assert.equal(outside.state, 'needs_attention')
     assert.deepEqual(outside.unverified_dates, [day(500)])
     channex.calendarFailure = true
-    await assert.rejects(verifyStayCalendarOccupancy(db, env, manager, connected, dates), /502/)
+    await assert.rejects(verifyConnected(dates), /502/)
   } finally {
     globalThis.fetch = realFetch
     await runtime.dispose()

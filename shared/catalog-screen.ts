@@ -166,7 +166,9 @@ const catalogRowSchema = z.object({
   jump: z.optional(z.string()),
   /** This instant is shown in the viewer's device time zone, in the document's locale. */
   local_timestamp: z.optional(z.object({ at: z.iso.datetime(), locale: z.string() })),
-  search_text: z.optional(z.string()), lines: z.optional(z.array(z.string())), value: z.optional(z.string()), value_detail: z.optional(z.string()),
+  search_text: z.optional(z.string()), lines: z.optional(z.array(z.string())), value: z.optional(z.string()), value_detail: z.optional(z.string()), value_align: z.optional(z.literal('end')),
+  button: z.optional(z.literal('primary')),
+  selected_marker: z.optional(z.literal(true)),
   eyebrow: z.optional(z.string()), icon: z.optional(z.string()), symbol: z.optional(z.string()),
   optional_detail: z.optional(z.boolean()), image: z.optional(z.nullable(z.string())), image_fit: z.optional(z.enum(['contain', 'cover'])),
   external_url: z.optional(z.nullable(z.string())), copy_value: z.optional(z.string()), to: z.optional(z.string()),
@@ -235,8 +237,10 @@ const catalogFieldEditSchema = z.discriminatedUnion('kind', [
 const formBodySchema = z.record(z.string(), z.unknown())
 const catalogFieldSchema = z.object({
   key: z.string(), label: z.string(), value: z.string(),
-  kind: z.enum(['text', 'email', 'phone', 'textarea', 'number', 'money', 'time', 'toggle', 'select', 'radio', 'url', 'tags', 'photos', 'pin', 'place', 'photo', 'upload', 'date', 'datetime', 'order', 'palette', 'navigation', 'options', 'records', 'rich_text']),
+  kind: z.enum(['text', 'email', 'phone', 'textarea', 'number', 'money', 'time', 'toggle', 'select', 'radio', 'url', 'tags', 'photos', 'pin', 'place', 'photo', 'upload', 'date', 'datetime', 'order', 'palette', 'navigation', 'options', 'records', 'rich_text', 'text_file']),
   /** A yes-or-no answer drawn as a round × and ✓ beside its label, the choices other than `none` in order; pressing the chosen one again chooses `none`. */
+  accepted_value: z.optional(z.string()), secret: z.optional(z.literal(true)),
+  text_file: z.optional(z.object({ choose_label: z.string(), failure_label: z.string(), max_bytes: z.int().check(z.positive()) })),
   pair: z.optional(z.object({ none: z.string() })),
   choices: z.optional(z.array(z.object({ value: z.string(), label: z.string(), group: z.optional(z.string()), description: z.optional(z.string()),
     /** A plan card’s price and included features. */
@@ -470,6 +474,10 @@ export type ThreadScreen = z.infer<typeof threadSchema>
 /** The ordered steps and their display text, used in the first document and when an answer changes the rest of the plan. */
 export const catalogStepsSchema = z.array(z.object({
   id: z.string(), title: z.string(), progress: z.string(), detail: z.optional(z.string()), next_label: z.optional(z.string()), fields: z.array(z.string()),
+  controls: z.optional(z.array(catalogFieldSchema)),
+  base: z.optional(formBodySchema),
+  instructions: z.optional(z.array(z.string())),
+  rows: z.optional(z.array(catalogRowSchema)),
   finish: z.optional(z.object({ label: z.string(), when: z.array(z.object({ field: z.string(), values: z.array(z.string()).check(z.minLength(1)) })).check(z.minLength(1)) })),
   apply: z.optional(z.object({ response_key: z.string(), field: z.string() })),
 })).check(z.minLength(1))
@@ -497,7 +505,7 @@ const catalogScreenSchema = z.object({
     labels: z.object({ close: z.string(), desktop: z.string(), mobile: z.string(), device: z.string(), choose_device: z.string() }) })),
   destination: z.optional(z.object({ view: z.string(), query: z.record(z.string(), z.string()) })),
   toolbar: z.optional(z.array(catalogRowSchema)),
-  intro: z.optional(z.object({ title: z.optional(z.string()), layout: z.optional(z.literal('aside')), rows: z.array(catalogRowSchema) })),
+  intro: z.optional(z.object({ title: z.optional(z.string()), icon: z.optional(z.string()), heading: z.optional(z.string()), layout: z.optional(z.literal('aside')), rows: z.array(catalogRowSchema) })),
   /** Photos shown across the top, one to a page. */
   /** The photos the screen opens with, one to a page, with what its previous and next buttons are called. */
   gallery: z.optional(z.object({ label: z.string(), urls: z.array(z.string()), preview_urls: z.optional(z.array(z.nullable(z.string()))), previous_label: z.string(), next_label: z.string() })),
@@ -586,7 +594,7 @@ const catalogScreenSchema = z.object({
   organization_calendar: z.optional(z.object({
     api_path: z.string(), authorization_path: z.string(), scopes: z.array(z.string()), entitled: z.boolean(),
     labels: z.object({ retry: z.string(), connect: z.string(), disconnect: z.string(), disconnect_confirmation: z.string(), cancel: z.string(),
-      locked: z.optional(z.string()), connected: z.optional(z.string()), checking: z.string(), bookings: z.string(), disconnecting: z.string(), coverage: z.string(),
+      locked: z.optional(z.string()), permission: z.optional(z.string()), connected: z.optional(z.string()), checking: z.string(), bookings: z.string(), disconnecting: z.string(), coverage: z.string(),
       conflict_detail: z.string(), bookings_detail: z.string(), failure: z.optional(z.string()) }), calendar_link: z.optional(z.string()),
     calendar: z.nullable(z.looseObject({ account_id: z.string(), calendar_id: z.string(), calendar_name: z.string(),
       created_at: z.string(), revision: z.string(), updated_at: z.string(),
@@ -595,13 +603,10 @@ const catalogScreenSchema = z.object({
   })),
   /** Connect a location to the Google Maps place the host picks: predictions as they type, then the confirmed import. */
   place_search: z.optional(z.object({ organization_id: z.string(), location_id: z.string(), autocomplete_path: z.literal('/api/dashboard/google-places/autocomplete'),
-    sync_path: z.literal('/api/integrations/google-places/sync'), label: z.string(), description: z.string(), connecting_label: z.string(), failure: z.string(), initial: z.string() })),
+    sync_path: z.literal('/api/integrations/google-places/sync'), label: z.string(), description: z.string(), connecting_label: z.string(), failure: z.string(), initial: z.string(), retry_label: z.optional(z.string()) })),
   /** The Airbnb sync checklist: connect an account, check the listings that sync, add what Airbnb left out, apply, and follow the background work. Data reads through `api_path`. */
   airbnb_sync: z.optional(z.object({ api_path: z.string().check(z.startsWith('/api/organizations/')), entitled: z.boolean(), can_manage: z.boolean(), products_to: z.string().check(z.startsWith('/dashboard/')),
     billing_to: z.optional(z.string()), quote_path: z.optional(z.string().check(z.startsWith('/api/organizations/'))), noun: z.string(), plural: z.string(), labels: z.record(z.string(), z.string()), members_path: z.optional(z.string()) })),
-  /** Moving from Hostaway: read the account with its API secret, match listings to homes, move their rules, blocked dates and stays, check Airbnb. */
-  hostaway_migration: z.optional(z.object({ api_path: z.literal('/api/dashboard/stays/migration'), airbnb_to: z.string().check(z.startsWith('/dashboard/')),
-    instructions_url: z.url(), messages: z.record(z.string(), z.string()) })),
   notification_control: z.optional(notificationControlSchema),
   commit: z.optional(z.discriminatedUnion('kind', [
     /** The plan the form's `plan` choice names, bought through the host's Better Auth Stripe checkout. */

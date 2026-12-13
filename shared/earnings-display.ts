@@ -1,17 +1,14 @@
 import type { DashboardPresentation } from './dashboard-presentation'
+import type { StayChannel } from './stay-channels'
 
-export type ChannelReservation = { channel:string; currency:string; amount:number; count:number }
-/** A month’s earnings: payments received (through Blawby or recorded offline) and refunded that month, Airbnb, Booking.com and Vrbo reservations arriving that month, and their total. */
+export type ChannelReservation = { channel:StayChannel; currency:string; amount:number; count:number }
+export const channelReservationLabelKey = (channel: StayChannel) => channel === 'direct' ? 'cms.direct_booking_channel' : `cms.${channel}_reservations`
+/** Payments and refunds by payment month, and stored channel reservation amounts by arrival month. */
 export interface EarningsMonth { month:string; paid:number; refunded:number; channels:number; total:number; channel_reservations:ChannelReservation[] }
 
-/** Where a month's money came from, in the order its bar stacks them and its rows list them; each is a step of the business's accent. */
-export const earningsSources = [
- { key:'paid', label:'Payments received', tint:100 },
- { key:'airbnb', label:'Airbnb reservations', tint:55 },
- { key:'booking_com', label:'Booking.com reservations', tint:35 },
- { key:'vrbo', label:'Vrbo reservations', tint:20 },
-] as const
-export const earningsSourceTint = (key:string) => earningsSources.find(source => source.key === key)?.tint ?? null
+/** The step of the business's accent assigned to each source. */
+const earningsTints = { paid: 100, direct: 75, airbnb: 55, booking_com: 35, vrbo: 20 } satisfies Record<'paid' | StayChannel, number>
+export const earningsSourceTint = (key:string) => Object.hasOwn(earningsTints, key) ? earningsTints[key as keyof typeof earningsTints] : null
 /** A month's bar parts: payments kept (received less refunded) and each channel's reservations. */
 export function earningsParts(row:EarningsMonth):Array<{key:string;amount:number}> {
  return [{ key:'paid', amount:row.paid-row.refunded }, ...row.channel_reservations.map(reservation => ({ key:reservation.channel, amount:reservation.amount }))].filter(part => part.amount !== 0)
@@ -26,6 +23,7 @@ export interface EarningsPerformance {
  currency:string
  payouts_connected?:boolean|null
  channel_reservations:ChannelReservation[]
+ recent_payments: Array<Pick<TransactionRow, 'id' | 'title' | 'image_url' | 'created_at' | 'currency' | 'captured_amount' | 'refunded_amount'> & { booking_id: string | null }>
  months:EarningsMonth[]
  items:Array<{title:string;image_url:string|null;paid:number;count:number}>
 }

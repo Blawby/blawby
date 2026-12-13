@@ -103,6 +103,7 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
   const onTitle = useRef(host.titled)
   onTitle.current = host.titled
   useEffect(() => { if (doc) onTitle.current?.({ title: retitled ?? doc.title, lead: doc.lead, compact_sheet: doc.compact_sheet, date_chip: doc.date_chip, auto_open: doc.auto_open, back_to: doc.back_to, back_style: doc.back_style, create_open: doc.create_open, header_actions: doc.header_actions, palette: doc.palette,
+    step_heading: Boolean((doc.steps || doc.setup_step) && doc.setup_progress_label),
     owns_header: Boolean(doc.thread), translate: doc.localization && !doc.localization.row_trigger ? doc.localization.labels?.open : undefined }) }, [retitled, doc])
   async function act(run: () => Promise<void>) {
     if (busy) return
@@ -258,7 +259,7 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
   const selectedFrom = search.get('from')
   const selectedTo = search.get('to')
   const selectedNights = search.has('product_ids') && selectedFrom && selectedTo ? { from: selectedFrom, to: selectedTo } : undefined
-  const content = (doc: CatalogScreenDocument, ink: CatalogInk) => <>
+  const content = (doc: CatalogScreenDocument, ink: CatalogInk, form?: React.ReactNode) => <>
       {!!(failure || oauth) && <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure || oauth}</Text>}
       {unread ? <ReadFailure message={unread} retry={() => void reload()} color={ink.accent} /> : null}
       {failedRead ? <ReadFailure {...failedRead} color={ink.accent} /> : null}
@@ -279,7 +280,7 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
         aside={doc.intro?.layout === 'aside' ? <Intro doc={doc} ink={ink} go={go} /> : undefined} />}
       <EmptyState doc={doc} ink={ink} go={go} />
       {doc.notification_control && <DeviceNotifications control={doc.notification_control} host={host} ink={ink} />}
-      <CatalogForm doc={doc} host={host} ink={ink} saved={saved} go={go} announce={announce} retitle={setRetitled} unsaved={setUnsaved} waiting={valued?.waiting} reveal={reveal} />
+      {form}
       {notice && doc.airbnb_notice ? <AirbnbNotice notice={doc.airbnb_notice} entries={notice.entries} host={host} ink={ink} done={() => { const next = notice.next; setNotice(undefined); next() }} /> : null}
       {doc.edit_label && doc.done_label ? <Pressable accessibilityRole="button" onPress={() => setEditing(!editing)} style={{ alignSelf: 'flex-start', padding: 12, borderRadius: 8, backgroundColor: ink.card }}>
         <Text style={{ color: ink.text }}>{editing ? doc.done_label : doc.edit_label}</Text></Pressable> : null}
@@ -328,9 +329,14 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
     {unread ? <ReadFailure message={unread} retry={() => void reload()} color={ink.accent} label={unreadable?.retry_label} /> : null}
     <Thread doc={raw} host={host} ink={ink} route={route} /></View></LinkOrigin.Provider>
   return <LinkOrigin.Provider value={host.apiBaseUrl}><MediaLibraryLabels.Provider value={doc?.media_library}><View style={{ flex: fit ? undefined : 1, minHeight: 0, backgroundColor: ink?.background }}>
-    {doc && ink ? fit ? <View style={{ gap: doc.presentation.gap, paddingHorizontal: inset, paddingBottom: inset }}>{content(doc, ink)}</View>
-      : <ScrollView ref={scroller} keyboardShouldPersistTaps="handled" contentContainerStyle={{ flexGrow: 1, paddingHorizontal: inset, paddingBottom: doc.save_label ? 0 : doc.floating_action ? FLOATING_ROOM : inset }}>
-        <View ref={scrolled} style={{ flexGrow: 1, gap: doc.compact_sheet ? 6 : doc.presentation.gap }}>{content(doc, ink)}</View></ScrollView> : <CatalogReadPlaceholder unread={unread} unreadable={unreadable} retry={() => void reload()} scheme={scheme} origin={host.apiBaseUrl} inset={inset} />}
+    {doc && ink ? <CatalogForm doc={doc} host={host} ink={ink} saved={saved} go={go} announce={announce} retitle={setRetitled} unsaved={setUnsaved} waiting={valued?.waiting} reveal={reveal}
+      render={(form, footer) => <>
+        {fit ? <View style={{ gap: doc.presentation.gap, paddingHorizontal: inset, paddingBottom: inset }}>{content(doc, ink, form)}</View>
+          : <ScrollView ref={scroller} keyboardShouldPersistTaps="handled" contentContainerStyle={{ flexGrow: 1, paddingHorizontal: inset, paddingBottom: doc.floating_action ? FLOATING_ROOM : inset }}>
+            <View ref={scrolled} style={{ flexGrow: 1, gap: doc.compact_sheet ? 6 : doc.presentation.gap }}>{content(doc, ink, form)}</View>
+          </ScrollView>}
+        {footer}
+      </>} /> : <CatalogReadPlaceholder unread={unread} unreadable={unreadable} retry={() => void reload()} scheme={scheme} origin={host.apiBaseUrl} inset={inset} />}
     {doc?.compact_sheet && doc.done_label && doc.back_to && ink ? <View style={{ paddingHorizontal: inset }}>
       <SaveBar ink={ink} save={<Button ink={ink} label={doc.done_label} primary onPress={() => { void act(() => host.dismiss(doc.back_to!)) }} />} />
     </View> : null}

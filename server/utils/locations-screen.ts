@@ -145,7 +145,8 @@ function locationDocument(event: H3Event, slug: string, leaf: string, query: Rec
     case 'address': {
       const a = loc.address
       const lines = a?.addressLines ?? []
-      return form(t('address'), [
+      return form(t('address'), ([
+        { key: 'address.regionCode', label: t('country'), kind: 'select', value: a?.regionCode ?? '', placeholder: t('select_country'), choices: listPhoneCountries().map(country => ({ value: country.code, label: country.name })) },
         // Every stored line, then one empty line to add another: an address has as many lines as it needs.
         ...Array.from({ length: Math.max(2, lines.length) + 1 }, (_, at) => text(`address.addressLines.${at}`,
           at === 0 ? t('street_address') : at === 1 ? t('apt_suite_unit') : t('address_line_value_1', { value_1: at + 1 }), lines[at] ?? '', at ? { optional: true } : {})),
@@ -153,7 +154,7 @@ function locationDocument(event: H3Event, slug: string, leaf: string, query: Rec
         text('address.locality', t('city_or_town'), a?.locality ?? '', { optional: true }),
         text('address.administrativeArea', t('state_or_territory'), a?.administrativeArea ?? '', { optional: true }),
         text('address.postalCode', t('postal_code'), a?.postalCode ?? '', { optional: true }),
-        { key: 'address.regionCode', label: t('country'), kind: 'select', value: a?.regionCode ?? '', placeholder: t('select_country'), choices: listPhoneCountries().map(country => ({ value: country.code, label: country.name })) }],
+      ] satisfies CatalogField[]).map(field => ({ ...field, joined: true })),
       { updated_at: loc.updated_at }, a ? { rows: [{ id: 'clear', label: t('clear_address'),
         action: { kind: 'request', label: t('clear_address'), return_to: returnTo, requests: [{ path: patch, method: 'PATCH', body: { address: null, updated_at: loc.updated_at } }] } }] } : {})
     }

@@ -175,7 +175,7 @@ export function websiteScreenPane(event: H3Event, slug: string, screen: string):
         back_to: brand }
     }
     switch (screen) {
-      case 'brand/name': return form(t('brand_name'), brand, [text('name', t('brand_name'), settings.name, { max_length: 50 })], { commit: { ...settingsCommit, return_to: brand, social_cards: { path: `/api/editor/organizations/${encodeURIComponent(settings.id)}/social-cards/regenerate`, label_failed: t('the_name_was_saved_social_cards_still_need_updating'), retry_label: t('retry_social_cards'), updating_label: t('social_cards_are_updating'), done_label: t('social_cards_are_up_to_date') } } })
+      case 'brand/name': return form(t('brand_name'), brand, [text('name', t('brand_name'), settings.name, { max_length: 50, text_editor: {} })], { commit: { ...settingsCommit, return_to: brand, social_cards: { path: `/api/editor/organizations/${encodeURIComponent(settings.id)}/social-cards/regenerate`, label_failed: t('the_name_was_saved_social_cards_still_need_updating'), retry_label: t('retry_social_cards'), updating_label: t('social_cards_are_updating'), done_label: t('social_cards_are_up_to_date') } } })
       case 'brand/description': return form(t('description'), brand, [field('brand_description', t('description'), settings.brand_description, 'textarea', { max_length: 500, optional: true })])
       case 'brand/contact': return form(t('contact_details'), brand, [text('contact_email', t('contact_email'), settings.contact_email, { optional: true })])
       case 'brand/color': {

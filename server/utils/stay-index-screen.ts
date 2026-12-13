@@ -9,6 +9,7 @@ import { stayAlarmLines, staySafetyLines } from '~/shared/stay-safety'
 import { stayAmenities, stayCancellationPolicies, stayLongTermCancellationPolicies, stayCheckInMethods, stayCheckoutTasks, stayListingTypes, stayPropertyTypeGroups, stayPropertyTypes } from '~/shared/stay-listing'
 import { stayHomeAccessibilityDefinitions } from '~/shared/stay-accessibility'
 import { stayArrivalSummary } from '~/shared/stay-arrival'
+import { stayPhotoTourTasks } from '~/shared/stay-photos'
 import { automaticMessagesLink } from '~/shared/inbox-screen'
 import { agreementLabel } from '~/shared/agreements'
 import { formatMinorAmount } from '~/shared/prices'
@@ -113,9 +114,9 @@ async function stayIndexScreen(event: H3Event, slug: string, productId: string, 
     }
   }
 
-  const photos = uniqueMediaAssets([...(product.image ? [product.image] : []), ...product.gallery])
+  const photos = uniqueMediaAssets([...(product.image ? [product.image] : []), ...product.gallery]).filter(photo => photo.kind === 'image')
   const unscoped = [null, ...(locations ?? []).map(place => place.id)].map(location_id => ({ currency, location_id }))
-  const nightly = formatProductPriceRange(summarizeProductPrices(product.variants, unscoped, true))
+  const nightly = formatProductPriceRange(summarizeProductPrices(product.variants, unscoped, true), locale, 'narrowSymbol')
   const pricingNote = product.details[PRICING_NOTE_HANDLE]
   const safety = [...staySafetyLines(product.details, undefined, locale), ...stayAlarmLines(stay.amenity_answers, product.details, undefined, locale)]
   const place = (locations ?? []).find(entry => entry.id === stay.location_id)
@@ -124,10 +125,11 @@ async function stayIndexScreen(event: H3Event, slug: string, productId: string, 
   const hasPrice = Boolean(nightly)
   const typeLabel = stay.listing_type ? `${stayListingTypes(locale)[stay.listing_type].label}${stay.property_type_group ? ` · ${stayPropertyTypeGroups(locale)[stay.property_type_group].label}` : ''}`
     : stay.property_type ? `${stayPropertyTypes(locale)[stay.property_type].label}${stay.property_type_group ? ` · ${stayPropertyTypeGroups(locale)[stay.property_type_group].label}` : ''}` : ''
-  const rooms = [
-    stay.bedrooms === null ? null : stay.bedrooms === 0 ? 'Studio' : `${stay.bedrooms} ${stay.bedrooms === 1 ? 'bedroom' : 'bedrooms'}`,
-    stay.beds === null ? null : `${stay.beds} ${stay.beds === 1 ? 'bed' : 'beds'}`,
-    stay.bathrooms === null ? null : `${stay.bathrooms} ${stay.bathrooms === 1 ? 'bath' : 'baths'}`].filter(Boolean).join(' · ')
+  const numbers = new Intl.NumberFormat(locale)
+  const units = new Intl.PluralRules(locale)
+  const rooms = ([[stay.bedrooms, 'bedroom'], [stay.beds, 'bed'], [stay.bathrooms, 'bathroom']] as const)
+    .flatMap(([value, unit]) => value === null ? [] : [t(`photo_tour_${unit}_${units.select(value) === 'one' ? 'one' : 'other'}`, { value_1: numbers.format(value) })]).join(' · ')
+  const photoTasks = stayPhotoTourTasks(stay.photo_rooms, photos.length).length
   const amenityLines = stay.amenities.map(code => stayAmenities(locale)[code]).sort((left, right) => left.label.localeCompare(right.label))
   const answered = stay.accessibility.filter(answer => answer.available !== null)
   const memberships = (collections ?? []).filter(entry => product.collections.some(binding => binding.collection_id === entry.id)).map(entry => entry.name)
@@ -140,13 +142,15 @@ async function stayIndexScreen(event: H3Event, slug: string, productId: string, 
     { ...row('publication', draft ? t('complete_steps_to_publish') : published ? t('listed') : t('unlisted'),
       draft ? (hasPrice ? host_profile_published ? t('review_and_publish_your_listing') : t('publish_your_host_profile') : t('add_a_nightly_price')) : published ? (product.active ? t('your_listing_is_visible_on_your_website') : t('your_listing_is_visible_bookings_are_paused')) : t('your_listing_is_hidden_from_your_website_publish_it_when_you_re')),
     ...(draft ? { icon: 'i-lucide-list-checks' } : { status: published ? 'success' as const : 'neutral' as const }) },
-    { ...row('photo', t('photos_5e3147'), photos.length ? count(photos.length, t('photo_55c64d'), t('photos')) : t('add_your_first_photo'), { placeholder: !photos.length }), photos: photos.slice(0, 3).map(mediaStillUrl).filter((url): url is string => Boolean(url)) },
-    row('internal-name', t('internal_name'), stay.internal_name ?? ''),
+    { ...row('photo', t('photos_5e3147'), photos.length ? count(photos.length, t('photo_55c64d'), t('photos')) : t('add_your_first_photo'), {
+      placeholder: !photos.length, photo_summary: rooms, ...(photoTasks ? { note: { status: 'warning', label: photoTasks === 1 ? t('you_have_1_task') : t('you_have_value_1_tasks', { value_1: photoTasks }) } } : {}),
+    }), photos: photos.slice(0, 3).map(mediaStillUrl).filter((url): url is string => Boolean(url)) },
+    row('internal-name', t('internal_name'), stay.internal_name ?? '', { summary_style: 'title' }),
     { ...row('name', t('listing_title'), product.name || t('not_named_yet'), { placeholder: !product.name, ...(product.name ? { summary_style: 'title' as const } : {}) }), document: field('name') },
     row('description', t('description'), product.description || t('nothing_written_yet'), { placeholder: !product.description }),
     ...(product.page ? [{ id: 'page', label: t('page_content'), summary: product.page.title,
       ...(canPreview ? { to: `/dashboard/${encodeURIComponent(slug)}/website/pages/${encodeURIComponent(product.page.id)}`, native: 'page', query: { page_id: product.page.id } } : {}) }] : []),
-    row('price', t('price_and_fees'), nightly || (typeof pricingNote === 'string' && pricingNote.trim() ? pricingNote : t('no_price_set')), { placeholder: !nightly && !(typeof pricingNote === 'string' && pricingNote.trim()), to: `${base}/price`, document: listing('price') }),
+    row('price', t('price_and_fees'), nightly || (typeof pricingNote === 'string' && pricingNote.trim() ? pricingNote : t('no_price_set')), { placeholder: !nightly && !(typeof pricingNote === 'string' && pricingNote.trim()), to: `${base}/price`, document: listing('price'), ...(nightly ? { summary_style: 'title' } : {}) }),
     row('property-type', t('property_type'), typeLabel || t('choose_property_type'), { placeholder: !typeLabel }),
     row('rooms', t('rooms_and_beds'), rooms || t('none_set'), { placeholder: stay.bedrooms === null && stay.beds === null && stay.bathrooms === null }),
     { ...row('amenities', t('amenities'), amenityLines.length ? count(amenityLines.length, t('amenity'), t('amenities_514362')) : t('no_amenities_selected'), { placeholder: !amenityLines.length }),
@@ -157,7 +161,7 @@ async function stayIndexScreen(event: H3Event, slug: string, productId: string, 
     { placeholder: !stay.cancellation_policy && !stay.long_term_cancellation_policy }),
     { ...row('agreement', agreementLabel('stay', false, locale), product.agreement_template ? t('your_template') : product.agreement?.file_name ?? platformText(locale, 'cms_semantics.no_agreement'), { placeholder: !product.agreement && !product.agreement_template }) },
     row('availability', t('availability'), t('value_1_value_2_minimum', { value_1: stay.min_nights, value_2: stay.min_nights === 1 ? t('night') : t('nights') })),
-    row('guests', t('number_of_guests'), `${stay.max_guests} ${stay.max_guests === 1 ? t('guest_84983c') : t('guests_21d1f8')}`),
+    row('guests', t('number_of_guests'), `${stay.max_guests} ${stay.max_guests === 1 ? t('guest_84983c') : t('guests_21d1f8')}`, { summary_style: 'title' }),
     row('security-deposit', t('security_deposit'), stay.deposit_minor === null ? platformText(locale, 'cms_semantics.no_deposit') : formatMinorAmount(stay.deposit_minor, currency), { placeholder: stay.deposit_minor === null }),
     row('house-rules', t('house_rules'), houseRuleSummary),
     row('guest-safety', t('guest_safety'), safety.join('\n') || t('add_details'), { placeholder: !safety.length }),

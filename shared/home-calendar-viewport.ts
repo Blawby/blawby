@@ -1,7 +1,8 @@
 import { z } from 'zod/mini'
 import './zod'
 import { STAY_CHANNELS } from './stay-channels.ts'
-import { isValidCalendarDate } from './calendar-date.ts'
+import { addLocalDays, isValidCalendarDate } from './calendar-date.ts'
+import { localDateAt } from '../utils/timezone.ts'
 import { calendarPresentationSchema } from './dashboard-presentation-contract.ts'
 import { calendarCapabilitiesSchema } from './calendar-capabilities.ts'
 
@@ -145,3 +146,18 @@ export const placesCalendarWindowSchema = z.looseObject((z.extend(calendarWindow
   places: z.array(z.object({ place: z.looseObject((calendarPlace).shape), days: z.array(placeDay) })), manage: z.boolean(),
 })).shape)
 export type PlacesCalendarWindow = z.infer<typeof placesCalendarWindowSchema>
+
+/**
+ * The All Homes grid's first dates: from the day before the business's today, as its viewport anchor, for `days` days.
+ * The batch that reads them runs before the business's timezone is known, so it reads `allHomesFirstReadRange`: every date
+ * that window can cover, since today in any timezone is within a day of UTC's.
+ */
+export function allHomesFirstWindow(now: Date, timezone: string, days: number) {
+  const from = addLocalDays(localDateAt(now, timezone), -1)
+  return { from, to: addLocalDays(from, days) }
+}
+
+export function allHomesFirstReadRange(now: Date, days: number) {
+  const today = localDateAt(now, 'UTC')
+  return { from: addLocalDays(today, -2), to: addLocalDays(today, days) }
+}

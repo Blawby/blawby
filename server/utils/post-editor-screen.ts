@@ -1,4 +1,4 @@
-import { uploadLimit } from '~/server/utils/media-mime'
+import { photoUpload } from '~/server/utils/media-mime'
 import { HTTPError, type H3Event } from 'nitro'
 import { dashboardOrigin } from '~/server/utils/dashboard-notification-links'
 import { dashboardLocationQuery, prepareOrganizationLocations, type DashboardOrganizationRow, type MemberPane } from '~/server/utils/dashboard-context'
@@ -49,9 +49,7 @@ function postEditorDocument(event: H3Event, slug: string, organization: Dashboar
   const list = `/dashboard/${encodeURIComponent(slug)}/website/posts`
   const locationId = post ? post.location_id : queryLocationId
   const tail = queryLocationId ? `?${new URLSearchParams({ location_id: queryLocationId })}` : ''
-  const upload = { path: `/api/editor/organizations/${encodeURIComponent(organization.id)}/media/upload`, field: 'image' as const, accept: 'image' as const, ...uploadLimit(locale, 20 * 1024 * 1024),
-    choose_label: t('add_photos'), replace_label: t('add_more_photos'), remove_label: t('remove_photo'),
-    move_earlier_label: t('move_photo_earlier'), unavailable_label: t('this_device_cannot_choose_a_file_here'), unverified_label: t('the_upload_could_not_be_verified') }
+  const upload = photoUpload(locale, organization.id)
   const media = post?.media ?? []
   const fields: CatalogField[] = [
     { key: 'media', label: t('photos_and_video'), kind: 'photos', value: '', optional: true, values: media.map(item => item.asset_id), upload,

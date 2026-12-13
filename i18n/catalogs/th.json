@@ -6764,5 +6764,17 @@
   "cms.review_the_prompt_then_send_it": "ตรวจดูข้อความก่อน แล้วจึงกดส่ง",
   "cms.take_photo": "ถ่ายรูป",
   "cms.camera_access_is_required_to_take_a_photo": "อนุญาตให้เข้าถึงกล้องในการตั้งค่าเพื่อถ่ายรูป",
-  "cms.the_camera_could_not_be_opened_choose_a_photo_instead": "เปิดกล้องไม่ได้ โปรดเลือกรูปแทน"
+  "cms.the_camera_could_not_be_opened_choose_a_photo_instead": "เปิดกล้องไม่ได้ โปรดเลือกรูปแทน",
+  "cms.q_and_a": "คำถามและคำตอบ",
+  "cms.no_articles_published_yet": "ยังไม่มีบทความที่เผยแพร่",
+  "cms.no_social_posts_published_yet": "ยังไม่มีโพสต์โซเชียลที่เผยแพร่",
+  "cms.social_posts_value_1": "โพสต์โซเชียล: {value_1}",
+  "cms.no_job_listings_yet": "ยังไม่มีประกาศรับสมัครงาน",
+  "cms.open_positions_value_1_listings_value_2": "ตำแหน่งที่เปิดรับ: {value_1} · ประกาศ: {value_2}",
+  "cms.newsletter_not_set_up": "ยังไม่ได้ตั้งค่า",
+  "cms.newsletter_contacts_value_1": "รายชื่อผู้ติดต่อจดหมายข่าว: {value_1}",
+  "cms.questions_and_answers_on_your_website": "คำถามและคำตอบบนเว็บไซต์ของคุณ",
+  "cms.applies_to_every_home_in_your_business": "ใช้กับบ้านพักทุกแห่งในธุรกิจของคุณ",
+  "cms.applies_to_every_home_only_owners_and_admins_can_change_it": "ใช้กับบ้านพักทุกแห่งในธุรกิจของคุณ เฉพาะเจ้าของและผู้ดูแลระบบเท่านั้นที่เปลี่ยนได้",
+  "cms.there_was_no_room_for_the_other_photos": "ไม่มีที่ว่างสำหรับรูปภาพอื่น"
 }

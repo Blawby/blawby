@@ -336,7 +336,11 @@ const catalogFieldSchema = z.object({
   upload: z.optional(z.object({ path: z.string().check(z.startsWith('/api/')), field: z.enum(['image', 'file']), accept: z.enum(['image', 'pdf']), ...uploadLimit,
     choose_label: z.string(), replace_label: z.string(), remove_label: z.string(), file_name: z.optional(z.string()),
     /** The words of a photos field: moving a photo earlier, and the two ways choosing a file fails. */
-    move_earlier_label: z.optional(z.string()), unavailable_label: z.optional(z.string()), unverified_label: z.optional(z.string()) })),
+    move_earlier_label: z.optional(z.string()), unavailable_label: z.optional(z.string()), unverified_label: z.optional(z.string()),
+    /** The first photo's mark, and what moving the second earlier does: it becomes the cover. */
+    cover_label: z.optional(z.string()), make_cover_label: z.optional(z.string()),
+    /** Where the device drops files, the words of the drop area and of its chooser button, and of a dropped file that is not a readable photo. */
+    drop_label: z.optional(z.string()), browse_label: z.optional(z.string()), unreadable_label: z.optional(z.string()), limit_label: z.optional(z.string()) })),
   /** Gallery tools belonging to an ordered media field. Category changes save on the asset, independently of its placement. */
   gallery: z.optional(z.object({
     asset_path: z.string().check(z.startsWith('/api/')),
@@ -703,6 +707,8 @@ const catalogScreenSchema = z.object({
   /** The words under a required field left empty, shared by every field of the screen. */
   required_label: z.optional(z.string()),
   allow_unchanged: z.optional(z.boolean()),
+  /** The header's save, while nothing has changed since the last save, says this and waits, as a document's Saved. */
+  saved_label: z.optional(z.string()),
   require_valid_save: z.optional(z.literal(true)),
   /** Edit related fields together before applying them to the current form draft. */
   field_sheet: z.optional(z.object({

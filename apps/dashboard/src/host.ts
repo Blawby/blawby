@@ -89,14 +89,14 @@ export interface DashboardHost {
   /** A video and its poster sent together to the media upload operation. */
   uploadVideo?(path: string, video: UploadLimit, poster: UploadLimit): Promise<unknown | undefined>
   /**
-   * Photos chosen on this device, up to `count` at once, or pasted where the device pastes them (`pasted`, given the paste event), made small enough to
+   * Photos chosen on this device, up to `count` at once, or carried by a paste or a drop where the device takes them (`carried`, given that event), made small enough to
    * send, then posted together with other form parts (a checklist's answers beside its photos). Nothing chosen is none.
    */
   /** Each chooses, captures or pastes photos, and names each file it could not use. */
   photos?: {
     pick(limit: PhotoUploadLimit, count: number): Promise<PickedPhotos>
     capture?(limit: PhotoUploadLimit, errors: CameraPhotoErrors): Promise<PickedPhotos>
-    pasted?(event: unknown, limit: PhotoUploadLimit): Promise<PickedPhotos>
+    carried?(event: unknown, limit: PhotoUploadLimit): Promise<PickedPhotos>
     post(path: string, fields: Record<string, string>, files: Array<[field: string, photo: PickedPhoto]>): Promise<unknown>
   }
   /** A PDF the reader chooses on this device, held to be drawn and marked, then posted as the `file` of a form with its other parts. */

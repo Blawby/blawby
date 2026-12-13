@@ -6764,5 +6764,17 @@
   "cms.review_the_prompt_then_send_it": "Relisez le message, puis envoyez-le.",
   "cms.take_photo": "Prendre une photo",
   "cms.camera_access_is_required_to_take_a_photo": "Autorisez l’accès à l’appareil photo dans les réglages pour prendre une photo.",
-  "cms.the_camera_could_not_be_opened_choose_a_photo_instead": "Impossible d’ouvrir l’appareil photo. Choisissez une photo à la place."
+  "cms.the_camera_could_not_be_opened_choose_a_photo_instead": "Impossible d’ouvrir l’appareil photo. Choisissez une photo à la place.",
+  "cms.q_and_a": "Questions-réponses",
+  "cms.no_articles_published_yet": "Aucun article publié pour l’instant",
+  "cms.no_social_posts_published_yet": "Aucune publication sur les réseaux sociaux pour l’instant",
+  "cms.social_posts_value_1": "Publications sur les réseaux sociaux : {value_1}",
+  "cms.no_job_listings_yet": "Aucune offre d’emploi pour l’instant",
+  "cms.open_positions_value_1_listings_value_2": "Postes ouverts : {value_1} · Offres : {value_2}",
+  "cms.newsletter_not_set_up": "Non configuré",
+  "cms.newsletter_contacts_value_1": "Contacts de la newsletter : {value_1}",
+  "cms.questions_and_answers_on_your_website": "Questions et réponses sur votre site",
+  "cms.applies_to_every_home_in_your_business": "Cela s’applique à tous les hébergements de votre entreprise.",
+  "cms.applies_to_every_home_only_owners_and_admins_can_change_it": "Cela s’applique à tous les hébergements de votre entreprise. Seuls les propriétaires et administrateurs peuvent le modifier.",
+  "cms.there_was_no_room_for_the_other_photos": "Il n’y avait plus de place pour les autres photos."
 }

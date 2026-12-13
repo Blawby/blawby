@@ -6764,5 +6764,17 @@
   "cms.review_the_prompt_then_send_it": "Prüfe den Prompt und sende ihn dann ab.",
   "cms.take_photo": "Foto aufnehmen",
   "cms.camera_access_is_required_to_take_a_photo": "Erlaube in den Einstellungen den Kamerazugriff, um ein Foto aufzunehmen.",
-  "cms.the_camera_could_not_be_opened_choose_a_photo_instead": "Die Kamera konnte nicht geöffnet werden. Wähle stattdessen ein Foto aus."
+  "cms.the_camera_could_not_be_opened_choose_a_photo_instead": "Die Kamera konnte nicht geöffnet werden. Wähle stattdessen ein Foto aus.",
+  "cms.q_and_a": "Fragen & Antworten",
+  "cms.no_articles_published_yet": "Noch keine Artikel veröffentlicht",
+  "cms.no_social_posts_published_yet": "Noch keine Social-Media-Beiträge veröffentlicht",
+  "cms.social_posts_value_1": "Social-Media-Beiträge: {value_1}",
+  "cms.no_job_listings_yet": "Noch keine Stellenanzeigen",
+  "cms.open_positions_value_1_listings_value_2": "Offene Stellen: {value_1} · Anzeigen: {value_2}",
+  "cms.newsletter_not_set_up": "Nicht eingerichtet",
+  "cms.newsletter_contacts_value_1": "Newsletter-Kontakte: {value_1}",
+  "cms.questions_and_answers_on_your_website": "Fragen und Antworten auf deiner Website",
+  "cms.applies_to_every_home_in_your_business": "Das gilt für alle Unterkünfte in deinem Unternehmen.",
+  "cms.applies_to_every_home_only_owners_and_admins_can_change_it": "Das gilt für alle Unterkünfte in deinem Unternehmen. Nur Eigentümer und Administratoren können es ändern.",
+  "cms.there_was_no_room_for_the_other_photos": "Für die anderen Fotos war kein Platz mehr."
 }

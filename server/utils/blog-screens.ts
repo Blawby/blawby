@@ -1,4 +1,4 @@
-import { uploadLimit } from '~/server/utils/media-mime'
+import { photoUpload } from '~/server/utils/media-mime'
 import { HTTPError, type H3Event } from 'nitro'
 import { articleCategoriesQuery, readArticleCategories } from '~/server/utils/content/article-categories'
 import { blogPostCategoriesQuery, prepareBlogList, prepareBlogPost } from '~/server/utils/content/publishing'
@@ -75,7 +75,7 @@ export function blogScreenPane(event: H3Event, slug: string, leaf: 'blog' | 'art
     const order = siblings ? (siblings.read(rows.slice(offset + 1), resource).posts as unknown as ListedPost[]).filter(item => (item.collection ?? 'blog') === collection).map(item => item.id) : []
     const at = one('at') === null ? null : Number(one('at'))
     const savedCount = (post?.content_document?.blocks ?? []).length
-    if (at !== null && (!Number.isInteger(at) || at < 0 || at >= savedCount)) throw new HTTPError({ statusCode: 400, message: platformText(applicationLocale(event), 'cms.no_block_at_place') })
+    if (at !== null && (!Number.isInteger(at) || at < -1 || at >= savedCount)) throw new HTTPError({ statusCode: 400, message: platformText(applicationLocale(event), 'cms.no_block_at_place') })
     return articleDocument(event, slug, organization, postId, collectionParam, (one('add') ?? '').split(',').filter(type => type in NEW_BLOCKS), at, post, tree, collection, order, session.user.name, env)
   } }
 }
@@ -93,25 +93,26 @@ function blogListDocument(event: H3Event, slug: string, organization: DashboardO
     .map(([value, label]) => ({ value: value!, label: label!, to: `${base}${value === 'all' ? '' : `?${new URLSearchParams({ filter: value! })}`}`, document: screen(value === 'all' ? {} : { filter: value! }) }))
   const article = (id: string) => ({ to: `${base}/${encodeURIComponent(id)}`, document: { kind: 'catalog_screen' as const, endpoint: contentScreenEndpoint(slug, 'article', { post_id: id }) } })
   const addTail = collection ? `?${new URLSearchParams({ collection })}` : ''
-  return { title: t('blog'), presentation: dashboardPresentation, fields: [], groups: [{ id: 'main', label: '' }, { id: 'tools', label: '' }],
+  // Categories sit beside Add in the header; each article is its cover, its title, its state and filing, then when it was published and last updated.
+  return { title: t('blog'), presentation: dashboardPresentation, fields: [], groups: [{ id: 'main', label: '' }], image_size: 64,
     filters, filter_label: t('post_status'), active_filter: filter ?? 'all',
     empty_title: t('no_posts_yet'), empty_illustration: '/images/empty-states/articles.webp',
-    header_actions: [{ id: 'add', label: t('write_a_post'), icon: 'i-lucide-plus', to: `${base}/new${addTail}`,
+    header_actions: [{ id: 'categories', label: t('categories'), icon: 'i-lucide-folder', to: `${base}/categories`,
+      document: { kind: 'catalog_screen', endpoint: contentScreenEndpoint(slug, 'categories', collection ? { collection } : {}) } },
+      { id: 'add', label: t('write_a_post'), icon: 'i-lucide-plus', to: `${base}/new${addTail}`,
       document: { kind: 'catalog_screen', endpoint: contentScreenEndpoint(slug, 'article', { post_id: 'new', ...collection ? { collection } : {} }) } }],
     rows: [
       ...(page.posts as unknown as ListedPost[]).map((post): CatalogRow => {
         const cover = mediaStillUrl(post.cover)
-        return { id: post.id, group: 'main', label: post.title.trim() || t('untitled_post'), ...cover ? { image: cover } : {},
-          summary: [post.status === 'draft' ? t('draft') : t('live'), post.collection && post.collection !== 'blog' ? ARTICLE_COLLECTIONS[post.collection as ArticleCollection]?.label : '', post.category?.name ?? t('no_category'),
-            post.published_at ? t('published_value_1', { value_1: date(post.published_at) }) : t('updated_value_1', { value_1: date(post.updated_at) })].filter(Boolean).join(' · '),
-          lines: post.author_name ? [t('by_value_1', { value_1: post.author_name })] : [],
+        return { id: post.id, group: 'main', label: post.title.trim() || t('untitled_post'), image: cover ?? null, icon: 'i-lucide-newspaper',
+          summary: [post.collection && post.collection !== 'blog' ? ARTICLE_COLLECTIONS[post.collection as ArticleCollection]?.label : '', post.category?.name ?? t('no_category')].filter(Boolean).join(' · '),
+          lines: [...post.published_at ? [t('published_value_1', { value_1: date(post.published_at) })] : [], t('updated_value_1', { value_1: date(post.updated_at) }), ...post.author_name ? [t('by_value_1', { value_1: post.author_name })] : []],
+          // The draft state and the visibility are each their own label: a draft says so, a live article says whether it is listed.
           badge: post.status === 'draft' ? { label: t('draft'), tone: 'neutral' } : { label: post.visibility === 'unlisted' ? t('unlisted') : t('listed'), tone: post.visibility === 'unlisted' ? 'neutral' : 'success' },
           ...article(post.id) }
       }),
       ...page.page_info.next_cursor ? [{ id: 'more', group: 'main', label: t('load_more_posts'), to: `${base}?${new URLSearchParams({ ...filter ? { filter } : {}, cursor: page.page_info.next_cursor })}`,
         document: screen({ ...filter ? { filter } : {}, cursor: page.page_info.next_cursor }) }] : [],
-      { id: 'categories', group: 'tools', label: t('categories'), icon: 'i-lucide-folder', to: `${base}/categories`,
-        document: { kind: 'catalog_screen', endpoint: contentScreenEndpoint(slug, 'categories', collection ? { collection } : {}) } },
     ] }
 }
 
@@ -125,11 +126,9 @@ function articleDocument(event: H3Event, slug: string, organization: DashboardOr
   const creating = postId === 'new'
   const api = `/api/editor/organizations/${encodeURIComponent(organization.id)}/blog`
   const own = (block: EditorBlock) => requestBlock(block, slot => blockMediaSlots(locale, block.type).has(slot))
-  const upload = { path: `/api/editor/organizations/${encodeURIComponent(organization.id)}/media/upload`, field: 'image' as const, accept: 'image' as const, ...uploadLimit(locale, 20 * 1024 * 1024),
-    choose_label: t('add_photos'), replace_label: t('add_more_photos'), remove_label: t('remove_photo'),
-    move_earlier_label: t('move_photo_earlier'), unavailable_label: t('this_device_cannot_choose_a_file_here'), unverified_label: t('the_upload_could_not_be_verified') }
+  const upload = photoUpload(locale, organization.id)
   const saved_blocks = (post?.content_document?.blocks ?? [NEW_BLOCKS.markdown!]) as EditorBlock[]
-  // Blocks being added go after the saved block at `at`, where a block was put at the cursor, or at the end.
+  // Blocks being added go after the saved block at `at` (-1 before the first, as a cover), where a block was put at the cursor, or at the end.
   const adding = added.map(type => structuredClone(NEW_BLOCKS[type]!))
   const blocks = at === null ? [...saved_blocks, ...adding] : [...saved_blocks.slice(0, at + 1), ...adding, ...saved_blocks.slice(at + 1)]
   const placed = (saved: number) => at !== null && saved > at ? saved + adding.length : saved
@@ -146,6 +145,8 @@ function articleDocument(event: H3Event, slug: string, organization: DashboardOr
 
   const fields: CatalogField[] = [
     { key: 'title', label: t('title'), placeholder: t('title'), kind: 'text', canvas: 'heading', value: post?.title ?? '', trim: true },
+    // The byline sits under the title, where the writer reads who the article is by.
+    { key: 'author_name', label: t('authoring_author'), kind: 'text', value: post ? String(post.author_name ?? t('not_set')) : draftAuthor, display_only: true, optional: true },
     ...blocks.flatMap((block, index) => {
       const prefix = `content_blocks.${index}`
       const text = block.type === 'markdown'
@@ -157,8 +158,7 @@ function articleDocument(event: H3Event, slug: string, organization: DashboardOr
         return [{ ...field, ...(field.key === `${prefix}.data.markdown` ? { canvas: 'body', label: t('article_body') } : { canvas: 'heading' }) }]
       })
     }),
-    { key: 'author_name', label: t('authoring_author'), kind: 'text', section_heading: t('publishing_details'), value: post ? String(post.author_name ?? t('not_set')) : draftAuthor, display_only: true, optional: true },
-    { key: 'category_id', label: t('category'), hint: t('choose_a_category_before_publishing'), kind: 'select', value: post?.category?.id ?? '', optional: true, omit_empty: true,
+    { key: 'category_id', label: t('category'), section_heading: t('publishing_details'), hint: t('choose_a_category_before_publishing'), kind: 'select', value: post?.category?.id ?? '', optional: true, omit_empty: true,
       choices: [{ value: '', label: t('no_category') }, ...tree.map(category => ({ value: category.id, label: trail(category.id).join(' › ') }))] },
     { key: 'status', label: t('status'), kind: 'text', value: t(post?.status === 'published' ? 'published' : 'draft'), display_only: true, optional: true },
     { key: 'published_at', label: t('date'), kind: 'text', value: typeof post?.published_at === 'string' ? formatTimestamp(post.published_at, locale, organization.timezone, { dateStyle: 'medium' }) : t('not_set'), display_only: true, optional: true },
@@ -224,7 +224,13 @@ function articleDocument(event: H3Event, slug: string, organization: DashboardOr
         document: { kind: 'catalog_screen', endpoint: contentScreenEndpoint(slug, 'categories', { collection }) } },
       ...publishRows],
     save_in_header: true, save_label: post ? t('save') : t('save_draft'),
-    ...(view ? { header_actions: [{ id: 'preview', label: t('preview'), icon: 'i-lucide-eye', to: tail({ editMode: 'preview', previewViewport: 'desktop' }) }] } : {}),
+    // A saved article with nothing changed says Saved in the header and waits; blocks being added are a change to save.
+    ...post && !added.length && at === null ? { allow_unchanged: false, saved_label: t('saved') } : {},
+    // The header previews the article and, while it has none, adds a cover: the image the article opens with.
+    header_actions: [
+      ...view ? [{ id: 'preview', label: t('preview'), icon: 'i-lucide-eye', to: tail({ editMode: 'preview', previewViewport: 'desktop' }) }] : [],
+      ...saved_blocks[0]?.type === 'image' || added.length ? [] : [{ id: 'cover', label: t('authoring_choose_a_cover_photo'), icon: 'i-lucide-image-plus',
+        ...link(tail({ add: 'image', at: '-1' }), { add: 'image', at: '-1' }) }]],
     commit: post
       ? { kind: 'submit_request', path: `${api}/${encodeURIComponent(postId)}`, method: 'PATCH', ...added.length || at !== null ? { return_to: tail({}) } : {}, base: { updated_at: post.updated_at, collection, content_blocks: blocks.map(own) } }
       : { kind: 'submit_request', path: `${api}/posts`, method: 'POST', idempotency_key: 'idempotency_key', id_key: 'id', return_to: createdPath, base: { collection, content_blocks: blocks.map(own) } },

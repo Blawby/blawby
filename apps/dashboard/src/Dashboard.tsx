@@ -1,4 +1,4 @@
-import React, { Suspense, useEffect } from 'react'
+import React, { Suspense, useCallback, useEffect } from 'react'
 import { settleRouteDraft, type DashboardProps } from './host'
 import { AgreementPrepareScreen, AgreementSignScreen, AllHomesScreen, BusinessCalendarScreen, CatalogScreen, FormSheet, InsightsScreen, PreviewScreen, Screen, SearchScreen } from './screens'
 
@@ -30,8 +30,15 @@ function ScreenOf(props: DashboardProps) {
   if (props.screen === 'agreement_prepare') return <AgreementPrepareScreen key={props.documentPath} {...props} />
   if (props.screen === 'agreement_sign') return <AgreementSignScreen key={props.documentPath} {...props} />
   if (props.screen === 'catalog') return <CatalogScreen key={catalogKey(props.documentPath)} host={props.host} colorScheme={props.colorScheme} endpoint={props.documentPath} route={props.route} initialDocument={props.initialDocument} revalidate={props.revalidate} unreadable={props.unreadable} />
-  // A form that did not load names no return route; closing it goes up one level from the page that opened it.
-  if (props.screen === 'form') return <FormSheet key={props.documentPath} host={props.host} colorScheme={props.colorScheme} endpoint={props.documentPath}
-    close={async path => { await props.host.openRoute({ to: path ?? (props.route ?? '').split('?')[0]!.replace(/\/[^/]+$/, ''), presentation: 'page', replace: true }); props.host.closed?.() }} />
+  if (props.screen === 'form') return <DashboardForm {...props} />
   return props.screen === 'today' ? <Screen key={props.documentPath} {...props} /> : <Screen {...props} />
+}
+
+function DashboardForm({ host, route, documentPath, colorScheme }: DashboardProps) {
+  // A form that did not load names no return route; closing it goes up one level from the page that opened it.
+  const close = useCallback(async (path?: string) => {
+    await host.openRoute({ to: path ?? (route ?? '').split('?')[0]!.replace(/\/[^/]+$/, ''), presentation: 'page', replace: true })
+    host.closed?.()
+  }, [host, route])
+  return <FormSheet key={documentPath} host={host} colorScheme={colorScheme} endpoint={documentPath} close={close} />
 }

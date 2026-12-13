@@ -387,7 +387,7 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
     <Text style={{ color: ink.secondary }}>{L('cms.it_may_have_been_deleted_or_the_link_is_from_another_business')}</Text></View>
 
   const counterparts = conversation.participants.filter(person => person.role !== page.viewer_role).slice(0, 3)
-  const headerPeople = conversation.kind !== 'guest' ? conversation.participants.slice(0, 3) : counterparts.length ? counterparts : [{ name: conversation.title, image: null }]
+  const headerPeople = conversation.kind !== 'guest' ? conversation.participants.slice(0, 3) : counterparts.length ? counterparts : [{ name: conversation.customer_name ?? conversation.title, image: null }]
   const open = (to: string) => void host.openRoute({ to, presentation: 'page' })
   // The conversation is gone from this reader's list: the list reads again, then it opens.
   const left = () => { host.changed?.(); void host.openRoute({ to: `/dashboard/${data.personal ? 'account' : encodeURIComponent(data.org_slug!)}/messages`, presentation: 'page' }) }

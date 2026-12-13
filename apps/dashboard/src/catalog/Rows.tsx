@@ -5,7 +5,7 @@ import type { CatalogRow, CatalogScreenDocument } from '../../../../shared/catal
 import { ChevronRight, Ellipsis } from '../Glyphs'
 import { MenuPopover } from '../MenuPopover'
 import { alpha, tones, type CatalogInk } from './ink'
-import { useLink } from './link'
+import { useImage, useLink } from './link'
 import { fontStyle } from '../fonts'
 import { Picture } from '../Picture'
 import { EmptyPanel } from './Chrome'
@@ -20,6 +20,7 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
   row: CatalogRow; doc: CatalogScreenDocument; ink: CatalogInk; value?: string; active: boolean; busy: boolean; editing?: boolean; press(row: CatalogRow): void; menu?: boolean; unsaved?: boolean; copies?: boolean
 }) {
   const link = useLink()
+  const image = useImage()
   const [open, setOpen] = useState(false)
   const [clipped, setClipped] = useState(false)
   const [expanded, setExpanded] = useState(false)
@@ -86,7 +87,7 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
       : { flexDirection: 'row', alignItems: 'center', gap: doc.presentation.gap, minHeight: doc.compact_sheet ? 48 : 56, paddingVertical: doc.compact_sheet ? 8 : 12, ...overflow ? { flex: 1 } : cut ? {} : line, paddingStart: row.selected_marker ? 10 : undefined, backgroundColor: active && row.selected_marker ? ink.muted : active ? ink.card : undefined }}>
     {active && row.selected_marker ? <View aria-hidden style={{ position: 'absolute', start: 0, top: 6, bottom: 6, width: 3, borderRadius: 2, backgroundColor: ink.accent }} /> : null}
     {doc.image_size || row.image_size || row.avatar ? row.avatar ? <Avatar image={row.image} label={row.label} size={row.image_size ?? doc.image_size ?? 40} ink={ink} mark={row.avatar_mark} more={row.avatar_more} />
-      : row.image ? <Image accessibilityIgnoresInvertColors source={{ uri: row.image }} resizeMode={row.image_fit ?? 'cover'} style={{ width: row.image_size ?? doc.image_size ?? 40, height: row.image_size ?? doc.image_size ?? 40, borderRadius: 12 }} />
+      : row.image ? <Image accessibilityIgnoresInvertColors source={image(row.image)} resizeMode={row.image_fit ?? 'cover'} style={{ width: row.image_size ?? doc.image_size ?? 40, height: row.image_size ?? doc.image_size ?? 40, borderRadius: 12 }} />
         // A record without a picture keeps the picture's footprint: its icon, if any, on a muted tile, so rows with and without one line up.
         : row.icon || row.image === null ? <View style={{ width: row.image_size ?? doc.image_size ?? 40, height: row.image_size ?? doc.image_size ?? 40, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: ink.muted }}>
           {row.icon ? <Picture name={row.icon} size={Math.round((row.image_size ?? doc.image_size ?? 40) * 7 / 12)} color={ink.text} /> : null}</View> : null

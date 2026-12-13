@@ -1,5 +1,6 @@
-import React, { useEffect, useState } from 'react'
-import { ActivityIndicator, Linking, Platform, Pressable, StyleSheet, Text, TextInput, View, useColorScheme } from 'react-native'
+import React, { useEffect, useRef, useState } from 'react'
+import { ActivityIndicator, Image, Keyboard, KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useColorScheme } from 'react-native'
+import Svg, { Path } from 'react-native-svg'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import * as AppleAuthentication from 'expo-apple-authentication'
 import { authClient } from '../src/auth'
@@ -38,6 +39,24 @@ export default function SignIn({ callbackURL = '/' }: { callbackURL?: string }) 
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
+  const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null)
+  const emailField = useRef<React.ComponentRef<typeof TextInput>>(null)
+  const passwordField = useRef<React.ComponentRef<typeof TextInput>>(null)
+  // The submit button's bottom edge in the form, the height the keyboard leaves the form, and whether a field has the keyboard up.
+  const action = useRef(0)
+  const room = useRef(0)
+  const typing = useRef(false)
+  /** With the keyboard up, the form is scrolled so its submit button stands above it. */
+  function reveal() {
+    if (typing.current && room.current && action.current) scroll.current?.scrollTo({ y: Math.max(0, action.current + 24 + 12 - room.current), animated: true })
+  }
+  const focused = () => { typing.current = true; reveal() }
+  // The form can scroll that far only once the keyboard has taken its room.
+  useEffect(() => {
+    const shown = Keyboard.addListener('keyboardDidShow', reveal)
+    return () => shown.remove()
+  }, [])
+  const blurred = () => { typing.current = false }
   function load() {
     setLoadError(undefined)
     api('/api/public/sign-in').then(value => setScreen(value as SignInScreen), (cause: unknown) => setLoadError({ cause }))
@@ -79,61 +98,93 @@ export default function SignIn({ callbackURL = '/' }: { callbackURL?: string }) 
   if (!screen) return <SafeAreaView style={styles.page}><ActivityIndicator /></SafeAreaView>
   const theme = screen.presentation[dark ? 'dark' : 'light']
   const ink = { backgroundColor: theme.background, color: theme.text, borderColor: theme.border }
-  const accent = { backgroundColor: theme.accent, borderRadius: screen.presentation.corner_radius }
+  const radius = screen.presentation.corner_radius
+  const submit = () => { if (!busy) void run(signUp ? register : () => authClient.signIn.email({ email: email.trim(), password })) }
   return <SafeAreaView style={[styles.page, ink]}>
-    <Text accessibilityRole="header" style={[styles.title, ink]}>{signUp ? screen.create_account : screen.title}</Text>
-    <Pressable accessibilityRole="button" disabled={busy} style={[styles.button, accent]}
-      onPress={() => void run(() => authClient.signIn.social({ provider: 'google', callbackURL }))}>
-      <Text style={styles.buttonText}>{screen.sign_in_with_google}</Text>
-    </Pressable>
-    {Platform.OS === 'ios' && <Pressable accessibilityRole="button" disabled={busy} style={[styles.button, accent]} onPress={() => void run(apple)}>
-      <Text style={styles.buttonText}>{screen.sign_in_with_apple}</Text>
-    </Pressable>}
-    <Text style={[styles.or, ink]}>{screen.or}</Text>
-    {signUp && <View style={styles.field}>
-      <Text style={ink}>{screen.name}</Text>
-      <TextInput style={[styles.input, ink]} value={name} onChangeText={setName} autoComplete="name" textContentType="name" editable={!busy} />
-    </View>}
-    <View style={styles.field}>
-      <Text style={ink}>{screen.email}</Text>
-      <TextInput style={[styles.input, ink]} value={email} onChangeText={setEmail} placeholder={screen.email_placeholder}
-        autoCapitalize="none" autoCorrect={false} spellCheck={false} autoComplete="email" keyboardType="email-address" editable={!busy} />
-    </View>
-    <View style={styles.field}>
-      <Text style={ink}>{screen.password}</Text>
-      <TextInput style={[styles.input, ink]} value={password} onChangeText={setPassword} placeholder="••••••••"
-        secureTextEntry autoComplete="current-password" editable={!busy} />
-    </View>
-    <Pressable accessibilityRole="button" disabled={busy} style={[styles.button, accent]}
-      onPress={() => void run(signUp ? register : () => authClient.signIn.email({ email: email.trim(), password }))}>
-      {busy ? <ActivityIndicator color="#fff" /> : <Text style={styles.buttonText}>{signUp ? screen.create_account : screen.sign_in_with_email}</Text>}
-    </Pressable>
-    {!signUp && <Pressable accessibilityRole="link" onPress={() => void Linking.openURL(screen.forgot_password.url)}>
-      <Text style={[styles.link, { color: theme.accent }]}>{screen.forgot_password.label}</Text>
-    </Pressable>}
-    <Slots template={signUp ? screen.have_account : screen.no_account} style={[styles.or, ink]}
-      slots={{ content_1: <Text accessibilityRole="button" style={{ color: theme.accent, fontWeight: '600' }} onPress={() => { setSignUp(!signUp); setError(''); setNotice('') }}>{signUp ? screen.title : screen.sign_up}</Text> }} />
-    <Slots template={screen.terms.notice} style={[styles.or, ink]} slots={{
-      content_1: <Text accessibilityRole="link" style={{ textDecorationLine: 'underline' }} onPress={() => void Linking.openURL(screen.terms.terms.url)}>{screen.terms.terms.label}</Text>,
-      content_2: <Text accessibilityRole="link" style={{ textDecorationLine: 'underline' }} onPress={() => void Linking.openURL(screen.terms.privacy.url)}>{screen.terms.privacy.label}</Text>,
-    }} />
-    <Pressable accessibilityRole="link" onPress={() => void Linking.openURL(screen.support.url)}>
-      <Text style={[styles.link, { color: theme.accent }]}>{screen.support.label}</Text>
-    </Pressable>
-    {!!notice && <Text accessibilityRole="alert" style={[styles.or, ink]}>{notice}</Text>}
-    {!!error && <Text accessibilityRole="alert" style={[styles.error, { color: theme.accent }]}>{error}</Text>}
+    <KeyboardAvoidingView style={styles.page} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      {/* A tap outside the fields puts the keyboard away; the first tap on a button still presses it. */}
+      <ScrollView ref={scroll} keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive" showsVerticalScrollIndicator={false}
+        contentContainerStyle={styles.content} onLayout={event => { room.current = event.nativeEvent.layout.height; reveal() }}>
+        <Pressable accessible={false} onPress={Keyboard.dismiss} style={styles.form}>
+          {/* Metro bundles Blawby's mark, so the screen is headed by it before anything is read. */}
+          {/* eslint-disable-next-line @typescript-eslint/no-require-imports */}
+          <Image accessible={false} source={require('../assets/icon.png')} style={styles.logo} />
+          <Text accessibilityRole="header" style={[styles.title, ink]}>{signUp ? screen.create_account : screen.title}</Text>
+          <Pressable accessibilityRole="button" disabled={busy} style={[styles.button, styles.provider, { borderColor: theme.field_border, backgroundColor: theme.background, borderRadius: radius }]}
+            onPress={() => void run(() => authClient.signIn.social({ provider: 'google', callbackURL }))}>
+            <GoogleMark />
+            <Text style={[styles.buttonText, { color: theme.text }]}>{screen.sign_in_with_google}</Text>
+          </Pressable>
+          {Platform.OS === 'ios' && <AppleAuthentication.AppleAuthenticationButton
+            buttonType={AppleAuthentication.AppleAuthenticationButtonType.SIGN_IN}
+            buttonStyle={dark ? AppleAuthentication.AppleAuthenticationButtonStyle.WHITE : AppleAuthentication.AppleAuthenticationButtonStyle.BLACK}
+            cornerRadius={radius} style={styles.apple} onPress={() => { if (!busy) void run(apple) }} />}
+          <Text style={[styles.or, ink]}>{screen.or}</Text>
+          {signUp && <View style={styles.field}>
+            <Text style={ink}>{screen.name}</Text>
+            <TextInput style={[styles.input, ink]} value={name} onChangeText={setName} autoComplete="name" textContentType="name" editable={!busy}
+              returnKeyType="next" submitBehavior="submit" onSubmitEditing={() => emailField.current?.focus()} onFocus={focused} onBlur={blurred} />
+          </View>}
+          <View style={styles.field}>
+            <Text style={ink}>{screen.email}</Text>
+            <TextInput ref={emailField} style={[styles.input, ink]} value={email} onChangeText={setEmail} placeholder={screen.email_placeholder}
+              autoCapitalize="none" autoCorrect={false} spellCheck={false} autoComplete="email" textContentType="username" keyboardType="email-address" editable={!busy}
+              returnKeyType="next" submitBehavior="submit" onSubmitEditing={() => passwordField.current?.focus()} onFocus={focused} onBlur={blurred} />
+          </View>
+          <View style={styles.field}>
+            <Text style={ink}>{screen.password}</Text>
+            <TextInput ref={passwordField} style={[styles.input, ink]} value={password} onChangeText={setPassword} placeholder="••••••••"
+              secureTextEntry autoComplete={signUp ? 'new-password' : 'current-password'} editable={!busy}
+              returnKeyType="go" onSubmitEditing={submit} onFocus={focused} onBlur={blurred} />
+          </View>
+          <Pressable accessibilityRole="button" disabled={busy} style={[styles.button, { backgroundColor: theme.accent, borderRadius: radius }]} onPress={submit}
+            onLayout={event => { action.current = event.nativeEvent.layout.y + event.nativeEvent.layout.height; reveal() }}>
+            {busy ? <ActivityIndicator color={theme.on_accent} /> : <Text style={[styles.buttonText, { color: theme.on_accent }]}>{signUp ? screen.create_account : screen.sign_in_with_email}</Text>}
+          </Pressable>
+          {!!notice && <Text accessibilityRole="alert" style={[styles.or, ink]}>{notice}</Text>}
+          {!!error && <Text accessibilityRole="alert" style={[styles.error, { color: theme.accent }]}>{error}</Text>}
+          {!signUp && <Pressable accessibilityRole="link" onPress={() => void Linking.openURL(screen.forgot_password.url)}>
+            <Text style={[styles.link, { color: theme.accent }]}>{screen.forgot_password.label}</Text>
+          </Pressable>}
+          <Slots template={signUp ? screen.have_account : screen.no_account} style={[styles.or, ink]}
+            slots={{ content_1: <Text accessibilityRole="button" style={{ color: theme.accent, fontWeight: '600' }} onPress={() => { setSignUp(!signUp); setError(''); setNotice('') }}>{signUp ? screen.title : screen.sign_up}</Text> }} />
+          <Slots template={screen.terms.notice} style={[styles.or, ink]} slots={{
+            content_1: <Text accessibilityRole="link" style={{ textDecorationLine: 'underline' }} onPress={() => void Linking.openURL(screen.terms.terms.url)}>{screen.terms.terms.label}</Text>,
+            content_2: <Text accessibilityRole="link" style={{ textDecorationLine: 'underline' }} onPress={() => void Linking.openURL(screen.terms.privacy.url)}>{screen.terms.privacy.label}</Text>,
+          }} />
+          <Pressable accessibilityRole="link" onPress={() => void Linking.openURL(screen.support.url)}>
+            <Text style={[styles.link, { color: theme.accent }]}>{screen.support.label}</Text>
+          </Pressable>
+        </Pressable>
+      </ScrollView>
+    </KeyboardAvoidingView>
   </SafeAreaView>
 }
 
+/** Google's "G", in its four colours, as its sign-in branding asks beside the words. */
+function GoogleMark() {
+  return <Svg width={20} height={20} viewBox="0 0 24 24">
+    <Path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" />
+    <Path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" />
+    <Path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z" />
+    <Path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" />
+  </Svg>
+}
+
 const styles = StyleSheet.create({
-  page: { flex: 1, padding: 24, gap: 12, justifyContent: 'center' },
+  page: { flex: 1 },
+  content: { flexGrow: 1, justifyContent: 'center', padding: 24 },
+  form: { gap: 12 },
+  logo: { width: 64, height: 64, borderRadius: 14, marginBottom: 4 },
   title: { fontFamily: 'Jost-700', fontSize: 28, marginBottom: 12 },
   field: { gap: 6 },
   input: { borderWidth: 1, borderRadius: 10, padding: 12, fontFamily: 'Poppins-400', fontSize: 16 },
-  button: { padding: 14, alignItems: 'center' },
-  buttonText: { color: '#fff', fontFamily: 'Poppins-600', fontSize: 16 },
+  button: { minHeight: 48, padding: 12, alignItems: 'center', justifyContent: 'center' },
+  provider: { flexDirection: 'row', gap: 10, borderWidth: 1 },
+  apple: { height: 48 },
+  buttonText: { fontFamily: 'Poppins-600', fontSize: 16 },
   or: { textAlign: 'center', fontFamily: 'Poppins-400' },
-  error: { fontFamily: 'Poppins-400' },
+  error: { fontFamily: 'Poppins-400', textAlign: 'center' },
   link: { textAlign: 'center', fontFamily: 'Poppins-600' },
 })
 

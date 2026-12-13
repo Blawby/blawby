@@ -80,6 +80,7 @@ import NewspaperIcon from 'lucide-react/dist/esm/icons/newspaper.js'
 import MegaphoneIcon from 'lucide-react/dist/esm/icons/megaphone.js'
 import ImageIconIcon from 'lucide-react/dist/esm/icons/image.js'
 import ImagePlusIcon from 'lucide-react/dist/esm/icons/image-plus.js'
+import SlidersHorizontalIcon from 'lucide-react/dist/esm/icons/sliders-horizontal.js'
 
 /** An icon coloured through CSS: its strokes draw in `currentColor` and its fill is a style, so a colour that is a custom property reaches them. */
 export const tinted = (icon: LucideIcon): LucideIcon => (({ color, fill, style, ...props }: LucideProps) =>
@@ -165,3 +166,4 @@ export const Newspaper = tinted(NewspaperIcon)
 export const Megaphone = tinted(MegaphoneIcon)
 export const ImageIcon = tinted(ImageIconIcon)
 export const ImagePlus = tinted(ImagePlusIcon)
+export const SlidersHorizontal = tinted(SlidersHorizontalIcon)

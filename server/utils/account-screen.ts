@@ -350,7 +350,7 @@ function prepareAccountScreen(event: H3Event, env: ReturnType<typeof cloudflareE
         const rows: CatalogRow[] = [{ id: 'account', ...ACCOUNT_SETTINGS_DESTINATION, label: platformText(locale, 'cms_metadata.menu.account'), screen: true, native: 'account' }]
         if (workspaces.length > 1) {
           rows.push({ id: 'switch-organization', label: platformText(locale, 'cms_metadata.menu.switch_organization'), icon: 'i-lucide-repeat-2', symbol: 'arrow.left.arrow.right',
-            to: `${ACCOUNT_SETTINGS_DESTINATION.to}/organizations`, native: 'account-organizations' })
+            to: `${ACCOUNT_MENU_PATH}/organizations`, native: 'account-organizations', document: accountScreenReference(ACCOUNT_WORKSPACE_PICKER.to) })
         } else if (organization) {
           const label = platformText(locale, 'cms_metadata.menu.switch_to', { name: organization.name })
           const to = describeWorkspace(organization, locale).sections[0]!.to

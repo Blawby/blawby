@@ -7,7 +7,7 @@ import type { DashboardHost } from '../host'
 import { Picture } from '../Picture'
 import { ArrowLeft, ArrowRight, ChevronLeft, ChevronRight, Images } from '../Glyphs'
 import { alpha, useMessage, type CatalogInk } from './ink'
-import { useLink } from './link'
+import { useImage, useLink } from './link'
 import { fontStyle } from '../fonts'
 import { Badge } from './Rows'
 import { isDark } from '../ink'
@@ -83,6 +83,7 @@ export function SearchBox({ doc, ink, query, setQuery }: { doc: CatalogScreenDoc
 /** Image tiles, one per card, for a catalog that shows places or sites as a grid. */
 export function Tiles({ doc, ink, query, go, route }: { doc: CatalogScreenDocument; ink: CatalogInk; query: string; go: Go; route?: string }) {
   const link = useLink()
+  const image = useImage()
   const [width, setWidth] = useState(0)
   // Use the same element width as web onLayout, before its deferred callback.
   const measureWebGrid = useCallback((node: React.ComponentRef<typeof View> | null) => {
@@ -114,7 +115,7 @@ export function Tiles({ doc, ink, query, go, route }: { doc: CatalogScreenDocume
       const active = selected >= 0 && destinations[index] === selected
       return <Pressable key={card.id} testID={`selector-item-${card.id}`} accessibilityLabel={[card.label, card.summary].filter(Boolean).join(' ')} aria-current={active ? 'page' : undefined}
         {...link(card.to!, () => go(card.to!))} style={{ width: size, gap: 8, ...active ? { backgroundColor: ink.muted, borderRadius: 16, borderLeftWidth: 3, borderLeftColor: ink.accent, paddingBottom: 8 } : {} }}>
-        {card.image ? <Image accessibilityIgnoresInvertColors source={{ uri: card.image }} resizeMode={card.image_fit ?? 'cover'}
+        {card.image ? <Image accessibilityIgnoresInvertColors source={image(card.image)} resizeMode={card.image_fit ?? 'cover'}
           style={{ width: '100%', aspectRatio: layout.image_ratio, borderRadius: 16, backgroundColor: ink.muted }} />
           : <View style={{ width: '100%', aspectRatio: layout.image_ratio, borderRadius: 16, backgroundColor: ink.muted, alignItems: 'center', justifyContent: 'center', gap: 6 }}>
             <Images size={28} color={ink.secondary} />
@@ -221,6 +222,7 @@ function ChartTable({ chart, ink, go }: { chart: NonNullable<CatalogRow['chart']
 /** A card, a banner or an offer: Blawby's summary cards, each linking on or opening its steps. */
 export function Cards({ doc, ink, go, action, busy, showTable, toggleTable }: { doc: CatalogScreenDocument; ink: CatalogInk; go: Go; action?(row: CatalogRow): void; busy?: boolean; showTable: boolean; toggleTable(): void }) {
   const link = useLink()
+  const image = useImage()
   const [opened, setOpened] = useState<string>()
   if (doc.card_layout || !doc.cards?.length) return null
   const report = doc.cards.find(card => card.chart?.table)
@@ -251,7 +253,7 @@ export function Cards({ doc, ink, go, action, busy, showTable, toggleTable }: { 
       if ((card.card_style === 'banner' || card.card_style === 'offer') && !card.eyebrow) return <Pressable key={card.id}
         testID={card.dialog ? `offer-${card.id}` : `dashboard-menu-${card.id}`} accessibilityLabel={card.label} {...nav}
         style={{ width: '100%', flexDirection: 'row', alignItems: 'center', gap: p.gap, padding: 20, borderRadius: 16, backgroundColor: ink.card }}>
-        {card.image ? <Image accessibilityIgnoresInvertColors source={{ uri: card.image }} resizeMode="contain" style={{ width: card.image_size, height: card.image_size }} /> : null}
+        {card.image ? <Image accessibilityIgnoresInvertColors source={image(card.image)} resizeMode="contain" style={{ width: card.image_size, height: card.image_size }} /> : null}
         <View style={{ flex: 1 }}>
           <Text style={{ color: ink.text, fontWeight: '600', fontSize: p.title_size }}>{card.label}</Text>
           {card.summary ? <Text style={{ color: ink.secondary, fontSize: p.body_size }}>{card.summary}</Text> : null}
@@ -261,7 +263,7 @@ export function Cards({ doc, ink, go, action, busy, showTable, toggleTable }: { 
       if (card.card_style === 'banner' || card.card_style === 'offer') {
         const banner = card.card_style === 'banner'
         const content = <>
-          {card.image ? <Image accessibilityIgnoresInvertColors source={{ uri: card.image }} resizeMode="contain"
+          {card.image ? <Image accessibilityIgnoresInvertColors source={image(card.image)} resizeMode="contain"
             style={banner ? { width: '100%', height: card.image_size ?? 116, backgroundColor: ink.muted } : { width: card.image_size ?? 80, height: card.image_size ?? 80 }} /> : null}
           <View style={{ flex: 1, gap: 6, padding: 16 }}>
             {card.eyebrow ? <Text style={{ color: ink.secondary, fontSize: p.body_size }}>{card.eyebrow}</Text> : null}
@@ -327,7 +329,7 @@ export function Cards({ doc, ink, go, action, busy, showTable, toggleTable }: { 
               {card.photos.length > 3 ? <View style={{ width: doc.card_image_size, height: doc.card_image_size, borderRadius: 12, marginLeft: -12, alignItems: 'center', justifyContent: 'center', backgroundColor: ink.background }}>
                 <Text style={{ color: ink.text, fontWeight: '600' }}>+{card.photos.length - 3}</Text></View> : null}
             </View>
-              : card.image && doc.card_image_size ? <Image accessibilityIgnoresInvertColors source={{ uri: card.image }} resizeMode={card.image_fit === 'contain' ? 'contain' : 'cover'}
+              : card.image && doc.card_image_size ? <Image accessibilityIgnoresInvertColors source={image(card.image)} resizeMode={card.image_fit === 'contain' ? 'contain' : 'cover'}
                   style={{ width: doc.card_image_size, height: doc.card_image_size }} />
                   : card.icon ? <Picture name={card.icon} size={28} color={ink.secondary} /> : null}
         </View>

@@ -72,7 +72,7 @@ export async function connectionRows(
   if (features.includes('stays') && await roleAllows({ ...organization, permissions: { operations: ['update'] } })) {
     rows.push({
       id: 'hostaway-migration', label: t('cms.migrate_from_hostaway'), group: 'connection', plan: null,
-      native: 'hostaway-migration', to: `${base}/hostaway-migration`, summary: t('cms.move_existing_stays_and_blocked_dates_then_check_your_connected_calendars'), selected_marker: true, icon: 'i-lucide-arrow-right-left',
+      native: 'hostaway-migration', to: `${base}/hostaway-migration`, summary: t('cms.hostaway_export'), selected_marker: true, icon: 'i-lucide-arrow-right-left',
     })
   }
   return rows

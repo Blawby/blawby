@@ -2,8 +2,7 @@ import { HTTPError } from 'nitro'
 import { executeBatch, type DbClient } from '~/server/db'
 import { createStay, listStayHomes, setStayNightsAtHomes, updateStayHome, verifyStayCalendarOccupancy, type StayAccess, type StayHome } from '~/server/domain/stays'
 import { hostawayAccount, hostawayExportReservations, readHostawayCredentials, type ExportReservation, type HostawayCalendarDay, type HostawayListing, type HostawayReservation } from '~/server/integrations/hostaway'
-import { addLocalDays } from '~/shared/calendar-date'
-import { isValidCalendarDate } from '~/shared/calendar-date'
+import { addLocalDays, isValidCalendarDate } from '~/shared/calendar-date'
 import { bookingDay } from '~/server/domain/requests'
 import { currencyFractionDigits } from '~/shared/currencies'
 import { STAY_BOOKING_LEAD_TIMES, STAY_CALENDAR_DAYS, STAY_GAP_NIGHTS, parseStayCalendarRules, type StayCalendarRules, type StayPricingRule } from '~/shared/bookings'
@@ -215,7 +214,8 @@ async function plan(db: DbClient, access: StayAccess, body: unknown): Promise<Pl
               : stay.totalPrice === null ? 'Hostaway has no total for this booking'
               : Math.max(1, stay.adults ?? stay.numberOfGuests ?? 1) + (stay.children ?? 0) > home.max_guests ? `More guests than this home's ${home.max_guests}`
               : stay.currency !== home.currency ? `Priced in ${stay.currency ?? 'no currency'}; this home is in ${home.currency}`
-                : nights(stay.arrivalDate, stay.departureDate).some(date => nightAt.get(`${home.product_id} ${date}`)?.booked) ? 'Another stay already holds some of these nights in Blawby' : null
+                : csv && blockDates.some(date => date >= stay.arrivalDate && date < stay.departureDate) ? 'This stay overlaps a blocked date in the move'
+                  : nights(stay.arrivalDate, stay.departureDate).some(date => nightAt.get(`${home.product_id} ${date}`)?.booked) ? 'Another stay already holds some of these nights in Blawby' : null
       if (issue) { row.state = 'needs_attention'; row.issue = issue }
       return row
     })

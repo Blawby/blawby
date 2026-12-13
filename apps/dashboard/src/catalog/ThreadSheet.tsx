@@ -8,7 +8,6 @@ import { Avatar, type ThreadWords } from './Thread'
 import { SectionHeading } from '../FormControls'
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
-const order = ['Host', 'Co-host', 'Booker', 'Guest', 'Team']
 type Move = 'archive' | 'unarchive' | 'report' | 'block' | 'unblock'
 type Group = { action: 'rename'; name: string | null } | { action: 'add'; member_user_ids: string[] } | { action: 'remove'; user_id: string } | { action: 'leave' }
 
@@ -60,7 +59,7 @@ export function ThreadSheet({ manageFirst, data, page, host, ink, L, close, chan
   }
   const operate = (operation: Group) => run(async () => {
     const identity = JSON.stringify(operation)
-    const result = await host.request(`/api/dashboard/team/threads/${encodeURIComponent(data.conversation_id)}/operations`, 'POST', { ...operation, idempotency_key: key(identity) })
+    const result = await host.request(`/api/dashboard/team/threads/${encodeURIComponent(data.conversation_id)}/operations?org=${encodeURIComponent(conversation.organization_slug)}`, 'POST', { ...operation, idempotency_key: key(identity) })
     if (!isRecord(result) || result.conversation_id !== data.conversation_id || result.status !== (operation.action === 'leave' ? 'left' : 'updated')) throw new Said(L('cms.the_conversation_change_could_not_be_verified'))
     keys.current.delete(identity)
     if (operation.action === 'leave') { left(); return }
@@ -68,7 +67,7 @@ export function ThreadSheet({ manageFirst, data, page, host, ink, L, close, chan
     await changed()
   })
 
-  const participants = conversation.booking_id ? [...conversation.participants].sort((a, b) => order.indexOf(a.title) - order.indexOf(b.title)) : conversation.participants
+  const participants = conversation.participants
   const target = (person: ConversationParticipant) => person.invitation_id ?? person.id
   const canManageGuests = Boolean(page.capabilities.can_invite_guest || conversation.participants.some(person => person.can_remove))
   const removeParticipant = () => {
@@ -101,7 +100,7 @@ export function ThreadSheet({ manageFirst, data, page, host, ink, L, close, chan
     left()
   })
   const loadMembers = () => run(async () => {
-    const result = await host.request('/api/dashboard/team/members')
+    const result = await host.request('/api/dashboard/team/members?org=' + encodeURIComponent(conversation.organization_slug))
     if (!isRecord(result) || !Array.isArray(result.members)) throw new Said(L('cms.workspace_members_could_not_be_loaded'))
     setPicking((result.members as Array<{ id: string; name: string; email: string }>).filter(person => !conversation.participants.some(participant => participant.id === person.id)))
   })

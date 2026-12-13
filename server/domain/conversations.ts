@@ -72,7 +72,8 @@ export function conversationGuestUsersQuery(organizationId: string, conversation
 }
 
 /** Only the live roster is shown. Guests never receive internal account or member IDs. */
-export function conversationParticipantsSql(conversation: string, viewerRole: string, locale: string = 'en', user = '?'): string {
+export function conversationParticipantsSql(conversation: string, viewerRole: string, locale: string, user: string, vertical: string, product: string): string {
+  const t = (key: string) => platformText(locale, key).replaceAll("'", "''")
   return `SELECT CASE WHEN ${viewerRole} = 'member' OR seat.user_id = ${user} THEN u.id END AS id,
            -- A conversation's own guest (a booking's booker, an order's buyer) is named by what they typed, whichever browser account holds the seat.
            CASE WHEN ${conversation}.kind IN ('booking', 'contact') AND seat.role = 'guest' AND seat.user_id = ${conversation}.user_id
@@ -87,8 +88,14 @@ export function conversationParticipantsSql(conversation: string, viewerRole: st
              SELECT min(invite.id) FROM conversation_guest_invites invite WHERE invite.conversation_id = seat.conversation_id
                AND invite.organization_id = seat.organization_id AND invite.accepted_user_id = seat.user_id
            ) END AS invitation_id,
-           CASE WHEN seat.role = 'guest' AND ${conversation}.kind = 'booking' AND ${conversation}.user_id = seat.user_id THEN '${platformText(locale, 'cms_metadata.messages.booker').replaceAll("'", "''")}'
-             WHEN seat.role = 'guest' THEN '${platformText(locale, 'cms.guest').replaceAll("'", "''")}' WHEN m.role = 'owner' THEN '${platformText(locale, 'cms_metadata.messages.host').replaceAll("'", "''")}' WHEN m.role = 'admin' THEN '${platformText(locale, 'cms.co_host').replaceAll("'", "''")}' ELSE '${platformText(locale, 'cms.team').replaceAll("'", "''")}' END AS title
+           CASE WHEN ${vertical} = 'service' AND seat.role = 'guest' THEN '${t('cms_metadata.stay.client')}'
+             WHEN ${vertical} = 'service' AND m.id = (SELECT assigned_member_id FROM product_booking_configs
+               WHERE organization_id = seat.organization_id AND product_id = ${product}) THEN '${t('cms.booking_attorney')}'
+             WHEN ${conversation}.kind = 'team' OR ${vertical} = 'service' AND seat.role = 'member' THEN '${t('cms.team')}'
+             WHEN ${vertical} = 'agency' AND seat.role = 'guest' THEN '${t('vertical.agency.person')}'
+             WHEN ${vertical} = 'agency' THEN '${t('cms.team')}'
+             WHEN seat.role = 'guest' AND ${conversation}.kind = 'booking' AND ${conversation}.user_id = seat.user_id THEN '${t('cms_metadata.messages.booker')}'
+             WHEN seat.role = 'guest' THEN '${t('cms.guest')}' WHEN m.role = 'owner' THEN '${t('cms_metadata.messages.host')}' WHEN m.role = 'admin' THEN '${t('cms.co_host')}' ELSE '${t('cms.team')}' END AS title
       FROM (SELECT own.conversation_id, own.organization_id, own.user_id, own.role, own.created_at, NULL AS booker_name
           FROM conversation_participants own WHERE own.organization_id = ${conversation}.organization_id AND own.conversation_id = ${conversation}.id
             AND (own.role = 'member' OR (own.role = 'guest' AND ${conversation}.kind <> 'session'))
@@ -103,7 +110,10 @@ export function conversationParticipantsSql(conversation: string, viewerRole: st
       LEFT JOIN member_scheduling ms ON ms.organization_id = seat.organization_id AND ms.member_id = m.id
       WHERE (seat.role = 'guest' OR (seat.role = 'member' AND m.id IS NOT NULL
           AND (${conversation}.kind = 'team' OR ${guestConversationMemberSql(conversation, 'm')})))
-      ORDER BY seat.role, seat.created_at, seat.user_id`
+      ORDER BY CASE WHEN seat.role = 'member' AND m.role = 'owner' THEN 0
+        WHEN seat.role = 'member' AND m.role = 'admin' THEN 1
+        WHEN seat.role = 'guest' AND seat.user_id = ${conversation}.user_id THEN 2
+        WHEN seat.role = 'guest' THEN 3 ELSE 4 END, seat.created_at, seat.user_id`
 }
 
 export interface MessageRow {

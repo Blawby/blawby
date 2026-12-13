@@ -1,7 +1,7 @@
 {
   "surface": "tenant",
-  "fingerprint": "sha256:cb17f1b6fcc2950407bc762c347628e332f2ecad63c6537a15904bbb3be0ec60",
-  "documentationFingerprint": "sha256:f10049b2ff1aa62c3c8024c6ea1a0e7b42c0194dc9404578636fa501d8bc21a1",
+  "fingerprint": "sha256:99b460429987d87a42229ba35d1ed5fa8c3945557a27988d678c5e109251e728",
+  "documentationFingerprint": "sha256:ed64724ca6730119c5ff1c3306d28d2473fe42a4a9b33c1a235f5ddee8bfdee4",
   "tools": [
     {
       "name": "add_google_ads_keywords",
@@ -23463,7 +23463,7 @@
         "additionalProperties": false,
         "properties": {
           "body": {
-            "description": "Plain text with optional booking variables: {{guest_first_name}}, {{guest_name}}, {{address}}, {{nights}}, {{checkin_date}}, {{checkin_time}}, {{checkout_date}}, {{checkout_time}}.",
+            "description": "Plain text with optional booking variables: {{guest_first_name}}, {{guest_name}}, {{address}}, {{nights}}, {{checkin_date}}, {{checkin_time}}, {{checkout_date}}, {{checkout_time}}, {{attorney_name}}, {{party_size}}.",
             "maxLength": 5000,
             "minLength": 1,
             "type": "string"
@@ -131239,7 +131239,7 @@
         "additionalProperties": false,
         "properties": {
           "body": {
-            "description": "Plain text with optional booking variables: {{guest_first_name}}, {{guest_name}}, {{address}}, {{nights}}, {{checkin_date}}, {{checkin_time}}, {{checkout_date}}, {{checkout_time}}.",
+            "description": "Plain text with optional booking variables: {{guest_first_name}}, {{guest_name}}, {{address}}, {{nights}}, {{checkin_date}}, {{checkin_time}}, {{checkout_date}}, {{checkout_time}}, {{attorney_name}}, {{party_size}}.",
             "maxLength": 5000,
             "minLength": 1,
             "type": "string"

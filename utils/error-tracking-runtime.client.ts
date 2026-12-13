@@ -1,7 +1,7 @@
 import type { NuxtApp } from '#app'
-import { ERROR_TELEMETRY_LIMITS, errorChainForTelemetry, type BrowserErrorSource } from '~/shared/error-telemetry'
-
-import { BrowserErrorNotRecorded, recordBrowserError } from '~/shared/report-browser-error'
+import { ERROR_TELEMETRY_LIMITS, type BrowserErrorSource } from '~/shared/error-telemetry'
+import { BrowserErrorNotRecorded } from '~/shared/report-browser-error'
+import { reportBrowserError } from './browser-error-reporter'
 
 export function registerErrorTracking(nuxtApp: NuxtApp): void {
   const reported = new WeakSet<object>()
@@ -14,13 +14,7 @@ export function registerErrorTracking(nuxtApp: NuxtApp): void {
       current = Reflect.get(current, 'cause')
     }
     for (const object of objects) reported.add(object)
-    void recordBrowserError({
-      event_id: crypto.randomUUID(),
-      source,
-      page_path: window.location.pathname,
-      ...(context ? { context } : {}),
-      error_chain: errorChainForTelemetry(error),
-    })
+    reportBrowserError(error, source, context)
   }
 
   nuxtApp.hook('app:error', error => report(error, 'app_error'))

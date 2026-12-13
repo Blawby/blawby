@@ -11,6 +11,7 @@ import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { platformLocale, platformText } from '~/shared/platform-locales'
 import { THREAD_LABEL_KEYS, threadLabel } from '~/shared/thread-labels'
 import { accountReservationPath, guestConversationPath, type ConversationPage } from '~/shared/messages-contract'
+import { quickRepliesLink } from '~/shared/inbox-screen'
 import { getVerticalCopy } from '~/utils/vertical-copy'
 
 const THREAD_WINDOW = { before: null, limit: 40 } as const
@@ -49,11 +50,20 @@ function threadDocument(locale: string, query: URLSearchParams, page: Conversati
   const party = getVerticalCopy(vertical, locale)
   // A report is about the one person who sent it: the sentence carries the singular, where blocking and managing name the plural list.
   labels['cms.tell_blawby_what_this_value_1_sent'] = threadLabel(labels, 'cms.tell_blawby_what_this_value_1_sent', { value_1: party.guestLabel })
+  if (vertical === 'service') labels['cms.show_reservation'] = platformText(locale, 'cms.show_value_1', { value_1: platformText(locale, 'cms.consultation') })
+  if (vertical === 'service' || vertical === 'agency') {
+    labels['cms.block_this_guest'] = platformText(locale, 'cms.block_value_1', { value_1: party.guestLabel })
+    labels['cms.the_guest_could_not_be_removed'] = labels['cms.the_conversation_could_not_be_updated']!
+  }
   // The booking's reservation opens beside its conversation, unless the guest came to ask for a change.
-  const reservation = bookingId && !(personal && query.get('intent') === 'booking-change')
+  const reservation = bookingId
     ? personal ? accountReservationPath(conversationId) : `${guestConversationPath(slug, conversationId)}/reservation/${encodeURIComponent(bookingId)}` : undefined
+  const conversation = page.conversation
+  const title = conversation.customer_name && page.page.before === null && !page.entries.some(entry => entry.type === 'message' && !entry.automatic)
+    ? conversation.customer_name : conversation.title
+  const scheduled = !personal && conversation.kind !== 'team' ? guestConversationPath(slug, conversationId) + '/scheduled' : undefined
   return {
-    title: page.conversation.title, rows: [], fields: [], presentation: dashboardPresentation, ...(reservation ? { auto_open: reservation } : {}),
-    thread: { conversation_id: conversationId, api_path: `/api/messages/${encodeURIComponent(conversationId)}`, personal, org_slug: personal ? null : slug, viewer_user_id: viewerUserId, party: vertical === 'service' ? 'clients' : 'guests', party_label: party.guestsLabelPlural, locale, labels, page, photo_upload: { ...uploadLimit(locale, MAX_IMAGE_BYTES), unreadable_label: platformText(locale, 'cms.the_photo_could_not_be_read') } },
+    title, rows: [], fields: [], presentation: dashboardPresentation, ...(reservation && !(personal && query.get('intent') === 'booking-change') ? { auto_open: reservation } : {}),
+    thread: { conversation_id: conversationId, api_path: `/api/messages/${encodeURIComponent(conversationId)}`, personal, org_slug: personal ? null : slug, viewer_user_id: viewerUserId, party: vertical === 'service' ? 'clients' : 'guests', party_label: party.guestsLabelPlural, locale, labels, page, scheduled_to: scheduled, quick_replies_to: scheduled ? quickRepliesLink(slug, conversationId).to : undefined, reservation_to: reservation, photo_upload: { ...uploadLimit(locale, MAX_IMAGE_BYTES), unreadable_label: platformText(locale, 'cms.the_photo_could_not_be_read') } },
   }
 }

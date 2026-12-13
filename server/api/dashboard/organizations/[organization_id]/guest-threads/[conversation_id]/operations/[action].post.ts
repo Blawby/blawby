@@ -1,6 +1,7 @@
 import { defineHandler } from 'nitro'
 import { getRouterParam, readBody } from 'nitro/h3'
 import { queryFirst } from '~/server/db'
+import { applicationLocale } from '~/server/utils/localization'
 import { conversationIdParam } from '~/server/utils/conversation-request'
 
 // Conversation operations here; booking status changes use the versioned booking API.
@@ -52,13 +53,13 @@ export default defineHandler(async (event) => {
     if (outcome.ok || outcome.reason === 'delivery_failed') {
       await publishConversationEvent(env, db, { conversationId: threadId, message, type: 'MESSAGE_UPDATE' })
     }
-    assertConversationOperation(outcome)
+    assertConversationOperation(outcome, applicationLocale(event))
     return jsonResponse({ message })
   }
 
   // The change is not done until the open inboxes have been told about it.
   const outcome = await moderateGuestThread(db, { conversation, action, actorUserId: principal.userId, idempotencyKey, reason: field('reason'), env })
-  assertConversationOperation(outcome)
+  assertConversationOperation(outcome, applicationLocale(event))
   await publishConversationEvent(env, db, { conversationId: threadId, type: 'MESSAGE_UPDATE' })
   return jsonResponse({})
 })

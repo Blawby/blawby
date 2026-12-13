@@ -52,6 +52,7 @@ export const dashboardPresentation = dashboardPresentationSchema.parse({
 })
 export type DashboardPresentation = z.infer<typeof dashboardPresentationSchema>
 
+export const DASHBOARD_THREE_PANE_WIDTH = 1440
 /** The percent of the width an index takes beside the level it opened, by kind of screen: an editor's summary cards beside the field they open, as Vue's editor drew them, and any other pair halved. */
 export const dashboardPaneSplit = { editor: 39, pair: 50 } as const
 export type DashboardPaneKind = keyof typeof dashboardPaneSplit

@@ -11,10 +11,11 @@ import { fontStyle } from './fonts'
 import { alpha } from './catalog/ink'
 import { WebsitePreview } from './WebsitePreview'
 import { MenuPopover } from './MenuPopover'
+import { useBreakpoints } from './shell/breakpoints'
 
 type Ink = DashboardPresentation['light'] & { error: string }
 type OpenMenu = (focus: () => void) => void
-type RowMenu = { open: React.RefObject<OpenMenu | null>; hold: OpenMenu; touch: boolean }
+type RowMenu = { open: React.RefObject<OpenMenu | null>; hold: OpenMenu; label: string | undefined; touch: boolean; compact: boolean }
 interface Props {
   node: DashboardLayoutNode
   styles: DashboardLayout['styles']
@@ -122,7 +123,13 @@ export function Layout(props: Props) {
     return <Icon size={s.width ?? s.font_size ?? 20} color={label.color as string} />
   }
   // A pending action's check turns to a spinner of the same size, as Vue's card.
-  if (node.kind === 'icon') return props.pending ? <ActivityIndicator accessibilityLabel={node.accessibility_label} size={s.width ?? s.font_size ?? 20} color={label.color as string} /> : glyph()
+  if (node.kind === 'icon') {
+    if (node.action) return <Pressable {...aria} role="button" disabled={busy} onPress={() => props.action(node.action!, node.id, item)}
+      style={{ width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: ink.card }}>
+      {busy ? <ActivityIndicator color={label.color as string} /> : glyph()}
+    </Pressable>
+    return props.pending ? <ActivityIndicator accessibilityLabel={node.accessibility_label} size={s.width ?? s.font_size ?? 20} color={label.color as string} /> : glyph()
+  }
   if (node.kind === 'preview') {
     const viewport = s.preview_viewport_width
     if (!viewport || !s.image_ratio) throw new Error('The website preview requires a viewport width and aspect ratio')
@@ -149,17 +156,21 @@ export function Layout(props: Props) {
       {node.children?.map(child => <View key={child.id} style={{ width: cellWidth || '100%' }}>{renderChild(child)}</View>)}</View>
   }
   const layout = [frame, { flexDirection: node.kind === 'row' ? 'row' : 'column' } as const]
-  const menu = node.role === 'listitem' && !node.action && !failure ? node.children?.find(child => child.kind === 'menu') : undefined
+  const menu = node.role === 'listitem' && !node.action ? node.children?.find(child => child.kind === 'menu') : undefined
   const quick = menu?.options?.[0]
-  if (menu && quick?.action.kind === 'submit') return <RowGestures label={quick.label} icon={quick.icon} ink={ink} busy={busy || acting.has(menu.id)}
-    run={() => props.action(quick.action, menu.id, item)}>{rowMenu =>
-      <View {...aria} style={layout}>{node.children?.map(child => renderChild(child, rowMenu))}</View>}
+  const other = menu?.options?.[1]
+  if (menu && quick?.action.kind === 'submit') return <RowGestures label={menu.accessibility_label} primary={quick} ink={ink} busy={busy || acting.has(menu.id)}
+    run={() => props.action(quick.action, menu.id, item)}
+    alternate={other?.action.kind === 'submit' ? { label: other.label, icon: other.icon, run: () => props.action(other.action, menu.id, item) } : undefined}>{rowMenu =>
+      <View {...aria} style={frame}><View style={{ width: '100%', flexDirection: 'row', alignItems: frame.alignItems, gap: frame.gap }}>
+        {node.children?.map(child => renderChild(child, rowMenu))}
+      </View>{note(failure)}</View>}
   </RowGestures>
   const children = node.kind === 'text'
     ? <Text style={label}>{node.binding === 'device_detail' ? detail : node.binding === 'device_error' ? undefined : node.text}</Text>
     : node.children?.map(child => renderChild(child))
   // A row's menu runs its choice as that row's own action: the menu's icon spins, and a failure is said on the row.
-  if (node.kind === 'menu') return <ActionDisclosure node={node} frame={frame} ink={ink} busy={busy} menuRef={props.rowMenu?.open} action={value => props.action(value, node.id, item)}>{node.icon && !node.children?.length
+  if (node.kind === 'menu') return <ActionDisclosure node={node} frame={frame} ink={ink} busy={busy} menuRef={props.rowMenu?.open} compact={props.rowMenu?.compact} action={value => props.action(value, node.id, item)}>{node.icon && !node.children?.length
     ? busy ? <ActivityIndicator accessibilityLabel={node.accessibility_label} size={s.width ?? s.font_size ?? 20} color={label.color as string} /> : glyph() : children}</ActionDisclosure>
   if (node.action) {
     const action = node.action
@@ -176,9 +187,21 @@ export function Layout(props: Props) {
     const rowMenu = link ? props.rowMenu : undefined
     const focusRow = () => control.current?.focus()
     const gestures = rowMenu ? {
+      accessibilityActions: [{ name: 'activateMenu', label: rowMenu.label }],
+      onAccessibilityAction: (event: { nativeEvent: { actionName: string } }) => {
+        if (event.nativeEvent.actionName === 'activateMenu') rowMenu.open.current?.(focusRow)
+      },
       // React Native Web Pressable treats a held mouse button as a long press too. Only touch takes that path here.
       onLongPress: Platform.OS !== 'web' || rowMenu.touch ? () => rowMenu.hold(focusRow) : undefined,
-      ...(Platform.OS === 'web' ? { onContextMenu: (event: React.MouseEvent) => {
+      ...(Platform.OS === 'web' ? {
+        'aria-haspopup': 'menu' as const,
+        onKeyDown: (event: Parameters<NonNullable<React.ComponentProps<typeof Pressable>['onKeyDown']>>[0]) => {
+          const { key, shiftKey } = event.nativeEvent
+          if (key !== 'ContextMenu' && !(shiftKey && key === 'F10')) return
+          event.preventDefault()
+          rowMenu.open.current?.(focusRow)
+        },
+        onContextMenu: (event: React.MouseEvent) => {
         if (event.defaultPrevented) return
         event.preventDefault()
         rowMenu.open.current?.(focusRow)
@@ -218,47 +241,52 @@ export function Layout(props: Props) {
   }
 }
 
-/** Vue's MessageRowActions: past 88 px a touch swipe to the right runs the row's first choice and springs back; a mouse's hover shows it as a round button at the row's end. */
-function RowGestures({ label, icon, ink, busy, run, children }: { label: string; icon: string; ink: DashboardPresentation['light']; busy: boolean; run(): void; children(menu: RowMenu): React.ReactNode }) {
-  const [hovered, setHovered] = useState(false)
+/** A touch gesture reveals the action in its direction. Mouse and keyboard use the same row menu. */
+function RowGestures({ label, primary, ink, busy, run, alternate, children }: { label: string | undefined; primary: { icon: string; label: string }; ink: DashboardPresentation['light']; busy: boolean; run(): void; alternate?: { icon: string; label: string; run(): void }; children(menu: RowMenu): React.ReactNode }) {
+  const compact = !useBreakpoints().md
   const [touchPress, setTouchPress] = useState(false)
   const [offset, setOffset] = useState(0)
+  const distance = useRef(0)
   const menu = useRef<OpenMenu>(null)
   const held = useRef<(() => void) | null>(null)
   const start = useRef<{ x: number; y: number } | null>(null)
   const swiped = useRef(false)
-  const Icon = icons[icon as keyof typeof icons]
-  if (!Icon) throw new Error('Unrecognized dashboard icon ' + icon)
+  const action = offset < 0 ? alternate : primary
+  const Icon = action && icons[action.icon as keyof typeof icons]
   const touch = (event: { nativeEvent: { touches?: ArrayLike<{ pageX: number; pageY: number }> } }) => event.nativeEvent.touches?.[0]
-  return <View style={{ position: 'relative', overflow: 'hidden', borderRadius: 12 }}
-    {...(Platform.OS === 'web' ? {
-      onPointerDown: (event: { nativeEvent: { pointerType: string } }) => setTouchPress(event.nativeEvent.pointerType === 'touch'),
-      onPointerEnter: (event: { nativeEvent: { pointerType: string } }) => setHovered(event.nativeEvent.pointerType === 'mouse'), onPointerLeave: () => setHovered(false),
-    } : {})}
+  const reset = () => { held.current = null; start.current = null; distance.current = 0; setOffset(0) }
+  return <View style={{ position: 'relative', overflow: 'hidden', borderRadius: 12, ...Platform.OS === 'web' && { touchAction: 'pan-y' } }}
+    {...(Platform.OS === 'web' ? { onPointerDown: (event: { nativeEvent: { pointerType: string } }) => setTouchPress(event.nativeEvent.pointerType === 'touch') } : {})}
     onTouchStart={event => { const at = touch(event); start.current = at ? { x: at.pageX, y: at.pageY } : null; held.current = null; swiped.current = false }}
-    onTouchMove={event => { const at = touch(event); if (!start.current || !at) return
+    onTouchMove={event => {
+      const at = touch(event)
+      if (!start.current || !at) return
       const dx = at.pageX - start.current.x, dy = Math.abs(at.pageY - start.current.y)
       if (Math.abs(dx) > 12 || dy > 12) held.current = null
-      if (dx > 12 && dx > dy) { swiped.current = true; setOffset(Math.min(dx, 180)) } }}
+      distance.current = Math.abs(dx) > dy && (dx > 12 || dx < -12 && alternate) ? Math.max(-180, Math.min(dx, 180)) : 0
+      if (distance.current) swiped.current = true
+      setOffset(distance.current)
+    }}
     onTouchEnd={() => {
       const focus = held.current
-      held.current = null
-      // The popup takes the responder after the press that opened it has finished.
-      if (focus && !busy) {
+      if (focus && !swiped.current && !busy) {
         swiped.current = true
         requestAnimationFrame(() => menu.current?.(focus))
-      } else if (offset >= 88 && !busy) run()
-      setOffset(0)
-      start.current = null
+      } else if (!busy && distance.current >= 88) run()
+      else if (!busy && distance.current <= -88) alternate?.run()
+      reset()
     }}
-    onTouchCancel={() => { held.current = null; setOffset(0); start.current = null }}
+    onTouchCancel={reset}
     onClickCapture={(event: { stopPropagation(): void; preventDefault(): void }) => { if (swiped.current) { event.stopPropagation(); event.preventDefault(); swiped.current = false } }}>
-    {offset > 0 ? <View aria-hidden style={{ position: 'absolute', top: 0, bottom: 0, left: 0, width: offset, alignItems: 'center', justifyContent: 'center', backgroundColor: ink.accent, borderRadius: 12 }}>
-      <Icon size={24} color={ink.on_accent} /></View> : null}
-    <View style={offset ? { transform: [{ translateX: offset }] } : undefined}>{children({ open: menu, hold: focus => { held.current = focus }, touch: touchPress })}</View>
-    {hovered ? <Pressable role="button" accessibilityLabel={label} disabled={busy} onPress={run}
-      style={{ position: 'absolute', right: 56, top: '50%', marginTop: -18, width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: ink.border, backgroundColor: ink.background }}>
-      <Icon size={18} color={ink.text} /></Pressable> : null}
+    {offset !== 0 && action ? <View aria-hidden style={{ position: 'absolute', top: 0, bottom: 0,
+      ...offset < 0 ? { right: 0 } : { left: 0 }, width: Math.abs(offset), alignItems: offset < 0 ? 'flex-end' : 'flex-start',
+      justifyContent: 'center', backgroundColor: ink.accent, borderRadius: 12, overflow: 'hidden' }}>
+      <View style={{ width: Math.max(88, Math.abs(offset)), alignItems: 'center', justifyContent: 'center', paddingHorizontal: 3, gap: 2 }}>
+        {Icon ? <Icon size={19} color={ink.on_accent} /> : null}
+        <Text style={{ color: ink.on_accent, fontSize: 12, textAlign: 'center' }}>{action.label}</Text>
+      </View>
+    </View> : null}
+    <View style={offset ? { transform: [{ translateX: offset }] } : undefined}>{children({ open: menu, hold: focus => { held.current = focus }, label, touch: touchPress, compact })}</View>
   </View>
 }
 
@@ -266,11 +294,12 @@ function RowGestures({ label, icon, ink, busy, run, children }: { label: string;
  * A button that opens its choices under its end, as Vue's dropdown: each with its icon, in the shared menu. The menu floats in its own layer, over
  * whatever the document draws after the button, and a press outside it, Escape or the device's back closes it.
  */
-function ActionDisclosure({ node, frame, ink, action, busy, menuRef, children }: Pick<Props, 'node' | 'ink'> & {
-  frame: ViewStyle; busy: boolean; action(value: DashboardLayoutAction): void; menuRef?: React.Ref<OpenMenu>; children: React.ReactNode
+function ActionDisclosure({ node, frame, ink, action, busy, menuRef, compact, children }: Pick<Props, 'node' | 'ink'> & {
+  frame: ViewStyle; busy: boolean; action(value: DashboardLayoutAction): void; menuRef?: React.Ref<OpenMenu>; compact?: boolean; children: React.ReactNode
 }) {
   const [at, setAt] = useState<{ x: number; y: number; width: number; height: number }>()
   const [height, setHeight] = useState(0)
+  const [focused, setFocused] = useState(false)
   const screen = useWindowDimensions()
   const trigger = useRef<React.ComponentRef<typeof Pressable>>(null)
   const opener = useRef<() => void>(undefined)
@@ -296,12 +325,15 @@ function ActionDisclosure({ node, frame, ink, action, busy, menuRef, children }:
     to: option.action.kind === 'route' && option.action.presentation === 'page' ? option.action.to : undefined }))
   return <>
     <Pressable ref={trigger} testID={node.id} accessibilityLabel={node.accessibility_label} role="button" aria-haspopup="menu"
-      aria-expanded={Boolean(at)} disabled={busy} style={frame}
+      aria-expanded={Boolean(at)} disabled={busy}
+      onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
+      style={compact ? [frame, { position: 'absolute', right: 0, opacity: focused || busy ? 1 : 0, backgroundColor: ink.background }] : frame}
+      pointerEvents={compact && !focused && !busy ? 'none' : 'auto'}
       onPress={() => reveal()}>{children}</Pressable>
     {at ? <Modal transparent visible animationType="none" onRequestClose={dismiss}>
       <Pressable accessible={false} onPress={dismiss} style={StyleSheet.absoluteFill} />
       {/* Below the button where the choices fit, else above it; drawn once its height is known, so it never shows where it will not stay. */}
-      <View style={{ position: 'absolute', left: at.x, width: at.width, opacity: height ? 1 : 0,
+      <View style={{ position: 'absolute', left: Math.max(8, Math.min(at.x + at.width - 240, screen.width - 248)), width: 240, opacity: height ? 1 : 0,
         top: !height || at.y + at.height + 4 + height <= screen.height - 8 ? at.y + at.height + 4 : Math.max(8, at.y - 4 - height) }}>
         <MenuPopover ink={ink} choices={choices} testID={node.id} top={0} onLayout={event => setHeight(event.nativeEvent.layout.height)} choose={choice => { dismiss(); action(options[Number(choice.id)]!.action) }} />
       </View>

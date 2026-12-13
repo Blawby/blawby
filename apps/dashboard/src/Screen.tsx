@@ -1,4 +1,4 @@
-import React, { Suspense, useCallback, useEffect, useRef, useState } from 'react'
+import React, { Suspense, useCallback, useContext, useEffect, useRef, useState } from 'react'
 import { reportFailedRefresh, useMessage, Said } from './catalog/ink'
 import { ActivityIndicator, AppState, Platform, Pressable, ScrollView, Text, useColorScheme, View } from 'react-native'
 import { resolveDashboardLevels } from '../../../shared/dashboard-route'
@@ -10,6 +10,7 @@ import { DocumentSheet } from './DocumentSheet'
 // A form's code is the catalog's, which the browser downloads when a form first opens.
 import { FormSheet } from './screens'
 import { PageSheet } from './FormControls'
+import { SurfaceBack } from './SaveBar'
 
 type ScreenDocument = TodayScreenResponse | LayoutDocument
 const parse = (screen: DashboardProps['screen'], value: unknown): ScreenDocument =>
@@ -32,6 +33,7 @@ function findDialog(node: DashboardLayoutNode, route: string, origin: string): R
 /** One server layout document: Today, the Inbox and the screens they open, with its dialogs, actions and paging. */
 export function Screen({ host, screen: kind, documentPath, route, initialDocument, revalidate, colorScheme, dismiss }: DashboardProps & { dismiss?(): void }) {
   const say = useMessage()
+  const paneDismiss = useContext(SurfaceBack)
   const [path, setPath] = useState(documentPath)
   const [document, setDocument] = useState<ScreenDocument | undefined>(() =>
     initialDocument === undefined ? undefined : parse(kind, initialDocument))
@@ -208,6 +210,7 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
   const ink = screen?.presentation[scheme === 'dark' ? 'dark' : 'light']
   const header = screen?.layout.header
   const refreshControl = screen?.refresh_control
+  const head = header && (refreshControl ? { ...header, children: [...(header.children ?? []), refreshControl] } : header)
   function renderNode(node: DashboardLayoutNode) {
     if (!screen || !ink) return null
     return <Layout key={node.id} node={node} styles={screen.layout.styles}
@@ -235,7 +238,10 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
     {screen?.dismiss_label && dismiss && <Pressable accessibilityRole="button" onPress={dismiss} style={{ alignSelf: 'flex-end', padding: 16 }}>
       <Text style={{ color: ink?.text }}>{screen.dismiss_label}</Text></Pressable>}
     {screen && ink ? <ScrollView style={{ flex: 1 }} contentContainerStyle={{ alignItems: 'center' }} keyboardShouldPersistTaps="handled" onContentSizeChange={onPaint}>
-      {header && renderNode(refreshControl ? { ...header, children: [...(header.children ?? []), refreshControl] } : header)}
+      {head && (screen.header_dismiss ? <View style={{ width: '100%', paddingLeft: 16, alignItems: 'center', flexDirection: 'row' }}>
+        {paneDismiss}
+        <View style={{ flex: 1, minWidth: 0 }}>{renderNode(head)}</View>
+      </View> : renderNode(head))}
       {renderNode(screen.layout.body)}
     </ScrollView> : documentError === null && <ActivityIndicator />}
     {showSheet && sheet && ink && <DocumentSheet sheet={sheet} background={ink.card} foreground={ink.text} scrim={ink.scrim} busy={acting.size > 0}

@@ -192,13 +192,13 @@ export function stayPriceScreen(event: H3Event, slug: string, productId: string,
     const eligibility: CatalogField[] = [
       { key: `${rulePath}.rule_type`, label: t('discount_rule_type'), kind: 'select', value: existing?.rule_type ?? '',
         choices: Object.entries(STAY_PRICING_RULE_TYPES).map(([value, rule]) => ({ value, label: platformText(locale, rule.message), description: platformText(locale, rule.detail) })) },
-      { key: `${rulePath}.threshold_one`, label: t('discount_rule_threshold'), kind: 'number', value: existing ? String(existing.threshold_one) : '', min: 0, max: MAX_STAY_NIGHTS },
+      { key: `${rulePath}.threshold_one`, label: t('discount_rule_threshold'), kind: 'number', value: existing ? String(existing.threshold_one) : '', whole_number: true, min: 0, max: MAX_STAY_NIGHTS },
     ]
     const body = { updated_at: price.updated_at, calendar_rules: { ...rules, pricing_rules: discounts } }
     if (discount[2]) return form(t('discount_rule_type'), path, eligibility, { allow_unchanged: false }, body)
     const nights = existing?.rule_type === 'STAYED_AT_LEAST_X_DAYS' ? existing.threshold_one : 1
     const consequence = nights === 1 ? t('value_1_per_night', { value_1: '{amount}' }) : t('stay_setup_discount_estimate', { value_1: '{amount}', value_2: nights })
-    const amount: CatalogField = { key: `${rulePath}.price_change`, label: title, kind: 'number', suffix: '%', min: 1, max: 99,
+    const amount: CatalogField = { key: `${rulePath}.price_change`, label: title, kind: 'number', suffix: '%', whole_number: true, min: 1, max: 99,
       value: existing ? String(existing.price_change) : '', placeholder: t('not_set'), figure: {
         range: { min: 1, max: 99, step: 1 },
         consequence: { label: consequence, locale, currency, base_price_minor: price.base_price_minor, nights, discount: true },

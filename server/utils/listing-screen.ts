@@ -247,7 +247,7 @@ function productLeaf(event: H3Event, slug: string, productId: string, screen: st
       const units = (value: number, unit: 'hour' | 'day') => new Intl.NumberFormat(locale, { style: 'unit', unit, unitDisplay: 'long' }).format(value)
       const inNights = (value: number) => value === 1 ? t('1_night') : t('stay_preparation_nights', { value_1: numberFormat.format(value) })
       const nightRule = (id: string, key: string, label: string, value: number | undefined, max: number, extra: Partial<CatalogField> = {}) => ({
-        id, field: number(key, t(label), value ?? null, 1, max, { figure: { step: 1 }, suffix: t('nights'), optional: true, placeholder: t('not_set'), ...extra }),
+        id, field: number(key, t(label), value ?? null, 1, max, { figure: { step: 1 }, optional: true, placeholder: t('not_set'), ...extra }),
         summary: value === undefined ? extra.placeholder ?? t('not_set') : inNights(value),
       })
       const window = { id: 'last-minute-window', field: number('stay.calendar_rules.last_minute_days', t('stay_last_minute_window'), rules?.last_minute_days ?? null, 0, STAY_LAST_MINUTE.max_days,

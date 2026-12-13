@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React from 'react'
 import { Pressable, Text, View } from 'react-native'
 import type { CatalogField } from '../../../../shared/catalog-screen'
 import { changeNightPrice } from '../../../../shared/bookings'
@@ -18,7 +18,6 @@ export function HeroValueEditor({ field, value, draft, change, check, disabled, 
   problem?: Problem; ink: CatalogInk; go(to: string): void; titled?: boolean
 }) {
   const link = useLink()
-  const [editing, setEditing] = useState(false)
   const { range, step, consequence, help, money } = field.figure!
   const label = field.accessible_label ?? field.label
   const amount = value.trim() ? Number(value) : undefined
@@ -26,6 +25,7 @@ export function HeroValueEditor({ field, value, draft, change, check, disabled, 
   const minor = currency && amount !== undefined ? Math.round(amount * 10 ** currencyFractionDigits(currency)) : undefined
   const formatted = money && currency && minor !== undefined && Number.isSafeInteger(minor) && minor >= 0
     ? formatMinorAmount(minor, currency, money.locale, 'omit_whole_fraction', 'narrowSymbol') : undefined
+  const display = money ? { value: formatted, style: figureType } : undefined
   let detail = money?.caption && formatted ? money.caption.replace('{amount}', formatted) : undefined
   if (consequence && isCurrencyCode(consequence.currency) &&
     amount !== undefined && Number.isInteger(amount) && (!range || amount >= range.min && amount <= range.max)) {
@@ -42,10 +42,10 @@ export function HeroValueEditor({ field, value, draft, change, check, disabled, 
     {field.kind === 'number' && step && !range
       ? <NumberStepper label={label} value={value} setValue={change} min={field.min} max={field.max} optional={field.optional}
         placeholder={field.placeholder} disabled={disabled} problem={problem} ink={ink} stepSize={step} figure={figureType}
-        unit={unit} displayValue={formatted} onBlur={check} />
+        unit={unit} display={display} onBlur={check} />
       : <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, width: '100%' }}>
-        <TextField ink={ink} frame="plain" accessibilityLabel={label} aria-required={!field.optional} inputMode="decimal" value={!editing ? formatted ?? value : value}
-          placeholder={field.placeholder} editable={!disabled} onChangeText={change} onFocus={() => setEditing(true)} onBlur={() => { setEditing(false); check?.() }} problem={problem}
+        <TextField ink={ink} frame="plain" accessibilityLabel={label} aria-required={!field.optional} inputMode="decimal" value={value} display={display}
+          placeholder={field.placeholder} editable={!disabled} onChangeText={change} onBlur={check} problem={problem}
           style={{ ...figureType, flexShrink: 1, width: money ? 292 : undefined, minWidth: 56, maxWidth: '100%', paddingHorizontal: 4, paddingVertical: 0, textAlign: 'center',
             ...(!value && field.placeholder && { fontSize: 18, lineHeight: 28 }) }} />
         {unit}

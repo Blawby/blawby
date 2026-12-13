@@ -1,5 +1,5 @@
 import React, { useLayoutEffect, useRef, useState } from 'react'
-import { Platform, Pressable, ScrollView, Text, TextInput, View, useWindowDimensions } from 'react-native'
+import { Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions, type TextStyle } from 'react-native'
 import { Modal } from './Dialog'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import type { DashboardPresentation } from '../../../shared/dashboard-presentation'
@@ -43,10 +43,11 @@ export const problemProps = (problem?: Problem, hint?: string) => ({
  * A text box, Vue's `UInput` and `UTextarea` at `lg`: the field frame, the focus ring while it is being typed in, and a box of several lines that
  * is three lines high (84 px) unless it asks for more, its text starting at the top. A problem is the frame in the accent colour.
  */
-export function TextField({ ink, style, multiline, rows = 3, problem, suffix, frame: variant, onFocus, onBlur, ...props }: React.ComponentProps<typeof TextInput> & { ink: Ink; rows?: number; problem?: Problem; frame?: 'plain'
+export function TextField({ ink, style, multiline, rows = 3, problem, suffix, display, frame: variant, onFocus, onBlur, ...props }: React.ComponentProps<typeof TextInput> & { ink: Ink; rows?: number; problem?: Problem; frame?: 'plain'; display?: { value?: string; style: TextStyle }
   /** The unit after the value, inside the frame in the secondary colour, as Vue's trailing slot: a currency, kg or %. It is part of the field's name, so a reader hears "Per night (THB)". */
   suffix?: string }) {
   const [focused, setFocused] = useState(false)
+  const formatted = !focused && display?.value
   const frame = [problem && { borderColor: ink.accent }, focused && focusRing(ink), props.editable === false && { borderColor: ink.disabled_fill, color: ink.disabled }]
   const input = <TextInput {...props} {...problemProps(problem, props.accessibilityHint)} multiline={multiline} placeholderTextColor={props.placeholderTextColor ?? ink.secondary}
     onFocus={event => { setFocused(true); onFocus?.(event) }} onBlur={event => { setFocused(false); onBlur?.(event) }}
@@ -54,9 +55,15 @@ export function TextField({ ink, style, multiline, rows = 3, problem, suffix, fr
       : [inputStyle(ink), multiline && { minHeight: rows * 20 + 24, textAlignVertical: 'top' }, ...frame, variant === 'plain' && {
         borderWidth: 0, borderBottomWidth: focused || problem ? 2 : 0,
         ...(Platform.OS === 'web' && { boxShadow: undefined, outlineColor: 'transparent' }),
-      }, style]} />
+      }, style, formatted && { color: 'transparent' }]} />
   return suffix ? <View style={[{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingRight: 12 }, fieldFrame(ink), ...frame]}>
-    {input}<Text style={{ color: props.editable === false ? ink.disabled : ink.secondary, fontSize: 14, lineHeight: 20 }}>{suffix}</Text></View> : input
+    {input}<Text style={{ color: props.editable === false ? ink.disabled : ink.secondary, fontSize: 14, lineHeight: 20 }}>{suffix}</Text></View>
+    : display ? <View style={{ flexShrink: 1, maxWidth: '100%' }}>
+      {input}
+      {formatted ? <View aria-hidden pointerEvents="none" style={[StyleSheet.absoluteFill, { alignItems: 'center', justifyContent: 'center' }]}>
+        <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.66} style={[display.style, { color: props.editable === false ? ink.disabled : ink.text }]}>{formatted}</Text>
+      </View> : null}
+    </View> : input
 }
 
 /** What a field says under it when its value cannot be saved, in the accent colour, under the id its control names: Vue's `UFormField` error. */
@@ -73,11 +80,10 @@ export function FieldError({ problem, ink }: { problem?: Problem; ink: Ink }) {
  * A number between its bounds as Airbnb's counters: round minus and plus either side of the count, a step of one, and the count can also be typed. A blank number
  * stays blank until a step is pressed. Its field's label stands to its left on the same line.
  */
-export function NumberStepper({ label, value, setValue, min, max, optional, placeholder, disabled, problem, ink, stepSize = 1, figure, unit, displayValue, onBlur }: {
+export function NumberStepper({ label, value, setValue, min, max, optional, placeholder, disabled, problem, ink, stepSize = 1, figure, unit, display, onBlur }: {
   label: string; value: string; setValue(next: string): void; min?: number; max?: number; optional?: boolean; placeholder?: string; disabled?: boolean; problem?: Problem; ink: Ink
-  stepSize?: number; figure?: React.ComponentProps<typeof TextInput>['style']; unit?: React.ReactNode; displayValue?: string; onBlur?(): void
+  stepSize?: number; figure?: React.ComponentProps<typeof TextInput>['style']; unit?: React.ReactNode; display?: { value?: string; style: TextStyle }; onBlur?(): void
 }) {
-  const [editing, setEditing] = useState(false)
   const number = value.trim() === '' ? null : Number(value)
   const known = number !== null && Number.isFinite(number)
   const atMinimum = known && min !== undefined && number <= min
@@ -91,9 +97,10 @@ export function NumberStepper({ label, value, setValue, min, max, optional, plac
     {by > 0 ? <Plus size={16} color={disabled || off ? ink.disabled : ink.text} /> : <Minus size={16} color={disabled || off ? ink.disabled : ink.text} />}</Pressable>
   return <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
     {button(-1, !known || atMinimum && !optional)}
-    <TextInput accessibilityLabel={label} {...problemProps(problem)} role="spinbutton" inputMode="decimal" editable={!disabled} value={!editing && displayValue !== undefined ? displayValue : value} placeholder={placeholder} placeholderTextColor={ink.secondary} onChangeText={setValue}
-      onFocus={() => setEditing(true)} onBlur={() => { setEditing(false); onBlur?.() }}
-      style={[{ width: figure ? displayValue ? 208 : 132 : placeholder ? 128 : 64, flexShrink: figure ? 1 : 0, minHeight: 32, textAlign: 'center', fontSize: 16, color: disabled ? ink.disabled : ink.text, borderRadius: 8, borderWidth: 1, borderColor: problem ? ink.accent : 'transparent' }, figure, figure && !value && placeholder ? { fontSize: 18 } : null]} />
+    <TextField ink={ink} frame="plain" accessibilityLabel={label} role="spinbutton" inputMode="decimal" editable={!disabled} value={value} placeholder={placeholder} onChangeText={setValue}
+      onBlur={onBlur} problem={problem} display={display} aria-valuetext={display?.value} accessibilityValue={display?.value ? { text: display.value } : undefined}
+      style={[{ width: figure ? display ? 208 : 132 : placeholder ? 128 : 64, flexShrink: figure ? 1 : 0, minHeight: 32, padding: 0, paddingHorizontal: 0, paddingVertical: 0,
+        textAlign: 'center', fontSize: 16, color: disabled ? ink.disabled : ink.text, borderRadius: 8 }, figure, figure && !value && placeholder ? { fontSize: 18 } : null]} />
     {unit}
     {button(1, known && max !== undefined && number >= max)}
   </View>

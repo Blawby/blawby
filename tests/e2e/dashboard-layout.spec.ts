@@ -1113,7 +1113,8 @@ test.describe('dashboard pane hierarchy', () => {
       expect(await readHome()).toMatchObject({ calendar_rules: { standard_fees: { PASS_THROUGH_CLEANING_FEE: 25 } } })
       await expect(feeCard).toContainText('฿25')
       await feeCard.click()
-      await expect(cleaning).toHaveValue('฿25')
+      await expect(cleaning).toHaveValue('25')
+      await expect(cleaning).toHaveAttribute('aria-valuetext', '฿25')
       await page.screenshot({ path: testInfo.outputPath('home-price-and-fees.png') })
       const saveCleaning = async (value: number | null) => {
         const write = page.waitForResponse(response => response.request().method() === 'PATCH' && new URL(response.url()).pathname === new URL(homeApi, baseURL).pathname)
@@ -1123,7 +1124,7 @@ test.describe('dashboard pane hierarchy', () => {
         const home = await readHome() as { calendar_rules: { standard_fees?: Record<string, number> } | null }
         expect(home.calendar_rules?.standard_fees?.PASS_THROUGH_CLEANING_FEE).toBe(value ?? undefined)
         await feeCard.click()
-        await expect(cleaning).toHaveValue(value === null ? '' : '฿0')
+        await expect(cleaning).toHaveValue(value === null ? '' : String(value))
       }
       await cleaning.fill('0')
       await saveCleaning(0)

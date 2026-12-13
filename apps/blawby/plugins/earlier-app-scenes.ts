@@ -10,6 +10,7 @@ extension AppDelegate {
     NotificationCenter.default.addObserver(forName: UIScene.willConnectNotification, object: nil, queue: nil) { [weak self] note in
       guard let self, let scene = note.object as? UIWindowScene, !(scene.delegate is ExpoAppSceneDelegate) else { return }
       let delegate = SceneDelegate()
+      self.earlierAppSceneDelegate = delegate
       scene.delegate = delegate
       DispatchQueue.main.async {
         guard delegate.window == nil, let factory = self.reactNativeFactory else { return }
@@ -24,11 +25,14 @@ extension AppDelegate {
 `
 
 const anchor = '    return super.application(application, didFinishLaunchingWithOptions: launchOptions)'
+// The app delegate keeps the handed-over delegate, so the scene's links, notification taps and quick actions keep reaching it.
+const property = '  var reactNativeFactory: RCTReactNativeFactory?\n'
 
 export const withEarlierAppScenes: ConfigPlugin = config => withAppDelegate(config, delegate => {
   if (delegate.modResults.language !== 'swift') throw new Error('The scene hand-over expects a Swift AppDelegate')
   const contents = delegate.modResults.contents
   if (contents.split(anchor).length !== 2) throw new Error('AppDelegate.swift no longer returns super.application(_:didFinishLaunchingWithOptions:) once')
-  delegate.modResults.contents = contents.replace(anchor, `    adoptEarlierAppScenes()\n${anchor}`) + adopt
+  if (contents.split(property).length !== 2) throw new Error('AppDelegate.swift no longer declares reactNativeFactory once')
+  delegate.modResults.contents = contents.replace(property, `${property}  var earlierAppSceneDelegate: SceneDelegate?\n`).replace(anchor, `    adoptEarlierAppScenes()\n${anchor}`) + adopt
   return delegate
 })

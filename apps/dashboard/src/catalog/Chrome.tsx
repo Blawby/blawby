@@ -28,7 +28,7 @@ export function ActionButton({ item, ink, go, compact = false }: { item: Catalog
 }
 
 /** The document's action pill, as the listing editor's View: centred in the pane's footer, below the content, which scrolls clear of it. */
-export function FloatingAction({ item, ink, go }: { item: CatalogRow; ink: CatalogInk; go: Go }) {
+export function FooterAction({ item, ink, go }: { item: CatalogRow; ink: CatalogInk; go: Go }) {
   const link = useLink()
   return <View style={{ alignItems: 'center', paddingVertical: 12, backgroundColor: ink.background }}>
     <Pressable testID={`catalog-${item.id}`} accessibilityLabel={item.label} disabled={!item.to} {...(item.to ? link(item.to, () => go(item.to!, item.replace)) : { role: 'button' as const })}

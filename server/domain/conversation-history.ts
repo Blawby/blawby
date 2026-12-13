@@ -5,7 +5,8 @@ import { HTTPError } from 'nitro'
 import { bound, executeBatch, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import { PLATFORM_MESSAGE_AUTHOR_KINDS_SQL, isPlatformMessageAuthor, type ConversationEntriesPage, type ConversationEntry, type ConversationHeader, type ConversationMessage, type ConversationPage, type ConversationViewerRole } from '~/shared/messages-contract'
 import { taskReportAction } from '~/server/utils/task-form'
-import { SCHEDULED_FAILURE_REASONS, isScheduledFailureCode } from './guest-message-schedule'
+import { SCHEDULED_FAILURE_REASONS, isScheduledFailureCode, scheduledFailureRemedy } from './guest-message-schedule'
+import { automaticMessagesLink } from '~/shared/inbox-screen'
 import { accountActivityPath } from '~/shared/account-activity'
 import { formatFormAnswer } from '~/shared/form-questions'
 import type { ProductKind } from '~/shared/product-details'
@@ -277,13 +278,14 @@ export function prepareConversationPage({ conversationId, userId, organizationId
                 AND m.event_name IN ('booking.confirm', 'payment.payment_captured')
               ORDER BY m.sequence DESC LIMIT 1) END
         ) END` : 'NULL'} AS reservation,
-        -- The scheduled messages here that failed before reaching the thread: a manager's automatic ones, and the viewer's own send-later replies.
-        ${head ? `CASE WHEN c.viewer_role = 'member' AND c.kind <> 'team' THEN (SELECT json_group_array(json_object('id', f.id, 'title', f.template_title, 'body', f.body, 'error_code', f.error_code, 'at', f.at))
-          FROM (SELECT m.id, m.template_title, m.body, m.error_code, COALESCE(m.started_at, m.due_at, m.updated_at) AS at FROM scheduled_guest_messages m
+        -- The scheduled messages here that failed before reaching the thread, where they were to go: a manager's automatic ones, and the viewer's own send-later replies.
+        ${head ? `CASE WHEN c.viewer_role = 'member' AND c.kind <> 'team' THEN (SELECT json_group_array(json_object('id', f.id, 'title', f.template_title, 'body', f.body, 'error_code', f.error_code,
+            'started_at', f.started_at, 'template_id', f.template_id, 'product_id', f.product_id, 'at', f.at))
+          FROM (SELECT m.id, m.template_title, m.body, m.error_code, m.started_at, m.template_id, m.product_id, COALESCE(m.due_at, m.created_at) AS at FROM scheduled_guest_messages m
             WHERE m.organization_id = c.organization_id AND m.status = 'failed' AND m.message_id IS NULL AND m.task_id IS NULL
               AND (m.conversation_id = c.id OR (m.conversation_id IS NULL AND c.kind = 'booking' AND m.booking_id = c.booking_id))
               AND ((m.author_user_id IS NULL AND ${roleMatchesSql('c.member_role', rolesAllowing({ operations: ['update'] }))}) OR m.author_user_id = ${user.query})
-            ORDER BY at, m.id) f) END` : 'NULL'} AS failed_sends,
+            ORDER BY at, m.id LIMIT 20) f) END` : 'NULL'} AS failed_sends,
         -- Where a guest's report of something broken is: the booked listing and its location, else the conversation's location.
         ${head ? 'b.product_id' : 'NULL'} AS place_product_id,
         ${head ? `COALESCE(b.location_id, (SELECT sc.location_id FROM product_stay_configs sc WHERE sc.organization_id = b.organization_id AND sc.product_id = b.product_id), c.location_id)` : 'NULL'} AS place_location_id
@@ -349,9 +351,13 @@ export function prepareConversationPage({ conversationId, userId, organizationId
       membership && conversation.booking_id ? bookingOperationsScope(membership) : null,
       membership && context.order_id ? roleAllows({ ...membership, permissions: workspaceOperationsReadPermission }) : false,
     ])
-    const failedSends = (context.failed_sends === null ? [] : JSON.parse(context.failed_sends) as { id: string; title: string | null; body: string; error_code: string | null; at: string }[]).map(row => {
+    const failedSends = (context.failed_sends === null ? [] : JSON.parse(context.failed_sends) as { id: string; title: string | null; body: string; error_code: string | null; started_at: string | null; template_id: string | null; product_id: string | null; at: string }[]).map(row => {
       if (!isScheduledFailureCode(row.error_code)) throw new Error(`Scheduled message ${row.id} failed with no known failure code`)
-      return { id: row.id, title: row.title ?? platformText(locale, 'cms.your_reply_sent_later'), body: row.body, reason: platformText(locale, `cms.${SCHEDULED_FAILURE_REASONS[row.error_code]}`), sent_at: row.at }
+      const remedy = scheduledFailureRemedy({ started_at: row.started_at, error_code: row.error_code, conversation_id: conversation.id })
+      // A message that failed while it was planned is fixed where its cause is: its automatic message, else its listing.
+      const fix = remedy !== 'fix' ? undefined : row.template_id ? { label: platformText(locale, 'cms.edit_automatic_message'), to: `${automaticMessagesLink(context.organization_slug).to}/${encodeURIComponent(row.template_id)}` }
+        : row.product_id ? { label: platformText(locale, 'cms.open_listing'), to: `/dashboard/${encodeURIComponent(context.organization_slug)}/products/${encodeURIComponent(row.product_id)}` } : undefined
+      return { id: row.id, title: row.title ?? platformText(locale, 'cms.your_reply_sent_later'), body: row.body, reason: platformText(locale, `cms.${SCHEDULED_FAILURE_REASONS[row.error_code]}`), sent_at: row.at, remedy, ...(fix ? { fix } : {}) }
     })
     const canReadBooking = activityPath !== null || bookingScope === 'manage' || (bookingScope === 'assigned' && context.booking_assigned === 1)
     // A team chat keeps the name it was given; a guest conversation is headed by its listing, as Airbnb's are.

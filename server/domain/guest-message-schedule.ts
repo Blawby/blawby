@@ -105,6 +105,23 @@ export const SCHEDULED_FAILURE_REASONS: Record<ScheduledFailureCode, string> = {
   SCHEDULED_MESSAGE_DELIVERY_FAILED: 'automatic_check_sent_and_upcoming',
 }
 
+// Failures that came back from a provider call. No provider call carries an idempotency key the provider honours
+// (Channex's messages API and our email sends take none), so such a send may have been delivered and is never repeated.
+const PROVIDER_CALL_FAILURES: ReadonlySet<ScheduledFailureCode> = new Set<ScheduledFailureCode>([
+  'INVALID_DELIVERY_RESPONSE', 'INVALID_PROVIDER_RESPONSE', 'CHANNEX_REQUEST_FAILED', 'CHANNEL_RECEIPT_INVALID', 'CHANNEL_REPLY_FAILED',
+  'CHANNEL_PHOTO_MESSAGE_INVALID', 'CHANNEL_REPLY_INTENT_INVALID', 'DELIVERY_FAILED', 'SESSION_EMAIL_FAILED', 'SCHEDULED_MESSAGE_DELIVERY_FAILED',
+])
+
+/**
+ * What a failed message offers. A message that failed while it was planned (it never started sending, or has no
+ * conversation) is fixed at its cause. One that failed before any provider was called is sent again; one a provider
+ * may have taken is written anew instead.
+ */
+export function scheduledFailureRemedy(row: { started_at: string | null; error_code: ScheduledFailureCode; conversation_id: string | null }): 'resend' | 'write_new' | 'fix' {
+  if (row.started_at === null || row.conversation_id === null) return 'fix'
+  return PROVIDER_CALL_FAILURES.has(row.error_code) ? 'write_new' : 'resend'
+}
+
 export function isScheduledFailureCode(value: unknown): value is ScheduledFailureCode {
   return typeof value === 'string' && (SCHEDULED_FAILURE_CODES as readonly string[]).includes(value)
 }

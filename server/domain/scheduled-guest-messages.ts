@@ -2,7 +2,7 @@ import { HTTPError } from 'nitro'
 import { execute, executeBatch, queryAllPages, queryFirst, type DbClient } from '~/server/db'
 import { messageDeliveryTaskQueries } from './tasks'
 import { isValidInstant, localDateAt } from '~/utils/timezone'
-import { guestMessageDueAt, isScheduledFailureCode, messageText, messagingError, type GuestMessageSchedule, type ScheduleAnchor, type ScheduledFailureCode } from './guest-message-schedule'
+import { guestMessageDueAt, isScheduledFailureCode, messageText, messagingError, scheduledFailureRemedy, type GuestMessageSchedule, type ScheduleAnchor, type ScheduledFailureCode } from './guest-message-schedule'
 import { scheduledGuestMessage, SCHEDULED_MESSAGE_VIEW_SQL, templateSchedule, type MessageTemplateRow, type ScheduledGuestMessageRow } from './guest-messaging'
 import { guestReplyDestination, operationDedupeKey, sendScheduledGuestReply, type OperationOutcome } from './guest-threads/operations'
 import { appendChatMessage, assertConversationAccess, findMessageByDedupeKey, readConversation } from './conversations'
@@ -500,20 +500,23 @@ async function deliverClaimed(db: DbClient, env: SendEnv, sending: ScheduledGues
 }
 
 /**
- * Resend: a failed message that never reached the conversation, sent now as
- * it was saved, by whoever could cancel it. One that did reach the thread is
- * retried from its message there.
+ * Resend: a failed message, sent now as it was saved, by whoever could cancel
+ * it, only when it failed before any provider was called (scheduledFailureRemedy).
  */
 export async function resendScheduledGuestMessage(db: DbClient, env: SendEnv, access: StayAccess, messageId: string, now = new Date().toISOString()) {
-  const found = await queryFirst<Pick<ScheduledGuestMessageRow, 'author_user_id'>>(db, 'SELECT author_user_id FROM scheduled_guest_messages WHERE organization_id = ? AND id = ? AND task_id IS NULL', [access.organizationId, messageId])
+  const found = await queryFirst<ScheduledGuestMessageRow>(db, `${SCHEDULED_MESSAGE_VIEW_SQL} WHERE m.organization_id = ? AND m.id = ? AND m.task_id IS NULL`, [access.organizationId, messageId])
   if (!found || (found.author_user_id !== null && found.author_user_id !== access.actorId)) messagingError(404, 'SCHEDULED_MESSAGE_NOT_FOUND', 'This scheduled message does not exist or is not yours', 'scheduled_message_id')
   if (found.author_user_id === null && !access.manage) messagingError(403, 'MESSAGING_ROLE_REQUIRED', 'Only workspace managers can change automatic messages', 'permissions.operations.update')
-  const claim = await execute(db, `UPDATE scheduled_guest_messages SET status = 'sending', started_at = ?, updated_at = ? WHERE organization_id = ? AND id = ? AND status = 'failed' AND message_id IS NULL`,
-    [now, now, access.organizationId, messageId])
-  if (claim.meta.changes !== 1) messagingError(409, 'SCHEDULED_MESSAGE_NOT_FAILED', 'Only a failed message that never reached the conversation can be sent again', 'status')
-  const sending = await queryFirst<ScheduledGuestMessageRow>(db, `${SCHEDULED_MESSAGE_VIEW_SQL} WHERE m.organization_id = ? AND m.id = ?`, [access.organizationId, messageId])
-  if (!sending) messagingError(404, 'SCHEDULED_MESSAGE_NOT_FOUND', 'This scheduled message is not in the workspace', 'scheduled_message_id')
-  await deliverClaimed(db, env, sending, 'failed')
+  const row = scheduledGuestMessage(found)
+  if (row.status !== 'failed' || row.message_id !== null || row.error_code === null || scheduledFailureRemedy({ started_at: row.started_at, error_code: row.error_code, conversation_id: row.conversation_id }) !== 'resend') {
+    messagingError(409, 'SCHEDULED_MESSAGE_NOT_RESENDABLE', 'Only a message that failed before any of it was sent can be sent again', 'status')
+  }
+  // The same guard as the outbox's claim: an automatic message whose template changed since it was planned is not sent as it was.
+  const claim = await execute(db, `UPDATE scheduled_guest_messages SET status = 'sending', started_at = ?, updated_at = ? WHERE organization_id = ? AND id = ? AND status = 'failed' AND message_id IS NULL AND updated_at = ?
+    AND (template_id IS NULL OR EXISTS (SELECT 1 FROM message_templates t WHERE t.id = scheduled_guest_messages.template_id AND t.version = scheduled_guest_messages.template_version))`,
+  [now, now, access.organizationId, messageId, found.updated_at])
+  if (claim.meta.changes !== 1) messagingError(409, 'SCHEDULED_MESSAGE_CHANGED', 'The message or its automatic message changed; open it again', 'updated_at')
+  await deliverClaimed(db, env, { ...found, status: 'sending', started_at: now, updated_at: now }, 'failed')
   const saved = await queryFirst<ScheduledGuestMessageRow>(db, `${SCHEDULED_MESSAGE_VIEW_SQL} WHERE m.organization_id = ? AND m.id = ?`, [access.organizationId, messageId])
   if (!saved) messagingError(404, 'SCHEDULED_MESSAGE_NOT_FOUND', 'This scheduled message is not in the workspace', 'scheduled_message_id')
   return scheduledGuestMessage(saved)

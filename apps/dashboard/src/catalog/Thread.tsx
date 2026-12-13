@@ -533,8 +533,10 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
         : row.type === 'failed_send' ? <View key={row.key} testID="conversation-failed-send" style={{ alignSelf: 'flex-end', alignItems: 'flex-end', maxWidth: '76%', gap: 4, marginTop: 8 }}>
           <Text style={{ color: ink.secondary, fontSize: 12 }}><Text style={{ ...text, fontWeight: '600' }}>{row.send.title}</Text></Text>
           <View style={{ paddingHorizontal: 14, paddingVertical: 10, borderRadius: 18, borderWidth: 1, borderColor: ink.border, backgroundColor: ink.card }}><Text selectable style={text}>{row.send.body}</Text></View>
-          <Text style={{ fontSize: 12, color: ink.accent, textAlign: 'right' }}>{L('cms.not_sent')} · {row.send.reason}</Text>
-          {button(L('cms.resend'), () => void resend(row.send.id), resending !== null, 'conversation-resend')}
+          <Text style={{ fontSize: 12, color: ink.accent, textAlign: 'right' }}>{L('cms.not_sent')} · {row.send.remedy === 'write_new' ? `${L('cms.it_may_not_have_been_delivered')} ` : ''}{row.send.reason}</Text>
+          {row.send.remedy === 'resend' ? button(L('cms.resend'), () => void resend(row.send.id), resending !== null, 'conversation-resend')
+            : row.send.remedy === 'write_new' ? button(L('cms.write_a_new_message'), () => setDraft(row.send.body), false, 'conversation-write-new')
+            : row.send.fix ? button(row.send.fix.label, () => open(row.send.fix!.to), false, 'conversation-fix-send') : null}
         </View>
         : renderRun(row))}
     </ScrollView>

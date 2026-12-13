@@ -238,7 +238,7 @@ async function readLoginScreen(event: H3Event, session: AccountSession): Promise
   rows.push({ id: 'delete', group: 'delete', label: t('delete_account'),
     action: { kind: 'delete_account', label: t('delete_account'),
       confirmation: t('account_delete_confirmation'),
-      confirmation_label: t('type_delete_to_confirm'), confirmation_value: t('delete_65daeb'), cancel_label: t('cancel'),
+      confirmation_label: t('type_delete_to_confirm'), confirmation_value: 'DELETE', cancel_label: t('cancel'),
       requires_password: providers.has('credential'), password_label: t('password'), linked_apple: linkedApple,
       ...(linkedApple ? { apple_help: { label: t('account_manage_sign_in_with_apple'), to: 'https://support.apple.com/en-us/102571' } } : {}) },
   })
@@ -565,7 +565,7 @@ function prepareAccountScreen(event: H3Event, env: ReturnType<typeof cloudflareE
         id: organizationId, label: target.name, icon: 'i-lucide-trash-2', symbol: 'trash',
         action: { kind: 'delete_workspace', label: text('delete_permanently'),
           confirmation: text('permanently_deletes_this_organization_its_site_locations_content_and_media_and_removes'),
-          confirmation_label: text('type_delete_to_confirm'), confirmation_value: text('delete_65daeb'), cancel_label: text('cancel'),
+          confirmation_label: text('type_delete_to_confirm'), confirmation_value: 'DELETE', cancel_label: text('cancel'),
           organization_id: organizationId, return_path: ACCOUNT_WORKSPACE_PICKER.to },
       }] }
     } }

@@ -180,7 +180,7 @@ test('an unreadable agreement PDF shows its catalog sentence and reports the cau
 
   await open(page, bookingEditorPath(tenant.slug, booking.booking_id) + '/agreement/prepare')
   const choosing = page.waitForEvent('filechooser')
-  await page.getByTestId('card-document').getByRole('button', { name: 'Choose', exact: true }).click()
+  await page.getByTestId('card-document').click()
   await (await choosing).setFiles({ name: 'damaged.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.7\nDamaged test document') })
   const report = page.waitForResponse(response =>
     new URL(response.url()).pathname === BROWSER_ERROR_PATH && response.request().postDataJSON().context === 'PDF viewer')

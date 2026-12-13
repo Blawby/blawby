@@ -61,7 +61,11 @@ const BOOKING_LEAVES: ReadonlyArray<[path: string, leaf: string, extra?: Partial
 /** A reservation is the same screen under every root it opens at, so its panes carry the same ids. */
 const bookingScreens = (root: string, detail: Partial<DashboardScreen>): DashboardScreen[] => [
   { path: root, id: 'booking-details', component: 'booking', leaf: 'detail', index: true, column: 'record', ...detail },
-  ...BOOKING_LEAVES.map(([path, leaf, extra]): DashboardScreen => ({ path: `${root}/${path}`, id: `booking-${path.replace(/\W+/g, '-')}`, component: 'booking', leaf, ...extra })),
+  ...BOOKING_LEAVES.map(([path, leaf, extra]): DashboardScreen => ({
+    path: `${root}/${path}`, id: `booking-${path.replace(/\W+/g, '-')}`, component: 'booking', leaf, ...extra,
+    // Preparing an agreement starts from the booking, where there may be no sent document to open beside it.
+    ...(leaf === 'prepare' ? { under: root } : {}),
+  })),
 ]
 const BOOKING_SCREENS: readonly DashboardScreen[] = [
   ...bookingScreens('bookings/:booking_type/:record_id', { validate: { param: 'booking_type', values: ['order', 'payment'] }, meta: { tab: 'today', back: '' } }),

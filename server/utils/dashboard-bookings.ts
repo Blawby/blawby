@@ -1,4 +1,5 @@
 import { currencyFractionDigits } from '../../shared/currencies.ts'
+import { formatMinorAmount } from '~/shared/prices'
 import { parseCalendarEditorHomeIds, type HomeCalendarViewport, type HomeCalendarWindow, ALL_HOMES_FIRST_WINDOW_DAYS, ALL_HOMES_PHONE_FIRST_WINDOW_DAYS } from '~/shared/home-calendar-viewport'
 import { platformText } from '~/shared/platform-locales'
 import { calendarReservationPath } from '~/shared/messages-contract'
@@ -426,7 +427,7 @@ function prepareHomesCalendar(event: H3Event, window: BookingWindow & { coverPho
     const homes = calendar.homes.map(({ home, nights, can_edit_nights }) => {
       const query = new URLSearchParams({ org: slug, unit: 'nights', product_id: home.product_id,
         ...(window.locationId ? { location_id: window.locationId } : {}) })
-      const route = `/dashboard/${encodeURIComponent(slug)}/calendar?${new URLSearchParams({ product_id: home.product_id,
+      const route = `/dashboard/${encodeURIComponent(slug)}/calendar?${new URLSearchParams({ product_id: home.product_id, view: 'month',
         ...(window.locationId ? { location_id: window.locationId } : {}) })}`
       return {
         home, currency_fraction_digits: currencyFractionDigits(home.currency), nights: nights.map(night => dashboardCalendarNight(night, locale)), to: route + '&month=' + window.from.slice(0, 7),
@@ -458,22 +459,11 @@ function prepareHomesCalendar(event: H3Event, window: BookingWindow & { coverPho
 
 function calendarPriceLabels(homes: HomeCalendarWindow['homes'], locale: string): HomeCalendarWindow['price_labels'] {
   const labels: HomeCalendarWindow['price_labels'] = {}
-  const currencies = new Map<string, { visible: Intl.NumberFormat; spoken: Intl.NumberFormat }>()
-  for (const { home: { currency }, currency_fraction_digits: digits, nights } of homes) {
-    let format = currencies.get(currency)
-    if (!format) {
-      const options = { style: 'currency', currency, maximumFractionDigits: digits } as const
-      format = {
-        visible: new Intl.NumberFormat(locale, { ...options, currencyDisplay: 'narrowSymbol', minimumFractionDigits: 0 }),
-        spoken: new Intl.NumberFormat(locale, { ...options, currencyDisplay: 'name', minimumFractionDigits: digits }),
-      }
-      currencies.set(currency, format)
-    }
+  for (const { home: { currency }, nights } of homes) {
     const prices = labels[currency] ??= {}
     for (const { price_minor, booking_id } of nights) {
       if (price_minor === null || booking_id || prices[price_minor]) continue
-      const major = price_minor / 10 ** digits
-      prices[price_minor] = { visible: format.visible.format(major), spoken: format.spoken.format(major) }
+      prices[price_minor] = { visible: formatMinorAmount(price_minor, currency, locale, 'compact'), spoken: formatMinorAmount(price_minor, currency, locale, 'spoken') }
     }
   }
   return labels

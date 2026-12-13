@@ -6,10 +6,11 @@ import { catalogScreenDocumentSchema, type BusinessCalendarScreen, type CatalogR
 import type { DashboardHost } from '../host'
 import { useMessage, type CatalogInk } from './ink'
 import { useLink } from './link'
-import { SearchField, SelectField, TextField } from '../FormControls'
-import { ArrowLeft, MapPin } from '../Glyphs'
+import { Popover, SearchField, SelectField } from '../FormControls'
+import { ArrowLeft, Check, ChevronDown, ChevronLeft, ChevronRight, LayoutGrid, MapPin, Menu } from '../Glyphs'
+import { Picture } from '../Picture'
 import { fontStyle } from '../fonts'
-import { ActionButton, EmptyPanel, toolbarActions } from './Chrome'
+import { ActionButton, EmptyPanel, Steps, toolbarActions } from './Chrome'
 import { Badge } from './Rows'
 import { useBreakpoints } from '../shell/breakpoints'
 
@@ -54,8 +55,19 @@ function withValue(destination: string, key: string, value: string) {
   return target.pathname + target.search
 }
 
-/** Vue's booking search is 221 px at every width. */
-const SEARCH_WIDTH = 221
+function HeaderButton({ label, icon: Icon, ink, onPress, expanded, showLabel, testID, to, title }: {
+  label: string; icon: string | React.ComponentType<{ size?: number; color?: string }>; ink: CatalogInk; onPress(): void
+  expanded?: boolean; showLabel?: boolean; testID?: string; to?: string; title?: boolean
+}) {
+  const link = useLink()
+  return <Pressable testID={testID} accessibilityLabel={label} accessibilityState={{ expanded }}
+    {...(to ? link(to, onPress) : { accessibilityRole: 'button' as const, onPress })}
+    style={({ hovered }: { hovered?: boolean }) => ({ minHeight: title ? 36 : 44, minWidth: 40, paddingHorizontal: title ? 0 : 8, flexDirection: 'row', flexShrink: 1, gap: 5,
+      alignItems: 'center', justifyContent: 'center', borderRadius: 8, backgroundColor: expanded || hovered ? ink.muted : undefined })}>
+    {showLabel ? <Text numberOfLines={1} style={{ flexShrink: 1, color: ink.text, fontSize: title ? 18 : 15, ...fontStyle('Poppins', 600) }}>{label}</Text> : null}
+    {typeof Icon === 'string' ? <Picture name={Icon} size={18} color={ink.text} /> : <Icon size={18} color={ink.text} />}
+  </Pressable>
+}
 
 /** A calendar's scope filters, search, month jump, availability and date selection — everything above its grid. */
 export function BusinessCalendarControls({ doc, host, ink, go, saved, selection, route, headless }: {
@@ -65,11 +77,14 @@ export function BusinessCalendarControls({ doc, host, ink, go, saved, selection,
   const say = useMessage(undefined, host)
   const control = doc.business_calendar
   const link = useLink()
-  // Below md the actions are their pictures at the end of the search row, so the grid starts as high as Vue's.
   const compact = !useBreakpoints().md
   const [text, setText] = useState(control?.search?.value ?? '')
-  const [month, setMonth] = useState(control?.date_picker?.value.slice(0, 7) ?? '')
-  useEffect(() => { setMonth(control?.date_picker?.value.slice(0, 7) ?? '') }, [control?.date_picker?.value])
+  const [picker, setPicker] = useState<'month' | 'view' | 'filters'>()
+  const [year, setYear] = useState(0)
+  const monthAnchor = useRef<React.ComponentRef<typeof View>>(null)
+  const viewAnchor = useRef<React.ComponentRef<typeof View>>(null)
+  const filtersAnchor = useRef<React.ComponentRef<typeof View>>(null)
+  const closePicker = () => setPicker(undefined)
   const [appendError, setAppendError] = useState('')
   const [failure, setFailure] = useState('')
   const [saving, setSaving] = useState(false)
@@ -96,6 +111,7 @@ export function BusinessCalendarControls({ doc, host, ink, go, saved, selection,
   }
   function jump(value: string) {
     const action = control!.date_picker
+    closePicker()
     if (action && /^\d{4}-\d{2}$/.test(value) && isValidCalendarDate(`${value}-01`)) go(withValue(action.to, action.input_key, value), true)
   }
   async function loadMore() {
@@ -125,30 +141,89 @@ export function BusinessCalendarControls({ doc, host, ink, go, saved, selection,
     <Text style={{ color: saving || extra.disabled ? ink.disabled : extra.solid ? ink.background : ink.text }}>{label}</Text></Pressable>
   const chosen = selection.range
   const picking = control.selection
-  return <View style={{ gap: doc.presentation.gap }}>
+  const nightPicking = control.night_selection
+  const header = control.header
+  const datePicker = control.date_picker
+  const filterContents = <>
+    {filters.map(filter => <View key={filter.label} style={{ gap: 4, minWidth: 160 }}>
+      <Text style={{ color: ink.secondary, ...fontStyle('Poppins', 500) }}>{filter.label}</Text>
+      <SelectField label={filter.label} value={filter.value} choices={filter.choices} pill icon={filter === control.location_filter ? MapPin : undefined} ink={ink}
+        setValue={value => { const choice = filter.choices.find(entry => entry.value === value); if (choice) { closePicker(); go(choice.to, true) } }} />
+    </View>)}
+    {control.home_picker ? button(control.home_picker.label, () => { closePicker(); go(control.home_picker!.to, true) }) : null}
+    {control.search ? <SearchField label={control.search.label} value={text} setValue={type} ink={ink} /> : null}
+    {control.clear_filters ? button(control.clear_filters.label, () => { closePicker(); go(control.clear_filters!.to, true) }) : null}
+  </>
+  const steps = doc.toolbar?.filter(item => item.replace) ?? []
+  const monthFormat = header && new Intl.DateTimeFormat(header.locale, { month: 'short', timeZone: 'UTC' })
+  const yearFormat = header && new Intl.NumberFormat(header.locale, { useGrouping: false })
+  const scopeTitle = doc.back_style === 'button' && doc.back_to
+  const scopedPhone = Boolean(scopeTitle && compact)
+  return <View style={{ gap: 8 }}>
     {appendError && <ReadFailure message={appendError} retry={() => void loadMore()} color={ink.accent} />}
     {!!failure && <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure}</Text>}
-    <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 12 }}>
-      {/* Back is a labelled button here, beside the filters, as Vue drew it; the pane's header then holds the title and the primary action. */}
-      {doc.back_style === 'button' && doc.back_to ? <Pressable testID="calendar-back" accessibilityLabel={doc.back_label ?? doc.back_to} {...link(doc.back_to, () => go(doc.back_to!))}
-        style={({ hovered }: { hovered?: boolean }) => ({ flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 40, paddingHorizontal: 11, borderRadius: 8, borderWidth: 1, borderColor: ink.border, backgroundColor: hovered ? ink.muted : ink.background })}>
-        <ArrowLeft size={20} color={ink.text} /><Text style={{ color: ink.text, fontSize: 16, lineHeight: 24, ...fontStyle('Poppins', 500) }}>{doc.back_label}</Text></Pressable> : null}
-      {filters.map(filter => <View key={filter.label} style={{ minWidth: 192 }}>
-        <SelectField label={filter.label} value={filter.value} choices={filter.choices} pill icon={filter === control.location_filter ? MapPin : undefined} ink={ink}
-          setValue={value => { const choice = filter.choices.find(entry => entry.value === value); if (choice) go(choice.to, true) }} />
-      </View>)}
-      {control.clear_filters ? button(control.clear_filters.label, () => go(control.clear_filters!.to, true)) : null}
-      {/* Below md the actions are their pictures at the end of the search's own row, so they never wrap onto a row of their own. */}
-      {compact ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, flexGrow: 1, flexBasis: 260 }}>
-        {control.search ? <View style={{ width: SEARCH_WIDTH }}><SearchField label={control.search.label} value={text} setValue={type} ink={ink} /></View> : null}
-        {toolbarActions(doc, headless).map(item => <ActionButton key={item.id} item={item} ink={ink} go={go} compact />)}
-      </View> : <>
-        {control.search ? <View style={{ width: SEARCH_WIDTH }}><SearchField label={control.search.label} value={text} setValue={type} ink={ink} /></View> : null}
-        {toolbarActions(doc, headless).map(item => <ActionButton key={item.id} item={item} ink={ink} go={go} />)}
-      </>}
-      {control.date_picker ? <TextField accessibilityLabel={control.date_picker.label} placeholder="YYYY-MM" value={month} onChangeText={value => { setMonth(value); jump(value) }} style={{ minWidth: 120 }} ink={ink} /> : null}
-      {picking && !selection.selecting ? button(picking.label, () => selection.start()) : null}
-    </View>
+    {header ? <>
+      <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: scopedPhone ? 'nowrap' : 'wrap', columnGap: 4, rowGap: 2 }}>
+        {scopeTitle ? <HeaderButton testID="calendar-back" label={doc.back_label!} icon={ArrowLeft} ink={ink} to={scopeTitle} onPress={() => go(scopeTitle)} /> : null}
+        <View style={{ flexGrow: 1, flexShrink: 1, minWidth: scopedPhone ? 0 : 110 }}>
+          {scopeTitle || !datePicker ? <Text accessibilityRole="header" accessibilityLabel={doc.title} numberOfLines={scopedPhone ? 1 : 2}
+            style={{ color: scopedPhone ? ink.secondary : ink.text, fontSize: scopedPhone ? 12 : 17, ...fontStyle('Poppins', 600) }}>{doc.title}</Text> : null}
+          {datePicker ? <View ref={monthAnchor} style={{ alignSelf: 'flex-start', maxWidth: '100%' }}>
+            <HeaderButton label={header.period} icon={ChevronDown} ink={ink} showLabel title={scopedPhone} expanded={picker === 'month'} testID="calendar-month-picker"
+              onPress={() => { setYear(Number(control.month.slice(0, 4))); setPicker('month') }} />
+            <Popover anchor={monthAnchor} open={picker === 'month'} close={closePicker} width={304} ink={ink}>
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                <HeaderButton label={header.previous_year} icon={ChevronLeft} ink={ink} onPress={() => setYear(value => Math.max(1, value - 1))} />
+                <Text accessibilityLiveRegion="polite" style={{ color: ink.text, ...fontStyle('Poppins', 600) }}>{yearFormat!.format(year)}</Text>
+                <HeaderButton label={header.next_year} icon={ChevronRight} ink={ink} onPress={() => setYear(value => Math.min(9999, value + 1))} />
+              </View>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
+                {Array.from({ length: 12 }, (_, index) => {
+                  const month = `${String(year).padStart(4, '0')}-${String(index + 1).padStart(2, '0')}`
+                  const active = month === control.month
+                  return <Pressable key={month} accessibilityRole="button" accessibilityState={{ selected: active }} onPress={() => jump(month)}
+                    style={{ width: '33.333%', minHeight: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 8, backgroundColor: active ? ink.muted : undefined }}>
+                    <Text style={{ color: ink.text }}>{monthFormat!.format(new Date(month + '-01T00:00:00Z'))}</Text>
+                  </Pressable>
+                })}
+              </View>
+            </Popover>
+          </View> : null}
+        </View>
+        {!compact && steps.length > 0 ? <Steps items={steps} ink={ink} go={go} /> : null}
+        {doc.filter_label && doc.filters?.length ? <View ref={viewAnchor}>
+          <HeaderButton label={doc.filter_label} icon={LayoutGrid} ink={ink} expanded={picker === 'view'} onPress={() => setPicker('view')} />
+          <Popover anchor={viewAnchor} open={picker === 'view'} close={closePicker} width={172} ink={ink}>
+            {doc.filters.map(view => <Pressable key={view.value} accessibilityRole="button" accessibilityState={{ selected: view.value === doc.active_filter }}
+              onPress={() => { closePicker(); if (view.to && view.value !== doc.active_filter) go(view.to, true) }}
+              style={{ minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              {view.icon ? <Picture name={view.icon} size={16} color={ink.text} /> : null}
+              <Text style={{ flex: 1, color: ink.text }}>{view.label}</Text>
+              {view.value === doc.active_filter ? <Check size={14} color={ink.text} /> : null}
+            </Pressable>)}
+          </Popover>
+        </View> : null}
+        {filters.length || control.search || control.home_picker ? <View ref={filtersAnchor}>
+          <HeaderButton label={header.filters_label} icon={Menu} ink={ink} expanded={picker === 'filters'} onPress={() => setPicker('filters')} />
+          <Popover anchor={filtersAnchor} open={picker === 'filters'} close={closePicker} width={300} ink={ink}>{filterContents}</Popover>
+        </View> : null}
+        {toolbarActions(doc, true).map(item => scopedPhone && item.icon && item.to
+          ? <HeaderButton key={item.id} testID={`catalog-${item.id}`} label={item.label} icon={item.icon} ink={ink} to={item.to} onPress={() => go(item.to!, item.replace)} />
+          : <ActionButton key={item.id} item={item} ink={ink} go={go} compact={compact} />)}
+        {!compact && (picking || nightPicking) && !selection.selecting ? button((picking ?? nightPicking)!.label, selection.start) : null}
+      </View>
+      {compact && (steps.length > 0 || picking || nightPicking) ? <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 4 }}>
+        <Steps items={steps} ink={ink} go={go} />
+        {(picking || nightPicking) && !selection.selecting ? button((picking ?? nightPicking)!.label, selection.start) : null}
+      </View> : null}
+    </> : <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 12 }}>
+      {filterContents}
+      {toolbarActions(doc, headless).map(item => <ActionButton key={item.id} item={item} ink={ink} go={go} compact={compact} />)}
+    </View>}
+    {selection.selecting && nightPicking ? <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+      {button(nightPicking.cancel_label, selection.stop)}
+      {button(nightPicking.edit_label, () => chosen && go(withValue(withValue(nightPicking.to, 'from', chosen.from), 'to', addLocalDays(chosen.to, 1))), { disabled: !chosen, solid: true })}
+    </View> : null}
     {control.day && control.location_filter?.choices.length === 2 ? <Text style={{ color: ink.secondary }}>{control.location_filter.choices[1]?.label}</Text> : null}
     {control.location_hint ? <Text style={{ color: ink.secondary }}>{control.location_hint}</Text> : null}
     {control.availability ? <View style={{ padding: 16, gap: 8, borderRadius: doc.presentation.corner_radius, backgroundColor: ink.card }}>

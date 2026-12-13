@@ -117,7 +117,7 @@ function stayHomeScreen(event: H3Event, slug: string, productId: string, screen:
 }
 
 /** A form saved through the stay home operation, disabled for a member who can't manage the home. */
-function stayHomeForm(slug: string, productId: string, access: StayAccess, t: (key: string) => string) {
+export function stayHomeForm(slug: string, productId: string, access: StayAccess, t: (key: string) => string) {
   const commit = (to: string, base?: Record<string, unknown>) => access.manage
     ? { kind: 'submit_request' as const, path: `/api/dashboard/stay-homes/${encodeURIComponent(productId)}?org=${encodeURIComponent(slug)}`, method: 'PATCH' as const, return_to: to, ...(base ? { base } : {}) } : undefined
   return (title: string, to: string, fields: CatalogField[], extra: Partial<CatalogScreenDocument> = {}, base?: Record<string, unknown>): CatalogScreenDocument => ({

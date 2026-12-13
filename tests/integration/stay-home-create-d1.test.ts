@@ -10,6 +10,7 @@ import createHomeRoute from '../../server/api/dashboard/stay-homes/index.post.ts
 import listHomesRoute from '../../server/api/dashboard/stay-homes/index.get.ts'
 import editHomeRoute from '../../server/api/dashboard/stay-homes/[product_id].patch.ts'
 import guidedHomeRoute from '../../server/api/dashboard/stay-homes/setup.post.ts'
+import calendarRoute from '../../server/api/dashboard/bookings/calendar.get.ts'
 import { getLocation } from '../../server/utils/location-management.ts'
 import { getProduct } from '../../server/utils/product-management.ts'
 import { publicStayCalendarRead, quoteStay, readStayHome } from '../../server/domain/stays.ts'
@@ -17,6 +18,8 @@ import { executeBatch } from '../../server/db/index.ts'
 import { stayHomeAccessibilityDefinitions } from '../../shared/stay-accessibility.ts'
 import { addLocalDays, localDateAt } from '../../utils/timezone.ts'
 import { applySchema } from './support/schema.ts'
+import { calendarSettingsLink } from '../../shared/calendar-settings.ts'
+import { catalogScreenDocumentSchema } from '../../shared/catalog-screen.ts'
 
 // A home added by hand through the native app's route: its details are
 // checked field by field, it becomes a new location and an unpublished stay,
@@ -63,6 +66,7 @@ test('a home added by hand is a new location and an unpublished stay, checked, r
     app.get('/api/dashboard/stay-homes', listHomesRoute)
     app.post('/api/dashboard/stay-homes/setup', guidedHomeRoute)
     app.patch('/api/dashboard/stay-homes/:product_id', editHomeRoute)
+    app.get('/api/dashboard/bookings/calendar', calendarRoute)
     const call = async (cookie: string, method: 'GET' | 'POST' | 'PATCH', body?: Record<string, unknown>, productId?: string) => {
       const response = await app.request(Object.assign(new Request(`${BASE}/api/dashboard/stay-homes${productId ? `/${productId}` : ''}?org=org`, {
         method, headers: { cookie, 'content-type': 'application/json', origin: BASE }, ...(body ? { body: JSON.stringify(body) } : {}),
@@ -311,6 +315,35 @@ test('a home added by hand is a new location and an unpublished stay, checked, r
     const newHome = await getProduct(db, ORG, (saved.body.home as { product_id: string }).product_id)
     assert.equal(newHome.name, 'New cabin')
     assert.equal((await guided({})).body.draft, null)
+
+    // Imported durations may predate the editor's choices. Read the stored value in the signed document, then save a different rule.
+    const legacy = { booking_lead_time: 36, max_days_notice: 45, turnover_days: 3 }
+    await db.prepare('UPDATE product_booking_configs SET calendar_rules = ? WHERE organization_id = ? AND product_id = ?')
+      .bind(JSON.stringify(legacy), ORG, made.product_id).run()
+    const readSettings = async (section = '') => {
+      const { document } = calendarSettingsLink('org', { product_id: made.product_id, category: 'availability' }, `/stay${section}`)
+      const response = await app.request(Object.assign(new Request(BASE + document.endpoint, {
+        headers: { cookie: owner, origin: BASE, 'accept-language': 'en-US' },
+      }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
+      const json = await response.json()
+      assert.equal(response.status, 200, JSON.stringify(json))
+      return catalogScreenDocumentSchema.parse(json)
+    }
+    const stored = await readSettings()
+    assert.deepEqual(stored.rows.slice(-3).map(row => [row.id, row.summary]), [
+      ['booking_lead_time', '36 hours'], ['turnover_days', '3 nights'], ['max_days_notice', '45 days'],
+    ])
+    const lead = (await readSettings('/booking_lead_time')).fields[0]!
+    assert.equal(lead.value, '36')
+    assert.deepEqual(lead.choices?.filter(option => option.value === lead.value), [{ value: '36', label: '36 hours', body: { booking_lead_time: 36 } }])
+    const preparation = await readSettings('/turnover_days')
+    assert.equal(preparation.commit?.kind, 'submit_request')
+    assert.equal(preparation.fields[0]?.value, '3')
+    const body = preparation.fields[0]?.choices?.find(option => option.value === '1')?.body
+    assert.deepEqual(body, { turnover_days: 1 })
+    assert.equal((await edit(owner, { calendar_rules: { ...(preparation.commit?.base?.calendar_rules as object), ...body } })).status, 200)
+    assert.equal((await readSettings()).rows.find(row => row.id === 'turnover_days')?.summary, '1 night')
+    assert.deepEqual((await readStayHome(db, { organizationId: ORG, actorId: 'owner', manage: true }, made.product_id)).calendar_rules, { ...legacy, turnover_days: 1 })
   } finally {
     await runtime.dispose()
   }

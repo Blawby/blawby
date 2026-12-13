@@ -117,7 +117,7 @@ function pickedImages(result: ImagePicker.ImagePickerResult, limit: UploadLimit)
   const files = [], refused = []
   for (const asset of result.assets) {
     const file = pickedFile({ uri: asset.uri, name: asset.fileName, type: asset.mimeType })
-    if ((asset.fileSize ?? file.part.size) > limit.max_bytes) refused.push(`${file.name}: ${limit.too_large_label}`)
+    if ((asset.fileSize ?? file.part.size) > limit.max_bytes) refused.push(asset.fileName ? `${asset.fileName}: ${limit.too_large_label}` : limit.too_large_label)
     else files.push(file)
   }
   return { files, refused }

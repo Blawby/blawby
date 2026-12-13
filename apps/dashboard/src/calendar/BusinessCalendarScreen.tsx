@@ -15,6 +15,9 @@ export function BusinessCalendarScreen({ host, documentPath, route, colorScheme,
   const inset = useBreakpoints().sm ? 24 : 12
   const operation = document?.business_calendar?.operation
   const homes = calendarHomesOperation(document)
+  const editsNights = Boolean(document?.business_calendar?.night_selection)
+  const { subscribeBeside } = host
+  useEffect(() => editsNights ? subscribeBeside?.(() => { void reading.reload() }) : undefined, [editsNights, subscribeBeside, reading.reload])
   const ownsHeader = Boolean(homes || document?.business_calendar?.header)
   const systemScheme = useColorScheme()
   const controls = useMemo(() => ({ ...host, titled: undefined }), [host])

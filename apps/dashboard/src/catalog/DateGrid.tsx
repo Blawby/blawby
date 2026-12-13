@@ -19,6 +19,7 @@ export function DateGrid({ grid, ink, go, activeDay, selection, selectedNights, 
   const hasRail = aside && availableWidth >= 840
   const compact = grid.months.length > 1
   const columns = compact ? width >= 768 ? 3 : width >= 500 ? 2 : 1 : 1
+  const narrow = width < 500
   const stays = new Map(grid.stays?.map(stay => [stay.id, stay]))
   const spoken = new Set<string>()
   return <View onLayout={aside ? event => setAvailableWidth(event.nativeEvent.layout.width) : undefined}
@@ -56,7 +57,7 @@ export function DateGrid({ grid, ink, go, activeDay, selection, selectedNights, 
                       disabled={selection?.selecting ? !selectable : !day.to}
                       {...(selection?.selecting ? { accessibilityRole: 'button' as const, onPress: () => selection.choose(day.date) } : open)}
                       style={({ hovered }: { hovered?: boolean }) => ({ flex: 1, minHeight: height, minWidth: 0, overflow: 'hidden', alignItems: 'center',
-                        paddingTop: compact ? 1 : 4, paddingHorizontal: 2, borderWidth: 1, borderRadius: 6, borderColor: picked ? ink.accent : ink.border,
+                        paddingTop: compact ? 1 : 4, paddingHorizontal: !compact && day.booking_count ? 0 : 2, borderWidth: 1, borderRadius: 6, borderColor: picked ? ink.accent : ink.border,
                         backgroundColor: picked ? ink.today_fill : day.unavailable ? ink.closed_fill : hovered && day.to ? ink.muted : undefined })}>
                       <View style={{ minWidth: compact ? 18 : 24, height: compact ? 18 : 24, borderRadius: 12, paddingHorizontal: 2,
                         alignItems: 'center', justifyContent: 'center', backgroundColor: day.today ? ink.accent : undefined }}>
@@ -68,7 +69,8 @@ export function DateGrid({ grid, ink, go, activeDay, selection, selectedNights, 
                           textDecorationLine: day.unavailable ? 'line-through' : 'none' }}>{day.detail}</Text> : null}
                       {!compact && day.booking_count ? <View aria-hidden style={{ alignItems: 'center', maxWidth: '100%' }}>
                         <Text style={{ color: ink.secondary, fontSize: 11, lineHeight: 14, fontVariant: ['tabular-nums'] }}>{day.booking_count.value}</Text>
-                        <Text numberOfLines={2} style={{ color: ink.secondary, fontSize: width < 500 ? 8 : 11, lineHeight: 13, maxWidth: '100%', textAlign: 'center' }}>{day.booking_count.noun}</Text>
+                        <Text numberOfLines={2} style={{ color: ink.secondary, fontSize: narrow ? 8 : 11, letterSpacing: narrow ? -0.5 : 0,
+                          lineHeight: 13, maxWidth: '100%', textAlign: 'center' }}>{day.booking_count.noun}</Text>
                       </View> : null}
                       {!compact && !day.detail && !day.booking_count && day.entries.length && !stays.size ? <Text numberOfLines={1} style={{ color: ink.secondary, fontSize: 11, lineHeight: 17, maxWidth: '100%' }}>{day.entries[0]}</Text> : null}
                       {!compact && cancelled.size ? <View aria-hidden style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 2 }}>

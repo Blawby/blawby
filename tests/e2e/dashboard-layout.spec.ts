@@ -457,7 +457,7 @@ test('the calendar of one home opens its year, month, night editor and booking l
   await expect(day).toBeVisible()
   await page.screenshot({ path: testInfo.outputPath('calendar-single-home-month.png') })
   await day.getByRole('link').first().click()
-  await expect(page).toHaveURL(url => url.pathname === `${path}/nights` && url.searchParams.get('product_ids') === JSON.stringify([home.id]))
+  await expect(page).toHaveURL(url => url.pathname === `${path}/nights` && url.searchParams.get('product_ids') === JSON.stringify([home.id]) && url.searchParams.get('date') === night.date)
   await expect(page.locator('#dashboard-panel-stay-nights').getByRole('heading', { name: 'Selected nights', exact: true })).toBeVisible()
   await page.goBack()
   await expect(page).toHaveURL(url => url.pathname === path && url.searchParams.get('view') === 'month')

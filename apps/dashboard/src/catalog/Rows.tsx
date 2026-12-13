@@ -46,7 +46,7 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
         <Text style={{ color: ink.secondary, fontSize: doc.presentation.body_size, lineHeight: doc.presentation.body_size * 1.5, textAlign: last ? 'right' : 'left', marginTop: 4, ...fontStyle('Poppins', 400) }}>{column.value}</Text>
       </View> })}
   </View>
-  if (row.checked !== undefined) return <ToggleRow label={row.label} value={row.checked} setValue={() => press(row)} disabled={busy} ink={ink} />
+  if (row.checked !== undefined) return <ToggleRow compact={doc.compact_sheet} label={row.label} value={row.checked} setValue={() => press(row)} disabled={busy} ink={ink} />
   const to = editing ? row.remove?.to : row.to
   const opens = Boolean(to && !row.action || !editing && row.external_url)
   // A row with a value to copy copies it when it opens nothing else, on a device that has a clipboard.
@@ -81,7 +81,7 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
       // An editor card: a status sits flat on the muted ground, every other card is raised, and the open one is ringed.
       ? { flexDirection: 'row', alignItems: 'center', gap: 16, padding: 20, marginBottom: 16, borderRadius: 12, borderWidth: 2, borderColor: active ? ink.secondary : 'transparent',
         backgroundColor: row.status ? ink.muted : ink.card, ...(row.status ? {} : { shadowColor: ink.shadow, shadowOpacity: 0.08, shadowRadius: 24, shadowOffset: { width: 0, height: 8 }, elevation: 3 }) }
-      : { flexDirection: 'row', alignItems: 'center', gap: doc.presentation.gap, minHeight: 56, paddingVertical: 12, ...overflow ? { flex: 1 } : cut ? {} : line, paddingStart: row.selected_marker ? 10 : undefined, backgroundColor: active && row.selected_marker ? ink.muted : active ? ink.card : undefined }}>
+      : { flexDirection: 'row', alignItems: 'center', gap: doc.presentation.gap, minHeight: doc.compact_sheet ? 48 : 56, paddingVertical: doc.compact_sheet ? 8 : 12, ...overflow ? { flex: 1 } : cut ? {} : line, paddingStart: row.selected_marker ? 10 : undefined, backgroundColor: active && row.selected_marker ? ink.muted : active ? ink.card : undefined }}>
     {active && row.selected_marker ? <View aria-hidden style={{ position: 'absolute', start: 0, top: 6, bottom: 6, width: 3, borderRadius: 2, backgroundColor: ink.accent }} /> : null}
     {doc.image_size || row.image_size || row.avatar ? row.avatar ? <Avatar image={row.image} label={row.label} size={row.image_size ?? doc.image_size ?? 40} ink={ink} mark={row.avatar_mark} more={row.avatar_more} />
       : row.image ? <Image accessibilityIgnoresInvertColors source={{ uri: row.image }} resizeMode={row.image_fit ?? 'cover'} style={{ width: row.image_size ?? doc.image_size ?? 40, height: row.image_size ?? doc.image_size ?? 40, borderRadius: 12 }} />

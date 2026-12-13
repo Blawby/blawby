@@ -1,7 +1,14 @@
 import { HTTPError, type H3Event } from 'nitro'
 import { accountAvailabilityPath, accountScreenReference } from '~/shared/account-screen'
 import { calendarSettingsLink, calendarSettingsQuery, CALENDAR_SETTINGS_LEAVES } from '~/shared/calendar-settings'
-import type { CatalogRow, CatalogScreenDocument } from '~/shared/catalog-screen'
+import type { CatalogField, CatalogRow, CatalogScreenDocument } from '~/shared/catalog-screen'
+import { businessCalendarLink } from '~/shared/business-calendar'
+import { MAX_STAY_NIGHTS, STAY_AVAILABILITY_WINDOWS, STAY_BOOKING_LEAD_TIMES, STAY_TURNOVER_DAYS } from '~/shared/bookings'
+import { formatMinorAmount } from '~/shared/prices'
+import { stayCancellationPolicies, stayLongTermCancellationPolicies } from '~/shared/stay-listing'
+import { prepareStayHomeCore, stayAccessFor } from '~/server/domain/stays'
+import { finishCatalogDocument } from './dashboard-catalog'
+import { stayHomeForm, stayPriceScreen } from './stay-home-screen'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { INTEGRATION_SCOPES } from '~/shared/organization-settings'
 import { integrationDefinition } from '~/shared/integrations'
@@ -19,7 +26,7 @@ import { prepareDashboardLocationOverview } from './dashboard-editor-resources'
 import { locationHoursScreens } from './location-hours-screen'
 import { calendarCoverageQuery } from '~/server/domain/member-scheduling'
 import { calendarConnectionQuery, calendarSettingsFromRows } from './google-calendar'
-import { BATCH_VIEWER, isOrganizationWideRole, roleAllows } from './member-access'
+import { BATCH_VIEWER, isOrganizationWideRole, memberAccessPrincipal, roleAllows } from './member-access'
 
 export async function readDashboardCalendarSettings(event: H3Event, path: string, requestedOrg?: unknown) {
   return { document: await readMemberPane(event, calendarSettingsPane(event, path, requestedOrg)) }
@@ -42,6 +49,7 @@ export function calendarSettingsPane(event: H3Event, path: string, requestedOrg?
     throw new HTTPError({ statusCode: 400, message: 'Choose one matching workspace and calendar location' })
   }
   if (scope.calendar_day && !isValidCalendarDate(scope.calendar_day)) throw new HTTPError({ statusCode: 400, message: 'Choose a valid calendar date' })
+  if (section === '/stay' || section.startsWith('/stay/')) return staySettingsPane(event, slug, scope, section.slice('/stay/'.length))
   if (!['', '/availability', '/availability/hours', '/availability/google-calendar',
     ...CALENDAR_SETTINGS_LEAVES.map(leaf => '/availability/hours/' + leaf)].includes(section)) {
     throw new HTTPError({ statusCode: 404, message: 'Calendar settings were not found' })
@@ -130,5 +138,98 @@ export function calendarSettingsPane(event: H3Event, path: string, requestedOrg?
     if (!build) throw new HTTPError({ statusCode: 404, message: 'Calendar settings were not found for this workspace and location' })
     const document = await build()
     return alias ? { ...document, back_to: `/dashboard/${encodeURIComponent(slug)}/integrations` } : document
+  } }
+}
+
+const STAY_CATEGORIES = { pricing: 'pricing', discounts: 'discount_rules', availability: 'availability', cancellations: 'cancellations' } as const
+
+function staySettingsPane(event: H3Event, slug: string, scope: Record<string, string>, field: string): MemberPane<CatalogScreenDocument> {
+  const product = scope.product_id
+  if (!product) throw new HTTPError({ statusCode: 404, message: 'Choose a home to open its calendar settings' })
+  const category = scope.category ?? 'pricing'
+  if (!Object.hasOwn(STAY_CATEGORIES, category)) throw new HTTPError({ statusCode: 404, message: 'Calendar setting not found' })
+  const locale = applicationLocale(event)
+  const text = (key: string, values?: Record<string, number | string>) => platformText(locale, `cms.${key}`, values)
+  const plan = prepareStayHomeCore(product)
+  const index = calendarSettingsLink(slug, scope, '/stay')
+  const calendar = businessCalendarLink(slug, scope).to
+  const listing = `/dashboard/${encodeURIComponent(slug)}/products/${encodeURIComponent(product)}`
+  return { slug, statements: plan.queries, read: async ({ rows, env, organization }) => {
+    const access = await stayAccessFor(memberAccessPrincipal(organization, { env, event }))
+    if (!access.manage || access.operationalOnly) throw new HTTPError({ statusCode: 403, message: 'You cannot change this home’s settings' })
+    const home = plan.read(rows)
+    const rules = home.calendar_rules ?? {}
+    const amount = (minor: number) => formatMinorAmount(minor, home.currency, locale)
+    const units = (value: number, unit: 'hour' | 'day') => new Intl.NumberFormat(locale, { style: 'unit', unit, unitDisplay: 'long' }).format(value)
+    const nights = (value: number) => value === 1 ? text('1_night') : text('calendar_settings_nights', { value_1: new Intl.NumberFormat(locale).format(value) })
+    const choice = (key: 'booking_lead_time' | 'max_days_notice' | 'turnover_days', label: string, hint: string, offered: readonly number[], format: (value: number) => string) => {
+      const stored = rules[key]
+      const selected = stored === undefined ? { value: 'unset', label: text('not_set'), body: {} }
+        : { value: String(stored), label: format(stored), body: { [key]: stored } }
+      const input: CatalogField = { key: `calendar_rules.${key}`, label: text(label), kind: 'radio', value: selected.value, hint: text(hint), choices: [
+        ...offered.map(value => ({ value: String(value), label: format(value), body: { [key]: value } })),
+        ...(stored === undefined || !offered.includes(stored) ? [selected] : []),
+      ] }
+      return { key, input, summary: selected.label }
+    }
+    const choices = [
+      choice('booking_lead_time', 'advance_notice', 'calendar_settings_notice_help', STAY_BOOKING_LEAD_TIMES,
+        hours => hours === 0 ? text('calendar_settings_same_day') : hours % 24 ? units(hours, 'hour') : units(hours / 24, 'day')),
+      choice('turnover_days', 'calendar_settings_preparation', 'calendar_settings_preparation_help', STAY_TURNOVER_DAYS,
+        value => value === 0 ? text('none') : nights(value)),
+      choice('max_days_notice', 'calendar_settings_window', 'calendar_settings_window_help', STAY_AVAILABILITY_WINDOWS,
+        value => value < 0 ? text('calendar_settings_all_dates') : value === 0 ? text('calendar_settings_dates_closed') : units(value, 'day')),
+    ]
+    const price = stayPriceScreen(event, slug, product, home, access)
+    const minimum: CatalogField = { key: 'min_nights', label: text('minimum_nights'), kind: 'number', min: 1, max: MAX_STAY_NIGHTS, value: String(home.min_nights) }
+    const maximum: CatalogField = { key: 'calendar_rules.default_max_nights', label: text('maximum_nights'), kind: 'number', min: 1, max: MAX_STAY_NIGHTS,
+      value: rules.default_max_nights === undefined ? '' : String(rules.default_max_nights), optional: true, omit_empty: true, placeholder: text('not_set') }
+    const editor = (key: string, input: CatalogField) => {
+      const setting = input.key.split('.').at(-1)! as keyof typeof rules
+      const { [setting]: _changed, ...remaining } = rules
+      const base = input.key.startsWith('calendar_rules.') ? { calendar_rules: remaining } : undefined
+      const form = stayHomeForm(slug, product, access, text)(input.label, index.to, [input], {
+        back_to: index.to, allow_unchanged: false,
+      }, base)
+      return [key, form] as const
+    }
+    const byId = new Map([
+      ...choices.map(({ key, input }) => editor(key, input)),
+      editor('minimum', minimum), editor('maximum', maximum),
+      ...price.fields.slice(0, 2).map(input => editor(input.key === 'base_price_minor' ? 'nightly' : 'weekend', input)),
+    ])
+    if (field) {
+      const document = byId.get(field)
+      if (!document) throw new HTTPError({ statusCode: 404, message: 'Calendar setting not found' })
+      return finishCatalogDocument(event, document)
+    }
+    const row = (id: string, label: string, value: string, to?: string): CatalogRow => ({
+      id, label, summary: value || undefined, ...(to ? { to } : calendarSettingsLink(slug, scope, '/stay/' + id)),
+    })
+    const policies = stayCancellationPolicies(locale)
+    const longPolicies = stayLongTermCancellationPolicies(locale)
+    const fields = {
+      pricing: () => [
+        row('nightly', text('per_night'), home.base_price_minor === null ? text('not_set') : amount(home.base_price_minor)),
+        row('weekend', text('weekend_price'), rules.weekend_price_minor === undefined ? text('same_as_base_price') : amount(rules.weekend_price_minor)),
+        row('fees', text('price_and_fees'), '', `${listing}/price`),
+      ],
+      discounts: () => [row('discounts', text('discount_rules'),
+        rules.pricing_rules?.map(rule => new Intl.NumberFormat(locale, { style: 'percent' }).format(rule.price_change / 100)).join(' · ') || text('not_set'), `${listing}/price`)],
+      availability: () => [
+        row('minimum', minimum.label, nights(home.min_nights)),
+        row('maximum', maximum.label, rules.default_max_nights === undefined ? text('not_set') : nights(rules.default_max_nights)),
+        ...choices.map(({ key, input, summary }) => row(key, input.label, summary)),
+      ],
+      cancellations: () => [
+        row('short-term', text('short_term_stays'), home.cancellation_policy ? policies[home.cancellation_policy].label : text('not_set'), `${listing}/cancellation/standard`),
+        row('long-term', text('long_term_stays'), home.long_term_cancellation_policy ? longPolicies[home.long_term_cancellation_policy].label : text('not_set'), `${listing}/cancellation/long-term`),
+      ],
+    }
+    return {
+      title: text('settings'), lead: home.internal_name, presentation: dashboardPresentation, fields: [], rows: fields[category as keyof typeof fields](), back_to: calendar, back_label: text('done'),
+      filter_label: text('settings'), filter_style: 'pills', active_filter: category,
+      filters: Object.entries(STAY_CATEGORIES).map(([value, label]) => ({ value, label: text(label), ...calendarSettingsLink(slug, { ...scope, category: value }, '/stay') })),
+    }
   } }
 }

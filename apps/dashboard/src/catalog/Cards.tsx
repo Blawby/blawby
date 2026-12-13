@@ -236,10 +236,10 @@ export function Cards({ doc, ink, go, action, busy, showTable, toggleTable }: { 
       if (card.card_style === 'tile') {
         const tile = <>
           <Text style={{ color: ink.secondary, fontSize: 14, lineHeight: 20, ...fontStyle('Poppins', 400) }}>{card.label}</Text>
-          {card.value ? <Text style={{ color: ink.text, fontSize: 22, lineHeight: 30, ...fontStyle('Poppins', 600) }}>{card.value}</Text> : null}
+          {card.value ? <Text style={{ color: ink.text, fontSize: doc.compact_sheet ? 18 : 22, lineHeight: doc.compact_sheet ? 24 : 30, ...fontStyle('Poppins', 600) }}>{card.value}</Text> : null}
           {card.summary ? <Text style={{ color: ink.secondary, fontSize: 12, lineHeight: 16, ...fontStyle('Poppins', 400) }}>{card.summary}</Text> : null}
         </>
-        const style = { flexGrow: 1, flexBasis: 140, gap: 4, padding: 16, borderRadius: 12, backgroundColor: ink.muted }
+        const style = { flexGrow: 1, flexBasis: 140, gap: doc.compact_sheet ? 2 : 4, padding: doc.compact_sheet ? 10 : 16, borderRadius: 12, backgroundColor: ink.muted }
         return card.to ? <Pressable key={card.id} testID={`dashboard-menu-${card.id}`} accessibilityLabel={[card.label, card.value, card.summary].filter(Boolean).join(' ')} {...nav} style={style}>{tile}</Pressable>
           : <View key={card.id} testID={`dashboard-menu-${card.id}`} style={style}>{tile}</View>
       }

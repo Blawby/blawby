@@ -1,5 +1,5 @@
 import { affectedDocument } from '../../../shared/dashboard-document-change'
-import { Said } from '@blawby/dashboard/host'
+import { changeDocuments, Said } from '@blawby/dashboard/host'
 import type { UploadLimit } from '../../../shared/catalog-screen'
 import { useEffect, useSyncExternalStore } from 'react'
 import { router, type Href } from 'expo-router'
@@ -21,6 +21,7 @@ import * as services from './web/services'
 
 const page = readDashboardPage()
 let organizationId: string | null = null
+let workspaceSlug: string | null = null
 const realtime = createRealtime(() => organizationId)
 const unread = createUnread(realtime, path => api(path), page)
 const refreshers = new Set<() => void>()
@@ -48,7 +49,13 @@ function arrive(url: string, sessionId: string | undefined) {
   return documents
 }
 realtime.subscribe((signal) => {
-  if (signal.kind === 'access_ended' || (signal.kind === 'event' && signal.event.type === 'access.changed')) documents = undefined
+  if (signal.kind === 'access_ended') {
+    documents = undefined
+    changeDocuments({ documents: [], access: { slug: workspaceSlug, organizationId } })
+  } else if (signal.kind === 'event' && signal.event.type === 'access.changed' && signal.event.organization_id === organizationId) {
+    documents = undefined
+    changeDocuments({ documents: [], access: { slug: workspaceSlug, organizationId } })
+  }
 })
 
 const picked = (file: File, preview: string): PickedFile => ({ name: file.name, part: file, preview, bytes: async () => new Uint8Array(await file.arrayBuffer()) })
@@ -225,6 +232,7 @@ export const platform: Platform = {
   }),
   useShell({ pathname, url, levels, organizationId: business, userId, sessionId }) {
     organizationId = business
+    workspaceSlug = dashboardOrganizationSlug(pathname)
     useEffect(() => { realtime.scope(socketPath(pathname, userId, sessionId === undefined), userId) }, [pathname, userId, sessionId])
     useEffect(() => { unread.scope(userId, business, pathname) }, [userId, business, pathname])
     // Like the app on launch: a browser already receiving push registers with this session.

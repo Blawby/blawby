@@ -7,6 +7,7 @@ export interface DocumentChange {
   kind?: 'order'
   assignmentOrg?: string
   assignmentOrganizationId?: string
+  access?: { slug: string | null; organizationId: string | null }
 }
 
 const base = 'https://dashboard.local'
@@ -31,6 +32,14 @@ function identity(path: string): string {
 export function affectedDocument(scope: DocumentChange, path: string): boolean {
   const target = new URL(path, base)
   const view = target.searchParams.get('view')
+  if (scope.access) {
+    const { slug, organizationId } = scope.access
+    const route = target.searchParams.get('path')
+    const routeScope = route ? new URL(route, base).pathname.split('/')[2] : undefined
+    if (slug) return target.searchParams.get('org') === slug || routeScope === encodeURIComponent(slug)
+      || Boolean(organizationId && target.pathname.startsWith(`/api/organizations/${encodeURIComponent(organizationId)}/`))
+    return target.pathname.startsWith('/api/account/') || target.searchParams.get('scope') === 'account'
+  }
   if (scope.assignmentOrganizationId && target.pathname === taskCollectionPath(scope.assignmentOrganizationId) + '/form') return true
   if (scope.assignmentOrg && target.searchParams.get('org') === scope.assignmentOrg &&
     (target.pathname === '/api/dashboard/catalog' && (view === 'team' || view === 'team-conversation' || view === 'tasks' || view === 'product_create' || view === 'stay_setup'

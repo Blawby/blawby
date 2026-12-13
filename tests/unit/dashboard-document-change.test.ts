@@ -68,3 +68,18 @@ test('a team write expires assignment forms in its workspace', () => {
   assert.equal(affectedDocument(change, '/api/organizations/org-key/tasks/form?range=today'), true)
   assert.equal(affectedDocument(change, '/api/organizations/other-key/tasks/form?range=today'), false)
 })
+
+test('an access change discards the workspace’s prefetched Inbox before its next read', async () => {
+  const inbox = '/api/messages?org=Workspace&view=screen'
+  const other = '/api/messages?org=other&view=screen'
+  const denied = Object.assign(new Error('Workspace access ended'), { statusCode: 404 })
+  let access = true
+  const store = createDocuments(() => path => access || path === other ? Promise.resolve({ path }) : Promise.reject(denied))
+  await store.prefetch(inbox, 10_000)
+  await store.prefetch(other, 10_000)
+  access = false
+  store.invalidate({ documents: [], access: { slug: 'Workspace', organizationId: 'org-key' } })
+  assert.equal(store.held(inbox), undefined)
+  assert.deepEqual(store.held(other), { path: other })
+  await assert.rejects(store.read(inbox), cause => cause === denied)
+})

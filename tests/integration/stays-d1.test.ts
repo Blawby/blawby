@@ -7,7 +7,7 @@ import type { AccountSession } from '../../server/utils/dashboard-context.ts'
 import type { TodayFeedPayload } from '../../shared/dashboard-today.ts'
 import type { CloudflareEnv } from '../../server/utils/auth.ts'
 import { Miniflare } from 'miniflare'
-import { bindDatabaseEvents, executeBatch } from '../../server/db/index.ts'
+import { bindDatabaseEvents, executeBatch, mergeStatements, rowsJson } from '../../server/db/index.ts'
 import { createProduct, deleteProduct, getProduct, listOrganizationProducts, removeProductLocation, setProductLocation, setProductPublication, updateProduct } from '../../server/utils/product-management.ts'
 import { deleteDepositEntry, readBookingDeposit, recordDepositEntry, setBookingDeposit } from '../../server/domain/deposits.ts'
 import { applyChannelBooking, cancelStay, createStay, deleteStayPayment, getStay, readHomeCalendar, readStayCalendar, prepareStayCalendar, readStayHome, recordStayPayment, importStayNights, quoteStay, setStayNights, stayCheckoutPolicy, updateStay, updateStayHome, type GuestStay, type StayAccess, cancelStayAsGuest, createStayRequest, dispatchStayCheckoutDeadlines, readPublicStayHome, type PublicStayCalendar, stayNightsHeldFirst } from '../../server/domain/stays.ts'
@@ -847,6 +847,32 @@ test('a member assigned to a home reads its guest conversation and the turnover 
     assert.equal(((await mcp(ownerMembership, 'owner', 'get_stay_calendar', { product_id: cabin.id, ...window })).stays as Array<Record<string, unknown>>)[0]!.guest_name, 'Ana Silva')
   } finally {
     t.mock.timers.reset()
+    await runtime.dispose()
+  }
+})
+
+test('the agenda’s merged read keeps each row set’s order and a JSON text column as text', { timeout: 120_000 }, async () => {
+  const { runtime, db, env } = await boot()
+  try {
+    // Stored after the others with the last id and the first title: only the statement's own order puts it first.
+    await db.prepare(`INSERT INTO business_locations (id, organization_id, slug, title, status, timezone, created_at, updated_at)
+      VALUES ('z-site', ?, 'z-site', 'Alder', 'active', 'America/Denver', ?, ?)`).bind(ORG, NOW, NOW).run()
+    await db.prepare(`UPDATE organization SET settings_json = '{"a":[1,2]}' WHERE id = ?`).bind(ORG).run()
+    const membership = await resolveOrganizationMembership(env, { organizationId: ORG, userId: OWNER })
+    assert(membership)
+    const agenda = await listAgenda(db, { organizationId: ORG }, { from: '2026-11-01', to: '2026-11-01', principal: { env, membership }, organizationSlug: 'org' })
+    assert.deepEqual(agenda.locations.map(location => location.title), ['Alder', 'cabin-site', 'lake-site'])
+
+    const places = { name: 'places', order: 'title DESC, id', query: 'SELECT id, title FROM business_locations WHERE organization_id = ?', params: [ORG] }
+    const merged = mergeStatements(null, [
+      { query: "SELECT places.rows || '' AS rows" },
+      { order: 'id DESC', query: "SELECT json_extract(place.value, '$.id') AS id, o.settings_json FROM json_each(places.rows) place JOIN organization o ON o.id = ?", params: [ORG] },
+    ], [{ query: `places AS MATERIALIZED (${rowsJson(places)})`, params: places.params }], ['places'])
+    const [set, part] = merged.read((await executeBatch(db, [merged.query]))[0]!)
+    assert.deepEqual(JSON.parse((set!.results[0] as { rows: string }).rows), [
+      { id: 'lake-site', title: 'lake-site' }, { id: 'cabin-site', title: 'cabin-site' }, { id: 'z-site', title: 'Alder' }])
+    assert.deepEqual(part!.results, ['z-site', 'lake-site', 'cabin-site'].map(id => ({ id, settings_json: '{"a":[1,2]}' })))
+  } finally {
     await runtime.dispose()
   }
 })

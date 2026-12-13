@@ -91,6 +91,8 @@ export function prepareDashboardWorkspaceAccess(organizationId: string | { sql: 
   const user = typeof userId === 'string' ? '?' : userId.sql
   const calendar = prepareCalendarCapabilities({ query: typeof organizationId === 'string' ? '?' : organizationId.sql, params: typeof organizationId === 'string' ? [organizationId] : [] }, userId, locale)
   const locations = includeLocations ? prepareDashboardLocations(organizationId, undefined, false, true) : null
+  // Each workspace's Calendar tab opens the view its calendar defaults to, so the tab reads that view alone.
+  const listed = prepareCalendarCapabilities({ query: 'o.id', params: [] }, { sql: 'm.userId' }, locale)
   return {
     queries: [
       plan.query,
@@ -98,7 +100,8 @@ export function prepareDashboardWorkspaceAccess(organizationId: string | { sql: 
       ...(locations ? [
         hasUnreadQuery(organizationId, userId, now),
         // Each workspace's mark is its `logo` placement, read here so the switcher shows it beside the name.
-        { query: `SELECT o.id, o.name, o.slug, o.vertical, m.role, ${ORGANIZATION_LOGO_URL_SQL} AS image_url FROM member m JOIN organization o ON o.id = m.organizationId
+        { query: `SELECT o.id, o.name, o.slug, o.vertical, m.role, ${ORGANIZATION_LOGO_URL_SQL} AS image_url,
+            (${listed.query.query}) AS calendar_json FROM member m JOIN organization o ON o.id = m.organizationId
           WHERE m.userId = ${user} ORDER BY o.name, o.id`, params: typeof userId === 'string' ? [userId] : [] },
         ...locations.queries,
       ] : []),
@@ -112,8 +115,9 @@ export function prepareDashboardWorkspaceAccess(organizationId: string | { sql: 
         features: organizationFeaturesFromRow(featureRows!.results[0] as Parameters<typeof organizationFeaturesFromRow>[0]),
         locationData: locations?.read(locationRows, resolvedId),
         has_unread: locations ? presentHasUnread(unread) : undefined,
-        workspaces: (workspaces?.results as Array<Omit<DashboardWorkspaceLink, 'workspace'> & { vertical: string; role: string }> | undefined)
-          ?.map(({ vertical, role, ...link }): DashboardWorkspaceLink => ({ ...link, workspace: describeWorkspace({ name: link.name, slug: link.slug, vertical, role }, locale) })),
+        workspaces: (workspaces?.results as Array<Omit<DashboardWorkspaceLink, 'workspace'> & { vertical: string; role: string; calendar_json: string }> | undefined)
+          ?.map(({ vertical, role, calendar_json, ...link }): DashboardWorkspaceLink => ({ ...link,
+            workspace: describeWorkspace({ name: link.name, slug: link.slug, vertical, role }, locale, listed.decode(calendar_json).default_mode) })),
       }
     },
   }

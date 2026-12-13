@@ -4,7 +4,7 @@ import { HTTPError, type H3Event } from 'nitro'
 import { mediaPlacementsJsonSql } from '~/server/utils/media-asset-manager'
 import { ownerPicturesFromRows } from '~/server/notifications/hero'
 import { calendarMonthCells } from '~/shared/account-calendar'
-import { BUSINESS_CALENDAR_ENDPOINT, BUSINESS_CALENDAR_QUERY, businessCalendarLink } from '~/shared/business-calendar'
+import { BUSINESS_CALENDAR_ENDPOINT, BUSINESS_CALENDAR_QUERY, businessCalendarDefaultLink, businessCalendarLink } from '~/shared/business-calendar'
 import { calendarSettingsLink } from '~/shared/calendar-settings'
 import type { BusinessCalendarScreen, CatalogRow, CatalogScreenDocument } from '~/shared/catalog-screen'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
@@ -215,7 +215,7 @@ function prepareBusinessCalendar(event: H3Event, path: unknown, requestedOrg: un
       FROM business_locations l WHERE l.organization_id = ${member.organization} AND ${calendarLocationAccessSql('l', member.user)}
       ORDER BY l.title, l.id`, params: locationPictures.params },
     ...(params.product_id ? [productScope(params.product_id), ...productPlacement(params.product_id)] : []),
-    ...(agenda?.queries.map((statement, index) => index < 2 ? onlyWithAgenda(statement) : statement) ?? []),
+    ...(agenda?.queries.map((statement, index) => index < 1 ? onlyWithAgenda(statement) : statement) ?? []),
     ...(people?.queries.map(onlyWithAgenda) ?? []), ...(search ? [search.query] : []), ...(operations?.queries ?? []),
   ]
   return { slug, day, params, requestedView, kinds, locale, text, now, agenda, calendar, operations, search, people, homes, homeView, slots, pages: page.length, slotCount: slotStatements.length,
@@ -403,7 +403,7 @@ async function presentBusinessCalendar(event: H3Event, { slug, day, params, requ
   const screen: CatalogScreenDocument = {
     title, rows: [], fields: [], presentation: dashboardPresentation, image_size: 60, business_calendar: control,
     ...(day ? { back_to: root({ month, q: undefined, offset: undefined }).to, back_label: text('back') }
-      : product ? { back_to: businessCalendarLink(slug).to, back_label: text('calendar'), back_style: 'button' as const } : {}),
+      : product ? { back_to: businessCalendarDefaultLink(slug, capabilities.default_mode).to, back_label: text('calendar'), back_style: 'button' as const } : {}),
     ...(!day ? { filter_label: text('view'), active_filter: view, filters: viewChoices.map(value => ({
       value, label: text(views[value][0]), icon: views[value][1], ...root({ view: value, week: undefined, q: undefined, offset: undefined }),
     })) } : {}),

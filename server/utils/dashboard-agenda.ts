@@ -1,7 +1,7 @@
 import type { CloudflareEnv } from '~/server/utils/auth'
 import { assertCalendarDate, isValidTimezone, instantDate, localDateAt, addLocalDays } from '~/utils/timezone'
 import { HTTPError } from 'nitro'
-import { executeBatch, type BatchQuery, type DbClient } from '~/server/db'
+import { executeBatch, mergeStatements, rowsJson, type BatchQuery, type DbClient } from '~/server/db'
 import { assignedGuestThreadScope, assignedMemberSql, BATCH_VIEWER, locationMemberSql, roleAllows, assertRoleAllows, withViewer, type ResolvedMembership } from '~/server/utils/member-access'
 import { ownerPicturesFromRows } from '~/server/notifications/hero'
 import { mediaPlacementsQuery } from '~/server/utils/media-asset-manager'
@@ -213,7 +213,10 @@ export function prepareAgenda(
         EXISTS (SELECT 1 FROM product_stay_configs WHERE organization_id IN agenda_organizations) AS stay`,
       params: scope.buyerUserId ? buyer.params : orgParams },
   ]
-  const locationIndex = scope.organizationId ? queries.push({
+  // Bookings, posts and locations are each read once, and their pictures are found from those rows in the same statement.
+  const sets: Array<BatchQuery & { name: string; order?: string }> = []
+  const locationIndex = scope.organizationId ? sets.push({
+    name: 'agenda_locations', order: 'title, id',
     query: `SELECT l.id, l.organization_id, l.title FROM business_locations l WHERE l.organization_id = ${org}
       ${assignedRequests ? `AND (${wide ? `${wide} OR ` : ''}EXISTS (SELECT 1 FROM conversations rq
         WHERE rq.organization_id = l.organization_id AND rq.location_id = l.id AND ${assignedRequests!.sql})
@@ -225,24 +228,16 @@ export function prepareAgenda(
   const viewer: BatchQuery = scope.buyerUserId
     ? { query: `SELECT NULL AS organization_id, ${buyer.query} AS user_id, NULL AS member_id, NULL AS role, 0 AS organization_wide`, params: buyer.params }
     : { query: 'SELECT ? AS organization_id, ? AS user_id, ? AS member_id, ? AS role, ? AS organization_wide', params: [scope.organizationId, query.principal?.membership.userId ?? null, staff?.memberId ?? null, staff?.role ?? null, staff ? 0 : 1] }
-  const visibleItems = (statement: BatchQuery): BatchQuery => {
-    const gate = document?.itemsWhen
-    if (!gate) return statement
-    return {
-      query: `WITH agenda_items_visible AS MATERIALIZED (${gate.query})
-        SELECT item.* FROM agenda_items_visible CROSS JOIN (${statement.query}) item`,
-      params: [...gate.params ?? [], ...statement.params ?? []],
-    }
-  }
   const readBookings = wants('booking') || (wants('stay') && !query.assignedMemberId)
   const booked = bookedRecordsInRange({ ...BATCH_VIEWER, organizationWide: wide ?? BATCH_VIEWER.organizationWide }, {
     from: query.from, to: query.to, guest: Boolean(scope.buyerUserId),
     includeAssignedStays: true, includeCalendarGrants: true, includeOverbooking: true,
     organizationId: query.organizationId, timedLocationId: query.locationId, assignedMemberId: query.assignedMemberId,
   })
-  const bookingIndex = readBookings ? queries.push(visibleItems(document ? booked : withViewer(viewer, booked))) - 1 : -1
+  const bookingIndex = readBookings ? sets.push({ name: 'agenda_bookings', order: 'starts_at, id', ...(document ? booked : withViewer(viewer, booked)) }) - 1 : -1
   const showPosts = Boolean(scope.organizationId && (!staff || document))
-  const postIndex = showPosts && wants('post') && !query.assignedMemberId ? queries.push(visibleItems({
+  const postIndex = showPosts && wants('post') && !query.assignedMemberId ? sets.push({
+    name: 'agenda_posts',
     query: `
     SELECT NULL AS assigned_member_id, NULL AS assigned_member_name, p.id, NULL AS operational_id, NULL AS product_id, 'post' AS kind,
            p.published_at AS starts_at, NULL AS ends_at, COALESCE(NULLIF(TRIM(p.title), ''), NULLIF(TRIM(p.summary), ''), '') AS title, NULL AS party_size_is_minimum, NULL AS party_size, p.status,
@@ -258,11 +253,9 @@ export function prepareAgenda(
        AND p.status = 'published' AND p.published_at BETWEEN ? AND ?`,
     params: [...orgParams, ...(query.organizationId ? [query.organizationId] : []), ...(query.locationId ? [query.locationId] : []),
       `${addLocalDays(query.from, -2)}T00:00:00.000Z`, `${addLocalDays(query.to, 2)}T23:59:59.999Z`],
-  })) - 1 : -1
-  const bookingOwners = queries[bookingIndex]
-  const postOwners = queries[postIndex]
-  const locationOwners = queries[locationIndex]
-  const mediaIndex = queries.length
+  }) - 1 : -1
+  const mediaIndex = sets.length
+  const field = (name: string) => `json_extract(owner.value, '$.${name}')`
   // Find placements by the authorized owner triples so D1 can seek by owner type and id.
   const fallbackOrganization = scope.buyerUserId ? 'SELECT organization_id FROM agenda_picture_owners' : `SELECT ${org}`
   const media = mediaPlacementsQuery({
@@ -274,22 +267,31 @@ export function prepareAgenda(
       WHERE p.owner_type = 'organization' AND p.owner_id = p.organization_id AND p.slot = 'social_share'
         AND p.organization_id IN (${fallbackOrganization})`, params: orgParams },
   })
-  queries.push(visibleItems({
+  const merged = mergeStatements(null, [...sets.map(set => ({ query: `SELECT ${set.name}.rows || '' AS rows` })), {
+    order: 'owner_id, slot, sort_order',
     query: `WITH agenda_picture_owners(organization_id, owner_type, owner_id) AS MATERIALIZED (
       SELECT NULL, NULL, NULL WHERE 0
-      ${bookingOwners ? `UNION ALL SELECT organization_id,
-        CASE WHEN product_kind <> 'table' THEN 'product' WHEN location_id IS NULL THEN 'organization' ELSE 'business_location' END,
-        CASE WHEN product_kind <> 'table' THEN product_id ELSE COALESCE(location_id, organization_id) END FROM (${bookingOwners.query})` : ''}
-      ${postOwners ? `UNION ALL SELECT organization_id, picture_owner_type, picture_owner_id FROM (${postOwners.query})` : ''}
-      ${locationOwners ? `UNION ALL SELECT organization_id, 'business_location', id FROM (${locationOwners.query})` : ''}
+      ${bookingIndex >= 0 ? `UNION ALL SELECT ${field('organization_id')},
+        CASE WHEN ${field('product_kind')} <> 'table' THEN 'product' WHEN ${field('location_id')} IS NULL THEN 'organization' ELSE 'business_location' END,
+        CASE WHEN ${field('product_kind')} <> 'table' THEN ${field('product_id')} ELSE COALESCE(${field('location_id')}, ${field('organization_id')}) END
+        FROM json_each(agenda_bookings.rows) owner` : ''}
+      ${postIndex >= 0 ? `UNION ALL SELECT ${field('organization_id')}, ${field('picture_owner_type')}, ${field('picture_owner_id')} FROM json_each(agenda_posts.rows) owner` : ''}
+      ${locationIndex >= 0 ? `UNION ALL SELECT ${field('organization_id')}, 'business_location', ${field('id')} FROM json_each(agenda_locations.rows) owner` : ''}
     ) ${media.query}`,
-    params: [...bookingOwners?.params ?? [], ...postOwners?.params ?? [], ...locationOwners?.params ?? [], ...media.params ?? []],
-  }))
+    params: media.params,
+  }], sets.map(set => ({ query: `${set.name} AS MATERIALIZED (${rowsJson(set)})`, params: set.params })), sets.map(set => set.name))
+  // A calendar that may open on another view reads these rows only when it opens on the agenda.
+  const gate = document?.itemsWhen
+  queries.push(gate ? { query: `WITH agenda_items_visible AS MATERIALIZED (${gate.query})
+    SELECT item.* FROM agenda_items_visible CROSS JOIN (${merged.query.query}) item`, params: [...gate.params ?? [], ...merged.query.params] } : merged.query)
   const membership = document?.membership
   return { queries: membership ? queries.map(statement => withViewer(membership, statement)) : queries, read }
 
-  async function read(results: D1Result[], isStaff: boolean): Promise<AgendaPayload> {
-    const available = results[0]!.results[0] as { booking: number; stay: number }
+  async function read([availability, read]: D1Result[], isStaff: boolean): Promise<AgendaPayload> {
+    const available = availability!.results[0] as { booking: number; stay: number }
+    // A calendar that opened on another view read none of these rows.
+    const results = read!.results.length ? merged.read(read!).map((part, index) => index < sets.length
+      ? { ...part, results: JSON.parse((part.results[0] as { rows: string }).rows) as unknown[] } : part) : []
     const locations = (results[locationIndex]?.results ?? []) as LocationRow[]
     const availableKinds = AGENDA_KINDS.filter(kind => ({
       booking: Boolean(available.booking), stay: Boolean(available.stay), post: showPosts && !isStaff,
@@ -342,7 +344,7 @@ export function prepareAgenda(
       const loaded = ownerPicturesFromRows(organizationId, ownerType, [...ids], rows)
       for (const [id, picture] of loaded) pictures.set(`${organizationId}\n${ownerType}\n${id}`, picture?.imageUrl ?? null)
     }
-    const mediaByOrg = Map.groupBy(results[mediaIndex]!.results, row => {
+    const mediaByOrg = Map.groupBy(results[mediaIndex]?.results ?? [], row => {
       if (!row || typeof row !== 'object' || !('organization_id' in row) || typeof row.organization_id !== 'string') throw new Error('Agenda media has no organization')
       return row.organization_id
     })

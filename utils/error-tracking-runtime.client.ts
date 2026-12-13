@@ -1,33 +1,6 @@
 import type { NuxtApp } from '#app'
-import { BROWSER_ERROR_PATH, ERROR_TELEMETRY_LIMITS, errorChainForTelemetry, serializeBrowserErrorReport, type BrowserErrorReport, type BrowserErrorSource } from '~/shared/error-telemetry'
-
-class BrowserErrorNotRecorded extends Error {
-  constructor(cause: unknown) {
-    super('Browser error was not recorded', { cause })
-    this.name = 'BrowserErrorNotRecorded'
-  }
-}
-
-async function recordBrowserError(report: BrowserErrorReport): Promise<void> {
-  try {
-    const response = await fetch(BROWSER_ERROR_PATH, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      credentials: 'omit',
-      referrerPolicy: 'no-referrer',
-      body: serializeBrowserErrorReport(report),
-      keepalive: true,
-    })
-    if (!response.ok) throw new Error(`Browser error collection was rejected (${response.status})`)
-    const result: unknown = await response.json()
-    if (!result || typeof result !== 'object' || Reflect.get(result, 'recorded') !== true || Reflect.get(result, 'event_id') !== report.event_id) {
-      throw new Error('Browser error collection did not confirm the report')
-    }
-  } catch (error) {
-    // The rejection remains visible in the browser; reporting it again would recurse.
-    throw new BrowserErrorNotRecorded(error)
-  }
-}
+import { ERROR_TELEMETRY_LIMITS, type BrowserErrorSource } from '~/shared/error-telemetry'
+import { BrowserErrorNotRecorded, reportBrowserError } from './browser-error-reporter'
 
 export function registerErrorTracking(nuxtApp: NuxtApp): void {
   const reported = new WeakSet<object>()
@@ -40,13 +13,7 @@ export function registerErrorTracking(nuxtApp: NuxtApp): void {
       current = Reflect.get(current, 'cause')
     }
     for (const object of objects) reported.add(object)
-    void recordBrowserError({
-      event_id: crypto.randomUUID(),
-      source,
-      page_path: window.location.pathname,
-      ...(context ? { context } : {}),
-      error_chain: errorChainForTelemetry(error),
-    })
+    reportBrowserError(error, source, context)
   }
 
   nuxtApp.hook('app:error', error => report(error, 'app_error'))

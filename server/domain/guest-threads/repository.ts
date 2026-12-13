@@ -16,7 +16,7 @@ import type { GuestThreadSubmissionType, InboxRow, ListGuestThreadsOptions } fro
 import { calendarDate, clockTime, conversationEventActor, conversationEventText, firstName, initial, listTime, localDateKey, providerInstant, stayWhen } from './presentation'
 import { formatCalendarRange } from '~/utils/timezone'
 import { productCoverPlacementIdSql } from '~/server/utils/media-asset-manager'
-import { pastByRuleSql, pastSql, type GuestThreadMailbox } from './mailbox'
+import { pastByRuleSql, pastSql, resolveGuestThreadMailbox, type GuestThreadMailbox } from './mailbox'
 import { searchIndexMatch, searchMatchSql } from '~/server/domain/search'
 
 const REPLY_CHANNEL_SQL = "COALESCE((SELECT CASE ct.provider WHEN 'channex' THEN 'airbnb' ELSE ct.provider END FROM channel_threads ct WHERE ct.conversation_id = gt.id AND ct.organization_id = gt.organization_id), CASE WHEN EXISTS (SELECT 1 FROM bookings st WHERE st.id = gt.booking_id AND st.organization_id = gt.organization_id AND st.owner = 'channel') THEN 'airbnb' ELSE 'email' END)"
@@ -183,6 +183,8 @@ type ListRow = {
   time_zone: string
   record_unit: 'slot' | 'nights' | null
   record_starts_at: string | null
+  blocked_at: string | null
+  viewer_archived_at: string | null
   record_stored_ends_at: string | null
   record_timezone: string | null
   record_title: string | null
@@ -240,14 +242,14 @@ export function conversationListQuery(organizationId: string | { sql: string } |
   // Page the eligible conversations before reading previews, artwork and unread state for the retained rows.
   return { query: `
     WITH page AS MATERIALIZED (
-      SELECT gt.rowid AS thread_rowid${opts.buyerAudience ? ', gt.user_id = me.user_id AS viewer_is_buyer' : ''}
+      SELECT gt.rowid AS thread_rowid, me.archived_at AS viewer_archived_at${opts.buyerAudience ? ', gt.user_id = me.user_id AS viewer_is_buyer' : ''}
       FROM ${scope.from}
       JOIN organization o ON o.id = gt.organization_id
       WHERE ${scope.where}${opts.unreadOnly ? ` AND ${unread.sql}` : ''}
       ORDER BY ${LIST_ORDER}
       LIMIT ? OFFSET ?
     ), listed AS (
-    SELECT gt.*, ${REPLY_CHANNEL_SQL} AS reply_channel, ${SUPPORT_CONVERSATION_SQL('gt')} AS support,
+    SELECT gt.*, page.viewer_archived_at, ${REPLY_CHANNEL_SQL} AS reply_channel, ${SUPPORT_CONVERSATION_SQL('gt')} AS support,
       o.name AS organization_name, ${threadLocationTitleSql(opts.buyerAudience)} AS location_title, COALESCE(bl.timezone, o.timezone) AS time_zone,
       ${RECORD_UNIT_SQL} AS record_unit, COALESCE(op.starts_at, ps.starts_at) AS record_starts_at, COALESCE(op.ends_at, ps.ends_at) AS record_stored_ends_at,
       COALESCE(op.timezone, ps.timezone) AS record_timezone,
@@ -299,6 +301,11 @@ function presentConversationList(rows: ListRow[], opts: ListGuestThreadsOptions,
       photos: row.latest_photos,
       sentAt: row.latest_provider_inserted_at ? providerInstant(row.latest_provider_inserted_at) : row.latest_occurred_at,
     } : undefined
+    const canRestore = opts.mailbox === 'past' && !opts.q && !opts.buyerAudience && row.viewer_archived_at !== null && resolveGuestThreadMailbox(
+      { blocked_at: row.blocked_at, archived_at: row.viewer_archived_at },
+      row.record_stored_ends_at ? { ends_at: row.record_stored_ends_at } : null,
+      now.toISOString(), { lastMessageAt: row.last_message_at },
+    ).canUnarchive
     const request = row.kind === 'team' || row.kind === 'session' ? null : parseGuestRequest(row)
     const support = row.support === 1
     const guestName = request ? conversationGuestName(request, support, row.reply_channel === 'airbnb') : platformText(locale, 'cms_metadata.messages.guests')
@@ -320,7 +327,7 @@ function presentConversationList(rows: ListRow[], opts: ListGuestThreadsOptions,
         home: row.record_unit === 'nights' ? row.record_title : row.location_title, when,
         preview: message ? messagePreview(message.text, message.photos, locale) : '',
         preview_from: message ? message.actorUserId === opts.userId ? platformText(locale, 'cms.you_08b041') : message.actorName ? firstName(message.actorName) : 'Blawby' : null,
-        time, unread: row.unread === 1,
+        time, unread: row.unread === 1, ...(canRestore && { can_restore: true }),
       } satisfies InboxRow
     }
     if (row.kind === 'session') {
@@ -333,7 +340,7 @@ function presentConversationList(rows: ListRow[], opts: ListGuestThreadsOptions,
               : message.authorKind === 'member' && message.actorName ? firstName(message.actorName) : 'Blawby'
       return {
         id: row.id, ...opts.includeSortKey && { last_message_at: row.last_message_at }, kind: 'guest', title, avatar_initial: initial(title), image_url: row.record_image_url,
-        channel: 'direct', home: title, when, preview: message ? messagePreview(message.text, message.photos, locale) : '', preview_from: from, time, unread: row.unread === 1,
+        channel: 'direct', home: title, when, preview: message ? messagePreview(message.text, message.photos, locale) : '', preview_from: from, time, unread: row.unread === 1, ...(canRestore && { can_restore: true }),
       } satisfies InboxRow
     }
     const shownName = opts.buyerAudience ? row.organization_name : guestName
@@ -352,7 +359,7 @@ function presentConversationList(rows: ListRow[], opts: ListGuestThreadsOptions,
       preview: message ? messagePreview(message.text, message.photos, locale) : '',
       preview_from: message ? previewFrom(message, { guestName: row.reply_channel === 'airbnb' ? guestName : firstName(guestName), viewerId: opts.userId, primaryGuestId: row.user_id, buyer: Boolean(opts.buyerAudience), business: row.organization_name, locale }) : null,
       time,
-      unread: row.unread === 1,
+      unread: row.unread === 1, ...(canRestore && { can_restore: true }),
     } satisfies InboxRow
   })
 }

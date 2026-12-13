@@ -120,6 +120,7 @@ export interface ConversationHeader {
   organization_id: string
   kind: InboxThreadKind
   title: string
+  customer_name?: string
   name: string | null
   is_group: boolean
   created_by_user_id: string | null
@@ -133,6 +134,7 @@ export interface ConversationHeader {
   /** The booking's existing confirmation or creation, placed in the transcript's order. */
   reservation?: {
     at: string
+    summary: string
     day: Extract<ConversationEntry, { type: 'day' }>
     confirmation: { message_id: string | null; text: string } | null
   }

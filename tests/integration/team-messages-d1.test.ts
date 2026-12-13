@@ -106,7 +106,15 @@ test('members talk in team conversations, see unread state and receive recorded 
       [['m-owner', 'owner', 'owner', null], ['m-cleaner', 'cleaner', 'member', null], ['m-cook', 'cook', 'member', null]])
 
     // A conversation has another current member of this organization in it, and is reused for the same people.
+    const teamRows = () => db.prepare("SELECT id FROM conversations WHERE organization_id = ? AND kind = 'team' ORDER BY id")
+      .bind(ORG).all<{ id: string }>().then(result => result.results)
+    const teamBefore = await teamRows()
     await assert.rejects(createTeamThread(env, db, cleaner, { member_user_ids: ['outsider'] }), refused(422, 'INVALID_TEAM_MEMBERS', 'member_user_ids'))
+    assert.deepEqual(await teamRows(), teamBefore)
+    const refusedSeat = await db.prepare('SELECT conversation_id FROM conversation_participants WHERE organization_id = ? AND user_id = ?')
+      .bind(ORG, 'outsider').first()
+    assert.equal(refusedSeat, null)
+
     await assert.rejects(createTeamThread(env, db, cleaner, { member_user_ids: ['cleaner'] }), refused(422, 'TEAM_THREAD_MEMBERS_REQUIRED', 'member_user_ids'))
     const publicationCache = await runtime.getKVNamespace('ORGANIZATION_CACHE')
     // Anything published before this (a stay's cleaning job posted when the stay was made) is not this conversation's.
@@ -182,10 +190,18 @@ test('members talk in team conversations, see unread state and receive recorded 
 
     assert.equal(sent.body, 'Towels are out')
     assert.equal(sent.author_user_id, 'cleaner')
-    // The owner's device was tried and Apple's refusal is recorded on the message.
+    // The receipt keeps the diagnostic, and the conversation shares the next step in the reader's language.
     assert.equal(sent.deliveries.length, 1)
-    assert.equal(sent.deliveries[0]!.status, 'failed')
-    assert.match(sent.deliveries[0]!.error ?? '', /^APNS_CONFIG_REQUIRED: /)
+    const [delivery] = sent.deliveries
+    assert.equal(delivery!.status, 'failed')
+    const diagnostic = await db.prepare("SELECT error FROM guest_thread_deliveries WHERE message_id = ? AND id = ? AND channel = 'push'")
+      .bind(sent.id, delivery!.id).first<string>('error')
+    assert.match(diagnostic ?? '', /^APNS_CONFIG_REQUIRED: /)
+    assert.equal(delivery!.error, 'iPhone notifications are unavailable. Ask your teammate to open the conversation in Blawby.')
+    const { entries } = await conversationPageFor(db, env, cleaner, direct.id)
+    const readBack = entries.find(entry => entry.type === 'message' && entry.id === sent.id)
+    assert.ok(readBack?.type === 'message')
+    assert.deepEqual(readBack.deliveries, sent.deliveries)
     const replay = await send(cleaner, direct.id, { body: 'Towels are out', photos: [], idempotencyKey: 'team-key-1', senderName: 'cleaner' })
     assert.deepEqual({ id: replay.id, deliveries: replay.deliveries.length }, { id: sent.id, deliveries: 1 })
     await assert.rejects(send(cleaner, direct.id, { body: 'Different', photos: [], idempotencyKey: 'team-key-1', senderName: 'cleaner' }), refused(409, 'IDEMPOTENCY_KEY_REUSED', 'idempotency_key'))

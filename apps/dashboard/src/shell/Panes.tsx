@@ -228,10 +228,12 @@ function Pane({ level, fromList, mode, leaf, sheet, aside, away, first, last, ba
   // Its own Back at every width: beside the screen that opened it a panel is not the first pane, and still steps back to the step before.
   const stepBack = close && head?.back_to && head.back_to.split('?')[0] !== exit!.split('?')[0] ? backControl(head.back_to) : null
   const header = ownsHeader ? <Text {...titleProps} style={hidden}>{head?.title ?? ''}</Text>
-    : leaf ? <View style={[{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: gutter, paddingTop: gutter, paddingBottom: 8 }, columnTitle]}>
+    : leaf ? <View style={[{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: gutter, paddingTop: head?.compact_sheet ? 4 : gutter, paddingBottom: 4 }, columnTitle]}>
       {stepBack ?? close}
       <Text {...titleProps} style={[heading, { flex: 1, textAlign: 'center', fontSize: 16 }]}>{head?.title ?? ''}</Text>
-      {translate ?? (stepBack ? close : close ? <View style={{ width: 40 }} /> : null)}
+      {head?.compact_sheet && head.date_chip ? <View style={{ maxWidth: '38%', borderRadius: 999, paddingHorizontal: 10, paddingVertical: 5, backgroundColor: ink.muted }}>
+        <Text style={{ color: ink.text, fontSize: 13 }}>{head.date_chip}</Text>
+      </View> : translate ?? (stepBack ? close : close ? <View style={{ width: 40 }} /> : null)}
     </View>
       // A pushed level centres its compact title between Back and its actions on one row; a record beside its parent starts the row with its title. A header stacks over
       // the content under it, so an action's menu opens over the page.
@@ -260,11 +262,11 @@ function Pane({ level, fromList, mode, leaf, sheet, aside, away, first, last, ba
     sheet ? { flex: 1 } : aside ? { width: ASIDE, flexGrow: 0, flexShrink: 0 } : basis ? { flexBasis: basis, flexGrow: 0, flexShrink: 0 } : { flex: 1 }, !sheet && !last && { borderRightWidth: 1, borderRightColor: ink.border }, away && { display: 'none' }]}>
     {away ? null : header}
     {/* A catalog draws the pane's side and bottom padding inside its own scroll (SurfaceInset), so its form footer spans the pane. */}
-    <View style={{ flex: 1, minHeight: 0, ...inside ? { paddingTop: padding } : { padding } }}>
+    <View style={{ flex: 1, minHeight: 0, ...inside ? { paddingTop: head?.compact_sheet ? 4 : padding } : { padding } }}>
       {/* A capped column sits in the middle of its pane, under its centred title, as Airbnb's account pages do. */}
       <View style={[{ flex: 1, minHeight: 0, width: '100%' }, maxWidth ? { maxWidth, alignSelf: 'center' as const } : null]}>
         {/* The level's one muted sentence under its header, as Vue's photo tour says how it is managed, 32 px above the content. */}
-        {!ownsHeader && head?.lead ? <Text style={{ color: ink.secondary, fontSize: 16, lineHeight: 24, marginBottom: 32, paddingHorizontal: inside ? padding : 0, ...fontStyle('Poppins', 400) }}>{head.lead}</Text> : null}
+        {!ownsHeader && head?.lead ? <Text style={{ color: ink.secondary, fontSize: head.compact_sheet ? 13 : 16, lineHeight: head.compact_sheet ? 18 : 24, marginBottom: head.compact_sheet ? 8 : 32, paddingHorizontal: inside ? padding : 0, ...fontStyle('Poppins', 400) }}>{head.lead}</Text> : null}
         {failure ? <Text accessibilityRole="alert" style={{ color: ink.accent, paddingBottom: 12, paddingHorizontal: inside ? padding : 0 }}>{failure}</Text> : null}
         <SurfaceInset.Provider value={inside ? padding : 0}><Dashboard screen={level.screen} documentPath={level.documentPath} host={paneHost} route={url} colorScheme={colorScheme} initialDocument={seeded ? seed.document : undefined} revalidate={seeded && seed.revalidate} unreadable={unreadable} /></SurfaceInset.Provider>
         {/* The guest page of what this level edits, over the whole screen while the URL names it. */}
@@ -390,8 +392,8 @@ export function Panes({ host, url, levels: every, bp, ink, labels, colorScheme, 
       <LinkOrigin.Provider value={host.apiBaseUrl}>
         <Backdrop onPress={() => leave(exit)} color={sheetHead?.compact_sheet ? 'transparent' : ink.scrim} />
         {/* The sheet takes focus when it opens, as a dialog's content does, so no control inside it is drawn focused. */}
-        <View accessibilityViewIsModal tabIndex={-1} role="dialog" aria-label={sheetHead?.title} {...data({ shell: 'sheet' })} style={{ position: 'absolute', left: 0, right: 0, bottom: 0, ...(sheetHead?.compact_sheet ? { height: 374, maxHeight: '72%' } : { top: 96 }), borderTopLeftRadius: 16, borderTopRightRadius: 16, overflow: 'hidden', backgroundColor: ink.background, outlineStyle: 'solid', outlineWidth: 0 }}>
-          <View style={{ alignSelf: 'center', width: 48, height: 6, borderRadius: 3, marginTop: 16, backgroundColor: ink.border }} />
+        <View accessibilityViewIsModal tabIndex={-1} role="dialog" aria-label={sheetHead?.title} {...data({ shell: 'sheet' })} style={{ position: 'absolute', left: 0, right: 0, bottom: 0, ...(sheetHead?.compact_sheet ? { height: 352, maxHeight: '72%' } : { top: 96 }), borderTopLeftRadius: 16, borderTopRightRadius: 16, overflow: 'hidden', backgroundColor: ink.background, outlineStyle: 'solid', outlineWidth: 0 }}>
+          <View style={{ alignSelf: 'center', width: 48, height: 6, borderRadius: 3, marginTop: sheetHead?.compact_sheet ? 8 : 16, backgroundColor: ink.border }} />
           {pane(end, true, true, true)}
         </View>
       </LinkOrigin.Provider>

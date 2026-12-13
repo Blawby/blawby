@@ -225,7 +225,7 @@ function staySettingsPane(event: H3Event, slug: string, scope: Record<string, st
     }
     return {
       title: text('settings'), lead: home.internal_name, presentation: dashboardPresentation, fields: [], rows: fields[category as keyof typeof fields](), back_to: calendar, back_label: text('done'),
-      filter_label: text('settings'), active_filter: category,
+      filter_label: text('settings'), filter_style: 'pills', active_filter: category,
       filters: Object.entries(STAY_CATEGORIES).map(([value, label]) => ({ value, label: text(label), ...calendarSettingsLink(slug, { ...scope, category: value }, '/stay') })),
     }
   } }

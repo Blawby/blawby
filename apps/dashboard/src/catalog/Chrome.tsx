@@ -81,6 +81,7 @@ export function Filters({ doc, ink, go }: { doc: CatalogScreenDocument; ink: Cat
   if (!doc.filter_label || !linked.length) return null
   // Segmented: the choices share one muted track and the chosen one is raised in it. Otherwise each is a button and the chosen one is filled.
   const segmented = doc.filter_style === 'segmented'
+  const pills = doc.filter_style === 'pills'
   return <View accessibilityRole="tablist" accessibilityLabel={doc.filter_label} style={segmented
     ? { flexDirection: 'row', gap: 8, padding: 4, borderRadius: 999, backgroundColor: ink.muted, marginBottom: 28 } : { flexDirection: 'row', flexWrap: 'wrap', gap: 4 }}>
     {linked.map(filter => {
@@ -88,9 +89,9 @@ export function Filters({ doc, ink, go }: { doc: CatalogScreenDocument; ink: Cat
       return <Pressable key={filter.value} accessibilityRole="tab" aria-selected={active} onPress={() => go(filter.to!)}
         style={({ hovered }: { hovered?: boolean }) => segmented ? { flex: 1, height: 40, borderRadius: 999, alignItems: 'center', justifyContent: 'center',
           ...(active ? { backgroundColor: ink.card, shadowColor: ink.shadow, shadowOpacity: 0.06, shadowRadius: 3, shadowOffset: { width: 0, height: 1 }, elevation: 1 } : {}) }
-          : { height: 40, paddingHorizontal: 12, borderRadius: 8, justifyContent: 'center', backgroundColor: active ? ink.text : hovered ? ink.muted : undefined }}>
+          : { height: 40, paddingHorizontal: pills ? 9 : 12, borderRadius: pills ? 20 : 8, justifyContent: 'center', backgroundColor: active ? ink.text : hovered || pills ? ink.muted : undefined }}>
         <Text style={segmented ? { color: active ? ink.text : ink.secondary, fontSize: 14, lineHeight: 20, ...fontStyle('Poppins', 600) }
-          : { color: active ? ink.background : ink.text, fontSize: 16, lineHeight: 24, ...fontStyle('Poppins', 500) }}>{filter.label}</Text></Pressable>
+          : { color: active ? ink.background : ink.text, fontSize: pills ? 13 : 16, lineHeight: 24, ...fontStyle('Poppins', 500) }}>{filter.label}</Text></Pressable>
     })}
   </View>
 }

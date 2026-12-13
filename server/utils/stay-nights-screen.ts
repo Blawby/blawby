@@ -89,7 +89,10 @@ async function stayNightsDocument(event: H3Event, { slug, ids, from, to, weekday
   // One value the free nights share, or undefined where they differ.
   const same = <T>(pick: (night: (typeof free)[number]['night']) => T): T | undefined => new Set(free.map(entry => pick(entry.night))).size === 1 ? pick(free[0]!.night) : undefined
   const price = same(night => night.price_minor)
-  const priceLabel = price === undefined ? t('mixed_prices') : price === null ? t('no_price_set') : formatMinorAmount(price, currency, locale)
+  const digits = currencyFractionDigits(currency)
+  const priceLabel = price === undefined ? t('mixed_prices') : price === null ? t('no_price_set')
+    : new Intl.NumberFormat(locale, { style: 'currency', currency, currencyDisplay: 'narrowSymbol',
+      minimumFractionDigits: 0, maximumFractionDigits: digits }).format(price / 10 ** digits)
   const nightMinimum = same(night => night.min_stay_arrival)
   const minimumLabel = nightMinimum === undefined ? t('mixed') : count(nightMinimum)
   const defaultMinimum = minimum === undefined ? t('home_defaults_differ_by_home') : t('home_default_value_1_value_2', { value_1: minimum, value_2: t(minimum === 1 ? 'night' : 'nights') })
@@ -187,6 +190,7 @@ async function stayNightsDocument(event: H3Event, { slug, ids, from, to, weekday
       ...availability,
       ...[...new Set(chosen.flatMap(entry => entry.night.booking_id ? [entry.night.booking_id] : []))].map(id => ({ id: `stay:${id}`, label: t('view_stay'), to: calendarReservationPath(slug, id) })),
       ...(editable ? [{ id: 'custom', label: t('custom_settings'), to: screen('custom') }] : []),
+      ...(one && editable ? [{ id: 'add-stay', label: t('add_stay'), icon: 'i-lucide-plus', to: `/dashboard/${encodeURIComponent(slug)}/calendar/stays/new?${new URLSearchParams({ product_id: one.product_id, check_in_date: from, check_out_date: to })}` }] : []),
       ...(access.manage ? [] : [{ id: 'managers', label: t('only_owners_and_admins_can_change_these_value_1', { value_1: nouns }) }]),
     ],
   } satisfies CatalogScreenDocument)

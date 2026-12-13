@@ -554,7 +554,9 @@ async function presentBusinessCalendar(event: H3Event, { slug, day, params, requ
         const key = date.toString().slice(0, 7)
         return { key, label: formatCalendarDate(date.toString(), locale, { month: 'long' }), ...root({ view: 'month', month: key, date: undefined, from: undefined }),
           days: cells.map(cell => {
-            const bookings = (byDay.get(cell.key) ?? []).filter(item => item.kind !== 'stay' && item.status !== 'cancelled')
+            const scheduled = (byDay.get(cell.key) ?? []).filter(item => item.kind !== 'stay')
+            const cancelled = scheduled.flatMap((item, index) => item.status === 'cancelled' ? [index] : [])
+            const bookings = scheduled.filter(item => item.status !== 'cancelled')
             const entries = bookings.map(item => item.title)
             const count = bookings.filter(item => item.kind === 'booking').length
             const vertical = organization.vertical
@@ -562,8 +564,8 @@ async function presentBusinessCalendar(event: H3Event, { slug, day, params, requ
             const detail = count ? text('value_1_booked', { value_1: new Intl.NumberFormat(locale).format(count) }) : undefined
             const spokenCount = count ? [new Intl.NumberFormat(locale).format(count), count === 1 ? noun.noun : noun.nounPlural].join(' ') : undefined
             return { date: cell.key, label: String(cell.number), in_month: cell.inMonth, today: cell.key === today, unavailable: isClosed(cell.key),
-              entries, detail,
-              accessibility_label: [formatCalendarDate(cell.key, locale, dateLabel), spokenCount, ...entries, ...(isClosed(cell.key) ? [text('blocked')] : [])].filter(Boolean).join(', '), ...dateTo(cell.key) }
+              entries, detail, ...(cancelled.length ? { cancelled_entry_indexes: cancelled } : {}),
+              accessibility_label: [formatCalendarDate(cell.key, locale, dateLabel), spokenCount, ...entries, ...(cancelled.length ? [text('cancelled')] : []), ...(isClosed(cell.key) ? [text('blocked')] : [])].filter(Boolean).join(', '), ...dateTo(cell.key) }
           }) }
       }),
     }

@@ -64,6 +64,7 @@ export function DateGrid({ grid, ink, go, activeDay, selection, selectedNights, 
             const height = Math.max(compact ? 28 : 76, barTop + (bars.length ? (1 + Math.max(...bars.map(bar => bar.lane))) * (barHeight + laneGap) : 0) + 1)
             return <View key={days[0]!.date} style={{ flexDirection: 'row', minHeight: height }}>
               {days.map(day => {
+                const cancelled = new Set(day.cancelled_entry_indexes)
                 const tint = day.in_month ? ink.text : ink.secondary
                 const picked = activeDay === day.date || Boolean(
                   selectedNights && day.date >= selectedNights.from && day.date < selectedNights.to ||
@@ -86,6 +87,10 @@ export function DateGrid({ grid, ink, go, activeDay, selection, selectedNights, 
                       style={{ color: ink.secondary, fontSize: 11, lineHeight: 17, maxWidth: '100%', fontVariant: ['tabular-nums'],
                         textDecorationLine: day.unavailable ? 'line-through' : 'none' }}>{day.detail}</Text> : null}
                     {!compact && !day.detail && day.entries.length && !stays.length ? <Text numberOfLines={1} style={{ color: ink.secondary, fontSize: 11, lineHeight: 17, maxWidth: '100%' }}>{day.entries[0]}</Text> : null}
+                    {!compact && cancelled.size ? <View aria-hidden style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 2 }}>
+                      {Array.from({ length: day.entries.length + cancelled.size }, (_, index) =>
+                        <View key={index} style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: cancelled.has(index) ? ink.border : ink.accent }} />)}
+                    </View> : null}
                     {compact && day.entries.length && !stays.length ? <View aria-hidden style={{ width: 4, height: 4, borderRadius: 2, backgroundColor: ink.accent }} /> : null}
                   </Pressable>
                 </View>

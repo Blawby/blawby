@@ -219,32 +219,17 @@ export async function readIntegrationRows(event: H3Event, slug: string, key: Int
   const inbox = target && inboxChecked(key, target)
     ? await readLinkedAccount(env, target.account_id)
       .then(account => metaInboxSubscribed(env, key as 'instagram' | 'facebook', { account_id: target.account_id, target_id: target.target_id!, target_name: target.target_name! }, account?.scope ?? null))
-      .then(subscribed => subscribed ? null : t('comments_and_messages_do_not_reach_messages_yet'), (error: unknown) => {
-        if (error instanceof HTTPError || !(error instanceof Error)) throw error
-        return t('blawby_could_not_check_comments_and_messages_value_1', { value_1: error.message })
-      })
+      .then(subscribed => subscribed ? null : t('comments_and_messages_do_not_reach_messages_yet'))
     : null
   // Signing in again from that row offers the connected account or Page again, and choosing it subscribes it.
   const signedIn = accountId && (!connection || inbox) ? accountId : null
   const reading = signedIn ?? (connection && spec.changeable(managed) ? connection.account_id ?? null : null)
-  let choices: Choice[] = []
-  let failure: string | null = null
-  if (reading) {
-    // The provider's answer is the row: what the account can choose, or why the provider refused.
-    try {
-      choices = await spec.read({ env, db, userId, organizationId: business.id, currentAccountId: connection?.account_id ?? null, event }, reading, managed, locale)
-      if (!choices.length && spec.empty) failure = spec.empty
-    } catch (error) {
-      if (error instanceof HTTPError || !(error instanceof Error)) throw error
-      failure = error.message
-    }
-  }
+  const choices = reading ? await spec.read({ env, db, userId, organizationId: business.id, currentAccountId: connection?.account_id ?? null, event }, reading, managed, locale) : []
   const revision = connection && 'revision' in connection ? connection.revision : null
   const current = connection && 'target_id' in connection ? connection.target_id : null
   const rows: CatalogRow[] = []
   if (inbox) rows.push(row('inbox', inbox, { ...connect(t('connect_value_1', { value_1: definition.provider_name })), icon: 'i-lucide-circle-alert', status: 'error', group: 'choices' }))
-  if (failure) rows.push(row('failure', failure, { icon: 'i-lucide-circle-alert', status: 'error', group: 'choices' }))
-  if (reading && !failure && !choices.length) rows.push(row('none', t('this_account_has_no_value_1_to_choose_from', { value_1: definition.items?.plural ?? '' }), { group: 'choices', icon: 'i-lucide-info' }))
+  if (reading && !choices.length) rows.push(row('none', spec.empty ?? t('this_account_has_no_value_1_to_choose_from', { value_1: definition.items?.plural ?? '' }), { group: 'choices', icon: 'i-lucide-info' }))
   for (const choice of choices.filter(choice => signedIn || choice.id !== current)) {
     rows.push({ id: `choice:${choice.id}`, label: choice.title, summary: choice.unavailable ?? choice.subtitle ?? undefined, image: choice.image, group: 'choices',
       ...choice.unavailable ? {} : { action: { kind: 'request', requests: [{ path: `${api}/${spec.selectPath ?? 'select'}`, method: 'POST', body: {

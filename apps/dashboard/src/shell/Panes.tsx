@@ -1,11 +1,10 @@
 import type { createDocuments } from './documents'
-import type { DocumentChange } from '../../../../shared/dashboard-document-change'
-import { businessCalendarLink } from '../../../../shared/business-calendar'
+import { writeDocuments } from '../../../../shared/dashboard-document-change'
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useMessage } from '../catalog/ink'
 import { Image, Platform, Pressable, Text, View } from 'react-native'
 import { Modal, dialogOpen } from '../Dialog'
-import { dashboardAutoOpens, isLeafLevel, resolveDashboardLevels, resolveDashboardRoute, shownLevels, type DashboardLevel } from '../../../../shared/dashboard-route'
+import { dashboardAutoOpens, isLeafLevel, resolveDashboardRoute, shownLevels, type DashboardLevel } from '../../../../shared/dashboard-route'
 import { dashboardPaneSplit, type DashboardPresentation } from '../../../../shared/dashboard-presentation'
 import { Dashboard } from '../Dashboard'
 import type { CatalogHead, DashboardHost, ShellWorkspace } from '../host'
@@ -286,28 +285,6 @@ function Pane({ level, fromList, mode, leaf, sheet, aside, away, first, last, ba
       </View>
     </View>
   </View>
-}
-
-/** Documents drawn from the same record, and its indexes in the workspace. */
-function writeDocuments(level: DashboardLevel, parents: readonly DashboardLevel[], organizationId: string | null | undefined, change?: DocumentChange): DocumentChange {
-  const paths = [...[level, ...parents].map(pane => pane.documentPath), ...(change?.documents ?? [])]
-  const root = level.path.split('/').slice(0, 3).join('/')
-  const target = new URL(level.documentPath, 'https://dashboard.local')
-  const view = target.searchParams.get('view')
-  const productId = view === 'listing' ? target.searchParams.get('product_id') : null
-  const products = view === 'listing' || view === 'product_create' || view === 'stay_setup' || target.searchParams.get('owner') === 'booking'
-  const team = level.org && (view === 'team' || target.pathname === '/api/dashboard/members/invitations')
-  const related = view === 'booking' || view === 'purchase' || level.path.includes('/calendar/sessions/') ? ['', '/calendar', '/messages']
-    : view === 'tasks' ? ['', '/tasks'] : change?.kind === 'order' ? ['', '/messages']
-      : target.pathname.startsWith('/api/messages') ? ['/messages'] : products ? ['/products', '/products/menu'] : team ? ['/team', ''] : []
-  for (const suffix of related) {
-    const index = resolveDashboardLevels(root + suffix).at(-1)
-    if (index) paths.push(index.documentPath)
-  }
-  if (level.org && productId) paths.push(businessCalendarLink(level.org, { product_id: productId }).document.endpoint)
-  // A nights panel refreshes only its selected dates in the grid.
-  return { documents: [...new Set(level.aside ? paths.filter(path => !path.startsWith('/api/dashboard/bookings/calendar?')) : paths)],
-    ...(team ? { assignmentOrg: level.org!, assignmentOrganizationId: organizationId ?? undefined } : {}) }
 }
 
 function FormOverlay({ level, host, url, colorScheme, parents, titled, store }: { level: DashboardLevel; host: DashboardHost; url: string; colorScheme: 'light' | 'dark'; parents: readonly DashboardLevel[]; titled(id: string, head: Head): void; store: ReturnType<typeof createDocuments> }) {

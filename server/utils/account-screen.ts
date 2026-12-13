@@ -98,7 +98,7 @@ export function accountAvailabilityScreen(
   }
   const base = `/api/organizations/${encodeURIComponent(context.organization_id)}/members/${encodeURIComponent(context.member_id)}`
   const timezoneWarning = t('choose_your_timezone_in_hours_first')
-  const common = { retry: t('retry'), load_saved: t('load_saved_hours'), timezone_required: timezoneWarning, not_set: t('not_set') }
+  const common = { retry: t('retry'), load_saved: t('load_saved_hours'), timezone_required: timezoneWarning, not_set: t('not_set'), different_account: t('that_is_a_different_google_account_reconnect_using_the_account_already_selected') }
   const control = (title: string, kind: ScheduleControl['kind'], labels: Record<string, string>, options: Omit<Partial<ScheduleControl>, 'labels'> = {}): CatalogScreenDocument => ({
     ...document, title, device_control: 'member_schedule', schedule_control: {
       kind, labels: { ...common, ...labels }, save_label: t('save'), cancel_label: t('cancel'), scheduling_path: `${base}/scheduling`, ...options,
@@ -152,7 +152,6 @@ export function accountAvailabilityScreen(
     locked: t('account_calendar_not_in_plan'),
     billing: offerActionLabel(offer('calendar_sync'), locale),
     locked_detail: t('an_owner_of_value_1_can_turn_this_on_from_plan_and', { value_1: organization.name }),
-    different_account: t('that_is_a_different_google_account_reconnect_using_the_account_already_selected'),
   }, {
     lead: t('busy_on_your_calendar_booked_out_on_your_website_new_bookings_show'),
     calendar_path: `${base}/calendar`, authorization_path: `/api/dashboard/connection-authorization?${new URLSearchParams({ org: organization.slug })}`,

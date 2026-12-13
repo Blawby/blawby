@@ -1,3 +1,4 @@
+import { ReadFailure } from '../ReadFailure'
 import React, { useEffect, useRef, useState } from 'react'
 import { ActivityIndicator, Pressable, Text, TextInput, View } from 'react-native'
 import type { CatalogField } from '../../../../shared/catalog-screen'
@@ -13,12 +14,12 @@ const isRecord = (value: unknown): value is Record<string, unknown> => typeof va
  * details of the chosen prediction; choosing a place fills the address fields the document names.
  */
 export function PlaceControl({ field, value, host, setValues, disabled, ink }: { field: CatalogField; value: string; host: DashboardHost; setValues(next: Record<string, string>): void; disabled: boolean; ink: CatalogInk }) {
-  const say = useMessage()
+  const say = useMessage(undefined, host)
   const place = field.place!
   const [text, setText] = useState(value)
   const [suggestions, setSuggestions] = useState<Suggestion[]>([])
   const [busy, setBusy] = useState(false)
-  const [failure, setFailure] = useState('')
+  const [failure, setFailure] = useState<{ message: string; retry(): void }>()
   const token = useRef<string | null>(null)
   const latest = useRef(0)
   const chosen = useRef<string | null>(null)
@@ -31,7 +32,7 @@ export function PlaceControl({ field, value, host, setValues, disabled, ink }: {
     chosen.current = null
     if (timer.current) clearTimeout(timer.current)
     const request = ++latest.current
-    setSuggestions([]); setFailure('')
+    setSuggestions([]); setFailure(undefined)
     if (next.trim().length < place.min_length) { setBusy(false); return }
     setBusy(true)
     timer.current = setTimeout(() => void search(next.trim(), request), 250)
@@ -40,9 +41,9 @@ export function PlaceControl({ field, value, host, setValues, disabled, ink }: {
     token.current ??= newRequestId()
     try {
       const response = await host.request(place.autocomplete_path, 'POST', { input, session_token: token.current, purpose: place.purpose })
-      if (!isRecord(response) || !Array.isArray(response.suggestions)) throw new Said(place.search_failed_label)
+      if (!isRecord(response) || !Array.isArray(response.suggestions)) throw new Error('Invalid place suggestions')
       if (request === latest.current) setSuggestions(response.suggestions as Suggestion[])
-    } catch (cause) { if (request === latest.current) setFailure(say(cause)) } finally { if (request === latest.current) setBusy(false) }
+    } catch (cause) { if (request === latest.current) setFailure({ message: say(cause, 'read', place.search_failed_label), retry: () => { setFailure(undefined); setBusy(true); void search(input, ++latest.current) } }) } finally { if (request === latest.current) setBusy(false) }
   }
   async function choose(suggestion: Suggestion) {
     const session = token.current ?? newRequestId()
@@ -50,7 +51,7 @@ export function PlaceControl({ field, value, host, setValues, disabled, ink }: {
     chosen.current = suggestion.name
     if (timer.current) clearTimeout(timer.current)
     const request = ++latest.current
-    setSuggestions([]); setFailure(''); setBusy(true); setText(suggestion.name)
+    setSuggestions([]); setFailure(undefined); setBusy(true); setText(suggestion.name)
     try {
       const details = await host.request(place.details_path, 'POST', { google_place_id: suggestion.google_place_id, session_token: session, purpose: place.purpose })
       if (!isRecord(details)) throw new Said(place.details_failed_label)
@@ -68,7 +69,7 @@ export function PlaceControl({ field, value, host, setValues, disabled, ink }: {
       if (t.zip_code) fill[t.zip_code] = typeof address.postalCode === 'string' ? address.postalCode : ''
       if (t.timezone && typeof details.timezone === 'string') fill[t.timezone] = details.timezone
       if (request === latest.current) setValues(fill)
-    } catch (cause) { chosen.current = null; if (request === latest.current) setFailure(say(cause)) } finally { if (request === latest.current) setBusy(false) }
+    } catch (cause) { chosen.current = null; if (request === latest.current) setFailure({ message: say(cause, 'read', place.details_failed_label), retry: () => void choose(suggestion) }) } finally { if (request === latest.current) setBusy(false) }
   }
   return <View style={{ gap: 8 }}>
     <TextInput accessibilityLabel={field.label} placeholder={field.placeholder} editable={!disabled} value={text} onChangeText={type} autoFocus={!place.targets.place_id}
@@ -79,6 +80,6 @@ export function PlaceControl({ field, value, host, setValues, disabled, ink }: {
       <Text style={{ color: ink.text, fontWeight: '500' }}>{suggestion.name}</Text><Text style={{ color: ink.secondary }}>{suggestion.address_label}</Text></Pressable>)}
     {!busy && !suggestions.length && !failure && text.trim().length >= place.min_length && text !== chosen.current ? <Text style={{ color: ink.secondary }}>{place.empty_label}</Text> : null}
     {suggestions.length ? <Text style={{ color: ink.secondary, textAlign: 'right', fontSize: 12 }}>{place.attribution}</Text> : null}
-    {!!failure && <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure}</Text>}
+    {!!failure && <ReadFailure {...failure} color={ink.accent} />}
   </View>
 }

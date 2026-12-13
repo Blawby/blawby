@@ -24,8 +24,12 @@ export async function reportExpoError(error: unknown, context: ExpoErrorReport['
     error_chain: errorChainForTelemetry(error, 'expo'),
   } satisfies ExpoErrorReport
   if (platform === 'web') return recordBrowserError(report)
-  const result = await api(BROWSER_ERROR_PATH, 'POST', report)
-  if (!result || typeof result !== 'object' || Reflect.get(result, 'recorded') !== true || Reflect.get(result, 'event_id') !== report.event_id) {
-    throw new Error('Expo error collection did not confirm the report')
-  }
+  await api(BROWSER_ERROR_PATH, 'POST', report).then(result => {
+    if (!result || typeof result !== 'object' || Reflect.get(result, 'recorded') !== true || Reflect.get(result, 'event_id') !== report.event_id) {
+      throw new Error('Expo error collection did not confirm the report')
+    }
+  }).then(undefined, (cause: unknown) => {
+    const status = cause && typeof cause === 'object' && 'statusCode' in cause ? cause.statusCode : undefined
+    console.error('Expo error report delivery failed', report.event_id, typeof status === 'number' ? status : 'transport')
+  })
 }

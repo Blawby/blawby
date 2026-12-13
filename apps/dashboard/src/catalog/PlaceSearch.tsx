@@ -1,3 +1,4 @@
+import { ReadFailure } from '../ReadFailure'
 import React, { useEffect, useRef, useState } from 'react'
 import { ActivityIndicator, Pressable, Text, TextInput, View } from 'react-native'
 import type { CatalogScreenDocument } from '../../../../shared/catalog-screen'
@@ -14,27 +15,30 @@ const uuid = () => 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, chara
 
 /** Find the place on Google Maps: predictions as the host types, and picking one connects it. */
 export function PlaceSearch({ doc, host, ink, saved }: { doc: CatalogScreenDocument; host: DashboardHost; ink: CatalogInk; saved(): Promise<void> }) {
-  const say = useMessage()
+  const say = useMessage(undefined, host)
   const control = doc.place_search
   const [input, setInput] = useState(control?.initial ?? '')
   const [suggestions, setSuggestions] = useState<Suggestion[]>([])
   const [busy, setBusy] = useState(false)
+  const [readError, setReadError] = useState('')
+  const [attempt, setAttempt] = useState(0)
   const [failure, setFailure] = useState('')
   const session = useRef<string>(undefined)
   const latest = useRef(0)
   useEffect(() => {
-    if (!control || input.trim().length < 3) { setSuggestions([]); return }
+    setReadError('')
     const request = ++latest.current
+    if (!control || input.trim().length < 3) { setSuggestions([]); return }
     const timer = setTimeout(async () => {
       session.current ??= uuid()
       try {
         const response = await host.request(control.autocomplete_path, 'POST', { input: input.trim(), session_token: session.current })
-        if (!isSuggestions(response)) throw new Said(control.failure)
+        if (!isSuggestions(response)) throw new Error('Invalid address suggestions')
         if (request === latest.current) setSuggestions(response.suggestions)
-      } catch (cause) { if (request === latest.current) { setSuggestions([]); setFailure(say(cause)) } }
+      } catch (cause) { if (request === latest.current) { setSuggestions([]); setReadError(say(cause, 'read', control.failure)) } }
     }, 300)
     return () => clearTimeout(timer)
-  }, [input, control, host])
+  }, [input, control, host, attempt, say])
   if (!control) return null
   async function choose(place: Suggestion) {
     setBusy(true)
@@ -55,6 +59,7 @@ export function PlaceSearch({ doc, host, ink, saved }: { doc: CatalogScreenDocum
     {busy ? <View style={{ flexDirection: 'row', gap: 8 }}><ActivityIndicator /><Text style={{ color: ink.secondary }}>{control.connecting_label}</Text></View> : null}
     {suggestions.map(place => <Pressable key={place.google_place_id} accessibilityRole="button" disabled={busy} onPress={() => void choose(place)} style={{ padding: 12, borderRadius: 8, backgroundColor: ink.card }}>
       <Text style={{ color: ink.text }}>{place.name}</Text><Text style={{ color: ink.secondary }}>{place.address_label}</Text></Pressable>)}
+    {readError && <ReadFailure message={readError} retry={() => setAttempt(count => count + 1)} color={ink.accent} />}
     {!!failure && <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure}</Text>}
   </View>
 }

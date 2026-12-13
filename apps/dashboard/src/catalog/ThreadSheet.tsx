@@ -1,3 +1,4 @@
+import { ReadFailure } from '../ReadFailure'
 import React, { useEffect, useRef, useState } from 'react'
 import { ActivityIndicator, Image, Pressable, ScrollView, Text, TextInput, View } from 'react-native'
 import type { ThreadScreen } from '../../../../shared/catalog-screen'
@@ -16,9 +17,12 @@ export function ThreadSheet({ manageFirst, data, page, host, ink, L, close, chan
   /** Opens the gallery's photos in the thread's own viewer, as Vue's, at the one pressed. */
   view(photos: string[], at: number): void
   close(): void; changed(): Promise<void>; left(): void; reservationTo: string | null }) {
-  const say = useMessage()
+  const say = useMessage(undefined, host)
   const conversation = page.conversation
   const [details, setDetails] = useState<ConversationDetails | null>(null)
+  const [memberFailure, setMemberFailure] = useState('')
+  const [readError, setReadError] = useState('')
+  const [attempt, setAttempt] = useState(0)
   const [error, setError] = useState('')
   const [name, setName] = useState(conversation.name ?? '')
   const [manage, setManage] = useState(manageFirst)
@@ -44,13 +48,14 @@ export function ThreadSheet({ manageFirst, data, page, host, ink, L, close, chan
   useEffect(() => {
     let current = true
     const reader = currentRead.current
+    setReadError('')
     reader.host.request(`${data.api_path}/details`).then(answer => {
       if (!current) return
-      if (!isRecord(answer) || !Array.isArray(answer.photos) || !isRecord(answer.actions)) throw new Said(reader.L('cms.conversation_details_request_failed'))
+      if (!isRecord(answer) || !Array.isArray(answer.photos) || !isRecord(answer.actions)) throw new Error('Invalid conversation details')
       setDetails(answer as unknown as ConversationDetails)
-    }).catch(cause => { if (current) setError(say(cause)) })
+    }).catch(cause => { if (current) setReadError(say(cause, 'read', reader.L('cms.conversation_details_request_failed'))) })
     return () => { current = false }
-  }, [data.api_path])
+  }, [data.api_path, attempt, say])
 
   const run = async (work: () => Promise<void>) => {
     if (busy) return
@@ -99,11 +104,16 @@ export function ThreadSheet({ manageFirst, data, page, host, ink, L, close, chan
     if (!isRecord(result) || result.read !== false) throw new Said(L('cms.the_conversation_could_not_be_marked_as_unread'))
     left()
   })
-  const loadMembers = () => run(async () => {
-    const result = await host.request('/api/dashboard/team/members?org=' + encodeURIComponent(conversation.organization_slug))
-    if (!isRecord(result) || !Array.isArray(result.members)) throw new Said(L('cms.workspace_members_could_not_be_loaded'))
-    setPicking((result.members as Array<{ id: string; name: string; email: string }>).filter(person => !conversation.participants.some(participant => participant.id === person.id)))
-  })
+  const loadMembers = async () => {
+    if (busy) return
+    setBusy(true); setMemberFailure('')
+    try {
+      const result = await host.request('/api/dashboard/team/members?org=' + encodeURIComponent(conversation.organization_slug))
+      if (!isRecord(result) || !Array.isArray(result.members)) throw new Error('Invalid workspace members response')
+      setPicking((result.members as Array<{ id: string; name: string; email: string }>).filter(person => !conversation.participants.some(participant => participant.id === person.id)))
+    } catch (cause) { setMemberFailure(say(cause, 'read', L('cms.workspace_members_could_not_be_loaded'))) }
+    finally { setBusy(false) }
+  }
   const invite = () => run(async () => {
     setUrl(''); setCopied(false)
     const result = await host.request(`${data.api_path}/invite`, 'POST', { email: email.trim() })
@@ -153,7 +163,7 @@ export function ThreadSheet({ manageFirst, data, page, host, ink, L, close, chan
       {conversation.kind === 'support' ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12 }}><Avatar name={L('cms.airbnb_support')} image={null} ink={ink} support /><Text style={{ ...text, fontSize: 16 }}>{L('cms.airbnb_support')}</Text></View> : null}
       {canManageGuests ? row(partyLabel('cms.content_1_manage_value_1'), () => { setManage(!manage); setRemoving(null) }) : null}
       {page.capabilities.can_manage_participants ? <View style={{ marginTop: 16, gap: 8 }}>
-        {picking === null ? button(L('cms.add_people'), () => void loadMembers()) : <>
+        {memberFailure ? <ReadFailure message={memberFailure} retry={() => void loadMembers()} color={ink.accent} label={L('cms.retry')} /> : picking === null ? button(L('cms.add_people'), () => void loadMembers()) : <>
           {picking.map(person => <Pressable key={person.id} accessibilityRole="checkbox" accessibilityState={{ checked: selected.includes(person.id) }} disabled={busy}
             onPress={() => setSelected(selected.includes(person.id) ? selected.filter(id => id !== person.id) : [...selected, person.id])} style={{ paddingVertical: 8 }}>
             <Text style={text}>{`${selected.includes(person.id) ? '☑' : '☐'} ${person.name}`}</Text><Text style={{ color: ink.secondary }}>{person.email}</Text></Pressable>)}
@@ -167,7 +177,8 @@ export function ThreadSheet({ manageFirst, data, page, host, ink, L, close, chan
           <View style={{ flexDirection: 'row', gap: 8 }}>{button(L('cms.leave_conversation'), () => void operate({ action: 'leave' }), true)}{button(L('cms.cancel'), () => setLeaving(false))}</View></>}
       </View> : null}
       {!!error && <Text accessibilityRole="alert" style={{ color: ink.accent, marginTop: 12 }}>{error}</Text>}
-      {!details && !error ? <ActivityIndicator accessibilityLabel={L('cms.loading')} style={{ marginTop: 16 }} /> : null}
+      {readError ? <ReadFailure message={readError} retry={() => setAttempt(count => count + 1)} color={ink.accent} label={L('cms.retry')} /> : null}
+      {!details && !error && !readError ? <ActivityIndicator accessibilityLabel={L('cms.loading')} style={{ marginTop: 16 }} /> : null}
       {details ? <>
         {manage && page.capabilities.can_invite_guest ? <View style={{ gap: 8, marginTop: 8 }}>
           {button(party === 'clients' ? L('cms.invite_a_client') : L('cms.invite_a_guest'), () => setInviting(!inviting))}

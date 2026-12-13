@@ -1,16 +1,16 @@
+import { ReadFailure } from '../ReadFailure'
 import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, Image, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native'
 import type { CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import { FormSheet } from './CatalogScreen'
 import { accountReservationPath, bookingEditorPath, conversationDeliveryFailed, type ConversationEntriesPage, type ConversationEntry, type ConversationMessage, type ConversationPage } from '../../../../shared/messages-contract'
 import { threadLabel, type ThreadLabelKey } from '../../../../shared/thread-labels'
-import { receiveRouteDraft, type DashboardHost, type DashboardProps, type PickedPhoto, type PickedPhotos } from '../host'
+import { receiveRouteDraft, type DashboardHost, type PickedPhoto, type PickedPhotos } from '../host'
 import { DateTimeField } from '../DateTimeField'
-import { alpha, reportFailedRefresh, useMessage, Said, type CatalogInk } from './ink'
+import { accessLost, alpha, useMessage, Said, type CatalogInk } from './ink'
 import { Badge } from './Rows'
 import { ArrowUp, CalendarDays, ChevronRight, Clock, Plus } from '../Glyphs'
 import { SurfaceBack } from '../SaveBar'
-import { FailureCard } from '../FailureCard'
 import { useBreakpoints } from '../shell/breakpoints'
 import type { ChecklistPhoto, TaskChecklist } from '../../../../shared/turnover-checklist-types'
 import { ChecklistCard, ChecklistSheet } from './ThreadChecklist'
@@ -91,8 +91,8 @@ export function Avatar({ name, image, ink, size = 32, support = false }: { name:
 }
 
 /** A conversation: its transcript, its composer, and the sheet of who is in it. Every word is the document's; every read and write is the messages API's. */
-export function Thread({ doc, host, ink, route, unreadable }: { doc: CatalogScreenDocument; host: DashboardHost; ink: CatalogInk; route: string | undefined; unreadable?: DashboardProps['unreadable'] }) {
-  const say = useMessage()
+export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; host: DashboardHost; ink: CatalogInk; route: string | undefined }) {
+  const say = useMessage(undefined, host)
   const data = doc.thread!
   const back = useContext(SurfaceBack)
   const compact = !useBreakpoints().md
@@ -107,7 +107,6 @@ export function Thread({ doc, host, ink, route, unreadable }: { doc: CatalogScre
   const [older, setOlder] = useState<ConversationEntriesPage[]>([])
   const [failure, setFailure] = useState('')
   const [gone, setGone] = useState(false)
-  const [readFailed, setReadFailed] = useState(false)
   const [draft, setDraft] = useState('')
   const [sending, setSending] = useState(false)
   // A reservation's Manage guests/clients link arrives as ?manage=guests|clients: the people sheet opens with its management controls.
@@ -157,6 +156,8 @@ export function Thread({ doc, host, ink, route, unreadable }: { doc: CatalogScre
   const agreementTo = conversation.booking_id && conversation.kind !== 'team'
     ? data.personal ? `${accountReservationPath(data.conversation_id)}/agreement/sign` : `${bookingEditorPath(data.org_slug!, conversation.booking_id)}/agreement` : null
 
+  const [refreshFailure, setRefreshFailure] = useState('')
+
   /** Reads the head again, and the older pages the reader had loaded, so deleted or edited messages leave the transcript. */
   const refresh = useCallback(async (changed: boolean | 'order' = false) => {
     if (changed) host.changed?.(changed === 'order' ? { kind: 'order', documents: [] } : undefined)
@@ -167,45 +168,44 @@ export function Thread({ doc, host, ink, route, unreadable }: { doc: CatalogScre
       do {
         count = olderCount.current
         const first = await host.request(data.api_path)
-        if (!isPage(first)) throw new Said(L('cms.conversation_request_failed'))
+        if (!isPage(first)) throw new Error('Invalid conversation page')
         head = first; pages = []
         let cursor = head.page.before
         for (let remaining = count; cursor != null && remaining > 0; remaining--) {
           const previous = await host.request(`${data.api_path}?before=${cursor}`)
-          if (!isEntries(previous)) throw new Said(L('cms.loaded_messages_could_not_be_refreshed'))
+          if (!isEntries(previous)) throw new Error('Invalid conversation history page')
           pages.unshift(previous)
           cursor = previous.page.before
         }
         if (latest.current !== read) return
       } while (olderCount.current !== count)
-      setPage(head); setOlder(pages); setFailure(''); setGone(false); setReadFailed(false)
+      setPage(head); setOlder(pages); setRefreshFailure(''); setGone(false)
     } catch (cause) {
       if (latest.current !== read) return
-      if (reportFailedRefresh(cause, true, host.reportError)) return
-      const status = isRecord(cause) && typeof cause.statusCode === 'number' ? cause.statusCode : undefined
-      if (status === 401 || status === 403 || status === 404) setGone(true)
-      else setReadFailed(true)
+      if (accessLost(cause)) setGone(true)
+      else setRefreshFailure(say(cause, 'read', L('cms.loaded_messages_could_not_be_refreshed')))
     }
-  }, [host, data.api_path, L])
+  }, [host, data.api_path, L, say])
 
   useEffect(() => host.subscribeRefresh(() => void refresh()), [host, refresh])
   useEffect(() => host.subscribeConversation?.(data.conversation_id, () => void refresh()), [host, data.conversation_id, refresh])
 
   const before = older.length ? older[0]!.page.before : page.page.before
   const [loadingOlder, setLoadingOlder] = useState(false)
+  const [olderFailure, setOlderFailure] = useState('')
   const loadOlder = async () => {
     if (before == null || loadingOlder) return
-    setLoadingOlder(true)
+    setLoadingOlder(true); setOlderFailure('')
     const read = latest.current
     try {
       const previous = await host.request(`${data.api_path}?before=${before}`)
-      if (!isEntries(previous) || previous.conversation_id !== data.conversation_id) throw new Said(L('cms.older_messages_could_not_be_loaded'))
+      if (!isEntries(previous) || previous.conversation_id !== data.conversation_id) throw new Error('Invalid older messages page')
       // A refresh that started meanwhile has read the window afresh: this page may hold a message it dropped.
       if (latest.current !== read) return
       nearEnd.current = false
       olderCount.current += 1
       setOlder(current => [previous, ...current])
-    } catch (cause) { setFailure(say(cause)) } finally { setLoadingOlder(false) }
+    } catch (cause) { if (latest.current === read) setOlderFailure(say(cause, 'read', L('cms.older_messages_could_not_be_loaded'))) } finally { setLoadingOlder(false) }
   }
 
   const pending: ConversationMessage | null = sending && attempt.current ? {
@@ -277,9 +277,9 @@ export function Thread({ doc, host, ink, route, unreadable }: { doc: CatalogScre
     setSuggesting(true); setSuggestions([]); setSuggestFailure('')
     try {
       const result = await host.request(`${guestPath}/suggested-reply`, 'POST')
-      if (!isRecord(result) || typeof result.generation_id !== 'string' || !Array.isArray(result.suggestions) || !result.suggestions.every(option => typeof option === 'string')) throw new Said(L('cms.suggested_replies_could_not_be_generated'))
+      if (!isRecord(result) || typeof result.generation_id !== 'string' || !Array.isArray(result.suggestions) || !result.suggestions.every(option => typeof option === 'string')) throw new Error('Invalid suggested replies response')
       setGenerationId(result.generation_id); setSuggestions(result.suggestions as string[])
-    } catch (cause) { setSuggestFailure(say(cause)) } finally { setSuggesting(false) }
+    } catch (cause) { setSuggestFailure(say(cause, 'read', L('cms.suggested_replies_could_not_be_generated'))) } finally { setSuggesting(false) }
   }
   const useSuggestion = (option: string, index: number) => { setDraft(option); setUsedSuggestion(generationId ? { generation_id: generationId, index } : null); setSuggestions([]) }
   const addPhoto = async () => {
@@ -351,15 +351,20 @@ export function Thread({ doc, host, ink, route, unreadable }: { doc: CatalogScre
 
   // A job done, accepted or handed on: the task API's own call, then the transcript again.
   const [closing, setClosing] = useState(false)
+  const [checklistFailure, setChecklistFailure] = useState<{ message: string; retry(): void }>()
   const [declining, setDeclining] = useState<string | null>(null)
   const done = async (messageId: string) => {
     const taskId = page.job_actions?.[messageId]
     if (!taskId || closing) return
-    setClosing(true); setFailure('')
+    setClosing(true); setFailure(''); setChecklistFailure(undefined)
     const path = `/api/organizations/${encodeURIComponent(conversation.organization_id)}/tasks/${encodeURIComponent(taskId)}`
     try {
       // A turnover at a home with a checklist opens the checklist instead, read as the job stands now.
-      const read = await host.request(path)
+      const read = await host.request(path).catch(cause => {
+        setChecklistFailure({ message: say(cause, 'read', L('cms.done_could_not_be_saved')), retry: () => void done(messageId) })
+        return undefined
+      })
+      if (read === undefined) return
       const task = isRecord(read) && isRecord(read.task) && read.task.id === taskId ? read.task : null
       if (!task || (task.checklist !== null && !(isRecord(task.checklist) && Array.isArray(task.checklist.items)))) throw new Said(L('cms.done_could_not_be_saved'))
       if (task.checklist) { setChecklist({ checklist: task.checklist as unknown as TaskChecklist, path: `${path}/complete` }); return }
@@ -492,11 +497,10 @@ export function Thread({ doc, host, ink, route, unreadable }: { doc: CatalogScre
       {scheduledTo ? round(L('cms.sent_and_upcoming'), Clock, () => open(scheduledTo)) : null}
     </View>
     {!data.personal && conversation.order_id ? <ThreadOrder key={conversation.order_id} data={data} host={host} ink={ink} L={L} changed={() => refresh('order')} /> : null}
+    {refreshFailure ? <ReadFailure message={refreshFailure} retry={() => void refresh()} color={ink.accent} label={L('cms.retry')} /> : null}
     <ScrollView ref={scroller} style={{ flex: 1 }} contentContainerStyle={{ padding: 16, gap: 4 }} keyboardShouldPersistTaps="handled" scrollEventThrottle={64}
       onScroll={event => { const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent; nearEnd.current = contentSize.height - contentOffset.y - layoutMeasurement.height < 120 }}>
-      {readFailed && unreadable ? <FailureCard failure={{ ...unreadable, message: unreadable.title, retry: () => void refresh() }} ink={ink} origin={host.apiBaseUrl} />
-        : readFailed ? button(L('cms.retry'), () => void refresh()) : null}
-      {before != null ? <View style={{ alignItems: 'center' }}>{loadingOlder ? <ActivityIndicator /> : button(L('cms.earlier_messages'), () => void loadOlder())}</View> : null}
+      {before != null ? <View style={{ alignItems: 'center' }}>{loadingOlder ? <ActivityIndicator /> : olderFailure ? <ReadFailure message={olderFailure} retry={() => void loadOlder()} color={ink.accent} label={L('cms.retry')} /> : button(L('cms.earlier_messages'), () => void loadOlder())}</View> : null}
       {empty ? <View style={{ alignItems: 'center', gap: 8, paddingVertical: 24 }}>
         {bookingLine ? <Text style={{ color: ink.secondary, textAlign: 'center' }}>{bookingLine}</Text> : null}
         <Text style={{ color: ink.text, fontWeight: '600', textAlign: 'center' }}>{L('cms.start_the_conversation')}</Text>
@@ -507,6 +511,7 @@ export function Thread({ doc, host, ink, route, unreadable }: { doc: CatalogScre
         : renderRun(row))}
     </ScrollView>
     <View style={{ padding: 12, gap: 8 }}>
+      {checklistFailure ? <ReadFailure {...checklistFailure} color={ink.accent} /> : null}
       {!!(failure || readError) && <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure || readError}</Text>}
       {readError ? button(L('cms.retry_read_receipt'), () => void readNewest()) : null}
       {suggestFailure && suggestionsOn ? <View style={{ gap: 4 }}><Text accessibilityRole="alert" style={{ color: ink.accent }}>{suggestFailure}</Text>

@@ -7,7 +7,7 @@ export const alpha = (hex: string, amount: number) => hex.slice(0, 7) + Math.rou
 /** A failure said in the document's own catalog wording: the only text of the dashboard's own that may reach a failure line. */
 export class Said extends Error {}
 
-type FailureWords = { unreachable: string; write?: string; report?: import('../host').DashboardHost['reportError'] }
+type FailureWords = { unreachable: string; write?: string; read?: string; retry?: string; report?: import('../host').DashboardHost['reportError'] }
 export const Unreachable = createContext<FailureWords | undefined>(undefined)
 
 export function responseStatus(cause: unknown): number | undefined {
@@ -17,12 +17,12 @@ export function responseStatus(cause: unknown): number | undefined {
   return typeof status === 'number' ? status : undefined
 }
 
-export function reportFailedRefresh(cause: unknown, drawn: boolean, report?: import('../host').DashboardHost['reportError']): boolean {
+export function accessLost(cause: unknown): boolean {
   const status = responseStatus(cause)
-  if (!drawn || status === undefined || status < 500 || status >= 600) return false
-  void report?.(cause, 'Dashboard background refresh')
-  return true
+  return status === 401 || status === 403 || status === 404
 }
+
+export function useRetryLabel() { return useContext(Unreachable)?.retry }
 
 /**
  * What a failure line says, of three kinds. The server's sentence about the reader's action: Better Auth's client carries it in the body
@@ -49,24 +49,31 @@ export const message = (cause: unknown, unreachable: string) => {
 }
 
 /** An action can fail outside React's render. Show a refusal or deliver the defect to the route boundary on the next render. */
-export function useMessage(supplied?: FailureWords) {
+export function useMessage(supplied?: FailureWords, host?: Pick<import('../host').DashboardHost, 'reportError'>) {
   const inherited = useContext(Unreachable)
   const words = supplied ?? inherited
   const unreachable = words?.unreachable ?? ''
   const write = words?.write
-  const report = words?.report
+  const read = words?.read
+  const report = host?.reportError ?? words?.report
   const [defect, setDefect] = useState<{ cause: unknown }>()
   if (defect) throw defect.cause
-  return useCallback((cause: unknown, action?: 'write') => {
+  return useCallback((cause: unknown, action?: 'write' | 'read', fallback?: string) => {
+    if (action === 'read' && (responseStatus(cause) !== undefined || isUnreachable(cause))) {
+      if (!report) throw new Error('Dashboard read failures require a reporter', { cause })
+      void report(cause, 'Dashboard background refresh')
+      return (isUnreachable(cause) && unreachable) || fallback || read || responseRefusal(cause) || message(cause, unreachable)
+    }
     try { return message(cause, unreachable) } catch (reason) {
       const writeResponse = reason instanceof Error && 'writeResponse' in reason
         ? reason.writeResponse === true : action === 'write' && responseStatus(reason) !== undefined
       if (write && writeResponse) {
-        void report?.(reason, 'Dashboard write')
+        if (!report) throw new Error('Dashboard write failures require a reporter', { cause: reason })
+        void report(reason, 'Dashboard write')
         return write
       }
       setDefect({ cause: reason })
       return ''
     }
-  }, [unreachable, write, report])
+  }, [unreachable, write, read, report])
 }

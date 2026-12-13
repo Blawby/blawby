@@ -25,8 +25,8 @@ function label(control: Props['control'], key: string): string {
 }
 
 export function Schedule(props: Props) {
-  const say = useMessage()
   const { control, context, host, ink, saved, readSchedule } = props
+  const say = useMessage(undefined, host)
   const [baseline, setBaseline] = useState<Context['scheduling']>()
   const record = baseline === undefined ? context.scheduling : baseline
   const [busy, setBusy] = useState(false)
@@ -59,7 +59,10 @@ export function Schedule(props: Props) {
     }
   })
   const loadSaved = () => act(async () => {
-    const { scheduling } = memberSchedulingResponseSchema.parse(await host.request(control.scheduling_path + '?view=settings'))
+    let response: unknown
+    try { response = await host.request(control.scheduling_path + '?view=settings') }
+    catch (cause) { setFailure({ cause: new Said(say(cause, 'read')) }); return false }
+    const { scheduling } = memberSchedulingResponseSchema.parse(response)
     readSchedule(scheduling)
     setBaseline(undefined)
     setConflict(undefined)

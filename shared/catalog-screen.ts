@@ -475,7 +475,7 @@ const catalogScreenSchema = z.object({
     kind: z.enum(['timezone', 'weekly', 'time_off', 'name', 'photo', 'bio', 'published', 'google_calendar']),
     lead: z.optional(z.string()), labels: z.catchall(z.object({
       retry: z.string().check(z.minLength(1)), load_saved: z.string().check(z.minLength(1)),
-      not_set: z.string().check(z.minLength(1)), timezone_required: z.string().check(z.minLength(1)),
+      different_account: z.string().check(z.minLength(1)), not_set: z.string().check(z.minLength(1)), timezone_required: z.string().check(z.minLength(1)),
     }), z.string()),
     save_label: z.string(), cancel_label: z.string(), scheduling_path: z.string(),
     calendar_path: z.optional(z.string()), authorization_path: z.optional(z.string()), billing_to: z.optional(z.string()),
@@ -604,6 +604,8 @@ const catalogScreenSchema = z.object({
     z.object({ kind: z.literal('submit_request'), path: z.string().check(z.startsWith('/api/')), method: z.enum(['POST', 'PUT', 'PATCH']), base: z.optional(z.record(z.string(), z.unknown())), return_to: z.optional(z.string().check(z.startsWith('/dashboard/'))), idempotency_key: z.optional(z.string()),
       /** The request committed its write before a subsequent step failed. */
       completion_failed_label: z.optional(z.string()),
+      /** Other documents of the record this write changes, such as a booking paid by a refund outside its panes. */
+      refresh_documents: z.optional(z.array(z.string().check(z.startsWith('/api/')))),
       /** Pending photos sent with the form's text fields in the same POST. */
       photo_parts: z.optional(z.object({ field: z.string(), max_files: z.int().check(z.positive()), ...photoUploadLimit,
         add_label: z.string(), remove_label: z.string(), limit_label: z.string() })),

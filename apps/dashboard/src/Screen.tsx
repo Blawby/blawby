@@ -1,5 +1,6 @@
+import { ReadFailure } from './ReadFailure'
 import React, { Suspense, useCallback, useContext, useEffect, useRef, useState } from 'react'
-import { reportFailedRefresh, useMessage, Said } from './catalog/ink'
+import { accessLost, useMessage, Said } from './catalog/ink'
 import { ActivityIndicator, AppState, Platform, Pressable, ScrollView, Text, useColorScheme, View } from 'react-native'
 import { resolveDashboardLevels } from '../../../shared/dashboard-route'
 import { todayScreenResponseSchema, type TodayScreenResponse } from '../../../shared/today-screen'
@@ -32,7 +33,7 @@ function findDialog(node: DashboardLayoutNode, route: string, origin: string): R
 }
 /** One server layout document: Today, the Inbox and the screens they open, with its dialogs, actions and paging. */
 export function Screen({ host, screen: kind, documentPath, route, initialDocument, revalidate, colorScheme, dismiss }: DashboardProps & { dismiss?(): void }) {
-  const say = useMessage()
+  const say = useMessage(undefined, host)
   const paneDismiss = useContext(SurfaceBack)
   const [path, setPath] = useState(documentPath)
   const [document, setDocument] = useState<ScreenDocument | undefined>(() =>
@@ -40,8 +41,9 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
   const pages = useRef(1)
   const [device, setDevice] = useState<DeviceSnapshot>()
   // A failed read keeps its cause: drawn, a refusal says its sentence and anything else throws to the framework's error boundary.
-  const [documentError, setDocumentError] = useState<unknown>(null)
+  const [documentError, setDocumentError] = useState<string | null>(null)
   const [deviceError, setDeviceError] = useState<unknown>(null)
+  const [pageError, setPageError] = useState('')
   const [actionError, setActionError] = useState<{ detail: string } | null>(null)
   const [failures, setFailures] = useState<ReadonlyMap<string, ItemFailure>>(new Map())
   const [nativeDialogRoute, setNativeDialogRoute] = useState(route)
@@ -76,15 +78,14 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
       if (latest.current === read) { loadedPath.current = path; setDocument(parsed); setDocumentError(null) }
     } catch (cause) {
       if (latest.current === read) {
-        if (reportFailedRefresh(cause, loadedPath.current === path, currentHost.current.reportError)) return
-        if (cause instanceof Error && 'statusCode' in cause && (cause.statusCode === 401 || cause.statusCode === 403 || cause.statusCode === 404)) {
+        if (accessLost(cause)) {
           loadedPath.current = undefined
           setDocument(undefined)
         }
-        setDocumentError(cause)
+        setDocumentError(say(cause, loadedPath.current === path ? 'read' : undefined))
       }
     } finally { if (refreshing.current === read) refreshing.current = 0 }
-  }, [kind, path])
+  }, [kind, path, say])
   useEffect(() => {
     if (document && loadedPath.current === documentPath) currentHost.current.loaded?.(document)
   }, [document, documentPath])
@@ -178,7 +179,11 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
         // and read again once the page has joined, so a change it was carrying (an archived conversation) still shows.
         const interrupted = refreshing.current !== 0
         const read = ++latest.current
-        const next = layoutDocumentSchema.parse(await host.request(action.document.endpoint))
+        setPageError('')
+        let raw: unknown
+        try { raw = await host.request(action.document.endpoint) }
+        catch (cause) { if (latest.current === read) setPageError(say(cause, 'read')); return }
+        const next = layoutDocumentSchema.parse(raw)
         if (latest.current !== read) return
         setDocument(appendLayoutPage(first, next, action))
         pages.current++
@@ -225,9 +230,7 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
   const showSheet = available && !dialog && sheet && device && !device.dismissed && !device.registered && sheet.states[device.status].show_in_offer
   const alertStyle = { color: ink?.text, padding: 16 }
   const alerts = <>
-    {documentError !== null && <Pressable accessibilityRole="button" onPress={() => void refresh()}>
-      <Text accessibilityRole="alert" style={alertStyle}>{say(documentError)}</Text>
-    </Pressable>}
+    {documentError && <View style={{ padding: 16 }}><ReadFailure message={documentError} color={ink?.text} retry={() => void refresh()} /></View>}
     {deviceError !== null && <Pressable accessibilityRole="button" onPress={() => void readDevice(true)}>
       <Text accessibilityRole="alert" style={alertStyle}>{say(deviceError)}</Text>
     </Pressable>}
@@ -243,6 +246,7 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
         <View style={{ flex: 1, minWidth: 0 }}>{renderNode(head)}</View>
       </View> : renderNode(head))}
       {renderNode(screen.layout.body)}
+      {pageError && <ReadFailure message={pageError} color={ink.accent} retry={() => { const next = nextLayoutPage(screen.layout.body); if (next) void perform(next) }} />}
     </ScrollView> : documentError === null && <ActivityIndicator />}
     {showSheet && sheet && ink && <DocumentSheet sheet={sheet} background={ink.card} foreground={ink.text} scrim={ink.scrim} busy={acting.size > 0}
       dismiss={() => void perform(sheet.dismiss_action)}>

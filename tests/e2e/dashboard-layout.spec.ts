@@ -79,6 +79,17 @@ test('Today hydrates its agenda and retains the task draft when a background rea
   await expect(page.getByTestId('app-failure')).toHaveCount(0)
   expect(await title.evaluate((current, original) => current === original, drawnTitle)).toBe(true)
   await expect(description).toHaveValue('Keep this unsaved task')
+  await page.route('**/api/dashboard/today?**', route => route.fulfill({ status: 429, body: 'Gateway throttling diagnostic' }), { times: 1 })
+  const throttled = page.waitForResponse(response => new URL(response.url()).pathname === '/api/dashboard/today' && response.status() === 429)
+  const reportedThrottle = page.waitForResponse(response =>
+    new URL(response.url()).pathname === BROWSER_ERROR_PATH && response.request().postDataJSON().context === 'Dashboard background refresh')
+  await page.evaluate(() => { window.dispatchEvent(new Event('blur')); window.dispatchEvent(new Event('focus')) })
+  await throttled
+  expect((await reportedThrottle).status()).toBe(200)
+  await expect(page.getByText('Page could not be loaded', { exact: true })).toBeVisible()
+  await expect(page.getByText('Gateway throttling diagnostic', { exact: true })).toHaveCount(0)
+  await expect(page.getByTestId('app-failure')).toHaveCount(0)
+  await expect(description).toHaveValue('Keep this unsaved task')
   const task = page.getByRole('dialog', { name: 'Add a task', exact: true })
   const save = task.getByTestId('catalog-save')
   await page.route(url => url.pathname === taskCollectionPath(tenant.organizationId), route => {

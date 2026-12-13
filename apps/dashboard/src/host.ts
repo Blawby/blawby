@@ -27,7 +27,7 @@ export interface DeviceSnapshot {
   registered: boolean
 }
 export interface DashboardHost {
-  reportError?(error: unknown, context: ExpoErrorReport['context']): Promise<void>
+  reportError(error: unknown, context: ExpoErrorReport['context']): Promise<void>
   organizationId?: string | null
   apiBaseUrl: string
   embeddingOrigin?: string

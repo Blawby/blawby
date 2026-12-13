@@ -1,3 +1,4 @@
+import { ReadFailure } from '../ReadFailure'
 import React, { useEffect, useRef, useState } from 'react'
 import { ActivityIndicator, Pressable, Text, View } from 'react-native'
 import { addLocalDays, isValidCalendarDate } from '../../../../shared/calendar-date'
@@ -61,7 +62,7 @@ export function BusinessCalendarControls({ doc, host, ink, go, saved, selection,
   doc: CatalogScreenDocument; host: DashboardHost; ink: CatalogInk; go: Go; saved(): Promise<void>
   selection: DateSelection; route?: string; headless: boolean
 }) {
-  const say = useMessage()
+  const say = useMessage(undefined, host)
   const control = doc.business_calendar
   const link = useLink()
   // Below md the actions are their pictures at the end of the search row, so the grid starts as high as Vue's.
@@ -69,6 +70,7 @@ export function BusinessCalendarControls({ doc, host, ink, go, saved, selection,
   const [text, setText] = useState(control?.search?.value ?? '')
   const [month, setMonth] = useState(control?.date_picker?.value.slice(0, 7) ?? '')
   useEffect(() => { setMonth(control?.date_picker?.value.slice(0, 7) ?? '') }, [control?.date_picker?.value])
+  const [appendError, setAppendError] = useState('')
   const [failure, setFailure] = useState('')
   const [saving, setSaving] = useState(false)
   const [appending, setAppending] = useState(false)
@@ -76,7 +78,7 @@ export function BusinessCalendarControls({ doc, host, ink, go, saved, selection,
   const [appended, setAppended] = useState<CatalogRow | null | undefined>()
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const sent = useRef(control?.search?.value ?? '')
-  useEffect(() => { setFailure(''); setExtra([]); setAppended(undefined); clearTimeout(timer.current) }, [route])
+  useEffect(() => { setFailure(''); setAppendError(''); setExtra([]); setAppended(undefined); clearTimeout(timer.current) }, [route])
   useEffect(() => { if ((control?.search?.value ?? '') !== sent.current) { sent.current = control?.search?.value ?? ''; setText(sent.current) } }, [control?.search?.value])
   useEffect(() => () => clearTimeout(timer.current), [])
   if (!control) return null
@@ -100,13 +102,13 @@ export function BusinessCalendarControls({ doc, host, ink, go, saved, selection,
     const action = append
     if (!action?.document || !action.append_group || appending) return
     setAppending(true)
-    setFailure('')
+    setAppendError('')
     try {
       const page = catalogScreenDocumentSchema.parse(await host.request(action.document.endpoint))
       const existing = new Set(searchRows.map(row => row.id))
       setExtra(current => [...current, ...page.rows.filter(row => row.group === action.append_group && !existing.has(row.id))])
       setAppended(page.toolbar?.find(row => row.append && row.append_group === action.append_group) ?? null)
-    } catch (cause) { setFailure(say(cause)) } finally { setAppending(false) }
+    } catch (cause) { setAppendError(say(cause, 'read')) } finally { setAppending(false) }
   }
   async function save(action: { path: string; method: 'PUT'; body: { from: string; to: string; closed: boolean; updated_at: string } }) {
     if (saving) return
@@ -124,6 +126,7 @@ export function BusinessCalendarControls({ doc, host, ink, go, saved, selection,
   const chosen = selection.range
   const picking = control.selection
   return <View style={{ gap: doc.presentation.gap }}>
+    {appendError && <ReadFailure message={appendError} retry={() => void loadMore()} color={ink.accent} />}
     {!!failure && <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure}</Text>}
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 12 }}>
       {/* Back is a labelled button here, beside the filters, as Vue drew it; the pane's header then holds the title and the primary action. */}

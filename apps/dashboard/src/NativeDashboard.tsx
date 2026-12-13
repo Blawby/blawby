@@ -56,6 +56,7 @@ function connect({ hostId, apiBaseUrl, calendarModeSelection }: NativeProps) {
   }
   const host: DashboardHost = {
     apiBaseUrl,
+    async reportError(error, context) { console.error(context, error instanceof Error ? error.name : typeof error) },
     ...(Platform.OS === 'ios' && { async rendered() { await rpc('rendered') } }),
     request: (path, method = 'GET', body, signal) => rpc('request', { path: apiPath(path, apiBaseUrl), method, ...(body && { body }) }, signal),
     // The draft also rides in the action, for a destination the native app draws itself; a navigation that failed hands nothing over.

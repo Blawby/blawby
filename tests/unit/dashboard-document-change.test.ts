@@ -1,7 +1,8 @@
+import { resolveDashboardLevels } from '../../shared/dashboard-route.ts'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createDocuments } from '../../apps/dashboard/src/shell/documents.ts'
-import { affectedDocument } from '../../shared/dashboard-document-change.ts'
+import { affectedDocument, writeDocuments } from '../../shared/dashboard-document-change.ts'
 import { businessCalendarLink } from '../../shared/business-calendar.ts'
 
 test('a pane waiting for a stale prefetch joins one post-write read', async () => {
@@ -82,4 +83,24 @@ test('an access change discards the workspace’s prefetched Inbox before its ne
   assert.equal(store.held(inbox), undefined)
   assert.deepEqual(store.held(other), { path: other })
   await assert.rejects(store.read(inbox), cause => cause === denied)
+})
+
+
+test('workspace writers expire their dependent panes and preserve unrelated records', () => {
+  const doc = (path: string) => resolveDashboardLevels(path).at(-1)!.documentPath
+  const root = '/dashboard/fixture'
+  const check = (path: string, affected: string[], kept: string[], documents: string[] = []) => {
+    const levels = resolveDashboardLevels(root + path)
+    const change = writeDocuments(levels.at(-1)!, levels.slice(0, -1), 'org-key', { documents })
+    for (const target of affected) assert.equal(affectedDocument(change, doc(root + target)), true, target)
+    for (const target of kept) assert.equal(affectedDocument(change, doc(root + target)), false, target)
+  }
+
+  check('/locations/venue/name', ['/calendar?location_id=venue', '/products?kind=stay', '/website'], ['/earnings', '/messages'])
+  check('/website/preferences/status', ['/website', '/website/preferences'], ['/locations', '/messages'])
+  check('/messages/automatic/example', ['/messages/automatic?product_id=home', '/messages/scheduled?offset=20', '/messages/thread/scheduled'], ['/messages/thread', '/earnings'])
+  check('/website/reviews/review', ['/website', '/website/reviews?location_id=venue'], ['/website/reviews/other', '/earnings'])
+  check('/earnings/refunds/approve?id=approval', ['', '/earnings/transactions?months=3', '/bookings/booking'],
+    ['/bookings/other', '/website'], [doc(root + '/bookings/booking')])
+  check('/bookings/booking/payment', ['', '/earnings/refunds', '/bookings/booking'], ['/bookings/other', '/website'])
 })

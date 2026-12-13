@@ -18,7 +18,7 @@ function Page({ reading, page, scale, maxWidth, onCount, failureLabel, reportErr
   const loaded = useCallback(async (count: number, shape: number) => { setRatio(shape); onCount(count) }, [onCount])
   const failed = useCallback(async (reason: string, cause: ErrorTelemetryEntry[]) => {
     onError(reason)
-    void reportError?.(errorFromTelemetry(cause), 'PDF viewer')
+    void reportError(errorFromTelemetry(cause), 'PDF viewer')
   }, [onError, reportError])
   return <View style={{ width: '100%', maxWidth, aspectRatio: 1 / ratio, alignSelf: 'center' }}>
     <PdfPage {...reading} page={page} scale={scale} failureLabel={failureLabel} onLoaded={loaded} onFailed={failed} dom={{ style: { width: '100%', height: '100%' }, scrollEnabled: false }} />

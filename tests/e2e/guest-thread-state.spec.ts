@@ -1,3 +1,4 @@
+import { BROWSER_ERROR_PATH } from '../../shared/error-telemetry'
 import { expect, test, type APIRequestContext, type APIResponse } from '@playwright/test'
 import type {
   InboxRow,
@@ -185,4 +186,48 @@ test('guest thread state stays source-owned, per-user, tenant-isolated, and idem
   } finally {
     await Promise.all([owner.dispose(), guest.dispose(), secondOwner.dispose(), foreignOwner.dispose()])
   }
+})
+
+
+test('an older-messages read can fail and retry without losing the draft reply', async ({ page, request }, testInfo) => {
+  test.skip(!writable, 'Message history writes require disposable local or preview data')
+  const tenant = seededTenant('experience')
+  const nonce = crypto.randomUUID()
+  const name = `History ${nonce.slice(0, 8)}`
+  const firstMessage = 'The first message in the conversation'
+  const submitted = await request.post('/api/public/contact', {
+    headers: seededSiteHeaders('experience'),
+    data: { name, email: `thread-history-${nonce}@playwright.example`, subject: 'partnerships', message: firstMessage, location_id: tenant.locations['ao-nang']!.id },
+  })
+  await expectStatus(submitted, 201)
+  await loginAs(page.request, baseURL, ownerId, tenant.organizationId)
+  const { threads } = await loadThreadList(page.request, name)
+  expect(threads).toHaveLength(1)
+  const conversation = threads[0]!.id
+  const transcript = `/api/messages/${conversation}`
+  for (let index = 0; index < 40; index++) {
+    await expectStatus(await page.request.post(transcript, {
+      headers: authRequestHeaders(baseURL), data: { body: `A reply in the conversation history ${index}`, idempotency_key: crypto.randomUUID() },
+    }), 200)
+  }
+
+  expect((await page.goto(`/dashboard/${tenant.slug}/messages/${conversation}`))?.status()).toBe(200)
+  const composer = page.getByRole('textbox', { name: 'Write a message' })
+  await composer.fill('Keep my unsent reply')
+  await expect(page.getByText(firstMessage, { exact: true })).toHaveCount(0)
+  const older = (url: URL) => url.pathname === transcript && url.searchParams.has('before')
+  await page.route(older, route => route.fulfill({ status: 503, json: { message: 'Transcript storage diagnostic' } }), { times: 1 })
+  const reported = page.waitForResponse(response => new URL(response.url()).pathname === BROWSER_ERROR_PATH &&
+    response.request().postDataJSON().context === 'Dashboard background refresh')
+
+  await page.getByRole('button', { name: 'Earlier messages', exact: true }).click()
+  await expect(page.getByRole('alert').filter({ hasText: 'Older messages could not be loaded' })).toHaveText('Older messages could not be loaded')
+  await expect(composer).toHaveValue('Keep my unsent reply')
+  await expect(page.getByText('Transcript storage diagnostic')).toHaveCount(0)
+  expect((await reported).status()).toBe(200)
+  await page.screenshot({ path: testInfo.outputPath('older-messages-draft.png') })
+
+  await page.getByRole('button', { name: 'Try again', exact: true }).click()
+  await expect(page.getByText(firstMessage, { exact: true })).toBeVisible()
+  await expect(composer).toHaveValue('Keep my unsent reply')
 })

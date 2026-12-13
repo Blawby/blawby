@@ -316,7 +316,7 @@ function ChoiceGroups({ field, value, disabled, problem, choose, ink }: { field:
 }
 
 /** An editable catalog record — a section or a product's field — saved as one change and read back before it is reported saved. */
-export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsaved, waiting, reveal }: { reveal(target: React.ComponentRef<typeof View>): void; doc: CatalogScreenDocument; host: DashboardHost; ink: CatalogInk; saved(): Promise<void>; go(to: string, replace?: boolean): void; announce(response: unknown, next: () => void): boolean; retitle?(title: string | undefined): void; unsaved?(unsaved: boolean): void; waiting?: ValuesWaiting }) {
+export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsaved, waiting, reveal }: { reveal(target: React.ComponentRef<typeof View>): void; doc: CatalogScreenDocument; host: DashboardHost; ink: CatalogInk; saved(change?: import('../../../../shared/dashboard-document-change').DocumentChange): Promise<void>; go(to: string, replace?: boolean): void; announce(response: unknown, next: () => void): boolean; retitle?(title: string | undefined): void; unsaved?(unsaved: boolean): void; waiting?: ValuesWaiting }) {
   const say = useMessage()
   const link = useLink()
   const commit = doc.commit?.kind === 'save_catalog_fields' || doc.commit?.kind === 'save_organization_settings' || doc.commit?.kind === 'submit_request' || doc.commit?.kind === 'start_checkout' ? doc.commit : undefined
@@ -370,7 +370,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
   const [source, setSource] = useState<Set<string>>(new Set())
   const [broken, setBroken] = useState<Record<string, true>>({})
   function editorFailed(key: string, cause: unknown) {
-    void host.reportError?.(cause, 'Rich text editor')
+    void host.reportError(cause, 'Rich text editor')
     setBroken(current => ({ ...current, [key]: true }))
   }
   // Each document read afresh gets fresh editors: what one document's editor found says nothing about the next one's.
@@ -612,7 +612,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
         }
         // The block is saved: the field holds the text before the cursor from here, whether or not the reload below succeeds.
         if (split) setDraft(current => ({ ...current, [split.field.key]: split.before }))
-        await saved()
+        await saved(commit.refresh_documents && { documents: commit.refresh_documents })
         // A record this request created is named in the response; its screen's path says where with `{id}`.
         const created = isRecord(response) ? commit.id_key ? getPath(response, commit.id_key) : isRecord(response.product) ? response.product.id : response.id : undefined
         const named = commit.return_key && isRecord(response) ? response[commit.return_key] : undefined
@@ -657,7 +657,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
       const refused = refusal(cause)
       if (commit.kind === 'submit_request' && commit.completion_failed_label && refused?.data.committed === true
         && ['POST_WRITE_COMPLETION_FAILED', 'CHANNEL_PUSH_FAILED'].includes(refused.code)) {
-        void host.reportError?.(cause, 'Saved form completion')
+        void host.reportError(cause, 'Saved form completion')
         host.changed?.()
         setFailure(commit.completion_failed_label)
         return false

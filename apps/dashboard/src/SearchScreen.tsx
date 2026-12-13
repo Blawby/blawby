@@ -1,3 +1,4 @@
+import { ReadFailure } from './ReadFailure'
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { useMessage } from './catalog/ink'
 import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, useColorScheme, View } from 'react-native'
@@ -13,13 +14,15 @@ interface Entry { id: string; label: string; detail?: string; to: string }
 
 /** The search palette: the business's records from the server as the reader types, then the Menu's rows that match. */
 export function SearchScreen({ host, documentPath, colorScheme }: DashboardProps) {
-  const say = useMessage()
+  const say = useMessage(undefined, host)
   const [doc, setDoc] = useState<CatalogScreenDocument>()
   const [more, setMore] = useState<CatalogScreenDocument[]>([])
   const [term, setTerm] = useState('')
   const [results, setResults] = useState<Result[]>([])
   const [loading, setLoading] = useState(false)
-  const [failure, setFailure] = useState<unknown>(null)
+  const [failure, setFailure] = useState('')
+  const [attempt, setAttempt] = useState(0)
+  const retry = () => setAttempt(count => count + 1)
   const latest = useRef(0)
   const currentHost = useRef(host)
   currentHost.current = host
@@ -28,29 +31,29 @@ export function SearchScreen({ host, documentPath, colorScheme }: DashboardProps
   useEffect(() => {
     let current = true
     currentHost.current.request(documentPath).then(value => catalogScreenDocumentSchema.parse(value)).then(
-      value => { if (current) setDoc(value) }, cause => { if (current) setFailure(cause) })
+      value => { if (current) { setDoc(value); setFailure('') } }, cause => { if (current) setFailure(say(cause, 'read')) })
     return () => { current = false }
-  }, [documentPath])
+  }, [documentPath, attempt, say])
   const palette = doc?.palette
   useEffect(() => {
     let current = true
     Promise.all((palette?.documents ?? []).map(path => currentHost.current.request(path).then(value => catalogScreenDocumentSchema.parse(value)))).then(
-      value => { if (current) setMore(value) }, cause => { if (current) setFailure(cause) })
+      value => { if (current) setMore(value) }, cause => { if (current) setFailure(say(cause, 'read')) })
     return () => { current = false }
-  }, [palette])
+  }, [palette, attempt, say])
   useEffect(() => {
     const query = term.trim()
     const request = ++latest.current
-    if (!palette?.results_path || !query) { setResults([]); setLoading(false); setFailure(null); return }
+    if (!palette?.results_path || !query) { setResults([]); setLoading(false); return }
     setLoading(true)
-    setFailure(null)
+    setFailure('')
     const timer = setTimeout(() => {
       currentHost.current.request(`${palette.results_path!}&q=${encodeURIComponent(query)}`).then(value => {
         if (request === latest.current) { setResults((value as { results: Result[] }).results); setLoading(false) }
-      }, cause => { if (request === latest.current) { setResults([]); setFailure(cause); setLoading(false) } })
+      }, cause => { if (request === latest.current) { setResults([]); setFailure(say(cause, 'read', palette.failure_label)); setLoading(false) } })
     }, 120)
     return () => clearTimeout(timer)
-  }, [term, palette])
+  }, [term, palette, attempt, say])
   const groups = useMemo(() => {
     if (!palette) return []
     const byLabel = new Map<string, Entry[]>()
@@ -67,7 +70,7 @@ export function SearchScreen({ host, documentPath, colorScheme }: DashboardProps
   const ink = doc?.presentation[scheme === 'dark' ? 'dark' : 'light']
   const close = () => host.closed?.()
   async function open(entry: Entry) {
-    try { await host.openRoute({ to: entry.to, presentation: 'page' }); close() } catch (cause) { setFailure(cause) }
+    try { await host.openRoute({ to: entry.to, presentation: 'page' }); close() } catch (cause) { setFailure(say(cause)) }
   }
   return <Modal visible transparent animationType="fade" presentationStyle="overFullScreen" accessibilityLabel={palette?.title} onRequestClose={close}>
     <View style={{ flex: 1, alignItems: 'center', justifyContent: 'flex-start', paddingTop: 72 }}>
@@ -88,10 +91,10 @@ export function SearchScreen({ host, documentPath, colorScheme }: DashboardProps
               {entry.detail ? <Text numberOfLines={1} style={{ color: ink.secondary, fontSize: 13 }}>{entry.detail}</Text> : null}
             </Pressable>)}
           </View>)}
-          {term.trim() && !loading && failure === null && !results.length && !groups.length ? <Text style={{ color: ink.secondary, padding: 16 }}>{palette.empty_label.replace('{value}', term.trim())}</Text> : null}
-          {failure !== null ? <Text accessibilityRole="alert" testID="dashboard-search-error" style={{ color: ink.accent, padding: 16 }}>{palette.failure_label}: {say(failure)}</Text> : null}
+          {term.trim() && !loading && !failure && !results.length && !groups.length ? <Text style={{ color: ink.secondary, padding: 16 }}>{palette.empty_label.replace('{value}', term.trim())}</Text> : null}
+          {failure ? <View testID="dashboard-search-error" style={{ padding: 16 }}><ReadFailure message={failure} retry={retry} color={ink.accent} /></View> : null}
         </ScrollView>
-      </View> : failure !== null ? <Text accessibilityRole="alert" style={{ color: 'white', padding: 16 }}>{say(failure)}</Text> : null}
+      </View> : failure ? <ReadFailure message={failure} retry={retry} color="white" /> : null}
     </View>
   </Modal>
 }

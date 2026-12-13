@@ -1,9 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { reportFailedRefresh, alpha, useMessage } from '../catalog/ink'
+import { accessLost, alpha, useMessage } from '../catalog/ink'
 import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Text, View, useColorScheme, useWindowDimensions } from 'react-native'
 import type { DashboardHost } from '../host'
 import { ChevronRight } from '../Glyphs'
 import { DateTimeField, dateTimeValid } from '../DateTimeField'
+import { ReadFailure } from '../ReadFailure'
 import { Backdrop } from '../Backdrop'
 import { Modal } from '../Dialog'
 import { OutlineButton } from '../FormControls'
@@ -16,7 +17,7 @@ const RANGES = [7, 30, 365] as const
 
 /** Performance: the overview of every Insights page and each metric page, read from the server's one contract. */
 export function InsightsScreen({ host, documentPath, colorScheme, route, initialDocument }: Props) {
-  const say = useMessage()
+  const say = useMessage(undefined, host)
   const system = useColorScheme()
   const mode = (colorScheme ?? system) === 'dark' ? 'dark' : 'light'
   const url = useMemo(() => new URL(documentPath, host.apiBaseUrl), [documentPath, host.apiBaseUrl])
@@ -27,7 +28,7 @@ export function InsightsScreen({ host, documentPath, colorScheme, route, initial
     : { path: url.pathname + url.search, value: overview ? { overview: insightsOverviewSchema.parse(initialDocument) } : { page: insightsPageSchema.parse(initialDocument) } })
   const drawn = useRef(reading?.path)
   drawn.current = reading?.path
-  const [failure, setFailure] = useState<{ path: string; cause: unknown }>()
+  const [failure, setFailure] = useState<{ path: string; message: string }>()
   const [attempt, setAttempt] = useState(0)
   const retry = useCallback(() => setAttempt(count => count + 1), [])
   const path = url.pathname + url.search
@@ -43,15 +44,20 @@ export function InsightsScreen({ host, documentPath, colorScheme, route, initial
         setReading({ path, value: overview ? { overview: insightsOverviewSchema.parse(value) } : { page: insightsPageSchema.parse(value) } })
         setFailure(undefined)
       })
-      .catch(cause => { if (!controller.signal.aborted && !reportFailedRefresh(cause, drawn.current === path, host.reportError)) setFailure({ path, cause }) })
+      .catch(cause => {
+        if (controller.signal.aborted) return
+        const lost = accessLost(cause)
+        if (lost) setReading(undefined)
+        setFailure({ path, message: say(cause, !lost && drawn.current === path ? 'read' : undefined) })
+      })
     return () => controller.abort()
-  }, [host, path, overview, attempt])
+  }, [host, path, overview, attempt, say])
   const colors = dashboardPresentation[mode]
   const rendered = useRef(false)
   const shown = reading?.path === path ? reading.value : undefined
   // A Marketing page is drawn from its stored connection; its provider's numbers are one request after that, failing on the cards with the reason.
   const values = shown && 'page' in shown ? shown.page.values : null
-  const [numbers, setNumbers] = useState<{ path: string; page?: InsightsPage; failure?: unknown }>()
+  const [numbers, setNumbers] = useState<{ path: string; page?: InsightsPage; failure?: string }>()
   const [numbersAttempt, setNumbersAttempt] = useState(0)
   useEffect(() => {
     if (!values) return
@@ -59,16 +65,16 @@ export function InsightsScreen({ host, documentPath, colorScheme, route, initial
     setNumbers({ path: values })
     host.request(values, 'GET', undefined, controller.signal)
       .then(value => { if (!controller.signal.aborted) setNumbers({ path: values, page: insightsPageSchema.parse(value) }) })
-      .catch(cause => { if (!controller.signal.aborted) setNumbers({ path: values, failure: cause }) })
+      .catch(cause => { if (!controller.signal.aborted) setNumbers({ path: values, failure: say(cause, 'read') }) })
     return () => controller.abort()
-  }, [host, values, numbersAttempt])
+  }, [host, values, numbersAttempt, say])
   const read = values && numbers?.path === values ? numbers : values ? { path: values } : undefined
-  const error = failure?.path === path ? say(failure.cause) : undefined
+  const error = failure?.path === path ? failure.message : undefined
   useEffect(() => {
     if ((!shown && !error) || rendered.current) return
     rendered.current = true
-    host.rendered?.().catch(cause => setFailure({ path, cause }))
-  }, [host, path, shown, error])
+    host.rendered?.().catch(cause => setFailure({ path, message: say(cause) }))
+  }, [host, path, shown, error, say])
   const title = shown && ('overview' in shown ? shown.overview.labels.performance : shown.page.title)
   useEffect(() => { if (title) host.titled?.({ title }) }, [host, title])
   const base = `/dashboard/${encodeURIComponent(slug ?? '')}/insights`
@@ -88,11 +94,12 @@ export function InsightsScreen({ host, documentPath, colorScheme, route, initial
   }
   if (!slug) throw new Error('Insights needs the organization in its document path')
   return <ScrollView style={{ flex: 1, backgroundColor: colors.background }} contentContainerStyle={[styles.content, overview && { maxWidth: 896, paddingTop: 24 }]}>
-    {error ? <Notice colors={colors} message={error} retry={retry} /> : !shown ? <ActivityIndicator /> : 'overview'
+    {error ? <Notice colors={colors} message={error} retry={retry} /> : null}
+    {!shown ? error ? null : <ActivityIndicator /> : 'overview'
       in shown ? <Overview data={shown.overview} days={days}
         setDays={next => { if (next !== days) void host.openRoute({ to: next === 7 ? base : `${base}?days=${next}`, presentation: 'page', replace: true }) }}
         open={open} pageLink={pageLink} colors={colors} />
-        : <PageView key={path} data={read?.page ?? shown.page} numbers={read && !read.page ? { failure: read.failure === undefined ? undefined : say(read.failure), retry: () => setNumbersAttempt(count => count + 1) } : undefined}
+        : <PageView key={path} data={read?.page ?? shown.page} numbers={read && !read.page ? { failure: read.failure, retry: () => setNumbersAttempt(count => count + 1) } : undefined}
           url={url} base={base} route={route} open={open} pageLink={pageLink} colors={colors} back={() => host.dismiss(overviewTo)} />}
   </ScrollView>
 }
@@ -101,8 +108,7 @@ type Colors = (typeof dashboardPresentation)['light']
 type Navigation = { open(to: string): Promise<void>; pageLink(id: string): string }
 
 function Notice({ colors, message, retry }: { colors: Colors; message: string; retry?: () => void }) {
-  // The message is the control: tapping it reads again, so the screen writes no wording of its own.
-  return <Pressable accessibilityRole="alert" onPress={retry} style={styles.notice}><Text style={{ color: colors.text }}>{message}</Text></Pressable>
+  return <View style={styles.notice}>{retry ? <ReadFailure message={message} retry={retry} color={colors.text} /> : <Text accessibilityRole="alert" style={{ color: colors.text }}>{message}</Text>}</View>
 }
 
 function Link({ label, onPress, colors, selected, testID }: { label: string; onPress(): void; colors: Colors; selected?: boolean; testID?: string }) {

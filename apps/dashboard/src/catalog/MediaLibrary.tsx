@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useEffect, useState } from 'react'
+import { ReadFailure } from '../ReadFailure'
 import { OutlineButton } from '../FormControls'
 import { ActivityIndicator, Image, Pressable, ScrollView, Text, View } from 'react-native'
 import { Modal } from '../Dialog'
@@ -29,23 +30,25 @@ const isAssets = (value: unknown): value is { media: Asset[] } => typeof value =
 /** Choose a photo already in the business's library, through the media list the upload beside it adds to: shared by every photo field. */
 export function LibraryButton({ host, uploadPath, upload, accept, videoLabel, disabled, ink, pick }: { host: DashboardHost; uploadPath: string; upload?: LibraryUpload; accept: 'image' | 'pdf'; videoLabel?: string; disabled: boolean; ink: CatalogInk; pick(choice: LibraryChoice): void }) {
   const includeVideo = Boolean(videoLabel)
-  const say = useMessage()
+  const say = useMessage(undefined, host)
   const labels = useContext(MediaLibraryLabels)
   const [open, setOpen] = useState(false)
   const [assets, setAssets] = useState<Asset[]>()
+  const [listFailure, setListFailure] = useState('')
+  const [attempt, setAttempt] = useState(0)
   const [failure, setFailure] = useState('')
   const [uploading, setUploading] = useState(false)
   const listPath = uploadPath.endsWith('/media/upload') ? uploadPath.slice(0, -'/upload'.length) : undefined
   useEffect(() => {
     if (!open || !listPath) return
     let current = true
-    setAssets(undefined); setFailure('')
+    setAssets(undefined); setListFailure('')
     host.request(`${listPath}?limit=100${includeVideo ? '' : '&kind=image'}`).then(value => {
-      if (!isAssets(value)) throw new Said(labels?.failed)
+      if (!isAssets(value)) throw new Error('Invalid media response')
       if (current) setAssets(value.media.filter(asset => asset.kind === 'image' || includeVideo && asset.kind === 'video'))
-    }).catch(cause => { if (current) { setAssets([]); setFailure(say(cause)) } })
+    }).catch(cause => { if (current) setListFailure(say(cause, 'read', labels?.failed)) })
     return () => { current = false }
-  }, [open, host, listPath, labels?.failed, includeVideo])
+  }, [open, host, listPath, labels?.failed, includeVideo, attempt, say])
   if (!labels || !listPath || accept !== 'image') return null
   const close = () => { if (!uploading) setOpen(false) }
   function choose(choice: LibraryChoice) {
@@ -75,7 +78,7 @@ export function LibraryButton({ host, uploadPath, upload, accept, videoLabel, di
             <Text accessibilityRole="header" style={{ color: ink.text, fontSize: 18, fontWeight: '600' }}>{labels.label}</Text>
             {upload ? <OutlineButton label={upload.label} disabled={uploading} onPress={() => { void add(upload) }} ink={ink} /> : null}
             {uploading ? <ActivityIndicator /> : null}
-            {!assets ? <ActivityIndicator /> : null}
+            {listFailure ? <ReadFailure message={listFailure} retry={() => setAttempt(count => count + 1)} color={ink.accent} /> : !assets ? <ActivityIndicator /> : null}
             {assets && !assets.length && !failure ? <Text style={{ color: ink.secondary }}>{labels.empty}</Text> : null}
             {failure ? <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure}</Text> : null}
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>

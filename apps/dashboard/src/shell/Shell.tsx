@@ -57,7 +57,7 @@ export function DashboardShell({ host, url, levels, workspace, personal, covered
   const path = url.split('?')[0]!
   const chrome = workspace?.chrome
   const unreachable = chrome?.unreachable_label ?? ''
-  const failureWords = useMemo(() => ({ unreachable, write: chrome?.write_failure_label, report: host.reportError }), [unreachable, chrome?.write_failure_label, host.reportError])
+  const failureWords = useMemo(() => ({ unreachable, write: chrome?.write_failure_label, read: chrome?.page_failure_label, retry: chrome?.retry_label, report: host.reportError }), [unreachable, chrome?.write_failure_label, chrome?.page_failure_label, chrome?.retry_label, host.reportError])
   const say = useMessage(failureWords)
   const hideContent = offline && Boolean(chrome)
   // The tabs' documents, read ahead so opening a tab draws its content at once.

@@ -13,7 +13,7 @@ export interface PdfPagesProps {
   maxWidth?: number
   onCount?(pages: number): void
   failureLabel: string
-  reportError?: DashboardHost['reportError']
+  reportError: DashboardHost['reportError']
   onError(message: string): void
   /** What sits over a page, positioned in fractions of it. */
   overlay?(page: number): ReactNode

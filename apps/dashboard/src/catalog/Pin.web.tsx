@@ -1,3 +1,4 @@
+import { ReadFailure } from '../ReadFailure'
 import { Asset } from 'expo-asset'
 import React, { useEffect, useRef, useState } from 'react'
 import { Text, View } from 'react-native'
@@ -9,7 +10,7 @@ let stylesheet: Promise<void> | undefined
 const linkStylesheet = () => stylesheet ??= new Promise((resolve, reject) => {
   const link = Object.assign(document.createElement('link'), { rel: 'stylesheet', href: Asset.fromModule(require('maplibre-gl/dist/maplibre-gl.css')).uri })
   link.onload = () => resolve()
-  link.onerror = () => reject(new Error('The map\'s stylesheet did not load.'))
+  link.onerror = () => { stylesheet = undefined; link.remove(); reject(new Error('The map\'s stylesheet did not load.')) }
   document.head.append(link)
 })
 
@@ -19,6 +20,7 @@ export function PinControl({ field, value, setValue, draft, ink }: PinProps) {
   const config = field.pin!
   const container = useRef<HTMLDivElement>(null)
   const [ready, setReady] = useState(false)
+  const [attempt, setAttempt] = useState(0)
   const [failure, setFailure] = useState('')
   const start = startingView(field, value, draft)
   const latest = useRef(setValue)
@@ -26,6 +28,8 @@ export function PinControl({ field, value, setValue, draft, ink }: PinProps) {
   useEffect(() => {
     let map: { remove(): void } | undefined
     let live = true
+    setFailure('')
+    setReady(false)
     void (async () => {
       try {
         const [{ default: maplibregl }] = await Promise.all([import('maplibre-gl'), linkStylesheet()])
@@ -47,20 +51,20 @@ export function PinControl({ field, value, setValue, draft, ink }: PinProps) {
         }
         if (!start.pin) {
           try {
-            const town = await findTown(start.town.city, start.town.region, start.town.country, config.lookup_failed_label)
+            const town = await findTown(start.town.city, start.town.region, start.town.country)
             if (town && live && instance.getZoom() === 2) instance.jumpTo({ center: town, zoom: 13 })
-          } catch (cause) { if (live) setFailure(say(cause)) }
+          } catch (cause) { if (live) setFailure(say(cause, 'read', config.lookup_failed_label)) }
         }
       } catch { if (live) setFailure(config.failed_label) }
     })()
     return () => { live = false; map?.remove() }
-  }, [])
+  }, [attempt])
   return <View accessibilityLabel={config.interactive ? config.move_label : field.label} style={{ borderRadius: 12, overflow: 'hidden', borderWidth: 1, borderColor: ink.border, position: 'relative' }}>
     <div ref={container} data-testid="stay-setup-map" data-pin-placed={Boolean(start.pin)} style={{ width: '100%', height: config.interactive ? 400 : 240 }} />
     {ready ? <View pointerEvents="none" style={{ position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, alignItems: 'center', justifyContent: 'center' }}>
       {start.approximate ? <View style={{ width: 112, height: 112, borderRadius: 56, borderWidth: 1, borderColor: ink.accent, backgroundColor: ink.accent + '26' }} />
         : <View style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: ink.shadow, alignItems: 'center', justifyContent: 'center' }}><Text style={{ color: ink.on_scrim }}>⌂</Text></View>}
     </View> : <Text style={{ position: 'absolute', top: '50%', left: 0, right: 0, textAlign: 'center', color: ink.secondary }}>{config.loading_label}</Text>}
-    {failure ? <Text accessibilityRole="alert" style={{ position: 'absolute', left: 12, right: 12, top: 12, padding: 8, borderRadius: 8, backgroundColor: ink.background, color: ink.text }}>{failure}</Text> : null}
+    {failure ? <View style={{ position: 'absolute', left: 12, right: 12, top: 12, padding: 8, borderRadius: 8, backgroundColor: ink.background }}><ReadFailure message={failure} retry={() => setAttempt(count => count + 1)} color={ink.accent} /></View> : null}
   </View>
 }

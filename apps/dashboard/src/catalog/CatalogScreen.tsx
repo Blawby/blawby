@@ -1,3 +1,4 @@
+import { ReadFailure } from '../ReadFailure'
 import React, { useCallback, useEffect, useMemo, useRef, useState, useContext } from 'react'
 import { Pressable, ScrollView, Text, useColorScheme, View } from 'react-native'
 import { catalogScreenDocumentSchema, type ActivationReview, type CatalogListEdit, type CatalogRow, type CatalogScreenAction, type CatalogScreenDocument, type DeleteCatalogSection } from '../../../../shared/catalog-screen'
@@ -55,8 +56,9 @@ export function CatalogScreen({ read, ...props }: CatalogScreenProps) {
 
 export function CatalogDocumentView({ host, endpoint, route, colorScheme, unreadable, document, headless = !host.titled }:
   CatalogViewProps & { document: ReturnType<typeof useCatalogDocument> }) {
-  const say = useMessage()
+  const say = useMessage(undefined, host)
   const { raw, revision, unread, reload, saved, edit } = document
+  const [failedRead, setFailedRead] = useState<{ message: string; retry(): void }>()
   const [failure, setFailure] = useState('')
   // What a request said once it succeeded, until the next action.
   const [succeeded, setSucceeded] = useState('')
@@ -94,7 +96,7 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
   const ink = doc?.presentation[scheme === 'dark' ? 'dark' : 'light']
   const asking = useConfirm(ink)
   // Another document starts clean: nothing open on the last one can act on this one.
-  useEffect(() => { setRetitled(undefined); setFailure('') }, [endpoint])
+  useEffect(() => { setRetitled(undefined); setFailure(''); setFailedRead(undefined) }, [endpoint])
   useEffect(() => { setActivation(undefined) }, [revision])
   useEffect(() => { setConfirmation(undefined); setTargets(undefined); setActivation(undefined); setInvitation(undefined); setEditing(false) }, [endpoint])
   useEffect(() => { setQuery(''); setShown(doc?.page_size ?? Number.POSITIVE_INFINITY) }, [doc?.page_size, endpoint])
@@ -106,6 +108,7 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
     if (busy) return
     setBusy(true)
     setFailure('')
+    setFailedRead(undefined)
     setSucceeded('')
     try { await run() } catch (cause) {
       // A request refused until its refund is approved opens the screen that approves it.
@@ -169,7 +172,9 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
         else if (row.append && row.append_group && row.document) {
           // Show more appends the next page's rows under this page's, in place, and takes that page's own Show more; the rest of the screen stays as read.
           const group = row.append_group
-          const page = catalogScreenDocumentSchema.parse(await host.request(row.document.endpoint))
+          const response = await host.request(row.document.endpoint).catch(cause => { setFailedRead({ message: say(cause, 'read'), retry: () => void press(row) }); return undefined })
+          if (response === undefined) return
+          const page = catalogScreenDocumentSchema.parse(response)
           edit(previous => {
             const rows = previous.rows.filter(entry => entry.id !== row.id)
             const seen = new Set(rows.map(entry => entry.id))
@@ -190,7 +195,10 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
       else if (action.kind === 'join_invitation') setInvitation(action)
       else if (action.kind === 'enter_organization') await account().enterOrganization(action.organization_id, { plan: action.plan, redirect: action.redirect })
       else if (action.kind === 'switch_workspace') await account().switchWorkspace(action.organization_id, action.to)
-      else if (action.kind === 'review_home_activation') setActivation({ action, review: parseActivationReview(await host.request(action.quote_path)) })
+      else if (action.kind === 'review_home_activation') {
+        const response = await host.request(action.quote_path).catch(cause => { setFailedRead({ message: say(cause, 'read'), retry: () => void press(row) }); return undefined })
+        if (response !== undefined) setActivation({ action, review: parseActivationReview(response) })
+      }
       else if (action.kind === 'catalog_list_edit') {
         if (!action.selected_ids?.length) throw new Error('The product to edit was not supplied.')
         if (action.mode === 'remove') {
@@ -248,7 +256,9 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
     })
   }
   const content = (doc: CatalogScreenDocument, ink: CatalogInk) => <>
-      {!!(failure || unread || oauth) && <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure || unread || oauth}</Text>}
+      {!!(failure || oauth) && <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure || oauth}</Text>}
+      {unread && !doc.business_calendar?.operation ? <ReadFailure message={unread} retry={() => void reload()} color={ink.accent} /> : null}
+      {failedRead ? <ReadFailure {...failedRead} color={ink.accent} /> : null}
       {!!succeeded && !(failure || unread || oauth) && <Text accessibilityRole="alert" testID="catalog-succeeded" style={{ color: ink.success_accent }}>{succeeded}</Text>}
       <Issues doc={doc} ink={ink} />
       {raw && <BusinessCalendarControls doc={raw} host={host} ink={ink} go={go} saved={saved} selection={selection} route={route} headless={headless} />}
@@ -309,8 +319,8 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
   const inset = useContext(SurfaceInset)
   // A conversation whose read failed stays on what it showed and says so, with the read to try again.
   if (raw?.thread && ink) return <LinkOrigin.Provider value={host.apiBaseUrl}><View style={{ flex: 1, minHeight: 0, backgroundColor: ink.background }}>
-    {unread ? <CatalogReadPlaceholder unread={unreadable?.title ?? unread} unreadable={unreadable} retry={() => void reload()} scheme={scheme} origin={host.apiBaseUrl} /> : null}
-    <Thread doc={raw} host={host} ink={ink} route={route} unreadable={unreadable} /></View></LinkOrigin.Provider>
+    {unread ? <ReadFailure message={unread} retry={() => void reload()} color={ink.accent} label={unreadable?.retry_label} /> : null}
+    <Thread doc={raw} host={host} ink={ink} route={route} /></View></LinkOrigin.Provider>
   return <LinkOrigin.Provider value={host.apiBaseUrl}><MediaLibraryLabels.Provider value={doc?.media_library}><View style={{ flex: fit ? undefined : 1, minHeight: 0, backgroundColor: ink?.background }}>
     {doc && ink ? fit ? <View style={{ gap: doc.presentation.gap, paddingHorizontal: inset, paddingBottom: inset }}>{content(doc, ink)}</View>
       : <ScrollView ref={scroller} keyboardShouldPersistTaps="handled" contentContainerStyle={{ flexGrow: 1, paddingHorizontal: inset, paddingBottom: doc.save_label ? 0 : doc.floating_action ? FLOATING_ROOM : inset }}>

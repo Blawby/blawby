@@ -176,7 +176,7 @@ function SignersDialog({ ink, t, open, available, chosen, close, save }: { ink: 
 
 /** Mark where everyone signs: the PDF's page with each signer's signature and date as fields to drag into place. */
 function Workspace({ reportError, ink, t, screen, file, signers, fields, setFields, next, sending, error, close, send, fail }: {
-  reportError?: DashboardProps['host']['reportError']; ink: Ink; t: ReturnType<typeof words>; screen: AgreementScreen; file: PickedPdf; signers: Signer[]; fields: Field[]; setFields: React.Dispatch<React.SetStateAction<Field[]>>
+  reportError: DashboardProps['host']['reportError']; ink: Ink; t: ReturnType<typeof words>; screen: AgreementScreen; file: PickedPdf; signers: Signer[]; fields: Field[]; setFields: React.Dispatch<React.SetStateAction<Field[]>>
   next: React.MutableRefObject<number>; sending: boolean; error: string; close(): void; send(): void; fail(label: string): void
 }) {
   const { width } = useWindowDimensions()

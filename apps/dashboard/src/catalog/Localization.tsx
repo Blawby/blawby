@@ -1,9 +1,10 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, View } from 'react-native'
+import { ReadFailure } from '../ReadFailure'
 import { Modal } from '../Dialog'
 import type { CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import type { DashboardHost } from '../host'
-import { useMessage, Said, type CatalogInk } from './ink'
+import { useMessage, type CatalogInk } from './ink'
 import { Backdrop } from '../Backdrop'
 
 interface Language { locale: string; label: string | null; status: string; is_source: boolean | number }
@@ -18,7 +19,7 @@ const show = (value: string | string[] | undefined) => Array.isArray(value) ? va
 export function Localization({ doc, host, ink, route, saved, header }: { doc: CatalogScreenDocument; host: DashboardHost; ink: CatalogInk; route?: string; saved(): Promise<void>
   /** The pane's header draws the button that opens the translations. */
   header: boolean }) {
-  const say = useMessage()
+  const say = useMessage(undefined, host)
   const control = doc.localization
   const [path, query] = (route ?? '').split('?') as [string, string | undefined]
   const search = new URLSearchParams(query)
@@ -31,6 +32,9 @@ export function Localization({ doc, host, ink, route, saved, header }: { doc: Ca
   const [loading, setLoading] = useState(false)
   const [loaded, setLoaded] = useState(false)
   const [saving, setSaving] = useState(false)
+  const [languageFailure, setLanguageFailure] = useState('')
+  const [languagesAttempt, setLanguagesAttempt] = useState(0)
+  const [valuesFailure, setValuesFailure] = useState('')
   const [failure, setFailure] = useState('')
   const latest = useRef(0)
   const labels = control?.labels
@@ -45,29 +49,29 @@ export function Localization({ doc, host, ink, route, saved, header }: { doc: Ca
   useEffect(() => {
     if (!open || !control) return
     let current = true
-    setLanguages(undefined); setFailure('')
+    setLanguages(undefined); setLanguageFailure('')
     host.request(`/api/editor/organizations/${control.organization_id}/locales`).then(value => {
-      if (!isLanguages(value)) throw new Said(labels?.failed_languages)
+      if (!isLanguages(value)) throw new Error('Invalid translation languages')
       const sources = value.languages.filter(item => Boolean(item.is_source) && item.status === 'published')
-      if (sources.length !== 1 || !sources[0]!.label || value.languages.some(item => !item.is_source && !item.label)) throw new Said(labels?.failed_languages)
+      if (sources.length !== 1 || !sources[0]!.label || value.languages.some(item => !item.is_source && !item.label)) throw new Error('Invalid translation languages')
       if (current) setLanguages(value.languages)
-    }).catch(cause => { if (current) { setLanguages([]); setFailure(say(cause)) } })
+    }).catch(cause => { if (current) setLanguageFailure(say(cause, 'read', labels?.failed_languages)) })
     return () => { current = false }
-  }, [open, host, control, labels])
+  }, [open, host, control, labels, languagesAttempt, say])
   const load = useCallback(async () => {
     const read = ++latest.current
-    setLoaded(false); setFailure('')
+    setLoaded(false); setValuesFailure('')
     if (!locale || !control || !languages) return
-    if (!languages.some(item => !item.is_source && item.locale === locale)) { setFailure(`${locale}`); return }
+    if (!languages.some(item => !item.is_source && item.locale === locale)) { setValuesFailure(labels!.failed_load!); return }
     setLoading(true)
     try {
       const response = await host.request(request({ locale }))
-      if (!isValues(response)) throw new Said(labels?.failed_load)
+      if (!isValues(response)) throw new Error('Invalid translation values')
       if (read !== latest.current) return
       const values = Object.fromEntries(control.fields.map(field => [field.key, field.kind === 'string-list' ? response.values[field.key] ?? [] : response.values[field.key] ?? '']))
       setDraft(values); setBaseline(values); setRevision(response.revision); setLoaded(true)
-    } catch (cause) { if (read === latest.current) setFailure(say(cause)) } finally { if (read === latest.current) setLoading(false) }
-  }, [locale, languages, control, host, request, labels])
+    } catch (cause) { if (read === latest.current) setValuesFailure(say(cause, 'read', labels?.failed_load)) } finally { if (read === latest.current) setLoading(false) }
+  }, [locale, languages, control, host, request, labels, say])
   useEffect(() => { void load() }, [load])
   if (!control) return null
   const source = languages?.find(item => item.is_source)?.label ?? ''
@@ -97,7 +101,7 @@ export function Localization({ doc, host, ink, route, saved, header }: { doc: Ca
             <Text accessibilityRole="header" style={{ color: ink.text, fontSize: 18, fontWeight: '600' }}>{labels.title!.replace('{label}', control.resource_label)}</Text>
             {source ? <Text style={{ color: ink.secondary }}>{labels.source!.replace('{language}', source)}</Text> : null}
             <Text style={{ color: ink.text }}>{labels.language}</Text>
-            {!languages ? <View style={{ flexDirection: 'row', gap: 8 }}><ActivityIndicator /><Text style={{ color: ink.secondary }}>{labels.loading_languages}</Text></View>
+            {languageFailure ? <ReadFailure message={languageFailure} retry={() => setLanguagesAttempt(count => count + 1)} color={ink.accent} label={labels.reload} /> : !languages ? <View style={{ flexDirection: 'row', gap: 8 }}><ActivityIndicator /><Text style={{ color: ink.secondary }}>{labels.loading_languages}</Text></View>
               : !options.length ? <View style={{ gap: 12 }}><Text style={{ color: ink.secondary }}>{labels.none}</Text>
                 {button(labels.manage!, () => void host.openRoute({ to: control.settings_path, presentation: 'page' }).then(close))}</View>
               : <View accessibilityRole="radiogroup" accessibilityLabel={labels.language} style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
@@ -116,7 +120,7 @@ export function Localization({ doc, host, ink, route, saved, header }: { doc: Ca
               <Text style={{ color: ink.secondary }}>{labels.view_source!.replace('{language}', source)}: {Array.isArray(field.source) ? field.source.join('\n') : field.source?.trim() ? field.source : '—'}</Text>
             </View>) : null}
             {!!failure && <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure}</Text>}
-            {!!failure && locale ? button(labels.reload!, () => void load(), saving || loading) : null}
+            {valuesFailure ? <ReadFailure message={valuesFailure} retry={() => void load()} color={ink.accent} label={labels.reload} /> : null}
             <View style={{ flexDirection: 'row', gap: 12, justifyContent: 'flex-end' }}>
               {button(labels.cancel!, close, saving)}
               {saving ? <ActivityIndicator /> : null}

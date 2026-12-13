@@ -23,7 +23,8 @@ export function SetupStepHeading({ title, detail, ink }: { title: string; detail
 }
 
 export function SetupStepProgress({ label, text, step, total, ink }: { label: string; text: string; step: number; total: number; ink: CatalogInk }) {
-  return <View accessibilityRole="progressbar" accessibilityLabel={label} accessibilityValue={{ min: 0, max: total, now: step, text }}
+  return <View accessibilityRole="progressbar" accessibilityLabel={label} aria-valuemin={0} aria-valuemax={total} aria-valuenow={step} aria-valuetext={text}
+    accessibilityValue={{ min: 0, max: total, now: step, text }}
     style={{ flexDirection: 'row', height: 4, backgroundColor: ink.border }}>
     <View style={{ width: `${100 * step / total}%`, backgroundColor: ink.text }} />
   </View>

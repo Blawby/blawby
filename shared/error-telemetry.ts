@@ -45,6 +45,19 @@ export interface ExpoErrorReport extends BrowserErrorReport {
   context: typeof EXPO_ERROR_CONTEXTS[number]
 }
 
+/** One Expo error as the collector takes it: the screen family it happened under, the app's platform and version, and its redacted chain. */
+export function expoErrorReport(error: unknown, context: ExpoErrorReport['context'], at: { event_id: string; platform: string; app_version: string | null | undefined; path: string }): ExpoErrorReport {
+  if (!at.app_version || (at.platform !== 'web' && at.platform !== 'ios' && at.platform !== 'android')) throw new Error('Expo error reporting requires the application version and platform')
+  const root = '/' + (at.path.split('/')[1] ?? '')
+  return { event_id: at.event_id, source: 'app_error', page_path: EXPO_ERROR_PATHS.find(path => path === root) ?? '/', context, platform: at.platform, app_version: at.app_version,
+    error_chain: errorChainForTelemetry(error, 'expo') }
+}
+
+/** The collector's answer to a report: it recorded that event, or the report did not arrive. */
+export function confirmErrorReport(result: unknown, eventId: string): void {
+  if (!result || typeof result !== 'object' || Reflect.get(result, 'recorded') !== true || Reflect.get(result, 'event_id') !== eventId) throw new Error('Expo error collection did not confirm the report')
+}
+
 const truncationMarker = '…[truncated]'
 
 export function redactErrorText(value: string, maxLength: number): string {

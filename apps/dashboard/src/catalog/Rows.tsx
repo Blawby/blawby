@@ -4,7 +4,7 @@ import { SectionHeading, ToggleRow } from '../FormControls'
 import type { CatalogRow, CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import { ChevronRight, Ellipsis } from '../Glyphs'
 import { MenuPopover } from '../MenuPopover'
-import { alpha, type CatalogInk } from './ink'
+import { alpha, tones, type CatalogInk } from './ink'
 import { useLink } from './link'
 import { fontStyle } from '../fonts'
 import { Picture } from '../Picture'
@@ -12,7 +12,7 @@ import { EmptyPanel } from './Chrome'
 import { CardSummary, TileGrid } from './OverviewCards'
 import { formatTimestamp } from '../../../../utils/timezone'
 
-export const tones = (ink: CatalogInk) => ({ success: ink.rating_accent, neutral: ink.secondary, warning: ink.warning_accent, error: ink.accent })
+export { tones } from './ink'
 
 /** One document row: its label, value and badge, and a chevron when it opens something. */
 export function RowButton({ row, doc, ink, value, active, busy, editing, press, menu, unsaved, copies }: {
@@ -67,7 +67,7 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
   const tone = row.status && !card && row.status !== 'neutral' ? tones(ink)[row.status] : undefined
   const cut = Boolean(row.clamp && clipped && !expanded)
   const named = Boolean(!card && !editing && !menu && row.action?.label && row.action.label !== row.label && row.action.label !== shown && !row.value_detail)
-  const body = <Pressable testID={`catalog-${row.id}`} accessibilityLabel={row.action?.kind === 'request' && row.action.label === row.label ? row.label : [row.label, shown, ...(row.lines ?? []), row.note?.label, named && row.action!.label].filter(Boolean).join(' ')}
+  const body = <Pressable testID={`catalog-${row.id}`} accessibilityLabel={row.action?.kind === 'request' && row.action.label === row.label ? row.label : [row.label, shown, row.photo_summary, ...(row.lines ?? []), row.note?.label, named && row.action!.label].filter(Boolean).join(' ')}
     accessibilityHint={row.action?.kind === 'request' && row.action.label === row.label ? [shown, ...(row.lines ?? [])].filter(Boolean).join(' ') || undefined : undefined} aria-disabled={busy || waiting} aria-selected={active}
     disabled={busy || waiting || !((!editing && row.action) || to || (!editing && row.external_url) || copying || row.jump)} {...nav} {...(menu ? { role: 'menuitem' as const } : {})}
     style={card

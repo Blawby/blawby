@@ -5,15 +5,11 @@ import { Check, Ellipsis, ImageIcon, ImagePlus } from '../Glyphs'
 import { MenuPopover } from '../MenuPopover'
 import { Picture } from '../Picture'
 import { fontStyle } from '../fonts'
-import { alpha, type CatalogInk } from './ink'
+import { alpha, tones, type CatalogInk } from './ink'
 import { LinkOrigin, useLink } from './link'
 
-const statusColor = (ink: CatalogInk, tone: NonNullable<CatalogRow['status']>) =>
-  ({ success: ink.rating_accent, neutral: ink.secondary, warning: ink.warning_accent, error: ink.accent })[tone]
-
 /**
- * Up to three photos fanned as Vue's pages card: the first and last tilted either side of the middle one, which carries the count. A missing photo is an empty tile,
- * and with none the middle tile shows a picture mark.
+ * The cover carries the count, with up to two additional photos tilted behind it.
  */
 function Fan({ photos, badge, narrow, ink }: { photos: string[]; badge?: string; narrow: boolean; ink: CatalogInk }) {
   // Narrower than the fan's span, every tile shrinks by the same share so the fan stays inside the card.
@@ -52,7 +48,7 @@ export function CardSummary({ row, ink, shown }: { row: CatalogRow; ink: Catalog
   return <View style={{ flex: 1 }}>
     {/* Labelled columns name themselves, so the card's own label is not drawn above them. */}
     {row.columns?.length ? null : <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-      {row.status ? <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: statusColor(ink, row.status) }} /> : null}
+      {row.status ? <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: tones(ink)[row.status] }} /> : null}
       <Text style={{ color: ink.text, fontSize: 14, lineHeight: 20, ...fontStyle('Poppins', 600) }}>{row.label}</Text>
     </View>}
     {/* A home with no photos yet asks for its first, in Vue's muted panel, where the fan would be. */}
@@ -62,7 +58,7 @@ export function CardSummary({ row, ink, shown }: { row: CatalogRow; ink: Catalog
     </View>
     : row.photos ? <>{row.photo_summary ? <Text style={{ ...body, marginTop: 4 }}>{row.photo_summary}</Text> : null}<Fan photos={row.photos} badge={shown} narrow={narrow} ink={ink} />
       {row.note ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingTop: 8 }}>
-        <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: statusColor(ink, row.note.status) }} />
+        <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: tones(ink)[row.note.status] }} />
         <Text style={{ color: ink.text, fontSize: 14, lineHeight: 20, ...fontStyle('Poppins', 500) }}>{row.note.label}</Text>
       </View> : null}</>
       : row.columns?.length ? <View style={{ flexDirection: 'row' }}>
@@ -142,4 +138,3 @@ export function TileGrid({ rows, ink, press, picking }: { rows: CatalogRow[]; in
     }) : null}
   </View>
 }
-

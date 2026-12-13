@@ -1,4 +1,4 @@
-import React, { useRef } from 'react'
+import React, { useId, useRef } from 'react'
 import { Image, Platform, Pressable, Text, View } from 'react-native'
 import type { CatalogField } from '../../../../shared/catalog-screen'
 import { problemProps, spacePresses, type Problem } from '../FormControls'
@@ -11,6 +11,7 @@ export function ChoiceCards({ field, value, disabled, problem, choose, ink, orig
   field: CatalogField; value: string; disabled: boolean; problem?: Problem; choose(value: string): void; ink: CatalogInk; origin: string
 }) {
   const cards = useRef(new Map<number, React.ComponentRef<typeof View>>())
+  const groupId = useId()
   const choices = field.choices ?? []
   const selected = Math.max(0, choices.findIndex(choice => choice.value === value))
   const tiles = field.choice_layout === 'tiles'
@@ -22,8 +23,13 @@ export function ChoiceCards({ field, value, disabled, problem, choose, ink, orig
         const checked = value === choice.value
         const press = () => choose(choice.value)
         const description = [choice.description, choice.price, ...choice.features ?? []].filter(Boolean).join(' · ')
+        const priceId = choice.price ? `${groupId}-${index}-price` : undefined
+        const descriptionId = choice.description ? `${groupId}-${index}-description` : undefined
+        const featuresId = choice.features?.length ? `${groupId}-${index}-features` : undefined
+        const describedBy = [descriptionId, priceId, featuresId].filter(Boolean).join(' ')
         return <Pressable key={choice.value} ref={view => { if (view) cards.current.set(index, view); else cards.current.delete(index) }}
           accessibilityRole="radio" accessibilityLabel={choice.label} accessibilityHint={description || undefined}
+          aria-describedby={describedBy || undefined}
           aria-checked={checked} disabled={disabled} onPress={press}
           {...(Platform.OS === 'web' ? { tabIndex: disabled || selected !== index ? -1 : 0, onKeyDown(event: Parameters<NonNullable<React.ComponentProps<typeof Pressable>['onKeyDown']>>[0]) {
             const key = event.nativeEvent.key
@@ -46,11 +52,11 @@ export function ChoiceCards({ field, value, disabled, problem, choose, ink, orig
           <View style={{ flex: tiles ? undefined : 1, alignSelf: tiles ? 'stretch' : undefined, gap: 3 }}>
             <View style={{ flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: 8 }}>
               <Text style={{ flexShrink: 1, color: ink.text, fontSize: tiles ? 13 : choice.price ? 20 : 16, lineHeight: tiles ? 18 : 24, ...fontStyle('Poppins', 600) }}>{choice.label}</Text>
-              {choice.price ? <Text style={{ color: ink.text, fontSize: 16, ...fontStyle('Poppins', 600) }}>{choice.price}</Text> : null}
+              {choice.price ? <Text nativeID={priceId} style={{ color: ink.text, fontSize: 16, ...fontStyle('Poppins', 600) }}>{choice.price}</Text> : null}
             </View>
-            {choice.description ? <Text style={{ color: ink.secondary, fontSize: 14, lineHeight: 20 }}>{choice.description}</Text> : null}
+            {choice.description ? <Text nativeID={descriptionId} style={{ color: ink.secondary, fontSize: 14, lineHeight: 20 }}>{choice.description}</Text> : null}
             {choice.features?.length || (choice.image && choice.price) ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 10 }}>
-              <View style={{ flex: 1, gap: 6 }}>{choice.features?.map(feature => <View key={feature} style={{ flexDirection: 'row', gap: 8 }}>
+              <View nativeID={featuresId} style={{ flex: 1, gap: 6 }}>{choice.features?.map(feature => <View key={feature} style={{ flexDirection: 'row', gap: 8 }}>
                 <Check size={16} color={ink.secondary} /><Text style={{ flex: 1, color: ink.text, fontSize: 14 }}>{feature}</Text>
               </View>)}</View>
               {choice.image ? <Image aria-hidden source={{ uri: new URL(choice.image, origin).href }} resizeMode="contain" style={{ width: 72, height: 72 }} /> : null}

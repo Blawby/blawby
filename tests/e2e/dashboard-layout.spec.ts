@@ -726,8 +726,8 @@ test('Catalog finds an accented offering beyond page one and stops at an exact p
     expect(legacy.card_page).toBeUndefined()
     await page.setViewportSize(WIDE)
     await open(page, path)
-    // A workspace whose calendar opens on bookings keeps the plain Calendar address.
-    await expect(page.getByRole('link', { name: 'Calendar', exact: true })).toHaveAttribute('href', `/dashboard/${tenant.slug}/calendar`)
+    // A workspace whose calendar opens on bookings names the month, so opening it reads the bookings alone.
+    await expect(page.getByRole('link', { name: 'Calendar', exact: true })).toHaveAttribute('href', `/dashboard/${tenant.slug}/calendar?view=month`)
     const lookup = page.waitForResponse(response => {
       const url = new URL(response.url())
       return url.pathname === endpoint && url.searchParams.get('q') === 'ESTATE PLANNING'

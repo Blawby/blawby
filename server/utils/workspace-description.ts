@@ -2,7 +2,7 @@ import { dashboardAppWords } from '~/shared/dashboard-app-words'
 import type { WorkspaceDescription } from '~/utils/workspace-description'
 import { dashboardPresentation, type DashboardDocumentLink } from '~/shared/dashboard-presentation'
 import { personalAgendaFilters, workspaceAgendaFilters } from '~/server/utils/agenda-layout'
-import { businessCalendarLink } from '~/shared/business-calendar'
+import { businessCalendarDefaultLink } from '~/shared/business-calendar'
 import type { CalendarCapabilities } from '~/shared/calendar-capabilities'
 import { accountCalendarLink } from '~/shared/account-calendar'
 import { inboxScreenLink } from '~/shared/inbox-screen'
@@ -85,7 +85,7 @@ export function describeWorkspace(organization: { name: string; slug: string; ve
     organization_name: organization.name, label: getVerticalLabel(organization.vertical, locale), presentation: dashboardPresentation, navigation: navigation(locale), chrome: chrome(locale),
     sections: [
       section('today', workspaceAgendaFilters(slug, locale)[0]!, locale),
-      section('calendar', businessCalendarLink(slug, calendarMode === 'all_homes' ? { view: 'homes' } : {}), locale),
+      section('calendar', businessCalendarDefaultLink(slug, calendarMode), locale),
       ...(catalogAccess(organization.role) === 'none' ? [] : [section('catalog', catalogFilterLink(slug), locale)]),
       section('messages', inboxScreenLink(slug), locale),
       section('menu', workspaceMenuLink(slug), locale),

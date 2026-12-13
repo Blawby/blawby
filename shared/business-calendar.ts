@@ -4,6 +4,11 @@ export const BUSINESS_CALENDAR_ENDPOINT = '/api/dashboard/bookings/calendar'
 export const BUSINESS_CALENDAR_QUERY = ['view', 'month', 'date', 'from', 'week', 'location_id', 'product_id', 'kinds',
   'assigned_member_id', 'q', 'offset', 'schedule', 'weekday'] as const
 
+/** The calendar as a workspace opens it: its link names the view the calendar defaults to, so opening it reads that view alone. */
+export function businessCalendarDefaultLink(slug: string, mode: string | null | undefined): DashboardDocumentLink {
+  return businessCalendarLink(slug, mode === 'all_homes' ? { view: 'homes' } : mode === 'bookings' ? { view: 'month' } : {})
+}
+
 export function businessCalendarLink(slug: string, query: Record<string, unknown> = {}, day?: string): DashboardDocumentLink {
   const search = new URLSearchParams()
   for (const key of BUSINESS_CALENDAR_QUERY) {

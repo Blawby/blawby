@@ -192,51 +192,35 @@ export function withCte(name: string, source: BatchQuery, statement: BatchQuery,
 /** The set a merged statement selected once, as a table of `id`s its parts read. */
 export const MERGED_SET = '(SELECT value AS id FROM json_each(merged_set.ids))'
 
+/** A statement's rows as one JSON array, `rows`, in the statement's `order` where it names one: an aggregate has no order of its own. */
+export function rowsJson(statement: BatchQuery & { order?: string }): string {
+  return `SELECT json_group_array(json_object(${selectedColumnNames(statement.query).map(name => `'${name}', "${name}"`).join(', ')})${
+    statement.order ? ` ORDER BY ${statement.order}` : ''}) AS rows FROM (${statement.query})`
+}
+
 /**
  * Statements that read one set of rows, as one statement that selects the set
  * once. D1 plans a CTE's definition again at every reference, so the set is
  * read once into a JSON array and each part, a column of the one row, reads
  * MERGED_SET. Each part's rows come back as a JSON array and read back as that
  * part's result. `derived` are further CTEs after merged_set (`name AS ...`), for sets made from the first; those named in `beside` are
- * one row each, read once beside merged_set, and a part reads a column of one (`name.ids`) as it reads merged_set's.
+ * one row each, read once beside merged_set, and a part reads a column of one (`name.ids`) as it reads merged_set's. Statements that share
+ * whole row sets rather than ids pass no `set`: each set is a `derived` CTE of rowsJson, named in `beside`.
  */
-export function mergeStatements(set: BatchQuery & { context?: string }, parts: BatchQuery[], derived: BatchQuery[] = [], beside: string[] = []) {
-  const columns = parts.map((part, index) => `(SELECT json_group_array(json_object(${selectedColumnNames(part.query)
-    .map(name => `'${name}', "${name}"`).join(', ')})) FROM (${part.query})) AS part_${index}`)
+export function mergeStatements(set: BatchQuery & { context?: string } | null, parts: Array<BatchQuery & { order?: string }>, derived: BatchQuery[] = [], beside: string[] = []) {
+  const columns = parts.map((part, index) => `(${rowsJson(part)}) AS part_${index}`)
   // A correlated set carries the existing outer context into the parts without another CTE reference.
-  const rows = `SELECT json_group_array(id) AS ids FROM (${set.query})`
-  const source = set.context ? `SELECT ${set.context}.*, (${rows}) AS ids FROM ${set.context}` : rows
+  const rows = set && `SELECT json_group_array(id) AS ids FROM (${set.query})`
+  const source = set?.context ? `SELECT ${set.context}.*, (${rows}) AS ids FROM ${set.context}` : rows
+  const ctes = [...(source ? [`merged_set AS MATERIALIZED (${source})`] : []), ...derived.map(cte => cte.query)]
   return {
     query: {
-      query: `WITH merged_set AS MATERIALIZED (${source})${derived.map(cte => `, ${cte.query}`).join('')} SELECT ${columns.join(', ')} FROM ${['merged_set', ...beside].join(', ')}`,
-      params: [...set.params ?? [], ...derived.flatMap(cte => cte.params ?? []), ...parts.flatMap(part => part.params ?? [])],
+      query: `WITH ${ctes.join(', ')} SELECT ${columns.join(', ')} FROM ${[...(set ? ['merged_set'] : []), ...beside].join(', ')}`.replace(/^WITH {2}| FROM $/g, ''),
+      params: [...set?.params ?? [], ...derived.flatMap(cte => cte.params ?? []), ...parts.flatMap(part => part.params ?? [])],
     },
     read(result: D1Result): D1Result[] {
       const row = result.results[0] as Record<string, string>
       return parts.map((_, index) => ({ ...result, results: JSON.parse(row[`part_${index}`]!) as unknown[] }))
-    },
-  }
-}
-
-/**
- * Row sets and the parts that read them, as one statement that reads each set once (see mergeStatements): a set is one row holding its rows
- * as a JSON array, `name.rows`, which a part reads with json_each. The sets' rows come back first, then the parts'; a statement whose
- * caller gated it away reads as every result empty.
- */
-export function mergeRowSets(sets: Array<BatchQuery & { name: string }>, parts: BatchQuery[]) {
-  const rows = (entry: BatchQuery, alias = '') => `SELECT json_group_array(json_object(${selectedColumnNames(entry.query)
-    .map(name => `'${name}', "${name}"`).join(', ')}))${alias} FROM (${entry.query})`
-  const columns = [...sets.map((set, index) => `${set.name}.rows AS set_${index}`), ...parts.map((part, index) => `(${rows(part)}) AS part_${index}`)]
-  return {
-    query: {
-      query: `${sets.length ? `WITH ${sets.map(set => `${set.name} AS MATERIALIZED (${rows(set, ' AS rows')})`).join(', ')} ` : ''}SELECT ${columns.join(', ')}${
-        sets.length ? ` FROM ${sets.map(set => set.name).join(', ')}` : ''}`,
-      params: [...sets, ...parts].flatMap(entry => entry.params ?? []),
-    },
-    read(result: D1Result | undefined): D1Result[] {
-      const row = result?.results[0] as Record<string, string> | undefined
-      return [...sets.map((_, index) => `set_${index}`), ...parts.map((_, index) => `part_${index}`)]
-        .map(column => ({ ...result!, results: row ? JSON.parse(row[column]!) as unknown[] : [] }))
     },
   }
 }

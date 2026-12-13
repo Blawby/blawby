@@ -17,18 +17,26 @@ export async function readOfferingSetupScreen(event: H3Event, query: Record<stri
   const empty = { title: '', presentation: dashboardPresentation, rows: [], fields: [] }
   if ('to' in response) return { ...empty, redirect_to: response.to }
   const { step } = response
+  const address = step.fields.some(field => field.kind === 'country')
+  const textOnly = step.fields.length === 1 && (step.fields[0]?.kind === 'text' || step.fields[0]?.kind === 'textarea')
   const upload = { path: `/api/editor/organizations/${encodeURIComponent(organization.id)}/media/upload`, field: 'image' as const, accept: 'image' as const, max_bytes: 20 * 1024 * 1024, choose_label: t('add_a_photo'), replace_label: t('change_photo'), remove_label: t('remove_photo') }
   const field = (source: OfferingSetupField): CatalogField => ({
     key: `values.${source.key}`, label: source.label, kind: kinds[source.kind], value: source.value, trim: true,
     ...(source.optional ? { optional: true } : {}), ...(source.max_length ? { max_length: source.max_length } : {}),
     ...(source.placeholder ? { placeholder: source.placeholder } : {}), ...(source.symbol ? { hint: source.symbol } : {}),
+    ...(textOnly ? { text_editor: {} } : {}),
+    ...(address && source.kind !== 'timezone' && (source.kind === 'text' || source.kind === 'country') ? { joined: true } : {}),
+    ...(source.kind === 'money' || source.kind === 'number' ? { figure: {}, ...(source.symbol ? { suffix: source.symbol, hint: undefined } : {}) } : {}),
     ...(source.choices ? { choices: source.choices.map(choice => ({ value: choice.value, label: choice.label, ...(choice.detail ? { description: choice.detail } : {}) })) } : {}),
     ...(source.kind === 'photo' ? { upload, display_url: source.display_url ?? null } : {}),
     // A first session's date opens on the place's today, the earliest date the step takes.
     ...(source.kind === 'date' ? { today: source.min_date } : {}),
   })
   const scope = Object.fromEntries(Object.entries(query).filter(([key, value]) => ['org', 'location_id', 'product_id', 'return_to'].includes(key) && typeof value === 'string'))
-  return { ...empty, title: step.title, lead: t('step_value_1_of_value_2', { value_1: step.position, value_2: step.total }) + (step.detail ? ` · ${step.detail}` : ''), fields: step.fields.map(field),
+  const fields = step.fields.map(field)
+  return { ...empty, title: step.title, fields, setup_progress_label: t('setup_progress'),
+    setup_step: { id: step.id, title: step.title, detail: step.detail, position: step.position, total: step.total,
+      progress: t('step_value_1_of_value_2', { value_1: step.position, value_2: step.total }), fields: fields.map(item => item.key) },
     save_label: step.next_label, back_to: response.back_to, back_label: response.back_label,
     commit: { kind: 'submit_request', path: `/api/dashboard/onboarding/offering?${new URLSearchParams({ ...scope, step: step.id })}`, method: 'POST', return_key: 'to',
       base: { action: 'next', step: step.id, ...(response.revision ? { revision: response.revision } : {}) },

@@ -161,6 +161,8 @@ export const DASHBOARD_SCREENS: readonly DashboardScreen[] = [
   content('newsletter', 'newsletter', 'newsletter', { index: true }),
   content('pages', 'organization-pages', 'pages', { index: true, blank: true }),
   content('pages/:page_id', 'organization-page', 'page', { index: true, preview: true, take: ['page_id'] }),
+  content('pages/:page_id/title', 'organization-page-title', 'page', { take: ['page_id'], with: { page_field: 'title' } }),
+  content('pages/:page_id/summary', 'organization-page-summary', 'page', { take: ['page_id'], with: { page_field: 'summary' } }),
   content('pages/:page_id/sections/:block_id', 'organization-page-section', 'section', { index: true, preview: true, take: ['page_id', 'block_id', '?type', '?after'] }),
   content('pages/:page_id/sections/:block_id/:collection/:record_index', 'organization-page-record', 'record', { take: ['page_id', 'block_id', 'collection', 'record_index'] }),
   content('posts', 'organization-posts', 'posts', { index: true, take: ['?location_id', '?status', '?cursor'] }),

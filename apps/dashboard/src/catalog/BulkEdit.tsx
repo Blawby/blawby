@@ -8,7 +8,7 @@ import { icons } from '../icons'
 import { Picture } from '../Picture'
 import { fontStyle } from '../fonts'
 import { message, type CatalogInk } from './ink'
-import { TileGrid } from './Rows'
+import { TileGrid } from './OverviewCards'
 import { useConfirm } from './Actions'
 
 type Bulk = NonNullable<CatalogScreenDocument['bulk_edit']>

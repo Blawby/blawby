@@ -1,14 +1,15 @@
 import React, { useRef, useState } from 'react'
-import { Image, Platform, Pressable, Text, useWindowDimensions, View, type TextStyle } from 'react-native'
+import { Image, Platform, Pressable, Text, View, type TextStyle } from 'react-native'
 import { SectionHeading, ToggleRow } from '../FormControls'
 import type { CatalogRow, CatalogScreenDocument } from '../../../../shared/catalog-screen'
-import { Check, ChevronRight, Ellipsis, ImageIcon, ImagePlus } from '../Glyphs'
+import { ChevronRight, Ellipsis } from '../Glyphs'
 import { MenuPopover } from '../MenuPopover'
 import { alpha, type CatalogInk } from './ink'
 import { useLink } from './link'
 import { fontStyle } from '../fonts'
 import { Picture } from '../Picture'
 import { EmptyPanel } from './Chrome'
+import { CardSummary, TileGrid } from './OverviewCards'
 import { formatTimestamp } from '../../../../utils/timezone'
 
 export const tones = (ink: CatalogInk) => ({ success: ink.rating_accent, neutral: ink.secondary, warning: ink.warning_accent, error: ink.accent })
@@ -87,7 +88,7 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
       </View>
       {row.clamp && !editing ? <Clamped text={[shown, ...row.lines ?? []].filter(Boolean).join('\n')} lines={row.clamp.lines} open={expanded} measured={setClipped}
         style={{ color: ink.secondary, fontSize: doc.presentation.body_size }} /> : <>
-        {shown ? <Text style={{ color: ink.secondary, fontSize: doc.presentation.body_size }}>{shown}</Text> : null}
+        {shown ? <Text numberOfLines={row.summary_lines} style={{ color: ink.secondary, fontSize: doc.presentation.body_size }}>{shown}</Text> : null}
         {row.lines?.map(line => <Text key={line} style={{ color: ink.secondary, fontSize: doc.presentation.body_size }}>{line}</Text>)}</>}
       {row.share !== undefined ? <View testID={`share-${row.id}`} style={{ height: 4, marginTop: 6, borderRadius: 2, backgroundColor: ink.muted, overflow: 'hidden' }}>
         <View style={{ width: `${row.share}%`, height: 4, borderRadius: 2, backgroundColor: ink.accent }} /></View> : null}
@@ -96,7 +97,7 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
     {/* A row's own action names itself at its end, as Airbnb's Connect or Log out this device, when its label says something the row does not. */}
     {named ? <Text style={{ color: ink.text, fontSize: doc.presentation.body_size, textDecorationLine: 'underline', ...fontStyle('Poppins', 500) }}>{row.action!.label}</Text> : null}
     {row.badge ? <Badge badge={row.badge} ink={ink} /> : null}
-    {opens && !card && <ChevronRight size={20} color={ink.secondary} />}
+    {opens && (!card || row.status) && <ChevronRight size={20} color={ink.secondary} />}
   </Pressable>
   // Read more sits under the clamped words, outside the row's own control, and shows the rest in place.
   if (cut) return <View style={line}>{body}
@@ -139,39 +140,6 @@ function Avatar({ image, label, size, ink, mark, more }: { image?: string | null
   </View>
 }
 
-/**
- * Up to three photos fanned as Vue's pages card: the first and last tilted either side of the middle one, which carries the count. A missing photo is an empty tile,
- * and with none the middle tile shows a picture mark.
- */
-function Fan({ photos, badge, narrow, ink }: { photos: string[]; badge?: string; narrow: boolean; ink: CatalogInk }) {
-  // Narrower than the fan's span, every tile shrinks by the same share so the fan stays inside the card.
-  const [width, setWidth] = useState(0)
-  const span = 2 * 1.15 * (narrow ? 144 : 176)
-  const k = width ? Math.min(1, width / span) : 1
-  const scaled = (w: number, h: number) => ({ width: w * k, height: h * k })
-  const side = narrow ? scaled(144, 112) : scaled(176, 144)
-  const middle = narrow ? scaled(160, 128) : scaled(192, 160)
-  const height = (narrow ? 176 : 208) * k
-  const [left, centre, right] = photos.length >= 3 ? photos : [undefined, photos[0], photos[1]]
-  const tilted = (uri: string | undefined, offset: number, rotate: string) => {
-    const style = { position: 'absolute' as const, left: '50%' as const, top: (height - side.height) / 2, marginLeft: offset, ...side, borderRadius: 16, opacity: 0.9,
-      transform: [{ rotate }], boxShadow: [{ offsetX: 0, offsetY: 4, blurRadius: 6, spreadDistance: -1, color: alpha(ink.shadow, 0.1) }] }
-    return uri ? <Image accessibilityIgnoresInvertColors source={{ uri }} resizeMode="cover" style={style} />
-      : <View style={{ ...style, backgroundColor: ink.muted, borderWidth: 1, borderColor: ink.border }} />
-  }
-  return <View aria-hidden onLayout={event => setWidth(event.nativeEvent.layout.width)} style={{ height, marginVertical: 12 }}>
-    {tilted(left, -1.15 * side.width, '-6deg')}
-    {tilted(right, 0.15 * side.width, '6deg')}
-    <View style={{ position: 'absolute', left: '50%', top: (height - middle.height) / 2, marginLeft: -middle.width / 2, ...middle, borderRadius: 16, overflow: 'hidden',
-      alignItems: 'center', justifyContent: 'center', backgroundColor: ink.muted, borderWidth: 1, borderColor: ink.border,
-      boxShadow: [{ offsetX: 0, offsetY: 20, blurRadius: 25, spreadDistance: -5, color: alpha(ink.shadow, 0.1) }] }}>
-      {centre ? <Image accessibilityIgnoresInvertColors source={{ uri: centre }} resizeMode="cover" style={middle} /> : <ImageIcon size={narrow ? 40 : 48} color={ink.border} />}
-      {badge ? <Text style={{ position: 'absolute', top: 10, left: 10, color: ink.text, fontSize: 12, lineHeight: 16, ...fontStyle('Poppins', 600), backgroundColor: ink.card,
-        borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4, overflow: 'hidden' }}>{badge}</Text> : null}
-    </View>
-  </View>
-}
-
 /** Words shown to `lines` lines; an unclamped copy laid out unseen at the same width says whether any were cut. */
 function Clamped({ text, lines, open, measured, style }: { text: string; lines: number; open: boolean; measured(clipped: boolean): void; style: TextStyle }) {
   const heights = useRef({ shown: 0, full: 0 })
@@ -181,104 +149,6 @@ function Clamped({ text, lines, open, measured, style }: { text: string; lines: 
     {/* The measuring copy is laid out and never shown: hidden on the web, so the page's text, search and copy read the words once. */}
     {open ? null : <Text aria-hidden importantForAccessibility="no-hide-descendants" pointerEvents="none" onLayout={event => settle('full', event.nativeEvent.layout.height)}
       style={[style, { position: 'absolute', left: 0, right: 0, top: 0 }, Platform.OS === 'web' ? { visibility: 'hidden' } as TextStyle : { opacity: 0 }]}>{text}</Text>}
-  </View>
-}
-
-/** An editor card's content, in Vue's type: its label with any status dot, then its photos, its labelled columns, its features with their pictures, its lines, its title or its summary. */
-function CardSummary({ row, ink, shown }: { row: CatalogRow; ink: CatalogInk; shown?: string }) {
-  const previews = Boolean(row.features?.some(feature => feature.summary !== undefined))
-  const narrow = useWindowDimensions().width < 640
-  const body = { color: ink.secondary, fontSize: 16, lineHeight: 24, ...fontStyle('Poppins', 400) }
-  return <View style={{ flex: 1 }}>
-    {/* Labelled columns name themselves, so the card's own label is not drawn above them. */}
-    {row.columns?.length ? null : <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-      {row.status ? <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: tones(ink)[row.status] }} /> : null}
-      <Text style={{ color: ink.text, fontSize: 14, lineHeight: 20, ...fontStyle('Poppins', 600) }}>{row.label}</Text>
-    </View>}
-    {/* A home with no photos yet asks for its first, in Vue's muted panel, where the fan would be. */}
-    {row.photos && !row.photos.length && row.placeholder ? <View style={{ marginTop: 24, alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 32, borderRadius: 12, backgroundColor: ink.muted }}>
-      <ImagePlus size={32} color={ink.secondary} />
-      <Text style={{ color: ink.text, fontSize: 14, lineHeight: 20 }}>{shown}</Text>
-    </View>
-    : row.photos ? <><Fan photos={row.photos} badge={shown} narrow={narrow} ink={ink} />
-      {row.note ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingTop: 8 }}>
-        <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: tones(ink)[row.note.status] }} />
-        <Text style={{ color: ink.text, fontSize: 14, lineHeight: 20, ...fontStyle('Poppins', 500) }}>{row.note.label}</Text>
-      </View> : null}</>
-      : row.columns?.length ? <View style={{ flexDirection: 'row' }}>
-        {row.columns.map((column, index) => <View key={column.label} style={{ flex: 1, ...(index < row.columns!.length - 1 ? { borderRightWidth: 1, borderRightColor: ink.border, paddingRight: 16, marginRight: 16 } : {}) }}>
-          <Text style={{ color: ink.text, fontSize: 16, lineHeight: 24, ...fontStyle('Poppins', 500) }}>{column.label}</Text>
-          <Text style={{ ...body, marginTop: 4 }}>{column.value}</Text>
-        </View>)}
-      </View>
-      : row.features?.length ? <View style={{ marginTop: previews ? 16 : 4, gap: previews ? 12 : 0 }}>
-        {row.features.map((feature, index) => { if (previews) {
-          return <View key={index} style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
-            <View style={{ width: 48, height: 48, borderRadius: 12, overflow: 'hidden', alignItems: 'center', justifyContent: 'center', backgroundColor: ink.muted }}>
-              {feature.image ? <Image accessibilityIgnoresInvertColors source={{ uri: feature.image }} resizeMode="cover" style={{ width: 48, height: 48 }} />
-                : <Picture name={feature.icon} size={20} color={ink.secondary} />}
-            </View>
-            <View style={{ flex: 1, minWidth: 0 }}>
-              <Text numberOfLines={1} style={{ color: ink.text, fontSize: 14, lineHeight: 20, ...fontStyle('Poppins', 500) }}>{feature.label}</Text>
-              {feature.summary ? <Text numberOfLines={1} style={{ color: ink.secondary, fontSize: 12, lineHeight: 16, marginTop: 2, ...fontStyle('Poppins', 400) }}>{feature.summary}</Text> : null}
-            </View>
-          </View>
-        }
-          return <View key={feature.label} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 32 }}>
-            {feature.icon ? <View style={{ width: 24, height: 24 }}><Picture name={feature.icon} size={24} color={ink.text} /></View> : null}
-            <Text numberOfLines={1} style={{ flex: 1, color: ink.text, fontSize: 14, lineHeight: 20, ...fontStyle('Poppins', 400) }}>{feature.label}</Text>
-          </View> })}
-        {row.more_label ? <Text style={{ color: ink.secondary, fontSize: 14, lineHeight: 20, paddingTop: 12, ...fontStyle('Poppins', 400) }}>{row.more_label}</Text> : null}
-      </View>
-      : row.lines?.length ? <View style={{ marginTop: 4, gap: 8 }}>{row.lines.map(line => <Text key={line} numberOfLines={1} style={body}>{line}</Text>)}</View>
-        // A summary keeps its line breaks and shows four lines, as Vue's editor card; a title-sized one keeps two.
-        : shown ? <Text numberOfLines={row.summary_style === 'title' ? 2 : 4} style={row.summary_style === 'title' ? { color: ink.text, fontSize: 20, lineHeight: 27.5, marginTop: 4, ...fontStyle('Poppins', 500) }
-          : { ...body, marginTop: 4 }}>{shown}</Text> : null}
-  </View>
-}
-
-/**
- * The rows with a picture as square tiles, two to five across as the pane allows, as Vue's grids: a tile with a caption is a card with 16 px corners, a bare photo has 8.
- * A tile's pill sits on its picture, and a tile with a menu floats its ••• over the picture's corner. While rows are being picked each tile is a checkbox instead.
- */
-export function TileGrid({ rows, ink, press, picking }: { rows: CatalogRow[]; ink: CatalogInk; press(row: CatalogRow): void
-  picking?: { selected: readonly string[]; label: string; toggle(id: string): void } }) {
-  const link = useLink()
-  const [width, setWidth] = useState(0)
-  const [menu, setMenu] = useState('')
-  const columns = width >= 1480 ? 5 : width >= 760 ? 4 : width >= 520 ? 3 : 2
-  const size = (width - 16 * (columns - 1)) / columns
-  return <View onLayout={event => setWidth(event.nativeEvent.layout.width)} style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 16, rowGap: picking || !rows.some(row => row.summary) ? 16 : 32, marginBottom: 24 }}>
-    {width ? rows.map(row => {
-      const radius = row.summary ? 16 : 8
-      const chosen = picking?.selected.includes(row.id) ?? false
-      // A photo of the grid editor sits inside the 2 px ring that marks it picked, as Vue's did; a titled tile, as a room of the photo tour, fills its square.
-      const ring = picking || !row.summary
-      const picture = <View style={{ width: size, height: size, borderRadius: radius, overflow: 'hidden', borderWidth: ring ? 2 : 0, borderColor: chosen ? ink.accent : 'transparent' }}>
-        <Image accessibilityIgnoresInvertColors source={{ uri: row.image! }} resizeMode={row.image_fit ?? 'cover'} style={{ width: '100%', height: '100%', backgroundColor: ink.muted }} />
-        {row.badge ? <Text style={{ position: 'absolute', top: 12, left: 12, color: ink.text, backgroundColor: ink.card, fontSize: 12, lineHeight: 16, ...fontStyle('Poppins', 500), borderRadius: 999, paddingHorizontal: 12, paddingVertical: 6, overflow: 'hidden' }}>{row.badge.label}</Text> : null}
-        {picking ? <View style={{ position: 'absolute', top: 6, left: 6, width: 20, height: 20, borderRadius: 4, alignItems: 'center', justifyContent: 'center', backgroundColor: chosen ? ink.accent : ink.scrim }}>
-          {chosen ? <Check size={12} color={ink.on_accent} /> : null}</View> : null}
-      </View>
-      if (picking) return <Pressable key={row.id} testID={`catalog-pick-${row.id}`} role="checkbox" aria-checked={chosen} accessibilityLabel={picking.label.replace('{value_1}', row.label)}
-        onPress={() => picking.toggle(row.id)} style={{ width: size }}>{picture}</Pressable>
-      return <View key={row.id} style={{ width: size, zIndex: menu === row.id ? 2 : 0 }}>
-        <Pressable testID={`catalog-${row.id}`} accessibilityLabel={[row.label, row.summary, row.badge?.label].filter(Boolean).join(' ')}
-          {...(row.to ? link(row.to, () => press(row)) : { role: 'button' as const, onPress: () => press(row) })}>
-          {picture}
-          {row.summary ? <>
-            <Text numberOfLines={1} style={{ marginTop: 12, color: ink.text, fontSize: 16, lineHeight: 24, ...fontStyle('Poppins', 500) }}>{row.label}</Text>
-            <Text numberOfLines={1} style={{ marginTop: 4, color: ink.secondary, fontSize: 14, lineHeight: 20, ...fontStyle('Poppins', 400) }}>{row.summary}</Text></> : null}
-        </Pressable>
-        {row.menu && row.menu_label ? <View style={{ position: 'absolute', top: 12, right: 12 }}>
-          <Pressable testID={`catalog-${row.id}-menu`} accessibilityRole="button" accessibilityLabel={row.menu_label} aria-expanded={menu === row.id} onPress={() => setMenu(menu === row.id ? '' : row.id)}
-            style={{ width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: ink.text, shadowColor: ink.shadow, shadowOpacity: 0.08, shadowRadius: 2, shadowOffset: { width: 0, height: 1 } }}>
-            <Ellipsis size={20} color={ink.background} /></Pressable>
-          {menu === row.id ? <MenuPopover ink={ink} choices={row.menu} testID={`catalog-${row.id}-menu`} top={40}
-            choose={choice => { setMenu(''); if (choice.action) press({ ...row, action: choice.action }); else if (choice.to) press({ ...row, to: choice.to, action: undefined }) }} /> : null}
-        </View> : null}
-      </View>
-    }) : null}
   </View>
 }
 

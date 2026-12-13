@@ -227,7 +227,7 @@ function Pane({ level, fromList, mode, leaf, sheet, aside, away, first, last, ba
   // A sheet or panel one step into what it opened goes back to that step; Close still leaves it.
   // Its own Back at every width: beside the screen that opened it a panel is not the first pane, and still steps back to the step before.
   const stepBack = close && head?.back_to && head.back_to.split('?')[0] !== exit!.split('?')[0] ? backControl(head.back_to) : null
-  const header = ownsHeader ? <Text {...titleProps} style={hidden}>{head?.title ?? ''}</Text>
+  const header = head?.step_heading ? null : ownsHeader ? <Text {...titleProps} style={hidden}>{head?.title ?? ''}</Text>
     : leaf ? <View style={[{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: gutter, paddingTop: gutter, paddingBottom: 8 }, columnTitle]}>
       {stepBack ?? close}
       <Text {...titleProps} style={[heading, { flex: 1, textAlign: 'center', fontSize: 16 }]}>{head?.title ?? ''}</Text>

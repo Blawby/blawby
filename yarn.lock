@@ -1286,6 +1286,7 @@ __metadata:
     "@expo-google-fonts/poppins": "npm:^0.4.0"
     "@internationalized/date": "npm:^3.12.4"
     "@maplibre/maplibre-react-native": "npm:^11.5.1"
+    "@react-native-community/slider": "npm:5.2.1"
     "@tiptap/core": "npm:3.31.3"
     "@tiptap/extension-code": "npm:3.31.3"
     "@tiptap/extension-horizontal-rule": "npm:3.31.3"
@@ -6406,6 +6407,13 @@ __metadata:
     "@types/react":
       optional: true
   checksum: 10c0/427df10bb3c55de36afd6b9a749fb4b72b0f78840ae4abb5dda24aa09d653ede2d264c96a8030f58db353498f42b2bce929510c777004e250f7845b06c782bcf
+  languageName: node
+  linkType: hard
+
+"@react-native-community/slider@npm:5.2.1":
+  version: 5.2.1
+  resolution: "@react-native-community/slider@npm:5.2.1"
+  checksum: 10c0/10be48249573540d90a2b6f0bba2bdadd58043767236492211eb836dc96b6fe875e430b870f331e65473c36c92aed812cd31a6627e01c97ddd5b2bd5bfee570f
   languageName: node
   linkType: hard
 

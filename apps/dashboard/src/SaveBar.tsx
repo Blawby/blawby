@@ -13,7 +13,7 @@ export function SaveBar({ ink, sticky, children, save }: { ink: Ink; sticky?: bo
   const inset = useContext(SurfaceInset)
   return <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 16, marginTop: 'auto', marginHorizontal: -inset, paddingHorizontal: inset, paddingVertical: 12, borderTopWidth: 1, borderTopColor: ink.border, backgroundColor: ink.background,
     ...(sticky && Platform.OS === 'web' ? { position: 'sticky' as never, bottom: 0, zIndex: 1 } : {}) }}>
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 16 }}>{children}</View>
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap', flexShrink: 1, alignItems: 'center', columnGap: 16 }}>{children}</View>
     {save}
   </View>
 }

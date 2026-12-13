@@ -43,7 +43,7 @@ export function offeringScreenPane(event: H3Event, slug: string, productId: stri
       const placed = places
       if (screen === 'price') {
         const row = (id: string, label: string, summary: string, to: string, leaf: string): CatalogRow =>
-          ({ id, label, summary, to, document: { kind: 'catalog_screen', endpoint: listingScreenEndpoint(slug, productId, leaf) } })
+          ({ id, label, summary, summary_style: 'title', to, document: { kind: 'catalog_screen', endpoint: listingScreenEndpoint(slug, productId, leaf) } })
         const summary = (variant: (typeof product.variants)[number], locationId: string | null) => {
           const price = offer(variant, locationId)
           if (price) return `${formatMinorAmount(price.unit_amount, currency)}${price.type === 'recurring' ? ` / ${billingCadence(price)}` : ''}`
@@ -55,7 +55,7 @@ export function offeringScreenPane(event: H3Event, slug: string, productId: stri
           ? placed.flatMap(place => product.variants.map(variant => row(`${variant.id}:${place.id}`, product.variants.length > 1 ? `${variant.name} · ${place.title}` : t('price_at_value_1', { value_1: place.title }),
             [summary(variant, place.id), place.status === 'active' ? null : t('location_inactive_de72b0')].filter(Boolean).join(' · '), `${base}/price/amounts/${encodeURIComponent(variant.id)}?location_id=${encodeURIComponent(place.id)}`, `price/amounts/${variant.id}/${place.id}`)))
           : product.variants.map(variant => row(variant.id, product.variants.length > 1 ? variant.name : t('price'), summary(variant, null), `${base}/price/amounts/${encodeURIComponent(variant.id)}`, `price/amounts/${variant.id}`))
-        return { title: t('price'), presentation: dashboardPresentation, fields: [], back_to: base, rows }
+        return { title: t('price'), presentation: dashboardPresentation, fields: [], back_to: base, row_style: 'cards', rows }
       }
       const [variantId, locationId = null] = screen.slice('price/amounts/'.length).split('/')
       const variant = product.variants.find(entry => entry.id === variantId)
@@ -76,7 +76,7 @@ export function offeringScreenPane(event: H3Event, slug: string, productId: stri
       }
       const amountKey = (index: number) => `variants.0.prices.${index}.unit_amount`
       const amount = (index: number, extra: Partial<CatalogField> = {}): CatalogField =>
-        ({ key: amountKey(index), label: platformText(locale, 'cms.amount'), kind: 'money', suffix: currency, value: major(current?.unit_amount), optional: true, minor_digits: digits, ...extra })
+        ({ key: amountKey(index), label: platformText(locale, 'cms.amount'), kind: 'money', suffix: currency, value: major(current?.unit_amount), optional: true, minor_digits: digits, figure: {}, ...extra })
       const currentBilling = current ? billingKey(billingOf(current)) : 'one_time'
       const changed = choices.filter(choice => choice.value !== currentBilling).map(choice => choice.value)
       const scoped = { currency, location_id: locationId, ...(current ? { tax_behavior: current.tax_behavior } : {}) }
@@ -89,7 +89,7 @@ export function offeringScreenPane(event: H3Event, slug: string, productId: stri
       return {
         title: place ? t('price_at_value_1', { value_1: place.title }) : product.variants.length === 1 ? t('price') : variant.name, presentation: dashboardPresentation, rows: [],
         lead: place ? t('set_the_price_at_value_1', { value_1: place.title }) : wording ? t('set_an_amount_or_use_price_wording_such_as_value_1_leave', { value_1: example }) : undefined,
-        save_label: t('save'), cancel_label: t('cancel'), desktop_cancel: true, back_to: `${base}/price`,
+        save_label: t('save'), cancel_label: t('cancel'), allow_unchanged: false, desktop_cancel: true, back_to: `${base}/price`,
         fields: [
           ...(choices.length > 1 ? [
             { key: 'billing', label: t('charged'), kind: 'radio', value: currentBilling, hint: current?.type === 'recurring' ? t('bought_as_a_membership_on_your_website_with_no_date_to_book') : undefined,

@@ -4,10 +4,10 @@ import { applicationLocale } from '~/server/utils/localization'
 import { formatPostalAddress } from '~/utils/postal-address'
 import { isStayAmenity, type StayAmenity, parseStayMapSharing, stayCancellationPolicies, stayListingTypes, stayLongTermCancellationPolicies, stayPropertySizeUnits, stayPropertyTypeGroups, stayPropertyTypes, stayAmenities, stayAmenityGroups, STAY_ALARM_AMENITIES, STAY_ALARM_DETAIL_KEYS, stayAmenityAvailability } from '~/shared/stay-listing'
 import { formatTime, timezoneLabel } from '~/utils/timezone'
-import { productDetailFields, STAY_DESCRIPTION_DETAIL_KEYS, STAY_LOCATION_DETAIL_KEYS, STAY_QUIET_HOUR_TIMES, stayHouseRuleLines, stayHouseRuleToggles } from '~/shared/product-details'
+import { productDetailFields, STAY_DESCRIPTION_DETAIL_KEYS, STAY_LOCATION_DETAIL_KEYS, STAY_QUIET_HOUR_TIMES, stayHouseRuleToggles } from '~/shared/product-details'
 import type { DashboardProductRead, ProductReadLeaf } from '~/server/utils/dashboard-editor-resources'
 import { stayArrivalSummary } from '~/shared/stay-arrival'
-import { MAX_STAY_NIGHTS, STAY_GAP_NIGHTS, STAY_LAST_MINUTE, STAY_LISTING_SETTING_LABELS, STAY_TURNOVER_DAYS } from '~/shared/bookings'
+import { MAX_STAY_NIGHTS, STAY_GAP_NIGHTS, STAY_LAST_MINUTE, STAY_TURNOVER_DAYS } from '~/shared/bookings'
 import { STAY_SAFETY_DETAILS_LIMIT, stayAlarmLines, staySafetyDetailFields, staySafetyFields, staySafetyLines, staySafetySections, type StaySafetySection } from '~/shared/stay-safety'
 import { currencyFractionDigits, isCurrencyCode } from '~/shared/currencies'
 import { PRODUCT_LIMITS } from '~/shared/product-limits'
@@ -138,7 +138,7 @@ function productLeaf(event: H3Event, slug: string, productId: string, screen: st
       if (!isCurrencyCode(currency)) throw new Error('Unsupported organization currency')
       const digits = currencyFractionDigits(currency)
       const major = stay.deposit_minor === null || stay.deposit_minor === undefined ? '' : (stay.deposit_minor / 10 ** digits).toFixed(digits)
-      return form(t('security_deposit'), base, [{ key: 'stay.deposit_minor', label: platformText(locale, 'cms.amount'), kind: 'money', suffix: currency, value: major, optional: true, minor_digits: digits, hint: t('leave_empty_for_none') }], {},
+      return form(t('security_deposit'), base, [{ key: 'stay.deposit_minor', label: platformText(locale, 'cms.amount'), kind: 'money', suffix: currency, value: major, optional: true, minor_digits: digits, figure: {}, hint: t('leave_empty_for_none') }], {},
         { lead: t('the_refundable_deposit_each_new_stay_asks_for_you_receive_keep_part') })
     }
     case 'arrival-time': case 'house-rules/arrival-time':
@@ -153,16 +153,15 @@ function productLeaf(event: H3Event, slug: string, productId: string, screen: st
       const state = (value: unknown) => value === true ? 'yes' : value === false ? 'no' : 'unset'
       const fields: CatalogField[] = rules.flatMap(([key, rule]): CatalogField[] => {
         const quiet: Record<string, null> = key === 'quiet_hours' ? { quiet_hours_start: null, quiet_hours_end: null } : {}
-        return [{ key: `details.${key}`, label: rule.name, kind: 'radio', value: state(product.details[key as keyof typeof product.details]), pair: { none: 'unset' }, choices: [
+        return [{ key: `details.${key}`, label: rule.name, kind: 'radio', separated: true, hint: rule.description,
+          value: state(product.details[key as keyof typeof product.details]), pair: { none: 'unset' }, choices: [
           { value: 'no', label: t('no'), icon: 'i-lucide-x', body: { [key]: false, ...quiet } }, { value: 'yes', label: t('yes'), icon: 'i-lucide-check', body: { [key]: true } }, { value: 'unset', label: t('not_set'), body: { [key]: null, ...quiet } }] },
         ...key === 'quiet_hours' ? ['quiet_hours_start', 'quiet_hours_end'].map((time): CatalogField => ({ key: `details.${time}`, label: time === 'quiet_hours_start' ? t('start_time') : t('end_time'), kind: 'select',
           value: typeof product.details[time as 'quiet_hours_start'] === 'string' ? String(product.details[time as 'quiet_hours_start']) : '', visible_when: [{ field: 'details.quiet_hours', values: ['yes'] }],
           choices: STAY_QUIET_HOUR_TIMES.map(value => ({ value, label: value })) })) : []]
       })
       fields.push(number('stay.max_guests', t('number_of_guests'), stay.max_guests, 1, 99))
-      const { house_rules: _additional, ...toggles } = product.details
-      const saved = stayHouseRuleLines(toggles, value => formatTime(value, locale), locale)
-      return form(t('house_rules'), base, fields, { details_mode: 'merge' }, { ...saved.length ? { lead: saved.join('\n') } : {}, rows: [
+      return form(t('house_rules'), base, fields, { details_mode: 'merge' }, { allow_unchanged: false, lead: t('house_rules_choose_for_home'), rows: [
         link('arrival-time', t('check_in_checkout'), stayArrivalSummary(stay, value => formatTime(value, locale), { check_in: t('check_in'), checkout: t('checkout'), not_set: t('not_set') }), `${base}/house-rules/arrival-time`),
         link('additional-rules', t('additional_rules'), typeof product.details.house_rules === 'string' ? product.details.house_rules : t('add_details'), `${base}/house-rules/additional-rules`)] })
     }
@@ -239,11 +238,20 @@ function productLeaf(event: H3Event, slug: string, productId: string, screen: st
       return { title: t('not_available'), presentation: dashboardPresentation, fields: [], back_to: `${base}/amenities`, rows: Object.entries(stayAmenityGroups(locale)).flatMap(([group, entry]) =>
         entry.amenities.map(code => ({ ...link(`${group}-${code}`, amenities[code].label, state(code), `${base}/amenities/${code}`), group: entry.label }))) }
     }
-    case 'internal-name': return form(t('internal_name'), base, [{ key: 'stay.internal_name', label: t('internal_name'), kind: 'text', value: stay.internal_name ?? '', trim: true, max_length: 240 }], {}, { lead: t('a_short_name_for_your_team_used_in_your_calendar_reservations_and') })
+    case 'internal-name': return form(t('internal_name'), base, [{ key: 'stay.internal_name', label: t('internal_name'), kind: 'text', value: stay.internal_name ?? '', trim: true, max_length: 240, text_editor: {} }], {}, { allow_unchanged: false, lead: t('a_short_name_for_your_team_used_in_your_calendar_reservations_and') })
     case 'guests': return form(t('number_of_guests'), base, [number('stay.max_guests', t('guests'), stay.max_guests, 1, 99)], {}, { lead: t('how_many_guests_can_stay_comfortably') })
-    case 'availability':
+    case 'availability': {
+      const units = (value: number, unit: 'hour' | 'day') => new Intl.NumberFormat(locale, { style: 'unit', unit, unitDisplay: 'long' }).format(value)
+      const settings = [
+        { field: 'booking_lead_time', offered: [0, 24, 48, 72, 168], label: 'advance_notice', hint: 'stay_advance_notice_detail',
+          choice: (hours: number) => hours === 0 ? t('stay_same_day') : t('at_least_value_1', { value_1: hours < 24 ? units(hours, 'hour') : units(hours / 24, 'day') }) },
+        { field: 'max_days_notice', offered: [-1, 90, 180, 270, 365, 0], label: 'stay_availability_window', hint: 'stay_availability_window_detail',
+          choice: (days: number) => days === -1 ? t('stay_all_future_dates') : days === 0 ? t('stay_dates_unavailable') : units(days, 'day') },
+        { field: 'turnover_days', offered: STAY_TURNOVER_DAYS, label: 'stay_preparation_time', hint: 'stay_preparation_time_detail',
+          choice: (nights: number) => nights === 0 ? t('none') : nights === 1 ? t('1_night') : t('stay_preparation_nights', { value_1: new Intl.NumberFormat(locale).format(nights) }) },
+      ] as const
       // The other calendar rules ride in the write, so saving gap nights keeps them.
-      return form(t('availability'), base, [number('stay.min_nights', t('default_minimum_nights'), stay.min_nights, 1, MAX_STAY_NIGHTS, { hint: t('date_specific_minimums_take_precedence_over_this_default') }),
+      return form(t('availability'), base, [number('stay.min_nights', t('default_minimum_nights'), stay.min_nights, 1, MAX_STAY_NIGHTS, { figure: { step: 1 }, hint: t('date_specific_minimums_take_precedence_over_this_default') }),
         number('stay.calendar_rules.gap_nights', STAY_GAP_NIGHTS.label, stay.calendar_rules?.gap_nights ?? null, 1, STAY_GAP_NIGHTS.max, { optional: true, hint: STAY_GAP_NIGHTS.detail }),
         number('stay.calendar_rules.last_minute_days', STAY_LAST_MINUTE.days_label, stay.calendar_rules?.last_minute_days ?? null, 0, STAY_LAST_MINUTE.max_days, { optional: true, hint: STAY_LAST_MINUTE.detail }),
         number('stay.calendar_rules.last_minute_min_nights', STAY_LAST_MINUTE.label, stay.calendar_rules?.last_minute_min_nights ?? null, 1, MAX_STAY_NIGHTS, { optional: true }),
@@ -255,19 +263,20 @@ function productLeaf(event: H3Event, slug: string, productId: string, screen: st
             { optional: true, placeholder: t('use_default') })
         }),
         // The choices Airbnb's own listing editor offers, and the home's value when it holds another one Airbnb takes.
-        ...(([['booking_lead_time', [0, 24, 48, 72, 168]], ['max_days_notice', [-1, 90, 180, 270, 365, 0]], ['turnover_days', STAY_TURNOVER_DAYS]] as const).map(([field, offered]): CatalogField => ({
+        ...settings.map(({ field, offered, label, hint, choice }): CatalogField => ({
           // A choice's body carries the number Airbnb takes; the base keeps the other calendar rules.
-          key: `stay.calendar_rules.${field}`, label: STAY_LISTING_SETTING_LABELS[field].label, hint: STAY_LISTING_SETTING_LABELS[field].detail, kind: 'select', optional: true,
+          key: `stay.calendar_rules.${field}`, label: t(label), hint: t(hint), kind: 'select', choice_layout: 'cards', optional: true,
           value: stay.calendar_rules?.[field] === undefined ? '' : String(stay.calendar_rules[field]),
-          choices: [...offered, ...(stay.calendar_rules?.[field] === undefined || (offered as readonly number[]).includes(stay.calendar_rules[field]) ? [] : [stay.calendar_rules[field]])].map(value => ({ value: String(value), label: STAY_LISTING_SETTING_LABELS[field].choice(value), body: { [field]: value } })) })))],
+          choices: [...offered, ...(stay.calendar_rules?.[field] === undefined || (offered as readonly number[]).includes(stay.calendar_rules[field]) ? [] : [stay.calendar_rules[field]])].map(value => ({ value: String(value), label: choice(value), body: { [field]: value } })) }))],
       stay.calendar_rules ? { stay: { calendar_rules: stay.calendar_rules } } : {},
         { lead: t('set_the_listing_s_default_minimum_stay'), rows: [{ id: 'open-nightly-calendar', label: t('open_nightly_calendar'), icon: 'i-lucide-calendar-days', to: `/dashboard/${encodeURIComponent(slug)}/calendar?product_id=${encodeURIComponent(productId)}` }] })
+    }
     case 'rooms':
       return form(t('rooms_and_beds'), base, [number('stay.bedrooms', t('bedrooms'), stay.bedrooms, 0, 50, { optional: true }), number('stay.beds', t('beds'), stay.beds, 0, 1000, { optional: true }),
         number('stay.bathrooms', t('bathrooms'), stay.bathrooms, 0, 50, { optional: true })], {}, { lead: t('set_the_number_of_bedrooms_beds_and_bathrooms_available_to_guests') })
     case 'additional-rules':
       return form(t('additional_rules'), base, [{ key: 'details.house_rules', label: t('additional_rules'), kind: 'textarea', value: typeof product.details.house_rules === 'string' ? product.details.house_rules : '',
-        optional: true, empty_as_null: true, max_length: PRODUCT_LIMITS.description }], { details_mode: 'merge' })
+        optional: true, empty_as_null: true, max_length: PRODUCT_LIMITS.description, text_editor: {} }], { details_mode: 'merge' }, { allow_unchanged: false })
     case 'cancellation/standard': case 'cancellation/long-term': {
       const short = screen === 'cancellation/standard'
       const policies = short ? stayCancellationPolicies(locale) : stayLongTermCancellationPolicies(locale)
@@ -313,19 +322,22 @@ function productLeaf(event: H3Event, slug: string, productId: string, screen: st
   const keys: readonly string[] = screen.startsWith('location/') ? STAY_LOCATION_DETAIL_KEYS : STAY_DESCRIPTION_DETAIL_KEYS
   const fields = productDetailFields('stay', locale).filter(field => keys.includes(field.key))
   if (screen === 'description') {
+    const preview = (id: string, label: string, value: unknown): CatalogRow => ({
+      ...link(id, label, typeof value === 'string' && value.trim() ? value : t('nothing_written_yet'), `${base}/description/${id}`), summary_lines: 2,
+    })
     return { title: t('description'), presentation: dashboardPresentation, fields: [], back_to: base, rows: [
-      link('listing-description', t('listing_description'), product.description ?? '', `${base}/description/listing-description`),
-      ...fields.map(field => link(field.key, field.name, typeof product.details[field.key] === 'string' ? String(product.details[field.key]) : '', `${base}/description/${field.key}`))] }
+      preview('listing-description', t('listing_description'), product.description),
+      ...fields.map(field => preview(field.key, field.name, product.details[field.key]))] }
   }
   if (section === 'listing-description' && screen.startsWith('description/')) {
     const tagline = productDetailFields('stay', locale).find(field => field.key === 'tagline')
-    return form(t('listing_description'), base, [{ key: 'description', label: t('listing_description'), kind: 'textarea', value: product.description ?? '', max_length: PRODUCT_LIMITS.description, remaining_label: t('available') },
+    return form(t('listing_description'), base, [{ key: 'description', label: t('listing_description'), kind: 'textarea', value: product.description ?? '', max_length: PRODUCT_LIMITS.description, text_editor: {} },
       ...tagline ? [{ key: 'details.tagline', label: t('short_introduction'), kind: 'text' as const, value: typeof product.details.tagline === 'string' ? product.details.tagline : '', optional: true, empty_as_null: true as const, hint: t('optional') }] : []],
-      { details_mode: 'merge' })
+      { details_mode: 'merge' }, { allow_unchanged: false })
   }
   const field = fields.find(entry => entry.key === section)
   if (!field) throw new HTTPError({ statusCode: 404, message: 'Listing screen not found', data: { code: 'PRODUCT_SCREEN_NOT_FOUND', field: 'screen' } })
   const value = product.details[field.key]
-  return form(field.name, base, [{ key: `details.${field.key}`, label: field.name, kind: 'textarea', value: typeof value === 'string' ? value : '', optional: true, empty_as_null: true, max_length: PRODUCT_LIMITS.description, remaining_label: t('available') }], { details_mode: 'merge' })
+  return form(field.name, base, [{ key: `details.${field.key}`, label: field.name, kind: 'textarea', value: typeof value === 'string' ? value : '', optional: true, empty_as_null: true, max_length: PRODUCT_LIMITS.description, text_editor: {} }], { details_mode: 'merge' }, { allow_unchanged: false })
 }
 

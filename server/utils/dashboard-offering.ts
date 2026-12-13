@@ -99,7 +99,7 @@ export function prepareDashboardOffering(organizationId: string | { sql: string 
     })
     const name = t(stay ? 'listing_title' : 'name')
     const field_documents: Record<string, CatalogScreenDocument> = {
-      name: form(name, [{ key: 'name', label: name, kind: 'text', value: product.name, trim: true, max_length: PRODUCT_LIMITS.name, remaining_label: t('available') }]),
+      name: form(name, [{ key: 'name', label: name, kind: 'text', value: product.name, trim: true, max_length: PRODUCT_LIMITS.name, text_editor: {} }]),
     }
     const definitions = productDetailFields(product.kind).filter(definition => !['pricing_note', 'tagline'].includes(definition.key) && !isStayFocusedDetail(definition.key))
     const text = (value: unknown) => Array.isArray(value) ? value.join('\n') : typeof value === 'string' ? value : ''
@@ -163,7 +163,7 @@ export function prepareDashboardOffering(organizationId: string | { sql: string 
       return { locations, collections, offering: null, field_documents, assigned_member_name: assigned, pricing: null, kind_options: [] }
     }
     field_documents.description = form(description, [
-      { key: 'description', label: description, kind: 'textarea', value: product.description, optional: true, trim: true, max_length: PRODUCT_LIMITS.description, remaining_label: t('available') },
+      { key: 'description', label: description, kind: 'textarea', value: product.description, optional: true, trim: true, max_length: PRODUCT_LIMITS.description, text_editor: {} },
       { key: 'tagline', label: t('short_introduction'), kind: 'text', section: 'details', hint: t('optional'), value: typeof product.details.tagline === 'string' ? product.details.tagline : '', optional: true, trim: true, empty_as_null: true },
     ])
     field_documents['order-url'] = form(orderUrlLabel, [

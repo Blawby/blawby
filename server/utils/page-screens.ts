@@ -29,7 +29,9 @@ export function pageScreenPane(event: H3Event, slug: string, leaf: 'pages' | 'pa
   const variantId = String(query.page_id ?? '')
   if (leaf === 'page') {
     if (!variantId) throw new HTTPError({ statusCode: 400, message: 'A page is required' })
-    return editorPane(slug, variantId, [], editor => pageDocument(event, slug, editor))
+    const field = query.page_field
+    if (field !== undefined && field !== 'title' && field !== 'summary') throw new HTTPError({ statusCode: 404, message: 'Page field not found' })
+    return editorPane(slug, variantId, [], editor => pageDocument(event, slug, editor, field))
   }
   const blockId = String(query.block_id ?? '')
   if (leaf === 'section') {
@@ -156,20 +158,28 @@ function previewOf(editor: Editor, page: SavedPage): string | null {
 }
 
 /** One page: its title and summary, its sections, the sections it can add, and where to preview or view it. */
-function pageDocument(event: H3Event, slug: string, editor: Editor): CatalogScreenDocument {
+function pageDocument(event: H3Event, slug: string, editor: Editor, field?: 'title' | 'summary'): CatalogScreenDocument {
   const locale = applicationLocale(event)
   const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
   const { page, organization } = editor
   const api = `/api/editor/organizations/${encodeURIComponent(organization.id)}/pages`
   const base = `/dashboard/${encodeURIComponent(slug)}/website/pages`
   if (!page) {
+    if (field) throw new HTTPError({ statusCode: 404, message: 'Page not found' })
     return { title: t('add_a_page'), presentation: dashboardPresentation, back_to: base, groups: [],
-      fields: [{ key: 'title', label: t('title'), kind: 'text', value: '', trim: true }],
+      fields: [{ key: 'title', label: t('title'), kind: 'text', value: '', trim: true, text_editor: {} }],
       save_label: t('create'),
       commit: { kind: 'submit_request', path: api, method: 'POST', base: { locale: editor.sourceLocale, summary: '', page_type: 'custom', recipe: null, sort_order: 0, blocks: [] }, id_key: 'page.id', return_to: `${base}/{id}` },
       rows: [] }
   }
   const blocks = savedBlocks(page)
+  const pageRoute = `${base}/${encodeURIComponent(page.id)}`
+  if (field) return {
+    title: t(field), presentation: dashboardPresentation, back_to: pageRoute, rows: [],
+    fields: [{ key: field, label: t(field), kind: field === 'title' ? 'text' : 'textarea', value: page[field] ?? '', trim: true, optional: field === 'summary', text_editor: {} }],
+    save_label: t('save'), cancel_label: t('cancel'), allow_unchanged: false, desktop_cancel: true,
+    commit: { kind: 'submit_request', path: `${api}/${encodeURIComponent(page.id)}`, method: 'PATCH', base: pageBody(page, blocks), return_to: pageRoute },
+  }
   const registry = tenantPageBlockRegistry(locale)
   const sectionBase = `${base}/${encodeURIComponent(page.id)}/sections`
   const addable = Object.values(registry).filter(definition => isTenantPageBlockAllowed(definition, page.recipe, page.page_type, organization.vertical))
@@ -185,13 +195,13 @@ function pageDocument(event: H3Event, slug: string, editor: Editor): CatalogScre
     key: `content:${block.id}:${field.path.join('.')}`, label: `${tenantPageBlockLabel(block.type, locale)} ${index + 1} · ${field.label}`, source: field.value, multiline: true, rows: 3 })))
   return { title: page.title || t('page'), presentation: dashboardPresentation, back_to: base, image_size: 48,
     preview: catalogPreview(locale, t('value_1_preview', { value_1: page.title || t('page') }), preview, true),
-    fields: [
-      { key: 'title', label: t('title'), kind: 'text', value: page.title, trim: true },
-      { key: 'summary', label: t('summary'), kind: 'textarea', value: page.summary ?? '', optional: true, trim: true },
-    ],
-    groups: [{ id: 'offering', label: '' }, { id: 'sections', label: t('sections') }, { id: 'add', label: t('add_a_section') }, { id: 'view', label: '' }, { id: 'delete', label: '' }],
+    fields: [],
+    groups: [{ id: 'offering', label: '' }, { id: 'metadata', label: '' }, { id: 'sections', label: t('sections') }, { id: 'add', label: t('add_a_section') }, { id: 'view', label: '' }, { id: 'delete', label: '' }],
     rows: [...page.product_id ? [{ id: 'offering', group: 'offering', label: t('offering'), summary: t('the_product_this_page_shows'),
-      to: `/dashboard/${encodeURIComponent(slug)}/products/${encodeURIComponent(page.product_id)}` }] : [], ...sectionRows,
+      to: `/dashboard/${encodeURIComponent(slug)}/products/${encodeURIComponent(page.product_id)}` }] : [],
+      ...(['title', 'summary'] as const).map(id => ({ id, label: t(id), summary: page[id] || t('nothing_written_yet'), to: `${pageRoute}/${id}`,
+        group: 'metadata', summary_lines: 2 })),
+      ...sectionRows,
       ...addable.map((definition): CatalogRow => ({ id: `add-${definition.type}`, group: 'add', label: definition.label, summary: definition.description,
         to: `${sectionBase}/new?type=${definition.type}` })),
       ...preview ? [{ id: 'preview', group: 'view', label: t('preview'), to: previewRoute }] : [],
@@ -199,8 +209,6 @@ function pageDocument(event: H3Event, slug: string, editor: Editor): CatalogScre
       { id: 'delete', group: 'delete', label: t('delete_page'), status: 'error' as const,
         action: { kind: 'request' as const, label: t('delete_page'), return_to: base, requests: [{ path: `${api}/${encodeURIComponent(page.id)}`, method: 'DELETE' as const, body: { updated_at: page.document.updated_at } }],
           confirm: { title: t('delete_page'), detail: page.title || t('page'), confirm_label: t('delete_page'), cancel_label: t('cancel') } } }],
-    save_label: t('save'),
-    commit: { kind: 'submit_request', path: `${api}/${encodeURIComponent(page.id)}`, method: 'PATCH', base: pageBody(page, blocks) },
     localization: { ...translationControl(locale, slug), organization_id: organization.id, resource_type: 'content_document', resource_id: page.page_id, resource_label: page.title || t('page'), page: true,
       settings_path: `/dashboard/${encodeURIComponent(slug)}/website/preferences/localization`,
       fields: [{ key: 'title', label: t('title'), source: page.title }, { key: 'summary', label: t('summary'), source: page.summary, multiline: true, rows: 3 }, ...localized] } }

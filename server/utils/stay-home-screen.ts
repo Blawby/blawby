@@ -138,13 +138,13 @@ export function stayPriceScreen(event: H3Event, slug: string, productId: string,
   const rules = price.calendar_rules
   const wholeAmount = (key: string, label: string, value: number | undefined, currency?: string): CatalogField => ({
     key: `calendar_rules.${key}`, label, kind: 'number', value: value == null ? '' : String(value), optional: true, placeholder: t('not_set'),
-    ...(key === 'price_per_extra_person' ? { hint: currency, min: STAY_EXTRA_PERSON_PRICE.min, max: STAY_EXTRA_PERSON_PRICE.max, zero_allowed: true }
-      : currency ? { hint: currency, min: 0, max: 100_000 } : { min: 1, max: 99 }),
+    ...(key === 'price_per_extra_person' ? { suffix: currency, figure: { step: 1 }, min: STAY_EXTRA_PERSON_PRICE.min, max: STAY_EXTRA_PERSON_PRICE.max, zero_allowed: true }
+      : currency ? { suffix: currency, figure: { step: 1 }, min: 0, max: 100_000 } : { min: 1, max: 99 }),
   })
   return form(t('price_and_fees'), base, [
-    { key: 'base_price_minor', label: platformText(locale, 'cms.per_night'), kind: 'money', prominent: true, suffix: price.currency, value: major(price.base_price_minor), optional: true, minor_digits: digits },
+    { key: 'base_price_minor', label: platformText(locale, 'cms.per_night'), kind: 'money', figure: {}, suffix: price.currency, value: major(price.base_price_minor), optional: true, minor_digits: digits },
     { key: 'calendar_rules.weekend_price_minor', label: platformText(locale, 'cms.weekend_price'), kind: 'money', suffix: price.currency, value: major(rules?.weekend_price_minor), optional: true, minor_digits: digits,
-      hint: t('friday_and_saturday_nights'), placeholder: t('same_as_base_price') },
+      figure: {}, hint: t('friday_and_saturday_nights'), placeholder: t('same_as_base_price') },
     ...(Object.keys(STAY_STANDARD_FEE_TYPES) as StayStandardFeeType[]).map(type =>
       wholeAmount(`standard_fees.${type}`, t(type.toLowerCase()), rules?.standard_fees?.[type], price.currency)),
     wholeAmount('guests_included', t('guests_included'), rules?.guests_included),
@@ -154,9 +154,12 @@ export function stayPriceScreen(event: H3Event, slug: string, productId: string,
       records: { item_label: platformText(locale, 'cms.discount_rule_number', { value_1: '{value_1}' }), remove_label: platformText(locale, 'cms.remove_value_1', { value_1: '{value_1}' }), add_label: t('add_discount_rule'), columns: [
         { key: 'rule_type', label: t('discount_rule_type'), kind: 'choice', choices: Object.entries(STAY_PRICING_RULE_TYPES).map(([value, rule]) => ({ value, label: platformText(locale, rule.message), description: platformText(locale, rule.detail) })) },
         { key: 'threshold_one', label: t('discount_rule_threshold'), kind: 'integer' },
-        { key: 'price_change', label: t('discount_rule_percent'), kind: 'integer', suffix: '%' },
+        { key: 'price_change', label: t('discount_rule_percent'), kind: 'integer', suffix: '%', figure: {
+          range: { min: 1, max: 99, step: 1 },
+          consequence: { label: platformText(locale, 'cms.value_1_per_night', { value_1: '{amount}' }), locale, currency: price.currency, base_field: 'base_price_minor', nights: 1, discount: true },
+        } },
       ] } },
-  ], { rows: [{ id: 'open-nightly-calendar', label: t('open_nightly_calendar'), summary: '', to: `/dashboard/${encodeURIComponent(slug)}/calendar?product_id=${encodeURIComponent(productId)}` }] },
+  ], { allow_unchanged: false, rows: [{ id: 'open-nightly-calendar', label: t('open_nightly_calendar'), summary: '', to: `/dashboard/${encodeURIComponent(slug)}/calendar?product_id=${encodeURIComponent(productId)}` }] },
   // The rules this form does not edit ride in its write, so saving prices keeps them.
   (() => { const { weekend_price_minor: _weekend, pricing_rules: _discounts, standard_fees: _fees, guests_included: _guests, price_per_extra_person: _extra, ...kept } = rules ?? {}; return Object.keys(kept).length ? { calendar_rules: kept } : undefined })())
 }

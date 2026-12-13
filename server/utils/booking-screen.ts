@@ -127,7 +127,8 @@ export function bookingScreenPane(event: H3Event, slug: string, productId: strin
         ...(table ? [number('duration_minutes', t('table_held_for_minutes'), null, 1), number('seating_interval_minutes', t('a_seating_every_minutes'), null, 5, { max: 1440 })] : []),
       ], { lead: t('set_up_times_for_value_1_to_book_removing_the_calendar_deletes', { value_1: guests }) }, legal ? { scheduling_mode: 'provider' } : undefined)
     }
-    if (concern === 'duration') return form(t('duration'), [number('duration_minutes', t('duration_in_minutes'), config!.duration_minutes, 1)], { lead: t('how_long_does_each_value_1_last_existing_appointments_keep_their_saved', { value_1: occurrence }) })
+    if (concern === 'duration') return form(t('duration'), [number('duration_minutes', t('duration_in_minutes'), config!.duration_minutes, 1, { figure: { step: 1 } })],
+      { allow_unchanged: false, lead: t('how_long_does_each_value_1_last_existing_appointments_keep_their_saved', { value_1: occurrence }) })
     if (concern === 'seatings') return form(t('seatings'), [number('duration_minutes', t('table_held_for_minutes'), config!.duration_minutes, 1), number('seating_interval_minutes', t('a_seating_every_minutes'), config!.seating_interval_minutes, 5, { max: 1440 })],
       { lead: t('tables_are_seated_from_each_opening_in_this_location_s_hours_every') })
     if (concern === 'capacity') {

@@ -71,7 +71,7 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
   const cardPage = raw?.card_page
   const term = query.trim()
   const [cardReads, setCardReads] = useState<{ raw: CatalogScreenDocument; term: string; cards: CatalogRow[]; next: string | null }>()
-  const [cardFailure, setCardFailure] = useState<{ raw: CatalogScreenDocument; term: string; path: string }>()
+  const [cardFailure, setCardFailure] = useState<{ raw: CatalogScreenDocument; term: string; path: string; message: string }>()
   const [readingCards, setReadingCards] = useState(false)
   const cardRequest = useRef<AbortController | null>(null)
   const cardExtent = useRef({ height: 0, content: 0 })
@@ -97,15 +97,15 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
         const ids = new Set(existing.map(card => card.id))
         return { raw, term, cards: [...existing, ...incoming.filter(card => !ids.has(card.id))], next }
       })
-    } catch {
-      if (!controller.signal.aborted) setCardFailure({ raw, term, path })
+    } catch (cause) {
+      if (!controller.signal.aborted) setCardFailure({ raw, term, path, message: say(cause, 'read', raw.card_page?.failed_label) })
     } finally {
       if (cardRequest.current === controller) {
         cardRequest.current = null
         setReadingCards(false)
       }
     }
-  }, [host, raw, term])
+  }, [host, raw, say, term])
   useEffect(() => {
     setReadingCards(false)
     if (firstCardPage) void readCards(firstCardPage, false)
@@ -326,7 +326,7 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
       <SearchBox doc={doc} ink={ink} query={query} setQuery={setQuery} />
       <Tiles doc={doc} ink={ink} query={cardPage ? '' : query} go={go} route={route} />
       {failedCards && cardPage && doc.empty_illustration ? <FailureCard testID="catalog-page-failure" origin={host.apiBaseUrl} ink={ink} failure={{
-        title: cardPage.failed_label, message: cardPage.failed_label, retry_label: cardPage.retry_label, image: doc.empty_illustration,
+        title: cardPage.failed_label, message: failedCards.message, retry_label: cardPage.retry_label, image: doc.empty_illustration,
         retry: () => void readCards(failedCards.path, failedCards.path !== firstCardPage),
       }} /> : null}
       {readingCards && cardPage ? <ActivityIndicator accessibilityLabel={cardPage.loading_label} /> : null}

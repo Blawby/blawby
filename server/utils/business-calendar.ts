@@ -205,14 +205,14 @@ function prepareBusinessCalendar(event: H3Event, path: unknown, requestedOrg: un
   const slotStatements = slots ? slotReadQueries(slots) : []
   const page: BatchQuery[] = [
     calendar.query,
-    ...gridOnly ? [] : [onlyWithAgenda({ query: `SELECT l.id, l.title, l.status, l.updated_at, l.opening_hours, l.special_hours, ${locationAccessSql(member, 'l')} AS can_edit_hours
+    { query: `SELECT l.id, l.title, l.status, l.updated_at, l.opening_hours, l.special_hours, ${locationAccessSql(member, 'l')} AS can_edit_hours
       FROM business_locations l WHERE l.organization_id = ${member.organization} AND ${calendarLocationAccessSql('l', member.user)}
-      ORDER BY l.title, l.id` })],
+      ORDER BY l.title, l.id` },
     ...(params.product_id ? [productScope(params.product_id), ...productPlacement(params.product_id)] : []),
     ...(agenda?.queries.map((statement, index) => index < 2 ? onlyWithAgenda(statement) : statement) ?? []),
     ...(people?.queries.map(onlyWithAgenda) ?? []), ...(search ? [search.query] : []), ...(operations?.queries ?? []),
   ]
-  return { slug, day, params, requestedView, kinds, locale, text, now, gridOnly, agenda, calendar, operations, search, people, homes, homeView, slots, pages: page.length, slotCount: slotStatements.length,
+  return { slug, day, params, requestedView, kinds, locale, text, now, agenda, calendar, operations, search, people, homes, homeView, slots, pages: page.length, slotCount: slotStatements.length,
     // The grid's last statement is the calendar's capabilities, which the page reads first; the batch reads them once.
     statements: [...page, ...slotStatements, ...(homes?.statements.slice(0, -1) ?? []), ...(homeView?.queries ?? [])] }
 }
@@ -223,7 +223,7 @@ export function businessCalendarPane(event: H3Event, path: unknown, requestedOrg
   return { slug: prepared.slug, statements: prepared.statements, read: source => presentBusinessCalendar(event, prepared, source) }
 }
 
-async function presentBusinessCalendar(event: H3Event, { slug, day, params, requestedView, kinds, locale, text, now, gridOnly, agenda, calendar, operations, search, people, homes, homeView, slots, pages, slotCount }: ReturnType<typeof prepareBusinessCalendar>,
+async function presentBusinessCalendar(event: H3Event, { slug, day, params, requestedView, kinds, locale, text, now, agenda, calendar, operations, search, people, homes, homeView, slots, pages, slotCount }: ReturnType<typeof prepareBusinessCalendar>,
   source: MemberResources): Promise<CatalogScreenDocument> {
   const { env, organization } = source
   const rows = source.rows.slice(0, pages)
@@ -231,7 +231,7 @@ async function presentBusinessCalendar(event: H3Event, { slug, day, params, requ
   const principal = memberAccessPrincipal(organization, { env, event })
   const capabilities = calendar.read(rows[0]!)
   if (!capabilities.modes.length && !params.product_id) throw new HTTPError({ statusCode: 403, message: 'The workspace does not grant access to Calendar' })
-  let cursor = gridOnly ? 1 : 2
+  let cursor = 2
   const product = params.product_id ? rows[cursor++]!.results[0] as CalendarProduct | undefined : undefined
   const placement = params.product_id ? { locations: new Set((rows[cursor++]!.results as Array<{ location_id: string }>).map(row => row.location_id)),
     config: rows[cursor++]!.results[0] as { held_online: number; assigned_member_id: string | null } | undefined } : undefined
@@ -265,14 +265,13 @@ async function presentBusinessCalendar(event: H3Event, { slug, day, params, requ
   const found = search ? search.read(rows[cursor++]!, { manage: (await stayAccessFor(principal)).manage, slug, locale }) : null
   const results = view === 'homes' ? null : found
   const offeringChoices = operations?.read(rows.slice(cursor)).products ?? []
-  const grid = !day && view === 'homes' && !params.product_id
-  const calendarLocations = grid ? [] : (rows[1]!.results as CalendarLocation[]).filter(row => !placement || placement.locations.has(row.id))
+  const calendarLocations = (rows[1]!.results as CalendarLocation[]).filter(row => !placement || placement.locations.has(row.id))
   const availableLocations = [...new Map<string, { id: string; title: string; image_url: string | null }>([
     ...calendarLocations.map(({ id, title }) => [id, { id, title, image_url: null }] as const),
     ...(payload?.locations ?? []).map(location => [location.id, location] as const),
   ]).values()]
   const selected = params.location_id ?? sentinel
-  if (!grid && params.location_id && !(product && params.location_id === 'online' && placement?.config?.held_online === 1) && !availableLocations.some(location => location.id === selected)) {
+  if (params.location_id && !(product && params.location_id === 'online' && placement?.config?.held_online === 1) && !availableLocations.some(location => location.id === selected)) {
     throw new HTTPError({ statusCode: 404, message: 'This location is not available in the workspace calendar' })
   }
   const locationId = params.location_id ?? (availableLocations.length === 1 ? availableLocations[0]!.id : undefined)

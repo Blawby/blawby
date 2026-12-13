@@ -412,6 +412,34 @@ test('All Homes draws its first dates from the calendar document and returns to 
     expect(directCalendar?.operation?.kind).toBe('inventory')
     if (directCalendar?.operation?.kind !== 'inventory') throw new Error('The Homes view requires inventory')
     expect(directCalendar.operation.scope?.all_homes_window).toEqual(opening.payload)
+    // The Homes view offers every location the member may filter by, with or without paging, and refuses one that is not the workspace's.
+    const cove = tenant.locations.cove
+    if (!cove) throw new Error('The lodging fixture has no Cove location')
+    const filterChoices = [{ value: '__all__', label: 'All locations' }, { value: cove.id, label: cove.title }]
+    expect(directCalendar.location_filter?.choices.map(({ value, label }) => ({ value, label }))).toEqual(filterChoices)
+    const legacyHomes = await page.request.get('/api/dashboard/bookings/calendar', { params: { view: 'screen', path: path + '?view=homes' } })
+    expect(legacyHomes.status(), await legacyHomes.text()).toBe(200)
+    expect(catalogScreenDocumentSchema.parse(await legacyHomes.json()).business_calendar?.location_filter?.choices.map(({ value, label }) => ({ value, label }))).toEqual(filterChoices)
+    for (const pagination of ['grid', '']) {
+      const unknown = await page.request.get('/api/dashboard/bookings/calendar', { params: { view: 'screen', path: path + '?view=homes&location_id=not-a-location', pagination } })
+      expect(unknown.status()).toBe(404)
+    }
+    const located = await page.request.get('/api/dashboard/bookings/calendar', { params: { view: 'screen', path: path + '?' + new URLSearchParams({ view: 'homes', location_id: cove.id }), pagination: 'grid' } })
+    expect(located.status(), await located.text()).toBe(200)
+    expect(located.headers()['x-d1-round-trip-count']).toBe('1')
+    const locatedCalendar = catalogScreenDocumentSchema.parse(await located.json()).business_calendar
+    if (locatedCalendar?.operation?.kind !== 'inventory' || !locatedCalendar.operation.scope) throw new Error('The located Homes view requires inventory')
+    expect(locatedCalendar.location_filter?.value).toBe(cove.id)
+    const locatedGrid = locatedCalendar.operation.scope.all_homes_window
+    const locatedNext = new URL(locatedCalendar.operation.scope.all_homes.viewport.endpoint, baseURL)
+    expect(locatedNext.searchParams.get('location_id')).toBe(cove.id)
+    locatedNext.searchParams.set('from', locatedGrid.from)
+    locatedNext.searchParams.set('to', locatedGrid.to)
+    locatedNext.searchParams.set('cursor', locatedGrid.pagination!.next_cursor!)
+    const locatedTwo = await page.request.get(locatedNext.href)
+    expect(locatedTwo.status(), await locatedTwo.text()).toBe(200)
+    expect(homeCalendarWindowSchema.parse(await locatedTwo.json()).homes.map(row => row.home.product_id))
+      .toEqual(Array.from({ length: ALL_HOMES_PAGE_SIZE }, (_, index) => tenant.products[`cabin-${String(ALL_HOMES_PAGE_SIZE + index + 1).padStart(2, '0')}`]?.id))
     const firstHome = opening.payload.homes.find(row => row.home.product_id === tenant.products['cabin-01']?.id)
     if (!firstHome) throw new Error('The opening window is missing Cabin 01')
     // The nights of Cabin 01 between the grid's left and right edges.

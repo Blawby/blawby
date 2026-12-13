@@ -308,8 +308,9 @@ function FormOverlay({ level, host, url, colorScheme, parents, titled, store }: 
   const form = useMemo<DashboardHost>(() => ({ ...host,
     titled: screen => titled(key, { ...screen, documentPath, generation: store.generation(documentPath) }),
     changed: extra => {
-    host.changed?.({ documents: [...writeDocuments(level, parents), ...(extra?.documents ?? [])] })
-  } }), [host, level, parents, key, documentPath, store, titled])
+      host.changed?.({ documents: [...writeDocuments(level, parents), ...(extra?.documents ?? [])] })
+    },
+  }), [host, level, parents, key, documentPath, store, titled])
   return <View style={{ position: 'absolute', width: 0, height: 0, overflow: 'hidden' }}>
     <Dashboard screen="form" documentPath={level.documentPath} route={url} colorScheme={colorScheme} host={form} />
   </View>

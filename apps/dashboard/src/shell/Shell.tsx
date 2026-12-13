@@ -102,6 +102,7 @@ export function DashboardShell({ host, url, levels, workspace, personal, covered
   seeds.current = initialDocuments
   useEffect(() => subscribeChanges(scope => {
     for (const path of Object.keys(seeds.current ?? {})) if (affectedDocument(scope, path)) expiredSeeds.current.add(path)
+    for (const path of shownPaths.current) if (affectedDocument(scope, path)) shownPaths.current.delete(path)
     for (const path of drawnAhead.current) if (affectedDocument(scope, path)) drawnAhead.current.delete(path)
     store.invalidate(scope)
     setDrawingAhead(current => current.filter(({ level }) => !affectedDocument(scope, level.documentPath)))
@@ -119,7 +120,8 @@ export function DashboardShell({ host, url, levels, workspace, personal, covered
       if (!opens || opens.split('?')[0] === level.path) return
       const beside = resolveDashboardLevels(opens).at(-1)
       if (!beside || beside.thirdPane && !bp.wide) return
-      value = drawn[beside.documentPath] ?? await store.prefetch(beside.documentPath, FRESH_MS)
+      const served = expiredSeeds.current.has(beside.documentPath) ? undefined : drawn[beside.documentPath]
+      value = served ?? await store.prefetch(beside.documentPath, FRESH_MS)
       level = beside
       at = opens
     }

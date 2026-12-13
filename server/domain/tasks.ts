@@ -635,12 +635,21 @@ function contextIdSets(listed: string, org: string, bookingSet: string, staySet:
       WHERE task.subject_type = 'scheduled_guest_message'
     UNION SELECT ${consultationBookingSql('candidate.id', 'candidate.organization_id')} FROM ${listed} task
       CROSS JOIN product_sessions candidate ON candidate.organization_id = task.organization_id AND candidate.id = task.subject_id WHERE task.subject_type = 'product_session')`
+  const checkout = 'COALESCE(outgoing.actual_check_out_date, outgoing.ends_at)'
+  const incoming = (alias: string) => `${alias}.organization_id = outgoing.organization_id AND ${alias}.product_id = outgoing.product_id
+    AND ${alias}.product_session_id IS NULL AND ${alias}.status = 'confirmed' AND ${alias}.id <> outgoing.id`
+  // A start two UTC days past checkout qualifies in every supported timezone.
+  // Retain every candidate near checkout and through the first such arrival's
+  // local day, including same-day ties for the reader's canonical comparator.
+  const arrivalEnd = `COALESCE(date((SELECT first.starts_at FROM bookings first INDEXED BY bookings_product_window_idx
+    WHERE ${incoming('first')} AND first.starts_at >= date(${checkout}, '+2 days')
+    ORDER BY first.starts_at LIMIT 1), '+3 days'), date(${checkout}, '+3 days'))`
   const stays = `(SELECT subject_id FROM ${listed} WHERE kind = 'turnover'
     UNION SELECT * FROM ${bookingSet}
     ${includeDetails ? `UNION SELECT incoming.id FROM ${listed} task
       CROSS JOIN bookings outgoing ON outgoing.organization_id = task.organization_id AND outgoing.id = task.subject_id
-      JOIN bookings incoming ON incoming.organization_id = outgoing.organization_id AND incoming.product_id = outgoing.product_id
-        AND incoming.product_session_id IS NULL AND incoming.status = 'confirmed' AND incoming.starts_at >= date(outgoing.ends_at, '-1 day')
+      CROSS JOIN bookings incoming INDEXED BY bookings_product_window_idx ON ${incoming('incoming')}
+        AND incoming.starts_at >= date(${checkout}, '-1 day') AND incoming.starts_at < ${arrivalEnd}
       WHERE task.kind = 'turnover'` : ''})`
   const products = `SELECT product_id FROM ${listed} WHERE product_id IS NOT NULL
     UNION SELECT stay.product_id FROM ${staySet} id CROSS JOIN bookings stay ON stay.organization_id = ${org} AND stay.id = id.value WHERE stay.product_session_id IS NULL
@@ -657,11 +666,11 @@ function taskContextParts(org: string, includeDetails: boolean): [facts: BatchQu
   // Only the slot a card's picture comes from: a home's gallery is hundreds of rows the card never shows.
   const pictures = mediaPlacementsQuery({ organizationId: { sql: org }, ownerType: 'product', owners: { sql: productIds }, slot: OWNER_PICTURE_SLOT.product })
   const closure = `SELECT t.id AS task_id, m.id AS message_id, m.body FROM listed t
-      JOIN messages m ON m.organization_id = t.organization_id AND m.dedupe_key = 'task-closed:' || t.id || ':' || t.version
-      JOIN conversations c ON c.organization_id = m.organization_id AND c.id = m.conversation_id
+      CROSS JOIN messages m ON m.organization_id = t.organization_id AND m.dedupe_key = 'task-closed:' || t.id || ':' || t.version
+      CROSS JOIN conversations c ON c.organization_id = m.organization_id AND c.id = m.conversation_id
       WHERE t.closed_at IS NOT NULL AND c.kind = 'team' AND ${conversationMemberSql('c', '(SELECT user_id FROM scope)')}
         AND json_extract(m.payload_json, '$.task_outcome') = 1`
-  const outcomePhotos = messagePhotoRowsSql("mp.owner_type = 'message' AND mp.owner_id IN (SELECT message_id FROM closure)", '', ', mp.sort_order, ma.mime_type')
+  const outcomePhotos = messagePhotoRowsSql(`mp.organization_id = ${org} AND mp.owner_type = 'message' AND mp.owner_id IN (SELECT message_id FROM closure)`, '', ', mp.sort_order, ma.mime_type')
   return [[
     query(`SELECT slug, vertical FROM organization WHERE id = ${org}`),
     query(`SELECT id, title FROM business_locations WHERE organization_id = ${org} AND id IN (SELECT location_id FROM listed WHERE kind <> 'turnover')`),
@@ -696,14 +705,14 @@ function taskContextParts(org: string, includeDetails: boolean): [facts: BatchQu
     query(`SELECT m.id, m.body, m.conversation_id, json_extract(c.payload_json, '$.guest.name') AS guest_name, json_extract(c.payload_json, '$.participant.title') AS participant
       FROM messages m JOIN conversations c ON c.organization_id = m.organization_id AND c.id = m.conversation_id
       WHERE m.organization_id = ${org} AND m.id IN ${subjects('message')}`),
-    query(`WITH closure AS (${closure})
+    query(`WITH closure AS MATERIALIZED (${closure})
       SELECT closure.task_id, closure.message_id, closure.body, photos.owner_id, photos.id, photos.kind, photos.provider, photos.cloudflare_image_id,
         photos.public_url, photos.thumbnail_url, photos.alt_text, photos.width, photos.height, photos.mime_type, photos.sort_order
       FROM closure LEFT JOIN (${outcomePhotos}) photos ON photos.owner_id = closure.message_id
       ORDER BY closure.task_id, photos.sort_order`),
     // Each clean's Can't do it lines, by their keys (tasks.ts declineTask).
     query(`SELECT json_extract(m.payload_json, '$.task_id') AS task_id, json_extract(m.payload_json, '$.name') AS name, json_extract(m.payload_json, '$.reason') AS reason
-      FROM listed t JOIN messages m ON m.organization_id = t.organization_id AND m.dedupe_key >= 'task-response:' || t.id || ':' AND m.dedupe_key < 'task-response:' || t.id || ';'
+      FROM listed t CROSS JOIN messages m ON m.organization_id = t.organization_id AND m.dedupe_key >= 'task-response:' || t.id || ':' AND m.dedupe_key < 'task-response:' || t.id || ';'
       WHERE t.kind = 'turnover' AND json_extract(m.payload_json, '$.task_response') = 'declined' ORDER BY m.occurred_at`),
   ]]
 }

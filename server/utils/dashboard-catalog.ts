@@ -1,3 +1,4 @@
+import { matchesSearch } from '~/shared/search'
 import { applicationLocale, translationControl } from '~/server/utils/localization'
 import { platformText } from '~/shared/platform-locales'
 import { integrationsListPane } from '~/server/utils/dashboard-connections'
@@ -57,7 +58,7 @@ const CATALOG_CARD_PAGE_SIZE = 8
 type CatalogPage = { size: number; search: string; after?: [string, string]; menuAfter?: string }
 
 function catalogPage(query: Record<string, unknown>, isMenu: boolean): CatalogPage | undefined {
-  if (query.document !== 'true' || isMenu) return undefined
+  if (query.document !== 'true' || query.pagination !== 'grid' || isMenu) return undefined
   const invalid = () => new HTTPError({ statusCode: 422, message: 'Choose a valid catalog page' })
   if (query.q !== undefined && (typeof query.q !== 'string' || query.q.length > 200)) throw invalid()
   const search = typeof query.q === 'string' ? query.q.trim() : ''
@@ -440,9 +441,10 @@ export async function presentDashboardCatalog(event: H3Event, slug: string, quer
           native: 'menu', query: place ? { location_id: place.id } : {},
         }
       })
-      const menuStart = page?.menuAfter ? menus.findIndex(menu => menu.id === page.menuAfter) + 1 : 0
+      const visibleMenus = page?.search ? menus.filter(menu => matchesSearch(page.search, [menu.label, menu.summary, menu.eyebrow])) : menus
+      const menuStart = page?.menuAfter ? visibleMenus.findIndex(menu => menu.id === page.menuAfter) + 1 : 0
       if (page?.menuAfter && menuStart === 0) throw new HTTPError({ statusCode: 422, message: 'Choose a valid catalog page' })
-      screen.rows.push(...menus.slice(menuStart))
+      screen.rows.push(...visibleMenus.slice(menuStart))
     }
     screen.rows.push(...offerings.filter(({ product }) => product.kind !== 'dish' && (kind === 'all' || product.kind === kind)).map(({ product, internalName, image }) => ({
       ...item(product, location?.id, internalName), image: mediaStillUrl(image),
@@ -527,12 +529,12 @@ export async function presentDashboardCatalog(event: H3Event, slug: string, quer
       }
     }
     if (page) {
-      const more = document.cards.length > page.size || (listings?.homes.length ?? offerings.length) === page.size
+      document.search ??= { label: t('search'), empty_label: t('no_results_for_value_1', { value_1: '' }) }
+      const more = document.cards.length > page.size
       document.cards = document.cards.slice(0, page.size)
       const last = document.cards.at(-1)
-      const productName = listings ? listings.homes.at(-1)?.internal_name : offerings.find(({ product }) => product.id === last?.id)?.product.name
-      const next = last && (last.native === 'menu' ? ['menu', last.label, last.id] : productName ? ['product', productName, last.id] : null)
-      const params = new URLSearchParams({ org: slug, document: 'true', kind })
+      const next = last && [last.native === 'menu' ? 'menu' : 'product', last.label, last.id]
+      const params = new URLSearchParams({ org: slug, document: 'true', pagination: 'grid', kind })
       if (typeof query.location_id === 'string') params.set('location_id', query.location_id)
       const endpoint = '/api/dashboard/catalog?'
       const first = endpoint + params
@@ -693,7 +695,7 @@ export function prepareDashboardCatalog(scope: { organizationId: string | { sql:
   const selected = typeof query.location_id === 'string' ? query.location_id : undefined
   const homes = prepareDashboardCatalogHomes(query.document === 'true', page && { ...page, locationId: selected }, query.cursor === undefined && !page?.search && (!page || !selected))
   const firstPage = page && query.cursor === undefined
-  const counts = firstPage ? {
+  const counts = page ? {
     query: `SELECT p.kind, count(*) AS total FROM products p WHERE ${productsInScope}
       ${selected ? 'AND EXISTS (SELECT 1 FROM product_locations pl WHERE pl.organization_id = p.organization_id AND pl.product_id = p.id AND pl.location_id = ?)' : ''}
       GROUP BY p.kind`, params: [...scopeParams, ...selected ? [selected] : []],

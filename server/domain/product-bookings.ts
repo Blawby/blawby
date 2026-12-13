@@ -846,12 +846,13 @@ export function bookedRecordsInRange(viewer: ViewerTerms, range: ({ from: string
     const earliest = `${addLocalDays(range.from, -MAX_STAY_NIGHTS - 2)}T00:00:00.000Z`
     const first = `${addLocalDays(range.from, -1)}T00:00:00.000Z`
     const last = `${addLocalDays(range.to, 1)}T23:59:59.999Z`
-    const tracksMoney = `b.status = 'confirmed' AND b.owner = 'app' AND b.channel = 'direct' AND b.total_minor IS NOT NULL`
+    const tracksMoney = 'b.total_minor IS NOT NULL'
     return {
       query: `WITH grid_bookings AS MATERIALIZED (
         SELECT b.id, b.product_id, b.status, b.starts_at, b.ends_at, b.actual_check_out_date, b.timezone,
           b.adults, b.children, b.channel, b.owner, b.total_minor, b.monthly_rate_minor, b.created_at, b.deposit_minor, b.organization_id,
-          ${privateColumn("json_extract(r.payload_json, '$.guest.name')")} AS guest_name, r.id AS conversation_id, ${known} AS viewer_can_read_details
+          ${privateColumn("json_extract(r.payload_json, '$.guest.name')")} AS guest_name, r.id AS conversation_id,
+          ${conversationMemberSql('r', viewer.user)} AS viewer_seated, ${known} AS viewer_can_read_details
         FROM (${homes.query}) page_home
         CROSS JOIN bookings b INDEXED BY bookings_product_window_idx ON b.product_id = page_home.product_id
           AND b.starts_at >= ? AND b.starts_at <= ? AND b.ends_at >= ?
@@ -865,7 +866,8 @@ export function bookedRecordsInRange(viewer: ViewerTerms, range: ({ from: string
           AND subject_type = 'booking' AND subject_id IN (SELECT b.id FROM grid_bookings b WHERE ${tracksMoney})
       ) SELECT b.id, b.product_id, 'stay' AS product_kind, 'nights' AS unit, b.status, b.starts_at, b.ends_at,
         b.actual_check_out_date, b.timezone, b.adults, b.children, b.channel, b.owner, b.guest_name, b.conversation_id,
-        b.viewer_can_read_details, b.total_minor, b.monthly_rate_minor, b.created_at, b.deposit_minor,
+        b.viewer_seated, b.viewer_can_read_details, b.total_minor, b.monthly_rate_minor, b.created_at, b.deposit_minor,
+        ${overbookedStaySql('b')} AS overbooked,
         ${stayCalendarMoneySql('b', 'grid_payments', `${management} AND ${tracksMoney}`)} AS calendar_money,
         ${management} AS viewer_manages_money
       FROM grid_bookings b ORDER BY b.starts_at, b.id`,

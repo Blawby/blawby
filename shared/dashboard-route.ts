@@ -175,7 +175,7 @@ const SPECIAL = ([
   ['calendar', (context, slug) => {
     const day = /\/calendar\/((\d{4}-\d{2})-\d{2})$/.exec(context.open ?? '')
     const query = context.open?.startsWith(`${context.path}/nights`) ? besideNights(context.query) : context.query
-    return { ...catalog(businessCalendarLink(slug, { ...query, ...day && { month: day[2], date: day[1] } }).document.endpoint, slug), screen: 'business_calendar' }
+    return { ...catalog(businessCalendarLink(slug, { ...query, ...day && { month: day[2], date: day[1] } }).document.endpoint + '&pagination=grid', slug), screen: 'business_calendar' }
   }],
   // A day is a date; `calendar/sessions` is the prefix of a session's form, not a day.
   ['calendar/:day', (context, slug) => /^\d{4}-\d{2}-\d{2}$/.test(context.params.day!) ? catalog(businessCalendarLink(slug, context.query, context.params.day).document.endpoint, slug) : undefined],
@@ -196,7 +196,7 @@ const SPECIAL = ([
   ['products', (context, slug) => {
     const menuOpen = context.open === context.path + '/menu' || context.open?.startsWith(context.path + '/menu/')
     const kind = menuOpen ? undefined : context.query.kind === 'dish' ? 'menu' : context.query.kind
-    return catalog(catalogFilterLink(slug, kind, menuOpen ? undefined : locationScope(context)).document.endpoint, slug)
+    return catalog(catalogFilterLink(slug, kind, menuOpen ? undefined : locationScope(context)).document.endpoint + '&pagination=grid', slug)
   }],
   ['products/menu', (context, slug) => catalog(catalogMenuLink(slug, context.query.location_id).document.endpoint, slug)],
   ['products/menu/:collection_id', (context, slug) => catalog(catalogMenuLink(slug, context.query.location_id, context.params.collection_id, undefined, context.query.kind === 'dish' ? 'section' : 'collection').document.endpoint, slug)],

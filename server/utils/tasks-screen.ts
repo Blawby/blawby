@@ -54,7 +54,7 @@ export function tasksScreenPane(event: H3Event, slug: string, query: Record<stri
   if (leaf === 'index') {
     const list = parseTaskListQuery(query)
     const origin = historyBack(base, list, query.back)
-    const plan = prepareTaskList(list, new Date(), { includeDetails: false })
+    const plan = prepareTaskList(list)
     return { slug, statements: plan.queries, read: async ({ env, organization, rows }) =>
       taskList(event, slug, list, await plan.read(rows, await taskViewer(memberAccessPrincipal(organization, { env, event }))), origin) }
   }

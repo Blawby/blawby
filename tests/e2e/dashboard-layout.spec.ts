@@ -11,7 +11,7 @@ import { countCatalog, type CatalogCounts } from '../../utils/product-presentati
 import { seed, seededTenant } from './seed/manifest'
 import { readLocalTenant } from './test-env'
 import { addLocalDays, calendarDayOffset } from '../../shared/calendar-date'
-import { ALL_HOMES_PAGE_SIZE, ALL_HOMES_VISIBLE_DESKTOP_DAYS, homeCalendarWindowSchema, placesCalendarWindowSchema } from '../../shared/home-calendar-viewport'
+import { ALL_HOMES_FIRST_WINDOW_DAYS, ALL_HOMES_PAGE_SIZE, ALL_HOMES_VISIBLE_DESKTOP_DAYS, homeCalendarWindowSchema, placesCalendarWindowSchema } from '../../shared/home-calendar-viewport'
 import { formatCalendarDate, localDateAt, localDateTimeToInstant } from '../../utils/timezone'
 const WIDE = { width: 1440, height: 900 }
 const PHONE = { width: 390, height: 844 }
@@ -120,7 +120,7 @@ test('All Homes draws its first dates from the calendar document and returns to 
   }
   // The grid's first dates are the calendar document's: read back through the document endpoint, not the page that drew them.
   async function readOpening() {
-    const response = await page.request.get('/api/dashboard/bookings/calendar', { params: { view: 'screen', path } })
+    const response = await page.request.get('/api/dashboard/bookings/calendar', { params: { view: 'screen', path, pagination: 'grid' } })
     expect(response.status(), await response.text()).toBe(200)
     expect(response.headers()['x-d1-round-trip-count']).toBe('1')
     expect(Number(response.headers()['x-d1-rows-read'])).toBeGreaterThan(0)
@@ -130,7 +130,8 @@ test('All Homes draws its first dates from the calendar document and returns to 
     const payload = operation.scope.all_homes_window
     const { from, to } = payload
     const days = calendarDayOffset(from, to)
-    expect(days).toBeGreaterThan(0)
+    expect(operation.scope.all_homes.viewport.max_days).toBe(ALL_HOMES_VISIBLE_DESKTOP_DAYS)
+    expect(days).toBe(operation.scope.all_homes.viewport.max_days + 2)
     expect(payload.homes).toHaveLength(ALL_HOMES_PAGE_SIZE)
     expect(payload.pagination).toMatchObject({ total: 64, next_cursor: expect.any(String) })
     const exactDates = Array.from({ length: days }, (_, index) => addLocalDays(from, index))
@@ -158,7 +159,7 @@ test('All Homes draws its first dates from the calendar document and returns to 
     expect(nextCursor).toBeNull()
     const ordered = [payload, ...laterPages].flatMap(grid => grid.homes.map(row => row.home.product_id))
     expect(ordered).toEqual(Array.from({ length: 64 }, (_, index) => tenant.products[`cabin-${String(index + 1).padStart(2, '0')}`]?.id))
-    return { from, to, days, payload, last: laterPages.at(-1)!, cursors }
+    return { from, to, days, payload, last: laterPages.at(-1)!, cursors, anchor: operation.scope.all_homes.viewport.anchor }
   }
 
   const requested: Array<{ from: string; to: string; cursor: string | null }> = []
@@ -178,7 +179,14 @@ test('All Homes draws its first dates from the calendar document and returns to 
     // The page request read the grid's first dates, so the browser reads none on arrival.
     expect(requested).toEqual([])
     const opening = await readOpening()
-    const direct = await page.request.get('/api/dashboard/bookings/calendar', { params: { view: 'screen', path: path + '?view=homes' } })
+    const legacy = await page.request.get('/api/dashboard/bookings/calendar', { params: { view: 'screen', path } })
+    expect(legacy.status(), await legacy.text()).toBe(200)
+    const legacyOperation = catalogScreenDocumentSchema.parse(await legacy.json()).business_calendar?.operation
+    if (legacyOperation?.kind !== 'inventory' || !legacyOperation.scope) throw new Error('The cursorless Calendar document is missing')
+    expect(new URL(legacyOperation.scope.all_homes.viewport.endpoint, baseURL).searchParams.get('view')).toBe('all_homes')
+    expect(legacyOperation.scope.all_homes_window.homes).toHaveLength(64)
+    expect(calendarDayOffset(legacyOperation.scope.all_homes_window.from, legacyOperation.scope.all_homes_window.to)).toBe(ALL_HOMES_FIRST_WINDOW_DAYS)
+    const direct = await page.request.get('/api/dashboard/bookings/calendar', { params: { view: 'screen', path: path + '?view=homes', pagination: 'grid' } })
     expect(direct.status(), await direct.text()).toBe(200)
     expect(direct.headers()['x-d1-round-trip-count']).toBe('1')
     const directCalendar = catalogScreenDocumentSchema.parse(await direct.json()).business_calendar
@@ -204,15 +212,46 @@ test('All Homes draws its first dates from the calendar document and returns to 
     expect(await cell.getAttribute('aria-label')).toContain(price.spoken)
     const width = await horizontal.evaluate(element => element.clientWidth)
     const { day_column_width: dayWidth, home_column_width: homeWidth, row_height: rowHeight } = opening.payload.presentation
-    const visibleDays = Math.ceil((width - Math.min(homeWidth, Math.floor(width * 0.44))) / dayWidth)
+    const visibleDays = Math.ceil((width - Math.min(homeWidth, Math.floor(width * 0.48))) / dayWidth)
     viewport.width = width
     viewport.visibleDays = visibleDays
-    expect(opening.days).toBeLessThanOrEqual(ALL_HOMES_VISIBLE_DESKTOP_DAYS + 2)
-    expect(opening.days).toBeGreaterThanOrEqual(visibleDays)
+    expect(opening.days).toBe(ALL_HOMES_VISIBLE_DESKTOP_DAYS + 2)
 
     const gridBox = await horizontal.boundingBox()
     if (!gridBox) throw new Error('The calendar scroller did not have a visible viewport')
+    const viewportFrom = opening.anchor
+    const entered = addLocalDays(viewportFrom, visibleDays)
+    const lastShown = addLocalDays(entered, -1)
+    expect(entered < opening.payload.to).toBe(true)
+    const seededRight = addLocalDays(opening.payload.to, -1)
     await page.mouse.move(gridBox.x + gridBox.width / 2, gridBox.y + gridBox.height / 2)
+    let offset = 0
+    const scrollDate = async (columns: number) => {
+      await page.mouse.wheel((columns - offset) * dayWidth, 0)
+      offset = columns
+    }
+    const distanceToEdge = calendarDayOffset(lastShown, seededRight)
+    await measureFrames('horizontal', async () => {
+      await scrollDate(distanceToEdge)
+      await expect(vertical.getByTestId(`night-${firstHome.home.product_id}-${seededRight}`)).toBeInViewport()
+    })
+    expect(requested).toEqual([])
+    await scrollDate(0)
+    await expect.poll(shownDates).toEqual(shown)
+
+    await page.mouse.move(gridBox.x + gridBox.width / 2, gridBox.y + gridBox.height / 2)
+    await page.mouse.wheel(0, rowHeight)
+    await expect.poll(() => vertical.evaluate(element => element.scrollTop)).toBe(rowHeight)
+    expect(requested).toEqual([])
+    const repeated = opening.payload.homes.at(-1)!
+    const renamed = repeated.home.internal_name + ' renamed'
+    await page.route(url => url.pathname === '/api/dashboard/bookings/calendar' && url.searchParams.get('cursor') === opening.cursors[0], async route => {
+      const response = await route.fetch()
+      const payload = homeCalendarWindowSchema.parse(await response.json())
+      const duplicate = { ...repeated, home: { ...repeated.home, internal_name: renamed },
+        nights: repeated.nights.filter(night => night.date >= payload.from && night.date < payload.to) }
+      await route.fulfill({ response, json: { ...payload, homes: [duplicate, ...payload.homes] } })
+    }, { times: 1 })
     await measureFrames('vertical', async () => {
       for (const [index, cursor] of opening.cursors.entries()) {
         const next = page.waitForResponse(response => response.url().includes('/api/dashboard/bookings/calendar') && new URL(response.url()).searchParams.get('cursor') === cursor)
@@ -220,28 +259,35 @@ test('All Homes draws its first dates from the calendar document and returns to 
         expect((await next).status()).toBe(200)
         const firstOnPage = (index + 1) * ALL_HOMES_PAGE_SIZE + 1
         await vertical.getByRole('button', { name: `Cabin ${String(firstOnPage).padStart(2, '0')}`, exact: true }).waitFor({ state: 'attached' })
+        expect(requested).toEqual(opening.cursors.slice(0, index + 1).map(cursor => ({ from: viewportFrom, to: entered, cursor })))
+        if (index === 0) {
+          await vertical.evaluate((element, top) => element.scrollTo({ top }), (ALL_HOMES_PAGE_SIZE - 4) * rowHeight)
+          await expect(vertical.getByRole('button', { name: renamed, exact: true })).toBeInViewport()
+          await expect(vertical.getByRole('button', { name: renamed, exact: true })).toHaveCount(1)
+          await expect(vertical.getByRole('button', { name: repeated.home.internal_name, exact: true })).toHaveCount(0)
+        }
       }
       await page.mouse.wheel(0, 6_000)
       await expect(page.getByRole('button', { name: 'Cabin 64', exact: true })).toBeInViewport()
     })
     const original = await vertical.evaluate(element => element.scrollTop)
     viewport.top = original
-    expect(original).toBeGreaterThan(0)
-    expect(requested.map(read => read.cursor)).toEqual(opening.cursors)
-    const startX = await horizontal.evaluate(element => element.scrollLeft)
-    const requestsBeforeScroll = requested.length
-    // The first night past the right edge (scrolling down left the dates where they were), which the scroll brings in from the first dates.
-    const lastShown = shown.at(-1)
-    if (!lastShown) throw new Error('The grid showed no nights for Cabin 01')
-    const entered = addLocalDays(lastShown, 1)
-    await measureFrames('horizontal', async () => {
-      await page.mouse.wheel(dayWidth * 2 + 1, 0)
-      await expect.poll(() => horizontal.evaluate(element => element.scrollLeft)).toBeGreaterThan(startX)
-      const entering = vertical.getByTestId(`night-${cabin.id}-${entered}`)
-      await expect(entering).toBeInViewport()
-      await expect(entering).not.toHaveText('…')
-    })
-    await expect.poll(() => requested.length).toBeGreaterThan(requestsBeforeScroll)
+    const continuationReads = opening.cursors.map(cursor => ({ from: viewportFrom, to: entered, cursor }))
+    expect(requested).toEqual(continuationReads)
+    await scrollDate(1)
+    const entering = vertical.getByTestId(`night-${cabin.id}-${entered}`)
+    await expect(entering).toBeInViewport()
+    await expect(entering).not.toHaveText('…')
+    const extensionReads = opening.cursors.map(cursor => ({ from: entered, to: addLocalDays(entered, 1), cursor }))
+    await expect.poll(() => requested).toEqual([...continuationReads, ...extensionReads])
+    await scrollDate(distanceToEdge + 1)
+    const pastOpening = { from: opening.payload.to, to: addLocalDays(opening.payload.to, 1), cursor: null }
+    await expect.poll(() => requested).toEqual([
+      ...continuationReads, ...extensionReads, pastOpening,
+      ...opening.cursors.map(cursor => ({ from: addLocalDays(entered, 1), to: pastOpening.to, cursor })),
+    ])
+    await expect(vertical.getByTestId(`night-${cabin.id}-${pastOpening.from}`)).not.toHaveText('…')
+    await scrollDate(1)
 
     const june = opening.last.bookings.find(stay => stay.product_id === cabin.id && stay.guest_name === 'June Park')
     if (!june?.to) throw new Error('The signed Calendar data did not authorize the Cabin 64 reservation')
@@ -364,12 +410,81 @@ test('All Homes draws its first dates from the calendar document and returns to 
     expect(list.business_calendar?.view).toBe('list')
     expect(list.rows).toContainEqual(expect.objectContaining({
       id: `stay:${june.booking_id}:arrival`, group: june.check_in_date, label: june.guest_name,
+      to: `/dashboard/${tenant.slug}/calendar/reservation/${june.booking_id}?${new URLSearchParams({ view: 'list', month: currentMonth })}`,
     }))
+    const readCount = requested.length
+    await open(page, path)
+    await expect(page.getByRole('button', { name: 'Cabin 01', exact: true })).toBeInViewport()
+    expect(requested.slice(readCount)).toEqual([])
     expect(errors).toEqual([])
   } finally {
     await testInfo.attach('calendar-viewport-reads.json', {
       body: JSON.stringify({ reads, viewport, frameTimings, errors }, null, 2), contentType: 'application/json',
     })
+  }
+})
+
+test('Catalog finds an accented offering beyond page one and stops at an exact page', async ({ page, baseURL }, testInfo) => {
+  const tenant = seededTenant('legal')
+  const release = await acquireTenantMutationLock(testInfo, tenant.organizationId)
+  const created: string[] = []
+  const endpoint = '/api/dashboard/catalog'
+  const path = `/dashboard/${tenant.slug}/products?kind=service`
+  try {
+    await loginAs(page.request, baseURL!, 'user-e2e-ncls-owner', tenant.organizationId)
+    await dismissPreviewToolbar(page)
+    const read = async (pagination = 'grid') => {
+      const response = await page.request.get(endpoint, { params: { org: tenant.slug, document: 'true', pagination, kind: 'service' } })
+      expect(response.status(), await response.text()).toBe(200)
+      return catalogScreenDocumentSchema.parse(await response.json())
+    }
+    const add = async (name: string) => {
+      const response = await mcpRequest(page.request, baseURL!, { method: 'tools/call', toolName: 'create_product',
+        args: { organization_id: tenant.organizationId, kind: 'service', name, active: true, idempotency_key: 'catalog-search-' + created.length } })
+      expect(response.status(), await response.text()).toBe(200)
+      const { product } = mcpData<{ product: Product }>(await response.json())
+      created.push(product.id)
+      return product.id
+    }
+    const initial = await read()
+    expect(initial.cards?.length).toBe(2)
+    for (const name of ['Appeals', 'Contracts', 'Estate Administration', 'Guardianship', 'Mediation', 'Tenant Advocacy']) await add(name)
+    const exact = await read()
+    expect(exact.cards).toHaveLength(8)
+    expect(exact.card_page).toMatchObject({ next: null, counts: { service: 8 } })
+    const target = await add('Éstate Planning')
+    const first = await read()
+    expect(first.cards).toHaveLength(8)
+    expect(first.cards?.map(card => card.id)).not.toContain(target)
+    expect(first.card_page?.counts?.service).toBe(9)
+    const next = first.card_page?.next
+    if (!next) throw new Error('The ninth offering needs a continuation')
+    const tail = await page.request.get(next)
+    expect(tail.status(), await tail.text()).toBe(200)
+    const last = catalogScreenDocumentSchema.parse(await tail.json())
+    expect(last.cards?.map(card => card.id)).toEqual([target])
+    expect(last.card_page).toMatchObject({ next: null, counts: { service: 9 } })
+    const legacy = await read('')
+    expect(legacy.cards).toHaveLength(9)
+    expect(legacy.card_page).toBeUndefined()
+    await page.setViewportSize(WIDE)
+    await open(page, path)
+    const lookup = page.waitForResponse(response => {
+      const url = new URL(response.url())
+      return url.pathname === endpoint && url.searchParams.get('q') === 'ESTATE PLANNING'
+    })
+    await page.getByRole('searchbox', { name: 'Search', exact: true }).fill('ESTATE PLANNING')
+    const matching = await lookup
+    expect(matching.status(), await matching.text()).toBe(200)
+    expect(catalogScreenDocumentSchema.parse(await matching.json()).cards?.map(card => card.id)).toEqual([target])
+    await expect(page.getByText('Éstate Planning', { exact: true })).toBeVisible()
+  } finally {
+    try {
+      for (const productId of created) {
+        const response = await page.request.delete(`/api/editor/organizations/${tenant.organizationId}/products/${productId}`)
+        expect(response.status(), await response.text()).toBe(200)
+      }
+    } finally { await release() }
   }
 })
 
@@ -380,7 +495,7 @@ test('Catalog keeps earlier listings when it loads the next page on desktop and 
   const path = `/dashboard/${tenant.slug}/products`
   const location = tenant.locations.cove
   if (!location) throw new Error('The lodging fixture has no Cove location')
-  const filtered = await page.request.get('/api/dashboard/catalog', { params: { org: tenant.slug, document: 'true', location_id: location.id } })
+  const filtered = await page.request.get('/api/dashboard/catalog', { params: { org: tenant.slug, document: 'true', pagination: 'grid', location_id: location.id } })
   expect(filtered.status(), await filtered.text()).toBe(200)
   expect(filtered.headers()['x-d1-round-trip-count']).toBe('1')
   const filteredPage = catalogScreenDocumentSchema.parse(await filtered.json())
@@ -388,7 +503,7 @@ test('Catalog keeps earlier listings when it loads the next page on desktop and 
   expect(new URL(filteredPage.card_page!.next!, baseURL).searchParams.get('location_id')).toBe(location.id)
   for (const [label, viewport] of [['desktop', WIDE], ['phone', PHONE]] as const) {
     await page.setViewportSize(viewport)
-    const opening = await page.request.get('/api/dashboard/catalog', { params: { org: tenant.slug, document: 'true' } })
+    const opening = await page.request.get('/api/dashboard/catalog', { params: { org: tenant.slug, document: 'true', pagination: 'grid' } })
     expect(opening.status(), await opening.text()).toBe(200)
     expect(opening.headers()['x-d1-round-trip-count']).toBe('1')
     const data = catalogScreenDocumentSchema.parse(await opening.json())
@@ -430,7 +545,7 @@ test('A stay on held nights is refused naming the stay there, added anyway by th
     const path = `/dashboard/${tenant.slug}/calendar`
     // The calendar document is read through its endpoint, not the page that draws it.
     const stays = async () => {
-      const response = await page.request.get('/api/dashboard/bookings/calendar', { params: { view: 'screen', path } })
+      const response = await page.request.get('/api/dashboard/bookings/calendar', { params: { view: 'screen', path, pagination: 'grid' } })
       expect(response.status(), await response.text()).toBe(200)
       const operation = catalogScreenDocumentSchema.parse(await response.json()).business_calendar?.operation
       if (operation?.kind !== 'inventory' || !operation.scope) throw new Error('The calendar document did not carry the homes grid')

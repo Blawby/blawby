@@ -114,11 +114,11 @@ export async function readCalendarDocument(event: H3Event, query: Record<string,
     if (typeof query.path !== 'string') throw new HTTPError({ statusCode: 400, message: 'A calendar settings path is required' })
     return (await readDashboardCalendarSettings(event, query.path, query.org)).document
   }
-  return query.view === 'screen' ? readMemberPane(event, businessCalendarPane(event, query.path, query.org)) : undefined
+  return query.view === 'screen' ? readMemberPane(event, businessCalendarPane(event, query.path, query.org, query.pagination === 'grid')) : undefined
 }
 
 /** The calendar screen's statements, read under the viewer's membership, and what reading them needs. */
-function prepareBusinessCalendar(event: H3Event, path: unknown, requestedOrg?: unknown) {
+function prepareBusinessCalendar(event: H3Event, path: unknown, requestedOrg: unknown, paged: boolean) {
   const { slug, day, params, view: requestedView, kinds } = readRoute(path, requestedOrg)
   const locale = applicationLocale(event)
   const text = (key: string, values: Record<string, string | number> = {}) => platformText(locale, `cms.${key}`, values)
@@ -161,7 +161,7 @@ function prepareBusinessCalendar(event: H3Event, path: unknown, requestedOrg?: u
   // first window ride in the same batch whenever the page may draw it.
   const homes = !homeView && (params.product_id || !day && (requestedView === undefined || requestedView === 'homes')) ? prepareCalendarPlacePresence(event, {
     org: slug, product_id: params.product_id, from: params.from ?? params.date, location_id: params.location_id, q: params.q,
-  }, slug, true) : null
+  }, slug, paged) : null
   // An offering's scheduled times over every window the page may draw; a stay's calendar is its homes grid instead.
   const slots = params.product_id ? {
     organization: { query: member.organization, params: [] }, scope: 'editor' as const, now: now.toISOString(),
@@ -184,8 +184,8 @@ function prepareBusinessCalendar(event: H3Event, path: unknown, requestedOrg?: u
 }
 
 /** The calendar screen as a pane: the dashboard page's batch carries its statements. */
-export function businessCalendarPane(event: H3Event, path: unknown, requestedOrg?: unknown): MemberPane<CatalogScreenDocument> {
-  const prepared = prepareBusinessCalendar(event, path, requestedOrg)
+export function businessCalendarPane(event: H3Event, path: unknown, requestedOrg?: unknown, paged = false): MemberPane<CatalogScreenDocument> {
+  const prepared = prepareBusinessCalendar(event, path, requestedOrg, paged)
   return { slug: prepared.slug, statements: prepared.statements, read: source => presentBusinessCalendar(event, prepared, source) }
 }
 
@@ -506,7 +506,7 @@ async function presentBusinessCalendar(event: H3Event, { slug, day, params, requ
     const time = formatTimestamp(item.starts_at, locale, item.timezone, { hour: 'numeric', minute: '2-digit' })
     return { id: item.id, group: item.day_key, label: item.title, summary: [item.subtitle, item.location_title].filter(Boolean).join(' · '), value: time,
       // A reservation opened from here is the Calendar's; a conversation stays in Messages.
-      to: (item.booking_id && item.to === bookingEditorPath(slug, item.booking_id) ? reservation(item.booking_id) : item.to) ?? undefined, image: item.guest_image_url ?? item.resource_image_url, image_fit: 'cover', ...(item.guest_image_url ? { avatar: true as const } : {}),
+      to: (item.booking_id && item.to && (view === 'list' || item.to === bookingEditorPath(slug, item.booking_id)) ? reservation(item.booking_id) : item.to) ?? undefined, image: item.guest_image_url ?? item.resource_image_url, image_fit: 'cover', ...(item.guest_image_url ? { avatar: true as const } : {}),
       icon: item.kind === 'stay' ? 'i-lucide-house' : item.kind === 'post' ? 'i-lucide-newspaper' : 'i-lucide-ticket',
       status: item.status === 'cancelled' ? 'neutral' : undefined, ...(item.status === 'cancelled' ? { badge: { label: text('cancelled'), tone: 'neutral' } }
         : item.blocked ? { badge: { label: text('blocked'), tone: 'warning' } } : {}),

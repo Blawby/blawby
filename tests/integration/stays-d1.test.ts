@@ -10,7 +10,7 @@ import { Miniflare } from 'miniflare'
 import { bindDatabaseEvents, executeBatch } from '../../server/db/index.ts'
 import { createProduct, deleteProduct, getProduct, listOrganizationProducts, removeProductLocation, setProductLocation, setProductPublication, updateProduct } from '../../server/utils/product-management.ts'
 import { deleteDepositEntry, readBookingDeposit, recordDepositEntry, setBookingDeposit } from '../../server/domain/deposits.ts'
-import { applyChannelBooking, cancelStay, createStay, deleteStayPayment, getStay, readHomeCalendar, readStayCalendar, readStayHome, recordStayPayment, importStayNights, quoteStay, setStayNights, stayCheckoutPolicy, updateStay, updateStayHome, type GuestStay, type StayAccess, cancelStayAsGuest, createStayRequest, dispatchStayCheckoutDeadlines, readPublicStayHome, type PublicStayCalendar, stayNightsHeldFirst } from '../../server/domain/stays.ts'
+import { applyChannelBooking, cancelStay, createStay, deleteStayPayment, getStay, readHomeCalendar, readStayCalendar, prepareStayCalendar, readStayHome, recordStayPayment, importStayNights, quoteStay, setStayNights, stayCheckoutPolicy, updateStay, updateStayHome, type GuestStay, type StayAccess, cancelStayAsGuest, createStayRequest, dispatchStayCheckoutDeadlines, readPublicStayHome, type PublicStayCalendar, stayNightsHeldFirst } from '../../server/domain/stays.ts'
 import { listTasks, parseTaskListQuery, taskViewer } from '../../server/domain/tasks.ts'
 import { readUnpaid } from '../../server/domain/unpaid.ts'
 import { changeBooking } from '../../server/domain/guest-threads/booking-changes.ts'
@@ -38,7 +38,7 @@ import { projectStripeConnectedAccount, reserveStripeConnectedAccount } from '..
 import paymentReturnRoute from '../../server/api/public/payments/[payment_id]/return.post.ts'
 import { updateLocation } from '../../server/utils/location-management.ts'
 import { prepareHomesQuote } from '../../server/utils/billing.ts'
-import { listOrganizationNotificationMembers, memberAccessPrincipal, resolveMembership, resolveOrganizationMembership } from '../../server/utils/member-access.ts'
+import { listOrganizationNotificationMembers, memberAccessPrincipal, membershipByIdQuery, resolveMembership, resolveOrganizationMembership, withViewer } from '../../server/utils/member-access.ts'
 import { assertConversationAccess } from '../../server/domain/conversations.ts'
 import { setListingAccess } from '../../server/domain/conversation-participants.ts'
 import { listScheduledGuestMessages, saveMessageTemplate } from '../../server/domain/guest-messaging.ts'
@@ -142,6 +142,71 @@ function code(expected: string) {
 }
 
 const guest = { adults: 2, guest_name: 'Ana', guest_email: 'ana@example.test', total_minor: 45_000 }
+
+const stayWindow = { from: '2026-11-10', to: '2026-11-12' }
+
+async function calendarPage(db: D1Database, input: Parameters<typeof prepareStayCalendar>[0]) {
+  const plan = prepareStayCalendar({ ...input, coverPhotoOnly: true, explainMinimumGaps: true })
+  const viewer = membershipByIdQuery(ORG, OWNER)
+  return plan.read(await executeBatch(db, plan.queries.map(query => withViewer(viewer, query))), true)
+}
+
+test('Calendar pages keep gap context, display-name cursors and Unicode search', { timeout: 120_000 }, async context => {
+  context.mock.timers.enable({ apis: ['Date'], now: Date.parse(NOW) })
+  const { runtime, db, env } = await boot()
+  try {
+    const alpha = await home(db, env, { name: 'Alpha', location: 'cabin-site' })
+    const zulu = await home(db, env, { name: 'Zulu', location: 'lake-site' })
+    const eclair = await home(db, env, { name: 'Éclair', location: 'cabin-site' })
+    await updateStayHome(env, db, manager, eclair.id, { min_nights: 7, calendar_rules: { gap_nights: 5 } })
+    await createStay(db, env, manager, { ...guest, product_id: eclair.id, idempotency_key: 'before-window', check_in_date: '2026-11-08', check_out_date: '2026-11-09' })
+    await createStay(db, env, manager, { ...guest, product_id: eclair.id, idempotency_key: 'after-window', check_in_date: '2026-11-14', check_out_date: '2026-11-15' })
+    const read = (paged: boolean) => calendarPage(db, { ...stayWindow, productId: eclair.id, ...paged && { page: { size: 1 } } })
+    const short = (await read(true)).homes[0]!.nights
+    assert.deepEqual(short, (await read(false)).homes[0]!.nights)
+    assert.deepEqual(short.map(night => night.min_stay_arrival), [1, 1])
+    await updateStayHome(env, db, manager, eclair.id, { calendar_rules: { gap_nights: 4 } })
+    const restricted = (await read(true)).homes[0]!.nights
+    assert.deepEqual(restricted, (await read(false)).homes[0]!.nights)
+    assert.deepEqual(restricted.map(night => night.minimum_gap), Array(2).fill({
+      from: '2026-11-09', to: '2026-11-14', nights: 5, first_minimum: 7,
+    }))
+    await db.prepare('UPDATE product_stay_configs SET internal_name = NULL WHERE product_id = ?').bind(eclair.id).run()
+    const seen = []
+    let after: [string, string] | undefined
+    for (const more of [true, true, false]) {
+      const result = await calendarPage(db, { ...stayWindow, productId: null, page: { size: 1, after } })
+      assert.equal(result.hasNextHome, more)
+      assert.equal(result.homes.length, 1)
+      const { home: row } = result.homes[0]!
+      seen.push(row.product_id)
+      after = [row.internal_name, row.product_id]
+    }
+    assert.deepEqual(seen, [alpha.id, zulu.id, eclair.id])
+    const search = await calendarPage(db, { ...stayWindow, productId: null, search: 'ECLAIR', page: { size: 1 } })
+    assert.deepEqual(search.homes.map(row => [row.home.product_id, row.home.internal_name]), [[eclair.id, 'Éclair']])
+  } finally {
+    await runtime.dispose()
+  }
+})
+
+test('a Calendar bar remains overbooked when the conflict is outside the page dates', { timeout: 120_000 }, async context => {
+  context.mock.timers.enable({ apis: ['Date'], now: Date.parse(NOW) })
+  const { runtime, db, env } = await boot()
+  try {
+    const cabin = await home(db, env, { name: 'Cabin', location: 'cabin-site' })
+    const holder = await createStay(db, env, manager, { ...guest, product_id: cabin.id, idempotency_key: 'holder-window', check_in_date: '2026-11-03', check_out_date: '2026-11-05' })
+    const later = await createStay(db, env, manager, { ...guest, product_id: cabin.id, idempotency_key: 'longer-window', overbooking: true, check_in_date: '2026-11-04', check_out_date: '2026-11-13' })
+    const read = (paged: boolean) => calendarPage(db, { ...stayWindow, productId: cabin.id, ...paged && { page: { size: 1 } } })
+    const before = await read(true)
+    assert.deepEqual(before.stays, (await read(false)).stays)
+    assert.deepEqual(before.stays.map(stay => [stay.booking_id, stay.overbooked]), [[later.id, true]])
+    await cancelStay(db, env, manager, holder.id, { version: holder.version, reason: 'Guest changed plans' })
+    assert.deepEqual((await read(true)).stays.map(stay => [stay.booking_id, stay.overbooked]), [[later.id, undefined]])
+  } finally {
+    await runtime.dispose()
+  }
+})
 
 test('a place to stay is a Product at exactly one location, priced per night', { timeout: 120_000 }, async () => {
   const { runtime, db, env } = await boot()

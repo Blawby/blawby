@@ -1,3 +1,4 @@
+import { searchIndexMatch, searchMatchSql } from '~/server/domain/search'
 import { changedTaskIds, publishChangedJobs } from '~/server/events'
 import { isStayAmenityCodes, NEW_HOME_CANCELLATION_POLICIES, parseStayAmenityAnswers, planStayAmenityAnswers, STAY_ALARM_AMENITIES, STAY_ALARM_DETAIL_KEYS, stayAmenityAvailability, stayCodes, stayCancellationPolicies, stayLongTermCancellationPolicies, stayListingTypes, stayPropertySizeUnits, isStayPropertyType, type StayCancellationPolicy, type StayLongTermCancellationPolicy, type StayPropertyType, type StayPropertyTypeGroup, type StayListingType, type StayPropertySizeUnit } from '~/shared/stay-listing'
 import { getSourceLocale } from '~/server/utils/organization-locales'
@@ -720,21 +721,27 @@ export function preparePublicExperiences(scope: string | { sql: string }) {
 }
 
 /** Catalog cards need offering facts, prices and one image. The editor reads the complete product. */
-export function prepareCatalogOfferings(input: { organizationId: string | { sql: string }; assignedUserId?: OfferingReadScope; kind?: ProductKind; locationId?: string; includeDishes?: boolean; page?: { size: number; after?: [string, string] } }) {
+export function prepareCatalogOfferings(input: { organizationId: string | { sql: string }; assignedUserId?: OfferingReadScope; kind?: ProductKind; locationId?: string; includeDishes?: boolean; page?: { size: number; after?: [string, string]; search?: string } }) {
   const { organizationId } = input
   const { selection: base, params: baseParams } = organizationProductSelection(input)
   const page = input.page
-  const selection = `${base}${input.includeDishes ? '' : " AND p.kind <> 'dish'"}${page?.after ? ' AND (p.name, p.id) > (?, ?)' : ''}
-    ${page ? 'ORDER BY p.name, p.id LIMIT ?' : ''}`
-  const params = [...baseParams, ...page?.after ?? [], ...page ? [page.size] : []]
+  const internal = `(SELECT NULLIF(stay.internal_name, '') FROM product_stay_configs stay WHERE stay.organization_id = p.organization_id AND stay.product_id = p.id)`
+  const name = `COALESCE(${internal}, p.name)`
+  const match = page?.search ? searchMatchSql(page.search, hits => `
+    SELECT product.id, hit.word FROM ${hits} hit CROSS JOIN products product ON ${searchIndexMatch('products', 'product', 'hit')}
+    UNION ALL SELECT stay.product_id AS id, hit.word FROM ${hits} hit CROSS JOIN product_stay_configs stay ON ${searchIndexMatch('product_stay_configs', 'stay', 'hit')}`,
+  { sources: ['products', 'product_stay_configs'], organization: organizationId }) : null
+  const selection = `${base}${input.includeDishes ? '' : " AND p.kind <> 'dish'"}${match ? ` AND p.id IN (${match.sql})` : ''}${page?.after ? ` AND (${name}, p.id) > (?, ?)` : ''}
+    ${page ? `ORDER BY ${name}, p.id LIMIT ?` : ''}`
+  const params = [...baseParams, ...match?.params ?? [], ...page?.after ?? [], ...page ? [page.size + 1] : []]
   const ids = { query: `SELECT p.id ${selection}`, params }
   const relationships = productHydrationQueries(organizationId, ids).slice(0, 6)
   const queries = [
-    { query: `SELECT ${PRODUCT_COLUMNS}, c.internal_name AS stay_internal_name FROM (
+    { query: `SELECT ${PRODUCT_COLUMNS}, NULLIF(c.internal_name, '') AS stay_internal_name FROM (
       SELECT ${PRODUCT_COLUMNS} ${selection}
     ) p LEFT JOIN product_stay_configs c ON c.organization_id = p.organization_id AND c.product_id = p.id
       AND EXISTS (SELECT 1 FROM product_booking_configs b WHERE b.organization_id = p.organization_id AND b.product_id = p.id AND b.unit = 'nights')
-    ORDER BY p.name, p.id`, params },
+    ORDER BY ${page ? "COALESCE(NULLIF(c.internal_name, ''), p.name)" : 'p.name'}, p.id`, params },
     ...relationships,
     mediaPlacementsQuery({ organizationId, ownerType: 'product', slot: 'image', owners: { sql: ids.query, params } }),
   ]

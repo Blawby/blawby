@@ -78,6 +78,7 @@ const calendarStay = z.object({
   unit: z.literal('nights'), booking_id: z.string().check(z.minLength(1)), product_id: z.string().check(z.minLength(1)),
   status: z.string(), guest_name: z.nullable(z.string()), adults: amount, children: amount,
   check_in_date: calendarDate, check_out_date: calendarDate,
+  conversation_id: z.optional(z.nullable(z.string())), total_minor: z.optional(amount), paid_minor: z.optional(z.int()),
   guest_count_label: z.string(), channel: z.optional(z.enum(STAY_CHANNELS)), overbooked: z.optional(z.literal(true)), owed_minor: z.optional(amount), to: z.optional(path),
 })
 

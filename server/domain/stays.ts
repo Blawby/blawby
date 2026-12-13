@@ -1,3 +1,4 @@
+import { searchFieldsMatchSql } from '~/server/domain/search'
 import { turnoverBeforeSql } from '~/server/domain/turnover-checklists'
 import { AIRBNB_ONLY_FIELD_KEYS, type AirbnbOnlyField } from '~/shared/catalog-screen'
 import { platformOrigin } from '~/server/utils/dashboard-notification-links'
@@ -565,9 +566,13 @@ function prepareStayHomesRead(organizationId: string | { sql: string }, productI
 const viewerHomes = (locationId?: string) => ({ sql: `(${roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ operations: ['update'] }))}
     OR ${stayHomeMemberScope('c', BATCH_VIEWER.member, BATCH_VIEWER.role!)})${locationId ? ' AND c.location_id = ?' : ''}`, params: locationId ? [locationId] : [] })
 
-const homeNameAndAddressMatch = (country: boolean) => `instr(lower(c.internal_name || ' ' || p.name || ' ' ||
-  COALESCE((SELECT group_concat(value, ', ' ORDER BY key) FROM json_each(l.address, '$.addressLines')), '') || ' ' ||
-  COALESCE(json_extract(l.address, '$.locality'), '')${country ? " || ' ' || COALESCE(json_extract(l.address, '$.regionCode'), '')" : ''}), lower(?)) > 0`
+const homeDisplayNameSql = "COALESCE(NULLIF(c.internal_name, ''), p.name)"
+const homeNameAndAddressMatch = (search: string, country: boolean) => searchFieldsMatchSql(search, [
+  homeDisplayNameSql, 'p.name',
+  `(SELECT group_concat(value, ', ' ORDER BY key) FROM json_each(l.address, '$.addressLines'))`,
+  "json_extract(l.address, '$.locality')",
+  ...country ? ["json_extract(l.address, '$.regionCode')"] : [],
+])
 
 export function prepareStayHomesDocument(productId: string | BatchQuery | null, locationId?: string) {
   return prepareStayHomesRead({ sql: BATCH_VIEWER.organization }, productId, viewerHomes(locationId))
@@ -579,6 +584,7 @@ export function prepareStayHomeCards(page?: { size: number; after?: [string, str
   const scope = viewerHomes()
   if (!page) return prepareStayHomeSelection({ sql: BATCH_VIEWER.organization }, null, scope, true)
   const org = BATCH_VIEWER.organization
+  const match = page.search ? homeNameAndAddressMatch(page.search, true) : null
   const homeIds = {
     query: `SELECT c.product_id AS id FROM product_stay_configs c
       JOIN products p ON p.organization_id = c.organization_id AND p.id = c.product_id
@@ -586,10 +592,10 @@ export function prepareStayHomeCards(page?: { size: number; after?: [string, str
       ${page.search ? 'JOIN business_locations l ON l.organization_id = c.organization_id AND l.id = c.location_id' : ''}
       WHERE c.organization_id = ${org} AND p.active = 1 AND ${presentProductSql('p')} AND ${scope.sql}
       ${page.locationId ? `AND ${homeListedAtSql}` : ''}
-      ${page.search ? `AND ${homeNameAndAddressMatch(true)}` : ''}
-      ${page.after ? 'AND (c.internal_name, c.product_id) > (?, ?)' : ''}
-      ORDER BY c.internal_name, c.product_id LIMIT ?`,
-    params: [...scope.params, ...page.locationId ? [page.locationId] : [], ...page.search ? [page.search] : [], ...page.after ?? [], page.size],
+      ${match ? `AND ${match.sql}` : ''}
+      ${page.after ? `AND (${homeDisplayNameSql}, c.product_id) > (?, ?)` : ''}
+      ORDER BY ${homeDisplayNameSql}, c.product_id LIMIT ?`,
+    params: [...scope.params, ...page.locationId ? [page.locationId] : [], ...match?.params ?? [], ...page.after ?? [], page.size + 1],
   }
   const shown: BatchQuery = { query: `SELECT id AS product_id FROM ${MERGED_SET}`, params: [] }
   const organization = { query: org, params: [] }
@@ -679,7 +685,7 @@ function stayHomeQueries(
   return [{
     query: `
     SELECT p.id AS product_id, (SELECT json_group_array(v.id) FROM product_variants v WHERE v.organization_id = c.organization_id AND v.product_id = c.product_id) AS variant_ids,
-           p.name, c.internal_name, c.location_id, l.timezone, l.address, o.default_currency,
+           p.name, ${homeDisplayNameSql} AS internal_name, c.location_id, l.timezone, l.address, o.default_currency,
            b.min_nights, b.calendar_rules, ${stayWeekendPriceSql('c')} AS weekend_price_minor, b.cancellation_policy, b.long_term_cancellation_policy
            ${full ? `, p.updated_at, p.description, p.details_json, l.latitude, l.longitude, l.stay_map_sharing,
            b.check_in_time, b.check_in_end_time, b.check_out_time, b.default_capacity AS max_guests,
@@ -705,7 +711,7 @@ function stayHomeQueries(
       LEFT JOIN user assigned_user ON assigned_user.id = assigned_member.userId` : ''}
       ${full || card ? "LEFT JOIN product_channel_mappings m ON m.organization_id = c.organization_id AND m.product_id = c.product_id AND m.provider = 'channex'" : ''}
      WHERE c.organization_id = ${organization.query} AND ${presentProductSql('p')} ${selected ? '' : target ? `AND c.product_id IN (${target.query})` : 'AND p.active = 1'} AND ${scope.sql}
-     ORDER BY c.internal_name, p.id`,
+     ORDER BY ${homeDisplayNameSql}, p.id`,
     params: selected ? [...selected.params ?? [], ...organization.params!, ...scope.params] : [...organization.params!, ...target?.params ?? [], ...scope.params],
   }, {
     // Homes' variants first, then each one's base price by its own index: read from the
@@ -737,7 +743,7 @@ function stayHomesFrom<T extends StayHomeSelection>(
 ): T[] {
   const pricesByHome = Map.groupBy(prices.results as Array<Price & { product_id: string }>, price => price.product_id)
   return (rows.results as Array<Record<string, unknown>>).map((row) => {
-    if (typeof row.internal_name !== 'string' || !row.internal_name.trim()) throw new Error(`Home ${row.product_id} has no internal name`)
+    if (typeof row.internal_name !== 'string' || !row.internal_name.trim()) throw new Error(`Home ${row.product_id} has no display name`)
     const variants = JSON.parse(String(row.variant_ids)) as string[]
     if (variants.length !== 1) fail(409, 'HOME_PRICE_INVALID', `Home ${String(row.product_id)} has ${variants.length} variants; a home has exactly one`, 'variants')
     if (!isCurrencyCode(row.default_currency)) throw new Error(`The organization of home ${String(row.product_id)} has an unsupported default currency`)
@@ -1716,6 +1722,7 @@ export interface StayCalendarStay {
 /** The exact homes the authorized workspace calendar may read. */
 export function stayCalendarHomeIds(input: { productId: string | null; productIds?: string[]; locationId?: string; search?: string; page?: { after?: [string, string]; size: number } }, viewer = BATCH_VIEWER): BatchQuery {
   const { productId, productIds, locationId, search, page } = input
+  const match = search ? homeNameAndAddressMatch(search, false) : null
   const products = productIds ? { sql: 'c.product_id IN (SELECT value FROM json_each(?))', params: [d1JsonStringSet(productIds)] }
     : productId ? { sql: 'c.product_id = ?', params: [productId] } : { sql: 'p.active = 1', params: [] }
   return { query: `SELECT c.product_id AS id FROM product_stay_configs c JOIN products p ON p.organization_id = c.organization_id AND p.id = c.product_id
@@ -1723,10 +1730,10 @@ export function stayCalendarHomeIds(input: { productId: string | null; productId
     WHERE c.organization_id = ${viewer.organization} AND ${presentProductSql('p')} AND ${products.sql}
     AND (${viewer.organizationWide} = 1 OR ${stayHomeMemberScope('c', viewer.member, viewer.role!)})
     ${locationId ? 'AND c.location_id = ?' : ''}
-    ${search ? `AND ${homeNameAndAddressMatch(false)}` : ''}
-    ${page?.after ? 'AND (c.internal_name, c.product_id) > (?, ?)' : ''}
-    ${page ? 'ORDER BY c.internal_name, c.product_id LIMIT ?' : ''}`,
-    params: [...products.params, ...locationId ? [locationId] : [], ...search ? [search] : [], ...page?.after ?? [], ...page ? [page.size] : []] }
+    ${match ? `AND ${match.sql}` : ''}
+    ${page?.after ? `AND (${homeDisplayNameSql}, c.product_id) > (?, ?)` : ''}
+    ${page ? `ORDER BY ${homeDisplayNameSql}, c.product_id LIMIT ?` : ''}`,
+    params: [...products.params, ...locationId ? [locationId] : [], ...match?.params ?? [], ...page?.after ?? [], ...page ? [page.size] : []] }
 }
 
 /** A home's cover, or its first active gallery photo, by the placement index. */
@@ -1768,20 +1775,6 @@ export function prepareStayCalendar(
       const [bookingRows, ...rows] = merged.read(mergedRow!)
       const records = bookingRows!.results as CalendarBookedRecord[]
       const nightData = input.page ? rows.slice(homeQueries.length, -1) : nightRows
-      if (input.page) {
-        const heldByNight = new Map<string, { booking_id: string; held_order: number }>()
-        const conflicts = new Set<string>()
-        for (const hold of nightData[1]!.results as { product_id: string; date: string; booking_id: string; held_order: number }[]) {
-          if (hold.date < input.from || hold.date >= input.to) continue
-          const key = `${hold.product_id} ${hold.date}`
-          const earlier = heldByNight.get(key)
-          if (!earlier || hold.held_order < earlier.held_order || hold.held_order === earlier.held_order && hold.booking_id < earlier.booking_id) {
-            if (earlier) conflicts.add(earlier.booking_id)
-            heldByNight.set(key, hold)
-          } else if (earlier.booking_id !== hold.booking_id) conflicts.add(hold.booking_id)
-        }
-        for (const record of records) if (conflicts.has(record.id)) record.overbooked = 1
-      }
       const listed = homesWithPhotosFrom(rows, (home, row) => ({ ...home, can_edit_nights: manage || Number(row.can_edit_nights) === 1 }))
       const nights = homeNightsFrom(listed, nightData, input.from, input.to, input.explainMinimumGaps) as StayNight[][]
       const shown = new Set(listed.map(home => home.product_id))
@@ -1816,7 +1809,7 @@ export function calendarStays(records: CalendarBookedRecord[], manage: boolean, 
 function stayMoneyOnCalendar(record: CalendarBookedRecord, now: Date): Pick<StayCalendarStay, 'total_minor' | 'paid_minor' | 'owed_minor'> {
   if (record.viewer_manages_money !== undefined) {
     if (!record.viewer_manages_money || record.total_minor === null) return {}
-    if (record.calendar_money === null) return { owed_minor: 0 }
+    if (record.calendar_money === null) throw new Error('A priced calendar booking is missing its payment totals')
     const aggregate = JSON.parse(record.calendar_money!) as {
       offline_payments_json: Pick<StayPayment, 'amount_minor' | 'period_start'>[]
       online_payments_json: Pick<StayOnlinePayment, 'captured_minor' | 'refunded_minor' | 'period_start'>[]
@@ -1829,8 +1822,10 @@ function stayMoneyOnCalendar(record: CalendarBookedRecord, now: Date): Pick<Stay
       installments_json: aggregate.installments_json === null ? null : JSON.stringify(aggregate.installments_json),
     }
     const deposit_received_minor = aggregate.deposit_received_minor
+    const paid = aggregate.offline_payments_json.reduce((sum, payment) => sum + payment.amount_minor, 0)
+      + aggregate.online_payments_json.reduce((sum, payment) => sum + payment.captured_minor - payment.refunded_minor, 0)
     const owed = bookingDues({ ...record, created_at: record.created_at!, deposit_minor: record.deposit_minor ?? null, deposit_received_minor }, money, now)
-    return { owed_minor: owed.reduce((sum, due) => sum + (due.owed ? due.owed_minor : 0), 0) }
+    return { total_minor: record.total_minor, paid_minor: paid, owed_minor: owed.reduce((sum, due) => sum + (due.owed ? due.owed_minor : 0), 0) }
   }
   const { offline_payments_json: offline, online_payments_json: online, installments_json: plan, created_at: createdAt, deposit_minor: deposit, deposit_received_minor: received } = record
   if (offline === undefined || offline === null || online === undefined || online === null || createdAt === undefined || record.total_minor === null) return {}
@@ -1867,8 +1862,7 @@ function homeNightsQueries(organization: BatchQuery, products: BatchQuery, from:
   const org = organization.query, ids = products.query
   const homes = ids === '?' ? 'SELECT ?' : ids
   // A gap is known by the bookings and blocks on both sides of it, so those are read a gap's reach past each end.
-  const reach = visiblePage ? 1 : GAP_REACH
-  const around = [addLocalDays(from, -reach), addLocalDays(to, reach)]
+  const around = [addLocalDays(from, -GAP_REACH), addLocalDays(to, GAP_REACH)]
   if (visiblePage) {
     const page = `(${homes}) page_home`
     const channelPushes = {

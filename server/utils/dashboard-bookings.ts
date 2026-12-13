@@ -260,7 +260,7 @@ export async function dashboardBookingDetailsFrom(
     may_overbook: !access.operationalOnly }
 }
 
-interface CalendarScopeQuery { org?: unknown; location_id?: unknown; product_id?: unknown; from?: unknown; q?: unknown }
+interface CalendarScopeQuery { org?: unknown; location_id?: unknown; product_id?: unknown; from?: unknown; q?: unknown; pagination?: unknown }
 interface BookingListQuery extends CalendarScopeQuery { unit?: unknown; to?: unknown; include_cancelled?: unknown; product_ids?: unknown; cursor?: unknown }
 
 function calendarScope(query: CalendarScopeQuery) {
@@ -457,8 +457,7 @@ function prepareHomesCalendar(event: H3Event, window: HomesWindow, slug: string,
     })
     const stays = calendar.stays.map(stay => {
       const count = stay.adults + stay.children
-      const { conversation_id: _conversation, total_minor: _total, paid_minor: _paid, ...bar } = stay
-      return { ...(window.page ? bar : stay), guest_count_label: platformText(locale, 'cms_metadata.stay.value_guest_value_guests', { count, value: count }),
+      return { ...stay, guest_count_label: platformText(locale, 'cms_metadata.stay.value_guest_value_guests', { count, value: count }),
         ...(readable.has(stay.booking_id) ? { to: calendarReservationPath(slug, stay.booking_id) } : {}) }
     })
     const inventory = { calendar: capabilities.read(rows.at(-1)!), from: window.from, to: window.to, homes, places: [],
@@ -542,7 +541,7 @@ export function calendarAirbnbSetupQuery(): BatchQuery {
 }
 
 export async function readCalendarPlacePresence(event: H3Event, query: CalendarScopeQuery, orgSlug?: string) {
-  const scope = prepareCalendarPlacePresence(event, query, orgSlug)
+  const scope = prepareCalendarPlacePresence(event, query, orgSlug, query.pagination === 'grid')
   return scope.read(await readDashboardMemberResources(event, { slug: scope.slug }, scope.statements))
 }
 

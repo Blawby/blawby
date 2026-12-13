@@ -219,6 +219,31 @@ export function mergeStatements(set: BatchQuery & { context?: string }, parts: B
 }
 
 /**
+ * Row sets and the parts that read them, as one statement that reads each set once (see mergeStatements): a set is one row holding its rows
+ * as a JSON array, `name.rows`, which a part reads with json_each. A set or part with `when` is read only while `when` returns a row. The
+ * sets' rows come back first, then the parts'; a statement whose caller gated it away reads as every result empty.
+ */
+export function mergeRowSets(sets: Array<BatchQuery & { name: string; when?: BatchQuery }>, parts: Array<BatchQuery & { when?: BatchQuery }>) {
+  type Entry = BatchQuery & { when?: BatchQuery }
+  const rows = (entry: Entry, alias = '') => `SELECT json_group_array(json_object(${selectedColumnNames(entry.query)
+    .map(name => `'${name}', item."${name}"`).join(', ')}))${alias} FROM ${entry.when ? `(${entry.when.query}) shown CROSS JOIN ` : ''}(${entry.query}) item`
+  const params = (entry: Entry) => [...entry.when?.params ?? [], ...entry.params ?? []]
+  const columns = [...sets.map((set, index) => `${set.name}.rows AS set_${index}`), ...parts.map((part, index) => `(${rows(part)}) AS part_${index}`)]
+  return {
+    query: {
+      query: `${sets.length ? `WITH ${sets.map(set => `${set.name} AS MATERIALIZED (${rows(set, ' AS rows')})`).join(', ')} ` : ''}SELECT ${columns.join(', ')}${
+        sets.length ? ` FROM ${sets.map(set => set.name).join(', ')}` : ''}`,
+      params: [...sets.flatMap(params), ...parts.flatMap(params)],
+    },
+    read(result: D1Result | undefined): D1Result[] {
+      const row = result?.results[0] as Record<string, string> | undefined
+      return [...sets.map((_, index) => `set_${index}`), ...parts.map((_, index) => `part_${index}`)]
+        .map(column => ({ ...result!, results: row ? JSON.parse(row[column]!) as unknown[] : [] }))
+    },
+  }
+}
+
+/**
  * Every row of a scan that has no natural bound, read a page at a time so a
  * long list is neither cut off nor loaded in one statement. `sql` ends before
  * its LIMIT; the page size and offset are bound here.

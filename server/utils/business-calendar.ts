@@ -403,7 +403,7 @@ async function presentBusinessCalendar(event: H3Event, { slug, day, params, requ
   const screen: CatalogScreenDocument = {
     title, rows: [], fields: [], presentation: dashboardPresentation, image_size: 60, business_calendar: control,
     ...(day ? { back_to: root({ month, q: undefined, offset: undefined }).to, back_label: text('back') }
-      : product ? { back_to: businessCalendarLink(slug).to, back_label: text('calendar'), back_style: 'button' as const } : {}),
+      : product ? { back_to: businessCalendarLink(slug, capabilities.default_mode === 'all_homes' ? { view: 'homes' } : {}).to, back_label: text('calendar'), back_style: 'button' as const } : {}),
     ...(!day ? { filter_label: text('view'), active_filter: view, filters: viewChoices.map(value => ({
       value, label: text(views[value][0]), icon: views[value][1], ...root({ view: value, week: undefined, q: undefined, offset: undefined }),
     })) } : {}),

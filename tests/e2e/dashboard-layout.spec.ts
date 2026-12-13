@@ -388,6 +388,8 @@ test('All Homes draws its first dates from the calendar document and returns to 
     await expect(page.getByRole('button', { name: 'Cabin 01', exact: true })).toBeInViewport()
     // The page request read the grid's first dates, so the browser reads none on arrival.
     expect(requested).toEqual([])
+    // A lodging workspace's Calendar tab names its default view, so opening it reads the homes grid alone.
+    await expect(page.getByRole('link', { name: 'Calendar', exact: true })).toHaveAttribute('href', `/dashboard/${tenant.slug}/calendar?view=homes`)
     const opening = await readOpening()
     const legacy = await page.request.get('/api/dashboard/bookings/calendar', { params: { view: 'screen', path } })
     expect(legacy.status(), await legacy.text()).toBe(200)
@@ -724,6 +726,8 @@ test('Catalog finds an accented offering beyond page one and stops at an exact p
     expect(legacy.card_page).toBeUndefined()
     await page.setViewportSize(WIDE)
     await open(page, path)
+    // A workspace whose calendar opens on bookings keeps the plain Calendar address.
+    await expect(page.getByRole('link', { name: 'Calendar', exact: true })).toHaveAttribute('href', `/dashboard/${tenant.slug}/calendar`)
     const lookup = page.waitForResponse(response => {
       const url = new URL(response.url())
       return url.pathname === endpoint && url.searchParams.get('q') === 'ESTATE PLANNING'

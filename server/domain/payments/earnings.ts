@@ -1,6 +1,6 @@
 import { bookingDay } from '~/server/domain/requests'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
-import type { EarningsPerformance, PayoutDetail, PayoutItem, BookingValueReport } from '~/shared/earnings-display'
+import { channelReservationLabelKey, type EarningsPerformance, type PayoutDetail, type PayoutItem, type BookingValueReport } from '~/shared/earnings-display'
 import type Stripe from 'stripe'
 import { HTTPError } from 'nitro'
 import { executeBatch, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
@@ -175,7 +175,7 @@ export function preparePaymentPerformance(
       breakdown: [
         { key: 'captured_amount', label: platformText(locale, 'cms.payments_received'), display: paymentMoney(selected.paid, currency, locale) },
         { key: 'refunded_amount', label: platformText(locale, 'cms.refunds'), display: paymentMoney(-selected.refunded, currency, locale) },
-        ...selected.channel_reservations.map(row => ({ key: `channel_${row.channel}`, label: platformText(locale, `cms.${row.channel}_reservations`), display: paymentMoney(row.amount, row.currency, locale) })),
+        ...selected.channel_reservations.map(row => ({ key: `channel_${row.channel}`, label: platformText(locale, channelReservationLabelKey(row.channel)), display: paymentMoney(row.amount, row.currency, locale) })),
         { key: 'net', label: `${platformText(locale, 'cms.total')} (${currency})`, display: paymentMoney(selected.total, currency, locale) },
       ],
       statistics: [

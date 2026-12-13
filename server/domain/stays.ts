@@ -4405,15 +4405,15 @@ export function channelReservationAmountQuery(organizationId: string | { sql: st
     query: `SELECT b.channel, b.currency, b.total_minor, b.starts_at, b.timezone
        FROM bookings b
       WHERE b.organization_id = ${typeof organizationId === 'string' ? '?' : organizationId.sql}
-        AND b.owner = 'channel' AND b.channel IN ('airbnb', 'booking_com', 'vrbo') AND b.status = 'confirmed' AND b.product_session_id IS NULL
+        AND b.owner = 'channel' AND b.status = 'confirmed' AND b.product_session_id IS NULL
         AND b.starts_at >= ? AND b.starts_at < ?`,
     params: [...(typeof organizationId === 'string' ? [organizationId] : []), addLocalDays(from, -1), `${addLocalDays(until, 1)}T14:00:00.000Z`],
   }
 }
 
 export function channelReservationAmounts(result: D1Result, year: number) {
-  const reservations = result.results as Array<{ channel: string; currency: string; total_minor: number; starts_at: string; timezone: string }>
-  const totals = new Map<string, { month: string; channel: string; currency: string; amount: number; count: number }>()
+  const reservations = result.results as Array<{ channel: StayChannel; currency: string; total_minor: number; starts_at: string; timezone: string }>
+  const totals = new Map<string, { month: string; channel: StayChannel; currency: string; amount: number; count: number }>()
   for (const reservation of reservations) {
     const month = bookingDay(reservation.starts_at, reservation.timezone).slice(0, 7)
     if (!month.startsWith(`${year}-`)) continue
@@ -4423,7 +4423,7 @@ export function channelReservationAmounts(result: D1Result, year: number) {
   }
   const rows = [...totals.values()].sort((a, b) => a.channel.localeCompare(b.channel) || a.currency.localeCompare(b.currency))
   for (const row of rows) {
-    if (!['airbnb', 'booking_com', 'vrbo'].includes(row.channel) || !isCurrencyCode(row.currency)
+    if (!STAY_CHANNELS.includes(row.channel) || !isCurrencyCode(row.currency)
       || !Number.isSafeInteger(row.amount) || row.amount < 0 || !Number.isSafeInteger(row.count) || row.count < 1) {
       throw new HTTPError({ statusCode: 500, statusMessage: 'A channel reservation summary is invalid',
         data: { code: 'CHANNEL_RESERVATION_AMOUNT_INVALID', field: `channelReservations.${row.channel}.${row.currency}` } })

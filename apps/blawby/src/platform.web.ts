@@ -117,7 +117,7 @@ export const platform: Platform = {
   pick: choose,
   async pickTextFile(maxBytes) {
     const { files, refused } = await choose('csv', maxBytes)
-    if (refused.length) throw new Error(refused[0])
+    if (refused.length) throw new Error('CSV_FILE_TOO_LARGE')
     const file = files[0]?.part as File | undefined
     return file ? { name: file.name, text: await file.text() } : undefined
   },

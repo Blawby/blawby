@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { ActivityIndicator, Pressable, Text, View } from 'react-native'
+import { ActivityIndicator, Platform, Pressable, Text, View } from 'react-native'
 import type { CatalogScreenDocument } from '../../../../shared/catalog-screen'
+import { reportBrowserError } from '../../../../utils/browser-error-reporter'
 import type { DashboardHost } from '../host'
 import { SearchField } from '../FormControls'
 import { FailureCard } from '../FailureCard'
@@ -35,7 +36,11 @@ export function PlaceSearch({ doc, host, ink, saved }: { doc: CatalogScreenDocum
         const response = await host.request(control.autocomplete_path, 'POST', { input: input.trim(), session_token: session.current })
         if (!isSuggestions(response)) throw new Said(control.failure)
         if (request === latest.current) setSuggestions(response.suggestions)
-      } catch { if (request === latest.current) setFailure(control.failure) }
+      } catch (cause) {
+        if (request === latest.current) setFailure(control.failure)
+        if (Platform.OS === 'web') reportBrowserError(cause, 'browser_error', 'search Google Maps')
+        else globalThis.reportError?.(cause)
+      }
     }, 300)
     return () => { latest.current++; clearTimeout(timer) }
   }, [input, control, host, attempt])
@@ -49,7 +54,11 @@ export function PlaceSearch({ doc, host, ink, saved }: { doc: CatalogScreenDocum
       const result = await host.request(control!.sync_path, 'POST', { organization_id: control!.organization_id, location_id: control!.location_id, google_place_id: place.google_place_id, session_token: token })
       if (typeof result !== 'object' || result === null || (result as { success?: unknown }).success !== true) throw new Said(control!.failure)
       await saved()
-    } catch { setFailure(control!.failure) } finally { setBusy(false) }
+    } catch (cause) {
+      setFailure(control!.failure)
+      if (Platform.OS === 'web') reportBrowserError(cause, 'browser_error', 'sync Google Maps place')
+      else globalThis.reportError?.(cause)
+    } finally { setBusy(false) }
   }
   return <View style={{ gap: 8 }}>
     <Text accessibilityRole="header" style={{ color: ink.text, fontWeight: '600' }}>{control.label}</Text>

@@ -10,6 +10,7 @@ import { BASIC_HOMES, BUSINESS_ADDITIONS, BUSINESS_PLAN_ID, GROWTH_PLAN_ID, PAID
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { offer, offers } from '~/shared/offers'
 import { platformText } from '~/shared/platform-locales'
+import { classifyStripePlanChange } from '~/shared/stripe-ga4'
 import { formatTimestamp } from '~/utils/timezone'
 
 export const BILLING_LEAVES: readonly BillingLeaf[] = ['index', 'upgrade', 'change', 'strategy', 'managed-ads']
@@ -62,6 +63,13 @@ function billingScreen(event: H3Event, slug: string, leaf: BillingLeaf, document
   const portal = (label: string) => ({ kind: 'open_stripe_billing_portal' as const, label })
   const checkout = (plan: string, label: string, service?: 'managed-ads' | 'strategy'): CatalogScreenAction => ({ kind: 'start_checkout', label, plan, ...(service ? { service } : {}) })
   const onStarter = billing.plan === STARTER_PLAN_ID && !billing.stripeSubscriptionId
+  const query = getQuery(event)
+  const chosen = leaf === 'upgrade' ? query.continue_checkout : query.checkout
+  const pricingPlan = typeof chosen === 'string' && isNewSalePlan(chosen) ? chosen : undefined
+  const pricingChange = pricingPlan && canUpdate && !billing.cancelAtPeriodEnd && !billing.cancelAt && !billing.stripeScheduleId
+    ? classifyStripePlanChange(billing.plan, pricingPlan, Boolean(billing.stripeSubscriptionId)) : null
+  const auto = pricingPlan && (pricingChange === 'upgrade' || pricingChange === 'initial_subscription')
+    ? checkout(pricingPlan, t('cms.continue_to_stripe')) : undefined
   const owners = !canUpdate ? [{ id: 'owner', group: 'notice', label: [t('cms.only_the_organization_owner_can_manage_billing'), owner ? t('cms.contact_value_1_to_change_or_cancel_your_plan', { value_1: owner }) : ''].filter(Boolean).join(' ') }] : []
   // What Business adds, each led by its offer's picture.
   const additionRows = (group: string): CatalogRow[] => BUSINESS_ADDITIONS.map(row => ({ id: row.id, group, label: t(ADDITIONS[row.id]![0]), summary: ADDITIONS[row.id]![1] ? t(ADDITIONS[row.id]![1]!) : row.summary,
@@ -78,7 +86,6 @@ function billingScreen(event: H3Event, slug: string, leaf: BillingLeaf, document
   }
 
   if (leaf === 'upgrade') {
-    const query = getQuery(event)
     const service = query.service === 'managed-ads' || query.service === 'strategy' ? query.service : undefined
     const notice = canUpdate ? [] : [{ id: 'owners', group: 'notice', label: t('cms.owners_change_the_plan') }]
     if (!actions.changes.some(change => change.timing === 'immediate')) throw new HTTPError({ statusCode: 404, message: t('cms.there_is_no_upgrade_for_this_plan') })
@@ -92,6 +99,7 @@ function billingScreen(event: H3Event, slug: string, leaf: BillingLeaf, document
         rows: notice, ...(canUpdate ? { save_label: t('cms.continue_to_stripe'), commit: { kind: 'start_checkout' as const, ...(service ? { service } : {}) } } : {}) }
     }
     return { title: t('cms.upgrade_to_business'), presentation: dashboardPresentation, fields: [], ...(service ? { back_to: `${base}/${service}` } : {}),
+      ...(pricingChange === 'upgrade' && auto ? { auto_action: auto } : {}),
       groups: [{ id: 'plan', label: nameOf(BUSINESS_PLAN_ID) }, { id: 'additions', label: t('cms.business_plan_name') }],
       rows: [...notice, { id: 'business', group: 'plan', label: nameOf(BUSINESS_PLAN_ID), value: monthly(PAID_PLAN_PRICES[BUSINESS_PLAN_ID].monthly) }, ...additionRows('additions'),
         { id: 'note', group: 'additions', label: onStarter ? stripeNote : t('cms.this_upgrade_applies_immediately_stripe_calculates_any_prorated_charge_for_the_rest') },
@@ -128,7 +136,7 @@ function billingScreen(event: H3Event, slug: string, leaf: BillingLeaf, document
   }
 
   // The plan as Better Auth keeps it: its name, its list price, the next date and a trial's end. Stripe's portal has the card and invoices.
-  const params = Object.fromEntries(['success', 'plan', 'canceled', 'checkout'].flatMap(name => { const value = getQuery(event)[name]; return typeof value === 'string' ? [[name, value]] : [] }))
+  const params = Object.fromEntries(['success', 'plan', 'canceled', 'checkout'].flatMap(name => { const value = query[name]; return typeof value === 'string' ? [[name, value]] : [] }))
   const planName = nameOf(billing.plan)
   const price = onStarter ? t('cms.free_price') : isNewSalePlan(billing.plan) ? monthly(PAID_PLAN_PRICES[billing.plan].monthly) : undefined
   const changesTo = scheduled ? t('cms.changes_to_value_1_on_value_2', { value_1: nameOf(scheduled.plan), value_2: date(scheduled.at) }) : null
@@ -142,9 +150,10 @@ function billingScreen(event: H3Event, slug: string, leaf: BillingLeaf, document
     else if (!billing.trialEnd && billing.periodEnd && !billing.cancelAtPeriodEnd) parts.push(t('cms.renews_value_1', { value_1: date(billing.periodEnd) }))
   }
   const keep = t('cms.keep_value_1', { value_1: planName })
+  const changeAtPeriodEnd = actions.changes.some(change => change.timing === 'period_end')
   const change = !canUpdate ? {} : actions.restore ? { open_label: keep, action: { kind: 'restore_subscription' as const, label: keep } }
     : onStarter ? { open_label: t('cms.choose_a_plan'), ...link('upgrade') }
-      : actions.changes.some(change => change.timing === 'period_end') ? { open_label: t('cms.change_plan'), ...link('change') }
+      : changeAtPeriodEnd ? { open_label: t('cms.change_plan'), ...link('change') }
         : actions.changes.length ? { open_label: t('cms.upgrade_to_business'), ...link('upgrade') } : {}
   const planCard: CatalogRow = { id: 'plan', card_style: 'offer', label: planName, eyebrow: t('cms.current_plan'),
     value: price, lines: parts, image: '/images/website/storefront.webp', image_fit: 'contain', ...change }
@@ -163,11 +172,13 @@ function billingScreen(event: H3Event, slug: string, leaf: BillingLeaf, document
   const returned = params.success === 'true' ? [{ id: 'returned', group: 'notice', status: 'success' as const,
     label: params.plan && billing.plan === params.plan ? t('cms.payment_confirmed_your_plan_has_been_updated') : t('cms.payment_is_processing_your_plan_will_activate_after_stripe_confirms_the_subscription') }]
     : params.canceled === 'true' ? [{ id: 'returned', group: 'notice', status: 'error' as const, label: t('cms.payment_was_canceled_your_plan_was_not_changed') }] : []
-  // A plan chosen on the pricing page starts only a way up, and only for someone who changes billing.
-  const chosen = params.checkout
-  const auto = onStarter && chosen && isNewSalePlan(chosen) && canUpdate ? checkout(chosen, t('cms.continue_to_stripe')) : undefined
-  return { title: t('cms.plan_and_billing'), presentation: dashboardPresentation, fields: [], ...(auto ? { auto_action: auto } : {}),
-    auto_open: canUpdate && !params.checkout ? `${base}/managed-ads` : undefined,
+  // A paid upgrade opens its own leaf and continues there, without repeating the action in the parent pane.
+  const continuation = pricingChange === 'upgrade' && pricingPlan && actions.changes.some(entry => entry.plan === pricingPlan && entry.timing === 'immediate')
+    ? { redirect_to: link('upgrade', { continue_checkout: pricingPlan }).to }
+    : auto ? { auto_action: auto } : {}
+  const openedPlan = !changeAtPeriodEnd && 'to' in change ? change.to : undefined
+  return { title: t('cms.plan_and_billing'), presentation: dashboardPresentation, fields: [], ...continuation,
+    auto_open: canUpdate && !params.checkout ? openedPlan ?? `${base}/managed-ads` : undefined,
     cards: [planCard, ...serviceCards],
     groups: [{ id: 'notice', label: '' }, { id: 'billing', label: '' }],
     rows: [...owners, ...returned, ...homesRow,

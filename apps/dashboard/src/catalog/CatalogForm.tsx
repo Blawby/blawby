@@ -7,6 +7,7 @@ import { approvalRoute, refusal, refusedField, type DashboardHost, type PickedPh
 import { paletteContrast, type SitePalette } from '../../../../shared/site-palette'
 import { getOptimalForeground } from '../../../../utils/color-utils'
 import { localDateTimeToInstant, localNow } from '../../../../utils/timezone'
+import { reportBrowserError } from '../../../../utils/browser-error-reporter'
 import { message, Said, type CatalogInk } from './ink'
 import { Picture } from '../Picture'
 import { WebsitePreview } from '../WebsitePreview'
@@ -751,7 +752,11 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
               if (!file) return
               setFileNames(current => ({ ...current, [field.key]: file.name }))
               change(field, file.text)
-            }).catch(() => setFailure(field.text_file!.failure_label))
+            }).catch(cause => {
+              setFailure(field.text_file!.failure_label)
+              if (Platform.OS === 'web') reportBrowserError(cause, 'browser_error', 'pick CSV file')
+              else globalThis.reportError?.(cause)
+            })
           }} />
           {fileNames[field.key] ? <Text style={{ color: ink.secondary }}>{fileNames[field.key]}</Text> : null}
         </View>

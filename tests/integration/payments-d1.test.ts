@@ -2673,9 +2673,12 @@ test('a month whose refunds exceed what it took falls below the earnings chart\'
   assert.deepEqual(april.channel_reservations, [
    { channel: 'airbnb', currency: 'USD', count: 1, amount: 18_000 },
    { channel: 'booking_com', currency: 'USD', count: 1, amount: 8_000 },
+   { channel: 'direct', currency: 'USD', count: 1, amount: 7_000 },
    { channel: 'vrbo', currency: 'USD', count: 1, amount: 6_000 },
   ])
-  assert.partialDeepStrictEqual(april.months[3], { month: '2026-04', channels: 32_000, total: 32_000 })
+  assert.deepEqual(april.breakdown.filter(row => row.key.startsWith('channel_')).map(row => row.label),
+   ['Airbnb reservations', 'Booking.com reservations', 'Direct', 'Vrbo reservations'])
+  assert.partialDeepStrictEqual(april.months[3], { month: '2026-04', channels: 39_000, total: 39_000 })
   assert.partialDeepStrictEqual(april.comparison!.months[3], { month: '2025-04', channels: 5_000, total: 5_000 })
  } finally { await runtime.dispose() }
 })

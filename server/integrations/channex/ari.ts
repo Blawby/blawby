@@ -1,5 +1,5 @@
 import { AIRBNB_MAPPINGS } from './listing-mappings'
-import { execute, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
+import { d1JsonStringSet, execute, queryAll, queryFirst, type BatchQuery, type DbClient } from '~/server/db'
 import type { StayHome, StayNight } from '~/server/domain/stays'
 import { currencyFractionDigits, type CurrencyCode } from '~/shared/currencies'
 import { channexGet, channexRequest, ChannexError, type ChannexEnv } from './client'
@@ -552,7 +552,7 @@ export function airbnbCalendarMappingsQuery(organizationId: string, productIds: 
     FROM product_airbnb_listings l
     JOIN channex_connections c ON c.organization_id = l.organization_id AND c.channel_id = l.channel_id AND c.status = 'connected'
     LEFT JOIN ${AIRBNB_MAPPINGS} m ON m.organization_id = l.organization_id AND m.channel_id = l.channel_id AND m.listing_id = l.listing_id
-    WHERE l.organization_id = ? AND l.product_id IN (SELECT value FROM json_each(?))`, params: [organizationId, JSON.stringify(productIds)] }
+    WHERE l.organization_id = ? AND l.product_id IN (SELECT value FROM json_each(?))`, params: [organizationId, d1JsonStringSet(productIds)] }
 }
 
 export async function activeAirbnbMappings(db: DbClient, organizationId: string, productId: string) {

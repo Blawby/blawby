@@ -159,7 +159,7 @@ function Pane({ level, fromList, mode, leaf, sheet, aside, away, first, last, ba
     },
     subscribeRefresh: listener => {
       const stop = host.subscribeRefresh(listener)
-      const local = store.subscribe(writer, documentPath, listener)
+      const local = store.subscribe(writer, documentPath, () => listener('document'))
       return () => { stop(); local() }
     },
     subscribeBeside: listener => { beside.add(listener); return () => { beside.delete(listener) } },

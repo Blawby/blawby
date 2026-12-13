@@ -49,7 +49,10 @@ export function useCatalogDocument({ host, endpoint, initialDocument, revalidate
   useEffect(() => {
     if (!rendered.current) void reload()
     rendered.current = false
-    const stop = host.subscribeRefresh(() => { if (!threaded.current) void reload() })
+    const stop = host.subscribeRefresh(reason => {
+      if (reason === 'document') void reload(0)
+      else if (!threaded.current) void reload()
+    })
     return () => { latest.current++; reading.current = undefined; stop() }
   }, [host, reload])
   useEffect(() => { setFailure(undefined) }, [endpoint])

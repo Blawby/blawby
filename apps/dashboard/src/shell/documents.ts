@@ -2,6 +2,7 @@ import type { DashboardHost } from '../host'
 import { affectedDocument, type DocumentChange } from '../../../../shared/dashboard-document-change'
 
 interface Held { value?: unknown; at: number }
+interface Reading { promise: Promise<unknown>; invalidate(): void; observed?: boolean; replacement?: Reading }
 const changes = new Set<(scope: DocumentChange) => void>()
 export function changeDocuments(scope: DocumentChange) { for (const listener of changes) listener(scope) }
 export function subscribeChanges(listener: (scope: DocumentChange) => void) { changes.add(listener); return () => { changes.delete(listener) } }
@@ -11,7 +12,7 @@ const discarded = Symbol()
 /** Retain read-ahead documents and coalesce concurrent reads of the same document. */
 export function createDocuments(request: () => DashboardHost['request']) {
   const held = new Map<string, Held>()
-  const reading = new Map<string, Promise<unknown>>()
+  const reading = new Map<string, Reading>()
   const generations = new Map<string, number>()
   const listeners = new Set<{ id: symbol; path: string; refresh(): void }>()
   const prepared = (entry: Held | undefined, fresh: number) => entry?.value !== undefined && Date.now() - entry.at < fresh
@@ -21,24 +22,29 @@ export function createDocuments(request: () => DashboardHost['request']) {
     return generations.get(path)!
   }
 
-  function read(path: string, signal?: AbortSignal): Promise<unknown> {
+  function read(path: string, signal?: AbortSignal): Reading {
     const current = !signal && reading.get(path)
     if (current) return current
     const before = generation(path)
-    const pending = request()(path, undefined, undefined, signal).then(value => {
+    let invalidate!: () => void
+    const invalidated = new Promise(resolve => { invalidate = () => resolve(discarded) })
+    const response = request()(path, undefined, undefined, signal)
+    const pending = Promise.race([response, invalidated]).then(value => {
       return generation(path) === before ? value : discarded
     }, (cause: unknown) => {
       if (generation(path) !== before && !signal?.aborted) return discarded
       throw cause
-    }).finally(() => { if (reading.get(path) === pending) reading.delete(path) })
-    if (!signal) reading.set(path, pending)
-    return pending
+    }).finally(() => { if (reading.get(path)?.promise === pending) reading.delete(path) })
+    const flight = { promise: pending, invalidate }
+    if (!signal) reading.set(path, flight)
+    return flight
   }
 
   async function currentRead(path: string, signal?: AbortSignal, pending = read(path, signal)): Promise<unknown> {
-    const value = await pending
+    pending.observed = true
+    const value = await pending.promise
     if (value !== discarded) return value
-    return currentRead(path, signal)
+    return currentRead(path, signal, pending.replacement ?? read(path, signal))
   }
 
   return {
@@ -47,7 +53,11 @@ export function createDocuments(request: () => DashboardHost['request']) {
         if (!affectedDocument(scope, path)) continue
         generations.set(path, before + 1)
         held.delete(path)
+        const outdated = reading.get(path)
         reading.delete(path)
+        // An open pane can take the fresh read at once, even if the old request is still waiting.
+        if (outdated?.observed) outdated.replacement = read(path)
+        outdated?.invalidate()
       }
     },
     refresh(scope: DocumentChange) {
@@ -72,7 +82,7 @@ export function createDocuments(request: () => DashboardHost['request']) {
       const entry = held.get(path)
       if (prepared(entry, fresh)) return Promise.resolve(entry?.value)
       const before = generation(path)
-      return read(path).then(value => {
+      return read(path).promise.then(value => {
         if (value === discarded || generation(path) !== before) return undefined
         held.set(path, { value, at: Date.now() })
         return value

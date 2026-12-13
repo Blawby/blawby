@@ -15,6 +15,7 @@ import { d1JsonStringSet } from '~/server/db/d1-limits'
 import type { GuestThreadSubmissionType, InboxRow, ListGuestThreadsOptions } from './types'
 import { calendarDate, clockTime, conversationEventActor, conversationEventText, firstName, initial, listTime, localDateKey, providerInstant, stayWhen } from './presentation'
 import { formatCalendarRange } from '~/utils/timezone'
+import { productCoverPlacementIdSql } from '~/server/utils/media-asset-manager'
 import { pastByRuleSql, pastSql, type GuestThreadMailbox } from './mailbox'
 import { searchIndexMatch, searchMatchSql } from '~/server/domain/search'
 
@@ -257,10 +258,9 @@ export function conversationListQuery(organizationId: string | { sql: string } |
       booked_product.kind AS product_kind, o.vertical,
       -- The listing's cover, as Airbnb's inbox shows it beside each conversation.
       (SELECT CASE ma.kind WHEN 'video' THEN ma.thumbnail_url ELSE ma.public_url END FROM media_placements mp
-        JOIN media_assets ma ON ma.organization_id = mp.organization_id AND ma.id = mp.asset_id AND ma.status = 'active'
-        WHERE mp.organization_id = gt.organization_id AND mp.owner_type = 'product' AND mp.status = 'active' AND mp.slot IN ('image', 'gallery')
-          AND mp.owner_id = COALESCE(op.product_id, ps.product_id, (SELECT channel.product_id FROM channel_threads channel WHERE channel.organization_id = gt.organization_id AND channel.conversation_id = gt.id))
-        ORDER BY mp.slot = 'gallery', mp.sort_order, mp.id LIMIT 1) AS record_image_url,
+        JOIN media_assets ma ON ma.organization_id = mp.organization_id AND ma.id = mp.asset_id
+        WHERE mp.id = ${productCoverPlacementIdSql('gt.organization_id', `COALESCE(op.product_id, ps.product_id,
+          (SELECT channel.product_id FROM channel_threads channel WHERE channel.organization_id = gt.organization_id AND channel.conversation_id = gt.id))`)}) AS record_image_url,
       (SELECT e.id FROM messages e WHERE e.conversation_id = gt.id${visible} AND ${messageHasContentSql('e')} ORDER BY e.sequence DESC LIMIT 1) AS latest_message_id,
       ${unread.sql} AS unread
     FROM page CROSS JOIN conversations gt ON gt.rowid = page.thread_rowid${operationalRecordSql()}

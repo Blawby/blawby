@@ -122,6 +122,8 @@ test('All Homes draws its first dates from the calendar document and returns to 
   async function readOpening() {
     const response = await page.request.get('/api/dashboard/bookings/calendar', { params: { view: 'screen', path } })
     expect(response.status(), await response.text()).toBe(200)
+    expect(response.headers()['x-d1-round-trip-count']).toBe('1')
+    expect(Number(response.headers()['x-d1-rows-read'])).toBeGreaterThan(0)
     const body = await response.body()
     const operation = catalogScreenDocumentSchema.parse(JSON.parse(body.toString())).business_calendar?.operation
     if (operation?.kind !== 'inventory' || !operation.scope) throw new Error('The calendar document did not carry the homes grid')

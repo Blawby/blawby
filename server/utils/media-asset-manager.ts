@@ -393,6 +393,15 @@ type MediaPlacementRow = MediaAsset & {
   presentation_json: string | null
 }
 
+/** The active product cover, or the first active gallery placement, sought in slot order. */
+export function productCoverPlacementIdSql(organization: string, product: string) {
+  const first = (slot: 'image' | 'gallery') => `(SELECT p.id FROM media_placements p
+    JOIN media_assets asset ON asset.organization_id = p.organization_id AND asset.id = p.asset_id AND asset.status = 'active'
+    WHERE p.owner_type = 'product' AND p.owner_id = ${product} AND p.organization_id = ${organization}
+      AND p.slot = '${slot}' AND p.status = 'active' ORDER BY p.sort_order LIMIT 1)`
+  return `COALESCE(${first('image')}, ${first('gallery')})`
+}
+
 /**
  * The active placements of these owners, as one statement: `owners` is a list
  * of ids, or a subquery a batch reads them from. `groupMediaPlacements` reads

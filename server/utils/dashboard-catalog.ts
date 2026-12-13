@@ -25,7 +25,7 @@ import { readStayHomeSetupScreen } from '~/server/utils/stay-setup-screen'
 import { readOfferingSetupScreen } from '~/server/utils/offering-setup-screen'
 import { prepareDashboardCatalogHomes } from '~/server/utils/dashboard-stay-homes'
 import { listingGrantSql } from '~/server/domain/listing-access'
-import { presentProductSql, type BatchQuery } from '~/server/db'
+import { presentProductSql, withCte, type BatchQuery } from '~/server/db'
 import { HTTPError, type H3Event } from 'nitro'
 import { getQuery } from 'nitro/h3'
 import { dashboardOrgQueryParam, readDashboardMemberResources, prepareDashboardLocations, readMemberPane, type DashboardOrganizationRow, type MemberPane } from '~/server/utils/dashboard-context'
@@ -191,8 +191,6 @@ export function finishCatalogDocument(event: H3Event, document: CatalogScreenDoc
 async function readDashboardCatalog(event: H3Event, organizationSlug?: string, preloaded?: CatalogData, query: Record<string, unknown> = getQuery(event)) {
   const slug = organizationSlug ?? dashboardOrgQueryParam(event)
   if (!slug) throw new HTTPError({ statusCode: 400, message: 'Organization context is required', data: { code: 'ORGANIZATION_REQUIRED', field: 'org' } })
-  const locale = applicationLocale(event)
-  const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
   // A document that is a pane reads as the page's batch reads it: its statements under the viewer's membership, in one round trip.
   const pane = catalogDocumentPane(event, slug, query, 'standalone')
   if (pane) return { document: await readMemberPane(event, pane) }
@@ -232,6 +230,12 @@ async function readDashboardCatalog(event: H3Event, organizationSlug?: string, p
     organization = context.organization
     data = plan.read(context.rows, organization.id)
   }
+  return presentDashboardCatalog(event, slug, query, organization, data)
+}
+
+export async function presentDashboardCatalog(event: H3Event, slug: string, query: Record<string, unknown>, organization: DashboardOrganizationRow, data: CatalogData) {
+  const locale = applicationLocale(event)
+  const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
   if (await roleAllows({ ...organization, permissions: { menu: ['read'] } })) {
     if (query.location_id !== undefined && !data.kitchenLocations.some(row => row.location_id === query.location_id)) throw new HTTPError({ statusCode: 404, message: 'Location not found', data: { code: 'LOCATION_NOT_FOUND', field: 'location_id' } })
     const screen: CatalogScreen = { title: t('menu'), fields: [], empty_title: t('no_dishes'),
@@ -249,6 +253,7 @@ async function readDashboardCatalog(event: H3Event, organizationSlug?: string, p
   const location = locations.find(item => item.id === query.location_id)
   if (query.location_id !== undefined && !location) throw new HTTPError({ statusCode: 404, message: 'Location not found' })
   const products = identities.map(product => {
+    if (!PRODUCT_KINDS.includes(product.kind)) throw new Error('The catalog contains an invalid offering kind')
     const memberships = JSON.parse(product.memberships) as { id: string; position: number }[]
     return { ...product, memberships, collection_ids: memberships.map(membership => membership.id) }
   })
@@ -616,14 +621,30 @@ export function prepareDashboardCatalog(scope: { organizationId: string | { sql:
   const kind = query.kind === undefined || query.kind === 'all' ? 'all' : kinds.find(item => item.value === query.kind)?.value
   if (!kind) throw new HTTPError({ statusCode: 400, message: 'Choose a valid catalog kind', data: { code: 'INVALID_CATALOG_FILTER', field: 'kind' } })
   const isMenu = query.view === 'menu' || query.view === 'section'
-  const offeringRead = isMenu || kind !== 'menu' ? prepareCatalogOfferings({
-    ...scope, kind: isMenu || kind === 'all' ? undefined : kind as Product['kind'], includeDishes: isMenu,
-    locationId: !isMenu && typeof query.location_id === 'string' ? query.location_id : undefined,
-  }) : null
-  const collectionRead = prepareCollectionList(scope)
-  const locationRead = prepareDashboardLocations(scope.organizationId, scope.assignedUserId, true)
   const assignment = scope.assignedUserId ? assignedOfferingCondition(scope.assignedUserId) : null
   const org = typeof scope.organizationId === 'string' ? '?' : scope.organizationId.sql
+  const orgParams = typeof scope.organizationId === 'string' ? [scope.organizationId] : []
+  const productsInScope = `p.organization_id = ${org} AND ${presentProductSql('p')}${assignment ? ` AND (${assignment.unrestricted} OR (${assignment.sql}))` : ''}`
+  const scopeParams = [...orgParams, ...assignment?.params ?? []]
+  const otherKinds = PRODUCT_KINDS.filter(value => value !== 'stay').map(value => `'${value}'`).join(', ')
+  // The lodging document replaces the standard offering cards with listing cards.
+  const offeringGate = query.document === 'true' && !isMenu && (kind === 'all' || kind === 'stay') ? {
+    query: `SELECT ${org} AS organization_id WHERE (SELECT vertical FROM organization WHERE id = ${org}) IS NOT 'lodging'
+      ${kind === 'all' ? `OR EXISTS (SELECT 1 FROM products p WHERE ${productsInScope} AND p.kind IN (${otherKinds}))` : ''}`,
+    params: [...orgParams, ...orgParams, ...kind === 'all' ? scopeParams : []],
+  } : null
+  const offeringRead = isMenu || kind !== 'menu' ? prepareCatalogOfferings({
+    ...scope, organizationId: offeringGate ? { sql: '(SELECT organization_id FROM offering_cards_visible)' } : scope.organizationId,
+    kind: isMenu || kind === 'all' ? undefined : kind as Product['kind'], includeDishes: isMenu,
+    locationId: !isMenu && typeof query.location_id === 'string' ? query.location_id : undefined,
+  }) : null
+  const offeringQueries = offeringRead?.queries.map(statement => offeringGate
+    ? withCte('offering_cards_visible', offeringGate, statement, true) : statement) ?? []
+  const collectionRead = prepareCollectionList(scope)
+  const locationGate = query.location_id === undefined ? offeringGate : null
+  const locationRead = prepareDashboardLocations(locationGate ? { sql: '(SELECT organization_id FROM offering_cards_visible)' } : scope.organizationId, scope.assignedUserId, true)
+  const locationQueries = locationRead.queries.map(statement => locationGate
+    ? withCte('offering_cards_visible', locationGate, statement, true) : statement)
   const homes = prepareDashboardCatalogHomes(query.document === 'true')
   const kitchenOrganization = `CASE WHEN ${roleMatchesSql(BATCH_VIEWER.role!, rolesAllowing({ menu: ['read'] }))} THEN ${BATCH_VIEWER.organization} END`
   const kitchenPlaces = `SELECT DISTINCT pl.location_id FROM product_locations pl JOIN products p ON p.organization_id = pl.organization_id AND p.id = pl.product_id
@@ -642,11 +663,11 @@ export function prepareDashboardCatalog(scope: { organizationId: string | { sql:
         EXISTS (SELECT 1 FROM product_locations pl WHERE pl.organization_id = p.organization_id AND pl.product_id = p.id) AS has_location,
         EXISTS (SELECT 1 FROM product_locations pl WHERE pl.organization_id = p.organization_id AND pl.product_id = p.id AND pl.location_id = ?) AS at_location,
         (SELECT json_group_array(json_object('id', cp.collection_id, 'position', cp.sort_order)) FROM collection_products cp WHERE cp.organization_id = p.organization_id AND cp.product_id = p.id) AS memberships
-      FROM products p WHERE p.organization_id = ${org} AND ${presentProductSql('p')}${assignment ? ` AND (${assignment.unrestricted} OR (${assignment.sql}))` : ''}`,
-    params: [typeof query.location_id === 'string' ? query.location_id : null, ...(typeof scope.organizationId === 'string' ? [scope.organizationId] : []), ...assignment?.params ?? []] },
+      FROM products p WHERE ${productsInScope}`,
+    params: [typeof query.location_id === 'string' ? query.location_id : null, ...scopeParams] },
     ...collectionRead.queries,
-    ...locationRead.queries,
-    ...offeringRead?.queries ?? [],
+    ...locationQueries,
+    ...offeringQueries,
     ...homes.queries,
   ]
   return { queries, read }

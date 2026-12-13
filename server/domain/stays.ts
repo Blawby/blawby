@@ -59,7 +59,7 @@ import { listingCalendar, lockedListingAttributes } from '~/server/integrations/
 import { joinBookingConversationQueries } from '~/server/domain/guest-threads/channel-messages'
 import { toE164 } from '~/utils/phone'
 import { arrangeProductPhotos, productPhotosFromPlacements, readProductPhotos, prepareStayHomeAccessibility, prepareStayPhotoRooms, type MediaPlacementItem } from '~/server/utils/media-placement'
-import { addStayPhotoRoomPlacementsQuery, buildDeleteOwnerPlacementsQuery, deleteMediaAsset, getMediaAsset, groupMediaPlacements, mediaPlacementsQuery, updateMediaAssetMetadata } from '~/server/utils/media-asset-manager'
+import { addStayPhotoRoomPlacementsQuery, buildDeleteOwnerPlacementsQuery, deleteMediaAsset, getMediaAsset, groupMediaPlacements, mediaPlacementsQuery, productCoverPlacementIdSql, updateMediaAssetMetadata } from '~/server/utils/media-asset-manager'
 import { sanitizeFilename, uploadResolvedMediaToAssetStore } from '~/server/utils/media-upload'
 import { MAX_IMAGE_BYTES, RESOLVED_MEDIA_IMAGE_TYPES, sniffMediaMimeType } from '~/server/utils/media-mime'
 import { mediaStillUrl, MAX_ORDERED_MEDIA_ASSETS } from '~/shared/media-placement-contract'
@@ -1597,9 +1597,12 @@ export async function getStay<A extends StayAccess>(db: DbClient, access: A, sta
 }
 
 /** The price of an inventory date is the dated price of its home's variant. */
-const STAY_NIGHT_PRICE_SQL = `(SELECT pr.unit_amount FROM prices pr
+const stayNightVariantSql = (organization: string, product: string) =>
+  `(SELECT v.id FROM product_variants v WHERE v.organization_id = ${organization} AND v.product_id = ${product})`
+
+const stayNightPriceSql = (variant: string) => `(SELECT pr.unit_amount FROM prices pr
   WHERE pr.organization_id = n.organization_id AND pr.stay_date = n.date
-    AND pr.product_variant_id = (SELECT v.id FROM product_variants v WHERE v.organization_id = n.organization_id AND v.product_id = n.product_id))`
+    AND pr.product_variant_id = ${variant})`
 
 /**
  * The homes calendar for a caller with a resolved stay access: one home's
@@ -1664,11 +1667,7 @@ export function stayCalendarHomeIds(input: { productId: string | null; productId
 
 /** A home's cover, or its first active gallery photo, by the placement index. */
 function stayCoverPlacementIds(organization: BatchQuery, homes: BatchQuery) {
-  const firstInSlot = (slot: 'image' | 'gallery') => `(SELECT p.id FROM media_placements p
-    JOIN media_assets asset ON asset.organization_id = p.organization_id AND asset.id = p.asset_id AND asset.status = 'active'
-    WHERE p.owner_type = 'product' AND p.owner_id = home.product_id AND p.organization_id = ${organization.query}
-      AND p.slot = '${slot}' AND p.status = 'active' ORDER BY p.sort_order LIMIT 1)`
-  return { placementIds: `SELECT COALESCE(${firstInSlot('image')}, ${firstInSlot('gallery')}) FROM (${homes.query}) home`,
+  return { placementIds: `SELECT ${productCoverPlacementIdSql(organization.query, 'home.product_id')} FROM (${homes.query}) home`,
     params: [...organization.params ?? [], ...organization.params ?? [], ...homes.params ?? []] }
 }
 
@@ -1755,14 +1754,21 @@ const GAP_REACH = STAY_GAP_NIGHTS.max + 1
  */
 function homeNightsQueries(organization: BatchQuery, products: BatchQuery, from: string, to: string, channel: boolean, checkInventory = true): BatchQuery[] {
   const org = organization.query, ids = products.query
+  const homes = ids === '?' ? 'SELECT ?' : ids
   // A gap is known by the bookings and blocks on both sides of it, so those are read a gap's reach past each end.
   const around = [addLocalDays(from, -GAP_REACH), addLocalDays(to, GAP_REACH)]
   // Gap rules need neighboring restrictions. Only the requested nights need a price lookup.
   const overrides = {
-    query: `SELECT n.product_id, n.date, n.closed, n.min_stay_arrival, n.max_stay, n.closed_to_arrival, n.closed_to_departure, n.source,
-      CASE WHEN n.date >= ? AND n.date < ? THEN ${STAY_NIGHT_PRICE_SQL} END AS price_minor
-      FROM product_nights n WHERE n.organization_id = ${org} AND n.product_id IN (${ids}) AND n.date >= ? AND n.date < ?`,
-    params: [from, to, ...organization.params!, ...products.params!, ...around],
+    query: `WITH night_homes(product_id) AS (${homes}),
+      night_variants AS MATERIALIZED (
+        SELECT product_id, ${stayNightVariantSql(org, 'night_homes.product_id')} AS variant_id FROM night_homes
+      )
+      SELECT n.product_id, n.date, n.closed, n.min_stay_arrival, n.max_stay, n.closed_to_arrival, n.closed_to_departure, n.source,
+        CASE WHEN n.date >= ? AND n.date < ? THEN ${stayNightPriceSql('home.variant_id')} END AS price_minor
+      FROM night_variants home CROSS JOIN product_nights n
+        ON n.product_id = home.product_id AND n.date >= ? AND n.date < ?
+      WHERE n.organization_id = ${org}`,
+    params: [...products.params!, ...organization.params!, from, to, ...around, ...organization.params!],
   }
   if (!checkInventory) return [overrides]
   return [overrides, {
@@ -3291,7 +3297,7 @@ function nightAudit(home: StayHome, access: StayAccess, dates: readonly string[]
   const snapshot = {
     query: `SELECT json_object('defaults', json(?), 'nights', json_group_array(json_object(
       'date', d.value, 'override', CASE WHEN n.date IS NULL THEN NULL ELSE json_object(
-        'closed', n.closed, 'price_minor', ${STAY_NIGHT_PRICE_SQL}, 'min_stay_arrival', n.min_stay_arrival,
+        'closed', n.closed, 'price_minor', ${stayNightPriceSql(stayNightVariantSql('n.organization_id', 'n.product_id'))}, 'min_stay_arrival', n.min_stay_arrival,
         'max_stay', n.max_stay, 'closed_to_arrival', n.closed_to_arrival, 'closed_to_departure', n.closed_to_departure,
         'source', n.source, 'updated_at', n.updated_at, 'updated_by', n.updated_by) END)))
       FROM json_each(?) d LEFT JOIN product_nights n ON n.organization_id = ? AND n.product_id = ? AND n.date = d.value`,

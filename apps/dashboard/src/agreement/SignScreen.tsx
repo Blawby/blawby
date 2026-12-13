@@ -75,7 +75,7 @@ function Sign({ host, screen, agreement, defaultName, ink }: { host: DashboardPr
     {error && !dialog ? <View style={{ padding: 12 }}><Failure ink={ink} message={error} dismiss={() => setError('')} label={t('dismiss_error')} /></View> : null}
     <ScrollView style={{ flex: 1, backgroundColor: ink.border }} contentContainerStyle={{ padding: 16, gap: 16 }}>
       {loading ? <View style={{ alignItems: 'center', gap: 12, paddingVertical: 48 }}><ActivityIndicator /><Text style={{ color: ink.secondary }}>{t('loading_document_review')}</Text></View> : null}
-      <Suspense fallback={null}><PdfPages source={source} failureLabel={t('document_open_failed')} onCount={counted} onError={shown}
+      <Suspense fallback={null}><PdfPages source={source} reportError={host.reportError} failureLabel={t('document_open_failed')} onCount={counted} onError={shown}
         overlay={page => agreement.fields.filter(field => field.page === page).map(stamp)} /></Suspense>
     </ScrollView>
     <View style={{ padding: 16, gap: 12, borderTopWidth: 1, borderTopColor: ink.border }}>

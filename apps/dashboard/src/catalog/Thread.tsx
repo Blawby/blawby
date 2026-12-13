@@ -6,7 +6,7 @@ import { accountReservationPath, bookingEditorPath, conversationDeliveryFailed, 
 import { threadLabel, type ThreadLabelKey } from '../../../../shared/thread-labels'
 import { receiveRouteDraft, type DashboardHost, type PickedPhoto, type PickedPhotos } from '../host'
 import { DateTimeField } from '../DateTimeField'
-import { useMessage, Said, type CatalogInk } from './ink'
+import { reportFailedRefresh, useMessage, Said, type CatalogInk } from './ink'
 import { Badge } from './Rows'
 import { CalendarDays, ChevronRight, Clock } from '../Glyphs'
 import type { ChecklistPhoto, TaskChecklist } from '../../../../shared/turnover-checklist-types'
@@ -156,8 +156,8 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
     ? data.personal ? `${accountReservationPath(data.conversation_id)}/agreement/sign` : `${bookingEditorPath(data.org_slug!, conversation.booking_id)}/agreement` : null
 
   /** Reads the head again, and the older pages the reader had loaded, so deleted or edited messages leave the transcript. */
-  const refresh = useCallback(async (changed = false) => {
-    if (changed) host.changed?.()
+  const refresh = useCallback(async (changed: boolean | 'order' = false) => {
+    if (changed) host.changed?.(changed === 'order' ? { kind: 'order', documents: [] } : undefined)
     const read = ++latest.current
     try {
       let head: ConversationPage, pages: ConversationEntriesPage[], count: number
@@ -179,6 +179,7 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
       setPage(head); setOlder(pages); setFailure(''); setGone(false)
     } catch (cause) {
       if (latest.current !== read) return
+      if (reportFailedRefresh(cause, true, host.reportError)) return
       const status = isRecord(cause) && typeof cause.statusCode === 'number' ? cause.statusCode : undefined
       if (status === 401 || status === 403 || status === 404) setGone(true)
       else setFailure(say(cause))
@@ -481,7 +482,7 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
       {sessionTo ? round(L('cms.open_the_session'), CalendarDays, () => open(sessionTo)) : null}
       {scheduledTo ? round(L('cms.sent_and_upcoming'), Clock, () => open(scheduledTo)) : null}
     </View>
-    {!data.personal && conversation.order_id ? <ThreadOrder key={conversation.order_id} data={data} host={host} ink={ink} L={L} changed={() => refresh(true)} /> : null}
+    {!data.personal && conversation.order_id ? <ThreadOrder key={conversation.order_id} data={data} host={host} ink={ink} L={L} changed={() => refresh('order')} /> : null}
     <ScrollView ref={scroller} style={{ flex: 1 }} contentContainerStyle={{ padding: 16, gap: 4 }} keyboardShouldPersistTaps="handled" scrollEventThrottle={64}
       onScroll={event => { const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent; nearEnd.current = contentSize.height - contentOffset.y - layoutMeasurement.height < 120 }}>
       {before != null ? <View style={{ alignItems: 'center' }}>{loadingOlder ? <ActivityIndicator /> : button(L('cms.earlier_messages'), () => void loadOlder())}</View> : null}

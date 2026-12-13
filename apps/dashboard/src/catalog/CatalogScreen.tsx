@@ -111,7 +111,7 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
       // A request refused until its refund is approved opens the screen that approves it.
       const approval = approvalRoute(cause)
       if (approval) await host.openRoute({ to: approval, presentation: 'page' }).catch((opening: unknown) => setFailure(say(opening)))
-      else setFailure(say(cause))
+      else setFailure(say(cause, 'write'))
     } finally { setBusy(false) }
   }
   // A save Airbnb does not receive keeps its screen until the owner has read where to make the same change.

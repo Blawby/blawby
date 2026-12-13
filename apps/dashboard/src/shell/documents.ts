@@ -86,7 +86,10 @@ export function createDocuments(request: () => DashboardHost['request']) {
         if (value === discarded || generation(path) !== before) return undefined
         held.set(path, { value, at: Date.now() })
         return value
-      }, () => undefined)
+      }, () => {
+        if (held.get(path) === entry) held.delete(path)
+        return undefined
+      })
     },
   }
 }

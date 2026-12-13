@@ -5,7 +5,7 @@ import { pickupOrderStatus, shippingAddressLines, type OrderFulfillment } from '
 import { formatMinorAmount } from '../../../../shared/prices'
 import { formatCalendarDate } from '../../../../utils/timezone'
 import type { DashboardHost } from '../host'
-import { useMessage, Said, type CatalogInk } from './ink'
+import { reportFailedRefresh, useMessage, Said, type CatalogInk } from './ink'
 import type { ThreadWords } from './Thread'
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -31,8 +31,8 @@ export function ThreadOrder({ data, host, ink, L, changed }: { data: ThreadScree
   const [trackingUrl, setTrackingUrl] = useState('')
   const [saving, setSaving] = useState(false)
   const fulfilled = useRef(0)
-  const currentRead = useRef({ host, L })
-  currentRead.current = { host, L }
+  const currentRead = useRef({ host, L, drawn: order !== null })
+  currentRead.current = { host, L, drawn: order !== null }
   const { subscribeRefresh } = host
   const load = useCallback(async () => {
     const started = fulfilled.current
@@ -46,7 +46,7 @@ export function ThreadOrder({ data, host, ink, L, changed }: { data: ThreadScree
       setOrder(next); setCapabilities(result.capabilities as unknown as Capabilities)
       if (!next) setError(L('cms.this_order_could_not_be_found'))
       else { setError(''); setOpen(was => was || (next.status === 'paid' && !next.fulfilled_at)) }
-    } catch (cause) { setError(say(cause)) }
+    } catch (cause) { if (!reportFailedRefresh(cause, currentRead.current.drawn, host.reportError)) setError(say(cause)) }
   }, [data.conversation_id, say])
   useEffect(() => { void load() }, [load])
   useEffect(() => subscribeRefresh(() => void load()), [subscribeRefresh, load])

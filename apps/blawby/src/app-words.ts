@@ -11,8 +11,13 @@ export function appWords() {
       return known.language === tag.language && known.script === tag.script
     })
     if (!supported) continue
-    const catalog = readPlatformCatalog(supported) as Record<string, string>
-    return dashboardAppWords(key => catalog['cms.' + key]!)
+    const catalog = readPlatformCatalog(supported) as Record<string, unknown>
+    return dashboardAppWords(key => {
+      const name = 'cms.' + key
+      const text = catalog[name]
+      if (typeof text !== 'string' || !text.trim()) throw new Error(`Platform locale ${supported} is missing ${name}`)
+      return text
+    })
   }
   return dashboardAppWords((_, english) => english)
 }

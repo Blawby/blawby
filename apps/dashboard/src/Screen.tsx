@@ -1,5 +1,5 @@
 import React, { Suspense, useCallback, useEffect, useRef, useState } from 'react'
-import { useMessage, Said } from './catalog/ink'
+import { reportFailedRefresh, useMessage, Said } from './catalog/ink'
 import { ActivityIndicator, AppState, Platform, Pressable, ScrollView, Text, useColorScheme, View } from 'react-native'
 import { resolveDashboardLevels } from '../../../shared/dashboard-route'
 import { todayScreenResponseSchema, type TodayScreenResponse } from '../../../shared/today-screen'
@@ -74,7 +74,9 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
       if (latest.current === read) { loadedPath.current = path; setDocument(parsed); setDocumentError(null) }
     } catch (cause) {
       if (latest.current === read) {
+        if (reportFailedRefresh(cause, loadedPath.current === path, currentHost.current.reportError)) return
         if (cause instanceof Error && 'statusCode' in cause && (cause.statusCode === 401 || cause.statusCode === 403 || cause.statusCode === 404)) {
+          loadedPath.current = undefined
           setDocument(undefined)
         }
         setDocumentError(cause)
@@ -139,7 +141,7 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
     else setActionError(null)
     try { await run() }
     catch (cause) {
-      const detail = say(cause)
+      const detail = say(cause, failure ? 'write' : undefined)
       if (failure) setFailures(current => new Map(current).set(failure.item, { title: failure.title, detail, dismiss: failure.dismiss }))
       else setActionError({ detail })
     }

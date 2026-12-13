@@ -92,6 +92,7 @@ export function createHost(context: Pick<ShellState, 'userId' | 'organizationId'
     authClient.linkSocial({ provider, scopes: [...scopes], callbackURL: returnPath, errorCallbackURL: returnPath, additionalParams, loginHint }, { throw: true })
   return {
     apiBaseUrl,
+    organizationId: context.organizationId,
     reportError: (error, reason) => reportExpoError(error, reason, context.here.current.path),
     ...platform.embeddingOrigin && { embeddingOrigin: platform.embeddingOrigin },
     async request(path, method, body, signal) {

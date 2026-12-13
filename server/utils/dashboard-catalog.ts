@@ -19,6 +19,7 @@ import { bookingLeafPane, bookingNewPane, stayNewPane } from '~/server/utils/boo
 import { tasksScreenPane } from '~/server/utils/tasks-screen'
 import { purchaseScreenPane } from '~/server/utils/purchase-screen'
 import { bookingAgreementPane } from '~/server/utils/booking-agreement-screen'
+import type { AgreementScreen } from '~/shared/booking-agreement-screen'
 import { bookingDetailPane } from '~/server/utils/booking-detail-screen'
 import { productScreenPane, readProductScreen } from '~/server/utils/product-screen-pane'
 import { productCreatePane } from '~/server/utils/product-create-screen'
@@ -112,8 +113,7 @@ export async function readDashboardCatalogPath(event: H3Event, path: string, que
 
 export async function loadDashboardCatalog(event: H3Event, organizationSlug?: string, preloaded?: CatalogData, query: Record<string, unknown> = getQuery(event)) {
   const result = await readDashboardCatalog(event, organizationSlug, preloaded, query)
-  if (query.view === 'agreement') return result
-  const document = (result as { document?: CatalogScreenDocument }).document
+  const document = 'document' in result ? result.document : undefined
   if (document) finishCatalogDocument(event, document)
   return result
 }
@@ -170,7 +170,8 @@ const finished = (event: H3Event, pane: MemberPane<CatalogScreenDocument>): Memb
  * The words every catalog document's media library and fields use, in the reader's language: what a field says under it when its value cannot be
  * saved. A screen that uses a kind for another unit (a weight or a rate kept as a fixed decimal) names its own words, which are kept.
  */
-export function finishCatalogDocument(event: H3Event, document: CatalogScreenDocument) {
+export function finishCatalogDocument<T extends CatalogScreenDocument | AgreementScreen>(event: H3Event, document: T): T {
+  if (!('fields' in document)) return document
   const locale = applicationLocale(event)
   document.media_library = { label: platformText(locale, 'cms.browse_your_media_library'), empty: platformText(locale, 'cms.no_photos_yet_upload_your_first_photo'), failed: platformText(locale, 'cms.failed_to_load_media_library'), close: platformText(locale, 'cms.close') }
   document.required_label = platformText(locale, 'cms.this_field_is_required')

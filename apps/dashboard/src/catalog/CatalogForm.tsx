@@ -3,11 +3,12 @@ import * as z from 'zod/mini'
 import { newRequestId } from '../requestId'
 import { AccessibilityInfo, ActivityIndicator, findNodeHandle, Image, Platform, Pressable, Text, TextInput, View, ScrollView } from 'react-native'
 import { catalogStepsSchema, type CatalogField, type CatalogScreenDocument } from '../../../../shared/catalog-screen'
+import { errorFromTelemetry } from '../../../../shared/error-telemetry'
 import { approvalRoute, refusal, refusedField, type DashboardHost, type PickedPhoto } from '../host'
 import { paletteContrast, type SitePalette } from '../../../../shared/site-palette'
 import { getOptimalForeground } from '../../../../utils/color-utils'
 import { localDateTimeToInstant, localNow } from '../../../../utils/timezone'
-import { useMessage, Said, type CatalogInk } from './ink'
+import { responseRefusal, useMessage, Said, type CatalogInk } from './ink'
 import { Picture } from '../Picture'
 import { WebsitePreview } from '../WebsitePreview'
 import { OptionsControl } from './Options'
@@ -649,7 +650,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
         setFailure(commit.completion_failed_label)
         return false
       }
-      if (commit.kind === 'submit_request' && commit.override && refused?.code === commit.override.code) {
+      if (commit.kind === 'submit_request' && commit.override && refused?.code === commit.override.code && responseRefusal(cause)) {
         const items = refused.data[commit.override.items_key]
         const { item_name: name, item_dates: dates } = commit.override
         const day = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' })
@@ -734,7 +735,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
             ink={{ text: ink.text, secondary: ink.secondary, border: ink.field_border, accent: ink.accent, muted: ink.muted, card: ink.card }}
             inserts={field.rich_text.split_insert?.choices.map(({ value, label }) => ({ value, label })) ?? []}
             onChange={async next => change(field, next)} onSplit={async (type, before, after) => { await save(false, { field, type, before, after }) }}
-            onSource={async () => setSource(current => new Set(current).add(field.key))} onFailure={async cause => editorFailed(field.key, cause)}
+            onSource={async () => setSource(current => new Set(current).add(field.key))} onFailure={async cause => editorFailed(field.key, errorFromTelemetry(cause))}
             dom={{ matchContents: true, scrollEnabled: false }} />
         </Suspense></EditorBoundary>
         : field.kind === 'navigation' && field.navigation ? <NavigationControl field={field} value={draft[field.key] ?? field.value} setValue={next => setDraft(current => ({ ...current, [field.key]: next }))} disabled={busy || Boolean(field.disabled)} ink={ink} />

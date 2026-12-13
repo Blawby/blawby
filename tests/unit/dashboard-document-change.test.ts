@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createDocuments } from '../../apps/dashboard/src/shell/documents.ts'
+import { affectedDocument } from '../../shared/dashboard-document-change.ts'
+import { businessCalendarLink } from '../../shared/business-calendar.ts'
 
 test('a pane waiting for a stale prefetch joins one post-write read', async () => {
   const task = '/api/dashboard/catalog?org=fixture&view=tasks&task_id=task&leaf=task'
@@ -28,4 +30,40 @@ test('a pane waiting for a stale prefetch joins one post-write read', async () =
   assert.equal(store.held(task), undefined)
   assert.deepEqual(store.held(inbox), { unread: false })
   assert.deepEqual(reads, [inbox, task, task])
+})
+
+test('a failed prefetch leaves the pane to make a fresh read and receive its failure', async () => {
+  const path = '/api/dashboard/today?org=fixture'
+  const first = new Error('Speculative read failed')
+  const opened = new Error('Pane read failed')
+  let reads = 0
+  const store = createDocuments(() => () => Promise.reject(++reads === 1 ? first : opened))
+
+  assert.equal(await store.prefetch(path, 1000), undefined)
+  assert.equal(store.held(path), undefined)
+  assert.equal(store.arriving(path, 1000), undefined)
+  await assert.rejects(store.read(path), cause => cause === opened)
+  assert.equal(reads, 2)
+})
+
+test('a product write expires its calendar and catalog filters within its workspace', () => {
+  const calendar = (product_id?: string, org = 'fixture') => businessCalendarLink(org, { product_id }).document.endpoint
+  const change = { documents: [calendar('first-product'), '/api/dashboard/catalog?org=fixture&document=true'] }
+
+  assert.equal(affectedDocument(change, calendar('first-product')), true)
+  assert.equal(affectedDocument(change, calendar()), true)
+  assert.equal(affectedDocument(change, calendar('second-product')), false)
+  assert.equal(affectedDocument(change, calendar('first-product', 'other')), false)
+  assert.equal(affectedDocument(change, '/api/dashboard/catalog?org=fixture&document=true&kind=stay'), true)
+})
+
+test('a team write expires assignment forms in its workspace', () => {
+  const change = { assignmentOrg: 'fixture', assignmentOrganizationId: 'org-key', documents: ['/api/dashboard/catalog?org=fixture&view=team&leaf=index'] }
+
+  assert.equal(affectedDocument(change, '/api/dashboard/catalog?org=fixture&view=tasks&task_id=task&leaf=edit'), true)
+  assert.equal(affectedDocument(change, '/api/dashboard/catalog?org=fixture&view=listing&product_id=product&screen=team'), true)
+  assert.equal(affectedDocument(change, '/api/dashboard/catalog?org=fixture&view=listing&product_id=product&screen=photos'), false)
+  assert.equal(affectedDocument(change, '/api/dashboard/catalog?org=other&view=tasks&task_id=task&leaf=edit'), false)
+  assert.equal(affectedDocument(change, '/api/organizations/org-key/tasks/form?range=today'), true)
+  assert.equal(affectedDocument(change, '/api/organizations/other-key/tasks/form?range=today'), false)
 })

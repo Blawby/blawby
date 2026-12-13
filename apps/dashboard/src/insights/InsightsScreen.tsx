@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { alpha, useMessage } from '../catalog/ink'
+import { reportFailedRefresh, alpha, useMessage } from '../catalog/ink'
 import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Text, View, useColorScheme, useWindowDimensions } from 'react-native'
 import type { DashboardHost } from '../host'
 import { ChevronRight } from '../Glyphs'
@@ -25,6 +25,8 @@ export function InsightsScreen({ host, documentPath, colorScheme, route, initial
   // The page's first paint drew the document at its own path; it is read again only when the path, the range or a refresh changes it.
   const [reading, setReading] = useState<{ path: string; value: Reading } | undefined>(() => initialDocument === undefined ? undefined
     : { path: url.pathname + url.search, value: overview ? { overview: insightsOverviewSchema.parse(initialDocument) } : { page: insightsPageSchema.parse(initialDocument) } })
+  const drawn = useRef(reading?.path)
+  drawn.current = reading?.path
   const [failure, setFailure] = useState<{ path: string; cause: unknown }>()
   const [attempt, setAttempt] = useState(0)
   const retry = useCallback(() => setAttempt(count => count + 1), [])
@@ -41,7 +43,7 @@ export function InsightsScreen({ host, documentPath, colorScheme, route, initial
         setReading({ path, value: overview ? { overview: insightsOverviewSchema.parse(value) } : { page: insightsPageSchema.parse(value) } })
         setFailure(undefined)
       })
-      .catch(cause => { if (!controller.signal.aborted) setFailure({ path, cause }) })
+      .catch(cause => { if (!controller.signal.aborted && !reportFailedRefresh(cause, drawn.current === path, host.reportError)) setFailure({ path, cause }) })
     return () => controller.abort()
   }, [host, path, overview, attempt])
   const colors = dashboardPresentation[mode]

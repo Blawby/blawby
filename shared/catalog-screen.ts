@@ -468,7 +468,10 @@ const catalogScreenSchema = z.object({
     scheduling: z.nullable(memberSchedulingSettingsSchema),
   })), schedule_control: z.optional(z.object({
     kind: z.enum(['timezone', 'weekly', 'time_off', 'name', 'photo', 'bio', 'published', 'google_calendar']),
-    lead: z.optional(z.string()), labels: z.record(z.string(), z.string()),
+    lead: z.optional(z.string()), labels: z.catchall(z.object({
+      retry: z.string().check(z.minLength(1)), load_saved: z.string().check(z.minLength(1)),
+      not_set: z.string().check(z.minLength(1)), timezone_required: z.string().check(z.minLength(1)),
+    }), z.string()),
     save_label: z.string(), cancel_label: z.string(), scheduling_path: z.string(),
     calendar_path: z.optional(z.string()), authorization_path: z.optional(z.string()), billing_to: z.optional(z.string()),
     /** A photo control offers the signed-in account’s photo or a workspace image to upload or pick from the library. */

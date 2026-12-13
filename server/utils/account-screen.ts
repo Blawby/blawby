@@ -99,7 +99,7 @@ export function accountAvailabilityScreen(
   const base = `/api/organizations/${encodeURIComponent(context.organization_id)}/members/${encodeURIComponent(context.member_id)}`
   const timezoneWarning = t('choose_your_timezone_in_hours_first')
   const common = { retry: t('retry'), load_saved: t('load_saved_hours'), timezone_required: timezoneWarning, not_set: t('not_set') }
-  const control = (title: string, kind: ScheduleControl['kind'], labels: ScheduleControl['labels'], options: Partial<ScheduleControl> = {}): CatalogScreenDocument => ({
+  const control = (title: string, kind: ScheduleControl['kind'], labels: Record<string, string>, options: Omit<Partial<ScheduleControl>, 'labels'> = {}): CatalogScreenDocument => ({
     ...document, title, device_control: 'member_schedule', schedule_control: {
       kind, labels: { ...common, ...labels }, save_label: t('save'), cancel_label: t('cancel'), scheduling_path: `${base}/scheduling`, ...options,
     },
@@ -130,6 +130,7 @@ export function accountAvailabilityScreen(
     const lead = t('account_profile_approval_after_edit')
     if (concern === 'name' || concern === 'bio') return control(profileLabels[concern], concern, {
       input: profileLabels[concern],
+      characters_available: platformText(locale, 'cms.value_1_characters_available', { value_1: '{value_1}' }),
     }, { lead, max_length: concern === 'name' ? 100 : 2000 })
     if (concern === 'photo') return { ...control(profileLabels.photo, 'photo', {
       use_account: t('use_your_account_photo'), choose: t('select_profile_photo'), change: t('change_photo'), add: t('add_a_photo'), remove: t('remove_photo'),

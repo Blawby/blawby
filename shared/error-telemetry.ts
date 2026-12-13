@@ -25,10 +25,12 @@ export const EXPO_ERROR_PLATFORMS = ['web', 'ios', 'android'] as const
 export const EXPO_ERROR_PATHS = ['/', '/dashboard', '/sign-in', '/invitation'] as const
 export const EXPO_ERROR_CONTEXTS = [
   'Expo Router error boundary', 'Rich text editor', 'Saved form completion',
+  'Dashboard write', 'Dashboard background refresh', 'PDF viewer',
   'Browser notification offer', 'Check browser notifications', 'Enable browser notifications', 'Disable browser notifications',
 ] as const
 export const EXPO_ERROR_NAMES = [
   'Error', 'TypeError', 'RangeError', 'ReferenceError', 'SyntaxError', 'URIError', 'EvalError', 'AggregateError', 'AbortError', 'ZodError', '$ZodError',
+  'InvalidPDFException', 'PasswordException', 'UnknownErrorException', 'ResponseException', 'FormatError',
 ] as const
 const expoFrameLimit = 24
 const expoFramePosition = String.raw`(?:main\.jsbundle|index\.android\.bundle|[a-f0-9]{32}\.js):\d{1,9}:\d{1,9}`
@@ -131,7 +133,9 @@ export function errorChainForTelemetry(error: unknown, format?: 'expo'): ErrorTe
     if (typeof status === 'number' && Number.isInteger(status) && status >= 100 && status <= 599) {
       entry.status = status
     }
-    if (format === 'expo' && typeof stack === 'string') {
+    if (format === 'expo' && typeof stack === 'string' && EXPO_ERROR_STACK.test(stack)) {
+      entry.stack = stack
+    } else if (format === 'expo' && typeof stack === 'string') {
       // The first line is often the error message. Only bundle coordinates from subsequent frames leave the app.
       const firstFrame = stack.indexOf('\n')
       const positions = firstFrame < 0 ? '' : stack.slice(firstFrame + 1).replace(expoWebFrame, ' $1')
@@ -147,6 +151,12 @@ export function errorChainForTelemetry(error: unknown, format?: 'expo'): ErrorTe
   }
 
   return chain
+}
+
+export function errorFromTelemetry(chain: readonly ErrorTelemetryEntry[]): Error {
+  return chain.reduceRight<Error | undefined>((cause, entry) =>
+    Object.assign(new Error(entry.message, cause ? { cause } : undefined), entry, { stack: entry.stack }), undefined)
+    ?? new Error('Error telemetry contains no cause')
 }
 
 export function describeErrorForTelemetry(error: unknown, maxLength = 1000): string {

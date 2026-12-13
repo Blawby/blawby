@@ -30,7 +30,11 @@ export function Hours({ doc, control, host, ink, saved, close }: Props) {
   const overnight = periods.some(entry => entry.value.close && entry.value.close.day !== entry.value.open.day && !isFullDayOpeningPeriod(entry.value))
   const invalid = Object.values(drafts).some(text => !TIME_PATTERN.test(text))
   const changed = control.kind === 'timezone' ? timezone !== control.timezone : JSON.stringify(hours) !== JSON.stringify(control.opening_hours) || closed !== (control.opening_hours !== null && !periods.length)
-  const label = (key: string) => control.labels[key] ?? ''
+  const label = (key: string) => {
+    const value = control.labels[key]
+    if (!value?.trim()) throw new Error(`The hours control is missing its ${key} label`)
+    return value
+  }
 
   const edit = (change: (next: NonNullable<OpeningHours>) => void) => setHours(current => { const next = structuredClone(current ?? { periods: [] }); change(next); return next })
   const point = (day: number, time: string) => ({ day, hour: Math.floor(toMinutes(time) / 60), minute: toMinutes(time) % 60 })

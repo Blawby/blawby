@@ -2,7 +2,7 @@ import { HTTPError, defineHandler } from 'nitro'
 import { useNitroHooks } from 'nitro/app'
 import { assertBodySize, readValidatedBody } from 'nitro/h3'
 import { z } from 'zod'
-import { BROWSER_ERROR_LIMITS, BROWSER_ERROR_SOURCES, ERROR_TELEMETRY_LIMITS, EXPO_ERROR_CONTEXTS, EXPO_ERROR_NAMES, EXPO_ERROR_PATHS, EXPO_ERROR_PLATFORMS, EXPO_ERROR_STACK, redactErrorText } from '~/shared/error-telemetry'
+import { BROWSER_ERROR_LIMITS, BROWSER_ERROR_SOURCES, ERROR_TELEMETRY_LIMITS, EXPO_ERROR_CONTEXTS, EXPO_ERROR_NAMES, EXPO_ERROR_PATHS, EXPO_ERROR_PLATFORMS, EXPO_ERROR_STACK, errorFromTelemetry, redactErrorText } from '~/shared/error-telemetry'
 import { cloudflareEnv } from '~/server/utils/api-response'
 import { getAuthSession } from '~/server/utils/auth'
 
@@ -56,10 +56,6 @@ export default defineHandler(async (event) => {
   } else if (origin !== event.url.origin) {
     throw new HTTPError({ statusCode: 403, statusMessage: 'Browser error reporting requires a same-origin request' })
   }
-  let error: Error | undefined
-  for (const entry of report.error_chain.toReversed()) {
-    error = Object.assign(new Error(entry.message, error ? { cause: error } : undefined), entry, { stack: entry.stack })
-  }
   event.context.clientError = {
     event_id: report.event_id,
     source: report.source,
@@ -68,6 +64,6 @@ export default defineHandler(async (event) => {
     ...('platform' in report ? { platform: report.platform, app_version: report.app_version } : {}),
   }
   // Await Nitro's canonical hook so an accepted report has reached operational logs.
-  await useNitroHooks().callHook('error', error!, { event, tags: [native ? 'native' : 'browser', report.source] })
+  await useNitroHooks().callHook('error', errorFromTelemetry(report.error_chain), { event, tags: [native ? 'native' : 'browser', report.source] })
   return { recorded: true, event_id: report.event_id }
 })

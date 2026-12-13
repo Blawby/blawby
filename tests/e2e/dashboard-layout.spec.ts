@@ -14,6 +14,9 @@ import { addLocalDays, calendarDayOffset } from '../../shared/calendar-date'
 import { ALL_HOMES_FIRST_WINDOW_DAYS, homeCalendarWindowSchema, placesCalendarWindowSchema } from '../../shared/home-calendar-viewport'
 import { formatCalendarDate, localDateAt, localDateTimeToInstant } from '../../utils/timezone'
 import { BROWSER_ERROR_PATH, errorChainForTelemetry, type ExpoErrorReport } from '../../shared/error-telemetry'
+import { taskCollectionPath } from '../../shared/task-form'
+import { agreementScreenEndpoint } from '../../shared/booking-agreement-screen'
+import { bookingEditorPath } from '../../shared/messages-contract'
 const WIDE = { width: 1440, height: 900 }
 const PHONE = { width: 390, height: 844 }
 const homeCalendarSelectionSchema = pick(homeCalendarWindowSchema, { homes: true })
@@ -65,12 +68,30 @@ test('Today hydrates its agenda and retains the task draft when a background rea
   await option.click()
   const description = page.getByLabel(/^What needs doing/)
   await description.fill('Keep this unsaved task')
-  await page.route('**/api/dashboard/today?**', route => route.fulfill({ status: 429, json: { message: 'Agenda unavailable' } }), { times: 1 })
-  const refresh = page.waitForResponse(response => new URL(response.url()).pathname === '/api/dashboard/today' && response.status() === 429)
+  await page.route('**/api/dashboard/today?**', route => route.fulfill({ status: 503, json: { message: 'Agenda unavailable' } }), { times: 1 })
+  const refresh = page.waitForResponse(response => new URL(response.url()).pathname === '/api/dashboard/today' && response.status() === 503)
+  const reportedRefresh = page.waitForResponse(response =>
+    new URL(response.url()).pathname === BROWSER_ERROR_PATH && response.request().postDataJSON().context === 'Dashboard background refresh')
   await page.evaluate(() => { window.dispatchEvent(new Event('blur')); window.dispatchEvent(new Event('focus')) })
   await refresh
-  await expect(page.getByText('Agenda unavailable', { exact: true })).toBeAttached()
+  expect((await reportedRefresh).status()).toBe(200)
+  await expect(page.getByText('Agenda unavailable', { exact: true })).toHaveCount(0)
+  await expect(page.getByTestId('app-failure')).toHaveCount(0)
+  expect(await title.evaluate((current, original) => current === original, drawnTitle)).toBe(true)
   await expect(description).toHaveValue('Keep this unsaved task')
+  const task = page.getByRole('dialog', { name: 'Add a task', exact: true })
+  const save = task.getByTestId('catalog-save')
+  await page.route(url => url.pathname === taskCollectionPath(tenant.organizationId), route => {
+    if (route.request().method() !== 'POST') return route.continue()
+    return route.fulfill({ status: 503, json: { message: 'Task write diagnostic', field: 'title' } })
+  })
+  const reportedWrite = page.waitForResponse(response =>
+    new URL(response.url()).pathname === BROWSER_ERROR_PATH && response.request().postDataJSON().context === 'Dashboard write')
+  await save.click()
+  await expect(task.getByRole('alert')).toHaveText('That didn’t save. Try again.')
+  expect((await reportedWrite).status()).toBe(200)
+  await expect(description).toHaveValue('Keep this unsaved task')
+  await expect(save).toBeEnabled()
   await page.route('**/api/dashboard/today?**', route => route.fulfill({ status: 403, json: { message: 'Workspace access ended' } }), { times: 1 })
   await page.evaluate(() => { window.dispatchEvent(new Event('blur')); window.dispatchEvent(new Event('focus')) })
   await expect(page.getByText('Workspace access ended', { exact: true })).toBeVisible()
@@ -141,6 +162,34 @@ test('the Worker records a native Expo report with the app session', async ({ pa
   expect(await recorded.json()).toEqual({ recorded: true, event_id: payload.event_id })
   const unsafe = { ...payload, event_id: crypto.randomUUID(), error_chain: [{ name: 'TypeError', message: 'private conversation text' }] }
   expect((await page.request.post(BROWSER_ERROR_PATH, { data: unsafe })).status()).toBe(400)
+})
+
+test('an unreadable agreement PDF shows its catalog sentence and reports the cause', async ({ page, baseURL }) => {
+  test.skip(!['localhost', '127.0.0.1'].includes(new URL(baseURL!).hostname), 'Damaged PDF and diagnostic reporting use the local Worker')
+  const tenant = seededTenant('lodging')
+  await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
+  const calendar = await page.request.get('/api/dashboard/bookings/calendar', { params: { view: 'screen', path: `/dashboard/${tenant.slug}/calendar` } })
+  expect(calendar.status()).toBe(200)
+  const operation = catalogScreenDocumentSchema.parse(await calendar.json()).business_calendar?.operation
+  if (operation?.kind !== 'inventory') throw new Error('The calendar has no homes grid')
+  const booking = operation.scope?.all_homes_window.bookings.find(stay => stay.product_id === tenant.products['cabin-64']?.id)
+  if (!booking) throw new Error('The lodging fixture has no reservation to use for the agreement')
+  const agreement = await page.request.get(agreementScreenEndpoint(tenant.slug, booking.booking_id, 'prepare'))
+  expect(agreement.status()).toBe(200)
+  expect(await agreement.json()).toMatchObject({ mode: 'prepare', labels: { document_open_failed: 'This document could not be opened.' } })
+
+  await open(page, bookingEditorPath(tenant.slug, booking.booking_id) + '/agreement/prepare')
+  const choosing = page.waitForEvent('filechooser')
+  await page.getByTestId('card-document').getByRole('button', { name: 'Choose', exact: true }).click()
+  await (await choosing).setFiles({ name: 'damaged.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.7\nDamaged test document') })
+  const report = page.waitForResponse(response =>
+    new URL(response.url()).pathname === BROWSER_ERROR_PATH && response.request().postDataJSON().context === 'PDF viewer')
+  await page.getByTestId('booking-agreement-prepare').click()
+  await expect(page.getByText('This document could not be opened.', { exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Request signatures', exact: true })).toBeDisabled()
+  const recorded = await report
+  expect(recorded.status()).toBe(200)
+  expect(recorded.request().postDataJSON()).toMatchObject({ error_chain: [{ name: 'InvalidPDFException', message: '' }] })
 })
 
 test('Calendar shows its connection failure and opens after Retry', async ({ page, baseURL }, testInfo) => {

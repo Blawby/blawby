@@ -34,11 +34,13 @@ async function answer(path: string, method: string, body: BodyInit | undefined, 
   })
   const isJson = response.headers.get('content-type')?.includes('application/json')
   if (!response.ok) {
-    const failure: Error & { statusCode: number; requestId: string | null; field?: string; financial_approval_url?: string; code?: string; data?: Record<string, unknown> } = Object.assign(new Error(`No refusal sentence in HTTP ${response.status}`), { statusCode: response.status, requestId: response.headers.get('x-request-id') })
+    const failure: Error & { statusCode: number; requestId: string | null; worded: boolean; writeResponse: boolean; field?: string; financial_approval_url?: string; code?: string; data?: Record<string, unknown> } = Object.assign(new Error(`No refusal sentence in HTTP ${response.status}`), {
+      statusCode: response.status, requestId: response.headers.get('x-request-id'), worded: false, writeResponse: method !== 'GET',
+    })
     if (isJson) {
-      const value = await response.json() as { message?: unknown; error?: unknown; field?: unknown; data?: { code?: unknown; field?: unknown; financial_approval_url?: unknown } & Record<string, unknown> } | null
+      const value = await response.json().catch((cause: unknown) => { throw Object.assign(failure, { cause }) }) as { message?: unknown; error?: unknown; field?: unknown; data?: { code?: unknown; field?: unknown; financial_approval_url?: unknown } & Record<string, unknown> } | null
       const message = value?.message ?? value?.error
-      if (typeof message === 'string' && message) failure.message = message
+      if (typeof message === 'string' && message.trim()) { failure.message = message; failure.worded = true }
       // An HTTPError names the field in its data; a JSON response names it beside its error.
       const field = value?.data?.field ?? value?.field
       if (typeof field === 'string' && field) failure.field = field
@@ -47,9 +49,8 @@ async function answer(path: string, method: string, body: BodyInit | undefined, 
       if (typeof approval === 'string' && approval) failure.financial_approval_url = approval
       // A refusal a form can override names its code, and the details it is said with.
       if (typeof value?.data?.code === 'string') Object.assign(failure, { code: value.data.code, data: value.data })
-      if (typeof message === 'string' && message) throw failure
     }
-    throw new Error(failure.message, { cause: failure })
+    throw failure
   }
   const events = response.headers.get('x-announced-events')
   if (events) announced.push(...events.split(','))

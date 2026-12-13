@@ -1,4 +1,6 @@
 import type { createDocuments } from './documents'
+import type { DocumentChange } from '../../../../shared/dashboard-document-change'
+import { businessCalendarLink } from '../../../../shared/business-calendar'
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useMessage } from '../catalog/ink'
 import { Image, Platform, Pressable, Text, View } from 'react-native'
@@ -100,7 +102,7 @@ interface PaneProps {
   revalidate: boolean
   arrivingDocument(path: string): Promise<unknown> | undefined
   titled(id: string, head: Head): void
-  documents: readonly string[]
+  parents: readonly DashboardLevel[]
   store: ReturnType<typeof createDocuments>
   /** Who to tell when the panel beside a screen saves: the screens beside it. */
   beside: Set<() => void>
@@ -108,7 +110,7 @@ interface PaneProps {
 }
 
 /** One level of the chain: its header from the document it reads, and the screen itself. */
-function Pane({ level, fromList, mode, leaf, sheet, aside, away, first, last, basis, up, exit, held, besideEditor, head, bp, host, url, ink, labels, colorScheme, initialDocument, revalidate, arrivingDocument, titled, documents, store, beside, openSearch }: PaneProps) {
+function Pane({ level, fromList, mode, leaf, sheet, aside, away, first, last, basis, up, exit, held, besideEditor, head, bp, host, url, ink, labels, colorScheme, initialDocument, revalidate, arrivingDocument, titled, parents, store, beside, openSearch }: PaneProps) {
   const say = useMessage()
   const [failure, setFailure] = useState('')
   const [formCommit, setFormCommit] = useState<Parameters<NonNullable<DashboardHost['formCommit']>>[0]>()
@@ -125,8 +127,8 @@ function Pane({ level, fromList, mode, leaf, sheet, aside, away, first, last, ba
   const current = useRef({ leaf, exit })
   current.current = { leaf, exit }
   const writer = useRef(Symbol()).current
-  const scope = useRef(documents)
-  scope.current = documents
+  const scope = useRef({ level, parents })
+  scope.current = { level, parents }
   const key = keyOf(level)
   const documentPath = level.documentPath
   const arrivalRead = useRef(level.thirdPane && level.org !== null ? level.documentPath : undefined)
@@ -158,7 +160,7 @@ function Pane({ level, fromList, mode, leaf, sheet, aside, away, first, last, ba
       if (current.current.leaf && current.current.exit) host.dismiss(current.current.exit).catch(report)
     },
     changed: extra => {
-      host.changed?.({ documents: [...scope.current, ...(extra?.documents ?? [])], writer })
+      host.changed?.({ ...writeDocuments(scope.current.level, scope.current.parents, host.organizationId, extra), writer })
       if (level.aside) for (const listener of beside) listener()
     },
     subscribeRefresh: listener => {
@@ -287,30 +289,42 @@ function Pane({ level, fromList, mode, leaf, sheet, aside, away, first, last, ba
 }
 
 /** Documents drawn from the same record, and its indexes in the workspace. */
-function writeDocuments(level: DashboardLevel, parents: readonly DashboardLevel[]) {
-  const paths = [level, ...parents].map(pane => pane.documentPath)
+function writeDocuments(level: DashboardLevel, parents: readonly DashboardLevel[], organizationId: string | null | undefined, change?: DocumentChange): DocumentChange {
+  const paths = [...[level, ...parents].map(pane => pane.documentPath), ...(change?.documents ?? [])]
   const root = level.path.split('/').slice(0, 3).join('/')
   const target = new URL(level.documentPath, 'https://dashboard.local')
   const view = target.searchParams.get('view')
+  const productId = view === 'listing' ? target.searchParams.get('product_id') : null
+  const products = view === 'listing' || view === 'product_create' || view === 'stay_setup' || target.searchParams.get('owner') === 'booking'
+  const team = level.org && (view === 'team' || target.pathname === '/api/dashboard/members/invitations')
   const related = view === 'booking' || view === 'purchase' || level.path.includes('/calendar/sessions/') ? ['', '/calendar', '/messages']
-    : view === 'tasks' ? ['', '/tasks'] : target.pathname.startsWith('/api/messages') ? ['/messages'] : []
+    : view === 'tasks' ? ['', '/tasks'] : change?.kind === 'order' ? ['', '/messages']
+      : target.pathname.startsWith('/api/messages') ? ['/messages'] : products ? ['/products', '/products/menu'] : team ? ['/team', ''] : []
   for (const suffix of related) {
     const index = resolveDashboardLevels(root + suffix).at(-1)
     if (index) paths.push(index.documentPath)
   }
+  if (level.org && productId) paths.push(businessCalendarLink(level.org, { product_id: productId }).document.endpoint)
   // A nights panel refreshes only its selected dates in the grid.
-  return level.aside ? paths.filter(path => !path.startsWith('/api/dashboard/bookings/calendar?')) : paths
+  return { documents: [...new Set(level.aside ? paths.filter(path => !path.startsWith('/api/dashboard/bookings/calendar?')) : paths)],
+    ...(team ? { assignmentOrg: level.org!, assignmentOrganizationId: organizationId ?? undefined } : {}) }
 }
 
 function FormOverlay({ level, host, url, colorScheme, parents, titled, store }: { level: DashboardLevel; host: DashboardHost; url: string; colorScheme: 'light' | 'dark'; parents: readonly DashboardLevel[]; titled(id: string, head: Head): void; store: ReturnType<typeof createDocuments> }) {
   const { documentPath } = level
   const key = keyOf(level)
+  const writer = useRef(Symbol()).current
   const form = useMemo<DashboardHost>(() => ({ ...host,
+    request: (path, method, body, signal) => path === documentPath && (!method || method === 'GET')
+      ? store.read(path, signal) : host.request(path, method, body, signal),
     titled: screen => titled(key, { ...screen, documentPath, generation: store.generation(documentPath) }),
-    changed: extra => {
-      host.changed?.({ documents: [...writeDocuments(level, parents), ...(extra?.documents ?? [])] })
+    changed: extra => host.changed?.({ ...writeDocuments(level, parents, host.organizationId, extra), writer }),
+    subscribeRefresh: listener => {
+      const stop = host.subscribeRefresh(listener)
+      const local = store.subscribe(writer, documentPath, () => listener('document'))
+      return () => { stop(); local() }
     },
-  }), [host, level, parents, key, documentPath, store, titled])
+  }), [host, level, parents, key, documentPath, store, titled, writer])
   return <View style={{ position: 'absolute', width: 0, height: 0, overflow: 'hidden' }}>
     <Dashboard screen="form" documentPath={level.documentPath} route={url} colorScheme={colorScheme} host={form} />
   </View>
@@ -399,7 +413,7 @@ export function Panes({ host, url, levels: every, bp, ink, labels, colorScheme, 
     return <Pane key={keyOf(level)} level={level} fromList={at > 0 && arrival.current!.from.includes(levels[at - 1]!.path)} mode={modes[at]!} leaf={isLeafLevel(levels, at)} sheet={sheet} aside={!sheet && Boolean(level.aside)} away={away} first={first} last={last}
       basis={sheet || last || levels[at + 1]?.aside ? undefined : third && below === 2 ? '24.3%' : third && below === 1 ? '51.4%' : `${dashboardPaneSplit[level.pane ?? 'pair']}%`} up={upOf(at)} exit={exitOf(at)}
       held={at < end && isLeafLevel(levels, at + 1)} besideEditor={levels[at - 1]?.pane === 'editor'} head={headFor(level)} bp={bp} host={host} url={url} ink={ink} labels={labels} colorScheme={colorScheme}
-      initialDocument={served ?? earlier} revalidate={earlier !== undefined} arrivingDocument={arrivingDocument} titled={titled} documents={writeDocuments(level, levels.slice(0, at))} store={store} beside={beside} openSearch={openSearch} />
+      initialDocument={served ?? earlier} revalidate={earlier !== undefined} arrivingDocument={arrivingDocument} titled={titled} parents={levels.slice(0, at)} store={store} beside={beside} openSearch={openSearch} />
   }
   const [failure, setFailure] = useState('')
   const leave = (to: string | null) => { if (to) host.dismiss(to).catch((cause: unknown) => setFailure(say(cause))) }

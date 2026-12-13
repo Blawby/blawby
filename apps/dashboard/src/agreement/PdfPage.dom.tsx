@@ -2,6 +2,7 @@
 import { useEffect, useRef } from 'react'
 import type { DOMProps } from 'expo/dom'
 import type { PDFDocumentLoadingTask, RenderTask } from 'pdfjs-dist'
+import { errorChainForTelemetry, type ErrorTelemetryEntry } from '../../../../shared/error-telemetry'
 
 /**
  * One page of a PDF drawn by pdf.js. An Expo DOM component: the same code runs in the page on web and inside a web view on iOS and Android,
@@ -14,7 +15,7 @@ export default function PdfPage({ base64, url, page, scale, failureLabel, onLoad
   scale: number
   failureLabel: string
   onLoaded(pages: number, ratio: number): Promise<void>
-  onFailed(reason: string): Promise<void>
+  onFailed(reason: string, cause: ErrorTelemetryEntry[]): Promise<void>
   dom?: DOMProps
 }) {
   const canvas = useRef<HTMLCanvasElement>(null)
@@ -47,7 +48,9 @@ export default function PdfPage({ base64, url, page, scale, failureLabel, onLoad
         if (live) await onLoaded(document.numPages, viewport.height / viewport.width)
       } catch (cause) {
         // A render cancelled because the page changed is how pdf.js stops; it is not a failure.
-        if (live && !(cause instanceof Error && cause.name === 'RenderingCancelledException')) await onFailed(failureLabel)
+        if (live && !(cause instanceof Error && cause.name === 'RenderingCancelledException')) {
+          await onFailed(failureLabel, errorChainForTelemetry(cause, 'expo'))
+        }
       }
     })()
     return () => { live = false; rendering?.cancel(); void loading?.destroy() }

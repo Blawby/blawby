@@ -6,6 +6,7 @@ import type { CalendarCapabilities } from '../../../shared/calendar-capabilities
 import type { DashboardLevel } from '../../../shared/dashboard-route'
 import type { DashboardPresentation } from '../../../shared/dashboard-presentation'
 import type { ExpoErrorReport } from '../../../shared/error-telemetry'
+import { responseRefusal } from './catalog/ink'
 
 export { isUnreachable, message, Said } from './catalog/ink'
 
@@ -26,6 +27,7 @@ export interface DeviceSnapshot {
 }
 export interface DashboardHost {
   reportError?(error: unknown, context: ExpoErrorReport['context']): Promise<void>
+  organizationId?: string | null
   apiBaseUrl: string
   embeddingOrigin?: string
   /** A refusal rejects with an Error carrying the server's message, its `statusCode` and, when the server names the body key it refused, that key as `field`; a request that never reached the server rejects with `unreachable: true`. */
@@ -144,7 +146,7 @@ export interface WorkspaceTabsDescription {
 export interface ShellWorkspace extends WorkspaceTabsDescription {
   organization_name?: string
   chrome: { wordmark: string; home_label: string; back_label: string; close_label: string; search_label: string; account_label: string; account_to: string; account_menu: string; mark: string
-    retry_label: string; impersonating_label: string; stop_impersonating_label: string; load_failure_label: string; page_failure_label: string; unreachable_label: string; load_failure_image: string; offline: { status: string; title: string; detail: string; image: string }; screen_names: Record<string, string> }
+    retry_label: string; impersonating_label: string; stop_impersonating_label: string; load_failure_label: string; page_failure_label: string; unreachable_label: string; write_failure_label: string; load_failure_image: string; offline: { status: string; title: string; detail: string; image: string }; screen_names: Record<string, string> }
   sections: Array<WorkspaceTabsDescription['sections'][number] & { document: { endpoint: string } }>
 }
 export interface ShellProps {
@@ -202,9 +204,9 @@ export function receiveRouteDraft(route: string | undefined, take: (draft: strin
 export function settleRouteDraft(route: string | undefined) { if (route !== undefined && handed && handed.path !== pathOf(route)) handed = null }
 
 /** The screen that approves the refund a refused request needs, when the server names one. */
-export const approvalRoute = (cause: unknown) => cause instanceof Error && 'financial_approval_url' in cause && typeof cause.financial_approval_url === 'string' ? cause.financial_approval_url : undefined
+export const approvalRoute = (cause: unknown) => responseRefusal(cause) && cause instanceof Error && 'financial_approval_url' in cause && typeof cause.financial_approval_url === 'string' ? cause.financial_approval_url : undefined
 /** A refused request's code and the details the server gave with it. */
 export const refusal = (cause: unknown) => cause instanceof Error && 'code' in cause && typeof cause.code === 'string' && 'data' in cause && cause.data && typeof cause.data === 'object'
   ? { code: cause.code, data: cause.data as Record<string, unknown> } : undefined
 /** The body key a refused request names, which the form shows its message under. */
-export const refusedField = (cause: unknown) => cause instanceof Error && 'field' in cause && typeof cause.field === 'string' ? cause.field : undefined
+export const refusedField = (cause: unknown) => responseRefusal(cause) && cause instanceof Error && 'field' in cause && typeof cause.field === 'string' ? cause.field : undefined

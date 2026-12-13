@@ -133,7 +133,7 @@ function Prepare({ host, screen, ink }: Parts) {
     </ScrollView>
     <SignersDialog ink={ink} t={t} open={signersOpen} available={prepare.signers} chosen={signers} close={() => setSignersOpen(false)}
       save={next => { setSigners(next); setFields(current => current.filter(field => next.some(signer => signer.key === field.signer_key))); setSignersOpen(false) }} />
-    {workspace && file ? <Workspace ink={ink} t={t} screen={screen} file={file} signers={chosen} fields={fields} setFields={setFields} next={next} sending={busy === 'send'} error={error} close={closeWorkspace} send={() => void send()} fail={setError} /> : null}
+    {workspace && file ? <Workspace reportError={host.reportError} ink={ink} t={t} screen={screen} file={file} signers={chosen} fields={fields} setFields={setFields} next={next} sending={busy === 'send'} error={error} close={closeWorkspace} send={() => void send()} fail={setError} /> : null}
   </>
 }
 
@@ -175,8 +175,8 @@ function SignersDialog({ ink, t, open, available, chosen, close, save }: { ink: 
 }
 
 /** Mark where everyone signs: the PDF's page with each signer's signature and date as fields to drag into place. */
-function Workspace({ ink, t, screen, file, signers, fields, setFields, next, sending, error, close, send, fail }: {
-  ink: Ink; t: ReturnType<typeof words>; screen: AgreementScreen; file: PickedPdf; signers: Signer[]; fields: Field[]; setFields: React.Dispatch<React.SetStateAction<Field[]>>
+function Workspace({ reportError, ink, t, screen, file, signers, fields, setFields, next, sending, error, close, send, fail }: {
+  reportError?: DashboardProps['host']['reportError']; ink: Ink; t: ReturnType<typeof words>; screen: AgreementScreen; file: PickedPdf; signers: Signer[]; fields: Field[]; setFields: React.Dispatch<React.SetStateAction<Field[]>>
   next: React.MutableRefObject<number>; sending: boolean; error: string; close(): void; send(): void; fail(label: string): void
 }) {
   const { width } = useWindowDimensions()
@@ -223,14 +223,14 @@ function Workspace({ ink, t, screen, file, signers, fields, setFields, next, sen
             style={{ flexDirection: 'row', gap: 8, padding: 6, borderRadius: 8, borderWidth: 2, borderColor: number === shown ? ink.text : 'transparent' }}>
             <Text style={{ width: 16, color: ink.secondary, fontSize: 12 }}>{number}</Text>
             <View pointerEvents="none" style={{ flex: 1, borderWidth: 1, borderColor: ink.border, borderRadius: 4, overflow: 'hidden' }}>
-              <Suspense fallback={null}><PdfPages source={source} failureLabel={t('document_open_failed')} only={number} scale={0.4} maxWidth={160} onError={fail} /></Suspense>
+              <Suspense fallback={null}><PdfPages source={source} reportError={reportError} failureLabel={t('document_open_failed')} only={number} scale={0.4} maxWidth={160} onError={fail} /></Suspense>
             </View>
           </Pressable>)}
         </ScrollView> : null}
         <ScrollView style={{ flex: 1, backgroundColor: ink.border }} contentContainerStyle={{ padding: 16 }}>
           <ScrollView horizontal contentContainerStyle={{ flexGrow: 1, justifyContent: 'center' }}>
             <View style={{ width: base * zoom }}>
-              <Suspense fallback={null}><PdfPages source={source} failureLabel={t('document_open_failed')} only={shown} scale={1.5 * zoom} maxWidth={4000} onCount={count => { setPages(count); setPage(current => current || count) }} onError={fail}
+              <Suspense fallback={null}><PdfPages source={source} reportError={reportError} failureLabel={t('document_open_failed')} only={shown} scale={1.5 * zoom} maxWidth={4000} onCount={count => { setPages(count); setPage(current => current || count) }} onError={fail}
                 overlay={current => fields.filter(field => field.page === current).map(field => <FieldBox key={field.id} field={field} label={fieldLabel(field)} remove={t('remove_value_1', { value_1: fieldLabel(field) })}
                   move={(x, y) => setFields(all => all.map(entry => entry.id === field.id ? { ...entry, x, y } : entry))} drop={() => setFields(all => all.filter(entry => entry.id !== field.id))} />)} /></Suspense>
             </View>

@@ -1315,6 +1315,7 @@
   "cms.enter_a_valid_stock_count": "Gib eine ganze Zahl zwischen −100.000 und 1.000.000 ein.",
   "cms.enter_a_valid_price": "Geben Sie einen gültigen Preis ein",
   "cms.blawby_couldn_t_be_reached_check_your_connection_then_try_again": "Blawby war nicht erreichbar. Prüfe deine Verbindung und versuche es dann erneut.",
+  "cms.dashboard_write_failed": "Das konnte nicht gespeichert werden. Versuche es erneut.",
   "cms.this_field_is_required": "Dieses Feld ist erforderlich",
   "cms.enter_a_valid_amount": "Geben Sie einen gültigen Betrag ein",
   "cms.enter_a_valid_link": "Geben Sie einen Link ein, der mit https:// beginnt",

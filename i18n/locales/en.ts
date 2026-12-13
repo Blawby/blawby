@@ -4660,6 +4660,7 @@ export default {
     "enter_a_valid_stock_count": "Enter a whole number between −100,000 and 1,000,000.",
     "enter_a_valid_price": "Enter a valid price",
     "blawby_couldn_t_be_reached_check_your_connection_then_try_again": "Blawby couldn’t be reached. Check your connection, then try again.",
+    "dashboard_write_failed": "That didn’t save. Try again.",
     "this_field_is_required": "This field is required",
     "enter_a_valid_amount": "Enter a valid amount",
     "enter_a_valid_link": "Enter a link starting with https://",

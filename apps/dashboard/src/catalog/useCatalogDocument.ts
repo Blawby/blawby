@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { catalogScreenDocumentSchema, type CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import type { DashboardProps } from '../host'
-import { useMessage } from './ink'
+import { reportFailedRefresh, useMessage } from './ink'
 
 export type CatalogDocumentProps = Pick<DashboardProps, 'host' | 'initialDocument' | 'revalidate' | 'unreadable'> & { endpoint: string }
 
@@ -15,6 +15,8 @@ export function useCatalogDocument({ host, endpoint, initialDocument, revalidate
     initialDocument === undefined ? undefined : { endpoint, document: catalogScreenDocumentSchema.parse(initialDocument), revision: 0 })
   const [failure, setFailure] = useState<{ endpoint: string; cause: unknown }>()
   const active = current?.endpoint === endpoint ? current : undefined
+  const drawn = useRef(active?.endpoint)
+  drawn.current = active?.endpoint
   const raw = active?.document
   const latest = useRef(0)
   const reading = useRef<{ endpoint: string; mark: number; again: boolean; done: Promise<void> }>(undefined)
@@ -33,8 +35,12 @@ export function useCatalogDocument({ host, endpoint, initialDocument, revalidate
         const read = ++latest.current
         try {
           const document = catalogScreenDocumentSchema.parse(await currentHost.current.request(endpoint))
-          if (latest.current === read) { setCurrent({ endpoint, document, revision: read }); setFailure(undefined) }
-        } catch (cause) { if (latest.current === read) setFailure({ endpoint, cause }) }
+          if (latest.current === read) { drawn.current = endpoint; setCurrent({ endpoint, document, revision: read }); setFailure(undefined) }
+        } catch (cause) {
+          if (latest.current === read && !reportFailedRefresh(cause, drawn.current === endpoint, currentHost.current.reportError)) {
+            setFailure({ endpoint, cause })
+          }
+        }
       } while (entry.again && reading.current === entry)
       if (reading.current === entry) reading.current = undefined
     })()

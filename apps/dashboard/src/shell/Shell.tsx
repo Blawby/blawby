@@ -57,7 +57,8 @@ export function DashboardShell({ host, url, levels, workspace, personal, covered
   const path = url.split('?')[0]!
   const chrome = workspace?.chrome
   const unreachable = chrome?.unreachable_label ?? ''
-  const say = useMessage(unreachable)
+  const failureWords = useMemo(() => ({ unreachable, write: chrome?.write_failure_label, report: host.reportError }), [unreachable, chrome?.write_failure_label, host.reportError])
+  const say = useMessage(failureWords)
   const hideContent = offline && Boolean(chrome)
   // The tabs' documents, read ahead so opening a tab draws its content at once.
   const latestHost = useRef(host)
@@ -96,12 +97,12 @@ export function DashboardShell({ host, url, levels, workspace, personal, covered
     const timer = setTimeout(() => setDrawingAhead([]), 0)
     return () => clearTimeout(timer)
   }, [drawingAhead])
-  const expiredSeeds = useRef(new Set<string>())
   const [, setInvalidated] = useState(0)
-  const seeds = useRef(initialDocuments)
-  seeds.current = initialDocuments
+  const seeds = useRef({ source: initialDocuments, documents: initialDocuments })
+  if (seeds.current.source !== initialDocuments) seeds.current = { source: initialDocuments, documents: initialDocuments }
   useEffect(() => subscribeChanges(scope => {
-    for (const path of Object.keys(seeds.current ?? {})) if (affectedDocument(scope, path)) expiredSeeds.current.add(path)
+    const documents = seeds.current.documents
+    if (documents) seeds.current.documents = Object.fromEntries(Object.entries(documents).filter(([path]) => !affectedDocument(scope, path)))
     for (const path of shownPaths.current) if (affectedDocument(scope, path)) shownPaths.current.delete(path)
     for (const path of drawnAhead.current) if (affectedDocument(scope, path)) drawnAhead.current.delete(path)
     store.invalidate(scope)
@@ -109,18 +110,18 @@ export function DashboardShell({ host, url, levels, workspace, personal, covered
     setInvalidated(current => current + 1)
     store.refresh(scope)
   }), [store])
-  const seeded = initialDocuments && Object.fromEntries(Object.entries(initialDocuments).filter(([path]) => !expiredSeeds.current.has(path)))
+  const seeded = seeds.current.documents
   // Beside an empty pane a wide screen opens the row a document names (Panes), and that row the one its own document names (a conversation, then
   // its reservation), so each of those documents is read ahead with it.
   const opensBeside = bp.known && bp.lg
   /** Reads ahead the rows a document opens beside it, as many as Panes follows; one the page already drew is not read again. */
-  const follow = async (level: DashboardLevel, value: unknown, at: string, drawn: Readonly<Record<string, unknown>> = {}) => {
+  const follow = async (level: DashboardLevel, value: unknown, at: string, firstPaint = false) => {
     for (let hop = 0; opensBeside && hop < 3 && dashboardAutoOpens(level, at); hop++) {
       const opens = autoOpen(value)
       if (!opens || opens.split('?')[0] === level.path) return
       const beside = resolveDashboardLevels(opens).at(-1)
       if (!beside || beside.thirdPane && !bp.wide) return
-      const served = expiredSeeds.current.has(beside.documentPath) ? undefined : drawn[beside.documentPath]
+      const served = firstPaint ? seeds.current.documents?.[beside.documentPath] : undefined
       value = served ?? await store.prefetch(beside.documentPath, FRESH_MS)
       level = beside
       at = opens
@@ -131,7 +132,7 @@ export function DashboardShell({ host, url, levels, workspace, personal, covered
   useEffect(() => {
     const deepest = levels.at(-1)
     const served = deepest && seeded?.[deepest.documentPath]
-    if (deepest && served !== undefined) void follow(deepest, served, url, seeded)
+    if (deepest && served !== undefined) void follow(deepest, served, url, true)
   }, [opensBeside, bp.wide])
   // A tab's code downloads beside its document, so it draws on the click without waiting for either; it is drawn ahead once both are here.
   const readAhead = async (level: DashboardLevel) => {
@@ -219,7 +220,7 @@ export function DashboardShell({ host, url, levels, workspace, personal, covered
     </View>
   </View> : null
 
-  return <LinkOrigin.Provider value={host.apiBaseUrl}><CloseLabel.Provider value={chrome?.close_label}><Unreachable.Provider value={unreachable}><DialogsHidden.Provider value={hideContent}><View {...data({ shell: 'root' })} style={{ flex: 1, minHeight: 0, backgroundColor: ink.background }}>
+  return <LinkOrigin.Provider value={host.apiBaseUrl}><CloseLabel.Provider value={chrome?.close_label}><Unreachable.Provider value={failureWords}><DialogsHidden.Provider value={hideContent}><View {...data({ shell: 'root' })} style={{ flex: 1, minHeight: 0, backgroundColor: ink.background }}>
     {offline && chrome ? <OfflineBanner status={chrome.offline.status} ink={ink} /> : null}
     {topNav}
     {navigationError ? <Text accessibilityRole="alert" style={{ color: ink.accent, padding: 12 }}>{navigationError}</Text> : null}
@@ -241,7 +242,7 @@ export function DashboardShell({ host, url, levels, workspace, personal, covered
         <Pressable accessibilityRole="button" disabled={stopping} onPress={() => {
           setStopping(true)
           setStopError('')
-          host.account!.stopImpersonating().catch((cause: unknown) => setStopError(say(cause))).finally(() => setStopping(false))
+          host.account!.stopImpersonating().catch((cause: unknown) => setStopError(say(cause, 'write'))).finally(() => setStopping(false))
         }} style={{ flexDirection: 'row', gap: 6, paddingHorizontal: 10, paddingVertical: 4, borderRadius: 6, backgroundColor: ink.card, borderWidth: 1, borderColor: ink.border }}>
           {stopping ? <ActivityIndicator size="small" /> : null}
           <Text style={{ color: ink.text, fontSize: 12, fontWeight: '600' }}>{chrome.stop_impersonating_label}</Text></Pressable>

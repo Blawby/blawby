@@ -1,5 +1,5 @@
 import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { useMessage } from '../catalog/ink'
+import { reportFailedRefresh, useMessage } from '../catalog/ink'
 import { ActivityIndicator, Animated, FlatList, Image, Platform, Pressable, ScrollView, StyleSheet, Text, View, useColorScheme, useWindowDimensions,  } from 'react-native'
 import { Modal, dialogOpen } from '../Dialog'
 import type { ListRenderItem, NativeScrollEvent, NativeSyntheticEvent } from 'react-native'
@@ -63,8 +63,11 @@ function ReadAllHomes({ host, documentPath, initialDocument, colorScheme, route,
   }>()
   const [failure, setFailure] = useState<{ path: string; revision: number; cause: unknown }>()
   const [attempt, setAttempt] = useState(0)
+  const [kept, setKept] = useState<number>()
   const currentHost = useRef(host)
   currentHost.current = host
+  const drawn = useRef(document?.path)
+  drawn.current = document?.path
   const { subscribeRefresh } = host
   const retry = useCallback(() => setAttempt(n => n + 1), [])
   useEffect(() => subscribeRefresh(retry), [subscribeRefresh, retry])
@@ -76,9 +79,9 @@ function ReadAllHomes({ host, documentPath, initialDocument, colorScheme, route,
         const calendar = descriptor(raw)
         if (!controller.signal.aborted) setDocument({ path: documentPath, revision: attempt, ...calendar })
       } catch (cause) {
-        if (!controller.signal.aborted) {
-          setFailure({ path: documentPath, revision: attempt, cause })
-        }
+        if (controller.signal.aborted) return
+        if (reportFailedRefresh(cause, drawn.current === documentPath, currentHost.current.reportError)) setKept(attempt)
+        else setFailure({ path: documentPath, revision: attempt, cause })
       }
     }
     void load()
@@ -92,8 +95,8 @@ function ReadAllHomes({ host, documentPath, initialDocument, colorScheme, route,
   const scope = JSON.stringify([host.apiBaseUrl, document.session_id, document.value.organization_id, document.value.viewport.endpoint])
   const webRoute = Platform.OS === 'web' ? route : undefined
   return <Calendar key={JSON.stringify([scope, documentPath])} scope={scope} documentPath={documentPath} host={host} document={document.value} capabilities={document.capabilities}
-    first={document.revision === attempt ? document.first : undefined} revision={attempt}
-    refreshing={document.revision !== attempt} scopeError={error} retryScope={retry} colorScheme={colorScheme} webRoute={webRoute} route={route} />
+    first={document.first} revision={document.revision}
+    refreshing={document.revision !== attempt && kept !== attempt} scopeError={error} retryScope={retry} colorScheme={colorScheme} webRoute={webRoute} route={route} />
 }
 
 function Control({ label, icon: Icon, action, colors, size = 44, round = false, selected, disabled = false }: {
@@ -378,7 +381,7 @@ function Calendar({ host, document, capabilities, scope, documentPath, first: fi
   const readWindow = useMemo(() => ({ from: addLocalDays(origin, page - dayCount), to: addLocalDays(origin, page + 3 * dayCount) }),
     [origin, page, dayCount])
   const read = useCallback((path: string, signal: AbortSignal) => host.request(path, 'GET', undefined, signal), [host])
-  const data = useHomeCalendar({ scope, operation: viewport, viewport: refreshing ? null : window, prefetch: moved ? readWindow : null, read, revision, first: firstDates })
+  const data = useHomeCalendar({ scope, operation: viewport, viewport: refreshing ? null : window, prefetch: moved ? readWindow : null, read, reportError: host.reportError, revision, first: firstDates })
   // The panel saved: its dates are read again, so the cells it changed redraw and nothing else does. A failed read is the grid's to show.
   const { reread } = data
   useEffect(() => host.subscribeBeside?.(() => {

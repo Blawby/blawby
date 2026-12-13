@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useMessage } from '../catalog/ink'
+import { reportFailedRefresh, useMessage } from '../catalog/ink'
 import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Text, View, useColorScheme, useWindowDimensions } from 'react-native'
 import type { DashboardHost } from '../host'
 import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight } from '../Glyphs'
@@ -22,6 +22,8 @@ export function PlacesScreen({ host, endpoint, config, colorScheme }: Props) {
   // The week and month steps share a phone's header with Today; the month jumps join them where there is room, as Vue's did.
   const wide = useWindowDimensions().width >= 640
   const [state, setState] = useState<{ path: string; window: ReturnType<typeof placesCalendarWindowSchema.parse> } | { path: string; failure: unknown }>()
+  const drawn = useRef<string>(undefined)
+  drawn.current = state && 'window' in state ? state.path : undefined
   const [attempt, setAttempt] = useState(0)
   const [selected, select] = useState<Selected | null>(null)
   const [anchor, setAnchor] = useState<{ row: string; date: string } | null>(null)
@@ -37,7 +39,9 @@ export function PlacesScreen({ host, endpoint, config, colorScheme }: Props) {
       try {
         const window = placesCalendarWindowSchema.parse(await host.request(endpoint, 'GET', undefined, controller.signal))
         if (!controller.signal.aborted) { select(null); setAnchor(null); keyAnchor.current = undefined; dragStart.current = null; setState({ path: endpoint, window }) }
-      } catch (cause) { if (!controller.signal.aborted) setState({ path: endpoint, failure: cause }) }
+      } catch (cause) {
+        if (!controller.signal.aborted && !reportFailedRefresh(cause, drawn.current === endpoint, host.reportError)) setState({ path: endpoint, failure: cause })
+      }
     })()
     return () => controller.abort()
   }, [host, endpoint, attempt])

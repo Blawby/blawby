@@ -20,11 +20,12 @@ import { EmptyPanel } from '../catalog/Chrome'
 import { fontStyle } from '../fonts'
 
 type Document = ReturnType<typeof homeCalendarViewportSchema.parse>
+type HomeCalendarScope = ReturnType<typeof homeCalendarScopeSchema.parse>
 type ModeID = CalendarCapabilities['modes'][number]['id'] | 'places'
 type Colors = Document['presentation']['theme']['light']
 type Props = { host: DashboardHost; documentPath: string; initialDocument?: unknown; colorScheme?: 'light' | 'dark'; route?: string
-  /** The scope as the calendar's own document carries it: that document reads it again, so this screen does not. */
-  scope?: unknown
+  /** The scope already validated by the enclosing Calendar document. */
+  scope?: HomeCalendarScope
   /** The calendar document's failed read, shown on the grid that hides it. */
   failure?: { message: string; retry: () => void }
   /** The calendar document's views, each the calendar at another route, with the one shown; a native host without that document switches its own modes. */
@@ -38,8 +39,7 @@ type Column = { date: string; weekday: string; day: string; label: string; today
 // Only the originating session, workspace, and route can restore the pending Back destination.
 let returnTo: { scope: string; documentPath: string; position: Position; selected: Selected | null; search: string; routeSearch?: string; reveal?: string } | undefined
 
-function descriptor(value: unknown) {
-  const scope = homeCalendarScopeSchema.parse(value)
+function descriptor(scope: HomeCalendarScope) {
   return { value: scope.all_homes, capabilities: scope.calendar, session_id: scope.session_id, first: scope.all_homes_window }
 }
 
@@ -48,7 +48,7 @@ export function AllHomesScreen(props: Props) {
 }
 
 /** The grid inside the calendar's document: each read of that document is a new scope and its first dates. */
-function CarriedAllHomes({ host, documentPath, colorScheme, route, scope, failure, filters, views }: Props & { scope: unknown }) {
+function CarriedAllHomes({ host, documentPath, colorScheme, route, scope, failure, filters, views }: Props & { scope: HomeCalendarScope }) {
   const calendar = useMemo(() => descriptor(scope), [scope])
   const [reads, setReads] = useState({ scope, revision: 0 })
   if (reads.scope !== scope) setReads({ scope, revision: reads.revision + 1 })
@@ -73,7 +73,7 @@ function ReadAllHomes({ host, documentPath, initialDocument, colorScheme, route 
     async function load() {
       try {
         const raw = initialDocument !== undefined && attempt === 0 ? initialDocument : await currentHost.current.request(documentPath, 'GET', undefined, controller.signal)
-        const calendar = descriptor(raw)
+        const calendar = descriptor(homeCalendarScopeSchema.parse(raw))
         if (!controller.signal.aborted) setDocument({ path: documentPath, revision: attempt, ...calendar })
       } catch (cause) {
         if (!controller.signal.aborted) {

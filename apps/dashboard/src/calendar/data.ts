@@ -69,8 +69,7 @@ function inventoryScope(endpoint: string) {
   return { root: '/dashboard/' + encodeURIComponent(slug) + '/', product: params.get('product_id') }
 }
 
-function readCalendarPayload(input: unknown, window: CalendarWindow, root: string, product: string | null): HomeCalendarWindow {
-  const payload = homeCalendarWindowSchema.parse(input)
+function checkCalendarPayload(payload: HomeCalendarWindow, window: CalendarWindow, root: string, product: string | null): HomeCalendarWindow {
   if (payload.from !== window.from || payload.to !== window.to) throw new Error('Unexpected calendar dates.')
   const dates = Array.from({ length: calendarDayOffset(window.from, window.to) }, (_, index) => addLocalDays(window.from, index))
   const homes = new Set<string>()
@@ -205,7 +204,7 @@ export function useHomeCalendar({ scope, operation, viewport, prefetch, read, re
   const seeded = useMemo(() => {
     if (!first || attempt > 0) return undefined
     const dates = { from: first.from, to: first.to }
-    return extendCache(key, undefined, readCalendarPayload(first, dates, root, product), dates)
+    return extendCache(key, undefined, checkCalendarPayload(first, dates, root, product), dates)
   }, [attempt, first, key, root, product])
   const active = cache?.key === key ? cache : seeded
   const from = viewport?.from
@@ -248,7 +247,7 @@ export function useHomeCalendar({ scope, operation, viewport, prefetch, read, re
       try {
         const response = await read(`${endpoint}&from=${window.from}&to=${window.to}`, controller.signal)
         if (controller.signal.aborted) return
-        const payload = readCalendarPayload(response, window, root, product)
+        const payload = checkCalendarPayload(homeCalendarWindowSchema.parse(response), window, root, product)
         pending.current = null
         setCache(previous => extendCache(key, previous?.key === key ? previous : seeded, payload, limit))
       } catch (error) {
@@ -273,7 +272,7 @@ export function useHomeCalendar({ scope, operation, viewport, prefetch, read, re
       try {
         const response = await read(`${endpoint}&from=${window.from}&to=${window.to}`, controller.signal)
         if (controller.signal.aborted) return
-        const payload = readCalendarPayload(response, window, root, product)
+        const payload = checkCalendarPayload(homeCalendarWindowSchema.parse(response), window, root, product)
         setCache(current => {
           const base = current?.key === key ? current : seeded
           const extent = [...base?.windows ?? [], window]

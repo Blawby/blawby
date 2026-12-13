@@ -1,3 +1,4 @@
+import type { AgreementScreen } from './booking-agreement-screen'
 import type { DashboardDocumentLink } from './dashboard-presentation'
 
 /** A catalog filter selected from the workspace tab, guided setup, or the filter control. */
@@ -33,6 +34,10 @@ export function listingScreenEndpoint(slug: string, productId: string, screen: s
 export function bookingScreenEndpoint(slug: string, bookingId: string, leaf: string, query: Record<string, unknown> = {}) {
   const scope: Record<string, string> = Object.fromEntries(['payment', 'back', 'from'].flatMap(key => typeof query[key] === 'string' ? [[key, query[key] as string]] : []))
   return '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'booking', booking: bookingId, leaf, ...scope })
+}
+
+export function agreementScreenEndpoint(slug: string, bookingId: string, mode: AgreementScreen['mode'], intent?: unknown) {
+  return '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'agreement', booking: bookingId, mode, ...(intent === 'store' ? { intent } : {}) })
 }
 
 /** A purchase the business received (a payment's page): its detail, or one of its small forms. */

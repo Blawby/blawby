@@ -1,11 +1,10 @@
 import { accountActivityPath } from './account-activity'
 import { DASHBOARD_SCREENS, PRODUCT_SCREENS, type DashboardScreen } from './dashboard-screens'
 import type { DashboardPaneKind } from './dashboard-presentation'
-import { agreementScreenEndpoint } from './booking-agreement-screen'
 import { businessCalendarLink } from './business-calendar'
 import { calendarSettingsLink } from './calendar-settings'
 import {
-  bookingScreenEndpoint, catalogFilterLink, catalogMenuLink, contentScreenEndpoint, listingScreenEndpoint,
+  agreementScreenEndpoint, bookingScreenEndpoint, catalogFilterLink, catalogMenuLink, contentScreenEndpoint, listingScreenEndpoint,
   locationsScreenEndpoint, productCreateEndpoint, purchaseScreenEndpoint, stayHomeSetupEndpoint, websiteScreenEndpoint,
 } from './catalog-routes'
 import {

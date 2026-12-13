@@ -9,6 +9,18 @@ on:
       ref:
         description: Branch or commit to deploy
         required: true
+      measure_cold_paint:
+        description: Interleave signed-in cold-paint measurements on this runner
+        type: boolean
+        default: false
+      benchmark_host:
+        description: HTTPS dashboard host for the canary
+        default: https://staging2.blawby.com
+      benchmark_workspace:
+        description: Demo workspace slug for Today and Calendar
+      benchmark_base:
+        description: Staging or a commit already in the dispatched branch history
+        default: staging
       database:
         description: The D1 database staging2 binds
         type: choice
@@ -101,7 +113,7 @@ jobs:
   deploy:
     name: Deploy ${{ inputs.ref }} to staging2 on ${{ inputs.database }}
     needs: reload-v32g
-    if: ${{ !cancelled() && (needs.reload-v32g.result == 'success' || needs.reload-v32g.result == 'skipped') }}
+    if: ${{ !inputs.measure_cold_paint && !cancelled() && (needs.reload-v32g.result == 'success' || needs.reload-v32g.result == 'skipped') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     environment: staging
@@ -135,7 +147,8 @@ jobs:
               inside' >> wrangler.toml
           fi
       - name: Bind staging2 to the chosen database
-        run: |
+        run: &bind-database |
+          cd "${BUILD_TREE:-.}"
           case "$DATABASE" in
             blawby-staging-v32g) id=03bda42f-f07b-4a03-bd73-7d2bfe9e02f0 ;;
             blawby-staging-v32f) id=0756099e-ad6c-44b9-9b6b-0a05bdc66482 ;;
@@ -169,3 +182,109 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: corepack yarn wrangler deploy --env staging2 --strict
+
+
+  cold-paint:
+    name: Interleaved dashboard cold paint
+    needs: reload-v32g
+    if: ${{ inputs.measure_cold_paint && !cancelled() && (needs.reload-v32g.result == 'success' || needs.reload-v32g.result == 'skipped') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: staging
+    env:
+      NUXT_PUBLIC_PLATFORM_DOMAIN: https://staging2.blawby.com
+      NUXT_PUBLIC_FREE_ORGANIZATION_DOMAIN: https://blawby.com
+      NUXT_PUBLIC_APP_NAME: Blawby
+      NUXT_PUBLIC_SITE_URL: https://staging2.blawby.com
+      NUXT_PUBLIC_HELP_URL: https://staging2.blawby.com/help
+      NUXT_PUBLIC_WHATSAPP_NUMBER: "16197200000"
+      BETTER_AUTH_URL: https://staging2.blawby.com
+      MCP_BASE_URL: https://staging2.blawby.com
+      CLOUDFLARE_ENV: staging2
+      DATABASE: ${{ inputs.database }}
+      BENCHMARK_HOST: ${{ inputs.benchmark_host }}
+      BENCHMARK_WORKSPACE: ${{ inputs.benchmark_workspace }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          ref: ${{ github.sha }}
+      - name: Select trusted comparison builds
+        env:
+          BENCHMARK_BASE: ${{ inputs.benchmark_base }}
+        run: |
+          test "$BENCHMARK_HOST" = https://staging2.blawby.com
+          [[ "$BENCHMARK_WORKSPACE" =~ ^[a-z0-9][a-z0-9-]*$ ]]
+          base=origin/staging
+          if [[ "$BENCHMARK_BASE" != staging ]]; then
+            [[ "$BENCHMARK_BASE" =~ ^[0-9a-f]{7,40}$ ]]
+            base="$(git rev-parse --verify "${BENCHMARK_BASE}^{commit}")"
+            git merge-base --is-ancestor "$base" "$GITHUB_SHA"
+          fi
+          git worktree add --detach "$RUNNER_TEMP/dashboard-baseline" "$base"
+          git rev-parse "$base" "$GITHUB_SHA"
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: "24.18.1"
+      - run: corepack enable
+      - name: Restore Yarn package cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ~/.yarn/berry/cache
+          key: yarn-${{ runner.os }}-${{ hashFiles('yarn.lock') }}
+          restore-keys: yarn-${{ runner.os }}-
+      - name: Bind baseline database
+        env:
+          BUILD_TREE: ${{ runner.temp }}/dashboard-baseline
+        run: *bind-database
+      - name: Bind candidate database
+        run: *bind-database
+      - name: Build baseline
+        working-directory: ${{ runner.temp }}/dashboard-baseline
+        env:
+          DASHBOARD_PROFILE_MAPS: ${{ runner.temp }}/baseline-maps
+        run: |
+          corepack yarn install --immutable
+          corepack yarn build
+      - name: Build candidate
+        env:
+          DASHBOARD_PROFILE_MAPS: ${{ runner.temp }}/candidate-maps
+        run: |
+          corepack yarn install --immutable
+          corepack yarn build
+          corepack yarn playwright install --with-deps chromium
+      - &deploy-baseline
+        name: Deploy baseline
+        working-directory: ${{ runner.temp }}/dashboard-baseline
+        env: &deployment-credentials
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: corepack yarn wrangler deploy --env staging2 --strict
+      - &measure-baseline
+        name: Measure baseline
+        env:
+          CANARY_LOGIN_EMAIL: ${{ secrets.CANARY_LOGIN_EMAIL }}
+          CANARY_LOGIN_PASSWORD: ${{ secrets.CANARY_LOGIN_PASSWORD }}
+        run: |
+          if [[ -d "$RUNNER_TEMP/baseline-maps" ]]; then
+            export DASHBOARD_PROFILE_MAPS="$RUNNER_TEMP/baseline-maps"
+          fi
+          node scripts/measure-dashboard-cold-paint.mjs "$BENCHMARK_HOST" "$BENCHMARK_WORKSPACE" "$RUNNER_TEMP/baseline.jsonl"
+      - &deploy-candidate
+        name: Deploy candidate
+        env: *deployment-credentials
+        run: corepack yarn wrangler deploy --env staging2 --strict
+      - &measure-candidate
+        name: Measure candidate
+        env:
+          CANARY_LOGIN_EMAIL: ${{ secrets.CANARY_LOGIN_EMAIL }}
+          CANARY_LOGIN_PASSWORD: ${{ secrets.CANARY_LOGIN_PASSWORD }}
+          DASHBOARD_PROFILE_MAPS: ${{ runner.temp }}/candidate-maps
+        run: node scripts/measure-dashboard-cold-paint.mjs "$BENCHMARK_HOST" "$BENCHMARK_WORKSPACE" "$RUNNER_TEMP/candidate.jsonl"
+      - *deploy-baseline
+      - *measure-baseline
+      - *deploy-candidate
+      - *measure-candidate
+      - name: Report interleaved results
+        run: node scripts/measure-dashboard-cold-paint.mjs --report "$RUNNER_TEMP/baseline.jsonl" "$RUNNER_TEMP/candidate.jsonl"

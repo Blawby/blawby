@@ -5,6 +5,7 @@ import { approvalRoute, type DashboardHost } from '../host'
 import { CatalogReadPlaceholder } from './CatalogReadPlaceholder'
 import { useCatalogDocument, type CatalogDocumentProps } from './useCatalogDocument'
 import { dashboardPresentation } from '../../../../shared/dashboard-presentation'
+import { resolveDashboardLevels } from '../../../../shared/dashboard-route'
 import { BusinessCalendarControls, calendarMain, useDateSelection } from './BusinessCalendar'
 import { ActivationPanel, InvitationPanel, parseActivationReview, useConfirm } from './Actions'
 import { AirbnbNotice, unsyncedOf, type Unsynced } from './Airbnb'
@@ -204,7 +205,11 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
           return
         }
         const to = action.return_to
-        const leave = async () => { if (to) { host.changed?.(); await host.openRoute({ to, presentation: 'page', replace: true }) } else await saved() }
+        const leave = async () => {
+          if (!to || resolveDashboardLevels(to).some(level => level.documentPath === endpoint)) await saved()
+          else host.changed?.()
+          if (to) await host.openRoute({ to, presentation: 'page', replace: true })
+        }
         if (!announce(response, () => void act(leave))) await leave()
         if (action.success_label) setSucceeded(action.success_label)
       } else if (action.kind === 'start_checkout') await billing().startCheckout(action.plan, action.service)

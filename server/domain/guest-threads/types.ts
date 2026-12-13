@@ -69,6 +69,7 @@ export interface InboxRow {
   /** The last message's time in the home's timezone: "2:33 PM", "Yesterday", "Mon", "Nov 2". */
   time: string
   unread: boolean
+  can_restore?: true
 }
 
 export interface InboxListPage {

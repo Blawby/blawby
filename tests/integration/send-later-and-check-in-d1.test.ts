@@ -17,6 +17,7 @@ import { sendGuestThreadReply, operationDedupeKey } from '../../server/domain/gu
 import { bindDatabaseEvents } from '../../server/db/index.ts'
 import { captureEvents } from './support/events.ts'
 import { applySchema } from './support/schema.ts'
+import { conversationPageFor } from './support/conversation-page.ts'
 
 // Every confirmed stay is sent its home's check-in instructions on its own, and
 // a member's send-later reply goes out as their reply at its time, visible only
@@ -304,6 +305,14 @@ test('a scheduled reply keeps its exact failure and Inbox retry completes the sa
     assert.match(failed.reason!, /Resend is unavailable/u)
     assert.equal(failed.error_code, 'DELIVERY_FAILED')
     assert.ok(failed.message_id)
+    const deliveryDiagnostic = await db.prepare("SELECT error FROM guest_thread_deliveries WHERE message_id = ? AND status = 'failed'")
+      .bind(failed.message_id).first<string>('error')
+    assert.match(deliveryDiagnostic ?? '', /Resend is unavailable/u)
+    const { entries } = await conversationPageFor(db, env, owner, reply.threadId)
+    const entry = entries.find(item => item.type === 'message' && item.id === failed.message_id)
+    assert.ok(entry?.type === 'message')
+    assert.equal(entry.deliveries.length, 1)
+    assert.partialDeepStrictEqual(entry.deliveries[0], { channel: 'email', status: 'failed', error: 'Not delivered' })
     const message = await db.prepare('SELECT author_user_id, body, dedupe_key FROM messages WHERE id = ?').bind(failed.message_id).first<{ author_user_id: string; body: string; dedupe_key: string }>()
     assert.deepEqual(message, { author_user_id: OWNER, body: reply.body, dedupe_key: operationDedupeKey({ threadId: reply.threadId, idempotencyKey: `send-later:${reply.id}` }) })
     assert.equal((await ownReplies(db, owner, reply.threadId))[0]?.message_id, failed.message_id)

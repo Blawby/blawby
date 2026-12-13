@@ -26,7 +26,7 @@ export async function readOfferingSetupScreen(event: H3Event, query: Record<stri
     ...(source.placeholder ? { placeholder: source.placeholder } : {}),
     ...(textOnly ? { text_editor: {} } : {}),
     ...(address && source.kind !== 'timezone' && (source.kind === 'text' || source.kind === 'country') ? { joined: true } : {}),
-    ...(source.kind === 'money' ? { suffix: organization.default_currency, placeholder: t('not_set'), figure: { money: { locale, currency: organization.default_currency } } }
+    ...(source.kind === 'money' ? { suffix: organization.default_currency, placeholder: t('not_set'), min: source.min, figure: { money: { locale, currency: organization.default_currency } } }
       : source.kind === 'number' ? { figure: {} } : {}),
     ...(source.choices ? { choices: source.choices.map(choice => ({ value: choice.value, label: choice.label, ...(choice.detail ? { description: choice.detail } : {}) })) } : {}),
     ...(source.kind === 'photo' ? { upload, display_url: source.display_url ?? null } : {}),

@@ -6,10 +6,12 @@ import { Check } from '../Glyphs'
 import { Picture } from '../Picture'
 import { fontStyle } from '../fonts'
 import type { CatalogInk } from './ink'
+import { useLink } from './link'
 
-export function ChoiceCards({ field, value, disabled, problem, choose, ink, origin }: {
-  field: CatalogField; value: string; disabled: boolean; problem?: Problem; choose(value: string): void; ink: CatalogInk; origin: string
+export function ChoiceCards({ field, value, disabled, problem, choose, ink, origin, go }: {
+  field: CatalogField; value: string; disabled: boolean; problem?: Problem; choose(value: string): void; ink: CatalogInk; origin: string; go(to: string): void
 }) {
+  const link = useLink()
   const cards = useRef(new Map<number, React.ComponentRef<typeof View>>())
   const groupId = useId()
   const choices = field.choices ?? []
@@ -20,12 +22,15 @@ export function ChoiceCards({ field, value, disabled, problem, choose, ink, orig
       {choices.map((choice, index) => {
         const checked = value === choice.value
         const press = () => choose(choice.value)
-        const description = [choice.description, choice.price, ...choice.features ?? []].filter(Boolean).join(' · ')
+        const consequence = checked && field.per_choice?.field === field.key ? field.per_choice.values[choice.value] : undefined
+        const choiceLink = consequence?.link
+        const description = [choice.description, choice.price, ...choice.features ?? [], consequence?.note].filter(Boolean).join(' · ')
         const priceId = choice.price ? `${groupId}-${index}-price` : undefined
         const descriptionId = choice.description ? `${groupId}-${index}-description` : undefined
         const featuresId = choice.features?.length ? `${groupId}-${index}-features` : undefined
-        const describedBy = [descriptionId, priceId, featuresId].filter(Boolean).join(' ')
-        return <Pressable key={choice.value} ref={view => { if (view) cards.current.set(index, view); else cards.current.delete(index) }}
+        const noteId = consequence?.note ? `${groupId}-${index}-note` : undefined
+        const describedBy = [descriptionId, priceId, featuresId, noteId].filter(Boolean).join(' ')
+        return <React.Fragment key={choice.value}><Pressable ref={view => { if (view) cards.current.set(index, view); else cards.current.delete(index) }}
           accessibilityRole="radio" accessibilityLabel={choice.label} accessibilityHint={description || undefined}
           aria-describedby={describedBy || undefined}
           aria-checked={checked} disabled={disabled} onPress={press}
@@ -62,6 +67,13 @@ export function ChoiceCards({ field, value, disabled, problem, choose, ink, orig
           </View>
           {!tiles && checked ? <View aria-hidden><Check size={18} color={ink.text} /></View> : null}
         </Pressable>
+        {consequence?.note || choiceLink ? <View style={{ width: '100%', gap: 4 }}>
+          {consequence?.note ? <Text nativeID={noteId} style={{ color: ink.secondary, fontSize: 14, lineHeight: 20 }}>{consequence.note}</Text> : null}
+          {choiceLink ? <Pressable {...link(choiceLink.to, () => go(choiceLink.to))} style={{ alignSelf: 'flex-start', minHeight: 44, justifyContent: 'center' }}>
+            <Text style={{ color: ink.text, textDecorationLine: 'underline' }}>{choiceLink.label}</Text>
+          </Pressable> : null}
+        </View> : null}
+        </React.Fragment>
       })}
     </View>
   </View>

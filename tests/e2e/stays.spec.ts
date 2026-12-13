@@ -246,9 +246,13 @@ test('a host lists, pauses and unlists a priced place to stay', async ({ page, b
   await expect(savedVisibility).toBeVisible()
   await expect(savedVisibility).toContainText('Publish listing')
   await expect(savedVisibility).toContainText('Show on your website')
+  await expect(visibility.getByRole('heading', { name: 'Publish listing', exact: true })).toBeVisible()
   await expect(visibility.getByRole('radio', { name: /^Unlisted/ })).toBeChecked()
+  await expect(visibility.getByRole('link', { name: 'Plan and billing' })).toHaveCount(0)
   await visibility.getByText('Listed', { exact: true }).click()
   await expect(visibility.getByRole('radio', { name: /^Listed/ })).toBeChecked()
+  await expect(visibility.getByText('Published, this home is included in Basic.', { exact: true })).toBeVisible()
+  await expect(visibility.getByRole('link', { name: 'Plan and billing' })).toBeVisible()
   await expect(savedVisibility).toContainText('Publish listing')
   const interceptVisibility = (url: URL) => url.pathname === publicationEndpoint
   await page.route(interceptVisibility, async route => route.request().method() === 'PUT' ? await route.abort('failed') : await route.continue())
@@ -480,6 +484,17 @@ test('a host lists, pauses and unlists a priced place to stay', async ({ page, b
     expect(restoredListing.data!.product.publications.find(item => item.organization_id === organizationId)!.published).toBe(false)
     expect(publicationBodies).toEqual([{ published: true }, { published: true }, { published: false }])
     expect(availabilityBodies).toEqual([{ active: false }, { active: false }, { active: true }])
+
+    await page.context().addCookies([{ name: 'blawby-language', value: 'de', url: baseURL! }])
+    await page.goto(`/dashboard/${slug}/products/${productId}/price/nightly`)
+    await nightlyPrice.getByRole('textbox', { name: 'Pro Nacht (THB)', exact: true }).fill('1.234,50')
+    await expect(nightlyPrice.getByText('Preis pro Nacht vor Steuern · 1.234,50 ฿', { exact: true })).toBeVisible()
+    const germanPriceSaved = page.waitForResponse(response => response.request().method() === 'PATCH' && new URL(response.url()).pathname === `/api/dashboard/stay-homes/${productId}`)
+    await nightlyPrice.getByRole('button', { name: 'Speichern', exact: true }).click()
+    await expectStatus(await germanPriceSaved, 200)
+    const germanPriceRead = await call<{ product: Product }>('get_product', { product_id: productId })
+    expect(germanPriceRead.error).toBeNull()
+    expect(germanPriceRead.data!.product.variants[0]!.prices).toContainEqual(expect.objectContaining({ unit_amount: 123450, currency: 'THB' }))
   } finally {
     await anonymousListing.close()
   }

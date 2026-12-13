@@ -80,11 +80,12 @@ export function FieldError({ problem, ink }: { problem?: Problem; ink: Ink }) {
  * A number between its bounds as Airbnb's counters: round minus and plus either side of the count, a step of one, and the count can also be typed. A blank number
  * stays blank until a step is pressed. Its field's label stands to its left on the same line.
  */
-export function NumberStepper({ label, value, setValue, min, max, optional, placeholder, disabled, problem, ink, stepSize = 1, figure, unit, display, onBlur }: {
+export function NumberStepper({ label, value, setValue, min, max, optional, placeholder, disabled, problem, ink, stepSize = 1, figure, unit, display, onBlur, parseNumber }: {
   label: string; value: string; setValue(next: string): void; min?: number; max?: number; optional?: boolean; placeholder?: string; disabled?: boolean; problem?: Problem; ink: Ink
-  stepSize?: number; figure?: React.ComponentProps<typeof TextInput>['style']; unit?: React.ReactNode; display?: { value?: string; style: TextStyle }; onBlur?(): void
+  stepSize?: number; figure?: React.ComponentProps<typeof TextInput>['style']; unit?: React.ReactNode; display?: { value?: string; style: TextStyle }; onBlur?(): void;
+  parseNumber?(value: string): number | null
 }) {
-  const number = value.trim() === '' ? null : Number(value)
+  const number = !value.trim() ? null : parseNumber ? parseNumber(value) : Number(value)
   const known = number !== null && Number.isFinite(number)
   const atMinimum = known && min !== undefined && number <= min
   const step = (by: number) => {

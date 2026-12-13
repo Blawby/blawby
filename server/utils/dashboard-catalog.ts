@@ -179,7 +179,8 @@ export function finishCatalogDocument(event: H3Event, document: CatalogScreenDoc
     navigation: platformText(locale, 'cms.give_every_menu_item_a_link'), palette: platformText(locale, 'cms.enter_every_colour_as_hex'),
   } satisfies Record<CheckedKind, string>
   for (const field of document.fields) {
-    if (isCheckedKind(field.kind)) field.invalid_label ??= invalid[field.kind]
+    if (field.figure?.money) field.invalid_label ??= invalid.money
+    else if (isCheckedKind(field.kind)) field.invalid_label ??= invalid[field.kind]
     if (field.suffix) field.accessible_label ??= platformText(locale, 'cms.label_with_unit_value_1_value_2', { value_1: field.label, value_2: field.suffix })
     if (field.text_editor && field.max_length) field.text_editor.counter = platformText(locale, 'cms.value_1_value_2_available', { value_1: '{remaining}', value_2: '{limit}' })
   }

@@ -1,3 +1,4 @@
+import { uploadLimit } from '~/server/utils/media-mime'
 import type { H3Event } from 'nitro'
 import { HTTPError } from 'nitro'
 import { applicationLocale } from '~/server/utils/localization'
@@ -45,7 +46,7 @@ export function agreementScreenPane(event: H3Event, slug: string, productId: str
     }
     if (leaf === 'pdf') return form(t('upload_a_pdf'), [{ key: 'asset_id', label: t('upload_a_pdf'), kind: 'upload', value: product.agreement?.asset_id ?? '', display_url: product.agreement?.public_url ?? null, optional: true, empty_as_null: true,
       hint: t('bookings_already_made_keep_the_version_they_signed'),
-      upload: { path: `/api/editor/organizations/${encodeURIComponent(organization.id)}/media/upload`, field: 'file', accept: 'pdf', max_bytes: 20 * 1024 * 1024, choose_label: product.agreement ? t('replace_pdf') : t('upload_a_pdf'), replace_label: t('replace_pdf'), remove_label: t('remove_the_agreement'), ...(product.agreement?.file_name ? { file_name: product.agreement.file_name } : {}) } }], presentation.agreement_template_intro)
+      upload: { path: `/api/editor/organizations/${encodeURIComponent(organization.id)}/media/upload`, field: 'file', accept: 'pdf', ...uploadLimit(locale, 20 * 1024 * 1024), choose_label: product.agreement ? t('replace_pdf') : t('upload_a_pdf'), replace_label: t('replace_pdf'), remove_label: t('remove_the_agreement'), ...(product.agreement?.file_name ? { file_name: product.agreement.file_name } : {}) } }], presentation.agreement_template_intro)
     if (leaf === 'template') return { ...form(t('write_your_template'), [{ key: 'text', label: t('write_your_template'), kind: 'textarea', value: '', max_length: MAX_AGREEMENT_TEMPLATE_LENGTH,
       placeholder: t('write_your_wording_here_choose_a_field_above_to_fill_it_in'),
       hint: `${presentation.agreement_template_fields.map(field => `{{${field.key}}} ${field.label}`).join(' · ')}\n${t('up_to_value_1_characters_start_a_line_with_for_a_heading_signature', { value_1: MAX_AGREEMENT_TEMPLATE_LENGTH.toLocaleString(locale) })}` }], presentation.agreement_template_intro),

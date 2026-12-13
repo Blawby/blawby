@@ -56,7 +56,7 @@ import type { CloudflareEnv } from '~/server/utils/auth'
 import { buildOwnerThreadInboxUrl, buildBuyerRequestActivityUrl, dashboardOrigin, destinationUnavailable, getPlatformDomain, platformOrigin, resolveDashboardSlugs } from '~/server/utils/dashboard-notification-links'
 import { insightsPath, reviewEditorPath } from '~/server/utils/dashboard-links'
 import { shippingAddressLines } from '~/shared/goods'
-import { PLATFORM_MESSAGE_AUTHOR_KIND, isPlatformMessageAuthor, bookingConversationOrRecordPath } from '~/shared/messages-contract'
+import { PLATFORM_MESSAGE_AUTHOR_KIND, isPlatformMessageAuthor, bookingConversationOrRecordPath, bookingEditorPath, guestConversationPath } from '~/shared/messages-contract'
 import { createDeliveryReceipt, deliverReceiptEmail, getDeliveryById, isDeliverySent, recordDeliveryOutcome, type DeliverySubject } from '~/server/domain/guest-threads/deliveries'
 import { GUEST_NOTE_EVENT, appendMessage, findMessageByDedupeKey, getMessage, guestConversationMemberSql, parseMessagePayload, type ConversationRow, type MessageRow } from '~/server/domain/conversations'
 import { listMessagePhotos, messagePreview } from '~/server/domain/guest-threads/attachments'
@@ -592,6 +592,19 @@ type MemberNotificationTarget =
   | { kind: 'task'; task_id: string; url: string }
   | { kind: 'link'; url: string }
 
+/** The dashboard route a push opens, which the app navigates to as it is: loading the route authorizes the reader. */
+async function targetPath(env: NotificationEnv, db: DbClient, organizationId: string, target: MemberNotificationTarget): Promise<string | undefined> {
+  if (target.kind === 'task' || target.kind === 'link') {
+    if (!URL.canParse(target.url)) throw destinationUnavailable('url', target.url)
+    const url = new URL(target.url)
+    if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password) throw destinationUnavailable('url', target.url)
+    if (url.origin === platformOrigin(env) && url.pathname.startsWith('/dashboard/')) return url.pathname + url.search
+    return undefined
+  }
+  const { orgSlug } = await resolveDashboardSlugs(env, db, { organizationId })
+  return target.kind === 'stay' ? bookingEditorPath(orgSlug, target.booking_id) : guestConversationPath(orgSlug, target.conversation_id)
+}
+
 /** Every member alert uses the same channel delivery and receipt implementation. */
 function memberNotificationSends(
   env: NotificationEnv,
@@ -610,24 +623,26 @@ function memberNotificationSends(
     pushFirst?: boolean
   },
 ): Array<Promise<unknown>> {
-  // A registered native token does not identify the installed build. Older iOS
-  // builds can accept task and link payloads without opening their destinations.
-  const devices = input.pushFirst && input.target.kind === 'link'
-    ? recipient.pushDevices.filter(device => device.kind === 'web')
-    : recipient.pushDevices
-  const pushSends = devices.map(device => sendPushThreadNotification(env, db, {
-    userId: recipient.userId, device,
-    delivery: threadDelivery(input.context, 'owner_alert', 'push', input.pushTemplate, device.kind === 'fcm' ? device : device.token, input.eventKey),
-    alert: {
-      title: input.message.title, body: input.message.preheader,
-      image: input.message.quote?.photos[0]?.imageUrl ?? null,
-      url: async () => input.message.primaryAction.url,
-      threadId: input.target.kind === 'guest' || input.target.kind === 'team' ? input.target.conversation_id : null,
-      data: { organization_id: input.organizationId, user_id: recipient.userId, ...input.target },
-    },
-  }))
+  const devices = recipient.pushDevices
+  // The app opens `path`; the installed frozen apps still read the target's kind and record id.
+  const path = devices.some(device => device.kind !== 'web') ? targetPath(env, db, input.organizationId, input.target) : undefined
+  const pushSends = devices.map(async device => {
+    const destination = device.kind === 'web' ? undefined : await path
+    return sendPushThreadNotification(env, db, {
+      userId: recipient.userId, device,
+      delivery: threadDelivery(input.context, 'owner_alert', 'push', input.pushTemplate, device.kind === 'fcm' ? device : device.token, input.eventKey),
+      alert: {
+        title: input.message.title, body: input.message.preheader,
+        image: input.message.quote?.photos[0]?.imageUrl ?? null,
+        url: async () => input.message.primaryAction.url,
+        threadId: input.target.kind === 'guest' || input.target.kind === 'team' ? input.target.conversation_id : null,
+        data: { organization_id: input.organizationId, user_id: recipient.userId, ...input.target, ...(destination && { path: destination }) },
+      },
+    })
+  })
   const sends: Array<Promise<unknown>> = [...pushSends]
-  const emailReplacementPushes = input.target.kind === 'task'
+  // Older native builds may not follow task and link destinations. Preserve email for those recipients.
+  const emailReplacementPushes = input.target.kind === 'task' || input.target.kind === 'link'
     ? pushSends.filter((_, index) => devices[index]?.kind === 'web')
     : pushSends
   if (recipient.email) {

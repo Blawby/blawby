@@ -137,7 +137,9 @@ test('an assigned staff member reviews a consultation from Calendar while Today 
 
     const memberPage = await memberContext.newPage()
     await dismissPreviewToolbar(memberPage)
-    await memberPage.setViewportSize({ width: 1440, height: 900 })
+    // Measure the new document's first paint without a departing pane's tab prefetches.
+    const coldToday = await memberContext.newPage()
+    await coldToday.setViewportSize({ width: 1440, height: 900 })
     expect((await memberPage.goto(new URL(`${DASHBOARD}/locations`, baseURL!).href))?.status()).toBe(200)
     const offices = memberPage.locator('#dashboard-panel-locations')
     await expect(offices.getByRole('heading', { name: 'Offices', exact: true })).toBeVisible()
@@ -287,14 +289,15 @@ test('an assigned staff member reviews a consultation from Calendar while Today 
       const path = new URL(request.url()).pathname
       if (path === '/api/dashboard/context' || path === '/api/dashboard/today') todayReads.push(path)
     }
-    memberPage.on('request', watchTodayRead)
-    const todayDocument = await memberPage.goto(DASHBOARD)
+    coldToday.on('request', watchTodayRead)
+    const todayDocument = await coldToday.goto(DASHBOARD)
     expect(todayDocument?.status()).toBe(200)
     expect(todayDocument?.headers()['cache-control']).toContain('no-store')
     expect(await todayDocument?.text()).toContain('Nothing needs you today')
-    await expect(memberPage.getByTestId('today-title')).toHaveText('Nothing needs you today')
+    await expect(coldToday.getByTestId('today-title')).toHaveText('Nothing needs you today')
     expect(todayReads).toEqual([])
-    memberPage.off('request', watchTodayRead)
+    await coldToday.close()
+    await memberPage.setViewportSize({ width: 1440, height: 900 })
     await memberPage.goto(bookingPath)
     await memberPage.clock.setFixedTime(new Date(`${day}T13:00:00.000Z`))
     await memberPage.reload()

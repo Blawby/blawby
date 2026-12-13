@@ -2,13 +2,14 @@ import React, { useEffect, useRef, useState } from 'react'
 import { Pressable, Text, View } from 'react-native'
 import type { CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import type { DashboardHost } from '../host'
-import { message, Said, type CatalogInk } from './ink'
+import { useMessage, Said, type CatalogInk } from './ink'
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 
 /** The business's Google Calendar sync: connect through Better Auth, finish on return, disconnect, retry. */
 export function OrganizationCalendar({ doc, host, ink, route, saved, confirm }: { doc: CatalogScreenDocument; host: DashboardHost; ink: CatalogInk; route: string | undefined; saved(): Promise<void>
   confirm(question: { title: string; description: string; confirmLabel: string; cancelLabel: string }): Promise<boolean> }) {
+  const say = useMessage()
   const data = doc.organization_calendar
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState('')
@@ -22,7 +23,7 @@ export function OrganizationCalendar({ doc, host, ink, route, saved, confirm }: 
   const run = async (work: () => Promise<void>) => {
     setBusy(true)
     setFailure('')
-    try { await work(); await saved() } catch (cause) { setFailure(message(cause)) } finally { setBusy(false) }
+    try { await work(); await saved() } catch (cause) { setFailure(say(cause)) } finally { setBusy(false) }
   }
   // Returning from Google: the account Better Auth just linked is the one to connect.
   useEffect(() => {

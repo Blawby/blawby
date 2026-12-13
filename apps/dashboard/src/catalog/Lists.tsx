@@ -5,7 +5,7 @@ import type { CatalogListEdit, CatalogScreenDocument, DeleteCatalogSection } fro
 import type { DashboardHost } from '../host'
 import { EmptyPanel } from './Chrome'
 import { ArrowDown, ArrowUp, ChevronRight } from '../Glyphs'
-import { message, type CatalogInk } from './ink'
+import { useMessage, type CatalogInk } from './ink'
 import { useLink } from './link'
 import { SectionHeading } from '../FormControls'
 
@@ -28,6 +28,7 @@ export async function writeListEdit(host: DashboardHost, action: CatalogListEdit
 export function EditableList({ doc, group, host, ink, go, saved, confirm }: {
   doc: CatalogScreenDocument; group: Group; host: DashboardHost; ink: CatalogInk; go(to: string): void; saved(): Promise<void>; confirm(action: DeleteCatalogSection): Promise<boolean>
 }) {
+  const say = useMessage()
   const anchor = useLink()
   const list = group.list!
   const rows = doc.rows.filter(row => row.group === group.id)
@@ -81,7 +82,7 @@ export function EditableList({ doc, group, host, ink, go, saved, confirm }: {
       await writeListEdit(host, action, ids, expected, target)
       clear()
       await saved()
-    } catch (cause) { setFailure(message(cause)) } finally { setBusy(false) }
+    } catch (cause) { setFailure(say(cause)) } finally { setBusy(false) }
   }
   async function toggle(next: boolean) {
     if (busy) return
@@ -99,7 +100,7 @@ export function EditableList({ doc, group, host, ink, go, saved, confirm }: {
       setDraft(current => current?.filter(item => item !== id))
       setDraftExpected(current => current?.filter(item => item !== id))
       await saved()
-    } catch (cause) { setFailure(message(cause)) } finally { setBusy(false); setRemoving(undefined) }
+    } catch (cause) { setFailure(say(cause)) } finally { setBusy(false); setRemoving(undefined) }
   }
   const choices = (active?.choices ?? []).filter(choice => (choice.label + ' ' + (choice.summary ?? '')).toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()))
   const button = (label: string, onPress: () => void, extra: { testID?: string; disabled?: boolean; solid?: boolean } = {}) =>
@@ -190,6 +191,7 @@ export function EditableList({ doc, group, host, ink, go, saved, confirm }: {
 
 /** Choosing the section a product joins or leaves from its own screen, then writing the membership. */
 export function TargetPicker({ action, host, ink, cancel, done }: { action: CatalogListEdit; host: DashboardHost; ink: CatalogInk; cancel(): void; done(): Promise<void> }) {
+  const say = useMessage()
   const [target, setTarget] = useState('')
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState('')
@@ -201,7 +203,7 @@ export function TargetPicker({ action, host, ink, cancel, done }: { action: Cata
     const ids = action.mode === 'add' ? [...new Set([...expected, ...selected])] : expected.filter(id => !selected.includes(id))
     setBusy(true)
     setFailure('')
-    try { await writeListEdit(host, action, ids, expected, chosen); await done() } catch (cause) { setFailure(message(cause)) } finally { setBusy(false) }
+    try { await writeListEdit(host, action, ids, expected, chosen); await done() } catch (cause) { setFailure(say(cause)) } finally { setBusy(false) }
   }
   return <Modal visible transparent animationType="fade" onRequestClose={() => { if (!busy) cancel() }}>
     <View style={{ flex: 1, justifyContent: 'center', padding: 16, backgroundColor: ink.scrim }}>

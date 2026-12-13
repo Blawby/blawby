@@ -1,9 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { alpha } from '../catalog/ink'
+import { accessLost, alpha, useMessage } from '../catalog/ink'
 import { CatalogReadPlaceholder } from '../catalog/CatalogReadPlaceholder'
 import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Text, View, useColorScheme, useWindowDimensions } from 'react-native'
 import type { DashboardHost, DashboardProps } from '../host'
 import { DateTimeField, dateTimeValid } from '../DateTimeField'
+import { ReadFailure } from '../ReadFailure'
 import { Backdrop } from '../Backdrop'
 import { Modal } from '../Dialog'
 import { OutlineButton } from '../FormControls'
@@ -16,6 +17,7 @@ const RANGES = [7, 30, 365] as const
 
 /** Performance: the overview of every Insights page and each metric page, read from the server's one contract. */
 export function InsightsScreen({ host, documentPath, colorScheme, route, initialDocument, unreadable }: Props) {
+  const say = useMessage(undefined, host)
   const system = useColorScheme()
   const mode = (colorScheme ?? system) === 'dark' ? 'dark' : 'light'
   const url = useMemo(() => new URL(documentPath, host.apiBaseUrl), [documentPath, host.apiBaseUrl])
@@ -24,7 +26,9 @@ export function InsightsScreen({ host, documentPath, colorScheme, route, initial
   // The page's first paint drew the document at its own path; it is read again only when the path, the range or a refresh changes it.
   const [reading, setReading] = useState<{ path: string; value: Reading } | undefined>(() => initialDocument === undefined ? undefined
     : { path: url.pathname + url.search, value: overview ? { overview: insightsOverviewSchema.parse(initialDocument) } : { page: insightsPageSchema.parse(initialDocument) } })
-  const [failure, setFailure] = useState<{ path: string; cause: unknown }>()
+  const drawn = useRef(reading?.path)
+  drawn.current = reading?.path
+  const [failure, setFailure] = useState<{ path: string; message: string }>()
   const [attempt, setAttempt] = useState(0)
   const retry = useCallback(() => setAttempt(count => count + 1), [])
   const path = url.pathname + url.search
@@ -40,15 +44,20 @@ export function InsightsScreen({ host, documentPath, colorScheme, route, initial
         setReading({ path, value: overview ? { overview: insightsOverviewSchema.parse(value) } : { page: insightsPageSchema.parse(value) } })
         setFailure(undefined)
       })
-      .catch(cause => { if (!controller.signal.aborted) setFailure({ path, cause }) })
+      .catch(cause => {
+        if (controller.signal.aborted) return
+        const lost = accessLost(cause)
+        if (lost) setReading(undefined)
+        setFailure({ path, message: say(cause, !lost && drawn.current === path ? 'read' : undefined) })
+      })
     return () => controller.abort()
-  }, [host, path, overview, attempt])
+  }, [host, path, overview, attempt, say])
   const colors = dashboardPresentation[mode]
   const rendered = useRef(false)
   const shown = reading?.path === path ? reading.value : undefined
   // A Marketing page is drawn from its stored connection; its provider's numbers are one request after that, failing on the cards with the reason.
   const values = shown && 'page' in shown ? shown.page.values : null
-  const [numbers, setNumbers] = useState<{ path: string; page?: InsightsPage; failure?: unknown }>()
+  const [numbers, setNumbers] = useState<{ path: string; page?: InsightsPage; failure?: string }>()
   const [numbersAttempt, setNumbersAttempt] = useState(0)
   useEffect(() => {
     if (!values) return
@@ -56,16 +65,16 @@ export function InsightsScreen({ host, documentPath, colorScheme, route, initial
     setNumbers({ path: values })
     host.request(values, 'GET', undefined, controller.signal)
       .then(value => { if (!controller.signal.aborted) setNumbers({ path: values, page: insightsPageSchema.parse(value) }) })
-      .catch(cause => { if (!controller.signal.aborted) setNumbers({ path: values, failure: cause }) })
+      .catch(cause => { if (!controller.signal.aborted) setNumbers({ path: values, failure: say(cause, 'read') }) })
     return () => controller.abort()
-  }, [host, values, numbersAttempt])
+  }, [host, values, numbersAttempt, say])
   const read = values && numbers?.path === values ? numbers : values ? { path: values } : undefined
-  const error = failure?.path === path
+  const error = failure?.path === path ? failure.message : undefined
   useEffect(() => {
     if ((!shown && !error) || rendered.current) return
     rendered.current = true
-    host.rendered?.().catch(cause => setFailure({ path, cause }))
-  }, [host, path, shown, error])
+    host.rendered?.().catch(cause => setFailure({ path, message: say(cause) }))
+  }, [host, path, shown, error, say])
   const title = shown && ('overview' in shown ? shown.overview.labels.performance : shown.page.title)
   useEffect(() => { if (title) host.titled?.({ title }) }, [host, title])
   const base = `/dashboard/${encodeURIComponent(slug ?? '')}/insights`
@@ -84,15 +93,14 @@ export function InsightsScreen({ host, documentPath, colorScheme, route, initial
     return `${base}/${id}${query.size ? `?${query}` : ''}`
   }
   if (!slug) throw new Error('Insights needs the organization in its document path')
-  if (read?.failure !== undefined) return <CatalogReadPlaceholder unread={unreadable?.title ?? ''} unreadable={unreadable}
-    retry={() => setNumbersAttempt(count => count + 1)} scheme={mode} origin={host.apiBaseUrl} />
-  if (error) return <CatalogReadPlaceholder unread={unreadable?.title ?? ''} unreadable={unreadable} retry={retry} scheme={mode} origin={host.apiBaseUrl} />
+  if (error && !shown) return <CatalogReadPlaceholder unread={error} unreadable={unreadable} retry={retry} scheme={mode} origin={host.apiBaseUrl} />
   return <ScrollView style={{ flex: 1, backgroundColor: colors.background }} contentContainerStyle={[styles.content, overview && { maxWidth: 896, paddingTop: 24 }]}>
-    {!shown ? <ActivityIndicator /> : 'overview'
+    {error ? <ReadFailure color={colors.text} message={error} retry={retry} /> : null}
+    {!shown ? error ? null : <ActivityIndicator /> : 'overview'
       in shown ? <Overview data={shown.overview} days={days}
         setDays={next => { if (next !== days) void host.openRoute({ to: next === 7 ? base : `${base}?days=${next}`, presentation: 'page', replace: true }) }}
         open={open} pageLink={pageLink} colors={colors} />
-        : <PageView key={path} data={read?.page ?? shown.page} numbers={read && !read.page ? { loading: read.failure === undefined } : undefined}
+        : <PageView key={path} data={read?.page ?? shown.page} numbers={read && !read.page ? { loading: read.failure === undefined, failure: read.failure, retry: () => setNumbersAttempt(count => count + 1) } : undefined}
           url={url} base={base} route={route} open={open} pageLink={pageLink} colors={colors} back={() => host.dismiss(overviewTo)} />}
   </ScrollView>
 }
@@ -216,7 +224,7 @@ function Overview({ data, days, setDays, open, pageLink, colors }: { data: Insig
 }
 
 /** `numbers` is a Marketing page's provider read while it is outstanding, or why it failed. */
-function PageView({ data, numbers, url, base, route, open, pageLink, colors, back }: { data: InsightsPage; numbers?: { loading: boolean }; url: URL; base: string; route?: string; colors: Colors; back(): Promise<void> } & Navigation) {
+function PageView({ data, numbers, url, base, route, open, pageLink, colors, back }: { data: InsightsPage; numbers?: { loading: boolean; failure?: string; retry(): void }; url: URL; base: string; route?: string; colors: Colors; back(): Promise<void> } & Navigation) {
   const wide = useWindowDimensions().width >= 768
   const [listOpen, setListOpen] = useState(false)
   const [rangeOpen, setRangeOpen] = useState(false)
@@ -293,7 +301,7 @@ function PageView({ data, numbers, url, base, route, open, pageLink, colors, bac
       {data.action ? <View style={styles.row}>
         {data.note ? <Text style={{ color: colors.secondary }}>{data.note}</Text> : null}
         <Link colors={colors} label={data.action.label} onPress={() => void open(data.action!.to)} />
-      </View> : <>
+      </View> : numbers?.failure ? <ReadFailure color={colors.text} message={numbers.failure} retry={numbers.retry} /> : <>
         <View style={styles.row} testID="insights-metrics">
           {data.metrics.map(candidate => <Pressable key={candidate.key} accessibilityRole={candidate.chartable ? 'button' : 'text'} disabled={!candidate.chartable}
             accessibilityState={{ selected: candidate.key === selected?.key }} onPress={() => setMetric(candidate.key)} testID={`insights-metric-${candidate.key}`}>

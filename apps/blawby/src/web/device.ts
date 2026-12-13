@@ -1,3 +1,4 @@
+import { reportExpoError } from '../error-report'
 import type { DashboardHost, DeviceCommand, DeviceSnapshot } from '@blawby/dashboard/host'
 import type { DeviceNotificationState } from '../../../../shared/device-notifications'
 import { authClient } from '../auth.web'
@@ -9,13 +10,6 @@ import { readDashboardPage } from '../page.web'
  */
 
 const SCOPE = '/dashboard/'
-/** The server's reason for a refusal (`data`), else the error's own message. */
-function errorMessage(cause: unknown, fallback: string) {
-  const data = (cause as { data?: { error?: unknown; message?: unknown } } | null)?.data
-  const reason = data?.error ?? data?.message ?? (cause instanceof Error ? cause.message : undefined)
-  return typeof reason === 'string' && reason ? reason : fallback
-}
-
 /** The Worker signs pushes with the private half of this key (server/utils/web-push.ts); the page carries its public half. */
 function applicationServerKey() {
   const key = readDashboardPage()?.vapid_public_key
@@ -35,7 +29,6 @@ interface PushState {
   preparing: boolean
   working: 'enabling' | 'disabling' | null
   failure: 'check_failed' | 'enable_failed' | 'disable_failed' | null
-  error: string | null
 }
 
 interface BeforeInstallPromptEvent extends Event {
@@ -55,7 +48,7 @@ let installed = window.matchMedia('(display-mode: standalone)').matches
 const installListeners = new Set<() => void>()
 
 function initialState(session_id: string | null = null): PushState {
-  return { session_id, availability: 'unsupported', subscribed: false, endpoint: null, ready: false, preparing: false, working: null, failure: null, error: null }
+  return { session_id, availability: 'unsupported', subscribed: false, endpoint: null, ready: false, preparing: false, working: null, failure: null }
 }
 
 function notify() {
@@ -85,7 +78,7 @@ function decide() {
     localStorage.setItem(key, 'true')
   } catch (cause) {
     unsaved.add(key)
-    state().error = errorMessage(cause, 'Could not save your choice for this browser.')
+    void reportExpoError(cause, 'Browser notification offer')
   }
   notify()
 }
@@ -189,9 +182,10 @@ export async function resume(): Promise<void> {
         registration = installedRegistration
       }
     }
-    set(operation, { failure: null, error: null })
+    set(operation, { failure: null })
   } catch (cause) {
-    if (isCurrent(operation)) set(operation, { failure: 'check_failed', error: errorMessage(cause, 'Could not check browser notifications.') })
+    void reportExpoError(cause, 'Check browser notifications')
+    if (isCurrent(operation)) set(operation, { failure: 'check_failed' })
   } finally {
     if (isCurrent(operation)) set(operation, { availability: availability(), preparing: false, ready: true })
   }
@@ -207,7 +201,7 @@ async function enable() {
     await resume()
     return
   }
-  set(operation, { working: 'enabling', failure: null, error: null })
+  set(operation, { working: 'enabling', failure: null })
   try {
     const subscription = await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: applicationServerKey() })
     if (isCurrent(operation)) await register(subscription, operation, false)
@@ -215,7 +209,8 @@ async function enable() {
     if (!isCurrent(operation)) return
     set(operation, { availability: availability() })
     if (!(cause instanceof DOMException && cause.name === 'NotAllowedError' && availability() === 'blocked')) {
-      set(operation, { failure: 'enable_failed', error: errorMessage(cause, 'Could not turn on browser notifications.') })
+      void reportExpoError(cause, 'Enable browser notifications')
+      set(operation, { failure: 'enable_failed' })
     }
   } finally {
     if (isCurrent(operation)) set(operation, { working: null })
@@ -225,7 +220,7 @@ async function enable() {
 async function disable() {
   const operation = state()
   if (!currentSession() || !operation.ready || operation.preparing || operation.working) return
-  set(operation, { working: 'disabling', failure: null, error: null })
+  set(operation, { working: 'disabling', failure: null })
   try {
     const manager = registration?.pushManager
     const subscription = await manager?.getSubscription()
@@ -243,7 +238,8 @@ async function disable() {
       decide()
     }
   } catch (cause) {
-    if (isCurrent(operation)) set(operation, { failure: 'disable_failed', error: errorMessage(cause, 'Could not turn off browser notifications.') })
+    void reportExpoError(cause, 'Disable browser notifications')
+    if (isCurrent(operation)) set(operation, { failure: 'disable_failed' })
   } finally {
     if (isCurrent(operation)) set(operation, { working: null })
   }
@@ -263,7 +259,7 @@ function status(current: PushState): DeviceNotificationState {
 
 export function snapshot(): DeviceSnapshot {
   const current = state()
-  return { status: status(current), dismissed: decided(), registered: current.endpoint !== null, ...(current.error && { error: current.error }) }
+  return { status: status(current), dismissed: decided(), registered: current.endpoint !== null }
 }
 
 export async function device(command: DeviceCommand, retry?: boolean): Promise<DeviceSnapshot> {

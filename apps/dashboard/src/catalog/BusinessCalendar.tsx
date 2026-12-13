@@ -1,9 +1,10 @@
+import { ReadFailure } from '../ReadFailure'
 import React, { useEffect, useRef, useState } from 'react'
 import { ActivityIndicator, Pressable, Text, View } from 'react-native'
 import { addLocalDays, isValidCalendarDate } from '../../../../shared/calendar-date'
 import { catalogScreenDocumentSchema, type BusinessCalendarScreen, type CatalogRow, type CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import type { DashboardHost } from '../host'
-import { message, type CatalogInk } from './ink'
+import { useMessage, type CatalogInk } from './ink'
 import { useLink } from './link'
 import { Popover, SearchField, SelectField } from '../FormControls'
 import { ArrowLeft, Check, ChevronDown, ChevronLeft, ChevronRight, LayoutGrid, MapPin, Menu } from '../Glyphs'
@@ -73,6 +74,7 @@ export function BusinessCalendarControls({ doc, host, ink, go, saved, selection,
   doc: CatalogScreenDocument; host: DashboardHost; ink: CatalogInk; go: Go; saved(): Promise<void>
   selection: DateSelection; route?: string; headless: boolean
 }) {
+  const say = useMessage(undefined, host)
   const control = doc.business_calendar
   const link = useLink()
   const compact = !useBreakpoints().md
@@ -83,6 +85,7 @@ export function BusinessCalendarControls({ doc, host, ink, go, saved, selection,
   const viewAnchor = useRef<React.ComponentRef<typeof View>>(null)
   const filtersAnchor = useRef<React.ComponentRef<typeof View>>(null)
   const closePicker = () => setPicker(undefined)
+  const [appendError, setAppendError] = useState('')
   const [failure, setFailure] = useState('')
   const [saving, setSaving] = useState(false)
   const [appending, setAppending] = useState(false)
@@ -90,7 +93,7 @@ export function BusinessCalendarControls({ doc, host, ink, go, saved, selection,
   const [appended, setAppended] = useState<CatalogRow | null | undefined>()
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const sent = useRef(control?.search?.value ?? '')
-  useEffect(() => { setFailure(''); setExtra([]); setAppended(undefined); clearTimeout(timer.current) }, [route])
+  useEffect(() => { setFailure(''); setAppendError(''); setExtra([]); setAppended(undefined); clearTimeout(timer.current) }, [route])
   useEffect(() => { if ((control?.search?.value ?? '') !== sent.current) { sent.current = control?.search?.value ?? ''; setText(sent.current) } }, [control?.search?.value])
   useEffect(() => () => clearTimeout(timer.current), [])
   if (!control) return null
@@ -115,13 +118,13 @@ export function BusinessCalendarControls({ doc, host, ink, go, saved, selection,
     const action = append
     if (!action?.document || !action.append_group || appending) return
     setAppending(true)
-    setFailure('')
+    setAppendError('')
     try {
       const page = catalogScreenDocumentSchema.parse(await host.request(action.document.endpoint))
       const existing = new Set(searchRows.map(row => row.id))
       setExtra(current => [...current, ...page.rows.filter(row => row.group === action.append_group && !existing.has(row.id))])
       setAppended(page.toolbar?.find(row => row.append && row.append_group === action.append_group) ?? null)
-    } catch (cause) { setFailure(message(cause)) } finally { setAppending(false) }
+    } catch (cause) { setAppendError(say(cause, 'read')) } finally { setAppending(false) }
   }
   async function save(action: { path: string; method: 'PUT'; body: { from: string; to: string; closed: boolean; updated_at: string } }) {
     if (saving) return
@@ -131,7 +134,7 @@ export function BusinessCalendarControls({ doc, host, ink, go, saved, selection,
       await host.request(action.path, action.method, action.body)
       await saved()
       selection.stop()
-    } catch (cause) { setFailure(message(cause)) } finally { setSaving(false) }
+    } catch (cause) { setFailure(say(cause)) } finally { setSaving(false) }
   }
   const button = (label: string, onPress: () => void, extra: { disabled?: boolean; solid?: boolean } = {}) => <Pressable key={label} accessibilityRole="button" accessibilityLabel={label}
     disabled={saving || extra.disabled} onPress={onPress} style={{ paddingVertical: 10, paddingHorizontal: 14, borderRadius: 8, backgroundColor: saving || extra.disabled ? ink.disabled_fill : extra.solid ? ink.text : ink.card }}>
@@ -157,6 +160,7 @@ export function BusinessCalendarControls({ doc, host, ink, go, saved, selection,
   const scopeTitle = doc.back_style === 'button' && doc.back_to
   const scopedPhone = Boolean(scopeTitle && compact)
   return <View style={{ gap: 8 }}>
+    {appendError && <ReadFailure message={appendError} retry={() => void loadMore()} color={ink.accent} />}
     {!!failure && <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure}</Text>}
     {header ? <>
       <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: scopedPhone ? 'nowrap' : 'wrap', columnGap: 4, rowGap: 2 }}>

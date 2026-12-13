@@ -1,20 +1,21 @@
 'use dom'
 import { useEffect, useRef } from 'react'
-import { message } from '../catalog/ink'
 import type { DOMProps } from 'expo/dom'
 import type { PDFDocumentLoadingTask, RenderTask } from 'pdfjs-dist'
+import { errorChainForTelemetry, type ErrorTelemetryEntry } from '../../../../shared/error-telemetry'
 
 /**
  * One page of a PDF drawn by pdf.js. An Expo DOM component: the same code runs in the page on web and inside a web view on iOS and Android,
  * so there is one pdf.js implementation. The document is read as the bytes the device holds (base64) or the private link the server gave.
  */
-export default function PdfPage({ base64, url, page, scale, onLoaded, onFailed }: {
+export default function PdfPage({ base64, url, page, scale, failureLabel, onLoaded, onFailed }: {
   base64?: string
   url?: string
   page: number
   scale: number
+  failureLabel: string
   onLoaded(pages: number, ratio: number): Promise<void>
-  onFailed(reason: string): Promise<void>
+  onFailed(reason: string, cause: ErrorTelemetryEntry[]): Promise<void>
   dom?: DOMProps
 }) {
   const canvas = useRef<HTMLCanvasElement>(null)
@@ -31,7 +32,7 @@ export default function PdfPage({ base64, url, page, scale, onLoaded, onFailed }
         if (base64 !== undefined) data = Uint8Array.from(atob(base64), character => character.charCodeAt(0))
         else {
           const response = await fetch(url!, { credentials: 'include' })
-          if (!response.ok) throw new Error(`The document could not be opened (${response.status}).`)
+          if (!response.ok) throw response
           data = new Uint8Array(await response.arrayBuffer())
         }
         if (!live) return
@@ -47,10 +48,12 @@ export default function PdfPage({ base64, url, page, scale, onLoaded, onFailed }
         if (live) await onLoaded(document.numPages, viewport.height / viewport.width)
       } catch (cause) {
         // A render cancelled because the page changed is how pdf.js stops; it is not a failure.
-        if (live && !(cause instanceof Error && cause.name === 'RenderingCancelledException')) await onFailed(message(cause))
+        if (live && !(cause instanceof Error && cause.name === 'RenderingCancelledException')) {
+          await onFailed(failureLabel, errorChainForTelemetry(cause, 'expo'))
+        }
       }
     })()
     return () => { live = false; rendering?.cancel(); void loading?.destroy() }
-  }, [base64, url, page, scale, onLoaded, onFailed])
+  }, [base64, url, page, scale, failureLabel, onLoaded, onFailed])
   return <canvas ref={canvas} style={{ width: '100%', height: '100%', display: 'block', pointerEvents: 'none' }} />
 }

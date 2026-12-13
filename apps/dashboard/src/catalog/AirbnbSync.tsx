@@ -1,9 +1,10 @@
+import { ReadFailure } from '../ReadFailure'
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { ActivityIndicator, Pressable, Text, TextInput, View } from 'react-native'
 import type { CatalogScreenDocument } from '../../../../shared/catalog-screen'
 import { DETAIL_FIELD_TITLES, importStageTitle, isInterruptedStage, type DetailField, type ImportStage } from '../../../../shared/airbnb-import'
 import type { DashboardHost } from '../host'
-import { message, Said, type CatalogInk } from './ink'
+import { useMessage, Said, type CatalogInk } from './ink'
 import { Badge } from './Rows'
 import { SectionHeading } from '../FormControls'
 
@@ -34,9 +35,11 @@ const DETAIL_GROUPS: Array<{ title: 'location' | 'contact' | 'team'; fields: Det
 /** The Airbnb sync checklist: every listing on the connected account, checked when it syncs; changes apply together and run on the server. */
 export function AirbnbSync({ doc, host, ink, route, saved, confirm }: { doc: CatalogScreenDocument; host: DashboardHost; ink: CatalogInk; route: string | undefined; saved(): Promise<void>
   confirm(question: { title: string; description: string; confirmLabel: string; cancelLabel: string }): Promise<boolean> }) {
+  const say = useMessage(undefined, host)
   const control = doc.airbnb_sync
   const [workspace, setWorkspace] = useState<Workspace>()
   const [changes, setChanges] = useState<Change[]>()
+  const [readFailure, setReadFailure] = useState<{ message: string; retry(): void }>()
   const [failure, setFailure] = useState('')
   const [busy, setBusy] = useState(false)
   const [checked, setChecked] = useState<string[]>([])
@@ -67,34 +70,40 @@ export function AirbnbSync({ doc, host, ink, route, saved, confirm }: { doc: Cat
   const read = useCallback(async () => {
     if (!control) return
     const result = await host.request(`${api}/status?view=workspace`)
-    if (!isWorkspace(result)) throw new Said(text('read_connection'))
+    if (!isWorkspace(result)) throw new Error('Invalid Airbnb workspace response')
     setWorkspace(result)
     setChanges(undefined)
     setDetails(Object.fromEntries(result.listing_details.map(detail => [detail.id, detail])))
     setChecked((result.inventory?.listings ?? []).filter(listing => (listing.import.status === 'imported' && (listing.import.syncing || isInterruptedStage(listing.import.stage)))).map(listing => listing.id))
   }, [host, api, control])
-  const run = useCallback(async (work: () => Promise<void>) => {
+  const run = useCallback(async function run(work: () => Promise<void>, readLabel?: string) {
     setBusy(true)
     setFailure('')
-    try { await work() } catch (cause) { setFailure(message(cause)) } finally { setBusy(false) }
-  }, [])
-  useEffect(() => { void run(read) }, [read, run])
+    if (readLabel) setReadFailure(undefined)
+    try { await work() } catch (cause) {
+      if (readLabel) setReadFailure({ message: say(cause, 'read', readLabel), retry: () => void run(work, readLabel) })
+      else setFailure(say(cause))
+    } finally { setBusy(false) }
+  }, [say])
+  const connectionFailure = text('read_connection')
+  useEffect(() => { if (control) void run(read, connectionFailure) }, [read, run, connectionFailure, control])
 
   // The work continues on the server whether or not this screen is open; while it runs, read what syncs every few seconds.
   const follow = useCallback((delay = 3000) => {
     clearTimeout(timer.current)
     timer.current = setTimeout(async () => {
       try {
+        setReadFailure(undefined)
         const result = await host.request(`${api}/sync`)
-        if (!isChanges(result)) throw new Said(text('read_progress'))
+        if (!isChanges(result)) throw new Error('Invalid Airbnb sync progress')
         setChanges(result.listings)
         if (result.listings.some(job => job.status === 'queued' || job.status === 'running')) { follow(); return }
         await read()
         await saved()
         setEntered(current => Object.fromEntries(Object.entries(current).filter(([id]) => !listings.some(listing => listing.id === id && syncing(listing)))))
-      } catch (cause) { setFailure(message(cause)) }
+      } catch (cause) { setReadFailure({ message: say(cause, 'read', control?.labels.read_progress), retry: () => follow(0) }) }
     }, delay)
-  }, [host, api, read, saved, listings])
+  }, [host, api, read, saved, listings, say, control?.labels.read_progress])
   useEffect(() => { if (pending) follow(); return () => clearTimeout(timer.current) }, [pending])
   useEffect(() => host.subscribeRefresh(() => { if (pending) follow(0) }), [host, pending, follow])
 
@@ -103,8 +112,8 @@ export function AirbnbSync({ doc, host, ink, route, saved, confirm }: { doc: Cat
     if (success !== 'true' || !token || !channelId) throw new Said(text('airbnb_declined'))
     const done = await host.request(`${api}/complete`, 'POST', { token, channel_id: channelId })
     if (!isRecord(done) || done.connected !== true) throw new Said(text('airbnb_declined'))
-    await read()
     await saved()
+    await run(read, connectionFailure)
   }
   const query = new URLSearchParams((route ?? '').split('?')[1] ?? '')
   const success = query.get('success'), token = query.get('token'), channelId = query.get('channel_id')
@@ -131,12 +140,12 @@ export function AirbnbSync({ doc, host, ink, route, saved, confirm }: { doc: Cat
       let known = details[listing.id]
       if (!known) {
         const result = await host.request(`${api}/listings/${encodeURIComponent(listing.id)}`)
-        if (!isDetails(result)) throw new Said(text('read_details'))
+        if (!isDetails(result)) throw new Error('Invalid Airbnb listing details')
         known = result
         setDetails(current => ({ ...current, [listing.id]: result }))
       }
       if (known.missing_fields.length > 0 && !entered[listing.id]) setPanel(listing.id)
-    })
+    }, text('read_details'))
   }
   const submit = (body: { sync?: Array<Record<string, unknown>>; stop_listing_ids: string[] }) => run(async () => {
     const result = await host.request(`${api}/sync`, 'POST', body)
@@ -150,8 +159,17 @@ export function AirbnbSync({ doc, host, ink, route, saved, confirm }: { doc: Cat
     // New homes are quoted on the plan before they sync, the same review the catalog's home activation shows.
     const adding = toSync.filter(listing => !syncing(listing)).length
     if (control?.quote_path && adding) {
-      const quote = await host.request(`${control.quote_path}?${new URLSearchParams({ adding: String(adding), view: 'activation' })}`)
-      if (!isQuote(quote)) throw new Said(text('start_change'))
+      setReadFailure(undefined)
+      const response = await host.request(`${control.quote_path}?${new URLSearchParams({ adding: String(adding), view: 'activation' })}`)
+        .then(quote => {
+          if (!isQuote(quote)) throw new Error('Invalid Airbnb activation quote')
+          return quote
+        }).catch(cause => {
+          setReadFailure({ message: say(cause, 'read', text('start_change')), retry: () => void apply() })
+          return undefined
+        })
+      if (!response) return
+      const quote = response
       if (!quote.review.submit_label) {
         if (await confirm({ title: quote.review.title, description: quote.review.detail, confirmLabel: quote.review.billing_label ?? text('billing'), cancelLabel: quote.review.cancel_label }) && control.billing_to) await host.openRoute({ to: control.billing_to, presentation: 'page' })
         return
@@ -193,7 +211,8 @@ export function AirbnbSync({ doc, host, ink, route, saved, confirm }: { doc: Cat
     style={{ padding: 12, borderRadius: 8, alignSelf: 'flex-start', backgroundColor: busy || disabled ? ink.disabled_fill : primary ? ink.text : ink.card }}><Text style={{ color: busy || disabled ? ink.disabled : primary ? ink.background : ink.text }}>{label}</Text></Pressable>
   const heading = (value: string) => <SectionHeading label={value} ink={ink} />
 
-  if (!workspace) return failure ? <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure}</Text> : <ActivityIndicator />
+  const readNotice = readFailure ? <ReadFailure {...readFailure} color={ink.accent} /> : null
+  if (!workspace) return readNotice ?? (failure ? <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure}</Text> : <ActivityIndicator />)
   if (!control.entitled && workspace.connection.status === 'not_connected') return <View style={{ gap: 8, padding: 16, borderRadius: 12, backgroundColor: ink.card }}>
     <Text style={{ color: ink.secondary }}>{text('locked')}</Text>
     {control.billing_to ? <Pressable accessibilityRole="button" onPress={() => void host.openRoute({ to: control.billing_to!, presentation: 'page' })}><Text style={{ color: ink.accent, textDecorationLine: 'underline' }}>{text('billing')}</Text></Pressable> : null}</View>
@@ -211,7 +230,7 @@ export function AirbnbSync({ doc, host, ink, route, saved, confirm }: { doc: Cat
     let note: string | null
     if (job && (job.status === 'queued' || job.status === 'running')) note = job.action === 'stop' ? text('stopping') : job.stage ? importStageTitle(job.stage) : text('preparing')
     else if (fullSync?.id === listing.id) note = fullSync.note
-    else if (job?.status === 'failed') note = job.error?.message ?? null
+    else if (job?.status === 'failed') note = text('status_attention')
     else if (interrupted(listing)) note = text('unfinished')
     else note = listing.import.status === 'imported' && listing.import.stage === 'draft' ? text('draft') : null
     const idle = !(job && (job.status === 'queued' || job.status === 'running'))
@@ -241,7 +260,7 @@ export function AirbnbSync({ doc, host, ink, route, saved, confirm }: { doc: Cat
       {accounts.map(account => <View key={account.channel_id} style={{ gap: 2 }}>
         <Text style={{ color: ink.text, fontWeight: '600' }}>{listings.find(listing => listing.channel_id === account.channel_id)?.title ?? text('airbnb')}</Text>
         <Text style={{ color: ink.secondary }}>{text('linked', account.listing_count)}</Text>
-        {account.disconnect_error ? <Text accessibilityRole="alert" style={{ color: ink.accent }}>{account.disconnect_error}</Text> : null}
+        {account.disconnect_error ? <Text accessibilityRole="alert" style={{ color: ink.accent }}>{text('status_attention')}</Text> : null}
         {control.can_manage ? button(`${account.disconnect_error ? text('retry_disconnecting') : text('disconnect')} ${accounts.length > 1 ? listings.find(listing => listing.channel_id === account.channel_id)?.title ?? '' : text('airbnb')}`.trim(), () => void disconnect(account), false, pending || account.status === 'disconnecting') : null}
       </View>)}
       {control.can_manage && control.entitled ? button(connected ? text('connect_another') : text('connect'), () => void connect(), !connected) : null}
@@ -249,7 +268,7 @@ export function AirbnbSync({ doc, host, ink, route, saved, confirm }: { doc: Cat
     {connected ? <View style={{ gap: 8 }}>
       <Text style={{ color: ink.secondary }}>{text('checked_lead')}</Text>
       {pending ? <Text style={{ color: ink.secondary }}>{text('updating', jobs.filter(job => job.status === 'queued' || job.status === 'running').length)}</Text>
-        : failed[0] ? <Text style={{ color: ink.accent }}>{text('needs_attention', failed[0].error?.message ?? '')}</Text>
+        : failed[0] ? <Text style={{ color: ink.accent }}>{text('status_attention')}</Text>
           : <Text style={{ color: ink.secondary }}>{text('syncing_count', listings.filter(syncing).length, listings.length)}</Text>}
       {failed.length && !pending ? button(text('retry'), () => void retryFailed()) : null}
       {listings.length > 1 && !pending ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>{button(text('select_all'), () => setChecked(listings.map(listing => listing.id)))}{button(text('select_none'), () => setChecked([]))}
@@ -264,6 +283,7 @@ export function AirbnbSync({ doc, host, ink, route, saved, confirm }: { doc: Cat
       cancel={() => { setChecked(checked.filter(id => id !== open.id)); setPanel(undefined) }}
       done={values => { setEntered(current => ({ ...current, [open.id]: values })); if (!checked.includes(open.id)) setChecked([...checked, open.id]); setPanel(undefined) }} /> : null}
     {applyLabel ? button(applyLabel, () => void apply(), true) : null}
+    {readNotice}
     {!!failure && <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure}</Text>}
   </View>
 }

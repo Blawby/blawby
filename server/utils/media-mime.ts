@@ -3,6 +3,13 @@
 // Behavior must stay identical to the dashboard's sniffMimeType — this is the
 // single source of truth both paths import from.
 
+import { platformText } from '~/shared/platform-locales'
+
+export function uploadLimit(locale: string, max_bytes: number) {
+  const mb = new Intl.NumberFormat(locale).format(max_bytes / (1024 * 1024))
+  return { max_bytes, too_large_label: platformText(locale, 'cms.file_size_limit', { mb }) }
+}
+
 export const VIDEO_MIME_TYPES = new Set(["video/mp4", "video/webm"]);
 export const POSTER_IMAGE_MIME_TYPES = new Set(["image/gif", "image/jpeg", "image/png", "image/webp"]);
 export const R2_IMAGE_MIME_TYPES = new Set(["image/avif"]);

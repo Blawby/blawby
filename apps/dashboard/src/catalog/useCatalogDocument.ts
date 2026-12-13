@@ -1,19 +1,23 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { catalogScreenDocumentSchema, type CatalogScreenDocument } from '../../../../shared/catalog-screen'
+import type { DocumentChange } from '../../../../shared/dashboard-document-change'
 import type { DashboardProps } from '../host'
-import { message } from './ink'
+import { accessLost, useMessage } from './ink'
 
 export type CatalogDocumentProps = Pick<DashboardProps, 'host' | 'initialDocument' | 'revalidate' | 'unreadable'> & { endpoint: string }
 
 /** Read the current catalog document once, including when another screen provides its renderer. */
-export function useCatalogDocument({ host, endpoint, initialDocument, revalidate, unreadable }: CatalogDocumentProps) {
+export function useCatalogDocument({ host, endpoint, initialDocument, revalidate }: CatalogDocumentProps) {
+  const say = useMessage(undefined, host)
   const currentHost = useRef(host)
   currentHost.current = host
   const { subscribeRefresh } = host
   const [current, setCurrent] = useState<{ endpoint: string; document: CatalogScreenDocument; revision: number } | undefined>(() =>
     initialDocument === undefined ? undefined : { endpoint, document: catalogScreenDocumentSchema.parse(initialDocument), revision: 0 })
-  const [failure, setFailure] = useState<{ endpoint: string; cause: unknown }>()
+  const [failure, setFailure] = useState<{ endpoint: string; message: string }>()
   const active = current?.endpoint === endpoint ? current : undefined
+  const drawn = useRef(active?.endpoint)
+  drawn.current = active?.endpoint
   const raw = active?.document
   const latest = useRef(0)
   const reading = useRef<{ endpoint: string; mark: number; again: boolean; done: Promise<void> }>(undefined)
@@ -32,14 +36,20 @@ export function useCatalogDocument({ host, endpoint, initialDocument, revalidate
         const read = ++latest.current
         try {
           const document = catalogScreenDocumentSchema.parse(await currentHost.current.request(endpoint))
-          if (latest.current === read) { setCurrent({ endpoint, document, revision: read }); setFailure(undefined) }
-        } catch (cause) { if (latest.current === read) setFailure({ endpoint, cause }) }
+          if (latest.current === read) { drawn.current = endpoint; setCurrent({ endpoint, document, revision: read }); setFailure(undefined) }
+        } catch (cause) {
+          if (latest.current === read) {
+            const lost = accessLost(cause)
+            if (lost) setCurrent(undefined)
+            setFailure({ endpoint, message: say(cause, !lost && drawn.current === endpoint ? 'read' : undefined) })
+          }
+        }
       } while (entry.again && reading.current === entry)
       if (reading.current === entry) reading.current = undefined
     })()
     return entry.done
-  }, [endpoint])
-  const saved = useCallback(async () => { const after = ++marks.current; currentHost.current.changed?.(); await reload(after) }, [reload])
+  }, [endpoint, say])
+  const saved = useCallback(async (change?: DocumentChange) => { const after = ++marks.current; currentHost.current.changed?.(change); await reload(after) }, [reload])
   const edit = (update: (document: CatalogScreenDocument) => CatalogScreenDocument) => {
     setCurrent(previous => previous?.endpoint === endpoint ? { ...previous, document: update(previous.document) } : previous)
   }
@@ -53,7 +63,10 @@ export function useCatalogDocument({ host, endpoint, initialDocument, revalidate
     rendered.current = false
     return () => { latest.current++; reading.current = undefined }
   }, [reload])
-  useEffect(() => subscribeRefresh(() => { if (!threaded.current) void reload() }), [subscribeRefresh, reload])
+  useEffect(() => subscribeRefresh(reason => {
+    if (reason === 'document') void reload(0)
+    else if (!threaded.current) void reload()
+  }), [subscribeRefresh, reload])
   useEffect(() => { setFailure(undefined) }, [endpoint])
   const refreshSeconds = raw?.filters?.find(filter => filter.value === raw.active_filter)?.document?.refresh_interval_seconds
   useEffect(() => {
@@ -62,5 +75,5 @@ export function useCatalogDocument({ host, endpoint, initialDocument, revalidate
     return () => clearInterval(timer)
   }, [refreshSeconds, reload])
 
-  return { raw, revision: active?.revision, unread: failure?.endpoint === endpoint ? message(failure.cause, unreadable?.title) : '', reload, saved, edit }
+  return { raw, revision: active?.revision, unread: failure?.endpoint === endpoint ? failure.message : '', reload, saved, edit }
 }

@@ -1,3 +1,4 @@
+import { uploadLimit } from '~/server/utils/media-mime'
 import type { H3Event } from 'nitro'
 import { prepareOrganizationLocations, type MemberPane, type MemberResources } from '~/server/utils/dashboard-context'
 import { BATCH_VIEWER } from '~/server/utils/member-access'
@@ -50,7 +51,7 @@ function productCreateDocument(event: H3Event, slug: string, query: Record<strin
   })
   const shown = (kind: string) => fixed === null || fixed === kind
   const { title, save_label } = kindNames(fixed ?? 'item')
-  const upload = { path: `/api/editor/organizations/${org}/media/upload`, field: 'image' as const, accept: 'image' as const, max_bytes: 20 * 1024 * 1024, choose_label: t('add_a_photo'), replace_label: t('add_a_photo'), remove_label: t('remove_photo') }
+  const upload = { path: `/api/editor/organizations/${org}/media/upload`, field: 'image' as const, accept: 'image' as const, ...uploadLimit(locale, 20 * 1024 * 1024), choose_label: t('add_a_photo'), replace_label: t('add_a_photo'), remove_label: t('remove_photo') }
   const places = shown('stay') ? locationPlan.read(rows.slice(members.queries.length), organization.id).locations.filter(place => place.status === 'active') : []
   // A home created at one place edits that place's address from here, as the Locations screen does.
   const home = places.length === 1 ? places[0]! : places.find(place => place.id === placeId)

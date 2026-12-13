@@ -29,15 +29,17 @@ export function invalidateWorkspaceRead() {
  */
 export function useWorkspace(org: string | null, activeOrganizationId: string | null | undefined) {
   const [workspaces, setWorkspaces] = useState<Workspaces | undefined>(first)
-  const [error, setError] = useState('')
-  useEffect(() => {
+  const [failure, setFailure] = useState<{ cause: unknown }>()
+  function load() {
+    setFailure(undefined)
     const pending = read ??= api('/api/account/organizations') as Promise<Workspaces>
-    pending.then(setWorkspaces, (cause: Error) => {
+    pending.then(setWorkspaces, (cause: unknown) => {
       if (read === pending) read = undefined
-      setError(cause.message)
+      setFailure({ cause })
     })
-  }, [])
+  }
+  useEffect(load, [])
   const business = workspaces?.organizations.find(organization => org ? organization.slug === org : organization.id === activeOrganizationId)
   const workspace = business ? business.workspace : org === null ? workspaces?.personal_workspace : undefined
-  return { workspace, business, routed: org ? business : undefined, ready: Boolean(workspaces), error }
+  return { workspace, business, routed: org ? business : undefined, ready: Boolean(workspaces), failure, chrome: workspaces?.personal_workspace.chrome, load }
 }

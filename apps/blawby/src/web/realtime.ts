@@ -1,5 +1,5 @@
 import { isDashboardInvalidation, type DashboardInvalidation } from '../../../../shared/dashboard-invalidations'
-import { unreadMailboxesSchema } from '../../../../shared/inbox-screen'
+import { unreadMailboxesSchema } from '../../../../shared/unread-mailboxes'
 import type { DashboardPage } from '../../../../shared/dashboard-first-paint'
 import { dashboardOrganizationSlug } from '../../../../utils/dashboard-path'
 

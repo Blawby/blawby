@@ -1,6 +1,6 @@
 import { z } from 'zod/mini'
 import './zod'
-import { dashboardPresentationSchema } from './dashboard-presentation'
+import { dashboardPresentationSchema } from './dashboard-presentation-contract'
 
 /** The Insights read contract web, iOS, Android and the MCP tool share: its pages and the documents they return. Wording lives in insights.ts. */
 /** What a business books. A menu (dishes) is not booked: its views are under Page views and Top pages, and its paid orders under Orders. */

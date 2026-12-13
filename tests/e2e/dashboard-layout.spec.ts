@@ -15,7 +15,7 @@ import { ALL_HOMES_FIRST_WINDOW_DAYS, ALL_HOMES_PAGE_SIZE, ALL_HOMES_VISIBLE_DES
 import { formatCalendarDate, localDateAt, localDateTimeToInstant } from '../../utils/timezone'
 import { BROWSER_ERROR_PATH, errorChainForTelemetry, type ExpoErrorReport } from '../../shared/error-telemetry'
 import { taskCollectionPath } from '../../shared/task-form'
-import { agreementScreenEndpoint } from '../../shared/booking-agreement-screen'
+import { agreementScreenEndpoint } from '../../shared/catalog-routes'
 import { bookingEditorPath } from '../../shared/messages-contract'
 const WIDE = { width: 1440, height: 900 }
 const PHONE = { width: 390, height: 844 }
@@ -108,6 +108,52 @@ test('Today hydrates its agenda and retains the task draft when a background rea
   await expect(page.getByText('Workspace access ended', { exact: true })).toBeVisible()
   await expect(description).toHaveCount(0)
   await expect(title).toHaveCount(0)
+})
+
+test('Today draws its title and agenda while dashboard fonts are still downloading', async ({ page, baseURL }) => {
+  const tenant = seededTenant('lodging')
+  await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
+  const fonts = '**/*.woff2'
+  const download = Promise.withResolvers<undefined>()
+  let requestedFont = false
+  await page.route(fonts, async route => {
+    requestedFont = true
+    await download.promise
+    await route.continue()
+  })
+  try {
+    await page.goto(`/dashboard/${tenant.slug}`, { waitUntil: 'domcontentloaded' })
+    await expect(page.getByTestId('today-title')).toBeVisible()
+    await expect(page.getByTestId('today-list').or(page.getByTestId('today-website')).or(page.getByTestId('today-empty')).first()).toBeVisible()
+    await expect.poll(() => requestedFont).toBe(true)
+    expect(await page.evaluate(() => document.fonts.status)).toBe('loading')
+  } finally {
+    download.resolve(undefined)
+    await page.unrouteAll({ behavior: 'wait' })
+  }
+  await expect.poll(() => page.evaluate(() => document.fonts.status)).toBe('loaded')
+})
+
+test('Today shows the dashboard failure state when its carried layout is broken', async ({ page, baseURL }) => {
+  const tenant = seededTenant('lodging')
+  await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
+  const path = `/dashboard/${tenant.slug}`
+  await page.route(new URL(path, baseURL!).href, async route => {
+    const response = await route.fetch()
+    const html = await response.text()
+    const carried = /(<script type="application\/json" id="dashboard-payload">)(.*?)(<\/script>)/s
+    const match = html.match(carried)
+    expect(match).toBeTruthy()
+    const payload = JSON.parse(match![2]!) as { paint: { documents: Record<string, { screen: { layout: unknown } }> } }
+    const document = Object.entries(payload.paint.documents).find(([endpoint]) => endpoint.startsWith('/api/dashboard/today?'))
+    expect(document).toBeTruthy()
+    document![1].screen.layout = null
+    await route.fulfill({ response, body: html.replace(carried, (_match, start, _json, end) =>
+      start + JSON.stringify(payload).replaceAll('<', '\\u003c') + end) })
+  })
+  await page.goto(path)
+  await expect(page.getByTestId('app-failure').getByRole('heading')).toHaveText('Page could not be loaded')
+  await expect(page.getByTestId('today-title')).toHaveCount(0)
 })
 
 test('cold start shows the offline screen and Retry reaches the not-found page', async ({ page, baseURL }, testInfo) => {

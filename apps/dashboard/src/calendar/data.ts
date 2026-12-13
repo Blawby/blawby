@@ -70,8 +70,7 @@ function inventoryScope(endpoint: string) {
   return { root: '/dashboard/' + encodeURIComponent(slug) + '/', product: params.get('product_id') }
 }
 
-function readCalendarPayload(input: unknown, window: CalendarWindow, root: string, product: string | null): HomeCalendarWindow {
-  const payload = homeCalendarWindowSchema.parse(input)
+function checkCalendarPayload(payload: HomeCalendarWindow, window: CalendarWindow, root: string, product: string | null): HomeCalendarWindow {
   if (payload.from !== window.from || payload.to !== window.to) throw new Error('Unexpected calendar dates.')
   const dates = Array.from({ length: calendarDayOffset(window.from, window.to) }, (_, index) => addLocalDays(window.from, index))
   const homes = new Set<string>()
@@ -205,7 +204,7 @@ export function useHomeCalendar({ scope, operation, viewport, read, say, revisio
   const seeded = useMemo(() => {
     if (!first || reset || (paged && search !== initialSearch)) return []
     const dates = { from: first.from, to: first.to }
-    return [extendCache(key, undefined, readCalendarPayload(first, dates, root, product), dates)]
+    return [extendCache(key, undefined, checkCalendarPayload(first, dates, root, product), dates)]
   }, [first, initialSearch, key, paged, product, reset, root, search])
   const pages = saved?.key === key ? saved.pages : seeded
   const [wanted, setWanted] = useState<{ key: string; count: number }>()
@@ -259,7 +258,7 @@ export function useHomeCalendar({ scope, operation, viewport, read, say, revisio
       try {
         const result = await read(endpoint.split('?')[0] + '?' + query, controller.signal)
         if (controller.signal.aborted) return
-        const payload = readCalendarPayload(result, window!, root, product)
+        const payload = checkCalendarPayload(homeCalendarWindowSchema.parse(result), window!, root, product)
         const limit = { from: visible.from < window!.from ? visible.from : window!.from, to: visible.to > window!.to ? visible.to : window!.to }
         setSaved(current => {
           const loaded = current?.key === key ? [...current.pages] : [...seeded]

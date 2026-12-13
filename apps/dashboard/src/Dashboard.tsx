@@ -29,7 +29,7 @@ function ScreenOf(props: DashboardProps) {
   if (props.screen === 'preview') return <PreviewScreen {...props} />
   if (props.screen === 'agreement_prepare') return <AgreementPrepareScreen key={props.documentPath} {...props} />
   if (props.screen === 'agreement_sign') return <AgreementSignScreen key={props.documentPath} {...props} />
-  if (props.screen === 'catalog') return <CatalogScreen key={catalogKey(props.documentPath)} host={props.host} colorScheme={props.colorScheme} endpoint={props.documentPath} route={props.route} initialDocument={props.initialDocument} revalidate={props.revalidate} unreadable={props.unreadable} />
+  if (props.screen === 'catalog') return <CatalogScreen key={catalogKey(props.documentPath)} host={props.host} colorScheme={props.colorScheme} endpoint={props.documentPath} route={props.route} initialDocument={props.initialDocument} served={props.served} revalidate={props.revalidate} unreadable={props.unreadable} />
   if (props.screen === 'form') return <DashboardForm {...props} />
   return props.screen === 'today' ? <Screen key={props.documentPath} {...props} /> : <Screen {...props} />
 }

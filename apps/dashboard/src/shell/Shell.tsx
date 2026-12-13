@@ -155,12 +155,25 @@ export function DashboardShell({ host, url, levels, workspace, personal, covered
   useEffect(() => {
     if (!tabDocuments.size) return
     const ahead = () => { for (const to of tabDocuments.keys()) intent(to) }
+    const focus = (event: FocusEvent) => {
+      const link = event.target
+      if (link instanceof HTMLAnchorElement && link.closest('[data-shell="top-nav"], [data-shell="bottom-nav"]')) {
+        intent(link.pathname + link.search)
+      }
+    }
+    if (web) window.addEventListener('focusin', focus)
+    let cancel: () => void
     if (typeof requestIdleCallback === 'function') {
       const idle = requestIdleCallback(ahead, { timeout: 1000 })
-      return () => cancelIdleCallback(idle)
+      cancel = () => cancelIdleCallback(idle)
+    } else {
+      const timer = setTimeout(ahead, 0)
+      cancel = () => clearTimeout(timer)
     }
-    const timer = setTimeout(ahead, 0)
-    return () => clearTimeout(timer)
+    return () => {
+      cancel()
+      if (web) window.removeEventListener('focusin', focus)
+    }
   }, [tabDocuments, store, opensBeside, bp.wide, active])
   const arrivingDocument = useMemo(() => (path: string) => store.arriving(path, FRESH_MS), [store])
   const go = (to: string) => { host.openRoute({ to, presentation: 'page' }).then(() => setNavigationError(''), (cause: unknown) => setNavigationError(say(cause))) }

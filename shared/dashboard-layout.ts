@@ -1,6 +1,6 @@
 import { z } from 'zod/mini'
 import './zod'
-import { dashboardDocumentReferenceSchema, dashboardPresentationSchema } from './dashboard-presentation'
+import { dashboardDocumentReferenceSchema, dashboardPresentationSchema } from './dashboard-presentation-contract'
 
 const length = z.number().check(z.nonnegative())
 const ink = z.enum(['background', 'card', 'text', 'secondary', 'border', 'accent', 'error'])

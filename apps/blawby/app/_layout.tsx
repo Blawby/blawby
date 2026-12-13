@@ -3,6 +3,8 @@ import { ActivityIndicator, Platform, StatusBar, useColorScheme } from 'react-na
 import { Slot, Stack } from 'expo-router'
 import { buildLoginUrl } from '../../../shared/auth/return-target'
 import { authClient } from '../src/auth'
+// The browser's platform starts the arriving screens' code as it loads, ahead of the first draw.
+import '../src/platform'
 import { useDashboardFonts } from '../src/fonts'
 import { usePushTap } from '../src/use-push-tap'
 import { isUnreachable } from '@blawby/dashboard/host'

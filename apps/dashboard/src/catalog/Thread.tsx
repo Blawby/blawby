@@ -16,6 +16,7 @@ import type { ChecklistPhoto, TaskChecklist } from '../../../../shared/turnover-
 import { ChecklistCard, ChecklistSheet } from './ThreadChecklist'
 import { ThreadOrder } from './ThreadOrder'
 import { ThreadSheet } from './ThreadSheet'
+import { reportBrowserError } from '../../../../utils/browser-error-reporter'
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 const isPage = (value: unknown): value is ConversationPage => isRecord(value) && isRecord(value.conversation) && Array.isArray(value.entries) && isRecord(value.page)
@@ -202,7 +203,11 @@ export function Thread({ doc, host, ink, route, unreadable }: { doc: CatalogScre
       nearEnd.current = false
       olderCount.current += 1
       setOlder(current => [previous, ...current])
-    } catch { setFailure(L('cms.older_messages_could_not_be_loaded')) } finally { setLoadingOlder(false) }
+    } catch (cause) {
+      setFailure(L('cms.older_messages_could_not_be_loaded'))
+      if (Platform.OS === 'web') reportBrowserError(cause, 'browser_error', 'load older conversation messages')
+      else globalThis.reportError?.(cause)
+    } finally { setLoadingOlder(false) }
   }
 
   const pending: ConversationMessage | null = sending && attempt.current ? {
@@ -276,7 +281,11 @@ export function Thread({ doc, host, ink, route, unreadable }: { doc: CatalogScre
       const result = await host.request(`${guestPath}/suggested-reply`, 'POST')
       if (!isRecord(result) || typeof result.generation_id !== 'string' || !Array.isArray(result.suggestions) || !result.suggestions.every(option => typeof option === 'string')) throw new Said(L('cms.suggested_replies_could_not_be_generated'))
       setGenerationId(result.generation_id); setSuggestions(result.suggestions as string[])
-    } catch { setSuggestFailure(L('cms.suggested_replies_could_not_be_generated')) } finally { setSuggesting(false) }
+    } catch (cause) {
+      setSuggestFailure(L('cms.suggested_replies_could_not_be_generated'))
+      if (Platform.OS === 'web') reportBrowserError(cause, 'browser_error', 'generate suggested replies')
+      else globalThis.reportError?.(cause)
+    } finally { setSuggesting(false) }
   }
   const useSuggestion = (option: string, index: number) => { setDraft(option); setUsedSuggestion(generationId ? { generation_id: generationId, index } : null); setSuggestions([]) }
   const addPhoto = async () => {

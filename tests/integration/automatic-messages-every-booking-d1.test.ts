@@ -6,6 +6,15 @@ import { H3, H3Event } from 'h3'
 import { hashPassword } from 'better-auth/crypto'
 import listTemplatesRoute from '../../server/api/dashboard/message-templates/index.get.ts'
 import templateRoute from '../../server/api/dashboard/message-templates/[template_id].get.ts'
+import createTemplateRoute from '../../server/api/dashboard/message-templates/index.post.ts'
+import updateTemplateRoute from '../../server/api/dashboard/message-templates/[template_id].put.ts'
+import deleteTemplateRoute from '../../server/api/dashboard/message-templates/[template_id].delete.ts'
+import scheduledRoute from '../../server/api/dashboard/scheduled-guest-messages/index.get.ts'
+import readConversationRoute from '../../server/api/messages/[conversation_id].get.ts'
+import sendMessageRoute from '../../server/api/messages/[conversation_id].post.ts'
+import { handleGuestMessagingTools } from '../../server/utils/mcp-tools/guest-messaging.ts'
+import { resolveMembership } from '../../server/utils/member-access.ts'
+import type { DashboardLayoutNode, LayoutScreen } from '../../shared/dashboard-layout.ts'
 import { guestThreadMessagingContext, listMessageOfferings, saveMessageTemplate } from '../../server/domain/guest-messaging.ts'
 import { memberAccessPrincipal } from '../../server/utils/member-access.ts'
 import { sendDueOutbox } from '../../server/domain/scheduled-guest-messages.ts'
@@ -35,7 +44,7 @@ const startedAt = Date.now()
 const hourOn = (days: number, hour: number) => { const at = new Date(startedAt + days * 86_400_000); at.setUTCHours(hour, 0, 0, 0); return at.toISOString() }
 const plus = (instant: string, minutes: number) => new Date(Date.parse(instant) + minutes * 60_000).toISOString()
 
-test('consultations, classes and table bookings are sent their automatic messages, cancelled and moved with them', { timeout: 120_000 }, async () => {
+test('consultations, classes and table bookings are sent their automatic messages, cancelled and moved with them', { timeout: 120_000 }, async t => {
   const runtime = new Miniflare({ workers: [{ config: {
     name: 'automatic-messages-proof', compatibilityDate: '2024-11-01',
     manifest: { mainModule: 'index.mjs', modules: { 'index.mjs': { type: 'esm', contents: 'export class Hub { fetch() { return new Response(null, { status: 204 }) } } export default { fetch() { return new Response("ok") } }' } } },
@@ -68,7 +77,7 @@ test('consultations, classes and table bookings are sent their automatic message
     // attorney, in the attorney's hours and clock; a class is held at the studio by its owner.
     const offering = async (organizationId: string, kind: 'service' | 'experience', name: string, sessions: Array<[string, string]>, timezone: string) => {
       const id = `${organizationId}-${kind}`
-      const attorney = kind === 'service' ? `${organizationId}-owner` : null
+      const attorney = kind === 'service' ? `${organizationId}-attorney` : null
       await db.batch([
         db.prepare("INSERT INTO products (kind, id, organization_id, name, slug, created_by, updated_by) VALUES (?, ?, ?, ?, ?, ?, ?)").bind(kind, id, organizationId, name, kind, OWNER, OWNER),
         db.prepare("INSERT INTO product_variants (id, organization_id, product_id, name, created_by, updated_by) VALUES (?, ?, ?, 'Standard', ?, ?)").bind(`${id}-variant`, organizationId, id, OWNER, OWNER),
@@ -76,8 +85,8 @@ test('consultations, classes and table bookings are sent their automatic message
         db.prepare('INSERT INTO product_publications (organization_id, product_id, published, created_by, updated_by) VALUES (?, ?, 1, ?, ?)').bind(organizationId, id, OWNER, OWNER),
         db.prepare('INSERT INTO product_locations (organization_id, product_id, location_id, active, published, created_by, updated_by) VALUES (?, ?, ?, 1, 1, ?, ?)').bind(organizationId, id, `${organizationId}-place`, OWNER, OWNER),
         db.prepare("INSERT INTO product_booking_configs (product_id, organization_id, unit, duration_minutes, default_capacity, scheduling_mode, assigned_member_id, held_online, created_by, updated_by) VALUES (?, ?, 'slot', 60, 4, ?, ?, ?, ?, ?)")
-          .bind(id, organizationId, attorney ? 'provider' : 'business', `${organizationId}-owner`, attorney ? 1 : 0, OWNER, OWNER),
-        ...(attorney ? [db.prepare(`INSERT INTO member_scheduling (member_id, organization_id, public_name, public_approved, timezone, weekly_json, time_off_json, updated_at, updated_by) VALUES (?, ?, 'Attorney Owner', 1, ?, ?, '[]', ?, ?)`)
+          .bind(id, organizationId, attorney ? 'provider' : 'business', attorney ?? `${organizationId}-owner`, attorney ? 1 : 0, OWNER, OWNER),
+        ...(attorney ? [db.prepare(`INSERT INTO member_scheduling (member_id, organization_id, public_name, public_approved, timezone, weekly_json, time_off_json, updated_at, updated_by) VALUES (?, ?, 'Attorney Rowan', 1, ?, ?, '[]', ?, ?)`)
           .bind(attorney, organizationId, timezone, JSON.stringify([0, 1, 2, 3, 4, 5, 6].map(weekday => ({ weekday, start: '00:00', end: '23:59' }))), NOW, OWNER)] : []),
         ...sessions.map(([sessionId, startsAt]) => db.prepare(`INSERT INTO product_sessions (id, organization_id, product_id, location_id, timezone, starts_at, ends_at, capacity, status, created_by, updated_by)
           VALUES (?, ?, ?, ?, ?, ?, ?, 4, 'scheduled', ?, ?)`).bind(sessionId, organizationId, id, attorney ? null : `${organizationId}-place`, timezone, startsAt, plus(startsAt, 60), OWNER, OWNER)),
@@ -88,6 +97,11 @@ test('consultations, classes and table bookings are sent their automatic message
     const operator = (key: string) => ({ userId: OWNER, idempotencyKey: key, source: 'operator', externalReference: null, guestAcknowledgement: false })
 
     const law = await business('harbor-legal', 'service', 'America/New_York')
+    const attorney = `${law.organizationId}-attorney`
+    await db.batch([
+      db.prepare("INSERT INTO user (id, name, email, emailVerified, createdAt, updatedAt) VALUES ('attorney-user', 'Rowan', 'attorney@proof.example', 1, 0, 0)"),
+      db.prepare("INSERT INTO member (id, organizationId, userId, role, createdAt) VALUES (?, ?, 'attorney-user', 'member', 0)").bind(attorney, law.organizationId),
+    ])
     const studio = await business('clayhouse', 'experience', 'America/Denver')
     const bistro = await business('bistro', 'restaurant', 'Asia/Bangkok')
     const consultation = await offering(law.organizationId, 'service', 'Initial consultation', [['law-1', hourOn(3, 15)], ['law-2', hourOn(4, 15)]], 'America/New_York')
@@ -117,14 +131,33 @@ test('consultations, classes and table bookings are sent their automatic message
     const token = signed.headers.get('set-auth-token')
     assert.ok(token)
     const app = new H3()
-    app.get('/api/dashboard/message-templates', listTemplatesRoute)
-    app.get('/api/dashboard/message-templates/:template_id', templateRoute)
-    const read = async (path: string, locale = 'en') => {
-      const response = await app.request(Object.assign(new Request(`https://proof.example/api/dashboard/message-templates${path}`, {
-        headers: { authorization: `Bearer ${token}`, 'accept-language': locale },
+    const templatesPath = '/api/dashboard/message-templates'
+    app.get(templatesPath, listTemplatesRoute)
+    app.post(templatesPath, createTemplateRoute)
+    app.get(templatesPath + '/:template_id', templateRoute)
+    app.put(templatesPath + '/:template_id', updateTemplateRoute)
+    app.delete(templatesPath + '/:template_id', deleteTemplateRoute)
+    app.get('/api/dashboard/scheduled-guest-messages', scheduledRoute)
+    app.get('/api/messages/:conversation_id', readConversationRoute)
+    app.post('/api/messages/:conversation_id', sendMessageRoute)
+    const request = async (path: string, method: string, expected: number, body?: unknown, locale = 'en') => {
+      const response = await app.request(Object.assign(new Request(`https://proof.example${path}`, {
+        method, headers: { authorization: `Bearer ${token}`, 'accept-language': locale, ...(body && { 'content-type': 'application/json' }) },
+        ...(body && { body: JSON.stringify(body) }),
       }), { runtime: { name: 'cloudflare', cloudflare: { env } } }))
-      assert.equal(response.status, 200, await response.clone().text())
+      assert.equal(response.status, expected, await response.clone().text())
       return response.json()
+    }
+    const read = (path: string, locale = 'en') => request(templatesPath + path, 'GET', 200, undefined, locale)
+    const lawQuery = '?' + new URLSearchParams({ org: law.organizationId })
+    const quickKind = lawQuery + '&kind=quick_reply'
+    const createQuickReply = (title: string, body: string) => request(templatesPath + quickKind, 'POST', 201, { title, body, schedule: null }).then(result => result.template)
+    const pickerRow = async (conversationId: string, templateId: string) => {
+      const path = '/dashboard/' + law.organizationId + '/messages/quick-replies?' + new URLSearchParams({ conversation_id: conversationId })
+      const result: { screen: LayoutScreen } = await read('?' + new URLSearchParams({ path }))
+      const row = result.screen.layout.body.children?.[0]?.children?.find(node => node.id === 'automatic-message:' + templateId)
+      assert.ok(row)
+      return row
     }
     const form = await read(`/new?org=${law.organizationId}&view=form`) as { fields: Array<{ key: string; choices: Array<{ value: string; label: string }> }> }
     const choices = (key: string) => form.fields.find(field => field.key === key)!.choices
@@ -206,6 +239,47 @@ test('consultations, classes and table bookings are sent their automatic message
 
     // Each booking's plan, read from the table rather than from the planner that wrote it.
     const planned = (id: string, templateId: string) => db.prepare('SELECT * FROM scheduled_guest_messages WHERE booking_id = ? AND template_id = ?').bind(id, templateId).first<Record<string, string | null>>()
+    await t.test('template kind mismatches leave the template and pending messages intact', async () => {
+      const row = () => db.prepare('SELECT * FROM message_templates WHERE id = ?').bind(prepare.id).first()
+      const pending = () => db.prepare("SELECT * FROM scheduled_guest_messages WHERE template_id = ? AND status = 'pending' ORDER BY id").bind(prepare.id).all().then(result => result.results)
+      const before = await row()
+      const beforePending = await pending()
+      assert.ok(before?.schedule_json)
+      assert.ok(beforePending.length > 0)
+      const edit = { title: prepare.title, body: prepare.body, version: prepare.version, schedule: null }
+      const path = templatesPath + '/' + prepare.id + quickKind
+      for (const [method, body] of [['PUT', edit], ['DELETE', { version: prepare.version }]] as const) {
+        assert.partialDeepStrictEqual(await request(path, method, 404, body), { data: { code: 'MESSAGE_TEMPLATE_NOT_FOUND', field: 'template_id' } })
+      }
+      assert.deepEqual(await row(), before)
+      assert.deepEqual(await pending(), beforePending)
+
+      const manual = await createQuickReply('Contact details', 'Please let us know how to reach you.')
+      const manualRow = () => db.prepare('SELECT * FROM message_templates WHERE id = ?').bind(manual.id).first()
+      const beforeManual = await manualRow()
+      const automaticEditor = await read('/' + prepare.id + quickKind + '&view=form')
+      assert.equal(automaticEditor.commit.path, templatesPath + '/' + prepare.id + lawQuery)
+      assert.deepEqual(automaticEditor.fields.find((field: { key: string }) => field.key === 'quick_schedule').choices.map((choice: { value: string }) => choice.value), ['received', 'custom'])
+      const manualEditor = await read('/' + manual.id + quickKind + '&view=form')
+      assert.equal(manualEditor.commit.path, templatesPath + '/' + manual.id + quickKind)
+      assert.equal(manualEditor.field_sheet, undefined)
+      const manualPath = templatesPath + '/' + manual.id
+      const schedule = { trigger: 'booking_received', delay_minutes: 5, product_ids: [consultation] }
+      const version = manual.version
+      const update = { title: manual.title, body: manual.body, version, schedule }
+      assert.partialDeepStrictEqual(await request(manualPath + lawQuery, 'PUT', 404, update), { data: { code: 'MESSAGE_TEMPLATE_NOT_FOUND', field: 'template_id' } })
+      assert.partialDeepStrictEqual(await request(manualPath + lawQuery, 'DELETE', 404, { version }), { data: { code: 'MESSAGE_TEMPLATE_NOT_FOUND', field: 'template_id' } })
+      assert.partialDeepStrictEqual(await request(manualPath + quickKind, 'PUT', 422, update), { data: { code: 'INVALID_MESSAGING_FIELD', field: 'schedule' } })
+      const membership = await resolveMembership(env, { userId: OWNER, organizationId: law.organizationId })
+      assert.ok(membership)
+      const organization = { env, db, userId: OWNER, isPlatformAdmin: false, scopes: [], organizationId: law.organizationId,
+        organizationSlug: law.organizationId, role: 'owner' as const, membership }
+      for (const [toolName, args] of [['update_message_template', { ...update, template_id: manual.id }],
+        ['delete_message_template', { template_id: manual.id, version }]] as const) {
+        await assert.rejects(handleGuestMessagingTools({ organization, toolName, args }), { statusCode: 404, data: { code: 'MESSAGE_TEMPLATE_NOT_FOUND', field: 'template_id' } })
+      }
+      assert.deepEqual(await manualRow(), beforeManual)
+    })
     // A class date's reminder is one message into the date's conversation, for everyone booked into it.
     const classPlanned = (sessionId: string, templateId: string) => db.prepare(`SELECT m.* FROM scheduled_guest_messages m JOIN conversations c ON c.id = m.conversation_id
       WHERE c.kind = 'session' AND c.product_session_id = ? AND m.template_id = ? AND m.booking_id IS NULL`).bind(sessionId, templateId).first<Record<string, string | null>>()
@@ -234,7 +308,7 @@ test('consultations, classes and table bookings are sent their automatic message
         { kind: 'consultation_prep', starts_at: held!.starts_at, status: 'open', assigned_member_id: member },
       ]
     }
-    assert.deepEqual(await jobs(ana.bookingId), await heldJobs(ana.bookingId, `${law.organizationId}-owner`))
+    assert.deepEqual(await jobs(ana.bookingId), await heldJobs(ana.bookingId, attorney))
     assert.deepEqual(await jobs(cy.bookingId), await heldJobs(cy.bookingId, `${studio.organizationId}-owner`))
     assert.deepEqual(await jobs(dee.reservationId), await heldJobs(dee.reservationId, `${bistro.organizationId}-owner`))
 
@@ -282,6 +356,43 @@ test('consultations, classes and table bookings are sent their automatic message
       assert.deepEqual(await db.prepare('SELECT e.conversation_id, e.author_kind, d.channel, d.purpose, d.status FROM messages e JOIN guest_thread_deliveries d ON d.message_id = e.id WHERE e.id = ?').bind(sent.message_id).first(),
         { conversation_id: requestId, author_kind: PLATFORM_MESSAGE_AUTHOR_KIND, channel: 'email', purpose: 'scheduled_message', status: 'sent' })
     }
+    await t.test('a selected quick reply sends the resolved text into the conversation', async () => {
+      const template = await createQuickReply('Consultation welcome', 'Hello {{guest_first_name}}, thank you for reaching out.')
+      const row = await pickerRow(ana.requestId, template.id)
+      const expected = 'Hello Ana, thank you for reaching out.'
+      assert.equal(row.action?.kind, 'route')
+      assert.equal(row.action.draft, expected)
+      assert.equal(row.action.to, '/dashboard/' + law.organizationId + '/messages/' + ana.requestId)
+      const messagesPath = '/api/messages/' + ana.requestId
+      const sent = await request(messagesPath, 'POST', 200, { body: row.action.draft, idempotency_key: 'quick-reply-consultation' })
+      const page = await request(messagesPath, 'GET', 200)
+      const stored = page.entries.find((entry: { id: string }) => entry.id === sent.message.id)
+      assert.partialDeepStrictEqual(stored, { type: 'message', body: expected })
+    })
+
+    await t.test('a quick reply that needs an unassigned attorney offers no insertion', async () => {
+      const removed = await createAuth(env).api.removeMember({
+        headers: new Headers({ authorization: `Bearer ${token}` }),
+        body: { organizationId: law.organizationId, memberIdOrEmail: attorney },
+      })
+      assert.equal(removed.member.id, attorney)
+      assert.deepEqual(await db.prepare('SELECT assigned_member_id FROM product_booking_configs WHERE product_id = ?').bind(consultation).first(), { assigned_member_id: null })
+      const template = await createQuickReply('Assigned attorney', 'You will speak with {{attorney_name}}.')
+      const row = await pickerRow(ana.requestId, template.id)
+      assert.equal(row.action, undefined)
+      assert.deepEqual(row.children?.map(({ text }: DashboardLayoutNode) => text), [
+        'Assigned attorney', 'This conversation is missing some of the details this reply needs.',
+      ])
+    })
+
+    await t.test('an unrecognized stored outbox failure refuses the document read', async () => {
+      const sent = await planned(ana.bookingId, prepare.id)
+      assert.ok(sent?.id)
+      await db.prepare("UPDATE scheduled_guest_messages SET status = 'failed', reason = 'Fixture diagnostic', error_code = 'UNKNOWN_TEST_CODE', error_field = 'delivery' WHERE id = ?").bind(sent.id).run()
+      const path = '/dashboard/' + law.organizationId + '/messages/scheduled?' + new URLSearchParams({ conversation_id: ana.requestId })
+      const response = await request('/api/dashboard/scheduled-guest-messages?' + new URLSearchParams({ path }), 'GET', 500)
+      assert.partialDeepStrictEqual(response, { data: { code: 'INVALID_SCHEDULED_MESSAGE', field: 'error_code' } })
+    })
   } finally {
     await runtime.dispose()
   }

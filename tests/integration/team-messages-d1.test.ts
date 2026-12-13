@@ -106,7 +106,15 @@ test('members talk in team conversations, see unread state and receive recorded 
       [['m-owner', 'owner', 'owner', null], ['m-cleaner', 'cleaner', 'member', null], ['m-cook', 'cook', 'member', null]])
 
     // A conversation has another current member of this organization in it, and is reused for the same people.
+    const teamRows = () => db.prepare("SELECT id FROM conversations WHERE organization_id = ? AND kind = 'team' ORDER BY id")
+      .bind(ORG).all<{ id: string }>().then(result => result.results)
+    const teamBefore = await teamRows()
     await assert.rejects(createTeamThread(env, db, cleaner, { member_user_ids: ['outsider'] }), refused(422, 'INVALID_TEAM_MEMBERS', 'member_user_ids'))
+    assert.deepEqual(await teamRows(), teamBefore)
+    const refusedSeat = await db.prepare('SELECT conversation_id FROM conversation_participants WHERE organization_id = ? AND user_id = ?')
+      .bind(ORG, 'outsider').first()
+    assert.equal(refusedSeat, null)
+
     await assert.rejects(createTeamThread(env, db, cleaner, { member_user_ids: ['cleaner'] }), refused(422, 'TEAM_THREAD_MEMBERS_REQUIRED', 'member_user_ids'))
     const publicationCache = await runtime.getKVNamespace('ORGANIZATION_CACHE')
     // Anything published before this (a stay's cleaning job posted when the stay was made) is not this conversation's.

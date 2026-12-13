@@ -9,7 +9,7 @@ import type { InboxListPage } from '~/server/domain/guest-threads/types'
 import { messageTemplate, messageTemplateQuery, messageOfferingsQuery, prepareMessageTemplates, readMessageOfferings, requireMessageTemplate, type MessageTemplateRow, type MessageOfferingRow, type MessageTemplateKind } from '~/server/domain/guest-messaging'
 import { conversationMessageVariablesQuery, GUEST_MESSAGE_VARIABLES, hasGuestMessageVariables, labelGuestMessageVariables, renderQuickReply, type ConversationMessageVariablesRow } from '~/server/domain/guest-message-variables'
 import { STAY_CHANNELS, STAY_CHANNEL_LABELS, type StayChannel } from '~/shared/stay-channels'
-import { messagingError, parseMessageListQuery } from '~/server/domain/guest-message-schedule'
+import { messagingError, parseMessageListQuery, type ScheduledFailureCode } from '~/server/domain/guest-message-schedule'
 import { prepareScheduledGuestMessages } from '~/server/domain/guest-messaging'
 import { conversationAccessDenied, conversationAccessQuery, type ConversationAccessRow } from '~/server/domain/conversations'
 import { messageScheduleLabel, messageScheduleTriggerValue, scheduleChoices } from '~/utils/message-schedule-presentation'
@@ -338,7 +338,7 @@ export async function readAutomaticMessagesScreen(event: H3Event, path: unknown)
 }
 
 // The outbox stores typed scheduling and delivery failures separately from their diagnostic text.
-const scheduledReasons: Record<string, string> = {
+const scheduledReasons: Record<ScheduledFailureCode, string> = {
   THREAD_NOT_FOUND: 'scheduled_failure_thread',
   SOURCE_NOT_FOUND: 'scheduled_failure_source',
   INVALID_MESSAGE_SOURCE: 'scheduled_failure_source_unconfirmed',
@@ -367,6 +367,8 @@ const scheduledReasons: Record<string, string> = {
   CHANNEL_REPLY_INTENT_INVALID: 'scheduled_failure_channel_state',
   DELIVERY_FAILED: 'scheduled_failure_delivery',
   SESSION_EMAIL_FAILED: 'scheduled_failure_session_email',
+  GUEST_EMAIL_REQUIRED: 'scheduled_failure_recipient',
+  SCHEDULED_MESSAGE_DELIVERY_FAILED: 'automatic_check_sent_and_upcoming',
 }
 const scheduledStatus = { pending: 'cms.scheduled', sending: 'cms_metadata.messages.sending', sent: 'cms_metadata.messages.sent', failed: 'cms.failed', needs_review: 'cms.needs_review', cancelled: 'cms.cancelled', skipped: 'cms.skipped' } as const
 
@@ -412,9 +414,7 @@ export async function readScheduledMessagesScreen(event: H3Event, path: unknown)
     if (message.due_at) lines.push(label('scheduled-due:' + id, at(message.due_at, message.display_timezone), 'detail'))
     if (message.author_user_id !== null || !hasGuestMessageVariables(message.body)) lines.push(label('scheduled-body:' + id, message.body))
     if (message.sent_at) lines.push(label('scheduled-sent:' + id, t('sent_value_1', { value_1: at(message.sent_at, message.display_timezone) }), 'detail'))
-    if (failing) lines.push(label('scheduled-reason:' + id, t(
-      message.error_code && Object.hasOwn(scheduledReasons, message.error_code) ? scheduledReasons[message.error_code]! : 'automatic_check_sent_and_upcoming',
-    ), 'detail'))
+    if (failing) lines.push(label('scheduled-reason:' + id, t(scheduledReasons[message.error_code!]), 'detail'))
     const controls: Node[] = []
     if (!conversationId && message.conversation_id) controls.push({ ...label('scheduled-open:' + id, t('open_conversation'), 'action'), action: link(base + '/' + encodeURIComponent(message.conversation_id), 'conversation') })
     if (access.manage && message.template_id) controls.push({ ...label('scheduled-edit:' + id, t('edit_automatic_message'), 'action'), action: link(automaticMessagesLink(slug).to + '/' + encodeURIComponent(message.template_id), 'automatic_message_editor') })
@@ -482,10 +482,11 @@ export async function readMessageTemplateForm(event: H3Event, slug: string, temp
   if (!access.manage) throw new HTTPError({ statusCode: 403, message: 'Only workspace managers can change automatic messages', data: { code: 'MESSAGING_ROLE_REQUIRED' } })
   const offerings = readMessageOfferings(rows[0]!.results as MessageOfferingRow[]).offerings
   const template = creating ? null : messageTemplate(requireMessageTemplate(rows[1]!.results[0] as MessageTemplateRow | undefined), kind)
+  const manual = quick && !template?.schedule
   const path = '/api/dashboard/message-templates' + (creating ? '' : '/' + encodeURIComponent(templateId))
-    + '?' + new URLSearchParams({ org: slug, ...(quick && { kind }) })
+    + '?' + new URLSearchParams({ org: slug, ...(manual && { kind }) })
   const returnTo = (quick ? quickRepliesLink(slug) : automaticMessagesLink(slug, productId)).to
-  const remove = text(quick ? 'delete_quick_reply' : 'delete_automatic_message')
+  const remove = text(manual ? 'delete_quick_reply' : 'delete_automatic_message')
   const title = template?.title ?? text(quick ? 'new_quick_reply' : 'new_automatic_message')
   const save = text(creating ? quick ? 'create' : 'create_automatic_message' : 'save')
   const field = (key: string, label: string, kind: CatalogField['kind'], value: string, extra: Partial<CatalogField> = {}): CatalogField => ({ key, label, value, kind, optional: false, ...extra })
@@ -505,10 +506,10 @@ export async function readMessageTemplateForm(event: H3Event, slug: string, temp
     title, presentation: dashboardPresentation, save_label: save, cancel_label: text('cancel'), require_valid_save: true, fields: writing,
     rows: template ? [{ id: 'delete', label: remove, status: 'error',
       action: { kind: 'request', label: remove, return_to: returnTo, requests: [{ path, method: 'DELETE', body: { version: template.version } }],
-        confirm: { title: remove, detail: text(quick ? 'deleting_quick_reply_help' : 'its_pending_messages_are_cancelled_messages_already_sent_stay_in_each_conversation'), confirm_label: remove, cancel_label: text('cancel') } } }] : [],
-    commit: { kind: 'submit_request', path, method: creating ? 'POST' : 'PUT', base: { ...(template && { version: template.version }), ...(quick && { schedule: null }) }, return_to: returnTo },
+        confirm: { title: remove, detail: text(manual ? 'deleting_quick_reply_help' : 'its_pending_messages_are_cancelled_messages_already_sent_stay_in_each_conversation'), confirm_label: remove, cancel_label: text('cancel') } } }] : [],
+    commit: { kind: 'submit_request', path, method: creating ? 'POST' : 'PUT', base: { ...(template && { version: template.version }), ...(manual && { schedule: null }) }, return_to: returnTo },
   }
-  if (quick && !offerings.length) return finishCatalogDocument(event, common)
+  if (manual && (!creating || !offerings.length)) return finishCatalogDocument(event, common)
   const scopedOffering = productId ? offerings.find(offering => offering.id === productId) : undefined
   if (productId && !scopedOffering) messagingError(404, 'MESSAGE_OFFERING_NOT_FOUND', 'This offering is not bookable in the workspace', 'product_id')
   const schedule = template?.schedule ?? { trigger: 'check_in' as const, offset_days: -1, local_time: '10:00', product_ids: scopedOffering ? [scopedOffering.id] : [], channels: undefined }
@@ -562,7 +563,7 @@ export async function readMessageTemplateForm(event: H3Event, slug: string, temp
       ? template.schedule.trigger === 'booking_received' && template.schedule.delay_minutes === 0 ? 'received' : 'custom'
       : 'none', {
       display_only: true, choices: [
-        { value: 'none', label: text('quick_reply_not_scheduled') },
+        ...(creating ? [{ value: 'none', label: text('quick_reply_not_scheduled') }] : []),
         { ...received, value: 'received' },
         { value: 'custom', label: text('quick_reply_custom_schedule') },
       ],

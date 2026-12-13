@@ -10,7 +10,7 @@ import { BOOKING_RECORDS_SQL, bookedRecordWindow, type BookedRecord } from '~/se
 import { formatPostalAddress, parsePostalAddress } from '~/utils/postal-address'
 import { getStay, readStayHome, stayAccessFor, type StayAccess } from '~/server/domain/stays'
 import { isValidInstant, localNow } from '~/utils/timezone'
-import { messageListPage, messageText, messagingError, parseGuestMessageSchedule, type GuestMessageSchedule, type MessageListQuery } from './guest-message-schedule'
+import { isScheduledFailureCode, messageListPage, messageText, messagingError, parseGuestMessageSchedule, type GuestMessageSchedule, type MessageListQuery } from './guest-message-schedule'
 import { CHECK_IN_MESSAGE_TITLE, planTemplateMessages, publishScheduledGuestMessageChange } from './scheduled-guest-messages'
 import type { GuestInboxPublicationEnv } from '~/server/cloudflare/guest-inbox-events'
 
@@ -44,6 +44,14 @@ function manager(access: StayAccess): void {
   if (!access.manage) messagingError(403, 'MESSAGING_ROLE_REQUIRED', 'Only workspace managers can change automatic messages', 'permissions.operations.update')
 }
 
+function messageTemplateNotFound(): never {
+  messagingError(404, 'MESSAGE_TEMPLATE_NOT_FOUND', 'This message template does not exist in this workspace', 'template_id')
+}
+
+function requireTemplateKind(row: MessageTemplateRow, kind: MessageTemplateKind): void {
+  if ((row.schedule_json === null) !== (kind === 'quick_reply')) messageTemplateNotFound()
+}
+
 function expectedTemplateVersion(value: unknown): number {
   if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 1) {
     messagingError(422, 'INVALID_MESSAGING_FIELD', 'version must be the current positive integer template version', 'version')
@@ -72,7 +80,7 @@ export function templateSchedule(row: MessageTemplateRow): GuestMessageSchedule 
 
 export function messageTemplate<Kind extends MessageTemplateKind = 'automatic'>(row: MessageTemplateRow, kind?: Kind): MessageTemplate<Kind> {
   const schedule = templateSchedule(row)
-  if (schedule === null && kind !== 'quick_reply') messagingError(404, 'MESSAGE_TEMPLATE_NOT_FOUND', 'This message template does not exist in this workspace', 'template_id')
+  if (schedule === null && kind !== 'quick_reply') messageTemplateNotFound()
   if (!row.title.trim() || row.title.length > 100 || !row.body.trim() || row.body.length > 5000 || !Number.isSafeInteger(row.version) || row.version < 1) {
     messagingError(500, 'INVALID_MESSAGE_TEMPLATE', 'The automatic message has invalid text or version', 'template')
   }
@@ -111,7 +119,7 @@ export function messageTemplateQuery(organization: string | { sql: string }, tem
 }
 
 export function requireMessageTemplate(row: MessageTemplateRow | null | undefined): MessageTemplateRow {
-  if (!row) messagingError(404, 'MESSAGE_TEMPLATE_NOT_FOUND', 'This automatic message does not exist in the workspace', 'templateId')
+  if (!row) messageTemplateNotFound()
   return row
 }
 
@@ -163,6 +171,8 @@ export async function previewMessageTemplate(db: DbClient, access: StayAccess, p
 /** A full write names the message's text and its schedule; every automatic message has one. */
 export async function saveMessageTemplate<Kind extends MessageTemplateKind = 'automatic'>(db: DbClient, env: GuestInboxPublicationEnv, access: StayAccess, templateId: string | null, value: unknown, now = new Date().toISOString(), kind?: Kind): Promise<MessageTemplate<Kind>> {
   manager(access)
+  const current = templateId === null ? null : await getMessageTemplate(db, access.organizationId, templateId)
+  if (current) requireTemplateKind(current, kind ?? 'automatic')
   if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).some(key => !['title', 'body', 'schedule', 'version'].includes(key))) {
     messagingError(422, 'INVALID_MESSAGING_FIELD', 'Provide title, body, schedule and the current version when editing an automatic message', 'template')
   }
@@ -171,8 +181,9 @@ export async function saveMessageTemplate<Kind extends MessageTemplateKind = 'au
   guestMessageVariables(body)
   const schedule = kind === 'quick_reply' && input.schedule === null ? null : parseGuestMessageSchedule(input.schedule)!
   if (schedule && title.trim() === CHECK_IN_MESSAGE_TITLE) messagingError(422, 'MESSAGE_TITLE_RESERVED', `“${CHECK_IN_MESSAGE_TITLE}” is the built-in message every stay is sent; choose another name`, 'title')
-  const current = templateId === null ? null : await getMessageTemplate(db, access.organizationId, templateId)
-  if (current) messageTemplate(current, kind)
+  if (current?.schedule_json === null && schedule !== null) {
+    messagingError(422, 'INVALID_MESSAGING_FIELD', 'Create an automatic message to use a schedule', 'schedule')
+  }
   if (current === null ? 'version' in input : expectedTemplateVersion(input.version) !== current.version) {
     messagingError(current === null ? 422 : 409, current === null ? 'INVALID_MESSAGING_FIELD' : 'MESSAGE_TEMPLATE_VERSION_CONFLICT', current === null ? 'A new automatic message has no version' : 'This automatic message changed; reload it before editing', 'version')
   }
@@ -186,7 +197,8 @@ export async function saveMessageTemplate<Kind extends MessageTemplateKind = 'au
       ? 'Late-booking delivery requires homes that can be booked in this workspace'
       : 'Every scheduled home, experience, consultation or table must be bookable in this workspace', 'schedule.product_ids')
   }
-  const previous = current === null ? null : templateSchedule(current)
+  const previous = current === null ? null : messageTemplate(current, kind).schedule
+  const kindGuard = `schedule_json IS ${kind === 'quick_reply' ? '' : 'NOT '}NULL`
   const sameReceivedScope = schedule?.trigger === 'booking_received' && previous?.trigger === 'booking_received'
     && [...schedule.product_ids].sort().join('\n') === [...previous.product_ids].sort().join('\n')
     && JSON.stringify(schedule.channels) === JSON.stringify(previous.channels)
@@ -199,7 +211,7 @@ export async function saveMessageTemplate<Kind extends MessageTemplateKind = 'au
     params: [id, access.organizationId, title, body, storedSchedule, enabledAt, now, now, ...offeringGuard],
   } : {
     query: `UPDATE message_templates SET title = ?, body = ?, schedule_json = ?, schedule_enabled_at = ?, version = version + 1, updated_at = ?
-      WHERE organization_id = ? AND id = ? AND version = ? AND ${offerings} RETURNING *`,
+      WHERE organization_id = ? AND id = ? AND version = ? AND ${kindGuard} AND ${offerings} RETURNING *`,
     params: [title, body, storedSchedule, enabledAt, now, access.organizationId, id, current.version, ...offeringGuard],
   }
   const results = await executeBatch(db, [write, organizationEventQuery({ organizationId: access.organizationId, actorId: access.actorId,
@@ -209,7 +221,7 @@ export async function saveMessageTemplate<Kind extends MessageTemplateKind = 'au
   if (!saved || saved.id !== id || saved.organization_id !== access.organizationId || saved.version !== (current === null ? 1 : current.version + 1)) {
     messagingError(500, 'MESSAGE_TEMPLATE_READBACK_FAILED', 'The automatic message was saved but its value was not returned; reload before saving again', 'template')
   }
-  if (schedule === null && current?.schedule_json == null) return messageTemplate(saved, kind)
+  if (schedule === null) return messageTemplate(saved, kind)
   await planTemplateMessages(db, saved, now)
   const messages = await queryAllPages<ScheduledGuestMessageRow>(db, `${SCHEDULED_MESSAGE_VIEW_SQL} WHERE m.organization_id = ? AND m.template_id = ? ORDER BY m.id`, [access.organizationId, saved.id])
   try {
@@ -223,18 +235,20 @@ export async function saveMessageTemplate<Kind extends MessageTemplateKind = 'au
 
 export async function deleteMessageTemplate(db: DbClient, env: GuestInboxPublicationEnv, access: StayAccess, templateId: string, suppliedVersion: unknown, now = new Date().toISOString(), kind: MessageTemplateKind = 'automatic'): Promise<void> {
   manager(access)
-  const version = expectedTemplateVersion(suppliedVersion)
   const current = await getMessageTemplate(db, access.organizationId, templateId)
+  requireTemplateKind(current, kind)
   messageTemplate(current, kind)
+  const version = expectedTemplateVersion(suppliedVersion)
+  const kindGuard = `schedule_json IS ${kind === 'quick_reply' ? '' : 'NOT '}NULL`
   if (version !== current.version) messagingError(409, 'MESSAGE_TEMPLATE_VERSION_CONFLICT', 'This automatic message changed; reload it before deleting', 'version')
   const results = await executeBatch(db, [{
     query: `UPDATE scheduled_guest_messages SET status = CASE WHEN status = 'pending' THEN 'cancelled' ELSE status END,
       reason = CASE WHEN status = 'pending' THEN 'The automatic message was deleted.' ELSE reason END,
       template_id = NULL, updated_at = ? WHERE organization_id = ? AND template_id = ?
-      AND EXISTS (SELECT 1 FROM message_templates WHERE id = ? AND organization_id = ? AND version = ?) RETURNING id`,
+      AND EXISTS (SELECT 1 FROM message_templates WHERE id = ? AND organization_id = ? AND version = ? AND ${kindGuard}) RETURNING id`,
     params: [now, access.organizationId, templateId, templateId, access.organizationId, current.version],
   }, {
-    query: 'DELETE FROM message_templates WHERE organization_id = ? AND id = ? AND version = ?', params: [access.organizationId, templateId, current.version],
+    query: `DELETE FROM message_templates WHERE organization_id = ? AND id = ? AND version = ? AND ${kindGuard}`, params: [access.organizationId, templateId, current.version],
   }, organizationEventQuery({ organizationId: access.organizationId, actorId: access.actorId, eventType: 'message_template.deleted', entityType: 'message_template', entityId: templateId, onlyIfPreviousChangedOneRow: true })], { operation: 'Delete message template' })
   if (results[1]?.meta.changes !== 1) messagingError(409, 'MESSAGE_TEMPLATE_VERSION_CONFLICT', 'This automatic message changed; reload it before deleting', 'version')
   const ids = (results[0]?.results as Array<Pick<ScheduledGuestMessageRow, 'id'>>).map(({ id }) => id)
@@ -342,7 +356,9 @@ export function scheduledGuestMessage(row: ScheduledGuestMessageRow) {
   if (row.due_at === null && row.status !== 'failed' && row.status !== 'skipped') messagingError(500, 'INVALID_SCHEDULED_MESSAGE', 'The scheduled message has no due time', 'due_at')
   if ((row.status === 'failed' || row.status === 'needs_review') && (!row.reason?.trim() || !row.error_code?.trim() || !row.error_field?.trim())) messagingError(500, 'INVALID_SCHEDULED_MESSAGE', 'The failed message has incomplete error context', 'error_code')
   if (row.status === 'sent' && (row.sent_at === null || row.message_id === null)) messagingError(500, 'INVALID_SCHEDULED_MESSAGE', 'The sent message has no message or send time', 'message_id')
-  return row
+  const { error_code } = row
+  if (error_code !== null && !isScheduledFailureCode(error_code)) messagingError(500, 'INVALID_SCHEDULED_MESSAGE', 'The scheduled message failure could not be read', 'error_code')
+  return { ...row, error_code }
 }
 
 /** The outbox rows a member may see: automatic messages for managers, and their own send-later replies. */

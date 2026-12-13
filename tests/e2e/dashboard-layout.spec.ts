@@ -15,7 +15,7 @@ import { ALL_HOMES_FIRST_WINDOW_DAYS, homeCalendarWindowSchema, placesCalendarWi
 import { formatCalendarDate, localDateAt, localDateTimeToInstant } from '../../utils/timezone'
 import { BROWSER_ERROR_PATH, errorChainForTelemetry, type ExpoErrorReport } from '../../shared/error-telemetry'
 import { taskCollectionPath } from '../../shared/task-form'
-import { agreementScreenEndpoint } from '../../shared/booking-agreement-screen'
+import { agreementScreenEndpoint } from '../../shared/catalog-routes'
 import { bookingEditorPath } from '../../shared/messages-contract'
 const WIDE = { width: 1440, height: 900 }
 const PHONE = { width: 390, height: 844 }

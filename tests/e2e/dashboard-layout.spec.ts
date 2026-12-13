@@ -13,6 +13,7 @@ import { readLocalTenant } from './test-env'
 import { addLocalDays, calendarDayOffset } from '../../shared/calendar-date'
 import { ALL_HOMES_FIRST_WINDOW_DAYS, homeCalendarWindowSchema, placesCalendarWindowSchema } from '../../shared/home-calendar-viewport'
 import { formatCalendarDate, localDateAt, localDateTimeToInstant } from '../../utils/timezone'
+import { BROWSER_ERROR_PATH, errorChainForTelemetry, type ExpoErrorReport } from '../../shared/error-telemetry'
 const WIDE = { width: 1440, height: 900 }
 const PHONE = { width: 390, height: 844 }
 const homeCalendarSelectionSchema = pick(homeCalendarWindowSchema, { homes: true })
@@ -102,17 +103,39 @@ test('the failure screen reports a render defect and Try again remounts Today', 
   const previous = await title.elementHandle()
   expect(previous).not.toBeNull()
   await page.route('**/api/dashboard/today?**', route => route.fulfill({ json: { document: 'diagnostic-only' } }), { times: 1 })
-  const report = page.waitForResponse(response => new URL(response.url()).pathname === '/api/browser-errors')
+  const report = page.waitForResponse(response => new URL(response.url()).pathname === BROWSER_ERROR_PATH)
   await page.evaluate(() => { window.dispatchEvent(new Event('blur')); window.dispatchEvent(new Event('focus')) })
   const failure = page.getByTestId('app-failure')
   await expect(failure.getByRole('heading')).toHaveText('Page could not be loaded')
   await expect(failure).toContainText('Try reopening this screen to continue.')
   await expect(failure).not.toContainText(/invalid|diagnostic-only|ZodError/i)
-  expect(await (await report).json()).toMatchObject({ recorded: true })
+  const recorded = await report
+  expect(recorded.request().postDataJSON()).toMatchObject({
+    source: 'app_error', platform: 'web', app_version: expect.stringMatching(/^\d+\.\d+\.\d+$/),
+    page_path: '/dashboard', context: 'Expo Router error boundary',
+    error_chain: [{ name: '$ZodError', message: '' }],
+  })
+  expect(await recorded.json()).toEqual({ recorded: true, event_id: recorded.request().postDataJSON().event_id })
   await page.screenshot({ path: testInfo.outputPath('app-failure.png') })
   await failure.getByRole('button', { name: 'Try again', exact: true }).click()
   await expect(title).toBeVisible()
   expect(await title.evaluate((current, original) => current === original, previous)).toBe(false)
+})
+
+test('the Worker records a native Expo report with the app session', async ({ page, request, baseURL }) => {
+  test.skip(!['localhost', '127.0.0.1'].includes(new URL(baseURL!).hostname), 'Synthetic telemetry is recorded on the local Worker only')
+  const payload: ExpoErrorReport = {
+    event_id: crypto.randomUUID(), source: 'app_error', platform: 'ios', app_version: '2.0.0',
+    page_path: '/dashboard', context: 'Expo Router error boundary',
+    error_chain: errorChainForTelemetry(new TypeError('Synthetic render error'), 'expo'),
+  }
+  expect((await request.post(BROWSER_ERROR_PATH, { data: payload })).status()).toBe(401)
+  await loginAs(page.request, baseURL!)
+  const recorded = await page.request.post(BROWSER_ERROR_PATH, { data: payload })
+  expect(recorded.status()).toBe(200)
+  expect(await recorded.json()).toEqual({ recorded: true, event_id: payload.event_id })
+  const unsafe = { ...payload, event_id: crypto.randomUUID(), error_chain: [{ name: 'TypeError', message: 'private conversation text' }] }
+  expect((await page.request.post(BROWSER_ERROR_PATH, { data: unsafe })).status()).toBe(400)
 })
 
 test('Calendar shows its connection failure and opens after Retry', async ({ page, baseURL }, testInfo) => {

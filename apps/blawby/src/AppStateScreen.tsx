@@ -1,12 +1,12 @@
 import React, { useEffect } from 'react'
-import { Platform, Pressable, Text, useColorScheme, View } from 'react-native'
+import { Pressable, Text, useColorScheme, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
-import type { ErrorBoundaryProps } from 'expo-router'
+import { usePathname, type ErrorBoundaryProps } from 'expo-router'
 import { Offline, OfflineBanner } from '@blawby/dashboard/native'
 import { dashboardPresentation } from '../../../shared/dashboard-presentation'
-import { reportBrowserError } from '../../../shared/report-browser-error'
 export { appWords } from './app-words'
 import { appWords } from './app-words'
+import { reportExpoError } from './error-report'
 import { platform } from './platform'
 
 const useInk = () => dashboardPresentation[useColorScheme() === 'dark' ? 'dark' : 'light']
@@ -36,7 +36,8 @@ function StateScreen({ title, detail, label, action, testID }: { title: string; 
 
 export function FailureScreen({ error, retry }: ErrorBoundaryProps) {
   const words = appWords()
-  useEffect(() => { if (Platform.OS === 'web') void reportBrowserError(error, 'Expo Router error boundary') }, [error])
+  const pathname = usePathname()
+  useEffect(() => { void reportExpoError(error, 'Expo Router error boundary', pathname) }, [error, pathname])
   return <StateScreen testID="app-failure" title={words.failed} detail={words.detail} label={words.retry} action={() => void retry()} />
 }
 

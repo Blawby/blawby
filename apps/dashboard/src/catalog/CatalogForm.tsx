@@ -1,4 +1,3 @@
-import { reportBrowserError } from '../../../../shared/report-browser-error'
 import React, { Suspense, lazy, useEffect, useId, useRef, useState } from 'react'
 import * as z from 'zod/mini'
 import { newRequestId } from '../requestId'
@@ -359,7 +358,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
   const [source, setSource] = useState<Set<string>>(new Set())
   const [broken, setBroken] = useState<Record<string, true>>({})
   function editorFailed(key: string, cause: unknown) {
-    if (Platform.OS === 'web') void reportBrowserError(cause, 'Rich text editor')
+    void host.reportError?.(cause, 'Rich text editor')
     setBroken(current => ({ ...current, [key]: true }))
   }
   // Each document read afresh gets fresh editors: what one document's editor found says nothing about the next one's.
@@ -645,7 +644,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
       const refused = refusal(cause)
       if (commit.kind === 'submit_request' && commit.completion_failed_label && refused?.data.committed === true
         && ['POST_WRITE_COMPLETION_FAILED', 'CHANNEL_PUSH_FAILED'].includes(refused.code)) {
-        if (Platform.OS === 'web') void reportBrowserError(cause, 'Saved form completion')
+        void host.reportError?.(cause, 'Saved form completion')
         host.changed?.()
         setFailure(commit.completion_failed_label)
         return false

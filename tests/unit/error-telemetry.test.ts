@@ -48,6 +48,26 @@ test('error telemetry preserves failure correlation while rejecting untrusted re
   assert.doesNotMatch(JSON.stringify(chain), /identifier-secret/)
 })
 
+test('Expo diagnostics carry bundle positions and correlation without application text', () => {
+  const privateText = 'DO NOT SEND: conversation contents'
+  const error = Object.assign(new TypeError(privateText, { cause: new Error(privateText) }), {
+    code: privateText,
+    status: 500,
+    requestId: 'test-request',
+    stack: [
+      `TypeError: ${privateText}`,
+      `    at ${privateText} (main.jsbundle:1:234)`,
+      '    at https://example.test/_expo/static/js/web/entry-0123456789abcdef0123456789abcdef.js:4:56',
+      '    at https://example.test/dashboard/private-booking:6:78',
+    ].join('\n'),
+  })
+
+  assert.deepEqual(errorChainForTelemetry(error, 'expo'), [{
+    name: 'TypeError', message: '', status: 500, request_id: 'test-request',
+    stack: 'main.jsbundle:1:234\n0123456789abcdef0123456789abcdef.js:4:56',
+  }, { name: 'Error', message: '' }])
+})
+
 test('empty rejection reasons and cyclic causes remain reportable', () => {
   assert.deepEqual(errorChainForTelemetry(undefined), [{ name: 'undefined', message: 'undefined' }])
   assert.deepEqual(errorChainForTelemetry(null), [{ name: 'object', message: 'null' }])

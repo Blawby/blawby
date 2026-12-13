@@ -1,4 +1,4 @@
-import { reportBrowserError } from '../../../../shared/report-browser-error'
+import { reportExpoError } from '../error-report'
 import type { DashboardHost, DeviceCommand, DeviceSnapshot } from '@blawby/dashboard/host'
 import type { DeviceNotificationState } from '../../../../shared/device-notifications'
 import { authClient } from '../auth.web'
@@ -78,7 +78,7 @@ function decide() {
     localStorage.setItem(key, 'true')
   } catch (cause) {
     unsaved.add(key)
-    void reportBrowserError(cause, 'Browser notification offer')
+    void reportExpoError(cause, 'Browser notification offer')
   }
   notify()
 }
@@ -184,7 +184,7 @@ export async function resume(): Promise<void> {
     }
     set(operation, { failure: null })
   } catch (cause) {
-    void reportBrowserError(cause, 'Check browser notifications')
+    void reportExpoError(cause, 'Check browser notifications')
     if (isCurrent(operation)) set(operation, { failure: 'check_failed' })
   } finally {
     if (isCurrent(operation)) set(operation, { availability: availability(), preparing: false, ready: true })
@@ -209,7 +209,7 @@ async function enable() {
     if (!isCurrent(operation)) return
     set(operation, { availability: availability() })
     if (!(cause instanceof DOMException && cause.name === 'NotAllowedError' && availability() === 'blocked')) {
-      void reportBrowserError(cause, 'Enable browser notifications')
+      void reportExpoError(cause, 'Enable browser notifications')
       set(operation, { failure: 'enable_failed' })
     }
   } finally {
@@ -238,7 +238,7 @@ async function disable() {
       decide()
     }
   } catch (cause) {
-    void reportBrowserError(cause, 'Disable browser notifications')
+    void reportExpoError(cause, 'Disable browser notifications')
     if (isCurrent(operation)) set(operation, { failure: 'disable_failed' })
   } finally {
     if (isCurrent(operation)) set(operation, { working: null })

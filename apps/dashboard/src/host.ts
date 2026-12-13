@@ -5,6 +5,7 @@ import type { CatalogItinerary, CatalogScreenDocument, PhotoUploadLimit, UploadL
 import type { CalendarCapabilities } from '../../../shared/calendar-capabilities'
 import type { DashboardLevel } from '../../../shared/dashboard-route'
 import type { DashboardPresentation } from '../../../shared/dashboard-presentation'
+import type { ExpoErrorReport } from '../../../shared/error-telemetry'
 
 export { isUnreachable, message, Said } from './catalog/ink'
 
@@ -24,6 +25,7 @@ export interface DeviceSnapshot {
   registered: boolean
 }
 export interface DashboardHost {
+  reportError?(error: unknown, context: ExpoErrorReport['context']): Promise<void>
   apiBaseUrl: string
   embeddingOrigin?: string
   /** A refusal rejects with an Error carrying the server's message, its `statusCode` and, when the server names the body key it refused, that key as `field`; a request that never reached the server rejects with `unreachable: true`. */

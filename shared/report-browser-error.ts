@@ -1,4 +1,4 @@
-import { BROWSER_ERROR_PATH, errorChainForTelemetry, serializeBrowserErrorReport, type BrowserErrorReport } from './error-telemetry'
+import { BROWSER_ERROR_PATH, serializeBrowserErrorReport, type BrowserErrorReport } from './error-telemetry'
 
 export class BrowserErrorNotRecorded extends Error {
   constructor(cause: unknown) {
@@ -6,7 +6,6 @@ export class BrowserErrorNotRecorded extends Error {
     this.name = 'BrowserErrorNotRecorded'
   }
 }
-
 export async function recordBrowserError(report: BrowserErrorReport): Promise<void> {
   try {
     const response = await fetch(BROWSER_ERROR_PATH, {
@@ -26,11 +25,4 @@ export async function recordBrowserError(report: BrowserErrorReport): Promise<vo
     // The rejection remains visible in the browser; reporting it again would recurse.
     throw new BrowserErrorNotRecorded(error)
   }
-}
-
-export function reportBrowserError(error: unknown, context: string) {
-  return recordBrowserError({
-    event_id: crypto.randomUUID(), source: 'app_error', page_path: window.location.pathname,
-    context, error_chain: errorChainForTelemetry(error),
-  })
 }

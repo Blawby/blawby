@@ -2,7 +2,9 @@ import { HTTPError, defineHandler } from 'nitro'
 import { useNitroHooks } from 'nitro/app'
 import { assertBodySize, readValidatedBody } from 'nitro/h3'
 import { z } from 'zod'
-import { BROWSER_ERROR_LIMITS, BROWSER_ERROR_SOURCES, ERROR_TELEMETRY_LIMITS, redactErrorText } from '~/shared/error-telemetry'
+import { BROWSER_ERROR_LIMITS, BROWSER_ERROR_SOURCES, ERROR_TELEMETRY_LIMITS, EXPO_ERROR_CONTEXTS, EXPO_ERROR_NAMES, EXPO_ERROR_PATHS, EXPO_ERROR_PLATFORMS, EXPO_ERROR_STACK, redactErrorText } from '~/shared/error-telemetry'
+import { cloudflareEnv } from '~/server/utils/api-response'
+import { getAuthSession } from '~/server/utils/auth'
 
 const errorEntry = z.object({
   name: z.string().max(ERROR_TELEMETRY_LIMITS.name),
@@ -21,15 +23,39 @@ const browserError = z.object({
   error_chain: z.array(errorEntry).min(1).max(ERROR_TELEMETRY_LIMITS.depth),
 }).strict()
 
+const expoError = browserError.extend({
+  source: z.literal('app_error'),
+  platform: z.enum(EXPO_ERROR_PLATFORMS),
+  app_version: z.string().regex(/^\d{1,5}(?:\.\d{1,5}){0,2}$/),
+  page_path: z.enum(EXPO_ERROR_PATHS),
+  context: z.enum(EXPO_ERROR_CONTEXTS),
+  error_chain: z.array(errorEntry.omit({ code: true }).extend({
+    name: z.enum(EXPO_ERROR_NAMES),
+    message: z.literal(''),
+    stack: z.string().max(ERROR_TELEMETRY_LIMITS.stack).regex(EXPO_ERROR_STACK).optional(),
+  })).min(1).max(ERROR_TELEMETRY_LIMITS.depth),
+})
+
 export default defineHandler(async (event) => {
-  if (event.req.headers.get('origin') !== event.url.origin) {
+  const origin = event.req.headers.get('origin')
+  if (origin !== null && origin !== event.url.origin) {
     throw new HTTPError({ statusCode: 403, statusMessage: 'Browser error reporting requires a same-origin request' })
   }
   if (!event.req.headers.get('content-type')?.startsWith('application/json')) {
     throw new HTTPError({ statusCode: 415, statusMessage: 'Browser error reporting requires JSON' })
   }
   await assertBodySize(event, BROWSER_ERROR_LIMITS.bodyBytes)
-  const report = await readValidatedBody(event, browserError)
+  const report = await readValidatedBody(event, z.union([browserError, expoError]))
+  const platform = 'platform' in report ? report.platform : undefined
+  const native = platform === 'ios' || platform === 'android'
+  if (native) {
+    const session = await getAuthSession(event, cloudflareEnv(event))
+    if (!session?.user.id || session.user.isAnonymous) {
+      throw new HTTPError({ statusCode: 401, statusMessage: 'Expo error reporting requires a signed-in user' })
+    }
+  } else if (origin !== event.url.origin) {
+    throw new HTTPError({ statusCode: 403, statusMessage: 'Browser error reporting requires a same-origin request' })
+  }
   let error: Error | undefined
   for (const entry of report.error_chain.toReversed()) {
     error = Object.assign(new Error(entry.message, error ? { cause: error } : undefined), entry, { stack: entry.stack })
@@ -39,8 +65,9 @@ export default defineHandler(async (event) => {
     source: report.source,
     page_path: redactErrorText(report.page_path, BROWSER_ERROR_LIMITS.pagePath),
     ...(report.context ? { context: redactErrorText(report.context, BROWSER_ERROR_LIMITS.context) } : {}),
+    ...('platform' in report ? { platform: report.platform, app_version: report.app_version } : {}),
   }
   // Await Nitro's canonical hook so an accepted report has reached operational logs.
-  await useNitroHooks().callHook('error', error!, { event, tags: ['browser', report.source] })
+  await useNitroHooks().callHook('error', error!, { event, tags: [native ? 'native' : 'browser', report.source] })
   return { recorded: true, event_id: report.event_id }
 })

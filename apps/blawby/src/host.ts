@@ -8,6 +8,7 @@ import { MEMBER_BUSY_SCOPES } from '../../../shared/member-scheduling'
 import { nativeInvitationRoute, validInvitationId } from '../app/+native-intent'
 import { api, send } from './api'
 import { apiBaseUrl, authClient } from './auth'
+import { reportExpoError } from './error-report'
 import { platform } from './platform'
 import { invalidateWorkspaceRead } from './workspace'
 
@@ -91,6 +92,7 @@ export function createHost(context: Pick<ShellState, 'userId' | 'organizationId'
     authClient.linkSocial({ provider, scopes: [...scopes], callbackURL: returnPath, errorCallbackURL: returnPath, additionalParams, loginHint }, { throw: true })
   return {
     apiBaseUrl,
+    reportError: (error, reason) => reportExpoError(error, reason, context.here.current.path),
     ...platform.embeddingOrigin && { embeddingOrigin: platform.embeddingOrigin },
     async request(path, method, body, signal) {
       const accept = path === '/api/auth/organization/accept-invitation'

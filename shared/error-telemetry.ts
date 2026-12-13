@@ -21,6 +21,28 @@ export interface BrowserErrorReport {
   error_chain: ErrorTelemetryEntry[]
 }
 
+export const EXPO_ERROR_PLATFORMS = ['web', 'ios', 'android'] as const
+export const EXPO_ERROR_PATHS = ['/', '/dashboard', '/sign-in', '/invitation'] as const
+export const EXPO_ERROR_CONTEXTS = [
+  'Expo Router error boundary', 'Rich text editor', 'Saved form completion',
+  'Browser notification offer', 'Check browser notifications', 'Enable browser notifications', 'Disable browser notifications',
+] as const
+export const EXPO_ERROR_NAMES = [
+  'Error', 'TypeError', 'RangeError', 'ReferenceError', 'SyntaxError', 'URIError', 'EvalError', 'AggregateError', 'AbortError', 'ZodError', '$ZodError',
+] as const
+const expoFrameLimit = 24
+const expoFramePosition = String.raw`(?:main\.jsbundle|index\.android\.bundle|[a-f0-9]{32}\.js):\d{1,9}:\d{1,9}`
+const expoFrame = new RegExp(String.raw`(?:^|[\s/()])(${expoFramePosition})`, 'g')
+export const EXPO_ERROR_STACK = new RegExp(String.raw`^(?:${expoFramePosition}(?:\n|$)){1,${expoFrameLimit}}$`)
+const expoWebFrame = /\/_expo\/static\/js\/web\/[\w.+-]+-([a-f0-9]{32}\.js:\d{1,9}:\d{1,9})/g
+export interface ExpoErrorReport extends BrowserErrorReport {
+  source: 'app_error'
+  platform: typeof EXPO_ERROR_PLATFORMS[number]
+  app_version: string
+  page_path: typeof EXPO_ERROR_PATHS[number]
+  context: typeof EXPO_ERROR_CONTEXTS[number]
+}
+
 const truncationMarker = '…[truncated]'
 
 export function redactErrorText(value: string, maxLength: number): string {
@@ -71,7 +93,7 @@ export function serializeBrowserErrorReport(report: BrowserErrorReport): string 
   return body
 }
 
-export function errorChainForTelemetry(error: unknown): ErrorTelemetryEntry[] {
+export function errorChainForTelemetry(error: unknown, format?: 'expo'): ErrorTelemetryEntry[] {
   const chain: ErrorTelemetryEntry[] = []
   const seen = new Set<unknown>()
   let current: unknown = error
@@ -96,17 +118,26 @@ export function errorChainForTelemetry(error: unknown): ErrorTelemetryEntry[] {
         : record
           ? ''
           : String(current)
-    const entry: ErrorTelemetryEntry = {
+    const entry: ErrorTelemetryEntry = format === 'expo' ? {
+      name: EXPO_ERROR_NAMES.find(known => known === name) ?? 'Error',
+      message: '',
+    } : {
       name: redactErrorText(typeof name === 'string' ? name : typeof current, ERROR_TELEMETRY_LIMITS.name),
       message: redactErrorText(message, ERROR_TELEMETRY_LIMITS.message),
     }
-    if (typeof code === 'string' || typeof code === 'number') {
+    if (format !== 'expo' && (typeof code === 'string' || typeof code === 'number')) {
       entry.code = redactErrorText(String(code), ERROR_TELEMETRY_LIMITS.code)
     }
     if (typeof status === 'number' && Number.isInteger(status) && status >= 100 && status <= 599) {
       entry.status = status
     }
-    if (typeof stack === 'string') {
+    if (format === 'expo' && typeof stack === 'string') {
+      // The first line is often the error message. Only bundle coordinates from subsequent frames leave the app.
+      const firstFrame = stack.indexOf('\n')
+      const positions = firstFrame < 0 ? '' : stack.slice(firstFrame + 1).replace(expoWebFrame, ' $1')
+      const frames = Array.from(positions.matchAll(expoFrame), match => match[1])
+      if (frames.length) entry.stack = frames.slice(0, expoFrameLimit).join('\n')
+    } else if (typeof stack === 'string') {
       entry.stack = redactErrorText(stack, ERROR_TELEMETRY_LIMITS.stack)
     }
     if (typeof requestId === 'string' && /^[A-Za-z0-9-]{1,128}$/.test(requestId)) entry.request_id = requestId

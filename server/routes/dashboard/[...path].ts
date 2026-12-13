@@ -6,6 +6,7 @@ import { useStorage } from 'nitro/storage'
 import { buildPostLoginUrl, isDashboardAppPath } from '~/shared/auth/return-target'
 import { calendarDocumentRenderers, dashboardDocumentTitle, dashboardTabTitle, DASHBOARD_PAYLOAD_ELEMENT, type DashboardPage } from '~/shared/dashboard-first-paint'
 import { resolveDashboardLevels } from '~/shared/dashboard-route'
+import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { dashboardInkCss, dashboardThemeScript, dashboardWidthCss } from '~/shared/dashboard-web-css'
 import { cloudflareEnv } from '~/server/utils/api-response'
 import { readDashboardAnswer } from '~/server/utils/dashboard-first-paint'
@@ -44,6 +45,8 @@ export default defineHandler(async (event) => {
     return level.screen === 'business_calendar'
       ? [...scripts, ...calendarDocumentRenderers(payload.paint?.documents[level.documentPath]).flatMap(renderer => expo.screens[renderer]!)] : scripts
   })
+  // The page's colours are its workspace's, as the shell draws them: the business's, an account page's own, or the platform's where there is neither.
+  const presentation = answer.context?.organization.workspace.presentation ?? payload.paint?.personal_workspace.presentation ?? dashboardPresentation
   const head = [
     `<title>${escapeHtml(title)}</title>`,
     '<meta name="robots" content="noindex, nofollow">',
@@ -51,7 +54,7 @@ export default defineHandler(async (event) => {
     // The mode the reader chose is on the root before anything is drawn, and the page's CSS holds each mode's colours, the shell's arrangement for
     // the width and the fonts. Text is drawn with grayscale smoothing, as on every other Blawby page.
     `<script>${dashboardThemeScript}</script>`,
-    `<style>body{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale}${dashboardInkCss}${dashboardWidthCss}${expo.fonts}</style>`,
+    `<style>body{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale}${dashboardInkCss(presentation)}${dashboardWidthCss}${expo.fonts}</style>`,
     '<link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/platform/blawby-180.png">',
     // The scripts of the screens the page opens on download beside the app's own (a screen with no code of its own draws as Today does).
     ...[...new Set([...expo.route, ...paneScripts])].map(src => `<link rel="preload" as="script" href="${src}">`),

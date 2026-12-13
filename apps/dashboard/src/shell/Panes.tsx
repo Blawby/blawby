@@ -2,7 +2,7 @@ import type { createDocuments } from './documents'
 import { writeDocuments } from '../../../../shared/dashboard-document-change'
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useMessage } from '../catalog/ink'
-import { Image, Platform, Pressable, Text, View } from 'react-native'
+import { Image, Platform, Pressable, Text, View, type ViewStyle } from 'react-native'
 import { Modal, dialogOpen } from '../Dialog'
 import { dashboardAutoOpens, isLeafLevel, resolveDashboardRoute, shownLevels, type DashboardLevel } from '../../../../shared/dashboard-route'
 import { dashboardPaneSplit, type DashboardPresentation } from '../../../../shared/dashboard-presentation'
@@ -14,7 +14,7 @@ import { Picture } from '../Picture'
 import { fontStyle } from '../fonts'
 import { LinkOrigin, useLink } from '../catalog/link'
 import { MenuPopover } from '../MenuPopover'
-import { at, data, type Breakpoints } from './breakpoints'
+import { data, useAt, useDrawn, useSheet, widthNow } from './breakpoints'
 import { Backdrop } from '../Backdrop'
 import { SurfaceBack, SurfaceInset } from '../SaveBar'
 import { Button } from '../agreement/ui'
@@ -76,12 +76,12 @@ interface PaneProps {
   sheet: boolean
   /** Drawn at a fixed width beside the screen that opened it, which keeps the rest of the frame. */
   aside: boolean
-  /** Stepped aside for the levels beside it: still mounted, so it reads again as the business changes and is current when the reader comes back. */
-  away: boolean
-  /** The first pane on screen carries Back; a pane beside it is reached from that one. */
-  first: boolean
-  last: boolean
-  basis?: `${number}%`
+  /** Its place for the width: shown or not, its share of the row and its edge (Panes). A pane the width hides stays mounted, and reads nothing until shown. */
+  frame: ViewStyle
+  /** The deepest level, which draws its screen at every width. */
+  deepest: boolean
+  /** Whether Back is drawn: on the first pane on screen, and on every pane below the pane width. A pane beside it is reached from that one. */
+  backShown: ViewStyle['display']
   /** Where Back leads, and where dismissing this level leads. */
   up: string | null
   exit: string | null
@@ -90,7 +90,6 @@ interface PaneProps {
   /** Opened beside an editor's list, so it fills its side of the pair as Vue's editor panes do. */
   besideEditor: boolean
   head?: Head
-  bp: Breakpoints
   host: DashboardHost
   url: string
   ink: Ink
@@ -109,8 +108,11 @@ interface PaneProps {
 }
 
 /** One level of the chain: its header from the document it reads, and the screen itself. */
-function Pane({ level, fromList, mode, leaf, sheet, aside, away, first, last, basis, up, exit, held, besideEditor, head, bp, host, url, ink, labels, colorScheme, initialDocument, revalidate, arrivingDocument, titled, parents, store, beside, openSearch }: PaneProps) {
+function Pane({ level, fromList, mode, leaf, sheet, aside, frame, deepest, backShown, up, exit, held, besideEditor, head, host, url, ink, labels, colorScheme, initialDocument, revalidate, arrivingDocument, titled, parents, store, beside, openSearch }: PaneProps) {
   const say = useMessage()
+  const at = useAt()
+  const frameRef = useRef<React.ComponentRef<typeof View>>(null)
+  const drawn = useDrawn(frameRef, deepest || sheet)
   const [failure, setFailure] = useState('')
   const [formCommit, setFormCommit] = useState<Parameters<NonNullable<DashboardHost['formCommit']>>[0]>()
   // A pane opens on the document it had when it opened, for the path it was read for; its screen reads from there.
@@ -173,14 +175,16 @@ function Pane({ level, fromList, mode, leaf, sheet, aside, away, first, last, ba
   const query = new URLSearchParams(url.split('?')[1] ?? '')
   // A third pane opens by itself where three fit, or when its row was not opened from the list beside it (a booking followed from Calendar).
   // Below three, a row opened from its list keeps the list beside it, so the third pane waits to be asked for.
-  const opensBeside = (to: string) => bp.wide || !fromList || resolveDashboardRoute(to)?.thirdPane !== true
-  const target = head && reported.current && !head.stale ? head.create_open ?? (bp.known && bp.lg && dashboardAutoOpens(level, url) && head.auto_open && opensBeside(head.auto_open) ? head.auto_open : undefined) : undefined
+  // The width is read as the row opens.
+  const opensBeside = (to: string) => widthNow('lg') && (widthNow('wide') || !fromList || resolveDashboardRoute(to)?.thirdPane !== true)
+  const create = head && reported.current && !head.stale ? head.create_open : undefined
+  const target = create ?? (head && reported.current && !head.stale && dashboardAutoOpens(level, url) ? head.auto_open : undefined)
   const been = useRef(false)
   if (mode !== 'index') been.current = true
   // A record being made opens its first step at every width; beside an empty pane an index opens the row its document names. Back still leaves the index.
   useEffect(() => {
     if (!target || mode !== 'index' || query.has('editMode') || level.autoOpenOnce && been.current) return
-    if (target.split('?')[0] === level.path) return
+    if (target.split('?')[0] === level.path || !create && !opensBeside(target)) return
     host.openRoute({ to: target, presentation: 'page', replace: true }).catch(report)
   }, [target, mode])
   // A panel takes focus as it opens, so the keyboard is in it, and Escape closes it.
@@ -191,7 +195,7 @@ function Pane({ level, fromList, mode, leaf, sheet, aside, away, first, last, ba
   useEffect(() => {
     const before = previous.current
     previous.current = mode
-    if (Platform.OS === 'web' && mode === 'index' && before !== 'index' && (held || !bp.lg)) (title.current as unknown as { focus?(): void } | null)?.focus?.()
+    if (Platform.OS === 'web' && mode === 'index' && before !== 'index' && (held || !widthNow('lg'))) (title.current as unknown as { focus?(): void } | null)?.focus?.()
   }, [mode])
 
   const ownsHeader = level.screen === 'today' || level.screen === 'layout' || head?.owns_header === true
@@ -199,10 +203,10 @@ function Pane({ level, fromList, mode, leaf, sheet, aside, away, first, last, ba
   const column = besideEditor ? undefined : level.column ?? (level.screen === 'catalog' && !leaf ? 'reading' : undefined)
   const record = column === 'record'
   const capped = !column || column === 'frame' || leaf || mode === 'pair' && !record ? undefined : column
-  const maxWidth = !capped ? undefined : capped === 'record' ? COLUMN.record : at(bp, 'lg', undefined, COLUMN[capped])
-  const gutter = at(bp, 'sm', 16, 24)
+  const maxWidth = !capped ? undefined : capped === 'record' ? COLUMN.record : at('lg', undefined, COLUMN[capped])
+  const gutter = at('sm', 16, 24)
   const backTo = head?.back_to ?? up
-  const large = at(bp, 'lg', 24, 32)
+  const large = at('lg', 24, 32)
   const heading = { color: ink.text, ...fontStyle('Poppins', 600) }
   const open = (to: string) => void host.openRoute({ to, presentation: 'page' }).catch(report)
   // An action whose destination is already open beside it, as Add availability while its form is, is drawn off; one that changes this level's own state, as Manage photos, is not.
@@ -220,11 +224,11 @@ function Pane({ level, fromList, mode, leaf, sheet, aside, away, first, last, ba
       if (action.menu) return <ActionMenu key={action.id} ink={ink} action={action} open={open}>{action.icon ? <Picture name={action.icon} size={20} color={ink.text} /> : null}</ActionMenu>
       if (!action.to) return null
       if (action.avatar) {
-        if (bp.md && bp.known) return null
         const avatar = <Round key={action.id} ink={ink} label={action.label} to={action.to} onPress={() => open(action.to!)}>
         {action.image ? <Image accessibilityIgnoresInvertColors source={{ uri: action.image }} style={{ width: action.image_size ?? 32, height: action.image_size ?? 32, borderRadius: (action.image_size ?? 32) / 2 }} />
           : <Text style={{ color: ink.text, fontWeight: '600' }}>{(action.summary ?? action.label).slice(0, 1).toUpperCase()}</Text>}</Round>
-        return !bp.known ? <View key={action.id} style={{ display: at(bp, 'md', 'flex', 'none') }}>{avatar}</View> : avatar
+        // The top bar carries the account from the tablet width.
+        return <View key={action.id} style={{ display: at('md', 'flex', 'none') }}>{avatar}</View>
       }
       if (pill) return <Pill key={action.id} ink={ink} label={action.label} testID={`dashboard-action-${action.id}`} to={action.to} disabled={off} onPress={() => open(action.to!)}>
         {action.icon ? <Picture name={action.icon} size={20} color={off ? ink.disabled : ink.background} /> : null}</Pill>
@@ -236,10 +240,10 @@ function Pane({ level, fromList, mode, leaf, sheet, aside, away, first, last, ba
   const titleProps = { ref: title, role: 'heading' as const, 'aria-level': 1, tabIndex: -1 as const }
   const backControl = (to: string) => labels ? <Round ink={ink} label={labels.back_label} testID="dashboard-navbar-back" to={to}
     onPress={() => void host.openRoute({ to, presentation: 'page' }).catch(report)}><ArrowLeft size={20} color={ink.text} /></Round> : null
-  const back = backTo && (first || !bp.lg) ? backControl(backTo) : null
+  const back = backTo ? backShown === 'flex' ? backControl(backTo) : <View style={{ display: backShown }}>{backControl(backTo)}</View> : null
   // A large title stands over its capped column, not against the pane's edge. The column's own gutter is inside it for a catalog and outside it otherwise.
   const columnTitle = capped && maxWidth ? { width: '100%' as const, alignSelf: 'center' as const, maxWidth: level.screen === 'catalog' ? maxWidth
-    : capped === 'record' ? at(bp, 'sm', COLUMN.record + 32, COLUMN.record + 48) : at(bp, 'lg', undefined, COLUMN[capped] + 48) } : null
+    : capped === 'record' ? at('sm', COLUMN.record + 32, COLUMN.record + 48) : at('lg', undefined, COLUMN[capped] + 48) } : null
   const close = (sheet || aside) && labels && exit ? <Round ink={ink} label={labels.close_label} testID="dashboard-navbar-close" to={exit} onPress={() => void host.dismiss(exit).catch(report)}><X size={20} color={ink.text} /></Round> : null
   // A sheet or panel one step into what it opened goes back to that step; Close still leaves it.
   // Its own Back at every width: beside the screen that opened it a panel is not the first pane, and still steps back to the step before.
@@ -268,18 +272,17 @@ function Pane({ level, fromList, mode, leaf, sheet, aside, away, first, last, ba
         // A tab root opens on its large title with its actions on the same row.
         : <View style={[{ zIndex: 1, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 12, rowGap: 16, paddingHorizontal: gutter, paddingTop: gutter, paddingBottom: 8 }, columnTitle]}>
           <View style={{ flex: 1, minWidth: 0 }}>
-            <Text {...titleProps} style={[heading, { fontSize: large, lineHeight: at(bp, 'lg', 32, 40) }]}>{head?.title ?? ''}</Text>
+            <Text {...titleProps} style={[heading, { fontSize: large, lineHeight: at('lg', 32, 40) }]}>{head?.title ?? ''}</Text>
           </View>
           {actions(true)}
         </View>
   // A catalog takes its inset as a number: its save bar reaches the pane's edges by it.
   const inside = level.screen === 'catalog' && !fill
-  const padding = fill ? 0 : record ? 24 : inside ? bp.sm ? 24 : 16 : gutter
+  const padding = fill ? 0 : record ? 24 : gutter
   const name = level.name === undefined ? undefined : labels?.screen_names[level.name]
   const unreadable = labels && { title: name ? labels.load_failure_label.replace('{name}', name) : labels.page_failure_label, image: labels.load_failure_image, retry_label: labels.retry_label }
-  return <View nativeID={`dashboard-panel-${level.id}`} {...data({ shellPane: mode })} {...escape} {...aside && { role: 'complementary' as const, 'aria-label': head?.title }} style={[{ minWidth: 0, minHeight: 0, backgroundColor: ink.background },
-    sheet ? { flex: 1 } : aside ? { width: ASIDE, flexGrow: 0, flexShrink: 0 } : basis ? { flexBasis: basis, flexGrow: 0, flexShrink: 0 } : { flex: 1 }, !sheet && !last && { borderRightWidth: 1, borderRightColor: ink.border }, away && { display: 'none' }]}>
-    {away ? null : header}
+  return <View ref={frameRef} nativeID={`dashboard-panel-${level.id}`} {...data({ shellPane: mode })} {...escape} {...aside && { role: 'complementary' as const, 'aria-label': head?.title }} style={[{ minWidth: 0, minHeight: 0, backgroundColor: ink.background, borderRightColor: ink.border }, frame]}>
+    {header}
     {/* A catalog draws the pane's side and bottom padding inside its own scroll (SurfaceInset), so its form footer spans the pane. */}
     <View style={{ flex: 1, minHeight: 0, ...inside ? { paddingTop: head?.compact_sheet ? 4 : padding } : { padding } }}>
       {/* A capped column sits in the middle of its pane, under its centred title, as Airbnb's account pages do. */}
@@ -287,9 +290,9 @@ function Pane({ level, fromList, mode, leaf, sheet, aside, away, first, last, ba
         {/* The level's one muted sentence under its header, as Vue's photo tour says how it is managed, 32 px above the content. */}
         {!ownsHeader && head?.lead ? <Text style={{ color: ink.secondary, fontSize: head.compact_sheet ? 13 : 16, lineHeight: head.compact_sheet ? 18 : 24, marginBottom: head.compact_sheet ? 8 : 32, paddingHorizontal: inside ? padding : 0, ...fontStyle('Poppins', 400) }}>{head.lead}</Text> : null}
         {failure ? <Text accessibilityRole="alert" style={{ color: ink.accent, paddingBottom: 12, paddingHorizontal: inside ? padding : 0 }}>{failure}</Text> : null}
-        <SurfaceBack.Provider value={close ?? back}><SurfaceInset.Provider value={inside ? padding : 0}><Dashboard screen={level.screen} documentPath={level.documentPath} host={paneHost} route={url} colorScheme={colorScheme} initialDocument={seeded ? seed.document : undefined} served={seeded && !seed.revalidate} revalidate={seeded && seed.revalidate} unreadable={unreadable} /></SurfaceInset.Provider></SurfaceBack.Provider>
+        {drawn ? <SurfaceBack.Provider value={close ?? back}><SurfaceInset.Provider value={inside ? padding : 0}><Dashboard screen={level.screen} documentPath={level.documentPath} host={paneHost} route={url} colorScheme={colorScheme} initialDocument={seeded ? seed.document : undefined} served={seeded && !seed.revalidate} revalidate={seeded && seed.revalidate} unreadable={unreadable} /></SurfaceInset.Provider></SurfaceBack.Provider> : null}
         {/* The guest page of what this level edits, over the whole screen while the URL names it. */}
-        {level.preview && query.get('editMode') === 'preview' ? <View style={{ position: 'absolute', width: 0, height: 0, overflow: 'hidden' }}>
+        {drawn && level.preview && query.get('editMode') === 'preview' ? <View style={{ position: 'absolute', width: 0, height: 0, overflow: 'hidden' }}>
           <Dashboard screen="preview" documentPath={level.documentPath} host={paneHost} route={url} colorScheme={colorScheme} initialDocument={seeded ? seed.document : undefined} served={seeded && !seed.revalidate} revalidate={seed.revalidate} unreadable={unreadable} />
         </View> : null}
       </View>
@@ -324,11 +327,10 @@ function FormOverlay({ level, host, url, colorScheme, parents, titled, store }: 
 /** The levels the last drawn address showed, across every shell this app has mounted. */
 let lastShown: readonly string[] = []
 
-export function Panes({ host, url, levels: every, bp, ink, labels, colorScheme, initialDocuments, store, arrivingDocument, covered, menuTo, organizationName, openSearch }: {
+export function Panes({ host, url, levels: every, ink, labels, colorScheme, initialDocuments, store, arrivingDocument, covered, menuTo, organizationName, openSearch }: {
   host: DashboardHost
   url: string
   levels: readonly DashboardLevel[]
-  bp: Breakpoints
   ink: Ink
   labels?: PaneLabels
   colorScheme: 'light' | 'dark'
@@ -343,6 +345,7 @@ export function Panes({ host, url, levels: every, bp, ink, labels, colorScheme, 
   openSearch(): void
 }) {
   const say = useMessage()
+  const at = useAt()
   const [heads, setHeads] = useState<Record<string, Head>>({})
   const titled = useCallback((id: string, head: Head) => setHeads(all => ({ ...all, [id]: head })), [])
   useLayoutEffect(() => {
@@ -356,7 +359,6 @@ export function Panes({ host, url, levels: every, bp, ink, labels, colorScheme, 
   // A form is drawn over the page that opened it and is no pane of its own.
   const levels = useMemo(() => every.filter(level => level.screen !== 'form'), [every])
   const forms = every.filter(level => level.screen === 'form')
-  const { modes, inline, sheet: sheetLevel } = shownLevels(levels, bp.lg, bp.wide)
   const search = url.includes('?') ? url.slice(url.indexOf('?')) : ''
   // The levels on screen at the previous address, kept per address so a pane's later renders still know where its row was opened from. The
   // record is the module's, not this shell's: the apps push a new shell for each screen, and the screen under it is where the row was chosen.
@@ -390,17 +392,42 @@ export function Panes({ host, url, levels: every, bp, ink, labels, colorScheme, 
     if (Platform.OS === 'web' && !covered) document.title = tabTitle
   }, [tabTitle, covered])
   const lastLeaf = end >= 0 && isLeafLevel(levels, end)
-  // Three panes share the width; a pair halves it.
-  const third = bp.wide && levels[end]?.thirdPane === true
-  function pane(at: number, sheet: boolean, first: boolean, last: boolean, away = false) {
-    const level = levels[at]!
-    const below = end - at
+  // Below the pane width a leaf is a sheet over its index, decided as it opens; one opened wider stays in its pane.
+  const sheetLevel = useSheet(lastLeaf ? keyOf(levels[end]!) : undefined) ? end : -1
+  // The panes on screen in each arrangement the page's CSS chooses between: below the pane width the deepest index (or the leaf, where it is no
+  // sheet), from it every level that does not step aside, and from the three-pane width the same with a third pane beside.
+  const phone = shownLevels(levels, false, false)
+  const arrangements = { phone: { inline: lastLeaf && sheetLevel < 0 ? [end] : phone.inline, third: false },
+    lg: { inline: shownLevels(levels, true, false).inline, third: false }, wide: { inline: shownLevels(levels, true, true).inline, third: levels[end]?.thirdPane === true } }
+  const modes = shownLevels(levels, true, true).modes
+  type Arrangement = typeof arrangements.phone
+  const across = <T,>(value: (arrangement: Arrangement) => T): T => at('lg', value(arrangements.phone), at('wide', value(arrangements.lg), value(arrangements.wide)))
+  /** A pane's place in an arrangement: whether it shows, its share of the row (three panes share the width; a pair halves it) and its edge. */
+  const place = (index: number, { inline, third }: Arrangement): ViewStyle => {
+    const level = levels[index]!
+    const last = inline.at(-1) === index
+    const below = end - index
+    const share = inline === arrangements.phone.inline || last || levels[index + 1]?.aside ? undefined
+      : third && below === 2 ? '24.3%' : third && below === 1 ? '51.4%' : `${dashboardPaneSplit[level.pane ?? 'pair']}%` as const
+    return { display: inline.includes(index) ? 'flex' : 'none', borderRightWidth: last ? 0 : 1,
+      ...level.aside ? { width: ASIDE, flexGrow: 0, flexShrink: 0, flexBasis: 'auto' } : share ? { flexGrow: 0, flexShrink: 0, flexBasis: share } : { flexGrow: 1, flexShrink: 1, flexBasis: 0 } }
+  }
+  const frameOf = (index: number): ViewStyle => {
+    const styles = Object.values(arrangements).map(arrangement => place(index, arrangement))
+    const keys = [...new Set(styles.flatMap(style => Object.keys(style)))] as (keyof ViewStyle)[]
+    return Object.fromEntries(keys.map(key => [key, across(arrangement => place(index, arrangement)[key])]))
+  }
+  function pane(index: number, sheet: boolean) {
+    const level = levels[index]!
     const served = initialDocuments?.[level.documentPath]
     const earlier = served === undefined && !(level.thirdPane && level.org !== null) ? store.held(level.documentPath) : undefined
-    return <Pane key={keyOf(level)} level={level} fromList={at > 0 && arrival.current!.from.includes(levels[at - 1]!.path)} mode={modes[at]!} leaf={isLeafLevel(levels, at)} sheet={sheet} aside={!sheet && Boolean(level.aside)} away={away} first={first} last={last}
-      basis={sheet || last || levels[at + 1]?.aside ? undefined : third && below === 2 ? '24.3%' : third && below === 1 ? '51.4%' : `${dashboardPaneSplit[level.pane ?? 'pair']}%`} up={upOf(at)} exit={exitOf(at)}
-      held={at < end && isLeafLevel(levels, at + 1)} besideEditor={levels[at - 1]?.pane === 'editor'} head={headFor(level)} bp={bp} host={host} url={url} ink={ink} labels={labels} colorScheme={colorScheme}
-      initialDocument={served ?? earlier} revalidate={earlier !== undefined} arrivingDocument={arrivingDocument} titled={titled} parents={levels.slice(0, at)} store={store} beside={beside} openSearch={openSearch} />
+    const firsts = Object.values(arrangements).map(({ inline }) => inline[0] === index)
+    return <Pane key={keyOf(level)} level={level} fromList={index > 0 && arrival.current!.from.includes(levels[index - 1]!.path)} mode={modes[index]!} leaf={isLeafLevel(levels, index)} sheet={sheet} aside={!sheet && Boolean(level.aside)}
+      frame={sheet ? { flexGrow: 1, flexShrink: 1, flexBasis: 0 } : frameOf(index)} deepest={index === end}
+      backShown={sheet ? 'flex' : firsts[1] && firsts[2] ? 'flex' : at('lg', 'flex', at('wide', firsts[1] ? 'flex' : 'none', firsts[2] ? 'flex' : 'none'))}
+      up={upOf(index)} exit={exitOf(index)}
+      held={index < end && isLeafLevel(levels, index + 1)} besideEditor={levels[index - 1]?.pane === 'editor'} head={headFor(level)} host={host} url={url} ink={ink} labels={labels} colorScheme={colorScheme}
+      initialDocument={served ?? earlier} revalidate={earlier !== undefined} arrivingDocument={arrivingDocument} titled={titled} parents={levels.slice(0, index)} store={store} beside={beside} openSearch={openSearch} />
   }
   const [failure, setFailure] = useState('')
   const leave = (to: string | null) => { if (to) host.dismiss(to).catch((cause: unknown) => setFailure(say(cause))) }
@@ -411,15 +438,15 @@ export function Panes({ host, url, levels: every, bp, ink, labels, colorScheme, 
   // The panes are one keyed list at every width, so a change of width keeps each screen and what it holds; a level not drawn in place stays in it, hidden.
   const exit = lastLeaf ? exitOf(end) : null
   const sheetHead = lastLeaf ? headFor(levels[end]!) : undefined
-  return <LinkOrigin.Provider value={host.apiBaseUrl}><View style={{ flex: 1, minHeight: 0, flexDirection: at(bp, 'lg', 'column', 'row') }}>
-    {levels.map((_, at) => at === sheetLevel ? null : pane(at, false, at === inline[0], at === inline[inline.length - 1], !inline.includes(at)))}
-    {!bp.lg && lastLeaf ? <Modal visible={!covered} transparent animationType="slide" presentationStyle="overFullScreen" onRequestClose={() => leave(exit)}>
+  return <LinkOrigin.Provider value={host.apiBaseUrl}><View style={{ flex: 1, minHeight: 0, flexDirection: at('lg', 'column', 'row') }}>
+    {levels.map((_, index) => index === sheetLevel ? null : pane(index, false))}
+    {sheetLevel >= 0 ? <Modal visible={!covered} transparent animationType="slide" presentationStyle="overFullScreen" onRequestClose={() => leave(exit)}>
       <LinkOrigin.Provider value={host.apiBaseUrl}>
         <Backdrop onPress={() => leave(exit)} color={sheetHead?.compact_sheet ? 'transparent' : ink.scrim} />
         {/* The sheet takes focus when it opens, as a dialog's content does, so no control inside it is drawn focused. */}
         <View accessibilityViewIsModal tabIndex={-1} role="dialog" aria-label={sheetHead?.title} {...data({ shell: 'sheet' })} style={{ position: 'absolute', left: 0, right: 0, bottom: 0, ...(sheetHead?.compact_sheet ? { height: 352, maxHeight: '72%' } : { top: 96 }), borderTopLeftRadius: 16, borderTopRightRadius: 16, overflow: 'hidden', backgroundColor: ink.background, outlineStyle: 'solid', outlineWidth: 0 }}>
           <View style={{ alignSelf: 'center', width: 48, height: 6, borderRadius: 3, marginTop: sheetHead?.compact_sheet ? 8 : 16, backgroundColor: ink.border }} />
-          {pane(end, true, true, true)}
+          {pane(end, true)}
         </View>
       </LinkOrigin.Provider>
     </Modal> : null}

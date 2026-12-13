@@ -6,11 +6,10 @@ import type { CatalogRow, CatalogScreenDocument } from '../../../../shared/catal
 import type { DashboardHost } from '../host'
 import { Picture } from '../Picture'
 import { ArrowLeft, ArrowRight, ChevronLeft, ChevronRight, Images } from '../Glyphs'
-import { alpha, useMessage, type CatalogInk } from './ink'
+import { alpha, useInkScheme, useMessage, type CatalogInk } from './ink'
 import { useImage, useLink } from './link'
 import { fontStyle } from '../fonts'
 import { Badge } from './Rows'
-import { isDark } from '../ink'
 
 type Go = (to: string, replace?: boolean) => void
 
@@ -223,6 +222,7 @@ function ChartTable({ chart, ink, go }: { chart: NonNullable<CatalogRow['chart']
 export function Cards({ doc, ink, go, action, busy, showTable, toggleTable }: { doc: CatalogScreenDocument; ink: CatalogInk; go: Go; action?(row: CatalogRow): void; busy?: boolean; showTable: boolean; toggleTable(): void }) {
   const link = useLink()
   const image = useImage()
+  const scheme = useInkScheme()
   const [opened, setOpened] = useState<string>()
   if (doc.card_layout || !doc.cards?.length) return null
   const report = doc.cards.find(card => card.chart?.table)
@@ -284,7 +284,7 @@ export function Cards({ doc, ink, go, action, busy, showTable, toggleTable }: { 
         return card.open_label || !(card.to || card.action || card.dialog) ? <View key={card.id} testID={testID} style={box}>{content}</View>
           : <Pressable key={card.id} testID={testID} accessibilityLabel={[card.eyebrow, card.label, card.summary, card.value].filter(Boolean).join(' ')} disabled={busy} {...nav} style={box}>{content}</Pressable>
       }
-      const dark = isDark(ink, p)
+      const dark = scheme === 'dark'
       // A card's legend: each line led by a dot in its part's colour, with its amount at the end.
       const legend = (margin: number) => card.columns?.length ? <View style={{ marginVertical: margin, gap: 12 }}>{card.columns.map(column => <View key={column.label} style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flexShrink: 1 }}>

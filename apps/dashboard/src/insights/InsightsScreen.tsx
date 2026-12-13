@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { accessLost, alpha, useMessage } from '../catalog/ink'
+import { accessLost, alpha, useMessage, useInkScheme } from '../catalog/ink'
 import { CatalogReadPlaceholder } from '../catalog/CatalogReadPlaceholder'
 import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Text, View, useColorScheme, useWindowDimensions } from 'react-native'
 import type { DashboardHost, DashboardProps } from '../host'
@@ -10,7 +10,7 @@ import { Modal } from '../Dialog'
 import { OutlineButton } from '../FormControls'
 import { dashboardPresentation } from '../../../../shared/dashboard-presentation'
 import { insightsOverviewSchema, insightsPageSchema, type InsightsIndex, type InsightsOverview, type InsightsPage } from '../../../../shared/insights-contract'
-import { inkOf, isDark } from '../ink'
+import { inkOf } from '../ink'
 
 type Props = { host: DashboardHost; documentPath: string; colorScheme?: 'light' | 'dark'; route?: string; initialDocument?: unknown; unreadable?: DashboardProps['unreadable'] }
 type Reading = { overview: InsightsOverview } | { page: InsightsPage }
@@ -127,7 +127,7 @@ function PageList({ index, current, colors, ...navigation }: { index: InsightsIn
 
 /** Vue's Performance: opportunities to act on first, then the range, its headline numbers and one card per section. The pane's header carries the title. */
 function Overview({ data, days, setDays, open, pageLink, colors }: { data: InsightsOverview; days: number; setDays(days: (typeof RANGES)[number]): void; colors: Colors } & Navigation) {
-  const ink = inkOf(data.presentation, isDark(colors, dashboardPresentation) ? 'dark' : 'light')
+  const ink = inkOf(data.presentation, useInkScheme())
   const look = data.presentation
   // Three headline numbers share a phone's width, so they step down to the section size there and stay on one line.
   const { width } = useWindowDimensions()

@@ -1,6 +1,6 @@
 import React, { startTransition, useEffect, useMemo, useRef, useState } from 'react'
-import { alpha, Unreachable, useMessage } from '../catalog/ink'
-import { ActivityIndicator, Image, Platform, Pressable, Text, useColorScheme, View } from 'react-native'
+import { Unreachable, useMessage } from '../catalog/ink'
+import { ActivityIndicator, Platform, Pressable, Text, useColorScheme, View } from 'react-native'
 import { dashboardPresentation } from '../../../../shared/dashboard-presentation'
 import { dashboardAutoOpens, resolveDashboardLevels, type DashboardLevel } from '../../../../shared/dashboard-route'
 import { Dashboard } from '../Dashboard'
@@ -9,12 +9,11 @@ import { preloadScreen } from '../screens'
 import { FailureCard } from '../FailureCard'
 import { Offline, OfflineBanner } from '../Offline'
 import type { DashboardHost, ShellProps } from '../host'
-import { CircleAlert, Menu, X } from '../Glyphs'
-import { fontStyle } from '../fonts'
-import { CloseLabel, LinkOrigin, useLink } from '../catalog/link'
-import { WorkspaceTabs } from '../WorkspaceTabs'
-import { at, data, useBreakpoints } from './breakpoints'
-import { Panes, type Ink } from './Panes'
+import { CircleAlert, X } from '../Glyphs'
+import { CloseLabel, LinkOrigin } from '../catalog/link'
+import { ShellNav } from './Nav'
+import { data, useAt, widthNow } from './breakpoints'
+import { Panes } from './Panes'
 import { changeDocuments, createDocuments, subscribeChanges } from './documents'
 import { affectedDocument } from '../../../../shared/dashboard-document-change'
 import { inkOf } from '../ink'
@@ -29,23 +28,16 @@ const autoOpen = (value: unknown) => {
   return typeof opens === 'string' ? opens : undefined
 }
 
-function Avatar({ name, image, size, ink }: { name: string; image: string | null; size: number; ink: Ink }) {
-  return image ? <Image accessibilityIgnoresInvertColors source={{ uri: image }} style={{ width: size, height: size, borderRadius: size / 2 }} />
-    : <View style={{ width: size, height: size, borderRadius: size / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: ink.card }}>
-      <Text style={{ color: ink.secondary, fontSize: 16, lineHeight: 24, ...fontStyle('Poppins', 500) }}>{name.split(/\s+/).map(part => part.slice(0, 1)).join('').slice(0, 2).toUpperCase()}</Text></View>
-}
-
 /**
  * The dashboard around every screen, on the web and in the apps: the workspace's tabs (a top bar from the tablet width, a bottom bar below it), the
  * URL's panes, the Menu beside them, search, and what the shell has to say about the session. Everything it draws comes from the server's workspace
  * description and the documents the panes read.
  */
 export function DashboardShell({ host, url, levels, workspace, personal, covered, scopeKnown, account, unread, impersonating, failure, alert, colorScheme, initialDocuments }: ShellProps) {
-  const bp = useBreakpoints()
+  const at = useAt()
   const systemScheme = useColorScheme()
   const scheme = (colorScheme ?? systemScheme) === 'dark' ? 'dark' : 'light'
   const ink = inkOf(workspace?.presentation ?? dashboardPresentation, scheme)
-  const link = useLink(host.apiBaseUrl)
   const web = Platform.OS === 'web'
   const [searchOpen, setSearchOpen] = useState(false)
   // Whether the device reaches the internet, as the host last said; nothing offline is drawn until it has said.
@@ -113,19 +105,18 @@ export function DashboardShell({ host, url, levels, workspace, personal, covered
   }), [store])
   const seeded = seeds.current.documents
   // Beside an empty pane a wide screen opens the row a document names (Panes), and that row the one its own document names (a conversation, then
-  // its reservation), so each of those documents is read ahead with it.
-  const opensBeside = bp.known && bp.lg
+  // its reservation), so each of those documents is read ahead with it. The width is read as the reading starts.
   /** Reads ahead the rows a document opens beside it, as many as Panes follows; one the page already drew is not read again. */
-  const follow = async (level: DashboardLevel, value: unknown, at: string, firstPaint = false) => {
-    for (let hop = 0; opensBeside && hop < 3 && dashboardAutoOpens(level, at); hop++) {
+  const follow = async (level: DashboardLevel, value: unknown, address: string, firstPaint = false) => {
+    for (let hop = 0; widthNow('lg') && hop < 3 && dashboardAutoOpens(level, address); hop++) {
       const opens = autoOpen(value)
       if (!opens || opens.split('?')[0] === level.path) return
       const beside = resolveDashboardLevels(opens).at(-1)
-      if (!beside || beside.thirdPane && !bp.wide) return
+      if (!beside || beside.thirdPane && !widthNow('wide')) return
       const served = firstPaint ? seeds.current.documents?.[beside.documentPath] : undefined
       value = served ?? await store.prefetch(beside.documentPath, FRESH_MS)
       level = beside
-      at = opens
+      address = opens
     }
   }
   // A page's documents open what they name beside them as the page arrives: a conversation's reservation is its own request, not part of the
@@ -134,7 +125,7 @@ export function DashboardShell({ host, url, levels, workspace, personal, covered
     const deepest = levels.at(-1)
     const served = deepest && seeded?.[deepest.documentPath]
     if (deepest && served !== undefined) void follow(deepest, served, url, true)
-  }, [opensBeside, bp.wide])
+  }, [])
   // A tab's code downloads beside its document, so it draws on the click without waiting for either; it is drawn ahead once both are here.
   const readAhead = async (level: DashboardLevel) => {
     const mark = store.generation(level.documentPath)
@@ -175,7 +166,7 @@ export function DashboardShell({ host, url, levels, workspace, personal, covered
       cancel()
       if (web) window.removeEventListener('focusin', focus)
     }
-  }, [tabDocuments, store, opensBeside, bp.wide, active])
+  }, [tabDocuments, store, active])
   const arrivingDocument = useMemo(() => (path: string) => store.arriving(path, FRESH_MS), [store])
   const go = (to: string) => { host.openRoute({ to, presentation: 'page' }).then(() => setNavigationError(''), (cause: unknown) => setNavigationError(say(cause))) }
   // Search reads the Menu of the workspace the reader is in; account screens are the personal one, even inside a business's shell.
@@ -197,57 +188,26 @@ export function DashboardShell({ host, url, levels, workspace, personal, covered
     <FailureCard failure={failure} ink={ink} origin={host.apiBaseUrl} testID="dashboard-context-error" />
   </View>
 
-  const gutter = at(bp, 'sm', 16, 24)
-  const home = workspace?.sections[0]?.to ?? '/dashboard'
-  const marked = (indicator?: string) => indicator === 'unread_conversations' ? unread : false
-  // The top bar from md, the bottom bar below it. With no tabs there is no bottom bar either, so the bar shows at every width as identity only: the wordmark and the account.
-  const topNav = !bp.known || bp.md || !tabs.length ? <View testID="dashboard-top-nav" role="banner" {...data({ shell: 'top-nav', ...(tabs.length ? { tabs: '' } : {}) })}
-    style={{ ...tabs.length ? { display: at(bp, 'md', 'none', 'flex') } : null, height: 72, flexDirection: 'row', alignItems: 'center', gap: 16, paddingHorizontal: gutter, borderBottomWidth: 1, borderBottomColor: ink.border, backgroundColor: ink.background }}>
-    <View style={{ flex: 1, flexDirection: 'row' }}>
-      {chrome ? <Pressable accessibilityLabel={chrome.home_label} {...link(home, () => go(home))} style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-        <Image accessibilityIgnoresInvertColors source={{ uri: new URL(chrome.mark, host.apiBaseUrl).href }} style={{ width: 32, height: 32, borderRadius: 9 }} />
-        {!bp.known || bp.lg ? <Text style={{ display: at(bp, 'lg', 'none', undefined), color: ink.body, fontSize: 20, lineHeight: 28, letterSpacing: -0.2, ...fontStyle('Jost', 400) }}>{chrome.wordmark}</Text> : null}
-      </Pressable> : null}
-    </View>
-    {tabs.length && workspace ? <View role="navigation" aria-label={workspace.navigation.label} style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 24 }}>
-      {tabs.filter(section => section.id !== 'menu').map(section => {
-        const selected = section.id === active
-        const badge = marked(section.indicator)
-        // The label is the link's name; the badge describes it, so Messages stays "Messages".
-        return <Pressable key={section.id} {...link(section.to, () => go(section.to))} onHoverIn={() => intent(section.to)} onPressIn={() => intent(section.to)} accessibilityLabel={section.label} aria-current={selected ? 'page' : undefined}
-          aria-describedby={badge ? `top-nav-unread-${section.id}` : undefined} style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 8 }}>
-          <Text testID="dashboard-nav-label" style={{ color: selected ? ink.text : ink.secondary, fontSize: 14, lineHeight: 20, ...fontStyle('Poppins', 500) }}>{section.label}</Text>
-          {badge === 'unavailable' ? <View testID="dashboard-nav-unread-unavailable" nativeID={`top-nav-unread-${section.id}`} role="img" accessibilityLabel={workspace.navigation.unread_unavailable_label} style={{ marginLeft: 6 }}><CircleAlert size={workspace.navigation.badge_error_size} color={ink.accent} /></View>
-            : badge ? <View testID="dashboard-nav-unread" nativeID={`top-nav-unread-${section.id}`} role="img" accessibilityLabel={workspace.navigation.unread_label}
-              style={{ marginLeft: 6, width: workspace.navigation.badge_size, height: workspace.navigation.badge_size, borderRadius: workspace.navigation.badge_size, backgroundColor: ink.accent }} /> : null}
-          {selected ? <View style={{ position: 'absolute', left: 16, right: 16, bottom: 0, height: 2, backgroundColor: ink.text }} /> : null}
-        </Pressable>
-      })}
-    </View> : null}
-    <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 12 }}>
-      {chrome && account ? <Pressable testID="dashboard-account-link" accessibilityLabel={chrome.account_label.replace('{name}', account.name)} {...link(chrome.account_to, () => go(chrome.account_to))}>
-        <Avatar name={account.name} image={account.image} size={40} ink={ink} /></Pressable> : null}
-      {/* The Menu is a page, as Vue's was and as the bottom bar's Menu is: its link shows it beside nothing, read ahead like every tab. */}
-      {menu ? <Pressable testID="dashboard-top-nav-menu-button" {...link(menu.to, () => go(menu.to))} onHoverIn={() => intent(menu.to)} onPressIn={() => intent(menu.to)} accessibilityLabel={menu.label} aria-current={active === 'menu' ? 'page' : undefined}
-        style={{ width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: active === 'menu' ? alpha(ink.accent, 0.1) : ink.card }}>
-        <Menu size={20} color={active === 'menu' ? ink.accent : ink.text} /></Pressable> : null}
-    </View>
-  </View> : null
+  // One bar for every width: the page's CSS sets it under the panes below the tablet width on the web; the apps draw it where their width has it.
+  // Before its workspace is described the bar is its frame alone.
+  const nav = workspace ? <ShellNav workspace={workspace} tabs={tabs} active={active} unread={unread} ink={ink} account={account} origin={host.apiBaseUrl} go={go} intent={intent} />
+    : <View testID="dashboard-nav" style={{ height: 72, borderBottomWidth: 1, borderBottomColor: ink.border, backgroundColor: ink.background }} />
+  const navFirst = web || at('md', !tabs.length, true)
 
   return <LinkOrigin.Provider value={host.apiBaseUrl}><CloseLabel.Provider value={chrome?.close_label}><Unreachable.Provider value={failureWords}><DialogsHidden.Provider value={hideContent}><View {...data({ shell: 'root' })} style={{ flex: 1, minHeight: 0, backgroundColor: ink.background }}>
     {offline && chrome ? <OfflineBanner status={chrome.offline.status} ink={ink} /> : null}
-    {topNav}
+    {navFirst ? nav : null}
     {navigationError ? <Text accessibilityRole="alert" style={{ color: ink.accent, padding: 12 }}>{navigationError}</Text> : null}
     {hideContent && chrome ? <Offline {...chrome.offline} ink={ink} retryLabel={chrome.retry_label} /> : null}
     {/* Keep open screens and their refresh subscriptions alive while the offline state covers their content. */}
     <View style={{ flex: 1, minHeight: 0, display: hideContent ? 'none' : 'flex' }}>
-      {levels.length ? <Panes host={paneHost} url={url} levels={levels} bp={bp} ink={ink} labels={chrome} colorScheme={scheme} initialDocuments={seeded} store={store}
+      {levels.length ? <Panes host={paneHost} url={url} levels={levels} ink={ink} labels={chrome} colorScheme={scheme} initialDocuments={seeded} store={store}
         arrivingDocument={arrivingDocument} covered={covered} menuTo={menu?.to} organizationName={workspace?.organization_name} openSearch={() => setSearchOpen(true)} /> : <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 }}>
       </View>}
     </View>
-    {tabs.length && workspace && (!bp.known || !bp.md) ? <WorkspaceTabs workspace={workspace} active={active} unread={unread} colorScheme={scheme} select={go} intent={intent} display={at(bp, 'md', 'flex', 'none')} /> : null}
+    {navFirst ? null : nav}
 
-    {impersonating && chrome ? <View pointerEvents="box-none" style={{ position: 'absolute', left: 0, right: 0, bottom: 0, alignItems: 'center', paddingHorizontal: at(bp, 'sm', 16, 0) }}>
+    {impersonating && chrome ? <View pointerEvents="box-none" style={{ position: 'absolute', left: 0, right: 0, bottom: 0, alignItems: 'center', paddingHorizontal: at('sm', 16, 0) }}>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', gap: 12, maxWidth: '100%', paddingHorizontal: 24, paddingVertical: 16,
         borderTopLeftRadius: 16, borderTopRightRadius: 16, borderWidth: 1, borderBottomWidth: 0, borderColor: ink.accent, backgroundColor: ink.background }}>
         <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: ink.accent }} />

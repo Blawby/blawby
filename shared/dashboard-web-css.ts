@@ -1,23 +1,43 @@
-import { dashboardPresentation } from './dashboard-presentation'
+import { DASHBOARD_THREE_PANE_WIDTH, type DashboardPresentation } from './dashboard-presentation'
 import { PLATFORM_THEME_STORAGE_KEY } from './platform-theme'
 
-type InkKey = keyof typeof dashboardPresentation.light
-const { light, dark } = dashboardPresentation
+type Ink = DashboardPresentation['light']
+type InkKey = keyof Ink
 
-/** The colours that differ between the two modes: each is a custom property of the page. One that is the same in both is drawn as its own value. */
-export const dashboardInkVariables = (Object.keys(light) as InkKey[]).filter(key => light[key] !== dark[key])
+/** A colour's custom property on the page. */
 export const dashboardInkVariable = (key: InkKey) => `--ink-${key.replace(/_/g, '-')}`
 
-const declarations = (mode: 'light' | 'dark') => dashboardInkVariables.map(key => `${dashboardInkVariable(key)}:${dashboardPresentation[mode][key]}`).join(';') + `;color-scheme:${mode}`
+/** The colours drawn at an alpha whose colour changes with the mode, and the percents they are drawn at: each is a custom property of its own. */
+const alphas: Partial<Record<InkKey, readonly number[]>> = { accent: [10, 15], rating_accent: [10], secondary: [10], warning_accent: [10] }
+/** The custom property of `key` at `percent`. */
+export const dashboardInkAlphaVariable = (key: InkKey, percent: number) => `${dashboardInkVariable(key)}-${percent}`
+export const dashboardInkAlphaVariables: ReadonlySet<string> = new Set(Object.entries(alphas).flatMap(([key, percents]) => percents!.map(percent => dashboardInkAlphaVariable(key as InkKey, percent))))
 
-/** The dashboard's colours for the page: the system's mode, unless the reader chose one (the class `dashboardThemeScript` and the appearance setting put on the root). */
-export const dashboardInkCss = `:root{${declarations('light')}}@media (prefers-color-scheme:dark){:root:not(.light){${declarations('dark')}}}:root.dark{${declarations('dark')}}`
+/** A colour at an alpha, as the apps draw it: the colour's hex with the alpha as its last byte. */
+export const inkAtAlpha = (hex: string, amount: number) => hex.slice(0, 7) + Math.round(amount * 255).toString(16).padStart(2, '0')
 
-/** Run in the page's head before anything is drawn: the mode the reader chose on this browser, as the root's class. A browser that refuses storage draws the system's mode. */
-export const dashboardThemeScript = `try{var t=localStorage.getItem(${JSON.stringify(PLATFORM_THEME_STORAGE_KEY)});if(t==='dark'||t==='light')document.documentElement.classList.add(t)}catch(e){if(!(e instanceof DOMException))throw e}`
+const declarations = (ink: Ink) => [
+  ...(Object.keys(ink) as InkKey[]).map(key => `${dashboardInkVariable(key)}:${ink[key]}`),
+  ...Object.entries(alphas).flatMap(([key, percents]) => percents!.map(percent => `${dashboardInkAlphaVariable(key as InkKey, percent)}:${inkAtAlpha(ink[key as InkKey], percent / 100)}`)),
+].join(';')
 
-/** The widths the shell changes at: the theme's own `sm`, `md` and `lg`. */
-export const dashboardWidthQueries = { sm: '(min-width: 40rem)', md: '(min-width: 48rem)', lg: '(min-width: 64rem)' } as const
+/**
+ * A workspace's colours for its page, from the presentation the server describes it with: the system's mode, unless the reader chose one (the class
+ * `dashboardThemeScript` and the appearance setting put on the root). The page's own ground is the background before any script draws on it.
+ */
+export const dashboardInkCss = (presentation: Pick<DashboardPresentation, 'light' | 'dark'>) =>
+  `:root{${declarations(presentation.light)}}@media (prefers-color-scheme:dark){:root:not(.light){${declarations(presentation.dark)}}}:root.dark{${declarations(presentation.dark)}}`
+  + `html,body{background:var(${dashboardInkVariable('background')})}`
+
+/**
+ * Run in the page's head before anything is drawn: the mode the reader chose on this browser, as the root's class. A browser that keeps no storage for
+ * the page (its cookies are off) has no choice to read, and draws the system's mode.
+ */
+export const dashboardThemeScript = `if(navigator.cookieEnabled){var t=localStorage.getItem(${JSON.stringify(PLATFORM_THEME_STORAGE_KEY)});if(t==='dark'||t==='light')document.documentElement.classList.add(t)}`
+
+/** The widths the shell changes at: the theme's own `sm`, `md` and `lg`, and the one that admits a third pane. */
+export const dashboardWidthQueries = { sm: '(min-width: 40rem)', md: '(min-width: 48rem)', lg: '(min-width: 64rem)', wide: `(min-width: ${DASHBOARD_THREE_PANE_WIDTH}px)` } as const
+export type DashboardWidth = keyof typeof dashboardWidthQueries
 
 const widths = Object.entries(dashboardWidthQueries)
 /**

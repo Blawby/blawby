@@ -1,24 +1,17 @@
-import { DASHBOARD_THREE_PANE_WIDTH } from '../../../../shared/dashboard-presentation'
-import { useSyncExternalStore } from 'react'
+import { useLayoutEffect, useMemo, useState, useSyncExternalStore, type RefObject } from 'react'
+import { dashboardWidthQueries, type DashboardWidth } from '../../../../shared/dashboard-web-css'
+import type { At, Breakpoints } from './breakpoints'
+export type { At, Breakpoints } from './breakpoints'
 
-export type { Breakpoints } from './breakpoints'
-import type { Breakpoints } from './breakpoints'
-
-import { dashboardWidthQueries } from '../../../../shared/dashboard-web-css'
-
-const queries = { ...dashboardWidthQueries, wide: `(min-width: ${DASHBOARD_THREE_PANE_WIDTH}px)` } as const
-// The server cannot know the width: it opens the panes a desktop does and draws both bars, and the page's CSS shows the one for the width. Once the
-// browser has answered it draws only that bar, and the page's CSS still sets every width-dependent value.
-const server: Breakpoints = { sm: true, md: true, lg: true, wide: false, known: false }
 let current: Breakpoints | undefined
 
 function read(): Breakpoints {
-  const next = { sm: matchMedia(queries.sm).matches, md: matchMedia(queries.md).matches, lg: matchMedia(queries.lg).matches, wide: matchMedia(queries.wide).matches, known: true }
+  const next = { sm: widthNow('sm'), md: widthNow('md'), lg: widthNow('lg'), wide: widthNow('wide') }
   if (!current || current.sm !== next.sm || current.md !== next.md || current.lg !== next.lg || current.wide !== next.wide) current = next
   return current
 }
 function subscribe(notify: () => void) {
-  const lists = Object.values(queries).map(query => matchMedia(query))
+  const lists = Object.values(dashboardWidthQueries).map(query => matchMedia(query))
   for (const list of lists) list.addEventListener('change', notify)
   return () => { for (const list of lists) list.removeEventListener('change', notify) }
 }
@@ -26,13 +19,43 @@ function subscribe(notify: () => void) {
 /** The attributes the page's own code reads: the shell's bars and panes, by name. */
 export const data = (set: Record<string, string>): object => ({ dataSet: set })
 
+/** A screen's widths, read from the browser and read again as they change. The shell reads none: the page's CSS arranges it (`useAt`). */
+export function useBreakpoints(): Breakpoints {
+  return useSyncExternalStore(subscribe, read)
+}
+
 const css = (value: unknown) => value === undefined ? 'initial' : typeof value === 'number' ? `${value}px` : String(value)
 /**
  * A style's value below a width and from it, chosen by the page's CSS: of the two properties one is empty and the other unset at every width
- * (shared/dashboard-web-css.ts), so the value is the fallback of the unset one.
+ * (shared/dashboard-web-css.ts), so the value is the fallback of the unset one. A value that takes no unit is given as a string.
  */
-export const at = <T>(_bp: Breakpoints, from: 'sm' | 'md' | 'lg', below: T, above: T): T => `var(--below-${from},${css(below)}) var(--from-${from},${css(above)})` as T
+const at: At = <T>(from: DashboardWidth, below: T, above: T): T => `var(--below-${from},${css(below)}) var(--from-${from},${css(above)})` as T
+/** The shell's values for the width: the same at every width on the web, where the page's CSS resolves them. */
+export const useAt = (): At => at
 
-export function useBreakpoints(): Breakpoints {
-  return useSyncExternalStore(subscribe, read, () => server)
+/** Whether the window is at least `from` wide now: for a choice made as something opens, never for what is drawn. */
+export const widthNow = (from: DashboardWidth) => matchMedia(dashboardWidthQueries[from]).matches
+
+/** Whether the leaf `opened` names is a sheet over its index: decided below `lg` as it opens, and kept while it stays open. */
+export function useSheet(opened: string | undefined): boolean {
+  return useMemo(() => opened !== undefined && !widthNow('lg'), [opened])
+}
+
+/**
+ * Whether a pane draws its screen, and so reads its document: the deepest pane at once, any other once the page's CSS shows it, and from then on
+ * while it is held. A pane the width hides reads nothing until the reader can see it.
+ */
+export function useDrawn(frame: RefObject<unknown>, active: boolean): boolean {
+  const [shown, setShown] = useState(false)
+  useLayoutEffect(() => {
+    if (shown || active) return
+    const element = frame.current as Element | null
+    if (!element) throw new Error('A pane is drawn without its frame')
+    const visible = () => element.getClientRects().length > 0
+    if (visible()) return setShown(true)
+    const observer = new ResizeObserver(() => { if (visible()) { observer.disconnect(); setShown(true) } })
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [shown, active, frame])
+  return shown || active
 }

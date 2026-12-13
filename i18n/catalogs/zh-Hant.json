@@ -6764,5 +6764,16 @@
   "cms.review_the_prompt_then_send_it": "先檢查提示內容，再傳送。",
   "cms.take_photo": "拍照",
   "cms.camera_access_is_required_to_take_a_photo": "請在設定中允許取用相機以拍照。",
-  "cms.the_camera_could_not_be_opened_choose_a_photo_instead": "無法開啟相機，請改為選擇照片。"
+  "cms.the_camera_could_not_be_opened_choose_a_photo_instead": "無法開啟相機，請改為選擇照片。",
+  "cms.q_and_a": "問答",
+  "cms.no_articles_published_yet": "尚未發布文章",
+  "cms.no_social_posts_published_yet": "尚未發布社群貼文",
+  "cms.social_posts_value_1": "社群貼文：{value_1}",
+  "cms.no_job_listings_yet": "尚無職缺",
+  "cms.open_positions_value_1_listings_value_2": "招募中：{value_1} · 職缺：{value_2}",
+  "cms.newsletter_not_set_up": "未設定",
+  "cms.newsletter_contacts_value_1": "電子報聯絡人：{value_1}",
+  "cms.questions_and_answers_on_your_website": "您網站上的問答",
+  "cms.applies_to_every_home_in_your_business": "適用於您業務中的所有房源。",
+  "cms.applies_to_every_home_only_owners_and_admins_can_change_it": "適用於您業務中的所有房源。僅擁有者和管理員可變更。"
 }

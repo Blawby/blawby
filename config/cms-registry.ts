@@ -29,12 +29,12 @@ export interface CmsPageCapability {
 
 // Organization content editors open in the dashboard on both web and iOS.
 export const websiteContentEditors = ([
-  { id: 'pages', label: 'Pages' },
-  { id: 'careers', label: 'Careers' },
-  { id: 'blog', label: 'Blog' },
-  { id: 'newsletter', label: 'Newsletter' },
-  { id: 'posts', label: 'Posts' },
-  { id: 'qa', label: 'Q&A' },
+  { id: 'pages' },
+  { id: 'careers' },
+  { id: 'blog' },
+  { id: 'newsletter' },
+  { id: 'posts' },
+  { id: 'qa' },
 ] as const).map(editor => ({
   ...editor, key: `organization.${editor.id}`, route: editor.id, scope: 'organization' as const,
   section: editor.id === 'pages' ? 'pages' as const : 'collections' as const,

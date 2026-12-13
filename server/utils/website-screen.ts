@@ -42,12 +42,12 @@ export function websiteScreenPane(event: H3Event, slug: string, screen: string):
   const opens = screen === 'index' ? `${website}/pages` : undefined
   return { slug, statements: [...plan.queries, ...extra], opens, read: async ({ db, organization, rows }) => {
     await assertOrganizationWideAccess(db, memberAccessPrincipal(organization, { env, event }))
-    const resource = await plan.read(rows.slice(0, plan.queries.length), slug)
+    const locale = applicationLocale(event)
+    const resource = await plan.read(rows.slice(0, plan.queries.length), slug, locale)
     const settings = 'settings' in resource ? resource.settings : resource
     const sitePages = pagePlan?.read(rows.slice(plan.queries.length), settings.id).pages ?? []
     const languages = languagePlan?.read(rows.slice(plan.queries.length), settings.id, slug)
     const extraRows = rows.slice(plan.queries.length)
-    const locale = applicationLocale(event)
     const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
     const settingsPath = `/api/dashboard/settings?org=${encodeURIComponent(slug)}`
     const settingsCommit = { kind: 'save_organization_settings', path: settingsPath, method: 'PATCH' } as const

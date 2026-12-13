@@ -3,6 +3,7 @@ import { HTTPError } from 'nitro'
 import { publishEvent } from '~/server/events'
 import { automaticReviewRequestsSql } from '~/server/utils/review-requests'
 import { websiteContentEditors } from '~/config/cms-registry'
+import { platformText } from '~/shared/platform-locales'
 import { isLodgingConfirmationMode, lodgingBookingChoices } from '~/shared/lodging-booking'
 import { LODGING_BOOKING_POLICY_COLUMNS, lodgingBookingPolicy } from '~/server/utils/lodging-booking-policy'
 import { isLegalPracticeSite, isPlatformSite, resolvePublicSite } from '~/utils/site-routing'
@@ -138,7 +139,8 @@ export function prepareWebsiteSettings(organizationId: string | { sql: string },
     : { query: `SELECT status, COUNT(*) AS count FROM career_jobs WHERE organization_id = ${organizationId.sql} GROUP BY status` }
   return {
     queries: [...settings.queries, ...pages.queries, recentArticleCardsQuery(organizationId), recentPostCardsQuery(organizationId), newsletterOrganizationQuery(organizationId), careersQuery],
-    async read(rows: D1Result[], slug: string, newsletterSummary?: { contacts: number | null }) {
+    async read(rows: D1Result[], slug: string, locale: string, newsletterSummary?: { contacts: number | null }) {
+      const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
       const saved = settings.read(rows.slice(0, settings.queries.length))
       const { pages: pageRows, source_locale } = pages.read(rows.slice(settings.queries.length, -4), saved.id)
       const articles = recentArticleCards(rows.at(-4)!.results)
@@ -149,22 +151,23 @@ export function prepareWebsiteSettings(organizationId: string | { sql: string },
       const totalCount = careerCounts.reduce((total, row) => total + row.count, 0)
       const titles = (items: Record<string, unknown>[]) =>
         items.map(item => item.title).filter(title => typeof title === 'string' && title.length > 0).slice(0, 3).join(' · ')
-      const countLabel = (count: number, noun: string) => `${count} ${noun}${count === 1 ? '' : 's'}`
+      // Each editor's line, in the reader's language: its first titles, or what it holds.
       const summaries = {
-        pages: titles(pageRows) || 'No pages yet',
-        blog: titles(articles) || 'No articles published yet',
-        careers: totalCount ? `${openCount} open position${openCount === 1 ? '' : 's'} · ${totalCount} listing${totalCount === 1 ? '' : 's'}` : 'No job listings yet',
-        newsletter: newsletter.contacts === null ? 'Not set up' : countLabel(newsletter.contacts, 'newsletter contact'),
-        posts: titles(posts) || (posts[0] ? countLabel(posts[0].total, 'social post') : 'No social posts published yet'),
-        qa: 'Questions and answers on your website',
+        pages: titles(pageRows) || t('no_pages_yet'),
+        blog: titles(articles) || t('no_articles_published_yet'),
+        careers: totalCount ? t('open_positions_value_1_listings_value_2', { value_1: openCount, value_2: totalCount }) : t('no_job_listings_yet'),
+        newsletter: newsletter.contacts === null ? t('newsletter_not_set_up') : t('newsletter_contacts_value_1', { value_1: newsletter.contacts }),
+        posts: titles(posts) || (posts[0] ? t('social_posts_value_1', { value_1: posts[0].total }) : t('no_social_posts_published_yet')),
+        qa: t('questions_and_answers_on_your_website'),
       }
+      const labels = { pages: t('pages'), careers: t('careers'), blog: t('blog'), newsletter: t('newsletter'), posts: t('posts'), qa: t('q_and_a') }
       return {
         success: true, settings: saved,
         pages: pageRows,
         source_locale,
         articles, posts, newsletter,
-        content_editors: websiteContentEditors.map(({ id, label, route }) => ({
-          id, label, summary: summaries[id], to: `/dashboard/${encodeURIComponent(slug)}/website/${route}`,
+        content_editors: websiteContentEditors.map(({ id, route }) => ({
+          id, label: labels[id], summary: summaries[id], to: `/dashboard/${encodeURIComponent(slug)}/website/${route}`,
         })),
       }
     },

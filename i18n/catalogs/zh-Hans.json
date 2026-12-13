@@ -6771,5 +6771,17 @@
   "cms.review_the_prompt_then_send_it": "先检查提示内容，再发送。",
   "cms.take_photo": "拍照",
   "cms.camera_access_is_required_to_take_a_photo": "请在设置中允许访问相机，以便拍照。",
-  "cms.the_camera_could_not_be_opened_choose_a_photo_instead": "无法打开相机，请改为选择照片。"
+  "cms.the_camera_could_not_be_opened_choose_a_photo_instead": "无法打开相机，请改为选择照片。",
+  "cms.q_and_a": "问答",
+  "cms.no_articles_published_yet": "尚未发布文章",
+  "cms.no_social_posts_published_yet": "尚未发布社交帖子",
+  "cms.social_posts_value_1": "社交帖子：{value_1}",
+  "cms.no_job_listings_yet": "尚无招聘信息",
+  "cms.open_positions_value_1_listings_value_2": "招聘中：{value_1} · 职位：{value_2}",
+  "cms.newsletter_not_set_up": "未设置",
+  "cms.newsletter_contacts_value_1": "新闻通讯联系人：{value_1}",
+  "cms.questions_and_answers_on_your_website": "您网站上的问答",
+  "cms.applies_to_every_home_in_your_business": "适用于您业务中的所有房源。",
+  "cms.applies_to_every_home_only_owners_and_admins_can_change_it": "适用于您业务中的所有房源。仅所有者和管理员可更改。",
+  "cms.there_was_no_room_for_the_other_photos": "没有空间容纳其他照片。"
 }

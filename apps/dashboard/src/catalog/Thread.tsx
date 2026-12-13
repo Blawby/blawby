@@ -273,7 +273,7 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
   // A paste into the composer adds the images copied with it, where the device pastes files.
   useEffect(() => {
     const node = composer.current as unknown as Pick<EventTarget, 'addEventListener' | 'removeEventListener'> | null
-    const pasted = host.photos?.pasted
+    const pasted = host.photos?.carried
     if (!photosAllowed || !pasted || typeof node?.addEventListener !== 'function') return
     const onPaste = (event: Event) => {
       // The photos join the composer as it is when they are ready, not as it was when the paste began.

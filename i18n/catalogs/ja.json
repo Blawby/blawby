@@ -6771,5 +6771,17 @@
   "cms.review_the_prompt_then_send_it": "プロンプトを確認してから送信してください。",
   "cms.take_photo": "写真を撮る",
   "cms.camera_access_is_required_to_take_a_photo": "写真を撮るには、設定でカメラへのアクセスを許可してください。",
-  "cms.the_camera_could_not_be_opened_choose_a_photo_instead": "カメラを起動できませんでした。代わりに写真を選択してください。"
+  "cms.the_camera_could_not_be_opened_choose_a_photo_instead": "カメラを起動できませんでした。代わりに写真を選択してください。",
+  "cms.q_and_a": "Q&A",
+  "cms.no_articles_published_yet": "公開済みの記事はまだありません",
+  "cms.no_social_posts_published_yet": "公開済みのSNS投稿はまだありません",
+  "cms.social_posts_value_1": "SNS投稿：{value_1}",
+  "cms.no_job_listings_yet": "求人はまだありません",
+  "cms.open_positions_value_1_listings_value_2": "募集中：{value_1}・求人：{value_2}",
+  "cms.newsletter_not_set_up": "未設定",
+  "cms.newsletter_contacts_value_1": "ニュースレターの連絡先：{value_1}",
+  "cms.questions_and_answers_on_your_website": "ウェブサイトのよくある質問",
+  "cms.applies_to_every_home_in_your_business": "ビジネスのすべての宿泊施設に適用されます。",
+  "cms.applies_to_every_home_only_owners_and_admins_can_change_it": "ビジネスのすべての宿泊施設に適用されます。変更できるのはオーナーと管理者のみです。",
+  "cms.there_was_no_room_for_the_other_photos": "ほかの写真を追加する空きがありませんでした。"
 }

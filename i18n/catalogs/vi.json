@@ -6771,5 +6771,17 @@
   "cms.review_the_prompt_then_send_it": "Xem lại lời nhắc, rồi gửi đi.",
   "cms.take_photo": "Chụp ảnh",
   "cms.camera_access_is_required_to_take_a_photo": "Cho phép truy cập máy ảnh trong phần Cài đặt để chụp ảnh.",
-  "cms.the_camera_could_not_be_opened_choose_a_photo_instead": "Không thể mở máy ảnh. Hãy chọn một ảnh có sẵn."
+  "cms.the_camera_could_not_be_opened_choose_a_photo_instead": "Không thể mở máy ảnh. Hãy chọn một ảnh có sẵn.",
+  "cms.q_and_a": "Hỏi & đáp",
+  "cms.no_articles_published_yet": "Chưa có bài viết nào được đăng",
+  "cms.no_social_posts_published_yet": "Chưa có bài đăng mạng xã hội nào",
+  "cms.social_posts_value_1": "Bài đăng mạng xã hội: {value_1}",
+  "cms.no_job_listings_yet": "Chưa có tin tuyển dụng nào",
+  "cms.open_positions_value_1_listings_value_2": "Vị trí đang tuyển: {value_1} · Tin tuyển dụng: {value_2}",
+  "cms.newsletter_not_set_up": "Chưa thiết lập",
+  "cms.newsletter_contacts_value_1": "Liên hệ nhận bản tin: {value_1}",
+  "cms.questions_and_answers_on_your_website": "Hỏi đáp trên trang web của bạn",
+  "cms.applies_to_every_home_in_your_business": "Áp dụng cho tất cả nhà cho thuê trong doanh nghiệp của bạn.",
+  "cms.applies_to_every_home_only_owners_and_admins_can_change_it": "Áp dụng cho tất cả nhà cho thuê trong doanh nghiệp của bạn. Chỉ chủ sở hữu và quản trị viên mới có thể thay đổi.",
+  "cms.there_was_no_room_for_the_other_photos": "Không còn chỗ cho các ảnh khác."
 }

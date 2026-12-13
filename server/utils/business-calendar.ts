@@ -6,7 +6,7 @@ import { BUSINESS_CALENDAR_ENDPOINT, BUSINESS_CALENDAR_QUERY, businessCalendarLi
 import { calendarSettingsLink } from '~/shared/calendar-settings'
 import type { BusinessCalendarScreen, CatalogRow, CatalogScreenDocument } from '~/shared/catalog-screen'
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
-import { calendarReservationPath } from '~/shared/messages-contract'
+import { bookingEditorPath, calendarReservationPath } from '~/shared/messages-contract'
 import { platformText } from '~/shared/platform-locales'
 import { currencyFractionDigits } from '~/shared/currencies'
 import { formatMinorAmount } from '~/shared/prices'
@@ -538,9 +538,10 @@ async function presentBusinessCalendar(event: H3Event, { slug, day, params, requ
     const state = item.blocked ? text('blocked') : item.kind === 'post' ? undefined : status(item.status)
     const schedule = stay && item.stay_moment ? text(item.stay_moment === 'arrival' ? 'check_in' : 'checkout') : undefined
     const summary = stay ? item.name : [item.subtitle, item.location_title].filter(Boolean).join(' · ')
+    const booking = item.booking_id && item.to && (!day || item.to === bookingEditorPath(slug, item.booking_id))
     const facts = [schedule, time, stay && item.party_size != null ? party(item.party_size) : undefined, state].filter(Boolean).join(' · ')
     return { id: item.id, group: item.day_key, label: item.title, summary: summary ?? undefined, lines: [facts],
-      to: (item.booking_id && item.to ? reservation(item.booking_id) : item.to) ?? undefined,
+      to: (booking && item.booking_id ? reservation(item.booking_id) : item.to) ?? undefined,
       image: item.guest_image_url ?? item.resource_image_url, image_fit: 'cover', ...(item.guest_image_url ? { avatar: true as const } : {}),
       icon: stay ? 'i-lucide-house' : item.kind === 'post' ? 'i-lucide-newspaper' : 'i-lucide-ticket',
     }
@@ -570,6 +571,7 @@ async function presentBusinessCalendar(event: H3Event, { slug, day, params, requ
       }),
     }
   } else if ((payload || sessions) && !operation && (day || view === 'list')) {
+    if (day) screen.row_style = 'cards'
     const visible = [...byDay].filter(([key]) => day ? key === day : key.startsWith(month))
     for (const [key, values] of visible) {
       groups.push({ id: key, label: formatCalendarDate(key, locale, dateLabel), ...(day ? {} : { to: dateTo(key).to }) })

@@ -112,6 +112,7 @@ export async function readDashboardCatalogPath(event: H3Event, path: string, que
 
 export async function loadDashboardCatalog(event: H3Event, organizationSlug?: string, preloaded?: CatalogData, query: Record<string, unknown> = getQuery(event)) {
   const result = await readDashboardCatalog(event, organizationSlug, preloaded, query)
+  if (query.view === 'agreement') return result
   const document = (result as { document?: CatalogScreenDocument }).document
   if (document) finishCatalogDocument(event, document)
   return result

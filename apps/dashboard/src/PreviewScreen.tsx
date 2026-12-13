@@ -15,14 +15,14 @@ const MOBILE_WIDTH = 390
  * The guest page a record shows to visitors, full screen. The route holds the mode and the device (`editMode=preview`, `previewViewport`),
  * so a reload or a link opens the same view; the document is read only while it is open.
  */
-export function PreviewScreen({ host, documentPath, colorScheme, route, initialDocument, revalidate, unreadable }: DashboardProps) {
+export function PreviewScreen({ host, documentPath, colorScheme, route, initialDocument, served, revalidate, unreadable }: DashboardProps) {
   const say = useMessage()
   const [path, query] = (route ?? '').split('?') as [string, string | undefined]
   const search = new URLSearchParams(query)
   const open = search.get('editMode') === 'preview'
   const requested = search.get('previewViewport') ?? 'desktop'
   const viewport = VIEWPORTS.find(value => value === requested)
-  const { raw: doc, unread } = useCatalogDocument({ host, endpoint: documentPath, initialDocument, revalidate, unreadable })
+  const { raw: doc, unread } = useCatalogDocument({ host, endpoint: documentPath, initialDocument, served, revalidate, unreadable })
   const [failure, setFailure] = useState('')
   const { width } = useWindowDimensions()
   const systemScheme = useColorScheme()

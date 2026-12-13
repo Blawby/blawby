@@ -124,6 +124,8 @@ export interface DashboardProps {
   host: DashboardHost
   colorScheme?: 'light' | 'dark'
   initialDocument?: unknown
+  /** `initialDocument` came in this page's HTML from the server that built it: drawn as it is, where a document the app reads is checked against its contract. */
+  served?: boolean
   /** `initialDocument` was read before this screen opened: draw it, and read the document again behind it. */
   revalidate?: boolean
   route?: string

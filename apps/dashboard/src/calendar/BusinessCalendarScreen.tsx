@@ -9,8 +9,8 @@ import type { DashboardProps } from '../host'
 import { AllHomesScreen, CatalogDocumentView, PlacesScreen } from '../screens'
 
 /** The Calendar owns one document read across all its views. All Homes draws the scope and first window that document already carries. */
-export function BusinessCalendarScreen({ host, documentPath, route, colorScheme, initialDocument, revalidate, unreadable }: DashboardProps) {
-  const reading = useCatalogDocument({ host, endpoint: documentPath, initialDocument, revalidate, unreadable })
+export function BusinessCalendarScreen({ host, documentPath, route, colorScheme, initialDocument, served, revalidate, unreadable }: DashboardProps) {
+  const reading = useCatalogDocument({ host, endpoint: documentPath, initialDocument, served, revalidate, unreadable })
   const document = reading.raw
   const inset = useBreakpoints().sm ? 24 : 12
   const operation = document?.business_calendar?.operation

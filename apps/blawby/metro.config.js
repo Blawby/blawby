@@ -14,4 +14,11 @@ config.resolver.resolveRequest = (context, moduleName, platform) =>
 config.resolver.sourceExts = config.resolver.sourceExts.filter(ext => ext !== 'css')
 config.resolver.assetExts.push('css')
 
+// The browser runs a module when what it imported from it is first used, not when the module importing it loads: a contract's schemas are built by
+// the first document the app reads, after the page's own documents are drawn. The apps load as before.
+// https://metrobundler.dev/docs/configuration/#gettransformoptions
+config.transformer.getTransformOptions = async (_entryPoints, { platform }) => ({
+  transform: { experimentalImportSupport: true, inlineRequires: platform === 'web' },
+})
+
 module.exports = config

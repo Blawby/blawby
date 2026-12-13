@@ -105,16 +105,19 @@ export function placesCalendarQueries(organization: BatchQuery, userId: string |
   return [...placesIdentityQueries(org, userId, only), ...slotReadQueries({ organization: org, products, ...instants(window), scope: 'editor', now: new Date().toISOString() })]
 }
 
-const assignedPlaceSql = (product: string, location = false, user = '?', exactLocation = false) => `EXISTS (SELECT 1 FROM member m
-    WHERE m.organizationId = ${product}.organization_id AND m.userId = ${user} AND (
-      ${roleMatchesSql('m.role', workspaceOperationsRoles)}
-      OR ${location ? `${exactLocation ? `${locationAccessSql({ role: 'm.role', user: 'm.userId', member: 'm.id', organization: 'm.organizationId', organizationWide: '0' }, product)} OR ` : ''}EXISTS (SELECT 1 FROM product_locations pl JOIN product_booking_configs cfg ON cfg.organization_id = pl.organization_id AND cfg.product_id = pl.product_id
+const assignedPlacePredicate = (product: string, member: string, location: boolean, exactLocation: boolean) => `(
+      ${roleMatchesSql(`${member}.role`, workspaceOperationsRoles)}
+      OR ${location ? `${exactLocation ? `${locationAccessSql({ role: `${member}.role`, user: `${member}.userId`, member: `${member}.id`, organization: `${member}.organizationId`, organizationWide: '0' }, product)} OR ` : ''}EXISTS (SELECT 1 FROM product_locations pl JOIN product_booking_configs cfg ON cfg.organization_id = pl.organization_id AND cfg.product_id = pl.product_id
         JOIN products p ON p.organization_id = cfg.organization_id AND p.id = cfg.product_id
         WHERE pl.organization_id = ${product}.organization_id AND pl.location_id = ${product}.id
-          AND ((${roleMatchesSql('m.role', assignedOperationsRoles)} AND cfg.assigned_member_id = m.id)
-            OR (p.kind = 'table' AND ${listingGrantSql('pl.organization_id', 'pl.product_id', 'm.id', 'calendar', 'm.role')})))`
-      : `(${roleMatchesSql('m.role', assignedOperationsRoles)} AND c.assigned_member_id = m.id)
-        OR ${listingGrantSql(`${product}.organization_id`, `${product}.id`, 'm.id', 'calendar', 'm.role')}`}))`
+          AND ((${roleMatchesSql(`${member}.role`, assignedOperationsRoles)} AND cfg.assigned_member_id = ${member}.id)
+            OR (p.kind = 'table' AND ${listingGrantSql('pl.organization_id', 'pl.product_id', `${member}.id`, 'calendar', `${member}.role`)})))`
+      : `(${roleMatchesSql(`${member}.role`, assignedOperationsRoles)} AND c.assigned_member_id = ${member}.id)
+        OR ${listingGrantSql(`${product}.organization_id`, `${product}.id`, `${member}.id`, 'calendar', `${member}.role`)}`})`
+
+const assignedPlaceSql = (product: string, location = false, user = '?', exactLocation = false) => `EXISTS (SELECT 1 FROM member m
+    WHERE m.organizationId = ${product}.organization_id AND m.userId = ${user}
+      AND ${assignedPlacePredicate(product, 'm', location, exactLocation)})`
 
 export function calendarLocationAccessSql(location: string, user: string) {
   return assignedPlaceSql(location, true, user, true)
@@ -147,13 +150,19 @@ function placesIdentityQueries(org: BatchQuery, userId: string | { sql: string }
   }]
 }
 
-export function placesPresenceQuery(organization: BatchQuery, userId: string | { sql: string }, kind?: PlaceKind): BatchQuery {
-  const all = placesIdentityQueries(organization, userId)
-  const places = kind === 'offering' ? [all[1]!] : kind === 'location' ? [all[0]!] : all
-  const visible = places.map(place => `EXISTS (SELECT 1 FROM (${place.query}) WHERE assigned = 1)`).join(' OR ')
-  return { query: `SELECT (${visible}) AS has_places`, params: places.flatMap(place => place.params ?? []) }
+export function placesPresenceSql(organization: string, member: string) {
+  const bookable = `FROM products p INDEXED BY products_org_kind_idx
+    CROSS JOIN product_booking_configs c ON c.organization_id = p.organization_id AND c.product_id = p.id`
+  const offerings = `EXISTS (SELECT 1 ${bookable}
+    WHERE p.organization_id = ${organization} AND p.kind IN ('experience', 'service')
+      AND ${assignedPlacePredicate('p', member, false, false)})`
+  const locations = `EXISTS (SELECT 1 ${bookable}
+    JOIN product_locations link ON link.organization_id = p.organization_id AND link.product_id = p.id
+    JOIN business_locations l ON l.organization_id = link.organization_id AND l.id = link.location_id
+    WHERE p.organization_id = ${organization} AND p.kind = 'table'
+      AND ${assignedPlacePredicate('l', member, true, false)})`
+  return { locations, offerings }
 }
-
 
 /** The places the reader may see, without their days: the calendar's own identity statements, so a page that draws both sends them once. */
 export function visiblePlaces(organization: BatchQuery, userId: string | { sql: string }) {

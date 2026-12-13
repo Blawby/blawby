@@ -1,7 +1,7 @@
 import type { H3Event } from 'nitro'
 import { dashboardOrgQueryParam, readDashboardMemberResources, prepareDashboardLocations, type DashboardOrganizationRow, type MemberResources } from '~/server/utils/dashboard-context'
 import { HTTPError } from 'nitro'
-import { placesPresenceQuery } from '~/server/domain/places'
+import { placesPresenceSql } from '~/server/domain/places'
 import { stayHomeMemberScope } from '~/server/domain/stays'
 import { roleMatchesSql, rolesAllowing } from '~/utils/organization-access'
 import type { CalendarCapabilities } from '~/shared/calendar-capabilities'
@@ -32,9 +32,7 @@ export function localizedCalendarPresentation(locale: string) {
 /** Calendar applicability is read from the same accessible homes and sessions as its views. */
 export function prepareCalendarCapabilities(organization: BatchQuery, userId: string | { sql: string }, locale: string) {
   const user = typeof userId === 'string' ? { sql: '?', params: [userId] } : { ...userId, params: [] }
-  const source = { query: 'workspace.id', params: [] }
-  const places = placesPresenceQuery(source, { sql: 'membership.userId' })
-  const sessions = placesPresenceQuery(source, { sql: 'membership.userId' }, 'offering')
+  const places = placesPresenceSql('workspace.id', 'membership')
   const manages = roleMatchesSql('membership.role', rolesAllowing({ operations: ['update'] }))
   const opens = roleMatchesSql('membership.role', [...rolesAllowing({ operations: ['update'] }), ...rolesAllowing({ operations: ['assigned'] }), ...rolesAllowing({ operations: ['listing_calendar'] })])
   const catalog = roleMatchesSql('membership.role', [...rolesAllowing({ products: ['read'] }), ...rolesAllowing({ products: ['assigned'] })])
@@ -46,8 +44,8 @@ export function prepareCalendarCapabilities(organization: BatchQuery, userId: st
   const scopeParams = [...user.params, ...organization.params ?? []]
   const query: BatchQuery = { query: `SELECT json_object('can_open', ${opens}, 'manages', ${manages},
       'has_homes', ${hasHomes}, 'defaults_to_homes', ${defaultsToHomes},
-      'has_sessions', (${catalog} AND (${sessions.query})), 'has_places', (${places.query})) AS calendar_json
-    ${scope}`, params: [...sessions.params ?? [], ...places.params ?? [], ...scopeParams] }
+      'has_sessions', (${catalog} AND ${places.offerings}), 'has_places', (${places.locations} OR ${places.offerings})) AS calendar_json
+    ${scope}`, params: scopeParams }
   const homesDefault: BatchQuery = { query: `SELECT 1 ${scope} AND ${defaultsToHomes}`, params: scopeParams }
   return { query, homesDefault, read(result: D1Result) { return decode((result.results[0] as { calendar_json: string } | undefined)?.calendar_json) }, decode }
 
@@ -153,7 +151,7 @@ export function presentDashboardContext(
   return {
     success: true as const,
     personal_workspace: personalWorkspace(locale),
-    organization: { ...business, effective_plan, media, features, calendar, workspace: describeWorkspace(business, locale), member_id: memberId },
+    organization: { ...business, effective_plan, media, features, calendar, workspace: describeWorkspace(business, locale, calendar.default_mode), member_id: memberId },
     locations,
     has_unread,
     workspaces,

@@ -421,6 +421,7 @@ export async function flushRequestMetrics(event: HTTPEvent, response: Response) 
       response.headers.set('x-d1-batch-count', String(metrics.batchRoundTrips))
       response.headers.set('x-d1-single-count', String(metrics.singleStatementRoundTrips))
       response.headers.set('x-d1-round-trip-count', String(metrics.batchRoundTrips + metrics.singleStatementRoundTrips))
+      response.headers.set('x-d1-rows-read', String(metrics.rowsRead))
       response.headers.set('x-d1-duration-ms', metrics.d1DurationMs.toFixed(2))
       response.headers.set('x-total-duration-ms', totalDuration.toFixed(2))
       if (Object.keys(metrics.phases).length > 0 && !response.headers.has('server-timing')) {

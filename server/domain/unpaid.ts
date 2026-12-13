@@ -41,6 +41,16 @@ export const stayMoneyColumns = (alias: string, when = '1') => `
       FROM (SELECT * FROM payments WHERE organization_id = ${alias}.organization_id AND subject_type = 'booking' AND subject_id = ${alias}.id ORDER BY created_at, id)
     ) END AS online_payments_json`
 
+/** Totals by installment for the calendar's overdue indicator. Receipt details belong to the reservation. */
+export const stayCalendarMoneySql = (booking: string, online: string, when: string) => `CASE WHEN ${when} THEN json_object(
+  'offline_payments_json', (SELECT json_group_array(json_object('period_start', period_start, 'amount_minor', amount_minor)) FROM (
+    SELECT period_start, SUM(amount_minor) AS amount_minor FROM offline_payments
+    WHERE organization_id = ${booking}.organization_id AND booking_id = ${booking}.id AND purpose = 'payment' GROUP BY period_start)),
+  'online_payments_json', json(COALESCE(${online}.online_payments_json, '[]')),
+  'installments_json', json(${online}.installments_json),
+  'deposit_received_minor', ${depositReceivedSql(`${booking}.organization_id`, `${booking}.id`)}
+) END`
+
 /** The facts of a stay its money is measured against. */
 export interface LedgerStay { owner: 'app' | 'channel'; channel: StayChannel; check_in_date: string; check_out_date: string; total_minor: number; monthly_rate_minor: number | null; timezone: string }
 

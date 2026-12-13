@@ -78,6 +78,7 @@ const calendarStay = z.object({
   unit: z.literal('nights'), booking_id: z.string().check(z.minLength(1)), product_id: z.string().check(z.minLength(1)),
   status: z.string(), guest_name: z.nullable(z.string()), adults: amount, children: amount,
   check_in_date: calendarDate, check_out_date: calendarDate,
+  conversation_id: z.optional(z.nullable(z.string())), total_minor: z.optional(amount), paid_minor: z.optional(z.int()),
   guest_count_label: z.string(), channel: z.optional(z.enum(STAY_CHANNELS)), overbooked: z.optional(z.literal(true)), owed_minor: z.optional(amount), to: z.optional(path),
 })
 
@@ -91,6 +92,7 @@ export const homeCalendarWindowSchema = z.extend(calendarWindow, {
   homes: z.array(calendarHomeRow), bookings: z.array(calendarStay), manage: z.boolean(),
   calendar: z.object({ can_create_stay: z.boolean() }), presentation: calendarPresentationSchema,
   price_labels: z.record(z.string().check(z.regex(/^[A-Z]{3}$/)), z.record(z.string().check(z.regex(/^\d+$/)), calendarPriceLabel)),
+  pagination: z.optional(z.object({ next_cursor: z.nullable(z.string()), total: z.optional(amount) })),
 })
 
 /** The upper bound is exclusive. */
@@ -99,6 +101,10 @@ export const homeCalendarWindowSchema = z.extend(calendarWindow, {
 export const ALL_HOMES_FIRST_WINDOW_DAYS = 42
 /** A phone draws about six days in portrait and uses the same range reader as it scrolls. */
 export const ALL_HOMES_PHONE_FIRST_WINDOW_DAYS = 18
+/** At 1440 × 900, the grid fits 16 visible or partially visible homes, with eight more in the opening page. */
+export const ALL_HOMES_PAGE_SIZE = 24
+export const ALL_HOMES_VISIBLE_DESKTOP_DAYS = 20
+export const ALL_HOMES_VISIBLE_PHONE_DAYS = 6
 
 export const homeCalendarScopeSchema = z.object({
   session_id: z.string().check(z.minLength(1)), all_homes: homeCalendarViewportSchema, all_homes_window: homeCalendarWindowSchema, calendar: calendarCapabilitiesSchema,

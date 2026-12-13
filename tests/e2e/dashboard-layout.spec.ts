@@ -11,7 +11,7 @@ import { countCatalog, type CatalogCounts } from '../../utils/product-presentati
 import { seed, seededTenant } from './seed/manifest'
 import { readLocalTenant } from './test-env'
 import { addLocalDays, calendarDayOffset } from '../../shared/calendar-date'
-import { ALL_HOMES_FIRST_WINDOW_DAYS, homeCalendarWindowSchema, placesCalendarWindowSchema } from '../../shared/home-calendar-viewport'
+import { ALL_HOMES_PAGE_SIZE, ALL_HOMES_VISIBLE_DESKTOP_DAYS, homeCalendarWindowSchema, placesCalendarWindowSchema } from '../../shared/home-calendar-viewport'
 import { formatCalendarDate, localDateAt, localDateTimeToInstant } from '../../utils/timezone'
 const WIDE = { width: 1440, height: 900 }
 const PHONE = { width: 390, height: 844 }
@@ -131,18 +131,31 @@ test('All Homes draws its first dates from the calendar document and returns to 
     const { from, to } = payload
     const days = calendarDayOffset(from, to)
     expect(days).toBeGreaterThan(0)
-    expect(payload.homes).toHaveLength(64)
+    expect(payload.homes).toHaveLength(ALL_HOMES_PAGE_SIZE)
+    expect(payload.pagination).toMatchObject({ total: 64, next_cursor: expect.any(String) })
     const exactDates = Array.from({ length: days }, (_, index) => addLocalDays(from, index))
     for (const { nights } of payload.homes) expect(nights.map(night => night.date)).toEqual(exactDates)
     reads.push({ from, to, days, bytes: body.length, timing: response.headers()['server-timing'] ?? null })
-    return { from, to, days, payload }
+    const continuation = new URL(operation.scope.all_homes.viewport.endpoint, baseURL)
+    continuation.searchParams.set('from', from)
+    continuation.searchParams.set('to', to)
+    continuation.searchParams.set('cursor', payload.pagination!.next_cursor!)
+    const later = await page.request.get(continuation.href)
+    expect(later.status(), await later.text()).toBe(200)
+    expect(later.headers()['x-d1-round-trip-count']).toBe('1')
+    const second = homeCalendarWindowSchema.parse(await later.json())
+    expect(second.homes).toHaveLength(ALL_HOMES_PAGE_SIZE)
+    expect(second.pagination?.next_cursor).toBeNull()
+    const ordered = [...payload.homes, ...second.homes].map(row => row.home.product_id)
+    expect(ordered).toEqual(Array.from({ length: 64 }, (_, index) => tenant.products[`cabin-${String(index + 1).padStart(2, '0')}`]?.id))
+    return { from, to, days, payload, second }
   }
 
-  const requested: Array<{ from: string; to: string }> = []
+  const requested: Array<{ from: string; to: string; cursor: string | null }> = []
   page.on('request', request => {
     const url = new URL(request.url())
     if (url.pathname === '/api/dashboard/bookings/calendar' && url.searchParams.get('unit') === 'nights') {
-      requested.push({ from: url.searchParams.get('from') ?? '', to: url.searchParams.get('to') ?? '' })
+      requested.push({ from: url.searchParams.get('from') ?? '', to: url.searchParams.get('to') ?? '', cursor: url.searchParams.get('cursor') })
     }
   })
 
@@ -177,28 +190,29 @@ test('All Homes draws its first dates from the calendar document and returns to 
     const visibleDays = Math.ceil((width - Math.min(homeWidth, Math.floor(width * 0.44))) / dayWidth)
     viewport.width = width
     viewport.visibleDays = visibleDays
-    expect(opening.days).toBe(ALL_HOMES_FIRST_WINDOW_DAYS)
+    expect(opening.days).toBeLessThanOrEqual(ALL_HOMES_VISIBLE_DESKTOP_DAYS + 2)
     expect(opening.days).toBeGreaterThanOrEqual(visibleDays)
 
     const gridBox = await horizontal.boundingBox()
     if (!gridBox) throw new Error('The calendar scroller did not have a visible viewport')
     await page.mouse.move(gridBox.x + gridBox.width / 2, gridBox.y + gridBox.height / 2)
     await measureFrames('vertical', async () => {
+      const next = page.waitForResponse(response => new URL(response.url()).searchParams.has('cursor') && response.url().includes('/api/dashboard/bookings/calendar'))
+      await page.mouse.wheel(0, 6_000)
+      expect((await next).status()).toBe(200)
       await page.mouse.wheel(0, 6_000)
       await expect(page.getByRole('button', { name: 'Cabin 64', exact: true })).toBeInViewport()
     })
     const original = await vertical.evaluate(element => element.scrollTop)
     viewport.top = original
     expect(original).toBeGreaterThan(0)
-    // Scrolling down reads no dates.
-    expect(requested).toEqual([])
+    expect(requested).toEqual([{ from: expect.any(String), to: expect.any(String), cursor: opening.payload.pagination!.next_cursor }])
     const startX = await horizontal.evaluate(element => element.scrollLeft)
     const requestsBeforeScroll = requested.length
     // The first night past the right edge (scrolling down left the dates where they were), which the scroll brings in from the first dates.
     const lastShown = shown.at(-1)
     if (!lastShown) throw new Error('The grid showed no nights for Cabin 01')
     const entered = addLocalDays(lastShown, 1)
-    expect(entered < opening.to).toBe(true)
     await measureFrames('horizontal', async () => {
       await page.mouse.wheel(dayWidth * 2 + 1, 0)
       await expect.poll(() => horizontal.evaluate(element => element.scrollLeft)).toBeGreaterThan(startX)
@@ -206,15 +220,13 @@ test('All Homes draws its first dates from the calendar document and returns to 
       await expect(entering).toBeInViewport()
       await expect(entering).not.toHaveText('…')
     })
-    expect(requested.slice(requestsBeforeScroll).filter(entry => entry.from <= entered && entered < entry.to)).toEqual([])
-    // Once the reader moves across the dates, the page after the first dates is read before it scrolls into view.
-    await expect.poll(() => requested.some(entry => entry.from === opening.to)).toBe(true)
+    await expect.poll(() => requested.length).toBeGreaterThan(requestsBeforeScroll)
 
-    const june = opening.payload.bookings.find(stay => stay.product_id === cabin.id && stay.guest_name === 'June Park')
+    const june = opening.second.bookings.find(stay => stay.product_id === cabin.id && stay.guest_name === 'June Park')
     if (!june?.to) throw new Error('The signed Calendar data did not authorize the Cabin 64 reservation')
     const stay = vertical.getByRole('button', { name: /^Cabin 64,.*June Park/ })
     await expect(stay).toBeInViewport()
-    await page.screenshot({ path: testInfo.outputPath('calendar-cabin64.png') })
+    await page.screenshot({ path: testInfo.outputPath('calendar-paged-desktop.png') })
     const before = await stay.boundingBox()
     if (!before) throw new Error('The Cabin 64 reservation had no visible position')
     viewport.before = { x: before.x, y: before.y }
@@ -250,7 +262,7 @@ test('All Homes draws its first dates from the calendar document and returns to 
     await page.keyboard.press('Shift+ArrowLeft')
     // The selection names its days, the home as its row does, and its length.
     const shortDay = (date: string) => new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }).format(Date.parse(date))
-    const cabin63Name = opening.payload.homes.find(row => row.home.product_id === adjacentHome.id)?.home.internal_name
+    const cabin63Name = opening.second.homes.find(row => row.home.product_id === adjacentHome.id)?.home.internal_name
     if (!cabin63Name) throw new Error('The signed calendar did not include Cabin 63')
     await expect(page.getByText(`${shortDay(addLocalDays(lastNight, -2))} – ${shortDay(lastNight)} · ${cabin63Name} · 3 days`, { exact: true })).toBeVisible()
 
@@ -270,7 +282,7 @@ test('All Homes draws its first dates from the calendar document and returns to 
     const bothHomes = await listBookings({ product_ids: JSON.stringify([cabin.id, niran.product_id]) })
     expect(bothHomes.map(stay => stay.booking_id).sort()).toEqual([june.booking_id, niran.booking_id].sort())
 
-    const cabinInventory = opening.payload.homes.find(row => row.home.product_id === cabin.id)
+    const cabinInventory = opening.second.homes.find(row => row.home.product_id === cabin.id)
     if (!cabinInventory?.night_editor) throw new Error('The signed calendar did not authorize editing Cabin 64')
     const cabinToday = localDateAt(new Date(), cabinInventory.home.timezone)
     const pastRange = { from: addLocalDays(cabinToday, -1), to: cabinToday }
@@ -309,7 +321,7 @@ test('All Homes draws its first dates from the calendar document and returns to 
     await expect(page.getByRole('button', { name: 'Search', exact: true })).toBeVisible()
     await expect(vertical.getByRole('button', { name: 'Cabin 64', exact: true })).toBeInViewport()
     await expect(page.getByRole('button', { name: 'View: Homes', exact: true })).toHaveCount(0)
-    await page.screenshot({ path: testInfo.outputPath('calendar-shared-header-compact.png') })
+    await page.screenshot({ path: testInfo.outputPath('calendar-paged-phone.png') })
     const currentMonth = june.check_in_date.slice(0, 7)
     const nextMonth = addLocalDays(currentMonth + '-01', 31).slice(0, 7)
     const monthLabel = (month: string, monthStyle: 'short' | 'long', year?: 'numeric') =>
@@ -328,6 +340,44 @@ test('All Homes draws its first dates from the calendar document and returns to 
     await testInfo.attach('calendar-viewport-reads.json', {
       body: JSON.stringify({ reads, viewport, frameTimings, errors }, null, 2), contentType: 'application/json',
     })
+  }
+})
+
+test('Catalog keeps earlier listings when it loads the next page on desktop and phone', async ({ page, baseURL }, testInfo) => {
+  const tenant = seededTenant('lodging')
+  await dismissPreviewToolbar(page)
+  await loginAs(page.request, baseURL!, undefined, tenant.organizationId)
+  const path = `/dashboard/${tenant.slug}/products`
+  for (const [label, viewport] of [['desktop', WIDE], ['phone', PHONE]] as const) {
+    await page.setViewportSize(viewport)
+    const opening = await page.request.get('/api/dashboard/catalog', { params: { org: tenant.slug, document: 'true' } })
+    expect(opening.status(), await opening.text()).toBe(200)
+    expect(opening.headers()['x-d1-round-trip-count']).toBe('1')
+    const data = catalogScreenDocumentSchema.parse(await opening.json())
+    expect(data.cards?.map(row => row.id)).toEqual(Array.from({ length: 6 }, (_, index) => tenant.products[`cabin-0${index + 1}`]?.id))
+    const nextPath = data.card_page?.next
+    if (!nextPath) throw new Error('The first catalog page did not have a continuation')
+    const request = new URL(nextPath, baseURL)
+    const isContinuation = (value: URL) => value.pathname === request.pathname && value.search === request.search
+    if (label === 'phone') await page.route(isContinuation, route => route.fulfill({ status: 503, body: 'synthetic failure' }), { times: 1 })
+    const continued = page.waitForResponse(response => isContinuation(new URL(response.url())))
+    await open(page, path)
+    const first = page.getByTestId(`selector-item-${tenant.products['cabin-01']?.id}`)
+    await expect(first).toBeVisible()
+    const seventh = page.getByTestId(`selector-item-${tenant.products['cabin-07']?.id}`)
+    await page.getByTestId(`selector-item-${tenant.products['cabin-06']?.id}`).scrollIntoViewIfNeeded()
+    expect((await continued).status()).toBe(label === 'phone' ? 503 : 200)
+    if (label === 'phone') {
+      const failure = page.getByTestId('catalog-page-failure')
+      await expect(failure).toBeVisible()
+      await expect(failure).not.toContainText('synthetic failure')
+      await expect(first).toHaveCount(1)
+      await failure.getByRole('button', { name: 'Try again' }).click()
+    }
+    await seventh.scrollIntoViewIfNeeded()
+    await expect(seventh).toBeInViewport()
+    await expect(first).toHaveCount(1)
+    await page.screenshot({ path: testInfo.outputPath(`catalog-paged-${label}.png`) })
   }
 })
 

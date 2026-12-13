@@ -606,13 +606,14 @@ function taskContextQueries(organizationId: string | { sql: string }, listedTask
   const set = (name: string) => `(SELECT value FROM json_each((SELECT ids FROM ${name})))`
   const named = contextIdSets('listed', org, set('booking_set'), set('stay_set'), includeDetails)
   const sets: BatchQuery[] = [
-    { query: 'listed AS (SELECT t.* FROM tasks t WHERE t.id IN (SELECT value FROM json_each((SELECT ids FROM merged_set))))' },
+    { query: `listed AS MATERIALIZED (SELECT ${includeDetails ? 't.*' : 't.organization_id, t.kind, t.subject_type, t.subject_id, t.product_id, t.location_id'}
+      FROM tasks t WHERE t.id IN (SELECT value FROM json_each((SELECT ids FROM merged_set))))` },
     { query: `scope(organization_id, user_id) AS (SELECT ${organization.sql}, ${user.sql})`, params: [...organization.params, ...user.params] },
     { query: `booking_ids(id) AS ${named.bookings}, booking_set AS MATERIALIZED (SELECT json_group_array(id) AS ids FROM booking_ids)` },
     { query: `stay_ids(id) AS ${named.stays}, stay_set AS MATERIALIZED (SELECT json_group_array(id) AS ids FROM stay_ids)` },
     { query: `product_ids(id) AS (${named.products}), product_set AS MATERIALIZED (SELECT json_group_array(id) AS ids FROM product_ids)` },
   ]
-  const [facts, details] = taskContextParts(org)
+  const [facts, details] = taskContextParts(org, includeDetails)
   const parts = includeDetails ? [...facts, ...details] : facts
   const merged = mergeStatements({ query: `SELECT id FROM (${listedTasks.sql})`, params: listedTasks.params }, parts, sets, ['booking_set', 'stay_set', 'product_set'])
   return { queries: [merged.query], read: ([combined]: D1Result[]): D1Result[] => merged.read(combined!) }
@@ -644,7 +645,7 @@ function contextIdSets(listed: string, org: string, bookingSet: string, staySet:
   return { bookings, stays, products }
 }
 
-function taskContextParts(org: string): [facts: BatchQuery[], details: BatchQuery[]] {
+function taskContextParts(org: string, includeDetails: boolean): [facts: BatchQuery[], details: BatchQuery[]] {
   const query = (query: string): BatchQuery => ({ query })
   const bookingIds = '(SELECT value FROM json_each(booking_set.ids))'
   const productIds = 'SELECT value FROM json_each(product_set.ids)'
@@ -659,11 +660,9 @@ function taskContextParts(org: string): [facts: BatchQuery[], details: BatchQuer
   const outcomePhotos = messagePhotoRowsSql("mp.owner_type = 'message' AND mp.owner_id IN (SELECT message_id FROM closure)", '', ', mp.sort_order, ma.mime_type')
   return [[
     query(`SELECT slug, vertical FROM organization WHERE id = ${org}`),
-    query(`SELECT m.id, m.userId, u.name FROM member m JOIN user u ON u.id = m.userId WHERE m.organizationId = ${org}
-      AND (m.id IN (SELECT assigned_member_id FROM listed) OR m.userId IN (SELECT closed_by_user_id FROM listed))`),
     query(`SELECT id, title FROM business_locations WHERE organization_id = ${org} AND id IN (SELECT location_id FROM listed WHERE kind <> 'turnover')`),
-    query(`SELECT m.id, m.template_title, m.status, CASE WHEN m.error_code = 'GUEST_UNREACHABLE' THEN m.reason END AS unreachable_reason,
-      (SELECT c.id FROM conversations c WHERE c.organization_id = m.organization_id AND c.booking_id = m.booking_id AND c.kind = 'booking') AS conversation_id, m.booking_id
+    query(`SELECT m.id, m.booking_id${includeDetails ? `, m.template_title, m.status, CASE WHEN m.error_code = 'GUEST_UNREACHABLE' THEN m.reason END AS unreachable_reason,
+      (SELECT c.id FROM conversations c WHERE c.organization_id = m.organization_id AND c.booking_id = m.booking_id AND c.kind = 'booking') AS conversation_id` : ''}
       FROM listed task CROSS JOIN scheduled_guest_messages m ON m.id = task.subject_id AND m.organization_id = task.organization_id
       WHERE task.subject_type = 'scheduled_guest_message'`),
     query(`SELECT candidate.id, ${consultationBookingSql('candidate.id', 'candidate.organization_id')} AS booking_id FROM product_sessions candidate
@@ -676,21 +675,23 @@ function taskContextParts(org: string): [facts: BatchQuery[], details: BatchQuer
       WHERE s.organization_id = ${org} AND s.product_session_id IS NULL`),
     query(`SELECT id, json_extract(payload_json, '$.guest.name') AS guest_name, json_extract(payload_json, '$.participant.title') AS participant
       FROM conversations WHERE organization_id = ${org} AND kind = 'booking' AND booking_id IN ${bookingIds}`),
-    query(`SELECT p.id, p.kind, CASE WHEN p.kind = 'stay' THEN c.internal_name ELSE p.name END AS name, ${checklistColumnsSql('c')}
+    query(`SELECT p.id, p.kind, CASE WHEN p.kind = 'stay' THEN c.internal_name ELSE p.name END AS name${includeDetails ? `, ${checklistColumnsSql('c')}` : ''}
       FROM products p LEFT JOIN product_stay_configs c ON c.organization_id = p.organization_id AND c.product_id = p.id
       WHERE p.organization_id = ${org} AND p.id IN (${productIds})`),
     pictures,
-    query(`SELECT m.id, m.body, m.conversation_id, json_extract(c.payload_json, '$.guest.name') AS guest_name, json_extract(c.payload_json, '$.participant.title') AS participant
-      FROM messages m JOIN conversations c ON c.organization_id = m.organization_id AND c.id = m.conversation_id
-      WHERE m.organization_id = ${org} AND m.id IN ${subjects('message')}`),
-    query(`SELECT o.id, o.number, o.conversation_id, o.delivery_method, json_extract(o.shipping_details, '$.address.country') AS country,
-        json_extract(c.payload_json, '$.guest.name') AS guest_name,
-        (SELECT group_concat(l.title || CASE WHEN l.variant_title IS NULL THEN '' ELSE ' (' || l.variant_title || ')' END || ' × ' || l.quantity, ', ') FROM order_lines l WHERE l.organization_id = o.organization_id AND l.order_id = o.id) AS items,
+    query(`SELECT o.id, o.number, o.delivery_method, json_extract(o.shipping_details, '$.address.country') AS country,
+        json_extract(c.payload_json, '$.guest.name') AS guest_name${includeDetails ? `, o.conversation_id,
+        (SELECT group_concat(l.title || CASE WHEN l.variant_title IS NULL THEN '' ELSE ' (' || l.variant_title || ')' END || ' × ' || l.quantity, ', ') FROM order_lines l WHERE l.organization_id = o.organization_id AND l.order_id = o.id) AS items` : ''},
         (SELECT l.product_id FROM order_lines l WHERE l.organization_id = o.organization_id AND l.order_id = o.id AND l.sort_order = 0) AS first_product_id
       FROM listed task CROSS JOIN orders o ON o.id = task.subject_id AND o.organization_id = task.organization_id
         LEFT JOIN conversations c ON c.organization_id = o.organization_id AND c.id = o.conversation_id
       WHERE task.subject_type = 'order'`),
   ], [
+    query(`SELECT m.id, m.userId, u.name FROM member m JOIN user u ON u.id = m.userId WHERE m.organizationId = ${org}
+      AND (m.id IN (SELECT assigned_member_id FROM listed) OR m.userId IN (SELECT closed_by_user_id FROM listed))`),
+    query(`SELECT m.id, m.body, m.conversation_id, json_extract(c.payload_json, '$.guest.name') AS guest_name, json_extract(c.payload_json, '$.participant.title') AS participant
+      FROM messages m JOIN conversations c ON c.organization_id = m.organization_id AND c.id = m.conversation_id
+      WHERE m.organization_id = ${org} AND m.id IN ${subjects('message')}`),
     query(`WITH closure AS (${closure})
       SELECT closure.task_id, closure.message_id, closure.body, photos.owner_id, photos.id, photos.kind, photos.provider, photos.cloudflare_image_id,
         photos.public_url, photos.thumbnail_url, photos.alt_text, photos.width, photos.height, photos.mime_type, photos.sort_order
@@ -704,14 +705,16 @@ function taskContextParts(org: string): [facts: BatchQuery[], details: BatchQuer
 }
 
 async function taskContext(env: MediaLinkEnv, organizationId: string, rows: TaskRow[], results: Array<{ results: unknown[] }>): Promise<Context> {
-  const [organizations, members, locations, messages, privateConsultations, booked, stayRows, requests, products, pictures, reportRows, orderRows, closureRows = [], declineRows = []]
+  const [organizations, locations, messages, privateConsultations, booked, stayRows, requests, products, pictures, orderRows,
+    members = [], reportRows = [], closureRows = [], declineRows = []]
     = results.map(result => result.results) as [
-      Array<{ slug: string; vertical: string }>, Array<{ id: string; userId: string; name: string }>, Array<{ id: string; title: string }>,
+      Array<{ slug: string; vertical: string }>, Array<{ id: string; title: string }>,
       DeliveryTaskMessage[],
       Array<{ id: string; booking_id: string | null }>, BookedRow[], StayRow[], Array<{ id: string; guest_name: string | null; participant: string | null }>,
-      Array<{ id: string; name: string | null; kind: ProductKind } & { [K in keyof ChecklistColumns]: ChecklistColumns[K] | null }>, unknown[],
-      Array<{ id: string; conversation_id: string; guest_name: string | null; participant: string | null; body: string | null }>,
+      Array<{ id: string; name: string | null; kind: ProductKind } & { [K in keyof ChecklistColumns]?: ChecklistColumns[K] | null }>, unknown[],
       Array<{ id: string; number: number; conversation_id: string | null; guest_name: string | null; delivery_method: string; items: string; first_product_id: string | null; country: string | null }>,
+      Array<{ id: string; userId: string; name: string }>?,
+      Array<{ id: string; conversation_id: string; guest_name: string | null; participant: string | null; body: string | null }>?,
       Array<{ task_id: string; message_id: string; body: string | null } & (MessagePhotoRow | { owner_id: null })>?,
       Array<{ task_id: string; name: string; reason: string | null }>?,
     ]
@@ -720,7 +723,7 @@ async function taskContext(env: MediaLinkEnv, organizationId: string, rows: Task
   const placements = groupMediaPlacements(pictures)
   const offerings = new Map(products.map(product => [product.id, product]))
   // Each home's checklist with its reference photos linked for this reader, made once for the tasks that name it.
-  const checklists = new Map(await Promise.all(products.filter(product => product.turnover_checklist !== null)
+  const checklists = new Map(await Promise.all(products.filter(product => product.turnover_checklist != null)
     .map(async product => [product.id, await checklistOf(env, { turnover_checklist: product.turnover_checklist!, turnover_references: product.turnover_references! }, product.id)] as const)))
   const stays = new Map(stayRows.map(stay => [stay.id, stay]))
   const stay = (id: string) => { const row = stays.get(id); return row ? stayFacts(row) : null }

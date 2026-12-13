@@ -480,6 +480,12 @@ const catalogScreenSchema = z.object({
   /** What a reservation's travel itinerary prints; shown by a row whose action is `print_itinerary`. */
   itinerary: z.optional(catalogItinerarySchema),
   card_layout: z.optional(z.object({ image_ratio: z.number().check(z.positive()), missing_image_label: z.string() })),
+  card_page: z.optional(z.object({
+    next: z.nullable(z.string().check(z.startsWith('/api/dashboard/catalog?'))),
+    first: z.string().check(z.startsWith('/api/dashboard/catalog?')),
+    failed_label: z.string(), retry_label: z.string(), loading_label: z.string(),
+    counts: z.optional(z.record(z.string(), z.int().check(z.gte(0)))),
+  })),
   search: z.optional(z.object({ label: z.string(), empty_label: z.string() })),
   /** The search palette opened over the dashboard: the business's records read from `results_path`, then this document's rows, filtered by what is typed. */
   palette: z.optional(z.object({ title: z.string(), placeholder: z.string(), results_path: z.optional(z.string()), /** Other documents whose rows the palette also searches: the screens this Menu opens. */ documents: z.optional(z.array(z.string().check(z.startsWith('/api/')))), empty_label: z.string(), failure_label: z.string(), close_label: z.string(), groups: z.record(z.string(), z.string()), fallback_group: z.string() })),

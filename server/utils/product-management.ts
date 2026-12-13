@@ -720,10 +720,13 @@ export function preparePublicExperiences(scope: string | { sql: string }) {
 }
 
 /** Catalog cards need offering facts, prices and one image. The editor reads the complete product. */
-export function prepareCatalogOfferings(input: { organizationId: string | { sql: string }; assignedUserId?: OfferingReadScope; kind?: ProductKind; locationId?: string; includeDishes?: boolean }) {
+export function prepareCatalogOfferings(input: { organizationId: string | { sql: string }; assignedUserId?: OfferingReadScope; kind?: ProductKind; locationId?: string; includeDishes?: boolean; page?: { size: number; after?: [string, string] } }) {
   const { organizationId } = input
-  const { selection: base, params } = organizationProductSelection(input)
-  const selection = input.includeDishes ? base : `${base} AND p.kind <> 'dish'`
+  const { selection: base, params: baseParams } = organizationProductSelection(input)
+  const page = input.page
+  const selection = `${base}${input.includeDishes ? '' : " AND p.kind <> 'dish'"}${page?.after ? ' AND (p.name, p.id) > (?, ?)' : ''}
+    ${page ? 'ORDER BY p.name, p.id LIMIT ?' : ''}`
+  const params = [...baseParams, ...page?.after ?? [], ...page ? [page.size] : []]
   const ids = { query: `SELECT p.id ${selection}`, params }
   const relationships = productHydrationQueries(organizationId, ids).slice(0, 6)
   const queries = [

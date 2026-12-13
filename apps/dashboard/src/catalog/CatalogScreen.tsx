@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState, useContext } from 'react'
-import { Pressable, ScrollView, Text, useColorScheme, View } from 'react-native'
+import { ActivityIndicator, Pressable, ScrollView, Text, useColorScheme, View } from 'react-native'
 import { catalogScreenDocumentSchema, type ActivationReview, type CatalogListEdit, type CatalogRow, type CatalogScreenAction, type CatalogScreenDocument, type DeleteCatalogSection } from '../../../../shared/catalog-screen'
 import { approvalRoute, type DashboardHost } from '../host'
 import { CatalogReadPlaceholder } from './CatalogReadPlaceholder'
@@ -35,6 +35,7 @@ import { Settings } from './Settings'
 import { Thread } from './Thread'
 import { SaveBar, SurfaceInset, TextStep } from '../SaveBar'
 import { PageSheet } from '../FormControls'
+import { FailureCard } from '../FailureCard'
 
 /** One server catalog document, the contract installed iOS decodes, rendered once for every family that uses it. */
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -61,6 +62,53 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
   const [confirmation, setConfirmation] = useState<ConfirmationAction>()
   const [busy, setBusy] = useState(false)
   const [query, setQuery] = useState('')
+  const cardPage = raw?.card_page
+  const term = query.trim()
+  const [cardReads, setCardReads] = useState<{ raw: CatalogScreenDocument; term: string; cards: CatalogRow[]; next: string | null }>()
+  const [cardFailure, setCardFailure] = useState<{ raw: CatalogScreenDocument; term: string; path: string }>()
+  const [readingCards, setReadingCards] = useState(false)
+  const cardRequest = useRef<AbortController | null>(null)
+  const cardExtent = useRef({ height: 0, content: 0 })
+  const activeCards = cardReads?.raw === raw && cardReads?.term === term ? cardReads : undefined
+  const failedCards = cardFailure?.raw === raw && cardFailure?.term === term ? cardFailure : undefined
+  const nextCardPage = activeCards ? activeCards.next : term ? null : cardPage?.next
+  const firstCardPage = term && cardPage ? cardPage.first + '&' + new URLSearchParams({ q: term }) : null
+  const readCards = useCallback(async (path: string, append: boolean) => {
+    if (!raw || cardRequest.current) return
+    const controller = new AbortController()
+    cardRequest.current = controller
+    setReadingCards(true)
+    setCardFailure(undefined)
+    try {
+      const result = catalogScreenDocumentSchema.parse(await host.request(path, 'GET', undefined, controller.signal))
+      if (controller.signal.aborted) return
+      if (!result.card_page || !result.cards) throw new Error('The response is missing its catalog page')
+      const incoming = result.cards
+      const next = result.card_page.next
+      if (next === path) throw new Error('The catalog cursor did not advance')
+      setCardReads(previous => {
+        const existing = append ? previous?.raw === raw && previous.term === term ? previous.cards : raw.cards ?? [] : []
+        const ids = new Set(existing.map(card => card.id))
+        return { raw, term, cards: [...existing, ...incoming.filter(card => !ids.has(card.id))], next }
+      })
+    } catch {
+      if (!controller.signal.aborted) setCardFailure({ raw, term, path })
+    } finally {
+      if (cardRequest.current === controller) {
+        cardRequest.current = null
+        setReadingCards(false)
+      }
+    }
+  }, [host, raw, term])
+  useEffect(() => {
+    setReadingCards(false)
+    if (firstCardPage) void readCards(firstCardPage, false)
+    return () => { cardRequest.current?.abort(); cardRequest.current = null }
+  }, [firstCardPage, readCards])
+  const moreCards = () => { if (nextCardPage && !failedCards) void readCards(nextCardPage, true) }
+  const fillCards = () => {
+    if (cardExtent.current.height > 0 && cardExtent.current.content > 0 && cardExtent.current.content <= cardExtent.current.height) moreCards()
+  }
   const [showChartTable, setShowChartTable] = useState(false)
   const [editing, setEditing] = useState(false)
   const [shown, setShown] = useState(Number.POSITIVE_INFINITY)
@@ -83,7 +131,11 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
   const provided = useRowsFrom(host, raw)
   const stored = useValuesFrom(host, raw)
   const valued = useMemo(() => raw && withValuesFrom(raw, stored), [raw, stored.result, stored.failure, stored.loading, stored.retry])
-  const doc = useMemo(() => valued && calendarMain(withRowsFrom(valued.document, provided.result)), [valued, provided.result])
+  const doc = useMemo(() => {
+    if (!valued) return undefined
+    const assembled = calendarMain(withRowsFrom(valued.document, provided.result))
+    return cardPage && (activeCards || term) ? { ...assembled, cards: activeCards?.cards ?? [] } : assembled
+  }, [valued, provided.result, cardPage, activeCards, term])
   const selection = useDateSelection(route)
   const systemScheme = useColorScheme()
   const scheme = colorScheme ?? systemScheme
@@ -246,12 +298,18 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
       <Gallery doc={doc} ink={ink} />
       {!(doc.date_grid && doc.intro?.layout === 'aside') && <Intro doc={doc} ink={ink} go={go} />}
       <SearchBox doc={doc} ink={ink} query={query} setQuery={setQuery} />
-      <Tiles doc={doc} ink={ink} query={query} go={go} route={route} />
+      <Tiles doc={doc} ink={ink} query={cardPage ? '' : query} go={go} route={route} />
+      {failedCards && cardPage && doc.empty_illustration ? <FailureCard testID="catalog-page-failure" origin={host.apiBaseUrl} ink={ink} failure={{
+        title: cardPage.failed_label, message: cardPage.failed_label, retry_label: cardPage.retry_label, image: doc.empty_illustration,
+        retry: () => void readCards(failedCards.path, failedCards.path !== firstCardPage),
+      }} /> : null}
+      {readingCards && cardPage ? <ActivityIndicator accessibilityLabel={cardPage.loading_label} /> : null}
+      {cardPage && term && activeCards && !activeCards.cards.length && doc.search ? <Text style={{ color: ink.secondary }}>{doc.search.empty_label}</Text> : null}
       <Cards doc={doc} ink={ink} go={go} showTable={showChartTable} toggleTable={() => setShowChartTable(current => !current)} />
       <InstallPrompt doc={doc} host={host} ink={ink} />
       {doc.date_grid && <DateGrid grid={doc.date_grid} ink={ink} go={to => go(to)} activeDay={doc.business_calendar?.day} selection={selection}
         aside={doc.intro?.layout === 'aside' ? <Intro doc={doc} ink={ink} go={go} /> : undefined} />}
-      <EmptyState doc={doc} ink={ink} go={go} />
+      {(!cardPage || !term && !readingCards && !failedCards) && <EmptyState doc={doc} ink={ink} go={go} />}
       {doc.notification_control && <DeviceNotifications control={doc.notification_control} host={host} ink={ink} />}
       <CatalogForm doc={doc} host={host} ink={ink} saved={saved} go={go} announce={announce} retitle={setRetitled} unsaved={setUnsaved} waiting={valued?.waiting} reveal={reveal} />
       {notice && doc.airbnb_notice ? <AirbnbNotice notice={doc.airbnb_notice} entries={notice.entries} host={host} ink={ink} done={() => { const next = notice.next; setNotice(undefined); next() }} /> : null}
@@ -305,7 +363,14 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
     <Thread doc={raw} host={host} ink={ink} route={route} /></View></LinkOrigin.Provider>
   return <LinkOrigin.Provider value={host.apiBaseUrl}><MediaLibraryLabels.Provider value={doc?.media_library}><View style={{ flex: fit ? undefined : 1, minHeight: 0, backgroundColor: ink?.background }}>
     {doc && ink ? fit ? <View style={{ gap: doc.presentation.gap, paddingHorizontal: inset, paddingBottom: inset }}>{content(doc, ink)}</View>
-      : <ScrollView ref={scroller} keyboardShouldPersistTaps="handled" contentContainerStyle={{ flexGrow: 1, paddingHorizontal: inset, paddingBottom: doc.save_label ? 0 : doc.floating_action ? FLOATING_ROOM : inset }}>
+      : <ScrollView ref={scroller} keyboardShouldPersistTaps="handled"
+        testID={cardPage ? 'catalog-card-scroll' : undefined}
+        onLayout={cardPage ? ({ nativeEvent }) => { cardExtent.current.height = nativeEvent.layout.height; fillCards() } : undefined}
+        onContentSizeChange={cardPage ? (_width, height) => { cardExtent.current.content = height; fillCards() } : undefined}
+        onScroll={cardPage ? ({ nativeEvent }) => {
+          if (nativeEvent.contentSize.height - nativeEvent.contentOffset.y - nativeEvent.layoutMeasurement.height < 240) moreCards()
+        } : undefined} scrollEventThrottle={cardPage ? 32 : undefined}
+        contentContainerStyle={{ flexGrow: 1, paddingHorizontal: inset, paddingBottom: doc.save_label ? 0 : doc.floating_action ? FLOATING_ROOM : inset }}>
         <View ref={scrolled} style={{ flexGrow: 1, gap: doc.presentation.gap }}>{content(doc, ink)}</View></ScrollView> : <CatalogReadPlaceholder unread={unread} unreadable={unreadable} retry={() => void reload()} scheme={scheme} origin={host.apiBaseUrl} inset={inset} />}
     {doc?.floating_action && ink && !editing ? <FloatingAction item={doc.floating_action} ink={ink} go={go} /> : null}
   </View></MediaLibraryLabels.Provider></LinkOrigin.Provider>

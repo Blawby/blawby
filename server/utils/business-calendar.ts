@@ -155,8 +155,8 @@ function prepareBusinessCalendar(event: H3Event, path: unknown, requestedOrg?: u
   // Whether the page draws the homes grid is known once the batch has read the capabilities and the offering, so the grid's scope and
   // first window ride in the same batch whenever the page may draw it.
   const homes = !homeView && (params.product_id || !day && (requestedView === undefined || requestedView === 'homes')) ? prepareCalendarPlacePresence(event, {
-    org: slug, product_id: params.product_id, from: params.from ?? params.date, location_id: params.location_id,
-  }, slug) : null
+    org: slug, product_id: params.product_id, from: params.from ?? params.date, location_id: params.location_id, q: params.q,
+  }, slug, true) : null
   // An offering's scheduled times over every window the page may draw; a stay's calendar is its homes grid instead.
   const slots = params.product_id ? {
     organization: { query: member.organization, params: [] }, scope: 'editor' as const, now: now.toISOString(),

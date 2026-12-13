@@ -161,16 +161,19 @@ function staySettingsPane(event: H3Event, slug: string, scope: Record<string, st
     const amount = (minor: number) => formatMinorAmount(minor, home.currency, locale)
     const units = (value: number, unit: 'hour' | 'day') => new Intl.NumberFormat(locale, { style: 'unit', unit, unitDisplay: 'long' }).format(value)
     const nights = (value: number) => value === 1 ? text('1_night') : text('calendar_settings_nights', { value_1: new Intl.NumberFormat(locale).format(value) })
-    const choice = (key: 'booking_lead_time' | 'max_days_notice' | 'turnover_days', label: string, hint: string, offered: readonly number[], format: (value: number) => string): CatalogField => ({
-      key: `calendar_rules.${key}`, label: text(label), kind: 'radio',
-      value: rules[key] === undefined ? 'unset' : String(rules[key]), choices: [
-        ...(rules[key] === undefined ? [{ value: 'unset', label: text('not_set'), body: {} }] : []),
+    const choice = (key: 'booking_lead_time' | 'max_days_notice' | 'turnover_days', label: string, hint: string, offered: readonly number[], format: (value: number) => string) => {
+      const stored = rules[key]
+      const selected = stored === undefined ? { value: 'unset', label: text('not_set'), body: {} }
+        : { value: String(stored), label: format(stored), body: { [key]: stored } }
+      const input: CatalogField = { key: `calendar_rules.${key}`, label: text(label), kind: 'radio', value: selected.value, hint: text(hint), choices: [
         ...offered.map(value => ({ value: String(value), label: format(value), body: { [key]: value } })),
-      ], hint: text(hint),
-    })
+        ...(stored === undefined || !offered.includes(stored) ? [selected] : []),
+      ] }
+      return { key, input, summary: selected.label }
+    }
     const choices = [
       choice('booking_lead_time', 'advance_notice', 'calendar_settings_notice_help', STAY_BOOKING_LEAD_TIMES,
-        hours => hours === 0 ? text('calendar_settings_same_day') : hours < 24 ? units(hours, 'hour') : units(hours / 24, 'day')),
+        hours => hours === 0 ? text('calendar_settings_same_day') : hours % 24 ? units(hours, 'hour') : units(hours / 24, 'day')),
       choice('turnover_days', 'calendar_settings_preparation', 'calendar_settings_preparation_help', STAY_TURNOVER_DAYS,
         value => value === 0 ? text('none') : nights(value)),
       choice('max_days_notice', 'calendar_settings_window', 'calendar_settings_window_help', STAY_AVAILABILITY_WINDOWS,
@@ -190,7 +193,7 @@ function staySettingsPane(event: H3Event, slug: string, scope: Record<string, st
       return [key, form] as const
     }
     const byId = new Map([
-      ...choices.map(input => editor(input.key.split('.').at(-1)!, input)),
+      ...choices.map(({ key, input }) => editor(key, input)),
       editor('minimum', minimum), editor('maximum', maximum),
       ...price.fields.slice(0, 2).map(input => editor(input.key === 'base_price_minor' ? 'nightly' : 'weekend', input)),
     ])
@@ -215,7 +218,7 @@ function staySettingsPane(event: H3Event, slug: string, scope: Record<string, st
       availability: () => [
         row('minimum', minimum.label, nights(home.min_nights)),
         row('maximum', maximum.label, rules.default_max_nights === undefined ? text('not_set') : nights(rules.default_max_nights)),
-        ...choices.map(input => row(input.key.split('.').at(-1)!, input.label, input.choices!.find(item => item.value === input.value)!.label)),
+        ...choices.map(({ key, input, summary }) => row(key, input.label, summary)),
       ],
       cancellations: () => [
         row('short-term', text('short_term_stays'), home.cancellation_policy ? policies[home.cancellation_policy].label : text('not_set'), `${listing}/cancellation/standard`),

@@ -54,15 +54,17 @@ function withValue(destination: string, key: string, value: string) {
   return target.pathname + target.search
 }
 
-function HeaderButton({ label, icon: Icon, ink, onPress, expanded, showLabel, testID }: {
-  label: string; icon: React.ComponentType<{ size?: number; color?: string }>; ink: CatalogInk; onPress(): void
-  expanded?: boolean; showLabel?: boolean; testID?: string
+function HeaderButton({ label, icon: Icon, ink, onPress, expanded, showLabel, testID, to, title }: {
+  label: string; icon: string | React.ComponentType<{ size?: number; color?: string }>; ink: CatalogInk; onPress(): void
+  expanded?: boolean; showLabel?: boolean; testID?: string; to?: string; title?: boolean
 }) {
-  return <Pressable testID={testID} accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ expanded }} onPress={onPress}
-    style={({ hovered }: { hovered?: boolean }) => ({ minHeight: 44, minWidth: 40, paddingHorizontal: 8, flexDirection: 'row', flexShrink: 1, gap: 5,
+  const link = useLink()
+  return <Pressable testID={testID} accessibilityLabel={label} accessibilityState={{ expanded }}
+    {...(to ? link(to, onPress) : { accessibilityRole: 'button' as const, onPress })}
+    style={({ hovered }: { hovered?: boolean }) => ({ minHeight: title ? 36 : 44, minWidth: 40, paddingHorizontal: title ? 0 : 8, flexDirection: 'row', flexShrink: 1, gap: 5,
       alignItems: 'center', justifyContent: 'center', borderRadius: 8, backgroundColor: expanded || hovered ? ink.muted : undefined })}>
-    {showLabel ? <Text numberOfLines={1} style={{ flexShrink: 1, color: ink.text, fontSize: 15, ...fontStyle('Poppins', 600) }}>{label}</Text> : null}
-    <Icon size={18} color={ink.text} />
+    {showLabel ? <Text numberOfLines={1} style={{ flexShrink: 1, color: ink.text, fontSize: title ? 18 : 15, ...fontStyle('Poppins', 600) }}>{label}</Text> : null}
+    {typeof Icon === 'string' ? <Picture name={Icon} size={18} color={ink.text} /> : <Icon size={18} color={ink.text} />}
   </Pressable>
 }
 
@@ -153,16 +155,17 @@ export function BusinessCalendarControls({ doc, host, ink, go, saved, selection,
   const monthFormat = header && new Intl.DateTimeFormat(header.locale, { month: 'short', timeZone: 'UTC' })
   const yearFormat = header && new Intl.NumberFormat(header.locale, { useGrouping: false })
   const scopeTitle = doc.back_style === 'button' && doc.back_to
+  const scopedPhone = Boolean(scopeTitle && compact)
   return <View style={{ gap: 8 }}>
     {!!failure && <Text accessibilityRole="alert" style={{ color: ink.accent }}>{failure}</Text>}
     {header ? <>
-      <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', columnGap: 4, rowGap: 2 }}>
-        {scopeTitle ? <Pressable testID="calendar-back" accessibilityLabel={doc.back_label} {...link(doc.back_to!, () => go(doc.back_to!))}
-          style={{ width: 40, height: 44, alignItems: 'center', justifyContent: 'center' }}><ArrowLeft size={20} color={ink.text} /></Pressable> : null}
-        <View style={{ flexGrow: 1, flexShrink: 1, minWidth: 110 }}>
-          {scopeTitle || !datePicker ? <Text accessibilityRole="header" numberOfLines={2} style={{ color: ink.text, fontSize: 17, ...fontStyle('Poppins', 600) }}>{doc.title}</Text> : null}
+      <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: scopedPhone ? 'nowrap' : 'wrap', columnGap: 4, rowGap: 2 }}>
+        {scopeTitle ? <HeaderButton testID="calendar-back" label={doc.back_label!} icon={ArrowLeft} ink={ink} to={scopeTitle} onPress={() => go(scopeTitle)} /> : null}
+        <View style={{ flexGrow: 1, flexShrink: 1, minWidth: scopedPhone ? 0 : 110 }}>
+          {scopeTitle || !datePicker ? <Text accessibilityRole="header" accessibilityLabel={doc.title} numberOfLines={scopedPhone ? 1 : 2}
+            style={{ color: scopedPhone ? ink.secondary : ink.text, fontSize: scopedPhone ? 12 : 17, ...fontStyle('Poppins', 600) }}>{doc.title}</Text> : null}
           {datePicker ? <View ref={monthAnchor} style={{ alignSelf: 'flex-start', maxWidth: '100%' }}>
-            <HeaderButton label={header.period} icon={ChevronDown} ink={ink} showLabel expanded={picker === 'month'} testID="calendar-month-picker"
+            <HeaderButton label={header.period} icon={ChevronDown} ink={ink} showLabel title={scopedPhone} expanded={picker === 'month'} testID="calendar-month-picker"
               onPress={() => { setYear(Number(control.month.slice(0, 4))); setPicker('month') }} />
             <Popover anchor={monthAnchor} open={picker === 'month'} close={closePicker} width={304} ink={ink}>
               <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -200,7 +203,9 @@ export function BusinessCalendarControls({ doc, host, ink, go, saved, selection,
           <HeaderButton label={header.filters_label} icon={Menu} ink={ink} expanded={picker === 'filters'} onPress={() => setPicker('filters')} />
           <Popover anchor={filtersAnchor} open={picker === 'filters'} close={closePicker} width={300} ink={ink}>{filterContents}</Popover>
         </View> : null}
-        {toolbarActions(doc, true).map(item => <ActionButton key={item.id} item={item} ink={ink} go={go} compact={compact} />)}
+        {toolbarActions(doc, true).map(item => scopedPhone && item.icon && item.to
+          ? <HeaderButton key={item.id} testID={`catalog-${item.id}`} label={item.label} icon={item.icon} ink={ink} to={item.to} onPress={() => go(item.to!, item.replace)} />
+          : <ActionButton key={item.id} item={item} ink={ink} go={go} compact={compact} />)}
         {!compact && (picking || nightPicking) && !selection.selecting ? button((picking ?? nightPicking)!.label, selection.start) : null}
       </View>
       {compact && (steps.length > 0 || picking || nightPicking) ? <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 4 }}>

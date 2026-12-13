@@ -6,27 +6,6 @@ import type { CatalogInk } from './ink'
 import { useLink } from './link'
 
 type Grid = NonNullable<CatalogScreenDocument['date_grid']>
-type Month = Grid['months'][number]
-type Stay = NonNullable<Grid['stays']>[number]
-
-// Each week clips ongoing stays at its edges. Arrivals and departures meet halfway through a turnover date.
-function weekBars(days: Month['days'], stays: readonly Stay[]) {
-  const first = days[0]!.date
-  const last = days.at(-1)!.date
-  const lanes: number[] = []
-  return stays.filter(stay => stay.check_in_date <= last && stay.check_out_date >= first).map(stay => {
-    const begins = stay.check_in_date >= first
-    const ends = stay.check_out_date <= last
-    const left = begins ? days.findIndex(day => day.date === stay.check_in_date) + 0.5 : 0
-    const right = ends ? days.findIndex(day => day.date === stay.check_out_date) + 0.5 : days.length
-    return { stay, begins, ends, left, right }
-  }).filter(bar => bar.right > bar.left).sort((a, b) => a.left - b.left || b.right - a.right).map(bar => {
-    const free = lanes.findIndex(end => end <= bar.left)
-    const lane = free < 0 ? lanes.length : free
-    lanes[lane] = bar.right
-    return { ...bar, lane }
-  })
-}
 
 export function DateGrid({ grid, ink, go, activeDay, selection, selectedNights, aside, hideTitle }: {
   grid: Grid; ink: CatalogInk; go(to: string): void; activeDay?: string
@@ -40,7 +19,7 @@ export function DateGrid({ grid, ink, go, activeDay, selection, selectedNights, 
   const hasRail = aside && availableWidth >= 840
   const compact = grid.months.length > 1
   const columns = compact ? width >= 768 ? 3 : width >= 500 ? 2 : 1 : 1
-  const stays = grid.stays ?? []
+  const stays = new Map(grid.stays?.map(stay => [stay.id, stay]))
   const spoken = new Set<string>()
   return <View onLayout={aside ? event => setAvailableWidth(event.nativeEvent.layout.width) : undefined}
     style={{ gap: 24, flexDirection: hasRail ? 'row' : 'column', alignItems: hasRail ? 'flex-start' : 'stretch' }}>
@@ -57,63 +36,75 @@ export function DateGrid({ grid, ink, go, activeDay, selection, selectedNights, 
           </View>
           {Array.from({ length: Math.ceil(month.days.length / 7) }, (_, week) => {
             const days = month.days.slice(week * 7, week * 7 + 7)
-            const bars = weekBars(days, stays)
+            const { bars = [], overflow } = month.weeks?.[week] ?? {}
             const barHeight = compact ? 4 : 24
-            const barTop = compact ? 21 : 52
+            const barTop = compact ? 21 : days.some(day => day.booking_count) ? 62 : 52
             const laneGap = compact ? 2 : 3
             const height = Math.max(compact ? 28 : 76, barTop + (bars.length ? (1 + Math.max(...bars.map(bar => bar.lane))) * (barHeight + laneGap) : 0) + 1)
-            return <View key={days[0]!.date} style={{ flexDirection: 'row', minHeight: height }}>
-              {days.map(day => {
-                const cancelled = new Set(day.cancelled_entry_indexes)
-                const tint = day.in_month ? ink.text : ink.secondary
-                const picked = activeDay === day.date || Boolean(
-                  selectedNights && day.date >= selectedNights.from && day.date < selectedNights.to ||
-                  selection?.range && day.date >= selection.range.from && day.date <= selection.range.to)
-                const selectable = Boolean(day.to && day.selectable !== false)
-                const open = day.to ? link(day.to, () => go(day.to!)) : {}
-                return <View key={day.date} testID={`day-${day.date}`} style={{ width: `${100 / 7}%`, paddingHorizontal: compact ? 1 : 2 }}>
-                  <Pressable accessibilityLabel={day.accessibility_label} aria-selected={day.today || picked}
-                    disabled={selection?.selecting ? !selectable : !day.to}
-                    {...(selection?.selecting ? { accessibilityRole: 'button' as const, onPress: () => selection.choose(day.date) } : open)}
-                    style={({ hovered }: { hovered?: boolean }) => ({ flex: 1, minHeight: height, minWidth: 0, overflow: 'hidden', alignItems: 'center',
-                      paddingTop: compact ? 1 : 4, paddingHorizontal: 2, borderWidth: 1, borderRadius: 6, borderColor: picked ? ink.accent : ink.border,
-                      backgroundColor: picked ? ink.today_fill : day.unavailable ? ink.closed_fill : hovered && day.to ? ink.muted : undefined })}>
-                    <View style={{ minWidth: compact ? 18 : 24, height: compact ? 18 : 24, borderRadius: 12, paddingHorizontal: 2,
-                      alignItems: 'center', justifyContent: 'center', backgroundColor: day.today ? ink.accent : undefined }}>
-                      <Text style={{ color: day.today ? ink.on_scrim : tint, fontSize: compact ? 10 : 14, ...fontStyle('Poppins', day.today ? 600 : 400),
-                        textDecorationLine: day.unavailable ? 'line-through' : 'none' }}>{day.label}</Text>
-                    </View>
-                    {!compact && day.detail ? <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}
-                      style={{ color: ink.secondary, fontSize: 11, lineHeight: 17, maxWidth: '100%', fontVariant: ['tabular-nums'],
-                        textDecorationLine: day.unavailable ? 'line-through' : 'none' }}>{day.detail}</Text> : null}
-                    {!compact && !day.detail && day.entries.length && !stays.length ? <Text numberOfLines={1} style={{ color: ink.secondary, fontSize: 11, lineHeight: 17, maxWidth: '100%' }}>{day.entries[0]}</Text> : null}
-                    {!compact && cancelled.size ? <View aria-hidden style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 2 }}>
-                      {Array.from({ length: day.entries.length + cancelled.size }, (_, index) =>
-                        <View key={index} style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: cancelled.has(index) ? ink.border : ink.accent }} />)}
-                    </View> : null}
-                    {compact && day.entries.length && !stays.length ? <View aria-hidden style={{ width: 4, height: 4, borderRadius: 2, backgroundColor: ink.accent }} /> : null}
-                  </Pressable>
-                </View>
-              })}
-              {bars.map(({ stay, begins, ends, left, right, lane }) => {
-                const firstSegment = !spoken.has(stay.id)
-                spoken.add(stay.id)
-                const barStyle = { position: 'absolute' as const, left: `${left * 100 / 7}%` as const, width: `${(right - left) * 100 / 7}%` as const,
-                  top: barTop + lane * (barHeight + laneGap), height: barHeight, overflow: 'hidden' as const,
-                  backgroundColor: compact ? ink.accent : ink.text, borderTopLeftRadius: begins ? 8 : 0, borderBottomLeftRadius: begins ? 8 : 0,
-                  borderTopRightRadius: ends ? 8 : 0, borderBottomRightRadius: ends ? 8 : 0 }
-                if (compact || selection?.selecting) return <View key={stay.id} style={barStyle} pointerEvents="none" aria-hidden />
-                const caption = <View pointerEvents="none" style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 6 }}>
-                  {stay.image ? <Image accessible={false} source={{ uri: stay.image }} style={{ width: 16, height: 16, borderRadius: 8 }} />
-                    : <View style={{ width: 16, height: 16, borderRadius: 8, alignItems: 'center', justifyContent: 'center', backgroundColor: ink.background }}>
-                      <Text style={{ color: ink.text, fontSize: 9, ...fontStyle('Poppins', 600) }}>{Array.from(stay.label)[0]?.toLocaleUpperCase()}</Text></View>}
-                  <Text numberOfLines={1} style={{ flex: 1, color: ink.background, fontSize: 11, ...fontStyle('Poppins', 600) }}>{stay.label}</Text>
-                </View>
-                return stay.to ? <Pressable key={stay.id} style={barStyle} accessibilityLabel={stay.accessibility_label}
-                  accessible={firstSegment} focusable={firstSegment} importantForAccessibility={firstSegment ? 'yes' : 'no'}
-                  {...link(stay.to, () => go(stay.to!))}>{caption}</Pressable>
-                  : <View key={stay.id} style={barStyle} accessible={firstSegment} accessibilityLabel={stay.accessibility_label}>{caption}</View>
-              })}
+            return <View key={days[0]!.date}>
+              <View style={{ flexDirection: 'row', minHeight: height }}>
+                {days.map(day => {
+                  const cancelled = new Set(day.cancelled_entry_indexes)
+                  const tint = day.in_month ? ink.text : ink.secondary
+                  const picked = activeDay === day.date || Boolean(
+                    selectedNights && day.date >= selectedNights.from && day.date < selectedNights.to ||
+                    selection?.range && day.date >= selection.range.from && day.date <= selection.range.to)
+                  const selectable = Boolean(day.to && day.selectable !== false)
+                  const open = day.to ? link(day.to, () => go(day.to!)) : {}
+                  return <View key={day.date} testID={`day-${day.date}`} style={{ width: `${100 / 7}%`, paddingHorizontal: compact ? 1 : 2 }}>
+                    <Pressable accessibilityLabel={day.accessibility_label} aria-selected={day.today || picked}
+                      disabled={selection?.selecting ? !selectable : !day.to}
+                      {...(selection?.selecting ? { accessibilityRole: 'button' as const, onPress: () => selection.choose(day.date) } : open)}
+                      style={({ hovered }: { hovered?: boolean }) => ({ flex: 1, minHeight: height, minWidth: 0, overflow: 'hidden', alignItems: 'center',
+                        paddingTop: compact ? 1 : 4, paddingHorizontal: 2, borderWidth: 1, borderRadius: 6, borderColor: picked ? ink.accent : ink.border,
+                        backgroundColor: picked ? ink.today_fill : day.unavailable ? ink.closed_fill : hovered && day.to ? ink.muted : undefined })}>
+                      <View style={{ minWidth: compact ? 18 : 24, height: compact ? 18 : 24, borderRadius: 12, paddingHorizontal: 2,
+                        alignItems: 'center', justifyContent: 'center', backgroundColor: day.today ? ink.accent : undefined }}>
+                        <Text style={{ color: day.today ? ink.on_scrim : tint, fontSize: compact ? 10 : 14, ...fontStyle('Poppins', day.today ? 600 : 400),
+                          textDecorationLine: day.unavailable ? 'line-through' : 'none' }}>{day.label}</Text>
+                      </View>
+                      {!compact && day.detail ? <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}
+                        style={{ color: ink.secondary, fontSize: 11, lineHeight: 17, maxWidth: '100%', fontVariant: ['tabular-nums'],
+                          textDecorationLine: day.unavailable ? 'line-through' : 'none' }}>{day.detail}</Text> : null}
+                      {!compact && day.booking_count ? <View aria-hidden style={{ alignItems: 'center', maxWidth: '100%' }}>
+                        <Text style={{ color: ink.secondary, fontSize: 11, lineHeight: 14, fontVariant: ['tabular-nums'] }}>{day.booking_count.value}</Text>
+                        <Text numberOfLines={2} style={{ color: ink.secondary, fontSize: width < 500 ? 8 : 11, lineHeight: 13, maxWidth: '100%', textAlign: 'center' }}>{day.booking_count.noun}</Text>
+                      </View> : null}
+                      {!compact && !day.detail && !day.booking_count && day.entries.length && !stays.size ? <Text numberOfLines={1} style={{ color: ink.secondary, fontSize: 11, lineHeight: 17, maxWidth: '100%' }}>{day.entries[0]}</Text> : null}
+                      {!compact && cancelled.size ? <View aria-hidden style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 2 }}>
+                        {Array.from({ length: day.entries.length + cancelled.size }, (_, index) =>
+                          <View key={index} style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: cancelled.has(index) ? ink.border : ink.accent }} />)}
+                      </View> : null}
+                      {compact && day.entries.length && !stays.size ? <View aria-hidden style={{ width: 4, height: 4, borderRadius: 2, backgroundColor: ink.accent }} /> : null}
+                    </Pressable>
+                  </View>
+                })}
+                {bars.map(({ id, begins, ends, left, right, lane }) => {
+                  const stay = stays.get(id)!
+                  const firstSegment = !spoken.has(stay.id)
+                  spoken.add(stay.id)
+                  const barStyle = { position: 'absolute' as const, left: `${left * 100 / 7}%` as const, width: `${(right - left) * 100 / 7}%` as const,
+                    top: barTop + lane * (barHeight + laneGap), height: barHeight, overflow: 'hidden' as const,
+                    backgroundColor: compact ? ink.accent : ink.text, borderTopLeftRadius: begins ? 8 : 0, borderBottomLeftRadius: begins ? 8 : 0,
+                    borderTopRightRadius: ends ? 8 : 0, borderBottomRightRadius: ends ? 8 : 0 }
+                  if (compact || selection?.selecting) return <View key={stay.id} style={barStyle} pointerEvents="none" aria-hidden />
+                  const caption = <View pointerEvents="none" style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 6 }}>
+                    {stay.image ? <Image accessible={false} source={{ uri: stay.image }} style={{ width: 16, height: 16, borderRadius: 8 }} />
+                      : <View style={{ width: 16, height: 16, borderRadius: 8, alignItems: 'center', justifyContent: 'center', backgroundColor: ink.background }}>
+                        <Text style={{ color: ink.text, fontSize: 9, ...fontStyle('Poppins', 600) }}>{Array.from(stay.label)[0]?.toLocaleUpperCase()}</Text></View>}
+                    <Text numberOfLines={1} style={{ flex: 1, color: ink.background, fontSize: 11, ...fontStyle('Poppins', 600) }}>{stay.label}</Text>
+                  </View>
+                  return stay.to ? <Pressable key={stay.id} style={barStyle} accessibilityLabel={stay.accessibility_label}
+                    accessible={firstSegment} focusable={firstSegment} importantForAccessibility={firstSegment ? 'yes' : 'no'}
+                    {...link(stay.to, () => go(stay.to!))}>{caption}</Pressable>
+                    : <View key={stay.id} style={barStyle} accessible={firstSegment} accessibilityLabel={stay.accessibility_label}>{caption}</View>
+                })}
+              </View>
+              {overflow ? <Pressable {...link(overflow.to, () => go(overflow.to))} accessibilityLabel={overflow.accessibility_label}
+                style={({ hovered }: { hovered?: boolean }) => ({ alignSelf: 'flex-start', minHeight: 36, justifyContent: 'center', paddingHorizontal: 10,
+                  borderRadius: 8, backgroundColor: hovered ? ink.muted : undefined })}>
+                <Text style={{ color: ink.text, fontSize: 12, ...fontStyle('Poppins', 600) }}>{overflow.label}</Text>
+              </Pressable> : null}
             </View>
           })}
         </View>)}

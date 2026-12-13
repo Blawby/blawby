@@ -8,8 +8,8 @@ import type { BusinessCalendarScreen, CatalogRow, CatalogScreenDocument } from '
 import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { bookingEditorPath, calendarReservationPath } from '~/shared/messages-contract'
 import { platformText } from '~/shared/platform-locales'
-import { currencyFractionDigits } from '~/shared/currencies'
 import { formatMinorAmount } from '~/shared/prices'
+import { PRODUCT_KINDS } from '~/shared/product-kinds'
 import { closureOnDate, datedHours, getDateIntervals, parseOpeningHours, parseSpecialHours } from '~/shared/reservation-hours'
 import { matchesSearch } from '~/shared/search'
 import { stayCancellationPolicies, stayLongTermCancellationPolicies } from '~/shared/stay-listing'
@@ -17,9 +17,9 @@ import { calendarLocationAccessSql } from '~/server/domain/places'
 import { prepareMemberSchedulingList } from '~/server/domain/member-scheduling'
 import { prepareStayCalendar, stayAccessFor, stayHomeMemberScope } from '~/server/domain/stays'
 import { rolesAllowing, roleMatchesSql } from '~/utils/organization-access'
-import { addLocalDays, formatCalendarDate, formatTimestamp, isValidCalendarDate, isValidTimezone, localDateAt } from '~/utils/timezone'
+import { addLocalDays, formatCalendarDate, formatCalendarRange, formatTimestamp, isValidCalendarDate, isValidTimezone, localDateAt } from '~/utils/timezone'
 import { getVerticalCopy } from '~/utils/vertical-copy'
-import { resolveBookingPresentation } from '~/utils/booking-presentation'
+import { resolveAggregateBookingPresentation, resolveBookingPresentation } from '~/utils/booking-presentation'
 import { AGENDA_KINDS, agendaStaff, prepareAgenda, type AgendaItem } from './dashboard-agenda'
 import { prepareCalendarPlacePresence, prepareDashboardBookingSearch } from './dashboard-bookings'
 import { readDashboardCalendarSettings } from './dashboard-calendar-settings'
@@ -67,6 +67,9 @@ function readRoute(path: unknown, org?: unknown) {
     (params.from && !isValidCalendarDate(params.from)) || (params.month && !isValidCalendarDate(params.month + '-01'))) {
     throw new HTTPError({ statusCode: 400, message: 'Choose a valid calendar date' })
   }
+  if (params.week && (!isValidCalendarDate(params.week) || day || incoming !== 'list' || params.product_id)) {
+    throw new HTTPError({ statusCode: 400, message: 'Choose a valid workspace calendar week' })
+  }
   const kinds = params.kinds?.split(',').map(kind => kind.trim())
   if (kinds?.some(kind => !AGENDA_KINDS.some(allowed => kind === allowed))) throw new HTTPError({ statusCode: 400, message: 'Choose a valid booking kind' })
   return { slug, day, params, view: incoming as View | undefined, kinds: kinds as (typeof AGENDA_KINDS)[number][] | undefined }
@@ -108,7 +111,35 @@ function productPlacement(productId: string) {
   ]
 }
 
-type CalendarItem = Pick<AgendaItem, 'id' | 'day_key' | 'title' | 'subtitle' | 'location_title' | 'starts_at' | 'timezone' | 'to' | 'guest_image_url' | 'resource_image_url' | 'kind' | 'status' | 'name' | 'booking_id'> & Partial<Pick<AgendaItem, 'stay_moment' | 'party_size'>> & { blocked?: boolean }
+type CalendarItem = Pick<AgendaItem, 'id' | 'day_key' | 'title' | 'subtitle' | 'location_title' | 'starts_at' | 'timezone' | 'to' | 'guest_image_url' | 'resource_image_url' | 'kind' | 'status' | 'name' | 'booking_id' | 'product_kind'> & Partial<Pick<AgendaItem, 'ends_at' | 'stay_moment' | 'party_size'>> & { blocked?: boolean }
+
+type DateGrid = NonNullable<CatalogScreenDocument['date_grid']>
+type GridWeek = NonNullable<DateGrid['months'][number]['weeks']>[number]
+
+/** Each row clips ongoing stays at its edges. Arrivals and departures meet halfway through a turnover date. */
+function calendarWeeks(cells: ReturnType<typeof calendarMonthCells>, stays: NonNullable<DateGrid['stays']>, maxLanes: number,
+  more?: (from: string, count: number) => GridWeek['overflow']): GridWeek[] {
+  return Array.from({ length: cells.length / 7 }, (_, index) => {
+    const days = cells.slice(index * 7, index * 7 + 7)
+    const from = days[0]!.key, to = days[6]!.key
+    const lanes: number[] = []
+    const candidates = stays.filter(stay => stay.check_in_date <= to && stay.check_out_date >= from).map(stay => {
+      const begins = stay.check_in_date >= from, ends = stay.check_out_date <= to
+      const left = begins ? days.findIndex(day => day.key === stay.check_in_date) + 0.5 : 0
+      const right = ends ? days.findIndex(day => day.key === stay.check_out_date) + 0.5 : 7
+      return { id: stay.id, begins, ends, left, right }
+    }).filter(bar => bar.right > bar.left).sort((a, b) => a.left - b.left || b.right - a.right)
+    const bars = candidates.flatMap(bar => {
+      const available = lanes.findIndex(end => end <= bar.left)
+      const lane = available < 0 ? lanes.length : available
+      if (lane >= maxLanes) return []
+      lanes[lane] = bar.right
+      return [{ ...bar, lane }]
+    })
+    const hidden = candidates.length - bars.length
+    return { from, bars, ...(more && hidden > 0 ? { overflow: more(from, hidden) } : {}) }
+  })
+}
 
 /** The calendar endpoint's documents by its query: a settings screen, or the calendar screen. Undefined for a query that reads dates, not a document. */
 export async function readCalendarDocument(event: H3Event, query: Record<string, unknown>): Promise<CatalogScreenDocument | undefined> {
@@ -126,11 +157,11 @@ function prepareBusinessCalendar(event: H3Event, path: unknown, requestedOrg?: u
   const text = (key: string, values: Record<string, string | number> = {}) => platformText(locale, `cms.${key}`, values)
   const now = new Date()
   const utcDate = localDateAt(now, 'UTC')
-  const pivot = (day ?? params.date ?? params.from ?? utcDate).slice(0, 7)
+  const pivot = (day ?? params.week ?? params.date ?? params.from ?? utcDate).slice(0, 7)
   const approximateMonth = day?.slice(0, 7) ?? params.month ?? pivot
   const approximate = rangeFor(requestedView ?? 'month', approximateMonth)
   // Around a UTC month boundary the authorized workspace can already be in the next month or still in the last.
-  const implicit = !day && !params.month && !params.date && !params.from
+  const implicit = !day && !params.month && !params.date && !params.from && !params.week
   const earliestMonth = implicit ? addLocalDays(utcDate, -1).slice(0, 7) : approximateMonth
   const latestMonth = implicit ? addLocalDays(utcDate, 1).slice(0, 7) : approximateMonth
   const first = earliestMonth === approximateMonth ? approximate.from : rangeFor(requestedView ?? 'month', earliestMonth).from
@@ -145,7 +176,8 @@ function prepareBusinessCalendar(event: H3Event, path: unknown, requestedOrg?: u
   const itemsWhen = !day && requestedView === undefined
     ? { query: `SELECT 1 WHERE NOT EXISTS (${calendar.homesDefault.query})`, params: calendar.homesDefault.params } : undefined
   const agenda = !params.product_id && (day || params.location_id || !['availability', 'homes', 'places'].includes(requestedView ?? '')) ? prepareAgenda({ organizationId: organizationScope }, {
-    from: day ?? first, to: day ?? last, organizationSlug: slug, locationId: params.location_id, assignedMemberId: params.assigned_member_id, kinds,
+    from: day ?? params.week ?? first, to: day ?? (params.week ? addLocalDays(params.week, 6) : last),
+    organizationSlug: slug, locationId: params.location_id, assignedMemberId: params.assigned_member_id, kinds, spanningStays: Boolean(params.week),
   }, null, { itemsWhen, calendarStays: requestedView === 'month' || requestedView === 'year' || requestedView === undefined }) : null
   const operations = !day && requestedView === 'availability' && !params.product_id ? prepareEditorCatalog({
     organizationId: organizationScope, assignedUserId: { user: member.user, unrestricted: roleMatchesSql(member.role!, rolesAllowing({ products: ['read'] })) },
@@ -203,8 +235,9 @@ async function presentBusinessCalendar(event: H3Event, { slug, day, params, requ
   const view: View = product?.kind === 'stay' && !homeView ? 'homes' : requestedView ?? (!day && !product && capabilities.default_mode === 'all_homes' ? 'homes' : 'month')
   const timezone = organization.timezone
   const today = localDateAt(now, timezone)
-  const month = day?.slice(0, 7) ?? params.month ?? (params.date ?? params.from ?? today).slice(0, 7)
-  const anchor = day ?? params.date ?? params.from ?? (params.month && month !== today.slice(0, 7) ? month + '-01' : today)
+  const week = params.week
+  const month = day?.slice(0, 7) ?? params.month ?? (week ?? params.date ?? params.from ?? today).slice(0, 7)
+  const anchor = day ?? week ?? params.date ?? params.from ?? (params.month && month !== today.slice(0, 7) ? month + '-01' : today)
   const window = rangeFor(view, month)
   const staff = await agendaStaff({ env, membership: organization })
   const take = (count: number) => {
@@ -244,7 +277,7 @@ async function presentBusinessCalendar(event: H3Event, { slug, day, params, requ
   const root = (patch: Record<string, string | undefined> = {}) => businessCalendarLink(slug, { ...params, view, month, ...patch })
   // A reservation opens under the Calendar with the Calendar's own query, so Back and Close return to the same month, view and filters.
   const reservation = (id: string, patch: Record<string, string | undefined> = {}) => calendarReservationPath(slug, id) + (root(patch).to.match(/\?.*$/)?.[0] ?? '')
-  const dateTo = (date: string) => to({ month: date.slice(0, 7), q: undefined, offset: undefined }, date)
+  const dateTo = (date: string) => to({ month: date.slice(0, 7), week: undefined, q: undefined, offset: undefined }, date)
   const standardViews: View[] = ['list', 'month', 'year']
   const viewChoices = [...standardViews,
     ...(!product && capabilities.modes.some(mode => mode.id === 'all_homes') ? ['homes' as const] : []),
@@ -303,12 +336,13 @@ async function presentBusinessCalendar(event: H3Event, { slug, day, params, requ
     return [{ id: session.id, day_key: dayKey, title: product!.name, name: null, booking_id: null,
       subtitle: text('value_1_reserved_value_2', { value_1: `${session.claimed}`, value_2: session.capacity === null ? '' : ` · ${session.capacity}` }),
       location_title: session.location_id ? place?.title ?? null : text('online'), starts_at: session.starts_at, timezone: session.timezone, guest_image_url: null, resource_image_url: null,
-      kind: 'booking', status: session.status, blocked: sessionBlocked(session),
+      kind: 'booking', product_kind: product!.kind, status: session.status, blocked: sessionBlocked(session),
       to: `/dashboard/${encodeURIComponent(slug)}/calendar/sessions/${encodeURIComponent(session.id)}?${new URLSearchParams({
         product_id: product!.id, ...(params.location_id ? { location_id: params.location_id } : {}), date: dayKey, month: dayKey.slice(0, 7), view })}` }]
   })
   const weekdays = shortWeekdays(locale)
   const monthLabel = formatCalendarDate(month + '-01', locale, { month: 'long', year: 'numeric' })
+  const weekLabel = week ? formatCalendarRange(week, addLocalDays(week, 6), locale) : undefined
   const party = (value: number) => platformText(locale, 'cms_metadata.stay.value_guest_value_guests', { count: value, value })
   const status = (value: string) => value === 'cancelled' || value === 'pending' || value === 'confirmed' ? text(value) : undefined
   const stayBar = (id: string, name: string | null, home: string, check_in_date: string, check_out_date: string, image: string | null, mayOpen: boolean) => {
@@ -321,16 +355,16 @@ async function presentBusinessCalendar(event: H3Event, { slug, day, params, requ
   const control: BusinessCalendarScreen = {
     // A month or year beside an open day rings that day: the route reads it as the month's `date`.
     organization_id: organization.id, view, month, date: anchor, timezone, day: day ?? (window.grids.length ? params.date : undefined), operation,
-    ...(!day ? { header: { period: monthLabel, locale, filters_label: text('filters'), close_label: text('close'),
+    ...(!day ? { header: { period: weekLabel ?? monthLabel, locale, filters_label: text('filters'), close_label: text('close'),
       previous_year: text('previous_year'), next_year: text('next_year') } } : {}),
     ...(product?.kind !== 'stay' ? { location_filter: locationFilter } : {}),
     ...(!product && !day && view !== 'homes' && capabilities.has_homes ? {
-      home_picker: { label: text('homes'), ...root({ view: 'homes', q: undefined, offset: undefined }) },
+      home_picker: { label: text('homes'), ...root({ view: 'homes', week: undefined, q: undefined, offset: undefined }) },
     } : {}),
     ...(creationHint ? { location_hint: creationHint }
       : !product && day && !location && availableLocations.length > 1 ? { location_hint: text('choose_a_location_above_to_manage_availability') } : {}),
     ...(!day && view !== 'availability' && view !== 'places' ? { date_picker: { label: text('month'), value: month + '-01',
-      input_key: 'month', path_parameter: 'path', ...root({ month: undefined, date: undefined, from: undefined }) } } : {}),
+      input_key: 'month', path_parameter: 'path', ...root({ month: undefined, date: undefined, from: undefined, week: undefined }) } } : {}),
     ...(payload?.available_kinds && payload.available_kinds.length > 1 && agendaFilters ? { kind_filter: {
       label: text('activity'), value: params.kinds ?? sentinel, choices: [
         { value: sentinel, label: text('all_activity'), ...to({ kinds: undefined }) },
@@ -357,21 +391,22 @@ async function presentBusinessCalendar(event: H3Event, { slug, day, params, requ
     ...(day ? { back_to: root({ month, q: undefined, offset: undefined }).to, back_label: text('back') }
       : product ? { back_to: businessCalendarLink(slug).to, back_label: text('calendar'), back_style: 'button' as const } : {}),
     ...(!day ? { filter_label: text('view'), active_filter: view, filters: viewChoices.map(value => ({
-      value, label: text(views[value][0]), icon: views[value][1], ...root({ view: value, q: undefined, offset: undefined }),
+      value, label: text(views[value][0]), icon: views[value][1], ...root({ view: value, week: undefined, q: undefined, offset: undefined }),
     })) } : {}),
   }
   const toolbar: CatalogRow[] = []
   screen.toolbar = toolbar
   const stepsByYear = view === 'year' || view === 'list' && product?.kind === 'stay'
-  const periodTitle = stepsByYear ? new Intl.NumberFormat(locale, { useGrouping: false }).format(window.first.year) : monthLabel
+  const periodTitle = weekLabel ?? (stepsByYear ? new Intl.NumberFormat(locale, { useGrouping: false }).format(window.first.year) : monthLabel)
   // The places grid steps its own weeks and months under its dates, as Vue's did, so the document draws no second stepper over it.
   if (!operation && view !== 'availability') {
     const step = (delta: -1 | 1) => day ? dateTo(addLocalDays(day, delta))
+      : week ? root({ week: addLocalDays(week, delta * 7), month: undefined })
       : root({ month: window.first.add(stepsByYear ? { years: delta } : { months: delta }).toString().slice(0, 7), date: undefined, from: undefined })
-    const unit = day ? 'day' : stepsByYear ? 'year' : 'month'
+    const unit = day ? 'day' : week ? 'week' : stepsByYear ? 'year' : 'month'
     toolbar.push(
       { id: 'previous', label: text(`previous_${unit}`), icon: 'i-lucide-chevron-left', symbol: 'chevron.left', replace: true, ...step(-1) },
-      { id: 'today', label: text('today'), replace: true, ...(day ? dateTo(today) : root({ month: today.slice(0, 7), date: undefined, from: undefined })) },
+      { id: 'today', label: text('today'), replace: true, ...(day ? dateTo(today) : root({ month: today.slice(0, 7), date: undefined, from: undefined, week: undefined })) },
       { id: 'next', label: text(`next_${unit}`), icon: 'i-lucide-chevron-right', symbol: 'chevron.right', replace: true, ...step(1) },
     )
   }
@@ -449,27 +484,26 @@ async function presentBusinessCalendar(event: H3Event, { slug, day, params, requ
       }
       return screen
     }
-    const digits = currencyFractionDigits(home.currency)
-    const nightlyAmount = new Intl.NumberFormat(locale, { style: 'currency', currency: home.currency, currencyDisplay: 'narrowSymbol',
-      minimumFractionDigits: 0, maximumFractionDigits: digits })
+    const bars = stays.map(stay => stayBar(stay.booking_id, stay.guest_name, home.internal_name, stay.check_in_date, stay.check_out_date,
+      byId.get(stay.booking_id)?.guest_image_url ?? null, Boolean(byId.get(stay.booking_id)?.viewer_can_read_details)))
     screen.date_grid = {
       title: periodTitle, weekdays,
-      stays: stays.map(stay => stayBar(stay.booking_id, stay.guest_name, home.internal_name, stay.check_in_date, stay.check_out_date,
-        byId.get(stay.booking_id)?.guest_image_url ?? null, Boolean(byId.get(stay.booking_id)?.viewer_can_read_details))),
+      stays: bars,
       months: window.grids.map(({ date, cells }) => {
         const key = date.toString().slice(0, 7)
         return { key, label: formatCalendarDate(date.toString(), locale, { month: 'long' }), ...root({ view: 'month', month: key, date: undefined, from: undefined }),
+          weeks: calendarWeeks(cells, bars, Infinity),
           days: cells.map(cell => {
             const night = nightsByDate.get(cell.key)
             if (!night) throw new Error('The home calendar is missing a night in its date window')
             const booking = night.booking_id ? staysById.get(night.booking_id) : undefined
             const entries = booking ? [booking.guest_name ?? text('reserved')] : []
-            const detail = view === 'month' ? night.price_minor === null ? text('no_price') : nightlyAmount.format(night.price_minor / 10 ** digits) : undefined
+            const detail = view === 'month' ? night.price_minor === null ? text('no_price') : formatMinorAmount(night.price_minor, home.currency, locale, 'compact') : undefined
             const minimum = view === 'month' && night.min_stay_arrival !== home.min_nights ? text('value_1_night_minimum', { value_1: night.min_stay_arrival }) : undefined
             const sync = night.channel?.state === 'needs_review' ? text('needs_attention') : night.channel?.state === 'pending' ? text('pending') : undefined
             const selectable = canEditNights && cell.key >= homeToday
             const nightLink = view === 'year' ? root({ view: 'month', month: cell.key.slice(0, 7), from: undefined, date: cell.key })
-              : selectable ? { to: `${route}/calendar/nights?${new URLSearchParams({ ...Object.fromEntries(new URLSearchParams(calendarQuery)), from: cell.key, to: addLocalDays(cell.key, 1), product_ids: JSON.stringify([home.product_id]) })}` }
+              : selectable ? { to: `${route}/calendar/nights?${new URLSearchParams({ ...Object.fromEntries(new URLSearchParams(calendarQuery)), date: cell.key, from: cell.key, to: addLocalDays(cell.key, 1), product_ids: JSON.stringify([home.product_id]) })}` }
               : booking && byId.get(booking.booking_id)?.viewer_can_read_details ? { to: reservation(booking.booking_id) } : {}
             return { date: cell.key, label: String(cell.number), in_month: cell.inMonth, today: cell.key === homeToday, unavailable: !booking && !night.available,
               entries, detail, selectable, note: sync, ...nightLink,
@@ -536,10 +570,12 @@ async function presentBusinessCalendar(event: H3Event, { slug, day, params, requ
     const time = formatTimestamp(item.starts_at, locale, item.timezone, { hour: 'numeric', minute: '2-digit' })
     const stay = item.kind === 'stay'
     const state = item.blocked ? text('blocked') : item.kind === 'post' ? undefined : status(item.status)
-    const schedule = stay && item.stay_moment ? text(item.stay_moment === 'arrival' ? 'check_in' : 'checkout') : undefined
+    const current = item.stay_moment === 'current'
+    const schedule = current && item.ends_at ? formatCalendarRange(localDateAt(new Date(item.starts_at), item.timezone), localDateAt(new Date(item.ends_at), item.timezone), locale)
+      : stay && item.stay_moment ? text(item.stay_moment === 'arrival' ? 'check_in' : 'checkout') : undefined
     const summary = stay ? item.name : [item.subtitle, item.location_title].filter(Boolean).join(' · ')
     const booking = item.booking_id && item.to && (!day || item.to === bookingEditorPath(slug, item.booking_id))
-    const facts = [schedule, time, stay && item.party_size != null ? party(item.party_size) : undefined, state].filter(Boolean).join(' · ')
+    const facts = [schedule, current ? undefined : time, stay && item.party_size != null ? party(item.party_size) : undefined, state].filter(Boolean).join(' · ')
     return { id: item.id, group: item.day_key, label: item.title, summary: summary ?? undefined, lines: [facts],
       to: (booking && item.booking_id ? reservation(item.booking_id) : item.to) ?? undefined,
       image: item.guest_image_url ?? item.resource_image_url, image_fit: 'cover', ...(item.guest_image_url ? { avatar: true as const } : {}),
@@ -547,32 +583,40 @@ async function presentBusinessCalendar(event: H3Event, { slug, day, params, requ
     }
   }
   if ((payload || sessions) && !operation && !day && window.grids.length) {
+    const stays = payload?.stays?.filter(stay => !params.q || matchesSearch(params.q, [stay.guest_name, stay.product_name]))
+      .map(stay => stayBar(stay.id, stay.guest_name, stay.product_name, stay.check_in_date, stay.check_out_date, stay.guest_image_url, stay.viewer_can_read_details)) ?? []
+    const number = new Intl.NumberFormat(locale)
+    const more = (from: string, count: number) => {
+      const label = text('value_1_more', { value_1: number.format(count) })
+      return { ...root({ view: 'list', week: from, from: undefined, date: undefined, offset: undefined }), label,
+        accessibility_label: `${label}, ${formatCalendarRange(from, addLocalDays(from, 6), locale)}` }
+    }
     screen.date_grid = {
-      title: periodTitle, weekdays,
-      ...(payload?.stays ? { stays: payload.stays.filter(stay => !params.q || matchesSearch(params.q, [stay.guest_name, stay.product_name]))
-        .map(stay => stayBar(stay.id, stay.guest_name, stay.product_name, stay.check_in_date, stay.check_out_date, stay.guest_image_url, stay.viewer_can_read_details)) } : {}),
+      title: periodTitle, weekdays, stays,
       months: window.grids.map(({ date, cells }) => {
         const key = date.toString().slice(0, 7)
         return { key, label: formatCalendarDate(date.toString(), locale, { month: 'long' }), ...root({ view: 'month', month: key, date: undefined, from: undefined }),
+          weeks: stays.length ? calendarWeeks(cells, stays, 3, view === 'month' ? more : undefined) : undefined,
           days: cells.map(cell => {
             const scheduled = (byDay.get(cell.key) ?? []).filter(item => item.kind !== 'stay')
             const cancelled = scheduled.flatMap((item, index) => item.status === 'cancelled' ? [index] : [])
             const bookings = scheduled.filter(item => item.status !== 'cancelled')
             const entries = bookings.map(item => item.title)
-            const count = bookings.filter(item => item.kind === 'booking').length
-            const vertical = organization.vertical
-            const noun = resolveBookingPresentation(product?.kind ?? (vertical === 'restaurant' ? 'table' : 'experience'), vertical, locale)
-            const detail = count ? text('value_1_booked', { value_1: new Intl.NumberFormat(locale).format(count) }) : undefined
-            const spokenCount = count ? [new Intl.NumberFormat(locale).format(count), count === 1 ? noun.noun : noun.nounPlural].join(' ') : undefined
+            const bookedKinds = bookings.filter(item => item.kind === 'booking').map(({ id, product_kind: kind }) => {
+              if (!kind || !PRODUCT_KINDS.includes(kind)) throw new Error(`Calendar booking ${id} has no valid product kind`)
+              return { kind, vertical: organization.vertical }
+            })
+            const noun = bookedKinds.length ? resolveAggregateBookingPresentation(bookedKinds, locale) : undefined
+            const booking_count = noun ? { value: number.format(bookedKinds.length), noun: bookedKinds.length === 1 ? noun.noun : noun.nounPlural } : undefined
             return { date: cell.key, label: String(cell.number), in_month: cell.inMonth, today: cell.key === today, unavailable: isClosed(cell.key),
-              entries, detail, ...(cancelled.length ? { cancelled_entry_indexes: cancelled } : {}),
-              accessibility_label: [formatCalendarDate(cell.key, locale, dateLabel), spokenCount, ...entries, ...(cancelled.length ? [text('cancelled')] : []), ...(isClosed(cell.key) ? [text('blocked')] : [])].filter(Boolean).join(', '), ...dateTo(cell.key) }
+              entries, booking_count, ...(cancelled.length ? { cancelled_entry_indexes: cancelled } : {}),
+              accessibility_label: [formatCalendarDate(cell.key, locale, dateLabel), booking_count && `${booking_count.value} ${booking_count.noun}`, ...entries, ...(cancelled.length ? [text('cancelled')] : []), ...(isClosed(cell.key) ? [text('blocked')] : [])].filter(Boolean).join(', '), ...dateTo(cell.key) }
           }) }
       }),
     }
   } else if ((payload || sessions) && !operation && (day || view === 'list')) {
     if (day) screen.row_style = 'cards'
-    const visible = [...byDay].filter(([key]) => day ? key === day : key.startsWith(month))
+    const visible = [...byDay].filter(([key]) => day ? key === day : week ? key >= week && key <= addLocalDays(week, 6) : key.startsWith(month))
     for (const [key, values] of visible) {
       groups.push({ id: key, label: formatCalendarDate(key, locale, dateLabel), ...(day ? {} : { to: dateTo(key).to }) })
       screen.rows.push(...values.map(row))

@@ -73,6 +73,7 @@ async function stayNightsDocument(event: H3Event, { slug, ids, from, to, weekday
   const currency = calendar.homes[0]!.home.currency
   const prices = access.manage && !access.operationalOnly
   const one = ids.length === 1 ? calendar.homes[0]!.home : undefined
+  const editor = one && access.manage ? `/dashboard/${encodeURIComponent(slug)}/products/${encodeURIComponent(one.product_id)}` : undefined
   const minimums = new Set(calendar.homes.map(row => row.home.min_nights))
   const minimum = minimums.size === 1 ? calendar.homes[0]!.home.min_nights : undefined
   const basePrice = one ? t('default_nightly_price_value_1', { value_1: one.base_price_minor === null ? t('not_set') : formatMinorAmount(one.base_price_minor, currency, locale) })
@@ -91,8 +92,7 @@ async function stayNightsDocument(event: H3Event, { slug, ids, from, to, weekday
   const price = same(night => night.price_minor)
   const digits = currencyFractionDigits(currency)
   const priceLabel = price === undefined ? t('mixed_prices') : price === null ? t('no_price_set')
-    : new Intl.NumberFormat(locale, { style: 'currency', currency, currencyDisplay: 'narrowSymbol',
-      minimumFractionDigits: 0, maximumFractionDigits: digits }).format(price / 10 ** digits)
+    : formatMinorAmount(price, currency, locale, 'compact')
   const nightMinimum = same(night => night.min_stay_arrival)
   const minimumLabel = nightMinimum === undefined ? t('mixed') : count(nightMinimum)
   const defaultMinimum = minimum === undefined ? t('home_defaults_differ_by_home') : t('home_default_value_1_value_2', { value_1: minimum, value_2: t(minimum === 1 ? 'night' : 'nights') })
@@ -129,7 +129,7 @@ async function stayNightsDocument(event: H3Event, { slug, ids, from, to, weekday
   } satisfies CatalogScreenDocument)
 
   if (concern === 'price') return form(t('nightly_price_for_selected_dates'), mode === 'set'
-    ? [{ key: 'price_minor', label: t('nightly_price'), kind: 'money', suffix: currency, minor_digits: currencyFractionDigits(currency), min: 0,
+    ? [{ key: 'price_minor', label: t('nightly_price'), kind: 'money', suffix: currency, minor_digits: digits, min: 0,
       value: typeof price === 'number' ? minorAmountToMajor(price, currency) : '', placeholder: price === undefined ? t('mixed_prices') : t('use_listing_price'), note: basePrice,
       hint: t('existing_bookings_keep_the_price_they_were_booked_at') }]
     : [{ key: 'price_change_percent', label: t('adjust_by_percentage'), kind: 'number', value: '', min: -NIGHT_PRICE_CHANGE_PERCENT, max: NIGHT_PRICE_CHANGE_PERCENT, placeholder: '0',
@@ -191,6 +191,9 @@ async function stayNightsDocument(event: H3Event, { slug, ids, from, to, weekday
       ...[...new Set(chosen.flatMap(entry => entry.night.booking_id ? [entry.night.booking_id] : []))].map(id => ({ id: `stay:${id}`, label: t('view_stay'), to: calendarReservationPath(slug, id) })),
       ...(editable ? [{ id: 'custom', label: t('custom_settings'), to: screen('custom') }] : []),
       ...(one && editable ? [{ id: 'add-stay', label: t('add_stay'), icon: 'i-lucide-plus', to: `/dashboard/${encodeURIComponent(slug)}/calendar/stays/new?${new URLSearchParams({ product_id: one.product_id, check_in_date: from, check_out_date: to })}` }] : []),
+      ...(editor && prices ? [{ id: 'price', label: t('edit_default_price'), summary: basePrice, to: `${editor}/price` }] : []),
+      ...(one ? [{ id: 'calendar', label: t('open_calendar'), to: businessCalendarLink(slug, { product_id: one.product_id, month: from.slice(0, 7), date: from }).to }] : []),
+      ...(editor ? [{ id: 'internal-name', label: t('edit_internal_name'), to: `${editor}/internal-name` }] : []),
       ...(access.manage ? [] : [{ id: 'managers', label: t('only_owners_and_admins_can_change_these_value_1', { value_1: nouns }) }]),
     ],
   } satisfies CatalogScreenDocument)

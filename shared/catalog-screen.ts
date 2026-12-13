@@ -395,10 +395,14 @@ const dateGridSchema = z.object({
   title: z.string(), weekdays: z.array(z.string()).check(z.length(7)),
   stays: z.optional(z.array(calendarStayBarSchema)),
   months: z.array(z.object({ ...calendarLink, key: z.string(), label: z.string(),
+    weeks: z.optional(z.array(z.object({
+      from: z.string(), bars: z.array(z.object({ id: z.string(), begins: z.boolean(), ends: z.boolean(), left: z.number(), right: z.number(), lane: z.int() })),
+      overflow: z.optional(z.object({ ...calendarLink, label: z.string(), accessibility_label: z.string() })),
+    }))),
     days: z.array(z.object({ to: z.optional(z.string()), document: z.optional(dashboardDocumentReferenceSchema), date: z.string(), label: z.string(), accessibility_label: z.string(),
       in_month: z.boolean(), today: z.boolean(), entries: z.array(z.string()), cancelled_entry_indexes: z.optional(z.array(z.int().check(z.nonnegative()))),
       unavailable: z.optional(z.boolean()), selectable: z.optional(z.boolean()), entry_rows: z.optional(z.array(catalogRowSchema)), overflow_label: z.optional(z.string()),
-      detail: z.optional(z.string()), note: z.optional(z.string()) })),
+      detail: z.optional(z.string()), booking_count: z.optional(z.object({ value: z.string(), noun: z.string() })), note: z.optional(z.string()) })),
   })),
 })
 const calendarFilterSchema = z.object({

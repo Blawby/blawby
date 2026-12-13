@@ -143,6 +143,8 @@ export function colorScheme(): 'light' | 'dark' {
 function applyAppearance() {
   const scheme = colorScheme()
   document.documentElement.classList.toggle('dark', scheme === 'dark')
+  // The page's colours follow the system unless the root says otherwise (shared/dashboard-web-css.ts): a reader who chose light on a dark system.
+  document.documentElement.classList.toggle('light', appearance.read() === 'light')
   for (const listener of schemeListeners) listener(scheme)
 }
 

@@ -4,14 +4,15 @@ import { useSyncExternalStore } from 'react'
 export type { Breakpoints } from './breakpoints'
 import type { Breakpoints } from './breakpoints'
 
-// The theme's own `md` and `lg` (assets/css/base.css), so the script and the page's CSS agree where a width begins.
-const queries = { sm: '(min-width: 40rem)', md: '(min-width: 48rem)', lg: '(min-width: 64rem)', wide: `(min-width: ${DASHBOARD_THREE_PANE_WIDTH}px)` } as const
-// The server cannot know the width: it draws the desktop shell, and the page's CSS hides what a phone does not show until the browser has answered.
-const server: Breakpoints = { sm: true, md: true, lg: true, wide: false, known: false }
+import { dashboardWidthQueries } from '../../../../shared/dashboard-web-css'
+
+const queries = { ...dashboardWidthQueries, wide: `(min-width: ${DASHBOARD_THREE_PANE_WIDTH}px)` } as const
+// The server cannot know the width: it opens the panes a desktop does, and the page's CSS arranges the shell around them.
+const server: Breakpoints = { sm: true, md: true, lg: true, wide: false, known: false, styled: true }
 let current: Breakpoints | undefined
 
 function read(): Breakpoints {
-  const next = { sm: matchMedia(queries.sm).matches, md: matchMedia(queries.md).matches, lg: matchMedia(queries.lg).matches, wide: matchMedia(queries.wide).matches, known: true }
+  const next = { sm: matchMedia(queries.sm).matches, md: matchMedia(queries.md).matches, lg: matchMedia(queries.lg).matches, wide: matchMedia(queries.wide).matches, known: true, styled: true }
   if (!current || current.sm !== next.sm || current.md !== next.md || current.lg !== next.lg || current.wide !== next.wide) current = next
   return current
 }
@@ -21,8 +22,15 @@ function subscribe(notify: () => void) {
   return () => { for (const list of lists) list.removeEventListener('change', notify) }
 }
 
-/** The attributes the page's CSS keys on (assets/css/dashboard.css). */
+/** The attributes the page's own code reads: the shell's bars and panes, by name. */
 export const data = (set: Record<string, string>): object => ({ dataSet: set })
+
+const css = (value: unknown) => value === undefined ? 'initial' : typeof value === 'number' ? `${value}px` : String(value)
+/**
+ * A style's value below a width and from it, chosen by the page's CSS: of the two properties one is empty and the other unset at every width
+ * (shared/dashboard-web-css.ts), so the value is the fallback of the unset one.
+ */
+export const at = <T>(_bp: Breakpoints, from: 'sm' | 'md' | 'lg', below: T, above: T): T => `var(--below-${from},${css(below)}) var(--from-${from},${css(above)})` as T
 
 export function useBreakpoints(): Breakpoints {
   return useSyncExternalStore(subscribe, read, () => server)

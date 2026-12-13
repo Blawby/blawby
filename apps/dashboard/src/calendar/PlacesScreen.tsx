@@ -8,6 +8,7 @@ import { placesCalendarWindowSchema } from '../../../../shared/home-calendar-vie
 import { addLocalDays } from '../../../../shared/calendar-date'
 import { ReadFailure } from '../ReadFailure'
 import { EmptyPanel } from '../catalog/Chrome'
+import { inkOf } from '../ink'
 
 type Places = NonNullable<Extract<NonNullable<NonNullable<CatalogScreenDocument['business_calendar']>['operation']>, { kind: 'inventory' }>['places']>
 type Selected = { rows: string[]; start: string; end: string }
@@ -46,7 +47,7 @@ export function PlacesScreen({ host, endpoint, config, colorScheme }: Props) {
     return () => controller.abort()
   }, [host, endpoint, attempt, say])
   const current = state?.path === endpoint ? state : undefined
-  const colors = config.presentation.theme[(colorScheme ?? scheme) === 'dark' ? 'dark' : 'light']
+  const colors = inkOf(config.presentation.theme, (colorScheme ?? scheme) === 'dark' ? 'dark' : 'light')
   const format = useMemo(() => {
     const at = (options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(config.locale, { ...options, timeZone: 'UTC' })
     const day = at({ month: 'short', day: 'numeric' }), year = at({ month: 'short', day: 'numeric', year: 'numeric' }), weekday = at({ weekday: 'short' }), month = at({ month: 'short' })

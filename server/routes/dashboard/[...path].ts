@@ -6,12 +6,13 @@ import { useStorage } from 'nitro/storage'
 import { buildPostLoginUrl, isDashboardAppPath } from '~/shared/auth/return-target'
 import { calendarDocumentRenderers, dashboardDocumentTitle, dashboardTabTitle, DASHBOARD_PAYLOAD_ELEMENT, type DashboardPage } from '~/shared/dashboard-first-paint'
 import { resolveDashboardLevels } from '~/shared/dashboard-route'
+import { dashboardInkCss, dashboardThemeScript, dashboardWidthCss } from '~/shared/dashboard-web-css'
 import { cloudflareEnv } from '~/server/utils/api-response'
 import { readDashboardAnswer } from '~/server/utils/dashboard-first-paint'
 import { applicationLocale } from '~/server/utils/localization'
 
-/** The Expo app's page, the scripts of its root layout and those of each kind of screen (scripts/build-expo-web.mjs). */
-interface ExpoWebPage { html: string; route: string[]; screens: Record<string, string[]> }
+/** The Expo app's page, its fonts' CSS, the scripts of its root layout and those of each kind of screen (scripts/build-expo-web.mjs). */
+interface ExpoWebPage { html: string; fonts: string; route: string[]; screens: Record<string, string[]> }
 let page: Promise<ExpoWebPage> | undefined
 const readPage = () => page ??= useStorage('assets:expo-web').getItem<ExpoWebPage>('page.json').then((value) => {
   if (!value) throw new Error('The dashboard web build is missing (scripts/build-expo-web.mjs)')
@@ -47,8 +48,10 @@ export default defineHandler(async (event) => {
     `<title>${escapeHtml(title)}</title>`,
     '<meta name="robots" content="noindex, nofollow">',
     '<meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="apple-mobile-web-app-title" content="Blawby">',
-    // Text is drawn with grayscale smoothing, as on every other Blawby page.
-    '<style>body{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale}</style>',
+    // The mode the reader chose is on the root before anything is drawn, and the page's CSS holds each mode's colours, the shell's arrangement for
+    // the width and the fonts. Text is drawn with grayscale smoothing, as on every other Blawby page.
+    `<script>${dashboardThemeScript}</script>`,
+    `<style>body{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale}${dashboardInkCss}${dashboardWidthCss}${expo.fonts}</style>`,
     '<link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/platform/blawby-180.png">',
     // The scripts of the screens the page opens on download beside the app's own (a screen with no code of its own draws as Today does).
     ...[...new Set([...expo.route, ...paneScripts])].map(src => `<link rel="preload" as="script" href="${src}">`),

@@ -10,6 +10,7 @@ import { alpha, useMessage, type CatalogInk } from './ink'
 import { useLink } from './link'
 import { fontStyle } from '../fonts'
 import { Badge } from './Rows'
+import { isDark } from '../ink'
 
 type Go = (to: string, replace?: boolean) => void
 
@@ -281,7 +282,7 @@ export function Cards({ doc, ink, go, action, busy, showTable, toggleTable }: { 
         return card.open_label || !(card.to || card.action || card.dialog) ? <View key={card.id} testID={testID} style={box}>{content}</View>
           : <Pressable key={card.id} testID={testID} accessibilityLabel={[card.eyebrow, card.label, card.summary, card.value].filter(Boolean).join(' ')} disabled={busy} {...nav} style={box}>{content}</Pressable>
       }
-      const dark = ink.background === p.dark.background
+      const dark = isDark(ink, p)
       // A card's legend: each line led by a dot in its part's colour, with its amount at the end.
       const legend = (margin: number) => card.columns?.length ? <View style={{ marginVertical: margin, gap: 12 }}>{card.columns.map(column => <View key={column.label} style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flexShrink: 1 }}>

@@ -1,4 +1,5 @@
 import React from 'react'
+import { Platform } from 'react-native'
 import { SvgXml } from 'react-native-svg'
 import sets from '../../../build/icon-data/custom-icons.json'
 
@@ -9,5 +10,5 @@ export const customIcons: Record<string, (props: { size?: number; color?: string
   Object.entries(icons).map(([name, icon]) => {
     const w = icon.width ?? width, h = icon.height ?? height
     const xml = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}">${icon.body}</svg>`
-    return [`i-${set}-${name}`, ({ size = 24, color }: { size?: number; color?: string }) => <SvgXml xml={xml} width={size} height={size} color={color} />]
+    return [`i-${set}-${name}`, ({ size = 24, color }: { size?: number; color?: string }) => <SvgXml xml={xml} width={size} height={size} {...(Platform.OS === 'web' ? { style: { color } as object } : { color })} />]
   })))

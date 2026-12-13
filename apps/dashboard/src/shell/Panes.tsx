@@ -14,7 +14,7 @@ import { Picture } from '../Picture'
 import { fontStyle } from '../fonts'
 import { LinkOrigin, useLink } from '../catalog/link'
 import { MenuPopover } from '../MenuPopover'
-import { data, type Breakpoints } from './breakpoints'
+import { at, data, type Breakpoints } from './breakpoints'
 import { Backdrop } from '../Backdrop'
 import { SurfaceBack, SurfaceInset } from '../SaveBar'
 import { Button } from '../agreement/ui'
@@ -198,10 +198,11 @@ function Pane({ level, fromList, mode, leaf, sheet, aside, away, first, last, ba
   const fill = ownsHeader || level.screen === 'insights' || level.screen === 'agreement_sign' || level.screen === 'agreement_prepare'
   const column = besideEditor ? undefined : level.column ?? (level.screen === 'catalog' && !leaf ? 'reading' : undefined)
   const record = column === 'record'
-  const maxWidth = !column || column === 'frame' || leaf || mode === 'pair' && !record ? undefined : record ? COLUMN.record : bp.lg ? COLUMN[column] : undefined
-  const gutter = bp.sm ? 24 : 16
+  const capped = !column || column === 'frame' || leaf || mode === 'pair' && !record ? undefined : column
+  const maxWidth = !capped ? undefined : capped === 'record' ? COLUMN.record : at(bp, 'lg', undefined, COLUMN[capped])
+  const gutter = at(bp, 'sm', 16, 24)
   const backTo = head?.back_to ?? up
-  const large = bp.lg ? 32 : 24
+  const large = at(bp, 'lg', 24, 32)
   const heading = { color: ink.text, ...fontStyle('Poppins', 600) }
   const open = (to: string) => void host.openRoute({ to, presentation: 'page' }).catch(report)
   // An action whose destination is already open beside it, as Add availability while its form is, is drawn off; one that changes this level's own state, as Manage photos, is not.
@@ -218,9 +219,13 @@ function Pane({ level, fromList, mode, leaf, sheet, aside, away, first, last, ba
       const off = opened(action.to)
       if (action.menu) return <ActionMenu key={action.id} ink={ink} action={action} open={open}>{action.icon ? <Picture name={action.icon} size={20} color={ink.text} /> : null}</ActionMenu>
       if (!action.to) return null
-      if (action.avatar) return bp.md ? null : <Round key={action.id} ink={ink} label={action.label} to={action.to} onPress={() => open(action.to!)}>
+      if (action.avatar) {
+        if (bp.md && !bp.styled) return null
+        const avatar = <Round key={action.id} ink={ink} label={action.label} to={action.to} onPress={() => open(action.to!)}>
         {action.image ? <Image accessibilityIgnoresInvertColors source={{ uri: action.image }} style={{ width: action.image_size ?? 32, height: action.image_size ?? 32, borderRadius: (action.image_size ?? 32) / 2 }} />
           : <Text style={{ color: ink.text, fontWeight: '600' }}>{(action.summary ?? action.label).slice(0, 1).toUpperCase()}</Text>}</Round>
+        return bp.styled ? <View key={action.id} style={{ display: at(bp, 'md', 'flex', 'none') }}>{avatar}</View> : avatar
+      }
       if (pill) return <Pill key={action.id} ink={ink} label={action.label} testID={`dashboard-action-${action.id}`} to={action.to} disabled={off} onPress={() => open(action.to!)}>
         {action.icon ? <Picture name={action.icon} size={20} color={off ? ink.disabled : ink.background} /> : null}</Pill>
       if (action.icon) return <Round key={action.id} ink={ink} label={action.label} testID={`dashboard-action-${action.id}`} to={action.to} disabled={off} onPress={() => open(action.to!)}><Picture name={action.icon} size={20} color={off ? ink.disabled : ink.text} /></Round>
@@ -233,7 +238,8 @@ function Pane({ level, fromList, mode, leaf, sheet, aside, away, first, last, ba
     onPress={() => void host.openRoute({ to, presentation: 'page' }).catch(report)}><ArrowLeft size={20} color={ink.text} /></Round> : null
   const back = backTo && (first || !bp.lg) ? backControl(backTo) : null
   // A large title stands over its capped column, not against the pane's edge. The column's own gutter is inside it for a catalog and outside it otherwise.
-  const columnTitle = maxWidth ? { width: '100%' as const, maxWidth: level.screen === 'catalog' ? maxWidth : maxWidth + 2 * gutter, alignSelf: 'center' as const } : null
+  const columnTitle = capped && maxWidth ? { width: '100%' as const, alignSelf: 'center' as const, maxWidth: level.screen === 'catalog' ? maxWidth
+    : capped === 'record' ? at(bp, 'sm', COLUMN.record + 32, COLUMN.record + 48) : at(bp, 'lg', undefined, COLUMN[capped] + 48) } : null
   const close = (sheet || aside) && labels && exit ? <Round ink={ink} label={labels.close_label} testID="dashboard-navbar-close" to={exit} onPress={() => void host.dismiss(exit).catch(report)}><X size={20} color={ink.text} /></Round> : null
   // A sheet or panel one step into what it opened goes back to that step; Close still leaves it.
   // Its own Back at every width: beside the screen that opened it a panel is not the first pane, and still steps back to the step before.
@@ -262,12 +268,13 @@ function Pane({ level, fromList, mode, leaf, sheet, aside, away, first, last, ba
         // A tab root opens on its large title with its actions on the same row.
         : <View style={[{ zIndex: 1, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 12, rowGap: 16, paddingHorizontal: gutter, paddingTop: gutter, paddingBottom: 8 }, columnTitle]}>
           <View style={{ flex: 1, minWidth: 0 }}>
-            <Text {...titleProps} style={[heading, { fontSize: large, lineHeight: bp.lg ? 40 : 32 }]}>{head?.title ?? ''}</Text>
+            <Text {...titleProps} style={[heading, { fontSize: large, lineHeight: at(bp, 'lg', 32, 40) }]}>{head?.title ?? ''}</Text>
           </View>
           {actions(true)}
         </View>
-  const padding = fill ? 0 : record ? 24 : gutter
-  const inside = level.screen === 'catalog' && padding > 0
+  // A catalog takes its inset as a number: its save bar reaches the pane's edges by it.
+  const inside = level.screen === 'catalog' && !fill
+  const padding = fill ? 0 : record ? 24 : inside ? bp.sm ? 24 : 16 : gutter
   const name = level.name === undefined ? undefined : labels?.screen_names[level.name]
   const unreadable = labels && { title: name ? labels.load_failure_label.replace('{name}', name) : labels.page_failure_label, image: labels.load_failure_image, retry_label: labels.retry_label }
   return <View nativeID={`dashboard-panel-${level.id}`} {...data({ shellPane: mode })} {...escape} {...aside && { role: 'complementary' as const, 'aria-label': head?.title }} style={[{ minWidth: 0, minHeight: 0, backgroundColor: ink.background },
@@ -404,7 +411,7 @@ export function Panes({ host, url, levels: every, bp, ink, labels, colorScheme, 
   // The panes are one keyed list at every width, so a change of width keeps each screen and what it holds; a level not drawn in place stays in it, hidden.
   const exit = lastLeaf ? exitOf(end) : null
   const sheetHead = lastLeaf ? headFor(levels[end]!) : undefined
-  return <LinkOrigin.Provider value={host.apiBaseUrl}><View style={{ flex: 1, minHeight: 0, flexDirection: bp.lg ? 'row' : 'column' }}>
+  return <LinkOrigin.Provider value={host.apiBaseUrl}><View style={{ flex: 1, minHeight: 0, flexDirection: at(bp, 'lg', 'column', 'row') }}>
     {levels.map((_, at) => at === sheetLevel ? null : pane(at, false, at === inline[0], at === inline[inline.length - 1], !inline.includes(at)))}
     {!bp.lg && lastLeaf ? <Modal visible={!covered} transparent animationType="slide" presentationStyle="overFullScreen" onRequestClose={() => leave(exit)}>
       <LinkOrigin.Provider value={host.apiBaseUrl}>

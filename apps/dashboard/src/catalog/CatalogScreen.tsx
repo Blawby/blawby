@@ -38,6 +38,7 @@ import { Thread } from './Thread'
 import { SaveBar, SurfaceInset, TextStep } from '../SaveBar'
 import { PageSheet } from '../FormControls'
 import { FailureCard } from '../FailureCard'
+import { inkOf } from '../ink'
 
 /** One server catalog document, the contract installed iOS decodes, rendered once for every family that uses it. */
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -145,7 +146,7 @@ export function CatalogDocumentView({ host, endpoint, route, colorScheme, unread
   const selection = useDateSelection(route)
   const systemScheme = useColorScheme()
   const scheme = colorScheme ?? systemScheme
-  const ink = doc?.presentation[scheme === 'dark' ? 'dark' : 'light']
+  const ink = doc && inkOf(doc.presentation, scheme === 'dark' ? 'dark' : 'light')
   const asking = useConfirm(ink)
   // Another document starts clean: nothing open on the last one can act on this one.
   useEffect(() => { setRetitled(undefined); setFailure(''); setFailedRead(undefined) }, [endpoint])
@@ -422,7 +423,7 @@ export function FormSheet({ host, endpoint, colorScheme, close }: { host: Dashbo
   const returnTo = useRef<string | undefined>(undefined)
   const closeLabel = useContext(CloseLabel)
   const systemScheme = useColorScheme()
-  const ink = dashboardPresentation[(colorScheme ?? systemScheme) === 'dark' ? 'dark' : 'light']
+  const ink = inkOf(dashboardPresentation, (colorScheme ?? systemScheme) === 'dark' ? 'dark' : 'light')
   // The writes in flight, and whether the sheet has closed: a save that lands after its sheet closed must not close the screen opened since.
   const sending = useRef(0)
   const closed = useRef(false)

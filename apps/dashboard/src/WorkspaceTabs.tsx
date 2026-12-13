@@ -6,9 +6,10 @@ import { fontStyle } from './fonts'
 import { CircleAlert } from './Glyphs'
 import { useLink } from './catalog/link'
 import { data } from './shell/breakpoints'
+import { inkOf } from './ink'
 
 /** The workspace's bottom tabs, drawn from the sections and sizes the server's workspace description names. Unread that could not be read is marked as such, never shown stale. */
-export function WorkspaceTabs({ workspace, active, unread, colorScheme, select, intent }: {
+export function WorkspaceTabs({ workspace, active, unread, colorScheme, select, intent, display }: {
   workspace: WorkspaceTabsDescription
   active?: string
   unread?: boolean | 'unavailable'
@@ -16,13 +17,15 @@ export function WorkspaceTabs({ workspace, active, unread, colorScheme, select, 
   select(to: string): void
   /** The reader is about to choose `to`: hovering or pressing it. */
   intent(to: string): void
+  /** Whether the width shows the bar: on the web the page's CSS decides it. */
+  display: 'flex' | 'none'
 }) {
-  const ink = workspace.presentation[colorScheme]
+  const ink = inkOf(workspace.presentation, colorScheme)
   const nav = workspace.navigation
   const link = useLink()
   const web = Platform.OS === 'web'
   return <View testID="dashboard-mobile-nav" {...data({ shell: 'bottom-nav' })} {...(web ? { role: 'navigation' as const, 'aria-label': nav.label } : { accessibilityRole: 'tablist' as const })}
-    style={{ flexDirection: 'row', height: nav.height, borderTopWidth: nav.border_width, borderTopColor: ink.border, backgroundColor: ink.background }}>
+    style={{ display, flexDirection: 'row', height: nav.height, borderTopWidth: nav.border_width, borderTopColor: ink.border, backgroundColor: ink.background }}>
     {workspace.sections.map(section => {
       const Icon = icons[section.icon as keyof typeof icons]
       const selected = section.id === active

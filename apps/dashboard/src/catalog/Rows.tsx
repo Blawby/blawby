@@ -11,6 +11,7 @@ import { Picture } from '../Picture'
 import { EmptyPanel } from './Chrome'
 import { CardSummary, TileGrid } from './OverviewCards'
 import { formatTimestamp } from '../../../../utils/timezone'
+import { isDark } from '../ink'
 
 export { tones } from './ink'
 
@@ -92,7 +93,7 @@ export function RowButton({ row, doc, ink, value, active, busy, editing, press, 
       : row.icon && !card ? <Picture name={row.icon} size={22} color={tone ?? ink.text} /> : null}
     {card ? <CardSummary row={row} ink={ink} shown={shown} /> : <View style={{ flex: 1, gap: 2 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-        {row.swatch ? <View testID={`swatch-${row.id}`} style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: ink.background === doc.presentation.dark.background ? row.swatch.dark : row.swatch.light }} /> : null}
+        {row.swatch ? <View testID={`swatch-${row.id}`} style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: isDark(ink, doc.presentation) ? row.swatch.dark : row.swatch.light }} /> : null}
         <Text style={{ flexShrink: 1, color: row.action?.kind === 'delete_account' || row.action?.kind === 'delete_workspace' ? ink.accent : tone ?? ink.text, fontSize: doc.presentation.title_size, fontWeight: '500' }}>{row.label}</Text>
       </View>
       {row.clamp && !editing ? <Clamped text={[shown, ...row.lines ?? []].filter(Boolean).join('\n')} lines={row.clamp.lines} open={expanded} measured={setClipped}

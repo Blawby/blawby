@@ -88,7 +88,7 @@ test('Calendar shows its connection failure and opens after Retry', async ({ pag
   await open(page, `/dashboard/${tenant.slug}`)
   await page.getByRole('link', { name: 'Calendar', exact: true }).click()
   const card = page.getByRole('alert').filter({ has: page.getByRole('button', { name: 'Try again', exact: true }) })
-  await expect(card).toContainText('Calendar could not be loaded')
+  await expect(card.getByRole('heading')).toHaveText('Page could not be loaded')
   await expect(card).toContainText('Blawby couldn’t be reached. Check your connection, then try again.')
   await card.screenshot({ path: testInfo.outputPath('calendar-connection-failure.png') })
   await page.unroute(endpoint)

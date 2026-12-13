@@ -156,7 +156,8 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
     ? data.personal ? `${accountReservationPath(data.conversation_id)}/agreement/sign` : `${bookingEditorPath(data.org_slug!, conversation.booking_id)}/agreement` : null
 
   /** Reads the head again, and the older pages the reader had loaded, so deleted or edited messages leave the transcript. */
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (changed = false) => {
+    if (changed) host.changed?.()
     const read = ++latest.current
     try {
       let head: ConversationPage, pages: ConversationEntriesPage[], count: number
@@ -300,6 +301,7 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
       if (sendAt) {
         const scheduled = await host.request(`${guestPath}/send-later`, 'POST', { body, due_at: sendAt, ...suggestion })
         if (!isRecord(scheduled) || !isRecord(scheduled.message)) throw new Said(L('cms.the_message_could_not_be_scheduled'))
+        host.changed?.()
         setDraft(''); setSendAt(null); setUsedSuggestion(null); setNotice(L('cms.message_scheduled'))
         return
       }
@@ -314,7 +316,7 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
       const sentPhotos = new Set(photos)
       setDraft(''); setPhotos(current => current.filter(photo => !sentPhotos.has(photo))); setUsedSuggestion(null)
       if (requestingChange) setChangeSent(true)
-      await refresh()
+      await refresh(true)
     } catch (cause) { setFailure(message(cause, unreachable)) } finally { setSending(false) }
   }
 
@@ -337,7 +339,7 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
   const retry = async (messageId: string) => {
     try {
       await host.request(`/api/dashboard/organizations/${encodeURIComponent(conversation.organization_id)}/guest-threads/${encodeURIComponent(data.conversation_id)}/operations/retry`, 'POST', { message_id: messageId, idempotency_key: messageId })
-      await refresh()
+      await refresh(true)
     } catch (cause) { setFailure(message(cause, unreachable)) }
   }
 
@@ -356,7 +358,7 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
       if (!task || (task.checklist !== null && !(isRecord(task.checklist) && Array.isArray(task.checklist.items)))) throw new Said(L('cms.done_could_not_be_saved'))
       if (task.checklist) { setChecklist({ checklist: task.checklist as unknown as TaskChecklist, path: `${path}/complete` }); return }
       await host.request(`${path}/complete`, 'POST', {})
-      await refresh()
+      await refresh(true)
     } catch (cause) { setFailure(message(cause, unreachable)) } finally { setClosing(false) }
   }
   const respond = async (messageId: string, action: 'accept' | 'decline', reason?: string | null) => {
@@ -366,7 +368,7 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
     try {
       await host.request(`/api/organizations/${encodeURIComponent(conversation.organization_id)}/tasks/${encodeURIComponent(job.task_id)}/${action}`, 'POST', { version: job.version, ...(action === 'decline' ? { reason: reason ?? null } : {}) })
       setDeclining(null)
-      await refresh()
+      await refresh(true)
     } catch (cause) { setFailure(message(cause, unreachable)) } finally { setClosing(false) }
   }
 
@@ -479,7 +481,7 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
       {sessionTo ? round(L('cms.open_the_session'), CalendarDays, () => open(sessionTo)) : null}
       {scheduledTo ? round(L('cms.sent_and_upcoming'), Clock, () => open(scheduledTo)) : null}
     </View>
-    {!data.personal && conversation.order_id ? <ThreadOrder key={conversation.order_id} data={data} host={host} ink={ink} L={L} changed={refresh} /> : null}
+    {!data.personal && conversation.order_id ? <ThreadOrder key={conversation.order_id} data={data} host={host} ink={ink} L={L} changed={() => refresh(true)} /> : null}
     <ScrollView ref={scroller} style={{ flex: 1 }} contentContainerStyle={{ padding: 16, gap: 4 }} keyboardShouldPersistTaps="handled" scrollEventThrottle={64}
       onScroll={event => { const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent; nearEnd.current = contentSize.height - contentOffset.y - layoutMeasurement.height < 120 }}>
       {before != null ? <View style={{ alignItems: 'center' }}>{loadingOlder ? <ActivityIndicator /> : button(L('cms.earlier_messages'), () => void loadOlder())}</View> : null}
@@ -526,8 +528,8 @@ export function Thread({ doc, host, ink, route }: { doc: CatalogScreenDocument; 
       </View> : null}
     </View>
     {opened ? <FormSheet key={opened} host={host} endpoint={opened} close={async (_path, saved) => { setOpened(current => current === opened ? null : current); if (saved) await refresh() }} /> : null}
-    {sheet ? <ThreadSheet manageFirst={manageIntent} data={data} page={page} host={host} ink={ink} L={L} close={() => setSheet(false)} changed={refresh} left={left} reservationTo={reservationTo} view={(photos, at) => setViewer({ photos, at })} /> : null}
-    {checklist ? <ChecklistSheet photoUpload={data.photo_upload} checklist={checklist.checklist} path={checklist.path} host={host} ink={ink} L={L} view={(photo: ChecklistPhoto) => setViewer({ photos: [photo.url], at: 0 })} close={() => setChecklist(null)} done={() => { setChecklist(null); void refresh() }} /> : null}
+    {sheet ? <ThreadSheet manageFirst={manageIntent} data={data} page={page} host={host} ink={ink} L={L} close={() => setSheet(false)} changed={() => refresh(true)} left={left} reservationTo={reservationTo} view={(photos, at) => setViewer({ photos, at })} /> : null}
+    {checklist ? <ChecklistSheet photoUpload={data.photo_upload} checklist={checklist.checklist} path={checklist.path} host={host} ink={ink} L={L} view={(photo: ChecklistPhoto) => setViewer({ photos: [photo.url], at: 0 })} close={() => setChecklist(null)} done={() => { setChecklist(null); void refresh(true) }} /> : null}
     {viewer ? <PhotoViewer photos={viewer.photos} at={viewer.at} L={L} ink={ink} close={() => setViewer(null)} /> : null}
     {reporting ? <View accessibilityRole="alert" style={{ position: 'absolute', left: 0, right: 0, bottom: 0, padding: 16, gap: 12, backgroundColor: ink.background, borderTopWidth: 1, borderColor: ink.border }}>
       <Text style={{ color: ink.text, fontWeight: '600', fontSize: 18 }}>{L('cms.report_this_message')}</Text>

@@ -156,6 +156,7 @@ export function Screen({ host, screen: kind, documentPath, route, initialDocumen
       } else if (action.kind === 'submit') {
         const response = await host.request(action.endpoint, action.method, action.body)
         if (!matchesExpectedFields(response, action.expect)) throw new Said(action.failure.unconfirmed)
+        host.changed?.()
         await current.current.refresh()
       } else if (action.kind === 'append') {
         const first = document

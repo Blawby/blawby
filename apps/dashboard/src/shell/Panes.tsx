@@ -280,10 +280,10 @@ function Pane({ level, fromList, mode, leaf, sheet, aside, away, first, last, ba
         {/* The level's one muted sentence under its header, as Vue's photo tour says how it is managed, 32 px above the content. */}
         {!ownsHeader && head?.lead ? <Text style={{ color: ink.secondary, fontSize: head.compact_sheet ? 13 : 16, lineHeight: head.compact_sheet ? 18 : 24, marginBottom: head.compact_sheet ? 8 : 32, paddingHorizontal: inside ? padding : 0, ...fontStyle('Poppins', 400) }}>{head.lead}</Text> : null}
         {failure ? <Text accessibilityRole="alert" style={{ color: ink.accent, paddingBottom: 12, paddingHorizontal: inside ? padding : 0 }}>{failure}</Text> : null}
-        <SurfaceBack.Provider value={close ?? back}><SurfaceInset.Provider value={inside ? padding : 0}><Dashboard screen={level.screen} documentPath={level.documentPath} host={paneHost} route={url} colorScheme={colorScheme} initialDocument={seeded ? seed.document : undefined} revalidate={seeded && seed.revalidate} unreadable={unreadable} /></SurfaceInset.Provider></SurfaceBack.Provider>
+        <SurfaceBack.Provider value={close ?? back}><SurfaceInset.Provider value={inside ? padding : 0}><Dashboard screen={level.screen} documentPath={level.documentPath} host={paneHost} route={url} colorScheme={colorScheme} initialDocument={seeded ? seed.document : undefined} served={seeded && !seed.revalidate} revalidate={seeded && seed.revalidate} unreadable={unreadable} /></SurfaceInset.Provider></SurfaceBack.Provider>
         {/* The guest page of what this level edits, over the whole screen while the URL names it. */}
         {level.preview && query.get('editMode') === 'preview' ? <View style={{ position: 'absolute', width: 0, height: 0, overflow: 'hidden' }}>
-          <Dashboard screen="preview" documentPath={level.documentPath} host={paneHost} route={url} colorScheme={colorScheme} initialDocument={seeded ? seed.document : undefined} revalidate={seed.revalidate} unreadable={unreadable} />
+          <Dashboard screen="preview" documentPath={level.documentPath} host={paneHost} route={url} colorScheme={colorScheme} initialDocument={seeded ? seed.document : undefined} served={seeded && !seed.revalidate} revalidate={seed.revalidate} unreadable={unreadable} />
         </View> : null}
       </View>
     </View>

@@ -32,12 +32,12 @@ function findDialog(node: DashboardLayoutNode, route: string, origin: string): R
   }
 }
 /** One server layout document: Today, the Inbox and the screens they open, with its dialogs, actions and paging. */
-export function Screen({ host, screen: kind, documentPath, route, initialDocument, revalidate, colorScheme, dismiss }: DashboardProps & { dismiss?(): void }) {
+export function Screen({ host, screen: kind, documentPath, route, initialDocument, served, revalidate, colorScheme, dismiss }: DashboardProps & { dismiss?(): void }) {
   const say = useMessage(undefined, host)
   const paneDismiss = useContext(SurfaceBack)
   const [path, setPath] = useState(documentPath)
   const [document, setDocument] = useState<ScreenDocument | undefined>(() =>
-    initialDocument === undefined ? undefined : parse(kind, initialDocument))
+    initialDocument === undefined ? undefined : served ? initialDocument as ScreenDocument : parse(kind, initialDocument))
   const pages = useRef(1)
   const [device, setDevice] = useState<DeviceSnapshot>()
   // A failed read keeps its cause: drawn, a refusal says its sentence and anything else throws to the framework's error boundary.

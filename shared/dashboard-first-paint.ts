@@ -1,5 +1,5 @@
 import type { ShellWorkspace } from '../apps/dashboard/src/host'
-import type { UnreadMailboxes } from './inbox-screen'
+import type { UnreadMailboxes } from './unread-mailboxes'
 import type { dashboardAppWords } from './dashboard-app-words'
 import type { CatalogScreenDocument } from './catalog-screen'
 

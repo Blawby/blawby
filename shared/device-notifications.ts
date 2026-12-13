@@ -1,6 +1,6 @@
 import { z } from 'zod/mini'
 import './zod'
-import { dashboardButtonSchema, dashboardPresentationSchema } from './dashboard-presentation'
+import { dashboardButtonSchema, dashboardPresentationSchema } from './dashboard-presentation-contract'
 
 const deviceNotificationActionSchema = z.enum([
   'enable', 'disable', 'retry_check', 'retry_enable', 'retry_disable', 'open_system_settings',

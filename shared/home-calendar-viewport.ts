@@ -2,7 +2,7 @@ import { z } from 'zod/mini'
 import './zod'
 import { STAY_CHANNELS } from './stay-channels.ts'
 import { isValidCalendarDate } from './calendar-date.ts'
-import { calendarPresentationSchema } from './dashboard-presentation.ts'
+import { calendarPresentationSchema } from './dashboard-presentation-contract.ts'
 import { calendarCapabilitiesSchema } from './calendar-capabilities.ts'
 
 const calendarDate = z.string().check(z.refine(isValidCalendarDate))

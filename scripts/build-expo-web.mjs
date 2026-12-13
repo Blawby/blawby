@@ -1,7 +1,7 @@
 // The dashboard on the web is the Expo app (apps/blawby) built for the browser. Its scripts and images are served as static files; its page, with the
 // chunks the dashboard route needs, is read by the Worker's dashboard route (server/routes/dashboard), which adds what it read for the URL.
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { ZARAZ_ANALYTICS_PURPOSE_ID, ZARAZ_CONSENT_COOKIE_NAME, initZarazGoogleConsentMode } from '../shared/zaraz-consent-mode.ts'
 
@@ -19,7 +19,13 @@ execFileSync('npx', ['expo', 'export', '--platform', 'web', '--source-maps', '--
 // Google's consent defaults are set before Zaraz loads, from the reader's choice, as on every other Blawby page (nuxt.config.ts). The function is
 // written into the page from its source here: the Worker's bundle renames what it refers to.
 const consentScript = `<script>(${initZarazGoogleConsentMode.toString()})(window.zaraz,document.cookie,'${ZARAZ_CONSENT_COOKIE_NAME}','${ZARAZ_ANALYTICS_PURPOSE_ID}')</script>`
-const html = readFileSync(resolve(publicDir, 'index.html'), 'utf8').replace(/<body[^>]*>/, body => body + consentScript)
+const exportedHtml = readFileSync(resolve(publicDir, 'index.html'), 'utf8')
+const bootstrap = [...exportedHtml.matchAll(/<script src="\/_expo\/static\/js\/web\/[^"<>]+" defer><\/script>/g)].map(match => match[0])
+if (!bootstrap.length || !exportedHtml.includes('<title>')) throw new Error('The Expo web export is missing its deferred bootstrap or title')
+// Keep Expo's bootstrap order and let the browser discover the active chunks alongside it.
+const html = bootstrap.reduce((page, script) => page.replace(script, ''), exportedHtml)
+  .replace('<title>', () => bootstrap.join('') + '<title>')
+  .replace(/<body[^>]*>/, body => body + consentScript)
 rmSync(resolve(publicDir, 'index.html'))
 rmSync(resolve(publicDir, 'metadata.json'))
 const scriptDir = resolve(publicDir, '_expo/static/js/web')
@@ -43,7 +49,13 @@ for (const file of scripts) {
     if (id) for (const source of section.map.sources ?? []) moduleIds.set(source, id)
   })
 }
-for (const file of readdirSync(scriptDir).filter(file => file.endsWith('.map'))) rmSync(resolve(scriptDir, file))
+const profileMaps = process.env.DASHBOARD_PROFILE_MAPS
+if (profileMaps) mkdirSync(profileMaps, { recursive: true })
+for (const file of readdirSync(scriptDir).filter(file => file.endsWith('.map'))) {
+  const map = resolve(scriptDir, file)
+  if (profileMaps) copyFileSync(map, resolve(profileMaps, file))
+  rmSync(map)
+}
 /** The scripts a dynamic import of `module` (a path from the repository root) downloads together. */
 function importOf(module) {
   const list = imports.get(moduleIds.get(module))

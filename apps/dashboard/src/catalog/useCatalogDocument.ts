@@ -4,16 +4,16 @@ import type { DocumentChange } from '../../../../shared/dashboard-document-chang
 import type { DashboardProps } from '../host'
 import { accessLost, useMessage } from './ink'
 
-export type CatalogDocumentProps = Pick<DashboardProps, 'host' | 'initialDocument' | 'revalidate' | 'unreadable'> & { endpoint: string }
+export type CatalogDocumentProps = Pick<DashboardProps, 'host' | 'initialDocument' | 'served' | 'revalidate' | 'unreadable'> & { endpoint: string }
 
 /** Read the current catalog document once, including when another screen provides its renderer. */
-export function useCatalogDocument({ host, endpoint, initialDocument, revalidate }: CatalogDocumentProps) {
+export function useCatalogDocument({ host, endpoint, initialDocument, served, revalidate }: CatalogDocumentProps) {
   const say = useMessage(undefined, host)
   const currentHost = useRef(host)
   currentHost.current = host
   const { subscribeRefresh } = host
   const [current, setCurrent] = useState<{ endpoint: string; document: CatalogScreenDocument; revision: number } | undefined>(() =>
-    initialDocument === undefined ? undefined : { endpoint, document: catalogScreenDocumentSchema.parse(initialDocument), revision: 0 })
+    initialDocument === undefined ? undefined : { endpoint, document: served ? initialDocument as CatalogScreenDocument : catalogScreenDocumentSchema.parse(initialDocument), revision: 0 })
   const [failure, setFailure] = useState<{ endpoint: string; message: string }>()
   const active = current?.endpoint === endpoint ? current : undefined
   const drawn = useRef(active?.endpoint)

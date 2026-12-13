@@ -40,7 +40,3 @@ export const agreementScreenSchema = z.object({
   })),
 })
 export type AgreementScreen = z.infer<typeof agreementScreenSchema>
-
-export function agreementScreenEndpoint(slug: string, bookingId: string, mode: AgreementScreen['mode'], intent?: unknown) {
-  return '/api/dashboard/catalog?' + new URLSearchParams({ org: slug, document: 'true', view: 'agreement', booking: bookingId, mode, ...(intent === 'store' ? { intent } : {}) })
-}

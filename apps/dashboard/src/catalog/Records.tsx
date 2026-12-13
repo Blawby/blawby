@@ -5,7 +5,6 @@ import { DateTimeField } from '../DateTimeField'
 import { ArrowDown, ArrowUp, CircleMinus, Plus } from '../Glyphs'
 import type { CatalogField } from '../../../../shared/catalog-screen'
 import type { CatalogInk } from './ink'
-import { HeroValueEditor } from './HeroValueEditor'
 
 type Column = NonNullable<CatalogField['records']>['columns'][number]
 export type RecordRow = Record<string, string>
@@ -54,9 +53,7 @@ export function recordsValid(field: CatalogField, text: string): boolean {
 }
 
 /** A repeating record: each row a fieldset of typed columns, with controls to remove it and to add another. */
-export function RecordsControl({ field, value, setValue, disabled, ink, draft, go }: {
-  field: CatalogField; value: string; setValue(next: string): void; disabled: boolean; ink: CatalogInk; draft: Record<string, string>; go(to: string): void
-}) {
+export function RecordsControl({ field, value, setValue, disabled, ink }: { field: CatalogField; value: string; setValue(next: string): void; disabled: boolean; ink: CatalogInk }) {
   const control = field.records!
   const rows = parse(value)
   const write = (next: RecordRow[]) => setValue(JSON.stringify(next))
@@ -74,12 +71,7 @@ export function RecordsControl({ field, value, setValue, disabled, ink, draft, g
             onPress={() => write(rows.filter((_, at) => at !== index))} ink={ink} />
         </View> : null}
       </View>
-      {control.columns.map(column => column.figure
-        ? <HeroValueEditor key={column.key} field={{ ...column, kind: column.kind === 'integer' ? 'number' : 'money',
-          accessible_label: `${column.label} ${fill(control.item_label, { value_1: String(index + 1) })}` }}
-          value={row[column.key] ?? ''} draft={draft} disabled={disabled} ink={ink} go={go}
-          change={text => write(rows.map((entry, at) => at === index ? { ...entry, [column.key]: text } : entry))} />
-        : column.kind === 'flag' ? <ToggleRow key={column.key} label={column.label} hint={column.hint} disabled={disabled} value={row[column.key] === '1'} last
+      {control.columns.map(column => column.kind === 'flag' ? <ToggleRow key={column.key} label={column.label} hint={column.hint} disabled={disabled} value={row[column.key] === '1'} last
         setValue={on => write(rows.map((entry, at) => at === index ? { ...entry, [column.key]: on ? '1' : '' } : entry))} ink={ink} /> : column.kind === 'choice' ? <View key={column.key} style={{ gap: 4 }}>
         <Text style={{ color: ink.text }}>{column.label}{column.optional ? '' : ' *'}</Text>
         {column.hint ? <Text style={{ color: ink.secondary }}>{column.hint}</Text> : null}

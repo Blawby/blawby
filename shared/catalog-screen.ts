@@ -237,11 +237,12 @@ const formBodySchema = z.record(z.string(), z.unknown())
 /** A large editable figure. A rate preview uses the same major amount and percentage as the draft. */
 const figureSchema = z.object({
   step: z.optional(z.number().check(z.positive())),
+  money: z.optional(z.object({ locale: z.string(), currency: z.string(), caption: z.optional(z.string()) })),
   range: z.optional(z.object({ min: z.number(), max: z.number(), step: z.number().check(z.positive()), initial: z.optional(z.number()) })),
-  consequence: z.optional(z.object({
-    label: z.string(), locale: z.string(), currency: z.string(), base_field: z.string(),
+  consequence: z.optional(z.intersection(z.object({
+    label: z.string(), locale: z.string(), currency: z.string(),
     nights: z.int().check(z.positive()), discount: z.optional(z.literal(true)),
-  })),
+  }), z.union([z.object({ base_field: z.string() }), z.object({ base_price_minor: z.nullable(z.int().check(z.nonnegative())) })]))),
   help: z.optional(z.object({ label: z.string(), to: z.string() })),
 })
 const catalogFieldSchema = z.object({
@@ -250,7 +251,6 @@ const catalogFieldSchema = z.object({
   /** A yes-or-no answer drawn as a round × and ✓ beside its label, the choices other than `none` in order; pressing the chosen one again chooses `none`. */
   pair: z.optional(z.object({ none: z.string() })),
   choice_layout: z.optional(z.enum(['cards', 'tiles'])),
-  choice_artwork: z.optional(z.string()),
   joined: z.optional(z.literal(true)),
   separated: z.optional(z.literal(true)),
   choices: z.optional(z.array(z.object({ value: z.string(), label: z.string(), group: z.optional(z.string()), description: z.optional(z.string()),
@@ -347,7 +347,7 @@ const catalogFieldSchema = z.object({
   records: z.optional(z.object({
     columns: z.array(z.object({ key: z.string(), label: z.string(), hint: z.optional(z.string()), kind: z.enum(['text', 'choice', 'time', 'flag', 'money', 'scaled', 'integer']), minor_digits: z.optional(z.int().check(z.gte(0)).check(z.lte(4))),
       choices: z.optional(z.array(z.object({ value: z.string(), label: z.string(), description: z.optional(z.string()) }))),
-      scale: z.optional(z.int().check(z.positive())), suffix: z.optional(z.string()), optional: z.optional(z.boolean()), figure: z.optional(figureSchema) })).check(z.minLength(1)),
+      scale: z.optional(z.int().check(z.positive())), suffix: z.optional(z.string()), optional: z.optional(z.boolean()) })).check(z.minLength(1)),
     /** Each row's legend and its remove control, with `{value_1}` the row's number. */
     item_label: z.string(), remove_label: z.string(), add_label: z.string(),
     /** Present when the order matters: each row can move up or down, with `{value_1}` the row's number. */

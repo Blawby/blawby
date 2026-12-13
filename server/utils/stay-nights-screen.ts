@@ -76,7 +76,7 @@ async function stayNightsDocument(event: H3Event, { slug, ids, from, to, weekday
   const editor = one && access.manage ? `/dashboard/${encodeURIComponent(slug)}/products/${encodeURIComponent(one.product_id)}` : undefined
   const minimums = new Set(calendar.homes.map(row => row.home.min_nights))
   const minimum = minimums.size === 1 ? calendar.homes[0]!.home.min_nights : undefined
-  const basePrice = one ? t('default_nightly_price_value_1', { value_1: one.base_price_minor === null ? t('not_set') : formatMinorAmount(one.base_price_minor, currency, locale) })
+  const basePrice = one ? t('default_nightly_price_value_1', { value_1: one.base_price_minor === null ? t('not_set') : formatMinorAmount(one.base_price_minor, currency, locale, 'omit_whole_fraction', 'narrowSymbol') })
     : t('default_nightly_prices_are_set_per_home')
   // What Airbnb has not taken of the free nights: refused and waiting for review, or not sent yet.
   const channel = [...new Set(free.flatMap(({ night }) => night.channel?.state === 'needs_review' && night.channel.detail ? [night.channel.detail]
@@ -90,7 +90,7 @@ async function stayNightsDocument(event: H3Event, { slug, ids, from, to, weekday
   // One value the free nights share, or undefined where they differ.
   const same = <T>(pick: (night: (typeof free)[number]['night']) => T): T | undefined => new Set(free.map(entry => pick(entry.night))).size === 1 ? pick(free[0]!.night) : undefined
   const price = same(night => night.price_minor)
-  const priceLabel = price === undefined ? t('mixed_prices') : price === null ? t('no_price_set') : formatMinorAmount(price, currency, locale)
+  const priceLabel = price === undefined ? t('mixed_prices') : price === null ? t('no_price_set') : formatMinorAmount(price, currency, locale, 'omit_whole_fraction', 'narrowSymbol')
   const nightMinimum = same(night => night.min_stay_arrival)
   const minimumLabel = nightMinimum === undefined ? t('mixed') : count(nightMinimum)
   const defaultMinimum = minimum === undefined ? t('home_defaults_differ_by_home') : t('home_default_value_1_value_2', { value_1: minimum, value_2: t(minimum === 1 ? 'night' : 'nights') })
@@ -127,7 +127,7 @@ async function stayNightsDocument(event: H3Event, { slug, ids, from, to, weekday
 
   if (concern === 'price') return form(t('nightly_price_for_selected_dates'), mode === 'set'
     ? [{ key: 'price_minor', label: t('nightly_price'), kind: 'money', suffix: currency, minor_digits: currencyFractionDigits(currency), min: 0,
-      figure: editor ? { help: { label: t('price_and_fees'), to: `${editor}/price` } } : {},
+      figure: { money: { currency, locale }, ...(editor && { help: { label: t('price_and_fees'), to: `${editor}/price` } }) },
       value: typeof price === 'number' ? minorAmountToMajor(price, currency) : '', placeholder: price === undefined ? t('mixed_prices') : t('use_listing_price'), note: basePrice,
       hint: t('existing_bookings_keep_the_price_they_were_booked_at') }]
     : [{ key: 'price_change_percent', label: t('adjust_by_percentage'), kind: 'number', value: '', min: -NIGHT_PRICE_CHANGE_PERCENT, max: NIGHT_PRICE_CHANGE_PERCENT, placeholder: '0',

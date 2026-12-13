@@ -9,9 +9,9 @@ import type { MenuPrice } from '~/server/types/products'
  * Null means the caller omits the price element entirely. There is no
  * "Price on request" stand-in: text nobody supplied is not a price.
  */
-export function formatProductMoney<T extends Pick<Price, 'unit_amount' | 'currency'> & Partial<Pick<Price, 'type' | 'recurring_interval' | 'recurring_interval_count'>>>(price: T | null, locale?: string): string | null {
+export function formatProductMoney<T extends Pick<Price, 'unit_amount' | 'currency'> & Partial<Pick<Price, 'type' | 'recurring_interval' | 'recurring_interval_count'>>>(price: T | null, locale?: string, currencyDisplay?: 'narrowSymbol'): string | null {
   if (!price) return null
-  const amount = formatMinorAmount(price.unit_amount, price.currency, locale)
+  const amount = formatMinorAmount(price.unit_amount, price.currency, locale, currencyDisplay ? 'omit_whole_fraction' : undefined, currencyDisplay)
   // A membership's price is charged again each period, and says so wherever it is shown.
   return price.type === 'recurring' ? formatBillingTerms(amount, { recurring_interval: price.recurring_interval ?? null, recurring_interval_count: price.recurring_interval_count ?? null }) : amount
 }
@@ -27,8 +27,8 @@ export function summarizeProductPrices<T extends MenuPrice>(variants: readonly {
   return { lowest: offers[0]!, highest: offers.at(-1)!, count: offers.length }
 }
 
-export function formatProductPriceRange(summary: ReturnType<typeof summarizeProductPrices>, locale?: string): string | null {
+export function formatProductPriceRange(summary: ReturnType<typeof summarizeProductPrices>, locale?: string, currencyDisplay?: 'narrowSymbol'): string | null {
   if (!summary.lowest || !summary.highest) return null
-  const lowest = formatProductMoney(summary.lowest, locale)!
-  return summary.lowest.unit_amount === summary.highest.unit_amount ? lowest : `${lowest} – ${formatProductMoney(summary.highest, locale)}`
+  const lowest = formatProductMoney(summary.lowest, locale, currencyDisplay)!
+  return summary.lowest.unit_amount === summary.highest.unit_amount ? lowest : `${lowest} – ${formatProductMoney(summary.highest, locale, currencyDisplay)}`
 }

@@ -181,13 +181,16 @@ test('a host lists, pauses and unlists a priced place to stay', async ({ page, b
   // Visibility and accepting bookings are separate writes. A real nightly
   // price makes this home publishable without changing the earlier unpriced proof.
   await page.goto(`/dashboard/${slug}/products/${productId}/price`)
-  const nightlyPrice = page.locator('#dashboard-panel-product-price')
-  // The home's currency is part of the field's name, so a reader hears it as a sighted owner sees it after the value.
+  const priceIndex = page.locator('#dashboard-panel-product-price')
+  await priceIndex.getByRole('link', { name: 'Per night Not set Add', exact: true }).click()
+  const nightlyPrice = page.locator('#dashboard-panel-product-price-nightly')
+  // The field still announces its currency when a host edits the amount.
   await nightlyPrice.getByRole('textbox', { name: 'Per night (THB)', exact: true }).fill('150')
   const priceSaved = page.waitForResponse(response => response.request().method() === 'PATCH' && new URL(response.url()).pathname === `/api/dashboard/stay-homes/${productId}`)
   await nightlyPrice.getByRole('button', { name: 'Save', exact: true }).click()
   expect((await priceSaved).status()).toBe(200)
-  await expect(page).toHaveURL(url => url.pathname.endsWith(`/products/${productId}`))
+  await expect(page).toHaveURL(url => url.pathname.endsWith(`/products/${productId}/price`))
+  await expect(priceIndex.getByRole('link', { name: 'Per night ฿150 per night', exact: true })).toBeVisible()
   const policySaved = await request.patch(`${baseURL}/api/editor/organizations/${organizationId}/products/${productId}`, { data: { stay: { cancellation_policy: 'flexible' } } })
   await expectStatus(policySaved, 200)
   const pricedProduct = await call<{ product: Product }>('get_product', { product_id: productId })

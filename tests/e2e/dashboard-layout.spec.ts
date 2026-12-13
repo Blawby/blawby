@@ -1101,6 +1101,8 @@ test.describe('dashboard pane hierarchy', () => {
       await page.setViewportSize({ width: WIDE.width, height: 1050 })
       await open(page, fees)
       await expect(page.getByRole('heading', { name: 'Price & fees', exact: true })).toBeVisible()
+      const feeCard = page.getByTestId('catalog-pass-through-cleaning-fee')
+      await feeCard.click()
       const cleaning = page.getByRole('spinbutton', { name: 'Cleaning fee (THB)', exact: true })
       await cleaning.fill('25')
       restoreFees = { calendar_rules: (await readHome()).calendar_rules }
@@ -1109,8 +1111,9 @@ test.describe('dashboard pane hierarchy', () => {
       const saved = await saving
       expect(saved.status(), await saved.text()).toBe(200)
       expect(await readHome()).toMatchObject({ calendar_rules: { standard_fees: { PASS_THROUGH_CLEANING_FEE: 25 } } })
-      await open(page, fees)
-      await expect(cleaning).toHaveValue('25')
+      await expect(feeCard).toContainText('฿25')
+      await feeCard.click()
+      await expect(cleaning).toHaveValue('฿25')
       await page.screenshot({ path: testInfo.outputPath('home-price-and-fees.png') })
       const saveCleaning = async (value: number | null) => {
         const write = page.waitForResponse(response => response.request().method() === 'PATCH' && new URL(response.url()).pathname === new URL(homeApi, baseURL).pathname)
@@ -1119,8 +1122,8 @@ test.describe('dashboard pane hierarchy', () => {
         expect(response.status(), await response.text()).toBe(200)
         const home = await readHome() as { calendar_rules: { standard_fees?: Record<string, number> } | null }
         expect(home.calendar_rules?.standard_fees?.PASS_THROUGH_CLEANING_FEE).toBe(value ?? undefined)
-        await open(page, fees)
-        await expect(cleaning).toHaveValue(value === null ? '' : String(value))
+        await feeCard.click()
+        await expect(cleaning).toHaveValue(value === null ? '' : '฿0')
       }
       await cleaning.fill('0')
       await saveCleaning(0)

@@ -16,8 +16,6 @@ export function ChoiceCards({ field, value, disabled, problem, choose, ink, orig
   const selected = Math.max(0, choices.findIndex(choice => choice.value === value))
   const tiles = field.choice_layout === 'tiles'
   return <View accessibilityRole="radiogroup" accessibilityLabel={field.label} aria-required={!field.optional} {...problemProps(problem, field.hint)} style={{ gap: 12 }}>
-    {field.choice_artwork ? <Image aria-hidden source={{ uri: new URL(field.choice_artwork, origin).href }} resizeMode="contain"
-      style={{ alignSelf: 'center', width: 136, height: 96, marginVertical: 8 }} /> : null}
     <View style={tiles ? { flexDirection: 'row', flexWrap: 'wrap', gap: 10 } : { gap: 10 }}>
       {choices.map((choice, index) => {
         const checked = value === choice.value

@@ -73,10 +73,11 @@ export function FieldError({ problem, ink }: { problem?: Problem; ink: Ink }) {
  * A number between its bounds as Airbnb's counters: round minus and plus either side of the count, a step of one, and the count can also be typed. A blank number
  * stays blank until a step is pressed. Its field's label stands to its left on the same line.
  */
-export function NumberStepper({ label, value, setValue, min, max, optional, placeholder, disabled, problem, ink, stepSize = 1, figure, unit, onBlur }: {
+export function NumberStepper({ label, value, setValue, min, max, optional, placeholder, disabled, problem, ink, stepSize = 1, figure, unit, displayValue, onBlur }: {
   label: string; value: string; setValue(next: string): void; min?: number; max?: number; optional?: boolean; placeholder?: string; disabled?: boolean; problem?: Problem; ink: Ink
-  stepSize?: number; figure?: React.ComponentProps<typeof TextInput>['style']; unit?: React.ReactNode; onBlur?(): void
+  stepSize?: number; figure?: React.ComponentProps<typeof TextInput>['style']; unit?: React.ReactNode; displayValue?: string; onBlur?(): void
 }) {
+  const [editing, setEditing] = useState(false)
   const number = value.trim() === '' ? null : Number(value)
   const known = number !== null && Number.isFinite(number)
   const atMinimum = known && min !== undefined && number <= min
@@ -90,8 +91,9 @@ export function NumberStepper({ label, value, setValue, min, max, optional, plac
     {by > 0 ? <Plus size={16} color={disabled || off ? ink.disabled : ink.text} /> : <Minus size={16} color={disabled || off ? ink.disabled : ink.text} />}</Pressable>
   return <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
     {button(-1, !known || atMinimum && !optional)}
-    <TextInput accessibilityLabel={label} {...problemProps(problem)} role="spinbutton" inputMode="decimal" editable={!disabled} value={value} placeholder={placeholder} placeholderTextColor={ink.secondary} onChangeText={setValue} onBlur={onBlur}
-      style={[{ width: figure ? 132 : placeholder ? 128 : 64, flexShrink: figure ? 1 : 0, minHeight: 32, textAlign: 'center', fontSize: 16, color: disabled ? ink.disabled : ink.text, borderRadius: 8, borderWidth: 1, borderColor: problem ? ink.accent : 'transparent' }, figure, figure && !value && placeholder ? { fontSize: 18 } : null]} />
+    <TextInput accessibilityLabel={label} {...problemProps(problem)} role="spinbutton" inputMode="decimal" editable={!disabled} value={!editing && displayValue !== undefined ? displayValue : value} placeholder={placeholder} placeholderTextColor={ink.secondary} onChangeText={setValue}
+      onFocus={() => setEditing(true)} onBlur={() => { setEditing(false); onBlur?.() }}
+      style={[{ width: figure ? displayValue ? 208 : 132 : placeholder ? 128 : 64, flexShrink: figure ? 1 : 0, minHeight: 32, textAlign: 'center', fontSize: 16, color: disabled ? ink.disabled : ink.text, borderRadius: 8, borderWidth: 1, borderColor: problem ? ink.accent : 'transparent' }, figure, figure && !value && placeholder ? { fontSize: 18 } : null]} />
     {unit}
     {button(1, known && max !== undefined && number >= max)}
   </View>

@@ -26,7 +26,7 @@ export function productLeafScreen(event: H3Event, slug: string, productId: strin
   const accessibility = screen.startsWith('accessibility/') || screen.startsWith('photo/rooms/')
   const section = screen.startsWith('description/') ? screen.slice('description/'.length) : detail === 'address' || detail === 'sharing' || detail === 'pin' ? null : detail
   const safety = screen === 'guest-safety' || screen.startsWith('guest-safety/')
-  if (!PRODUCT_SCREENS.has(screen) && !section && !safety && !accessibility && !screen.startsWith('amenities/')) return null
+  if (!PRODUCT_SCREENS.has(screen) && !section && !safety && !accessibility && !screen.startsWith('amenities/') && !screen.startsWith('availability/')) return null
   return { statements: [], read: ({ product, locations }, { organization }) => productLeaf(event, slug, productId, screen, section, safety, product, locations, organization) }
 }
 
@@ -132,13 +132,13 @@ function productLeaf(event: H3Event, slug: string, productId: string, screen: st
       commit: { kind: 'submit_request', path: `/api/dashboard/stay-homes/${encodeURIComponent(productId)}/accessibility?org=${encodeURIComponent(slug)}`, method: 'PATCH',
         base: { updated_at: product.updated_at, accessibility: { feature: answer.feature } }, return_to: `${base}/accessibility` } }
   }
-  switch (screen) {
+  switch (screen.startsWith('availability/') ? 'availability' : screen) {
     case 'security-deposit': {
       const currency = organization.default_currency
       if (!isCurrencyCode(currency)) throw new Error('Unsupported organization currency')
       const digits = currencyFractionDigits(currency)
       const major = stay.deposit_minor === null || stay.deposit_minor === undefined ? '' : (stay.deposit_minor / 10 ** digits).toFixed(digits)
-      return form(t('security_deposit'), base, [{ key: 'stay.deposit_minor', label: platformText(locale, 'cms.amount'), kind: 'money', suffix: currency, value: major, optional: true, minor_digits: digits, figure: {}, hint: t('leave_empty_for_none') }], {},
+      return form(t('security_deposit'), base, [{ key: 'stay.deposit_minor', label: platformText(locale, 'cms.amount'), kind: 'money', suffix: currency, value: major, optional: true, minor_digits: digits, placeholder: t('not_set'), figure: { money: { locale, currency } }, hint: t('leave_empty_for_none') }], {},
         { lead: t('the_refundable_deposit_each_new_stay_asks_for_you_receive_keep_part') })
     }
     case 'arrival-time': case 'house-rules/arrival-time':
@@ -241,35 +241,72 @@ function productLeaf(event: H3Event, slug: string, productId: string, screen: st
     case 'internal-name': return form(t('internal_name'), base, [{ key: 'stay.internal_name', label: t('internal_name'), kind: 'text', value: stay.internal_name ?? '', trim: true, max_length: 240, text_editor: {} }], {}, { allow_unchanged: false, lead: t('a_short_name_for_your_team_used_in_your_calendar_reservations_and') })
     case 'guests': return form(t('number_of_guests'), base, [number('stay.max_guests', t('guests'), stay.max_guests, 1, 99)], {}, { lead: t('how_many_guests_can_stay_comfortably') })
     case 'availability': {
+      const rules = stay.calendar_rules
+      const index = `${base}/availability`
+      const numberFormat = new Intl.NumberFormat(locale)
       const units = (value: number, unit: 'hour' | 'day') => new Intl.NumberFormat(locale, { style: 'unit', unit, unitDisplay: 'long' }).format(value)
+      const inNights = (value: number) => value === 1 ? t('1_night') : t('stay_preparation_nights', { value_1: numberFormat.format(value) })
+      const nightRule = (id: string, key: string, label: string, value: number | undefined, max: number, extra: Partial<CatalogField> = {}) => ({
+        id, field: number(key, t(label), value ?? null, 1, max, { figure: { step: 1 }, suffix: t('nights'), optional: true, placeholder: t('not_set'), ...extra }),
+        summary: value === undefined ? extra.placeholder ?? t('not_set') : inNights(value),
+      })
+      const window = { id: 'last-minute-window', field: number('stay.calendar_rules.last_minute_days', t('stay_last_minute_window'), rules?.last_minute_days ?? null, 0, STAY_LAST_MINUTE.max_days,
+        { figure: { step: 1 }, suffix: t('stay_days_unit'), placeholder: t('not_set'), hint: t('stay_last_minute_window_detail') }),
+        summary: rules?.last_minute_days === undefined ? t('not_set') : units(rules.last_minute_days, 'day') }
+      const lastMinimum = nightRule('last-minute-minimum', 'stay.calendar_rules.last_minute_min_nights', 'stay_last_minute_minimum', rules?.last_minute_min_nights, MAX_STAY_NIGHTS, { optional: false })
+      const weekdays = rules?.day_of_week_min_nights ?? Array<number>(7).fill(-1)
       const settings = [
-        { field: 'booking_lead_time', offered: [0, 24, 48, 72, 168], label: 'advance_notice', hint: 'stay_advance_notice_detail',
+        { id: 'advance-notice', key: 'booking_lead_time', offered: [0, 24, 48, 72, 168], label: 'advance_notice', hint: 'stay_advance_notice_detail',
           choice: (hours: number) => hours === 0 ? t('stay_same_day') : t('at_least_value_1', { value_1: hours < 24 ? units(hours, 'hour') : units(hours / 24, 'day') }) },
-        { field: 'max_days_notice', offered: [-1, 90, 180, 270, 365, 0], label: 'stay_availability_window', hint: 'stay_availability_window_detail',
+        { id: 'availability-window', key: 'max_days_notice', offered: [-1, 90, 180, 270, 365, 0], label: 'stay_availability_window', hint: 'stay_availability_window_detail',
           choice: (days: number) => days === -1 ? t('stay_all_future_dates') : days === 0 ? t('stay_dates_unavailable') : units(days, 'day') },
-        { field: 'turnover_days', offered: STAY_TURNOVER_DAYS, label: 'stay_preparation_time', hint: 'stay_preparation_time_detail',
-          choice: (nights: number) => nights === 0 ? t('none') : nights === 1 ? t('1_night') : t('stay_preparation_nights', { value_1: new Intl.NumberFormat(locale).format(nights) }) },
+        { id: 'preparation-time', key: 'turnover_days', offered: STAY_TURNOVER_DAYS, label: 'stay_preparation_time', hint: 'stay_preparation_time_detail',
+          choice: (nights: number) => nights === 0 ? t('none') : inNights(nights) },
       ] as const
-      // The other calendar rules ride in the write, so saving gap nights keeps them.
-      return form(t('availability'), base, [number('stay.min_nights', t('default_minimum_nights'), stay.min_nights, 1, MAX_STAY_NIGHTS, { figure: { step: 1 }, hint: t('date_specific_minimums_take_precedence_over_this_default') }),
-        number('stay.calendar_rules.gap_nights', STAY_GAP_NIGHTS.label, stay.calendar_rules?.gap_nights ?? null, 1, STAY_GAP_NIGHTS.max, { optional: true, hint: STAY_GAP_NIGHTS.detail }),
-        number('stay.calendar_rules.last_minute_days', STAY_LAST_MINUTE.days_label, stay.calendar_rules?.last_minute_days ?? null, 0, STAY_LAST_MINUTE.max_days, { optional: true, hint: STAY_LAST_MINUTE.detail }),
-        number('stay.calendar_rules.last_minute_min_nights', STAY_LAST_MINUTE.label, stay.calendar_rules?.last_minute_min_nights ?? null, 1, MAX_STAY_NIGHTS, { optional: true }),
-        // Monday first, as the rules store them; an empty day keeps the default minimum.
-        ...Array.from({ length: 7 }, (_, day): CatalogField => {
-          const saved = stay.calendar_rules?.day_of_week_min_nights?.[day] ?? -1
-          const weekday = new Intl.DateTimeFormat(locale, { weekday: 'long', timeZone: 'UTC' }).format(new Date(Date.UTC(2024, 0, 1 + day)))
-          return number(`stay.calendar_rules.day_of_week_min_nights.${day}`, t('minimum_nights_when_checking_in_on_value_1', { value_1: weekday }), saved > 0 ? saved : null, 1, MAX_STAY_NIGHTS,
-            { optional: true, placeholder: t('use_default') })
+      const entries = [
+        nightRule('minimum-nights', 'stay.min_nights', 'minimum_nights', stay.min_nights, MAX_STAY_NIGHTS, { optional: false, hint: t('date_specific_minimums_take_precedence_over_this_default') }),
+        nightRule('maximum-nights', 'stay.calendar_rules.default_max_nights', 'maximum_nights', rules?.default_max_nights, MAX_STAY_NIGHTS),
+        ...settings.map(({ id, key, offered, label, hint, choice }) => {
+          const saved = rules?.[key]
+          const values = new Set<number>(offered)
+          if (saved !== undefined) values.add(saved)
+          const field: CatalogField = { key: `stay.calendar_rules.${key}`, label: t(label), hint: t(hint), kind: 'select', choice_layout: 'cards', optional: true,
+            value: saved === undefined ? '' : String(saved),
+            choices: [...values].map(value => ({ value: String(value), label: choice(value), body: { [key]: value } })) }
+          return { id, field, summary: saved === undefined ? t('not_set') : choice(saved) }
         }),
-        // The choices Airbnb's own listing editor offers, and the home's value when it holds another one Airbnb takes.
-        ...settings.map(({ field, offered, label, hint, choice }): CatalogField => ({
-          // A choice's body carries the number Airbnb takes; the base keeps the other calendar rules.
-          key: `stay.calendar_rules.${field}`, label: t(label), hint: t(hint), kind: 'select', choice_layout: 'cards', optional: true,
-          value: stay.calendar_rules?.[field] === undefined ? '' : String(stay.calendar_rules[field]),
-          choices: [...offered, ...(stay.calendar_rules?.[field] === undefined || (offered as readonly number[]).includes(stay.calendar_rules[field]) ? [] : [stay.calendar_rules[field]])].map(value => ({ value: String(value), label: choice(value), body: { [field]: value } })) }))],
-      stay.calendar_rules ? { stay: { calendar_rules: stay.calendar_rules } } : {},
-        { lead: t('set_the_listing_s_default_minimum_stay'), rows: [{ id: 'open-nightly-calendar', label: t('open_nightly_calendar'), icon: 'i-lucide-calendar-days', to: `/dashboard/${encodeURIComponent(slug)}/calendar?product_id=${encodeURIComponent(productId)}` }] })
+        nightRule('gap-nights', 'stay.calendar_rules.gap_nights', 'stay_gap_nights', rules?.gap_nights, STAY_GAP_NIGHTS.max, { hint: t('stay_gap_nights_detail') }),
+        window, lastMinimum,
+        ...weekdays.map((saved, day) => {
+          const weekday = new Intl.DateTimeFormat(locale, { weekday: 'long', timeZone: 'UTC' }).format(new Date(Date.UTC(2024, 0, 1 + day)))
+          const label = t('minimum_nights_when_checking_in_on_value_1', { value_1: weekday })
+          const entry = nightRule(`weekday-${day}`, `stay.calendar_rules.day_of_week_min_nights.${day}`, 'minimum_nights', saved > 0 ? saved : undefined, MAX_STAY_NIGHTS, { placeholder: t('use_default') })
+          return { ...entry, field: { ...entry.field, label } }
+        }),
+      ]
+      if (screen === 'availability') return {
+        title: t('availability'), presentation: dashboardPresentation, fields: [], back_to: base, row_style: 'cards',
+        rows: [...entries.map(({ id, field, summary }) => ({ ...link(id, field.label, summary, `${index}/${id}`), summary_style: 'title' as const,
+          ...(field.value === '' && { badge: { label: t('add'), tone: 'neutral' as const } }) })),
+          { id: 'open-nightly-calendar', label: t('open_nightly_calendar'), summary: '', icon: 'i-lucide-calendar-days', to: `/dashboard/${encodeURIComponent(slug)}/calendar?product_id=${encodeURIComponent(productId)}` }],
+      }
+      const entry = entries.find(({ id }) => screen === `availability/${id}`)
+      if (!entry) throw new HTTPError({ statusCode: 404, message: 'Availability setting not found' })
+      const { id, field } = entry
+      const lastMinute = entry === window || entry === lastMinimum
+      // The window and shorter minimum become one rule. A host adding it must name both.
+      const companion = entry === window ? lastMinimum.field : window.field
+      const fields = lastMinute && companion.value === '' ? [field, { ...companion, figure: undefined }] : [field]
+      const calendarRules = { ...rules, ...(id.startsWith('weekday-') && { day_of_week_min_nights: weekdays }) }
+      const rows: CatalogRow[] = lastMinute && fields.length === 1 ? [{
+        id: 'clear', label: t('clear'), action: { kind: 'request', label: t('clear'), return_to: index, requests: [{
+          path: `/api/editor/organizations/${encodeURIComponent(product.organization_id)}/products/${encodeURIComponent(productId)}`, method: 'PATCH',
+          body: { updated_at: product.updated_at, stay: { calendar_rules: { ...calendarRules, last_minute_days: null, last_minute_min_nights: null } } },
+        }] },
+      }] : []
+      return form(field.label, index, fields, field.key.startsWith('stay.calendar_rules.') ? { stay: { calendar_rules: calendarRules } } : {}, {
+        allow_unchanged: false, rows, ...(!field.figure && field.hint ? { lead: field.hint } : {}),
+      })
     }
     case 'rooms':
       return form(t('rooms_and_beds'), base, [number('stay.bedrooms', t('bedrooms'), stay.bedrooms, 0, 50, { optional: true }), number('stay.beds', t('beds'), stay.beds, 0, 1000, { optional: true }),

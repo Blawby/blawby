@@ -702,7 +702,8 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
     })
   }
   const stepShell = step && doc.setup_progress_label
-  const focusedFigure = !step && !doc.rows.length && !toggles.length && fields.length === 1 && fields[0]!.figure
+  const singleField = !step && !toggles.length && fields.length === 1
+  const focusedFigure = singleField && fields[0]!.figure
   return render(<View style={{ gap: 24, ...(focusedFigure ? { flexGrow: 1, justifyContent: 'center', paddingBottom: 40 } : {}),
     ...(stepShell ? { alignSelf: 'center', width: '100%', maxWidth: 576 } : {}) }}>
     {stepShell ? <SetupStepHeading title={step.title} detail={step.detail} ink={ink} />
@@ -724,12 +725,12 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
       </View> : null}
       {field.section_heading ? <SectionHeading label={field.section_heading} ink={ink} style={{ marginTop: 12, marginBottom: 8 }} /> : null}
       {/* A counter's label stands beside it on one line, as Airbnb's. */}
-      {field.kind === 'number' || field.pair || field.canvas || field.joined || field.text_editor || field.figure || stepShell && field.label === step.title ? null : <FieldLabel label={field.label} required={!field.optional} hint={field.hint} ink={ink} />}
+      {field.kind === 'number' || field.pair || field.canvas || field.joined || field.text_editor || field.figure || singleField && (field.kind === 'radio' || field.choice_layout) && field.label === doc.title || stepShell && field.label === step.title ? null : <FieldLabel label={field.label} required={!field.optional} hint={field.hint} ink={ink} />}
       {!field.text_editor && field.max_length && field.remaining_label ? <Text style={{ color: ink.secondary, fontWeight: '600' }}>{field.max_length - (draft[field.key]?.length ?? 0)}/{field.max_length} {field.remaining_label}</Text> : null}
       {grouped(field, problem, field.text_editor ? <TextLeafEditor field={field} value={draft[field.key] ?? ''} change={next => change(field, next)}
         check={() => check(field.key)} disabled={busy || Boolean(field.disabled)} problem={problem} ink={ink} />
         : field.figure ? <HeroValueEditor field={field} value={draft[field.key] ?? ''} draft={draft} change={next => change(field, next)} check={() => check(field.key)}
-          disabled={busy || Boolean(field.disabled)} problem={problem} ink={ink} go={go} />
+          disabled={busy || Boolean(field.disabled)} problem={problem} ink={ink} go={go} titled={singleField && field.label === doc.title} />
         : field.kind === 'rich_text' && field.rich_text && !source.has(field.key) ? field.key in broken ? null : <EditorBoundary key={editors} failed={cause => setBroken(current => ({ ...current, [field.key]: cause }))}>
         <Suspense fallback={<ActivityIndicator style={{ minHeight: 170 }} />}>
           <RichText label={field.label} canvas={field.canvas === 'body'} invalid={Boolean(problem)} required={!field.optional} describedBy={problem?.id} value={draft[field.key] ?? ''} placeholder={field.placeholder ?? ''} editable={!busy && !field.disabled} labels={field.rich_text.labels}
@@ -741,7 +742,7 @@ export function CatalogForm({ doc, host, ink, saved, go, announce, retitle, unsa
         </Suspense></EditorBoundary>
         : field.kind === 'navigation' && field.navigation ? <NavigationControl field={field} value={draft[field.key] ?? field.value} setValue={next => setDraft(current => ({ ...current, [field.key]: next }))} disabled={busy || Boolean(field.disabled)} ink={ink} />
         : field.kind === 'palette' && field.palette ? <PaletteControl field={field} value={draft[field.key] ?? field.value} setValue={next => setDraft(current => ({ ...current, [field.key]: next }))} disabled={busy || Boolean(field.disabled)} ink={ink} reset={commit.kind === 'save_organization_settings' ? () => void resetPalette() : undefined} />
-        : field.kind === 'records' && field.records ? <RecordsControl field={field} value={draft[field.key] ?? field.value} setValue={next => setDraft(current => ({ ...current, [field.key]: next }))} disabled={busy || Boolean(field.disabled)} ink={ink} draft={draft} go={go} />
+        : field.kind === 'records' && field.records ? <RecordsControl field={field} value={draft[field.key] ?? field.value} setValue={next => setDraft(current => ({ ...current, [field.key]: next }))} disabled={busy || Boolean(field.disabled)} ink={ink} />
         : field.kind === 'options' && field.goods_options ? <OptionsControl field={field} setValue={next => setDraft(current => ({ ...current, [field.key]: next }))} disabled={busy || Boolean(field.disabled)} ink={ink} />
         : field.kind === 'upload' && field.upload ? <UploadControl field={field} value={draft[field.key] ?? field.value} setValue={next => setDraft(current => ({ ...current, [field.key]: next }))} host={host} disabled={busy || Boolean(field.disabled)} ink={ink} />
         : field.kind === 'pin' && field.pin ? <PinControl field={field} value={draft[field.pin.source ?? field.key] ?? ''} setValue={next => setDraft(current => ({ ...current, [field.key]: next }))} draft={draft} disabled={busy || Boolean(field.disabled)} ink={ink} />

@@ -23,10 +23,11 @@ export async function readOfferingSetupScreen(event: H3Event, query: Record<stri
   const field = (source: OfferingSetupField): CatalogField => ({
     key: `values.${source.key}`, label: source.label, kind: kinds[source.kind], value: source.value, trim: true,
     ...(source.optional ? { optional: true } : {}), ...(source.max_length ? { max_length: source.max_length } : {}),
-    ...(source.placeholder ? { placeholder: source.placeholder } : {}), ...(source.symbol ? { hint: source.symbol } : {}),
+    ...(source.placeholder ? { placeholder: source.placeholder } : {}),
     ...(textOnly ? { text_editor: {} } : {}),
     ...(address && source.kind !== 'timezone' && (source.kind === 'text' || source.kind === 'country') ? { joined: true } : {}),
-    ...(source.kind === 'money' || source.kind === 'number' ? { figure: {}, ...(source.symbol ? { suffix: source.symbol, hint: undefined } : {}) } : {}),
+    ...(source.kind === 'money' ? { suffix: organization.default_currency, placeholder: t('not_set'), figure: { money: { locale, currency: organization.default_currency } } }
+      : source.kind === 'number' ? { figure: {} } : {}),
     ...(source.choices ? { choices: source.choices.map(choice => ({ value: choice.value, label: choice.label, ...(choice.detail ? { description: choice.detail } : {}) })) } : {}),
     ...(source.kind === 'photo' ? { upload, display_url: source.display_url ?? null } : {}),
     // A first session's date opens on the place's today, the earliest date the step takes.

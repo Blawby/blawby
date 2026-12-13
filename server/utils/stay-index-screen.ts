@@ -116,7 +116,7 @@ async function stayIndexScreen(event: H3Event, slug: string, productId: string, 
 
   const photos = uniqueMediaAssets([...(product.image ? [product.image] : []), ...product.gallery]).filter(photo => photo.kind === 'image')
   const unscoped = [null, ...(locations ?? []).map(place => place.id)].map(location_id => ({ currency, location_id }))
-  const nightly = formatProductPriceRange(summarizeProductPrices(product.variants, unscoped, true))
+  const nightly = formatProductPriceRange(summarizeProductPrices(product.variants, unscoped, true), locale, 'narrowSymbol')
   const pricingNote = product.details[PRICING_NOTE_HANDLE]
   const safety = [...staySafetyLines(product.details, undefined, locale), ...stayAlarmLines(stay.amenity_answers, product.details, undefined, locale)]
   const place = (locations ?? []).find(entry => entry.id === stay.location_id)

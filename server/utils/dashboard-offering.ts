@@ -256,7 +256,7 @@ export function prepareDashboardOffering(organizationId: string | { sql: string 
     const noPrice = t('no_price_set')
     const prices = product.variants.map(variant => {
       const price = location ? chosenPrice(variant) : null
-      const amount = (location ? price && formatProductMoney(price) : formatProductPriceRange(summarizeProductPrices([variant], unscoped, true)))
+      const amount = (location ? price && formatProductMoney(price, locale, 'narrowSymbol') : formatProductPriceRange(summarizeProductPrices([variant], unscoped, true), locale, 'narrowSymbol'))
         || text(detail('pricing_note')) || noPrice
       return product.variants.length === 1 ? amount : `${variant.name}: ${amount}`
     }).join('\n') || noPrice

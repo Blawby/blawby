@@ -251,15 +251,16 @@ export function majorAmountToMinor(value: string, currency: CurrencyCode): numbe
 // One formatter per locale, currency and precision: building one loads ICU's locale data on every amount otherwise. The locale is the caller's spelling, so at most 500 are kept.
 const amountFormats = new Map<string, Intl.NumberFormat>()
 
-export function formatMinorAmount(unitAmount: number, currency: CurrencyCode, locale = 'en-US', fractionDigits = currencyFractionDigits(currency)): string {
+export function formatMinorAmount(unitAmount: number, currency: CurrencyCode, locale = 'en-US', precision: number | 'omit_whole_fraction' = currencyFractionDigits(currency), currencyDisplay: 'symbol' | 'narrowSymbol' = 'symbol'): string {
   if (!Number.isSafeInteger(unitAmount) || unitAmount < 0) throw new Error('unit_amount must be a non-negative safe integer')
   const digits = currencyFractionDigits(currency)
-  const key = `${locale} ${currency} ${fractionDigits}`
+  const fractionDigits = precision === 'omit_whole_fraction' ? unitAmount % (10 ** digits) === 0 ? 0 : digits : precision
+  const key = `${locale} ${currency} ${fractionDigits} ${currencyDisplay}`
   let format = amountFormats.get(key)
   if (!format) {
     if (amountFormats.size >= 500) amountFormats.clear()
     amountFormats.set(key, format = new Intl.NumberFormat(locale, {
-      style: 'currency', currency, minimumFractionDigits: fractionDigits, maximumFractionDigits: fractionDigits,
+      style: 'currency', currency, currencyDisplay, minimumFractionDigits: fractionDigits, maximumFractionDigits: fractionDigits,
     }))
   }
   return format.format(unitAmount / (10 ** digits))

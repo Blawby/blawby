@@ -9,11 +9,10 @@ import { dashboardPresentation } from '~/shared/dashboard-presentation'
 import { platformText } from '~/shared/platform-locales'
 import { listingScreenEndpoint, type CatalogRow, type CatalogScreenDocument } from '~/shared/catalog-screen'
 
-/** Whether a stay is listed and taking bookings: its status index, the listing choice with what it adds to the plan, and the bookings switch. */
+/** Whether a stay is listed and taking bookings: its publish checklist, visibility choice and bookings switch. */
 export function stayPublicationLeaf(event: H3Event, slug: string, productId: string, screen: string): ProductReadLeaf | null {
   if (screen !== 'publication' && !screen.startsWith('publication/')) return null
-  // The listing choice says what listing this home adds to the plan.
-  const quote = screen === 'publication/visibility' ? prepareHomesQuote({ sql: BATCH_VIEWER.organization }) : null
+  const quote = screen === 'publication' ? prepareHomesQuote({ sql: BATCH_VIEWER.organization }) : null
   return { statements: quote?.queries ?? [], read: ({ product, locations, public_url, public_urls, host_profile_published }, { organization, rows }) => {
     const locale = applicationLocale(event)
     const t = (key: string, values?: Record<string, string | number>) => platformText(locale, `cms.${key}`, values)
@@ -41,12 +40,28 @@ export function stayPublicationLeaf(event: H3Event, slug: string, productId: str
       const link_cards = urls.map(([id, url]) => ({ id, title: place && urls.length > 1 ? `Link · ${place.title}` : 'Link', url, open_label: t('open'), copy_label: t('copy'), copied_label: t('copied'), copy_error: t('copy_failed_select_the_link') }))
       if (draft) {
         const host = product.stay.assigned_member_id
+        const publish = (() => {
+          if (!hasPrice || !host_profile_published || !owner) return null
+          const allowance = quote!.stored(rows, organization.id, 1)
+          if (!allowance.allowed) return {
+            id: 'billing', label: t('plan_and_billing'),
+            summary: t('basic_includes_value_1_live_value_2_choose_growth_or_business_to', { value_1: allowance.included, value_2: t(allowance.included === 1 ? 'home_4ea140' : 'homes_cd6688') }),
+            to: `/dashboard/${encodeURIComponent(slug)}/billing`,
+          }
+          if (!allowance.additional_homes) return leaf('visibility', t('publish_listing'), t('show_on_your_website'), { lines: [t('published_this_home_is_included_in_basic')] })
+          const date = allowance.trial_end ?? allowance.period_end
+          if (!date) throw new Error(t('a_billed_home_has_no_billing_period'))
+          return leaf('visibility', t('publish_listing'), t('show_on_your_website'), { lines: [t(allowance.trial_end ? 'value_1_once_your_free_trial_ends_on_value_2_it_is' : 'value_1_billed_on_your_next_invoice_on_value_2', {
+            value_1: t('published_this_home_adds_one_home_to_your_plan_s_per_home_monthly_charge'),
+            value_2: new Intl.DateTimeFormat(locale, { dateStyle: 'long', timeZone: 'UTC' }).format(new Date(date)),
+          })] })
+        })()
         return { title: t('complete_steps_to_publish'), presentation: dashboardPresentation, fields: [], back_to: base, link_cards, rows: [
-          leaf('price', t('nightly_price'), hasPrice ? t('nightly_price_set') : t('required_to_publish'), { icon: hasPrice ? 'i-lucide-circle-check' : 'i-lucide-circle', status: hasPrice ? 'success' : 'neutral', to: `${base}/price`, document: document('price') }),
+          leaf('price', t('nightly_price'), hasPrice ? t('nightly_price_set') : t('required_to_publish'), { icon: hasPrice ? 'i-lucide-circle-check' : 'i-lucide-circle', status: hasPrice ? 'success' : 'neutral', to: `${base}/price/nightly`, document: document('price/nightly') }),
           { id: 'host', label: t('host_profile'), summary: host_profile_published ? t('profile_published') : t('required_to_publish'), icon: host_profile_published ? 'i-lucide-circle-check' : 'i-lucide-circle',
             status: host_profile_published ? 'success' : 'neutral',
             to: host ? `/dashboard/${encodeURIComponent(slug)}/team/${encodeURIComponent(host)}/profile` : `${base}/team`, ...(host ? {} : { document: document('team') }) },
-          ...(hasPrice && host_profile_published && owner ? [leaf('visibility', t('publish_listing'), t('show_on_your_website'))] : []),
+          ...(publish ? [publish] : []),
         ] }
       }
       return { title: t('listing_status'), presentation: dashboardPresentation, fields: [], back_to: base, link_cards, rows: [
@@ -59,27 +74,14 @@ export function stayPublicationLeaf(event: H3Event, slug: string, productId: str
         `/api/editor/organizations/${org}/products/${encodeURIComponent(productId)}`, 'PATCH', {}, t('your_page_can_stay_visible_while_bookings_are_paused'))
     }
     if (screen === 'publication/visibility' && owner) {
-      // What listing this home adds to the plan, from the stored subscription and the published per-home price.
-      const allowance = quote!.stored(rows, organization.id, live ? 0 : 1)
-      const day = (iso: string) => new Intl.DateTimeFormat(locale, { dateStyle: 'long', timeZone: 'UTC' }).format(new Date(iso))
-      const homes = (count: number) => t(count === 1 ? 'home_4ea140' : 'homes_cd6688')
-      const billing = (() => {
-        if (!allowance.allowed) return t('basic_includes_value_1_live_value_2_choose_growth_or_business_to', { value_1: allowance.included, value_2: homes(allowance.included) })
-        const billed = live ? allowance.used > allowance.included : allowance.additional_homes > 0
-        if (!billed) return t(live ? 'this_home_is_included_in_basic' : 'published_this_home_is_included_in_basic')
-        // The stored subscription row names no price, and whether a subscriber holds a beta spot is known only to Stripe: the line names the
-        // charge without asserting an amount that may not be theirs.
-        const adds = t(live ? 'this_home_adds_one_home_to_your_plan_s_per_home_monthly_charge' : 'published_this_home_adds_one_home_to_your_plan_s_per_home_monthly_charge')
-        if (allowance.trial_end) return t('value_1_once_your_free_trial_ends_on_value_2_it_is', { value_1: adds, value_2: day(allowance.trial_end) })
-        if (!allowance.period_end) throw new Error(t('a_billed_home_has_no_billing_period'))
-        return t('value_1_billed_on_your_next_invoice_on_value_2', { value_1: adds, value_2: day(allowance.period_end) })
-      })()
-      return { ...form(t('listing_status'), [{ key: 'published', label: t('listing_status'), kind: 'radio', choice_artwork: '/images/empty-states/homes.webp', value: published ? 'listed' : 'unlisted', choices: [
-        { value: 'listed', label: t('listed'), description: t('your_listing_is_visible_on_your_website'), body: { published: true } },
-        { value: 'unlisted', label: t('unlisted'), description: t('your_listing_is_hidden_from_your_website'), body: { published: false } }] }],
-      `/api/editor/organizations/${org}/products/${encodeURIComponent(productId)}/publication`, 'PUT', {}, billing), allow_unchanged: false,
-      // Past what Basic includes, the plan is changed where the plan is.
-      ...(allowance.allowed ? {} : { footer_links: [{ label: t('plan_and_billing'), to: `/dashboard/${encodeURIComponent(slug)}/billing` }] }) }
+      return { ...form(t('listing_status'), [{
+        key: 'published', label: t('listing_status'), kind: 'radio', value: published ? 'listed' : 'unlisted',
+        choices: [
+          { value: 'listed', label: t('listed'), icon: 'i-lucide-circle-check', description: t('your_listing_is_visible_on_your_website'), body: { published: true } },
+          { value: 'unlisted', label: t('unlisted'), icon: 'i-lucide-circle-minus', description: t('your_listing_is_hidden_from_your_website'), body: { published: false } },
+        ],
+        per_choice: { field: 'published', values: { unlisted: { note: t('unlisting_keeps_existing_reservations') } } },
+      }], `/api/editor/organizations/${org}/products/${encodeURIComponent(productId)}/publication`, 'PUT', {}), allow_unchanged: false }
     }
     throw new HTTPError({ statusCode: 404, message: 'Listing screen not found', data: { code: 'PRODUCT_SCREEN_NOT_FOUND', field: 'screen' } })
   } }

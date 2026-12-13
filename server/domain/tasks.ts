@@ -599,7 +599,7 @@ interface Context {
  * other statement's result. Each part, the products' pictures and the closing reports included, is a column of that statement; `read` returns
  * each part's rows in the order taskContext takes them.
  */
-function taskContextQueries(organizationId: string | { sql: string }, listedTasks: { sql: string; params: unknown[] }, userId: string | { sql: string }, includeDetails = true) {
+function taskContextQueries(organizationId: string | { sql: string }, listedTasks: { sql: string; params: unknown[] }, userId: string | { sql: string }) {
   // The listed tasks are read through a subquery of the set, not a reference to the outer row: a part that scans sessions would rebuild a
   // correlated set for every row it reads (340,401 rows read for 2,112). The bookings, stays and products the cards name are each read once into
   // a set, a row beside the tasks' own: D1 plans a set's definition again wherever a part names it, and the three nest, so a part reads its set
@@ -608,17 +608,16 @@ function taskContextQueries(organizationId: string | { sql: string }, listedTask
   const user = typeof userId === 'string' ? { sql: '?', params: [userId] } : { ...userId, params: [] }
   const org = '(SELECT organization_id FROM scope)'
   const set = (name: string) => `(SELECT value FROM json_each((SELECT ids FROM ${name})))`
-  const named = contextIdSets('listed', org, set('booking_set'), set('stay_set'), includeDetails)
+  const named = contextIdSets('listed', org, set('booking_set'), set('stay_set'))
   const sets: BatchQuery[] = [
-    { query: `listed AS MATERIALIZED (SELECT ${includeDetails ? 't.*' : 't.organization_id, t.kind, t.subject_type, t.subject_id, t.product_id, t.location_id'}
+    { query: `listed AS MATERIALIZED (SELECT t.*
       FROM tasks t WHERE t.id IN (SELECT value FROM json_each((SELECT ids FROM merged_set))))` },
     { query: `scope(organization_id, user_id) AS (SELECT ${organization.sql}, ${user.sql})`, params: [...organization.params, ...user.params] },
     { query: `booking_ids(id) AS ${named.bookings}, booking_set AS MATERIALIZED (SELECT json_group_array(id) AS ids FROM booking_ids)` },
     { query: `stay_ids(id) AS ${named.stays}, stay_set AS MATERIALIZED (SELECT json_group_array(id) AS ids FROM stay_ids)` },
     { query: `product_ids(id) AS (${named.products}), product_set AS MATERIALIZED (SELECT json_group_array(id) AS ids FROM product_ids)` },
   ]
-  const [facts, details] = taskContextParts(org, includeDetails)
-  const parts = includeDetails ? [...facts, ...details] : facts
+  const parts = taskContextParts(org)
   const merged = mergeStatements({ query: `SELECT id FROM (${listedTasks.sql})`, params: listedTasks.params }, parts, sets, ['booking_set', 'stay_set', 'product_set'])
   return { queries: [merged.query], read: ([combined]: D1Result[]): D1Result[] => merged.read(combined!) }
 }
@@ -628,29 +627,28 @@ function taskContextQueries(organizationId: string | { sql: string }, listedTask
  * lookup starts from the listed tasks (CROSS JOIN keeps that order) and reads its table by key: filtered by business alone, D1 walked every
  * stay, scheduled message or order line the business has.
  */
-function contextIdSets(listed: string, org: string, bookingSet: string, staySet: string, includeDetails: boolean) {
+function contextIdSets(listed: string, org: string, bookingSet: string, staySet: string) {
   // The bookings the cards show: a booking task's own, a failed message's, a private consultation's.
   const bookings = `(SELECT subject_id FROM ${listed} WHERE subject_type = 'booking' AND kind <> 'turnover'
     UNION SELECT m.booking_id FROM ${listed} task CROSS JOIN scheduled_guest_messages m ON m.id = task.subject_id AND m.organization_id = task.organization_id
       WHERE task.subject_type = 'scheduled_guest_message'
     UNION SELECT ${consultationBookingSql('candidate.id', 'candidate.organization_id')} FROM ${listed} task
       CROSS JOIN product_sessions candidate ON candidate.organization_id = task.organization_id AND candidate.id = task.subject_id WHERE task.subject_type = 'product_session')`
-  const checkout = 'COALESCE(outgoing.actual_check_out_date, outgoing.ends_at)'
   const incoming = (alias: string) => `${alias}.organization_id = outgoing.organization_id AND ${alias}.product_id = outgoing.product_id
     AND ${alias}.product_session_id IS NULL AND ${alias}.status = 'confirmed' AND ${alias}.id <> outgoing.id`
   // A start two UTC days past checkout qualifies in every supported timezone.
   // Retain every candidate near checkout and through the first such arrival's
   // local day, including same-day ties for the reader's canonical comparator.
   const arrivalEnd = `COALESCE(date((SELECT first.starts_at FROM bookings first INDEXED BY bookings_product_window_idx
-    WHERE ${incoming('first')} AND first.starts_at >= date(${checkout}, '+2 days')
-    ORDER BY first.starts_at LIMIT 1), '+3 days'), date(${checkout}, '+3 days'))`
+    WHERE ${incoming('first')} AND first.starts_at >= date(outgoing.ends_at, '+2 days')
+    ORDER BY first.starts_at LIMIT 1), '+3 days'), date(outgoing.ends_at, '+3 days'))`
   const stays = `(SELECT subject_id FROM ${listed} WHERE kind = 'turnover'
     UNION SELECT * FROM ${bookingSet}
-    ${includeDetails ? `UNION SELECT incoming.id FROM ${listed} task
+    UNION SELECT incoming.id FROM ${listed} task
       CROSS JOIN bookings outgoing ON outgoing.organization_id = task.organization_id AND outgoing.id = task.subject_id
       CROSS JOIN bookings incoming INDEXED BY bookings_product_window_idx ON ${incoming('incoming')}
-        AND incoming.starts_at >= date(${checkout}, '-1 day') AND incoming.starts_at < ${arrivalEnd}
-      WHERE task.kind = 'turnover'` : ''})`
+        AND incoming.starts_at >= date(outgoing.ends_at, '-1 day') AND incoming.starts_at < ${arrivalEnd}
+      WHERE task.kind = 'turnover')`
   const products = `SELECT product_id FROM ${listed} WHERE product_id IS NOT NULL
     UNION SELECT stay.product_id FROM ${staySet} id CROSS JOIN bookings stay ON stay.organization_id = ${org} AND stay.id = id.value WHERE stay.product_session_id IS NULL
     UNION SELECT line.product_id FROM ${listed} task CROSS JOIN order_lines line ON line.order_id = task.subject_id AND line.sort_order = 0 AND line.organization_id = task.organization_id
@@ -658,7 +656,7 @@ function contextIdSets(listed: string, org: string, bookingSet: string, staySet:
   return { bookings, stays, products }
 }
 
-function taskContextParts(org: string, includeDetails: boolean): [facts: BatchQuery[], details: BatchQuery[]] {
+function taskContextParts(org: string): BatchQuery[] {
   const query = (query: string): BatchQuery => ({ query })
   const bookingIds = '(SELECT value FROM json_each(booking_set.ids))'
   const productIds = 'SELECT value FROM json_each(product_set.ids)'
@@ -668,14 +666,14 @@ function taskContextParts(org: string, includeDetails: boolean): [facts: BatchQu
   const closure = `SELECT t.id AS task_id, m.id AS message_id, m.body FROM listed t
       CROSS JOIN messages m ON m.organization_id = t.organization_id AND m.dedupe_key = 'task-closed:' || t.id || ':' || t.version
       CROSS JOIN conversations c ON c.organization_id = m.organization_id AND c.id = m.conversation_id
-      WHERE t.closed_at IS NOT NULL AND c.kind = 'team' AND ${conversationMemberSql('c', '(SELECT user_id FROM scope)')}
+      WHERE t.closed_at IS NOT NULL AND ${conversationMemberSql('c', '(SELECT user_id FROM scope)', 'team')}
         AND json_extract(m.payload_json, '$.task_outcome') = 1`
   const outcomePhotos = messagePhotoRowsSql(`mp.organization_id = ${org} AND mp.owner_type = 'message' AND mp.owner_id IN (SELECT message_id FROM closure)`, '', ', mp.sort_order, ma.mime_type')
-  return [[
+  return [
     query(`SELECT slug, vertical FROM organization WHERE id = ${org}`),
     query(`SELECT id, title FROM business_locations WHERE organization_id = ${org} AND id IN (SELECT location_id FROM listed WHERE kind <> 'turnover')`),
-    query(`SELECT m.id, m.booking_id${includeDetails ? `, m.template_title, m.status, CASE WHEN m.error_code = 'GUEST_UNREACHABLE' THEN m.reason END AS unreachable_reason,
-      (SELECT c.id FROM conversations c WHERE c.organization_id = m.organization_id AND c.booking_id = m.booking_id AND c.kind = 'booking') AS conversation_id` : ''}
+    query(`SELECT m.id, m.booking_id, m.template_title, m.status, CASE WHEN m.error_code = 'GUEST_UNREACHABLE' THEN m.reason END AS unreachable_reason,
+      (SELECT c.id FROM conversations c WHERE c.organization_id = m.organization_id AND c.booking_id = m.booking_id AND c.kind = 'booking') AS conversation_id
       FROM listed task CROSS JOIN scheduled_guest_messages m ON m.id = task.subject_id AND m.organization_id = task.organization_id
       WHERE task.subject_type = 'scheduled_guest_message'`),
     query(`SELECT candidate.id, ${consultationBookingSql('candidate.id', 'candidate.organization_id')} AS booking_id FROM product_sessions candidate
@@ -688,18 +686,17 @@ function taskContextParts(org: string, includeDetails: boolean): [facts: BatchQu
       WHERE s.organization_id = ${org} AND s.product_session_id IS NULL`),
     query(`SELECT id, json_extract(payload_json, '$.guest.name') AS guest_name, json_extract(payload_json, '$.participant.title') AS participant
       FROM conversations WHERE organization_id = ${org} AND kind = 'booking' AND booking_id IN ${bookingIds}`),
-    query(`SELECT p.id, p.kind, CASE WHEN p.kind = 'stay' THEN c.internal_name ELSE p.name END AS name${includeDetails ? `, ${checklistColumnsSql('c')}` : ''}
+    query(`SELECT p.id, p.kind, CASE WHEN p.kind = 'stay' THEN c.internal_name ELSE p.name END AS name, ${checklistColumnsSql('c')}
       FROM products p LEFT JOIN product_stay_configs c ON c.organization_id = p.organization_id AND c.product_id = p.id
       WHERE p.organization_id = ${org} AND p.id IN (${productIds})`),
     pictures,
     query(`SELECT o.id, o.number, o.delivery_method, json_extract(o.shipping_details, '$.address.country') AS country,
-        json_extract(c.payload_json, '$.guest.name') AS guest_name${includeDetails ? `, o.conversation_id,
-        (SELECT group_concat(l.title || CASE WHEN l.variant_title IS NULL THEN '' ELSE ' (' || l.variant_title || ')' END || ' × ' || l.quantity, ', ') FROM order_lines l WHERE l.organization_id = o.organization_id AND l.order_id = o.id) AS items` : ''},
+        json_extract(c.payload_json, '$.guest.name') AS guest_name, o.conversation_id,
+        (SELECT group_concat(l.title || CASE WHEN l.variant_title IS NULL THEN '' ELSE ' (' || l.variant_title || ')' END || ' × ' || l.quantity, ', ') FROM order_lines l WHERE l.organization_id = o.organization_id AND l.order_id = o.id) AS items,
         (SELECT l.product_id FROM order_lines l WHERE l.organization_id = o.organization_id AND l.order_id = o.id AND l.sort_order = 0) AS first_product_id
       FROM listed task CROSS JOIN orders o ON o.id = task.subject_id AND o.organization_id = task.organization_id
         LEFT JOIN conversations c ON c.organization_id = o.organization_id AND c.id = o.conversation_id
       WHERE task.subject_type = 'order'`),
-  ], [
     query(`SELECT m.id, m.userId, u.name FROM member m JOIN user u ON u.id = m.userId WHERE m.organizationId = ${org}
       AND (m.id IN (SELECT assigned_member_id FROM listed) OR m.userId IN (SELECT closed_by_user_id FROM listed))`),
     query(`SELECT m.id, m.body, m.conversation_id, json_extract(c.payload_json, '$.guest.name') AS guest_name, json_extract(c.payload_json, '$.participant.title') AS participant
@@ -712,24 +709,25 @@ function taskContextParts(org: string, includeDetails: boolean): [facts: BatchQu
       ORDER BY closure.task_id, photos.sort_order`),
     // Each clean's Can't do it lines, by their keys (tasks.ts declineTask).
     query(`SELECT json_extract(m.payload_json, '$.task_id') AS task_id, json_extract(m.payload_json, '$.name') AS name, json_extract(m.payload_json, '$.reason') AS reason
-      FROM listed t CROSS JOIN messages m ON m.organization_id = t.organization_id AND m.dedupe_key >= 'task-response:' || t.id || ':' AND m.dedupe_key < 'task-response:' || t.id || ';'
+      FROM listed t CROSS JOIN messages m INDEXED BY messages_dedupe_key_unique
+        ON m.organization_id = t.organization_id AND m.dedupe_key >= 'task-response:' || t.id || ':' AND m.dedupe_key < 'task-response:' || t.id || ';'
       WHERE t.kind = 'turnover' AND json_extract(m.payload_json, '$.task_response') = 'declined' ORDER BY m.occurred_at`),
-  ]]
+  ]
 }
 
 async function taskContext(env: MediaLinkEnv, organizationId: string, rows: TaskRow[], results: Array<{ results: unknown[] }>): Promise<Context> {
   const [organizations, locations, messages, privateConsultations, booked, stayRows, requests, products, pictures, orderRows,
-    members = [], reportRows = [], closureRows = [], declineRows = []]
+    members, reportRows, closureRows, declineRows]
     = results.map(result => result.results) as [
       Array<{ slug: string; vertical: string }>, Array<{ id: string; title: string }>,
       DeliveryTaskMessage[],
       Array<{ id: string; booking_id: string | null }>, BookedRow[], StayRow[], Array<{ id: string; guest_name: string | null; participant: string | null }>,
       Array<{ id: string; name: string | null; kind: ProductKind } & { [K in keyof ChecklistColumns]?: ChecklistColumns[K] | null }>, unknown[],
       Array<{ id: string; number: number; conversation_id: string | null; guest_name: string | null; delivery_method: string; items: string; first_product_id: string | null; country: string | null }>,
-      Array<{ id: string; userId: string; name: string }>?,
-      Array<{ id: string; conversation_id: string; guest_name: string | null; participant: string | null; body: string | null }>?,
-      Array<{ task_id: string; message_id: string; body: string | null } & (MessagePhotoRow | { owner_id: null })>?,
-      Array<{ task_id: string; name: string; reason: string | null }>?,
+      Array<{ id: string; userId: string; name: string }>,
+      Array<{ id: string; conversation_id: string; guest_name: string | null; participant: string | null; body: string | null }>,
+      Array<{ task_id: string; message_id: string; body: string | null } & (MessagePhotoRow | { owner_id: null })>,
+      Array<{ task_id: string; name: string; reason: string | null }>,
     ]
   const organization = organizations[0]
   if (!organization) throw new Error(`Organization ${organizationId} is missing`)
@@ -792,7 +790,7 @@ async function loadContext(db: DbClient, viewer: TaskViewer, rows: TaskRow[]): P
 
 const initialOf = (name: string) => name.trim().charAt(0).toUpperCase()
 
-function present(row: TaskRow, viewer: TaskViewer, context: Context, now: Date, includeDetails = true): TaskView {
+function present(row: TaskRow, viewer: TaskViewer, context: Context, now: Date): TaskView {
   const zone = row.timezone
   const today = localDateAt(now, zone)
   const time = (instant: string) => formatTimestamp(instant, 'en', zone, { hour: 'numeric', minute: '2-digit' })
@@ -829,9 +827,9 @@ function present(row: TaskRow, viewer: TaskViewer, context: Context, now: Date, 
       // The stored window: checkout, and the next arrival when it is the same day.
       const checkout = row.starts_at === null ? null : time(row.starts_at)
       checkoutSide = { label: 'Checkout', time: checkout ?? 'Time not set', guest: who(stay.guest_name) }
-      const next = includeDetails ? context.arrival(stay) : null
+      const next = context.arrival(stay)
       // The home's checklist, its counts for the party arriving next as the bookings stand now.
-      if (includeDetails) checklist = resolveTaskChecklist(product.checklist, next ? { guests: next.adults + next.children, check_in_date: next.check_in_date } : null, isOrganizationWideRole(viewer.principal.role))
+      checklist = resolveTaskChecklist(product.checklist, next ? { guests: next.adults + next.children, check_in_date: next.check_in_date } : null, isOrganizationWideRole(viewer.principal.role))
       if (next) {
         const localTime = row.due_at === null ? 'Time not set' : time(row.due_at)
         const party = next.adults + next.children
@@ -1117,7 +1115,7 @@ export async function listTasks(db: DbClient, viewer: TaskViewer, query: TaskLis
 }
 
 /** Task cards can be included in the screen's authorization and data batch. */
-export function prepareTaskList(query: TaskListQuery, now = new Date(), { includeDetails = true } = {}) {
+export function prepareTaskList(query: TaskListQuery, now = new Date()) {
   const history = query.range === 'history'
   const organization = BATCH_VIEWER.organization
   const filters: string[] = []
@@ -1154,8 +1152,8 @@ export function prepareTaskList(query: TaskListQuery, now = new Date(), { includ
   const queries = [
     { query: history ? listed.sql : `${listed.sql} ORDER BY COALESCE(t.starts_at, t.due_at, t.created_at), t.id`, params: listed.params },
   ]
-  const context = taskContextQueries({ sql: organization }, listed, { sql: BATCH_VIEWER.user }, includeDetails)
-  return { queries: [...queries, ...context.queries], read: ([read, ...rows]: D1Result[], viewer: TaskViewer) => presentTaskList([read!, ...context.read(rows)], viewer, query, now, includeDetails) }
+  const context = taskContextQueries({ sql: organization }, listed, { sql: BATCH_VIEWER.user })
+  return { queries: [...queries, ...context.queries], read: ([read, ...rows]: D1Result[], viewer: TaskViewer) => presentTaskList([read!, ...context.read(rows)], viewer, query, now) }
 }
 
 /** One task in the viewer's authorization and data batch, scoped as the list is. */
@@ -1182,7 +1180,7 @@ export function prepareTask(taskId: string, { includeOutcomeConversation = true,
   }
 }
 
-async function presentTaskList([read, ...related]: D1Result[], viewer: TaskViewer, query: TaskListQuery, now: Date, includeDetails: boolean): Promise<{ sections: TaskSection[]; resolved_at: string; next_cursor?: string | null }> {
+async function presentTaskList([read, ...related]: D1Result[], viewer: TaskViewer, query: TaskListQuery, now: Date): Promise<{ sections: TaskSection[]; resolved_at: string; next_cursor?: string | null }> {
   const organizationId = viewer.principal.organizationId
   if (query.assignee !== 'all' && query.assignee !== 'me' && !viewer.manage && query.assignee !== viewer.memberId) fail(403, 'TASK_SCOPE_DENIED', 'You can list your own tasks only', 'assignee')
   const rows = read!.results as Array<TaskRow & { checkout_at: string | null; checkout_timezone: string | null }>
@@ -1194,7 +1192,7 @@ async function presentTaskList([read, ...related]: D1Result[], viewer: TaskViewe
     const last = page.at(-1)!
     return {
       resolved_at,
-      sections: [{ id: 'history', title: null, subtitle: null, tasks: page.map(row => present(row, viewer, context, now, includeDetails)) }],
+      sections: [{ id: 'history', title: null, subtitle: null, tasks: page.map(row => present(row, viewer, context, now)) }],
       next_cursor: rows.length > page.length ? `${last.closed_at!}|${last.id}` : null,
     }
   }
@@ -1214,7 +1212,7 @@ async function presentTaskList([read, ...related]: D1Result[], viewer: TaskViewe
   const shown = rows.filter(row => query.range === 'today' ? isToday(row) : row.status === 'open' && !isToday(row))
   if (!shown.length) return { resolved_at: now.toISOString(), sections: [] }
   const context = await taskContext(viewer.principal.env, organizationId, rows, related)
-  const views = shown.map(row => ({ row, view: present(row, viewer, context, now, includeDetails) }))
+  const views = shown.map(row => ({ row, view: present(row, viewer, context, now) }))
   if (query.range === 'today') {
     const open = views.filter(item => item.row.status === 'open').sort((a, b) => TODAY_ORDER[a.row.kind] - TODAY_ORDER[b.row.kind]).map(item => item.view)
     const closed = views.filter(item => item.row.status !== 'open').sort((a, b) => b.row.closed_at!.localeCompare(a.row.closed_at!)).map(item => item.view)

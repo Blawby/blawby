@@ -156,7 +156,8 @@ export const platform: Platform = {
     window.addEventListener('blur', leave)
     window.addEventListener('focus', resume)
     // Back online, the screen reads again rather than keeping the failure it met offline.
-    window.addEventListener('online', fn)
+    const online = () => fn()
+    window.addEventListener('online', online)
     document.addEventListener('visibilitychange', visibility)
     return () => {
       listening = false
@@ -164,7 +165,7 @@ export const platform: Platform = {
       stop()
       window.removeEventListener('blur', leave)
       window.removeEventListener('focus', resume)
-      window.removeEventListener('online', fn)
+      window.removeEventListener('online', online)
       document.removeEventListener('visibilitychange', visibility)
     }
   },

@@ -74,6 +74,29 @@ function sessionInThread(value: string | null, locale: string): ConversationHead
   }
 }
 
+// Push records typed configuration failures as a code followed by a diagnostic. The diagnostic remains on the receipt.
+const teamPushFailureCopy: Record<string, string> = {
+  APNS_CONFIG_REQUIRED: 'cms.team_notification_apns_config_required',
+  INVALID_APNS_PRIVATE_KEY: 'cms.team_notification_apns_config_invalid',
+  FCM_CONFIG_REQUIRED: 'cms.team_notification_fcm_config_required',
+  INVALID_FCM_CONFIG: 'cms.team_notification_fcm_config_invalid',
+  VAPID_CONFIG_REQUIRED: 'cms.team_notification_vapid_config_required',
+}
+const teamNotificationFailureCopy: Partial<Record<ConversationMessage['deliveries'][number]['channel'], string>> = {
+  email: 'cms.team_notification_email_failed',
+  whatsapp: 'cms.team_notification_whatsapp_failed',
+  push: 'cms.team_notification_push_failed',
+}
+
+function teamNotificationFailureKey(delivery: ConversationMessage['deliveries'][number]): string {
+  if (delivery.channel === 'push' && delivery.error) {
+    const [code] = delivery.error.split(': ', 1)
+    if (code && Object.hasOwn(teamPushFailureCopy, code)) return teamPushFailureCopy[code]!
+    if (delivery.error.endsWith('; device removed')) return 'cms.team_notification_device_removed'
+  }
+  return teamNotificationFailureCopy[delivery.channel] ?? 'cms.team_notification_failed'
+}
+
 function presentMessage(message: Pick<MessageRow, 'id' | 'sequence' | 'event_name' | 'author_kind'>, context: MessageContext, input: {
   author: string; viewerRole: ConversationViewerRole; guestName: string; authorUserId: string | null
   side: ConversationMessage['side']; body: string | null; sentAt: string; automatic: boolean; showAlerts: boolean
@@ -88,11 +111,7 @@ function presentMessage(message: Pick<MessageRow, 'id' | 'sequence' | 'event_nam
   })
   if (input.showAlerts) {
     projected.deliveries = projected.deliveries.map(delivery => ({
-      ...delivery, error: delivery.status !== 'failed' ? null : platformText(locale, ({
-        email: 'cms.team_notification_email_failed',
-        whatsapp: 'cms.team_notification_whatsapp_failed',
-        push: 'cms.team_notification_push_failed',
-      } as Partial<Record<typeof delivery.channel, string>>)[delivery.channel] ?? 'cms.team_notification_failed'),
+      ...delivery, error: delivery.status === 'failed' ? platformText(locale, teamNotificationFailureKey(delivery)) : null,
     }))
   }
   if (deliveries) {

@@ -138,7 +138,8 @@ export function stayPriceScreen(event: H3Event, slug: string, productId: string,
   const rules = price.calendar_rules
   const wholeAmount = (key: string, label: string, value: number | undefined, currency?: string): CatalogField => ({
     key: `calendar_rules.${key}`, label, kind: 'number', value: value == null ? '' : String(value), optional: true, placeholder: t('not_set'),
-    ...(currency ? { hint: currency, min: 0, max: key === 'price_per_extra_person' ? STAY_EXTRA_PERSON_PRICE.max : 100_000 } : { min: 1, max: 99 }),
+    ...(key === 'price_per_extra_person' ? { hint: currency, min: STAY_EXTRA_PERSON_PRICE.min, max: STAY_EXTRA_PERSON_PRICE.max, zero_allowed: true }
+      : currency ? { hint: currency, min: 0, max: 100_000 } : { min: 1, max: 99 }),
   })
   return form(t('price_and_fees'), base, [
     { key: 'base_price_minor', label: platformText(locale, 'cms.per_night'), kind: 'money', prominent: true, suffix: price.currency, value: major(price.base_price_minor), optional: true, minor_digits: digits },

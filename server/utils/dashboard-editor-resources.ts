@@ -384,7 +384,7 @@ function prepareDashboardProductMetadata(organizationId: { sql: string }, produc
       const editorPath = productEditorPath(organization.slug, productId)
       const previewPath = (placeId: string | null) => {
         const path = productEditorPath(organization.slug, productId, placeId)
-        return path + (path.includes('?') ? '&' : '?') + new URLSearchParams({ editMode: 'preview', previewViewport: 'desktop' })
+        return path + (path.includes('?') ? '&' : '?') + new URLSearchParams({ ...product.kind === 'dish' && { kind: 'dish' }, editMode: 'preview', previewViewport: 'desktop' })
       }
       const dishPlaces = unplacedDish ? (details?.locations ?? []).filter(place => place.status === 'active' && product.locations.some(binding => binding.location_id === place.id)) : []
       const dishPreviewRows: CatalogRow[] | undefined = !unplacedDish ? undefined : dishPlaces.length ? [

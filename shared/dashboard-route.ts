@@ -193,7 +193,11 @@ const SPECIAL = ([
   ['calendar/settings/availability/hours', (context, slug) => catalog(calendarSettingsLink(slug, context.query, '/availability/hours').document.endpoint, slug)],
   ['calendar/settings/availability/hours/:concern', (context, slug) => catalog(calendarSettingsLink(slug, context.query, `/availability/hours/${context.params.concern}`).document.endpoint, slug)],
   // Below the menu, `kind` marks a dish section (catalogMenuLink), not the catalog's filter.
-  ['products', (context, slug) => catalog(catalogFilterLink(slug, context.open?.startsWith(context.path + '/menu/') ? undefined : context.query.kind).document.endpoint, slug)],
+  ['products', (context, slug) => {
+    const menuOpen = context.open === context.path + '/menu' || context.open?.startsWith(context.path + '/menu/')
+    const kind = menuOpen ? undefined : context.query.kind === 'dish' ? 'menu' : context.query.kind
+    return catalog(catalogFilterLink(slug, kind, menuOpen ? undefined : locationScope(context)).document.endpoint, slug)
+  }],
   ['products/menu', (context, slug) => catalog(catalogMenuLink(slug, context.query.location_id).document.endpoint, slug)],
   ['products/menu/:collection_id', (context, slug) => catalog(catalogMenuLink(slug, context.query.location_id, context.params.collection_id, undefined, context.query.kind === 'dish' ? 'section' : 'collection').document.endpoint, slug)],
   ['products/menu/:collection_id/:field', (context, slug) => catalog(catalogMenuLink(slug, context.query.location_id, context.params.collection_id, context.params.field, context.query.kind === 'dish' ? 'section' : 'collection').document.endpoint, slug)],

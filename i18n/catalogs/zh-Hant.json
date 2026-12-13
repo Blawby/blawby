@@ -2194,6 +2194,8 @@
   "cms.hostaway_confirm_columns": "檢查建議的配對項目，並選擇匯出檔使用的格式。",
   "cms.hostaway_confirmation": "確認碼",
   "cms.hostaway_correct_export": "在 Hostaway 中解決標記的住宿問題，然後上傳修正後的匯出檔。",
+  "cms.check_hostaway_account_credentials": "請檢查 Hostaway 帳號 ID 和 API 密鑰，然後再試一次。",
+  "cms.the_hostaway_account_could_not_be_read": "Blawby 無法讀取您的 Hostaway 帳號。請再試一次。",
   "cms.hostaway_credentials_required": "請輸入兩項 Hostaway 憑證，或將兩個欄位都留空。",
   "cms.hostaway_date_format": "日期格式",
   "cms.hostaway_decimal_format": "小數格式",

@@ -1,7 +1,7 @@
 import type { DashboardPresentation } from './dashboard-presentation'
 
 export type ChannelReservation = { channel:string; currency:string; amount:number; count:number }
-/** A month’s earnings: payments received (through Blawby or recorded offline) and refunded that month. Channel totals are kept at zero for installed app decoders. */
+/** Payments and refunds by payment month, and stored channel reservation amounts by arrival month. */
 export interface EarningsMonth { month:string; paid:number; refunded:number; channels:number; total:number; channel_reservations:ChannelReservation[] }
 
 /** Where a month's money came from, in the order its bar stacks them and its rows list them; each is a step of the business's accent. */

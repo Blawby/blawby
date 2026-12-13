@@ -2194,6 +2194,8 @@
   "cms.hostaway_confirm_columns": "检查建议的匹配项，并选择导出文件使用的格式。",
   "cms.hostaway_confirmation": "确认码",
   "cms.hostaway_correct_export": "在 Hostaway 中解决标记的住宿问题，然后上传更正后的导出文件。",
+  "cms.check_hostaway_account_credentials": "请检查 Hostaway 账户 ID 和 API 密钥，然后重试。",
+  "cms.the_hostaway_account_could_not_be_read": "Blawby 无法读取您的 Hostaway 账户。请重试。",
   "cms.hostaway_credentials_required": "请输入两项 Hostaway 凭据，或将两个字段都留空。",
   "cms.hostaway_date_format": "日期格式",
   "cms.hostaway_decimal_format": "小数格式",

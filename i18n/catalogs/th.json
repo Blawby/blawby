@@ -2224,6 +2224,8 @@
   "cms.hostaway_confirm_columns": "ตรวจคู่ที่แนะนำและเลือกรูปแบบที่ใช้ในไฟล์ส่งออก",
   "cms.hostaway_confirmation": "รหัสยืนยัน",
   "cms.hostaway_correct_export": "แก้ไขการเข้าพักที่ทำเครื่องหมายใน Hostaway แล้วอัปโหลดไฟล์ส่งออกที่แก้ไขแล้ว",
+  "cms.check_hostaway_account_credentials": "ตรวจสอบรหัสบัญชี Hostaway และคีย์ลับ API แล้วลองอีกครั้ง",
+  "cms.the_hostaway_account_could_not_be_read": "Blawby ไม่สามารถอ่านบัญชี Hostaway ของคุณได้ โปรดลองอีกครั้ง",
   "cms.hostaway_credentials_required": "กรอกข้อมูลเข้าสู่ Hostaway ทั้งสองช่องหรือเว้นว่างทั้งสองช่อง",
   "cms.hostaway_date_format": "รูปแบบวันที่",
   "cms.hostaway_decimal_format": "รูปแบบทศนิยม",

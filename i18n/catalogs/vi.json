@@ -2224,6 +2224,8 @@
   "cms.hostaway_confirm_columns": "Kiểm tra các gợi ý ghép cột và chọn định dạng dùng trong tệp xuất.",
   "cms.hostaway_confirmation": "Mã xác nhận",
   "cms.hostaway_correct_export": "Sửa các kỳ lưu trú được đánh dấu trong Hostaway rồi tải lên tệp đã sửa.",
+  "cms.check_hostaway_account_credentials": "Kiểm tra ID tài khoản Hostaway và khóa bí mật API rồi thử lại.",
+  "cms.the_hostaway_account_could_not_be_read": "Blawby không thể đọc tài khoản Hostaway của bạn. Hãy thử lại.",
   "cms.hostaway_credentials_required": "Nhập cả hai thông tin xác thực Hostaway hoặc để trống cả hai trường.",
   "cms.hostaway_date_format": "Định dạng ngày",
   "cms.hostaway_decimal_format": "Định dạng số thập phân",

@@ -155,8 +155,12 @@ export type ExportReservation = Omit<HostawayReservation, 'id' | 'listingMapId'>
 
 const normalizedHeader = (name: string) => name.toLowerCase().replace(/[^a-z0-9]/g, '')
 
+function invalidExport(code: string, message: string): never {
+  throw new HTTPError({ statusCode: 422, message, data: { code } })
+}
+
 export function readHostawayExport(csv: unknown) {
-  if (typeof csv !== 'string' || !csv.trim() || new TextEncoder().encode(csv).length > HOSTAWAY_EXPORT_MAX_BYTES) return refused('Invalid Hostaway export', 422)
+  if (typeof csv !== 'string' || !csv.trim() || new TextEncoder().encode(csv).length > HOSTAWAY_EXPORT_MAX_BYTES) return invalidExport('HOSTAWAY_EXPORT_INVALID', 'Invalid Hostaway export')
   let records: string[][]
   try {
     records = parse(csv, { bom: true, trim: true, skip_empty_lines: true, max_record_size: HOSTAWAY_EXPORT_MAX_BYTES })
@@ -164,7 +168,7 @@ export function readHostawayExport(csv: unknown) {
     throw new HTTPError({ statusCode: 422, message: 'Invalid Hostaway CSV', data: { code: 'HOSTAWAY_EXPORT_INVALID' }, cause })
   }
   const [headers, ...rows] = records
-  if (!headers?.length || headers.some(header => !header) || new Set(headers).size !== headers.length || !rows.length || rows.length > 500) return refused('Invalid Hostaway export header or row count', 422)
+  if (!headers?.length || headers.some(header => !header) || new Set(headers).size !== headers.length || !rows.length || rows.length > 500) return invalidExport('HOSTAWAY_EXPORT_INVALID', 'Invalid Hostaway export header or row count')
   const suggested = Object.fromEntries(Object.entries(EXPORT_FIELDS).map(([key, aliases]) => [key, headers.find(header => aliases.includes(normalizedHeader(header))) ?? '']))
   return { headers, rows, suggested }
 }
@@ -172,14 +176,14 @@ export function readHostawayExport(csv: unknown) {
 export function hostawayExportReservations({ headers, rows }: ReturnType<typeof readHostawayExport>, selections: unknown, dateFormat: unknown, decimalFormat: unknown): ExportReservation[] {
   const columns = selections && typeof selections === 'object' ? selections as Record<string, unknown> : {}
   const selected = Object.fromEntries(Object.keys(EXPORT_FIELDS).map(field => [field, typeof columns[field] === 'string' ? headers.indexOf(columns[field]) : -1]))
-  if (HOSTAWAY_EXPORT_REQUIRED.some(field => selected[field] === -1)) return refused('Match all required Hostaway export columns', 422)
+  if (HOSTAWAY_EXPORT_REQUIRED.some(field => selected[field] === -1)) return invalidExport('HOSTAWAY_EXPORT_COLUMNS', 'Match all required Hostaway export columns')
   const chosen = Object.values(selected).filter(index => index >= 0)
-  if (new Set(chosen).size !== chosen.length) return refused('Choose a different column for each field', 422)
-  if (dateFormat !== 'iso' && dateFormat !== 'mdy' && dateFormat !== 'dmy' || decimalFormat !== 'dot' && decimalFormat !== 'comma') return refused('Choose the formats in the Hostaway export', 422)
+  if (new Set(chosen).size !== chosen.length) return invalidExport('HOSTAWAY_EXPORT_COLUMNS', 'Choose a different column for each field')
+  if (dateFormat !== 'iso' && dateFormat !== 'mdy' && dateFormat !== 'dmy' || decimalFormat !== 'dot' && decimalFormat !== 'comma') return invalidExport('HOSTAWAY_EXPORT_COLUMNS', 'Choose the formats in the Hostaway export')
   const date = (value: string) => {
     const parts = /^(\d{1,2})[/.](\d{1,2})[/.](\d{4})$/.exec(value)
     const iso = dateFormat === 'iso' ? value : parts ? `${parts[3]}-${parts[dateFormat === 'mdy' ? 1 : 2]!.padStart(2, '0')}-${parts[dateFormat === 'mdy' ? 2 : 1]!.padStart(2, '0')}` : ''
-    if (!isValidCalendarDate(iso)) return refused('Invalid date in Hostaway export', 422)
+    if (!isValidCalendarDate(iso)) return invalidExport('HOSTAWAY_EXPORT_ROWS', 'Invalid date in Hostaway export')
     return iso
   }
   const numeric = (value: string) => {
@@ -189,7 +193,7 @@ export function hostawayExportReservations({ headers, rows }: ReturnType<typeof 
   }
   const people = (value: string, optional = false) => {
     if (!value && optional) return null
-    if (!/^\d+$/.test(value) || !Number.isSafeInteger(Number(value))) return refused('Invalid guest count in Hostaway export', 422)
+    if (!/^\d+$/.test(value) || !Number.isSafeInteger(Number(value))) return invalidExport('HOSTAWAY_EXPORT_ROWS', 'Invalid guest count in Hostaway export')
     return Number(value)
   }
   const ids = new Set<string>()
@@ -197,12 +201,12 @@ export function hostawayExportReservations({ headers, rows }: ReturnType<typeof 
     const cell = (field: HostawayExportField) => row[selected[field]!] ?? ''
     const id = cell('id'), listingMapId = cell('listingMapId')
     const status = normalizedHeader(cell('status'))
-    if (!id || !listingMapId || ids.has(id)) return refused('Missing or duplicate Hostaway reservation ID or listing', 422)
+    if (!id || !listingMapId || ids.has(id)) return invalidExport('HOSTAWAY_EXPORT_ROWS', 'Missing or duplicate Hostaway reservation ID or listing')
     ids.add(id)
     if (['cancelled', 'canceled', 'inquiry', 'inquiries', 'declined'].includes(status)) return []
-    if (!['new', 'confirmed', 'modified', 'ownerstay'].includes(status)) return refused('Unknown reservation status in Hostaway export', 422)
+    if (!['new', 'confirmed', 'modified', 'ownerstay'].includes(status)) return invalidExport('HOSTAWAY_EXPORT_ROWS', 'Unknown reservation status in Hostaway export')
     const arrivalDate = date(cell('arrivalDate')), departureDate = date(cell('departureDate'))
-    if (arrivalDate >= departureDate || Date.parse(departureDate) - Date.parse(arrivalDate) > MAX_STAY_NIGHTS * 86_400_000) return refused('Invalid stay length in Hostaway export', 422)
+    if (arrivalDate >= departureDate || Date.parse(departureDate) - Date.parse(arrivalDate) > MAX_STAY_NIGHTS * 86_400_000) return invalidExport('HOSTAWAY_EXPORT_ROWS', 'Invalid stay length in Hostaway export')
     const owner = status === 'ownerstay'
     return [{ id, listingMapId, status: owner ? 'ownerStay' : status === 'confirmed' ? 'new' : status, arrivalDate, departureDate,
       guestName: cell('guestName') || null, channelName: cell('channelName'), totalPrice: numeric(cell('totalPrice')), currency: cell('currency').toUpperCase() || null,

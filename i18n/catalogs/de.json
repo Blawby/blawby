@@ -2194,6 +2194,8 @@
   "cms.hostaway_confirm_columns": "Prüfe die vorgeschlagenen Zuordnungen und wähle die Formate aus deinem Export.",
   "cms.hostaway_confirmation": "Bestätigungscode",
   "cms.hostaway_correct_export": "Klär die markierten Aufenthalte in Hostaway und lade den korrigierten Export hoch.",
+  "cms.check_hostaway_account_credentials": "Prüfe die Hostaway-Konto-ID und den API-Schlüssel und versuche es erneut.",
+  "cms.the_hostaway_account_could_not_be_read": "Blawby konnte dein Hostaway-Konto nicht lesen. Versuche es erneut.",
   "cms.hostaway_credentials_required": "Gib beide Hostaway-Zugangsdaten ein oder lass beide Felder leer.",
   "cms.hostaway_date_format": "Datumsformat",
   "cms.hostaway_decimal_format": "Dezimalformat",

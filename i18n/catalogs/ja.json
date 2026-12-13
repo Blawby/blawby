@@ -2224,6 +2224,8 @@
   "cms.hostaway_confirm_columns": "列の候補を確認し、エクスポートで使われている形式を選択してください。",
   "cms.hostaway_confirmation": "確認コード",
   "cms.hostaway_correct_export": "Hostawayでマークされた滞在を修正し、修正したエクスポートをアップロードしてください。",
+  "cms.check_hostaway_account_credentials": "HostawayのアカウントIDとAPIシークレットを確認して、もう一度お試しください。",
+  "cms.the_hostaway_account_could_not_be_read": "BlawbyがHostawayアカウントを読み込めませんでした。もう一度お試しください。",
   "cms.hostaway_credentials_required": "Hostawayの認証情報を両方入力するか、両方を空欄にしてください。",
   "cms.hostaway_date_format": "日付形式",
   "cms.hostaway_decimal_format": "小数形式",

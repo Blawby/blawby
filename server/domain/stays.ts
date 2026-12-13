@@ -1920,7 +1920,7 @@ type StayCalendarVerification = {
 
 /** Read occupancy and channel readiness together for the homes the caller already selected. */
 export async function verifyStayCalendarsOccupancy(db: DbClient, env: ChannexEnv, access: StayAccess,
-  homes: ReadonlyArray<{ home: Pick<StayHomeCore, 'product_id' | 'timezone'>; dates: readonly string[] }>): Promise<StayCalendarVerification[]> {
+  homes: ReadonlyArray<{ home: StayHomeCore; dates: readonly string[] }>): Promise<StayCalendarVerification[]> {
   requireManager(access)
   const requested = homes.map(({ home, dates }) => {
     const from = homeToday(home.timezone), to = addLocalDays(from, STAY_CALENDAR_DAYS)
@@ -1928,18 +1928,19 @@ export async function verifyStayCalendarsOccupancy(db: DbClient, env: ChannexEnv
     return { home, from, to, sorted, checked: sorted.filter(value => value >= from && value < to) }
   })
   const organization = access.organizationId
-  const [listingRows, occupiedRows] = await executeBatch(db, [
+  const checkedHomes = requested.filter(entry => entry.checked.length)
+  const first = checkedHomes.map(entry => entry.checked[0]!).sort()[0]
+  const last = checkedHomes.map(entry => entry.checked.at(-1)!).sort().at(-1)
+  const through = last ? addLocalDays(last, 1) : null
+  const productIds = { query: 'SELECT value FROM json_each(?)', params: [d1JsonStringSet(checkedHomes.map(({ home }) => home.product_id))] }
+  const [listingRows, ...nightsRows] = await executeBatch(db, [
     airbnbCalendarMappingsQuery(organization, homes.map(({ home }) => home.product_id)),
-    { query: `WITH requested AS (
-        SELECT h.key AS product_id, d.value AS date FROM json_each(?) h JOIN json_each(h.value) d
-      )
-      SELECT r.product_id, r.date FROM requested r
-      WHERE EXISTS (SELECT 1 FROM product_nights n WHERE n.organization_id = ? AND n.product_id = r.product_id AND n.date = r.date AND n.closed = 1)
-         OR EXISTS (SELECT 1 FROM occupied_stay_nights n WHERE n.organization_id = ? AND n.product_id = r.product_id AND n.date = r.date)`,
-      params: [JSON.stringify(Object.fromEntries(requested.map(({ home, checked }) => [home.product_id, checked]))), organization, organization] },
+    ...first && through ? homeNightsQueries({ query: '?', params: [organization] }, productIds, first, through, false) : [],
   ], { operation: 'Read migration calendar verification' })
   const listings = Map.groupBy(listingRows!.results as AirbnbCalendarMapping[], row => row.product_id)
-  const occupied = new Set((occupiedRows!.results as Array<{ product_id: string; date: string }>).map(row => `${row.product_id} ${row.date}`))
+  const canonicalNights = first && through ? homeNightsFrom(checkedHomes.map(({ home }) => home), nightsRows, first, through) : []
+  const occupied = new Map(checkedHomes.map(({ home }, index) => [home.product_id,
+    new Set(canonicalNights[index]!.filter(night => !night.available).map(night => night.date))]))
   const results: StayCalendarVerification[] = []
   for (const { home, from, to, sorted, checked } of requested) {
     const mapped = listings.get(home.product_id) ?? []
@@ -1952,7 +1953,7 @@ export async function verifyStayCalendarsOccupancy(db: DbClient, env: ChannexEnv
     const actual = await Promise.all(active.map(mapping => listingCalendar(env, mapping.channel_id, mapping.listing_id, home.timezone)))
     const actualByDate = actual.map(calendar => new Map(calendar.map(night => [night.date, night])))
     const unverified = sorted.filter(value => value < from || value >= to)
-    const mismatches = checked.filter(value => actualByDate.some(calendar => calendar.get(value)?.availability !== 0) || !occupied.has(`${home.product_id} ${value}`))
+    const mismatches = checked.filter(value => actualByDate.some(calendar => calendar.get(value)?.availability !== 0) || !occupied.get(home.product_id)!.has(value))
     results.push({
       state: mismatches.length || unverified.length ? 'needs_attention' : 'verified', checked_dates: checked, unverified_dates: unverified, mismatches,
       detail: mismatches.length ? 'Some occupied or blocked nights are still available in Blawby or Airbnb.' : unverified.length ? `Airbnb read-back covers ${from} through ${addLocalDays(to, -1)}. The other dates have not been verified.` : null,
@@ -4403,19 +4404,21 @@ export function channelReservationAmountQuery(organizationId: string | { sql: st
   return {
     query: `SELECT b.channel, b.currency, b.total_minor, b.starts_at, b.timezone
        FROM bookings b
-      WHERE b.organization_id = ${typeof organizationId === 'string' ? '?' : organizationId.sql} AND b.owner = 'channel' AND b.status = 'confirmed' AND b.product_session_id IS NULL AND b.starts_at >= ? AND b.starts_at < ?`,
+      WHERE b.organization_id = ${typeof organizationId === 'string' ? '?' : organizationId.sql}
+        AND b.owner = 'channel' AND b.channel IN ('airbnb', 'booking_com', 'vrbo') AND b.status = 'confirmed' AND b.product_session_id IS NULL
+        AND b.starts_at >= ? AND b.starts_at < ?`,
     params: [...(typeof organizationId === 'string' ? [organizationId] : []), addLocalDays(from, -1), `${addLocalDays(until, 1)}T14:00:00.000Z`],
   }
 }
 
-export function channelReservationAmounts(result: D1Result, from: string, until: string) {
+export function channelReservationAmounts(result: D1Result, year: number) {
   const reservations = result.results as Array<{ channel: string; currency: string; total_minor: number; starts_at: string; timezone: string }>
-  const totals = new Map<string, { channel: string; currency: string; amount: number; count: number }>()
+  const totals = new Map<string, { month: string; channel: string; currency: string; amount: number; count: number }>()
   for (const reservation of reservations) {
-    const arrival = bookingDay(reservation.starts_at, reservation.timezone)
-    if (arrival < from || arrival >= until) continue
-    const key = `${reservation.channel} ${reservation.currency}`
-    const total = totals.get(key) ?? { channel: reservation.channel, currency: reservation.currency, amount: 0, count: 0 }
+    const month = bookingDay(reservation.starts_at, reservation.timezone).slice(0, 7)
+    if (!month.startsWith(`${year}-`)) continue
+    const key = `${month} ${reservation.channel} ${reservation.currency}`
+    const total = totals.get(key) ?? { month, channel: reservation.channel, currency: reservation.currency, amount: 0, count: 0 }
     totals.set(key, { ...total, amount: total.amount + reservation.total_minor, count: total.count + 1 })
   }
   const rows = [...totals.values()].sort((a, b) => a.channel.localeCompare(b.channel) || a.currency.localeCompare(b.currency))
@@ -4426,7 +4429,8 @@ export function channelReservationAmounts(result: D1Result, from: string, until:
         data: { code: 'CHANNEL_RESERVATION_AMOUNT_INVALID', field: `channelReservations.${row.channel}.${row.currency}` } })
     }
   }
-  return rows
+  return new Map(Array.from(Map.groupBy(rows, row => row.month), ([month, values]) =>
+    [month, values.map(({ month: _month, ...value }) => value)]))
 }
 
 /** The vocabularies a home is described in, in editor order: the home editor read and the vocabulary operation share it. */

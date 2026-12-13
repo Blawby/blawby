@@ -10,6 +10,7 @@ import { paymentsStripe, type StripeConnectedAccount } from '~/server/utils/stri
 import { currencyFractionDigits } from '~/shared/currencies'
 import { paymentMoney, paymentTransactionPath } from '~/shared/payment-display'
 import { platformText } from '~/shared/platform-locales'
+import { channelReservationAmountQuery, channelReservationAmounts } from '~/server/domain/stays'
 import { addLocalDays, isValidCalendarDate } from '~/utils/timezone'
 import type { CloudflareEnv } from '~/server/utils/auth'
 import { authorizePayments, preparePaymentList, type PaymentListInput, type FinancialPrincipal, type Payment, type VisiblePayment } from './index'
@@ -107,7 +108,7 @@ export function preparePaymentPerformance(
   const periodParams = [...orgParams, `${monthStart}T00:00:00.000Z`, next]
   const imagesFor = (ownerType: 'product' | 'business_location', selection: string) =>
     mediaPlacementsQuery({ organizationId: organization, ownerType, includeOrganizationFallback: false, owners: { sql: selection, params: periodParams } })
-  const queries = [paymentMonthsQuery(organization, year),
+  const queries = [...earningsYearQueries(organization, year),
   {
     query: `SELECT p.id, p.location_id, p.price_snapshot_json, p.captured_amount, p.refunded_amount, p.created_at, p.currency,
         b.id AS booking_id, ${paymentProductSql} AS product_id ${period} ORDER BY p.created_at DESC, p.id DESC`, params: periodParams
@@ -119,12 +120,12 @@ export function preparePaymentPerformance(
   },
   imagesFor('product', `SELECT ${paymentProductSql} ${period} AND ${paymentProductSql} IS NOT NULL`),
   imagesFor('business_location', `SELECT p.location_id ${period} AND b.id IS NULL AND json_type(p.price_snapshot_json, '$.stay') IS NOT NULL`),
-  ...(comparison ? [paymentMonthsQuery(organization, year - 1)] : []),
+  ...(comparison ? earningsYearQueries(organization, year - 1) : []),
   ]
   return { queries, read }
 
-  function read([yearPayments, monthResult, organizationResult, productMedia, locationMedia, comparisonPayments]: D1Result[], organizationId: string, locale = 'en'): EarningsPerformance {
-    const { currencies, months: earned } = earningsYear(yearPayments!, year)
+  function read([yearPayments, yearChannels, monthResult, organizationResult, productMedia, locationMedia, comparisonPayments, comparisonChannels]: D1Result[], organizationId: string, locale = 'en'): EarningsPerformance {
+    const { currencies, months: earned } = earningsYear([yearPayments!, yearChannels!], year)
     const payments = monthResult!.results as Array<Pick<Payment, 'id' | 'location_id' | 'price_snapshot_json' | 'captured_amount' | 'refunded_amount' | 'created_at' | 'currency'>
       & { booking_id: string | null; product_id: string | null }>
     const productIds = payments.flatMap(payment => payment.product_id ? [payment.product_id] : [])
@@ -162,9 +163,9 @@ export function preparePaymentPerformance(
     if (!currency) throw new HTTPError({ statusCode: 404, statusMessage: 'Organization not found' })
     const selected = earned.find(row => row.month === month)!
     const months = earned
-    const previous = comparisonPayments ? earningsYear(comparisonPayments, year - 1) : null
+    const previous = comparisonPayments && comparisonChannels ? earningsYear([comparisonPayments, comparisonChannels], year - 1) : null
     const compared = previous ? { year: year - 1, currency: previous.currencies[0] ?? currency, months: previous.months } : null
-    return { presentation: dashboardPresentation, booking_value_title: bookingValueTitle(account!.vertical, locale), ...(compared ? { comparison: compared } : {}), currency, payouts_connected: account?.payouts_connected == null ? null : account.payouts_connected === 1, months, items: [...byTitle.values()].sort((a, b) => b.paid - a.paid), channel_reservations: [],
+    return { presentation: dashboardPresentation, booking_value_title: bookingValueTitle(account!.vertical, locale), ...(compared ? { comparison: compared } : {}), currency, payouts_connected: account?.payouts_connected == null ? null : account.payouts_connected === 1, months, items: [...byTitle.values()].sort((a, b) => b.paid - a.paid), channel_reservations: selected.channel_reservations,
       recent_payments: payments.slice(0, 3).map(payment => ({
         id: payment.id, title: paymentSnapshot(payment).title, image_url: (payment.product_id ? products.get(payment.product_id)
           : !payment.booking_id && payment.location_id ? locations.get(payment.location_id) : null)?.imageUrl ?? null,
@@ -174,6 +175,7 @@ export function preparePaymentPerformance(
       breakdown: [
         { key: 'captured_amount', label: platformText(locale, 'cms.payments_received'), display: paymentMoney(selected.paid, currency, locale) },
         { key: 'refunded_amount', label: platformText(locale, 'cms.refunds'), display: paymentMoney(-selected.refunded, currency, locale) },
+        ...selected.channel_reservations.map(row => ({ key: `channel_${row.channel}`, label: platformText(locale, `cms.${row.channel}_reservations`), display: paymentMoney(row.amount, row.currency, locale) })),
         { key: 'net', label: `${platformText(locale, 'cms.total')} (${currency})`, display: paymentMoney(selected.total, currency, locale) },
       ],
       statistics: [
@@ -385,9 +387,20 @@ export function paymentMonthsQuery(organization: string | { sql: string }, year:
   params: [...orgParams, `${year}-01-01T00:00:00.000Z`, `${year + 1}-01-01T00:00:00.000Z`, ...orgParams, `${year}-01-01`, `${year + 1}-01-01`] }
 }
 
-export function earningsYear(result: D1Result, year: number) {
-  const { currencies, months } = paymentMonths(result, year)
-  return { currencies, months: months.map(row => ({ ...row, channels: 0, channel_reservations: [], total: row.paid - row.refunded })) }
+export function earningsYearQueries(organization: string | { sql: string }, year: number): BatchQuery[] {
+  return [paymentMonthsQuery(organization, year), channelReservationAmountQuery(organization, `${year}-01-01`, `${year + 1}-01-01`)]
+}
+
+export function earningsYear([payments, channels]: [D1Result, D1Result], year: number) {
+  const paid = paymentMonths(payments, year)
+  const byMonth = channelReservationAmounts(channels, year)
+  const currencies = [...new Set([...paid.currencies, ...Array.from(byMonth.values()).flatMap(rows => rows.map(row => row.currency))])]
+  if (currencies.length > 1) throw new HTTPError({ statusCode: 409, statusMessage: 'Earnings in more than one currency cannot be charted together', data: { code: 'MULTIPLE_EARNINGS_CURRENCIES', field: 'currency' } })
+  return { currencies, months: paid.months.map(row => {
+    const reservations = byMonth.get(row.month) ?? []
+    const channelTotal = reservations.reduce((sum, reservation) => sum + reservation.amount, 0)
+    return { ...row, channels: channelTotal, channel_reservations: reservations, total: row.paid - row.refunded + channelTotal }
+  }) }
 }
 
 const bookingValueTitle = (vertical: string | null, locale: string) => platformText(locale, vertical === 'service' ? 'cms.confirmed_consultation_value'

@@ -138,6 +138,17 @@ test('a member whose role reaches only their own work is refused the workspace-w
       id: 'plan', label: 'Basic', eyebrow: 'Current plan', value: 'Free', card_style: 'offer',
       open_label: 'Choose a plan', to: '/dashboard/org-a/billing/upgrade',
     })
+    const ending = '2035-09-10T00:00:00.000Z'
+    await run("UPDATE organization SET stripeCustomerId = 'cus_proof' WHERE id = 'org-a'")
+    await run(`INSERT INTO subscription (id, referenceId, plan, status, stripeCustomerId, stripeSubscriptionId, periodEnd, cancelAt)
+      VALUES ('growth-plan', 'org-a', 'growth', 'active', 'cus_proof', 'sub_proof', ?, ?)`,
+    Date.parse('2035-09-30T00:00:00.000Z') / 1000, Date.parse(ending) / 1000)
+    const pendingBilling = await read(catalog('view=billing&leaf=index'), owner)
+    assert.equal(pendingBilling.status, 200)
+    assert.partialDeepStrictEqual((pendingBilling.body.cards as unknown[])[0], {
+      id: 'plan', label: 'Growth', lines: ['Ends on Sep 10, 2035'],
+      open_label: 'Keep Growth', action: { kind: 'restore_subscription', label: 'Keep Growth' },
+    })
     // A workspace without the plan shows its owner what Google Calendar sync brings, the plan it comes with at that plan's price, and the upgrade.
     assert.deepEqual((shown['/api/dashboard/bookings/calendar?org=org-a&view=settings&path=%2Fdashboard%2Forg-a%2Fintegrations%2Fgoogle-calendar']!.rows as unknown[])[0], {
       id: 'calendar_sync', label: 'Never get double-booked', summary: 'Google Calendar sync comes with Business.', card_style: 'offer',

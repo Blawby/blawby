@@ -2194,6 +2194,8 @@
   "cms.hostaway_confirm_columns": "Revisa las coincidencias sugeridas y elige los formatos usados en tu exportación.",
   "cms.hostaway_confirmation": "Código de confirmación",
   "cms.hostaway_correct_export": "Corrige las estancias marcadas en Hostaway y sube la exportación actualizada.",
+  "cms.check_hostaway_account_credentials": "Comprueba el ID de la cuenta de Hostaway y el secreto de la API y vuelve a intentarlo.",
+  "cms.the_hostaway_account_could_not_be_read": "Blawby no pudo leer tu cuenta de Hostaway. Vuelve a intentarlo.",
   "cms.hostaway_credentials_required": "Introduce ambas credenciales de Hostaway o deja los dos campos vacíos.",
   "cms.hostaway_date_format": "Formato de fecha",
   "cms.hostaway_decimal_format": "Formato decimal",

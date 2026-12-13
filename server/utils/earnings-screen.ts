@@ -106,7 +106,7 @@ async function readEarningsScreen(event: H3Event, slug: string, leaf: EarningsLe
     return Array.from({ length: 12 }, (_, index) => `${year}-${String(index + 1).padStart(2, '0')}`).map(month => ({ value: month, label: monthTitle(month, { month: 'long' }),
       ...route(years ? 'booking-value' : 'performance', { ...other, month, year: String(year) }) }))
   }
-  const sourceKey = (key: string) => key === 'captured_amount' ? 'paid' : key
+  const sourceKey = (key: string) => key === 'captured_amount' ? 'paid' : key.replace(/^channel_/, '')
   const performanceRows = (data: EarningsPerformance, group: string): CatalogRow[] => [
     // Each source is led by a dot the colour of its part of the chart, as Vue's breakdown; the net closes the list.
     ...data.breakdown.filter(row => row.key !== 'net').map(row => { const swatch = earningsSourceColor(sourceKey(row.key))
@@ -169,6 +169,7 @@ async function readEarningsScreen(event: H3Event, slug: string, leaf: EarningsLe
         })()] : [])],
       groups: [{ id: 'months', label: t('cms.summary') }, { id: 'month', label: monthTitle(month) }, { id: 'stats', label: t('cms.performance_stats') },
         { id: 'items', label: t('cms.direct_payments_by_offering'), empty_label: t('cms.nothing_was_earned_in_value_1', { value_1: monthTitle(month) }) },
+        ...data.channel_reservations.length ? [{ id: 'channels', label: t('cms.channel_reservations') }] : [],
       ],
       rows: [
         ...(year > 2000 ? [{ id: 'year-back', group: 'months', label: String(year - 1), ...route('performance', { month: `${year - 1}-${month.slice(5)}`, year: String(year - 1) }) }] : []),
@@ -178,6 +179,9 @@ async function readEarningsScreen(event: H3Event, slug: string, leaf: EarningsLe
         ...data.statistics.map(row => ({ id: `stat-${row.key}`, group: 'stats', label: row.label, value: row.display })),
         // Each offering's part of the month, in words at the row's end and as a bar under its amount, as Vue's.
         ...data.items.map(item => ({ id: `item-${item.title}`, group: 'items', label: item.title, image: item.image_url, value: money(item.paid, data.currency), value_detail: `${share(item.paid)}%`, share: share(item.paid) })),
+        ...data.channel_reservations.map(row => ({ id: `channel-${row.channel}-${row.currency}`, group: 'channels',
+          label: t(`cms.${row.channel}_reservations`), swatch: earningsSourceColor(row.channel),
+          value: money(row.amount, row.currency), summary: `${new Intl.NumberFormat(locale).format(row.count)} ${t(row.count === 1 ? 'cms.reservation' : 'cms.reservations')}` })),
       ] })
   }
 
